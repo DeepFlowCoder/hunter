@@ -1,0 +1,67 @@
+"""«Buscar versión nueva»: asks GitHub only when pressed and says what it found.
+
+Intent source: the approved plan for sharing Hunter ("Ajustes suma un botón «Buscar versión nueva» que consulta
+GitHub solo al presionarlo"). Bodies are shaped like GitHub's real latest-release answer; nothing reaches the network.
+"""
+import json
+import re
+
+from tooling import actualizaciones
+from tooling.version import REPO
+from tests.test_app import running  # noqa: F401 (fixture)
+from tests.test_discover import env  # noqa: F401 (fixture)
+
+
+def _release(tag, url=None):
+    return json.dumps({"tag_name": tag, "name": f"Hunter {tag}", "draft": False, "prerelease": False,
+                       "html_url": url or f"https://github.com/{REPO}/releases/tag/{tag}"}).encode()
+
+
+def _asks(status, body, seen=None):
+    def opener(url, timeout):
+        if seen is not None:
+            seen.append(url)
+        return status, body
+    return opener
+
+
+def test_newer_release_is_offered_with_its_page():
+    seen = []
+    got = actualizaciones.check(_asks(200, _release("v1.10"), seen), current="1.9")
+    assert seen == [f"https://api.github.com/repos/{REPO}/releases/latest"]
+    assert got["estado"] == "nueva" and "Hunter 1.10" in got["texto"]  # 1.10 > 1.9 numerically, not as text
+    assert got["url"] == f"https://github.com/{REPO}/releases/tag/v1.10"
+
+
+def test_same_or_older_release_is_up_to_date():
+    assert actualizaciones.check(_asks(200, _release("v1.0")), current="1.0")["estado"] == "al-dia"
+    assert actualizaciones.check(_asks(200, _release("v0.9")), current="1.0")["estado"] == "al-dia"
+
+
+def test_no_releases_yet_is_not_an_error():
+    assert actualizaciones.check(_asks(404, b""), current="1.0")["estado"] == "sin-versiones"
+
+
+def test_offline_and_odd_answers_say_so():
+    def down(url, timeout):
+        raise OSError("sin red")
+    assert actualizaciones.check(down)["estado"] == "error"
+    assert actualizaciones.check(_asks(403, b""))["estado"] == "error"
+    assert actualizaciones.check(_asks(200, b"<html>"))["estado"] == "error"
+    assert actualizaciones.check(_asks(200, _release("nightly")))["estado"] == "error"
+
+
+def test_link_is_always_this_repositorys_release_page():
+    got = actualizaciones.check(_asks(200, _release("v2.0", "https://evil.example/hunter.zip")), current="1.0")
+    assert got["url"] == f"https://github.com/{REPO}/releases"
+
+
+def test_ajustes_asks_github_only_on_the_button(running, monkeypatch):
+    seen = []
+    monkeypatch.setattr(actualizaciones, "_open", _asks(200, _release("v9.0"), seen))
+    page = running.browser.get("/ajustes")[2]
+    assert "Buscar versión nueva" in page and seen == []
+    status, _, body = running.browser.post("/ajustes/buscar-version", {"csrf": running.browser.csrf("/ajustes")})
+    assert status == 200 and len(seen) == 1
+    assert re.search(r'id=version-resultado[^>]*>Hay una versión nueva: Hunter 9\.0', body)
+    assert f'href="https://github.com/{REPO}/releases/tag/v9.0"' in body

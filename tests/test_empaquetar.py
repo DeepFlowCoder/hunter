@@ -86,6 +86,8 @@ def test_builds_a_bundle_with_own_python_its_window_and_no_private_data(benv):
     cont = benv.app / "Contents"
     plist = (cont / "Info.plist").read_text()
     assert "<string>local.job-search-as-a-process.busqueda-portatil</string>" in plist
+    from tooling.version import VERSION
+    assert f"<key>CFBundleShortVersionString</key><string>{VERSION}</string>" in plist  # one source for the version
     window = cont / "MacOS" / "busqueda"
     assert "<key>CFBundleExecutable</key><string>busqueda</string>" in plist
     assert window.read_bytes()[:4] in MACH_O  # the compiled window owns the Dock icon, not a script

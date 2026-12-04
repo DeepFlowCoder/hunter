@@ -8,12 +8,13 @@ try:
     import providers
     import second_reader
     import grouping
+    import actualizaciones
     from version import VERSION
     from cards_html import models_box_html, second_box_html
     from targets_edit import read_targets
     from ui_base import CSS, _e, _hidden
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import phone, qrcode_min, providers, second_reader, grouping
+    from tooling import phone, qrcode_min, providers, second_reader, grouping, actualizaciones
     from tooling.version import VERSION
     from tooling.cards_html import models_box_html, second_box_html
     from tooling.targets_edit import read_targets
@@ -24,7 +25,7 @@ class Views:
     def __init__(self, app):
         self.app = app
 
-    def ajustes(self, h):
+    def ajustes(self, h, resultado=None):
         n_targets = len(read_targets(self.app.targets_path)) if os.path.isfile(self.app.targets_path) else 0
         sections = [
             ("/perfil", "Lo que busco", "Tipos de puesto, habilidades, ubicación y sueldo."),
@@ -58,7 +59,21 @@ class Views:
                    f"<form method=post action=/apagar>{_hidden(h.sess['csrf'])}<button>Sí, apagar Hunter</button></form></details>")
         h.page("/ajustes", "Ajustes", f"<h1>Ajustes</h1><p class=sub>{_e(h._schedule_status()[1])}</p>"
                                          f"<div class=box>{rows}</div>{same}{lab}{off}"
-                                         f"<p class=hint id=version>Hunter {_e(VERSION)}</p>")
+                                         f"<p class=hint id=version>Hunter {_e(VERSION)}</p>"
+                                         + self._buscar_version(h, resultado))
+
+    def _buscar_version(self, h, resultado):
+        found = ""
+        if resultado:
+            link = (f' <a href="{_e(resultado["url"])}" target=_blank rel=noopener>Ver la versión y descargarla</a>'
+                    if resultado.get("url") and resultado["estado"] != "error" else "")
+            found = f'<p id=version-resultado role=status>{_e(resultado["texto"])}{link}</p>'
+        return (f'<form method=post action=/ajustes/buscar-version>{_hidden(h.sess["csrf"])}'
+                '<button>Buscar versión nueva</button></form>'
+                '<p class=hint>Consulta GitHub solo cuando presionas el botón; no descarga ni instala nada.</p>' + found)
+
+    def buscar_version(self, h, form):
+        self.ajustes(h, actualizaciones.check())
 
     def claude_ajustes(self, h):
         h.page("/ajustes/claude", "Claude y gastos", '<h1>Claude y gastos</h1><p class=sub>Elige quién recibe tus datos y cuánto gastar.</p>'

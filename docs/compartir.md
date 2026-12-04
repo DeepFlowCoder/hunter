@@ -5,7 +5,23 @@ adentro: quien lo recibe no instala nada. Sin firma de Apple, así que la
 primera apertura pide un permiso en Ajustes del Sistema, una sola vez (abajo,
 paso a paso para macOS Sequoia).
 
-## Armar el paquete (tú, una vez por versión)
+## Versiones descargables (GitHub)
+
+Quien mantiene el repositorio publica una versión subiendo una etiqueta que coincide con
+`tooling/version.py` (por ejemplo `v1.1` para `VERSION = "1.1"`):
+
+```sh
+git tag v1.1 && git push origin v1.1
+```
+
+GitHub Actions (`.github/workflows/version.yml`) corre las pruebas, revisa la tabla de precios de IA
+(`tooling/notas_version.py`: se niega a publicar si los precios de `providers.py` se verificaron hace más de
+45 días o falta el de un modelo), arma `Hunter.app` en un runner Apple Silicon y en uno Intel, y publica
+`Hunter-<versión>-apple-silicon.zip`, `Hunter-<versión>-intel.zip`, `SHA256SUMS` y notas en español.
+Cada persona descarga el zip de su Mac. En **Ajustes → Buscar versión nueva** Hunter pregunta a GitHub si hay
+una más reciente, solo cuando se presiona el botón, y enlaza la página de esa versión; no descarga ni instala nada.
+
+## Armar el paquete a mano (tú, una vez por versión)
 
 Quien arma necesita `swiftc` (Herramientas de línea de comandos de Xcode:
 `xcode-select --install`), `curl`, `awk` y `shasum`. Quien solo abre el paquete
