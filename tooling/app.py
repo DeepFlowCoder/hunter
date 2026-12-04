@@ -679,6 +679,7 @@ def make_handler(app):
             "/perfil/modelo": settings_views.modelo, "/perfil/clave": settings_views.clave,
             "/ajustes/laboratorio/mostrar": settings_views.laboratorio_mostrar,
             "/ajustes/misma-empresa": settings_views.misma_empresa,
+            "/ajustes/buscar-version": settings_views.buscar_version,
             "/perfil/encaje": fit_review_views.switch, "/perfil/encaje/listas": fit_review_views.lists,
             "/perfil/encaje/revisar": fit_review_views.review, "/perfil/encaje/leer": fit_review_views.read,
             "/perfil/encaje/detener": fit_review_views.stop, "/comparar/leer": fit_views.read,

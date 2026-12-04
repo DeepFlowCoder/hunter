@@ -1,0 +1,80 @@
+# Al subir una etiqueta v<VERSION> (la de tooling/version.py): prueba, revisa la tabla de precios de IA,
+# arma Hunter.app para Apple Silicon y para Intel y publica los zip con su SHA256 y notas en español.
+name: version
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  verificar:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: La etiqueta es la versión del código
+        run: |
+          VERSION="$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' tooling/version.py)"
+          [ "$GITHUB_REF_NAME" = "v$VERSION" ] || { echo "la etiqueta $GITHUB_REF_NAME no es v$VERSION (tooling/version.py)" >&2; exit 1; }
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Pruebas
+        run: |
+          python3 -m pip install -r requirements.txt pytest
+          python3 -m pytest -q
+      - name: Notas y revisión de la tabla de precios
+        run: |
+          ANTERIOR="$(git describe --tags --abbrev=0 "$GITHUB_REF_NAME^" 2>/dev/null || true)"
+          python3 tooling/notas_version.py --version "$VERSION" --desde "$ANTERIOR" --salida notas.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notas
+          path: notas.md
+
+  construir:
+    needs: verificar
+    strategy:
+      matrix:
+        include:
+          - mac: apple-silicon
+            runner: macos-14
+          - mac: intel
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Armar Hunter.app y comprimir
+        run: |
+          VERSION="$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' tooling/version.py)"
+          sh tooling/empaquetar.sh
+          ditto -c -k --keepParent dist/Hunter.app "Hunter-$VERSION-${{ matrix.mac }}.zip"
+          shasum -a 256 "Hunter-$VERSION-${{ matrix.mac }}.zip" > "SHA256SUMS-${{ matrix.mac }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zip-${{ matrix.mac }}
+          path: |
+            Hunter-*.zip
+            SHA256SUMS-*
+
+  publicar:
+    needs: construir
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: salida
+          merge-multiple: true
+      - name: Publicar la versión
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd salida
+          cat SHA256SUMS-* > SHA256SUMS
+          rm SHA256SUMS-*
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "Hunter ${GITHUB_REF_NAME#v}" \
+            --notes-file notas.md Hunter-*.zip SHA256SUMS

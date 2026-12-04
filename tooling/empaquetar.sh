@@ -28,6 +28,8 @@ CARPETA_DATOS="Mi búsqueda"
 APP="$SALIDA/$NOMBRE.app"
 EJECUTABLE="busqueda"   # the compiled window: CFBundleExecutable, so the Dock icon is Hunter's own
 IDENTIFICADOR="local.job-search-as-a-process.busqueda-portatil"
+# The one place a version lives: the bundle, Ajustes and the release tag all follow it.
+VERSION="$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' tooling/version.py)"
 PBS_TAG="20261124"
 PBS_PY="3.12.16"
 PY="${PYTHON:-$(command -v python3 || true)}"
@@ -44,6 +46,7 @@ SUMAS_URL="${URL%/*}/SHA256SUMS"
 
 esNuestro() { [ -f "$1/Contents/Info.plist" ] && grep -qF "<string>$IDENTIFICADOR</string>" "$1/Contents/Info.plist"; }
 
+[ -n "$VERSION" ] || { echo "no encuentro VERSION en tooling/version.py." >&2; exit 1; }
 [ "$(uname -s)" = "Darwin" ] || { echo "el paquete .app solo se construye en macOS." >&2; exit 1; }
 [ -n "$PY" ] && [ -x "$PY" ] || { echo "no encuentro python3 en esta terminal." >&2; exit 1; }
 FALTA="" H=""
@@ -109,8 +112,8 @@ cat > "$CONT/Info.plist" <<PLIST
   <key>CFBundleIconFile</key><string>busqueda</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-  <key>CFBundleShortVersionString</key><string>1.0</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
+  <key>CFBundleVersion</key><string>$VERSION</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>

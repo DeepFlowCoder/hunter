@@ -9,7 +9,7 @@ import urllib.parse
 
 import pytest
 
-from tooling import bank, survey
+from tooling import actualizaciones, bank, survey
 from tests.test_app import _db, running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
 
@@ -95,6 +95,8 @@ GET_EXPECTED = {
 
 # POST answers with a valid CSRF token and an empty form: status and Location.
 POST_EXPECTED = {
+    '/ajustes/buscar-version': (200, None),
+    '/ajustes/buscar-version?k': (200, None),
     '/ajustes/laboratorio/mostrar': (303, '/ajustes'),
     '/ajustes/laboratorio/mostrar?k': (303, '/ajustes'),
     '/ajustes/misma-empresa': (303, '/ajustes'),
@@ -283,6 +285,7 @@ def isolated_from_repo_folders(tmp_path, monkeypatch):
     monkeypatch.chdir(work)
     monkeypatch.setattr(bank, "ROOT", tmp_path / "no-banco")
     monkeypatch.setattr(survey, "PATH", str(tmp_path / "no-encuesta.json"))
+    monkeypatch.setattr(actualizaciones, "_open", lambda url, timeout: (404, b""))  # the update check never reaches GitHub
 
 
 def test_route_table_and_answers_stay_as_observed(running):
