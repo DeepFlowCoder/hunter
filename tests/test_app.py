@@ -4,6 +4,7 @@ import os
 import re
 import sqlite3
 import threading
+import time
 import urllib.parse
 
 import pytest
@@ -259,7 +260,18 @@ def test_five_tap_debrief_stage_clock_lesson_and_thank_you(running):
     assert _db(running, "SELECT * FROM outreach") == []
 
 
-def test_booked_interview_leads_the_role_and_hides_the_score_headline(running):
+@pytest.fixture
+def mac_zone(monkeypatch):
+    # The agenda shows a start in this Mac's own zone. The booking is 10:00 in Mexico City, so the
+    # test pins a Mac there: a runner on UTC would show 16:00 and fail for the zone, not the app.
+    monkeypatch.setenv("TZ", "America/Mexico_City")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+def test_booked_interview_leads_the_role_and_hides_the_score_headline(running, mac_zone):
     b = running.browser
     key = _key(running, "Senior Program Manager, Operations")
     k = urllib.parse.quote(key, safe="")
