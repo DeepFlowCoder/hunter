@@ -1,0 +1,58 @@
+# Target companies for tooling/discover.py — EXAMPLE ONLY.
+#
+# Copy to data/targets.yaml (gitignored; your real list never enters git) and
+# replace these with your own targets. Override the path with
+# `discover.py run --targets PATH` or $DISCOVER_TARGETS.
+#
+# One entry per company:
+#   company   display name (required)
+#   ats       greenhouse | lever | ashby | own-site
+#   token     the board token in the company's public board URL (required unless own-site):
+#               boards.greenhouse.io/<token>  ·  jobs.lever.co/<token>  ·  jobs.ashbyhq.com/<token>
+#   own-site  Amazon, Google, Microsoft work without a token (case-insensitive company).
+#             For a different display name, use token: amazon | google | microsoft.
+#   bucket, geos, why   optional metadata; own-site geos also filters published locations.
+#             A geo is a city ("Bogotá", "Lisboa"), "Remote <country>" or a country, in
+#             English or Spanish. See docs/discovery.md.
+#
+#   cities    optional city filter for any board (same vocabulary as geos); on own-site it
+#             replaces geos. The app's Fuentes screen writes it.
+#
+#   location  your own country and cities, written by the app's Bienvenida:
+#               location: {country: CO, cities: ["Bogotá"]}
+#             Entries with no cities or geos search these cities plus remote work in
+#             your country. Without it, an own-site entry needs its own geos or cities.
+#   url       written by the app for a Workday/Eightfold/Teamtailor/BambooHR tenant added
+#             by link (own-site, token: <system>-<tenant>); only vendor hosts are accepted.
+#
+#   aliases   other names the company goes by in LinkedIn alerts ("Accenture México",
+#             "Amazon Web Services"), so an alert job maps to this target: its JD is then
+#             read from this board and a job the board already brought is not added twice.
+#
+# Optional filters, per entry (case-insensitive; an entry's own list replaces the default):
+#   title_include     keep only titles containing one of these words/phrases
+#   title_exclude     drop titles containing any of these
+#   location_include  keep only roles whose location contains one of these substrings
+#
+# A plain top-level list works. To share filters across targets, use the
+# mapping form instead:
+#
+#   defaults:
+#     title_include: ["operations", "program manager"]
+#   linkedin:            # filters for LinkedIn alert jobs (else `defaults` applies)
+#     title_exclude: ["engineer", "intern"]
+#   targets:
+#     - {company: ..., ats: ..., token: ...}
+
+- {company: "GitLab", bucket: global, ats: greenhouse, token: "gitlab", geos: ["Remote"], why: "public example board",
+   title_include: ["operations", "program manager", "strategy"]}
+- {company: "Spotify", bucket: global, ats: lever, token: "spotify", geos: ["New York"], why: "public example board",
+   title_include: ["operations", "program manager", "strategy"]}
+- {company: "Ramp", bucket: global, ats: ashby, token: "ramp", geos: ["New York"], why: "public example board",
+   title_include: ["operations", "program manager", "strategy"]}
+- {company: "Amazon", ats: own-site,
+   title_include: ["operations", "program manager"], aliases: ["Amazon Web Services (AWS)"]}
+- {company: "Google", ats: own-site,
+   title_include: ["operations", "program manager"]}
+- {company: "Microsoft", ats: own-site,
+   title_include: ["operations", "program manager"]}

@@ -1,0 +1,55 @@
+From: LinkedIn Job Alerts <jobalerts-noreply@linkedin.com>
+To: test.person@example.com
+Subject: =?utf-8?q?=E2=80=9Cprogram_manager=E2=80=9D=3A?= Principal - Consulting and more
+Date: Tue, 01 Dec 2026 07:02:11 +0000
+Message-ID: <fixture-header-0001@example.invalid>
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+ boundary="===============6354383678030140999=="
+
+--===============6354383678030140999==
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+Your job alert for program manager in Mexico City
+2 new jobs match your preferences.
+
+-----
+
+Your job alert for program manager in Mexico City
+Principal - Consulting
+Invented Partners S.A.
+Mexico City, Mexico
+View job: https://www.linkedin.com/comm/jobs/view/4200000001/?trackingId=3DFA=
+KEhdr0%3D%3D&midToken=3DAQFAKEhdr0&otpToken=3DMTAwFAKEhdr0
+
+-----
+
+Your job alert for program manager in Mexico City
+Senior Manager, Strategy & Operations
+Placeholder Group Ltd.
+Madrid, Spain (Hybrid)
+Actively recruiting
+View job: https://www.linkedin.com/comm/jobs/view/4200000002/?trackingId=3DFA=
+KEhdr1%3D%3D&midToken=3DAQFAKEhdr1&otpToken=3DMTAwFAKEhdr1
+
+-----
+
+Your job alert for program manager in Mexico City
+View job: https://www.linkedin.com/comm/jobs/view/4200000003/?trackingId=3DFA=
+KEhdr2%3D%3D&midToken=3DAQFAKEhdr2&otpToken=3DMTAwFAKEhdr2
+
+-----
+
+This email was intended for Test Person (Fictional Title)
+Unsubscribe: https://www.linkedin.com/comm/psettings/email-unsubscribe?otpTok=
+en=3DFAKEunsub
+
+--===============6354383678030140999==
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+MIME-Version: 1.0
+
+<html><body><p>HTML part: not read by the parser.</p></body></html>
+
+--===============6354383678030140999==--

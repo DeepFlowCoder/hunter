@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  launchd agent template: runs tooling/daily.sh every morning.
+  Install steps: docs/discovery.md ("Schedule it"). Replace REPO_PATH and the
+  python3 path first; this file is a template and is not installed by anything.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.example.jobsearch.daily</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>REPO_PATH/tooling/daily.sh</string>
+  </array>
+
+  <key>WorkingDirectory</key>
+  <string>REPO_PATH</string>
+
+  <key>EnvironmentVariables</key>
+  <dict>
+    <!-- launchd starts with a minimal PATH; point at the python3 that has PyYAML -->
+    <key>PYTHON</key>
+    <string>/usr/bin/python3</string>
+  </dict>
+
+  <!-- 07:30 local time, daily. A run missed while asleep fires on wake. -->
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>7</integer>
+    <key>Minute</key>
+    <integer>30</integer>
+  </dict>
+
+  <key>StandardOutPath</key>
+  <string>REPO_PATH/data/reports/daily.log</string>
+  <key>StandardErrorPath</key>
+  <string>REPO_PATH/data/reports/daily.log</string>
+</dict>
+</plist>

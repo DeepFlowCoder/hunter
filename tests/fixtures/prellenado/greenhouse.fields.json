@@ -1,0 +1,187 @@
+[
+ {
+  "id": "f0",
+  "kind": "text",
+  "type": "text",
+  "name": "first_name",
+  "label": "First Name*",
+  "options": []
+ },
+ {
+  "id": "f1",
+  "kind": "text",
+  "type": "text",
+  "name": "last_name",
+  "label": "Last Name*",
+  "options": []
+ },
+ {
+  "id": "f2",
+  "kind": "text",
+  "type": "text",
+  "name": "preferred_name",
+  "label": "Preferred First Name",
+  "options": []
+ },
+ {
+  "id": "f3",
+  "kind": "text",
+  "type": "email",
+  "name": "email",
+  "label": "Email*",
+  "options": []
+ },
+ {
+  "id": "f4",
+  "kind": "text",
+  "type": "tel",
+  "name": "phone",
+  "label": "Phone",
+  "options": []
+ },
+ {
+  "id": "f5",
+  "kind": "combobox",
+  "type": "text",
+  "name": "candidate-location",
+  "label": "Location (City)",
+  "options": []
+ },
+ {
+  "id": "f6",
+  "kind": "file",
+  "type": "file",
+  "name": "resume",
+  "label": "Resume/CV*",
+  "options": []
+ },
+ {
+  "id": "f7",
+  "kind": "file",
+  "type": "file",
+  "name": "cover_letter",
+  "label": "Cover Letter",
+  "options": []
+ },
+ {
+  "id": "f8",
+  "kind": "text",
+  "type": "text",
+  "name": "question_1",
+  "label": "LinkedIn Profile",
+  "options": []
+ },
+ {
+  "id": "f9",
+  "kind": "text",
+  "type": "text",
+  "name": "question_2",
+  "label": "Website",
+  "options": []
+ },
+ {
+  "id": "f10",
+  "kind": "select",
+  "type": "select-one",
+  "name": "question_3",
+  "label": "Will you now or in the future require visa sponsorship to work in the United States?*",
+  "options": [
+   "Yes",
+   "No"
+  ]
+ },
+ {
+  "id": "f11",
+  "kind": "text",
+  "type": "text",
+  "name": "question_4",
+  "label": "What are your salary expectations?",
+  "options": []
+ },
+ {
+  "id": "f12",
+  "kind": "select",
+  "type": "select-one",
+  "name": "question_5",
+  "label": "Did you use AI tools to help write this application?",
+  "options": [
+   "Yes",
+   "No"
+  ]
+ },
+ {
+  "id": "f13",
+  "kind": "text",
+  "type": "text",
+  "name": "question_6",
+  "label": "How did you hear about this job?",
+  "options": []
+ },
+ {
+  "id": "f14",
+  "kind": "text",
+  "type": "text",
+  "name": "question_7",
+  "label": "What is your notice period?",
+  "options": []
+ },
+ {
+  "id": "f15",
+  "kind": "textarea",
+  "type": "textarea",
+  "name": "question_8",
+  "label": "Work authorization status",
+  "options": []
+ },
+ {
+  "id": "f16",
+  "kind": "select",
+  "type": "select-one",
+  "name": "gender",
+  "label": "Gender",
+  "options": [
+   "Female",
+   "Male",
+   "Decline To Self Identify"
+  ]
+ },
+ {
+  "id": "f17",
+  "kind": "select",
+  "type": "select-one",
+  "name": "hispanic_ethnicity",
+  "label": "Are you Hispanic/Latino?",
+  "options": [
+   "Yes",
+   "No"
+  ]
+ },
+ {
+  "id": "f18",
+  "kind": "select",
+  "type": "select-one",
+  "name": "veteran_status",
+  "label": "Veteran Status",
+  "options": [
+   "I am not a protected veteran"
+  ]
+ },
+ {
+  "id": "f19",
+  "kind": "select",
+  "type": "select-one",
+  "name": "disability_status",
+  "label": "Disability Status",
+  "options": [
+   "No, I do not have a disability"
+  ]
+ },
+ {
+  "id": "f20",
+  "kind": "checkbox",
+  "type": "checkbox",
+  "name": "sms_consent",
+  "label": "I agree to receive SMS updates about my application",
+  "options": []
+ }
+]

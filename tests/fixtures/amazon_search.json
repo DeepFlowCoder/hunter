@@ -1,0 +1,34 @@
+{
+  "error": null,
+  "hits": 279,
+  "jobs": [
+    {
+      "id_icims": "10614425",
+      "title": "Automation Engineer",
+      "city": "Getafe",
+      "country_code": "ESP",
+      "location": "ES, M, Getafe",
+      "normalized_location": "Getafe, Community of Madrid, ESP",
+      "locations": [
+        "{\"normalizedLocation\": \"Getafe, Community of Madrid, ESP\", \"location\": \"ES, M, Getafe\", \"normalizedCountryCode\": \"ESP\", \"city\": \"Getafe\", \"type\": \"ONSITE\"}"
+      ],
+      "job_path": "/en/jobs/10614425/automation-engineer",
+      "posted_date": "November 25, 2026",
+      "description": "Operations is at the heart of everything Amazon does, and automation is one of the ways we optimise our processes."
+    },
+    {
+      "id_icims": "10614131",
+      "title": "Applied Scientist, EU INTech Consumer Selection Discovery, Tamale",
+      "city": "Madrid",
+      "country_code": "ESP",
+      "location": "ES, M, Madrid",
+      "normalized_location": "Madrid, Community of Madrid, ESP",
+      "locations": [
+        "{\"normalizedLocation\": \"Madrid, Community of Madrid, ESP\", \"location\": \"ES, M, Madrid\", \"normalizedCountryCode\": \"ESP\", \"city\": \"Madrid\", \"type\": \"ONSITE\"}"
+      ],
+      "job_path": "/en/jobs/10614131/applied-scientist-eu-intech-consumer-selection-discovery-tamale",
+      "posted_date": "November 25, 2026",
+      "description": "At Amazon, we are committed to being the Earth's most customer-centric company."
+    }
+  ]
+}

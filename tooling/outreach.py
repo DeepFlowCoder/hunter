@@ -1,0 +1,141 @@
+"""Manual outreach receipts, never delivery. Call writers under the app lock.
+
+No contact names, message bodies or scoring notes are persisted. A contact is
+not a referral: only the user's explicit confirmation makes one count.
+"""
+import sqlite3
+import os
+import datetime as dt
+
+try:
+    import pipeline_db as db
+    import workflow
+    import interviews
+except ImportError:
+    from tooling import pipeline_db as db, workflow, interviews
+
+KINDS = {"referral", "referral_followup", "followup", "thanks"}
+
+
+def records():
+    if not os.path.isfile(db.DB):
+        return []
+    with sqlite3.connect(f"file:{db.DB}?mode=ro", uri=True) as con:
+        con.row_factory = sqlite3.Row
+        try:
+            return [dict(r) for r in con.execute("SELECT * FROM outreach ORDER BY sent_on")]
+        except sqlite3.OperationalError:  # DB before its first migration
+            return []
+
+
+def scope(row, kind, hist):
+    if kind not in KINDS:
+        raise ValueError("Tipo de mensaje inválido.")
+    if kind.startswith("referral"):
+        return "", ""
+    return row.get("status") or "", workflow.clock(row, hist)["since"]
+
+
+def receipt(row, kind, hist, saved=None):
+    stage, since = scope(row, kind, hist)
+    return next((r for r in (records() if saved is None else saved)
+                 if (r["key"], r["kind"], r["stage"], r["since"]) ==
+                 (row["key"], kind, stage, since)), None)
+
+
+def due(row, kind, hist, today=None, saved=None):
+    saved = records() if saved is None else saved
+    sent = receipt(row, kind, hist, saved)
+    if sent:
+        return workflow.deadline(workflow.date(sent["sent_on"]), 5).isoformat()
+    if kind == "referral_followup":
+        ask = receipt(row, "referral", hist, saved)
+        return (workflow.deadline(workflow.date(ask["sent_on"]), 5).isoformat()
+                if ask and ask["state"] == "sent" else "")
+    return workflow.clock(row, hist, today)["due"] if kind == "followup" else ""
+
+
+def allowed(row, kind, hist, today=None):
+    scope(row, kind, hist)
+    c = workflow.clock(row, hist, today)
+    if c["state"] == "closed" or row.get("status") == "Hold":
+        return False
+    if kind == "referral":
+        return True  # a request can also be made to someone outside the CSV
+    if kind == "thanks":
+        return bool(interviews.records(row["key"]))
+    if kind == "referral_followup":
+        d = due(row, kind, hist, today)
+        ask = receipt(row, "referral", hist)
+        return bool(ask and ask["state"] == "sent" and d and
+                    workflow.date(d) <= (workflow.date(today) or dt.date.today()))
+    return row.get("status") in {"Applied", "Submitted", "Phone Screen", "Technical", "Onsite"}
+
+
+def referral_state(records, key):
+    """Latest state of this vacancy's referral ask: "", sent, confirmed or declined."""
+    state = ""
+    for r in records:
+        if r["key"] == key and r.get("kind") == "referral":
+            state = r["state"]
+    return state
+
+
+def confirm(key, kind, stage, since, action="sent", today=None, fp=""):
+    """Only a POST after the human sends (or hears back) creates a receipt.
+
+    `fp` is the one-way fingerprint of the person asked (referrals.fingerprint);
+    a name is never stored.
+    """
+    hist = workflow.history()
+    today = (workflow.date(today) or dt.date.today()).isoformat()
+    con = db.connect()
+    con.row_factory = sqlite3.Row
+    try:
+        raw = con.execute("SELECT * FROM opportunities WHERE key=?", (key,)).fetchone()
+        if raw is None:
+            raise ValueError("No encuentro esa vacante.")
+        row = dict(raw)
+        if scope(row, kind, hist) != (stage, since) or not allowed(row, kind, hist, today):
+            raise ValueError("La etapa ya cambió; recarga el mensaje.")
+        old = con.execute("SELECT * FROM outreach WHERE key=? AND kind=? AND stage=? AND since=?",
+                          (key, kind, stage, since)).fetchone()
+        if action == "sent":
+            if old:
+                return False
+            con.execute("INSERT INTO outreach(key,kind,stage,since,state,sent_on,confirmed_on,contact_fp)"
+                        " VALUES(?,?,?,?,?,?,?,?)",
+                        (key, kind, stage, since, "sent", today, None, fp or None))
+        elif action in {"confirmed", "declined"} and kind == "referral" and old:
+            if old["state"] == action:
+                return False
+            if old["state"] != "sent":
+                raise ValueError("La respuesta ya estaba guardada.")
+            con.execute("UPDATE outreach SET state=?,confirmed_on=? WHERE key=? AND kind='referral'",
+                        (action, today if action == "confirmed" else None, key))
+        else:
+            raise ValueError("Primero confirma que enviaste la petición.")
+        db.commit_back(con)
+        con = None
+        return True
+    finally:
+        if con is not None:
+            con.close()
+
+
+def greeting(row, kind):
+    """Added locally: contact names never go into a Claude draft request."""
+    contacts = row.get("contacts") or []
+    return f"Hola {contacts[0]['name']}," if contacts and kind.startswith("referral") else "Hola,"
+
+
+def draft(row, kind):
+    if kind not in KINDS:
+        raise ValueError("Tipo de mensaje inválido.")
+    role = f"{row.get('title') or 'este puesto'} en {row.get('company') or 'la empresa'}"
+    hello = greeting(row, kind)
+    text = {"referral": f"vi la vacante de {role}. ¿Me podrías referir o poner en contacto con quien lleva la contratación? Gracias.",
+            "referral_followup": f"quería retomar mi mensaje sobre {role}. ¿Tuviste oportunidad de verlo? Gracias por tu ayuda.",
+            "followup": f"quería dar seguimiento a mi proceso para {role}. Sigo interesado y me gustaría saber si hay novedades sobre el siguiente paso. Gracias.",
+            "thanks": f"gracias por la conversación sobre {role}. Me dio mucho gusto conocer más del equipo. Quedo pendiente del siguiente paso."}[kind]
+    return f"{hello} {text}"

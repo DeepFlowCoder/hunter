@@ -1,0 +1,43 @@
+[
+  {
+    "additional": "<div>Benefits include health coverage.</div>",
+    "additionalPlain": "Benefits include health coverage.",
+    "applyUrl": "https://jobs.lever.co/samplecorp/0b6f2c1e-1111-4a2b-9c3d-000000000001/apply",
+    "categories": {"commitment": "Full-time", "department": "Operations", "location": "Mexico City", "team": "Strategy & Ops", "allLocations": ["Mexico City", "Remote, Mexico"]},
+    "country": "MX",
+    "createdAt": 1795600000000,
+    "description": "<div><p>SampleCorp is a fintech.</p></div>",
+    "descriptionBody": "<div><p>SampleCorp is a fintech.</p></div>",
+    "descriptionBodyPlain": "SampleCorp is a fintech.",
+    "descriptionPlain": "SampleCorp is a fintech.",
+    "hostedUrl": "https://jobs.lever.co/samplecorp/0b6f2c1e-1111-4a2b-9c3d-000000000001",
+    "id": "0b6f2c1e-1111-4a2b-9c3d-000000000001",
+    "lists": [
+      {"text": "What you'll do", "content": "<li>Own the operations roadmap</li><li>Partner with finance</li>"},
+      {"text": "Who you are", "content": "<li>5+ years in operations</li>"}
+    ],
+    "opening": "", "openingPlain": "",
+    "salaryRange": {"min": 90000, "max": 110000, "currency": "USD", "interval": "per-year-salary"},
+    "text": "Operations Manager",
+    "workplaceType": "remote"
+  },
+  {
+    "additional": "",
+    "additionalPlain": "",
+    "applyUrl": "https://jobs.lever.co/samplecorp/0b6f2c1e-1111-4a2b-9c3d-000000000002/apply",
+    "categories": {"commitment": "Contract", "department": "Support", "location": "Austin, TX", "team": "Support", "allLocations": ["Austin, TX"]},
+    "country": "US",
+    "createdAt": 1795000000000,
+    "description": "<div>Help customers by phone.</div>",
+    "descriptionBody": "<div>Help customers by phone.</div>",
+    "descriptionBodyPlain": "Help customers by phone.",
+    "descriptionPlain": "Help customers by phone.",
+    "hostedUrl": "https://jobs.lever.co/samplecorp/0b6f2c1e-1111-4a2b-9c3d-000000000002",
+    "id": "0b6f2c1e-1111-4a2b-9c3d-000000000002",
+    "lists": [],
+    "opening": "", "openingPlain": "",
+    "salaryRange": {"min": 22, "max": 28, "currency": "USD", "interval": "per-hour-wage"},
+    "text": "Customer Service Representative",
+    "workplaceType": "onsite"
+  }
+]

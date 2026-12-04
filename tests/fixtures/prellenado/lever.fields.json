@@ -1,0 +1,150 @@
+[
+ {
+  "id": "f0",
+  "kind": "file",
+  "type": "file",
+  "name": "resume",
+  "label": "Resume/CV✱ ATTACH RESUME/CV",
+  "options": []
+ },
+ {
+  "id": "f1",
+  "kind": "text",
+  "type": "text",
+  "name": "name",
+  "label": "Full name✱",
+  "options": []
+ },
+ {
+  "id": "f2",
+  "kind": "text",
+  "type": "email",
+  "name": "email",
+  "label": "Email✱",
+  "options": []
+ },
+ {
+  "id": "f3",
+  "kind": "text",
+  "type": "text",
+  "name": "phone",
+  "label": "Phone",
+  "options": []
+ },
+ {
+  "id": "f4",
+  "kind": "text",
+  "type": "text",
+  "name": "location",
+  "label": "Current location",
+  "options": []
+ },
+ {
+  "id": "f5",
+  "kind": "text",
+  "type": "text",
+  "name": "org",
+  "label": "Current company",
+  "options": []
+ },
+ {
+  "id": "f6",
+  "kind": "text",
+  "type": "text",
+  "name": "urls[LinkedIn]",
+  "label": "LinkedIn URL",
+  "options": []
+ },
+ {
+  "id": "f7",
+  "kind": "text",
+  "type": "text",
+  "name": "urls[GitHub]",
+  "label": "GitHub URL",
+  "options": []
+ },
+ {
+  "id": "f8",
+  "kind": "text",
+  "type": "text",
+  "name": "urls[Portfolio]",
+  "label": "Portfolio URL",
+  "options": []
+ },
+ {
+  "id": "f9",
+  "kind": "text",
+  "type": "text",
+  "name": "urls[Other]",
+  "label": "Other website",
+  "options": []
+ },
+ {
+  "id": "f10",
+  "kind": "checkbox",
+  "type": "checkbox",
+  "name": "pronouns",
+  "label": "Pronouns",
+  "options": [
+   "He/him",
+   "She/her"
+  ]
+ },
+ {
+  "id": "f11",
+  "kind": "radio",
+  "type": "radio",
+  "name": "cards[5a1e][field0]",
+  "label": "Are you legally authorized to work in Mexico?✱",
+  "options": [
+   "Yes",
+   "No"
+  ]
+ },
+ {
+  "id": "f12",
+  "kind": "textarea",
+  "type": "textarea",
+  "name": "cards[5a1e][field1]",
+  "label": "Why do you want to join SampleCorp?",
+  "options": []
+ },
+ {
+  "id": "f13",
+  "kind": "textarea",
+  "type": "textarea",
+  "name": "comments",
+  "label": "Additional information",
+  "options": []
+ },
+ {
+  "id": "f14",
+  "kind": "select",
+  "type": "select-one",
+  "name": "surveysResponses[0a1b][responses][field0]",
+  "label": "What is your gender identity?",
+  "options": [
+   "Woman",
+   "Man",
+   "Prefer not to say"
+  ]
+ },
+ {
+  "id": "f15",
+  "kind": "select",
+  "type": "select-one",
+  "name": "eeo[race]",
+  "label": "Race",
+  "options": [
+   "Decline to self-identify"
+  ]
+ },
+ {
+  "id": "f16",
+  "kind": "checkbox",
+  "type": "checkbox",
+  "name": "consent[marketing]",
+  "label": "Yes, SampleCorp can contact me about future job opportunities.",
+  "options": []
+ }
+]

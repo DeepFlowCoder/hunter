@@ -1,0 +1,260 @@
+"""Claude draft views; invoked only by authenticated app dispatch. Never sends."""
+import secrets
+import urllib.parse
+
+try:
+    import ui_text
+except ImportError:
+    from tooling import ui_text
+
+try:
+    import applications
+    import bank_ui as ui
+    import documents
+    import drafting
+    import providers
+    import second_reader
+except ImportError:
+    from tooling import applications, bank_ui as ui, documents, drafting, providers, second_reader
+
+e, hidden = ui.e, ui.hidden
+SENT_STAGES = {"To Apply", "Ready to Apply", "Staged"}
+
+
+def _provider(use):
+    """The provider registry entry of one use's current choice, for review screens."""
+    return providers.PROVIDERS[second_reader.selection(use)["provider"]]
+
+
+def checks_html(checked):
+    out = []
+    for c in checked:
+        if c["status"] == "ok":
+            out.append(f'<p>✓ {e(c["text"])}<br><span class=hint>{e(c["source"])}: «{e(c["quote"])}»</span></p>')
+        elif c["status"] == "flag":
+            out.append(f'<p class=warn>⚠ {e(c["text"])}<br><span class=hint>{e(c["reason"])}</span></p>')
+    return ''.join(out)
+
+
+def summary(checked):
+    traced, total = drafting.counts(checked)
+    if traced == total:
+        return f'<p>✓ {traced} de {total} afirmaciones salen de tu CV maestro o tu banco.</p>'
+    return (f'<p class=warn>⚠ {total - traced} de {total} afirmaciones sin respaldo en tu CV maestro o tu banco. '
+            'No se pueden guardar ni copiar así: corrígelas o quítalas.</p>')
+
+
+class Views:
+    def __init__(self, find_row, today, score, history, jobs):
+        self.find_row, self.today, self.score, self.history = find_row, today, score, history
+        self.jobs = jobs
+
+    def row(self, source):
+        row = self.find_row(source.get('k', ''))
+        if row is None:
+            raise LookupError
+        return row
+
+    def url(self, row):
+        return '/borrador?k=' + urllib.parse.quote(row['key'], safe='')
+
+    def pdf(self, h, row, relative, what):
+        """The approved document's PDF actions; nothing when its folder is unreadable."""
+        try:
+            entry = next((x for x in documents.role_pdfs(documents.role_root(row)) if x['source'] == relative), None)
+        except (OSError, ValueError):
+            entry = None
+        return f'<div class=row>{ui.pdf_actions(row, entry, h.sess["csrf"], what, "borrador")}</div>' if entry else ''
+
+    def message_url(self, row, kind, draft_id=''):
+        return '/mensaje?' + urllib.parse.urlencode({'k': row['key'], 'tipo': kind, **({'borrador': draft_id} if draft_id else {})})
+
+    def show(self, h):
+        try:
+            row = self.row(h.q)
+            result = self.score(row)
+            saved = drafting.drafts(row, 'application')
+            state = drafting.review(row, result, saved[-1]) if saved else None
+        except LookupError:
+            return h._plain(404, 'No encuentro esa vacante.')
+        except (ValueError, OSError) as exc:
+            h._flash('err', str(exc))
+            return h._redirect('/vacante?k=' + urllib.parse.quote(h.q.get('k', ''), safe=''))
+        variant = applications.variant(row, result)
+        out = [f'<h1>Postulación · {e(row.get("title"))}</h1><p class=sub>{e(row.get("company"))} · '
+               f'{e(ui_text.lane(result.get("lane")))}</p>',
+               f'<p><a href="/vacante?k={urllib.parse.quote(row["key"], safe="")}">Vacante</a> · '
+               f'<a href="/documentos?k={urllib.parse.quote(row["key"], safe="")}">Documentos</a></p>']
+        if state is None:
+            out.append('<div class=box><h3>Redactar con Claude</h3><p>Claude propone cambios a tu variante con la línea de la vacante que los motiva, '
+                       'una nota de presentación y preguntas probables. Usa tu clave Anthropic del Llavero.</p>'
+                       '<p class=hint>La app comprueba cada afirmación contra tu CV maestro y tu banco, y marca lo que no encuentra. '
+                       'Nada se envía: tú copias, abres la página oficial y la envías.</p></div>')
+        else:
+            out.append(self.application(h, row, saved[-1], state))
+        out.append(f'<form class=box method=post action=/borrador/revisar>{hidden(h, k=row["key"], tipo="application")}'
+                   f'<h3>{"Otra versión" if state else "Empezar"}</h3><p>Primero verás exactamente lo que saldrá a Anthropic.</p>'
+                   '<button>Revisar lo que se enviará</button></form>')
+        h.page('/en-curso', 'Postulación', ''.join(out))
+
+    def application(self, h, row, saved, state):
+        base = dict(k=row['key'], id=saved['id'])
+        out = [f'<p class=hint>Borrador del {e(ui_text.date(saved["created"]))}</p>',
+               f'<form class=box method=post action=/borrador/cv>{hidden(h, **base)}<h3>Qué cambió · {len(state["changes"])}</h3>']
+        all_checks = [c for change in state['changes'] for c in change['checks']]
+        out.append(summary(all_checks))
+        for i, c in enumerate(state['changes']):
+            locked = not c['ok'] or saved['approved'].get('cv')
+            out.append('<div class=box>'
+                       f'<label><input style="width:auto" type=checkbox name="cambio_{i}" value=si {"disabled" if locked else "checked"}> '
+                       f'{"Incluir" if c["ok"] else "No se puede incluir"}</label>'
+                       f'<p><s>{e(c["before"])}</s><br>→ <b>{e(c["after"] or "(quitar la línea)")}</b>{" · sube al inicio" if c["move_up"] else ""}</p>'
+                       f'<p class=ev>← «{e(c["jd_quote"])}»</p><p class=hint>{e(c["why"])}</p>'
+                       + ''.join(f'<p class=warn>⚠ {e(p)}</p>' for p in dict.fromkeys(c['problems']))
+                       + checks_html([x for x in c['checks'] if x['status'] == 'ok']) + '</div>')
+        if saved['approved'].get('cv'):
+            out.append('<p>✓ CV ajustado guardado en la carpeta de la vacante. Tu variante y tus archivos anteriores siguen intactos.</p></form>'
+                       + self.pdf(h, row, saved['approved']['cv'], 'del CV'))
+        elif any(c['ok'] for c in state['changes']):
+            out.append('<button class=p>Guardar CV ajustado</button><p class=hint>Crea una versión nueva junto a tu CV editable y guarda un registro de los cambios en tu carpeta de CV.</p></form>')
+        else:
+            out.append('<p>Ningún cambio está rastreado; pide otra versión.</p></form>')
+        out.append('<section class=box><h3>Nota de presentación</h3>' + summary(state['note']) + checks_html(state['note']))
+        if saved['approved'].get('note'):
+            href = applications.official_url(row)
+            out.append(f'<p>✓ Guardada como <code>{e(saved["approved"]["note"])}</code>.</p>'
+                       + self.pdf(h, row, saved['approved']['note'], 'de la nota') +
+                       f'<label for=borrador>Nota</label><textarea id=borrador readonly>{e(state["note_text"])}</textarea>')
+            if href:
+                out.append(f'<p><button type=button data-copy-open="{e(href)}">Copiar la nota y abrir la página oficial ↗</button></p>'
+                           '<p id=copy-status class=hint role=status>Tú envías la postulación; la app nunca envía por ti.</p>')
+            else:
+                out.append('<p class=hint id=copy-status>Falta una página oficial resuelta: copia la nota y ábrela tú. No se adivina la URL.</p>')
+            if row.get('status') in SENT_STAGES:
+                out.append(f'<form method=post action=/etapa class=row>{hidden(h, k=row["key"], actual=row["status"])}'
+                           '<b>Al volver: ¿la enviaste?</b><button class=p name=etapa value=Applied>Sí, hoy</button>'
+                           f'<a class=btn href="{e(self.url(row))}">Todavía no</a></form>')
+        else:
+            out.append(f'<form method=post action=/borrador/editar>{hidden(h, **base, parte="note")}'
+                       f'<label for=nota>Edita y verifica de nuevo</label><textarea id=nota class=tall name=texto>{e(state["note_text"])}</textarea>'
+                       '<button>Verificar de nuevo</button></form>')
+            if not any(c['status'] == 'flag' for c in state['note']):
+                out.append(f'<form method=post action=/borrador/nota>{hidden(h, **base)}<button class=p>Guardar nota</button></form>')
+        out.append('</section><section class=box><h3>Preguntas probables</h3>')
+        for q in state['questions']:
+            out.append(f'<p>{"✓" if q["ok"] else "⚠"} {e(q["question"])}<br><span class=ev>«{e(q["jd_quote"])}»</span>'
+                       + (f'<br><span class=hint>Historia: {e(q["story_title"])}</span>' if q['story_title'] else '') + '</p>'
+                       + ''.join(f'<p class=warn>{e(p)}</p>' for p in q['problems']))
+        out.append(f'<p><a href="/preparar?k={urllib.parse.quote(row["key"], safe="")}">Las rastreadas aparecen en tu preparación de entrevista</a></p></section>')
+        return ''.join(out)
+
+    def review(self, h, form):
+        try:
+            row = self.row(form)
+            kind = form.get('tipo', '')
+            snapshot = drafting.preview(row, self.score(row), kind)
+        except LookupError:
+            return h._plain(404, 'No encuentro esa vacante.')
+        except (ValueError, OSError) as exc:
+            h._flash('err', str(exc))
+            return h._redirect('/vacante?k=' + urllib.parse.quote(form.get('k', ''), safe=''))
+        token = secrets.token_urlsafe(18)
+        # One outstanding review per session; the browser submits only the token.
+        h.sess['draft_preview'] = (token, snapshot)
+        sizes = snapshot['sizes']
+        label = 'postulación' if kind == 'application' else drafting.NUDGES[kind].lower()
+        provider = _provider("borradores")
+        body = (f'<h1>Revisar antes de redactar</h1><p class=sub>{e(row.get("company"))} · {e(row.get("title"))} · {e(label)}</p>'
+                f'<div class=box><p>Solo este texto saldrá a {e(provider["company"])} con tu clave del Llavero: la vacante, tu variante '
+                f'para este puesto, tu CV maestro ({sizes["maestro"]} caracteres) y {snapshot["stories"]} historias de tu banco. '
+                'No se envían nombres de contactos, rutas, notas ni grabaciones.</p>'
+                '<p class=hint>Revisa que no haya datos de terceros que no quieras compartir. La clave se lee solo al confirmar. '
+                'El proveedor se elige en Claude y gastos.</p>'
+                f'<details><summary>Ver el texto completo</summary><pre>{e(snapshot["text"])}</pre></details></div>'
+                f'<form class=box method=post action=/borrador/redactar>{hidden(h, k=row["key"], tipo=kind, revision=token)}'
+                '<label><input style="width:auto" type=checkbox name=confirmo value=si required> Revisé lo que se enviará.</label>'
+                f'<button class=p>Enviar a {e(provider["label"])} y redactar</button><p class=hint>El resultado es un borrador. Nada se envía a nadie.</p></form>')
+        h.page('/en-curso', 'Revisar antes de redactar', body)
+
+    def create(self, h, form):
+        kind = form.get('tipo', '')
+        try:
+            row = self.row(form)
+            preview = h.sess.get('draft_preview')
+            if not preview or preview[0] != form.get('revision'):
+                raise ValueError('La revisión venció; vuelve a revisar lo que se enviará.')
+            result, today, hist = self.score(row), self.today(), self.history()
+            snapshot = preview[1]
+            drafting.validate_preview(row, result, kind, snapshot, form.get('confirmo') == 'si')
+            def work():
+                saved = drafting.draft(row, result, kind, snapshot, True, today,
+                                       hist=hist, lock=self.jobs.lock)
+                return self.url(row) if kind == 'application' else self.message_url(row, kind, saved['id'])
+            self.jobs.start(h, work, label='Redactando con Claude...',
+                            back=self.url(row) if kind == 'application' else self.message_url(row, kind))
+            h.sess.pop('draft_preview', None)
+        except LookupError:
+            return h._plain(404, 'No encuentro esa vacante.')
+        except (ValueError, OSError) as exc:
+            h._flash('err', str(exc))
+            row = self.find_row(form.get('k', ''))
+            if row is None:
+                return h._redirect('/')
+            return h._redirect(self.url(row) if kind == 'application' else self.message_url(row, kind))
+        h._redirect('/claude')
+
+    def edit(self, h, form):
+        try:
+            row = self.row(form)
+            saved = drafting.load(row, form.get('id', ''))
+            drafting.edit(row, self.score(row), saved['id'], form.get('parte', ''), form.get('texto', ''))
+            h._flash('ok', 'Verificado de nuevo con tu CV maestro y tu banco.')
+        except LookupError:
+            return h._plain(404, 'No encuentro esa vacante.')
+        except (ValueError, OSError) as exc:
+            h._flash('err', str(exc))
+            row = self.find_row(form.get('k', ''))
+            return h._redirect(self.url(row) if row else '/')
+        h._redirect(self.url(row) if saved['kind'] == 'application' else self.message_url(row, saved['kind'], saved['id']))
+
+    def save_cv(self, h, form):
+        self._approve(h, form, lambda row, result: drafting.approve_cv(
+            row, result, form.get('id', ''), {k[7:] for k, v in form.items() if k.startswith('cambio_') and v == 'si'}, self.today()))
+
+    def save_note(self, h, form):
+        self._approve(h, form, lambda row, result: drafting.approve_note(row, result, form.get('id', ''), self.today()))
+
+    def _approve(self, h, form, action):
+        try:
+            row = self.row(form)
+            relative = action(row, self.score(row))
+            h._flash('ok', f'Guardado en {relative}. Revísalo antes de enviarlo.')
+        except LookupError:
+            return h._plain(404, 'No encuentro esa vacante.')
+        except (ValueError, OSError) as exc:
+            h._flash('err', str(exc))
+        h._redirect('/borrador?k=' + urllib.parse.quote(form.get('k', ''), safe=''))
+
+    def nudge(self, h, row, kind, draft_id):
+        """(clean text or None, html) for the message screen. Flagged text is never offered for copying."""
+        if kind not in drafting.NUDGES:
+            return None, ''
+        form = (f'<form class=box method=post action=/borrador/revisar>{hidden(h, k=row["key"], tipo=kind)}'
+                '<h3>Redactar con Claude</h3><p class=hint>Usa tu clave del Llavero y hechos de tu CV maestro y tu banco. '
+                'Primero revisas lo que se enviará; nada se envía a nadie.</p><button>Revisar lo que se enviará</button></form>')
+        if not draft_id:
+            return None, form
+        try:
+            saved = drafting.load(row, draft_id)
+            if saved['kind'] != kind:
+                raise ValueError('Ese borrador es de otro tipo de mensaje.')
+            state = drafting.review(row, self.score(row), saved)
+        except (ValueError, OSError) as exc:
+            return None, f'<p class=warn>{e(exc)}</p>' + form
+        out = ['<section class=box><h3>Borrador de Claude</h3>', summary(state['message']) if drafting.counts(state['message'])[1] else
+               '<p>✓ Sin afirmaciones sobre tu experiencia que rastrear.</p>', checks_html(state['message'])]
+        clean = not any(c['status'] == 'flag' for c in state['message'])
+        out.append(f'<form method=post action=/borrador/editar>{hidden(h, k=row["key"], id=saved["id"], parte="message")}'
+                   f'<label for=mensaje-claude>Edita y verifica de nuevo</label><textarea id=mensaje-claude name=texto>{e(state["message_text"])}</textarea>'
+                   '<button>Verificar de nuevo</button></form></section>')
+        return (drafting.greeting_message(row, kind, state['message_text']) if clean else None), ''.join(out) + form

@@ -1,0 +1,232 @@
+"""Documentos: CV master and variants, PDFs and the Finder hand-off. `Views` is built and routed in app.make_handler."""
+import re
+import base64
+import binascii
+import urllib.parse
+try:
+    import pipeline_db
+    import workflow
+    import applications
+    import documents
+    import ui_text
+    import app_core as core
+    from app_core import _enrich, db_rows
+    from flow_html import _sent_documents, closed_label, folded_html
+    from ui_base import PDF_SCRIPT, _e, _hidden
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import pipeline_db, workflow, applications, documents, ui_text
+    from tooling import app_core as core
+    from tooling.app_core import _enrich, db_rows
+    from tooling.flow_html import _sent_documents, closed_label, folded_html
+    from tooling.ui_base import PDF_SCRIPT, _e, _hidden
+
+
+class Views:
+    def __init__(self, app):
+        self.app = app
+
+    def documentos(self, h):
+        section = h.q.get("seccion", "roles")
+        key = h.q.get("k", "")
+        tabs = ('<div class=tabs><a class=btn href=/documentos>Por vacante</a>'
+                '<a class=btn href=/documentos?seccion=variantes>Variantes</a>'
+                '<a class=btn href=/documentos?seccion=maestro>Maestro</a></div>')
+        body = ['<h1>Documentos</h1><p class=sub>Qué preparaste y qué enviaste a cada empresa.</p>', tabs]
+        if section in {"variantes", "maestro"}:
+            names = documents.files()
+            if section == "maestro":
+                names = [n for n in names if n in {"maestro.md", "maestro.pdf"}]
+                stale = [p for p in documents.stale_pdfs() if p == "maestro.pdf"]
+            else:
+                names = [n for n in names if n.startswith("variantes/")]
+                stale = [p for p in documents.stale_pdfs() if p.startswith("variantes/")]
+            body.append('<div class=box><h3>' + ('Maestro' if section == "maestro" else 'Variantes y notas de precisión') + '</h3>')
+            body.append(self._document_links(h, None, names))
+            if stale:
+                body.append('<p class=warn>PDF desactualizado: el .md es más nuevo que ' + _e(', '.join(stale)) +
+                            '. Usa Regenerar PDF en la pestaña Maestro.</p>')
+            body.append('<p class=hint>Agrega o edita tus documentos en la carpeta de CV. Solo en tu Mac.</p>')
+            if section == "maestro":
+                body.append(f'<form method=post action=/documentos/regenerar>{_hidden(h.sess["csrf"])}'
+                            '<button class=p>Regenerar PDF</button></form>'
+                            '<p class=hint>Actualiza el PDF del CV maestro y de las variantes editables. '
+                            'Se conservan los documentos que solo tienen PDF.</p>')
+            body.append(f'<form method=post action=/documentos/finder>{_hidden(h.sess["csrf"])}'
+                        '<button>Abrir en Finder</button></form></div>')
+        elif key:
+            row = core.find_row(key, self.app.targets_path)
+            if row is None:
+                return h._plain(404, "No encuentro esa vacante.")
+            try:
+                names = documents.files(row)
+                records = documents.receipts(row)
+                root = documents.role_root(row)
+                labels = []
+                for record in records:
+                    path = documents.file_path(row, record["path"])
+                    # The receipt identifies the exact bytes uploaded, not
+                    # a claim that the app submitted the employer's form.
+                    labels.append(f'<li>{_e(ui_text.date(record["saved_on"]))} · copia enviada</li>')
+                body.append(f'<div class=box><h3>{_e(row["company"])} · {_e(row["title"])}</h3>'
+                            '<p class=hint>Documentos guardados en esta Mac.</p>'
+                            f'<p><a href="/vacante?k={urllib.parse.quote(key, safe="")}">Volver a la vacante</a></p>'
+                            + self._document_links(h, row, names)
+                            + f'<form method=post action=/documentos/finder class=row>{_hidden(h.sess["csrf"], k=key)}'
+                            '<button>Abrir en Finder</button></form></div>')
+                body.append('<div class=box><h3>PDFs que guardaste como enviados</h3><ul>'
+                            + (''.join(labels) or '<li>Aún no guardaste una copia enviada.</li>') + '</ul>'
+                            '<p class=hint>Solo tú confirmas qué archivo usaste. Se conservan todas las versiones; '
+                            'guardar aquí no cambia la etapa de la vacante.</p></div>')
+                if row.get("application_path"):
+                    saved = applications.packet(row)
+                    if not (saved[1].get("documents") or {}).get("cv"):
+                        body.append('<p class=warn>Falta una variante editable. Si solo tienes el PDF, '
+                                    'puedes conservarlo como enviado; agrega DOCX o Markdown a tus variantes para preparar un editable.</p>')
+                    k = urllib.parse.quote(key, safe="")
+                    body.append(f'<p><a class=btn href="/documentos/comparar?k={k}">Comparar con la variante</a></p>'
+                                f'<form method=post action=/documentos/pdf class=box data-pdf-upload>{_hidden(h.sess["csrf"], k=key)}'
+                                '<h3>Guardar el PDF que enviaste</h3><label for=pdf-kind>Documento</label>'
+                                '<select id=pdf-kind name=tipo><option value=cv>CV</option><option value=cover>Carta de presentación</option></select>'
+                                '<label for=sent-pdf>PDF enviado · hasta 650 KB</label><input id=sent-pdf type=file accept="application/pdf,.pdf" required>'
+                                '<input type=hidden name=pdf><p class=hint data-pdf-status>Selecciona la copia exacta que enviaste. '
+                                'Necesita JavaScript para leer el archivo.</p><button class=p disabled>Guardar copia enviada</button></form>')
+                    body.append(f'<script nonce="{h.nonce}">' + PDF_SCRIPT + '</script>')
+            except (OSError, ValueError, KeyError) as exc:
+                body.append(f'<p class=warn>{_e(exc)}</p>')
+        else:
+            fmap = pipeline_db.load_fmap()
+            rows = [r for r in (_enrich(r, fmap, {}) for r in db_rows("SELECT * FROM opportunities ORDER BY company,title"))
+                    if r.get("application_path") or _sent_documents(r)]
+            live = [r for r in rows if (r.get("status") or "") in workflow.STAGES or r.get("status") in ("", None, "Hold")]
+            for row in live:
+                k = urllib.parse.quote(row["key"], safe="")
+                stage = workflow.STAGES.get(row.get("status") or "", "En pausa" if row.get("status") == "Hold" else "Por decidir")
+                body.append(f'<div class=box><h3><a href="/documentos?k={k}">{_e(row["company"])}</a></h3>'
+                            f'<p>{_e(row["title"])} · {_e(stage)}</p></div>')
+            if not rows:
+                body.append('<div class=box>Cuando prepares una postulación, sus documentos aparecerán aquí.</div>')
+            elif not live:
+                body.append('<div class=box>Ninguna vacante con documentos sigue en curso.</div>')
+            body.append(folded_html("Cerradas", [r for r in rows if r.get("status") and r["status"] not in workflow.STAGES
+                                                 and r["status"] != "Hold"],
+                                    lambda r: closed_label(r.get("status") or "")))
+        h.page("/documentos", "Documentos", ''.join(body))
+
+    def _document_links(self, h, row, names):
+        """One line per document: its PDF first, then the editable source."""
+        key = urllib.parse.quote(row["key"], safe="") if row else ""
+        states = {e["pdf"]: e for e in documents.role_pdfs(documents.role_root(row))} if row else {}
+        stale = set(documents.stale_pdfs()) if row is None else set()
+        groups = {}
+        for n in names:
+            groups.setdefault(n.rsplit(".", 1)[0], []).append(n)
+        items = []
+        for stem, group in groups.items():
+            pdf = stem + ".pdf"
+            url = lambda n: "/documentos/archivo?k=" + key + "&amp;ruta=" + urllib.parse.quote(n, safe="")
+            label = re.sub(r" · (PDF|editable)$", "", ui_text.document(pdf if pdf in group else group[0]))
+            parts = [f"<b>{_e(label)}</b>"]
+            if pdf in group:
+                parts.append(f'<a class="btn t" href="{url(pdf)}&amp;ver=1">Abrir PDF</a> '
+                             f'<a class=btn href="{url(pdf)}">Descargar PDF</a>')
+            for n in group:
+                if n != pdf:
+                    parts.append(f'<a href="{url(n)}">{"Descargar en Word" if n.endswith(".docx") else "Ver texto"}</a>')
+            entry = states.get(pdf) or {}
+            if entry.get("state") == "desactualizado" or pdf in stale:
+                parts.append("<p class=warn>PDF desactualizado: cambiaste el documento después de generarlo.</p>")
+            elif entry.get("state") == "falta":
+                parts.append("<p class=warn>Todavía no tiene PDF.</p>")
+            elif entry.get("state") == "por_completar":
+                parts.append("<p class=hint>Al terminarla, quita «Nota por completar» del título para generar su PDF.</p>")
+            elif entry.get("state") == "enviado":
+                parts.append("<p class=hint>Este PDF es la copia que enviaste; se conserva tal cual.</p>")
+            if entry.get("error"):
+                parts.append(f"<p class=warn>{_e(entry['error'])}</p>")
+            items.append("<li>" + " ".join(parts) + "</li>")
+        pending = [e for e in states.values() if e["state"] in ("falta", "desactualizado")]
+        regenerate = (f'<form method=post action=/documentos/regenerar class=row>{_hidden(h.sess["csrf"], k=row["key"])}'
+                      f'<button>Regenerar PDF</button><span class=hint>{len(pending)} por actualizar. '
+                      'Si falla, se conserva el PDF anterior.</span></form>') if pending else ""
+        return '<ul class=docs>' + (''.join(items) or '<li>Sin documentos todavía.</li>') + '</ul>' + regenerate
+
+    def documento_archivo(self, h):
+        row = core.find_row(h.q["k"], self.app.targets_path) if h.q.get("k") else None
+        if h.q.get("k") and row is None:
+            return h._plain(404, "No encuentro esa vacante.")
+        try:
+            path = documents.file_path(row, h.q.get("ruta", ""))
+            if path.suffix in {".md", ".txt"}:
+                body = f'<h1>{_e(ui_text.document(path.name))}</h1><div class=box><pre>{_e(path.read_text(encoding="utf-8"))}</pre></div>'
+                return h.page("/documentos", path.name, body)
+            ctype = "application/pdf" if path.suffix == ".pdf" else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            disposition = "inline" if h.q.get("ver") else "attachment"
+            h._send(200, path.read_bytes(), ctype,
+                       [("Content-Disposition", disposition + "; filename*=UTF-8''" + urllib.parse.quote(path.name, safe=""))])
+        except (OSError, ValueError):
+            h._plain(404, "No encuentro ese documento.")
+
+    def comparar_documento(self, h):
+        row = core.find_row(h.q.get("k", ""), self.app.targets_path)
+        if row is None:
+            return h._plain(404, "No encuentro esa vacante.")
+        try:
+            diff = documents.comparison(row)
+            body = '<div class=box><pre>' + _e(diff or "Sin cambios de texto contra la variante.") + '</pre></div>'
+        except (OSError, ValueError, KeyError, documents.zipfile.BadZipFile, documents.ET.ParseError) as exc:
+            body = '<p class=warn>' + _e(str(exc)) + '</p>'
+        h.page("/documentos", "Comparar", '<h1>Comparar con la variante</h1><p class=sub>Comparación de texto. '
+                  'Verifica cada afirmación contra el maestro y sus notas de precisión; registra la revisión en CV/cambios.md.</p>' + body)
+
+    def guardar_pdf(self, h, form):
+        key = form.get("k", "")
+        try:
+            row = core.find_row(key, self.app.targets_path)
+            if row is None:
+                raise ValueError("No encuentro esa vacante.")
+            data = base64.b64decode(form.get("pdf", ""), altchars=b"-_", validate=True)
+            record = documents.freeze(row, form.get("tipo", ""), data, core._today())
+            h._flash("ok", 'Copia enviada guardada. Las anteriores se conservan.')
+        except (OSError, ValueError, binascii.Error) as exc:
+            h._flash("err", str(exc))
+        h._redirect("/documentos?k=" + urllib.parse.quote(key, safe=""))
+
+    def documentos_finder(self, h, form):
+        try:
+            row = core.find_row(form["k"], self.app.targets_path) if form.get("k") else None
+            if form.get("k") and row is None:
+                raise ValueError("No encuentro esa vacante.")
+            documents.open_finder(row)
+            h._flash("ok", "Carpeta abierta en Finder.")
+        except (OSError, ValueError, documents.subprocess.TimeoutExpired) as exc:
+            h._flash("err", str(exc))
+        h._redirect("/documentos?k=" + urllib.parse.quote(form.get("k", ""), safe=""))
+
+    def regenerar_pdfs(self, h, form):
+        if form.get("k"):
+            return self._regenerar_rol(h, form)
+        try:
+            made = documents.regenerate_pdfs()
+            h._flash("ok", "PDF regenerado: " + ", ".join(made) + ".")
+        except (OSError, ValueError, documents.subprocess.TimeoutExpired) as exc:
+            h._flash("err", str(exc))
+        h._redirect("/documentos?seccion=maestro")
+
+    def _regenerar_rol(self, h, form):
+        key = form["k"]
+        back = {"vacante": "/vacante?k=", "borrador": "/borrador?k="}.get(form.get("volver"), "/documentos?k=") + \
+            urllib.parse.quote(key, safe="")
+        row = core.find_row(key, self.app.targets_path)
+        if row is None:
+            return h._plain(404, "No encuentro esa vacante.")
+        try:
+            made, failed = documents.ensure_pdfs(documents.role_root(row))
+        except (OSError, ValueError) as exc:
+            made, failed = [], [str(exc)]
+        if failed:
+            h._flash("err", "No se pudo generar el PDF: " + " ".join(dict.fromkeys(failed)))
+        elif made:
+            h._flash("ok", "PDF listo: " + ", ".join(re.sub(r" · PDF$", "", ui_text.document(m)) for m in made) + ".")
+        else:
+            h._flash("ok", "Los PDF ya estaban al día.")
+        h._redirect(back)

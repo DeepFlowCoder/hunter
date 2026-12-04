@@ -1,0 +1,164 @@
+"""«Mis datos» in the CVs: [phone]-style markers filled only when printing.
+
+One table of markers serves three jobs: `fill` (PDF and Word printing),
+`mask` (what drafting sends to Claude) and `scan` (the «En tus CV» box).
+Source .md/.docx files and sent copies are never rewritten. The values come
+from data/postular.yaml through prefill.load_data (imported lazily: prefill
+imports documents, which imports this module).
+"""
+import hashlib
+import json
+from pathlib import Path
+import re
+import unicodedata
+
+MARKER = re.compile(r"\[([^\[\]\n]{1,40})\](?!\()")  # not a Markdown link
+SEPARATORS = "•·|,–"
+_GONE = ""  # stands for a removed marker while its separator is cleaned
+STAMPS = ".datos-pdf.json"  # beside each PDF: {pdf name: {"fp": ..., "docx": ...}}
+
+# marker name (lowercase, no accents) -> value key; "name" is built by values()
+NAMES = {"phone": "phone", "telefono": "phone", "email": "email", "correo": "email",
+         "linkedin": "linkedin", "city": "city", "ciudad": "city", "name": "name", "nombre": "name",
+         "github": "github", "portfolio": "portfolio", "portafolio": "portfolio", "website": "portfolio"}
+LABELS = {"name": "nombre", "phone": "teléfono", "email": "email", "city": "ciudad",
+          "linkedin": "LinkedIn", "github": "GitHub", "portfolio": "portafolio"}
+# Never masked: the city also names where the person worked, and Claude's
+# changes anchor to those experience lines.
+MASKED = ("name", "phone", "email", "linkedin", "github", "portfolio")
+
+
+def current():
+    try:
+        import prefill
+    except ImportError:
+        from tooling import prefill
+    return prefill.load_data()
+
+
+def norm(name):
+    plain = unicodedata.normalize("NFKD", name.strip().lower())
+    return "".join(c for c in plain if not unicodedata.combining(c))
+
+
+def values(data):
+    """One value per marker field; empty when the person has not written it."""
+    data = data or {}
+    get = lambda key: str(data.get(key) or "").strip()
+    first = get("preferred_name") or get("first_name")
+    out = {key: get(key) for key in ("phone", "email", "city", "linkedin", "github", "portfolio")}
+    out["name"] = " ".join(x for x in (first, get("last_name")) if x)
+    return out
+
+
+def fill(text, data):
+    """(text, used, unknown): known markers replaced; an empty value drops the
+    marker and one neighbouring separator; unknown markers stay as written.
+
+    used maps each known value key to the value printed ("" when dropped);
+    unknown lists (marker, line number) in order.
+    """
+    vals, used, unknown = values(data), {}, []
+    text = text.replace(_GONE, "")
+
+    def one(match):
+        key = NAMES.get(norm(match.group(1)))
+        if key is None:
+            unknown.append((match.group(1), text.count("\n", 0, match.start()) + 1))
+            return match.group(0)
+        used[key] = vals[key]
+        return vals[key] or _GONE
+
+    out = MARKER.sub(one, text)
+    if _GONE in out:
+        before = rf"[ \t]*[{SEPARATORS}][ \t]*"
+        out = re.sub(rf"{_GONE}{before}", "", out)
+        out = re.sub(rf"{before}{_GONE}", "", out)
+        out = re.sub(rf"[ \t]*{_GONE}[ \t]*", "", out)
+    return out, used, unknown
+
+
+def fingerprint(text, data):
+    """Digest of the values a text prints, or None when it has no known marker."""
+    used = fill(text, data)[1]
+    if not used:
+        return None
+    return hashlib.sha256(json.dumps(used, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def mask(text, data):
+    """Swap each exact value for its marker; the text Claude sees has no contact data."""
+    vals = values(data)
+    forms = {"name": [vals["name"]]}
+    first, last = str(data.get("first_name") or "").strip(), str(data.get("last_name") or "").strip()
+    if first and last:
+        forms["name"].append(f"{first} {last}")
+    for key in MASKED[1:]:
+        forms[key] = [vals[key]]
+    pairs = sorted(((v, key) for key, vs in forms.items() for v in vs if len(v) >= 3),
+                   key=lambda p: -len(p[0]))
+    for value, key in pairs:
+        text = text.replace(value, f"[{key}]")
+    return text
+
+
+# ---------- which PDF printed which values ----------
+def _stamps(pdf):
+    try:
+        data = json.loads((Path(pdf).parent / STAMPS).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def stamped(pdf):
+    entry = _stamps(pdf).get(Path(pdf).name)
+    return entry if isinstance(entry, dict) else {}
+
+
+def record(pdf, fp, docx_sha=""):
+    """Remember what `pdf` printed. Callers hold the app lock and print through Chrome."""
+    pdf = Path(pdf)
+    stamps = _stamps(pdf)
+    if fp is None:
+        stamps.pop(pdf.name, None)
+    else:
+        stamps[pdf.name] = {"fp": fp, "docx": docx_sha}
+    path = pdf.parent / STAMPS
+    if stamps:
+        _write(path, json.dumps(stamps, ensure_ascii=False, indent=2))
+    elif path.exists():
+        path.unlink()
+
+
+def _write(path, text):
+    try:
+        import bank
+    except ImportError:
+        from tooling import bank
+    bank.private_write(path, text)
+
+
+def data_stale(pdf, text, data):
+    """The PDF printed other values than the ones the text would print now."""
+    fp = fingerprint(text, data)
+    return fp is not None and stamped(pdf).get("fp") != fp
+
+
+# ---------- the «En tus CV» box ----------
+def scan(root, data):
+    """One row per Markdown CV under root: its markers, which have a value, and unknown ones."""
+    root, rows = Path(root), []
+    vals = values(data)
+    for path in sorted(root.rglob("*.md")) if root.is_dir() else []:
+        if path.is_symlink() or any(p.startswith(".") for p in path.relative_to(root).parts):
+            continue
+        try:
+            _, used, unknown = fill(path.read_text(encoding="utf-8"), data)
+        except (OSError, UnicodeDecodeError):
+            continue
+        if used or unknown:
+            rows.append({"file": str(path.relative_to(root)),
+                         "known": [{"key": k, "label": LABELS[k], "filled": bool(vals[k])} for k in used],
+                         "unknown": unknown})
+    return rows

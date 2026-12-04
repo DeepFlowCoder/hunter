@@ -1,0 +1,187 @@
+"""Decidir's map: role fit against learning, in four quadrants. Presentation only; it never changes a score.
+
+X is the role fit, the role and strengths parts of the fit by role combined
+with the profile's own weights (role_fit.score). Y is its learning part. Both
+are 0-100. Only roles with a verified fit reading (fit status "ok") have those
+numbers; every other role stays off the map and the page says how many.
+
+The quadrant lines sit at the middle of each scale (50), not at the medians:
+a fixed line means a role keeps its quadrant from one day to the next, while
+medians would move whenever roles arrive or leave. 50 on X means half the
+weighted work is what the person wants to do with their strengths; 50 on Y
+means half of the learning value the profile can give (the curve peaks at its
+ideal share of new work).
+
+Point size is the published salary's midpoint over the winning profile's
+minimum (comp.hard_floor), when both are known, compared as written, like the
+salary filter does. Color is the recommendation; companies where the person
+already applied are grey. A ring marks a contact who could refer.
+"""
+import html
+import urllib.parse
+
+try:
+    import role_fit
+    import triage
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import role_fit, triage
+
+LINE = 50
+QUADRANTS = (("tr", "Ve por ella", "Encaja con el rol y te hace crecer."),
+             ("br", "Buena, sin crecer", "Encaja con el rol, aprendes poco."),
+             ("tl", "Apuesta de aprendizaje", "Creces mucho, encaja menos con el rol."),
+             ("bl", "Déjala pasar", "Encaja poco y aprendes poco."))
+STATUS_ES = {"a": "Aplicar", "c": "Considerar", "s": "No pasa, la mandaste tú", "g": "Ya postulaste en esa empresa"}
+LABELS = 3  # direct labels: only the best few, so the cloud stays readable at 360 px
+
+
+def e(value):
+    return html.escape(str(value if value is not None else ""), quote=True)
+
+
+def salary_ratio(jd_text, profile):
+    """Published salary midpoint over the profile's minimum, or None when either is unknown."""
+    floor = float(((profile or {}).get("comp") or {}).get("hard_floor", 0) or 0)
+    amounts = triage._extract_comp(jd_text or "")
+    if not floor or not amounts:
+        return None
+    return (min(amounts) + max(amounts)) / 2.0 / floor
+
+
+def axes(res):
+    """(role fit, learning) on 0-100 from a verified fit reading, or None without one."""
+    fit = (res or {}).get("fit") or {}
+    if fit.get("status") != "ok" or not isinstance(fit.get("parts"), dict):
+        return None
+    parts, w = fit["parts"], fit.get("weights") or role_fit.DEFAULT_WEIGHTS
+    total = (w.get("role") or 0) + (w.get("strengths") or 0)
+    x = ((w.get("role") or 0) * parts.get("role", 0) + (w.get("strengths") or 0) * parts.get("strengths", 0)) / total \
+        if total else (parts.get("role", 0) + parts.get("strengths", 0)) / 2
+    clamp = lambda v: max(0.0, min(100.0, 100.0 * float(v)))  # noqa: E731
+    return round(clamp(x), 1), round(clamp(parts.get("learning", 0)), 1)
+
+
+def quadrant(x, y):
+    return ("t" if y >= LINE else "b") + ("r" if x >= LINE else "l")
+
+
+def points(rows, applied, company_key):
+    """-> (points best first, rows left off the map)."""
+    out, missing = [], []
+    for r in rows:
+        xy = axes(r["result"])
+        if xy is None:
+            missing.append(r)
+            continue
+        rec = r["result"]["recommendation"]
+        status = "g" if company_key(r.get("company")) in applied else {"APPLY": "a", "CONSIDER": "c"}.get(rec, "s")
+        out.append({"row": r, "x": xy[0], "y": xy[1], "q": quadrant(*xy), "status": status,
+                    "ring": bool(r.get("contacts")) or r.get("ref_state") in ("sent", "confirmed"),
+                    "salary": r.get("salary_ratio")})
+    return out, missing
+
+
+def _size(ratio):
+    """Dot diameter in px: 8 without a salary; area grows with the salary over the minimum."""
+    if ratio is None:
+        return 8
+    return round(12 * max(0.6, min(3.0, ratio)) ** 0.5)
+
+
+def html_map(rows, applied, company_key, case_href, fit_on=None):
+    """The figure, its legend and the same roles as a list by quadrant (the text alternative)."""
+    pts, missing = points(rows, applied, company_key)
+    if not pts:
+        fit_on = role_fit.enabled() if fit_on is None else fit_on
+        why = ("Todavía no hay lecturas de encaje para las vacantes de esta lista."
+               if fit_on else "El encaje por rol está apagado, así que ninguna vacante tiene esas dos cifras. "
+               "Se activa en Ajustes → Opciones de prueba → Laboratorio.")
+        return (f"<div class=box><p><b>El mapa usa el encaje por rol: rol y fortalezas contra aprendizaje.</b></p>"
+                f"<p>{why}</p><p><a href=\"/decidir?vista=todas\">Ver la lista completa</a></p></div>")
+    by_q = {q: [p for p in pts if p["q"] == q] for q, _, _ in QUADRANTS}
+    top = len(by_q["tr"])
+    head = (f"{top} de {len(pts)} vacantes caen en «Ve por ella»" if top else
+            f"Ninguna de {len(pts)} vacantes cae en «Ve por ella»")
+    labelled = {id(p) for p in sorted(pts, key=lambda p: -p["row"]["result"]["final_score"])[:LABELS]}
+    marks = []
+    for p in sorted(pts, key=lambda p: p["row"]["result"]["final_score"]):  # the best drawn last, on top
+        r = p["row"]
+        qname = next(name for q, name, _ in QUADRANTS if q == p["q"])
+        salary = (f"sueldo {p['salary']:.1f} veces tu mínimo" if p["salary"] is not None else "sin sueldo publicado")
+        aria = (f"{r.get('company') or ''} · {r.get('title') or ''}: encaje con el rol {p['x']:.0f}, "
+                f"aprendizaje {p['y']:.0f}, {qname}, {STATUS_ES[p['status']].lower()}, {salary}"
+                + (", conoces a alguien que puede referirte" if p["ring"] else ""))
+        side = " izq" if p["x"] > 60 else ""
+        lbl = f"<span class=\"lbl{side}\" aria-hidden=true>{e(r.get('company'))}</span>" if id(p) in labelled else ""
+        top = " top" if id(p) in labelled else ""
+        marks.append(f"<a class=\"pt {p['status']}{' ring' if p['ring'] else ''}{top}\" href=\"{case_href(r)}\" "
+                     f"style=\"left:{p['x']:.1f}%;bottom:{p['y']:.1f}%;--d:{_size(p['salary'])}px\" "
+                     f"aria-label=\"{e(aria)}\">{lbl}</a>")
+    quads = "".join(f"<span class=\"qq {q}\">{e(name)}</span>" for q, name, _ in QUADRANTS)
+    ticks = ("<span class=\"tk x0\">0</span><span class=\"tk x5\">50</span><span class=\"tk x1\">100</span>"
+             "<span class=\"tk y5\">50</span><span class=\"tk y1\">100</span>")
+    legend = ("<p class=qkey><span><i class=\"sw a\"></i>Aplicar</span><span><i class=\"sw c\"></i>Considerar</span>"
+              "<span><i class=\"sw g\"></i>Ya postulaste en esa empresa</span>"
+              "<span><i class=\"sw ring\"></i>Conoces a alguien que puede referirte</span></p>"
+              "<p class=hint>Punto más grande: sueldo publicado más alto frente a tu mínimo; "
+              "punto chico: sin sueldo publicado.</p>")
+    lists = []
+    for q, name, gloss in QUADRANTS:
+        items = "".join(
+            f"<li><a href=\"{case_href(p['row'])}\">{e(p['row'].get('company'))} · {e(p['row'].get('title'))}</a> "
+            f"<span class=hint>rol {p['x']:.0f} · aprendizaje {p['y']:.0f}"
+            f"{' · ' + e(STATUS_ES['g'].lower()) if p['status'] == 'g' else ''}</span></li>"
+            for p in sorted(by_q[q], key=lambda p: -p["row"]["result"]["final_score"]))
+        lists.append(f"<details class=box{' open' if q == 'tr' else ''}><summary>{e(name)} · {len(by_q[q])}"
+                     f" <span class=hint>{e(gloss)}</span></summary>{'<ul>' + items + '</ul>' if items else ''}</details>")
+    off = (f"<p class=hint>{len(missing)} {'vacante no aparece' if len(missing) == 1 else 'vacantes no aparecen'}: "
+           "les falta la lectura de encaje por rol. Están en <a href=\"/decidir?vista=todas\">Todas</a>.</p>"
+           if missing else "")
+    return (f"<figure class=qmap aria-labelledby=qmap-t><figcaption><h2 id=qmap-t>{e(head)}</h2>"
+            f"<p class=hint>Encaje con el rol (rol y fortalezas, según tus pesos) contra aprendizaje, de 0 a 100. "
+            f"Las líneas están a la mitad de cada escala, en {LINE}. Toca un punto para ver el caso.</p></figcaption>"
+            f"<div class=qplot><span class=qy aria-hidden=true>↑ Aprendizaje</span>"
+            f"<div class=qarea>{quads}<span class=\"ql v\"></span><span class=\"ql h\"></span>{''.join(marks)}</div>"
+            f"<div class=qticks aria-hidden=true>{ticks}</div>"
+            f"<span class=qx aria-hidden=true>Encaje con el rol →</span></div>{legend}</figure>{off}"
+            f"<h2 class=group>Las mismas, por cuadrante</h2>{''.join(lists)}")
+
+
+def case_link(view):
+    def href(r):
+        return f"/decidir?vista={view}&amp;caso={urllib.parse.quote(r['key'], safe='')}#caso"
+    return href
+
+
+CSS = """
+.qmap{margin:0 0 12px}.qmap figcaption h2{font:600 1.25rem/1.3 var(--font-ui);margin:0 0 2px}
+.qplot{position:relative;max-width:560px;margin:8px 22px 0 34px;padding:22px 0 44px}
+.qarea{position:relative;aspect-ratio:1/1;background:var(--card);border-left:1px solid var(--field);
+border-bottom:1px solid var(--field)}
+.ql{position:absolute;background:var(--line)}.ql.v{left:50%;top:0;bottom:0;width:1px}.ql.h{bottom:50%;left:0;right:0;height:1px}
+.qq{position:absolute;max-width:46%;font-size:.8125rem;font-weight:600;letter-spacing:.03em;text-transform:uppercase;
+color:var(--muted);line-height:1.2;z-index:4;pointer-events:none;
+text-shadow:0 0 3px var(--card),0 0 3px var(--card),0 0 3px var(--card)}.qq.tr{top:6px;right:6px;text-align:right;color:var(--fg)}.qq.br{bottom:6px;right:6px;text-align:right}
+.qq.tl{top:6px;left:6px}.qq.bl{bottom:6px;left:6px}
+.pt{position:absolute;width:44px;height:44px;transform:translate(-50%,50%);border-radius:50%;z-index:1}
+.pt::before{content:"";position:absolute;left:50%;top:50%;width:var(--d);height:var(--d);transform:translate(-50%,-50%);
+border-radius:50%;background:var(--apply);opacity:.9;box-shadow:0 0 0 1px var(--card)}
+.pt.c::before{background:var(--consider)}.pt.g::before{background:var(--field)}
+.pt.s::before{background:var(--card);border:2px solid var(--muted)}
+.pt.ring::before{box-shadow:0 0 0 1px var(--card),0 0 0 2.5px var(--bar)}
+.pt.top{z-index:3}
+.pt:hover::before{opacity:1}.pt:focus-visible{outline:2px solid var(--bar);outline-offset:0;z-index:2}
+.pt .lbl{position:absolute;top:50%;left:calc(50% + var(--d) / 2 + 4px);transform:translateY(-50%);white-space:nowrap;
+max-width:8rem;overflow:hidden;text-overflow:ellipsis;font-size:.8125rem;font-weight:600;color:var(--fg);
+text-shadow:0 0 3px var(--card),0 0 3px var(--card),0 0 3px var(--card)}
+.pt .lbl.izq{left:auto;right:calc(50% + var(--d) / 2 + 4px);text-align:right}
+.qticks{position:absolute;inset:22px 0 44px;pointer-events:none;font-size:.8125rem;color:var(--muted);
+font-variant-numeric:tabular-nums}
+.tk{position:absolute}.tk.x0{left:0;bottom:-1.5rem}.tk.x5{left:50%;bottom:-1.5rem;transform:translateX(-50%)}
+.tk.x1{right:0;bottom:-1.5rem}.tk.y5{bottom:50%;left:-1.9rem;transform:translateY(50%)}.tk.y1{top:0;left:-1.9rem}
+.qy{position:absolute;top:0;left:0;font-size:.8125rem;font-weight:600;color:var(--muted)}
+.qx{position:absolute;bottom:0;right:0;font-size:.8125rem;font-weight:600;color:var(--muted)}
+.qkey{display:flex;flex-wrap:wrap;gap:4px 14px;margin:6px 0 0;font-size:.9375rem}.qkey span{display:inline-flex;align-items:center;gap:6px}
+.sw{display:inline-block;width:12px;height:12px;border-radius:50%;background:var(--apply)}.sw.c{background:var(--consider)}
+.sw.g{background:var(--field)}.sw.ring{background:var(--card);box-shadow:0 0 0 2px var(--bar)}
+"""

@@ -1,0 +1,60 @@
+{
+  "jobs": [
+    {
+      "absolute_url": "https://job-boards.greenhouse.io/exampleco/jobs/4001001",
+      "data_compliance": [{"type": "gdpr", "requires_consent": false, "requires_processing_consent": false, "requires_retention_consent": false, "retention_period": null, "demographic_data_consent_applies": false}],
+      "internal_job_id": 3001001,
+      "location": {"name": "Remote - US"},
+      "metadata": null,
+      "id": 4001001,
+      "updated_at": "2026-11-24T09:15:00-05:00",
+      "requisition_id": "R-101",
+      "title": "Senior Program Manager, Operations",
+      "company_name": "Example Co",
+      "first_published": "2026-11-20T08:00:00-05:00",
+      "language": "en",
+      "application_deadline": null,
+      "content": "&lt;div class=&quot;content-intro&quot;&gt;&lt;p&gt;Example Co builds SaaS for logistics teams.&lt;/p&gt;&lt;/div&gt;&lt;h3&gt;What you&amp;#39;ll do&lt;/h3&gt;&lt;ul&gt;&lt;li&gt;Lead continuous improvement across operations&lt;/li&gt;&lt;li&gt;Run Lean Six Sigma projects with SQL and Python&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;Strong stakeholder management required.&amp;nbsp;Pay: $120,000 - $130,000.&lt;/p&gt;",
+      "departments": [{"id": 11, "name": "Operations", "child_ids": [], "parent_id": null}],
+      "offices": [{"id": 21, "name": "Remote", "location": null, "child_ids": [], "parent_id": null}],
+      "ai_disclaimer": null, "include_ai_disclaimer": null, "ai_opt_out_request_url": null
+    },
+    {
+      "absolute_url": "https://job-boards.greenhouse.io/exampleco/jobs/4001002",
+      "data_compliance": [],
+      "internal_job_id": 3001002,
+      "location": {"name": "Berlin, Germany"},
+      "metadata": [{"id": 1, "name": "Quota Coverage Type", "value": "n/a", "value_type": "single_select"}],
+      "id": 4001002,
+      "updated_at": "2026-11-22T10:00:00-05:00",
+      "requisition_id": "R-102",
+      "title": "Backend Engineer",
+      "company_name": "Example Co",
+      "first_published": null,
+      "language": "en",
+      "application_deadline": null,
+      "content": "&lt;p&gt;Build APIs in Go.&lt;/p&gt;",
+      "departments": [], "offices": [],
+      "ai_disclaimer": null, "include_ai_disclaimer": null, "ai_opt_out_request_url": null
+    },
+    {
+      "absolute_url": "https://job-boards.greenhouse.io/exampleco/jobs/4001003",
+      "data_compliance": [],
+      "internal_job_id": 3001003,
+      "location": {"name": "Remote - US"},
+      "metadata": null,
+      "id": 4001003,
+      "updated_at": "2026-11-23T10:00:00-05:00",
+      "requisition_id": "R-103",
+      "title": "Senior Program Manager, Operations (Remote)",
+      "company_name": "Example Co",
+      "first_published": "2026-11-23T10:00:00-05:00",
+      "language": "en",
+      "application_deadline": null,
+      "content": "&lt;p&gt;Same role, second requisition.&lt;/p&gt;",
+      "departments": [], "offices": [],
+      "ai_disclaimer": null, "include_ai_disclaimer": null, "ai_opt_out_request_url": null
+    }
+  ],
+  "meta": {"total": 3}
+}

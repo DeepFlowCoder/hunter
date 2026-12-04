@@ -1,0 +1,146 @@
+# ============================================================================
+# program-strategy-ops.example.yaml — EXAMPLE profile: Program / Strategy & Operations
+# ----------------------------------------------------------------------------
+# The second profile of a set (see ai-fde.example.yaml for how multi-profile
+# scoring works). This one hunts classic program management and strategy &
+# operations roles, where the same consulting + marketplace + AI-building
+# blend is the differentiator rather than the job title.
+#
+# Put your real profiles in the private, gitignored data/profiles/ directory.
+# Every value below is an illustration — replace it with your own criteria.
+# Keep the rubric shape (dimensions_max sums to 100) and thresholds identical
+# across your profiles so scores stay comparable.
+# ============================================================================
+
+name: program-strategy-ops
+schema_version: "1.0"
+rubric_version: "1.0"
+
+# ----------------------------------------------------------------------------
+# AIM — program management and strategy & operations, in priority order.
+# ----------------------------------------------------------------------------
+aim:
+  primary_target: "<e.g. Program Manager / Strategy & Operations at a marketplace>"
+  aspiration: "<e.g. head of strategy & operations>"
+  level: ["<manager>", "<lead>", "<senior-ic>"]
+  acceptable_sectors: ["<marketplace>", "<SaaS>", "<fintech>", "<logistics>", "<consulting>"]
+  title_points:                    # rubric dimension 1 (max 25)
+    "strategy & operations": 25
+    "strategy and operations": 25
+    "program manager": 22
+    "bizops": 22
+    "business operations": 20
+    "operational excellence": 18
+    "chief of staff": 15
+    "project manager": 12
+    "customer success": 8
+
+# ----------------------------------------------------------------------------
+# LANES — strategy-ops is the spine and wins ties.
+# ----------------------------------------------------------------------------
+lanes:
+  priority_order: ["strategy-ops", "marketplace-ops", "ai-adjacent", "adjacent", "skip"]
+  tiebreak: "strategy-ops (spine) wins ties"
+  definitions:
+    "strategy-ops":
+      keywords: ["strategy & operations", "strategy and operations", "bizops", "business operations",
+                 "program manager", "business planning", "operational excellence"]
+    "marketplace-ops":
+      desc: "operations of a two-sided marketplace: pricing, incentives, supply/demand"
+      keywords: ["marketplace", "pricing", "incentives", "supply", "demand", "unit economics"]
+    "ai-adjacent":
+      desc: "S&O role with an explicit AI/automation angle"
+      keywords: ["ai", "automation", "llm", "digital transformation", "ai transformation"]
+    "adjacent":
+      desc: "operations-flavored but no strategy, marketplace or AI angle -> capped at CONSIDER"
+
+# ----------------------------------------------------------------------------
+# GEOGRAPHY — rubric dimension 3 (max 15)
+# ----------------------------------------------------------------------------
+geography:
+  tier1_points: 15
+  tier1: ["<your city>", "<remote-your-country>"]
+  tier2_points: 13
+  tier2: ["<nearshore-remote-region>"]
+  relocation_ok: ["<regions you'll relocate to>"]
+
+# ----------------------------------------------------------------------------
+# COMPENSATION — rubric dimension 4 (max 15). 0/0/0 = score as not disclosed.
+# ----------------------------------------------------------------------------
+comp:
+  band_min: 0
+  band_max: 0
+  hard_floor: 0
+  points: { in_band: 15, above_band: 12, below_band_above_floor: 6, below_floor: 0, not_disclosed: 10 }
+
+# ----------------------------------------------------------------------------
+# SENIORITY — rubric dimension 2 (max 10)
+# ----------------------------------------------------------------------------
+seniority:
+  points:
+    "senior": 10
+    "manager": 10
+    "lead": 10
+    "head of": 6
+    "director": 6
+    "junior": 3
+    "associate": 3
+
+# ----------------------------------------------------------------------------
+# SKILLS — rubric dimension 5 (max 20), grouped. Same three families as the
+# AI/FDE profile: max_points splits evenly across groups, so a role blending
+# consulting + marketplace + AI building scores near full marks.
+# ----------------------------------------------------------------------------
+skills:
+  max_points: 20
+  groups:
+    consulting: ["stakeholder management", "change management", "process improvement",
+                 "root cause", "lean", "program management"]
+    marketplace: ["marketplace", "pricing", "forecasting", "incentives", "supply", "demand"]
+    ai_building: ["llm", "ai agents", "prompt", "python", "sql", "automation",
+                  "experimentation", "a/b testing"]
+
+# ----------------------------------------------------------------------------
+# SECTOR — rubric dimension 6 (max 15)
+# ----------------------------------------------------------------------------
+sector:
+  points:
+    "marketplace": 15
+    "logistics": 13
+    "saas": 13
+    "fintech": 13
+    "consulting": 13
+    "staffing": 2
+
+# ----------------------------------------------------------------------------
+# HARD DISQUALIFIERS — instant zero, recommendation = SKIP. Keep very specific.
+# ----------------------------------------------------------------------------
+disqualifiers:
+  - "<specific instant-no phrase>"
+
+# ----------------------------------------------------------------------------
+# DELTAS — stacking adjustments on top of base points
+# ----------------------------------------------------------------------------
+deltas:
+  warm_path_bonus: 5              # GUARD: only when base >= 60; never resurrects a SKIP.
+  adjacent_lane_cap: "CONSIDER"
+  brand_gate: "+8"
+  brands: []                      # recognized-brand companies, e.g. ["acme", "stripe"]
+
+# ----------------------------------------------------------------------------
+# RUBRIC SHAPE + THRESHOLDS — dimension maxes MUST sum to 100
+# ----------------------------------------------------------------------------
+rubric:
+  dimensions_max: { title: 25, seniority: 10, geography: 15, comp: 15, skills: 20, sector: 15 }
+  thresholds: { apply: 75, consider_floor: 60, skip_below: 60 }
+
+# ----------------------------------------------------------------------------
+# SEARCH TIERS — queries generated from aim + geography. Scope to last 7 days.
+# ----------------------------------------------------------------------------
+search_tiers:
+  priority:
+    - '"Strategy & Operations" <your region>'
+    - '"Program Manager" <your region>'
+  broad_ats:
+    - 'site:boards.greenhouse.io "strategy and operations" OR "bizops"'
+    - 'site:jobs.lever.co "program manager" marketplace'

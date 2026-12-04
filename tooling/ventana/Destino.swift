@@ -1,0 +1,42 @@
+import Foundation
+
+/// Where a link goes. Pure on purpose: tests/test_ventana.py compiles this file alone.
+enum Destino {
+    case dentro      // stays in Hunter's window
+    case navegador   // the person's default browser
+    case ignorar     // nothing opens it
+
+    /// `inicio` is the one-time entry URL Hunter's own server handed out; only its
+    /// scheme, host and port count as "inside". Any other `/entrar` link (the page's
+    /// «abrir en mi navegador», for the bookmarklet and Gmail's return) is a session for the
+    /// person's browser, not for this window.
+    static func para(_ url: URL, inicio: URL) -> Destino {
+        switch url.scheme?.lowercased() {
+        case "http", "https":
+            let mismo = url.host?.lowercased() == inicio.host?.lowercased()
+                && (url.port ?? defecto(url)) == (inicio.port ?? defecto(inicio))
+                && url.scheme?.lowercased() == inicio.scheme?.lowercased()
+            if mismo && url.path == "/entrar" && url.absoluteString != inicio.absoluteString { return .navegador }
+            return mismo ? .dentro : .navegador
+        case "mailto": return .navegador
+        // blob: and about: only exist inside the page that made them.
+        case "about", "blob": return .dentro
+        // javascript:, file:, custom app schemes: handing them to the system could run something.
+        default: return .ignorar
+        }
+    }
+
+    /// The entry link carries a one-time token: it never goes into a log or an error dialog.
+    static func sinEnlaceDeEntrada(_ linea: String) -> String {
+        linea.replacingOccurrences(of: #"([?&]t=)[A-Za-z0-9_\-]+"#, with: "$1…", options: .regularExpression)
+    }
+
+    private static func defecto(_ url: URL) -> Int { url.scheme?.lowercased() == "https" ? 443 : 80 }
+
+    /// Hunter serves CVs and exports with `Content-Disposition: attachment`; WebKit would
+    /// otherwise show a PDF inline and give the person no way to keep the file.
+    static func esAdjunto(_ cabecera: String?) -> Bool {
+        guard let c = cabecera?.trimmingCharacters(in: .whitespaces).lowercased() else { return false }
+        return c.hasPrefix("attachment")
+    }
+}

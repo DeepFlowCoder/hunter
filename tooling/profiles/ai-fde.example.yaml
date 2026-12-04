@@ -1,0 +1,152 @@
+# ============================================================================
+# ai-fde.example.yaml — EXAMPLE profile: AI / Forward Deployed Engineering
+# ----------------------------------------------------------------------------
+# One of a set of profiles. Put your real profiles (one YAML per search lane,
+# e.g. ai-fde.yaml + program-strategy-ops.yaml) in the private, gitignored
+# data/profiles/ directory. When that directory has any *.yaml, triage.py
+# scores every role against ALL of them and keeps the best fit; the report
+# names the winning profile and lane. With no data/profiles/, the legacy
+# single data/targeting_profile.yaml (else this tracked example set's sibling
+# tooling/targeting_profile.yaml) is used instead.
+#
+# Every value below is an illustration — replace it with your own criteria.
+# Keep the rubric shape (dimensions_max sums to 100) and thresholds identical
+# across your profiles so scores stay comparable.
+# ============================================================================
+
+name: ai-fde
+schema_version: "1.0"
+rubric_version: "1.0"
+
+# ----------------------------------------------------------------------------
+# AIM — this profile hunts AI deployment roles: embed with the team that uses
+# the system, build with them, ship it.
+# ----------------------------------------------------------------------------
+aim:
+  primary_target: "<e.g. Forward Deployed Engineer at an AI-native company>"
+  aspiration: "<e.g. AI transformation lead in a non-tech sector>"
+  level: ["<senior-ic>", "<lead>", "<manager>"]
+  acceptable_sectors: ["<AI-native>", "<SaaS>", "<fintech>", "<industrial>"]
+  title_points:                    # rubric dimension 1 (max 25)
+    "forward deployed": 25
+    "deployment strategist": 25
+    "applied ai": 22
+    "ai solutions": 22
+    "solutions engineer": 20
+    "ai transformation": 20
+    "digital transformation": 18
+    "ai program manager": 18
+    "program manager": 10
+    "software engineer": 8
+
+# ----------------------------------------------------------------------------
+# LANES — ai-deployment is the spine and wins ties.
+# ----------------------------------------------------------------------------
+lanes:
+  priority_order: ["ai-deployment", "ai-transformation", "strategy-ops", "adjacent", "skip"]
+  tiebreak: "ai-deployment (spine) wins ties"
+  definitions:
+    "ai-deployment":
+      keywords: ["forward deployed", "deployment strategist", "solutions engineer", "solutions architect",
+                 "applied ai", "llm", "genai", "generative ai", "agentic", "ai agents"]
+    "ai-transformation":
+      desc: "AI / digital transformation of operations, including non-tech sectors"
+      keywords: ["ai transformation", "digital transformation", "transformation", "automation",
+                 "process improvement", "operational excellence", "change management"]
+    "strategy-ops":
+      desc: "fallback: classic strategy & operations with an AI angle"
+      keywords: ["strategy & operations", "strategy and operations", "bizops", "business operations",
+                 "program manager"]
+    "adjacent":
+      desc: "operations-flavored but no AI or transformation angle -> capped at CONSIDER"
+
+# ----------------------------------------------------------------------------
+# GEOGRAPHY — rubric dimension 3 (max 15)
+# ----------------------------------------------------------------------------
+geography:
+  tier1_points: 15
+  tier1: ["<your city>", "<remote-your-country>"]
+  tier2_points: 13
+  tier2: ["<nearshore-remote-region>"]
+  relocation_ok: ["<regions you'll relocate to>"]
+
+# ----------------------------------------------------------------------------
+# COMPENSATION — rubric dimension 4 (max 15). 0/0/0 = score as not disclosed.
+# ----------------------------------------------------------------------------
+comp:
+  band_min: 0
+  band_max: 0
+  hard_floor: 0
+  points: { in_band: 15, above_band: 12, below_band_above_floor: 6, below_floor: 0, not_disclosed: 10 }
+
+# ----------------------------------------------------------------------------
+# SENIORITY — rubric dimension 2 (max 10)
+# ----------------------------------------------------------------------------
+seniority:
+  points:
+    "senior": 10
+    "staff": 9
+    "lead": 10
+    "manager": 10
+    "principal": 9
+    "junior": 3
+    "associate": 3
+
+# ----------------------------------------------------------------------------
+# SKILLS — rubric dimension 5 (max 20), grouped. max_points splits evenly
+# across groups, so a role BLENDING consulting + marketplace + AI building
+# scores near full marks while a single-family role earns only its share.
+# Tune the keyword sets to your own CV.
+# ----------------------------------------------------------------------------
+skills:
+  max_points: 20
+  groups:
+    consulting: ["stakeholder management", "change management", "process improvement",
+                 "discovery", "workshop", "client"]
+    marketplace: ["marketplace", "pricing", "supply", "demand", "two-sided", "incentives"]
+    ai_building: ["llm", "ai agents", "prompt", "evaluation", "python", "automation", "prototyping"]
+
+# ----------------------------------------------------------------------------
+# SECTOR — rubric dimension 6 (max 15)
+# ----------------------------------------------------------------------------
+sector:
+  points:
+    "artificial intelligence": 15
+    "saas": 13
+    "fintech": 13
+    "consulting": 13
+    "marketplace": 13
+    "staffing": 2
+
+# ----------------------------------------------------------------------------
+# HARD DISQUALIFIERS — instant zero, recommendation = SKIP. Keep very specific.
+# ----------------------------------------------------------------------------
+disqualifiers:
+  - "<specific instant-no phrase>"
+
+# ----------------------------------------------------------------------------
+# DELTAS — stacking adjustments on top of base points
+# ----------------------------------------------------------------------------
+deltas:
+  warm_path_bonus: 5              # GUARD: only when base >= 60; never resurrects a SKIP.
+  adjacent_lane_cap: "CONSIDER"
+  brand_gate: "+8"
+  brands: []                      # recognized-brand companies, e.g. ["acme", "stripe"]
+
+# ----------------------------------------------------------------------------
+# RUBRIC SHAPE + THRESHOLDS — dimension maxes MUST sum to 100
+# ----------------------------------------------------------------------------
+rubric:
+  dimensions_max: { title: 25, seniority: 10, geography: 15, comp: 15, skills: 20, sector: 15 }
+  thresholds: { apply: 75, consider_floor: 60, skip_below: 60 }
+
+# ----------------------------------------------------------------------------
+# SEARCH TIERS — queries generated from aim + geography. Scope to last 7 days.
+# ----------------------------------------------------------------------------
+search_tiers:
+  priority:
+    - '"Forward Deployed" <your region>'
+    - '"AI Solutions" OR "Applied AI" <your region>'
+  broad_ats:
+    - 'site:boards.greenhouse.io "forward deployed"'
+    - 'site:jobs.ashbyhq.com "forward deployed"'

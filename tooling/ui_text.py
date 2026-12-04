@@ -1,0 +1,90 @@
+"""Human labels for presentation only; stored values and evidence stay unchanged."""
+import datetime
+import math
+import re
+
+MONTHS = ('ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic')
+LANES = {'strategy-ops': 'Estrategia y operaciones', 'program-ops': 'Gestión de programas',
+         'ai-adjacent': 'Tecnología aplicada', 'ai-fde': 'Inteligencia artificial aplicada',
+         'program-strategy-ops': 'Programas y operaciones', 'adjacent': 'Puestos afines',
+         'primary': 'Puestos principales', 'ai-deployment': 'Implementación de inteligencia artificial',
+         'ai-transformation': 'Transformación con inteligencia artificial',
+         'marketplace-ops': 'Operaciones de plataformas de compraventa'}
+MODELS = {'claude-haiku-5-5': 'Claude · rápida', 'claude-sonnet-5-5': 'Claude · detallada',
+          'claude-opus-5-5': 'Claude · exhaustiva', 'claude-haiku-4-5': 'Claude · rápida anterior',
+          'claude-sonnet-4-6': 'Claude · detallada anterior',
+          'deepseek-flash': 'DeepSeek · rápida', 'deepseek-v4-pro': 'DeepSeek · detallada'}
+
+
+def date(value):
+    """Dates in text, never form values. Unknown or absent dates do not leak raw strings."""
+    try:
+        day = datetime.date.fromisoformat(str(value)[:10])
+    except (ValueError, TypeError):
+        return 'sin fecha'
+    return f'{day.day} {MONTHS[day.month - 1]} {day.year}'
+
+
+def lane(value):
+    return LANES.get(value, 'Otros puestos')
+
+
+def profile(value):
+    return LANES.get(value, 'Tu búsqueda')
+
+
+def money(value):
+    """Round up to cents for review estimates without understating a possible charge."""
+    if value is None:
+        return 'precio no disponible'
+    cents = math.ceil(round(float(value) * 100, 8))
+    if not cents:
+        return 'sin gasto'
+    dollars, remainder = divmod(cents, 100)
+    parts = []
+    if dollars:
+        parts.append(f'{dollars} {"dólar" if dollars == 1 else "dólares"}')
+    if remainder:
+        parts.append(f'{remainder} {"centavo" if remainder == 1 else "centavos"}')
+    return ' con '.join(parts) + ' de dólar' if not dollars else ' con '.join(parts) + ' estadounidenses'
+
+
+def sentence(text):
+    for key, label in LANES.items():
+        text = text.replace(key, label)
+    return text.replace('al carril ', 'a los puestos de ').replace('Mi perfil', 'Lo que busco')
+
+
+def zone(value):
+    city = str(value).rsplit('/', 1)[-1].replace('_', ' ')
+    return {'Mexico City': 'Ciudad de México', 'New York': 'Nueva York',
+            'Los Angeles': 'Los Ángeles', 'London': 'Londres', 'UTC': 'Tiempo universal'}.get(city, city)
+
+
+def document(value):
+    """Describe generated files; preserve a person's own filenames without folders."""
+    name = str(value).rsplit('/', 1)[-1]
+    stem, _, extension = name.rpartition('.')
+    kind = 'PDF' if extension.lower() == 'pdf' else 'editable'
+    variants = {'Program-Regulated': 'CV para programas y operaciones',
+                'Process-Improvement': 'CV para mejora de procesos',
+                'AI-Change': 'CV para transformación con inteligencia artificial',
+                'AI-Builder': 'CV para tecnología aplicada', 'Data-GTM': 'CV para datos y negocio'}
+    version = re.search(r'_v([0-9]+)$', stem)
+    suffix = f' · versión {version[1]}' if version else ''
+    sent = re.search(r'_enviado(_v[0-9]+)?$', stem)
+    if stem == 'cambios':
+        return 'Registro de cambios'
+    if stem.startswith('CV_'):
+        return f'CV enviado{suffix} · {kind}' if sent else f'CV de esta vacante{suffix} · {kind}'
+    if stem.startswith('CoverLetter_'):
+        return f'Nota enviada{suffix} · {kind}' if sent else f'Nota de presentación{suffix} · {kind}'
+    if str(value).startswith('Prep/') and date(stem[:10]) != 'sin fecha':
+        return f'Preparación de entrevista · {date(stem[:10])} · {kind}'
+    if stem == 'maestro':
+        return f'CV maestro · {kind}'
+    if stem in variants:
+        return f'{variants[stem]} · {kind}'
+    if len(name) > 10 and date(name[:10]) != 'sin fecha':
+        return f'Documento enviado · {date(name[:10])} · {kind}'
+    return name

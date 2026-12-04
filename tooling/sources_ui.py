@@ -1,0 +1,359 @@
+"""Fuentes, the daily schedule, Gmail connection and the phone screen. `Views` is built and routed in app.make_handler."""
+import dataclasses
+import datetime
+import urllib.parse
+try:
+    import discover
+    import gmail_alerts
+    import linkedin_connections
+    import ui_text
+    import sources
+    from app_core import OAUTH_TTL
+    from targets_edit import add_target, apply_filters, filters_html, read_location, read_targets, remove_target, source_filters, target_defaults, update_target
+    from ui_base import CSS, _e, _hidden
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import discover, gmail_alerts, linkedin_connections, ui_text, sources
+    from tooling.app_core import OAUTH_TTL
+    from tooling.targets_edit import add_target, apply_filters, filters_html, read_location, read_targets, remove_target, source_filters, target_defaults, update_target
+    from tooling.ui_base import CSS, _e, _hidden
+
+
+class Views:
+    def __init__(self, app):
+        self.app = app
+
+    def fuentes(self, h, phone_only=False):
+        csrf = h.sess["csrf"]
+        schedule_state, schedule_label = h._schedule_status()
+        schedule_box = (f"<div class=box><h3>Búsqueda diaria</h3><p>{_e(schedule_label)}</p>"
+                        f"<form method=post action=/fuentes/horario>{_hidden(csrf)}"
+                        f"<button role=switch aria-checked={'true' if schedule_state == 'on' else 'false'} "
+                        f"name=enabled value={'0' if schedule_state == 'on' else '1'}>"
+                        f"{'Apagar búsqueda diaria' if schedule_state == 'on' else 'Buscar cada mañana a las 6:30'}</button>"
+                        "</form><p class=hint>Se activa solo cuando lo eliges. Usa este Mac; "
+                        "si estaba dormido, busca al despertar. No envía postulaciones ni mensajes.</p></div>")
+        targets = read_targets(self.app.targets_path)
+        phone_cfg = self.app.phone_cfg()
+        if phone_cfg.get("enabled"):
+            paired = (f"Emparejado desde {ui_text.date(phone_cfg['paired_at'])}" if phone_cfg.get("paired_at")
+                      else "Sin teléfono emparejado todavía")
+            phone_box = (f"<div class=box><h3>Desde tu teléfono</h3>"
+                         f"<p>Encendido · solo tu red privada · <b>{_e(phone_cfg.get('host') or '')}</b><br>"
+                         f"<span class=hint>{_e(paired)}</span></p>"
+                         f"<form method=post action=/telefono/emparejar class=row>{_hidden(csrf)}"
+                         f"<button class=p>Emparejar teléfono (QR de un solo uso)</button></form>"
+                         f"<div class=row><form method=post action=/telefono/desvincular>{_hidden(csrf)}"
+                         f"<button>Desvincular teléfono</button></form>"
+                         f"<form method=post action=/telefono/apagar>{_hidden(csrf)}"
+                         f"<button>Apagar acceso</button></form></div>"
+                         f"<p class=hint>La app sigue escuchando solo en tu Mac; Tailscale la alcanza dentro "
+                         f"de tu red privada. Nada se abre a internet. Consulta la guía de conexión. "
+                         f"</p></div>")
+        else:
+            phone_box = (f"<div class=box><h3>Desde tu teléfono</h3>"
+                         f"<p class=hint>Apagado. Tu teléfono abre la app por Tailscale: solo tus "
+                         f"dispositivos la ven, y el teléfono entra con un QR de un solo uso. "
+                         f"Primero completa la conexión de Tailscale en tu Mac y luego "
+                         f"escribe aquí el nombre de tu Mac en tu red privada.</p>"
+                         f"<form method=post action=/telefono/activar>{_hidden(csrf)}"
+                         f"<label>Nombre en tu red privada <span class=hint>por ejemplo "
+                         f"mac-ejemplo.colas-alfa.ts.net</span></label><input name=host>"
+                         f"<div class=row><button class=p>Encender acceso desde el teléfono</button></div>"
+                         f"</form></div>")
+        if phone_only:
+            return h.page("/ajustes/telefono", "Teléfono", "<h1>Teléfono</h1>" + phone_box)
+        entries = [t for t in targets if isinstance(t, dict)]
+        states = sources.statuses(entries, discover.REPORTS_DIR, ui_text.date)
+        attention, fine = [], []
+        for t in entries:
+            c = str(t.get("company", ""))
+            st = states[c]
+            system = sources.system_of(t)
+            label = sources.LABELS[system] if system else "Página de la empresa"
+            line = (f"<span class=ojo>⚠ {_e(st.text)}</span>" if st.kind == "err"
+                    else f"<span class=hint>{_e(label)} · {_e(st.text)}</span>")
+            (attention if st.kind in ("err", "manual") else fine).append(
+                f'<a class=row-link href="/fuentes/empresa?c={_e(urllib.parse.quote(c, safe=""))}">'
+                f"<b>{_e(c)}</b>{line}</a>")
+        wanted = h.q.get("empresa", "").strip()
+        add_box = (f"<section class=box aria-labelledby=agregar-t><h3 id=agregar-t>"
+                   f"{_e('Agregar ' + wanted) if wanted else 'Agregar una empresa'}</h3>"
+                   f"<form method=post action=/fuentes/revisar>{_hidden(csrf, company=wanted)}"
+                   f"<label for=url>Enlace de su página de empleo</label>"
+                   f"<input id=url name=url inputmode=url autocomplete=off required "
+                   f"placeholder=\"https://jobs.lever.co/empresa\">"
+                   f"<div class=row><button class=t>Revisar enlace</button></div></form>"
+                   f"<p class=hint>Hunter reconoce Greenhouse, Lever, Ashby, Workday, Teamtailor, Eightfold, "
+                   f"BambooHR y las páginas de empleo de Google, Amazon y Microsoft. Antes de guardar verás "
+                   f"cuántas vacantes traería.</p></section>")
+        n = len(attention) + len(fine)
+        summary = (f"{len(fine)} se lee{'n' if len(fine) != 1 else ''} sin problemas"
+                   + (f"; {len(attention)} necesita{'n' if len(attention) != 1 else ''} atención." if attention else "."))
+        targets_box = (f"<section class=\"box sources\" aria-labelledby=empresas-t><h3 id=empresas-t>Tus empresas ({n})</h3>"
+                       + ((f"<p>{summary}</p>" + "".join(attention)
+                           + (f"<details><summary>Ver {'las otras' if attention else 'todas'} ({len(fine)})</summary>"
+                              + "".join(fine) + "</details>" if fine else ""))
+                          if n else "<p class=hint>Aún no hay empresas. Pega arriba el enlace de la primera.</p>")
+                       + "</section>")
+        gm = gmail_alerts.load_state(self.app.gmail_state)
+        if gm.get("connected"):
+            g = (f"<div class=kv><span>Estado</span><span>Conectado · {_e(gm.get('email') or '')}</span>"
+                 f"<span>Última lectura</span><span>{_e(ui_text.date(gm.get('last_sync')) if gm.get('last_sync') else 'todavía no')}"
+                 f"{' · ' + str(gm.get('last_messages')) + ' alerta(s), ' + str(gm.get('last_new')) + ' nueva(s)' if gm.get('last_sync') else ''}"
+                 f"</span></div>"
+                 + (f"<p class=\"flash err\">{_e(gm['error'])}</p>" if gm.get("error") else "")
+                 + f"<form method=post action=/gmail/etiqueta class=row>{_hidden(csrf)}"
+                 f"<input name=label value=\"{_e(gm.get('label') or '')}\" placeholder=\"Etiqueta (opcional): "
+                 f"LinkedIn/Alertas\" style=\"max-width:280px\"><button>Guardar etiqueta</button></form>"
+                 f"<form method=post action=/gmail/desconectar class=row>{_hidden(csrf)}"
+                 f"<button>Desconectar Gmail</button></form>")
+        elif gm.get("needs_reconnect"):
+            g = (h._gmail_reconnect()
+                 + (f"<div class=kv><span>Cuenta</span><span>{_e(gm['email'])}</span></div>" if gm.get("email") else "")
+                 + f"<form method=post action=/gmail/desconectar class=row>{_hidden(csrf)}"
+                 f"<button>Desconectar Gmail</button></form>")
+        else:
+            g = ((f"<p class=\"flash err\">{_e(gm['error'])}</p>" if gm.get("error") else "")
+                 + "<p class=hint>Lee las alertas de LinkedIn, tus correos a ti mismo con asunto que "
+                   "empieza por «Vacante» y los correos de las empresas de tu embudo y de las bolsas "
+                   "(ATS). De estos últimos solo guarda el estado — respuesta, rechazo o invitación — "
+                   "y su fecha; nunca el texto del correo. Permiso de solo lectura. "
+                   "Conecta tu cuenta una vez desde aquí.</p>"
+                 + (f"<p><a class=\"btn t\" href=/gmail/conectar>Conectar Gmail</a></p>" if gm.get("client_saved")
+                    else "<p><a class=\"btn t\" href=/gmail/guia>Guía paso a paso: crea tu proyecto de Google</a></p>")
+                 + f"<form method=post action=/gmail/cliente>{_hidden(csrf)}"
+                 f"<label>Credencial de Google <span class=hint>el archivo client_secret….json "
+                 f"(desde la consola de Google)</span></label><input type=file id=cf accept=\".json\">"
+                 f"<textarea name=texto id=ct placeholder=\"…o pega aquí su contenido\"></textarea>"
+                 f"<div class=row><button>Guardar credencial</button><span class=hint>Queda en tu Llavero; "
+                 f"después borra el archivo de Descargas.</span></div></form>"
+                 f"<script nonce=\"{h.nonce}\">document.getElementById('cf').addEventListener('change',"
+                 f"function(e){{var f=e.target.files[0];if(!f)return;f.text().then(function(t)"
+                 f"{{document.getElementById('ct').value=t;}});}});</script>")
+        gmail_box = (f"<div class=box id=gmail><h3>Gmail: alertas y respuestas</h3><p class=hint>Alertas de LinkedIn, "
+                     f"correos de ti para ti con asunto «Vacante» y respuestas de las empresas de tu "
+                     f"embudo. No modifica tu correo.</p>{g}</div>")
+        paste_box = (f"<div class=box><h3>Pegar un correo de alerta</h3><p class=hint>Sin Gmail conectado: "
+                     f"en Gmail abre la alerta → ⋮ → Mostrar original → Copiar al portapapeles, y pégalo.</p>"
+                     f"<form method=post action=/alerta>{_hidden(csrf)}<textarea name=texto></textarea>"
+                     f"<div class=row><button class=t>Leer alerta</button></div></form></div>")
+        connections = linkedin_connections.load(targets_path=self.app.targets_path)
+        contacts_box = ("<div class=box><h3>Tus conexiones de LinkedIn</h3>"
+                        "<p>En LinkedIn: Configuración → Privacidad de datos → Obtener una copia de tus datos "
+                        "→ Conexiones. Guarda Connections.csv en la carpeta de conexiones de Hunter. "
+                        "Se lee localmente al abrir tus vacantes; no se visita LinkedIn.</p>"
+                        f"<p>{_e(connections.error) if connections.error else str(connections.count) + ' conexiones disponibles.'}</p>"
+                        "<p class=hint>Los otros nombres de empresa de arriba también se usan para cruzar contactos. "
+                        "Los nombres y puestos solo se muestran en esta app local.</p></div>")
+        h.page("/fuentes", "Fuentes", "<h1>Fuentes</h1><p class=sub>De dónde salen tus vacantes.</p>"
+                  + f"<form method=post action=/buscar class=box>{_hidden(csrf)}<button class=p>Buscar ahora</button>"
+                  + "<p class=hint>Lee Gmail, tus bolsas y vuelve a calificar.</p></form>"
+                  + schedule_box + add_box + targets_box + contacts_box + f"<div class=two>{gmail_box}{paste_box}</div>")
+
+    def _source_entry(self, h, company):
+        return next((t for t in read_targets(self.app.targets_path)
+                     if isinstance(t, dict) and str(t.get("company", "")) == company), None)
+
+    def fuentes_nueva(self, h):
+        state = h.sess.get("fuente")
+        if not state:
+            return h._redirect("/fuentes")
+        csrf = h.sess["csrf"]
+        retry = (f"<form method=post action=/fuentes/revisar class=box>{_hidden(csrf, company=state.get('company') or '')}"
+                 f"<label for=url>Probar otro enlace</label><input id=url name=url inputmode=url autocomplete=off "
+                 f"required value=\"{_e(state.get('url') or '')}\"><div class=row><button class=t>Revisar enlace</button>"
+                 f"</div></form>")
+        if state.get("error"):
+            body = (f"<h1>No se puede leer esta página</h1><p class=sub>{_e(state['error'])}</p>"
+                    f"<p><a class=\"btn p\" href=/capturar data-sheet=mandar>＋ Mandar vacante</a></p>"
+                    + retry + "<p><a href=/fuentes>Volver a Fuentes</a></p>")
+            return h.page("/fuentes/nueva", "Página no leída", body)
+        found, pv, entry = state["found"], state["preview"], state["entry"]
+        label = sources.LABELS[found["system"]]
+        what = f"Es {label}." if found["system"] in discover.OWN_SITES else f"Es un portal {label}."
+        where = (f"La encontró dentro de la página que pegaste. {what}" if found["via_page"] else what)
+        if not pv["complete"]:
+            count = ("<p class=big>Se lee, pero tiene tantas vacantes que la vista previa no terminó de "
+                     "contarlas.</p><p class=hint>Elige ciudades o palabras de puesto y vuelve a contar; "
+                     "la búsqueda diaria las lee todas.</p>")
+        elif pv["kept"]:
+            count = (f"<p class=big>Se leerán <b>{pv['kept']}</b> vacante{'s' if pv['kept'] != 1 else ''} "
+                     f"con tus filtros</p><p class=hint>De {pv['posted']} publicada{'s' if pv['posted'] != 1 else ''} hoy.</p>"
+                     "<ul>" + "".join(f"<li>{_e(t)}</li>" for t in pv["titles"]) + "</ul>")
+        else:
+            count = (f"<p class=big>Se leerán <b>0</b> vacantes con tus filtros</p><p class=hint>Hoy tiene "
+                     f"{pv['posted']} publicada{'s' if pv['posted'] != 1 else ''}; ninguna pasa tus filtros. "
+                     f"Cuando aparezca una que sí, llegará en la búsqueda diaria.</p>")
+        body = (f"<h1>Revisa antes de agregar</h1><p class=sub>Hunter reconoce esta página. {_e(where)}</p>"
+                f"<div class=\"box hero\">{count}</div>"
+                f"<form method=post action=/fuentes/agregar class=box>{_hidden(csrf, url=state['url'])}"
+                f"<label for=company>Nombre de la empresa</label>"
+                f"<input id=company name=company required value=\"{_e(state['company'])}\">"
+                + filters_html(entry, target_defaults(self.app.targets_path), self._home())
+                + "<div class=row><button class=p>Agregar empresa</button>"
+                  "<button formaction=/fuentes/revisar name=recontar value=1>Volver a contar</button></div>"
+                  "<p class=hint>Contar otra vez vuelve a leer la página con estos filtros.</p></form>"
+                + "<p><a href=/fuentes>Cancelar</a></p>")
+        h.page("/fuentes/nueva", "Revisar empresa", body)
+
+    def fuentes_empresa(self, h):
+        company = h.q.get("c", "")
+        entry = self._source_entry(h, company)
+        if entry is None:
+            h._flash("err", "Esa empresa ya no está en tu lista.")
+            return h._redirect("/fuentes")
+        csrf = h.sess["csrf"]
+        st = sources.statuses([entry], discover.REPORTS_DIR, ui_text.date)[company]
+        system = sources.system_of(entry)
+        label = sources.LABELS[system] if system else "Página de la empresa"
+        status = (f"<p class=warn>⚠ {_e(st.text)}</p>" if st.kind == "err" else f"<p>{_e(st.text)}</p>")
+        manual = (f"<p><a class=\"btn t\" href=/capturar data-sheet=mandar>＋ Mandar vacante</a></p>"
+                  if st.kind == "manual" else "")
+        link = sources.public_link(entry)
+        body = (f"<p><a href=/fuentes>← Fuentes</a></p><h1>{_e(company)}</h1>"
+                f"<p class=sub>{_e(label)}</p><div class=box>{status}{manual}"
+                + (f'<p><a href="{_e(link)}" target=_blank rel=noopener>Abrir su página de empleo</a></p>' if link else "")
+                + f"</div><form method=post action=/fuentes/empresa class=box>{_hidden(csrf, company=company)}"
+                f"<h3>Qué traer de {_e(company)}</h3>"
+                + filters_html(entry, target_defaults(self.app.targets_path), self._home())
+                + "<div class=row><button class=p>Guardar filtros</button></div>"
+                  "<p class=hint>Se aplican desde la próxima búsqueda.</p></form>"
+                + f"<details class=box><summary>Quitar de tus fuentes</summary>"
+                  f"<p class=hint>Las vacantes que ya trajo se quedan.</p>"
+                  f"<form method=post action=/fuentes/quitar>{_hidden(csrf, company=company)}"
+                  f"<button>Sí, quitar {_e(company)}</button></form></details>")
+        h.page("/fuentes/empresa", company, body)
+
+    def fuentes_revisar(self, h, form):
+        """Detect and count without the app lock: only network, no shared files."""
+        url = (form.get("url") or "").strip()
+        pending = h.sess.get("fuente") or {}
+        state = {"url": url, "company": (form.get("company") or "").strip()}
+        try:
+            if form.get("recontar") and pending.get("found") and pending.get("url") == url:
+                found = sources.Found(**pending["found"])
+            else:
+                found = sources.detect(url, self.app.client_factory())
+            own = found.entry.get("ats") == "own-site"
+            entry = (apply_filters(found.entry, source_filters(form, own, self._choices(found.entry))) if form.get("recontar")
+                     else dict(found.entry))
+            state["company"] = state["company"] or found.company
+            pv = sources.preview(entry, state["company"], self.app.client_factory(), target_defaults(self.app.targets_path), self._home())
+            state.update(found=dataclasses.asdict(found), entry=entry, preview=dataclasses.asdict(pv))
+        except sources.Unreadable as e:
+            state["error"] = str(e)
+        h.sess["fuente"] = state
+        h._redirect("/fuentes/nueva")
+
+    def _home(self):
+        return read_location(self.app.targets_path)
+
+    def _choices(self, entry):
+        return sources.city_choices(self._home(), entry)
+
+    def fuentes_agregar(self, h, form):
+        pending = h.sess.get("fuente") or {}
+        if not pending.get("entry") or pending.get("url") != (form.get("url") or "").strip():
+            h._flash("err", "Vuelve a revisar el enlace antes de agregar la empresa.")
+            return h._redirect("/fuentes")
+        company = (form.get("company") or "").strip()
+        own = pending["entry"].get("ats") == "own-site"
+        entry = {"company": company, **apply_filters(pending["entry"], source_filters(form, own, self._choices(pending["entry"])))}
+        try:
+            add_target(self.app.targets_path, entry)
+        except ValueError as e:
+            h._flash("err", str(e))
+            return h._redirect("/fuentes/nueva")
+        h.sess.pop("fuente", None)
+        h._flash("ok", f"Agregada: {company}. Entra en la próxima búsqueda.")
+        h._redirect("/fuentes")
+
+    def fuentes_empresa_guardar(self, h, form):
+        company = form.get("company", "")
+        entry = self._source_entry(h, company)
+        try:
+            if entry is None:
+                raise ValueError(f"{company} no está en tu lista.")
+            update_target(self.app.targets_path, company,
+                          source_filters(form, str(entry.get("ats") or "").lower() == "own-site", self._choices(entry)))
+            h._flash("ok", f"Filtros de {company} guardados. Se aplican desde la próxima búsqueda.")
+        except ValueError as e:
+            h._flash("err", str(e))
+        h._redirect("/fuentes/empresa?c=" + urllib.parse.quote(company, safe=""))
+
+    def fuentes_horario(self, h, form):
+        try:
+            if form.get("enabled") not in {"0", "1"}:
+                raise ValueError("Elige encender o apagar la búsqueda diaria.")
+            self.app.schedule.set_enabled(form["enabled"] == "1")
+            h._flash("ok", "Búsqueda diaria activada: 06:30." if form["enabled"] == "1" else
+                        "Búsqueda diaria apagada.")
+        except (OSError, ValueError) as e:
+            h._flash("err", str(e))
+        h._redirect("/fuentes")
+
+    def fuentes_quitar(self, h, form):
+        try:
+            with self.app.lock:
+                remove_target(self.app.targets_path, form.get("company", ""))
+            h._flash("ok", f"Quitada: {form.get('company')}.")
+        except ValueError as e:
+            h._flash("err", str(e))
+        h._redirect("/fuentes")
+
+    def telefono_ajustes(self, h):
+        return self.fuentes(h, phone_only=True)
+
+    def gmail_cliente(self, h, form):
+        try:
+            gmail_alerts.store_client(self.app.keychain, form.get("texto") or "", self.app.gmail_state)
+            h._flash("ok", "Credencial guardada en tu Llavero. Ahora: Conectar Gmail.")
+        except gmail_alerts.GmailError as e:
+            h._flash("err", str(e))
+        h._redirect("/fuentes")
+
+    def gmail_conectar(self, h):
+        try:
+            url, pending = gmail_alerts.begin_auth(self.app.keychain, self.app.redirect_uri)
+        except gmail_alerts.GmailError as e:
+            h._flash("err", str(e))
+            return h._redirect("/fuentes")
+        self.app.oauth[pending["state"]] = (pending, datetime.datetime.now().timestamp() + OAUTH_TTL)
+        h._send(303, "", headers=[("Location", url)])
+
+    def gmail_callback(self, h, q):
+        pending, expires = self.app.oauth.pop(q["state"])
+        if datetime.datetime.now().timestamp() > expires:
+            msg = "La conexión tardó demasiado. Vuelve a intentarlo desde Fuentes."
+        else:
+            try:
+                address = gmail_alerts.finish_auth(self.app.keychain, pending, q, http=self.app.gmail_http,
+                                                   state_path=self.app.gmail_state)
+                msg = f"Gmail conectado ({address or 'solo lectura'})."
+            except gmail_alerts.GmailError as e:
+                msg = f"No se conectó: {e}"
+        # A page, not a redirect: Google's redirect back is a cross-site navigation, so the
+        # SameSite=Strict cookie is not sent here even from a signed-in browser; the click on this
+        # link is same-site and sends it. A browser without a session (Hunter's own window opens
+        # Google's page in the person's browser) lands on the 403 page, so the window is the way back.
+        back = ("<p><a class=\"btn p\" href=/fuentes>Volver a la app</a></p>"
+                "<p class=hint>Si Hunter está abierto en su ventana, vuelve ahí; Fuentes se actualiza con "
+                "<kbd>⌘R</kbd>.</p>")
+        h._send(200, f"<!doctype html><meta charset=utf-8><title>Gmail — Hunter</title><style>{CSS}</style>"
+                        f"<main><h1>Gmail</h1><p>{_e(msg)}</p>{back}</main>")
+
+    def gmail_etiqueta(self, h, form):
+        st = gmail_alerts.load_state(self.app.gmail_state)
+        st["label"] = (form.get("label") or "").strip()
+        st["history_id"] = ""  # a different label means a fresh read
+        gmail_alerts.save_state(st, self.app.gmail_state)
+        h._flash("ok", "Etiqueta guardada.")
+        h._redirect("/fuentes")
+
+    def gmail_desconectar(self, h, form):
+        try:
+            gmail_alerts.disconnect(self.app.keychain, self.app.gmail_state)
+            h._flash("ok", "Gmail desconectado: el token se borró de tu Llavero.")
+        except gmail_alerts.GmailError as e:
+            h._flash("err", str(e))
+        h._redirect("/fuentes")

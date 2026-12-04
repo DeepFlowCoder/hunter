@@ -1,0 +1,128 @@
+# ============================================================================
+# targeting_profile.yaml  —  YOUR job-search targeting + scoring, as data
+# ----------------------------------------------------------------------------
+# This is a TEMPLATE. Fill in your own profile. The structure is the reusable
+# part; every value below is an example you should replace.
+#
+# What it drives:
+#   1. discovery   — which searches to run
+#   2. triage      — how to score a role (6 dimensions summing to 100)
+#   3. disposition — APPLY / CONSIDER / SKIP thresholds
+#
+# Rules:
+#   - Match first, tailor second. Score before any tailoring effort.
+#   - Tune with evidence. When a score disagrees with a real outcome,
+#     change the rubric and re-score. Don't fight the rubric in the moment.
+# ============================================================================
+
+schema_version: "1.0"
+rubric_version: "1.0"
+
+# ----------------------------------------------------------------------------
+# AIM — what you are hunting, in priority order.
+# ----------------------------------------------------------------------------
+aim:
+  primary_target: "<e.g. Program Manager at a brand-name enterprise>"
+  aspiration: "<e.g. team lead in continuous improvement>"
+  level: ["<manager>", "<lead>", "<senior-ic>"]
+  acceptable_sectors: ["<services>", "<SaaS>", "<fintech>", "<AI-native>"]
+  title_points:                    # rubric dimension 1 (max 25)
+    "<your-spine-title>": 25
+    "<adjacent-title>": 20
+    "<stretch-title>": 15
+    "<mismatch-title>": 8
+
+# ----------------------------------------------------------------------------
+# LANES — priority buckets. Your spine lane wins ties.
+# ----------------------------------------------------------------------------
+lanes:
+  priority_order: ["<spine>", "<next-step>", "<adjacent>", "<skip>"]
+  tiebreak: "<spine wins ties>"
+  definitions:
+    "<spine>":
+      keywords: ["<keyword1>", "<keyword2>"]
+    "<next-step>":
+      desc: "<what makes a role this lane>"
+      keywords: ["<keyword3>"]
+    "<adjacent>":
+      desc: "<operations-flavored but not your lane>"
+
+# ----------------------------------------------------------------------------
+# GEOGRAPHY — rubric dimension 3 (max 15). Where you can actually work.
+# ----------------------------------------------------------------------------
+geography:
+  tier1_points: 15
+  tier1: ["<remote-your-country>", "<on-site any city in your country>", "<remote-EU>"]
+  tier2_points: 13
+  tier2: ["<LATAM-remote>"]
+  relocation_ok: ["<cities/regions you'll relocate to>"]
+
+# ----------------------------------------------------------------------------
+# COMPENSATION — rubric dimension 4 (max 15). Your own band; keep it real.
+# ----------------------------------------------------------------------------
+comp:
+  band_min: 0
+  band_max: 0
+  hard_floor: 0
+  points: { in_band: 15, above_band: 12, below_band_above_floor: 6, below_floor: 0, not_disclosed: 10 }
+
+# ----------------------------------------------------------------------------
+# SENIORITY — rubric dimension 2 (max 10)
+# ----------------------------------------------------------------------------
+seniority:
+  points:
+    "<your-level>": 10
+    "<one-step-up>": 9
+    "<two-steps-up>": 4
+    "<junior>": 3
+
+# ----------------------------------------------------------------------------
+# SKILLS — rubric dimension 5 (max 20). Match against your master CV.
+# ----------------------------------------------------------------------------
+skills:
+  max_points: 20
+  keywords: ["<skill1>", "<skill2>", "<skill3>"]
+
+# ----------------------------------------------------------------------------
+# SECTOR — rubric dimension 6 (max 15)
+# ----------------------------------------------------------------------------
+sector:
+  points:
+    "<your-best-sector>": 15
+    "<ok-sector>": 13
+    "<poor-fit-sector>": 6
+    "<never-sector>": 2
+
+# ----------------------------------------------------------------------------
+# HARD DISQUALIFIERS — instant zero, recommendation = SKIP
+# ----------------------------------------------------------------------------
+disqualifiers:
+  - "<wrong-country-without-sponsorship>"
+  - "<junior-title-for-senior-profile>"
+  - "<sector-you'll-never-take>"
+
+# ----------------------------------------------------------------------------
+# DELTAS — stacking adjustments on top of base points
+# ----------------------------------------------------------------------------
+deltas:
+  warm_path_bonus: 5              # referral / recruiter inbound / prior history.
+                                  #   GUARD: only when base >= threshold-15; never resurrects a SKIP.
+  adjacent_lane_cap: "CONSIDER"   # adjacent lane caps at CONSIDER, never APPLY.
+  brand_gate: "+8"                # same title at a recognized brand = different role.
+
+# ----------------------------------------------------------------------------
+# RUBRIC SHAPE + THRESHOLDS — dimension maxes MUST sum to 100
+# ----------------------------------------------------------------------------
+rubric:
+  dimensions_max: { title: 25, seniority: 10, geography: 15, comp: 15, skills: 20, sector: 15 }
+  thresholds: { apply: 75, consider_floor: 60, skip_below: 60 }
+
+# ----------------------------------------------------------------------------
+# SEARCH TIERS — queries generated from aim + geography. Scope to last 7 days.
+# ----------------------------------------------------------------------------
+search_tiers:
+  priority:
+    - '"<your title>" remote <your region>'
+    - '"<your title>" <your country>'
+  broad_ats:
+    - 'site:linkedin.com/jobs "<your title>" OR "<adjacent title>" <your region>'
