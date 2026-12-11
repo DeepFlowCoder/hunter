@@ -2,22 +2,22 @@
 """Keeps what is published of Hunter free of the person's own data.
 
     python3 tooling/publicar.py rango origin/main..HEAD    # scan a range of commits
-    python3 tooling/publicar.py armar DESTINO --nombre N --correo C   # one-commit copy of HEAD, scanned first
     python3 tooling/publicar.py guardia REMOTO URL         # the pre-push guard (reads git's stdin)
 
 The repository itself is public, so the scan runs on every commit that would leave this
-computer, never on a copy of the tree:
+computer, and on the whole tree of each pushed tip:
 - Each commit's files (names and text), its message, its author and its committer are scanned
   for built-in leaks (task keys, the words the maker's tools use, absolute home paths, personal
   email addresses, the old repository name) and for each line of the private terms file
   (`data/publicar_privado.txt`, gitignored: the person's own name, contacts, other projects).
   The scan refuses to run without that file.
+- The tree of each pushed tip is scanned the same way, so a leak already in the public history
+  is still refused. Continuous integration (`pruebas`) runs the built-in part of that tree scan
+  through `tests/test_publicar.py`; the private terms exist only on this computer.
 - Pushing to the public repository also requires every pushed commit to descend from the public
   root and to have the public name as author and committer (`guardia`, called by
   `.githooks/pre-push`).
 - Output names a commit, a place and a reason, never the text that matched.
-`armar` stays only until the move to the public repository is finished: it scans the whole committed tree
-(never the working folder) with the real terms and writes a copy with one commit under the given identity.
 Nothing here talks to GitHub: the guard only reads the local repository.
 """
 import argparse
@@ -74,12 +74,19 @@ def git(*args):
     return subprocess.run(["git", *args], cwd=ROOT, check=True, capture_output=True, text=True).stdout
 
 
-def tracked_files(ref="HEAD"):
-    return [f for f in git("ls-tree", "-r", "--name-only", ref).splitlines() if f]
-
-
-def blob(path, ref="HEAD"):
-    return subprocess.run(["git", "show", f"{ref}:{path}"], cwd=ROOT, check=True, capture_output=True).stdout
+def tree_blobs(ref):
+    """{path: bytes} of the files tracked at ref, read in two git processes. -z keeps each name as git stores it and
+    quotePath=false keeps accented names unquoted, so a name is never printed quoted. Gitlinks hold no file here."""
+    listed = subprocess.run(["git", "-c", "core.quotePath=false", "ls-tree", "-r", "-z", ref], cwd=ROOT, check=True,
+                            capture_output=True).stdout.decode("utf-8")
+    ids = {}
+    for entry in filter(None, listed.split("\0")):
+        meta, path = entry.split("\t", 1)
+        _, kind, oid = meta.split()
+        if kind == "blob":
+            ids[path] = oid
+    blobs = _read_blobs(sorted(set(ids.values())))
+    return {path: blobs[oid] for path, oid in ids.items()}
 
 
 def private_terms(path=None):
@@ -98,13 +105,17 @@ def fold(text):
     return "".join(c for c in unicodedata.normalize("NFKD", text.lower()) if not unicodedata.combining(c))
 
 
-def _compile(terms):
-    return [re.compile(re.escape(fold(t))) for t in terms]
+def _fold_terms(terms):
+    return [fold(t) for t in terms]
 
 
-def scan_text(text, compiled):
-    """[(line number, why)] for one text; never echoes a private term's text."""
+def scan_text(text, folded_terms):
+    """[(line number, why)] for one text; never echoes a private term's text. Folding is per character, so a term
+    (one line of the terms file) is in the folded text exactly when some folded line holds it: the text is checked
+    once per term, and only the terms it holds are searched line by line."""
     hits = []
+    whole = fold(text)
+    present = [(i, term) for i, term in enumerate(folded_terms) if term in whole]
     for n, line in enumerate(text.splitlines(), 1):
         for rx, why in BUILTIN:
             if rx.search(line):
@@ -112,9 +123,9 @@ def scan_text(text, compiled):
         for m in PERSONAL_MAIL.finditer(line):
             if m.group(0).lower() not in MAIL_PLACEHOLDERS:
                 hits.append((n, "personal email address"))
-        folded = fold(line)
-        for i, rx in enumerate(compiled):
-            if rx.search(folded):
+        line_folded = fold(line)
+        for i, term in present:
+            if term in line_folded:
                 hits.append((n, f"private term #{i + 1}"))
     return hits
 
@@ -123,16 +134,16 @@ def scan(files, terms):
     """files: {path: bytes}. Returns [(path, line number, why)]. A file whose name holds a private term or a built-in leak is
     reported as '(file name)' on every hit, so the report never repeats the name."""
     hits = []
-    compiled = _compile(terms)
+    folded_terms = _fold_terms(terms)
     for path, data in sorted(files.items()):
-        name_hits = scan_text(path, compiled)
+        name_hits = scan_text(path, folded_terms)
         hits += [("(file name)", 0, why) for _, why in name_hits]
         shown = "(file name)" if name_hits else path
         try:
             text = data.decode("utf-8")
         except UnicodeDecodeError:
             continue
-        hits += [(shown, n, why) for n, why in scan_text(text, compiled)]
+        hits += [(shown, n, why) for n, why in scan_text(text, folded_terms)]
     return hits
 
 
@@ -171,13 +182,13 @@ def _read_blobs(ids):
 
 def scan_range(shas, terms):
     """[(commit, place, line number, why)] over the files, message, author and committer of each commit."""
-    compiled = _compile(terms)
+    folded_terms = _fold_terms(terms)
     hits = []
     for sha in shas:
         facts = _commit(sha)
         for place, text in (("message", facts["message"]), ("author", "\n".join(facts["author"])),
                             ("committer", "\n".join(facts["committer"]))):
-            hits += [(sha, place, n, why) for n, why in scan_text(text, compiled)]
+            hits += [(sha, place, n, why) for n, why in scan_text(text, folded_terms)]
     blobs = _changed_blobs(shas)
     contents = _read_blobs(list(blobs))
     for bid, (sha, path) in blobs.items():
@@ -202,37 +213,6 @@ def not_public(shas, root):
     return problems
 
 
-def executables(ref="HEAD"):
-    return {line.split("\t", 1)[1] for line in git("ls-tree", "-r", ref).splitlines() if line.startswith("100755 ")}
-
-
-def build(dest, nombre, correo, ref="HEAD", private_path=None):
-    """A copy of the committed tree at ref as one commit by nombre. The tree, the name and the email are scanned first
-    and nothing is written when anything is found."""
-    dest = Path(dest)
-    if dest.exists() and any(dest.iterdir()):
-        raise Refused(f"{dest} is not empty")
-    tree = {f: blob(f, ref) for f in tracked_files(ref)}
-    hits = scan({**tree, "(--nombre)": nombre.encode(), "(--correo)": correo.encode()}, private_terms(private_path))
-    if hits:
-        raise Refused("leaks found, nothing written:\n  " + "\n  ".join(f"{p}:{n} {w}" for p, n, w in hits))
-    run = executables(ref)
-    for path, data in tree.items():
-        target = dest / path
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(data)
-        if path in run:
-            target.chmod(0o755)
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    env.update(GIT_AUTHOR_NAME=nombre, GIT_AUTHOR_EMAIL=correo, GIT_COMMITTER_NAME=nombre, GIT_COMMITTER_EMAIL=correo,
-               GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull)
-    version = re.search(r'VERSION\s*=\s*"([^"]+)"', tree.get("tooling/version.py", b"").decode("utf-8"))
-    for args in (["init", "-q", "-b", "main"], ["add", "-A"],
-                 ["commit", "-q", "-m", f"Hunter {version.group(1) if version else 0}"]):
-        subprocess.run(["git", *args], cwd=dest, env=env, check=True, capture_output=True)
-    return sorted(tree)
-
-
 def pushed_commits(remote, local_sha, remote_sha, root):
     """Commits a push would add: what local_sha reaches that the remote already has. The remote has remote_sha (it
     advertised it itself) and the tracking refs that descend from the public root: after a rebase onto a newer public
@@ -249,11 +229,11 @@ def pushed_commits(remote, local_sha, remote_sha, root):
     return git("rev-list", *spec).split()
 
 
-def _tag_problems(sha, compiled):
+def _tag_problems(sha, folded_terms):
     """A pushed annotated tag exposes its tagger and message as well."""
     text = git("cat-file", "tag", sha)
     tagger = re.search(r"^tagger (.*?) <", text, re.M)
-    problems = [why for _, why in scan_text(text, compiled)]
+    problems = [why for _, why in scan_text(text, folded_terms)]
     if not tagger or tagger.group(1) != PUBLIC_NAME:
         problems.append(f"tagger is not {PUBLIC_NAME}")
     return problems
@@ -266,21 +246,28 @@ def guard(remote, url, lines, root=None, terms_path=None):
         return []
     root = root or os.environ.get(ROOT_ENV) or PUBLIC_ROOT
     terms = private_terms(terms_path)
-    compiled = _compile(terms)
-    report, commits = [], []
+    folded_terms = _fold_terms(terms)
+    report, commits, tips = [], [], []
     for line in lines:
         _, local_sha, ref, remote_sha = line.split()
         if set(local_sha) == {"0"}:
             continue
-        report += [f"ref name: {why}" for _, why in scan_text(ref, compiled)]
+        report += [f"ref name: {why}" for _, why in scan_text(ref, folded_terms)]
         if git("cat-file", "-t", local_sha).strip() == "tag":
-            report += [f"annotated tag: {why}" for why in _tag_problems(local_sha, compiled)]
+            report += [f"annotated tag: {why}" for why in _tag_problems(local_sha, folded_terms)]
             local_sha = git("rev-parse", f"{local_sha}^{{commit}}").strip()
+        tips.append(local_sha)
         commits += [c for c in pushed_commits(remote, local_sha, remote_sha, root) if c not in commits]
     if commits:
         report += [f"{sha[:7]}: {why}" for sha, why in not_public(commits, root)]
         report += [f"{sha[:7]}: {place}" + (f" line {n}" if n else "") + f": {why}"
                    for sha, place, n, why in scan_range(commits, terms)]
+    trees = {}
+    for tip in tips:
+        trees.setdefault(git("rev-parse", f"{tip}^{{tree}}").strip(), tip)
+    for tip in trees.values():
+        report += [f"{tip[:7]}: {place}" + (f" line {n}" if n else "") + f": {why}"
+                   for place, n, why in scan(tree_blobs(tip), terms)]
     return report
 
 
@@ -289,10 +276,6 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("rango")
     r.add_argument("rango", nargs="+", help="anything git rev-list accepts, such as origin/main..HEAD")
-    b = sub.add_parser("armar")
-    b.add_argument("destino")
-    b.add_argument("--nombre", required=True)
-    b.add_argument("--correo", required=True)
     g = sub.add_parser("guardia")
     g.add_argument("remoto")
     g.add_argument("url")
@@ -303,9 +286,6 @@ def main(argv=None):
             report = [f"{sha[:7]}: {place}" + (f" line {n}" if n else "") + f": {why}"
                       for sha, place, n, why in scan_range(shas, private_terms())]
             ok = f"{len(shas)} commits, nothing found"
-        elif a.cmd == "armar":
-            print(f"{len(build(a.destino, a.nombre, a.correo))} archivos, una sola versión, en {a.destino}")
-            return 0
         else:
             report = guard(a.remoto, a.url, [l for l in sys.stdin.read().splitlines() if l.strip()])
             ok = ""

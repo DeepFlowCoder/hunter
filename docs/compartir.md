@@ -92,26 +92,29 @@ copia del repositorio:
 
 Eso apunta `core.hooksPath`, con ruta absoluta, al `.githooks/` de la copia principal (así lo comparten todos
 sus worktrees, aunque su rama no lo tenga), que tiene su propio `commit-msg` (entrega primero el mensaje
-al `commit-msg` global, para que sus reglas sigan valiendo) y un `pre-push`. La guardia
-(`python3 tooling/publicar.py guardia`) rechaza el empuje completo si algún commit que se enviaría:
+al `commit-msg` global, para que sus reglas sigan valiendo) y un `pre-push`. The guard
+(`python3 tooling/publicar.py guardia`) refuses the whole push when a commit it would send:
 
 - does not descend from the public root (`PUBLIC_ROOT` in `tooling/publicar.py`; when the repository is recreated,
   the first push carries the new root in `HUNTER_RAIZ_PUBLICA`, and it is then pinned as `PUBLIC_ROOT`),
-- tiene un autor o un committer distinto de `DeepFlowCoder` (también el autor de una etiqueta anotada),
-- trae, en sus archivos, su mensaje, su autor o su committer, una llave de tarea, vocabulario de la
-  herramienta del mantenedor, una ruta de casa, un correo personal o un término de
-  `data/publicar_privado.txt`.
+- has an author or a committer other than `DeepFlowCoder` (also the author of an annotated tag),
+- carries, in its files, message, author or committer, a task key, vocabulary of the maintainer's tool, a home
+  path, a personal email address or a term from `data/publicar_privado.txt`.
 
-Dice qué commit, qué lugar y qué motivo (por ejemplo, `docs/app.md line 1: private term #2`), nunca el
-texto que coincidió. Sin ese archivo de términos, se niega a empujar: una lista vacía no prueba nada.
-Solo revisa lo que el destino todavía no tiene: quedan fuera los commits que ya alcanzan sus ramas de
-seguimiento que descienden de la raíz pública (por ejemplo los de una fusión hecha por GitHub); una rama de
-seguimiento de la línea privada, que sobrevive a un cambio de `origin`, no cuenta. También revisa los nombres de las ramas y etiquetas que se empujan. Los empujes a cualquier otro destino pasan sin revisión.
-`python3 tooling/publicar.py armar DESTINO --nombre N --correo C` arma, hasta terminar la mudanza, una copia de
-un solo commit del árbol versionado, después de escanearlo con los términos reales. Para revisar un rango a mano:
-`python3 tooling/publicar.py rango origin/main..HEAD`. Las pruebas (`tests/test_publicar.py`) hacen
-empujes reales entre repositorios desechables; los dos puntos de prueba son `HUNTER_RAIZ_PUBLICA` y
-`HUNTER_TERMINOS_PRIVADOS`.
+The tree of each pushed tip is a separate rule: any file in it that holds one of those same leaks refuses the push,
+even when the commit that carries the file is already public. CI (`pruebas`) runs the built-in part of that tree
+scan through `tests/test_publicar.py`; the private terms exist only on this Mac.
+
+The guard names the commit, the place and the reason (for example, `docs/app.md line 1: private term #2`), never
+the text that matched. Without the terms file it refuses to push: an empty list proves nothing. The commit checks
+cover only what the destination does not have yet: commits that already reach its tracking refs and descend from
+the public root are left out (for example, the commits of a merge made by GitHub); a tracking ref of the private
+line, which survives a change of `origin`, does not count. It also checks the names of the pushed branches and
+tags. Pushes to any other destination pass unchecked.
+
+To check a range by hand: `python3 tooling/publicar.py rango origin/main..HEAD`. The tests
+(`tests/test_publicar.py`) make real pushes between disposable repositories; their two test points are
+`HUNTER_RAIZ_PUBLICA` and `HUNTER_TERMINOS_PRIVADOS`.
 
 ## Armar el paquete a mano (tú, una vez por versión)
 

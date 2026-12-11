@@ -363,59 +363,37 @@ def test_the_repository_hooks_still_run_the_global_commit_msg_hook(pushing, tmp_
     assert (blocked.returncode, allowed.returncode) == (1, 0)
 
 
-# --- armar: the one-commit copy, kept until the move is finished ------------------------------------------------------
-
-def test_armar_writes_the_committed_tree_as_one_commit_by_the_chosen_identity(repo, tmp_path):
-    r, root, priv = repo
-    (r / "tooling").mkdir()
-    (r / "tooling/app.sh").write_text("#!/bin/sh\necho hi\n", encoding="utf-8")
-    (r / "tooling/app.sh").chmod(0o755)
-    (r / "tooling/version.py").write_text('VERSION = "1.0"\n', encoding="utf-8")
-    _commit(r, {})
-    (r / "docs/app.md").write_text("EDITED, NOT COMMITTED\n", encoding="utf-8")
-    out = tmp_path / "out"
-    publicar.build(out, PUBLIC, f"{PUBLIC}@users.noreply.example.invalid", private_path=priv)
-    assert "EDITED" not in (out / "docs/app.md").read_text(encoding="utf-8")
-    assert os.access(out / "tooling/app.sh", os.X_OK) and not os.access(out / "docs/app.md", os.X_OK)
-    log = _git(out, "log", "--format=%an|%cn|%s").stdout.split("\n")[:-1]
-    assert log == [f"{PUBLIC}|{PUBLIC}|Hunter 1.0"]
+def test_a_clean_accented_file_name_is_pushed(pushing):
+    r, root, push, remote_head = pushing
+    tip = _commit(r, {"docs/ideas-área.md": "Hunter abre en tu Mac.\n"}, "docs: nombre con acento")
+    done = push()
+    assert done.returncode == 0, done.stderr
+    assert remote_head() == tip
 
 
-@pytest.mark.parametrize("nombre,correo,place", [
-    (PUBLIC, "persona.real@" + "gmail.com", r"\(--correo\):1 personal email"),
-    ("Persona Ejemplo", "a@users.noreply.example.invalid", r"\(--nombre\):1 private term"),
-])
-def test_armar_refuses_a_private_identity_and_writes_nothing(repo, tmp_path, nombre, correo, place):
-    out = tmp_path / "out"
-    with pytest.raises(publicar.Refused, match=place):
-        publicar.build(out, nombre, correo, private_path=repo[2])
-    assert not out.exists()
-
-
-def test_armar_refuses_a_leak_in_the_tree_and_a_non_empty_folder(repo, tmp_path):
-    r, root, priv = repo
-    _commit(r, {"docs/app.md": f"{HOME_PATH}\n"})
-    with pytest.raises(publicar.Refused, match="docs/app.md:1 home path"):
-        publicar.build(tmp_path / "out", PUBLIC, "a@users.noreply.example.invalid", private_path=priv)
-    full = tmp_path / "full"
-    full.mkdir()
-    (full / "keep.txt").write_text("mine\n", encoding="utf-8")
-    with pytest.raises(publicar.Refused, match="not empty"):
-        publicar.build(full, PUBLIC, "a@users.noreply.example.invalid", private_path=priv)
+def test_a_leak_already_in_the_public_history_is_refused_by_the_tree_scan(pushing):
+    r, root, push, remote_head = pushing
+    leak = _commit(r, {"docs/app.md": "gracias a proyecto-hermano\n"}, "docs: gracias")
+    _git(r, "push", "--no-verify", "public", f"{leak}:refs/heads/main")
+    _commit(r, {"docs/otro.md": "limpio\n"}, "docs: otro")
+    done = push()
+    assert done.returncode != 0 and "docs/app.md line 1: private term #2" in done.stderr
+    assert "hermano" not in done.stderr + done.stdout
+    assert remote_head() == leak
 
 
 # --- the tree that is public ------------------------------------------------------------------------------------
 
 def test_the_tracked_tree_is_the_public_one():
-    tracked = publicar.tracked_files("HEAD")
-    assert "docs/" + "findings.md" not in tracked and "publicacion/README.md" not in tracked
-    assert not any(f.startswith(("data/", "Opportunities/", "recordings/")) for f in tracked)
-    assert publicar.blob("README.md").decode("utf-8").startswith("# Hunter\n")
-    assert f"Copyright (c) 2026 {PUBLIC}" in publicar.blob("LICENSE").decode("utf-8")
+    tree = publicar.tree_blobs("HEAD")
+    assert "docs/" + "findings.md" not in tree and "publicacion/README.md" not in tree
+    assert not any(f.startswith(("data/", "Opportunities/", "recordings/")) for f in tree)
+    assert tree["README.md"].decode("utf-8").startswith("# Hunter\n")
+    assert f"Copyright (c) 2026 {PUBLIC}" in tree["LICENSE"].decode("utf-8")
 
 
 def test_the_tracked_tree_has_no_builtin_leak():
-    tree = {f: publicar.blob(f) for f in publicar.tracked_files("HEAD")}
+    tree = publicar.tree_blobs("HEAD")
     assert publicar.scan(tree, ["qwxv-no-such-" + "term"]) == []
 
 
