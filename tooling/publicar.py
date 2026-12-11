@@ -74,10 +74,6 @@ def git(*args):
     return subprocess.run(["git", *args], cwd=ROOT, check=True, capture_output=True, text=True).stdout
 
 
-def tracked_files(ref="HEAD"):
-    return [f for f in git("ls-tree", "-r", "--name-only", ref).splitlines() if f]
-
-
 def tree_blobs(ref):
     """{path: bytes} of the files tracked at ref, read in two git processes. -z keeps each name as git stores it and
     quotePath=false keeps accented names unquoted, so a name is never printed quoted. Gitlinks hold no file here."""
@@ -91,10 +87,6 @@ def tree_blobs(ref):
             ids[path] = oid
     blobs = _read_blobs(sorted(set(ids.values())))
     return {path: blobs[oid] for path, oid in ids.items()}
-
-
-def blob(path, ref="HEAD"):
-    return subprocess.run(["git", "show", f"{ref}:{path}"], cwd=ROOT, check=True, capture_output=True).stdout
 
 
 def private_terms(path=None):

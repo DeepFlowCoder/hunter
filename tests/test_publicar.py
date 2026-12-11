@@ -385,15 +385,15 @@ def test_a_leak_already_in_the_public_history_is_refused_by_the_tree_scan(pushin
 # --- the tree that is public ------------------------------------------------------------------------------------
 
 def test_the_tracked_tree_is_the_public_one():
-    tracked = publicar.tracked_files("HEAD")
-    assert "docs/" + "findings.md" not in tracked and "publicacion/README.md" not in tracked
-    assert not any(f.startswith(("data/", "Opportunities/", "recordings/")) for f in tracked)
-    assert publicar.blob("README.md").decode("utf-8").startswith("# Hunter\n")
-    assert f"Copyright (c) 2026 {PUBLIC}" in publicar.blob("LICENSE").decode("utf-8")
+    tree = publicar.tree_blobs("HEAD")
+    assert "docs/" + "findings.md" not in tree and "publicacion/README.md" not in tree
+    assert not any(f.startswith(("data/", "Opportunities/", "recordings/")) for f in tree)
+    assert tree["README.md"].decode("utf-8").startswith("# Hunter\n")
+    assert f"Copyright (c) 2026 {PUBLIC}" in tree["LICENSE"].decode("utf-8")
 
 
 def test_the_tracked_tree_has_no_builtin_leak():
-    tree = {f: publicar.blob(f) for f in publicar.tracked_files("HEAD")}
+    tree = publicar.tree_blobs("HEAD")
     assert publicar.scan(tree, ["qwxv-no-such-" + "term"]) == []
 
 
