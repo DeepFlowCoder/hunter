@@ -1,0 +1,129 @@
+"""«Arma tu perfil»: a draft of the Bienvenida's fields from the person's current CV.
+
+Read only on this Mac, only the file the person names, with no model: titles, skills and place come
+from the CV's own words by fixed rules. The result is form text for the person to correct; nothing is
+saved here and `data/cv/maestro.md` is never touched.
+"""
+import os
+import re
+try:
+    import bank
+    import geography
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import bank, geography
+
+TITLE_POINTS = 25  # the profile's per-title maximum
+MAX_TITLES, MAX_SKILLS = 6, 30
+_ROLE_WORDS = ("manager", "engineer", "analyst", "director", "head of", "lead", "consultant", "specialist",
+               "developer", "designer", "scientist", "architect", "coordinator", "associate", "officer",
+               "gerente", "ingenier", "analista", "director", "directora", "lider", "consultor", "consultora",
+               "especialista", "desarrollador", "desarrolladora", "disenador", "disenadora", "cientifico",
+               "arquitecto", "coordinador", "coordinadora", "jefe", "jefa", "responsable")
+_SKILL_HEADS = ("skills", "technical skills", "habilidades", "competencias", "tecnologias", "herramientas",
+                "conocimientos", "core skills", "habilidades tecnicas")
+_OTHER_HEADS = ("experience", "experiencia", "education", "educacion", "formacion", "idiomas", "languages",
+                "certifications", "certificaciones", "projects", "proyectos", "summary", "resumen", "perfil",
+                "profile", "contact", "contacto", "publications", "awards", "premios", "referencias")
+_DATES = re.compile(r"(\(?\b(?:19|20)\d{2}\b.*|\b(?:ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic|jan|apr|aug|dec)[a-z]*\.?\s+\d{4}.*)$", re.I)
+_BULLET = re.compile(r"^[\s\-–—•·*▪◦>]+")
+
+
+def _head(line):
+    return geography.fold(line).strip(" :*#|-_").strip()
+
+
+def _titles(lines):
+    out, seen = [], set()
+    for raw in lines:
+        if _BULLET.match(raw.lstrip()[:1] or "x") and raw.strip():  # bullets describe work, titles head an entry
+            continue
+        line = raw.strip()
+        if not 3 <= len(line) <= 80 or "@" in line or "http" in line.lower():
+            continue
+        if _head(line) in _SKILL_HEADS + _OTHER_HEADS:
+            continue
+        line = _DATES.sub("", line).strip(" ,;|-–—(")
+        # "Title - Company", "Title at Company", "Title | Company": the title is the first part.
+        line = re.split(r"\s+(?:[-–—|@]|at|en)\s+|\s*\|\s*", line, maxsplit=1)[0].strip(" ,;")
+        if line.endswith("."):  # a sentence, not a title
+            continue
+        folded = geography.fold(line)
+        if (3 <= len(line) <= 60 and len(line.split()) <= 7 and "," not in line
+                and any(w in folded for w in _ROLE_WORDS) and folded not in seen):
+            seen.add(folded)
+            out.append(line)
+    return out[:MAX_TITLES]
+
+
+def _skills(lines):
+    out, seen, active, taken = [], set(), False, 0
+    for raw in lines:
+        head = _head(raw.split(":")[0]) if ":" in raw and len(raw.split(":")[0]) <= 40 else _head(raw)
+        if head in _SKILL_HEADS:
+            active, taken = True, 0
+            raw = raw.partition(":")[2] if ":" in raw else ""
+        elif head in _OTHER_HEADS:
+            active = False
+        if not active:
+            continue
+        if not raw.strip():
+            taken += 1
+            if taken > 2 and out:
+                active = False
+            continue
+        text = _BULLET.sub("", raw)
+        if re.match(r"^[^,;|•·/]{1,30}:\s", text):  # a «Grupo: a, b» line: the group name is not a skill
+            text = text.partition(":")[2]
+        for part in re.split(r"[,;|•·]|\s/\s", text):
+            word = part.strip(" .-–—*")
+            if 2 <= len(word) <= 40 and geography.fold(word) not in seen:
+                seen.add(geography.fold(word))
+                out.append(word)
+    return out[:MAX_SKILLS]
+
+
+def _place(lines):
+    """Country and cities from a header line such as «Bogotá, Colombia»; empty when the CV names none."""
+    for raw in lines[:15]:
+        folded = geography.fold(raw)
+        if len(raw) > 60:
+            continue
+        for code in geography.COUNTRY_NAMES_ES:
+            # Two-letter country words ("es", "co") are ordinary Spanish words in a CV header.
+            words = tuple(w for w in geography.country_words(code) if len(w) > 2)
+            if geography.has(folded, words):
+                parts = [p.strip() for p in re.split(r"[|,·•]", raw)]
+                cities = []
+                for i, part in enumerate(parts):
+                    if geography.has(geography.fold(part), words) and i:
+                        cities = [parts[i - 1]]
+                        break
+                cities = [c for c in cities if c and "@" not in c and not re.search(r"\d", c) and len(c) <= 40]
+                return code, cities
+    return "", []
+
+
+def draft(file, form_skills_grouped=False, runner=None):
+    """-> dict of Bienvenida field values read from the CV at `file`; raises ValueError with a Spanish reason."""
+    path = os.path.expanduser((file or "").strip())
+    if not path:
+        raise ValueError("escribe la ruta de tu CV en este Mac")
+    if not os.path.isfile(path):
+        raise ValueError("no encontré ese archivo en este Mac")
+    try:
+        text = bank.extract(path, runner=runner)
+    except OSError:
+        raise ValueError("no pude abrir ese archivo")
+    except UnicodeDecodeError:
+        raise ValueError("no pude leer ese archivo como texto")
+    lines = [ln.rstrip() for ln in text.splitlines()]
+    titles, skills = _titles(lines), _skills(lines)
+    if not titles and not skills:
+        raise ValueError("no encontré títulos ni habilidades en ese CV; llena las preguntas a mano")
+    country, cities = _place(lines)
+    return {
+        "titles": "\n".join(f"{t}: {TITLE_POINTS}" for t in titles),
+        "skills": ("Del CV: " + ", ".join(skills)) if form_skills_grouped and skills else "\n".join(skills),
+        "name": re.sub(r"[^a-z0-9]+", "-", geography.fold(titles[0])).strip("-")[:40] if titles else "",
+        "pais": country, "ciudades": "\n".join(cities),
+    }

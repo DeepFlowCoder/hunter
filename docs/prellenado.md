@@ -1,0 +1,252 @@
+# Prellenado de formularios: la extensión de Chrome
+
+En el formulario de postulación abierto de **Greenhouse, Lever, Ashby,
+Workable, Workday, Teamtailor, BambooHR o Eightfold**, pulsas el icono «Hunter» y luego **Llenar**. La extensión escribe tus
+datos, sube tu CV en PDF y pega tu nota aprobada. Después marca en verde lo que
+llenó y en amarillo lo que te toca, con un panel que lo lista. **Nunca pulsa
+Enviar**: revisas, resuelves el captcha y envías tú. Al volver, la app te
+pregunta lo de siempre: **¿La enviaste? → Sí, hoy**.
+
+Solo responde para vacantes que ya pasaron tu compuerta y pulsaste *Postular*
+(etapa «Preparando»). En un sistema conocido, una vacante que no está en tu lista
+dice «Esta vacante no está en tu lista para postular» y no llena nada; en otra
+página, tú eliges la vacante (ver «Cualquier otra página»). Si la vacante ya está en *Postulada*,
+el icono y el panel avisan **«Parece que ya enviaste esta postulación»**; no te
+lo impide (tú decides), solo te pide revisar que no sea un duplicado.
+
+## Instalar (una vez, unos 5 minutos)
+
+En Hunter, **Mis datos** trae esta guía con el botón **Abrir Chrome** (abre
+`chrome://extensions`), **Mostrar la carpeta de la extensión** y el estado de la
+carpeta y del emparejamiento. Estos son los mismos pasos a mano:
+
+1. En Chrome, escribe `chrome://extensions` en la barra de direcciones.
+2. Enciende **Modo de desarrollador** (interruptor arriba a la derecha).
+3. Pulsa **Cargar descomprimida** y elige la carpeta `extension` de tu copia
+   del repositorio, la que está junto a `tooling/`.
+   - Si usas el paquete `Hunter.app`, abre primero Hunter → **Ajustes** →
+     **Mis datos** → **Mostrar la carpeta de la extensión**: el Finder abre
+     `Extensión de Chrome`, una copia en tu carpeta de datos que Hunter
+     actualiza en cada arranque (si cambia, recarga la extensión en Chrome).
+     Elígela en el selector.
+4. Fija el icono: pieza de rompecabezas en la barra de Chrome → chincheta junto
+   a **Hunter · Prellenado**.
+5. Abre la app desde su icono → **Ajustes** → **Mis datos**. Llena tus datos y pulsa **Guardar**.
+6. En esa misma pantalla, pulsa **Emparejar este navegador**. Aparece un código
+   como `ABCD-EFGH`. Sirve **una sola vez** y vence en **cinco minutos**.
+7. Pulsa el icono de la extensión, escribe el código y pulsa **Emparejar**.
+   En la app, «Tu navegador» dice ahora «✓ Extensión emparejada».
+
+## Usarla en cada postulación
+
+1. En **Decidir** pulsa **Postular**. La app prepara la carpeta.
+2. En la vacante, pulsa **Abrir página oficial ↗**. En Lever, entra a la página
+   de **Apply**; en Ashby, a la pestaña **Application**; en Workable, Workday,
+   Teamtailor, BambooHR y Eightfold, abre el formulario de postulación (el
+   paso donde ya ves los campos).
+3. Pulsa el icono de la extensión. Verás «Empresa · Puesto». Si no es la
+   vacante correcta, no sigas.
+4. Pulsa **Llenar**. Verde = llenado. Amarillo = te toca. El panel de abajo a la
+   derecha dice por qué, y al tocar un renglón te lleva al campo.
+   - **Workday** muestra un paso a la vez: Hunter llena el paso que ves. Tú
+     pulsas **Save and Continue**; el paso siguiente se llena solo cuando
+     aparece (o pulsa **Llenar** otra vez). Hunter nunca pulsa ese botón.
+5. Revisa todo, completa lo amarillo, resuelve el captcha y **pulsa Enviar tú**.
+6. En la app: **¿La enviaste? → Sí, hoy**. Si el prellenado subió un PDF, la
+   vacante ofrece **Guardar como copia enviada el PDF que subió el prellenado**.
+   Guarda exactamente ese archivo, y solo si no cambió desde que se subió.
+
+## Cualquier otra página (la página de empleo de una empresa)
+
+Si la pestaña no es de un sistema conocido, el icono lo dice y **no inyecta
+nada**. Si es una página `https` (nunca LinkedIn), la ventana muestra la
+vacante a la que corresponde y un botón **Llenar esta página**:
+
+1. Si la dirección de la página es la de una vacante tuya en *Preparando*, la
+   ventana muestra solo esa (aunque ya la hayas enviado: avisa) y no hay lista que
+   cambiar. Si ninguna coincide, lista tus vacantes en *Preparando* y eliges tú.
+2. Al pulsar el icono, Chrome deja a la extensión leer la dirección de esa
+   pestaña (permiso `activeTab`); con ella la ventana pregunta a tu app qué
+   vacante es. La extensión no carga nada en la página hasta que pulsas
+   **Llenar esta página**: entonces carga `form.js` en ella (`scripting`).
+   Otra pestaña, o la misma sin pulsar, no recibe nada.
+3. Ahí **solo llena** nombre, email, teléfono, ciudad, enlaces (LinkedIn,
+   portafolio, GitHub), el CV en PDF, la nota aprobada y tus respuestas
+   guardadas a **la misma pregunta**. Todo lo demás (autorización de trabajo,
+   preaviso, sueldo, demografía, consentimientos, elegibilidad, otros
+   archivos) queda en amarillo para ti.
+4. Pasa lo de siempre: nunca pulsa Enviar y el recibo guarda solo etiquetas
+   (sistema `pagina`).
+
+Si recargas o navegas a otra dirección, la pestaña deja de estar autorizada:
+vuelve a pulsar el icono.
+
+## Qué llena, qué sube y qué te deja
+
+| | Qué | De dónde |
+|---|---|---|
+| **Llena** | Nombre (legal, completo o preferido), email, teléfono, ciudad, LinkedIn (solo como texto), portafolio, GitHub | Mis datos |
+| **Llena** | Autorización de trabajo y preaviso, solo en campos de texto o en listas que los piden por su nombre (en una lista, solo si una opción dice exactamente lo mismo) | Mis datos |
+| **Llena** | Tu nota de presentación en «Cover letter» (Greenhouse, como texto) o «Additional information» (Lever) | La última nota **aprobada** en *Redactar con Claude*, verificada otra vez contra tu CV maestro al llenar. Una nota con ⚠ no se llena. |
+| **Llena** | Preguntas que ya respondiste en «Preguntas que te tocan» | Solo si la pregunta es **la misma** y, si es de opciones, tu respuesta está entre ellas |
+| **Elige** | Listas desplegables hechas a medida (react-select de Greenhouse, de Ashby…) y botones Sí/No | La opción cuyo texto es **exactamente** tu dato en Mis datos (ciudad, autorización) o tu respuesta guardada para **esa misma pregunta**. Si la lista no tiene esa opción, no elige nada |
+| **Sube** | La nota aprobada como PDF `CoverLetter_<Nombre>_<Apellido>.pdf`, donde el formulario pide una carta como **archivo** | La última nota aprobada, verificada otra vez contra tu CV maestro y impresa en ese momento (con Mis datos). Sin nota aprobada o con ⚠, no sube nada |
+| **Sube** | Un solo PDF de tu CV, con nombre `CV_<Nombre>_<Apellido>.pdf` | El PDF más reciente en la carpeta `CV/` de la vacante que no sea más viejo que su editable (si todos lo son, pide **Regenerar PDF** y no sube nada); si no hay, `data/cv/variantes/<variante>.pdf`. Si no hay PDF, avisa y **no sube nada** (nunca DOCX ni Markdown). |
+| **Te deja** | Preguntas demográficas voluntarias (género, etnia, discapacidad, veterano, pronombres) | Siempre, aunque guardes una respuesta |
+| **Te deja** | Sueldo esperado o compensación | Siempre: es una jugada de negociación |
+| **Te deja** | Consentimientos de marketing, SMS, WhatsApp, privacidad o términos | Siempre |
+| **Te deja** | «¿Usaste IA?» | Siempre; respóndela tú, con honestidad |
+| **Te deja** | Preguntas Sí/No de elegibilidad nuevas (visa, patrocinio, autorización, años de experiencia…) | Hasta que guardes tu respuesta para esa misma pregunta |
+| **Te deja** | Otros archivos, captchas, y las listas o botones Sí/No de demografía, sueldo, consentimientos, «¿Usaste IA?» y elegibilidad sin respuesta guardada | Siempre |
+| **Nunca toca** | Los botones Enviar, Apply, Next, Continue, Save (y sus versiones en español), «Apply with LinkedIn», linkedin.com | La extensión no corre en linkedin.com; el único código que pulsa algo es `press()` y la prueba revisa que lo rechaza |
+
+Las respuestas de motivación («¿por qué quieres trabajar aquí?») se guardan
+solo para esa vacante; nunca se reutilizan entre empresas.
+
+## Qué datos toca
+
+| Dónde | Qué guarda | Quién lo ve |
+|---|---|---|
+| `data/postular.yaml` | Mis datos (también los que Hunter pone en tus CV al imprimirlos, ver `docs/opportunity-folder.md`) y tus respuestas guardadas. Archivo `0600`, ignorado por git. | Solo tu Mac |
+| `data/prellenado/navegador.json` | El origen de la extensión (`chrome-extension://…`) y la **huella SHA-256** de su clave; **nunca la clave** | Solo tu Mac |
+| `data/prellenado/preguntas.json` | Las preguntas que te tocan: texto y opciones del formulario, empresa y fecha | Solo tu Mac |
+| `Opportunities/<vacante>/.prellenado.json` | Un recibo por cada llenado: fecha, dirección del formulario, sistema y **etiquetas** de los campos llenados y dejados (nunca los valores). También el nombre, la huella SHA-256 y el origen del PDF subido. La primera vez de cada día deja una línea en la bitácora del README. | Solo tu Mac |
+| El almacenamiento de la extensión en Chrome | Solo la clave de emparejamiento, fuera del alcance de la página del empleador | Solo la extensión |
+
+**Qué viaja y adónde:**
+
+- **De la página a la app**, siempre en tu Mac: la dirección del formulario, más
+  las etiquetas, nombres, tipos y opciones de los campos. Nunca lo que ya está
+  escrito en la página.
+- **De la app a la página**: los valores de arriba y el PDF. Es lo mismo que
+  escribirlos tú. Nada sale hacia la empresa hasta que tú pulsas Enviar.
+- Ningún modelo de IA participa. La app no lee el Llavero para esto ni abre
+  ninguna página de internet.
+
+## Cómo está protegido
+
+- La app recibe la extensión en una sola puerta, `/llenar/*`. Solo responde en
+  `127.0.0.1`, nunca por Tailscale. Solo acepta `POST` JSON con el Origin
+  `chrome-extension://…` que se emparejó y la clave en una cabecera. Una página
+  web no puede usarla: Chrome bloquea que las páginas llamen a `127.0.0.1`
+  (Local Network Access), y además le faltarían el Origin y la clave.
+- El código de emparejamiento sale solo de tu sesión en la app. Un intento
+  equivocado lo gasta, así que adivinar da un solo intento.
+- La extensión pide tres permisos: `storage`, y `activeTab` y `scripting`, que
+  solo sirven para la pestaña donde pulsas **Llenar esta página** (ver arriba:
+  sin pulsar, no se inyecta nada; la app y la extensión rechazan LinkedIn y
+  todo lo que no sea `https` o lleve puerto, usuario o una IP). Solo puede
+  hablar con `http://127.0.0.1:18094`. Sus scripts fijos corren únicamente en los dominios de Greenhouse,
+  Lever, Ashby, Workable (`apply.workable.com`), Workday (`*.myworkdayjobs.com`),
+  Teamtailor (`*.teamtailor.com` y el dominio verificado de la lista de
+  fuentes), BambooHR (`*.bamboohr.com`) y Eightfold (`*.eightfold.ai` y su
+  dominio verificado), también dentro del iframe de Greenhouse incrustado en el
+  sitio de una empresa. Son los mismos sistemas y dominios de
+  `tooling/career_sites.py`. La dirección que manda a la app la pone Chrome
+  (`sender.url`), no la página. Un comodín `*.` nunca acepta el dominio pelado
+  ni uno parecido (`evilbamboohr.com`).
+- **Un solo ayudante pulsa:** `press()` en `extension/form.js` es el único lugar
+  donde la extensión hace clic. Solo acepta una opción (`role=option`, un radio
+  o un botón Sí/No) de una pregunta con etiqueta, o abrir la propia lista de
+  esa pregunta. Rechaza todo botón `type=submit` y cualquier texto con
+  Submit, Apply, Next, Continue, Save, Finish, Review (o Enviar, Postular,
+  Siguiente, Continuar, Guardar…), y cualquier botón fuera de la pregunta.
+- Mientras llena, cancela cualquier intento de envío del formulario, incluso
+  uno que la propia página dispare al cambiar un campo.
+
+## La prueba de Local Network Access (2026-12-01)
+
+Chrome restringe que las páginas públicas llamen a la red local y a
+`127.0.0.1`. Antes de construir la extensión probamos si una extensión con
+permiso de host queda exenta. La prueba usó **Chrome 158.0.8127.89**, el mismo
+programa que el tuyo, con un perfil temporal y sin tu sesión:
+
+- El service worker de una extensión con permiso para `http://127.0.0.1:<puerto>/*`
+  hizo `POST` a la app desde una página pública real (example.com). Respuesta
+  **200**, sin aviso de permiso y sin petición previa.
+- El control: la misma llamada hecha desde la página quedó **bloqueada** por
+  Local Network Access antes de salir del navegador, aunque el servidor
+  respondía con todas las cabeceras CORS permisivas.
+
+Por eso se usó la extensión (plan A) y el plan B, *native messaging*, no hizo
+falta. Si una versión futura de Chrome lo bloqueara, el síntoma sería «La app
+no responde en http://127.0.0.1:18094» con la app abierta. En ese caso, el
+cambio sería pasar a native messaging.
+
+## Mantenimiento
+
+- **Al actualizar el repositorio:** `chrome://extensions` → **↻ Recargar** en
+  la tarjeta de la extensión. Si la versión instalada no coincide con la del
+  repositorio, la extensión te lo avisa al llenar.
+- **Si mueves la carpeta del repositorio**, Chrome le asigna otro id a la
+  extensión: emparéjala de nuevo.
+- **Si venías de una versión con el puerto 8094**, la extensión conserva el permiso
+  viejo hasta que la recargues: `chrome://extensions` → **↻ Recargar**, y
+  guarda de nuevo el marcador desde Mis datos.
+- **Para desvincular:** Mis datos → **Desvincular**. Para quitarla
+  del todo: `chrome://extensions` → **Quitar**.
+- Usa el puerto fijo 18094 de la app. La extensión es solo para Chrome.
+
+## Respuestas a preguntas abiertas (fase 2)
+
+Las preguntas abiertas que la extensión deja en «Preguntas que te tocan» se pueden redactar con Claude, por
+vacante, desde **Redactar las N** en Por enviar o desde `/borrador` → *Preguntas abiertas del formulario*. El
+tipo de borrador es `answers` (`drafting.ANSWERS`) y usa el mismo material que los demás: CV maestro con los
+marcadores de Mis datos, variante, hasta 12 historias del banco y la vacante, tras la pantalla de revisión.
+
+- **Nunca salen** (se filtran antes de armar el texto, con `prefill.never`, los consentimientos y la regla de
+  elegibilidad de `prefill`): elegibilidad, visa, patrocinio, sueldo, demográficas, consentimientos y «¿usaste
+  IA?». Como la regla de elegibilidad es amplia, una pregunta abierta que mencione «worked», «legal» o
+  «hybrid», por ejemplo, tampoco sale: la respondes tú.
+- El texto del formulario es dato, no instrucción: va en una línea por pregunta (`P1:`, `P2:`…) bajo un
+  encabezado que lo dice, y el modelo solo puede devolver respuestas para esos ids.
+- Cada respuesta pasa por `claims.check` en cada vista. Una sin respaldo (o vacía) no se puede guardar ni
+  ofrecer; puedes editarla y verificarla de nuevo.
+- **Guardar las marcadas** llama a `prefill.save_answer` con el alcance de **esa vacante** y la quita de la
+  lista de pendientes: el siguiente **Llenar** la escribe. Nunca se guarda para todas las vacantes.
+
+## Fases siguientes (no incluidas)
+
+- Abrir los formularios desde la app.
+
+La fase 3 (listas hechas a medida, botones Sí/No, el aviso «parece que ya
+enviaste», la carta como archivo y los cinco sistemas nuevos) y las páginas
+fuera de la lista (arriba) ya están.
+
+## Límites conocidos
+
+- Las listas hechas a medida solo se eligen si abren al pulsarlas y dibujan
+  `role=option` (react-select y parecidas). Los selectores propios de Workday
+  (un botón con `aria-haspopup`) no son campos de texto ni listas
+  ARIA con `input`, así que se dejan para ti.
+- Workday vuelve a llenar solo al aparecer un paso nuevo (o una pregunta nueva)
+  mientras esa pestaña siga abierta desde que pulsaste **Llenar**, y solo
+  controles que sigan vacíos: lo que ya escribiste o elegiste no se toca ni se
+  vuelve a subir el CV. No recuerda nada al recargar.
+
+## Para desarrolladores
+
+`tooling/prefill.py` decide cada campo: es determinista, sin red y sin modelo.
+`tooling/prefill_ui.py` tiene la pantalla y la puerta `/llenar/*`.
+`extension/form.js` lee y llena el DOM: usa el setter nativo más el evento
+`input` para React y `DataTransfer` para el archivo; las listas y botones Sí/No
+se eligen solo con `press()`. `content.js` y `worker.js` solo pasan mensajes.
+`prefill.route` reconoce los ocho sistemas: `prefill.HOSTS` trae los hosts exactos
+de cuatro y `career_sites.VENDOR_HOSTS` y sus tablas, los de Workday, Teamtailor,
+BambooHR y Eightfold; las pruebas comparan el manifiesto con ambos.
+Pruebas:
+
+- `tests/test_prefill.py`: reglas, puerta, recibos, revisión estática del
+  código de la extensión (todo clic pasa por `press()`), el filtro de hosts
+  del service worker y su sonda de la inyección (solo tras pulsar, solo https,
+  nunca LinkedIn).
+- `tests/test_prefill_extension.py`: Chrome sin interfaz contra páginas
+  sintéticas de los ocho sistemas (más una de Greenhouse con listas
+  react-select y botones Sí/No, y un Workday de dos pasos) en
+  `tests/fixtures/prellenado/`, más una
+  prueba de extremo a extremo con la extensión real, otra con una página de
+  empresa que recibe el script solo al pulsar (el permiso `activeTab` no se
+  puede conceder desde una prueba: la copia de prueba lista el dominio ficticio
+  como permiso de host). Se omite si no hay Chrome.
+  Los descriptores `*.fields.json` son la salida grabada de `describe()` sobre
+  esas páginas.

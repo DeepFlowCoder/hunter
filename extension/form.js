@@ -1,0 +1,421 @@
+// form.js: reads a job-application form and fills the values the app decided.
+// It never submits: no submit() or requestSubmit(), no simulated keys. The only
+// clicks anywhere in the extension go through press(), which accepts an option
+// of a labelled question (or a question's own menu) and refuses Submit, Apply,
+// Next, Continue, Save and every button outside a question. While it fills, a
+// capture listener cancels any submit event.
+// Page and app text is always set with textContent, never parsed as HTML.
+(() => {
+  "use strict";
+  if (globalThis.MiBusquedaForm) return;
+
+  const SKIP = new Set(["hidden", "submit", "button", "image", "reset", "password"]);
+  const IGNORE = /captcha|linkedindata|honeypot/i;
+  const YES_NO = /^(yes|no|s[ií])$/i;
+  // Words of the buttons that move or send an application. A refused target is
+  // never pressed, whatever the page calls it.
+  const REFUSED = /\b(submit|apply|next|continue|save|send|finish|review|enviar|postular|aplicar|siguiente|continuar|guardar|finalizar)\b/i;
+  const LABELISH = "label, legend, [class*='label'], [class*='Label'], [class*='question'], [class*='title']";
+  const native = {
+    input: Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set,
+    textarea: Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set,
+    select: Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set,
+  };
+  let controls = new Map();
+  let labels = new Map();
+  let guards = 0;
+
+  const clean = (text) => String(text || "").replace(/\s+/g, " ").trim();
+  const norm = (text) => clean(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+  function ownText(node) {
+    const copy = node.cloneNode(true);
+    copy.querySelectorAll("input, select, textarea, option, button, script, style").forEach((n) => n.remove());
+    return clean(copy.textContent);
+  }
+
+  function visible(el) {
+    const style = getComputedStyle(el);
+    return el.getClientRects().length > 0 && style.visibility !== "hidden" && style.display !== "none";
+  }
+
+  function byIds(ids) {
+    return clean(String(ids || "").split(/\s+/).map((id) => {
+      const node = id && document.getElementById(id);
+      return node ? ownText(node) : "";
+    }).join(" "));
+  }
+
+  function common(items) {
+    let node = items[0].parentElement;
+    while (node && !items.every((el) => node.contains(el))) node = node.parentElement;
+    return node || document.body;
+  }
+
+  function nearby(start, inside) {
+    // The first label-like text inside the field's own container: climbing stops
+    // before the container holds another visible control, so it never borrows
+    // the label of a neighbouring question.
+    for (let node = start, depth = 0; node && node !== document.body && depth < 5; node = node.parentElement, depth += 1) {
+      const others = [...node.querySelectorAll("input, select, textarea")]
+        .some((el) => !inside.includes(el) && el.type !== "hidden" && visible(el));
+      if (others) return "";
+      for (const candidate of node.querySelectorAll(LABELISH)) {
+        if (inside.some((el) => candidate.contains(el))) continue;
+        const text = ownText(candidate);
+        if (text) return text;
+      }
+    }
+    return "";
+  }
+
+  function labelOf(el) {
+    if (el.labels && el.labels.length) {
+      const text = ownText(el.labels[0]);
+      if (text) return text;
+    }
+    return byIds(el.getAttribute("aria-labelledby")) || clean(el.getAttribute("aria-label"))
+      || nearby(el.parentElement, [el]) || clean(el.getAttribute("placeholder")) || clean(el.getAttribute("title"));
+  }
+
+  function groupLabel(items) {
+    const fieldset = items[0].closest("fieldset");
+    const legend = fieldset && items.every((el) => fieldset.contains(el)) && fieldset.querySelector("legend");
+    if (legend && ownText(legend)) return ownText(legend);
+    const group = items[0].closest("[role=radiogroup], [role=group]");
+    const named = group && (byIds(group.getAttribute("aria-labelledby")) || clean(group.getAttribute("aria-label")));
+    return named || nearby(common(items), items);
+  }
+
+  function optionLabel(el) {
+    return (el.labels && el.labels.length && ownText(el.labels[0])) || clean(el.value);
+  }
+
+  function kindOf(el, type) {
+    if (el instanceof HTMLSelectElement) return el.multiple ? "other" : "select";
+    if (el instanceof HTMLTextAreaElement) return "textarea";
+    if (type === "file" || type === "checkbox") return type;
+    const auto = (el.getAttribute("aria-autocomplete") || "").toLowerCase();
+    const popup = (el.getAttribute("aria-haspopup") || "").toLowerCase();
+    if (el.getAttribute("role") === "combobox" && (popup === "listbox" || popup === "true")) return "menu";
+    if (el.getAttribute("role") === "combobox" || auto === "list" || auto === "both") return "combobox";
+    return "text";
+  }
+
+  function describe() {
+    controls = new Map();
+    labels = new Map();
+    const out = [];
+    const groups = new Map();
+    for (const el of document.querySelectorAll("input, select, textarea")) {
+      const type = (el.type || "").toLowerCase();
+      const name = el.getAttribute("name") || el.getAttribute("data-automation-id") || el.id || "";
+      if (SKIP.has(type) || el.disabled || IGNORE.test(name) || IGNORE.test(el.className || "")) continue;
+      if (type !== "file" && (el.readOnly || !visible(el))) continue;
+      const grouped = type === "radio" || (type === "checkbox" && name && document.getElementsByName(name).length > 1);
+      if (grouped) {
+        const key = `${type}:${name}`;
+        if (!groups.has(key)) {
+          const entry = { id: `f${out.length}`, kind: type, type, name, label: "", options: [] };
+          groups.set(key, entry);
+          out.push(entry);
+          controls.set(entry.id, []);
+        }
+        controls.get(groups.get(key).id).push(el);
+        continue;
+      }
+      const entry = { id: `f${out.length}`, kind: kindOf(el, type), type, name, label: labelOf(el), options: [] };
+      if (el instanceof HTMLSelectElement) {
+        entry.options = [...el.options].filter((o) => o.value !== "" && !o.disabled).map((o) => clean(o.text));
+      }
+      controls.set(entry.id, el);
+      out.push(entry);
+    }
+    for (const entry of groups.values()) {
+      const items = controls.get(entry.id);
+      entry.label = groupLabel(items);
+      entry.options = items.map(optionLabel);
+    }
+    // Yes/No questions built from plain buttons (Ashby): chosen only through
+    // press(), and only when the app has a saved answer for that same question.
+    const seen = new Set();
+    for (const button of document.querySelectorAll("button")) {
+      const parent = button.parentElement;
+      if (!parent || seen.has(parent) || !YES_NO.test(clean(button.textContent)) || !visible(button)) continue;
+      const buttons = [...parent.querySelectorAll("button")];
+      const options = buttons.map((b) => clean(b.textContent));
+      if (options.length < 2 || !options.every((o) => YES_NO.test(o))) continue;
+      seen.add(parent);
+      const entry = { id: `f${out.length}`, kind: "buttons", type: "", name: "", label: nearby(parent, buttons), options };
+      controls.set(entry.id, parent);
+      out.push(entry);
+    }
+    for (const entry of out) labels.set(entry.id, entry.label);
+    return out;
+  }
+
+  function notify(el) {
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    el.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+  }
+
+  // The one place the extension clicks. ctx: {kind: "option" | "open", owner: the
+  // question's own element, listbox: its menu when drawn elsewhere, label: its
+  // question}. It presses an option (an ARIA option, a radio, or a Yes/No
+  // button) of a labelled question, or opens that question's own menu, and
+  // nothing else: never a submit button and never anything outside the question.
+  function press(target, ctx) {
+    if (!(target instanceof Element) || !ctx || !(ctx.owner instanceof Element) || !clean(ctx.label)) return false;
+    // A button's type property, not its attribute: a typeless button in a form is a submit button.
+    const control = target.closest("button, input");
+    if (!target.isConnected || (control && ["submit", "reset", "image"].includes(control.type)) || target.disabled
+        || target.closest("a[href]")) return false;
+    if (REFUSED.test(`${target.textContent || ""} ${target.getAttribute("aria-label") || ""}`)) return false;
+    if (!ctx.owner.contains(target) && !(ctx.listbox && ctx.listbox.contains(target))) return false;
+    const option = target.matches("[role=option], input[type=radio]")
+      || (target.matches("button") && YES_NO.test(clean(target.textContent)));
+    const opener = target.matches("input[role=combobox]") || Boolean(target.querySelector("input[role=combobox]"));
+    if (ctx.kind === "option" ? !option : !(opener && !option)) return false;
+    for (const type of ["mousedown", "mouseup", "click"]) {
+      target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
+    }
+    return true;
+  }
+
+  function chooseRadio(radios, value, label) {
+    const radio = radios.find((el) => optionLabel(el) === value);
+    if (!radio || radio.type !== "radio" || !radio.isConnected) return false;
+    // React listens to click for radios; clicking a radio input never submits.
+    press(radio, { kind: "option", owner: common(radios), label });
+    return radio.checked;
+  }
+
+  function pressedState(button) {
+    return `${button.getAttribute("aria-pressed")}|${button.getAttribute("aria-checked")}|${button.className}`;
+  }
+
+  function chooseButton(group, value, label) {
+    const button = [...group.querySelectorAll("button")].find((b) => norm(b.textContent) === norm(value));
+    if (!button) return false;
+    const before = pressedState(button);
+    return press(button, { kind: "option", owner: group, label }) && pressedState(button) !== before;
+  }
+
+  const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  function listboxOf(input, owner) {
+    const ids = `${input.getAttribute("aria-controls") || ""} ${input.getAttribute("aria-owns") || ""}`.split(/\s+/);
+    for (const id of ids) {
+      const node = id && document.getElementById(id);
+      if (node) return node;
+    }
+    return owner.querySelector("[role=listbox]");
+  }
+
+  // react-select style menus: open the question's own menu, pick the option
+  // whose text is exactly the wanted one, never type or guess.
+  async function chooseMenu(input, value, label) {
+    // The control holds the value and the input; the question's own element is the
+    // control's parent, which also holds a menu drawn beside it.
+    const control = input.closest("[class*='control' i]") || input;
+    const owner = control.parentElement || control;
+    if (!press(control, { kind: "open", owner, label })) return false;
+    input.focus();  // a person's press focuses the control; losing focus later closes the menu
+    let box = null;
+    let wanted = null;
+    for (let tries = 0; tries < 15 && !wanted; tries += 1) {
+      await pause(100);
+      box = listboxOf(input, owner);
+      wanted = box && [...box.querySelectorAll("[role=option]")].find((o) => norm(o.textContent) === norm(value));
+      if (box && !wanted && tries >= 3) break;
+    }
+    if (!wanted || !press(wanted, { kind: "option", owner, listbox: box, label })) {
+      input.blur();
+      return false;
+    }
+    await pause(50);
+    return norm(ownText(control)) === norm(value);
+  }
+
+  // Whether the person (or an earlier fill) already answered this control.
+  function answered(target) {
+    if (Array.isArray(target)) return target.some((el) => el.checked);
+    if (target instanceof HTMLInputElement && target.type === "file") return target.files.length > 0;
+    if (target instanceof HTMLInputElement && target.type === "checkbox") return target.checked;
+    if (target instanceof HTMLInputElement && target.getAttribute("role") === "combobox" && kindOf(target, "text") === "menu") {
+      const control = target.closest("[class*='control' i]");
+      const value = control && control.querySelector("[class*='single-value' i]");
+      return Boolean(value && clean(value.textContent));
+    }
+    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) {
+      return target.value !== "";
+    }
+    return Boolean(target && target.querySelector("button[aria-pressed=true], button[aria-checked=true]"));
+  }
+
+  async function fill(target, value, label) {
+    if (Array.isArray(target)) return chooseRadio(target, value, label);
+    if (!target || !target.isConnected) return false;
+    if (target instanceof HTMLInputElement && target.getAttribute("role") === "combobox" && kindOf(target, "text") === "menu") {
+      return chooseMenu(target, value, label);
+    }
+    if (target instanceof HTMLElement && !(target instanceof HTMLInputElement) && !(target instanceof HTMLSelectElement)
+        && !(target instanceof HTMLTextAreaElement)) {
+      return chooseButton(target, value, label);
+    }
+    if (target instanceof HTMLSelectElement) {
+      const option = [...target.options].find((o) => o.value !== "" && !o.disabled && clean(o.text) === value);
+      if (!option) return false;
+      native.select.call(target, option.value);
+      notify(target);
+      return target.value === option.value;
+    }
+    if (target instanceof HTMLTextAreaElement) {
+      native.textarea.call(target, value);
+    } else if (target instanceof HTMLInputElement && !["checkbox", "radio", "file"].includes(target.type)) {
+      // The prototype's setter, not el.value =: React keeps its own copy of the
+      // value and only sees the change this way, followed by an input event.
+      native.input.call(target, value);
+    } else {
+      return false;
+    }
+    notify(target);
+    return target.value !== "";
+  }
+
+  function attach(input, file) {
+    if (!(input instanceof HTMLInputElement) || input.type !== "file" || !input.isConnected || !file) return false;
+    const bytes = Uint8Array.from(atob(file.data), (c) => c.charCodeAt(0));
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([bytes], file.name, { type: "application/pdf", lastModified: Date.now() }));
+    input.files = transfer.files;
+    const ok = input.files.length === 1 && input.files[0].name === file.name;
+    notify(input);  // Lever uploads on change; dropzones read the files then
+    return ok;
+  }
+
+  function block(event) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }
+
+  function guard(on) {
+    guards += on ? 1 : -1;
+    if (on && guards === 1) window.addEventListener("submit", block, true);
+    if (!on && guards === 0) window.removeEventListener("submit", block, true);
+  }
+
+  // files: {resume, note}, the PDFs the app sent; each decision says which one.
+  // onlyEmpty (a step that appeared later): controls already answered are skipped
+  // and not reported, so the person's own edits and the CV already attached stay.
+  async function apply(decisions, files, { onlyEmpty = false } = {}) {
+    const results = [];
+    guard(true);
+    try {
+      for (const d of decisions) {
+        const target = controls.get(d.id);
+        if (onlyEmpty && answered(target)) continue;
+        const done = d.action === "fill" ? await fill(target, d.value, labels.get(d.id))
+          : d.action === "file" ? attach(target, (files || {})[d.which]) : false;
+        results.push({ ...d, done });
+      }
+    } finally {
+      setTimeout(() => guard(false), 1500);
+    }
+    return results;
+  }
+
+  // Multi-step forms (Workday): when the page swaps in another step, call back
+  // so it fills too. Watching never presses Save and Continue; the person does.
+  function watchSteps(callback) {
+    const signature = () => [...document.querySelectorAll("input, select, textarea")]
+      .filter((el) => el.type !== "hidden" && visible(el))
+      .map((el) => el.getAttribute("data-automation-id") || el.name || el.id).join("|");
+    let last = signature();
+    let timer = 0;
+    let runs = 0;
+    const observer = new MutationObserver(() => {
+      clearTimeout(timer);
+      timer = setTimeout(async () => {
+        const now = signature();
+        if (now === last || !hasForm() || runs >= 20) return;
+        runs += 1;
+        last = now;
+        try {
+          await callback();
+        } finally {
+          last = signature();
+        }
+      }, 600);
+    });
+    // A step may be swapped by adding nodes or by showing hidden ones.
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true,
+                                      attributeFilter: ["hidden", "style", "class", "aria-hidden"] });
+    return () => observer.disconnect();
+  }
+
+  function shown(target) {
+    let node = Array.isArray(target) ? common(target) : target;
+    while (node && node !== document.body && !visible(node)) node = node.parentElement;
+    return node && node !== document.body ? node : null;
+  }
+
+  function mark(id, ok) {
+    const node = shown(controls.get(id));
+    if (!node) return;
+    node.style.setProperty("outline", `3px solid ${ok ? "#1a7f37" : "#c47f00"}`, "important");
+    node.style.setProperty("outline-offset", "2px", "important");
+  }
+
+  function el(tag, text, css) {
+    const node = document.createElement(tag);
+    if (text) node.textContent = text;
+    if (css) node.style.cssText = css;
+    return node;
+  }
+
+  function panel(summary) {
+    document.getElementById("mi-busqueda-panel")?.remove();
+    const host = el("div");
+    host.id = "mi-busqueda-panel";
+    const root = host.attachShadow({ mode: "closed" });
+    const box = el("div", "", "position:fixed;right:16px;bottom:16px;z-index:2147483647;width:340px;max-height:70vh;"
+      + "overflow:auto;background:#fff;color:#1c1c1a;border:2px solid #1f5f8b;border-radius:10px;padding:12px 14px;"
+      + "font:13px/1.45 -apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.2)");
+    const close = el("button", "×", "float:right;border:0;background:none;font-size:18px;cursor:pointer;color:#6d6c66");
+    close.setAttribute("aria-label", "Cerrar");
+    close.addEventListener("click", () => host.remove());
+    box.append(close, el("div", "Hunter · Prellenado", "font-weight:700;font-size:14px"));
+    if (summary.error) {
+      box.append(el("p", summary.error, "color:#a33a2a"));
+    } else {
+      box.append(el("div", `${summary.company} · ${summary.title}`, "color:#6d6c66;margin-bottom:6px"));
+      box.append(el("p", `✓ Llené ${summary.filled.length} · ⚠ Te tocan ${summary.left.length}`, "font-weight:600;margin:6px 0"));
+      if (summary.upload) box.append(el("p", `CV subido: ${summary.upload.name} (${summary.upload.source})`, "margin:4px 0"));
+      if (summary.noteUpload) box.append(el("p", `Nota subida como archivo: ${summary.noteUpload.name}`, "margin:4px 0"));
+      for (const warning of summary.warnings) box.append(el("p", `⚠ ${warning}`, "color:#a35f00;margin:4px 0"));
+      const list = el("ul", "", "padding-left:16px;margin:6px 0");
+      for (const item of summary.left) {
+        const li = el("li", "", "margin:4px 0;cursor:pointer");
+        li.append(el("b", item.label || "(sin etiqueta)"), el("span", ` · ${item.note || ""}`, "color:#6d6c66"));
+        li.addEventListener("click", () => {
+          const node = shown(controls.get(item.id));
+          if (node) node.scrollIntoView({ block: "center", behavior: "smooth" });
+        });
+        list.append(li);
+      }
+      box.append(list);
+    }
+    box.append(el("p", "Revisa todo, resuelve el captcha si lo hay y pulsa Enviar tú. No se envió nada.",
+      "font-weight:600;color:#1f5f8b;margin:8px 0 0"));
+    root.append(box);
+    document.documentElement.append(host);
+  }
+
+  function hasForm() {
+    return document.querySelectorAll("input:not([type=hidden]), textarea, select").length >= 2;
+  }
+
+  globalThis.MiBusquedaForm = Object.freeze({ describe, apply, mark, panel, hasForm, press, watchSteps });
+})();

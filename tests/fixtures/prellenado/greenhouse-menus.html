@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Job Application for Software Engineer, Payments at Example Co</title></head>
+<body>
+<!-- Synthetic page modeled on Greenhouse boards with react-select menus (Stripe-like) and Yes/No buttons. Test data only. -->
+<div id="app">
+<h1>Software Engineer, Payments</h1>
+<form id="application-form" data-react>
+<div class="text-input-wrapper"><label for="first_name" class="label">First Name</label><input id="first_name" type="text"></div>
+<div class="text-input-wrapper"><label for="last_name" class="label">Last Name</label><input id="last_name" type="text"></div>
+<div class="text-input-wrapper"><label for="email" class="label">Email</label><input id="email" type="email"></div>
+<div class="select-shell"><label id="candidate-location-label" for="candidate-location" class="label">Location (City)</label>
+  <div class="select__container"><div class="select__control" data-options="Ciudad de México, México|Guadalajara, México|Remote"><div class="select__value-container"><div class="select__single-value"></div><div class="select__input-container"><input id="candidate-location" class="select__input" role="combobox" aria-haspopup="true" aria-autocomplete="list" aria-expanded="false" aria-controls="candidate-location-listbox" aria-labelledby="candidate-location-label" type="text"></div></div><div class="select__indicators"><span class="select__dropdown-indicator"></span></div></div>
+  <div class="select__menu"><div class="select__menu-list" id="candidate-location-listbox" role="listbox" hidden></div></div></div></div>
+<div class="select-shell"><label id="question_sponsor-label" for="question_sponsor" class="label">Will you now or in the future require visa sponsorship to work in the United States?</label>
+  <div class="select__container"><div class="select__control" data-options="Yes|No"><div class="select__value-container"><div class="select__single-value"></div><div class="select__input-container"><input id="question_sponsor" class="select__input" role="combobox" aria-haspopup="true" aria-autocomplete="list" aria-expanded="false" aria-controls="question_sponsor-listbox" aria-labelledby="question_sponsor-label" type="text"></div></div><div class="select__indicators"><span class="select__dropdown-indicator"></span></div></div>
+  <div class="select__menu"><div class="select__menu-list" id="question_sponsor-listbox" role="listbox" hidden></div></div></div></div>
+<div class="select-shell"><label id="question_region-label" for="question_region" class="label">Are you located in the European Union?</label>
+  <div class="select__container"><div class="select__control" data-options="Yes|No"><div class="select__value-container"><div class="select__single-value"></div><div class="select__input-container"><input id="question_region" class="select__input" role="combobox" aria-haspopup="true" aria-autocomplete="list" aria-expanded="false" aria-controls="question_region-listbox" aria-labelledby="question_region-label" type="text"></div></div><div class="select__indicators"><span class="select__dropdown-indicator"></span></div></div>
+  <div class="select__menu"><div class="select__menu-list" id="question_region-listbox" role="listbox" hidden></div></div></div></div>
+<div class="select-shell"><label id="question_hear-label" for="question_hear" class="label">How did you hear about Stripe?</label>
+  <div class="select__container"><div class="select__control" data-options="Website|Referral|Other"><div class="select__value-container"><div class="select__single-value"></div><div class="select__input-container"><input id="question_hear" class="select__input" role="combobox" aria-haspopup="true" aria-autocomplete="list" aria-expanded="false" aria-controls="question_hear-listbox" aria-labelledby="question_hear-label" type="text"></div></div><div class="select__indicators"><span class="select__dropdown-indicator"></span></div></div>
+  <div class="select__menu"><div class="select__menu-list" id="question_hear-listbox" role="listbox" hidden></div></div></div></div>
+<div class="select-shell"><label id="gender-label" for="gender" class="label">Gender</label>
+  <div class="select__container"><div class="select__control" data-options="Female|Male|Decline To Self Identify"><div class="select__value-container"><div class="select__single-value"></div><div class="select__input-container"><input id="gender" class="select__input" role="combobox" aria-haspopup="true" aria-autocomplete="list" aria-expanded="false" aria-controls="gender-listbox" aria-labelledby="gender-label" type="text"></div></div><div class="select__indicators"><span class="select__dropdown-indicator"></span></div></div>
+  <div class="select__menu"><div class="select__menu-list" id="gender-listbox" role="listbox" hidden></div></div></div></div>
+<div class="yesno-question"><div class="label">Do you require relocation assistance?</div><div class="yesno" data-name="relocation"><button type="button" aria-pressed="false">Yes</button><button type="button" aria-pressed="false">No</button></div></div>
+<div class="yesno-question"><div class="label">Can we send you SMS updates about your application?</div><div class="yesno" data-name="sms"><button type="button" aria-pressed="false">Yes</button><button type="button" aria-pressed="false">No</button></div></div>
+
+<div class="file-upload"><div class="label" id="upload-label-resume">Resume/CV</div><button type="button" class="btn">Attach</button><input id="resume" type="file" aria-labelledby="upload-label-resume" style="display:none"></div>
+<button type="submit" id="submit-app">Submit application</button>
+</form>
+</div>
+<script src="harness.js"></script>
+</body>
+</html>

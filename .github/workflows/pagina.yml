@@ -1,0 +1,48 @@
+# Publica sitio/ en GitHub Pages cada vez que cambia en main. Requiere Settings → Pages → Source: GitHub Actions.
+name: pagina
+
+on:
+  push:
+    branches: [main]
+    paths: ["sitio/**", ".github/workflows/pagina.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.despliegue.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Listas de versiones de la última versión, estable o de prueba (las que lee «Buscar versión nueva»)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p sitio/actualizaciones
+          # `gh release list` incluye las prerelease y ordena por fecha: la lista de la versión más reciente trae
+          # siempre la estable más nueva, así que Estable nunca se queda con una lista que solo tenga una de prueba.
+          # Solo «todavía no hay listas» se salta; cualquier otra falla (red, límite, permisos) detiene el trabajo
+          # y deja en línea la página con sus listas, en vez de publicarla sin ellas.
+          TAG="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1 --json tagName --jq '.[0].tagName // empty')"
+          NOMBRES=""
+          [ -z "$TAG" ] || NOMBRES="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
+          if printf '%s\n' "$NOMBRES" | grep -q '^lista-.*\.xml$'; then
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'lista-*.xml' --dir sitio/actualizaciones
+          else
+            echo "Todavía no hay una versión publicada con listas."
+          fi
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: sitio
+      - id: despliegue
+        uses: actions/deploy-pages@v4

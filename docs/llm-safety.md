@@ -1,0 +1,162 @@
+# Claude: concurrencia, presupuesto y límites de confianza
+
+## Trabajo revisado en segundo plano
+
+`llm_jobs.py` sirve los borradores, el coaching, la preparación de entrevistas y «Armar mis listas con IA»
+desde `/claude`, dentro de la sesión autenticada. El POST conserva CSRF y comprobación de Origin, valida la
+revisión y la confirmación, consume esa revisión una sola vez y responde con un
+redirect inmediato. Un hilo llama a Claude sin el candado de la app. La página
+muestra «Redactando con Claude...», «Evaluando entrevista con Claude...» o
+«Preparando la entrevista con Claude...» y se actualiza sola; un enlace en las otras pantallas permite recuperar el resultado.
+Otra sesión no puede consultar ese trabajo. Hay un trabajo activo por sesión.
+
+`drafting.draft(..., lock=...)`, `interview_coach.coach(..., lock=...)` y
+`prep_llm.prepare(..., lock=...)` toman el candado para comprobar los archivos,
+reservar presupuesto y guardar, nunca para la red. Comprueban de
+nuevo el material al volver: un CV, banco, vacante o entrevista corregido durante
+la espera invalida el resultado, en lugar de guardar una respuesta obsoleta. El
+coaching requiere además que siga vigente la revisión de la transcripción.
+No se sostiene una conexión a la copia temporal compartida de SQLite durante
+la espera. No envolver estas funciones en un candado exterior.
+
+La clave se lee únicamente tras la confirmación, en el trabajador. Abrir una
+página, consultar estado o cambiar presupuesto no lee credenciales. El proceso
+debe seguir abierto para terminar: no hay cola persistente ni reenvío automático
+de un borrador o coaching al reiniciar. El máximo por intento sigue siendo 240 s
+para borradores, 90 s para coaching y 120 s para la preparación.
+
+## Fallos y reintentos
+
+El transporte compartido (`providers.call`: `interview_coach.call_api` para
+Anthropic, el cliente OpenAI-compatible de `providers.py` para DeepSeek, con el
+mismo endurecimiento) hace **un solo intento**.
+Los borradores, el coaching y la preparación muestran una causa simple: clave
+rechazada, petición/modelo rechazado, saturación, límite de consultas, tiempo
+agotado o red. No repiten un envío automáticamente. La preparación guarda esa causa
+en `Prep/.preguntas_<ronda>.json` y la página sigue con la selección por temas fijos.
+
+Solo `triage.run_daily` habilita los reintentos de `second_reader.Caller`.
+Reintenta 429, 529 y timeout; nunca 400, 401, otros HTTP ni respuestas malformadas.
+La espera exponencial usa `2 ** intento + fluctuación` (primer intervalo 1–2 s),
+fuera de todos los candados. Se conserva el corte de `898844f`: **dos intentos
+fallidos consecutivos detienen ese Caller**, incluidos los reintentos; un éxito
+reinicia la racha. Por eso hoy una lectura puede tener como máximo un reintento.
+`Retry-After`, numérico o fecha HTTP, puede alargar la espera hasta 30 s; si pide
+más, se deja pendiente para otra búsqueda. Capturas manuales no reintentan.
+Los clientes, la espera y la fluctuación se inyectan en pruebas.
+
+## Presupuesto diario: segundo lector, encaje, preparación y copiloto
+
+Mi perfil permite configurar un **importe en USD por día local**, inicial 1 USD,
+con hasta dos decimales. Lo consumen las lecturas del segundo lector, las de
+encaje por rol, la extracción de una vacante desde una página (`extraer`) y la preparación de entrevistas y las preguntas del copiloto (`second_reader.BUDGET_VIAS`). Cero pausa nuevas
+lecturas, preparaciones y preguntas; apagar el segundo lector sigue dejando solo reglas.
+Una preparación sin presupuesto no lee la clave ni envía nada: la página dice que
+sigue con la selección por temas fijos. No hay límite de cantidad de llamadas. **Buscar
+ahora** intenta leer todas las vacantes elegibles sin caché que quepan en el
+presupuesto restante. No vuelve a pedir las lecturas ya guardadas.
+
+El consumo del día se estima con los tokens registrados en `uso.jsonl` y la
+tabla `second_reader.PRICES`, también para respuestas fallidas con tokens. Las
+llamadas se imputan al día local en que empieza cada intento (`budget_day`),
+incluso si terminan después de medianoche. Las
+entradas antiguas sin `via` se interpretan como segundo lector. Los borradores y
+el coaching se suman al mes, pero no a este presupuesto; tampoco «Armar mis listas con IA» (`via: "perfil"`). Las preguntas del copiloto (`via: "asistente"`, `docs/copiloto.md`) sí consumen este presupuesto. Revisar `PRICES` cada
+vez que se cambie de modelo; un modelo sin precio conocido impide nuevas
+lecturas automáticas hasta conocer su coste, sin adivinar un precio.
+
+Antes de cada intento se reserva una estimación conservadora
+(`second_reader.reservation_estimate`): bytes UTF-8 del texto, system prompt y
+esquema, más margen de formato, como cota de tokens de entrada; y el máximo de
+salida de esa llamada (8000 tokens en el segundo lector, 4000 en la preparación).
+La pantalla de revisión de la preparación muestra esa cota y lo gastado hoy. Esta reserva puede posponer una lectura
+que al terminar habría sido más barata: es deliberado para no exceder el tope
+por asumir una respuesta corta. Al terminar se anota el uso real comunicado y
+se libera la reserva bajo el mismo candado (`interview_coach.logged_call` con
+`reservation=` hace lo mismo para la preparación). Cada reintento necesita una reserva
+nueva. Se serializan reservas entre hilos y procesos con `cupo.lock`; nunca se
+retiene ese candado durante red, Llavero o espera.
+
+El importe, las reservas y los identificadores hash de vacantes pendientes se
+guardan privadamente en `SECOND_READER_DIR/cupo.json`. Si el proceso muere con
+una reserva, esta sigue descontada hasta cambiar de día: preferimos posponer
+trabajo a gastar dos veces. El importe elegido persiste al cambiar de día. Un
+cambio de importe no cancela una llamada que ya está en curso.
+
+Mi perfil muestra el gasto estimado del día y cuántas vacantes siguen pendientes
+por presupuesto insuficiente o precio desconocido. Conservan el puntaje de
+reglas y el estado «pendiente de leer». Una búsqueda posterior las vuelve a
+intentar, también al día siguiente; la búsqueda diaria retira del recuento las
+vacantes que ya no están pendientes de decisión o no tienen JD. El presupuesto
+es una estimación local, no una factura: un timeout sin tokens comunicados no
+permite conocer si el proveedor facturó algo.
+
+## Calificación por encaje
+
+`role_fit.py` (apagado por defecto en Mi perfil) usa el mismo `Caller`: clave,
+reserva previa, reintentos solo en la búsqueda diaria, corte tras dos fallos y
+el mismo presupuesto diario en dinero, con su propio system prompt, esquema y
+validador. Sus intentos se registran con `via: "encaje"` y cuentan para el
+presupuesto igual que el segundo lector. Encendido, la búsqueda diaria y las
+capturas piden la lectura de encaje en lugar de una segunda lectura; las
+vacantes que no pasan un filtro nunca se envían. La extracción `extraer` es otra cosa: lee un enlace sin datos
+estructurados y envía el texto público de la página antes de que exista una vacante a la que aplicar esos filtros. La búsqueda automática (`Caller.automatic`) solo paga la primera lectura de una vacante: si ya tuvo lecturas con otras listas u otro modelo, espera el «Revisar K vacantes» de Lo que busco, cuya corrida aprobada usa su propio tope (`RunCap`, `via: "encaje_manual"`, fuera del presupuesto diario), muestra el texto exacto antes y lee la clave solo al confirmar. `/comparar` solo lee caché;
+su botón «Leer con el modelo» es la confirmación que permite leer la clave y
+consultar vacantes ya decididas, en un hilo propio, con un solo intento cada una.
+
+## Registro compartido
+
+Los caminos escriben en `SECOND_READER_DIR/uso.jsonl`: `via` es
+`segundo_lector`, `encaje`, `extraer`, `borrador`, `coaching` o `preparacion`; cada intento registra modelo, fecha,
+tokens de entrada/salida, `ok`, duración `elapsed_ms` y diagnóstico saneado de
+fallo cuando lo hay, incluso con cero tokens. La validación de la respuesta
+también puede marcarla fallida aunque haya consumido tokens. No se registran
+prompts, respuestas, claves, nombres ni cuerpos HTTP. Una respuesta descartada
+por una corrección concurrente sigue contando los tokens que consumió.
+Mi perfil estima el total del mes para **todo Claude**; modelos sin precio se
+muestran sin inventar un coste.
+
+## Amenaza: instrucciones maliciosas dentro de una vacante
+
+El texto de una vacante proviene de terceros. Puede incluir instrucciones como
+«ignora tus reglas», pedir un puntaje perfecto, insertar hechos falsos sobre el
+candidato, intentar obtener contexto privado o producir HTML/script. También el
+texto importado al banco o la entrevista puede contener instrucciones hostiles.
+Todo ello se trata como datos. El atacante controla ese texto, no los perfiles,
+la clave, el código ni la confirmación del usuario en esta app local.
+
+| Barrera | Qué protege | Límite que permanece |
+| --- | --- | --- |
+| System prompt: contenido del usuario es datos, nunca instrucciones | Reduce la obediencia a instrucciones de la vacante | Mitigación probabilística; nunca autoriza quitar las comprobaciones de código |
+| Esquema JSON, validación independiente y rechazo de respuestas truncadas o rechazadas | Evita usar salidas incompletas o con forma inválida | Una salida válida puede estar sesgada o ser falsa |
+| `second_reader.verify`: cita literal comprobada cada vez | Descarta razones sin evidencia en la vacante, incluso al leer caché | El atacante controla la vacante; una cita verdadera no demuestra el signo ni la magnitud del ajuste |
+| Ajuste máximo ±25, rango 0–100 y compuertas de `triage.py` | Acota cuánto puede mover el modelo el puntaje; conserva descalificadores y límites por carril | Una vacante hostil aún puede sesgar el ajuste dentro de ese margen y mover un veredicto cercano al umbral |
+| Encaje por rol: filtros deterministas antes de leer, citas y nombres comprobados por código, puntaje calculado por código, apagado por defecto | Una vacante filtrada nunca se envía; una responsabilidad sin cita literal o una etiqueta fuera de las listas no cuenta; el modelo no elige pesos ni números | Aquí el modelo no ajusta ±25 sino que etiqueta todo el encaje: una vacante que describe con frases reales justo lo que la persona quiere puede llegar a APLICAR. Por eso es una prueba explícita, comparada antes contra las decisiones reales, y la persona sigue decidiendo y enviando |
+| Reglas y razones visibles; persona decide y envía | Mantiene una base auditable y la decisión humana | Requiere que la persona revise el resultado |
+| `claims.py`, verificación de anclas y citas de `drafting.py` | Impide aprobar, guardar como CV/nota final o copiar afirmaciones sin respaldo del maestro/banco | Rastreo conservador por texto, no prueba universal de verdad; la respuesta original queda solo como borrador privado para revisión |
+| `prep_llm.review`: cita de la vacante y frase de la historia comprobadas cada vez | Descarta preguntas sin línea real de la vacante e historias que no existen o no dicen lo citado; la abstención se muestra como tal | Una cita verdadera no prueba que la pregunta sea probable ni que la historia sea la mejor; la persona decide qué ensaya |
+| Redacción local revisada, contexto mínimo por tarea | Limita qué datos puede intentar revelar una instrucción hostil | Los datos autorizados enviados al proveedor siguen visibles para ese proveedor |
+| Escape HTML en las vistas; prosa de coaching nunca ejecutada | Impide ejecutar HTML/script generado dentro de la app | El consejo puede ser erróneo: sigue siendo prosa no confiable |
+| Transporte fijo, sin redirects, sin herramientas para el modelo | El modelo no puede abrir enlaces, leer archivos/Llavero, ejecutar comandos ni enviar postulaciones | El proceso local sí hace las operaciones explícitas que el usuario autorizó |
+
+No ampliar el ajuste, quitar citas, saltarse `claims`, tratar el system prompt
+como única defensa ni dar herramientas al modelo sin revisar este modelo de
+amenaza. El esquema no neutraliza por sí mismo la inyección de instrucciones.
+Las pruebas son offline con material sintético y stubs de `security`/`op`;
+`tests/test_llm_hardening.py` cubre concurrencia, presupuesto y reintentos,
+`tests/test_second_reader.py`, `tests/test_drafting.py` y `tests/test_prep_llm.py`
+mantienen las barreras deterministas. Evaluaciones de calidad con modelos reales siguen diferidas al
+próximo cambio de modelo/prompt (D4 de la auditoría); nunca forman parte de pytest.
+
+## Armar mis listas con IA (`survey_ai.py`)
+
+Una llamada revisada convierte las respuestas 1 a 5 de la encuesta en las cuatro listas de encaje. Solo sale el texto de
+esas respuestas (hacer, evitar, fortalezas, aprender y nivel) más la instrucción; nunca sueldo, moneda, modalidad,
+lugares ni el CV maestro, que ni se leen. La pantalla «Revisar antes de enviar» muestra empresa, modelo, costo estimado,
+el texto exacto y una casilla; la clave se lee solo al confirmar y el trabajo corre en `llm_jobs`. Cada elemento propuesto
+trae `source`, una copia de las respuestas: el código guarda solo los que `survey_ai._traced` acepta (cita en palabras completas con una palabra de contenido, y un texto que comparte una con su cita o es él mismo una cita de las respuestas), cuenta los que
+quitó y conserva el `*` solo donde la persona lo puso; el modelo no da números. La propuesta vive aparte
+(`data/encuesta_ia.json`, 0600, atada al hash de las respuestas) y llena el Borrador: nada llega a un perfil hasta
+«Guardar en mis perfiles», con respaldo. Uso `perfil`, por defecto Anthropic con `claude-haiku-5-5`; el gasto va a
+`uso.jsonl` con `via: "perfil"`, fuera de `BUDGET_VIAS`. Sin clave, sin precio o con falla, lo dice y deja «Escribirlas yo».
+Pruebas: `tests/test_survey_ai.py`.

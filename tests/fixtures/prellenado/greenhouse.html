@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Job Application for Senior Program Manager, Operations at Example Co</title></head>
+<body>
+<!-- Synthetic page modeled on job-boards.greenhouse.io application forms (React). Test data only. -->
+<div id="app">
+<h1>Senior Program Manager, Operations</h1>
+<form id="application-form" data-react>
+<div class="text-input-wrapper"><label for="first_name" class="label">First Name<span class="required">*</span></label><input id="first_name" type="text" aria-required="true"></div>
+<div class="text-input-wrapper"><label for="last_name" class="label">Last Name<span class="required">*</span></label><input id="last_name" type="text" aria-required="true"></div>
+<div class="text-input-wrapper"><label for="preferred_name" class="label">Preferred First Name</label><input id="preferred_name" type="text"></div>
+<div class="text-input-wrapper"><label for="email" class="label">Email<span class="required">*</span></label><input id="email" type="email" aria-required="true"></div>
+<div class="text-input-wrapper"><label for="phone" class="label">Phone</label><input id="phone" type="tel"></div>
+<div class="text-input-wrapper"><label for="candidate-location" class="label">Location (City)</label><input id="candidate-location" type="text" role="combobox" aria-autocomplete="list"></div>
+<div class="file-upload"><div class="label" id="upload-label-resume">Resume/CV<span class="required">*</span></div>
+  <button type="button" class="btn">Attach</button><button type="button" class="btn">Enter manually</button>
+  <input id="resume" type="file" accept=".pdf,.doc,.docx,.txt,.rtf" aria-labelledby="upload-label-resume" style="display:none"></div>
+<div class="file-upload"><div class="label" id="upload-label-cover_letter">Cover Letter</div>
+  <button type="button" class="btn">Attach</button>
+  <input id="cover_letter" type="file" aria-labelledby="upload-label-cover_letter" style="display:none"></div>
+<div class="text-input-wrapper"><label for="question_1" class="label">LinkedIn Profile</label><input id="question_1" type="text"></div>
+<div class="text-input-wrapper"><label for="question_2" class="label">Website</label><input id="question_2" type="text"></div>
+<div class="select-wrapper"><label for="question_3" class="label">Will you now or in the future require visa sponsorship to work in the United States?<span class="required">*</span></label>
+  <select id="question_3"><option value="">Select...</option><option value="1">Yes</option><option value="0">No</option></select></div>
+<div class="text-input-wrapper"><label for="question_4" class="label">What are your salary expectations?</label><input id="question_4" type="text"></div>
+<div class="select-wrapper"><label for="question_5" class="label">Did you use AI tools to help write this application?</label>
+  <select id="question_5"><option value="">Select...</option><option value="1">Yes</option><option value="0">No</option></select></div>
+<div class="text-input-wrapper"><label for="question_6" class="label">How did you hear about this job?</label><input id="question_6" type="text"></div>
+<div class="text-input-wrapper"><label for="question_7" class="label">What is your notice period?</label><input id="question_7" type="text"></div>
+<div class="text-input-wrapper"><label for="question_8" class="label">Work authorization status</label><textarea id="question_8"></textarea></div>
+<fieldset><legend>Voluntary Self-Identification</legend>
+  <label for="gender">Gender</label><select id="gender"><option value="">Select...</option><option value="1">Female</option><option value="2">Male</option><option value="3">Decline To Self Identify</option></select>
+  <label for="hispanic_ethnicity">Are you Hispanic/Latino?</label><select id="hispanic_ethnicity"><option value="">Select...</option><option value="1">Yes</option><option value="0">No</option></select>
+  <label for="veteran_status">Veteran Status</label><select id="veteran_status"><option value="">Select...</option><option value="1">I am not a protected veteran</option></select>
+  <label for="disability_status">Disability Status</label><select id="disability_status"><option value="">Select...</option><option value="1">No, I do not have a disability</option></select>
+</fieldset>
+<label><input type="checkbox" id="sms_consent" name="sms_consent"> I agree to receive SMS updates about my application</label>
+<textarea id="g-recaptcha-response" name="g-recaptcha-response" style="display:none"></textarea>
+<button type="submit" id="submit-app">Submit application</button>
+</form>
+</div>
+<script src="harness.js"></script>
+</body>
+</html>

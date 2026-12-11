@@ -1,0 +1,802 @@
+import base64
+import hashlib
+import http.client
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import urllib.parse
+
+import pytest
+import yaml
+
+from tooling import app as appmod, applications, career_sites, documents, drafting, prefill
+from tooling import app_core
+from tests.test_app import running, _db, _key, Browser  # noqa: F401
+from tests.test_discover import env, TODAY  # noqa: F401
+from tests.test_documents import prepared  # noqa: F401
+from tests.test_document_pdfs import FAKE_CHROME
+from tests.test_drafting import drafted, OUTPUT, Store, fake_api  # noqa: F401
+
+FIXTURES = Path(__file__).parent / "fixtures" / "prellenado"
+EXTENSION = Path(__file__).parent.parent / "extension"
+ORIGIN = "chrome-extension://" + "abcdefghijklmnopabcdefghijklmnop"
+FORM_URL = "https://job-boards.greenhouse.io/exampleco/jobs/4001001"
+ANA = {"first_name": "Ana", "last_name": "Ficticia", "preferred_name": "Anita", "email": "ana@example.com",
+       "phone": "+52 55 0000 0000", "city": "Ciudad de México, México",
+       "linkedin": "https://www.linkedin.com/in/ana-ficticia", "portfolio": "https://ana.example.com",
+       "github": "https://github.com/ana-ficticia", "work_authorization": "Ciudadana mexicana; sin patrocinio en México.",
+       "notice_period": "2 semanas"}
+
+
+def fields(system):
+    return prefill.descriptors(json.loads((FIXTURES / f"{system}.fields.json").read_text(encoding="utf-8")))
+
+
+def by_label(decisions):
+    return {d["label"]: d for d in decisions}
+
+
+# ---- which form, which role ----
+
+def test_route_accepts_exact_ats_urls_and_never_linkedin():
+    assert prefill.route("https://jobs.lever.co/samplecorp/AbC-123/apply") == ("lever", "samplecorp", "abc-123")
+    assert prefill.route("https://boards.greenhouse.io/embed/job_app?for=ExampleCo&token=4001001") == (
+        "greenhouse", "exampleco", "4001001")
+    assert prefill.route("https://jobs.ashbyhq.com/demoorg/5c1e/application?utm=x") == ("ashby", "demoorg", "5c1e")
+    assert prefill.route(FORM_URL) == ("greenhouse", "exampleco", "4001001")
+    for bad in ("https://www.linkedin.com/jobs/view/123/", "http://jobs.lever.co/samplecorp/abc",
+                "https://jobs.lever.co.evil.example/samplecorp/abc", "https://example.com/jobs/1",
+                "https://boards.greenhouse.io/embed/job_app?for=x", "javascript:alert(1)", ""):
+        with pytest.raises(ValueError):
+            prefill.route(bad)
+
+
+def test_route_reads_the_five_new_systems_from_exact_hosts_only():
+    assert prefill.route("https://apply.workable.com/exampleco/j/ABC123DEF4/apply/") == ("workable", "exampleco", "abc123def4")
+    assert prefill.route("https://apply.workable.com/exampleco/j/ABC123DEF4/") == ("workable", "exampleco", "abc123def4")
+    posting = "https://salesforce.wd12.myworkdayjobs.com/en-US/External_Career_Site/job/Mexico-City/Engineer_JR0001"
+    wanted = ("workday", "salesforce", "engineer_jr0001")  # a known tenant keeps its board name
+    assert prefill.route(posting) == wanted
+    assert prefill.route(posting + "/apply") == wanted
+    assert prefill.route(posting + "/apply/applyManually?source=x") == wanted
+    assert prefill.route("https://innovamat.teamtailor.com/jobs/5551234-product-manager/applications/new") == (
+        "teamtailor", "innovamat.teamtailor.com", "5551234")
+    assert prefill.route("https://careers.innovamat.com/jobs/5551234-product-manager") == (
+        "teamtailor", "careers.innovamat.com", "5551234")
+    assert prefill.route("https://bitso.bamboohr.com/careers/42") == ("bamboohr", "bitso.bamboohr.com", "42")
+    assert prefill.route("https://mercadolibre.eightfold.ai/careers/job/9001/apply?domain=mercadolibre.com") == (
+        "eightfold", "mercadolibre.eightfold.ai", "9001")
+    for bad in ("https://myworkdayjobs.com/en-US/Site/job/x/y_1", "https://evil.example/myworkdayjobs.com/job/x/y_1",
+                "https://salesforce.wd12.myworkdayjobs.com.evil.example/en-US/Site/job/x/y_1",
+                "https://salesforce.wd12.myworkdayjobs.com/en-US/Site/job",
+                "https://apply.workable.com/exampleco/", "https://x.bamboohr.com/careers/list",
+                "https://x.teamtailor.com/jobs", "https://x.eightfold.ai/careers", "http://x.bamboohr.com/careers/42",
+                "https://x.bamboohr.com:8443/careers/42", "https://www.linkedin.com/jobs/view/42"):
+        with pytest.raises(ValueError):
+            prefill.route(bad)
+
+
+def test_match_needs_the_exact_role_in_a_preparing_or_sent_stage():
+    rows = [{"key": "a", "url": FORM_URL, "status": "To Apply"},
+            {"key": "b", "url": "https://jobs.lever.co/samplecorp/abc", "status": "Applied"}]
+    assert prefill.match(FORM_URL + "?gh_src=x", rows, {})["key"] == "a"
+    sources = {"c": {"source": "ashby", "board": "DemoOrg", "external_id": "5C1E"}}
+    rows.append({"key": "c", "url": "", "status": "Staged"})
+    assert prefill.match("https://jobs.ashbyhq.com/demoorg/5c1e/application", rows, sources)["key"] == "c"
+    assert prefill.match("https://jobs.lever.co/samplecorp/abc/apply", rows, {})["key"] == "b"  # sent: the caller warns
+    rows[1]["status"] = "Paused"
+    with pytest.raises(LookupError, match="en pausa"):
+        prefill.match("https://jobs.lever.co/samplecorp/abc/apply", rows, {})
+    with pytest.raises(LookupError, match="no está en tu lista"):
+        prefill.match("https://job-boards.greenhouse.io/exampleco/jobs/999", rows, {})
+
+
+# ---- field by field (descriptors recorded from the synthetic pages) ----
+
+def test_greenhouse_fills_own_data_and_leaves_sensitive_questions_blank():
+    data = {**ANA, "answers": []}
+    got = by_label(prefill.plan(fields("greenhouse"), data, "k", "greenhouse", note="Nota.", pdf=True))
+    filled = {label: d.get("value") for label, d in got.items() if d["action"] == "fill"}
+    assert filled == {"First Name*": "Ana", "Last Name*": "Ficticia", "Preferred First Name": "Anita",
+                      "Email*": "ana@example.com", "Phone": "+52 55 0000 0000",
+                      "Location (City)": "Ciudad de México, México", "LinkedIn Profile": ANA["linkedin"],
+                      "Website": ANA["portfolio"], "What is your notice period?": "2 semanas",
+                      "Work authorization status": ANA["work_authorization"]}
+    assert got["Resume/CV*"]["action"] == "file"
+    assert "lista" in got["Location (City)"]["note"]
+    reasons = {label: d["reason"] for label, d in got.items() if d["action"] == "leave"}
+    assert reasons == {"Cover Letter": "nota_pdf",
+                       "Will you now or in the future require visa sponsorship to work in the United States?*": "elegibilidad",
+                       "What are your salary expectations?": "sueldo",
+                       "Did you use AI tools to help write this application?": "ia",
+                       "How did you hear about this job?": "desconocida",
+                       "Gender": "demografica", "Are you Hispanic/Latino?": "demografica",
+                       "Veteran Status": "demografica", "Disability Status": "demografica",
+                       "I agree to receive SMS updates about my application": "consentimiento"}
+
+
+def test_lever_maps_its_field_names_and_puts_the_note_in_additional_information():
+    got = by_label(prefill.plan(fields("lever"), {**ANA, "answers": []}, "k", "lever", note="Nota aprobada.", pdf=True))
+    assert got["Full name✱"]["value"] == "Ana Ficticia"
+    assert got["Current location"]["value"] == ANA["city"]
+    assert got["GitHub URL"]["value"] == ANA["github"] and got["Portfolio URL"]["value"] == ANA["portfolio"]
+    assert got["Additional information"]["value"] == "Nota aprobada."
+    assert got["Resume/CV✱ ATTACH RESUME/CV"]["action"] == "file"
+    assert {got[x]["reason"] for x in ("Pronouns", "What is your gender identity?", "Race")} == {"demografica"}
+    assert got["Are you legally authorized to work in Mexico?✱"]["reason"] == "elegibilidad"
+    assert got["Yes, SampleCorp can contact me about future job opportunities."]["reason"] == "consentimiento"
+    assert got["Current company"]["reason"] == got["Why do you want to join SampleCorp?"]["reason"] == "desconocida"
+
+
+def test_ashby_marks_button_questions_and_never_answers_them():
+    got = by_label(prefill.plan(fields("ashby"), {**ANA, "answers": []}, "k", "ashby", pdf=True))
+    assert got["Name"]["value"] == "Ana Ficticia" and got["Phone"]["value"] == ANA["phone"]
+    assert got["Resume"]["action"] == "file" and got["Cover Letter"]["reason"] == "nota_pdf"
+    assert got["Are you legally authorized to work in the United States?"]["reason"] == "elegibilidad"
+    assert got["Can we contact you on WhatsApp about this role?"]["reason"] == "consentimiento"
+    assert got["Expected compensation"]["reason"] == "sueldo" and got["Pronouns"]["reason"] == "demografica"
+
+
+def test_menus_and_yes_no_buttons_take_only_mis_datos_or_a_saved_answer_for_that_same_question():
+    sponsorship = "Will you now or in the future require visa sponsorship to work in the United States?"
+    data = {**ANA, "answers": [
+        {"question": sponsorship, "answer": "No", "scope": "all", "kind": "choice"},
+        {"question": "Do you require relocation assistance?", "answer": "yes", "scope": "all", "kind": "choice"},
+        {"question": "How did you hear about Stripe?", "answer": "Referral", "scope": "other-role", "kind": "choice"},
+        {"question": "Gender", "answer": "Female", "scope": "all", "kind": "choice"},
+        {"question": "Can we send you SMS updates about your application?", "answer": "Yes", "scope": "all", "kind": "choice"}]}
+    got = by_label(prefill.plan(fields("greenhouse-menus"), data, "k", "greenhouse"))
+    assert got["Location (City)"]["value"] == ANA["city"]  # Mis datos, to be matched against the menu's own options
+    assert got[sponsorship]["value"] == "No"
+    assert got["Do you require relocation assistance?"]["value"] == "Yes"  # the form's own option text
+    assert got["Are you located in the European Union?"]["reason"] == "desconocida"
+    assert got["How did you hear about Stripe?"]["reason"] == "desconocida"  # saved for another role only
+    assert got["Gender"]["reason"] == "demografica"
+    assert got["Can we send you SMS updates about your application?"]["reason"] == "consentimiento"
+    blank = by_label(prefill.plan(fields("greenhouse-menus"), {**ANA, "answers": []}, "k", "greenhouse"))
+    assert blank[sponsorship]["reason"] == "elegibilidad" and blank["Do you require relocation assistance?"]["reason"] == "elegibilidad"
+
+
+def test_each_new_system_maps_its_own_field_names():
+    data = {**ANA, "answers": []}
+    for system, label, value in (("workable", "First name", "Ana"), ("workable", "Address", ANA["city"]),
+                                 ("workday", "First Name", "Ana"), ("workday", "Phone Number", ANA["phone"]),
+                                 ("teamtailor", "LinkedIn", ANA["linkedin"]), ("bamboohr", "City", ANA["city"]),
+                                 ("bamboohr", "Website, Blog, or Portfolio", ANA["portfolio"]),
+                                 ("eightfold", "Phone number", ANA["phone"])):
+        got = by_label(prefill.plan(fields(system), data, "k", system, pdf=True))
+        assert got[label]["value"] == value, (system, label)
+    for system, label in (("workable", "Resume"), ("workday", "Resume/CV"), ("teamtailor", "Resume"),
+                          ("bamboohr", "Resume"), ("eightfold", "Resume")):
+        assert by_label(prefill.plan(fields(system), data, "k", system, pdf=True))[label]["which"] == "resume"
+    assert by_label(prefill.plan(fields("workday"), data, "k", "workday"))["Are you legally authorized to work in Mexico?"][
+        "reason"] == "elegibilidad"
+    assert by_label(prefill.plan(fields("eightfold"), data, "k", "eightfold"))["Notice period"]["value"] == "2 semanas"
+
+
+def test_the_cover_letter_file_takes_the_approved_note_pdf_only():
+    for system, label in (("greenhouse", "Cover Letter"), ("workable", "Cover letter"), ("teamtailor", "Cover letter"),
+                          ("bamboohr", "Cover Letter"), ("ashby", "Cover Letter")):
+        with_pdf = by_label(prefill.plan(fields(system), {**ANA, "answers": []}, "k", system, pdf=True, note_pdf=True))
+        assert with_pdf[label]["action"] == "file" and with_pdf[label]["which"] == "note", system
+        assert sum(d["action"] == "file" for d in with_pdf.values()) == 2  # the CV goes to its own input
+        without = by_label(prefill.plan(fields(system), {**ANA, "answers": []}, "k", system, pdf=True))
+        assert without[label]["reason"] == "nota_pdf" and "aprobada" in without[label]["note"], system
+        why = by_label(prefill.plan(fields(system), {**ANA, "answers": []}, "k", system, pdf=True,
+                                    note_reason="La nota aprobada ya no se verifica contra tu CV maestro."))[label]
+        assert why["note"] == "La nota aprobada ya no se verifica contra tu CV maestro.", system
+
+
+def test_saved_answers_fill_only_the_same_question_and_never_sensitive_ones():
+    sponsorship = "Will you now or in the future require visa sponsorship to work in the United States?"
+    data = {**ANA, "answers": [
+        {"question": sponsorship, "answer": "no", "scope": "all", "kind": "choice"},
+        {"question": "How did you hear about this job?", "answer": "Company website", "scope": "other-role", "kind": "text"},
+        {"question": "What are your salary expectations?", "answer": "100", "scope": "all", "kind": "text"},
+        {"question": "Did you use AI tools to help write this application?", "answer": "No", "scope": "all", "kind": "choice"},
+        {"question": "Gender", "answer": "Female", "scope": "all", "kind": "choice"}]}
+    got = by_label(prefill.plan(fields("greenhouse"), data, "k", "greenhouse", pdf=False, pdf_reason="Sin PDF."))
+    assert got[sponsorship + "*"]["value"] == "No"  # the form's own option text
+    assert got["How did you hear about this job?"]["reason"] == "desconocida"  # saved for another role only
+    assert [got[x]["reason"] for x in ("What are your salary expectations?",
+                                       "Did you use AI tools to help write this application?", "Gender")] == [
+        "sueldo", "ia", "demografica"]
+    assert got["Resume/CV*"] == {"id": "f6", "label": "Resume/CV*", "action": "leave", "reason": "sin_pdf", "note": "Sin PDF."}
+    data["answers"][0]["answer"] = "Maybe"
+    assert by_label(prefill.plan(fields("greenhouse"), data, "k", "greenhouse"))[sponsorship + "*"]["reason"] == "opcion"
+
+
+def test_missing_personal_data_is_left_and_the_note_needs_approval():
+    got = by_label(prefill.plan(fields("lever"), {"answers": []}, "k", "lever", note=None,
+                                note_reason="No hay nota aprobada."))
+    assert got["Email✱"]["reason"] == "sin_dato"
+    assert got["Additional information"]["note"] == "No hay nota aprobada."
+
+
+def test_unlabelled_fields_use_only_email_and_tel_types_and_one_resume_upload():
+    raw = [{"id": "f0", "kind": "text", "type": "email", "name": "x", "label": ""},
+           {"id": "f1", "kind": "text", "type": "tel", "name": "y", "label": "Emergency contact phone"},
+           {"id": "f2", "kind": "file", "type": "file", "name": "a", "label": "Upload your resume"},
+           {"id": "f3", "kind": "file", "type": "file", "name": "b", "label": "Resume"}]
+    got = prefill.plan(prefill.descriptors(raw), {**ANA, "answers": []}, "k", "greenhouse", pdf=True)
+    assert [d["action"] for d in got] == ["fill", "leave", "file", "leave"]
+    assert got[3]["reason"] == "otro_cv"
+    with pytest.raises(ValueError):
+        prefill.descriptors([{"id": "<script>", "kind": "text"}])
+    with pytest.raises(ValueError):
+        prefill.descriptors([{"id": f"f{i}"} for i in range(prefill.MAX_FIELDS + 1)])
+
+
+# ---- the person's data and answers ----
+
+def test_data_is_validated_and_stays_in_the_private_file():
+    with pytest.raises(ValueError, match="email"):
+        prefill.save_data({**ANA, "email": "no-at-sign"})
+    with pytest.raises(ValueError, match="https"):
+        prefill.save_data({**ANA, "portfolio": "javascript:alert(1)"})
+    prefill.save_data(ANA)
+    assert prefill.load_data() == {**ANA, "answers": []}
+    assert oct(prefill.DATA_PATH.stat().st_mode & 0o777) == "0o600"
+    with pytest.raises(ValueError, match="motivación"):
+        prefill.save_answer("Why do you want to join SampleCorp?", "Porque sí.", "all", "text")
+    prefill.save_answer("Why do you want to join SampleCorp?", "Porque sí.", "role-1", "text")
+    saved = prefill.save_answer("Are you legally authorized to work in Mexico?", "Yes", "all", "choice")
+    assert len(prefill.load_data()["answers"]) == 2
+    prefill.delete_answer(prefill.answer_id(saved))
+    assert [a["question"] for a in prefill.load_data()["answers"]] == ["Why do you want to join SampleCorp?"]
+
+
+# ---- the one PDF and the approved note ----
+
+def test_only_a_pdf_is_uploaded_and_the_role_pdf_wins(prepared):
+    _, row, _ = prepared
+    variants = Path(applications.VARIANTS_DIR)
+    assert prefill.choose_pdf(row, "AI-Builder")[0] is None  # .md and .docx are never uploaded
+    (variants / "AI-Builder.pdf").write_bytes(b"%PDF-variant")
+    path, source = prefill.choose_pdf(row, "AI-Builder")
+    assert path.read_bytes() == b"%PDF-variant" and "variante AI-Builder" in source
+    root = documents.role_root(row)
+    (root / "CV" / "not-a-pdf.pdf").write_bytes(b"PK zip")
+    (root / "CV" / "linked.pdf").symlink_to(variants / "AI-Builder.pdf")
+    assert prefill.choose_pdf(row, "AI-Builder")[0].read_bytes() == b"%PDF-variant"
+    (root / "CV" / "CV_Fictional_AI-Builder.pdf").write_bytes(b"%PDF-tailored")
+    path, source = prefill.choose_pdf(row, "AI-Builder")
+    assert path.read_bytes() == b"%PDF-tailored" and source.endswith("CV/CV_Fictional_AI-Builder.pdf")
+    assert prefill.upload_name({"first_name": "Ána María", "last_name": "Ficticia"}) == "CV_Ana_Maria_Ficticia.pdf"
+
+
+def test_note_is_offered_only_when_approved_and_still_traced(drafted):
+    _, row, result = drafted
+    assert prefill.approved_note(row, result)[0] is None
+    snapshot = drafting.preview(row, result, "application")
+    saved = drafting.draft(row, result, "application", snapshot, True, TODAY, keychain=Store(), api=fake_api(OUTPUT, []))
+    drafting.edit(row, result, saved["id"], "note", OUTPUT["cover_note"].replace(" Llevo 10 años liderando equipos.", ""))
+    relative = drafting.approve_note(row, result, saved["id"], TODAY)
+    text, reason = prefill.approved_note(row, result)
+    assert reason is None and "resolved 40% of tickets" in text
+    approved = documents.role_root(row) / relative
+    approved.write_text(approved.read_text() + "Llevo 10 años liderando equipos.\n")
+    text, reason = prefill.approved_note(row, result)
+    assert text is None and "ya no se verifica" in reason
+
+
+# ---- the extension's door in the app ----
+
+def ext(app, path, body=None, *, token=None, origin=ORIGIN, host=None, method="POST", ctype="application/json"):
+    c = http.client.HTTPConnection("127.0.0.1", app.port, timeout=10)
+    headers = {"Host": host or f"127.0.0.1:{app.port}", "Content-Type": ctype, "X-Prellenado-Version": prefill.extension_version()}
+    if origin:
+        headers["Origin"] = origin
+    if token:
+        headers["X-Prellenado-Token"] = token
+    c.request(method, path, body=json.dumps(body or {}) if method == "POST" else None, headers=headers)
+    r = c.getresponse()
+    status, raw = r.status, r.read()
+    c.close()
+    try:
+        return status, json.loads(raw or b"{}")
+    except ValueError:
+        return status, {"html": raw.decode("utf-8")}  # the app's own refusal page, before the door
+
+
+def pair(running):
+    b = running.browser
+    assert b.post("/prellenado/emparejar", {"csrf": b.csrf()})[0] == 303
+    code = re.search(r">([A-Z0-9]{4})-([A-Z0-9]{4})<", b.get("/prellenado")[2])
+    status, answer = ext(running.app, "/llenar/emparejar", {"code": f"{code[1].lower()} {code[2]}"})
+    assert status == 200
+    return answer["token"]
+
+
+def postular(running):
+    b = running.browser
+    key = _key(running, "Senior Program Manager, Operations")
+    assert b.post("/disposicion", {"csrf": b.csrf(), "k": key, "d": "aplicar"})[0] == 303
+    return key
+
+
+def test_pairing_is_single_use_bound_to_the_extension_origin(running, stub_credential_store):
+    a, b = running.app, running.browser
+    assert b.post("/prellenado/emparejar", {})[0] == 403  # needs the session's CSRF token
+    assert ext(a, "/llenar/emparejar", {"code": "ABCD-EFGH"})[0] == 403
+    b.post("/prellenado/emparejar", {"csrf": b.csrf()})
+    page = b.get("/prellenado")[2]
+    code = "".join(re.search(r">([A-Z0-9]{4})-([A-Z0-9]{4})<", page).groups())
+    assert ext(a, "/llenar/emparejar", {"code": "WRONGONE"})[0] == 403
+    assert ext(a, "/llenar/emparejar", {"code": code})[0] == 403  # a wrong try spent it
+    token = pair(running)
+    state = json.loads((prefill.STATE_DIR / "navegador.json").read_text())
+    assert state["origin"] == ORIGIN and token not in json.dumps(state)
+    assert state["token_sha256"] == hashlib.sha256(token.encode()).hexdigest()
+    assert "Extensión emparejada" in b.get("/prellenado")[2]
+    other = "chrome-extension://" + "p" * 32
+    assert ext(a, "/llenar/vacante", {"url": FORM_URL}, token=token, origin=other)[0] == 401
+    assert ext(a, "/llenar/vacante", {"url": FORM_URL}, token="guess")[0] == 401
+    b.post("/prellenado/desvincular", {"csrf": b.csrf()})
+    assert ext(a, "/llenar/vacante", {"url": FORM_URL}, token=token)[0] == 401
+    assert running.calls == [] and stub_credential_store.calls() == []
+
+
+def test_the_door_refuses_pages_other_hosts_and_non_json(running):
+    a = running.app
+    token = pair(running)
+    body = {"url": FORM_URL}
+    assert ext(a, "/llenar/vacante", body, token=token, origin=None)[0] == 403
+    assert ext(a, "/llenar/vacante", body, token=token, origin="https://job-boards.greenhouse.io")[0] == 403
+    assert ext(a, "/llenar/vacante", body, token=token, origin="null")[0] == 403
+    assert ext(a, "/llenar/vacante", body, token=token, host="mac.tailnet.ts.net")[0] == 403
+    assert ext(a, "/llenar/vacante", body, token=token, ctype="text/plain")[0] == 415
+    assert ext(a, "/llenar/vacante", token=token, method="GET")[0] == 405
+    assert ext(a, "/llenar/otra", body, token=token)[0] == 404
+    status, answer = ext(a, "/llenar/vacante", {"url": "https://www.linkedin.com/jobs/view/1/"}, token=token)
+    assert status == 422 and "nunca LinkedIn" in answer["error"]
+
+
+def test_only_roles_that_passed_the_gate_get_values(running, stub_credential_store):
+    a = running.app
+    token = pair(running)
+    status, answer = ext(a, "/llenar/vacante", {"url": FORM_URL}, token=token)
+    assert status == 404 and "no está en tu lista" in answer["error"]
+    postular(running)
+    status, answer = ext(a, "/llenar/vacante", {"url": FORM_URL + "#app"}, token=token)
+    assert status == 200 and answer["company"] == "Example Co"
+    assert answer["title"] == "Senior Program Manager, Operations" and answer["upload"] == ""
+    assert any("No hay PDF" in w for w in answer["warnings"]) and any("Faltan tus datos" in w for w in answer["warnings"])
+    assert stub_credential_store.calls() == [] and running.calls == []
+
+
+def test_fill_returns_values_one_pdf_and_leaves_a_receipt_without_values(running, stub_credential_store):
+    a, b = running.app, running.browser
+    token = pair(running)
+    key = postular(running)
+    Path(applications.VARIANTS_DIR).mkdir(parents=True, exist_ok=True)
+    (Path(applications.VARIANTS_DIR) / "Program-Regulated.pdf").write_bytes(b"%PDF-1.4 synthetic cv")
+    assert b.post("/prellenado/datos", {"csrf": b.csrf(), **ANA})[0] == 303
+    raw = json.loads((FIXTURES / "greenhouse.fields.json").read_text())
+    status, answer = ext(a, "/llenar/valores", {"url": FORM_URL + "?gh_src=referral-token#app", "fields": raw}, token=token)
+    assert status == 200
+    got = by_label(answer["fields"])
+    assert got["Email*"]["value"] == "ana@example.com" and got["Resume/CV*"]["action"] == "file"
+    assert got["Gender"]["action"] == "leave" and got["What are your salary expectations?"]["action"] == "leave"
+    assert base64.b64decode(answer["file"]["data"]) == b"%PDF-1.4 synthetic cv"
+    assert answer["file"]["name"] == "CV_Ana_Ficticia.pdf" and "variante Program-Regulated" in answer["file"]["source"]
+    row = app_core.find_row(key, running.targets)
+    receipt, = prefill.receipts(row)
+    assert receipt["file"]["sha256"] == hashlib.sha256(b"%PDF-1.4 synthetic cv").hexdigest()
+    assert receipt["url"] == FORM_URL
+    assert "Email*" in receipt["filled"] and ["Gender", "demografica"] in receipt["left"]
+    stored = json.dumps(receipt)
+    assert all(value not in stored for value in (ANA["email"], ANA["phone"], ANA["city"], ANA["linkedin"]))
+    pending = {q["question"]: q for q in prefill.pending()}
+    sponsorship = "Will you now or in the future require visa sponsorship to work in the United States?*"
+    assert set(pending) == {sponsorship, "How did you hear about this job?"}
+    assert "Formulario prellenado" in (Path(row["folder"]) / "README.md").read_text()
+    # Answer once in the app; the same question then fills itself.
+    page = b.get("/prellenado")[2]
+    assert "Preguntas que te tocan" in page and "How did you hear about this job?" in page
+    form = {"csrf": b.csrf(), "pid": pending[sponsorship]["id"], "respuesta": "No", "alcance": "all"}
+    assert b.post("/prellenado/respuesta", form)[0] == 303
+    status, answer = ext(a, "/llenar/valores", {"url": FORM_URL, "fields": raw}, token=token)
+    assert by_label(answer["fields"])[sponsorship]["value"] == "No"
+    assert [q["question"] for q in prefill.pending()] == ["How did you hear about this job?"]
+    assert len(prefill.receipts(row)) == 2
+    assert (Path(row["folder"]) / "README.md").read_text().count("Formulario prellenado") == 1
+    assert stub_credential_store.calls() == [] and running.calls == []
+
+
+def test_any_page_accepts_only_ordinary_https_and_never_linkedin():
+    assert prefill.any_page("https://careers.acme.example/jobs/42/?utm=x#apply") == "https://careers.acme.example/jobs/42"
+    for refused in ("https://www.linkedin.com/jobs/view/1", "https://linkedin.com/jobs", "https://es.linkedin.com/x",
+                    "http://careers.acme.example/jobs/42", "https://careers.acme.example:8443/jobs/42",
+                    "https://user:pw@careers.acme.example/jobs/42", "https://127.0.0.1/jobs", "https://localhost/jobs",
+                    "https://[::1]/jobs", "ftp://careers.acme.example/", ""):
+        with pytest.raises(ValueError, match="nunca LinkedIn"):
+            prefill.any_page(refused)
+    assert prefill.any_page("https://notlinkedin.com/jobs/1") == "https://notlinkedin.com/jobs/1"  # another domain
+
+
+def test_on_a_page_nobody_listed_only_identity_links_cv_note_and_saved_answers_are_filled():
+    data = {**ANA, "answers": [{"id": "s", "question": "How did you hear about this job?", "answer": "Un amigo",
+                                "scope": "all", "kind": "text"},
+                               {"id": "t", "question": "Some other question?", "answer": "Sí", "scope": "all",
+                                "kind": "text"}]}
+    raw = fields("greenhouse")
+    decisions = prefill.plan(raw, data, "k", prefill.ANY_SYSTEM, note="Nota.", pdf=True)
+    got = by_label(prefill.restrict(raw, decisions))
+    filled = {label for label, d in got.items() if d["action"] != "leave"}
+    assert filled == {"First Name*", "Last Name*", "Preferred First Name", "Email*", "Phone", "Location (City)",
+                      "Resume/CV*", "LinkedIn Profile", "Website", "How did you hear about this job?"}
+    assert got["How did you hear about this job?"]["value"] == "Un amigo"
+    for label in ("What is your notice period?", "Work authorization status"):
+        assert got[label]["action"] == "leave" and got[label]["reason"] == "pagina", label
+    assert got["What are your salary expectations?"]["reason"] == "sueldo" and got["Gender"]["reason"] == "demografica"
+    assert got["I agree to receive SMS updates about my application"]["reason"] == "consentimiento"
+
+
+def test_a_page_outside_the_known_systems_fills_the_role_it_matches_or_the_one_picked(running, stub_credential_store):
+    a, b = running.app, running.browser
+    token = pair(running)
+    page = "https://careers.exampleco.example/jobs/senior-pm"
+    assert ext(a, "/llenar/roles", {"url": page}, token=token)[1] == {"match": None, "roles": []}
+    key = postular(running)
+    status, answer = ext(a, "/llenar/roles", {"url": page}, token=token)
+    assert status == 200 and answer["match"] is None
+    assert answer["roles"] == [{"key": key, "company": "Example Co", "title": "Senior Program Manager, Operations"}]
+    status, answer = ext(a, "/llenar/roles", {"url": FORM_URL + "?gh_src=x"}, token=token)
+    assert answer["match"] == {"key": key, "company": "Example Co", "title": "Senior Program Manager, Operations",
+                               "sent": False}  # the role's own address matches by URL, and then it is the only choice
+    assert answer["roles"] == []
+    assert b.post("/prellenado/datos", {"csrf": b.csrf(), **ANA})[0] == 303
+    raw = json.loads((FIXTURES / "greenhouse.fields.json").read_text())
+    body = {"url": page, "fields": raw, "pagina": True}
+    status, answer = ext(a, "/llenar/valores", body, token=token)
+    assert status == 404 and "Elige la vacante" in answer["error"]
+    status, answer = ext(a, "/llenar/valores", {**body, "role": "not-a-role-key"}, token=token)
+    assert status == 404
+    status, answer = ext(a, "/llenar/valores", {**body, "role": key}, token=token)
+    assert status == 200 and answer["system"] == "pagina"
+    got = by_label(answer["fields"])
+    assert got["Email*"]["value"] == "ana@example.com" and got["Work authorization status"]["reason"] == "pagina"
+    row = app_core.find_row(key, running.targets)
+    receipt, = prefill.receipts(row)
+    assert receipt["system"] == "pagina" and receipt["url"] == page
+    b.post("/etapa", {"csrf": b.csrf(), "k": key, "actual": "To Apply", "etapa": "Applied"})
+    assert ext(a, "/llenar/roles", {"url": page}, token=token)[1]["roles"] == []  # a sent role is not offered
+    sent = ext(a, "/llenar/roles", {"url": FORM_URL}, token=token)[1]
+    assert sent["match"]["key"] == key and sent["match"]["sent"] is True  # its own address still names it
+    assert ext(a, "/llenar/valores", {**body, "role": key}, token=token)[0] == 404
+    assert stub_credential_store.calls() == [] and running.calls == []
+
+
+POPUP_PROBE = """
+const fs = require("fs"), vm = require("vm");
+const els = {};
+const el = (id) => els[id] || (els[id] = {id, hidden: false, disabled: false, value: "", textContent: "", className: "",
+  listeners: [], children: [], addEventListener(type, f) { this.listeners.push(type); this.on = this.on || {}; this.on[type] = f; },
+  replaceChildren() { this.children = []; }, append(o) { this.children.push(o); }, prepend(o) { this.children.unshift(o); }});
+const scenario = JSON.parse(process.argv[3]);
+const sent = [];
+const chrome = {runtime: {sendMessage: async (m) => { sent.push(m.type);
+  return m.type === "status" ? {paired: true} : m.type === "page-roles" ? scenario.roles : {ok: true, filled: 3, left: 1}; }},
+  tabs: {query: async () => [{id: 5}], sendMessage: async (id, m) => {
+    if (m.type === "probe") throw new Error("no receiver");
+    return {ok: true, filled: 3, left: 1}; }}};
+const document = {getElementById: el, createElement: () => ({})};
+vm.runInNewContext(fs.readFileSync(process.argv[2], "utf8"), {chrome, document, Option: function (text, value) { return {textContent: text, value}; }});
+(async () => {
+  const settle = () => new Promise((r) => setTimeout(r, 20));
+  await settle();
+  await el("pair-form").on.submit({preventDefault() {}});  // pairing in the popup runs start() again
+  await settle();
+  const status = el("status").textContent;
+  el("page-role").value = el("page-role").value || "k1";
+  await el("fill-page").on.click();
+  console.log(JSON.stringify({sent, status, hint: el("page-hint").textContent,
+    pageHidden: el("page").hidden, disabled: el("page-role").disabled,
+    options: el("page-role").children.map((o) => o.value), fillListeners: el("fill-page").listeners.length}));
+})();
+"""
+
+
+def popup_run(tmp_path, roles):
+    probe = tmp_path / "popup_probe.js"
+    probe.write_text(POPUP_PROBE)
+    done = subprocess.run(["node", str(probe), str(EXTENSION / "popup.js"), json.dumps({"roles": roles})],
+                          capture_output=True, text=True, timeout=60, check=True)
+    return json.loads(done.stdout)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_the_popup_presses_once_shows_the_matched_role_alone_and_keeps_the_probes_own_reason(tmp_path):
+    roles = [{"key": "k1", "company": "Example Co", "title": "PM"}]
+    unmatched = popup_run(tmp_path, {"ok": True, "match": None, "roles": roles})
+    assert unmatched["fillListeners"] == 1  # start() ran twice (open, then after pairing)
+    assert unmatched["sent"].count("page-fill") == 1
+    assert unmatched["options"] == ["", "k1"] and unmatched["disabled"] is False
+    matched = popup_run(tmp_path, {"ok": True, "roles": [], "match": {**roles[0], "sent": True}})
+    assert matched["options"] == ["k1"] and matched["disabled"] is True and "ya la marcaste" in matched["hint"]
+    refused = popup_run(tmp_path, {"ok": False, "refused": True, "error": "Solo lleno páginas https que no sean de LinkedIn."})
+    assert refused["pageHidden"] is True and "No veo un formulario" in refused["status"]
+    assert refused["options"] == []  # nothing is offered for the person to press
+    down = popup_run(tmp_path, {"ok": False, "error": "La app no responde en http://127.0.0.1:18094."})
+    assert "La app no responde" in down["status"]
+
+
+def test_the_door_refuses_linkedin_and_plain_http_pages_before_any_value(running):
+    a = running.app
+    token = pair(running)
+    key = postular(running)
+    for url in ("https://www.linkedin.com/jobs/view/1/", "https://es.linkedin.com/jobs/1", "http://careers.acme.example/x",
+                "https://careers.acme.example:444/x", "https://127.0.0.1/x"):
+        for path in ("/llenar/roles", "/llenar/vacante", "/llenar/valores"):
+            status, answer = ext(a, path, {"url": url, "pagina": True, "role": key, "fields": []}, token=token)
+            assert status == 422 and "fields" not in answer, (path, url)
+
+
+def test_a_role_already_sent_warns_and_a_role_outside_the_list_is_still_refused(running):
+    a, b = running.app, running.browser
+    token = pair(running)
+    key = postular(running)
+    status, answer = ext(a, "/llenar/vacante", {"url": FORM_URL}, token=token)
+    assert status == 200, answer
+    assert not any("ya enviaste" in w for w in answer["warnings"])
+    b.post("/etapa", {"csrf": b.csrf(), "k": key, "actual": "To Apply", "etapa": "Applied"})
+    status, answer = ext(a, "/llenar/vacante", {"url": FORM_URL}, token=token)
+    assert status == 200, answer
+    assert answer["warnings"][0].startswith("Parece que ya enviaste")
+    status, answer = ext(a, "/llenar/vacante", {"url": "https://job-boards.greenhouse.io/exampleco/jobs/999"}, token=token)
+    assert status == 404 and "no está en tu lista" in answer["error"]
+
+
+def test_the_approved_note_goes_up_as_a_pdf_where_the_form_asks_a_cover_letter_file(running, tmp_path, monkeypatch):
+    a, b = running.app, running.browser
+    token = pair(running)
+    key = postular(running)
+    chrome = tmp_path / "fake-chrome"
+    chrome.write_text(FAKE_CHROME)
+    chrome.chmod(0o755)
+    monkeypatch.setattr(documents, "CHROMES", (str(chrome),))
+    monkeypatch.setattr(prefill, "approved_note", lambda row, result: ("Nota aprobada para Example Co.", None))
+    Path(applications.VARIANTS_DIR).mkdir(parents=True, exist_ok=True)
+    (Path(applications.VARIANTS_DIR) / "Program-Regulated.pdf").write_bytes(b"%PDF-1.4 synthetic cv")
+    assert b.post("/prellenado/datos", {"csrf": b.csrf(), **ANA})[0] == 303
+    raw = json.loads((FIXTURES / "greenhouse.fields.json").read_text())
+    status, answer = ext(a, "/llenar/valores", {"url": FORM_URL, "fields": raw}, token=token)
+    assert status == 200
+    got = by_label(answer["fields"])
+    assert got["Cover Letter"]["action"] == "file" and got["Cover Letter"]["which"] == "note"
+    assert got["Resume/CV*"]["which"] == "resume"
+    sent = base64.b64decode(answer["note_file"]["data"])
+    assert sent.startswith(b"%PDF-") and b"Nota aprobada para Example Co." in sent
+    assert answer["note_file"]["name"] == "CoverLetter_Ana_Ficticia.pdf"
+    assert base64.b64decode(answer["file"]["data"]) == b"%PDF-1.4 synthetic cv"  # the CV is still the CV
+    receipt, = prefill.receipts(app_core.find_row(key, running.targets))
+    assert receipt["note_file"]["sha256"] == hashlib.sha256(sent).hexdigest()
+    assert "Nota aprobada para Example Co." not in json.dumps(receipt)
+    monkeypatch.setattr(prefill, "note_pdf", lambda text, data: (_ for _ in ()).throw(ValueError("Chrome no pudo.")))
+    status, answer = ext(a, "/llenar/valores", {"url": FORM_URL, "fields": raw}, token=token)
+    assert "note_file" not in answer and "No pude imprimir la nota" in by_label(answer["fields"])["Cover Letter"]["note"]
+    monkeypatch.setattr(prefill, "approved_note", lambda row, result: (None, "No hay nota aprobada."))
+    status, answer = ext(a, "/llenar/valores", {"url": FORM_URL, "fields": raw}, token=token)
+    assert "note_file" not in answer and by_label(answer["fields"])["Cover Letter"]["reason"] == "nota_pdf"
+
+
+def test_after_sending_the_uploaded_pdf_can_be_kept_as_the_sent_copy(running):
+    a, b = running.app, running.browser
+    token = pair(running)
+    key = postular(running)
+    Path(applications.VARIANTS_DIR).mkdir(parents=True, exist_ok=True)
+    pdf = Path(applications.VARIANTS_DIR) / "Program-Regulated.pdf"
+    pdf.write_bytes(b"%PDF-1.4 sent as is")
+    raw = json.loads((FIXTURES / "greenhouse.fields.json").read_text())
+    assert ext(a, "/llenar/valores", {"url": FORM_URL, "fields": raw}, token=token)[0] == 200
+    url = "/vacante?k=" + urllib.parse.quote(key, safe="")
+    assert "copia enviada el PDF" not in b.get(url)[2]  # not before «¿La enviaste? → Sí»
+    assert b.post("/prellenado/congelar", {"csrf": b.csrf(), "k": key})[0] == 303
+    assert documents.receipts(app_core.find_row(key, running.targets)) == []
+    b.post("/etapa", {"csrf": b.csrf(), "k": key, "actual": "To Apply", "etapa": "Applied"})
+    assert "copia enviada el PDF que subió el prellenado" in b.get(url)[2]
+    pdf.write_bytes(b"%PDF-1.4 edited later")
+    b.post("/prellenado/congelar", {"csrf": b.csrf(), "k": key})
+    assert documents.receipts(app_core.find_row(key, running.targets)) == []
+    pdf.write_bytes(b"%PDF-1.4 sent as is")
+    b.post("/prellenado/congelar", {"csrf": b.csrf(), "k": key})
+    sent, = documents.receipts(app_core.find_row(key, running.targets))
+    assert sent["sha256"] == hashlib.sha256(b"%PDF-1.4 sent as is").hexdigest()
+    assert "copia enviada el PDF" not in b.get(url)[2]
+
+
+def test_mis_datos_page_needs_the_session_and_saves_privately(running):
+    b = running.browser
+    assert Browser(running.app.port).get("/prellenado")[0] == 403
+    page = b.get("/prellenado")[2]
+    assert "Mis datos" in page and "Nunca pulsa Enviar" in page
+    assert "Mis datos" in b.get("/ajustes")[2]
+    b.post("/prellenado/datos", {"csrf": b.csrf(), **ANA, "email": "bad"})
+    assert "email válido" in b.get("/prellenado")[2]
+    b.post("/prellenado/datos", {"csrf": b.csrf(), **ANA})
+    assert 'value="ana@example.com"' in b.get("/prellenado")[2]
+    assert yaml.safe_load(prefill.DATA_PATH.read_text())["city"] == ANA["city"]
+
+
+def test_mis_datos_lists_cv_markers_and_saving_reprints_the_pdfs_that_changed(running, tmp_path, monkeypatch):
+    # Intent: the person's CV must not print [phone]; saving Mis datos refreshes the affected PDFs.
+    fake = tmp_path / "chrome"
+    fake.write_text(f"#!{sys.executable}\nimport sys\nout = next(a.split('=', 1)[1] for a in sys.argv if a.startswith('--print-to-pdf='))\n"
+                    "open(out, 'wb').write(b'%PDF-fake ' + open(sys.argv[-1].replace('file://', ''), 'rb').read())\n")
+    fake.chmod(0o755)
+    monkeypatch.setattr(documents, "CHROMES", (str(fake),))
+    (documents.CV_ROOT / "variantes").mkdir(parents=True)
+    master = documents.CV_ROOT / "maestro.md"
+    master.write_text("# Ana\n\n[phone] \u2022 [email]\n\nLed [N] teams\n")
+    b = running.browser
+    page = b.get("/prellenado")[2]
+    assert "En tus CV" in page and "maestro.md" in page and "[phone] sin dato" in page
+    assert "[N] · línea 5" in page
+    documents.regenerate_pdfs()
+    assert b"[phone]" not in (documents.CV_ROOT / "maestro.pdf").read_bytes()
+    b.post("/prellenado/datos", {"csrf": b.csrf(), **ANA, "phone": "+52 55 5555 0100"})
+    assert "[phone] ✓ se llena" in b.get("/prellenado")[2]
+    assert b"+52 55 5555 0100" in (documents.CV_ROOT / "maestro.pdf").read_bytes()
+    assert "[phone]" in master.read_text()
+
+
+# ---- the extension itself (static checks; tests/test_prefill_extension.py runs it in Chrome) ----
+
+def test_manifest_reaches_only_the_known_systems_and_the_local_app():
+    manifest = json.loads((EXTENSION / "manifest.json").read_text())
+    script, = manifest["content_scripts"]
+    hosts = {urllib.parse.urlsplit(m.replace("*", "x")).hostname for m in script["matches"]}
+    exact = set().union(*prefill.HOSTS.values())
+    vendors = {"x.myworkdayjobs.com", "x.teamtailor.com", "x.bamboohr.com", "x.eightfold.ai"}
+    custom = {site if isinstance(site, str) else site[0] for system in ("eightfold", "teamtailor")
+              for site in career_sites.TABLES[system].values()
+              if not (site if isinstance(site, str) else site[0]).endswith((".teamtailor.com", ".eightfold.ai"))}
+    assert hosts == exact | vendors | custom
+    assert all(m.startswith("https://") for m in script["matches"])
+    wildcards = {m for m in script["matches"] if "*" in m.split("/")[2]}
+    assert wildcards == {f"https://*.{h.split('.', 1)[1]}/*" for h in vendors}  # a subdomain wildcard, never a bare "*"
+    assert script["exclude_matches"] == ["*://*.linkedin.com/*"] and script["all_frames"] is True
+    assert manifest["host_permissions"] == [f"http://127.0.0.1:{appmod.PORT}/*"]
+    assert manifest["permissions"] == ["storage", "activeTab", "scripting"]  # the two for the page the person presses Llenar on
+    for risky in ("externally_connectable", "web_accessible_resources", "optional_permissions", "optional_host_permissions"):
+        assert risky not in manifest
+    assert manifest["version"] == prefill.extension_version()
+
+
+WORKER_PROBE = """
+const fs = require("fs"), vm = require("vm");
+const manifest = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+let listener;
+const chrome = {runtime: {id: "me", getURL: (p) => "chrome-extension://me/" + p, getManifest: () => manifest,
+                          onMessage: {addListener: (f) => { listener = f; }}},
+                storage: {local: {get: async () => ({}), set: async () => {}, remove: async () => {}}}};
+vm.runInNewContext(fs.readFileSync(process.argv[3], "utf8"), {chrome, URL, fetch: () => { throw new Error("no fetch"); }, console});
+(async () => {
+  const out = {};
+  for (const url of JSON.parse(process.argv[4])) {
+    out[url] = await new Promise((resolve) => {
+      const keep = listener({type: "lookup"}, {id: "me", url}, resolve);
+      if (!keep) resolve(null);
+    });
+  }
+  console.log(JSON.stringify(out));
+})();
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_the_worker_serves_only_listed_hosts_and_wildcards_never_match_the_bare_or_a_lookalike_domain(tmp_path):
+    probe = tmp_path / "probe.js"
+    probe.write_text(WORKER_PROBE)
+    allowed = ["https://acme.bamboohr.com/careers/42", "https://tenant.wd5.myworkdayjobs.com/en-US/S/job/x/y_1",
+               "https://apply.workable.com/acme/j/ABC123/", "https://job-boards.greenhouse.io/x/jobs/1",
+               "https://mercadolibre.eightfold.ai/careers/job/9"]
+    refused = ["https://bamboohr.com/careers/42", "https://evilbamboohr.com/careers/42",
+               "https://acme.bamboohr.com.evil.example/careers/42", "https://www.linkedin.com/jobs/view/1",
+               "https://workable.com/acme/j/ABC123/", "http://acme.bamboohr.com/careers/42", "https://example.com/"]
+    done = subprocess.run(["node", str(probe), str(EXTENSION / "manifest.json"), str(EXTENSION / "worker.js"),
+                           json.dumps(allowed + refused)], capture_output=True, text=True, timeout=60, check=True)
+    answers = json.loads(done.stdout)
+    for url in allowed:
+        assert "Empareja la extensión" in answers[url]["error"], url  # past the host check, stopped only by no pairing
+    for url in refused:
+        assert "Solo lleno formularios" in answers[url]["error"], url
+
+
+PAGE_PROBE = """
+const fs = require("fs"), vm = require("vm");
+const manifest = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+const tabsByUrl = JSON.parse(process.argv[4]);
+let listener, injected = [], fetched = [], session = {};
+const chrome = {runtime: {id: "me", getURL: (p) => "chrome-extension://me/" + p, getManifest: () => manifest,
+                          onMessage: {addListener: (f) => { listener = f; }}},
+  storage: {local: {get: async () => ({token: "paired"}), set: async () => {}, remove: async () => {}},
+            session: {get: async () => session, set: async (v) => { Object.assign(session, v); }}},
+  tabs: {get: async (id) => ({id, url: tabsByUrl[id]})},
+  scripting: {executeScript: async (details) => { injected.push(details); }}};
+const fetchStub = async (url, init) => { fetched.push([url, JSON.parse(init.body)]);
+  return {ok: true, json: async () => ({fields: []})}; };
+vm.runInNewContext(fs.readFileSync(process.argv[3], "utf8"), {chrome, URL, fetch: fetchStub, console});
+const send = (message, sender) => new Promise((resolve) => { if (!listener(message, {id: "me", ...sender}, resolve)) resolve(null); });
+const popup = {url: "chrome-extension://me/popup.html"};
+(async () => {
+  const out = {};
+  out.beforeClick = await send({type: "fill", fields: []}, {url: tabsByUrl[1], tab: {id: 1}, frameId: 0});
+  for (const id of Object.keys(tabsByUrl)) {
+    out["press" + id] = await send({type: "page-fill", tabId: Number(id), role: "k1"}, popup);
+  }
+  out.afterClick = await send({type: "fill", fields: []}, {url: tabsByUrl[1], tab: {id: 1}, frameId: 0});
+  out.otherTab = await send({type: "fill", fields: []}, {url: tabsByUrl[1], tab: {id: 9}, frameId: 0});
+  out.moved = await send({type: "fill", fields: []}, {url: "https://elsewhere.example/x", tab: {id: 1}, frameId: 0});
+  out.subframe = await send({type: "fill", fields: []}, {url: tabsByUrl[1], tab: {id: 1}, frameId: 3});
+  out.fromPage = await send({type: "page-fill", tabId: 1, role: "k1"}, {url: tabsByUrl[1], tab: {id: 1}, frameId: 0});
+  console.log(JSON.stringify({out, injected, fetched}));
+})();
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_the_worker_injects_only_after_the_press_and_only_into_an_https_page_that_is_not_linkedin(tmp_path):
+    probe = tmp_path / "probe.js"
+    probe.write_text(PAGE_PROBE)
+    tabs = {"1": "https://careers.acme.example/jobs/42?x=1", "2": "https://www.linkedin.com/jobs/view/1",
+            "3": "https://es.linkedin.com/jobs/1", "4": "http://careers.acme.example/jobs/42",
+            "5": "https://careers.acme.example:8443/jobs", "6": "https://job-boards.greenhouse.io/x/jobs/1",
+            "7": "chrome://extensions", "8": "https://127.0.0.1/jobs"}
+    done = subprocess.run(["node", str(probe), str(EXTENSION / "manifest.json"), str(EXTENSION / "worker.js"),
+                           json.dumps(tabs)], capture_output=True, text=True, timeout=60, check=True)
+    seen = json.loads(done.stdout)
+    out = seen["out"]
+    assert "Pulsa Llenar" in out["beforeClick"]["error"]
+    assert out["press1"]["ok"] is True
+    for tab in "2345678":
+        assert "Solo lleno páginas https" in out["press" + tab]["error"], tab
+    assert seen["injected"] == [{"target": {"tabId": 1}, "files": ["form.js", "content.js"]}]
+    assert out["afterClick"]["ok"] is True
+    (path, body), = seen["fetched"]  # the one fill after the press: no value was asked for before it or elsewhere
+    assert path.endswith("/llenar/valores") and body["pagina"] is True and body["role"] == "k1"
+    assert body["url"] == tabs["1"]
+    for refused in ("otherTab", "moved", "subframe"):
+        assert "Pulsa Llenar" in out[refused]["error"] or "Solo lleno" in out[refused]["error"], refused
+    assert out["fromPage"]["ok"] is False and len(seen["injected"]) == 1  # a page's message never injects
+
+
+def code(text):
+    """Source without comments: whole-line // comments, trailing '  // ' comments and <!-- -->."""
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+    return "\n".join(line.split("  // ")[0] for line in text.splitlines() if not line.strip().startswith("//"))
+
+
+def test_extension_code_never_submits_opens_linkedin_or_clicks_outside_the_one_helper():
+    sources = {p.name: code(p.read_text()) for p in EXTENSION.glob("*.js")}
+    sources["popup.html"] = code((EXTENSION / "popup.html").read_text())
+    for name, text in sources.items():
+        for forbidden in (".submit(", "requestSubmit", ".click(", "KeyboardEvent", "keydown", "keypress", "'Enter'",
+                          '"Enter"', "innerHTML", "outerHTML", "insertAdjacentHTML", "eval(", "new Function",
+                          "linkedin.com/", "window.open", "location.href =", "location.assign", "PointerEvent",
+                          "initMouseEvent", "TouchEvent", "execCommand"):
+            assert forbidden not in text, (name, forbidden)
+        # Only the worker injects, and only for the tab the person pressed Llenar on (see the worker probe above).
+        assert ("executeScript" in text) == (name == "worker.js"), name
+        if name != "form.js":
+            assert "MouseEvent" not in text and "dispatchEvent" not in text, name
+    form = sources["form.js"]
+    helper = form[form.index("  function press("):form.index("  function chooseRadio")]
+    assert form.count("new MouseEvent(") == 1 and "new MouseEvent(" in helper
+    outside = form.replace(helper, "")
+    for event in ("click", "mousedown", "mouseup"):  # only the helper may dispatch one; fill's own events are input/change
+        assert not re.search(rf"dispatchEvent\(\s*new \w*Event\(\s*[\"']{event}", outside), event
+    assert [m for m in re.findall(r"dispatchEvent\(([^;]*)\)", outside)] == [
+        'new Event("input", { bubbles: true })', 'new Event("change", { bubbles: true })',
+        'new FocusEvent("focusout", { bubbles: true })']
+    refused = re.search(r"const REFUSED = (.*);", form)[1]
+    assert all(word in refused for word in ("submit", "apply", "next", "continue", "save"))
+    assert "REFUSED.test(" in helper
+    assert 'addEventListener("submit", block, true)' in form
+    assert "fetch(" not in form and "fetch(" not in sources["content.js"] and "fetch(" not in sources["popup.js"]
+    worker = sources["worker.js"]
+    assert worker.count("fetch(") == 1 and "sender.url" in worker and 'credentials: "omit"' in worker

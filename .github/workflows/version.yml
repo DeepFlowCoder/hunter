@@ -1,0 +1,149 @@
+# Al subir una etiqueta v<VERSION> (la de tooling/version.py; una versión de prueba es v<X.Y>-prueba.<N>): prueba, revisa la tabla de precios de IA,
+# arma Hunter.app para Apple Silicon y para Intel, la prueba (peso, firma, portada) y publica una imagen de
+# disco por chip con su SHA256 y las notas «Qué hay de nuevo» en español; sin esas notas, no publica.
+# Una versión de prueba se publica como prerelease: el botón «Descargar» y la consulta del proyecto siguen dando la estable.
+name: version
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: La etiqueta es la versión del código
+        run: |
+          VERSION="$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' tooling/version.py)"
+          [ "$GITHUB_REF_NAME" = "v$VERSION" ] || { echo "la etiqueta $GITHUB_REF_NAME no es v$VERSION (tooling/version.py)" >&2; exit 1; }
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Pruebas
+        run: |
+          python3 -m pip install -r requirements-dev.txt
+          python3 -m pytest -q
+      - name: Notas «Qué hay de nuevo» y revisión de la tabla de precios
+        run: |
+          python3 tooling/notas_version.py --version "$VERSION" --salida notas.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notas
+          path: notas.md
+
+  construir:
+    needs: verificar
+    strategy:
+      matrix:
+        include:
+          - mac: apple-silicon
+            runner: macos-15
+          - mac: intel
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Armar Hunter.app y probarlo
+        run: |
+          sh tooling/empaquetar.sh
+          python3 tooling/probar_paquete.py dist/Hunter.app
+      - name: Imagen de disco y suma
+        run: |
+          sh tooling/imagen.sh dist/Hunter.app "Hunter-${{ matrix.mac }}.dmg"
+          shasum -a 256 "Hunter-${{ matrix.mac }}.dmg" > "SHA256SUMS-${{ matrix.mac }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dmg-${{ matrix.mac }}
+          path: |
+            Hunter-*.dmg
+            SHA256SUMS-*
+
+  lista:
+    # La lista de versiones de cada chip, firmada con la llave de actualizaciones de Hunter (un secreto de este
+    # repositorio; su parte pública está en tooling/actualizaciones.py). Sparkle viene fijado en tooling/sparkle.
+    # Cada lista lleva la estable más nueva y, si es más nueva, la de prueba: toma de la lista de la versión
+    # publicada justo antes la que esta versión no reemplaza (tooling/lista_versiones.py).
+    needs: construir
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: salida
+          merge-multiple: true
+      - name: Sparkle fijado por versión y huella
+        run: |
+          read -r SUMA ARCHIVO < tooling/sparkle/SHA256SUMS
+          VER="${ARCHIVO#Sparkle-}"; VER="${VER%.tar.xz}"
+          curl -fsSL --retry 3 -o sparkle.tar.xz "https://github.com/sparkle-project/Sparkle/releases/download/$VER/$ARCHIVO"
+          echo "$SUMA  sparkle.tar.xz" | shasum -a 256 -c -
+          mkdir sparkle && tar -xJf sparkle.tar.xz -C sparkle bin/sign_update
+      - name: Dependencias del proyecto (lista_versiones las importa)
+        # El Python del runner es el de Homebrew y rechaza pip fuera de un entorno propio (PEP 668).
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -r requirements.txt
+      - name: Listas de la versión publicada antes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Solo «todavía no hay versiones, o la anterior no trae listas» se salta; cualquier otra falla detiene el trabajo.
+          ANTERIOR="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1 --json tagName --jq '.[0].tagName // empty')"
+          mkdir previa
+          NOMBRES=""
+          [ -z "$ANTERIOR" ] || NOMBRES="$(gh release view "$ANTERIOR" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
+          if printf '%s\n' "$NOMBRES" | grep -q '^lista-.*\.xml$'; then
+            gh release download "$ANTERIOR" --repo "$GITHUB_REPOSITORY" --pattern 'lista-*.xml' --dir previa
+          fi
+      - name: Listas firmadas
+        env:
+          LLAVE: ${{ secrets.HUNTER_LLAVE_ACTUALIZACIONES }}
+        run: |
+          [ -n "$LLAVE" ] || { echo "falta el secreto HUNTER_LLAVE_ACTUALIZACIONES" >&2; exit 1; }
+          VERSION="${GITHUB_REF_NAME#v}"
+          (umask 077; printf '%s' "$LLAVE" > "$RUNNER_TEMP/llave")
+          trap 'rm -f "$RUNNER_TEMP/llave"' EXIT
+          # Antes de firmar nada: si el secreto no es la llave de CLAVE_PUBLICA, ningún Hunter aceptaría estas listas.
+          "$RUNNER_TEMP/venv/bin/python" tooling/verificar_llave.py --sign-update sparkle/bin/sign_update --key-file "$RUNNER_TEMP/llave"
+          for MAC in apple-silicon intel; do
+            PREVIA=""
+            [ ! -f "previa/lista-$MAC.xml" ] || PREVIA="previa/lista-$MAC.xml"
+            "$RUNNER_TEMP/venv/bin/python" tooling/lista_versiones.py ${PREVIA:+--previa "$PREVIA"} --sign-update sparkle/bin/sign_update --key-file "$RUNNER_TEMP/llave" \
+              --version "$VERSION" --dmg "salida/Hunter-$MAC.dmg" \
+              --url "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/Hunter-$MAC.dmg" \
+              --notas "docs/novedades/$VERSION.md" --salida "lista-$MAC.xml"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: listas
+          path: lista-*.xml
+
+  publicar:
+    needs: [construir, lista]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: salida
+          merge-multiple: true
+      - name: Publicar la versión
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd salida
+          cat SHA256SUMS-* > SHA256SUMS
+          rm SHA256SUMS-*
+          # Una versión de prueba es prerelease y nunca la «más reciente» de GitHub (lo que lee la consulta del proyecto).
+          MARCA=""
+          case "$GITHUB_REF_NAME" in *-prueba.*) MARCA="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "Hunter ${GITHUB_REF_NAME#v}" $MARCA \
+            --notes-file notas.md Hunter-*.dmg SHA256SUMS lista-*.xml
+          # La página sirve las listas de esta versión: la publicación de la página las toma de la última versión.
+          gh workflow run pagina.yml --repo "$GITHUB_REPOSITORY"

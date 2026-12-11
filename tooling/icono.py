@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+"""
+icono.py — the one source of Hunter's icon (stdlib only; the images are drawn, never committed by hand).
+
+Every size and surface comes from the drawings below: the app icon (.icns via tooling/instalar-icono.sh and
+tooling/empaquetar.sh), the browser-tab, phone home-screen and manifest icons the app serves, the extension's
+toolbar icons and the public page's icon. `python3 tooling/icono.py --todo` rewrites the files that live in
+the repository (extension/icons, sitio/icono, tooling/iconos); tests/test_icono.py fails when they drift from this file.
+
+Geometry is Apple's icon grid: a 1024 canvas with an 824 body (100 px margin) whose corner radius is 185.
+`pestana` surfaces (tab, toolbar, page) fill more of the canvas, because 16 px has no room for a margin;
+`telefono` is full-bleed and square, because iOS and Android round it themselves.
+Colors are the app's own tokens (ui_base.CSS --bar, light and dark).
+
+  python3 tooling/icono.py --salida icon.png [--lado 1024] [--variante pestana]
+  python3 tooling/icono.py --iconset DIR        # the ten sizes iconutil wants
+  python3 tooling/icono.py --todo               # the files kept in the repository
+"""
+import os
+import sys
+import zlib
+import struct
+import argparse
+
+BG = (10, 114, 168)       # --bar, light theme
+INK = (255, 255, 255)
+ACCENT = (127, 220, 255)  # --bar, dark theme
+
+# Geometry in body coordinates: the body is the unit square, (0, 0) its top-left.
+APP_MARGIN = 100 / 1024   # Apple's grid
+PESTANA_MARGIN = 0.03
+APP_RADIUS = 185 / 824
+PESTANA_RADIUS = 0.22
+VARIANTES = {"app": (APP_MARGIN, APP_RADIUS), "pestana": (PESTANA_MARGIN, PESTANA_RADIUS), "telefono": (0.0, 0.0)}
+
+
+def _rbox(cx, cy, hw, hh, r):
+    def d(x, y):
+        qx, qy = abs(x - cx) - hw + r, abs(y - cy) - hh + r
+        return (max(qx, 0) ** 2 + max(qy, 0) ** 2) ** 0.5 + min(max(qx, qy), 0) - r
+    return d
+
+
+def _ring(cx, cy, radius, width):
+    def d(x, y):
+        return abs(((x - cx) ** 2 + (y - cy) ** 2) ** 0.5 - radius) - width / 2
+    return d
+
+
+def _disc(cx, cy, r):
+    return _ring(cx, cy, 0, 2 * r)
+
+
+def _bar(x0, y0, x1, y1):
+    """Rounded bar from corner to corner; the round caps are half its short side."""
+    hw, hh = (x1 - x0) / 2, (y1 - y0) / 2
+    return _rbox(x0 + hw, y0 + hh, hw, hh, min(hw, hh))
+
+
+def _dibujo():
+    """An H whose crossbar runs into a sight: the bar stops at the ring, the dot is the target."""
+    w, t, r = 0.12, 0.075, 0.17
+    return [
+        (_bar(0.16, 0.18, 0.16 + w, 0.82), INK),
+        (_bar(0.84 - w, 0.18, 0.84, 0.82), INK),
+        (_bar(0.25, 0.5 - t / 2, 0.75, 0.5 + t / 2), INK),
+        (_disc(0.5, 0.5, r + t / 2), BG),
+        (_ring(0.5, 0.5, r, t), INK),
+        (_disc(0.5, 0.5, 0.08), ACCENT),
+    ]
+
+
+def pixels(n, variante="app"):
+    """RGBA rows for an n x n icon; edges are anti-aliased by distance coverage."""
+    layers = _dibujo()
+    margin, radius = VARIANTES[variante]
+    body = _rbox(0.5, 0.5, 0.5, 0.5, radius)
+    scale = 1 - 2 * margin
+    px = 1 / (n * scale)  # one canvas pixel in body units
+    rows = []
+    for j in range(n):
+        row = bytearray()
+        by = ((j + 0.5) / n - margin) / scale
+        for i in range(n):
+            bx = ((i + 0.5) / n - margin) / scale
+            cover = min(max(0.5 - body(bx, by) / px, 0.0), 1.0)
+            if cover <= 0:
+                row += b"\x00\x00\x00\x00"
+                continue
+            color = BG
+            for sdf, ink in layers:
+                a = min(max(0.5 - sdf(bx, by) / px, 0.0), 1.0)
+                if a > 0:
+                    color = tuple(round(c + (k - c) * a) for c, k in zip(color, ink))
+            row += bytes((*color, round(255 * cover)))
+        rows.append(bytes(row))
+    return rows
+
+
+def png(n, variante="app"):
+    raw = b"".join(b"\x00" + r for r in pixels(n, variante))
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", n, n, 8, 6, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+
+
+# What the app serves, one (side, variant) per file name; app.py and the manifest read this table.
+SERVIDOS = {
+    "pestana-32.png": (32, "pestana"),
+    "pestana-16.png": (16, "pestana"),
+    "telefono-180.png": (180, "telefono"),
+    "telefono-192.png": (192, "telefono"),
+    "telefono-512.png": (512, "telefono"),
+}
+# What lives in the repository: path relative to the repo root -> (side, variant). The files the app serves are
+# kept here too (tooling/iconos), because drawing the 512 px one in Python takes seconds a request cannot wait.
+EN_REPOSITORIO = {
+    "extension/icons/icon-16.png": (16, "pestana"),
+    "extension/icons/icon-32.png": (32, "pestana"),
+    "extension/icons/icon-48.png": (48, "pestana"),
+    "extension/icons/icon-128.png": (128, "pestana"),
+    "sitio/icono/icono-32.png": (32, "pestana"),
+    "sitio/icono/icono-180.png": (180, "pestana"),
+    **{f"tooling/iconos/{name}": spec for name, spec in SERVIDOS.items()},
+}
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def servido(name):
+    """PNG bytes of one file the app serves (SERVIDOS)."""
+    with open(os.path.join(ROOT, "tooling", "iconos", name), "rb") as f:
+        return f.read()
+
+
+def manifiesto(prefix):
+    """The phone's install manifest; `prefix` is where the app serves the icons."""
+    return {
+        "name": "Hunter", "short_name": "Hunter", "lang": "es", "start_url": "/", "scope": "/",
+        "display": "standalone", "background_color": "#eef1f7", "theme_color": "#0a72a8",
+        "icons": [{"src": prefix + f"telefono-{n}.png", "sizes": f"{n}x{n}", "type": "image/png"} for n in (192, 512)],
+    }
+
+
+ICONSET = [(lado * mult, f"icon_{lado}x{lado}{'@2x' if mult == 2 else ''}.png")
+           for lado in (16, 32, 128, 256, 512) for mult in (1, 2)]
+
+
+def _write(path, data):
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(data)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="icono.py")
+    ap.add_argument("--salida")
+    ap.add_argument("--lado", type=int, default=1024)
+    ap.add_argument("--variante", choices=tuple(VARIANTES), default="app")
+    ap.add_argument("--iconset")
+    ap.add_argument("--todo", action="store_true")
+    a = ap.parse_args(argv)
+    if a.salida:
+        _write(a.salida, png(a.lado, a.variante))
+    if a.iconset:
+        for lado, name in ICONSET:
+            _write(os.path.join(a.iconset, name), png(lado))
+    if a.todo:
+        for rel, (lado, variante) in EN_REPOSITORIO.items():
+            _write(os.path.join(ROOT, rel), png(lado, variante))
+    if not (a.salida or a.iconset or a.todo):
+        ap.error("pide una salida: --salida, --iconset o --todo")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

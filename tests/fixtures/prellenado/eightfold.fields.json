@@ -1,0 +1,50 @@
+[
+ {
+  "id": "f0",
+  "kind": "text",
+  "type": "text",
+  "name": "first_name",
+  "label": "First name",
+  "options": []
+ },
+ {
+  "id": "f1",
+  "kind": "text",
+  "type": "text",
+  "name": "last_name",
+  "label": "Last name",
+  "options": []
+ },
+ {
+  "id": "f2",
+  "kind": "text",
+  "type": "email",
+  "name": "email",
+  "label": "Email address",
+  "options": []
+ },
+ {
+  "id": "f3",
+  "kind": "text",
+  "type": "tel",
+  "name": "phone",
+  "label": "Phone number",
+  "options": []
+ },
+ {
+  "id": "f4",
+  "kind": "file",
+  "type": "file",
+  "name": "resume",
+  "label": "Resume",
+  "options": []
+ },
+ {
+  "id": "f5",
+  "kind": "text",
+  "type": "text",
+  "name": "notice",
+  "label": "Notice period",
+  "options": []
+ }
+]

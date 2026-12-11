@@ -1,0 +1,75 @@
+# Hunter
+
+**Hunter es un copiloto de búsqueda de empleo que corre en tu propia Mac.** Encuentra
+vacantes en tableros públicos, las califica contra tu perfil, te prepara para cada paso
+y te muestra cómo va tu búsqueda. Tus datos se quedan en tu computadora.
+
+Es gratis y de código abierto (licencia MIT). No tiene relación con hunter.io, el
+buscador de correos para ventas.
+
+## Lo que hace
+
+- **Busca** en tableros públicos de Greenhouse, Lever, Ashby, Workday y otros, y en los
+  sitios de empleo de las empresas que tú eliges. Nunca abre linkedin.com: LinkedIn entra
+  solo por los correos de tus alertas y por tu exportación oficial de contactos.
+- **Califica cada vacante contra tu perfil** antes de gastar esfuerzo en ella. Por debajo
+  del puntaje mínimo no te deja postular, salvo con una recomendación confirmada.
+- **Te prepara**: CV y nota de presentación a partir de tu CV maestro, y entrevistas de
+  práctica con tus propias historias.
+- **Te muestra cómo va**: qué decidir hoy, qué espera respuesta y qué se atoró.
+
+## Lo que nunca hace
+
+- **Nunca envía nada por ti**: ni postulaciones, ni mensajes, ni seguimientos. Escribe el
+  borrador, abre la página oficial de la empresa y tú presionas Enviar.
+- No inventa logros: todo lo que dice tu CV sale de tu CV maestro.
+- No sube tus datos a ningún servidor. No hay cuentas ni nube de Hunter.
+
+## Qué sale de tu Mac
+
+Nada, salvo lo que tú autorizas con tu **propia llave** de un modelo de IA (Anthropic o
+DeepSeek, a elegir por uso en *Ajustes → Claude y gastos*). Hunter funciona sin ninguna
+llave: califica solo con reglas. Si pones una, cada pantalla dice qué empresa recibe qué
+texto, y hay un tope diario de gasto. Las llaves viven en el Llavero de tu Mac, nunca en
+un archivo. Las grabaciones de entrevistas no salen de tu computadora.
+
+Gmail es opcional, de solo lectura y con tu propio proyecto de Google: la guía paso a paso
+está dentro de la app y en [`docs/gmail.md`](docs/gmail.md).
+
+## Instalar
+
+Requisito: macOS 12 o posterior, Apple Silicon o Intel.
+
+Las versiones descargables llegan en la siguiente etapa del proyecto. Mientras tanto
+puedes armar la app tú misma o tú mismo, con las Herramientas de línea de comandos de
+Xcode (`xcode-select --install`):
+
+```sh
+git clone https://github.com/DeepFlowCoder/hunter.git
+cd hunter
+sh tooling/empaquetar.sh      # arma dist/Hunter.app con su propio Python
+```
+
+Hunter.app no está firmada con un certificado de Apple. En macOS Sequoia (15) ábrela con
+doble clic, pulsa **Listo**, y luego entra a *Ajustes del Sistema → Privacidad y
+seguridad → Seguridad → Abrir igualmente*. Los pasos completos y el uso diario están en
+[`docs/compartir.md`](docs/compartir.md) y [`docs/app.md`](docs/app.md).
+
+Al abrirla por primera vez, la Bienvenida te pregunta qué buscas, en qué país y en qué
+ciudades. Tus datos viven en `~/Library/Application Support/Mi búsqueda/`.
+
+## Para quien quiere entender o aportar
+
+| Qué | Dónde |
+|---|---|
+| La idea y la visión del producto | [`STRATEGY.md`](STRATEGY.md), [`docs/methodology.md`](docs/methodology.md) |
+| Cómo se califica una vacante | [`docs/rubric.md`](docs/rubric.md) |
+| Descubrimiento de vacantes | [`docs/discovery.md`](docs/discovery.md) |
+| Notas para quien programa | [`AGENTS.md`](AGENTS.md) |
+
+Las pruebas no usan internet ni datos reales: `python3 -m pytest -q` (necesita Python 3,
+`PyYAML` y `openpyxl`; ver `requirements.txt`).
+
+## Licencia
+
+MIT, ver [`LICENSE`](LICENSE).

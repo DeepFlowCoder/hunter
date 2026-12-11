@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>My Information · Example Co · Workday</title></head>
+<body>
+<!-- Synthetic page modeled on <tenant>.wd5.myworkdayjobs.com/en-US/<site>/job/<place>/<title>_<id>/apply: one step at a time, data-automation-id names, Save and Continue. Test data only. -->
+<div id="step1">
+<h2>My Information</h2>
+<form data-react id="application-form" onsubmit="return false">
+<div class="field"><label for="input-1">First Name</label><input id="input-1" name="legalNameSection_firstName" data-automation-id="legalNameSection_firstName" type="text"></div>
+<div class="field"><label for="input-2">Last Name</label><input id="input-2" name="legalNameSection_lastName" data-automation-id="legalNameSection_lastName" type="text"></div>
+<div class="field"><label for="input-3">Email</label><input id="input-3" data-automation-id="email" type="email"></div>
+<div class="field"><label for="input-4">Phone Number</label><input id="input-4" data-automation-id="phone-number" type="tel"></div>
+<div class="field"><label for="input-5">City</label><input id="input-5" data-automation-id="addressSection_city" type="text"></div>
+<div class="field"><label for="input-6">Are you legally authorized to work in Mexico?</label><select id="input-6"><option value="">Select One</option><option>Yes</option><option>No</option></select></div>
+<div id="follow" hidden><div class="field"><label for="input-10">Referral name</label><input id="input-10" name="referralName" data-automation-id="referralName" type="text"></div></div>
+<button type="button" id="save-continue" data-automation-id="bottom-navigation-next-button">Save and Continue</button>
+</form></div>
+<div id="step2" hidden>
+<h2>My Experience</h2>
+<form data-react id="step2-form" onsubmit="return false">
+<div class="field"><label for="input-7">LinkedIn Profile</label><input id="input-7" data-automation-id="linkedinQuestion" type="text"></div>
+<div class="field"><label for="input-8">Website</label><input id="input-8" data-automation-id="websiteQuestion" type="text"></div>
+<div class="field"><label for="input-9">Resume/CV</label><input id="input-9" name="file-upload-input-ref" data-automation-id="file-upload-input-ref" type="file"></div>
+<button type="button" id="submit-app" data-automation-id="bottom-navigation-next-button">Review and Submit</button>
+</form></div>
+<script src="harness.js"></script>
+<script>
+// The page swaps steps the way Workday does: only when the person presses Save and Continue.
+document.getElementById("save-continue").addEventListener("click", () => {
+  document.getElementById("step1").hidden = true;
+  document.getElementById("step2").hidden = false;
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,82 @@
+[
+ {
+  "id": "f0",
+  "kind": "text",
+  "type": "text",
+  "name": "firstName",
+  "label": "First Name",
+  "options": []
+ },
+ {
+  "id": "f1",
+  "kind": "text",
+  "type": "text",
+  "name": "lastName",
+  "label": "Last Name",
+  "options": []
+ },
+ {
+  "id": "f2",
+  "kind": "text",
+  "type": "email",
+  "name": "email",
+  "label": "Email",
+  "options": []
+ },
+ {
+  "id": "f3",
+  "kind": "text",
+  "type": "tel",
+  "name": "phoneNumber",
+  "label": "Phone",
+  "options": []
+ },
+ {
+  "id": "f4",
+  "kind": "text",
+  "type": "text",
+  "name": "city",
+  "label": "City",
+  "options": []
+ },
+ {
+  "id": "f5",
+  "kind": "text",
+  "type": "url",
+  "name": "linkedinUrl",
+  "label": "LinkedIn URL",
+  "options": []
+ },
+ {
+  "id": "f6",
+  "kind": "text",
+  "type": "url",
+  "name": "websiteUrl",
+  "label": "Website, Blog, or Portfolio",
+  "options": []
+ },
+ {
+  "id": "f7",
+  "kind": "file",
+  "type": "file",
+  "name": "resumeFileName",
+  "label": "Resume",
+  "options": []
+ },
+ {
+  "id": "f8",
+  "kind": "file",
+  "type": "file",
+  "name": "coverLetterFileName",
+  "label": "Cover Letter",
+  "options": []
+ },
+ {
+  "id": "f9",
+  "kind": "text",
+  "type": "text",
+  "name": "desiredPay",
+  "label": "Desired Pay",
+  "options": []
+ }
+]

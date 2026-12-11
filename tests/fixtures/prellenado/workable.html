@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Application · Example Co · Workable</title></head>
+<body>
+<!-- Synthetic page modeled on apply.workable.com/<account>/j/<code>/apply/ (React; plain names). Test data only. -->
+<form data-react id="application-form">
+<div class="field"><label for="firstname">First name</label><input id="firstname" name="firstname" type="text"></div>
+<div class="field"><label for="lastname">Last name</label><input id="lastname" name="lastname" type="text"></div>
+<div class="field"><label for="email">Email</label><input id="email" name="email" type="email"></div>
+<div class="field"><label for="phone">Phone</label><input id="phone" name="phone" type="tel"></div>
+<div class="field"><label for="address">Address</label><input id="address" name="address" type="text"></div>
+<div class="field"><label for="resume">Resume</label><button type="button">Upload</button><input id="resume" name="resume" type="file" style="display:none"></div>
+<div class="field"><label for="cover_letter">Cover letter</label><button type="button">Upload</button><input id="cover_letter" name="cover_letter" type="file" style="display:none"></div>
+<fieldset><legend>Are you authorized to work in Mexico?</legend><label><input type="radio" name="q_auth" value="Yes"> Yes</label><label><input type="radio" name="q_auth" value="No"> No</label></fieldset>
+<div class="field"><label for="q_hear">How did you hear about us?</label><select id="q_hear" name="q_hear"><option value="">Select</option><option>LinkedIn</option><option>Referral</option></select></div>
+<label><input type="checkbox" name="privacy_consent"> I agree to the privacy policy and terms</label>
+<button type="submit">Submit application</button>
+</form>
+<script src="harness.js"></script>
+</body>
+</html>

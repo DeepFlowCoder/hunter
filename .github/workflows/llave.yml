@@ -1,0 +1,36 @@
+# A mano (Actions > llave > Run workflow): comprueba que el secreto HUNTER_LLAVE_ACTUALIZACIONES es la llave de
+# CLAVE_PUBLICA, la que cada Hunter trae dentro. Firma un archivo de prueba con sign_update y verifica la firma;
+# solo escribe «coincide» o «no coincide», nunca la llave. La versión usa la misma comprobación antes de firmar.
+name: llave
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  comprobar:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sparkle fijado por versión y huella
+        run: |
+          read -r SUMA ARCHIVO < tooling/sparkle/SHA256SUMS
+          VER="${ARCHIVO#Sparkle-}"; VER="${VER%.tar.xz}"
+          curl -fsSL --retry 3 -o sparkle.tar.xz "https://github.com/sparkle-project/Sparkle/releases/download/$VER/$ARCHIVO"
+          echo "$SUMA  sparkle.tar.xz" | shasum -a 256 -c -
+          mkdir sparkle && tar -xJf sparkle.tar.xz -C sparkle bin/sign_update
+      - name: Dependencias del proyecto (verificar_llave importa lista_versiones)
+        # El Python del runner es el de Homebrew y rechaza pip fuera de un entorno propio (PEP 668).
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -r requirements.txt
+      - name: La llave del secreto casa con CLAVE_PUBLICA
+        env:
+          LLAVE: ${{ secrets.HUNTER_LLAVE_ACTUALIZACIONES }}
+        run: |
+          [ -n "$LLAVE" ] || { echo "falta el secreto HUNTER_LLAVE_ACTUALIZACIONES" >&2; exit 1; }
+          (umask 077; printf '%s' "$LLAVE" > "$RUNNER_TEMP/llave")
+          trap 'rm -f "$RUNNER_TEMP/llave"' EXIT
+          "$RUNNER_TEMP/venv/bin/python" tooling/verificar_llave.py --sign-update sparkle/bin/sign_update --key-file "$RUNNER_TEMP/llave"

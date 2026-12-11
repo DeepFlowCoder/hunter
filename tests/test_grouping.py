@@ -1,0 +1,213 @@
+"""Decidir by company, the soft same-company guard and the quadrant map. Synthetic data only."""
+import re
+import sqlite3
+import urllib.parse
+
+import pytest
+
+from tooling import app as appmod
+from tooling import app_core
+from tooling import grouping, quadrant, role_fit
+from tests.test_app import _db, _key, running  # noqa: F401 (running is a fixture)
+from tests.test_discover import env  # noqa: F401 (env is a fixture)
+
+TODAY = "2026-12-02"
+
+
+def _row(key, company, score=80, rec="APPLY", **extra):
+    return {"key": key, "company": company, "title": f"Role {key}", "source_es": "Bolsa oficial",
+            "result": {"final_score": score, "recommendation": rec, "profile": "ai-fde"}, **extra}
+
+
+def test_company_key_ignores_case_accents_punctuation_and_legal_suffixes():
+    assert grouping.company_key("Amazon.com, Inc.") == grouping.company_key("amazon.com") == "amazon com"
+    assert grouping.company_key("Mercado Libre S.A. de C.V.") == "mercado libre"
+    assert grouping.company_key("Telefónica") == "telefonica"
+    assert grouping.company_key("Amazon Web Services") != grouping.company_key("Amazon")  # never a fuzzy guess
+    assert grouping.company_key("Co") == "co"  # a name is never emptied
+
+
+def test_applied_counts_preparing_live_and_recently_sent_within_the_window():
+    rows = [{"key": "p", "company": "Prep Co", "title": "Lead", "status": "To Apply"},
+            {"key": "l", "company": "Live Co", "title": "PM", "status": "Phone Screen"},
+            {"key": "r", "company": "Recent Co", "title": "Ops", "status": "Rejected"},
+            {"key": "o", "company": "Old Co", "title": "Ops", "status": "Ghosted"},
+            {"key": "s", "company": "Skip Co", "title": "Ops", "status": "Skipped"}]
+    hist = [{"key": "p", "status": "To Apply", "snapshot_date": "2026-12-01"},
+            {"key": "l", "status": "Applied", "snapshot_date": "2026-11-01"},
+            {"key": "r", "status": "Applied", "snapshot_date": "2026-10-01"},
+            {"key": "o", "status": "Applied", "snapshot_date": "2026-06-01"}]
+    done = grouping.applied(rows, hist, TODAY, window=90)
+    assert set(done) == {"prep", "live", "recent"}
+    assert done["live"]["sent"] and done["live"]["live"] and done["live"]["date"] == "2026-11-01"
+    assert not done["prep"]["sent"] and done["prep"]["live"]
+    assert done["recent"]["sent"] and not done["recent"]["live"]
+    assert set(grouping.applied(rows, hist, TODAY, window=0)) == {"prep", "live"}  # 0: only live ones
+    assert grouping.badge(done["live"]) == "Ya postulaste aquí: PM, 1 nov 2026"
+    assert grouping.badge(done["prep"]) == "Ya elegiste postular aquí: Lead, 1 dic 2026"
+    warn = grouping.warning(done["recent"], window=90)
+    assert "Ya postulaste a Ops en Recent Co el 1 oct 2026 en los últimos 90 días." in warn and "tú decides" in warn
+
+
+def test_applied_prefers_a_live_application_over_a_closed_one_at_the_same_company():
+    rows = [{"key": "a", "company": "Acme", "title": "Old", "status": "Rejected"},
+            {"key": "b", "company": "ACME Inc.", "title": "New", "status": "Applied"}]
+    hist = [{"key": "a", "status": "Applied", "snapshot_date": "2026-11-28"},
+            {"key": "b", "status": "Applied", "snapshot_date": "2026-11-02"}]
+    assert grouping.applied(rows, hist, TODAY, window=90)["acme"]["key"] == "b"
+
+
+def test_interleave_never_shows_one_company_twice_in_a_row_and_folds_the_rest():
+    rows = [_row("a1", "Amazon", 95), _row("a2", "Amazon", 94), _row("a3", "Amazon", 93),
+            _row("b1", "Beta", 90), _row("a4", "amazon", 80), _row("a5", "Amazon", 70)]
+    out = grouping.interleave(rows)
+    cards = [item[1]["key"] for item in out if item[0] == "card"]
+    assert cards == ["a1", "b1", "a2"]
+    assert out[-1][0] == "more" and [r["key"] for r in out[-1][2]] == ["a3", "a4", "a5"]
+    companies = [grouping.company_key(item[1]["company"]) for item in out if item[0] == "card"]
+    assert all(x != y for x, y in zip(companies, companies[1:]))
+
+
+def test_grouped_by_each_attribute_keeps_the_best_first():
+    rows = [_row("1", "Amazon", 90, title="x", location="Remote - Mexico"),
+            _row("2", "Beta", 85, location="Madrid, Spain", type="Hybrid"),
+            _row("3", "AMAZON", 80, location="CDMX")]
+    rows[0]["title"], rows[1]["title"], rows[2]["title"] = "Senior PM", "Head of Ops", "Analyst"
+    assert [(name, [r["key"] for r in rs]) for name, rs in grouping.grouped(rows)] == [
+        ("Amazon", ["1", "3"]), ("Beta", ["2"])]
+    assert [name for name, _ in grouping.grouped(rows, "lugar")] == ["Remoto", "Híbrido · Madrid", "CDMX"]
+    assert [name for name, _ in grouping.grouped(rows, "nivel")] == ["Senior", "Dirección", grouping.NO_LEVEL]
+    assert [name for name, _ in grouping.grouped(rows, "perfil")] == ["Inteligencia artificial aplicada"]
+    assert [name for name, _ in grouping.grouped(rows, "fuente")] == ["Bolsa oficial"]
+
+
+def test_window_setting_defaults_to_90_and_validates(tmp_path):
+    path = tmp_path / "misma.json"
+    assert grouping.window_days(path) == 90
+    assert grouping.set_window_days(" 30 ", path) == 30 and grouping.window_days(path) == 30
+    for bad in ("x", "-1", "9999"):
+        with pytest.raises(ValueError):
+            grouping.set_window_days(bad, path)
+    assert grouping.window_days(path) == 30
+    path.write_text('{"window_days": true}')
+    assert grouping.window_days(path) == 90
+
+
+# ---------- the map ----------
+def _fit(role, strengths, learning, weights=None):
+    return {"status": "ok", "parts": {"role": role, "strengths": strengths, "learning": learning},
+            "weights": weights or {"role": 5, "strengths": 4, "learning": 3}}
+
+
+def test_axes_use_only_a_verified_fit_reading_with_the_profile_weights():
+    assert quadrant.axes({"fit": _fit(1.0, 0.0, 0.4, {"role": 3, "strengths": 1, "learning": 1})}) == (75.0, 40.0)
+    assert quadrant.axes({"fit": {"status": "pending"}}) is None
+    assert quadrant.axes({}) is None
+    assert quadrant.quadrant(50, 50) == "tr" and quadrant.quadrant(49.9, 80) == "tl"
+
+
+def test_salary_ratio_needs_both_a_published_salary_and_a_minimum():
+    prof = {"comp": {"hard_floor": 100000}}
+    assert quadrant.salary_ratio("Salary: $150,000 - $250,000 per year", prof) == 2.0
+    assert quadrant.salary_ratio("No salary here", prof) is None
+    assert quadrant.salary_ratio("Salary: $150,000 - $250,000", {"comp": {}}) is None
+
+
+def test_map_places_real_scores_greys_applied_companies_rings_contacts_and_counts_the_missing():
+    rows = [_row("go", "Alpha", 92, result=None), _row("grow", "Beta", 70, rec="CONSIDER"),
+            _row("same", "Gamma", 88), _row("none", "Delta", 85)]
+    rows[0]["result"] = {"final_score": 92, "recommendation": "APPLY", "fit": _fit(0.9, 0.8, 0.7)}
+    rows[1]["result"] = {"final_score": 70, "recommendation": "CONSIDER", "fit": _fit(0.2, 0.1, 0.9)}
+    rows[2]["result"] = {"final_score": 88, "recommendation": "APPLY", "fit": _fit(0.6, 0.6, 0.1)}
+    rows[0]["contacts"] = [{"name": "Synthetic Person"}]
+    rows[0]["salary_ratio"] = 1.5
+    applied = {"gamma": {"key": "x"}}
+    page = quadrant.html_map(rows, applied, grouping.company_key, quadrant.case_link("mapa"), fit_on=True)
+    assert "1 de 3 vacantes caen en «Ve por ella»" in page
+    for name in ("Ve por ella", "Buena, sin crecer", "Apuesta de aprendizaje", "Déjala pasar"):
+        assert name in page
+    assert '<a class="pt a ring top" href="/decidir?vista=mapa&amp;caso=go#caso"' in page
+    assert '<a class="pt g top" href="/decidir?vista=mapa&amp;caso=same#caso"' in page
+    assert '<a class="pt c top" href="/decidir?vista=mapa&amp;caso=grow#caso"' in page
+    assert "caso=none" not in page and "1 vacante no aparece: les falta la lectura de encaje por rol" in page
+    assert "--d:15px" in page  # 1.5 times the minimum is bigger than the 8 px «no salary» dot
+    assert "en 50" in page  # the quadrant lines are named
+    assert re.search(r'aria-label="Alpha · Role go: encaje con el rol \d+, aprendizaje 70, Ve por ella', page)
+    # the text alternative: every plotted role, by quadrant
+    assert "<details class=box open><summary>Ve por ella · 1" in page and "Apuesta de aprendizaje · 1" in page
+
+
+def test_map_without_any_reading_says_why_and_points_to_the_list():
+    rows = [_row("a", "Alpha")]
+    off = quadrant.html_map(rows, {}, grouping.company_key, quadrant.case_link("mapa"), fit_on=False)
+    assert "El encaje por rol está apagado" in off and "/decidir?vista=todas" in off and "class=\"pt" not in off
+    on = quadrant.html_map(rows, {}, grouping.company_key, quadrant.case_link("mapa"), fit_on=True)
+    assert "Todavía no hay lecturas de encaje" in on
+
+
+# ---------- in the app ----------
+def _apply_elsewhere(env, company, status="Applied", day="2026-11-20"):
+    con = sqlite3.connect(env.db)
+    try:
+        con.execute("INSERT INTO opportunities(key, company, title, status, date_added) VALUES(?,?,?,?,?)",
+                    ("synthetic-earlier", company, "Earlier Role", status, day))
+        con.execute("INSERT INTO status_history(key, company, title, status, snapshot_date) VALUES(?,?,?,?,?)",
+                    ("synthetic-earlier", company, "Earlier Role", "Applied", day))
+        con.commit()
+    finally:
+        con.close()
+
+
+def test_decidir_moves_an_applied_company_aside_and_the_apply_step_asks_to_confirm(running):
+    b = running.browser
+    _apply_elsewhere(running, "Example Co")
+    k = _key(running, "Senior Program Manager, Operations")
+    q = urllib.parse.quote(k, safe="")
+    page = b.get("/decidir?vista=todas")[2]
+    aside = page[page.index("Misma empresa donde ya postulaste"):].split("</details>")[0]
+    assert "Senior Program Manager, Operations" in aside and "Ya postulaste aquí: Earlier Role, 20 nov 2026" in aside
+    card = page[page.index(q):].split("</article>")[0]
+    assert "value=aplicar" not in card and ">Postular</a>" in card  # the card sends you to the case to confirm
+    sheet = b.get(f"/decidir?vista=todas&caso={q}")[2]
+    assert "Ya postulaste a Earlier Role en Example Co el 20 nov 2026 y sigue en curso" in sheet
+    assert "name=misma_empresa value=1 required" in sheet
+    # without the confirmation nothing is decided; the vacancy page repeats the note and the box
+    status, hdrs, _ = b.post("/disposicion", {"csrf": b.csrf(), "k": k, "d": "aplicar", "volver": "/decidir"})
+    assert status == 303 and _db(running, "SELECT status FROM opportunities WHERE key=?", (k,)) in ([(None,)], [("",)])
+    vacancy = b.get(hdrs["Location"])[2]
+    assert "Marca «Sí, postular también a esta» para seguir." in vacancy and "name=misma_empresa" in vacancy
+    b.post("/disposicion", {"csrf": b.csrf(), "k": k, "d": "aplicar", "misma_empresa": "1"})
+    assert _db(running, "SELECT status FROM opportunities WHERE key=?", (k,)) == [("To Apply",)]
+
+
+def test_an_old_closed_application_outside_the_window_changes_nothing(running):
+    b = running.browser
+    _apply_elsewhere(running, "Example Co", status="Rejected", day="2026-06-01")
+    assert "Misma empresa donde ya postulaste" not in b.get("/decidir?vista=todas")[2]
+    assert b.post("/ajustes/misma-empresa", {"csrf": b.csrf("/ajustes"), "dias": "365"})[0] == 303
+    assert grouping.window_days() == 365 and 'value="365"' in b.get("/ajustes")[2]
+    assert "Misma empresa donde ya postulaste" in b.get("/decidir?vista=todas")[2]
+    b.post("/ajustes/misma-empresa", {"csrf": b.csrf("/ajustes"), "dias": "nope"})
+    assert grouping.window_days() == 365 and "Escribe un número entero" in b.get("/ajustes")[2]
+
+
+def test_decidir_groups_by_company_and_offers_one_group_by_control(running, monkeypatch):
+    rows = [_row(f"a{n}", "Amazon", 95 - n, jd_path="x", captured=False, location="Remote") for n in range(4)]
+    rows += [_row("b", "Beta", 93, jd_path="x", captured=False, location="Madrid")]
+    for r in rows:
+        r.update(date_added=TODAY, contacts=[], li={}, ref_state="")
+    monkeypatch.setattr(app_core, "queues", lambda *a, **k: ([dict(r) for r in rows], []))
+    monkeypatch.setattr(app_core, "_today", lambda: TODAY)
+    b = running.browser
+    page = b.get("/decidir?vista=todas")[2]
+    assert "Amazon · 4 vacantes <span class=hint>· la mejor: Role a0</span>" in page
+    assert "<summary>Ver 3 otras de Amazon</summary>" in page and page.count("<section class=company>") == 1
+    assert 'aria-current=true href="/decidir?vista=todas&amp;agrupar=empresa">Empresa</a>' in page
+    page = b.get("/decidir?vista=todas&agrupar=lugar")[2]
+    assert "<h2 class=group>Remoto · 4</h2>" in page and "<h2 class=group>Madrid · 1</h2>" in page
+    nuevas = b.get("/decidir")[2]
+    order = re.findall(r'caso=(a\d|b)#caso">Role', nuevas)
+    assert order[:3] == ["a0", "b", "a1"] and "<summary>Más de Amazon · 2</summary>" in nuevas
+    role_fit.set_enabled(True)
+    mapa = b.get("/decidir?vista=mapa")[2]
+    assert 'aria-current=page href="/decidir?vista=mapa">Mapa</a>' in mapa and "Todavía no hay lecturas de encaje" in mapa

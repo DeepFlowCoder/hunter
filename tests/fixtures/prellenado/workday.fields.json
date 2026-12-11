@@ -1,0 +1,61 @@
+[
+ {
+  "id": "f0",
+  "kind": "text",
+  "type": "text",
+  "name": "legalNameSection_firstName",
+  "label": "First Name",
+  "options": []
+ },
+ {
+  "id": "f1",
+  "kind": "text",
+  "type": "text",
+  "name": "legalNameSection_lastName",
+  "label": "Last Name",
+  "options": []
+ },
+ {
+  "id": "f2",
+  "kind": "text",
+  "type": "email",
+  "name": "email",
+  "label": "Email",
+  "options": []
+ },
+ {
+  "id": "f3",
+  "kind": "text",
+  "type": "tel",
+  "name": "phone-number",
+  "label": "Phone Number",
+  "options": []
+ },
+ {
+  "id": "f4",
+  "kind": "text",
+  "type": "text",
+  "name": "addressSection_city",
+  "label": "City",
+  "options": []
+ },
+ {
+  "id": "f5",
+  "kind": "select",
+  "type": "select-one",
+  "name": "input-6",
+  "label": "Are you legally authorized to work in Mexico?",
+  "options": [
+   "Yes",
+   "No"
+  ]
+ },
+ {
+  "id": "f6",
+  "kind": "file",
+  "type": "file",
+  "name": "file-upload-input-ref",
+  "label": "Resume/CV",
+  "options": []
+ }
+]

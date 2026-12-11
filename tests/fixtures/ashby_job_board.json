@@ -1,0 +1,57 @@
+{
+  "apiVersion": "1",
+  "jobs": [
+    {
+      "id": "7d9e1a2b-2222-4c3d-8e9f-000000000001",
+      "title": " Head of Operations ",
+      "department": "Operations",
+      "team": "Business Operations",
+      "employmentType": "FullTime",
+      "location": "Madrid",
+      "secondaryLocations": [{"location": "Remote (Spain)", "address": {"postalAddress": {"addressCountry": "Spain"}}}],
+      "publishedAt": "2026-11-21T12:00:00.000+00:00",
+      "isListed": true,
+      "isRemote": true,
+      "workplaceType": "Hybrid",
+      "shouldDisplayCompensationOnJobPostings": true,
+      "address": {"postalAddress": {"addressRegion": "Madrid", "addressCountry": "Spain", "addressLocality": "Madrid"}},
+      "jobUrl": "https://jobs.ashbyhq.com/demoorg/7d9e1a2b-2222-4c3d-8e9f-000000000001",
+      "applyUrl": "https://jobs.ashbyhq.com/demoorg/7d9e1a2b-2222-4c3d-8e9f-000000000001/application",
+      "descriptionHtml": "<p>DemoOrg is an AI-native SaaS.</p><ul><li>Build the operations function</li></ul>",
+      "descriptionPlain": "DemoOrg is an AI-native SaaS.\n- Build the operations function",
+      "compensation": {
+        "compensationTierSummary": "€90K – €120K • Offers Equity",
+        "scrapeableCompensationSalarySummary": "€90K - €120K",
+        "compensationTiers": [],
+        "summaryComponents": [
+          {"compensationType": "EquityPercentage", "interval": "NONE", "currencyCode": null, "minValue": null, "maxValue": null},
+          {"compensationType": "Salary", "interval": "1 YEAR", "currencyCode": "EUR", "minValue": 90000, "maxValue": 120000}
+        ]
+      }
+    },
+    {
+      "id": "7d9e1a2b-2222-4c3d-8e9f-000000000002",
+      "title": "Internal Placeholder",
+      "department": "Ops", "team": "Ops", "employmentType": "FullTime",
+      "location": "Madrid", "secondaryLocations": [],
+      "publishedAt": "2026-11-21T12:00:00.000+00:00",
+      "isListed": false, "isRemote": false, "workplaceType": "OnSite",
+      "jobUrl": "https://jobs.ashbyhq.com/demoorg/7d9e1a2b-2222-4c3d-8e9f-000000000002",
+      "applyUrl": "https://jobs.ashbyhq.com/demoorg/7d9e1a2b-2222-4c3d-8e9f-000000000002/application",
+      "descriptionHtml": "<p>Not public.</p>", "descriptionPlain": "Not public.",
+      "compensation": {"summaryComponents": []}
+    },
+    {
+      "id": "7d9e1a2b-2222-4c3d-8e9f-000000000003",
+      "title": "Product Designer",
+      "department": "Design", "team": "Design", "employmentType": "FullTime",
+      "location": "Barcelona", "secondaryLocations": [],
+      "publishedAt": "2026-11-10T12:00:00.000+00:00",
+      "isListed": true, "isRemote": false, "workplaceType": "OnSite",
+      "jobUrl": "https://jobs.ashbyhq.com/demoorg/7d9e1a2b-2222-4c3d-8e9f-000000000003",
+      "applyUrl": "https://jobs.ashbyhq.com/demoorg/7d9e1a2b-2222-4c3d-8e9f-000000000003/application",
+      "descriptionHtml": "", "descriptionPlain": "Design things.",
+      "compensation": {"summaryComponents": []}
+    }
+  ]
+}

@@ -1,0 +1,279 @@
+"""Stage clocks and manual transitions. Call writers under the app's DB lock.
+
+The last matching status_history entry is the stage clock; updated_at is never
+a clock (rescoring updates it). Dates and business-day arithmetic are local.
+An interview booked for the current round (prep.agenda) restarts the clock on
+its date: a booked round is never stuck before it happens, nor closed by silence.
+"""
+import datetime as dt
+import os
+import sqlite3
+
+try:
+    import pipeline_db as db
+except ImportError:
+    from tooling import pipeline_db as db
+
+
+STAGES = {"To Apply": "Preparando", "Ready to Apply": "Preparando", "Staged": "Preparando",
+          "Applied": "Postulada", "Submitted": "Postulada", "Phone Screen": "Primera llamada",
+          "Technical": "Técnica", "Onsite": "Final", "Offer": "Oferta"}
+NEXT = {"To Apply": "Applied", "Ready to Apply": "Applied", "Staged": "Applied",
+        "Applied": "Phone Screen", "Submitted": "Phone Screen", "Phone Screen": "Technical",
+        "Technical": "Onsite", "Onsite": "Offer"}
+DEADLINES = {"To Apply": 2, "Ready to Apply": 2, "Staged": 2, "Applied": 10, "Submitted": 10,
+             "Phone Screen": 5, "Technical": 5, "Onsite": 5, "Offer": 5, "Hold": 7}
+BUSINESS = {"Applied", "Submitted"}
+INTERVIEWS = {"Phone Screen", "Technical", "Onsite"}
+CLOSED = db.DEAD | {"Withdrawn"}
+# Runs where the app moved a stage on its own; pace and news count only the person's moves.
+AUTOMATIC = {"app-auto-close-30d", "app-missing-jd-5d", "app-snooze-return"}
+DISCARD_REASONS = ("sueldo", "ubicación", "nivel", "sector", "no me llama")
+
+
+def date(value):
+    try:
+        return dt.date.fromisoformat(str(value)[:10])
+    except (ValueError, TypeError):
+        return None
+
+
+def deadline(start, days, business=False):
+    if not business:
+        return start + dt.timedelta(days=days)
+    while days:
+        start += dt.timedelta(days=1)
+        if start.weekday() < 5:
+            days -= 1
+    return start
+
+
+def booked(row):
+    """The current round's agenda entry ({date, time, zone}) or {}. Reads the role's private Prep folder."""
+    if (row.get("status") or "") not in INTERVIEWS:
+        return {}
+    try:
+        import discover
+        import prep  # prep -> interviews -> workflow: imported late to avoid the cycle
+    except ImportError:
+        from tooling import discover, prep
+    try:
+        if not row.get("folder") and row.get("slug"):  # raw DB rows: the same folder map the app uses
+            name = db.load_fmap().get(row["slug"], "")
+            row = {**row, "folder": os.path.join(discover.OPPS_DIR, name)} if name else row
+        entry = prep.agenda(row).get(row["status"])
+    except (OSError, ValueError):
+        return {}
+    return entry if isinstance(entry, dict) and date(entry.get("date")) else {}
+
+
+def clock(row, history=(), today=None):
+    today = date(today) or dt.date.today()
+    status = row.get("status") or ""
+    matches = [h for h in history if h["key"] == row["key"] and h["status"] == status]
+    since = date(matches[-1]["snapshot_date"]) if matches else date(row.get("date_added"))
+    days = DEADLINES.get(status)
+    due = deadline(since, days, status in BUSINESS) if since and days else None
+    promised = date(matches[-1].get("due_on")) if matches else None
+    if promised:
+        due = promised
+    entry = booked(row)
+    interview = date(entry.get("date"))
+    if interview and since and interview < since:
+        interview = None  # a later stage event (debrief, re-entry) already superseded the booking
+    if interview:
+        due = max(filter(None, (due, deadline(interview, days))))
+    age = max(0, (today - since).days) if since else None
+    state = ("closed" if status in CLOSED or status.startswith("Rejected") else
+             "stuck" if due and today > due else
+             "moving" if not status or status in {"To Apply", "Ready to Apply", "Staged"} or age is not None and age <= 3 else "waiting")
+    return {"state": state, "since": since.isoformat() if since else "", "age": age,
+            "due": due.isoformat() if due else "", "days": days,
+            "interview": interview.isoformat() if interview else "", "booking": entry if interview else {},
+            "label": STAGES.get(status, "Cerrada" if state == "closed" else "En pausa" if status == "Hold" else status or "Por decidir")}
+
+
+def history():
+    if not os.path.isfile(db.DB):
+        return []
+    con = sqlite3.connect(f"file:{db.DB}?mode=ro", uri=True)
+    con.row_factory = sqlite3.Row
+    try:
+        return [dict(r) for r in con.execute("SELECT h.*, r.op AS op FROM status_history h "
+                                             "LEFT JOIN runs r ON r.run_id = h.run_id ORDER BY h.id")]
+    finally:
+        con.close()
+
+
+def _change(con, row, status, today, run_id, due_on=None):
+    con.execute("UPDATE opportunities SET status=?,outcome=?,updated_at=?,hold_since=? WHERE key=?",
+                (status, db.outcome(status), dt.datetime.now().isoformat(timespec="seconds"),
+                 today if status == "Hold" else None, row["key"]))
+    con.execute("INSERT INTO status_history(key,company,title,status,score,snapshot_date,run_id,due_on) "
+                "VALUES(?,?,?,?,?,?,?,?)", (row["key"], row["company"], row["title"], status,
+                                          row["score"], today, run_id, due_on))
+
+
+def transition(key, status, expected, today=None):
+    """Compare-and-set: stale forms and repeated taps cannot reset the clock."""
+    today = (date(today) or dt.date.today()).isoformat()
+    con = db.connect()
+    con.row_factory = sqlite3.Row
+    try:
+        row = con.execute("SELECT * FROM opportunities WHERE key=?", (key,)).fetchone()
+        if row is None:
+            raise ValueError("No encuentro esa vacante.")
+        current = row["status"] or ""
+        if current == status:
+            return False
+        if current != expected:
+            raise ValueError("La etapa ya cambió; recarga la vacante.")
+        if status != "Withdrawn" and status != NEXT.get(current):
+            raise ValueError("Esa transición no corresponde a la etapa actual.")
+        if current not in STAGES:
+            raise ValueError("Esta vacante no está en curso.")
+        run_id = db._new_run(con, "app-stage")
+        _change(con, row, status, today, run_id)
+        db._finish_run(con, run_id, 1)
+        db.commit_back(con)
+        con = None
+        return True
+    finally:
+        if con is not None:
+            con.close()
+
+
+def auto_close(today=None):
+    """Archive submitted roles after 30 calendar days in the same stage.
+
+    A booked interview restarts those 30 days on its date. Preparing, Hold,
+    offers and unknown dates are never silently closed.
+    Runs on authenticated app visits; no timer or extra DB process is needed.
+    """
+    if not os.path.isfile(db.DB):
+        return 0
+    today = date(today) or dt.date.today()
+    hist = history()
+    con = db.connect()
+    con.row_factory = sqlite3.Row
+    rows = [dict(r) for r in con.execute("SELECT * FROM opportunities")]
+    expired = [r for r in rows if r["status"] in {"Applied", "Submitted"} | INTERVIEWS and _silent(r, hist, today) >= 30]
+    if not expired:
+        con.close()
+        return 0
+    run_id = db._new_run(con, "app-auto-close-30d")
+    for row in expired:
+        _change(con, row, "Ghosted", today.isoformat(), run_id)
+    db._finish_run(con, run_id, len(expired))
+    db.commit_back(con)
+    return len(expired)
+
+
+def _silent(row, hist, today):
+    """Days since the stage's last known event: entering it, or its booked interview."""
+    c = clock(row, hist, today)
+    if c["interview"]:
+        return max(0, (today - date(c["interview"])).days)
+    return c["age"] or 0
+
+
+def decide(key, status, today=None, reason="", referral_reason=""):
+    """One transaction for the decision, its audit record and the stage history.
+
+    `reason` is a discard reason (Skipped only). `referral_reason` is the
+    one-line justification for applying under the score gate with a confirmed
+    referral (To Apply only). It lives in app_decisions, never in notes_raw,
+    so it cannot fake a warm-path bonus (triage._detect_warm).
+    """
+    today = (date(today) or dt.date.today()).isoformat()
+    referral_reason = " ".join((referral_reason or "").split())[:140]
+    if (status not in {"To Apply", "Hold", "Skipped"} or reason and reason not in DISCARD_REASONS
+            or referral_reason and status != "To Apply"):
+        raise ValueError("Decisión o razón de descarte inválida.")
+    con = db.connect()
+    con.row_factory = sqlite3.Row
+    try:
+        row = con.execute("SELECT * FROM opportunities WHERE key=?", (key,)).fetchone()
+        if row is None or row["status"]:
+            raise ValueError("Esta vacante ya tiene una decisión; recarga la página.")
+        run_id = db._new_run(con, "app-decision")
+        _change(con, row, status, today, run_id)
+        note = reason if status == "Skipped" else referral_reason if status == "To Apply" else ""
+        con.execute("INSERT INTO app_decisions(key,day,choice,reason) VALUES(?,?,?,?)",
+                    (key, today, status, note))
+        db._finish_run(con, run_id, 1)
+        db.commit_back(con)
+        con = None
+    finally:
+        if con is not None:
+            con.close()
+
+
+def apply_mail(key, kind, today=None):
+    """A detected company/ATS mail moves the stage on its own (D3).
+
+    rejection -> Rejected from any active application/interview stage;
+    invite -> Phone Screen from Applied/Submitted; replies never move a stage.
+    -> the new status, or "" when the current stage stays.
+    """
+    today = (date(today) or dt.date.today()).isoformat()
+    target = {"rejection": "Rejected", "invite": "Phone Screen"}.get(kind)
+    if not target:
+        return ""
+    con = db.connect()
+    con.row_factory = sqlite3.Row
+    try:
+        row = con.execute("SELECT * FROM opportunities WHERE key=?", (key,)).fetchone()
+        if row is None:
+            return ""
+        current = row["status"] or ""
+        allowed = ({"Applied", "Submitted", "Phone Screen", "Technical", "Onsite"} if kind == "rejection"
+                   else {"Applied", "Submitted"})
+        if current not in allowed:
+            return ""
+        run_id = db._new_run(con, f"mail-{kind}")
+        _change(con, row, target, today, run_id)
+        db._finish_run(con, run_id, 1)
+        db.commit_back(con)
+        con = None
+        return target
+    finally:
+        if con is not None:
+            con.close()
+
+
+def return_holds(today=None):
+    """A dated seven-day snooze. A second ignored snooze archives the role."""
+    if not os.path.isfile(db.DB):
+        return
+    today = date(today) or dt.date.today()
+    con = db.connect()
+    con.row_factory = sqlite3.Row
+    rows = [dict(r) for r in con.execute("SELECT * FROM opportunities WHERE status='Hold'")]
+    due = [r for r in rows if date(r.get("hold_since")) and
+           (today - date(r["hold_since"])).days >= 7]
+    if not due:
+        con.close()
+        return
+    run_id = db._new_run(con, "app-snooze-return")
+    for r in due:
+        n = con.execute("SELECT COUNT(*) FROM app_decisions WHERE key=? AND choice='Hold'", (r["key"],)).fetchone()[0]
+        _change(con, r, "Skipped" if n > 1 else "", today.isoformat(), run_id)
+    db._finish_run(con, run_id, len(due))
+    db.commit_back(con)
+
+
+def expire_missing(rows, today=None):
+    """Only the app knows which private folders still lack a description. -> how many expired."""
+    today = date(today) or dt.date.today()
+    expired = [r for r in rows if not r.get("jd_path") and date(r.get("date_added")) and
+               (today - date(r["date_added"])).days >= 5]
+    if not expired:
+        return 0
+    con = db.connect()
+    run_id = db._new_run(con, "app-missing-jd-5d")
+    for r in expired:
+        _change(con, r, "Expired", today.isoformat(), run_id)
+    db._finish_run(con, run_id, len(expired))
+    db.commit_back(con)
+    return len(expired)

@@ -1,0 +1,144 @@
+// worker.js: the only part of the extension that talks to the app, and only on
+// 127.0.0.1. The pairing token lives in chrome.storage.local, out of reach of
+// the employer's page; the page URL sent to the app comes from Chrome
+// (sender.url), never from the page.
+"use strict";
+const MANIFEST = chrome.runtime.getManifest();
+const APP = new URL(MANIFEST.host_permissions[0].replace("/*", "/")).origin;
+const HOSTS = MANIFEST.content_scripts[0].matches.map((m) => m.replace(/^https:\/\//, "").replace(/\/.*$/, ""));
+
+// "*.example.com" in the manifest matches any subdomain, never the bare domain.
+function listed(host) {
+  return HOSTS.some((h) => (h.startsWith("*.") ? host.endsWith(h.slice(1)) : host === h));
+}
+
+function formUrl(url) {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "https:" && listed(parsed.hostname) && !/(^|\.)linkedin\.com$/.test(parsed.hostname);
+  } catch (error) {
+    return false;
+  }
+}
+
+// A page outside the known systems: ordinary https, never LinkedIn, no port or
+// credentials, a real domain name. The app checks the same again.
+function pageUrl(url) {
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.replace(/\.$/, "");
+    return parsed.protocol === "https:" && !parsed.port && !parsed.username && !parsed.password
+      && host.includes(".") && !/^[\d.]+$/.test(host) && !host.includes(":")
+      && !/(^|\.)linkedin\.com$/.test(host);
+  } catch (error) {
+    return false;
+  }
+}
+
+// Tabs the person pressed Llenar on, kept in session storage because this
+// worker can be stopped between the press and the fill.
+async function pageTabs() {
+  return (await chrome.storage.session.get("pageTabs")).pageTabs || {};
+}
+
+async function pressedTab(tabId) {
+  const tab = await chrome.tabs.get(Number(tabId));
+  if (!tab || !pageUrl(tab.url) || formUrl(tab.url)) return null;
+  return tab;
+}
+
+const NO_PAGE = "Solo lleno páginas https que no sean de LinkedIn.";
+
+async function inject(message) {
+  const tab = await pressedTab(message.tabId);
+  if (!tab) return { ok: false, error: NO_PAGE };
+  const { token } = await chrome.storage.local.get("token");
+  if (!token) return { ok: false, error: "Empareja la extensión con tu app: pulsa su icono y escribe el código." };
+  await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["form.js", "content.js"] });
+  const tabs = await pageTabs();
+  tabs[tab.id] = { url: tab.url, role: String(message.role || "") };
+  await chrome.storage.session.set({ pageTabs: tabs });
+  return { ok: true, tabId: tab.id };
+}
+
+async function call(path, body) {
+  const { token } = await chrome.storage.local.get("token");
+  if (!token && path !== "/llenar/emparejar") {
+    return { ok: false, error: "Empareja la extensión con tu app: pulsa su icono y escribe el código." };
+  }
+  let response;
+  try {
+    response = await fetch(APP + path, {
+      method: "POST", credentials: "omit", cache: "no-store", redirect: "error",
+      headers: { "Content-Type": "application/json", "X-Prellenado-Token": token || "",
+                 "X-Prellenado-Version": MANIFEST.version },
+      body: JSON.stringify(body),
+    });
+  } catch (error) {
+    return { ok: false, error: `La app no responde en ${APP}. Ábrela desde su icono y vuelve a intentarlo.` };
+  }
+  let data = {};
+  try {
+    data = await response.json();
+  } catch (error) {
+    data = {};
+  }
+  if (!response.ok) return { ok: false, error: data.error || `La app respondió ${response.status}.` };
+  return { ...data, ok: true };
+}
+
+chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (sender.id !== chrome.runtime.id) return false;
+  // Extension pages (the popup) live under our own origin; anything else is a
+  // content script in an employer's page and may only look up and fill.
+  if (!String(sender.url || "").startsWith(chrome.runtime.getURL(""))) {
+    if (message.type === "fill" && sender.tab && sender.frameId === 0 && pageUrl(sender.url) && !formUrl(sender.url)) {
+      pageTabs().then((tabs) => {
+        const pressed = tabs[sender.tab.id];
+        if (!pressed || pressed.url.split("#")[0] !== sender.url.split("#")[0]) {
+          return reply({ ok: false, error: "Pulsa Llenar en el icono de la extensión para esta página." });
+        }
+        call("/llenar/valores", { url: sender.url, fields: message.fields, pagina: true, role: pressed.role }).then(reply);
+      });
+      return true;
+    }
+    if (!formUrl(sender.url)) {
+      reply({ ok: false, error: "Solo lleno formularios de los sistemas que Hunter conoce (nunca LinkedIn)." });
+      return false;
+    }
+    if (message.type === "lookup") {
+      call("/llenar/vacante", { url: sender.url }).then(reply);
+      return true;
+    }
+    if (message.type === "fill") {
+      call("/llenar/valores", { url: sender.url, fields: message.fields }).then(reply);
+      return true;
+    }
+    return false;
+  }
+  if (message.type === "status") {
+    chrome.storage.local.get("token").then(({ token }) => reply({ paired: Boolean(token) }));
+    return true;
+  }
+  if (message.type === "page-roles") {
+    pressedTab(message.tabId).then((tab) => (tab ? call("/llenar/roles", { url: tab.url }) : { ok: false, refused: true, error: NO_PAGE }))
+      .then(reply, () => reply({ ok: false, error: NO_PAGE }));
+    return true;
+  }
+  if (message.type === "page-fill") {
+    inject(message).then(reply, () => reply({ ok: false, error: NO_PAGE }));
+    return true;
+  }
+  if (message.type === "pair") {
+    call("/llenar/emparejar", { code: String(message.code || "") }).then(async (answer) => {
+      if (answer.ok && answer.token) await chrome.storage.local.set({ token: answer.token });
+      reply({ ok: Boolean(answer.ok && answer.token), error: answer.error });
+    });
+    return true;
+  }
+  if (message.type === "unpair") {
+    chrome.storage.local.remove("token").then(() => reply({ ok: true }));
+    return true;
+  }
+  return false;
+});

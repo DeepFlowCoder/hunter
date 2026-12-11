@@ -1,0 +1,24 @@
+{
+  "status": 200,
+  "error": {
+    "message": "",
+    "body": ""
+  },
+  "data": {
+    "id": 1970393557044635,
+    "name": "Senior Software Engineer",
+    "locations": [
+      "Germany, Multiple Locations, Multiple Locations",
+      "Spain, Multiple Locations, Multiple Locations",
+      "United Kingdom, Multiple Locations, Multiple Locations"
+    ],
+    "postedTs": 1795588203,
+    "workLocationOption": "onsite",
+    "jobDescription": "<b>Overview</b><br><p>Be part of a culture that pursues and celebrates excellence and drives innovation where success is a shared journey from a One Microsoft approach.</p>",
+    "efcustomTextWorkSite": [
+      "0 days / week in-office – remote"
+    ],
+    "positionUrl": "/careers/job/1970393557044635",
+    "publicUrl": "https://apply.careers.microsoft.com/careers/job/1970393557044635"
+  }
+}

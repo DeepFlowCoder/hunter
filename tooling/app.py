@@ -1,0 +1,779 @@
+#!/usr/bin/env python3
+"""
+app.py — the local app: the whole daily loop in a browser, no terminal.
+
+Screens: Cómo va (flow and clocks), Decidir (all eligible decisions),
+En curso (confirmed application and interview stages), Vacante (score, JD,
+private application packet), Tu semana, Lo que busco and Fuentes (including an
+opt-in daily schedule). workflow.py owns stage clocks and decision history;
+applications.py copies the winning profile/lane's CV and a note template.
+Discovery and scoring still use the CLI's modules and rubric.
+
+Only this Mac, only you:
+  - listens on 127.0.0.1 and refuses any other Host header (DNS rebinding);
+  - screens require a session cookie, which only a one-time entry link sets.
+    The two fixed font files are public on the local server. The token is
+    minted when the server starts listening (and again on SIGUSR2), written
+    to a 0600 file in a 0700 directory of yours, read
+    and deleted by tooling/app.sh, and expires after two minutes;
+  - every POST carries the session's CSRF token; pages load no external
+    assets (CSP default-src 'none') and send no Referer to other sites;
+  - other exceptions to the cookie: Google's OAuth redirect, accepted only with
+    the single-use `state` this server issued, and /llenar/*, the prefill
+    extension's door: POST JSON on the loopback Host only, with its paired
+    token and exact chrome-extension:// Origin (tooling/prefill_ui.py).
+
+Phone access (D1, off by default): the person runs `tailscale serve` themself
+once (docs/telefono.md); the server keeps listening on 127.0.0.1 and, only
+while enabled in Fuentes, also answers requests whose Host is exactly the
+paired tailnet hostname. The phone joins with a single-use pairing link (5
+minutes, QR on screen), minted only from an authenticated session.
+
+Usage (tooling/app.sh does this for you):
+  python3 tooling/app.py --app --puerto 18094 --entrada PATH
+"""
+import os
+import json
+import re
+import sys
+import io
+import contextlib
+import signal
+import secrets
+import argparse
+import datetime
+import threading
+import urllib.parse
+import http.server
+import http.cookies
+try:
+    import discover
+    import gmail_alerts
+    import linkedin_alerts
+    import pipeline_db
+    import mail_replies
+    import phone
+    import second_reader
+    import search_log
+    import triage
+    import workflow
+    import referrals_ui
+    import fit_review
+    import fit_review_ui
+    import fit_ui
+    import capture
+    import capture_mail
+    import bank_ui
+    import recordings_ui
+    import prep_ui
+    import drafting
+    import drafting_ui
+    import por_enviar_ui
+    import llm_jobs
+    import prefill
+    import prefill_ui
+    import paquete
+    import ui_text
+    import icono
+    import uploads
+    import home_ui
+    import copiloto_ui
+    import decidir_ui
+    import intake_ui
+    import vacante_ui
+    import documents_ui
+    import settings_ui
+    import sources_ui
+    import gmail_guide_ui
+    import profile_ui
+    import survey_ui
+    import app_core as core
+    from app_core import ENTRY_TTL, PAIR_TTL, _now_iso, _sources, capture_one, db_rows
+    from cards_html import capture_form_html
+    from profile_edit import private_profiles
+    from ui_base import COPY_SCRIPT, CSS, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, LIBRARY, NAV, SECTION, SHEET_SCRIPT, _e, _hidden
+    from daily_schedule import Schedule
+    from process_lock import ProcessLock
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, search_log, triage, workflow, referrals_ui, fit_ui, fit_review, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, drafting, drafting_ui, por_enviar_ui, llm_jobs, prefill, prefill_ui, paquete, ui_text, icono, uploads, home_ui, copiloto_ui, decidir_ui, intake_ui, vacante_ui, documents_ui, settings_ui, sources_ui, gmail_guide_ui, profile_ui, survey_ui
+    from tooling import app_core as core
+    from tooling.app_core import ENTRY_TTL, PAIR_TTL, _now_iso, _sources, capture_one, db_rows
+    from tooling.cards_html import capture_form_html
+    from tooling.profile_edit import private_profiles
+    from tooling.ui_base import COPY_SCRIPT, CSS, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, LIBRARY, NAV, SECTION, SHEET_SCRIPT, _e, _hidden
+    from tooling.daily_schedule import Schedule
+    from tooling.process_lock import ProcessLock
+
+PORT = 18094     # el 8094 es de finco; tooling/app.sh y extension/manifest.json repiten este número
+# Raw-body POSTs (a file the person picked): CSRF in a header, and the body is read only after both checks pass.
+UPLOADS = {"/grabaciones/subir", "/bienvenida/cv/subir", "/banco/subir", "/fuentes/conexiones"}
+MAX_BODY = 1_000_000     # bytes per POST
+ERROR_TITLES = {400: "No se pudo completar", 403: "Sin permiso", 404: "No lo encuentro",
+                413: "Demasiado texto"}
+
+
+# ---------- "Buscar ahora" ----------
+class Search:
+    """One background search at a time: Gmail, inbox, boards (network without
+    the lock), then triage (network outside it). Status lives in memory for the page."""
+
+    def __init__(self, app):
+        self.app, self.thread = app, None
+        self.status = {"running": False, "started": "", "finished": "", "lines": []}
+
+    def start(self):
+        if self.thread and self.thread.is_alive():
+            return False
+        self.status = {"running": True, "started": datetime.datetime.now().strftime("%H:%M"),
+                       "finished": "", "lines": []}
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+        return True
+
+    def _line(self, label, text, ok=True):
+        self.status["lines"].append((label, text, ok))
+
+    def _error(self, label, error, text=None):
+        self._line(label, text or f"{type(error).__name__}: {error}", False)
+        try:
+            with self.app.lock:
+                search_log.write(os.path.join(os.path.dirname(pipeline_db.DB), "search-errors.log"),
+                                 label, error)
+        except OSError:
+            self._line("Diagnóstico", "No pude guardar la traza privada de la búsqueda", False)
+
+    @contextlib.contextmanager
+    def _source(self, label):
+        try:
+            yield
+        except (Exception, SystemExit) as error:
+            self._error(label, error)
+
+    def _run(self):
+        a = self.app
+        try:
+            gm = {}
+            with self._source("Gmail"):
+                gm = gmail_alerts.load_state(a.gmail_state)
+            if gm.get("needs_reconnect"):
+                self._line("Gmail", "Reconecta Gmail en Fuentes", False)
+            if gm.get("connected"):
+                with self._source("Gmail"):
+                    try:
+                        s = gmail_alerts.sync(a.keychain, http=a.gmail_http, client=a.client_factory(),
+                                              targets_path=a.targets_path, state_path=a.gmail_state,
+                                              lock=a.lock, on_other=mail_replies.handler(lock=a.lock))
+                        self._line("Gmail", f"{ui_text.n(s['messages'], 'alerta', 'alertas')}, {ui_text.n(len(s['new']), 'vacante nueva', 'vacantes nuevas')}")
+                        for e in s.get("mail_events") or []:
+                            label = {"reply": "respondió", "rejection": "rechazo", "invite": "invitación"}[e["kind"]]
+                            self._line("Correo", f"{e['company']}: {label}")
+                    except gmail_alerts.Revoked as e:
+                        self._error("Gmail", e, "Google cerró el acceso: Reconecta Gmail en Fuentes")
+                with self._source("Tus correos Vacante"):
+                    http = a.capture_client_factory()
+                    def submit(form):
+                        return capture_one(form, triage.load_profiles(), targets_path=a.targets_path,
+                                           http=http, lock=a.lock)
+                    mailed = capture_mail.sync(submit, keychain=a.keychain, http=a.gmail_http,
+                                                state_path=a.gmail_state, lock=a.lock)
+                    self._line("Tus correos Vacante", f"{ui_text.n(mailed['captured'], 'capturada', 'capturadas')}, {ui_text.n(mailed['pending'], 'pendiente', 'pendientes')}")
+            with self._source("Correos guardados"):
+                raws = linkedin_alerts.read_inputs(inbox=a.inbox_dir)
+                if raws:
+                    s = linkedin_alerts.run(raws, targets_path=a.targets_path, client=a.client_factory(), lock=a.lock)
+                    self._line("Correos guardados", ui_text.n(len(s['new']), 'vacante nueva', 'vacantes nuevas'))
+            if os.path.isfile(a.targets_path):
+                with self._source("Bolsas"):
+                    s = discover.run(a.targets_path, client=a.client_factory(), lock=a.lock,
+                                     log=io.StringIO(),
+                                     on_error=lambda target, error: self._error(f"Bolsa · {target['company']}", error))
+                    self._line("Bolsas", f"{ui_text.n(len(s['new']), 'nueva', 'nuevas')}, {len(s['failed'])} con error",
+                               not s["failed"])
+                    for r in s.get("retried") or []:
+                        if r["recovered"]:  # an unrecovered one already has its error line
+                            self._line(f"Bolsa · {r['company']}",
+                                       f"leída en un reintento al final de la búsqueda tras: {r['error']}")
+                with self._source("Descripciones"):
+                    s = linkedin_alerts.resolve_pending(targets_path=a.targets_path,
+                                                        client=a.client_factory(), lock=a.lock)
+                    if s["resolved"] or s["board_failed"]:
+                        self._line("Descripciones",
+                                   f"{ui_text.n(len(s['resolved']), 'resuelta', 'resueltas')} desde la bolsa oficial, "
+                                   f"{s['still_needs_jd']} siguen pendientes", not s["board_failed"])
+            else:
+                self._line("Bolsas", "aún no hay empresas objetivo (Fuentes)", False)
+            d = triage.run_daily(triage.load_profiles(), n=10, targets_path=a.targets_path,
+                                 caller=second_reader.Caller(), lock=a.lock)
+            if d.get("connections_error"):
+                self._line("Conexiones", d["connections_error"], False)
+            sr = d["second_reader"]
+            read = (f" · segundo lector: {ui_text.n(sr['calls'] - sr['failed'], 'lectura nueva', 'lecturas nuevas')}"
+                    + (f", {ui_text.n(sr['failed'], 'consulta fallida', 'consultas fallidas')} (ver Claude y gastos)" if sr["failed"] else "")
+                    if sr["calls"] else "")
+            self._line("Compuerta", f"{ui_text.n(len(d['scored']), 'calificada', 'calificadas')}, {len(d['needs_jd'])} sin descripción{read}")
+        except Exception as e:  # the page must say it failed, never hang on "buscando"
+            self._error("Error", e)
+        finally:
+            self.status["running"] = False
+            self.status["finished"] = datetime.datetime.now().strftime("%H:%M")
+
+
+# ---------- the app ----------
+class App:
+    def __init__(self, port=PORT, entry_path=None, *, targets_path=None, gmail_state=None, inbox_dir=None,
+                 keychain=None, gmail_http=None, client_factory=None, schedule=None, phone_state=None):
+        self.port, self.entry_path = port, entry_path
+        self.targets_path = targets_path or discover.TARGETS_PATH
+        self.gmail_state = gmail_state or gmail_alerts.STATE_PATH
+        self.inbox_dir = inbox_dir or linkedin_alerts.INBOX_DIR
+        self.phone_state = phone_state or phone.STATE_PATH
+        self.keychain = keychain or gmail_alerts.Keychain()
+        self.gmail_http = gmail_http
+        self.client_factory = client_factory or discover.PoliteClient
+        self.capture_client_factory = client_factory or capture.client
+        self.lock = ProcessLock(pipeline_db.DB + ".app.lock")
+        self.schedule = schedule or Schedule(discover.ROOT)
+        self.entry_lock = threading.RLock()  # reentrant: SIGUSR2 mints from the main thread
+        self.browser_entries = {}     # one-time links for the person's browser: token -> expiry
+        self.sessions = {}            # session id -> {"csrf": str, "via": str, "flash": (kind, text) | None}
+        self.entries = {}             # launcher's one-time links: token -> expiry; each lives until its own redemption
+        self.entry_file_token = None  # the token currently written in the entry file
+        self.pairing = None           # (token, expires_at) for the phone's single-use QR link
+        self.oauth = {}               # state -> (pending, expires_at)
+        self.search = Search(self)
+        self.fit_run = fit_ui.Run()   # «Leer con el modelo» on /comparar
+        self.fit_review = fit_review.Run()  # «Revisar K vacantes» on /perfil
+        self.fit_caller = second_reader.Caller  # tests swap in a Caller with a simulated transport
+        self.scores = {}              # page-view scoring memo (score_row)
+        self.server = None
+        self.cookie = f"busqueda_{port}"
+
+    # entry link
+    def mint_entry(self):
+        with self.entry_lock:
+            return self._mint_entry()
+
+    def _mint_entry(self):
+        token = secrets.token_urlsafe(32)
+        now = datetime.datetime.now().timestamp()
+        self.entries = {t: exp for t, exp in self.entries.items() if exp > now}
+        self.entries[token] = now + ENTRY_TTL
+        if self.entry_path:
+            d = os.path.dirname(os.path.abspath(self.entry_path))
+            st = os.stat(d)
+            if st.st_uid != os.getuid() or st.st_mode & 0o077:
+                raise SystemExit(f"app: {d} must be a 0700 directory of yours; not writing the entry link")
+            tmp = self.entry_path + ".tmp"
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w") as f:
+                f.write(token)
+            os.replace(tmp, self.entry_path)
+            self.entry_file_token = token
+        return token
+
+
+    def mint_browser_entry(self):
+        """A link a Mac session asks for to sign the person's own browser in. Kept apart from the
+        launcher's link (and its file): spending one never invalidates the other."""
+        with self.entry_lock:
+            now = datetime.datetime.now().timestamp()
+            self.browser_entries = {t: exp for t, exp in self.browser_entries.items() if exp > now}
+            token = secrets.token_urlsafe(33)
+            self.browser_entries[token] = now + ENTRY_TTL
+            return token
+
+    def redeem_entry(self, token):
+        """Trade a one-time link for the right to a session; True once per valid link."""
+        token = token or ""
+        with self.entry_lock:
+            now = datetime.datetime.now().timestamp()
+            for links in (self.browser_entries, self.entries):
+                for t in list(links):
+                    if secrets.compare_digest(t.encode(), token.encode()):
+                        return links.pop(t) > now and self._forget_entry_file(t, links is self.entries)
+            return False
+
+    def _forget_entry_file(self, token, launcher):
+        """The file holds the newest launcher link; spending that one removes it, spending an older
+        one leaves the newer link in place for the opener waiting on it."""
+        if launcher and self.entry_path and self.entry_file_token == token:
+            self.entry_file_token = None
+            try:
+                os.remove(self.entry_path)
+            except OSError:
+                pass
+        return True
+
+    def new_session(self, via="local"):
+        sid = secrets.token_urlsafe(32)
+        self.sessions[sid] = {"csrf": secrets.token_urlsafe(24), "via": via, "flash": None}
+        return sid
+
+    def phone_cfg(self):
+        return phone.load(self.phone_state)
+
+    # phone pairing (single-use QR link; only while phone access is on)
+    def mint_pairing(self):
+        token = secrets.token_urlsafe(24)
+        self.pairing = (token, datetime.datetime.now().timestamp() + PAIR_TTL)
+        return token
+
+    def take_pairing(self, token):
+        """Single use: any attempt spends the current pairing link."""
+        cur, self.pairing = self.pairing, None
+        return bool(cur and token and secrets.compare_digest(cur[0], token)
+                    and datetime.datetime.now().timestamp() < cur[1])
+
+    def live_pairing(self):
+        if self.pairing and datetime.datetime.now().timestamp() < self.pairing[1]:
+            return self.pairing[0]
+        return None
+
+    def drop_phone_sessions(self):
+        for sid in [s for s, v in self.sessions.items() if v.get("via") == "phone"]:
+            del self.sessions[sid]
+
+    @property
+    def redirect_uri(self):
+        return f"http://127.0.0.1:{self.port}/"
+
+    def serve(self):
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", self.port), make_handler(self))
+        self.port = self.server.server_address[1]
+        self.cookie = f"busqueda_{self.port}"
+        return self.server
+
+    def shutdown_soon(self):
+        if self.server is None:  # TERM before the listener exists: nothing to shut down, just leave
+            raise SystemExit(0)
+        threading.Thread(target=self.server.shutdown, daemon=True).start()
+
+
+def make_handler(app):
+    jobs = llm_jobs.Jobs(app.lock)
+    bank_views = bank_ui.Views(lambda key: core.find_row(key, app.targets_path), core._today)
+    recording_views = recordings_ui.Views(app, lambda key: core.find_row(key, app.targets_path), core._today, jobs)
+    referral_views = referrals_ui.Views(
+        lambda: db_rows("SELECT key, company, title, status, score, rec FROM opportunities"),
+        lambda: app.targets_path, core._today)
+    fit_views = fit_ui.Views(app.lock, _hidden, app.fit_run)
+    def result(row):
+        if not row.get("jd_path"):
+            raise ValueError("Falta la descripción de la vacante; pégala antes de continuar.")
+        return core.score_row(row, triage.load_profiles())[1]
+
+    def likely(row):
+        try:
+            return drafting.likely_questions(row)
+        except (ValueError, OSError, KeyError):
+            return []
+
+    prep_views = prep_ui.Views(lambda key: core.find_row(key, app.targets_path), core._today, result, likely, jobs)
+    draft_views = drafting_ui.Views(lambda key: core.find_row(key, app.targets_path), core._today, result, workflow.history, jobs)
+    por_enviar_views = por_enviar_ui.Views(
+        app, lambda: [r["key"] for r in db_rows("SELECT key, status FROM opportunities") if r.get("status") in prefill.PREPARING],
+        lambda key: core.find_row(key, app.targets_path), core._today, result, workflow.history, jobs, lambda: app.targets_path)
+    prefill_views = prefill_ui.Views(app, lambda: db_rows("SELECT key, url, status, company, title FROM opportunities"),
+                                     _sources, lambda key: core.find_row(key, app.targets_path), core._today, result)
+    copilot_views = copiloto_ui.Views(app, prep_views)
+    home_views = home_ui.Views(app, prep_views, copilot_views)
+    decidir_views = decidir_ui.Views(app)
+    intake_views = intake_ui.Views(app, jobs)
+    vacante_views = vacante_ui.Views(app, draft_views, jobs)
+    documents_views = documents_ui.Views(app)
+    settings_views = settings_ui.Views(app)
+    sources_views = sources_ui.Views(app)
+    gmail_guide_views = gmail_guide_ui.Views(app)
+    fit_review_views = fit_review_ui.Views(app)
+    profile_views = profile_ui.Views(app, fit_review_views)
+    survey_views = survey_ui.Views(app, jobs)
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        server_version = "busqueda"
+        sys_version = ""
+
+        def log_message(self, fmt, *args):
+            # The request line of /entrar and /emparejar carries a one-time token: never log it.
+            sys.stderr.write("app: %s\n" % re.sub(r"([?&]t=)[A-Za-z0-9_-]+", r"\1…", fmt % args))
+
+        # ---- plumbing ----
+        def _send(self, status, body="", ctype="text/html; charset=utf-8", headers=()):
+            data = body.encode("utf-8") if isinstance(body, str) else body
+            self.send_response(status)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
+            if not any(k.lower() == "cache-control" for k, _ in headers):
+                self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            # same-origin, not no-referrer: under no-referrer Chrome sends Origin: null on
+            # every form POST, which the Origin allow-list (rightly) refuses.
+            self.send_header("Referrer-Policy", "same-origin")
+            nonce = getattr(self, "nonce", "")
+            self.send_header("Content-Security-Policy",
+                             "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; media-src 'self'; manifest-src 'self'; "
+                             f"script-src 'nonce-{nonce}'; form-action 'self'; frame-ancestors 'none'; "
+                             "base-uri 'none'")
+            for k, v in headers:
+                self.send_header(k, v)
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(data)
+
+        def _redirect(self, location, headers=()):
+            self._send(303, "", headers=[("Location", location), *headers])
+
+        def _plain(self, status, text):
+            """An error or notice with a title, a way back to Cómo va and, inside a session, the usual menu."""
+            title = ERROR_TITLES.get(status, "Aviso")
+            back = f'<p><a class="btn t" href="/">Volver a Cómo va</a></p>'
+            body = f"<h1>{_e(title)}</h1><p class=sub>{_e(text)}</p>{back}"
+            if getattr(self, "sess", None) is not None:
+                return self.page("/", title, body, status=status)
+            self._send(status, f"<!doctype html><html lang=es><head><meta charset=utf-8>"
+                               f"<meta name=viewport content=\"width=device-width,initial-scale=1\">"
+                               f"<title>{_e(title)} — Hunter</title><style>{CSS}</style></head>"
+                               f"<body><main>{body}</main></body></html>")
+
+        def focus(self, title, bar, body, css="", script=""):
+            """Full screen without the general navigation; `bar` carries the exit (interview mode, prep_ui)."""
+            kind, text = (self.sess or {}).get("flash") or (None, "")
+            if kind:
+                self.sess["flash"] = None
+            flash = f"<p class=\"flash {'err' if kind == 'err' else ''}\">{_e(text)}</p>" if kind else ""
+            self._send(200, f"<!doctype html><html lang=es><head><meta charset=utf-8>"
+                            f"<meta name=viewport content=\"width=device-width,initial-scale=1\">"
+                            f"<title>{_e(title)} — Hunter</title>{HEAD_ICONS}<style>{CSS}{css}</style></head><body class=focus>"
+                            f"<main>{bar}{flash}{body}</main><script nonce=\"{self.nonce}\">{script}</script></body></html>")
+
+        def _host_ok(self):
+            return self.headers.get("Host", "") in phone.allowed_hosts(app.phone_cfg(), app.port)
+
+        def _session(self):
+            c = http.cookies.SimpleCookie()
+            try:
+                c.load(self.headers.get("Cookie", ""))
+            except http.cookies.CookieError:
+                return None, None
+            sid = c[app.cookie].value if app.cookie in c else ""
+            return (sid, app.sessions[sid]) if sid in app.sessions else (None, None)
+
+        def _form(self):
+            n = int(self.headers.get("Content-Length") or 0)
+            if n > MAX_BODY:
+                raise ValueError("demasiado texto")
+            raw = self.rfile.read(n).decode("utf-8", errors="replace")
+            return {k: v[0] for k, v in urllib.parse.parse_qs(raw, keep_blank_values=True).items()}
+
+        def _flash(self, kind, text):
+            if self.sess is not None:
+                self.sess["flash"] = (kind, text)
+
+        def _back(self, form, default="/"):
+            v = form.get("volver") or default
+            return v if re.match(r"^/[A-Za-z0-9/_?=&%.-]*$", v) and not v.startswith("//") else default
+
+        # ---- dispatch ----
+        def do_GET(self):
+            self._dispatch("GET")
+
+        def do_POST(self):
+            self._dispatch("POST")
+
+        def _dispatch(self, method):
+            self.nonce = secrets.token_urlsafe(16)
+            if not self._host_ok():
+                return self._plain(403, "Esta app solo responde en 127.0.0.1.")
+            u = urllib.parse.urlsplit(self.path)
+            q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
+            self.q = q
+            fonts = {
+                "/assets/fonts/spacegrotesk-latin.woff2": "spacegrotesk-latin.woff2",
+                "/assets/fonts/jetbrainsmono-normal-latin.woff2": "jetbrainsmono-normal-latin.woff2",
+            }
+            if method == "GET" and u.path.startswith("/assets/fonts/"):
+                name = fonts.get(u.path)
+                if name is None:
+                    return self._plain(404, "No existe ese archivo.")
+                with open(os.path.join(os.path.dirname(__file__), "fonts", name), "rb") as font:
+                    return self._send(200, font.read(), "font/woff2", [("Cache-Control", "public, max-age=31536000")])
+            if method == "GET" and u.path.startswith(ICON_PATH):
+                name = u.path[len(ICON_PATH):]
+                if name not in icono.SERVIDOS:
+                    return self._plain(404, "No existe ese archivo.")
+                return self._send(200, icono.servido(name), "image/png", [("Cache-Control", "public, max-age=86400")])
+            if method == "GET" and u.path == "/manifest.webmanifest":
+                return self._send(200, json.dumps(icono.manifiesto(ICON_PATH)), "application/manifest+json")
+            if method == "GET" and u.path == "/entrar":
+                return self.entrar(q)
+            if method == "GET" and u.path == "/emparejar":
+                return self.emparejar(q)
+            if method == "GET" and u.path == "/" and q.get("state") in app.oauth:
+                return sources_views.gmail_callback(self, q)
+            if u.path.startswith("/llenar/"):
+                # The Chrome extension's own door: no cookie, its paired token and exact Origin instead.
+                self.sess = None
+                return prefill_views.api(self, u.path)
+            self.sid, self.sess = self._session()
+            if self.sess is None:
+                if method == "GET" and u.path == "/capturar":
+                    # Strict cookies do not accompany the first cross-site
+                    # bookmarklet navigation. A same-site click recovers the
+                    # existing session without weakening the cookie policy.
+                    return self._send(403, '<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">'
+                                      f'<style>{CSS}</style><main><h1>Mandar una vacante</h1>'
+                                      '<p>Este navegador no tiene sesión de Hunter. En la ventana de Hunter, abre <b>Mandar vacante</b> y pulsa <b>Abrir Hunter en mi navegador</b>; luego continúa aquí, tu enlace sigue precargado.</p>'
+                                      f'<a class=btn href="{_e(self.path)}">Continuar con mi sesión</a></main>')
+                return self._plain(403, "Este navegador no tiene sesión de Hunter. Ábrela desde la ventana de Hunter (Mandar vacante → Abrir Hunter en mi navegador) o con tooling/app.sh abrir.")
+            routes = GET if method == "GET" else POST
+            fn = routes.get(u.path)
+            if fn is None:
+                return self._plain(404, "No existe esa pantalla.")
+            if method == "POST" and u.path in UPLOADS:
+                origin = self.headers.get("Origin")
+                if (not secrets.compare_digest(self.headers.get("X-CSRF-Token", ""), self.sess["csrf"])
+                        or (origin and origin not in phone.allowed_origins(app.phone_cfg(), app.port))):
+                    self.close_connection = True
+                    return self._plain(403, "Formulario vencido; recarga antes de subir audio.")
+                with app.lock:
+                    return fn(self)
+            if method == "POST":
+                try:
+                    form = self._form()
+                except ValueError as e:
+                    return self._plain(413, str(e))
+                origin = self.headers.get("Origin")
+                if (not secrets.compare_digest(form.get("csrf", ""), self.sess["csrf"])
+                        or (origin and origin not in phone.allowed_origins(app.phone_cfg(), app.port))):
+                    return self._plain(403, "Formulario vencido: recarga la página e inténtalo de nuevo.")
+                # These own their short write scopes; an outer lock here would keep every page waiting
+                # during an intake page fetch or the copilot's model call (copiloto.ask locks only to
+                # review, reserve and log). The other model reads run in the background (llm_jobs).
+                if u.path in {"/capturar", "/pegar", "/fuentes/revisar", "/copiloto/preguntar"}:
+                    return fn(self, form)
+                with app.lock:
+                    return fn(self, form)
+            with app.lock:
+                workflow.auto_close(core._today())
+                workflow.return_holds(core._today())
+                # One snapshot of the pending rows per request; re-read only if
+                # expiring changed it. Screens reuse it through self.pending.
+                self.pending = core.undispositioned(app.targets_path)
+                if workflow.expire_missing(self.pending, core._today()):
+                    self.pending = core.undispositioned(app.targets_path)
+                return fn(self)
+
+        # ---- entry ----
+        def entrar(self, q):
+            # Entry links are Mac-local: a tailnet Host (the phone) never trades one for a Mac session.
+            token = q.get("t", "")
+            if self.headers.get("Host", "") not in (f"127.0.0.1:{app.port}", f"localhost:{app.port}") \
+                    or not app.redeem_entry(token):
+                return self._plain(403, "Ese enlace ya se usó o venció. Abre Hunter desde su icono, o pide otro en la ventana: Mandar vacante → Abrir Hunter en mi navegador.")
+            sid = app.new_session()
+            cookie = f"{app.cookie}={sid}; HttpOnly; SameSite=Strict; Path=/"
+            start = "/bienvenida" if "/bienvenida" in GET and not private_profiles() else "/"
+            self._redirect(start, headers=[("Set-Cookie", cookie)])
+
+        # ---- phone pairing ----
+        def emparejar(self, q):
+            """The QR link: redeems the single-use pairing token into a phone session."""
+            cfg = app.phone_cfg()
+            if not (cfg.get("enabled") and cfg.get("host")):
+                return self._plain(403, "El acceso desde el teléfono está apagado.")
+            if not app.take_pairing(q.get("t", "")):
+                return self._plain(403, "Ese enlace ya se usó o venció. Pide uno nuevo en Fuentes → teléfono.")
+            st = phone.load(app.phone_state)
+            st["paired_at"] = _now_iso()
+            phone.save(st, app.phone_state)
+            sid = app.new_session(via="phone")
+            cookie = f"{app.cookie}={sid}; HttpOnly; SameSite=Strict; Path=/"
+            self._redirect("/", headers=[("Set-Cookie", cookie)])
+
+        # ---- layout ----
+        def page(self, active, title, body, status=200):
+            flash = ""
+            if self.sess and self.sess.get("flash"):
+                kind, text = self.sess["flash"]
+                self.sess["flash"] = None
+                flash = f"<p class=\"flash {'err' if kind == 'err' else ''}\">{_e(text)}</p>"
+            counts = getattr(self, "counts", None) or {}
+            section = SECTION.get(active, active)
+
+            def current(href, on):
+                return " aria-current=page" if href == on else ""
+            links = "".join(
+                f"<a class={'on' if href == section else 'x'}{current(href, section)} href=\"{href}\">{_e(label)}"
+                f"<span class=n>{counts.get(href, '')}</span></a>" for href, label in NAV)
+            gm = gmail_alerts.load_state(app.gmail_state)
+            st = app.search.status
+            last = ("Buscando…" if st["running"]
+                    else f"Última búsqueda: {ui_text.date(st['finished'])}" if st["finished"] else "")
+            foot = (f"<div class=foot>{_e(last)}{'<br>' if last else ''}"
+                    f"Gmail {'conectado' if gm.get('connected') else 'por reconectar' if gm.get('needs_reconnect') else 'sin conectar'}"
+                    f"<a class={'on' if section == '/ajustes' else 'x'}{current('/ajustes', section)} href=/ajustes>"
+                    f"<span class=ico>{ICON_GEAR}Ajustes</span></a></div>")
+            add = (f"<a class=\"btn t add\"{current('/capturar', section)} href=/capturar data-sheet=mandar>＋ Mandar vacante</a>")
+            sheet = ("" if section == "/capturar" else
+                     "<dialog id=mandar class=sheet aria-labelledby=mandar-t><div class=sheet-head>"
+                     "<h2 id=mandar-t>Mandar una vacante</h2><form method=dialog><button>Cerrar</button></form></div>"
+                     f"{capture_form_html(self.sess['csrf'], {}, '', 'sheet')}"
+                     "<p><a href=/capturar>Desde el navegador o por correo</a></p></dialog>")
+            library = ""
+            if section == "/biblioteca" and active != "/biblioteca":
+                library = ("<nav class=seg aria-label=Biblioteca>" + "".join(
+                    f"<a class={'on' if href == active else 'x'}{current(href, active)} href={href}>{label}</a>"
+                    for href, label in LIBRARY) + "</nav>")
+            refresh = "<meta http-equiv=refresh content=5>" if st["running"] and active == "/" else ""
+            job = self.sess.get('llm_job')
+            claude_link = ('<p><a href=/claude>' + _e(job['label'] if job['running'] else 'Ver resultado de Claude') + '</a></p>') if job and not getattr(self, 'quiet_claude_link', False) else ''
+            self._send(status, f"<!doctype html><html lang=es><head><meta charset=utf-8>"
+                            f"<meta name=viewport content=\"width=device-width,initial-scale=1\">{refresh}"
+                            f"<title>{_e(title)} — Hunter</title>{HEAD_ICONS}<style>{CSS}</style></head><body>"
+                            f"<a class=skip href=#contenido>Saltar al contenido</a>"
+                            f"<div class=app><nav class=side aria-label=Principal><div class=logo>Hunter</div>{add}{links}{foot}</nav>"
+                            f"<header class=topbar><span class=logo>Hunter</span>"
+                            f"<a class=icon href=/capturar data-sheet=mandar aria-label=\"Mandar vacante\"{current('/capturar', section)}>{ICON_PLUS}</a>"
+                            f"<a class=icon href=/ajustes aria-label=Ajustes{current('/ajustes', section)}>{ICON_GEAR}</a></header>"
+                            f"<main id=contenido tabindex=-1>{library}{flash}{claude_link}{body}</main></div>"
+                            f"<nav class=mobile-tabs aria-label=Pestañas>"
+                            + "".join(f'<a class={"on" if href == section else "x"}{current(href, section)} href="{href}">{label}'
+                                      f'{" · " + str(counts[href]) if counts.get(href) else ""}</a>' for href, label in NAV)
+                            + f"</nav>{sheet}<script nonce=\"{self.nonce}\">{COPY_SCRIPT + SHEET_SCRIPT + recordings_ui.SCRIPT + uploads.SCRIPT}</script></body></html>")
+
+        def _profiles(self):
+            return triage.load_profiles()
+
+        def _schedule_status(self):
+            try:
+                state = app.schedule.status()
+                label = {"on": "Cada mañana · 06:30", "off": "Búsqueda diaria apagada",
+                         "unloaded": "Horario guardado, sin activar"}[state]
+                return state, label
+            except (OSError, ValueError) as e:
+                return "error", str(e)
+
+        def _gmail_reconnect(self):
+            if not gmail_alerts.load_state(app.gmail_state).get("needs_reconnect"):
+                return ""
+            return ("<p class=warn><b>Reconecta Gmail.</b> Google cierra el acceso cada 7 días mientras "
+                    "tu proyecto de Google sigue en prueba; la lectura de alertas queda en pausa hasta que "
+                    "reconectes. <a class=\"btn t\" href=/gmail/conectar>Reconecta Gmail</a></p>")
+
+        def _example_warning(self):
+            if private_profiles():
+                return ""
+            link = "/bienvenida" if "/bienvenida" in GET else "/perfil"
+            return (f"<p class=warn>Calificando con el perfil de <b>ejemplo</b>. "
+                    f"<a href=\"{link}\">Crea tu perfil</a> para que los puntajes sean tuyos.</p>")
+
+
+    GET = {"/claude": jobs.show, "/grabaciones": recording_views.show, "/grabaciones/audio": recording_views.audio, "/banco": bank_views.show, "/banco/revisar": bank_views.revisar, "/preparar": prep_views.show, "/borrador": draft_views.show, "/": home_views.hoy, "/decidir": decidir_views.decidir, "/en-curso": vacante_views.en_curso, "/por-completar": lambda h: h._redirect("/decidir?vista=sin-descripcion"), "/vacante": vacante_views.vacante,
+           "/contactos": referral_views.show, "/comparar": fit_views.show,
+           "/capturar": intake_views.capturar,
+           "/documentos": documents_views.documentos, "/documentos/archivo": documents_views.documento_archivo,
+           "/documentos/comparar": documents_views.comparar_documento,
+           "/postulacion/archivo": vacante_views.archivo_postulacion, "/mensaje": vacante_views.mensaje,
+           "/resumen": home_views.resumen, "/entrevistas": lambda h: h._redirect("/en-curso"),
+           "/biblioteca": home_views.biblioteca, "/ajustes": settings_views.ajustes,
+           "/ajustes/claude": settings_views.claude_ajustes, "/ajustes/laboratorio": settings_views.laboratorio,
+           "/ajustes/telefono": sources_views.telefono_ajustes,
+           "/embudo": home_views.embudo, "/perfil": profile_views.perfil, "/perfil/encuesta": survey_views.encuesta, "/perfil/valor": fit_review_views.valor,
+           "/perfil/borrador": survey_views.borrador, "/fuentes": sources_views.fuentes,
+           "/fuentes/nueva": sources_views.fuentes_nueva, "/fuentes/empresa": sources_views.fuentes_empresa,
+           "/gmail/conectar": sources_views.gmail_conectar, "/gmail/guia": gmail_guide_views.guia, "/bienvenida": profile_views.bienvenida,
+           "/telefono": settings_views.telefono, "/prellenado": prefill_views.show,
+           "/por-enviar": por_enviar_views.show, "/por-enviar/conocidos": por_enviar_views.conocidos,
+           "/por-enviar/siguiente": por_enviar_views.next_role}
+    POST = {"/grabaciones/subir": recording_views.upload,
+            "/grabaciones/adjuntar": lambda h, f: recording_views.action(h, f, "attach"),
+            "/grabaciones/transcribir": lambda h, f: recording_views.action(h, f, "transcribe"),
+            "/grabaciones/texto": lambda h, f: recording_views.action(h, f, "text"),
+            "/grabaciones/revisar": lambda h, f: recording_views.action(h, f, "review"),
+            "/grabaciones/evaluar": lambda h, f: recording_views.action(h, f, "evaluate"),
+            "/grabaciones/privacidad": recording_views.privacy, "/grabaciones/coaching": recording_views.coaching,
+            "/banco/agregar": bank_views.add, "/banco/subir": bank_views.subir, "/fuentes/conexiones": sources_views.conexiones,
+            "/banco/aceptar": bank_views.accept, "/banco/uso": bank_views.use,
+            "/preparar/agenda": prep_views.agenda, "/preparar/guardar": prep_views.save,
+            "/preparar/revisar": prep_views.review, "/preparar/claude": prep_views.create,
+            "/por-enviar/revisar": por_enviar_views.review, "/por-enviar/redactar": por_enviar_views.create,
+            "/por-enviar/enviado": por_enviar_views.sent, "/borrador/revisar": draft_views.review, "/borrador/redactar": draft_views.create,
+            "/borrador/editar": draft_views.edit, "/borrador/cv": draft_views.save_cv, "/borrador/nota": draft_views.save_note, "/borrador/respuestas": draft_views.save_answers, "/etapa": vacante_views.etapa, "/disposicion": decidir_views.disposicion, "/pegar": intake_views.pegar, "/vacante/leer": vacante_views.leer, "/buscar": intake_views.buscar,
+            "/capturar": intake_views.guardar_captura, "/capturar/navegador": intake_views.navegador,
+            "/documentos/pdf": documents_views.guardar_pdf, "/documentos/finder": documents_views.documentos_finder,
+            "/documentos/regenerar": documents_views.regenerar_pdfs,
+            "/postulacion": vacante_views.preparar_postulacion, "/mensaje/confirmar": vacante_views.confirmar_mensaje,
+            "/resumen": home_views.guardar_resumen,
+            "/copiloto/revisar": copilot_views.revisar, "/copiloto/preguntar": copilot_views.preguntar,
+            "/alerta": intake_views.alerta, "/fuentes/agregar": sources_views.fuentes_agregar,
+            "/fuentes/revisar": sources_views.fuentes_revisar, "/fuentes/empresa": sources_views.fuentes_empresa_guardar,
+            "/fuentes/horario": sources_views.fuentes_horario,
+            "/fuentes/quitar": sources_views.fuentes_quitar, "/perfil": profile_views.guardar_perfil,
+            "/perfil/encuesta": survey_views.guardar_encuesta, "/perfil/borrador": survey_views.guardar_borrador,
+            "/perfil/borrador/ia": survey_views.ia_revisar, "/perfil/borrador/ia-armar": survey_views.ia_armar,
+            "/perfil/presupuesto": settings_views.presupuesto_lector, "/perfil/segundo-lector": settings_views.segundo_lector,
+            "/perfil/modelo": settings_views.modelo, "/perfil/clave": settings_views.clave,
+            "/ajustes/laboratorio/mostrar": settings_views.laboratorio_mostrar,
+            "/ajustes/misma-empresa": settings_views.misma_empresa,
+            "/ajustes/buscar-version": settings_views.buscar_version,
+            "/ajustes/canal": settings_views.canal,
+            "/ajustes/quitar": settings_views.quitar, "/ajustes/quitar/carpeta": settings_views.quitar_carpeta,
+            "/perfil/encaje": fit_review_views.switch, "/perfil/encaje/listas": fit_review_views.lists,
+            "/perfil/encaje/revisar": fit_review_views.review, "/perfil/encaje/leer": fit_review_views.read,
+            "/perfil/encaje/detener": fit_review_views.stop, "/comparar/leer": fit_views.read,
+            "/gmail/cliente": sources_views.gmail_cliente, "/gmail/etiqueta": sources_views.gmail_etiqueta,
+            "/gmail/desconectar": sources_views.gmail_desconectar, "/apagar": settings_views.apagar,
+            "/bienvenida": profile_views.crear_perfil, "/bienvenida/cv/subir": profile_views.cv_subir, "/perfil/ubicacion": profile_views.guardar_ubicacion,
+            "/telefono/activar": settings_views.telefono_activar, "/telefono/apagar": settings_views.telefono_apagar,
+            "/telefono/emparejar": settings_views.telefono_emparejar, "/telefono/desvincular": settings_views.telefono_desvincular,
+            "/prellenado/datos": prefill_views.save, "/prellenado/emparejar": prefill_views.pair,
+            "/prellenado/desvincular": prefill_views.unpair, "/prellenado/extension": prefill_views.show_extension, "/prellenado/chrome": prefill_views.open_chrome, "/prellenado/respuesta": prefill_views.save_answer,
+            "/prellenado/respuesta/borrar": prefill_views.delete_answer, "/prellenado/olvidar": prefill_views.forget,
+            "/prellenado/congelar": prefill_views.freeze}
+    Handler.GET, Handler.POST = GET, POST
+    return Handler
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="app.py", description="The local job-search app (127.0.0.1 only).")
+    ap.add_argument("--app", action="store_true", help="marker so tooling/app.sh recognizes this process")
+    ap.add_argument("--puerto", type=int, default=int(os.environ.get("BUSQUEDA_PUERTO") or PORT))
+    ap.add_argument("--entrada", required=True, help="file where the one-time entry token is written")
+    a = ap.parse_args(argv)
+    app = App(a.puerto, a.entrada)
+    # Handlers before the listener exists: a launcher that sees us listening may signal at once, and
+    # SIGUSR2 without a handler would end the process. Minting early is harmless; the link only works
+    # once serve() answers.
+    signal.signal(signal.SIGUSR2, lambda *_: app.mint_entry())
+    signal.signal(signal.SIGTERM, lambda *_: app.shutdown_soon())
+    try:
+        import documents
+    except ImportError:  # pragma: no cover - exercised when imported as a package
+        from tooling import documents
+    try:
+        paquete.sync_extension()
+    except OSError as e:
+        print(f"app: no pude actualizar la copia de la extensión: {e}", file=sys.stderr)
+    documents.VENTANA_ARCHIVO = os.path.join(os.path.dirname(os.path.abspath(a.entrada)), "ventana")
+    try:
+        server = app.serve()
+    except OSError as e:
+        print(f"app: cannot listen on 127.0.0.1:{a.puerto}: {e}", file=sys.stderr)
+        return 1
+    app.mint_entry()
+    print(f"app: listening on http://127.0.0.1:{app.port}/ (entry link in {a.entrada})", file=sys.stderr)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+        try:
+            os.remove(a.entrada)
+        except OSError:
+            pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

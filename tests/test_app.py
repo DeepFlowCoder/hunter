@@ -1,0 +1,1426 @@
+import http.client
+import json
+import os
+import re
+import sqlite3
+import threading
+import time
+import urllib.parse
+
+import pytest
+import yaml
+
+from tooling import app as appmod
+import datetime
+from tooling import applications, capture_mail, funnel_metrics, linkedin_connections, outreach, phone, prep_ui, referrals, retro_watch, search_log, second_reader, ui_text, workflow
+from tooling.daily_schedule import Schedule
+from tooling import app_core, targets_edit, ui_base
+from tooling import discover
+from tooling import gmail_alerts as gm
+from tooling import linkedin_alerts as li
+from tooling import triage
+from tests.test_discover import FIXTURES, TODAY, env, fake_client  # noqa: F401 (env is a fixture)
+from tests.test_gmail_alerts import CLIENT_JSON, FakeGoogle
+from tests.test_triage import make_profile
+from tests.test_daily_schedule import FakeLaunchd
+
+
+def _eml():
+    with open(os.path.join(FIXTURES, "linkedin_alert.eml"), "rb") as f:
+        return f.read()
+
+
+class Browser:
+    """Minimal client: keeps the session cookie, never follows redirects, never leaves 127.0.0.1."""
+
+    def __init__(self, port):
+        self.port, self.cookie = port, ""
+
+    def req(self, method, path, form=None, host=None, cookie=True, headers=None):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        h = {"Host": host or f"127.0.0.1:{self.port}", **(headers or {})}
+        if cookie and self.cookie:
+            h["Cookie"] = self.cookie
+        body = None
+        if form is not None:
+            body = urllib.parse.urlencode(form)
+            h["Content-Type"] = "application/x-www-form-urlencoded"
+        c.request(method, path, body=body, headers=h)
+        r = c.getresponse()
+        text = r.read().decode("utf-8")
+        hdrs = dict(r.getheaders())
+        c.close()
+        if "Set-Cookie" in hdrs:
+            self.cookie = hdrs["Set-Cookie"].split(";", 1)[0]
+        return r.status, hdrs, text
+
+    def get(self, path, **kw):
+        return self.req("GET", path, **kw)
+
+    def post(self, path, form, **kw):
+        return self.req("POST", path, form=form, **kw)
+
+    def csrf(self, path="/"):
+        return re.search(r'name=csrf value="([^"]+)"', self.get(path)[2]).group(1)
+
+
+@pytest.fixture
+def running(env, tmp_path, monkeypatch, stub_credential_store):
+    monkeypatch.setattr(app_core, "_today", lambda: TODAY)
+    monkeypatch.setattr(retro_watch, "ROOT", str(tmp_path))
+    monkeypatch.setattr(retro_watch, "REC", str(tmp_path / "recordings"))
+    monkeypatch.setattr(retro_watch, "EVAL", str(tmp_path / "evaluations"))
+    monkeypatch.setattr(applications, "VARIANTS_DIR", tmp_path / "cv-variants")
+    profiles = tmp_path / "profiles"
+    profiles.mkdir()
+    (profiles / "test.yaml").write_text(yaml.safe_dump({**make_profile(), "cv_variant": "Program-Regulated"}), encoding="utf-8")
+    monkeypatch.setattr(triage, "PROFILES_DIR", str(profiles))
+    monkeypatch.setattr(triage, "PRIVATE_PROFILE", str(tmp_path / "absent-profile.yaml"))
+    discover.run(env.targets, client=fake_client(), today=TODAY)
+    li.run([_eml()], targets_path=env.targets, client=fake_client(), today=TODAY)
+    entry_dir = tmp_path / "entry"
+    entry_dir.mkdir(mode=0o700)
+    calls = []
+    google = FakeGoogle()
+    a = appmod.App(0, str(entry_dir / "entrada"), targets_path=env.targets,
+                   gmail_state=str(tmp_path / "gmail_state.json"), inbox_dir=str(tmp_path / "inbox"),
+                   gmail_http=gm.Http(google), client_factory=lambda: fake_client(calls),
+                   schedule=Schedule(tmp_path / "scheduled-repo", tmp_path / "LaunchAgents", FakeLaunchd()))
+    server = a.serve()
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+    token = a.mint_entry()
+    b = Browser(a.port)
+    status, hdrs, _ = b.get(f"/entrar?t={token}")
+    assert status == 303
+    env.app, env.browser, env.calls, env.google, env.profiles, env.thread = a, b, calls, google, profiles, t
+    yield env
+    if a.search.thread:  # a first search started by a test shares the temp database with the next test
+        a.search.thread.join(30)
+    server.shutdown()
+    server.server_close()
+
+
+def wait_reading(b):
+    """Wait for the session's background reading (llm_jobs) to finish: /claude answers 200 while one runs."""
+    for _ in range(200):
+        if b.get("/claude")[0] != 200:
+            return
+        time.sleep(.05)
+    raise AssertionError("the background reading did not finish")
+
+
+def _db(env, sql, params=()):
+    con = sqlite3.connect(env.db)
+    try:
+        return con.execute(sql, params).fetchall()
+    finally:
+        con.close()
+
+
+def _key(env, title):
+    return _db(env, "SELECT key FROM opportunities WHERE title=?", (title,))[0][0]
+
+
+def test_outreach_preview_confirmation_and_referral_response(running):
+    b = running.browser
+    key = _key(running, "Senior Program Manager, Operations")
+    url = "/vacante?k=" + urllib.parse.quote(key, safe="")
+    assert "Pedir referencia" in b.get(url)[2]
+    preview = "/mensaje?k=" + urllib.parse.quote(key, safe="") + "&tipo=referral"
+    assert b.get(preview, cookie=False)[0] == 403
+    page = b.get(preview)[2]
+    assert "Copiar y abrir LinkedIn" in page and "¿lo enviaste?" in page
+    assert "La app nunca envía por ti" in page
+    assert _db(running, "SELECT * FROM outreach") == []
+    form = dict(k=key, tipo="referral", actual="", desde="", accion="sent")
+    assert b.post("/mensaje/confirmar", form)[0] == 403
+    form["csrf"] = b.csrf()
+    for _ in range(2):
+        assert b.post("/mensaje/confirmar", form)[0] == 303
+    assert len(_db(running, "SELECT * FROM outreach")) == 1
+    assert "referencia aún no confirmada" in b.get(url)[2]
+    assert "Petición enviada" in b.get("/en-curso")[2]
+    b.post("/mensaje/confirmar", {**form, "accion": "confirmed"})
+    assert "Referencia confirmada" in b.get(url)[2]
+    assert b.get(preview + "bad")[0] == 400
+
+
+def _force_recommendation(monkeypatch, rec, score, disqualifiers=()):
+    real = app_core.score_row
+    def fake(row, profiles, caller=None, **memo):
+        jd, res = real(row, profiles, caller, **memo)
+        return jd, {**res, "recommendation": rec, "final_score": score,
+                    "disqualifiers": list(disqualifiers)}
+    monkeypatch.setattr(app_core, "score_row", fake)
+
+
+def _confirm_referral(b, key):
+    form = dict(csrf=b.csrf(), k=key, tipo="referral", actual="", desde="")
+    b.post("/mensaje/confirmar", {**form, "accion": "sent"})
+    b.post("/mensaje/confirmar", {**form, "accion": "confirmed"})
+
+
+def test_consider_applies_only_with_confirmed_referral_and_one_line_reason(running, monkeypatch):
+    _force_recommendation(monkeypatch, "CONSIDER", 65.0)
+    b = running.browser
+    key = _key(running, "Senior Program Manager, Operations")
+    url = "/vacante?k=" + urllib.parse.quote(key, safe="")
+    notes_before = _db(running, "SELECT notes_raw FROM opportunities WHERE key=?", (key,))
+
+    page = b.get(url)[2]
+    assert "value=aplicar" not in page and "referencia confirmada" in page
+    form = {"csrf": b.csrf(), "k": key, "d": "aplicar"}
+    assert b.post("/disposicion", form)[0] == 303
+    assert _db(running, "SELECT status FROM opportunities WHERE key=?", (key,)) == [("",)]
+    assert "Pídela desde la vacante" in b.get(url)[2]
+
+    _confirm_referral(b, key)
+    assert b.post("/disposicion", form)[0] == 303  # missing one-line reason still blocks
+    assert _db(running, "SELECT status FROM opportunities WHERE key=?", (key,)) == [("",)]
+
+    page = b.get(url)[2]
+    assert "Postular con referencia" in page and "name=motivo" in page
+    assert "Postular con referencia" in b.get("/decidir")[2]  # the card opens the case, where the reason goes
+    reason = "Me refirió una persona del equipo de operaciones"
+    assert b.post("/disposicion", {**form, "motivo": reason})[0] == 303
+    assert _db(running, "SELECT status FROM opportunities WHERE key=?", (key,)) == [("To Apply",)]
+    assert _db(running, "SELECT reason FROM app_decisions WHERE key=?", (key,)) == [(reason,)]
+    assert _db(running, "SELECT notes_raw FROM opportunities WHERE key=?", (key,)) == notes_before
+
+    monkeypatch.setattr(app_core, "_today", lambda: "2026-11-30")  # next Sunday's letter
+    letter = b.get("/embudo")[2]
+    assert "Postuladas bajo el umbral con referencia" in letter and reason in letter
+
+
+def test_referral_never_skips_hard_disqualifiers(running, monkeypatch):
+    _force_recommendation(monkeypatch, "SKIP", 0.0, ["ubicación fuera de tu lista"])
+    b = running.browser
+    key = _key(running, "Senior Program Manager, Operations")
+    _confirm_referral(b, key)
+    assert b.post("/disposicion", {"csrf": b.csrf(), "k": key, "d": "aplicar", "motivo": "x"})[0] == 303
+    assert _db(running, "SELECT status FROM opportunities WHERE key=?", (key,)) == [("",)]
+    page = b.get("/vacante?k=" + urllib.parse.quote(key, safe=""))[2]
+    assert "No pasa tu compuerta" in page and "Postular con referencia" not in page
+
+
+def test_contactos_map_memory_uses_fingerprints_never_names(running, tmp_path, monkeypatch):
+    csv = tmp_path / "Connections.csv"
+    csv.write_text("First Name,Last Name,Company,Position,Email Address,URL\n"
+                   "Ana,Pérez,Example Co,Operations Director,ana@fictional.example,"
+                   "https://www.linkedin.com/in/fictional\n", encoding="utf-8")
+    monkeypatch.setattr(linkedin_connections, "CONNECTIONS_PATH", str(csv))
+    b = running.browser
+    key = _key(running, "Senior Program Manager, Operations")
+
+    page = b.get("/contactos")[2]
+    assert "Example Co" in page and "Ana Pérez" in page and "Pedir intro" in page
+
+    preview = b.get("/mensaje?k=" + urllib.parse.quote(key, safe="") + "&tipo=referral")[2]
+    fp = preview.split('name=huella value="')[1].split('"')[0]
+    assert fp == referrals.fingerprint("Ana Pérez", "Example Co")
+    assert "Ana" not in fp and "Prez" not in fp
+    form = dict(csrf=b.csrf(), k=key, tipo="referral", actual="", desde="", huella=fp)
+    b.post("/mensaje/confirmar", {**form, "accion": "sent"})
+    b.post("/mensaje/confirmar", {**form, "accion": "confirmed"})
+    assert _db(running, "SELECT contact_fp FROM outreach") == [(fp,)]
+    assert "Ana" not in str(_db(running, "SELECT * FROM outreach"))
+
+    page = b.get("/contactos")[2]
+    assert "te refirió antes" in page and "ya le pediste hoy" in page
+
+
+def test_followup_is_scoped_to_stage_and_only_opens_a_mail_draft(running):
+    key = _key(running, "Senior Program Manager, Operations")
+    workflow.decide(key, "To Apply", TODAY)
+    workflow.transition(key, "Applied", "To Apply", TODAY)
+    b = running.browser
+    preview = "/mensaje?k=" + urllib.parse.quote(key, safe="") + "&tipo=followup"
+    page = b.get(preview)[2]
+    assert "Copiar y abrir correo" in page and "mailto:?" in page
+    form = dict(csrf=b.csrf(), k=key, tipo="followup", actual="Applied", desde=TODAY, accion="sent")
+    workflow.transition(key, "Phone Screen", "Applied", TODAY)
+    b.post("/mensaje/confirmar", form)
+    assert _db(running, "SELECT * FROM outreach") == []
+
+
+def test_five_tap_debrief_stage_clock_lesson_and_thank_you(running):
+    b = running.browser
+    key = _key(running, "Senior Program Manager, Operations")
+    workflow.decide(key, "To Apply", TODAY)
+    workflow.transition(key, "Applied", "To Apply", TODAY)
+    assert b.get("/resumen?k=" + urllib.parse.quote(key, safe=""))[0] == 400
+    workflow.transition(key, "Phone Screen", "Applied", TODAY)
+    page = b.get("/resumen?k=" + urllib.parse.quote(key, safe=""))[2]
+    assert page.count('<fieldset>') == 5 and "data-debrief" in page
+    form = dict(k=key, actual="Phone Screen", desde=TODAY, mood="Bien", question="Caso práctico",
+                weakness="SQL en vivo", next_step="next", days="7")
+    assert b.post("/resumen", form)[0] == 403
+    form["csrf"] = b.csrf()
+    b.post("/resumen", {**form, "days": "bad"})
+    assert _db(running, "SELECT * FROM interview_debriefs") == []
+    for _ in range(2):
+        assert b.post("/resumen", form)[0] == 303
+    assert _db(running, "SELECT status FROM opportunities WHERE key=?", (key,)) == [("Technical",)]
+    assert len(_db(running, "SELECT * FROM interview_debriefs")) == 1
+    page = b.get("/vacante?k=" + urllib.parse.quote(key, safe=""))[2]
+    assert "Practica SQL en vivo" in page and ui_text.date("2026-12-02") in page
+    assert "Agradecer la entrevista" in page and "24 h" in page
+    page = b.get("/mensaje?k=" + urllib.parse.quote(key, safe="") + "&tipo=thanks")[2]
+    assert "gracias por la conversación" in page and "¿lo enviaste?" in page
+    assert _db(running, "SELECT * FROM outreach") == []
+
+
+@pytest.fixture
+def mac_zone(monkeypatch):
+    # The agenda shows a start in this Mac's own zone. The booking is 10:00 in Mexico City, so the
+    # test pins a Mac there: a runner on UTC would show 16:00 and fail for the zone, not the app.
+    monkeypatch.setenv("TZ", "America/Mexico_City")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+def test_booked_interview_leads_the_role_and_hides_the_score_headline(running, mac_zone):
+    b = running.browser
+    key = _key(running, "Senior Program Manager, Operations")
+    k = urllib.parse.quote(key, safe="")
+    workflow.decide(key, "To Apply", "2026-11-01")
+    workflow.transition(key, "Applied", "To Apply", "2026-11-01")
+    workflow.transition(key, "Phone Screen", "Applied", "2026-11-02")
+    page = b.get("/vacante?k=" + k)[2]
+    assert "Toca un empujón" in page and "NO PASA" not in page and "PASA ·" not in page
+    assert "Por qué no encaja del todo" in page
+    form = dict(csrf=b.csrf(), k=key, ronda="Phone Screen", fecha="2026-11-26", hora="10:00", zona="America/Mexico_City")
+    assert b.post("/preparar/agenda", form)[0] == 303
+    page = b.get("/vacante?k=" + k)[2]
+    assert "Toca un empujón" not in page and "Primera llamada · mañana, 10:00" in page
+    assert f'<a class="btn p" href="/preparar?k={k}">Preparar entrevista</a>' in page
+    assert "¿Cómo te fue?" not in page
+    menu = page[page.index("<details class=stage-menu>"):]
+    assert menu.index("Pasé a técnica") < menu.index("</details>")
+    home = b.get("/")[2]  # the interview leads the home: its hour, and Preparar as the one filled button
+    hero = home[home.index('<section class="box hero">'):].split("</section>")[0]
+    assert "Próxima entrevista" in hero and "<p class=big>Mañana, 10:00</p>" in hero, hero
+    assert f'<a class="btn p" href="/preparar?k={k}">Preparar</a>' in hero
+    assert home.count('class="btn p"') == 1
+    assert '<span class=plabel>Toca un empujón</span><b class=pval>0</b>' in home
+    assert '<span class=plabel>Entrevista</span><b class=pval>mañana, 10:00</b>' in home
+    assert workflow.auto_close("2026-12-20") == 0  # 48 days in the stage, booked 24 days ago
+    with pytest.MonkeyPatch.context() as mp:  # after its hour, the debrief leads
+        mp.setattr(app_core, "_today", lambda: "2026-11-27")
+        page = b.get("/vacante?k=" + k)[2]
+        home = b.get("/")[2]
+    assert f'<a class="btn p" href="/resumen?k={k}">¿Cómo te fue?</a>' in page and "Primera llamada · ayer, 10:00" in page
+    assert "Preparar entrevista</a>" not in page
+    assert "¿Cómo te fue con Example Co?" in home and f'<a class="btn p" href="/resumen?k={k}">' in home
+
+
+def test_retro_view_uses_private_synthetic_watch_results(running, tmp_path):
+    from pathlib import Path
+    rec = Path(retro_watch.REC) / "Example Co"
+    rec.mkdir(parents=True)
+    (rec / "2026-11-22_screen.txt").write_text("synthetic " * 310)
+    (rec / "2026-11-23_technical.txt").write_text("synthetic " * 10)
+    (rec / "unknown.txt").write_text("synthetic " * 30)
+    evaluated = Path(retro_watch.EVAL)
+    evaluated.mkdir()
+    (evaluated / "Example Co_2026-11-21_retro.md").write_text("Synthetic evaluation")
+    (rec / "2026-11-21_screen.txt").write_text("synthetic " * 310)
+    b = running.browser
+    assert b.get("/en-curso", cookie=False)[0] == 403
+    page = b.get("/en-curso")[2]
+    assert "<summary>Retro pendiente · 1</summary>" in page and "Lista para evaluar" in page
+    assert "Muy corta" in page and "Sin fecha" in page
+    assert "2026-11-21" not in page
+    assert "Senior Program Manager" in page
+    assert "synthetic synthetic" not in page
+    status, hdrs, _ = b.get("/entrevistas")  # old bookmarks land in En curso
+    assert status == 303 and hdrs["Location"] == "/en-curso"
+
+
+def test_sunday_letter_has_weekly_rates_confirmed_referrals_and_discard_reasons(running):
+    b = running.browser
+    key = _key(running, "Senior Program Manager, Operations")
+    workflow.decide(key, "To Apply", "2026-11-15")
+    outreach.confirm(key, "referral", "", "", today="2026-11-15")
+    outreach.confirm(key, "referral", "", "", "confirmed", "2026-11-15")
+    workflow.transition(key, "Applied", "To Apply", "2026-11-16")
+    workflow.transition(key, "Phone Screen", "Applied", "2026-11-20")
+    workflow.transition(key, "Withdrawn", "Phone Screen", "2026-11-21")
+    other = _key(running, "Operations Manager")
+    workflow.decide(other, "Skipped", "2026-11-20", "nivel")
+    page = b.get("/embudo")[2]
+    assert "Carta del domingo" in page and ui_text.date("2026-11-22") in page
+    assert ui_text.date("2026-11-16") in page and "1/1 · 100%" in page
+    assert "Con referencia confirmada: <b>1/1 · 100%" in page
+    assert "Sin referencia confirmada: <b>— · sin postulaciones" in page
+    assert "nivel: 1" in page and page.count("Una sugerencia:") == 1
+    assert "muestra pequeña" in page
+    previous = b.get("/embudo?domingo=2026-11-15")[2]
+    assert "No hay postulaciones con fecha" in previous
+    assert b.get("/embudo?domingo=bad")[0] == 400
+    assert b.get("/embudo?domingo=" + urllib.parse.quote('2026-11-22\"><b>unsafe', safe=""))[0] == 400
+    assert b.get("/embudo?domingo=2026-11-23")[0] == 400
+    assert b.get("/embudo?domingo=2026-11-29")[0] == 400
+    assert b.get("/embudo", cookie=False)[0] == 403
+
+
+# ---- only this Mac, only you ----
+
+def test_nothing_answers_without_the_entry_cookie(running):
+    fresh = Browser(running.app.port)
+
+    assert fresh.get("/")[0] == 403
+    assert fresh.get("/fuentes")[0] == 403
+    assert fresh.post("/apagar", {"csrf": "x"})[0] == 403
+
+
+def test_the_entry_link_is_single_use_and_expires(running, monkeypatch):
+    token = running.app.mint_entry()
+    b = Browser(running.app.port)
+
+    assert b.get(f"/entrar?t={token}")[0] == 303
+    assert Browser(running.app.port).get(f"/entrar?t={token}")[0] == 403
+    token = running.app.mint_entry()
+    running.app.entries[token] = 0  # expired
+    assert Browser(running.app.port).get(f"/entrar?t={token}")[0] == 403
+
+
+def test_entry_file_is_private_and_a_shared_dir_is_refused(running, tmp_path):
+    path = running.app.entry_path
+    assert not os.path.exists(path)  # spent by the fixture's entry
+    token = running.app.mint_entry()
+    assert oct(os.stat(path).st_mode & 0o777) == "0o600"
+    assert open(path).read() == token
+    shared = tmp_path / "shared"
+    shared.mkdir(mode=0o755)
+    shared.chmod(0o755)
+    with pytest.raises(SystemExit, match="0700"):
+        appmod.App(0, str(shared / "entrada")).mint_entry()
+
+
+def test_other_host_headers_are_refused(running):
+    assert running.browser.get("/", host="evil.example:80")[0] == 403
+
+
+def test_posts_need_the_csrf_token(running):
+    k = _key(running, "Senior Program Manager, Operations")
+
+    status, _, _ = running.browser.post("/disposicion", {"k": k, "d": "aplicar"})
+
+    assert status == 403
+    assert _db(running, "SELECT status FROM opportunities WHERE key=?", (k,)) == [("",)]
+
+
+def _form_post_origin(referrer_policy, page_origin):
+    """The Origin a browser sends on a same-origin form POST from a page served with
+    this Referrer-Policy (Fetch, "append a request Origin header"; what Chrome does)."""
+    policy = referrer_policy.split(",")[-1].strip().lower()
+    return "null" if policy == "no-referrer" else page_origin
+
+
+def test_same_origin_form_posts_pass_the_origin_check_as_a_browser_sends_them(running, stub_credential_store):
+    # 2026-12-01: every POST from Chrome got 403 "Formulario vencido" because the pages'
+    # own Referrer-Policy made Chrome send Origin: null, which the allow-list refuses.
+    b = running.browser
+    origin = f"http://127.0.0.1:{running.app.port}"
+    status, hdrs, page = b.get("/fuentes")
+    assert status == 200
+    csrf = re.search(r'name=csrf value="([^"]+)"', page).group(1)
+    sent = _form_post_origin(hdrs["Referrer-Policy"], origin)
+    client = json.loads(CLIENT_JSON)
+    client["installed"]["padding"] = "x" * 20000   # a real client file is a few KB of JSON
+    form = {"csrf": csrf, "texto": json.dumps(client, indent=2)}
+
+    status, hdrs, _ = b.post("/gmail/cliente", form, headers={"Origin": sent})
+
+    assert status == 303 and hdrs["Location"] == "/fuentes"
+    assert "job-search-as-a-process.gmail|client_id" in stub_credential_store.items()
+    # the protection itself stays: an opaque or foreign origin is still refused
+    for bad in ("null", "http://evil.example", f"http://127.0.0.1:{running.app.port + 1}"):
+        assert b.post("/gmail/etiqueta", {"csrf": csrf, "label": "x"}, headers={"Origin": bad})[0] == 403
+
+
+def test_pages_are_self_contained_and_locked_down(running):
+    for path in ("/", "/decidir", "/decidir?vista=sin-descripcion", "/en-curso", "/embudo", "/biblioteca",
+                 "/ajustes", "/perfil", "/fuentes"):
+        status, hdrs, page = running.browser.get(path)
+        assert status == 200, path
+        # The tab icons, phone icon and install manifest (ui_base.HEAD_ICONS) are the only links a page may
+        # carry, and only to this app's own paths: styles stay inline and nothing loads from another host.
+        links = re.findall(r"<link\b[^>]*>", page, re.I)
+        assert links, path
+        for tag in links:
+            rel = re.search(r'\brel="?([^\s">]+)', tag)
+            href = re.search(r'\bhref="?([^\s">]+)', tag)
+            assert rel and rel.group(1) in ("icon", "apple-touch-icon", "manifest"), (path, tag)
+            assert href and href.group(1).startswith("/") and not href.group(1).startswith("//"), (path, tag)
+        assert "@import" not in page and not re.search(r'src="?https?:', page)
+        assert "default-src 'none'" in hdrs["Content-Security-Policy"]
+        assert hdrs["Referrer-Policy"] == "same-origin"
+
+
+# ---- Hoy ----
+
+def test_decidir_shows_scored_cards_with_bars_and_dispositions(running, monkeypatch):
+    monkeypatch.setattr(app_core, "_today", lambda: TODAY)  # the NUEVA chip compares against the real date
+    b = running.browser
+    status, _, page = b.get("/decidir?vista=todas")
+
+    assert status == 200
+    assert "Senior Program Manager, Operations" in page
+    assert "Customer Service Representative" not in page  # disqualified: never reaches Hoy
+    assert page.count("value=aplicar") == 1  # only the APPLY card; CONSIDER needs a confirmed referral
+    assert "solo puedes postular con una referencia confirmada" in page
+    assert "NUEVA" in page
+    # short cards: tinted buttons, no filled one, no breakdown; the case holds the rest
+    main = page.split("<main")[1].split("</main>")[0]
+    assert 'class="btn p"' not in main and "class=p>" not in main and "value=aplicar class=t>Postular" in main
+    assert "class=bar>" not in main and "name=razon" not in main
+    k = _key(running, "Senior Program Manager, Operations")
+    case = b.get("/decidir?vista=todas&caso=" + urllib.parse.quote(k, safe=""))[2]
+    sheet = case[case.index("<section class=case id=caso"):].split("</section>")[0]
+    for label in ui_base.DIM_ES.values():
+        assert f"<span>{label}</span><div class=bar>" in sheet
+    assert "Bolsa oficial" in sheet and "name=razon" in sheet and "Abrir la vacante completa" in sheet
+    assert sheet.count("class=p>") + sheet.count('class="btn p"') == 1  # the one filled button lives in the sheet
+    assert 'href="/decidir?vista=todas" data-close-case>Cerrar</a>' in sheet
+    assert 'name=volver value="/decidir?vista=todas"' in sheet
+
+
+def test_decidir_shows_new_first_and_ends_calmly(running, monkeypatch):
+    b = running.browser
+    page = b.get("/decidir")[2]  # Nuevas by default
+    n = int(re.search(r"Nuevas · (\d+)</a>", page).group(1))
+    assert n > 0 and 'aria-current=page href="/decidir?vista=nuevas">Nuevas' in page
+    assert f"Viste las {n} nuevas. Lo demás puede esperar." in page and "NUEVA</span>" not in page
+    monkeypatch.setattr(app_core, "_today", lambda: "2026-12-30")  # a month later nothing is new
+    page = b.get("/decidir")[2]
+    assert "Nuevas · 0</a>" in page and "No hay nuevas desde ayer. Lo demás puede esperar." in page
+    assert "<article class=card>" not in page
+    page = b.get("/decidir?vista=todas")[2]
+    assert "Llegaste al final. Por hoy, deja que avance." in page and "<article class=card>" in page
+
+
+def test_consider_card_asks_for_a_referral(running, monkeypatch):
+    _force_recommendation(monkeypatch, "CONSIDER", 68.0)
+    b = running.browser
+    key = _key(running, "Senior Program Manager, Operations")
+    k = urllib.parse.quote(key, safe="")
+    page = b.get("/decidir")[2]
+    card = page[page.index(k):].split("</article>")[0]
+    assert f'<a class="btn t" href="/mensaje?k={k}&amp;tipo=referral">Pedir referencia</a>' in card
+    assert "value=aplicar" not in card and "value=despues" not in card
+    _confirm_referral(b, key)
+    page = b.get("/decidir")[2]
+    card = page[page.index(k):].split("</article>")[0]
+    assert ">Postular con referencia</a>" in card and "name=motivo" not in card
+    sheet = b.get(f"/decidir?caso={k}")[2]
+    assert "name=motivo" in sheet and "value=aplicar class=p>Postular con referencia" in sheet
+
+
+def test_decidir_queue_shows_all_eligible_roles_in_score_order_your_failing_ones_last(monkeypatch):
+    rows = [{"key": str(n), "jd_path": "synthetic.md", "captured": False,
+             "score": n, "rec": "APPLY" if n % 2 else "CONSIDER"} for n in range(40)]
+    rows += [{"key": "skip", "jd_path": "synthetic.md", "captured": False,
+              "score": 100, "rec": "SKIP"},
+             {"key": "sent", "jd_path": "synthetic.md", "captured": True,
+              "score": 0, "rec": "SKIP"},
+             {"key": "needs", "jd_path": "", "captured": False}]
+    monkeypatch.setattr(app_core, "undispositioned", lambda targets: rows)
+    monkeypatch.setattr(app_core, "score_row", lambda row, profiles, **memo:
+                        ("", {"final_score": row["score"], "recommendation": row["rec"]}))
+    queued, needs = app_core.queues([])
+    assert [r["key"] for r in queued] == [str(n) for n in reversed(range(40))] + ["sent"]
+    assert [r["key"] for r in needs] == ["needs"]
+
+
+def test_home_is_one_sentence_new_count_and_one_number(running):
+    page = running.browser.get("/")[2]
+    assert "<h1>Cómo va</h1><p class=say>Semana tranquila" in page
+    # what is new to decide is a number and a tap, never a list of titles
+    new = int(re.search(r"<span class=plabel>Encontró vacantes nuevas</span><b class=pval>(\d+)</b>", page).group(1))
+    assert new > 0 and "Senior Program Manager, Operations" not in page
+    assert "Cuando postules, aquí verás" in page and 'class="btn p"' not in page
+    assert "value=aplicar" not in page and "Buscar ahora" not in page and "Screen rate" not in page
+    for _ in range(new):  # deciding every new role brings the number to zero
+        page = running.browser.get("/decidir")[2]
+        k = re.search(r'name=k value="([^"]+)"', page).group(1)
+        running.browser.post("/disposicion", {"csrf": running.browser.csrf(), "k": k, "d": "descartar"})
+    page = running.browser.get("/")[2]
+    assert "<span class=plabel>Encontró vacantes nuevas</span><b class=pval>0</b>" in page
+
+
+def test_home_sentence_figure_and_sunday_letter(running, monkeypatch):
+    b = running.browser
+    keys = [k for k, in _db(running, "SELECT key FROM opportunities WHERE status='' ORDER BY key")][:3]
+    for k in keys:
+        workflow.decide(k, "To Apply", "2026-11-17")
+        workflow.transition(k, "Applied", "To Apply", "2026-11-18")
+    workflow.transition(keys[0], "Phone Screen", "Applied", "2026-11-20")
+    monkeypatch.setattr(app_core, "_today", lambda: "2026-11-21")  # a Saturday
+    page = b.get("/")[2]
+    assert "Vas bien. Esta semana mandaste 3 postulaciones y te llamaron de 1 empresa." in page
+    assert "1 de 3 llegan a primera llamada (33\u00a0%)." in page
+    weeks = page.split("<div class=weeks")[1].split("</div>")[0]
+    assert weeks.count("<span") == 8 and 'aria-label="Por semana en que postulaste' in weeks and "1 de 3" in weeks
+    assert "Carta del domingo" not in page and "href=/embudo" in page
+    monkeypatch.setattr(app_core, "_today", lambda: "2026-11-22")
+    page = b.get("/")[2]
+    assert "Carta del domingo" in page and "Esta semana mandaste 3 postulaciones" in page
+
+
+def test_screen_by_week_cohorts():
+    hist = [{"key": "a", "status": "Applied", "snapshot_date": "2026-11-16"},
+            {"key": "a", "status": "Phone Screen", "snapshot_date": "2026-11-19"},
+            {"key": "b", "status": "Applied", "snapshot_date": "2026-11-26"},
+            {"key": "c", "status": "Applied", "snapshot_date": "2026-08-01"}]  # older than 8 weeks
+    weeks = funnel_metrics.screen_by_week([{"key": "b", "status": "Technical"}], hist, "2026-12-01")
+    assert len(weeks) == 8 and str(weeks[-1][0]) == "2026-11-30"
+    assert [(str(m), n, s) for m, n, s in weeks if n] == [("2026-11-16", 1, 1), ("2026-11-23", 1, 1)]
+
+
+def test_four_phone_tabs(running):
+    page = running.browser.get("/")[2]
+    assert "value=aplicar" not in page and "Buscar ahora" not in page
+    nav = page.split('<nav class=mobile-tabs aria-label=Pestañas>')[1].split('</nav>')[0]
+    assert nav.count('<a ') == 4
+    assert all(x in nav for x in ("Cómo va", "Decidir", "En curso", "Biblioteca"))
+    assert "Buscar ahora" in running.browser.get("/fuentes")[2]
+
+
+def test_navigation_is_four_moments_a_sheet_and_ajustes(running):
+    b = running.browser
+    page = b.get("/")[2]
+    side = page.split("<nav class=side aria-label=Principal>")[1].split("</nav>")[0]
+    top = page.split("<header class=topbar>")[1].split("</header>")[0]
+    # 6 links on each layout: the four tabs, ＋ and Ajustes; no utility bar, no Apagar in sight
+    assert side.count("<a ") == 6 and top.count("<a ") == 2
+    assert "class=utility" not in page and "/apagar" not in page
+    assert 'href=/capturar data-sheet=mandar' in side and "href=/ajustes" in side
+    assert "<dialog id=mandar class=sheet" in page and "name=texto required" in page.split("<dialog")[1]
+    assert "<dialog" not in b.get("/capturar")[2]  # the page itself is the form
+    # every old screen still answers, highlighted under its moment
+    for path, section in (("/embudo", "/"), ("/banco", "/biblioteca"), ("/contactos", "/biblioteca"),
+                          ("/documentos", "/biblioteca"), ("/perfil", "/ajustes"), ("/fuentes", "/ajustes")):
+        page = b.get(path)[2]
+        assert f'aria-current=page href="{section}"' in page or f"aria-current=page href={section}" in page, path
+    assert "<nav class=seg aria-label=Biblioteca>" in b.get("/banco")[2]
+    status, hdrs, _ = b.get("/por-completar")
+    assert status == 303 and hdrs["Location"] == "/decidir?vista=sin-descripcion"
+    assert "Sin descripción · " in b.get("/decidir")[2]
+    ajustes = b.get("/ajustes")[2]
+    assert "<summary>Apagar Hunter</summary>" in ajustes and "action=/apagar" in ajustes
+
+
+def test_apagar_tells_the_mac_how_to_come_back_because_the_window_only_shows_the_page(running, monkeypatch):
+    """The window never restarts the server, so the shut-down page says to quit and reopen."""
+    a = running.app
+    monkeypatch.setattr(a, "shutdown_soon", lambda: None)
+    b = Browser(a.port)
+    b.cookie = f"{a.cookie}={a.new_session(via='mac')}"
+    status, _, page = b.post("/apagar", {"csrf": a.sessions[b.cookie.split('=')[1]]["csrf"]})
+    assert status == 200 and "Cmd+Q" in page and "abre Hunter otra vez" in page
+    assert "Cmd+Q" in b.get("/ajustes")[2]
+
+
+def test_apagar_lives_only_on_the_mac(running):
+    a = running.app
+    phone_sid = a.new_session(via="phone")
+    b = Browser(a.port)
+    b.cookie = f"{a.cookie}={phone_sid}"
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(phone, "allowed_hosts", lambda cfg, port: {f"127.0.0.1:{port}"})
+        page = b.get("/ajustes")[2]
+        assert "Apagar" not in page and "/apagar" not in page
+        assert b.post("/apagar", {"csrf": a.sessions[phone_sid]["csrf"]})[0] == 403
+    assert a.sessions  # still serving
+
+
+def _contrast(a, b):
+    def lum(h):
+        c = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        c = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
+        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+    hi, lo = sorted((lum(a), lum(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def _tokens(css):
+    return {k: v if len(v) == 7 else "#" + "".join(c * 2 for c in v[1:])
+            for k, v in re.findall(r"--([\w-]+):(#[0-9a-f]{6}|#[0-9a-f]{3})\b", css)}
+
+
+def test_base_accessibility_contrast_type_targets_and_landmarks(running):
+    light, dark = re.findall(r":root\{([^}]*)\}", ui_base.CSS)[:2]
+    for block in (light, dark):
+        t = {**_tokens(light), **_tokens(block)}
+        for fg, bg in (("on-apply", "apply"), ("on-consider", "consider"), ("muted", "bg"), ("muted", "card"),
+                       ("apply", "card"), ("consider", "card"), ("consider", "bg"), ("fg", "bg")):
+            assert _contrast(t[fg], t[bg]) >= 4.5, (fg, bg)
+        assert _contrast(t["field"], t["card"]) >= 3 and _contrast(t["field"], t["bg"]) >= 3
+    for css in (ui_base.CSS, prep_ui.FOCUS_CSS):  # interview mode adds its own sheet
+        assert not re.search(r"font[^;{}]*\b\d+px", css) and "color:#fff" not in css
+    sizes = [float(x) for x in re.findall(r"font(?:-size)?:[^;{}]*?([\d.]+)rem", ui_base.CSS)]
+    assert min(sizes) >= 0.8125  # 13 px at the default 16 px root
+    assert "min-height:44px" in ui_base.CSS.split(".btn,button{", 1)[1].split("}", 1)[0]
+    page = running.browser.get("/decidir")[2]
+    body = page.split("<body>", 1)[1]
+    assert body.startswith("<a class=skip href=#contenido>Saltar al contenido</a>") and "<main id=contenido" in body
+    assert page.count('aria-current=page href="/decidir"') == 2  # the sidebar and the phone tabs
+    names = re.findall(r'<nav[^>]*aria-label=("[^"]+"|\w+)', page)
+    assert len(names) == len(set(names)) == 3
+    assert page.count("<article class=card>") == page.count("<h2><a class=ttl") > 0
+
+
+def test_every_screen_carries_the_hunter_name(running):
+    page = running.browser.get("/")[2]
+    assert "— Hunter</title>" in page and "<div class=logo>Hunter</div>" in page
+    assert "★ Mandar a Hunter" in running.browser.get("/capturar")[2]
+
+
+def test_four_decisions_same_day_survive_page_reloads(running):
+    b = running.browser
+    keys = [r[0] for r in _db(running, "SELECT key FROM opportunities WHERE status='' LIMIT 4")]
+    assert len(keys) == 4
+    token = b.csrf()
+    for k in keys:
+        assert b.post("/disposicion", {"csrf": token, "k": k, "d": "descartar"})[0] == 303
+        b.get("/decidir")
+    for k in keys:
+        assert _db(running, "SELECT status FROM opportunities WHERE key=?", (k,)) == [("Skipped",)]
+    assert _db(running, "SELECT COUNT(*) FROM app_decisions WHERE day=?", (TODAY,)) == [(4,)]
+
+
+def test_missing_jd_expires_after_five_days_without_a_manual_decision(running, monkeypatch):
+    monkeypatch.setattr(app_core, "_today", lambda: "2026-11-30")
+    k = "https://www.linkedin.com/jobs/view/4100000004/"
+    assert k not in running.browser.get("/decidir?vista=sin-descripcion")[2]
+    assert _db(running, "SELECT status FROM opportunities WHERE key=?", (k,)) == [("Expired",)]
+    assert _db(running, "SELECT COUNT(*) FROM app_decisions") == [(0,)]
+
+
+def test_connections_on_hoy_and_vacante_including_missing_jd(running):
+    from pathlib import Path
+    from tooling import linkedin_connections as lc
+
+    Path(lc.CONNECTIONS_PATH).write_text(
+        "Notes:\nSynthetic contacts only\n\nFirst Name,Last Name,Company,Position\n"
+        "Fictional,Alpha,Example Co,Senior Program Manager\n"
+        "Fictional,Beta,SampleCorp,Engineer\n", encoding="utf-8")
+    b = running.browser
+    k = _key(running, "Senior Program Manager, Operations")
+    page = b.get("/decidir")[2]  # the short card names who you know; the case has the suggested ask
+    assert "Conoces a 1 · Fictional Alpha (Senior Program Manager)" in page
+    page = b.get("/decidir?caso=" + urllib.parse.quote(k, safe=""))[2]
+    assert "Fictional Alpha" in page and "Senior Program Manager</li>" in page
+    assert "referir o poner en contacto" in page
+    page = b.get("/vacante?k=" + urllib.parse.quote(k, safe=""))[2]
+    assert "Fictional Alpha" in page and "Contacto en la empresa" in page
+    missing = "https://www.linkedin.com/jobs/view/4100000004/"
+    row = app_core.find_row(missing, running.targets)
+    Path(lc.CONNECTIONS_PATH).write_text(
+        "First Name,Last Name,Company,Position\n"
+        f"Fictional,MissingJD,{row['company']},Engineer\n", encoding="utf-8")
+    page = b.get("/vacante?k=" + urllib.parse.quote(missing, safe=""))[2]
+    assert "Fictional MissingJD" in page and "sin descripción todavía" in page
+    page = b.get("/fuentes")[2]
+    assert "1 conexiones disponibles" in page and "Elegir Connections.csv…" in page
+    Path(lc.CONNECTIONS_PATH).write_text("invalid export", encoding="utf-8")
+    assert "No pude leer Connections.csv" in b.get("/fuentes")[2]
+
+
+def test_aplicar_writes_the_disposition_and_the_decision_log(running):
+    b = running.browser
+    k = _key(running, "Senior Program Manager, Operations")
+
+    status, hdrs, _ = b.post("/disposicion", {"csrf": b.csrf(), "k": k, "d": "aplicar", "volver": "/"})
+
+    assert status == 303 and hdrs["Location"].startswith("/vacante?k=")
+    assert _db(running, "SELECT status FROM opportunities WHERE key=?", (k,)) == [("To Apply",)]
+    page = b.get("/")[2]
+    assert "Postular: Example Co" in page  # flash
+    assert f'value="{k}"' not in page
+    folder = running.opps / "Example-Co_Senior-Program-Manager-Operations"
+    assert "To Apply — decidido en la app" in (folder / "README.md").read_text(encoding="utf-8")
+
+
+def test_application_confirmation_and_one_tap_stages(running, monkeypatch):
+    monkeypatch.setattr(app_core, "_today", lambda: TODAY)
+    b = running.browser
+    k = _key(running, "Senior Program Manager, Operations")
+    b.post("/disposicion", {"csrf": b.csrf(), "k": k, "d": "aplicar"})
+    page = b.get("/vacante?k=" + urllib.parse.quote(k, safe=""))[2]
+    assert "Postular en 3 pasos" in page and "CV listo, continuar" in page
+    page = b.get("/vacante?k=" + urllib.parse.quote(k, safe="") + "&paso=3")[2]
+    assert "¿La enviaste?" in page and "Todavía no" in page
+    assert _db(running, "SELECT status FROM opportunities WHERE key=?", (k,)) == [("To Apply",)]
+    before = _db(running, "SELECT date_added FROM opportunities WHERE key=?", (k,))
+    for current, nxt in [("To Apply", "Applied"), ("Applied", "Phone Screen"),
+                         ("Phone Screen", "Technical"), ("Technical", "Onsite"),
+                         ("Onsite", "Offer"), ("Offer", "Withdrawn")]:
+        assert b.post("/etapa", {"csrf": b.csrf(), "k": k, "actual": current, "etapa": nxt})[0] == 303
+        assert _db(running, "SELECT status FROM opportunities WHERE key=?", (k,)) == [(nxt,)]
+    assert _db(running, "SELECT date_added FROM opportunities WHERE key=?", (k,)) == before
+    assert "Cerrada" in b.get("/en-curso")[2]
+
+
+def test_lists_hold_only_live_roles_and_counts_agree(running):
+    b = running.browser
+    keys = [k for k, in _db(running, "SELECT key FROM opportunities ORDER BY key")]
+    live, gone, snoozed = keys[0], keys[1], keys[2]
+    for k in (live, gone):
+        workflow.decide(k, "To Apply", "2026-10-01")
+        workflow.transition(k, "Applied", "To Apply", "2026-10-02")
+    workflow.decide(snoozed, "Hold", TODAY)
+    for k in (live, gone):
+        row = app_core.find_row(k, running.targets)
+        applications.prepare(row, {"cv_variant": "Program-Regulated", "profile": "test", "lane": "x"}, TODAY)
+    assert workflow.auto_close(TODAY) == 2  # 54 silent days: both closed by the app
+    with sqlite3.connect(running.db) as con:  # bring one back as a live application, by hand
+        con.execute("UPDATE opportunities SET status='Applied' WHERE key=?", (live,))
+        con.execute("INSERT INTO status_history(key,company,title,status,score,snapshot_date,run_id) "
+                    "SELECT key,company,title,'Applied',score,?,NULL FROM opportunities WHERE key=?", (TODAY, live))
+    page = b.get("/en-curso")[2]
+    folded = page[page.index("<summary>Cerradas · 1</summary>"):]
+    assert f'/vacante?k={urllib.parse.quote(gone, safe="")}"' in folded and "Cerrada por silencio" in folded
+    assert "<summary>En pausa · 1</summary>" in page
+    assert page.count("<div class=box><h3>") == 1  # only the live application gets a full card
+    docs = b.get("/documentos")[2]
+    assert docs.count("<div class=box><h3>") == 1 and "<summary>Cerradas · 1</summary>" in docs
+    home = b.get("/")[2]
+    # the hand-made re-entry counts; the app's own two closings are not news
+    assert "Cerrada por silencio" not in home and "Esta semana mandaste 1 postulación." in home
+
+
+def test_stages_require_csrf_and_reject_stale_forms(running, monkeypatch):
+    monkeypatch.setattr(app_core, "_today", lambda: TODAY)
+    b = running.browser
+    k = _key(running, "Senior Program Manager, Operations")
+    b.post("/disposicion", {"csrf": b.csrf(), "k": k, "d": "aplicar"})
+    form = {"k": k, "actual": "To Apply", "etapa": "Applied"}
+    assert b.post("/etapa", form)[0] == 403
+    b.post("/etapa", {**form, "csrf": b.csrf()})
+    b.post("/etapa", {"csrf": b.csrf(), "k": k, "actual": "To Apply", "etapa": "Phone Screen"})
+    assert _db(running, "SELECT status FROM opportunities WHERE key=?", (k,)) == [("Applied",)]
+
+
+@pytest.mark.parametrize("code,status", [("despues", "Hold"), ("descartar", "Skipped")])
+def test_mas_tarde_and_descartar(running, code, status):
+    b = running.browser
+    k = _key(running, "Operations Manager")
+
+    b.post("/disposicion", {"csrf": b.csrf(), "k": k, "d": code})
+
+    assert _db(running, "SELECT status FROM opportunities WHERE key=?", (k,)) == [(status,)]
+
+
+def test_postular_prepares_a_private_packet_and_opens_only_the_official_page(running):
+    from pathlib import Path
+    from tooling import applications
+    b = running.browser
+    k = _key(running, "Senior Program Manager, Operations")
+    variants = Path(applications.VARIANTS_DIR)
+    variants.mkdir()
+    (variants / "Program-Regulated.pdf").write_bytes(b"%PDF-synthetic-only")
+    token = b.csrf()
+    assert b.post("/postulacion", {"k": k})[0] == 403
+    assert Browser(running.app.port).get("/postulacion/archivo?k=" + urllib.parse.quote(k, safe=""))[0] == 403
+    b.post("/disposicion", {"csrf": token, "k": k, "d": "aplicar"})
+    r = app_core.find_row(k, running.targets)
+    folder, manifest = applications.packet(r)
+    assert folder.is_relative_to(running.opps)
+    assert manifest["variant"] == "Program-Regulated"
+    page = b.get("/vacante?k=" + urllib.parse.quote(k, safe=""))[2]
+    assert "Descargar CV" in page and "CV listo, continuar" in page
+    assert "value=Applied" not in page
+    page = b.get("/vacante?k=" + urllib.parse.quote(k, safe="") + "&paso=2")[2]
+    assert "Abrir página oficial" in page and "Hunter nunca envía por ti" in page
+    assert "value=Applied" not in page
+    assert 'href="https://job-boards.greenhouse.io/exampleco/jobs/4001001" target=_blank rel="noopener noreferrer"' in page
+    url = "/postulacion/archivo?k=" + urllib.parse.quote(k, safe="")
+    status, headers, cv = b.get(url + "&tipo=cv")
+    assert status == 200 and cv == "%PDF-synthetic-only"
+    assert headers["Content-Disposition"] == 'attachment; filename="CV.pdf"'
+    assert "Borrador desde plantilla" in b.get(url + "&tipo=nota")[2]
+    assert b.get(url + "&tipo=../../outside")[0] == 404
+    assert _db(running, "SELECT status FROM opportunities WHERE key=?", (k,)) == [("To Apply",)]
+    assert running.calls == []
+
+
+def test_missing_variant_does_not_copy_another_cv(running):
+    from pathlib import Path
+    from tooling import applications
+    variants = Path(applications.VARIANTS_DIR)
+    variants.mkdir()
+    (variants / "Data-GTM.pdf").write_text("Synthetic, wrong variant")
+    b = running.browser
+    k = _key(running, "Senior Program Manager, Operations")
+    b.post("/disposicion", {"csrf": b.csrf(), "k": k, "d": "aplicar"})
+    page = b.get("/vacante?k=" + urllib.parse.quote(k, safe=""))[2]
+    assert "Falta tu CV para este tipo de puesto" in page
+    assert "Descargar CV" not in page and "Descargar nota por completar" in page
+    assert b.get("/postulacion/archivo?k=" + urllib.parse.quote(k, safe="") + "&tipo=cv")[0] == 404
+
+
+# ---- Por completar ----
+
+def test_por_completar_links_to_linkedin_and_scores_a_pasted_jd(running):
+    b = running.browser
+    page = b.get("/decidir?vista=sin-descripcion")[2]
+    k = "https://www.linkedin.com/jobs/view/4100000004/"
+    assert "Program Manager, Marketplace" in page
+    assert ('href="https://www.linkedin.com/jobs/view/4100000004/" target=_blank '
+            'rel="noopener noreferrer">Abrir en LinkedIn') in page
+
+    status, _, _ = b.post("/pegar", {"csrf": b.csrf(), "k": k, "jd": "too short"})
+    assert status == 303 and "muy corta" in b.get("/decidir?vista=sin-descripcion")[2]
+
+    jd = ("We are hiring a Program Manager for our SaaS marketplace. Senior role leading continuous "
+          "improvement, SQL, Python and stakeholder management. Mexico City, hybrid.")
+    status, hdrs, _ = b.post("/pegar", {"csrf": b.csrf(), "k": k, "jd": jd})
+
+    assert status == 303 and hdrs["Location"] == "/vacante?k=" + urllib.parse.quote(k, safe="")
+    page = b.get(hdrs["Location"])[2]
+    assert "Calificada por reglas:" in page and "Reglas por palabras clave" in page and "stakeholder management" in page
+    folder = running.opps / "Fictional-Startup_Program-Manager-Marketplace"
+    text = (folder / "JD.md").read_text(encoding="utf-8")
+    assert "- **Source:** linkedin (board `alert`, id `4100000004`)" in text and jd in text
+    rec, score = _db(running, "SELECT rec, score FROM opportunities WHERE key=?", (k,))[0]
+    assert rec in ("APPLY", "CONSIDER", "SKIP") and score is not None
+    assert _db(running, "SELECT url FROM scores WHERE url=?", (k,)) == [(k,)]
+    assert "Program Manager, Marketplace" not in b.get("/decidir?vista=sin-descripcion")[2]
+    assert running.calls == []  # scoring a paste fetches nothing
+
+
+def test_descartar_sin_leer_from_por_completar(running):
+    b = running.browser
+    k = "https://www.linkedin.com/jobs/view/4100000005/"
+    assert "formaction=/disposicion" in b.get("/decidir?vista=sin-descripcion")[2]
+
+    b.post("/disposicion", {"csrf": b.csrf(), "k": k, "d": "descartar", "jd": "", "volver": "/decidir?vista=sin-descripcion"})
+
+    assert _db(running, "SELECT status FROM opportunities WHERE key=?", (k,)) == [("Skipped",)]
+
+
+# ---- Vacante ----
+
+def test_vacante_shows_breakdown_cv_variant_jd_and_log(running):
+    k = _key(running, "Senior Program Manager, Operations")
+
+    page = running.browser.get("/vacante?k=" + urllib.parse.quote(k, safe=""))[2]
+
+    assert "Reglas por palabras clave" in page and 'data-label="Criterio">Título</td>' in page
+    assert "Revisar documentos y copias enviadas" in page
+    assert "Lead continuous improvement across operations" in page
+    assert "Descubierta" in page  # decision log
+    assert 'href="https://job-boards.greenhouse.io/exampleco/jobs/4001001"' in page
+
+
+# ---- Mi perfil ----
+
+def test_perfil_saves_the_form_and_keeps_a_backup(running):
+    b = running.browser
+    page = b.get("/perfil")[2]
+    assert "program manager: 25" in page
+    form = dict(re.findall(r'<input name=(\w+) value="([^"]*)"', page))
+    form.update({k: v for k, v in re.findall(r"<textarea name=(\w+) class=\"[^\"]*\">([^<]*)</textarea>", page)})
+    form.update({"csrf": b.csrf("/perfil"), "p": "test.yaml",
+                 "titles": "program manager: 25\nchief of staff: 18"})
+
+    status, _, _ = b.post("/perfil", form)
+
+    assert status == 303
+    saved = yaml.safe_load((running.profiles / "test.yaml").read_text(encoding="utf-8"))
+    assert saved["aim"]["title_points"] == {"program manager": 25, "chief of staff": 18}
+    assert saved["lanes"] == make_profile()["lanes"]  # untouched keys survive
+    assert saved["skills"]["keywords"] == make_profile()["skills"]["keywords"]
+    assert len(list((running.profiles / ".backups").iterdir())) == 1
+
+
+def test_perfil_rejects_a_bad_line_and_changes_nothing(running):
+    b = running.browser
+    before = (running.profiles / "test.yaml").read_text(encoding="utf-8")
+
+    b.post("/perfil", {"csrf": b.csrf("/perfil"), "p": "test.yaml", "titles": "program manager"})
+
+    assert "frase: puntos" in b.get("/perfil")[2]
+    assert (running.profiles / "test.yaml").read_text(encoding="utf-8") == before
+
+
+# ---- Fuentes ----
+
+def test_schedule_only_changes_from_an_authenticated_csrf_protected_switch(running):
+    b, schedule = running.browser, running.app.schedule
+    page = b.get("/fuentes")[2]
+    assert "Buscar cada mañana a las 6:30" in page and not schedule.path.exists()
+    assert b.post("/fuentes/horario", {"enabled": "1"})[0] == 403
+    assert not schedule.path.exists()
+    b.post("/fuentes/horario", {"csrf": b.csrf("/fuentes"), "enabled": "1"})
+    assert schedule.path.exists()
+    assert "Apagar búsqueda diaria" in b.get("/fuentes")[2]
+    b.post("/fuentes/horario", {"csrf": b.csrf("/fuentes"), "enabled": "0"})
+    assert not schedule.path.exists() and schedule.status() == "off"
+
+def _report(env, day, **data):
+    os.makedirs(env.reports, exist_ok=True)
+    with open(os.path.join(env.reports, f"{day}-discovery.json"), "w", encoding="utf-8") as f:
+        json.dump({"date": day, "dry_run": False, **data}, f)
+
+
+@pytest.mark.parametrize("stale", [False, True])
+def test_fuentes_marks_every_unsupported_company_from_current_config(running, stale):
+    entries = [{"company": name, "ats": "own-site"} for name in ("Factorial", "Oracle", "Unknown <site>", "Salesforce")]
+    with open(running.app.targets_path, "w") as stream:
+        yaml.safe_dump(entries, stream)
+    assert len(targets_edit.read_targets(running.app.targets_path)) == 4
+    if stale:
+        _report(running, "2026-01-02", skipped=[{"company": "Salesforce", "reason": "old adapter missing"}],
+                failed=[{"company": "Factorial", "error": "stale error"}], targets=[])
+    page = running.browser.get("/fuentes")[2]
+    assert page.count("no se puede leer automáticamente") == 3
+    assert "Su página (Factorial ATS) no se puede leer" in page
+    assert "Su página (Oracle Cloud HCM) no se puede leer" in page
+    assert "Unknown &lt;site&gt;" in page and page.count("Mandar vacante»") >= 3
+    assert "old adapter missing" not in page and "stale error" not in page
+    # Salesforce has a verified reader: its system is named and it waits for a search.
+    assert "Workday" in page and "Todavía no se ha leído" in page
+
+
+def test_fuentes_status_says_last_read_vacancies_and_failures_in_plain_words(running):
+    with open(running.app.targets_path, "w") as stream:
+        yaml.safe_dump([{"company": "Salesforce", "ats": "own-site"},
+                        {"company": "Example Co", "ats": "greenhouse", "token": "exampleco"}], stream)
+    _report(running, "2026-11-28", targets=[{"company": "Salesforce", "found": 9, "kept": 4},
+                                            {"company": "Example Co", "found": 3, "kept": 3}],
+            new=[{"company": "Example Co", "title": "x"}], failed=[])
+    _report(running, "2026-11-29", targets=[{"company": "Example Co", "found": 3, "kept": 2}],
+            failed=[{"company": "Salesforce", "error": "try later: HTTP 429 (source rate limited)"}])
+    page = running.browser.get("/fuentes")[2]
+    assert "No se pudo leer el 29 nov 2026: La página pidió esperar" in page
+    assert "Última lectura buena: 28 nov 2026" in page
+    assert "Leída el 29 nov 2026 · 2 vacantes con tus filtros" in page
+    assert "try later" not in page and "HTTP 429" not in page
+    assert "1 se lee sin problemas; 1 necesita atención." in page and "Ver las otras (1)" in page
+
+
+def test_fuentes_adds_a_company_by_link_after_a_preview(running):
+    b, calls = running.browser, []
+    targets_edit.write_location(running.targets, {"country": "ES", "cities": ["Barcelona", "Madrid"]})
+    lever = json.dumps([
+        {"id": "a1", "text": "Program Manager", "categories": {"location": "Madrid, Spain"}, "workplaceType": "onsite"},
+        {"id": "a2", "text": "Software Engineer", "categories": {"location": "Madrid, Spain"}},
+        {"id": "a3", "text": "Program Lead", "categories": {"location": "Austin, US"}}]).encode()
+    running.app.client_factory = lambda: fake_client(calls, overrides={
+        discover.lever_url("fictional"): (200, {}, lever)})
+    page = b.get("/fuentes")[2]
+    assert "Agregar una empresa" in page and "Identificador" not in page and "Próximamente" not in page
+    main = page[page.index("<main"):page.index("</main>")]
+    assert main.count("class=p>") + main.count('class="btn p"') == 1  # Buscar ahora stays the only filled button
+
+    status, hdrs, _ = b.post("/fuentes/revisar", {"csrf": b.csrf("/fuentes"),
+                                                  "url": "jobs.lever.co/fictional?lever-source=x"})
+    assert status == 303 and hdrs["Location"] == "/fuentes/nueva"
+    page = b.get("/fuentes/nueva")[2]
+    assert "Es un portal Lever." in page and "Se leerán <b>3</b> vacantes con tus filtros" in page
+    assert 'value="Fictional"' in page
+    assert calls == [discover.lever_url("fictional")]  # the link itself named the system: one read
+
+    # Narrow it, count again, then add.
+    form = {"csrf": b.csrf("/fuentes/nueva"), "url": "jobs.lever.co/fictional?lever-source=x",
+            "company": "Fictional Startup", "ciudad1": "1", "puestos": "program", "aliases": "FS"}
+    b.post("/fuentes/revisar", {**form, "recontar": "1"})
+    page = b.get("/fuentes/nueva")[2]
+    assert "Se leerán <b>1</b> vacante con tus filtros" in page and "Program Manager" in page
+    assert len(calls) == 2  # recounting does not detect again
+
+    status, hdrs, _ = b.post("/fuentes/agregar", {**form, "csrf": b.csrf("/fuentes/nueva")})
+    assert hdrs["Location"] == "/fuentes"
+    targets = yaml.safe_load(open(running.targets, encoding="utf-8"))["targets"]
+    assert targets[-1] == {"company": "Fictional Startup", "ats": "lever", "token": "fictional",
+                           "cities": ["Madrid"], "title_include": ["program"], "aliases": ["FS"]}
+    page = b.get("/fuentes")[2]
+    assert "Agregada: Fictional Startup" in page and "Todavía no se ha leído" in page
+    assert len(os.listdir(os.path.join(os.path.dirname(running.targets), ".backups"))) == 2  # the location, then the add
+
+    # The same board under another name is refused; a stale form cannot add anything.
+    b.post("/fuentes/revisar", {"csrf": b.csrf("/fuentes"), "url": "https://jobs.lever.co/fictional"})
+    b.post("/fuentes/agregar", {"csrf": b.csrf("/fuentes"), "url": "https://jobs.lever.co/fictional",
+                                "company": "Other name"})
+    assert "ya está en tu lista como Fictional Startup" in b.get("/fuentes/nueva")[2]
+    b.post("/fuentes/agregar", {"csrf": b.csrf("/fuentes"), "url": "https://jobs.lever.co/other", "company": "X"})
+    assert "Vuelve a revisar el enlace" in b.get("/fuentes")[2]
+    assert len(yaml.safe_load(open(running.targets, encoding="utf-8"))["targets"]) == 5
+
+
+def test_fuentes_unreadable_page_suggests_mandar_vacante(running):
+    b, calls = running.browser, []
+    running.app.client_factory = lambda: fake_client(calls, overrides={
+        "https://careers.example.org/": (200, {}, b"<html><a href='/apply'>Apply</a></html>")})
+    b.post("/fuentes/revisar", {"csrf": b.csrf("/fuentes"), "url": "careers.example.org/"})
+    page = b.get("/fuentes/nueva")[2]
+    assert "No se puede leer esta página" in page and "no reconoce el sistema" in page
+    assert 'class="btn p" href=/capturar data-sheet=mandar' in page
+    b.post("/fuentes/revisar", {"csrf": b.csrf("/fuentes"), "url": "https://www.linkedin.com/company/x/jobs"})
+    assert "Hunter no abre LinkedIn" in b.get("/fuentes/nueva")[2]
+    assert not any("linkedin" in c for c in calls)
+
+
+def test_fuentes_edits_filters_per_company_and_removes_it(running):
+    b = running.browser
+    with open(running.app.targets_path, "w") as stream:
+        yaml.safe_dump({"defaults": {"title_include": ["operations"]},
+                        "location": {"country": "MX", "cities": ["CDMX", "Monterrey", "Madrid"]},
+                        "targets": [{"company": "Google", "ats": "own-site", "geos": ["CDMX", "Remote Spain/Mexico"]},
+                                    {"company": "Example Co", "ats": "greenhouse", "token": "exampleco",
+                                     "geos": ["Remote"], "why": "kept"}]}, stream)
+    page = b.get("/fuentes/empresa?c=Google")[2]
+    assert "Empleos de Google" in page and "tus palabras generales (operations)" in page
+    assert "name=ciudad0 value=1 checked" in page and "name=ciudad3 value=1 checked" in page
+    assert "name=ciudad2 value=1>" in page and "<span>Ciudad de México</span>" in page and "<span>Remoto desde México</span>" in page
+
+    b.post("/fuentes/empresa", {"csrf": b.csrf("/fuentes"), "company": "Google", "ciudad2": "1",
+                                "puestos": "program manager, operations", "sin_puestos": "intern"})
+    data = yaml.safe_load(open(running.app.targets_path, encoding="utf-8"))
+    assert data["targets"][0] == {"company": "Google", "ats": "own-site", "cities": ["Madrid"],
+                                  "title_include": ["program manager", "operations"], "title_exclude": ["intern"]}
+    assert "Filtros de Google guardados" in b.get("/fuentes/empresa?c=Google")[2]
+
+    # An ATS board keeps its inert geos annotation; clearing the words falls back to the defaults.
+    b.post("/fuentes/empresa", {"csrf": b.csrf("/fuentes"), "company": "Example Co", "ciudad3": "1"})
+    data = yaml.safe_load(open(running.app.targets_path, encoding="utf-8"))
+    assert data["targets"][1] == {"company": "Example Co", "ats": "greenhouse", "token": "exampleco",
+                                  "geos": ["Remote"], "why": "kept", "cities": ["Remote Mexico"]}
+
+    b.post("/fuentes/quitar", {"csrf": b.csrf("/fuentes"), "company": "Example Co"})
+    data = yaml.safe_load(open(running.app.targets_path, encoding="utf-8"))
+    assert [t["company"] for t in data["targets"]] == ["Google"] and data["defaults"]
+    assert "Esa empresa ya no está" in (b.get("/fuentes/empresa?c=Example%20Co"), b.get("/fuentes"))[1][2]
+
+
+def test_buscar_retries_pending_jds_against_the_boards(running):
+    b = running.browser
+    # Fictional Startup became a target after its alert arrived; its board has the pending role.
+    payload = json.dumps([{
+        "id": "fict-1", "text": "Program Manager, Marketplace",
+        "categories": {"location": "Mexico City"},
+        "description": "<p>Own the marketplace program end to end: stakeholders, SQL reporting and "
+                       "continuous improvement across the ops team.</p>",
+        "hostedUrl": "https://jobs.lever.co/fictional/fict-1", "createdAt": 1764000000000}]).encode()
+    targets_edit.add_target(running.app.targets_path, {"company": "Fictional Startup", "ats": "lever", "token": "fictional"})
+    calls = []
+    running.app.client_factory = lambda: fake_client(calls, overrides={
+        discover.lever_url("fictional"): (200, {}, payload)})
+
+    b.post("/buscar", {"csrf": b.csrf()})
+    running.app.search.thread.join(30)
+
+    lines = {label: (text, ok) for label, text, ok in running.app.search.status["lines"]}
+    assert "Descripciones" in lines and "1 resuelta desde la bolsa oficial" in lines["Descripciones"][0]
+    assert lines["Descripciones"][1]
+    folder = running.opps / "Fictional-Startup_Program-Manager-Marketplace"
+    jd = (folder / "JD.md").read_text(encoding="utf-8")
+    assert "- **JD resolved from:** lever board fictional, id fict-1" in jd
+    assert "Program Manager, Marketplace" not in b.get("/decidir?vista=sin-descripcion")[2]
+    assert all("linkedin" not in u for u in calls)
+
+
+def test_buscar_stays_quiet_when_no_pending_jd_is_resolved(running):
+    b = running.browser
+
+    b.post("/buscar", {"csrf": b.csrf()})
+    running.app.search.thread.join(30)
+
+    labels = [x[0] for x in running.app.search.status["lines"]]
+    assert "Descripciones" not in labels  # Example Co is ambiguous, Fictional Startup not a target
+
+
+# ---- Mi embudo ----
+
+def _set_stage(env, company, title, status, lane):
+    con = sqlite3.connect(env.db)
+    try:
+        con.execute("UPDATE opportunities SET status=?, lane=? WHERE company=? AND title=?",
+                    (status, lane, company, title))
+        con.commit()
+    finally:
+        con.close()
+
+
+def test_mi_embudo_shows_stages_and_screen_rate_per_lane(running):
+    _set_stage(running, "Example Co", "Senior Program Manager, Operations", "Phone Screen", "A")
+    _set_stage(running, "SampleCorp", "Operations Manager", "Applied", "A")
+    _set_stage(running, "Example Co", "Backend Engineer", "Rejected - no reply", "A")
+    _set_stage(running, "DemoOrg", "Head of Operations", "Offer", "B")
+    _set_stage(running, "Fictional Startup", "Program Manager, Marketplace", "Applied", "B")
+
+    status, _, page = running.browser.get("/embudo")
+
+    assert status == 200
+    # each role counts once, where it stands now
+    assert "<div class=big>2</div><div class=hint>Aplicadas</div>" in page
+    assert "<div class=big>1</div><div class=hint>Entrevistas</div>" in page
+    assert "<div class=big>1</div><div class=hint>Ofertas</div>" in page
+    assert "<div class=big>1</div><div class=hint>Cerradas</div>" in page
+    # the one metric, from tooling/funnel_metrics.py: lane A 1/3, lane B 1/2
+    assert "De 5 postulaciones, 2 llegaron" in page
+    assert "<td>Otros puestos</td><td class=n>3</td><td class=n>1</td><td class=n>33%</td>" in page
+    assert "<td>Otros puestos</td><td class=n>2</td><td class=n>1</td><td class=n>50%</td>" in page
+
+
+def test_mi_embudo_without_applications_yet(running):
+    status, _, page = running.browser.get("/embudo")
+
+    assert status == 200
+    assert "Aún no hay vacantes aplicadas" in page and "<div class=big>0</div>" in page
+
+
+@pytest.mark.parametrize("label,module,method", [
+    ("Gmail", gm, "sync"),
+    ("Tus correos Vacante", capture_mail, "sync"),
+    ("Correos guardados", li, "read_inputs"),
+    ("Bolsas", discover, "run"),
+    ("Descripciones", li, "resolve_pending"),
+])
+def test_search_continues_to_scoring_after_each_source_crashes(running, monkeypatch, label, module, method):
+    monkeypatch.setattr(gm, "load_state", lambda *a: {"connected": True})
+    monkeypatch.setattr(gm, "sync", lambda *a, **kw: {"messages": 0, "new": []})
+    monkeypatch.setattr(capture_mail, "sync", lambda *a, **kw: {"captured": 0, "pending": 0})
+
+    def source_crash(*args, **kwargs):
+        raise AttributeError("synthetic source failure")
+
+    monkeypatch.setattr(module, method, source_crash)
+    running.browser.post("/buscar", {"csrf": running.browser.csrf()})
+    running.app.search.thread.join(30)
+    st = running.app.search.status
+    assert (label, "AttributeError: synthetic source failure", False) in st["lines"]
+    assert st["lines"][-1][0] == "Compuerta" and st["lines"][-1][2]
+    assert st["finished"] and not st["running"]
+    log = (running.tmp_path / "search-errors.log").read_text()
+    assert "source_crash" in log and "Traceback (most recent call last)" in log
+    assert f"[{label}]" in log
+    page = running.browser.get("/decidir")[2]
+    assert "synthetic source failure" in page and "Traceback" not in page
+
+
+def test_search_one_broken_board_keeps_other_boards_and_scores(running, monkeypatch):
+    original = discover.fetch_target
+    visited = []
+
+    def fetch_board(client, target):
+        visited.append(target["company"])
+        if target["company"] == "Example Co":
+            raise TypeError("synthetic board parser failure")
+        return original(client, target)
+
+    monkeypatch.setattr(discover, "fetch_target", fetch_board)
+    running.app.search._run()
+    st = running.app.search.status
+    assert {"Example Co", "SampleCorp", "DemoOrg"} <= set(visited)
+    assert ("Bolsa · Example Co", "TypeError: synthetic board parser failure", False) in st["lines"]
+    assert st["lines"][-1][0] == "Compuerta" and st["lines"][-1][2]
+    log = (running.tmp_path / "search-errors.log").read_text()
+    assert "fetch_board" in log and "TypeError: synthetic board parser failure" in log
+    day = datetime.date.today().isoformat()
+    report = json.loads((running.reports / (day + "-discovery.json")).read_text())
+    assert {t["company"] for t in report["targets"]} == {"SampleCorp", "DemoOrg"}
+    assert report["failed"][0]["company"] == "Example Co"
+
+
+def test_search_fatal_triage_error_is_logged_and_finishes(running, monkeypatch):
+    def triage_crash(*args, **kwargs):
+        raise RuntimeError("synthetic scoring failure")
+    monkeypatch.setattr(triage, "run_daily", triage_crash)
+    running.app.search._run()
+    st = running.app.search.status
+    assert st["lines"][-1] == ("Error", "RuntimeError: synthetic scoring failure", False)
+    assert st["finished"] and not st["running"]
+    assert "triage_crash" in (running.tmp_path / "search-errors.log").read_text()
+
+
+def test_search_log_io_failure_still_reaches_scoring(running, monkeypatch):
+    def broken_inbox(*args, **kwargs):
+        raise ValueError("synthetic inbox failure")
+    def disk_full(*args, **kwargs):
+        raise OSError("synthetic full disk")
+    monkeypatch.setattr(li, "read_inputs", broken_inbox)
+    monkeypatch.setattr(search_log, "write", disk_full)
+    running.app.search._run()
+    lines = running.app.search.status["lines"]
+    assert any(label == "Diagnóstico" and not ok for label, _, ok in lines)
+    assert lines[-1][0] == "Compuerta" and lines[-1][2]
+
+
+def test_search_summary_keeps_a_line_for_a_board_read_on_its_deferred_retry(running, monkeypatch):
+    original = discover.fetch_target
+    tries = []
+
+    def fetch_board(client, target):
+        tries.append(target["company"])
+        if target["company"] == "Example Co" and tries.count("Example Co") == 1:
+            raise discover.FetchError("https://boards-api.greenhouse.io/v1/boards/exampleco/jobs",
+                                      "try later: HTTP 429 (source rate limited)", 429)
+        return original(client, target)
+
+    monkeypatch.setattr(discover, "fetch_target", fetch_board)
+    monkeypatch.setattr(discover.PoliteClient, "retry_later", lambda self, host: True)
+    running.app.search._run()
+    st = running.app.search.status
+    assert tries[-1] == "Example Co" and tries.count("Example Co") == 2
+    assert ("Bolsa · Example Co", "leída en un reintento al final de la búsqueda tras: "
+            "try later: HTTP 429 (source rate limited)", True) in st["lines"]
+    assert any(label == "Bolsas" and text.endswith("0 con error") for label, text, _ in st["lines"])
+
+
+def test_page_view_scores_are_reused_only_while_every_input_is_the_same(tmp_path, monkeypatch):
+    jd = tmp_path / "JD.md"
+    jd.write_text("Program manager for operations, remote.", encoding="utf-8")
+    row = {"key": "k1", "jd_path": str(jd), "company": "Example Co", "title": "Program Manager",
+           "location": "Remote"}
+    calls = []
+    real = triage.score_jd_multi
+    monkeypatch.setattr(triage, "score_jd_multi", lambda *a, **kw: calls.append(1) or real(*a, **kw))
+    profiles, memo = [("test", make_profile())], {}
+
+    _, first = app_core.score_row(row, profiles, memo=memo)
+    _, again = app_core.score_row(row, profiles, memo=memo)
+    assert again == first and again is not first and len(calls) == 1
+    again["deltas"].append("mutated")  # a caller's copy never reaches the memo
+    assert app_core.score_row(row, profiles, memo=memo)[1] == first and len(calls) == 1
+
+    jd.write_text("Project manager for operations, remote.", encoding="utf-8")
+    app_core.score_row(row, profiles, memo=memo)
+    assert len(calls) == 2  # new JD text
+    edited = make_profile()
+    edited["aim"]["title_points"]["project manager"] = 1
+    app_core.score_row(row, [("test", edited)], memo=memo)
+    assert len(calls) == 3  # profile edit
+    app_core.score_row({**row, "contacts": [{"name": "Fictional"}]}, profiles, memo=memo)
+    assert len(calls) == 4  # warm path changed
+    second_reader.set_enabled(False)
+    app_core.score_row(row, profiles, memo=memo)
+    assert len(calls) == 5  # second-reader switch / model choice (estado.json)
+    second_reader._store("k1", {"id": "x", "profiles": {}})
+    app_core.score_row(row, profiles, memo=memo)
+    assert len(calls) == 6  # a new cached reading for this role
+    second_reader._store("k1", {"id": "y", "profiles": {}}, "encaje")
+    app_core.score_row(row, profiles, memo=memo)
+    assert len(calls) == 7  # a new cached fit reading (role_fit) for this role
+    size = len(memo)
+    app_core.score_row(row, profiles, caller=object(), memo=memo)  # a buying caller is never memoized
+    assert len(calls) == 8 and len(memo) == size
+
+
+def test_a_page_view_reads_one_pending_snapshot_and_rescoring_waits_for_a_change(running, monkeypatch):
+    b = running.browser
+    assert b.get("/decidir")[0] == 200
+    snapshots, scorings = [], []
+    real_rows, real_score = app_core.undispositioned, triage.score_jd_multi
+    monkeypatch.setattr(app_core, "undispositioned", lambda *a, **kw: snapshots.append(1) or real_rows(*a, **kw))
+    monkeypatch.setattr(triage, "score_jd_multi", lambda *a, **kw: scorings.append(1) or real_score(*a, **kw))
+    for path in ("/decidir", "/", "/decidir?vista=sin-descripcion"):
+        snapshots.clear()
+        assert b.get(path)[0] == 200
+        assert len(snapshots) == 1, path
+    assert scorings == []  # nothing changed since the first view
+
+
+def _wizard_form(b, **extra):
+    return {"csrf": b.csrf("/bienvenida"), "base": "ai-fde", "name": "datos", "titles": "analista de datos: 25",
+            "skills": "datos: sql, python", "tier2": "", "relocation": "", "band_min": "0", "band_max": "0",
+            "hard_floor": "0", "disqualifiers": "", "apply": "70", "consider": "50", **extra}
+
+
+def test_bienvenida_asks_country_and_cities_with_no_default_city(running):
+    page = running.browser.get("/bienvenida?paso=2")[2]  # step 2 asks where
+    assert '<select id=pais name=pais required><option value="">Elige tu país</option>' in page
+    assert "<option value=\"CO\">Colombia</option>" in page and "selected" not in page[page.index("id=pais"):page.index("id=ciudades")]
+    assert "<textarea id=ciudades name=ciudades></textarea>" in page
+    for city in ("CDMX", "Monterrey", "Madrid", "Barcelona"):
+        assert city not in page
+
+
+def test_bienvenida_saves_the_persons_country_and_cities_where_the_search_reads_them(running):
+    b = running.browser
+    status, hdrs, _ = b.post("/bienvenida", _wizard_form(b, pais="CO", ciudades="Bogotá\nMedellín, bogotá"))
+    assert status == 303 and hdrs["Location"] == "/"
+    data = yaml.safe_load(open(running.targets, encoding="utf-8"))
+    assert data["location"] == {"country": "CO", "cities": ["Bogotá", "Medellín"]}
+    assert len(data["targets"]) == 4  # the existing list is kept
+    profile = yaml.safe_load(open(os.path.join(running.profiles, "datos.yaml"), encoding="utf-8"))
+    assert profile["geography"]["tier1"] == ["Bogotá", "Medellín", "Remote Colombia"]
+    (target,), _ = discover.load_targets(_only_amazon(running.targets))
+    assert discover.geo_rules(discover.target_geos(target), target["home"]) == [
+        ("CO", "bogota", False), ("CO", "medellin", False), ("CO", "*", True)]
+    # With the form prefilled from what was saved, adding another profile keeps the same place.
+    assert 'value="CO" selected' in b.get("/bienvenida?paso=2")[2]
+
+
+def test_bienvenida_refuses_a_profile_without_a_country(running):
+    b = running.browser
+    status, _, page = b.post("/bienvenida", _wizard_form(b, pais="", ciudades="Quito"))
+    assert status == 200 and "elige tu país" in page.lower() and "name=titles" in page  # the review step stays, with the reason
+    assert not os.path.exists(os.path.join(running.profiles, "datos.yaml"))
+
+
+def _only_amazon(targets_path):
+    data = yaml.safe_load(open(targets_path, encoding="utf-8"))
+    out = os.path.join(os.path.dirname(targets_path), "solo-amazon.yaml")
+    with open(out, "w", encoding="utf-8") as f:
+        yaml.safe_dump({"location": data["location"], "targets": [{"company": "Amazon", "ats": "own-site"}]}, f)
+    return out
+
+
+def test_ajustes_shows_the_version_of_hunter(running):
+    from tooling.version import VERSION
+    assert re.fullmatch(r"\d+(\.\d+)+(-prueba\.\d+)?", VERSION)
+    assert f"<p class=hint id=version>Hunter {VERSION}</p>" in running.browser.get("/ajustes")[2]
+
+
+def test_the_gmail_guide_walks_through_a_google_project_of_ones_own(running):
+    b = running.browser
+    assert 'href=/gmail/guia' in b.get("/fuentes")[2]
+    page = b.get("/gmail/guia")[2]
+    for step in ("projectcreate", "gmail.googleapis.com", "auth/overview", "auth/audience", "auth/clients"):
+        assert f"https://console.cloud.google.com/" in page and step in page
+    assert page.count('target=_blank rel=noopener') >= 6 and "gmail.readonly" in page
+    assert "<i>En prueba</i>" in page and "Reconecta Gmail" in page and "Salta al paso 6" not in page
+    # Once a credential is stored the guide points at the step that is left.
+    gm.save_state({"client_saved": True}, running.app.gmail_state)
+    assert "Salta al paso 6" in b.get("/gmail/guia")[2] and 'href=/gmail/guia' not in b.get("/fuentes")[2]
+
+
+def test_lo_que_busco_changes_where_the_person_searches(running):
+    b = running.browser
+    page = b.get("/perfil")[2]
+    assert "<h3>Dónde buscas</h3>" in page and 'action=/perfil/ubicacion' in page
+    b.post("/perfil/ubicacion", {"csrf": b.csrf("/perfil"), "p": "test.yaml", "pais": "PE", "ciudades": "Lima, Arequipa"})
+    assert yaml.safe_load(open(running.targets, encoding="utf-8"))["location"] == {"country": "PE", "cities": ["Lima", "Arequipa"]}
+    page = b.get("/perfil")[2]
+    assert 'value="PE" selected' in page and "Guardado. La próxima búsqueda" in page
+    b.post("/perfil/ubicacion", {"csrf": b.csrf("/perfil"), "pais": "", "ciudades": "Lima"})
+    assert "Elige tu país." in b.get("/perfil")[2]
+    assert yaml.safe_load(open(running.targets, encoding="utf-8"))["location"]["country"] == "PE"
+
+
+def test_bienvenida_mentions_the_optional_ai_key_without_asking_for_it(running):
+    page = running.browser.get("/bienvenida")[2]
+    assert "href=/ajustes/claude" in page and "US$1 al día" in page and "sin ninguna llave" in page
+    assert "type=password" not in page and "name=clave" not in page
+
+
+def test_each_launcher_link_lives_until_its_own_redemption(running):
+    """Two opens of one install: the second mint must not strand the first window's link."""
+    first = running.app.mint_entry()
+    second = running.app.mint_entry()
+
+    assert open(running.app.entry_path).read() == second
+    assert Browser(running.app.port).get(f"/entrar?t={first}")[0] == 303
+    assert open(running.app.entry_path).read() == second  # spending the older link keeps the newer file
+    assert Browser(running.app.port).get(f"/entrar?t={second}")[0] == 303
+    assert not os.path.exists(running.app.entry_path)
+    assert Browser(running.app.port).get(f"/entrar?t={second}")[0] == 403
+    assert Browser(running.app.port).get("/entrar?t=wrong")[0] == 403

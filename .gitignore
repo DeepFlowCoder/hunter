@@ -1,0 +1,16 @@
+# --- private runtime data: never commit, never publish ---
+# Your actual job search lives here. It is personal by definition.
+data/
+Opportunities/
+recordings/
+
+# built shareable bundles (tooling/empaquetar.sh)
+dist/
+
+# python
+__pycache__/
+*.pyc
+.venv/
+
+# os
+.DS_Store

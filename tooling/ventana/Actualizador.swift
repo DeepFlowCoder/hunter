@@ -1,0 +1,80 @@
+// «Buscar versión nueva»: Sparkle 2 inside the bundle (tooling/empaquetar.sh embeds and links it; the project
+// install has no Sparkle and compiles this file to nothing). Sparkle only runs when the person asks: the plist
+// turns automatic checks, system profile and unattended installs off, and the feed it reads must carry a
+// signature from Hunter's own update key (SURequireSignedFeed) over every version it lists, DMG included.
+#if canImport(Sparkle)
+import AppKit
+import Sparkle
+
+final class Actualizador: NSObject, SPUUpdaterDelegate {
+    /// One list per chip, served by the public page; a bundle only ever reads its own chip's.
+    static let paginaDeListas = "https://deepflowcoder.github.io/hunter/actualizaciones/"
+    #if arch(arm64)
+    static let chip = "apple-silicon"
+    #else
+    static let chip = "intel"
+    #endif
+
+    /// Channels Sparkle may offer besides the default one (versions with no channel, the stable ones). «Prueba» is the
+    /// channel of `<sparkle:channel>prueba</sparkle:channel>` items; with no choice made yet, a test version
+    /// (`1.3-prueba.1`) starts in it and any other version in Estable. Never installs anything older: Sparkle only offers newer.
+    static func canalesPermitidos(elegido: String, version: String) -> Set<String> {
+        switch elegido.trimmingCharacters(in: .whitespacesAndNewlines) {
+        case "prueba": return ["prueba"]
+        case "estable": return []
+        default: return version.contains("-prueba.") ? ["prueba"] : []
+        }
+    }
+
+    private var controlador: SPUStandardUpdaterController!
+    /// What the person chose in Ajustes, read each time Sparkle asks (`servidor --canal`): empty when they have not chosen.
+    private let canalElegido: () -> String
+    /// Test hook: the version of the update Sparkle found for a probe, or nil when it found none.
+    var alSondear: ((String?) -> Void)?
+    /// An update was downloaded and extracted but not installed yet: if the person dismisses the dialog there, Sparkle
+    /// still installs it when the app quits («Instalar al salir»), so quitting must turn the server off first.
+    private(set) var esperaInstalarse = false
+    /// Asks the server to turn itself off (`servidor --apagar`) and runs the continuation once it has.
+    private let apagarServidor: (@escaping () -> Void) -> Void
+    /// Runs before the app quits to be replaced, so the first-Cmd+Q note does not stop the installer.
+    private let antesDeReiniciar: () -> Void
+
+    init(canalElegido: @escaping () -> String, apagarServidor: @escaping (@escaping () -> Void) -> Void, antesDeReiniciar: @escaping () -> Void) {
+        self.canalElegido = canalElegido
+        self.apagarServidor = apagarServidor
+        self.antesDeReiniciar = antesDeReiniciar
+        super.init()
+        controlador = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: self, userDriverDelegate: nil)
+    }
+
+    func buscar() { controlador.checkForUpdates(nil) }
+
+    /// Asks the list without showing anything (the tests' way to see what each channel is offered).
+    func sondear() { controlador.updater.checkForUpdateInformation() }
+
+    func allowedChannels(for updater: SPUUpdater) -> Set<String> {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        return Actualizador.canalesPermitidos(elegido: canalElegido(), version: version)
+    }
+
+    func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) { alSondear?(item.versionString) }
+    func updaterDidNotFindUpdate(_ updater: SPUUpdater, error: Error) { alSondear?(nil) }
+
+    /// HUNTER_LISTA_URL only changes where the list is read from (tests); a list signed by another key is still refused.
+    func feedURLString(for updater: SPUUpdater) -> String? {
+        if let otra = ProcessInfo.processInfo.environment["HUNTER_LISTA_URL"], !otra.isEmpty { return otra }
+        return Actualizador.paginaDeListas + "lista-" + Actualizador.chip + ".xml"
+    }
+
+    func updater(_ updater: SPUUpdater, didExtractUpdate item: SUAppcastItem) { esperaInstalarse = true }
+
+    /// The server runs code from inside the app that is about to be replaced: it is shut down first, and
+    /// Sparkle waits for it before the app quits and the new one opens.
+    func updater(_ updater: SPUUpdater, shouldPostponeRelaunchForUpdate item: SUAppcastItem, untilInvokingBlock continuacion: @escaping () -> Void) -> Bool {
+        esperaInstalarse = false  // this path shuts the server down itself
+        antesDeReiniciar()
+        apagarServidor(continuacion)
+        return true
+    }
+}
+#endif

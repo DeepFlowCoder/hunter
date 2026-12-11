@@ -1,0 +1,88 @@
+[
+ {
+  "id": "f0",
+  "kind": "text",
+  "type": "text",
+  "name": "firstname",
+  "label": "First name",
+  "options": []
+ },
+ {
+  "id": "f1",
+  "kind": "text",
+  "type": "text",
+  "name": "lastname",
+  "label": "Last name",
+  "options": []
+ },
+ {
+  "id": "f2",
+  "kind": "text",
+  "type": "email",
+  "name": "email",
+  "label": "Email",
+  "options": []
+ },
+ {
+  "id": "f3",
+  "kind": "text",
+  "type": "tel",
+  "name": "phone",
+  "label": "Phone",
+  "options": []
+ },
+ {
+  "id": "f4",
+  "kind": "text",
+  "type": "text",
+  "name": "address",
+  "label": "Address",
+  "options": []
+ },
+ {
+  "id": "f5",
+  "kind": "file",
+  "type": "file",
+  "name": "resume",
+  "label": "Resume",
+  "options": []
+ },
+ {
+  "id": "f6",
+  "kind": "file",
+  "type": "file",
+  "name": "cover_letter",
+  "label": "Cover letter",
+  "options": []
+ },
+ {
+  "id": "f7",
+  "kind": "radio",
+  "type": "radio",
+  "name": "q_auth",
+  "label": "Are you authorized to work in Mexico?",
+  "options": [
+   "Yes",
+   "No"
+  ]
+ },
+ {
+  "id": "f8",
+  "kind": "select",
+  "type": "select-one",
+  "name": "q_hear",
+  "label": "How did you hear about us?",
+  "options": [
+   "LinkedIn",
+   "Referral"
+  ]
+ },
+ {
+  "id": "f9",
+  "kind": "checkbox",
+  "type": "checkbox",
+  "name": "privacy_consent",
+  "label": "I agree to the privacy policy and terms",
+  "options": []
+ }
+]

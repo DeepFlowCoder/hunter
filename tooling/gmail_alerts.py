@@ -1,0 +1,574 @@
+#!/usr/bin/env python3
+"""
+gmail_alerts.py — read your LinkedIn job-alert emails from Gmail, read-only.
+
+  - OAuth "installed app" flow (loopback redirect + PKCE), scope
+    gmail.readonly ONLY: the token cannot send, delete, move or label mail.
+    A grant that comes back with any other scope is refused and not stored.
+  - Only alert mail is read in full: each message's From header is checked
+    before its body is downloaded. With the replies hook (mail_replies.py,
+    D3), mail from pipeline companies and ATS senders is also classified —
+    and only its resulting state (reply / rejection / invite + time) is kept.
+  - Secrets live in the macOS Keychain (service "job-search-as-a-process.gmail":
+    client id, client secret, refresh token), written and read with the
+    system `security` tool. Never in a file, never in the repo, never printed.
+    The access token lives in memory for one run.
+  - Incremental: after the first read, only messages added since the stored
+    Gmail history id are looked at. An expired history id falls back to a
+    bounded "newer_than" query.
+  - Bodies are parsed in memory by linkedin_alerts and never written to disk.
+
+data/gmail_state.json (gitignored) keeps only non-secret state: connected,
+account address, label, history id, last read and its counts. The app's
+"Fuentes" screen reads that file, never the Keychain.
+
+One-time Google Cloud setup: docs/gmail.md.
+
+CLI:
+  python3 tooling/gmail_alerts.py connect --client-json PATH   # one time; opens the browser
+  python3 tooling/gmail_alerts.py sync [--days 14] [--label NAME] [--dry-run] [--json] [--if-connected]
+  python3 tooling/gmail_alerts.py status
+  python3 tooling/gmail_alerts.py disconnect
+"""
+import os
+import re
+import sys
+import json
+import base64
+import hashlib
+import secrets
+import argparse
+import datetime
+import subprocess
+import threading
+import urllib.error
+import urllib.parse
+import urllib.request
+import http.server as http_server
+import email.utils
+
+try:
+    import discover
+    import linkedin_alerts
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import discover
+    from tooling import linkedin_alerts
+
+SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
+AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+TOKEN_URL = "https://oauth2.googleapis.com/token"
+API = "https://gmail.googleapis.com/gmail/v1/users/me"
+ALLOWED_HOSTS = {"accounts.google.com", "oauth2.googleapis.com", "gmail.googleapis.com"}
+SENDER = linkedin_alerts.SENDER
+KEYCHAIN_SERVICE = "job-search-as-a-process.gmail"
+STATE_PATH = os.environ.get("GMAIL_STATE") or os.path.join(discover.ROOT, "data", "gmail_state.json")
+DEFAULT_DAYS = 14
+TIMEOUT = 30.0
+MAX_MESSAGES = 200  # messages listed by the first-read / fallback query
+
+_SECRET_RX = re.compile(r"^[A-Za-z0-9._~+/=-]{1,4096}$")
+
+
+class GmailError(Exception):
+    pass
+
+
+class NotConnected(GmailError):
+    pass
+
+
+class Revoked(NotConnected):
+    """Google revoked or expired the refresh token. A project left in "Testing"
+    gets this every 7 days: an expected state that asks for a reconnect, not a crash."""
+
+
+# ---------- Keychain ----------
+class Keychain:
+    """Generic passwords in the login Keychain, via the system `security` tool.
+
+    `binary` is looked up on PATH, so tests put a stub `security` first.
+    Writing passes the secret as an argument to `security` (visible to the
+    same user's `ps` for the instant it runs); the alternative prompts on a
+    terminal, which a double-clicked app does not have.
+    """
+
+    def __init__(self, service=KEYCHAIN_SERVICE, binary="security", run=subprocess.run):
+        self.service, self.binary, self._run = service, binary, run
+
+    def get(self, account):
+        r = self._run([self.binary, "find-generic-password", "-s", self.service, "-a", account, "-w"],
+                      capture_output=True, text=True)
+        if r.returncode == 44:
+            return None
+        if r.returncode != 0:
+            raise GmailError(f"Keychain read failed (security exit {r.returncode})")
+        return r.stdout.rstrip("\n") or None
+
+    def set(self, account, secret):
+        if not _SECRET_RX.match(secret or ""):
+            raise GmailError(f"refusing to store an unexpected {account} value")
+        r = self._run([self.binary, "add-generic-password", "-U", "-s", self.service,
+                       "-a", account, "-w", secret], capture_output=True, text=True)
+        if r.returncode != 0:
+            raise GmailError(f"Keychain write failed (security exit {r.returncode})")
+
+    def delete(self, account):
+        r = self._run([self.binary, "delete-generic-password", "-s", self.service, "-a", account],
+                      capture_output=True, text=True)
+        return r.returncode == 0
+
+
+# ---------- HTTP (Google hosts only) ----------
+def _urllib_request(method, url, headers, body, timeout):
+    req = urllib.request.Request(url, data=body, method=method, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read() if hasattr(e, "read") else b""
+
+
+class Http:
+    """JSON over HTTPS to the three Google hosts, nothing else. `opener` is injectable."""
+
+    def __init__(self, opener=None, timeout=TIMEOUT):
+        self.opener, self.timeout = opener or _urllib_request, timeout
+
+    def call(self, method, url, *, token=None, form=None):
+        if urllib.parse.urlsplit(url).hostname not in ALLOWED_HOSTS:
+            raise GmailError(f"refused: {url} is not a Google OAuth/Gmail endpoint")
+        headers = {"Accept": "application/json", "User-Agent": discover.USER_AGENT}
+        body = None
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        if form is not None:
+            body = urllib.parse.urlencode(form).encode()
+            headers["Content-Type"] = "application/x-www-form-urlencoded"
+        try:
+            status, data = self.opener(method, url, headers, body, self.timeout)
+        except (urllib.error.URLError, OSError) as e:
+            raise GmailError(f"network error: {e}") from e
+        try:
+            payload = json.loads(data or b"{}")
+        except ValueError:
+            payload = {}
+        return status, payload
+
+
+# ---------- client credentials ----------
+def read_client_json(text):
+    """The Desktop-app client file Google lets you download -> (client_id, client_secret)."""
+    try:
+        data = json.loads(text)
+    except ValueError as e:
+        raise GmailError("that is not the JSON file Google gave you") from e
+    block = data.get("installed") if isinstance(data, dict) else None
+    if not isinstance(block, dict):
+        if isinstance(data, dict) and "web" in data:
+            raise GmailError('that client is a "Web application"; create a "Desktop app" client')
+        raise GmailError('no "installed" block: download the JSON of a "Desktop app" client')
+    cid, csecret = block.get("client_id") or "", block.get("client_secret") or ""
+    if not cid.endswith(".apps.googleusercontent.com") or not csecret:
+        raise GmailError("the client JSON has no client_id/client_secret")
+    return cid, csecret
+
+
+def store_client(keychain, client_json_text, state_path=None):
+    cid, csecret = read_client_json(client_json_text)
+    keychain.set("client_id", cid)
+    keychain.set("client_secret", csecret)
+    state = load_state(state_path)
+    state["client_saved"] = True  # lets the app show the next step without reading the Keychain
+    save_state(state, state_path)
+    return cid
+
+
+def _client(keychain):
+    cid, csecret = keychain.get("client_id"), keychain.get("client_secret")
+    if not (cid and csecret):
+        raise NotConnected("no OAuth client in the Keychain yet (see docs/gmail.md)")
+    return cid, csecret
+
+
+# ---------- OAuth (installed app, loopback + PKCE) ----------
+def begin_auth(keychain, redirect_uri):
+    """-> (auth_url, pending). `pending` stays in memory until the redirect comes back."""
+    cid, _ = _client(keychain)
+    verifier = secrets.token_urlsafe(64)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    state = secrets.token_urlsafe(24)
+    url = AUTH_URL + "?" + urllib.parse.urlencode({
+        "client_id": cid, "redirect_uri": redirect_uri, "response_type": "code",
+        "scope": SCOPE, "access_type": "offline", "prompt": "consent", "state": state,
+        "code_challenge": challenge, "code_challenge_method": "S256"})
+    return url, {"state": state, "verifier": verifier, "redirect_uri": redirect_uri}
+
+
+def finish_auth(keychain, pending, params, *, http=None, state_path=None):
+    """Exchange the redirect's code for a refresh token and keep it in the Keychain.
+
+    `params` is the redirect's query (dict of str). Refuses a wrong state, an
+    error, or a grant broader than gmail.readonly. -> the account's address.
+    """
+    http = http or Http()
+    if not pending or not secrets.compare_digest(params.get("state") or "", pending["state"]):
+        raise GmailError("the sign-in answer does not match this request; start again")
+    if params.get("error"):
+        raise GmailError(f"Google said: {params['error']}")
+    if not params.get("code"):
+        raise GmailError("Google sent no authorization code")
+    cid, csecret = _client(keychain)
+    status, tok = http.call("POST", TOKEN_URL, form={
+        "code": params["code"], "client_id": cid, "client_secret": csecret,
+        "redirect_uri": pending["redirect_uri"], "grant_type": "authorization_code",
+        "code_verifier": pending["verifier"]})
+    if status != 200 or not tok.get("access_token"):
+        raise GmailError(f"token exchange failed: {tok.get('error') or status}")
+    granted = set((tok.get("scope") or "").split())
+    if granted != {SCOPE}:
+        raise GmailError("Google granted a different permission than read-only Gmail; nothing stored")
+    if not tok.get("refresh_token"):
+        raise GmailError("Google sent no refresh token; remove the app's access in your Google account and retry")
+    keychain.set("refresh_token", tok["refresh_token"])
+    status, prof = http.call("GET", f"{API}/profile", token=tok["access_token"])
+    address = prof.get("emailAddress", "") if status == 200 else ""
+    state = load_state(state_path)
+    state.update({"connected": True, "email": address, "connected_at": _now(), "error": "",
+                  "history_id": "", "needs_reconnect": False})
+    save_state(state, state_path)
+    return address
+
+
+def connect_cli(keychain, client_json_text=None, *, http=None, open_browser=None, timeout=300,
+                state_path=None, out=sys.stdout):
+    """CLI flow: a one-shot loopback server on 127.0.0.1 catches Google's redirect."""
+    if client_json_text:
+        store_client(keychain, client_json_text, state_path)
+    got = {}
+    done = threading.Event()
+
+    class Handler(http_server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            q = urllib.parse.urlsplit(self.path)
+            if q.path != "/":
+                self.send_error(404)
+                return
+            got.update({k: v[0] for k, v in urllib.parse.parse_qs(q.query).items()})
+            body = "Listo. Puedes cerrar esta pestaña y volver a la terminal.".encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            done.set()
+
+        def log_message(self, *a):
+            pass
+
+    srv = http_server.HTTPServer(("127.0.0.1", 0), Handler)
+    try:
+        redirect = f"http://127.0.0.1:{srv.server_address[1]}/"
+        url, pending = begin_auth(keychain, redirect)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        print("Opening your browser to sign in to Google (read-only Gmail)...", file=out)
+        if open_browser is None:
+            import webbrowser
+            open_browser = webbrowser.open
+        open_browser(url)
+        if not done.wait(timeout):
+            raise GmailError("no answer from the browser in time; run connect again")
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    return finish_auth(keychain, pending, got, http=http, state_path=state_path)
+
+
+def disconnect(keychain, state_path=None):
+    """Forget the refresh token (Keychain) and mark the state disconnected."""
+    keychain.delete("refresh_token")
+    state = load_state(state_path)
+    state.update({"connected": False, "needs_reconnect": False, "history_id": "", "error": ""})
+    save_state(state, state_path)
+
+
+# ---------- state (non-secret) ----------
+def load_state(path=None):
+    path = path or STATE_PATH
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(state, path=None):
+    discover._write_atomic(path or STATE_PATH, json.dumps(state, ensure_ascii=False, indent=2, sort_keys=True))
+
+
+def mark_reconnect(error, state_path=None):
+    """Record a revoked grant so the app asks for a one-click reconnect.
+
+    The label and account stay; the history id is dropped like on any reconnect.
+    """
+    state = load_state(state_path)
+    state.update({"connected": False, "needs_reconnect": True, "history_id": "",
+                  "error": str(error), "last_attempt": _now()})
+    save_state(state, state_path)
+
+
+def _now():
+    return datetime.datetime.now().isoformat(timespec="seconds")
+
+
+# ---------- reading ----------
+def access_token(keychain, http):
+    refresh = keychain.get("refresh_token")
+    if not refresh:
+        raise NotConnected("Gmail is not connected")
+    cid, csecret = _client(keychain)
+    status, tok = http.call("POST", TOKEN_URL, form={
+        "client_id": cid, "client_secret": csecret, "refresh_token": refresh,
+        "grant_type": "refresh_token"})
+    if status in (400, 401) and tok.get("error") == "invalid_grant":
+        raise Revoked("Google revoked or expired the access; connect Gmail again")
+    if status != 200 or not tok.get("access_token"):
+        raise GmailError(f"token refresh failed: {tok.get('error') or status}")
+    return tok["access_token"]
+
+
+def _get(http, token, path, **params):
+    url = f"{API}/{path}" + ("?" + urllib.parse.urlencode(params, doseq=True) if params else "")
+    return http.call("GET", url, token=token)
+
+
+def label_id(http, token, name):
+    status, data = _get(http, token, "labels")
+    if status != 200:
+        raise GmailError(f"labels: HTTP {status}")
+    for lab in data.get("labels") or []:
+        if (lab.get("name") or "").lower() == name.lower():
+            return lab["id"]
+    raise GmailError(f"no Gmail label named '{name}'")
+
+
+def _list_query(http, token, query, label):
+    ids, page = [], None
+    while len(ids) < MAX_MESSAGES:
+        params = {"q": query, "maxResults": 100}
+        if label:
+            params["labelIds"] = label
+        if page:
+            params["pageToken"] = page
+        status, data = _get(http, token, "messages", **params)
+        if status != 200:
+            raise GmailError(f"messages.list: HTTP {status}")
+        ids += [m["id"] for m in data.get("messages") or []]
+        page = data.get("nextPageToken")
+        if not page:
+            break
+    return ids[:MAX_MESSAGES]
+
+
+def _list_history(http, token, start, label):
+    """-> (message ids added since `start`, newest history id) or None if `start` expired.
+
+    Not capped: without a label this lists ALL new mail, and only the From
+    check decides which bodies are read. Capping here could skip an alert
+    while the history id moves past it.
+    """
+    ids, page, newest = [], None, start
+    while True:
+        params = {"startHistoryId": start, "historyTypes": "messageAdded", "maxResults": 500}
+        if label:
+            params["labelId"] = label
+        if page:
+            params["pageToken"] = page
+        status, data = _get(http, token, "history", **params)
+        if status == 404:
+            return None
+        if status != 200:
+            raise GmailError(f"history.list: HTTP {status}")
+        newest = data.get("historyId") or newest
+        for h in data.get("history") or []:
+            ids += [a["message"]["id"] for a in h.get("messagesAdded") or [] if a.get("message")]
+        page = data.get("nextPageToken")
+        if not page:
+            return list(dict.fromkeys(ids)), newest
+
+
+def _from_of(http, token, msg_id):
+    """-> the lowercase From address, or None when the message vanished."""
+    status, data = _get(http, token, f"messages/{msg_id}", format="metadata", metadataHeaders="From")
+    if status == 404:
+        return None  # deleted since it was listed
+    if status != 200:
+        raise GmailError(f"messages.get metadata: HTTP {status}")
+    frm = next((h.get("value", "") for h in (data.get("payload") or {}).get("headers") or []
+                if (h.get("name") or "").lower() == "from"), "")
+    return email.utils.parseaddr(frm)[1].lower()
+
+
+def _raw(http, token, msg_id):
+    status, data = _get(http, token, f"messages/{msg_id}", format="raw")
+    if status != 200 or not data.get("raw"):
+        raise GmailError(f"messages.get raw: HTTP {status}")
+    raw = data["raw"]
+    return base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4))
+
+
+def fetch_alerts(keychain, *, http=None, days=DEFAULT_DAYS, label=None, state_path=None, on_other=None):
+    """New messages since the last read. -> (alert raws, other events, new_state).
+
+    Bodies are downloaded only for the LinkedIn alert sender. For every other
+    sender, `on_other(msg_id, from_addr, fetch_raw)` decides (mail_replies, D3):
+    it fetches the body only for pipeline companies and ATS senders and keeps
+    only the resulting state. The optional Gmail label narrows the first-read
+    alert query; incremental history always covers the whole mailbox so company
+    replies are seen regardless of labels. The history id only advances after
+    the caller ingests, so a failed run re-reads the same mail next time.
+    """
+    http = http or Http()
+    state = load_state(state_path)
+    token = access_token(keychain, http)
+    label = label if label is not None else state.get("label") or ""
+    lid = label_id(http, token, label) if label else None
+    listed = None
+    if state.get("history_id"):
+        listed = _list_history(http, token, state["history_id"], None)
+    if listed is None:
+        status, prof = _get(http, token, "profile")
+        if status != 200:
+            raise GmailError(f"profile: HTTP {status}")
+        ids = _list_query(http, token, f"from:{SENDER} newer_than:{int(days)}d", lid)
+        if on_other:  # first read also scans recent mail for pipeline senders
+            ids += [i for i in _list_query(http, token, f"newer_than:{int(days)}d", None) if i not in ids]
+        listed = (ids, prof.get("historyId") or "")
+    ids, newest = listed
+    raws, events = [], []
+    for msg_id in ids:
+        frm = _from_of(http, token, msg_id)
+        if frm is None:
+            continue
+        if frm == SENDER:
+            raws.append(_raw(http, token, msg_id))
+        elif on_other is not None:
+            event = on_other(msg_id, frm, lambda mid=msg_id: _raw(http, token, mid))
+            if event:
+                events.append(event)
+    state.update({"connected": True, "label": label, "history_id": str(newest or ""), "error": ""})
+    return raws, events, state
+
+
+def sync(keychain=None, *, http=None, client=None, days=DEFAULT_DAYS, label=None, today=None,
+         dry_run=False, targets_path=None, state_path=None, lock=None, on_other=None):
+    """Read new alerts from Gmail and ingest their jobs. -> summary dict.
+
+    The history id only advances after the jobs are ingested, so a failed run
+    re-reads the same mail next time instead of losing it. `on_other` (see
+    fetch_alerts) handles non-LinkedIn senders; summary["mail_events"] lists
+    the states it recorded.
+    """
+    keychain = keychain or Keychain()
+    try:
+        raws, events, state = fetch_alerts(keychain, http=http, days=days, label=label,
+                                           state_path=state_path, on_other=on_other)
+    except Revoked as e:
+        mark_reconnect(e, state_path)
+        raise
+    except NotConnected as e:
+        st = load_state(state_path)
+        if st.get("connected"):
+            st.update({"connected": False, "error": str(e)})
+            save_state(st, state_path)
+        raise
+    except GmailError as e:
+        st = load_state(state_path)
+        st.update({"error": str(e), "last_attempt": _now()})
+        save_state(st, state_path)
+        raise
+    summary = linkedin_alerts.run(raws, targets_path=targets_path, client=client, today=today,
+                                  dry_run=dry_run, lock=lock)
+    summary["mail_events"] = events
+    if not dry_run:
+        state.update({"last_sync": _now(), "last_messages": len(raws),
+                      "last_new": len(summary["new"])})
+        save_state(state, state_path)
+    return summary
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="gmail_alerts.py",
+                                 description="Read LinkedIn job-alert emails from Gmail (read-only).")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("connect", help="one-time sign-in; opens the browser")
+    c.add_argument("--client-json", help="the Desktop-app client JSON downloaded from Google Cloud "
+                   "(stored in the Keychain; delete the file afterwards)")
+    s = sub.add_parser("sync", help="read new alert emails and ingest their jobs")
+    s.add_argument("--days", type=int, default=DEFAULT_DAYS, help="first read / fallback window in days")
+    s.add_argument("--label", help="only read alerts under this Gmail label (remembered)")
+    s.add_argument("--replies", action="store_true",
+                   help="also detect replies, rejections and invites from pipeline companies "
+                        "and ATS senders (tooling/mail_replies.py; D3)")
+    s.add_argument("--targets", help="targets YAML (default: data/targets.yaml)")
+    s.add_argument("--dry-run", action="store_true", help="read and resolve, but write nothing")
+    s.add_argument("--json", action="store_true")
+    s.add_argument("--if-connected", action="store_true",
+                   help="do nothing (exit 0) unless Gmail was connected on this Mac")
+    sub.add_parser("status", help="show the non-secret connection state")
+    sub.add_parser("disconnect", help="forget the Gmail token (Keychain) on this Mac")
+    a = ap.parse_args(argv)
+    try:
+        if a.cmd == "connect":
+            text = None
+            if a.client_json:
+                with open(a.client_json, encoding="utf-8") as f:
+                    text = f.read()
+            address = connect_cli(Keychain(), text)
+            print(f"connected: {address or 'Gmail'} (read-only). "
+                  + (f"You can now delete {a.client_json}." if a.client_json else ""))
+        elif a.cmd == "sync":
+            st = load_state()
+            if a.if_connected and st.get("needs_reconnect"):
+                print("gmail: reconnect needed (open the app: Fuentes → Reconecta Gmail); skipped", file=sys.stderr)
+                return 0
+            if a.if_connected and not st.get("connected"):
+                return 0
+            on_other = None
+            if a.replies:
+                try:
+                    import mail_replies
+                except ImportError:  # pragma: no cover - imported as a package
+                    from tooling import mail_replies
+                on_other = mail_replies.handler()
+            summary = sync(days=a.days, label=a.label, targets_path=a.targets, dry_run=a.dry_run,
+                           on_other=on_other)
+            if a.json:
+                print(json.dumps(summary, ensure_ascii=False, indent=2, default=str))
+            else:
+                linkedin_alerts.print_summary(summary)
+                for e in summary.get("mail_events") or []:
+                    print(f"mail: {e['company']}: {e['kind']}")
+        elif a.cmd == "status":
+            st = load_state()
+            print(json.dumps({k: st.get(k) for k in ("connected", "needs_reconnect", "email", "label", "last_sync",
+                                                    "last_messages", "last_new", "error")},
+                             ensure_ascii=False, indent=2))
+        elif a.cmd == "disconnect":
+            disconnect(Keychain())
+            print("disconnected: the Gmail token was removed from the Keychain")
+    except Revoked as e:
+        # Recorded in the state by sync(); the app shows the reconnect prompt.
+        print(f"gmail: reconnect needed: {e} (open the app: Fuentes → Reconecta Gmail)", file=sys.stderr)
+        return 0 if a.cmd == "sync" else 3
+    except NotConnected as e:
+        print(f"gmail: not connected: {e}", file=sys.stderr)
+        return 3
+    except GmailError as e:
+        print(f"gmail: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

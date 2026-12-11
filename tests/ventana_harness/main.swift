@@ -1,0 +1,512 @@
+// Test harness for tooling/ventana: runs the real Ventana class (real WKWebView, menu, window)
+// with the parts that touch the person's Mac replaced by recorders, and drives it from inside
+// the process, so no Accessibility or Screen Recording permission and no human click is needed.
+//
+//   harness <escenario> <servidor> <carpeta> [plazo] [nombre]   (nombre: only for "foto", the picture's file name)
+//
+// Prints one JSON object on stdout when the scenario ends (or the app quits itself).
+import AppKit
+import ObjectiveC
+import WebKit
+
+let args = CommandLine.arguments
+let escenario = args[1]
+let carpeta = URL(fileURLWithPath: args[3])
+var registro: [String: Any] = ["externos": [String](), "fallos": [String](), "avisos": [String]()]
+
+// Windows of this process shown inside a display now: the test window is placed off every display, so this must stay 0.
+// (The window server lists a window ordered in off every display as on screen, so the frame is what is checked.)
+func ventanasEnPantalla() -> Int {
+    NSApp.windows.filter { ventana in ventana.isVisible && NSScreen.screens.contains { $0.frame.intersects(ventana.frame) } }.count
+}
+func imprimirYSalir(_ code: Int32 = 0) -> Never {
+    registro["escenario"] = escenario
+    registro["enPantalla"] = ventanasEnPantalla()
+    let d = try! JSONSerialization.data(withJSONObject: registro, options: [.sortedKeys])
+    FileHandle.standardOutput.write(d + Data("\n".utf8))
+    exit(code)
+}
+func anotar(_ k: String, _ v: String) { registro[k, default: [String]()] = ((registro[k] as? [String]) ?? []) + [v] }
+
+let t0 = Date()  // fallback origin when the app did not record its launch
+let app = NSApplication.shared
+app.setActivationPolicy(.accessory)
+let v = Ventana(servidor: URL(fileURLWithPath: args[2]), plazoEntrada: args.count > 4 ? Double(args[4])! : 20)
+v.abrirExterno = { anotar("externos", $0.absoluteString) }
+v.elegirDestino = { nombre in anotar("pidioGuardar", nombre); let u = carpeta.appendingPathComponent("guardado.pdf"); return (u, Ventana.identidad(u)) }
+v.elegirArchivos = { _ in anotar("pidioArchivo", "si"); return [carpeta.appendingPathComponent("importar.csv")] }
+v.alFallar = { anotar("fallos", $0) }
+v.avisar = { anotar("avisos", $0) }
+// Text size and the Cmd+Q note live in a private defaults domain of this scenario's folder, never the person's:
+// the "-guardado" scenarios read what the same folder's earlier run left (a second launch of the app).
+let dominio = "hunter-harness-" + carpeta.lastPathComponent
+if !escenario.hasSuffix("-guardado") { UserDefaults().removePersistentDomain(forName: dominio) }
+v.ajustes = UserDefaults(suiteName: dominio)!
+v.notaDeSalida = { anotar("notasDeSalida", $0) }
+v.abrirArchivo = { anotar("archivos", $0.path) }
+v.mostrarAcerca = { anotar("acerca", "si") }
+v.confirmarApagar = { anotar("confirmo", "si"); return true }
+// Ventana restores the frame autosaved by an earlier run; a run starts from the off-screen place every time.
+UserDefaults.standard.removeObject(forKey: "NSWindow Frame Hunter")
+app.delegate = v
+// The window lives off every display, as tooling/ventana/Pdf.swift prints: Ventana shows it during its launch,
+// and this moves it in that same callback, before the screen is updated. WebKit still lays out and paints a
+// window placed like this, so the pages load and the pictures are drawn.
+let fueraDePantalla = NSPoint(x: -4000, y: -4000)
+// AppKit moves a titled window that is ordered in off every display until its title bar shows again, so a sliver of it
+// would stay on screen. The harness's windows keep the place they are given: this replaces that one method, for this process only.
+extension NSWindow {
+    @objc(harnessConstrainFrameRect:toScreen:) func harnessConstrainFrameRect(_ marco: NSRect, toScreen pantalla: NSScreen?) -> NSRect { marco }
+}
+method_exchangeImplementations(
+    class_getInstanceMethod(NSWindow.self, #selector(NSWindow.constrainFrameRect(_:to:)))!,
+    class_getInstanceMethod(NSWindow.self, #selector(NSWindow.harnessConstrainFrameRect(_:toScreen:)))!)
+NotificationCenter.default.addObserver(forName: NSApplication.didFinishLaunchingNotification, object: nil, queue: nil) { _ in
+    v.window.setFrameOrigin(fueraDePantalla)
+}
+
+@MainActor func js(_ s: String) async -> String {
+    await withCheckedContinuation { c in
+        v.web.evaluateJavaScript(s) { r, _ in c.resume(returning: "\(r ?? "")") }
+    }
+}
+@MainActor func esperar(_ segundos: Double = 10, cada: UInt64 = 100_000_000, _ cond: () async -> Bool) async -> Bool {
+    let fin = Date().addingTimeInterval(segundos)
+    while Date() < fin { if await cond() { return true }; try? await Task.sleep(nanoseconds: cada) }
+    return false
+}
+@MainActor func elementos() -> [NSMenuItem] { NSApp.mainMenu!.items.flatMap { $0.submenu?.items ?? [] } }
+@MainActor func tecla(_ c: String, _ code: UInt16, _ mod: NSEvent.ModifierFlags = .command) -> Bool {
+    let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: mod, timestamp: 0,
+                             windowNumber: v.window?.windowNumber ?? 0, context: nil, characters: c,
+                             charactersIgnoringModifiers: c, isARepeat: false, keyCode: code)!
+    if v.window?.isKeyWindow == false, c == "w" {
+        // No user has activated this app, so a menu command finds no key window to act on:
+        // send the menu item's own action to the window instead of dropping it.
+        let item = elementos().first { $0.keyEquivalent == c }!
+        return NSApp.sendAction(item.action!, to: v.window, from: item)
+    }
+    return NSApp.mainMenu!.performKeyEquivalent(with: e)
+}
+@MainActor func orden(_ titulo: String) -> NSMenuItem { elementos().first { $0.title == titulo }! }
+@MainActor func pulsarOrden(_ titulo: String) -> Bool {
+    let i = orden(titulo)
+    return NSApp.sendAction(i.action!, to: i.target, from: i)
+}
+@MainActor func titulo() async -> String { await js("document.title") }
+@MainActor func rutaActual() -> String { v.web.url?.path ?? "" }
+@MainActor func cargada(_ titulo: String) async -> Bool { await esperar { await js("document.title") == titulo } }
+
+Task { @MainActor in
+    switch escenario {
+    case "enlaces":
+        registro["cargo"] = await cargada("Inicio")
+        for id in ["ext", "ext2", "nav", "mail", "script", "interno"] {
+            _ = await js("document.getElementById('\(id)').click()")
+            try? await Task.sleep(nanoseconds: 700_000_000)
+        }
+        registro["urlTrasInterno"] = v.web.url?.path ?? ""
+        registro["tituloTrasInterno"] = await js("document.title")
+        imprimirYSalir()
+    case "flechas":
+        // The title-bar buttons through the real toolbar: pressed with the item's own action, as a click would.
+        func pulsar(_ i: NSToolbarItem?) { _ = NSApp.sendAction(i!.action!, to: i!.target, from: i) }
+        func estado() -> String { "\(v.botonAtras!.isEnabled ? "1" : "0")\(v.botonAdelante!.isEnabled ? "1" : "0")" }
+        registro["cargo"] = await cargada("Inicio")
+        registro["alAbrir"] = estado()
+        @MainActor func teclasVer() -> [String] {
+            let items = NSApp.mainMenu!.items.flatMap { $0.submenu?.items ?? [] }
+            return [#selector(Ventana.atras), #selector(Ventana.adelante)].map { a in items.first { $0.action == a }!.keyEquivalent }
+        }
+        @MainActor func ayudas() -> [String] { [v.botonAtras!.toolTip ?? "", v.botonAdelante!.toolTip ?? ""] }
+        @MainActor func copiadas() -> Bool { ayudas() == zip(["Atrás", "Adelante"], teclasVer()).map { "\($0) (⌘\($1.uppercased()))" } }
+        // This scenario adds no activation of its own; the hints are refreshed when the menu's keys change.
+        // The keys are read again on every poll because the menu localizes them after launch.
+        _ = await esperar(3) { copiadas() }
+        registro["ayudas"] = ayudas()
+        registro["menuTeclas"] = teclasVer()
+        registro["enBarra"] = (v.window.toolbar?.items.map { $0.itemIdentifier.rawValue } ?? [])
+        _ = await js("document.getElementById('interno').click()")
+        registro["fueASegunda"] = await cargada("Segunda")
+        registro["trasNavegar"] = await esperar { estado() == "10" } ? "10" : estado()
+        pulsar(v.botonAtras)
+        registro["volvio"] = await cargada("Inicio")
+        registro["trasAtras"] = await esperar { estado() == "01" } ? "01" : estado()
+        pulsar(v.botonAdelante)
+        registro["avanzo"] = await cargada("Segunda")
+        registro["trasAdelante"] = await esperar { estado() == "10" } ? "10" : estado()
+        imprimirYSalir()
+    case "atajos":
+        // The Ver menu's own key equivalents, and the swipe gesture's switch.
+        registro["cargo"] = await cargada("Inicio")
+        _ = await js("document.getElementById('interno').click()")
+        registro["fueASegunda"] = await cargada("Segunda")
+        // No user has activated this app, so a key equivalent finds no active menu: press the Ver item itself.
+        // AppKit reports its keys for these two items as "{" and "}", so the item is found by what it does.
+        @MainActor func menuVer(_ accion: Selector) -> Bool {
+            let item = NSApp.mainMenu!.items.flatMap { $0.submenu?.items ?? [] }.first { $0.action == accion }!
+            return NSApp.sendAction(item.action!, to: item.target, from: item)
+        }
+        registro["menuAtras"] = menuVer(#selector(Ventana.atras))
+        registro["volvio"] = await cargada("Inicio")
+        registro["menuAdelante"] = menuVer(#selector(Ventana.adelante))
+        registro["avanzo"] = await cargada("Segunda")
+        registro["gesto"] = v.web.allowsBackForwardNavigationGestures
+        imprimirYSalir()
+    case "foto":
+        // Draws the real window, title bar included, into <carpeta>/<nombre>.png (args[5]).
+        registro["cargo"] = await cargada("Inicio")
+        _ = await js("document.getElementById('interno').click()")
+        registro["fueASegunda"] = await cargada("Segunda")
+        v.window.alphaValue = 1
+        NSApp.activate(ignoringOtherApps: true)
+        v.window.makeKeyAndOrderFront(nil)
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        let marco = v.window.contentView!.superview!
+        let rep = marco.bitmapImageRepForCachingDisplay(in: marco.bounds)!
+        marco.cacheDisplay(in: marco.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])!.write(to: carpeta.appendingPathComponent(args[5] + ".png"))
+        registro["foto"] = "\(rep.pixelsWide)x\(rep.pixelsHigh)"
+        imprimirYSalir()
+    case "canal":
+        // Ajustes of the real server: draws «Canal de versiones» (<carpeta>/<nombre>-antes.png), chooses Prueba and
+        // saves by clicking the page's elements (dispatched from the page, not native mouse events), then draws the page the save lands on (<nombre>-despues.png).
+        registro["cargo"] = await esperar(30) { rutaActual() == "/" }
+        // ⌘, is the window's own command for Ajustes; it waits until the opening overlay is gone, so it is pressed until it lands.
+        _ = await esperar(30) { _ = tecla(",", 43); try? await Task.sleep(nanoseconds: 500_000_000); return rutaActual() == "/ajustes" }
+        registro["enAjustes"] = await esperar(30) { await js("document.querySelector('#canal-versiones') ? 'si' : 'no'") == "si" }
+        registro["rutaAjustes"] = rutaActual()
+        let medir = "JSON.stringify([...document.querySelectorAll('#canal-versiones label')].map(l => { const r = l.getBoundingClientRect(); return [l.textContent.trim(), Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)] }))"
+        func foto(_ sufijo: String) async {
+            v.window.alphaValue = 1
+            NSApp.activate(ignoringOtherApps: true)
+            v.window.makeKeyAndOrderFront(nil)
+            _ = await js("document.querySelector('#canal-versiones').scrollIntoView({block: 'center'})")
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            let marco = v.window.contentView!.superview!
+            let rep = marco.bitmapImageRepForCachingDisplay(in: marco.bounds)!
+            marco.cacheDisplay(in: marco.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])!.write(to: carpeta.appendingPathComponent(args[5] + "-" + sufijo + ".png"))
+        }
+        registro["marcado"] = await js("document.querySelector('#canal-versiones input:checked').value")
+        registro["cajas"] = await js(medir)
+        await foto("antes")
+        _ = await js("document.querySelector('#canal-versiones input[value=prueba]').click()")
+        _ = await js("document.querySelector('#canal-versiones button').click()")
+        _ = await esperar(15) { await js("document.querySelector('.flash, [role=status]') ? 'true' : 'false'") == "true" }
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
+        registro["marcadoDespues"] = await js("document.querySelector('#canal-versiones input:checked').value")
+        registro["rutaDespues"] = rutaActual()
+        await foto("despues")
+        imprimirYSalir()
+    case "descarga":
+        registro["cargo"] = await cargada("Inicio")
+        _ = await js("document.getElementById('adj').click()")
+        registro["guardo"] = await esperar { FileManager.default.fileExists(atPath: carpeta.appendingPathComponent("guardado.pdf").path)
+            && ((try? Data(contentsOf: carpeta.appendingPathComponent("guardado.pdf"))) ?? Data()) != Data("viejo".utf8) }
+        registro["contenido"] = (try? String(contentsOf: carpeta.appendingPathComponent("guardado.pdf"))) ?? ""
+        registro["siguePagina"] = await js("document.title")
+        registro["restos"] = ((try? FileManager.default.contentsOfDirectory(atPath: carpeta.path)) ?? []).filter { $0.contains(".hunter-") }
+        imprimirYSalir()
+    case "descarga-aparece", "descarga-sustituido":
+        // The save panel showed nothing there ("aparece") or the file the person confirmed replacing ("sustituido");
+        // once the slow download has started, another program puts a file at the destination.
+        let destino = carpeta.appendingPathComponent("guardado.pdf")
+        v.elegirDestino = { nombre in anotar("pidioGuardar", nombre); return (destino, Ventana.identidad(destino)) }
+        func restos() -> [String] { ((try? FileManager.default.contentsOfDirectory(atPath: carpeta.path)) ?? []).filter { $0.contains(".hunter-") } }
+        registro["cargo"] = await cargada("Inicio")
+        _ = await js("document.getElementById('lento').click()")
+        registro["habiaParcial"] = await esperar(8) { !restos().isEmpty }
+        try? FileManager.default.removeItem(at: destino)
+        try? "ajeno".write(to: destino, atomically: true, encoding: .utf8)
+        registro["avisaron"] = await esperar(15) { !((registro["avisos"] as? [String]) ?? []).isEmpty }
+        registro["contenido"] = (try? String(contentsOf: destino)) ?? ""
+        registro["restos"] = restos()
+        imprimirYSalir()
+    case "descarga-recuperacion":
+        // The confirmed file was swapped, so the recovery runs; another program takes the freed
+        // temporary name in the middle of it. That file is never deleted.
+        let destino = carpeta.appendingPathComponent("guardado.pdf")
+        v.elegirDestino = { nombre in anotar("pidioGuardar", nombre); return (destino, Ventana.identidad(destino)) }
+        func restos() -> [String] { ((try? FileManager.default.contentsOfDirectory(atPath: carpeta.path)) ?? []).filter { $0.contains(".hunter-") } }
+        v.trasReemplazar = { temporal in
+            try? "intruso".write(to: temporal, atomically: false, encoding: .utf8)
+            registro["temporal"] = temporal.lastPathComponent
+        }
+        registro["cargo"] = await cargada("Inicio")
+        _ = await js("document.getElementById('lento').click()")
+        registro["habiaParcial"] = await esperar(8) { !restos().isEmpty }
+        try? FileManager.default.removeItem(at: destino)
+        try? "ajeno".write(to: destino, atomically: true, encoding: .utf8)
+        registro["avisaron"] = await esperar(15) { !((registro["avisos"] as? [String]) ?? []).isEmpty }
+        registro["intruso"] = (try? String(contentsOf: carpeta.appendingPathComponent((registro["temporal"] as? String) ?? "-"))) ?? ""
+        registro["restos"] = restos()
+        imprimirYSalir()
+    case "descarga-destino-ocupado":
+        // The confirmed file was swapped, so the recovery runs; once our copy stepped aside another
+        // program takes the final name before the displaced file is put back. That file is never overwritten.
+        let destino = carpeta.appendingPathComponent("guardado.pdf")
+        v.elegirDestino = { nombre in anotar("pidioGuardar", nombre); return (destino, Ventana.identidad(destino)) }
+        func restos() -> [String] { ((try? FileManager.default.contentsOfDirectory(atPath: carpeta.path)) ?? []).filter { $0.contains(".hunter-") } }
+        v.trasApartar = { d in try? "ocupante".write(to: d, atomically: false, encoding: .utf8) }
+        registro["cargo"] = await cargada("Inicio")
+        _ = await js("document.getElementById('lento').click()")
+        registro["habiaParcial"] = await esperar(8) { !restos().isEmpty }
+        try? FileManager.default.removeItem(at: destino)
+        try? "ajeno".write(to: destino, atomically: true, encoding: .utf8)
+        registro["avisaron"] = await esperar(15) { !((registro["avisos"] as? [String]) ?? []).isEmpty }
+        registro["contenido"] = (try? String(contentsOf: destino)) ?? ""
+        registro["previos"] = restos().filter { $0.contains("hunter-previo-") }.map { (try? String(contentsOf: carpeta.appendingPathComponent($0))) ?? "" }
+        imprimirYSalir()
+    case "descarga-aparece-antes":
+        // A file landed after the panel confirmed (it saw none) and before the download was set up:
+        // the confirmation never covered it.
+        let destino = carpeta.appendingPathComponent("guardado.pdf")
+        try? "ajeno".write(to: destino, atomically: true, encoding: .utf8)
+        v.elegirDestino = { nombre in anotar("pidioGuardar", nombre); return (destino, nil) }
+        registro["cargo"] = await cargada("Inicio")
+        _ = await js("document.getElementById('adj').click()")
+        registro["avisaron"] = await esperar(15) { !((registro["avisos"] as? [String]) ?? []).isEmpty }
+        registro["contenido"] = (try? String(contentsOf: destino)) ?? ""
+        imprimirYSalir()
+    case "confirmacion":
+        // The real save-panel delegate: a file swapped in between the read before the replace alert
+        // and the read after it was never shown to the person, so it is not vouched for.
+        let panel = NSSavePanel()
+        panel.directoryURL = carpeta
+        let f = carpeta.appendingPathComponent("elegido.pdf")
+        func confirmar(cambiar: Bool) -> String? {
+            let c = Confirmacion()
+            _ = c.panel(panel, userEnteredFilename: "elegido.pdf", confirmed: true)
+            if cambiar { try? "otro-archivo-distinto".write(to: f, atomically: false, encoding: .utf8) }
+            try? c.panel(panel, validate: f)
+            return c.visto
+        }
+        try? "uno".write(to: f, atomically: false, encoding: .utf8)
+        registro["estable"] = confirmar(cambiar: false) == Ventana.identidad(f) && Ventana.identidad(f) != nil
+        registro["cambiado"] = confirmar(cambiar: true) == nil
+        try? FileManager.default.removeItem(at: f)
+        let sinPrimeraLectura = Confirmacion()
+        try? "x".write(to: f, atomically: false, encoding: .utf8)
+        try? sinPrimeraLectura.panel(panel, validate: f)
+        registro["sinLectura"] = sinPrimeraLectura.visto == nil
+        // A volume without file identifiers: no two reads ever match, with the same time and size.
+        let hoy = Date()
+        registro["sinIdentificador"] = Ventana.huella(nil, hoy, 5) != Ventana.huella(nil, hoy, 5)
+        registro["conIdentificador"] = Ventana.huella("a", hoy, 5) == Ventana.huella("a", hoy, 5)
+            && Ventana.huella("a", hoy, 5) != Ventana.huella("b", hoy, 5)
+        imprimirYSalir()
+    case "descarga-en-curso":
+        registro["cargo"] = await cargada("Inicio")
+        _ = await js("document.getElementById('lento').click()")
+        func restos() -> [String] { ((try? FileManager.default.contentsOfDirectory(atPath: carpeta.path)) ?? []).filter { $0.contains(".hunter-") } }
+        registro["habiaParcial"] = await esperar(8) { !restos().isEmpty }
+        v.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification))
+        registro["restos"] = restos()
+        imprimirYSalir()
+    case "importar":
+        registro["cargo"] = await cargada("Inicio")
+        _ = await js("document.getElementById('f').click()")
+        registro["importo"] = await esperar { await js("document.getElementById('out').textContent") == "importar.csv:a,b" }
+        imprimirYSalir()
+    case "cerrar":
+        registro["cargo"] = await cargada("Inicio")
+        v.window.performClose(nil)
+        try? await Task.sleep(nanoseconds: 300_000_000)  // let AppKit act on a last window closing
+        registro["terminaAlCerrarUltima"] = (v as NSApplicationDelegate).applicationShouldTerminateAfterLastWindowClosed?(NSApp) ?? false
+        registro["visibleTrasCerrar"] = v.window.isVisible
+        _ = v.applicationShouldHandleReopen(NSApp, hasVisibleWindows: v.window.isVisible)
+        registro["visibleTrasDock"] = v.window.isVisible
+        v.window.makeKeyAndOrderFront(nil)  // a menu command acts on the key window; a harness without a user has to make it key
+        registro["cmdW"] = tecla("w", 13)
+        registro["visibleTrasCmdW"] = v.window.isVisible
+        imprimirSalida: do {
+            registro["cmdQ"] = true
+            registro["enPantalla"] = ventanasEnPantalla()
+            let d = try! JSONSerialization.data(withJSONObject: registro.merging(["escenario": escenario]) { a, _ in a }, options: [.sortedKeys])
+            FileHandle.standardOutput.write(d + Data("\n".utf8))
+            _ = tecla("q", 12)  // Cmd+Q through the real menu: terminate -> applicationWillTerminate
+        }
+    case "sin-enlace":
+        _ = await esperar(15) { !((registro["fallos"] as? [String]) ?? []).isEmpty }
+        imprimirYSalir()
+    case "reuso":
+        registro["cargo"] = await cargada("Inicio")
+        try? await Task.sleep(nanoseconds: 1_500_000_000)  // the launcher already ended
+        registro["tituloDespues"] = await js("document.title")
+        imprimirYSalir()
+    case "apertura":
+        // The launcher gives no link yet: what the person sees meanwhile, how soon, and in both appearances.
+        let textos = "Abriendo Hunter…"
+        registro["aparecio"] = await esperar(5, cada: 10_000_000) { await titulo() == textos }
+        registro["segundos"] = (v.primerPedido ?? Date()).timeIntervalSince(v.lanzado ?? t0)
+        // CPU spent from the end of launch to the request: the same work on a Mac busy with other jobs stretches the wall clock, not this.
+        registro["cpu"] = (v.cpuAlPedir ?? -1) - (v.cpuAlLanzar ?? 0)
+        registro["segundosPintado"] = (v.primerPintado ?? Date()).timeIntervalSince(v.lanzado ?? t0)
+        registro["cuerpo"] = await js("document.body.innerText")
+        @MainActor func fondo(_ nombre: NSAppearance.Name) async -> String {
+            v.window.appearance = NSAppearance(named: nombre)
+            // The web view follows its window's appearance after a moment.
+            let esperado = nombre == .darkAqua ? "rgb(5, 7, 13)" : "rgb(238, 241, 247)"
+            _ = await esperar(3) { await js("getComputedStyle(document.body).backgroundColor") == esperado }
+            return await js("getComputedStyle(document.body).backgroundColor")
+        }
+        registro["fondoClaro"] = await fondo(.aqua)
+        registro["fondoOscuro"] = await fondo(.darkAqua)
+        NSAppearance.current = v.window.effectiveAppearance
+        registro["ventanaOscura"] = v.window.backgroundColor.usingColorSpace(.sRGB).map { "\(Int(round($0.redComponent * 255))),\(Int(round($0.greenComponent * 255))),\(Int(round($0.blueComponent * 255)))" } ?? ""
+        registro["ajustesActivo"] = v.validateMenuItem(orden("Ajustes…"))
+        registro["registroActivo"] = v.validateMenuItem(orden("Ver el registro"))
+        imprimirYSalir()
+    case "fallo":
+        // The launcher fails the first time (no marker yet) and the second succeeds: Reintentar, in the same window.
+        _ = await esperar(15) { await titulo() == "No se pudo abrir Hunter" }
+        registro["titulo"] = await titulo()
+        registro["cuerpo"] = await js("document.body.innerText")
+        registro["botones"] = await js("Array.from(document.querySelectorAll('button')).map(b => b.textContent).join('|')")
+        _ = await js("document.querySelectorAll('button')[1].click()")  // Ver el registro
+        _ = await esperar(3) { !((registro["archivos"] as? [String]) ?? []).isEmpty }
+        try? "".write(to: carpeta.appendingPathComponent("segunda-vez"), atomically: true, encoding: .utf8)
+        _ = await js("document.querySelectorAll('button')[0].click()")  // Reintentar
+        registro["reabrio"] = await cargada("Inicio")
+        imprimirYSalir()
+    case "apagado":
+        // Apagar through the page's own button, then through the menu: both reach the server's route, and the
+        // window says it is off and offers to start it again. The launcher it started is still running at the end.
+        registro["cargo"] = await cargada("Inicio")
+        _ = await js("document.getElementById('apagar').click()")
+        registro["apagoPagina"] = await esperar { await titulo() == "Hunter está apagado" }
+        registro["cuerpoApagado"] = await js("document.body.innerText")
+        registro["botonApagado"] = await js("Array.from(document.querySelectorAll('button')).map(b => b.textContent).join('|')")
+        registro["menuApagarActivo"] = v.validateMenuItem(orden("Apagar Hunter"))
+        _ = await js("document.querySelector('button').click()")  // Encender de nuevo
+        registro["reencendio"] = await cargada("Inicio")
+        registro["menuApagarActivoDespues"] = v.validateMenuItem(orden("Apagar Hunter"))
+        registro["menu"] = pulsarOrden("Apagar Hunter")
+        registro["apagoMenu"] = await esperar { await titulo() == "Hunter está apagado" }
+        // A Hunter page can never press the state pages' buttons.
+        _ = await js("document.querySelector('button').click()")
+        _ = await esperar(5) { await titulo() == "Inicio" }
+        let antes = v.intento
+        _ = await js("webkit.messageHandlers.hunter.postMessage('reintentar')")
+        registro["intentosPorPagina"] = v.intento - antes
+        imprimirYSalir()
+    case "menus":
+        // Every command with its shortcut, as the menu bar holds them.
+        registro["cargo"] = await cargada("Inicio")
+        v.window.makeFirstResponder(v.web)
+        // Declared commands carry Ventana.idOrden; AppKit adds items of its own (alternates, window tiling, feedback).
+        registro["menus"] = NSApp.mainMenu!.items.map { m in
+            [m.submenu!.title] + m.submenu!.items.filter { $0.identifier == Ventana.idOrden }.map { i in
+                "\(i.title)|\(i.keyEquivalent)|\(i.keyEquivalent.isEmpty ? 0 : i.keyEquivalentModifierMask.intersection([.command, .shift, .option, .control]).rawValue)"
+            }
+        }
+        // A command the person can see twice in one menu (AppKit's own full-screen item beside ours) is a defect.
+        registro["repetidas"] = NSApp.mainMenu!.items.flatMap { m in
+            Dictionary(grouping: m.submenu!.items.filter { !$0.isSeparatorItem && !$0.isAlternate && !$0.isHidden }, by: { $0.title })
+                .filter { $0.value.count > 1 }.map { "\(m.submenu!.title): \($0.key)" }
+        }
+        registro["menuVentana"] = NSApp.windowsMenu?.title ?? ""
+        registro["menuAyuda"] = NSApp.helpMenu?.title ?? ""
+        // Every declared command has something to act on: its own target, or the app, the window or the web view.
+        registro["sinDestino"] = elementos().filter { $0.identifier == Ventana.idOrden && $0.target == nil }.filter { i in
+            ![NSApp as AnyObject, v.window as AnyObject, v.web as AnyObject].contains { $0.responds(to: i.action!) }
+        }.map { $0.title }
+        imprimirYSalir()
+    case "ir":
+        // ⌘1 to ⌘4 through the real key-equivalent path land on the four moments.
+        registro["cargo"] = await cargada("Inicio")
+        var rutas: [String] = []
+        for (c, code) in [("2", UInt16(19)), ("3", 20), ("4", 21), ("1", 18)] {
+            registro["tecla" + c] = tecla(c, code)
+            let ruta = ["1": "/", "2": "/decidir", "3": "/en-curso", "4": "/biblioteca"][c]!
+            _ = await esperar(5) { rutaActual() == ruta }
+            rutas.append(rutaActual())
+        }
+        registro["rutas"] = rutas
+        imprimirYSalir()
+    case "acciones":
+        registro["cargo"] = await cargada("Inicio")
+        registro["pulsoAcerca"] = pulsarOrden("Acerca de Hunter")
+        registro["pulsoGuia"] = pulsarOrden("Guía de Hunter")
+        registro["pulsoRegistro"] = pulsarOrden("Ver el registro")
+        _ = await esperar(5) { !((registro["archivos"] as? [String]) ?? []).isEmpty }
+        registro["mandar"] = tecla("n", 45)
+        registro["hoja"] = await esperar { await titulo() == "Hoja" }
+        registro["ajustes"] = tecla(",", 43)
+        registro["enAjustes"] = await esperar { await titulo() == "Ajustes" }
+        registro["version"] = pulsarOrden("Buscar versión nueva…")
+        registro["tituloVersion"] = await esperar { await titulo() == "Versión revisada" }
+        registro["guiaUrl"] = Ventana.guia
+        imprimirYSalir()
+    case "minimo":
+        registro["cargo"] = await cargada("Inicio")
+        registro["contentMinSize"] = "\(Int(v.window.contentMinSize.width))x\(Int(v.window.contentMinSize.height))"
+        // A frame restored from an older run or a smaller screen: setFrame does not check the minimum, the window does.
+        v.window.setFrame(NSRect(origin: fueraDePantalla, size: NSSize(width: 100, height: 100)), display: true)
+        let c1 = v.window.contentRect(forFrameRect: v.window.frame).size
+        registro["frameChico"] = "\(Int(c1.width))x\(Int(c1.height))"
+        v.respetarMinimo()
+        let c2 = v.window.contentRect(forFrameRect: v.window.frame).size
+        registro["trasRespetar"] = "\(Int(c2.width))x\(Int(c2.height))"
+        imprimirYSalir()
+    case "zoom":
+        registro["cargo"] = await cargada("Inicio")
+        registro["inicial"] = Double(v.web.pageZoom)
+        registro["acercar"] = tecla("+", 24)
+        registro["acercar2"] = tecla("+", 24)
+        registro["alAcercar"] = Double(v.web.pageZoom)
+        registro["guardado"] = v.ajustes.double(forKey: "zoom")
+        registro["alejar"] = tecla("-", 27)
+        registro["alAlejar"] = Double(v.web.pageZoom)
+        registro["real"] = tecla("0", 29)
+        registro["alReal"] = Double(v.web.pageZoom)
+        for _ in 0..<30 { _ = tecla("+", 24) }
+        registro["maximo"] = Double(v.web.pageZoom)
+        registro["acercarActivoEnMaximo"] = v.validateMenuItem(orden("Acercar"))
+        for _ in 0..<2 { _ = tecla("-", 27) }
+        registro["quedo"] = Double(v.web.pageZoom)
+        imprimirYSalir()
+    case "zoom-guardado":
+        registro["cargo"] = await cargada("Inicio")
+        registro["alAbrir"] = Double(v.web.pageZoom)
+        imprimirYSalir()
+    case "salir":
+        registro["cargo"] = await cargada("Inicio")
+        registro["primera"] = v.applicationShouldTerminate(NSApp) == .terminateNow
+        registro["segunda"] = v.applicationShouldTerminate(NSApp) == .terminateNow
+        imprimirYSalir()
+    case "salir-guardado":
+        registro["cargo"] = await cargada("Inicio")
+        registro["otraVez"] = v.applicationShouldTerminate(NSApp) == .terminateNow
+        imprimirYSalir()
+    case "salir-sin-servidor":
+        // Nothing was started: there is no running Hunter to say it stays on.
+        _ = await esperar(15) { !((registro["fallos"] as? [String]) ?? []).isEmpty }
+        registro["sale"] = v.applicationShouldTerminate(NSApp) == .terminateNow
+        imprimirYSalir()
+    case "aviso":
+        // The tap arrives while the first page is still loading: Decidir opens once it has.
+        v.recibirAviso([Aviso.clave: Aviso.destino])
+        registro["cargo"] = await esperar { rutaActual() == "/decidir" }
+        registro["ajeno"] = { v.recibirAviso(["ir": "/ajustes"]); return v.irAlCargar ?? "" }()
+        imprimirYSalir()
+    case "buscar":
+        registro["cargo"] = await cargada("Inicio")
+        var pedidos: [String] = []
+        v.pedirBusqueda = { previa in pedidos.append(previa); return previa.isEmpty ? "interna" : nil }
+        registro["buscar"] = pulsarOrden("Buscar…")
+        registro["seleccion"] = await esperar { await js("window.getSelection().toString()") == "interna" } ? "interna" : await js("window.getSelection().toString()")
+        _ = await js("window.getSelection().removeAllRanges()")
+        registro["siguiente"] = pulsarOrden("Buscar siguiente")  // goes on with the last text, without asking again
+        registro["otraSeleccion"] = await esperar { await js("window.getSelection().toString()") == "interna" }
+        v.ultimaBusqueda = "zzz-no-existe"
+        _ = pulsarOrden("Buscar siguiente")
+        registro["sinResultado"] = await esperar { !((registro["avisos"] as? [String]) ?? []).isEmpty }
+        registro["pedidos"] = pedidos
+        imprimirYSalir()
+    default:
+        imprimirYSalir(2)
+    }
+}
+app.run()

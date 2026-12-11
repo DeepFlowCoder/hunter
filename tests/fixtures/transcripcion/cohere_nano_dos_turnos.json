@@ -1,0 +1,127 @@
+{
+  "text": "Cuéntame sobre tu experiencia con proyectos de datos. Trabajé tres años en planeación de capacidad y reduje los retrasos.",
+  "segments": [
+    {
+      "text": "Cuéntame sobre tu experiencia con proyectos de datos. Trabajé tres años en planeación de capacidad y reduje los retrasos.",
+      "start": 0.0,
+      "end": 9.376875,
+      "duration": 9.376875,
+      "words": [
+        {
+          "word": "Cuéntame",
+          "text": "Cuéntame",
+          "start": 0.0,
+          "end": 0.44
+        },
+        {
+          "word": "sobre",
+          "text": "sobre",
+          "start": 0.44,
+          "end": 0.77
+        },
+        {
+          "word": "tu",
+          "text": "tu",
+          "start": 0.78,
+          "end": 0.98
+        },
+        {
+          "word": "experiencia",
+          "text": "experiencia",
+          "start": 0.98,
+          "end": 1.67
+        },
+        {
+          "word": "con",
+          "text": "con",
+          "start": 1.67,
+          "end": 1.87
+        },
+        {
+          "word": "proyectos",
+          "text": "proyectos",
+          "start": 1.87,
+          "end": 2.49
+        },
+        {
+          "word": "de",
+          "text": "de",
+          "start": 2.49,
+          "end": 2.6
+        },
+        {
+          "word": "datos.",
+          "text": "datos.",
+          "start": 2.62,
+          "end": 3.19
+        },
+        {
+          "word": "Trabajé",
+          "text": "Trabajé",
+          "start": 4.98,
+          "end": 5.47
+        },
+        {
+          "word": "tres",
+          "text": "tres",
+          "start": 5.47,
+          "end": 5.84
+        },
+        {
+          "word": "años",
+          "text": "años",
+          "start": 5.84,
+          "end": 6.21
+        },
+        {
+          "word": "en",
+          "text": "en",
+          "start": 6.21,
+          "end": 6.33
+        },
+        {
+          "word": "planeación",
+          "text": "planeación",
+          "start": 6.34,
+          "end": 7.02
+        },
+        {
+          "word": "de",
+          "text": "de",
+          "start": 7.02,
+          "end": 7.11
+        },
+        {
+          "word": "capacidad",
+          "text": "capacidad",
+          "start": 7.11,
+          "end": 7.84
+        },
+        {
+          "word": "y",
+          "text": "y",
+          "start": 7.84,
+          "end": 7.92
+        },
+        {
+          "word": "reduje",
+          "text": "reduje",
+          "start": 7.93,
+          "end": 8.35
+        },
+        {
+          "word": "los",
+          "text": "los",
+          "start": 8.35,
+          "end": 8.58
+        },
+        {
+          "word": "retrasos.",
+          "text": "retrasos.",
+          "start": 8.58,
+          "end": 9.35
+        }
+      ]
+    }
+  ]
+}

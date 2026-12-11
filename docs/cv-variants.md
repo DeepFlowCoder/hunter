@@ -1,0 +1,89 @@
+# CV variants — match first, tailor second
+
+You do not write one CV per role. You write **one master CV**, a small number of
+**variant CVs by archetype**, and then a thin per-role tailoring on top.
+
+## The three layers
+
+1. **Master CV** — the single source of truth. Every fact about your career
+   lives here, verified. Never edited for a specific role.
+2. **Variants** — a handful of archetypes, each leading with a different spine.
+   Common archetypes: *process improvement / operational excellence*,
+   *AI & transformation*, *data & go-to-market*, *program / regulated*. A role
+   maps to exactly one variant.
+3. **Tailoring** — a thin layer on top of the variant: a JD-specific summary,
+   reordered bullets, keywords matched to the posting. Minutes of work, not a
+   rewrite.
+
+## The rule
+
+**Match first, tailor second.** You never tailor until the role has been scored
+against the rubric *and* mapped to a variant. The variant is chosen by the role,
+not by mood.
+
+## Why variants beat one-off CVs
+
+- **Consistency** — every application reflects the same verified facts; you're
+  not re-inventing your own history under time pressure.
+- **Speed** — tailoring a variant is minutes; writing a fresh CV is hours of
+  drift-prone work.
+- **Honesty** — the variant changes the *emphasis*, never the *facts*. A CV
+  that lies to fit a JD fails in the interview anyway.
+
+## Keeping variants honest
+
+Store a short "accuracy note" with each variant: what's emphasized, what's
+compressed, and where the emphasis came from. If an interviewer probes a
+compressed item, you should be able to expand it without hesitation. If you
+can't, the variant overstated it — fix the variant.
+
+## Application packets in the app
+
+Store the master at private, gitignored `data/cv/maestro.md` and variants at
+`data/cv/variantes/`, named `AI-Builder.docx`, `AI-Change.docx`, `Data-GTM.docx`,
+`Program-Regulated.docx` or `Process-Improvement.docx`, with accuracy notes beside
+them. DOCX is preferred, then Markdown, then PDF. Markdown also produces a
+plain editable DOCX from its exact text; no content is invented. A PDF-only
+variant cannot produce an editable automatically, and the app says so. The
+older `data/cv-variants/` directory is still read as a fallback; no files move.
+
+The winning profile can declare `cv_variant: AI-Builder` as its default, and
+`cv_variants: {ai-deployment: AI-Builder, ai-transformation: AI-Change}` for
+lane-specific choices. Those explicit choices win, then the known lane mapping
+in `pipeline_db.LANE_VARIANTS`; the `ai-fde` profile defaults to AI-Builder.
+Unmapped profiles use Data-GTM until you set a default or lane rule; scored
+roles never use a title regex. The old title fallback only tags unscored
+discoveries. A manual `pipeline_db.py set-variant` choice survives rescoring.
+
+**Postular** creates a private packet under the role's opportunity folder,
+`Postulacion/<role-identity>-<variant>/`. It records the winning profile/lane,
+copies the CV when present, and creates `Nota.md` from
+`templates/cover-letter.md`. The note is a framework to complete, never a claim
+that the app checked your career history. Repeating preparation preserves
+edits; adding a previously missing CV fills only that missing file. A changed
+variant gets a separate packet. The packet also prepares the predictable
+`CV/`, `CoverLetter_<Company>.md`, `CV/cambios.md`, `Prep/` and `Entrevistas/`
+tree documented in `docs/opportunity-folder.md`. The organized editable CV and
+cover letter become the downloads from the role page. Old packets stay intact.
+
+**Documentos** browses each application plus the master and variants, previews
+text and opens Finder. The Maestro tab also lists `maestro.pdf` with inline
+view and download, and warns when a `.md` is newer than its `.pdf`.
+**Regenerar PDF** rebuilds `maestro.pdf` and the PDF of every variant with a
+sibling `.md` through headless Chrome, or the window program's WebKit printer when Chrome is
+absent (`documents.regenerate_pdfs`, stdlib-only minimal Markdown → HTML),
+never touching a PDF without its `.md`; with neither it explains instead of failing. **Comparar con la variante**
+shows a current text diff
+for editable CVs; it never marks claims verified. Maintain the evidence and
+verification in `CV/cambios.md`. **Guardar copia enviada** accepts the actual
+PDF you used (CV or cover letter, up to 650 KB). It never overwrites a previous
+sent PDF: new content gets `_v2`, `_v3`, etc., with dated private receipts and a
+decision-log entry. Re-uploading identical bytes is idempotent. Export the
+editable to PDF in your editor (the Maestro tab's **Regenerar PDF** only
+rebuilds the library PDFs); the app does not render a fake PDF or infer
+which attachment you sent. Saving a PDF does not advance the application stage.
+
+If the selected CV is missing, the app shows the exact private filename to
+add. It does not substitute a different CV. **Abrir página oficial** opens the
+posting from its stored URL or the resolved JD metadata in your browser.
+You fill and submit the company's form, then confirm **¿La enviaste?**.

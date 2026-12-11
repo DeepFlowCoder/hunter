@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>SampleCorp - Operations Manager</title></head>
+<body>
+<!-- Synthetic page modeled on jobs.lever.co/<company>/<id>/apply (server-rendered, uploads on change). Test data only.
+     data-auto-submit makes the form submit itself on any change: the prefill guard must cancel it. -->
+<div class="application-page">
+<form id="application-form" action="#" data-auto-submit>
+<input type="hidden" name="linkedInData" value="">
+<button type="button" class="postings-btn" id="apply-with-linkedin">Apply with LinkedIn</button>
+<ul>
+<li class="application-question resume"><label><div class="application-label">Resume/CV<span class="required">✱</span></div>
+  <div class="application-field"><a class="postings-btn">ATTACH RESUME/CV</a><input type="file" name="resume" id="resume-upload-input" style="display:none"></div></label></li>
+<li class="application-question"><label><div class="application-label">Full name<span class="required">✱</span></div><div class="application-field"><input type="text" name="name"></div></label></li>
+<li class="application-question"><label><div class="application-label">Email<span class="required">✱</span></div><div class="application-field"><input type="email" name="email"></div></label></li>
+<li class="application-question"><label><div class="application-label">Phone</div><div class="application-field"><input type="text" name="phone"></div></label></li>
+<li class="application-question"><label><div class="application-label">Current location</div><div class="application-field"><input type="text" name="location"></div></label></li>
+<li class="application-question"><label><div class="application-label">Current company</div><div class="application-field"><input type="text" name="org"></div></label></li>
+<li class="application-question"><label><div class="application-label">LinkedIn URL</div><div class="application-field"><input type="text" name="urls[LinkedIn]"></div></label></li>
+<li class="application-question"><label><div class="application-label">GitHub URL</div><div class="application-field"><input type="text" name="urls[GitHub]"></div></label></li>
+<li class="application-question"><label><div class="application-label">Portfolio URL</div><div class="application-field"><input type="text" name="urls[Portfolio]"></div></label></li>
+<li class="application-question"><label><div class="application-label">Other website</div><div class="application-field"><input type="text" name="urls[Other]"></div></label></li>
+<li class="application-question"><div class="application-label">Pronouns</div><div class="application-field">
+  <label><input type="checkbox" name="pronouns" value="He/him"> He/him</label><label><input type="checkbox" name="pronouns" value="She/her"> She/her</label></div></li>
+<li class="application-question custom-question"><div class="application-label"><div class="text">Are you legally authorized to work in Mexico?<span class="required">✱</span></div></div>
+  <div class="application-field"><ul data-qa="multiple-choice">
+    <li><label><input type="radio" name="cards[5a1e][field0]" value="Yes"><span class="application-answer-alternative">Yes</span></label></li>
+    <li><label><input type="radio" name="cards[5a1e][field0]" value="No"><span class="application-answer-alternative">No</span></label></li>
+  </ul></div></li>
+<li class="application-question custom-question"><label><div class="application-label">Why do you want to join SampleCorp?</div><div class="application-field"><textarea name="cards[5a1e][field1]"></textarea></div></label></li>
+<li class="application-question"><label><div class="application-label">Additional information</div><div class="application-field"><textarea name="comments" placeholder="Add a cover letter or anything else you want to share."></textarea></div></label></li>
+<li class="application-question"><label><div class="application-label">What is your gender identity?</div>
+  <select name="surveysResponses[0a1b][responses][field0]"><option value="">Select ...</option><option>Woman</option><option>Man</option><option>Prefer not to say</option></select></label></li>
+<li class="application-question"><label><div class="application-label">Race</div>
+  <select name="eeo[race]"><option value="">Select ...</option><option>Decline to self-identify</option></select></label></li>
+<li class="application-question"><label><input type="checkbox" name="consent[marketing]"> Yes, SampleCorp can contact me about future job opportunities.</label></li>
+</ul>
+<textarea name="h-captcha-response" style="display:none"></textarea>
+<button type="submit" id="btn-submit">Submit application</button>
+</form>
+</div>
+<script src="harness.js"></script>
+</body>
+</html>

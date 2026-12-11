@@ -1,0 +1,66 @@
+# Discovery fixtures
+
+The Greenhouse, Lever and Ashby JSON files use fictional companies in the
+providers' response shapes. Own-site fixtures below are public response
+excerpts observed on 2026-11-25, reconstructed/projected from the research
+captures. They contain no private targets, profile, CV, credentials or results.
+
+- `amazon_search.json`: GET
+  `https://amazon.jobs/en/search.json?base_query=&loc_query=Madrid&offset=0&result_limit=2&country=ESP`.
+  The two returned job summaries retain IDs, titles, dates, paths, and location
+  strings; nested JSON location strings retain the fields used by discovery.
+  Descriptions are brief recorded excerpts; unneeded fields and qualifications
+  are omitted. The original `hits: 279` is retained. Tests synthesize the end
+  page/count so this excerpt is never mistaken for a complete board capture.
+- `google_jobs.html`: GET
+  `https://www.google.com/about/careers/applications/jobs/results/?location=Madrid%2C%20Spain`.
+  Extracted from the already-loaded research page without another network read.
+  Only the `ds:1` callback wrapper is retained, with two of five recorded jobs:
+  one city posting and one remote posting with several eligible countries.
+  Description sections are truncated to 300 characters; the unused sign-in URL
+  is nulled and the total adjusted to two. Positional arrays, locations,
+  timestamps, remote indicator and page size retain the observed shape.
+- `microsoft_search.json`: GET
+  `https://apply.careers.microsoft.com/api/pcsx/search?domain=microsoft.com&location=Madrid&start=0&num=2`.
+  Retains the six observed position summaries' IDs, titles, locations,
+  timestamps, and `workLocationOption`. Facets, optional count and unrelated
+  metadata are omitted. Tests synthesize final pages, counts and failures.
+- `microsoft_position.json`: GET
+  `https://apply.careers.microsoft.com/api/pcsx/position_details?position_id=1970393557044635&domain=microsoft.com`.
+  Retains the corresponding remote posting, its published work-site field,
+  canonical URLs, and the opening description excerpt. Other description
+  sections and unrelated metadata are omitted. The search record says
+  `onsite` while the detail explicitly says remote; this discrepancy is real.
+
+- `linkedin_alert.eml`: a fictional LinkedIn job-alert email in the shape of
+  the real ones (multipart, quoted-printable text/plain with `-----`-separated
+  cards: title / company / location / optional badges / `View job: <url>`).
+  Every company, person and token is invented; the tokenized links mimic the
+  real parameters (`otpToken`, `midToken`, `midSig`, `trk`...) so tests can
+  prove none of them is ever stored. Built with the stdlib `email` package.
+- `linkedin_alert_header_card.eml`, `linkedin_alert_personal_update.eml`:
+  the two mis-parse shapes measured on 2026-12-01, with invented companies and
+  an invented recipient name: a card whose first line is the "Your job alert
+  ..." header, and one prefixed with "<Name>, your latest updates for ...".
+  Each also carries a header-only `View job` block that must stay discarded.
+
+Every transport in `test_own_site.py` is injected. Pagination, drift, aliases,
+rate limiting and retry behavior use synthetic variations of these excerpts.
+Tests never refresh fixtures or contact the sites.
+
+## Prefill forms (`prellenado/`)
+
+`greenhouse.html`, `lever.html` and `ashby.html` are synthetic application
+forms written for the tests, modeled on the public field shapes of each system
+(Greenhouse's React board with `first_name`/`question_<id>` and hidden file
+inputs; Lever's `name`, `urls[...]`, `cards[...]`, surveys and hCaptcha; Ashby's
+`_systemfield_*`, UUID names and Yes/No buttons). Fictional companies and
+person only. `harness.js` counts submits and button clicks, records uploads and
+mimics React's value tracking. `*.fields.json` is the recorded output of
+`extension/form.js` `describe()` on each page; `tests/test_prefill_extension.py`
+fails if the two drift apart.
+
+- `transcripcion/cohere_nano_dos_turnos.json`: real output of mlx-audio's
+  `generate --format json` with word times (Cohere Transcribe 2.0 Nano, 8 bits)
+  on an invented two-sentence audio from a system voice, with 1.5 s of silence
+  between the sentences. No real recording or personal data.

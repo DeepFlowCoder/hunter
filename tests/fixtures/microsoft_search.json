@@ -1,0 +1,74 @@
+{
+  "status": 200,
+  "error": {
+    "message": "",
+    "body": ""
+  },
+  "data": {
+    "positions": [
+      {
+        "id": 1970393557074694,
+        "name": "Critical Environment Operations Manager",
+        "locations": [
+          "Ireland, Dublin, Dublin",
+          "Netherlands, Noord-Holland, Amsterdam",
+          "France, Paris, Paris",
+          "Spain, Madrid, Madrid"
+        ],
+        "postedTs": 1795613850,
+        "workLocationOption": "onsite"
+      },
+      {
+        "id": 1970393557070254,
+        "name": "Data Center Technician",
+        "locations": [
+          "Spain, Madrid, Madrid"
+        ],
+        "postedTs": 1794325121,
+        "workLocationOption": "onsite"
+      },
+      {
+        "id": 1970393557007810,
+        "name": "Critical Environment Program Manager (Leased Datacenters)",
+        "locations": [
+          "Spain, Madrid, Madrid"
+        ],
+        "postedTs": 1790776563,
+        "workLocationOption": "onsite"
+      },
+      {
+        "id": 1970393557054174,
+        "name": "Data Center Technician",
+        "locations": [
+          "Spain, Madrid, Madrid"
+        ],
+        "postedTs": 1793868839,
+        "workLocationOption": "onsite"
+      },
+      {
+        "id": 1970393557044342,
+        "name": "Site Integration and Deployment Director",
+        "locations": [
+          "Ireland, Dublin, Dublin",
+          "United Kingdom, London, London",
+          "Netherlands, Noord-Holland, Amsterdam",
+          "Spain, Madrid, Madrid",
+          "Sweden, Gävleborg, Gävle"
+        ],
+        "postedTs": 1795430751,
+        "workLocationOption": "onsite"
+      },
+      {
+        "id": 1970393557044635,
+        "name": "Senior Software Engineer",
+        "locations": [
+          "Germany, Multiple Locations, Multiple Locations",
+          "Spain, Multiple Locations, Multiple Locations",
+          "United Kingdom, Multiple Locations, Multiple Locations"
+        ],
+        "postedTs": 1795588203,
+        "workLocationOption": "onsite"
+      }
+    ]
+  }
+}

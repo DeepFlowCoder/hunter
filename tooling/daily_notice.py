@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""daily_notice.py — the one daily notice: a single line about today, at most once a day.
+
+«Va bien · 2 decisiones · 1 respuesta · Entrevista: Kiln» — health first
+(stuck roles), then today's decision count, replies detected by the mail
+reader (item 13's data/mail_events.json; absent file = no replies), and open
+interviews. Never on Saturday or Sunday. Sent as a macOS notification by the
+scheduled daily run (through the window program, so it carries Hunter's name and icon and opens Decidir;
+the AppleScript notice is the fallback); the same facts are the Cómo va status sentence, so the
+phone sees them on opening the app.
+
+  python3 tooling/daily_notice.py summary        # print today's line
+  python3 tooling/daily_notice.py send [--force] # notify once per day (weekdays)
+"""
+import datetime
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+
+try:
+    import discover
+    import pipeline_db as db
+    import workflow
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import discover
+    from tooling import pipeline_db as db
+    from tooling import workflow
+
+STATE_PATH = os.environ.get("DAILY_NOTICE_STATE") or os.path.join(discover.ROOT, "data", "daily_notice.json")
+EVENTS_PATH = os.environ.get("MAIL_EVENTS") or os.path.join(discover.ROOT, "data", "mail_events.json")
+TITLE = "Hunter"
+
+_APPLESCRIPT = """on run argv
+  display notification (item 1 of argv) with title (item 2 of argv)
+end run
+"""
+
+
+def mail_events(path=None):
+    """Recent mail states recorded by tooling/mail_replies.py; [] when there are none."""
+    try:
+        with open(path or EVENTS_PATH, encoding="utf-8") as f:
+            data = json.load(f)
+        return [e for e in (data if isinstance(data, list) else []) if isinstance(e, dict)]
+    except (OSError, ValueError):
+        return []
+
+
+def summary(today=None, events_path=None):
+    """The one line. Read-only; '' when there is no pipeline yet."""
+    today = workflow.date(today) or datetime.date.today()
+    if not os.path.isfile(db.DB):
+        return ""
+    hist = workflow.history()
+    con = sqlite3.connect(f"file:{db.DB}?mode=ro", uri=True)
+    con.row_factory = sqlite3.Row
+    try:
+        rows = [dict(r) for r in con.execute("SELECT * FROM opportunities")]
+    finally:
+        con.close()
+    open_rows = [r for r in rows if (r.get("status") or "") not in workflow.CLOSED]
+    stuck = sum(1 for r in open_rows if r.get("status") and workflow.clock(r, hist, today)["state"] == "stuck")
+    pending = sum(1 for r in rows if not (r.get("status") or "")
+                  and (r.get("rec") or "").split(" ")[0] in ("APPLY", "CONSIDER"))
+    since = (today - datetime.timedelta(days=1)).isoformat()
+    recent = [e for e in mail_events(events_path) if str(e.get("at", ""))[:10] >= since]
+    replies = sum(1 for e in recent if e.get("kind") == "reply")
+    invites = [e for e in recent if e.get("kind") == "invite"]
+    interviews = [r for r in open_rows if r.get("status") in ("Phone Screen", "Technical", "Onsite")]
+
+    parts = [f"{stuck} se atoraron" if stuck else "Va bien"]
+    parts.append(f"{pending} decisión" if pending == 1 else f"{pending} decisiones")
+    if replies:
+        parts.append(f"{replies} respondió" if replies == 1 else f"{replies} respondieron")
+    for e in invites:
+        parts.append(f"invitación de {e.get('company') or 'tu embudo'}")
+    if interviews:
+        parts.append("Entrevista: " + ", ".join(r.get("company") or "?" for r in interviews[:2]))
+    return " · ".join(parts)
+
+
+def _from_window(text, runner):
+    """Posts the notice through Hunter's window program (`busqueda --aviso`): Hunter's name and icon, and a tap
+    opens Decidir. False when that program is not known (it came from the launcher: BUSQUEDA_VENTANA) or fails."""
+    program = os.environ.get("BUSQUEDA_VENTANA")
+    if not program or not os.access(program, os.X_OK):
+        return False
+    try:
+        return runner([program, "--aviso", text], capture_output=True, text=True, check=False,
+                      timeout=30).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def _notify(text, runner=None):
+    runner = runner or subprocess.run
+    if _from_window(text, runner):
+        return True
+    return runner(["osascript", "-", text, TITLE], input=_APPLESCRIPT,
+                  capture_output=True, text=True, check=False).returncode == 0
+
+
+def send(today=None, *, runner=None, state_path=None, events_path=None, force=False, out=sys.stdout):
+    """At most one notice a day, never on weekends. -> True when a notice went out."""
+    today = workflow.date(today) or datetime.date.today()
+    state_path = state_path or STATE_PATH
+    try:
+        state = json.load(open(state_path, encoding="utf-8"))
+    except (OSError, ValueError):
+        state = {}
+    if not force:
+        if today.weekday() >= 5:
+            print("aviso: fin de semana, no se avisa", file=out)
+            return False
+        if state.get("last_sent") == today.isoformat():
+            print("aviso: el de hoy ya salió", file=out)
+            return False
+    text = summary(today, events_path)
+    if not text:
+        print("aviso: sin pipeline todavía", file=out)
+        return False
+    if not _notify(text, runner=runner):
+        print(f"aviso: no pude mostrar la notificación: {text}", file=out)
+        return False
+    discover._write_atomic(state_path, json.dumps({**state, "last_sent": today.isoformat(),
+                                                   "last_text": text}, ensure_ascii=False, indent=2))
+    print(f"aviso: {text}", file=out)
+    return True
+
+
+def main(argv=None):
+    import argparse
+    ap = argparse.ArgumentParser(prog="daily_notice.py", description="El aviso diario (uno al día, entre semana).")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("summary", help="print today's line")
+    s = sub.add_parser("send", help="send today's macOS notification (once per weekday)")
+    s.add_argument("--force", action="store_true", help="send even if today's already went out / it's a weekend")
+    a = ap.parse_args(argv)
+    if a.cmd == "summary":
+        print(summary())
+    else:
+        send(force=a.force)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

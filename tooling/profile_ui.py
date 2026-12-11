@@ -1,0 +1,223 @@
+"""Lo que busco: the profile screen and the welcome wizard. `Views` is built and routed in app.make_handler."""
+import os
+import urllib.parse
+try:
+    import cv_profile
+    import geography
+    import triage
+    import uploads
+    from targets_edit import read_location, write_location
+    from profile_edit import apply_profile_form, create_profile, private_profiles, profile_form, profile_label, save_profile, strip_placeholders, wizard_bases
+    from ui_base import _e, _hidden
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import cv_profile, geography, triage, uploads
+    from tooling.targets_edit import read_location, write_location
+    from tooling.profile_edit import apply_profile_form, create_profile, private_profiles, profile_form, profile_label, save_profile, strip_placeholders, wizard_bases
+    from tooling.ui_base import _e, _hidden
+
+
+CV_TYPES = {".pdf", ".docx", ".md", ".txt"}
+TITLES_HINT = "un puesto por línea y, tras dos puntos, qué tanto te importa de 1 a 25: «analista de datos: 25»"
+
+
+def _plain_fields(area, num, skills_hint, note=True):
+    """What both screens ask in everyday words; the form fields keep the names the profile files use.
+
+    `note` is the salary explanation: the three-step Bienvenida drops it to keep step 3 within one screen."""
+    return (f"{area('titles', 'Puestos que buscas', TITLES_HINT)}"
+            f"{area('skills', 'Tus habilidades', skills_hint)}"
+            f"<div class=grid3>{num('band_min', 'Rango que buscas: desde')}{num('band_max', 'hasta')}"
+            f"{num('hard_floor', 'Sueldo mínimo que aceptas')}</div>"
+            + ("<p class=hint>Sueldo anual, en tu moneda. Con 0 y 0 Hunter no juzga el sueldo. "
+               "Debajo de tu mínimo, la vacante no suma puntos.</p>" if note else "")
+            + f"{area('disqualifiers', 'Palabras que descartan una vacante', 'una por línea; si aparece en la vacante, no te la propongo')}")
+
+
+def _where_fields(home):
+    """The country select and the cities box; nothing is preselected for someone with no saved place."""
+    picked = (home or {}).get("country", "")
+    countries = sorted(geography.COUNTRY_NAMES_ES.items(), key=lambda kv: geography.fold(kv[1]))
+    options = ('<option value="">Elige tu país</option>' + "".join(
+        f'<option value="{code}"{" selected" if code == picked else ""}>{_e(name)}</option>' for code, name in countries))
+    return (f"<div class=two><div><label for=pais>País</label><select id=pais name=pais required>{options}</select></div>"
+            f"<div><label for=ciudades>Ciudades <span class=hint>una por línea; vacío: solo remoto</span></label>"
+            f"<textarea id=ciudades name=ciudades>{_e(chr(10).join((home or {}).get('cities') or []))}</textarea></div></div>"
+            f"<p class=hint>Hunter busca en estas ciudades y en vacantes remotas de tu país. "
+            f"Cada empresa puede acotarlas en Fuentes.</p>")
+
+
+class Views:
+    def __init__(self, app, fit_views):
+        self.app, self.fit_views = app, fit_views
+
+    def perfil(self, h):
+        files = private_profiles()
+        if not files:
+            return h.page("/perfil", "Lo que busco", '<h1>Lo que busco</h1><p class=sub>Todavía no tienes un perfil propio.</p><a class="btn p" href=/bienvenida>Crear perfil</a>')
+        names = [os.path.basename(p) for p in files]
+        sel = h.q.get("p") if h.q.get("p") in names else names[0]
+        path = files[names.index(sel)]
+        prof = triage.load_profile(path)
+        f = profile_form(prof)
+        tabs = "".join(f'<a class=btn{' aria-current=page' if n == sel else ''} href="/perfil?p={_e(urllib.parse.quote(n))}">'
+                       f'{_e(profile_label(triage.load_profile(p), i))}</a>' for i, (n, p) in enumerate(zip(names, files))) + '<a class=btn href=/bienvenida>Agregar perfil</a>'
+
+        def area(name, label, hint="", cls=""):
+            return (f"<label>{_e(label)} <span class=hint>{_e(hint)}</span></label>"
+                    f"<textarea name={name} class=\"{cls}\">{_e(f[name])}</textarea>")
+
+        def num(name, label):
+            return f"<div><label>{_e(label)}</label><input name={name} value=\"{_e(f[name])}\" inputmode=decimal></div>"
+
+        skills_hint = ("una línea por grupo: «grupo: palabra, palabra»" if f["skills_grouped"]
+                       else "una palabra clave por línea")
+        found = self.fit_views.scan_if_on()
+        body = (f"<h1>Lo que busco</h1><p class=sub>Lo que buscas, en tus palabras. Cada vacante se califica "
+                f"con todos tus perfiles y gana el que mejor encaja.</p>{self.fit_views.box(sel, found)}<div class=tabs>{tabs}</div>"
+                f"<form method=post action=/perfil/ubicacion class=box>{_hidden(h.sess['csrf'], p=sel)}"
+                f"<h3>Dónde buscas</h3>{_where_fields(read_location(self.app.targets_path))}"
+                f"<div class=row><button>Guardar dónde busco</button></div></form>"
+                f"<form method=post action=/perfil class=box>{_hidden(h.sess['csrf'], p=sel)}"
+                f"<h3>Lo que buscas</h3>{_plain_fields(area, num, skills_hint)}"
+                f"<details><summary>Afinar la calificación</summary>"
+                f"<p class=hint>Pesos finos de la calificación; los valores de arriba bastan para empezar.</p>"
+                f"{area('tier1', 'Lugares con más peso', 'una por línea')}"
+                f"{area('tier2', 'Otras ubicaciones')}{area('relocation', 'Me puedo mudar a')}<div class=two><div>{area('seniority', 'Nivel', 'frase: puntos (máx. 10)')}</div>"
+                f"<div>{area('sector', 'Sector', 'frase: puntos (máx. 15)')}</div></div>"
+                f"{area('brands', 'Empresas que suman puntos', 'una por línea')}"
+                f"<div class=grid3>{num('apply', 'Califica APLICAR desde')}{num('consider', 'Califica CONSIDERAR desde')}</div>"
+                f"</details><div class=row><button class=p>Guardar</button>"
+                f"<span class=hint>Se conserva una copia de la versión anterior.</span></div></form>")
+        body += self.fit_views.section(h, prof, sel, f, area, num, found)
+        h.page("/perfil", "Lo que busco", body)
+
+    def bienvenida(self, h, values=None):
+        """Three short steps: your CV or an example, where you search, and the proposal to review."""
+        bases = wizard_bases()
+        values = values or {}
+        base = values.get("base") or h.q.get("base")
+        sel = base if base in bases else next(iter(bases), "")
+        first = not private_profiles()
+        title = "Bienvenida" if first else "Agregar un perfil"
+        if h.q.get("limpiar"):
+            h.sess.pop("cv_draft", None)
+        draft = h.sess.get("cv_draft") or {}
+        step = values.get("paso") or h.q.get("paso") or "1"
+        step = step if step in ("1", "2", "3") else "1"
+        csrf = h.sess["csrf"]
+        home = read_location(self.app.targets_path) or {}
+        if draft.get("pais"):
+            home = {"country": draft["pais"], "cities": [c for c in draft.get("ciudades", "").split("\n") if c]}
+        pais = values.get("pais", h.q.get("pais"))
+        if pais is not None:
+            home = {"country": pais, "cities": [c for c in (values.get("ciudades", h.q.get("ciudades")) or "").split("\n") if c.strip()]}
+        bar = (f"<p class=hint><b>Paso {step} de 3</b> · {('Tu CV o un ejemplo', 'Dónde buscas', 'Revisa la propuesta')[int(step) - 1]}"
+               + (" · Armé un borrador con tu CV: corrígelo" if draft and step == "3" else "")
+               + ("" if first else " · <a href=/perfil>Cancelar</a>") + "</p>")
+        if step == "1":
+            examples = "".join(f'<a class=btn href="/bienvenida?paso=2&base={_e(b)}&limpiar=1">'
+                               f'{_e(profile_label(triage.load_profile(path), i))}</a>'
+                               for i, (b, path) in enumerate(bases.items()))
+            body = (f"<h1>{title}</h1><p class=sub>{'Antes de empezar: dime qué buscas. ' if first else ''}"
+                    f"Todo queda en tu Mac, en tu carpeta privada.</p>"
+                    f"<div class=box><h3>Con tu CV</h3>"
+                    + uploads.zone(csrf, "/bienvenida/cv/subir", "Elegir mi CV…",
+                                   "o arrástralo aquí. PDF, DOCX, Markdown o TXT.", ".pdf,.docx,.md,.txt", base=sel)
+                    + "<p class=hint>Hunter lo lee solo en tu Mac, sin ninguna IA, y no guarda el archivo: "
+                      "propone puestos y habilidades y tú los corriges antes de crear el perfil.</p>"
+                    + ("<p class=ok>Ya leí tu CV. <a class=\"btn t\" href=\"/bienvenida?paso=2&base=" + _e(sel) + "\">Seguir con esa propuesta</a></p>" if draft else "")
+                    + f"</div><div class=box><h3>O empieza de un ejemplo</h3><div class=tabs>{examples}</div>"
+                      f"<p class=hint>Trae puestos, niveles y sectores de muestra para corregir en el paso 3.</p></div>"
+                      "<details><summary>Sobre una llave de IA (opcional)</summary><p class=hint>Hunter califica con reglas "
+                      "sin ninguna llave. Si quieres que Claude o DeepSeek lean las vacantes, cada persona usa su propia "
+                      "llave, que se guarda en su Llavero y nunca se pide aquí. Gasta como máximo US$1 al día mientras no "
+                      "lo cambies. Cuando quieras: <a href=/ajustes/claude>Ajustes → Claude y gastos</a>.</p></details>")
+            return h.focus(title, bar, body, script=uploads.SCRIPT)
+        if step == "2":
+            body = (f"<h1>Dónde buscas</h1><form method=get action=/bienvenida class=box>"
+                    f"<input type=hidden name=paso value=3><input type=hidden name=base value=\"{_e(sel)}\">"
+                    f"{_where_fields(home)}"
+                    + ("" if os.path.isfile(self.app.targets_path) else
+                       "<label><input type=checkbox name=ejemplo_empresas value=1 checked style=\"width:auto\"> "
+                       "Empezar con la lista de empresas de ejemplo (la cambias en Fuentes)</label>")
+                    + f"<div class=row><button class=p>Seguir</button>"
+                    f"<a class=btn href=\"/bienvenida?base={_e(sel)}\">Atrás</a></div></form>")
+            return h.focus(title, bar, body)
+        prof = strip_placeholders(triage.load_profile(bases[sel])) if sel else {}
+        f = profile_form(prof)
+        f.update({k: v for k, v in draft.items() if k in ("titles", "skills") and v})
+        f.update({k: v for k, v in values.items() if k in f and isinstance(v, str)})
+        name = values.get("name") if "name" in values else draft.get("name") or ""
+        skills_hint = ("una línea por grupo: «grupo: palabra, palabra»" if f["skills_grouped"]
+                       else "una palabra clave por línea")
+        has_targets = os.path.isfile(self.app.targets_path)
+
+        def area(nm, label, hint=""):
+            return (f"<label>{_e(label)} <span class=hint>{_e(hint)}</span></label>"
+                    f"<textarea name={nm}>{_e(f[nm])}</textarea>")
+
+        def num(nm, label):
+            return f"<div><label>{_e(label)}</label><input name={nm} value=\"{_e(f[nm])}\" inputmode=decimal></div>"
+
+        body = (f"<h1>Revisa la propuesta</h1>"
+                + f"<form method=post action=/bienvenida class=box>{_hidden(csrf, base=sel, pais=home.get('country', ''), ciudades=chr(10).join(home.get('cities') or []))}"
+                  f"<label>Nombre del perfil <span class=hint>por ejemplo «operaciones» o «datos»</span></label>"
+                  f"<input name=name required value=\"{_e(name)}\">"
+                  f"{_plain_fields(area, num, skills_hint, note=False)}"
+                + ('<input type=hidden name=ejemplo_empresas value=1>' if (values.get("ejemplo_empresas") or h.q.get("ejemplo_empresas")) else "")
+                + f"<div class=row><button class=p>Crear perfil y buscar</button>"
+                  f"<a class=btn href=\"/bienvenida?paso=2&base={_e(sel)}\">Atrás</a>"
+                  f"<span class=hint>Corre la primera búsqueda y te lleva a Cómo va.</span></div></form>")
+        h.focus(title, bar, body)
+
+    def cv_subir(self, h):
+        """The CV picked or dropped in the browser: read from a scratch file that is gone before the reply."""
+        def work(h):
+            data = uploads.read_body(h)
+            bases = wizard_bases()
+            path = bases.get(h.q.get("base")) or next(iter(bases.values()), None)
+            grouped = bool(path) and profile_form(strip_placeholders(triage.load_profile(path)))["skills_grouped"]
+            with uploads.scratch(data, h.q.get("nombre", ""), CV_TYPES) as cv:
+                draft = cv_profile.draft(cv, grouped)
+            h.sess["cv_draft"] = draft
+            return "/bienvenida?paso=2&base=" + urllib.parse.quote(h.q.get("base") or "")
+        uploads.answer(h, work)
+
+    def crear_perfil(self, h, form):
+        try:
+            with self.app.lock:
+                create_profile(form, self.app.targets_path)
+        except ValueError as e:
+            h._flash("err", str(e)[:1].upper() + str(e)[1:] + ".")
+            return self.bienvenida(h, {**form, "paso": "3"})
+        h.sess.pop("cv_draft", None)
+        started = self.app.search.start()
+        h._flash("ok", "Perfil creado. Estoy haciendo tu primera búsqueda; tus empresas y Gmail están en Fuentes."
+                       if started else "Perfil creado. Ya hay una búsqueda en curso; tus empresas y Gmail están en Fuentes.")
+        h._redirect("/")
+
+    def guardar_ubicacion(self, h, form):
+        try:
+            with self.app.lock:
+                write_location(self.app.targets_path, geography.parse_location(form.get("pais"), form.get("ciudades")))
+            h._flash("ok", "Guardado. La próxima búsqueda usa tu país y tus ciudades.")
+        except ValueError as e:
+            h._flash("err", str(e)[:1].upper() + str(e)[1:] + ".")
+        h._redirect("/perfil?p=" + urllib.parse.quote(form.get("p") or "") if form.get("p") else "/perfil")
+
+    def guardar_perfil(self, h, form):
+        files = private_profiles()
+        names = [os.path.basename(p) for p in files]
+        sel = form.get("p")
+        if sel not in names:
+            h._flash("err", "No encontré ese perfil.")
+            return h._redirect("/perfil")
+        path = files[names.index(sel)]
+        try:
+            with self.app.lock:
+                saved = apply_profile_form(triage.load_profile(path), {k: v for k, v in form.items() if not k.startswith("fit_")})
+                save_profile(path, saved)
+            h._flash("ok", "Perfil guardado. Hoy ya califica con él.")
+        except ValueError as e:
+            h._flash("err", str(e))
+        h._redirect("/perfil?p=" + urllib.parse.quote(sel))

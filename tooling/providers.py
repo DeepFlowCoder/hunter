@@ -1,0 +1,246 @@
+"""Model providers for the reviewed LLM calls: Anthropic (default) and DeepSeek.
+
+The person chooses per use in Mi perfil (calificación, borradores, coaching,
+preparación, perfil); the choice lives in second_reader's private state and everything
+defaults to Anthropic with the models that were already in use. This module owns the
+catalog (which company, which models, what each one costs), the Keychain
+services and the transports. interview_coach.call_api remains the Anthropic
+transport; the DeepSeek transport here mirrors its hardening one for one:
+fixed endpoint, no redirects, bounded reads, redacted error fields, and the
+same APIError type so callers keep their existing failure handling.
+"""
+import datetime as dt
+import email.utils
+import json
+import urllib.error
+import urllib.request
+
+try:
+    import gmail_alerts
+    import recordings as rec
+except ImportError:
+    from tooling import gmail_alerts, recordings as rec
+
+# US$ per million tokens (input, output).
+# Anthropic: verified 2026-12-01 against https://docs.anthropic.com/en/docs/about-claude/pricing
+#   (base input for prompts up to 100K tokens on Haiku 5.5, standard output).
+# DeepSeek: verified 2026-12-01 against https://api-docs.deepseek.com/quick_start/pricing
+#   (peak cache-miss input and peak output: the conservative rate, so the daily
+#   budget never underestimates; off-peak and cache hits bill less).
+# Review this table whenever changing a model; unknown prices block new budgeted calls.
+PRICES = {"claude-haiku-5-5": (0.10, 0.50), "claude-sonnet-5-5": (2.00, 10.00), "claude-opus-5-5": (4.00, 20.00),
+          "claude-haiku-4-5": (1.00, 5.00), "claude-sonnet-4-6": (3.00, 15.00),
+          "deepseek-flash": (0.30, 1.20), "deepseek-v4-pro": (1.32, 3.96)}
+
+DEEPSEEK_KEYCHAIN_SERVICE = "job-search-as-a-process.deepseek"
+DEEPSEEK_URL = "https://api.deepseek.com/chat/completions"
+
+PROVIDERS = {
+    "anthropic": {
+        "label": "Anthropic · Claude",
+        "short": "Anthropic",
+        "company": "Anthropic (EE. UU.)",
+        "policy": "Por sus términos comerciales, Anthropic no usa lo que envías para entrenar modelos.",
+        "keychain": (rec.KEYCHAIN_SERVICE, rec.KEYCHAIN_ACCOUNT),
+        "models": ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-4-5",
+                   "claude-sonnet-4-6"],
+    },
+    "deepseek": {
+        "label": "DeepSeek",
+        "short": "DeepSeek",
+        "company": "DeepSeek (Hangzhou, China)",
+        "policy": ("Otra empresa, otra ley: tus textos se procesan y se almacenan en servidores en China y, "
+                   "según su política de privacidad, DeepSeek puede usarlos para entrenar sus modelos salvo "
+                   "que pidas lo contrario. Elige por uso qué te parece aceptable."),
+        "keychain": (DEEPSEEK_KEYCHAIN_SERVICE, "api-key"),
+        "models": ["deepseek-flash", "deepseek-v4-pro"],
+    },
+}
+
+# What each use sends and a typical token size, only to show an estimated cost
+# per use next to each option. Real billing is computed from uso.jsonl tokens.
+USES = {
+    "calificacion": {
+        "label": "Calificación de vacantes (segundo lector)",
+        "data": "la descripción de la vacante y tus perfiles de búsqueda; al leer un enlace sin datos estructurados, también el texto público de esa página; nunca tu CV, contactos, notas ni grabaciones",
+        "tokens": (6000, 800),
+    },
+    "borradores": {
+        "label": "Borradores (CV ajustado, nota y mensajes)",
+        "data": "la vacante, tu CV maestro y tus historias del banco, sin tu nombre completo ni tus datos de contacto (van como [phone], [email]…)",
+        "tokens": (12000, 4000),
+    },
+    "coaching": {
+        "label": "Revisión de entrevistas",
+        "data": "la transcripción sin nombres que revisaste, el resumen, los comentarios locales y tus historias",
+        "tokens": (45000, 1800),
+    },
+    "perfil": {
+        "label": "Perfil de valor (armar mis listas con IA)",
+        "data": "solo el texto de tus respuestas 1 a 5 de la encuesta (hacer, evitar, fortalezas, aprender y nivel); "
+                "nunca sueldo, moneda, modalidad, lugares ni tu CV",
+        "tokens": (1500, 800),
+    },
+    "asistente": {
+        "label": "Tu copiloto (preguntas en Cómo va)",
+        "data": "tu pregunta tal como la escribes y un resumen de tu búsqueda (empresa y título de cada vacante, "
+                "etapas, días, puntajes y perfiles; los contactos van como «persona 1»); nunca notas, CV, "
+                "correos, sueldo ni nombres de personas",
+        "tokens": (900, 300),
+    },
+    "preparacion": {
+        "label": "Preparación de entrevistas (preguntas probables e historias)",
+        "data": "la descripción de la vacante y tu banco completo (historias, preguntas y casos); nunca tu CV, "
+                "contactos, notas, resúmenes ni grabaciones",
+        "tokens": (20000, 2500),
+    },
+}
+
+
+def known(provider, model):
+    return provider in PROVIDERS and model in PROVIDERS[provider]["models"]
+
+
+def estimate(use, provider, model):
+    """Estimated US$ of one call of `use` with `model`, or None when unpriced."""
+    price = PRICES.get(model)
+    if price is None or use not in USES:
+        return None
+    input_tokens, output_tokens = USES[use]["tokens"]
+    return (input_tokens * price[0] + output_tokens * price[1]) / 1e6
+
+
+def _coach():
+    try:
+        import interview_coach
+        return interview_coach
+    except ImportError:  # pragma: no cover - exercised when imported as a package
+        from tooling import interview_coach
+        return interview_coach
+
+
+def api_key(provider, keychain=None):
+    """The person's own key for one provider, read only at the moment of an approved send."""
+    if provider == "anthropic":
+        return _coach().api_key(keychain)  # keeps the single Anthropic reader and its tests
+    service, account = PROVIDERS[provider]["keychain"]
+    try:
+        store = keychain or gmail_alerts.Keychain(service=service)
+        key = store.get(account)
+    except gmail_alerts.GmailError:
+        raise ValueError(f'No pude leer la clave de {PROVIDERS[provider]["company"]} del Llavero. '
+                         'No se envió texto.') from None
+    if not key:
+        raise _coach().NoKey(f'Falta tu clave de {PROVIDERS[provider]["company"]} en el Llavero; '
+                             'guárdala desde Mi perfil.')
+    return key
+
+
+def save_key(provider, secret):
+    """Store a key from the app's own form; the secret never touches a file."""
+    if provider not in PROVIDERS:
+        raise ValueError("Proveedor desconocido.")
+    service, account = PROVIDERS[provider]["keychain"]
+    try:
+        gmail_alerts.Keychain(service=service).set(account, (secret or "").strip())
+    except gmail_alerts.GmailError:
+        raise ValueError("No pude guardar la clave en el Llavero; no se guardó en ningún otro lado.") from None
+
+
+def delete_key(provider):
+    if provider not in PROVIDERS:
+        raise ValueError("Proveedor desconocido.")
+    service, account = PROVIDERS[provider]["keychain"]
+    try:
+        gmail_alerts.Keychain(service=service).delete(account)
+    except gmail_alerts.GmailError:
+        raise ValueError("No pude borrar la clave del Llavero.") from None
+
+
+def call(text, key, opener=None, *, provider="anthropic", **kwargs):
+    """Dispatch one reviewed call to the chosen provider; kwargs are call_api's."""
+    if provider == "anthropic":
+        # Omit opener when unset: substitutes of call_api take (text, key, **kw)
+        # and may forward an opener positionally themselves.
+        transport = _coach().call_api
+        return transport(text, key, opener, **kwargs) if opener is not None else transport(text, key, **kwargs)
+    if provider == "deepseek":
+        return _call_deepseek(text, key, opener, **kwargs)
+    raise ValueError("Proveedor desconocido.")
+
+
+def _call_deepseek(text, key, opener=None, *, system, max_tokens, schema=None, timeout=90,
+                   model=None, usage=None):
+    """DeepSeek's OpenAI-compatible chat endpoint, with call_api's hardening.
+
+    There is no server-side JSON-schema mode: with a schema the answer is asked
+    for as a JSON object and the schema travels inside the system prompt; the
+    guarantee stays where it already was, the code-side validation and the
+    quote checks, and a truncated or filtered answer is an error.
+    """
+    coach = _coach()
+    if not model:
+        raise ValueError("DeepSeek necesita un modelo concreto.")
+    if schema:
+        system = (system + "\n\nResponde únicamente con un objeto json válido, sin texto alrededor, que cumpla "
+                  "este esquema json: " + json.dumps(schema, ensure_ascii=False))
+    payload = {"model": model, "max_tokens": max_tokens,
+               "messages": [{"role": "system", "content": system}, {"role": "user", "content": text}]}
+    if schema:
+        payload["response_format"] = {"type": "json_object"}
+    request = urllib.request.Request(DEEPSEEK_URL, data=json.dumps(payload).encode(), method="POST",
+                                     headers={"Content-Type": "application/json",
+                                              "Authorization": "Bearer " + key})
+    try:
+        open_request = opener or urllib.request.build_opener(coach.NoRedirect()).open
+        with open_request(request, timeout=timeout) as response:
+            content = json.loads(response.read(256000))
+        if usage is not None and isinstance(content.get("usage"), dict):
+            usage.update({"input_tokens": content["usage"].get("prompt_tokens"),
+                          "output_tokens": content["usage"].get("completion_tokens")})
+        choice = (content.get("choices") or [{}])[0]
+        if schema and choice.get("finish_reason") in {"length", "content_filter"}:
+            raise coach.APIError("invalid_response", "La respuesta quedó incompleta: " + choice["finish_reason"],
+                                 company="DeepSeek", service="DeepSeek")
+        answer = ((choice.get("message") or {}).get("content") or "").strip()
+        if not answer:
+            raise coach.APIError("invalid_response", "DeepSeek no devolvió texto.",
+                                 company="DeepSeek", service="DeepSeek")
+        return answer
+    except urllib.error.HTTPError as error:
+        try:
+            with error:
+                body = json.loads(error.read(16000))
+            fields = body.get("error", {}) if isinstance(body, dict) else {}
+            if not isinstance(fields, dict):
+                fields = {}
+        except (ValueError, OSError):
+            fields = {}
+        message = coach._safe_error_field(fields.get("type"), text, key) or "Respuesta HTTP sin detalle legible."
+        error_type = coach._safe_error_field(fields.get("code"), text, key)
+        failure = coach.APIError("http", message, status=error.code, error_type=error_type,
+                                 company="DeepSeek", service="DeepSeek")
+        retry_after = error.headers.get("Retry-After") if error.headers else None
+        try:
+            seconds = float(retry_after)
+        except (ValueError, TypeError):
+            try:
+                seconds = (email.utils.parsedate_to_datetime(retry_after)
+                           - dt.datetime.now(dt.timezone.utc)).total_seconds()
+            except (ValueError, TypeError, OverflowError):
+                seconds = 0
+        if seconds > 0:
+            failure.details["retry_after"] = min(seconds, 86400)
+        raise failure from None
+    except coach.APIError:
+        raise
+    except (TimeoutError, urllib.error.URLError, OSError) as error:
+        reason = getattr(error, "reason", error)
+        timed_out = isinstance(reason, TimeoutError)
+        raise coach.APIError("timeout" if timed_out else "network",
+                             "Se agotó el tiempo de espera." if timed_out else
+                             "No se pudo conectar con DeepSeek (red, DNS o TLS).",
+                             company="DeepSeek", service="DeepSeek") from None
+    except (ValueError, KeyError, TypeError, AttributeError, IndexError):
+        raise coach.APIError("invalid_response", "DeepSeek devolvió una respuesta que no pude leer.",
+                             company="DeepSeek", service="DeepSeek") from None

@@ -1,0 +1,146 @@
+# Grabaciones y feedback
+
+Desde una vacante abre **Grabaciones y feedback**. Arrastra o elige un audio
+M4A/MP3/WAV/MP4/WebM/OGG/FLAC de hasta 256 MB, confirma fecha y ronda y guárdalo.
+Se copia a `recordings/<Empresa>/`; no se mueve el archivo que elegiste.
+También puedes dejar un audio o TXT en esa carpeta mediante AirDrop o una
+grabación local de Zoom/Meet y **adjuntarlo** a la vacante y ronda correctas.
+La misma empresa puede tener varias vacantes: la asociación siempre es explícita.
+El acceso desde teléfono pertenece a la configuración de acceso de la app.
+
+Pregunta al empezar: «¿Les importa si grabo para mis notas?». Si dicen que no,
+usa el resumen de cinco toques. No compartas las grabaciones; ante la duda,
+pregunta. Esta nota de etiqueta no sustituye las reglas aplicables al encuentro.
+
+## Transcribir en este Mac (opcional, requiere autorización para instalar)
+
+La app no instala paquetes ni descarga modelos. Funciona sin transcriptor:
+conserva el audio y permite pegar o adjuntar un TXT producido localmente.
+Hunter transcribe con **Cohere Transcribe 2.0** (Apache 2.0, 8 bits) corriendo
+en este Mac con [mlx-audio](https://github.com/Blaizzy/mlx-audio): sin PyTorch y sin
+mandar audio ni texto a ningún servicio. Para prepararlo en un entorno separado,
+**solo después de tu OK**, con Python 3.11 o más, desde la raíz del repo:
+
+```sh
+brew install ffmpeg
+python3 -m venv data/transcription-env
+data/transcription-env/bin/python -m pip install -U pip "mlx-audio==0.6.10" huggingface_hub
+data/transcription-env/bin/python -c "from huggingface_hub import snapshot_download; snapshot_download('mlx-community/cohere-transcribe-2.0-8bit', local_dir='data/models/cohere-transcribe-2.0-8bit')"
+```
+
+La última línea descarga el modelo una sola vez (aprox. 2,6 GB). Es la única
+descarga del flujo y no se ejecuta desde la app. Si la memoria aprieta, usa
+`mlx-community/cohere-transcribe-2.0-nano-8bit` (0,8 GB al transcribir, más
+rápido) en la misma carpeta de modelos y apúntalo con `INTERVIEW_TRANSCRIBE_MODEL`.
+Con esas rutas, en la instalación desde el proyecto, no hay nada más que configurar: la app usa por defecto
+`data/transcription-env/bin/python` (si existe) y `data/models/cohere-transcribe-2.0-8bit`,
+también al abrirla desde el icono del Escritorio. Solo si los tienes en otro
+lugar, indícalo al abrir la app (cada variable gana sobre su valor por defecto):
+
+```sh
+INTERVIEW_TRANSCRIBE_PYTHON=/ruta/a/python \
+INTERVIEW_TRANSCRIBE_MODEL=/ruta/al/modelo tooling/app.sh abrir
+```
+
+**En el paquete `Hunter.app`:** busca lo mismo en el `data` de la persona (`INTERVIEW_DATA_DIR`, bajo Application Support). El entorno virtual no se puede mover: hay que crearlo ahí. Además el paquete solo ve `/usr/bin:/bin:/usr/sbin:/sbin`, así que un `ffmpeg` de Homebrew no lo encuentra y la transcripción local no queda lista; en el paquete adjunta un TXT.
+
+El transcriptor recibe la **ruta de una carpeta de modelo ya descargada** y corre
+con `HF_HUB_OFFLINE=1`: nunca descarga ni usa la red. Procesa en segundo plano,
+una grabación a la vez; puedes seguir usando la app. Con la memoria llena por
+otro trabajo el modelo de 2 mil millones puede ir más lento que el audio. Los
+tramos se cortan donde hay una pausa de 0,5 s o más entre palabras. No hay
+transcripción en la nube.
+
+**Entrevistas que cambian de idioma:** el modelo omite sin avisar las frases del
+idioma menos hablado (fijar el idioma tampoco lo evita). Si pasa, revisa los
+huecos contra el audio y completa el texto a mano.
+
+La transcripción no hace diarización. Escucha el audio y confirma **Soy yo / Otra persona**
+en cada tramo, corrigiendo el texto cuando sea necesario. No se presentan
+porcentajes mientras haya voces por confirmar. El TXT acepta una intervención
+por línea con prefijos `yo:` y `otra:`; sin tiempos, los porcentajes y duraciones
+quedan sin datos. Las correcciones invalidan el feedback anterior hasta evaluar
+de nuevo; volver a transcribir nunca reemplaza una transcripción existente.
+
+## Feedback y preparación
+
+**Evaluar localmente** calcula el porcentaje del tiempo de habla confirmado,
+duración media de respuesta (meta: dos minutos), preguntas detectadas, presencia
+de un resultado y de una cifra. Son heurísticas, no verificaciones: revisa la
+transcripción y las historias sugeridas por palabras compartidas. Se comparan
+las preguntas con tu banco y las nuevas se agregan localmente con la empresa.
+El resumen de cinco toques se toma del día de esa entrevista, sin sustituirlo
+por una ronda posterior. Si hay varias rondas ese día, elige explícitamente
+el resumen que corresponde antes de evaluar. «Para la próxima» aparece en la preparación de esa
+vacante; el coaching también se recupera allí.
+
+Los documentos quedan en `Opportunities/<vacante>/Entrevistas/<fecha>_<ronda>_<id>/`:
+`transcripcion.md`, segmentos editables en JSON, `feedback.md` y, si existe,
+`resumen.md` y `coaching.md`. Un TXT local permite a `retro_watch` detectar lo
+pendiente. Las evaluaciones nuevas usan un recibo por transcripción y hash:
+evaluar una ronda no oculta otra del mismo día y editar reabre su evaluación.
+Los recibos antiguos conservan su compatibilidad.
+
+## Coaching con Claude: D2 y D7
+
+Usa exclusivamente tu propia clave del Llavero de macOS. La pantalla y el
+inicio de la app **no consultan el Llavero**. La lectura ocurre al pulsar
+**Enviar este texto y evaluar**, después de revisar el texto. Guarda la clave
+desde **Mi perfil → Modelos y proveedores** (nunca queda en un archivo), o
+configura la contraseña genérica mediante **Acceso a Llaveros**, sin poner la
+clave en un comando, archivo, variable de entorno o mensaje:
+
+- Nombre del ítem/servicio: `job-search-as-a-process.anthropic`
+- Cuenta: `api-key`
+- Contraseña: tu propia clave Anthropic.
+
+Por defecto el coaching usa Anthropic (`INTERVIEW_COACH_MODEL`). En **Mi
+perfil → Modelos y proveedores** puedes elegir otro proveedor o modelo solo
+para el coaching (hoy también DeepSeek, clave en
+`job-search-as-a-process.deepseek` / `api-key`); la pantalla de revisión
+siempre dice qué empresa recibe el texto.
+
+La detección local usa Swift y NaturalLanguage de macOS (no servicio remoto).
+Si faltan las herramientas de desarrollo, el coaching se deshabilita y el
+feedback local sigue funcionando. Con tu autorización se instalan con
+`xcode-select --install`; no las instala la app.
+
+**Preparar texto sin nombres** detecta nombres de personas, organizaciones y
+lugares localmente, añade la empresa del rol y las empresas del banco, y aplica
+tus nombres/apodos adicionales (uno por línea). También oculta emails y URLs.
+Se redacta **todo** el contexto: transcripción, JD, historias, preguntas y debrief;
+no se envían rutas de origen, claves del pipeline ni archivos. La detección puede
+omitir nombres: revisa la vista completa y, si queda uno, vuelve y añádelo a la
+lista. Debes confirmar que no quedan nombres antes de poder enviar.
+
+Se envía exactamente la vista revisada, en memoria, como texto al endpoint fijo
+`https://api.anthropic.com/v1/messages`; no se siguen redirecciones. Un cambio en
+la transcripción, banco o JD invalida la revisión. Nunca se envía audio ni se
+sube el archivo de transcripción. La transcripción original y el audio permanecen
+locales; la copia de texto redactada sí sale a Anthropic para el coaching.
+Modelo configurable por `INTERVIEW_COACH_MODEL` (predeterminado
+`claude-sonnet-4-6`). Sin clave, detector local o conexión, conserva el feedback
+local y explica qué falta. [API de mensajes](https://platform.claude.com/docs/en/api/messages),
+[IDs de modelos](https://platform.claude.com/docs/en/about-claude/models/model-ids-and-versions).
+
+## Retención y seguridad
+
+El envío revisado a Claude termina en segundo plano: la página muestra
+**Evaluando entrevista con Claude...** y se actualiza sola. El timeout de 90 s
+no retiene el candado de la app; una corrección durante la espera invalida el
+resultado antes de guardar. No hay reintentos automáticos de coaching. Los
+errores explican la causa y los tokens se suman al gasto de Mi perfil junto con
+los borradores y el segundo lector. Ver [llm-safety.md](llm-safety.md) para el
+registro compartido, concurrencia y modelo de amenaza.
+
+Audio subido desde la app: plazo predeterminado de 30 días desde que se guarda.
+Al volver a la pantalla de la vacante se elimina el audio vencido **solo cuando
+ya hay transcripción local**; si falta, se conserva para no perder la entrevista.
+No es un borrado que corra mientras la app está cerrada. Los audios/TXT adjuntos
+preexistentes nunca se borran. La transcripción y feedback se conservan.
+Todo está bajo `recordings/`, `data/` u `Opportunities/`, excluidos de git.
+
+Todas las escrituras se serializan con el lock compartido de la app, incluido el
+resultado del trabajo de transcripción. Las pruebas usan exclusivamente audio,
+texto y credenciales sintéticos, con transcriptor, detección y API simulados;
+`security` y `op` son stubs en toda la suite. No hay prueba que use una clave real.

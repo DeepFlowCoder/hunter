@@ -1,0 +1,96 @@
+[
+ {
+  "id": "f0",
+  "kind": "text",
+  "type": "text",
+  "name": "first_name",
+  "label": "First Name",
+  "options": []
+ },
+ {
+  "id": "f1",
+  "kind": "text",
+  "type": "text",
+  "name": "last_name",
+  "label": "Last Name",
+  "options": []
+ },
+ {
+  "id": "f2",
+  "kind": "text",
+  "type": "email",
+  "name": "email",
+  "label": "Email",
+  "options": []
+ },
+ {
+  "id": "f3",
+  "kind": "menu",
+  "type": "text",
+  "name": "candidate-location",
+  "label": "Location (City)",
+  "options": []
+ },
+ {
+  "id": "f4",
+  "kind": "menu",
+  "type": "text",
+  "name": "question_sponsor",
+  "label": "Will you now or in the future require visa sponsorship to work in the United States?",
+  "options": []
+ },
+ {
+  "id": "f5",
+  "kind": "menu",
+  "type": "text",
+  "name": "question_region",
+  "label": "Are you located in the European Union?",
+  "options": []
+ },
+ {
+  "id": "f6",
+  "kind": "menu",
+  "type": "text",
+  "name": "question_hear",
+  "label": "How did you hear about Stripe?",
+  "options": []
+ },
+ {
+  "id": "f7",
+  "kind": "menu",
+  "type": "text",
+  "name": "gender",
+  "label": "Gender",
+  "options": []
+ },
+ {
+  "id": "f8",
+  "kind": "file",
+  "type": "file",
+  "name": "resume",
+  "label": "Resume/CV",
+  "options": []
+ },
+ {
+  "id": "f9",
+  "kind": "buttons",
+  "type": "",
+  "name": "",
+  "label": "Do you require relocation assistance?",
+  "options": [
+   "Yes",
+   "No"
+  ]
+ },
+ {
+  "id": "f10",
+  "kind": "buttons",
+  "type": "",
+  "name": "",
+  "label": "Can we send you SMS updates about your application?",
+  "options": [
+   "Yes",
+   "No"
+  ]
+ }
+]

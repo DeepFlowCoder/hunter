@@ -1,0 +1,113 @@
+"""«Arma tu perfil»: the person asked for a CV-first start with the questions as fallback.
+
+Intent: the Bienvenida can propose a profile from the person's current CV, read only on this Mac, by fixed
+rules with no model, saving nothing until «Crear perfil» and never touching data/cv/maestro.md.
+All CVs here are synthetic.
+"""
+import json
+import os
+import urllib.parse
+
+import pytest
+import yaml
+
+from tests.test_app import running, _wizard_form  # noqa: F401
+from tests.test_discover import env  # noqa: F401
+from tooling import cv_profile, providers
+
+CV = """Lucía Prueba
+Bogotá, Colombia | lucia@example.com
+
+Resumen
+Gestiono programas de operaciones.
+
+Experiencia
+Gerente de Operaciones - Ejemplo S.A.
+2020 - 2024
+- Lideré un equipo de 12 personas.
+Senior Program Manager | Muestra Corp
+Analista de datos en Otra Empresa
+
+Habilidades
+SQL, Python, Excel
+Gestión de proyectos; Tableau
+
+Idiomas
+Español, Inglés
+"""
+
+
+def _write(tmp_path, text=CV, name="cv.md"):
+    f = tmp_path / name
+    f.write_text(text, encoding="utf-8")
+    return str(f)
+
+
+def test_draft_reads_titles_skills_and_place_from_the_cv_words(tmp_path):
+    d = cv_profile.draft(_write(tmp_path))
+    assert d["titles"].splitlines() == ["Gerente de Operaciones: 25", "Senior Program Manager: 25", "Analista de datos: 25"]
+    assert d["skills"].splitlines() == ["SQL", "Python", "Excel", "Gestión de proyectos", "Tableau"]
+    assert (d["pais"], d["ciudades"], d["name"]) == ("CO", "Bogotá", "gerente-de-operaciones")
+
+
+def test_grouped_example_gets_one_group_of_cv_skills(tmp_path):
+    assert cv_profile.draft(_write(tmp_path), True)["skills"] == "Del CV: SQL, Python, Excel, Gestión de proyectos, Tableau"
+
+
+def test_a_cv_with_no_titles_or_skills_is_refused_with_the_fallback(tmp_path):
+    with pytest.raises(ValueError, match="llena las preguntas"):
+        cv_profile.draft(_write(tmp_path, "Solo un párrafo sin nada reconocible\n"))
+
+
+def test_missing_and_unsupported_files_are_refused(tmp_path):
+    with pytest.raises(ValueError, match="no encontré"):
+        cv_profile.draft(str(tmp_path / "no-existe.pdf"))
+    with pytest.raises(ValueError, match="Usa HTML"):
+        cv_profile.draft(_write(tmp_path, "x", "cv.exe"))
+
+
+def test_pdf_goes_through_pdftotext_runner(tmp_path):
+    f = tmp_path / "cv.pdf"
+    f.write_bytes(b"%PDF-synthetic")
+
+    class Done:
+        returncode, stdout = 0, CV.encode()
+    d = cv_profile.draft(str(f), runner=lambda *a, **k: Done)
+    assert "Gerente de Operaciones: 25" in d["titles"]
+
+
+def _upload(b, name, data, base="ai-fde"):
+    from tests.test_recordings import raw_upload
+    return raw_upload(b, "/bienvenida/cv/subir?" + urllib.parse.urlencode({"nombre": name, "base": base}), data, b.csrf("/bienvenida"))
+
+
+def test_bienvenida_with_cv_fills_the_form_and_saves_nothing_until_crear_perfil(running, tmp_path, monkeypatch):
+    b = running.browser
+    maestro = tmp_path / "cv" / "maestro.md"
+    maestro.parent.mkdir()
+    maestro.write_text("MAESTRO SINTETICO", encoding="utf-8")
+    monkeypatch.setattr(providers, "call", lambda *a, **k: pytest.fail("the CV must not call a model"))
+    before = sorted(os.listdir(running.profiles)), open(running.targets, "rb").read()
+    status, answer = _upload(b, "cv.md", CV.encode())
+    assert status == 200 and json.loads(answer)["url"] == "/bienvenida?paso=2&base=ai-fde"
+    place = b.get("/bienvenida?paso=2&base=ai-fde")[2]
+    assert 'value="CO" selected' in place and "Bogotá" in place
+    page = b.get("/bienvenida?paso=3&base=ai-fde&pais=CO&ciudades=Bogot%C3%A1")[2]
+    assert "Armé un borrador" in page and "Gerente de Operaciones: 25" in page and "Tableau" in page
+    assert (sorted(os.listdir(running.profiles)), open(running.targets, "rb").read()) == before
+    assert maestro.read_text(encoding="utf-8") == "MAESTRO SINTETICO"
+    # The person corrects the draft and creates the profile from the same fields.
+    form = _wizard_form(b, name="operaciones", titles="gerente de operaciones: 25", pais="CO", ciudades="Bogotá")
+    assert b.post("/bienvenida", form)[0] == 303
+    saved = yaml.safe_load(open(os.path.join(running.profiles, "operaciones.yaml"), encoding="utf-8"))
+    assert saved["aim"]["title_points"] == {"gerente de operaciones": 25}
+
+
+def test_a_cv_that_cannot_be_read_says_why_and_keeps_the_other_ways_in(running):
+    b = running.browser
+    status, answer = _upload(b, "cv.exe", b"MZ")
+    assert status == 400 and "no sirve aquí" in json.loads(answer)["error"]
+    status, answer = _upload(b, "cv.md", b"Solo un parrafo sin nada reconocible\n")
+    assert status == 400 and "llena las preguntas a mano" in json.loads(answer)["error"]
+    page = b.get("/bienvenida")[2]
+    assert "Elegir mi CV…" in page and "O empieza de un ejemplo" in page

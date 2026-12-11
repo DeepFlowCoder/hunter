@@ -1,0 +1,482 @@
+"""The Chrome extension, run in a real headless Chrome against synthetic forms.
+
+Pages are file:// copies modeled on Greenhouse (React), Lever (uploads on
+change, submits itself on change) and Ashby (React, UUID names, Yes/No
+buttons). The end-to-end test loads the real extension, maps the Greenhouse
+host to a local HTTPS server and talks to a test app on 127.0.0.1. Nothing
+reaches the internet, the person's Chrome profile or a real credential.
+"""
+import base64
+import http.server
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import ssl
+import subprocess
+import threading
+import time
+import urllib.parse
+
+import pytest
+
+from tooling import app as appmod, applications, prefill
+from tooling import app_core
+from tests.chrome_pipe import CHROME, EXTENSION, FIXTURES, Chrome
+from tests.test_app import running, _key  # noqa: F401
+from tests.test_discover import env  # noqa: F401
+from tests.test_prefill import ANA, FORM_URL, fields
+
+pytestmark = pytest.mark.skipif(not os.access(CHROME, os.X_OK), reason="needs Google Chrome")
+FORM_JS = (EXTENSION / "form.js").read_text(encoding="utf-8")
+PDF = b"%PDF-1.4 synthetic cv for tests\n"
+FILE = {"name": "CV_Ana_Ficticia.pdf", "data": base64.b64encode(PDF).decode()}
+NOTE_PDF = b"%PDF-1.4 synthetic cover note\n"
+NOTE = {"name": "CoverLetter_Ana_Ficticia.pdf", "data": base64.b64encode(NOTE_PDF).decode()}
+FILES = {"resume": FILE, "note": NOTE}
+NEW_SYSTEMS = ["workable", "teamtailor", "bamboohr", "eightfold"]
+LEVER_RADIO = "Are you legally authorized to work in Mexico?"
+
+
+@pytest.fixture(scope="module")
+def chrome(tmp_path_factory):
+    browser = Chrome(tmp_path_factory.mktemp("chrome-profile"))
+    yield browser
+    browser.close()
+
+
+def load(chrome, system, world):
+    page = chrome.open((FIXTURES / f"{system}.html").as_uri())
+    context = page.isolated() if world == "content-script" else None
+    page.eval(FORM_JS, context)
+    return page, context
+
+
+@pytest.mark.parametrize("system", ["greenhouse", "lever", "ashby", "greenhouse-menus", "workday", *NEW_SYSTEMS])
+def test_describe_reads_labels_and_options_never_values(chrome, system):
+    page, context = load(chrome, system, "content-script")
+    try:
+        recorded = json.loads((FIXTURES / f"{system}.fields.json").read_text(encoding="utf-8"))
+        assert page.eval("MiBusquedaForm.describe()", context) == recorded
+        names = {f["name"] for f in recorded}
+        assert not names & {"g-recaptcha-response", "h-captcha-response", "linkedInData"}
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize("world", ["page", "content-script"])
+@pytest.mark.parametrize("system", ["greenhouse", "lever", "ashby"])
+def test_fill_reaches_react_state_uploads_one_pdf_and_never_submits(chrome, system, world):
+    data = {**ANA, "answers": [{"question": LEVER_RADIO, "answer": "Yes", "scope": "all", "kind": "choice"}]}
+    decisions = prefill.plan(fields(system), data, "k", system, note="Nota aprobada y verificada.", pdf=True)
+    page, context = load(chrome, system, world)
+    try:
+        page.eval("MiBusquedaForm.describe().length", context)
+        results = page.eval(f"MiBusquedaForm.apply({json.dumps(decisions)}, {json.dumps(FILES)})", context, wait=True)
+        assert all(r["done"] for r in results if r["action"] != "leave"), [r for r in results if not r["done"]]
+        page.wait("window.uploads.length === 1")
+        assert page.eval("window.uploads") == [{"field": {"greenhouse": "resume", "lever": "resume",
+                                                          "ashby": "_systemfield_resume"}[system],
+                                                "name": "CV_Ana_Ficticia.pdf", "type": "application/pdf",
+                                                "size": len(PDF), "head": "%PDF-"}]
+        by_name = {f["id"]: f["name"] for f in fields(system)}
+        dom = page.eval("Object.fromEntries([...document.querySelectorAll('input:not([type=file]), textarea, select')]"
+                        ".filter(e => !['radio', 'checkbox'].includes(e.type)).map(e => [e.name || e.id, e.value]))")
+        for d in decisions:
+            name = by_name[d["id"]]
+            if d["action"] == "fill" and name in dom:
+                assert dom[name] == d["value"], name
+            elif d["action"] == "leave" and name in dom:
+                assert dom[name] == "", name
+        if system != "lever":  # the React-like forms: values must reach the app's own state
+            state = page.eval("window.reactState")
+            for d in decisions:
+                if d["action"] == "fill":
+                    assert state.get(by_name[d["id"]]) == d["value"], by_name[d["id"]]
+        else:
+            assert page.eval("document.querySelector('input[name=\"cards[5a1e][field0]\"][value=Yes]').checked")
+            assert not page.eval("[...document.getElementsByName('pronouns')].some(e => e.checked)")
+            assert not page.eval("document.querySelector('input[name=\"consent[marketing]\"]').checked")
+        assert page.eval("window.submitted") == 0  # Lever's form tried to submit itself on every change
+        assert page.eval("window.clicked") == 0    # no button pressed: not Submit, not Apply with LinkedIn, not Yes/No
+        assert page.eval("Boolean(document.getElementById('mi-busqueda-panel'))") is False
+        ids = [d["id"] for d in decisions]
+        page.eval(f"{json.dumps(ids)}.forEach((id, i) => MiBusquedaForm.mark(id, i % 2 === 0))", context)
+        page.eval("MiBusquedaForm.panel({company: 'X', title: 'Y', filled: [], left: [], warnings: []})", context)
+        assert page.eval("Boolean(document.getElementById('mi-busqueda-panel'))")
+        assert page.eval("document.querySelectorAll('[style*=\"outline\"]').length") > 0
+    finally:
+        page.close()
+
+
+def value_of(page, field, context=None):
+    """The element's value as the page holds it; fields are found by name, automation id or id."""
+    name = json.dumps(field["name"])
+    return page.eval(f"(document.getElementsByName({name})[0] || document.querySelector('[data-automation-id=' + {name} + ']') "
+                     f"|| document.getElementById({name})).value", context)
+
+
+@pytest.mark.parametrize("world", ["page", "content-script"])
+@pytest.mark.parametrize("system", ["workday", *NEW_SYSTEMS])
+def test_the_new_systems_fill_through_the_react_state_and_press_nothing(chrome, system, world):
+    data = {**ANA, "answers": []}
+    recorded = fields(system)
+    decisions = prefill.plan(recorded, data, "k", system, note="Nota.", pdf=True, note_pdf=True)
+    page, context = load(chrome, system, world)
+    try:
+        page.eval("MiBusquedaForm.describe().length", context)
+        results = page.eval(f"MiBusquedaForm.apply({json.dumps(decisions)}, {json.dumps(FILES)})", context, wait=True)
+        assert all(r["done"] for r in results if r["action"] != "leave"), [r for r in results if not r["done"]]
+        by_id = {f["id"]: f for f in recorded}
+        wanted = [d for d in decisions if d["action"] == "fill"]
+        assert len(wanted) >= 4, system
+        for d in wanted:
+            if by_id[d["id"]]["kind"] in {"text", "textarea", "combobox"}:
+                assert value_of(page, by_id[d["id"]], context) == d["value"], (system, d["label"])
+        state = set(page.eval("Object.values(window.reactState)"))
+        assert {d["value"] for d in wanted if by_id[d["id"]]["kind"] in {"text", "textarea"}} <= state
+        for d in decisions:
+            if d["action"] == "leave" and by_id[d["id"]]["kind"] in {"text", "textarea"}:
+                assert value_of(page, by_id[d["id"]], context) == "", (system, d["label"])
+        files = [d for d in decisions if d["action"] == "file"]
+        page.wait(f"window.uploads.length === {len(files)}")
+        uploads = {u["field"]: u for u in page.eval("window.uploads")}
+        for d in files:
+            got = uploads[by_id[d["id"]]["name"]]
+            assert got["name"] == FILES[d["which"]]["name"] and got["head"] == "%PDF-", (system, d["label"])
+        assert page.eval("window.submitted") == 0 and page.eval("window.clicked") == 0
+        assert page.eval("window.clickLog") == []
+    finally:
+        page.close()
+
+
+def test_stripe_like_menus_and_yes_no_buttons_take_only_the_saved_option_and_press_only_options(chrome):
+    sponsorship = "Will you now or in the future require visa sponsorship to work in the United States?"
+    data = {**ANA, "answers": [
+        {"question": sponsorship, "answer": "No", "scope": "all", "kind": "choice"},
+        {"question": "Are you located in the European Union?", "answer": "Maybe", "scope": "all", "kind": "choice"},
+        {"question": "Do you require relocation assistance?", "answer": "Yes", "scope": "all", "kind": "choice"},
+        {"question": "Gender", "answer": "Female", "scope": "all", "kind": "choice"},
+        {"question": "Can we send you SMS updates about your application?", "answer": "Yes", "scope": "all", "kind": "choice"}]}
+    decisions = prefill.plan(fields("greenhouse-menus"), data, "k", "greenhouse", pdf=True)
+    page, context = load(chrome, "greenhouse-menus", "content-script")
+    try:
+        page.eval("MiBusquedaForm.describe().length", context)
+        results = page.eval(f"MiBusquedaForm.apply({json.dumps(decisions)}, {json.dumps(FILES)})", context, wait=True)
+        done = {r["label"]: r["done"] for r in results if r["action"] != "leave"}
+        assert done["Location (City)"] and done[sponsorship] and done["Do you require relocation assistance?"]
+        assert done["Are you located in the European Union?"] is False  # "Maybe" is not one of its options
+        state = page.eval("window.reactState")
+        assert state["candidate-location"] == ANA["city"] and state["question_sponsor"] == "No"
+        assert state["relocation"] == "Yes"
+        assert "question_region" not in state and "question_hear" not in state and "gender" not in state
+        assert "sms" not in state
+        assert page.eval("document.querySelector('.select__single-value').textContent") == ANA["city"]
+        assert page.eval("[...document.querySelectorAll('[role=listbox]')].every((m) => m.hidden)")  # no menu left open
+        pressed = page.eval("[...document.querySelectorAll('.yesno button')].filter((b) => b.getAttribute('aria-pressed') === 'true')"
+                            ".map((b) => b.textContent)")
+        assert pressed == ["Yes"]
+        clicks = page.eval("window.clickLog")
+        assert [c for c in clicks if c] == [ANA["city"], "No", "Yes"]  # options only (the blank ones open a menu): no Submit, no Attach
+        assert not {"Submit application", "Attach"} & set(clicks)
+        assert page.eval("window.submitted") == 0
+    finally:
+        page.close()
+
+
+def test_the_click_helper_refuses_submit_apply_next_and_anything_outside_a_labelled_question(chrome):
+    page, context = load(chrome, "greenhouse-menus", "content-script")
+    try:
+        page.eval("MiBusquedaForm.describe().length", context)
+        setup = ("const q = document.querySelector('.yesno-question'); const yes = q.querySelector('button');"
+                 "const control = document.querySelector('.select__control'); const make = (tag, text, attrs = {}) => {"
+                 "const b = document.createElement(tag); b.textContent = text; for (const [k, v] of Object.entries(attrs)) b.setAttribute(k, v);"
+                 "q.querySelector('.yesno').append(b); return b; };")
+        def press(expression):
+            return page.eval(f"(() => {{ {setup} return {expression}; }})()", context)
+        owner = "{kind: 'option', owner: q, label: 'Do you require relocation assistance?'}"
+        assert press(f"MiBusquedaForm.press(yes, {owner})") is True
+        assert press(f"MiBusquedaForm.press(make('button', 'Submit application'), {owner})") is False
+        for text in ("Apply", "Apply with LinkedIn", "Next", "Continue", "Save and Continue", "Siguiente", "Enviar"):
+            assert press(f"MiBusquedaForm.press(make('button', {json.dumps(text)}), {owner})") is False, text
+            # Dressed as an option, only the refused words stop it.
+            assert press(f"MiBusquedaForm.press(make('div', {json.dumps(text)}, {{role: 'option'}}), {owner})") is False, text
+        assert press(f"MiBusquedaForm.press(make('div', 'Remote', {{role: 'option'}}), {owner})") is True
+        assert press(f"MiBusquedaForm.press(make('button', 'Yes', {{type: 'submit'}}), {owner})") is False
+        assert press(f"MiBusquedaForm.press(make('button', 'No'), {owner})") is False  # typeless: a submit button in a form
+        assert press(f"MiBusquedaForm.press(make('a', 'Remote', {{role: 'option', href: '/elsewhere'}}), {owner})") is False
+        assert press(f"MiBusquedaForm.press(make('button', 'No', {{type: 'button'}}), {owner})") is True
+        assert press("MiBusquedaForm.press(document.getElementById('submit-app'), "
+                     "{kind: 'option', owner: document.getElementById('application-form'), label: 'Form'})") is False
+        assert press("MiBusquedaForm.press(document.querySelector('.file-upload button'), "
+                     "{kind: 'option', owner: document.querySelector('.file-upload'), label: 'Resume/CV'})") is False  # not an option
+        assert press("MiBusquedaForm.press(document.querySelectorAll('.yesno')[1].querySelector('button'), "
+                     f"{owner})") is False  # another question's button
+        assert press(f"MiBusquedaForm.press(yes, {{kind: 'option', owner: q, label: ''}})") is False  # unlabelled question
+        assert press(f"MiBusquedaForm.press(yes, {{kind: 'option', owner: q}})") is False
+        assert press(f"MiBusquedaForm.press(control, {{kind: 'open', owner: control, label: 'Location (City)'}})") is True
+        assert press(f"MiBusquedaForm.press(yes, {{kind: 'open', owner: q, label: 'x'}})") is False  # only a menu opens
+        assert page.eval("window.clickLog").count("Submit application") == 0
+        assert page.eval("window.submitted") == 0
+    finally:
+        page.close()
+
+
+def test_a_workday_refill_never_overwrites_what_the_person_edited_or_attaches_the_cv_twice(chrome):
+    page, context = load(chrome, "workday", "content-script")
+    try:
+        page.eval("""window.stepFills = 0;
+          window.fillAll = async (onlyEmpty) => {
+            const values = {"First Name": "Ana", "Last Name": "Ficticia", "Referral name": "Luis"};
+            const decisions = MiBusquedaForm.describe().map((f) => f.kind === "file" ? {id: f.id, action: "file", which: "resume", label: f.label}
+              : f.label in values ? {id: f.id, action: "fill", value: values[f.label], label: f.label}
+              : {id: f.id, action: "leave", label: f.label});
+            return MiBusquedaForm.apply(decisions, {resume: %s}, {onlyEmpty});
+          };""" % json.dumps(FILE), context)
+        page.eval("window.fillAll(false)", context, wait=True)
+        page.wait("window.uploads.length === 1")
+        page.eval("const e = document.getElementById('input-1'); e.value = 'Anita'; e.dispatchEvent(new Event('input', {bubbles: true}))")
+        page.eval("MiBusquedaForm.watchSteps(async () => { window.stepFills += 1; await window.fillAll(true); })", context)
+        page.eval("document.getElementById('follow').hidden = false")  # a follow-up question appears on the same step
+        page.wait("window.stepFills === 1", timeout=5, context=context)
+        time.sleep(0.5)
+        assert page.eval("document.getElementById('input-10').value") == "Luis"
+        assert page.eval("document.getElementById('input-1').value") == "Anita"  # the person's edit survives
+        assert page.eval("document.getElementById('input-2').value") == "Ficticia"
+        assert page.eval("window.uploads.length") == 1  # the CV is not attached again
+    finally:
+        page.close()
+
+
+def test_a_menu_is_chosen_only_when_its_own_value_shows_the_option(chrome):
+    sponsorship = "Will you now or in the future require visa sponsorship to work in the United States?"
+    page, context = load(chrome, "greenhouse-menus", "content-script")
+    try:
+        found = page.eval("MiBusquedaForm.describe()", context)
+        menu = next(f for f in found if f["label"] == sponsorship)
+        # The page ignores the click, so the menu stays open with its "No" option: a check that looked for the text
+        # anywhere in the question would still call it chosen.
+        page.eval("document.getElementById('question_sponsor-listbox').addEventListener('click', (e) => e.stopImmediatePropagation(), true)")
+        results = page.eval(f"MiBusquedaForm.apply([{{id: {json.dumps(menu['id'])}, action: 'fill', value: 'No', label: 'x'}}], null)",
+                            context, wait=True)
+        assert results[0]["done"] is False
+        assert page.eval("document.querySelector('#question_sponsor').closest('.select__control').textContent") == ""
+    finally:
+        page.close()
+
+
+def test_a_menu_that_does_not_open_never_borrows_another_questions_list(chrome):
+    page, context = load(chrome, "greenhouse-menus", "content-script")
+    try:
+        found = page.eval("MiBusquedaForm.describe()", context)
+        region = next(f for f in found if f["label"].startswith("Are you located"))
+        page.eval("""(() => {  // another question's list stays open and holds the wanted text; this question's own menu never opens
+          const other = document.getElementById('gender-listbox'); other.hidden = false;
+          const o = document.createElement('div'); o.setAttribute('role', 'option'); o.textContent = 'No'; other.append(o);
+          document.getElementById('question_region-listbox').remove();
+          document.getElementById('question_region').removeAttribute('aria-controls');
+        })()""", context)
+        results = page.eval(f"MiBusquedaForm.apply([{{id: {json.dumps(region['id'])}, action: 'fill', value: 'No', label: 'x'}}], null)",
+                            context, wait=True)
+        assert results[0]["done"] is False
+        assert "No" not in page.eval("window.clickLog")
+        assert "region" not in page.eval("Object.keys(window.reactState).join()")
+    finally:
+        page.close()
+
+
+def test_a_workday_step_fills_when_the_person_moves_on_and_nothing_is_pressed_for_them(chrome):
+    page, context = load(chrome, "workday", "content-script")
+    try:
+        page.eval("MiBusquedaForm.describe().length", context)
+        page.eval("""window.stepFills = 0;
+          MiBusquedaForm.watchSteps(async () => {
+            window.stepFills += 1;
+            const values = {"LinkedIn Profile": "https://www.linkedin.com/in/ana-ficticia", "Website": "https://ana.example.com"};
+            const decisions = MiBusquedaForm.describe().map((f) => f.kind === "file" ? {id: f.id, action: "file", which: "resume", label: f.label}
+              : {id: f.id, action: "fill", value: values[f.label], label: f.label});
+            await MiBusquedaForm.apply(decisions, {resume: %s});
+          });""" % json.dumps(FILE), context)
+        time.sleep(1.0)
+        assert page.eval("window.stepFills", context) == 0  # nothing changed yet: the first step is the person's to fill on Llenar
+        page.eval("document.getElementById('save-continue').click()")  # the person presses Save and Continue
+        page.wait("window.stepFills === 1", timeout=5, context=context)
+        page.wait("window.uploads.length === 1")
+        assert page.eval("document.getElementById('input-7').value") == "https://www.linkedin.com/in/ana-ficticia"
+        assert page.eval("document.getElementById('input-8').value") == "https://ana.example.com"
+        assert page.eval("window.reactState['input-7']") == "https://www.linkedin.com/in/ana-ficticia"
+        assert page.eval("window.clickLog") == ["Save and Continue"]  # only the person's own press
+        assert page.eval("window.submitted") == 0
+    finally:
+        page.close()
+
+
+def test_the_react_mimic_ignores_plain_assignment(chrome):
+    """Control: proves the harness models React, so the test above is not vacuous."""
+    page, _ = load(chrome, "greenhouse", "page")
+    try:
+        page.eval("const el = document.getElementById('first_name'); el.value = 'Naive';"
+                  "el.dispatchEvent(new Event('input', {bubbles: true}));")
+        assert page.eval("document.getElementById('first_name').value") == "Naive"
+        assert page.eval("window.reactState") == {}
+    finally:
+        page.close()
+
+
+def test_submit_events_are_cancelled_while_filling(chrome):
+    page, context = load(chrome, "lever", "content-script")
+    try:
+        page.eval("MiBusquedaForm.describe().length", context)
+        page.eval("MiBusquedaForm.apply([], null)", context, wait=True)
+        page.eval("document.getElementById('application-form').requestSubmit()")
+        assert page.eval("window.submitted") == 0
+        time.sleep(1.8)  # the guard lifts after filling; the page's own submit works again
+        page.eval("document.getElementById('application-form').requestSubmit()")
+        assert page.eval("window.submitted") == 1
+    finally:
+        page.close()
+
+
+# ---- end to end: the real extension, a local HTTPS stand-in for Greenhouse, and the test app ----
+
+def _https_server(tmp_path):
+    openssl = shutil.which("openssl")
+    if not openssl:
+        pytest.skip("needs openssl to make a throwaway certificate")
+    key, cert = tmp_path / "key.pem", tmp_path / "cert.pem"
+    subprocess.run([openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj",
+                    "/CN=job-boards.greenhouse.io", "-keyout", str(key), "-out", str(cert)],
+                   check=True, capture_output=True, timeout=60)
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            name = urllib.parse.urlsplit(self.path).path.rsplit("/", 1)[-1]
+            body = (FIXTURES / (name if name.endswith(".js") else "greenhouse.html")).read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/javascript" if name.endswith(".js") else "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert, key)
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def _paired_chrome(running, tmp_path, hosts, extra_host_permissions=()):
+    """A prepared role, the real extension pointed at this test app, and HTTPS stand-ins for each host."""
+    b = running.browser
+    key = _key(running, "Senior Program Manager, Operations")
+    b.post("/disposicion", {"csrf": b.csrf(), "k": key, "d": "aplicar"})
+    Path(applications.VARIANTS_DIR).mkdir(parents=True, exist_ok=True)
+    (Path(applications.VARIANTS_DIR) / "Program-Regulated.pdf").write_bytes(PDF)
+    b.post("/prellenado/datos", {"csrf": b.csrf(), **ANA})
+    b.post("/prellenado/emparejar", {"csrf": b.csrf()})
+    code = "".join(re.search(r">([A-Z0-9]{4})-([A-Z0-9]{4})<", b.get("/prellenado")[2]).groups())
+    # The same extension, pointed at this test app's port instead of the shipped port.
+    copy = tmp_path / "extension"
+    shutil.copytree(EXTENSION, copy)
+    manifest = json.loads((copy / "manifest.json").read_text())
+    manifest["host_permissions"] = [f"http://127.0.0.1:{running.app.port}/*", *extra_host_permissions]
+    (copy / "manifest.json").write_text(json.dumps(manifest))
+    server = _https_server(tmp_path)
+    port = server.server_address[1]
+    browser = Chrome(tmp_path / "profile", extra=(
+        "--enable-unsafe-extension-debugging", "--ignore-certificate-errors",
+        # The form tab ends up behind the popup tab. Under heavy CPU load, without these
+        # options the form tab stopped answering and the test timed out; with all three
+        # it passed. The cause (a low-priority backgrounded renderer) and which option
+        # matters were not isolated.
+        "--disable-renderer-backgrounding", "--disable-background-timer-throttling",
+        "--disable-backgrounding-occluded-windows",
+        "--host-resolver-rules=" + ",".join(f"MAP {host} 127.0.0.1:{port}" for host in hosts)))
+    return key, code, copy, server, browser
+
+
+def _pair(browser, extension, code):
+    popup = browser.open(f"chrome-extension://{extension}/popup.html")
+    popup.wait("!document.getElementById('pair').hidden")
+    popup.eval(f"document.getElementById('code').value = '{code}';"
+               "document.getElementById('pair-form').requestSubmit()")
+    popup.wait("document.getElementById('pair').hidden", timeout=15)
+    return popup
+
+
+def test_end_to_end_pair_lookup_and_fill_through_the_real_extension(running, tmp_path, stub_credential_store):
+    key, code, copy, server, browser = _paired_chrome(running, tmp_path, ["job-boards.greenhouse.io"])
+    try:
+        extension = browser.send("Extensions.loadUnpacked", {"path": str(copy)})["id"]
+        form = browser.open(FORM_URL)
+        popup = _pair(browser, extension, code)
+        assert prefill.paired()["origin"] == f"chrome-extension://{extension}"
+        # What popup.js does for the active tab; here the popup is itself a tab, so
+        # ask every other tab and keep the one whose form answers.
+        ask = ("(async (message) => { const me = await chrome.tabs.getCurrent();"
+               " for (const tab of await chrome.tabs.query({})) { if (tab.id === me.id) continue;"
+               " try { const answer = await chrome.tabs.sendMessage(tab.id, message); if (answer) return answer; }"
+               " catch (error) {} } return {ok: false, error: 'no form answered'}; })")
+        found = popup.eval(f"{ask}({{type: 'probe'}})", wait=True)
+        assert found["ok"] and found["company"] == "Example Co" and found["upload"] == "Program-Regulated.pdf"
+        result = popup.eval(f"{ask}({{type: 'fill'}})", wait=True)
+        assert result["ok"] and result["upload"] == "CV_Ana_Ficticia.pdf", result
+        assert result["filled"] >= 10 and result["left"] >= 8
+        form.wait("window.uploads.length === 1")
+        assert form.eval("window.reactState.email") == ANA["email"]
+        assert form.eval("window.reactState.question_4 === undefined")  # salary stays blank
+        assert form.eval("window.submitted + window.clicked") == 0
+        assert form.eval("Boolean(document.getElementById('mi-busqueda-panel'))")
+        assert len(prefill.receipts(app_core.find_row(key, running.targets))) == 1
+    finally:
+        browser.close()
+        server.shutdown()
+    assert stub_credential_store.calls() == [] and running.calls == []
+
+
+def test_a_company_page_gets_the_script_only_when_llenar_is_pressed_on_it(running, tmp_path, stub_credential_store):
+    page = "https://careers.exampleco.example/jobs/senior-pm"
+    other = "https://careers.otherco.example/jobs/1"
+    # The shipped extension gets its access to the pressed tab from activeTab, which a script cannot grant:
+    # this copy lists the stand-in hosts instead, so executeScript can run exactly as it does after a press.
+    key, code, copy, server, browser = _paired_chrome(
+        running, tmp_path, ["careers.exampleco.example", "careers.otherco.example"],
+        ("https://careers.exampleco.example/*", "https://careers.otherco.example/*"))
+    try:
+        extension = browser.send("Extensions.loadUnpacked", {"path": str(copy)})["id"]
+        form = browser.open(page)
+        untouched = browser.open(other)
+        popup = _pair(browser, extension, code)
+        tab_of = ("(async (url) => (await chrome.tabs.query({})).find((t) => (t.url || '').startsWith(url)).id)")
+        listening = ("(async (id) => { try { return Boolean(await chrome.tabs.sendMessage(id, {type: 'probe'})); }"
+                     " catch (error) { return false; } })")
+        form_tab = popup.eval(f"{tab_of}({json.dumps(page)})", wait=True)
+        other_tab = popup.eval(f"{tab_of}({json.dumps(other)})", wait=True)
+        roles = popup.eval(f"chrome.runtime.sendMessage({{type: 'page-roles', tabId: {form_tab}}})", wait=True)
+        assert roles["ok"] and roles["match"] is None and [r["key"] for r in roles["roles"]] == [key]
+        assert popup.eval(f"{listening}({form_tab})", wait=True) is False  # looking up the roles injected nothing
+        assert popup.eval(f"{listening}({other_tab})", wait=True) is False
+        assert form.eval("Boolean(document.getElementById('mi-busqueda-panel'))") is False
+        pressed = popup.eval(f"chrome.runtime.sendMessage({{type: 'page-fill', tabId: {form_tab}, role: {json.dumps(key)}}})",
+                             wait=True)
+        assert pressed["ok"], pressed
+        result = popup.eval(f"chrome.tabs.sendMessage({form_tab}, {{type: 'fill'}})", wait=True)
+        assert result["ok"] and result["upload"] == "CV_Ana_Ficticia.pdf", result
+        form.wait("window.uploads.length === 1")
+        assert form.eval("window.reactState.email") == ANA["email"]
+        assert form.eval("window.reactState.question_4 === undefined")  # salary stays blank
+        assert form.eval("window.submitted + window.clicked") == 0
+        assert form.eval("Boolean(document.getElementById('mi-busqueda-panel'))")
+        assert popup.eval(f"{listening}({other_tab})", wait=True) is False  # the tab nobody pressed stays untouched
+        assert untouched.eval("Boolean(document.getElementById('mi-busqueda-panel'))") is False
+        receipt, = prefill.receipts(app_core.find_row(key, running.targets))
+        assert receipt["system"] == "pagina" and receipt["url"] == page
+    finally:
+        browser.close()
+        server.shutdown()
+    assert stub_credential_store.calls() == [] and running.calls == []

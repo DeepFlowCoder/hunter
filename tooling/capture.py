@@ -1,0 +1,406 @@
+"""Desktop intake seam: resolve without writes, then save under the app lock.
+
+Future share/mail adapters can supply the same fields. GET never captures.
+LinkedIn uses the existing pending resolver, with no request to LinkedIn.
+"""
+import hashlib
+from http.client import HTTPConnection, HTTPSConnection
+from html.parser import HTMLParser
+import ipaddress
+import json
+import re
+import socket
+import ssl
+import time
+import urllib.parse
+
+try:
+    import career_sites
+    import discover
+    import linkedin_alerts as li
+    import page_extract
+    import pipeline_db as db
+except ImportError:
+    from tooling import career_sites, discover, linkedin_alerts as li, page_extract, pipeline_db as db
+
+
+def public_url(url):
+    try:
+        p = urllib.parse.urlsplit(url)
+        if (p.scheme not in {"https", "http"} or not p.hostname or p.username or p.password
+                or p.port not in {None, 80, 443}):
+            raise ValueError
+    except ValueError:
+        raise ValueError("Usa un enlace público http o https, sin credenciales.") from None
+    return p
+
+
+MAX_HOPS = 3  # redirects followed for the page a person shares; each hop must pass the same public checks
+
+
+def _host(parts):
+    """The one name DNS, the LinkedIn veto, the Host header and TLS all use: ASCII (IDNA), lowercase, no root dot."""
+    try:
+        return parts.hostname.encode("idna").decode("ascii").lower().rstrip(".")
+    except UnicodeError:
+        raise ValueError("Usa un enlace público http o https, sin credenciales.") from None
+
+
+def _check(url):
+    """The public addresses this URL resolves to; the connection may use only these, never resolving again."""
+    p = public_url(url)
+    host = _host(p)
+    if discover.is_never_fetch(f"{p.scheme}://{host}/"):
+        raise discover.FetchError(url, "LinkedIn nunca se abre")
+    found = socket.getaddrinfo(host, p.port or (443 if p.scheme == "https" else 80), type=socket.SOCK_STREAM)
+    addresses = list(dict.fromkeys(x[4][0] for x in found))
+    if not addresses or any(not ipaddress.ip_address(x).is_global for x in addresses):
+        raise discover.FetchError(url, "Solo se leen páginas públicas de empleo")
+    return addresses
+
+
+def _connection(parts, addresses, timeout):
+    """Connects to one of the addresses that were checked, trying each within the same time limit, never
+    resolving the name again and never through a proxy; HTTPS verifies the certificate against the host name."""
+    secure = parts.scheme == "https"
+    base = HTTPSConnection if secure else HTTPConnection
+    context = ssl.create_default_context()
+
+    class Pinned(base):
+        def connect(self):
+            deadline, failure = time.monotonic() + self.timeout, OSError("sin tiempo para conectar")
+            for index, address in enumerate(addresses):
+                # Each address gets an equal share of what is left, so one that hangs cannot starve the rest.
+                left = (deadline - time.monotonic()) / (len(addresses) - index)
+                if left <= 0:
+                    break
+                attempt_ends = time.monotonic() + left
+                try:
+                    sock = socket.create_connection((address, self.port), left)
+                    try:
+                        # TCP and the TLS handshake share this address's share of the time.
+                        sock.settimeout(max(attempt_ends - time.monotonic(), 0.001))
+                        sock = context.wrap_socket(sock, server_hostname=self.host) if secure else sock
+                        sock.settimeout(self.timeout)  # reading the page gets the full limit again
+                    except OSError:
+                        sock.close()
+                        raise
+                except OSError as exc:
+                    failure = exc
+                    continue
+                self.sock = sock
+                return
+            raise failure
+
+    return Pinned(_host(parts), parts.port, timeout=timeout)
+
+
+def _request(url, timeout, addresses):
+    parts = public_url(url)
+    conn = _connection(parts, addresses, timeout)
+    try:
+        conn.request("GET", (parts.path or "/") + ("?" + parts.query if parts.query else ""),
+                     headers={"User-Agent": discover.USER_AGENT, "Accept": "application/json, text/html;q=0.9"})
+        response = conn.getresponse()
+        body = response.read(2_000_001)
+        if len(body) > 2_000_000:
+            raise discover.FetchError(url, "La página es demasiado grande; pega la descripción")
+        return response.status, dict(response.getheaders()), body
+    finally:
+        conn.close()
+
+
+def _open(url, timeout, trail=None, hops=0):
+    """GET following up to `hops` redirects; `trail` collects every URL visited, the last being the page read."""
+    for hop in range(hops + 1):
+        try:
+            addresses = _check(url)
+        except ValueError as exc:
+            if hop == 0:
+                raise
+            raise discover.FetchError(url, "Una redirección salió a un enlace que no es público") from exc
+        if trail is not None:
+            trail.append(url)
+        status, headers, body = _request(url, timeout, addresses)
+        target = next((v for k, v in headers.items() if k.lower() == "location"), "")
+        if status not in (301, 302, 303, 307, 308) or not target or hops == 0:
+            return status, headers, body
+        url = urllib.parse.urljoin(url, target.strip())
+    raise discover.FetchError(url, f"Más de {hops} redirecciones; pega la descripción")
+
+
+class CaptureClient(discover.PoliteClient):
+    """One GET, no redirects, as every ATS and board query. Only `page` follows up to MAX_HOPS
+    redirects, and only for the page a person shared; `final_url` is where that page ended."""
+
+    def __init__(self):
+        self.trail, self.hops = [], 0
+        super().__init__(opener=lambda url, timeout: _open(url, timeout, self.trail, self.hops), retries=0)
+
+    def page(self, url):
+        self.trail.clear()
+        self.hops = MAX_HOPS
+        try:
+            return self.get_text(url)
+        finally:
+            self.hops = 0
+
+    @property
+    def final_url(self):
+        return self.trail[-1] if self.trail else ""
+
+
+def client():
+    return CaptureClient()
+
+
+def fields(text, title="", company=""):
+    """Shared browser titles are hints, never fetched to recover missing names."""
+    text = (text or "").strip()
+    found = re.search(r"https?://[^\s<>]+", text)
+    url = found.group(0).rstrip(".,;)") if found else ""
+    label = text.replace(found.group(0), "").strip(" ·|\n") if found else text
+    label = re.sub(r"\s*[|·-]\s*LinkedIn\s*$", "", label, flags=re.I)
+    match = re.fullmatch(r"(.+?)\s+(?:at|en)\s+(.+)", label, re.I)
+    if match:
+        title, company = title or match[1], company or match[2]
+    return url, title.strip(), company.strip()
+
+
+def route(url):
+    """(source, board, id) from exact supported hosts; no substring routing."""
+    if not url:
+        return "text", "", ""
+    p = public_url(url)
+    host, parts = p.hostname.lower().rstrip("."), p.path.strip("/").split("/")
+    if discover.is_never_fetch(url):
+        return "linkedin", li.BOARD, li.job_id_from_url(url) or ""
+    if host in {"boards.greenhouse.io", "job-boards.greenhouse.io", "boards.eu.greenhouse.io"}:
+        if len(parts) >= 3 and parts[1] == "jobs" and parts[2].isdigit():
+            return "greenhouse", parts[0], parts[2]
+    if host in {"jobs.lever.co", "jobs.eu.lever.co", "jobs.ashbyhq.com"} and len(parts) >= 2:
+        if re.fullmatch(r"[A-Za-z0-9_-]+", parts[0]) and re.fullmatch(r"[A-Za-z0-9-]+", parts[1]):
+            return ("ashby" if host == "jobs.ashbyhq.com" else "lever"), parts[0], parts[1]
+    own = (("amazon.jobs", "amazon", r"/jobs/(\d+)"),
+           ("google.com", "google", r"/jobs/results/(\d+)"),
+           ("careers.microsoft.com", "microsoft", r"/job/(\d+)"),
+           (discover.MICROSOFT_HOST, "microsoft", r"/job/(\d+)"))
+    for domain, board, pattern in own:
+        match = re.search(pattern, p.path)
+        if (host == domain or host == "www." + domain) and match:
+            return "own-site", board, match[1]
+    return "page", "", ""
+
+
+class _Posting(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.active, self.parts, self.jobs = False, [], []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "script" and dict(attrs).get("type") == "application/ld+json":
+            self.active, self.parts = True, []
+
+    def handle_data(self, data):
+        if self.active:
+            self.parts.append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "script" and self.active:
+            self.active = False
+            try:
+                self.visit(json.loads("".join(self.parts)))
+            except ValueError:
+                pass
+
+    def visit(self, value):
+        if isinstance(value, list):
+            for x in value:
+                self.visit(x)
+        elif isinstance(value, dict):
+            types = value.get("@type") or []
+            if types == "JobPosting" or isinstance(types, list) and "JobPosting" in types:
+                self.jobs.append(value)
+            self.visit(value.get("@graph"))
+
+
+class NeedsMore(ValueError):
+    """The link was read but not enough for a role; `found` is what was verified, for the form."""
+
+    def __init__(self, message, found=None):
+        super().__init__(message)
+        self.found = found or {}
+
+
+def _json_ld(html):
+    page = _Posting()
+    page.feed(html)
+    if len(page.jobs) != 1:
+        return None
+    job = page.jobs[0]
+    org = job.get("hiringOrganization") or {}
+    places = job.get("jobLocation") or []
+    places = places if isinstance(places, list) else [places]
+    labels = []
+    for place in places:
+        address = place.get("address") or {} if isinstance(place, dict) else {}
+        if isinstance(address, dict):
+            labels.extend(str(address[k]) for k in ("addressLocality", "addressRegion", "addressCountry") if address.get(k))
+    return {"title": str(job.get("title") or ""),
+            "company": str(org.get("name") or "") if isinstance(org, dict) else "",
+            "location": "; ".join(labels), "description": discover.html_to_text(job.get("description") or "")}
+
+
+def _api_posting(http, source, board, job_id, url, company, targets):
+    """(posting, company) from a known ATS or own-site route; posting is None when the id is absent."""
+    if source in discover.ADAPTERS:
+        company = next((t["company"] for t in targets if t["ats"] == source and t["board"] == board), company or board)
+        url_for, parser = discover.ADAPTERS[source]
+        endpoint = url_for(board)
+        # Lever publishes regional boards on a separate API host.
+        if source == "lever" and urllib.parse.urlsplit(url).hostname == "jobs.eu.lever.co":
+            endpoint = endpoint.replace("api.lever.co", "api.eu.lever.co")
+        roles = parser(http.get_json(endpoint), company, board)
+        return next((r for r in roles if r.external_id == job_id), None), company
+    company = company or board.title()
+    target = {"company": company, "ats": source, "board": board, "meta": {}}
+    return next((r for r in discover.fetch_own_site(http, target) if r.external_id == job_id), None), company
+
+
+def _try(read, *args):
+    """A reader that fails (changed contract, bad data, network) gives nothing, so the page or the form takes over."""
+    try:
+        return read(*args)
+    except (discover.FetchError, ValueError, TypeError, KeyError, IndexError, AttributeError):
+        return None
+
+
+def _read_link(http, url, source, board, job_id, company, targets, extract):
+    """What a link gives: (posting | None, fields, final url, route, why). `why` is "js", "short", "none", "model" or "cut" when
+    a page without structured data was sent for extraction and gave no verified description."""
+    if source != "page":
+        return _try(lambda: _api_posting(http, source, board, job_id, url, company, targets)[0]), {}, url, source, ""
+    posting = _try(career_sites.fetch_one, http, url, company)
+    if posting:
+        return posting, {}, url, "own-site", ""
+    html = http.page(url) if hasattr(http, "page") else http.get_text(url)
+    final = getattr(http, "final_url", "") or url
+    if final != url:
+        url = final
+        source, board, job_id = route(url)
+        if source in ("greenhouse", "lever", "ashby", "own-site"):
+            posting = _try(lambda: _api_posting(http, source, board, job_id, url, company, targets)[0])
+        else:
+            posting, source = _try(career_sites.fetch_one, http, url, company), "own-site"
+        if posting:
+            return posting, {}, url, source, ""
+    found = _json_ld(html)
+    if found is not None and (found["description"].strip() or extract is None):
+        return None, found, url, "page", ""
+    if extract is None:
+        return None, {}, url, "page", "none"  # the page answered: that is not a network failure
+    # No structured data, or a JobPosting without its description: the model points at it on the page.
+    read, why = extract(html)
+    return None, {**read, **{k: v for k, v in (found or {}).items() if v and k != "description"}}, url, "page", why
+
+
+def resolve(text, *, title="", company="", location="", description="", targets_path=None, http=None,
+            extract=None, notes=None):
+    """Return a role plus its intake route; network failures need a JD paste.
+
+    `extract(html) -> (fields, why)` is the model fallback for a page without structured data
+    (page_extract.read); `notes` collects what was read, for the person."""
+    url, title, company = fields(text, title, company)
+    source, board, job_id = route(url)
+    entries, _ = li.read_config(targets_path)
+    company = li.match_company(company, entries) or company
+    try:
+        targets, _ = discover.load_targets(targets_path)
+    except SystemExit:
+        targets = []
+    http = http or client()
+    posting, why, read = None, "", {}
+    if url and source not in {"linkedin", "text"} and not description.strip():
+        try:
+            posting, read, url, source, why = _read_link(http, url, source, board, job_id, company, targets, extract)
+        except (discover.FetchError, ValueError, TypeError, KeyError):
+            read = {}  # the page itself could not be read: the form opens
+        if posting and not (posting.title.strip() and posting.company.strip() and posting.description.strip()):
+            raise NeedsMore("Leí la vacante pero le falta el puesto, la empresa o la descripción: completa lo que falte.",
+                            {"title": posting.title or title, "company": posting.company or company,
+                             "location": posting.location or location, "jd": posting.description or ""})
+        if posting:
+            if notes is not None:
+                notes.append(_notice(url, posting.title, posting.company, posting.description))
+            return posting, source
+        title = title or read.get("title", "")
+        company = company or read.get("company", "")
+        location = location or read.get("location", "")
+        description = read.get("description", "")
+        if description and notes is not None:
+            notes.append(_notice(url, title, company, description))
+    if not title or not company or why or (read and not description.strip()):
+        message = {"js": "Esa página parece cargarse solo con JavaScript, así que no pude leerla: "
+                         "pega la descripción de la vacante.",
+                   "model": "No pude leer la página con el modelo (sin clave, sin presupuesto o sin respuesta): "
+                            "pega la descripción de la vacante y completa el puesto y la empresa.",
+                   "short": "Esa página trae muy poco texto para ser una vacante: pega la descripción de la vacante.",
+                   "none": "Leí la página pero no trae datos de la vacante que pueda leer sin el modelo: "
+                           "pega la descripción de la vacante y completa el puesto y la empresa.",
+                   "cut": "Leí la página pero no pude confirmar la descripción tal cual aparece en ella: "
+                          "pégala y completa lo que falte."}.get(why)
+        raise NeedsMore(message or "Completa el puesto y la empresa. Si no se pudo leer el enlace, pega también su descripción.",
+                        {"title": title, "company": company, "location": location, "jd": description})
+    if description.strip() and len(description.strip()) < 80:
+        raise ValueError("Pega la descripción completa (al menos 80 caracteres).")
+    if source == "text" and not description.strip():
+        description = text.strip()
+        if len(description) < 80:
+            raise ValueError("Pega el texto completo de la vacante (al menos 80 caracteres).")
+    if source == "linkedin":
+        if not job_id:
+            raise ValueError("Usa el enlace de una vacante de LinkedIn (/jobs/view/…). No se abre LinkedIn.")
+        url = li.canonical_url(job_id)  # discard alert/login tokens
+        card = dict(job_id=job_id, url=url, title=title, company=company, location=location,
+                    alert="", badges=[], signals=[], workplace="")
+        role = li.card_role(card, company)
+        if description.strip():
+            role.description = description.strip()
+            role.meta.pop("needs_jd", None)
+        return role, source
+    identity = job_id or hashlib.sha256((url or company + "\n" + title).encode()).hexdigest()[:20]
+    return discover.Role(source if source in discover.ADAPTERS or source == "own-site" else "manual",
+                         company, board or "capture", identity, title, location=location, url=url,
+                         description=description.strip(), meta={"needs_jd": not bool(description.strip())}), source
+
+
+def _notice(url, title, company, description):
+    site = urllib.parse.urlsplit(url).hostname or ""
+    return f"Leí la vacante en {site}: {title}, {company} y {len(description.split())} palabras."
+
+
+def save(role, intake_route, today, *, targets_path=None, http=None, lock=None):
+    """Ingest/dedup, mark provenance, resolve LinkedIn. Caller holds the lock."""
+    discover.ingest([role], today=today)
+    con = db.connect()
+    try:
+        found = con.execute("SELECT key FROM discovered WHERE source=? AND board=? AND external_id=?",
+                            (role.source, role.board, role.external_id)).fetchone()
+        if not found and role.url:
+            found = con.execute("SELECT key FROM opportunities WHERE url=?", (role.url,)).fetchone()
+        if not found:
+            found = next(((key,) for key, c, t in con.execute("SELECT key,company,title FROM opportunities")
+                          if discover.norm_key(c, t) == discover.norm_key(role.company, role.title)), None)
+        if not found:
+            raise ValueError("No pude asociar la captura con una vacante; revisa el título.")
+        key = found[0]
+        con.execute("INSERT OR IGNORE INTO captured_roles(key,captured_on,route) VALUES(?,?,?)",
+                    (key, today, intake_route))
+        db.commit_back(con)
+        con = None
+    finally:
+        if con is not None:
+            con.close()
+    if intake_route == "linkedin":
+        li.resolve_pending(targets_path=targets_path, client=http or client(), today=today, lock=lock)
+    return key

@@ -1,0 +1,115 @@
+[
+ {
+  "id": "f0",
+  "kind": "text",
+  "type": "text",
+  "name": "_systemfield_name",
+  "label": "Name",
+  "options": []
+ },
+ {
+  "id": "f1",
+  "kind": "text",
+  "type": "email",
+  "name": "_systemfield_email",
+  "label": "Email",
+  "options": []
+ },
+ {
+  "id": "f2",
+  "kind": "text",
+  "type": "tel",
+  "name": "5f0c2a1e-phone",
+  "label": "Phone",
+  "options": []
+ },
+ {
+  "id": "f3",
+  "kind": "combobox",
+  "type": "text",
+  "name": "_systemfield_location",
+  "label": "Location",
+  "options": []
+ },
+ {
+  "id": "f4",
+  "kind": "file",
+  "type": "file",
+  "name": "_systemfield_resume",
+  "label": "Resume",
+  "options": []
+ },
+ {
+  "id": "f5",
+  "kind": "text",
+  "type": "url",
+  "name": "9d2e-linkedin",
+  "label": "LinkedIn",
+  "options": []
+ },
+ {
+  "id": "f6",
+  "kind": "text",
+  "type": "url",
+  "name": "9d2e-github",
+  "label": "GitHub",
+  "options": []
+ },
+ {
+  "id": "f7",
+  "kind": "textarea",
+  "type": "textarea",
+  "name": "a71b-why",
+  "label": "What excites you about DemoOrg?",
+  "options": []
+ },
+ {
+  "id": "f8",
+  "kind": "text",
+  "type": "text",
+  "name": "a71b-comp",
+  "label": "Expected compensation",
+  "options": []
+ },
+ {
+  "id": "f9",
+  "kind": "file",
+  "type": "file",
+  "name": "a71b-cover",
+  "label": "Cover Letter",
+  "options": []
+ },
+ {
+  "id": "f10",
+  "kind": "select",
+  "type": "select-one",
+  "name": "a71b-pronouns",
+  "label": "Pronouns",
+  "options": [
+   "she/her",
+   "he/him"
+  ]
+ },
+ {
+  "id": "f11",
+  "kind": "buttons",
+  "type": "",
+  "name": "",
+  "label": "Are you legally authorized to work in the United States?",
+  "options": [
+   "Yes",
+   "No"
+  ]
+ },
+ {
+  "id": "f12",
+  "kind": "buttons",
+  "type": "",
+  "name": "",
+  "label": "Can we contact you on WhatsApp about this role?",
+  "options": [
+   "Yes",
+   "No"
+  ]
+ }
+]

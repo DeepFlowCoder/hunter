@@ -1,0 +1,9 @@
+Notes:
+"This synthetic export contains fictional contacts only."
+
+First Name,Last Name,URL,Email Address,Company,Position,Connected On
+Fictional,Alpha,https://www.linkedin.com/in/fictional-alpha/,alpha@example.invalid,Example México S.A. de C.V.,Senior Program Manager,01 Jan 2026
+Fictional,Beta,https://www.linkedin.com/in/fictional-beta/,,Example México,Talent Acquisition,02 Jan 2026
+Fictional,Gamma,,,Other Enterprise,"Director, Operations",03 Jan 2026
+Fictional,Alpha,https://www.linkedin.com/in/fictional-alpha/,,Example México S.A. de C.V.,Senior Program Manager,01 Jan 2026
+Fictional,NoCompany,,,,,04 Jan 2026
