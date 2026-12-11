@@ -78,6 +78,21 @@ def tracked_files(ref="HEAD"):
     return [f for f in git("ls-tree", "-r", "--name-only", ref).splitlines() if f]
 
 
+def tree_blobs(ref):
+    """{path: bytes} of the files tracked at ref, read in two git processes. -z keeps each name as git stores it and
+    quotePath=false keeps accented names unquoted, so a name is never printed quoted. Gitlinks hold no file here."""
+    listed = subprocess.run(["git", "-c", "core.quotePath=false", "ls-tree", "-r", "-z", ref], cwd=ROOT, check=True,
+                            capture_output=True).stdout.decode("utf-8")
+    ids = {}
+    for entry in filter(None, listed.split("\0")):
+        meta, path = entry.split("\t", 1)
+        _, kind, oid = meta.split()
+        if kind == "blob":
+            ids[path] = oid
+    blobs = _read_blobs(sorted(set(ids.values())))
+    return {path: blobs[oid] for path, oid in ids.items()}
+
+
 def blob(path, ref="HEAD"):
     return subprocess.run(["git", "show", f"{ref}:{path}"], cwd=ROOT, check=True, capture_output=True).stdout
 
@@ -98,13 +113,17 @@ def fold(text):
     return "".join(c for c in unicodedata.normalize("NFKD", text.lower()) if not unicodedata.combining(c))
 
 
-def _compile(terms):
-    return [re.compile(re.escape(fold(t))) for t in terms]
+def _fold_terms(terms):
+    return [fold(t) for t in terms]
 
 
-def scan_text(text, compiled):
-    """[(line number, why)] for one text; never echoes a private term's text."""
+def scan_text(text, folded_terms):
+    """[(line number, why)] for one text; never echoes a private term's text. Folding is per character, so a term
+    (one line of the terms file) is in the folded text exactly when some folded line holds it: the text is checked
+    once per term, and only the terms it holds are searched line by line."""
     hits = []
+    whole = fold(text)
+    present = [(i, term) for i, term in enumerate(folded_terms) if term in whole]
     for n, line in enumerate(text.splitlines(), 1):
         for rx, why in BUILTIN:
             if rx.search(line):
@@ -112,9 +131,9 @@ def scan_text(text, compiled):
         for m in PERSONAL_MAIL.finditer(line):
             if m.group(0).lower() not in MAIL_PLACEHOLDERS:
                 hits.append((n, "personal email address"))
-        folded = fold(line)
-        for i, rx in enumerate(compiled):
-            if rx.search(folded):
+        line_folded = fold(line)
+        for i, term in present:
+            if term in line_folded:
                 hits.append((n, f"private term #{i + 1}"))
     return hits
 
@@ -123,16 +142,16 @@ def scan(files, terms):
     """files: {path: bytes}. Returns [(path, line number, why)]. A file whose name holds a private term or a built-in leak is
     reported as '(file name)' on every hit, so the report never repeats the name."""
     hits = []
-    compiled = _compile(terms)
+    folded_terms = _fold_terms(terms)
     for path, data in sorted(files.items()):
-        name_hits = scan_text(path, compiled)
+        name_hits = scan_text(path, folded_terms)
         hits += [("(file name)", 0, why) for _, why in name_hits]
         shown = "(file name)" if name_hits else path
         try:
             text = data.decode("utf-8")
         except UnicodeDecodeError:
             continue
-        hits += [(shown, n, why) for n, why in scan_text(text, compiled)]
+        hits += [(shown, n, why) for n, why in scan_text(text, folded_terms)]
     return hits
 
 
@@ -171,13 +190,13 @@ def _read_blobs(ids):
 
 def scan_range(shas, terms):
     """[(commit, place, line number, why)] over the files, message, author and committer of each commit."""
-    compiled = _compile(terms)
+    folded_terms = _fold_terms(terms)
     hits = []
     for sha in shas:
         facts = _commit(sha)
         for place, text in (("message", facts["message"]), ("author", "\n".join(facts["author"])),
                             ("committer", "\n".join(facts["committer"]))):
-            hits += [(sha, place, n, why) for n, why in scan_text(text, compiled)]
+            hits += [(sha, place, n, why) for n, why in scan_text(text, folded_terms)]
     blobs = _changed_blobs(shas)
     contents = _read_blobs(list(blobs))
     for bid, (sha, path) in blobs.items():
@@ -218,11 +237,11 @@ def pushed_commits(remote, local_sha, remote_sha, root):
     return git("rev-list", *spec).split()
 
 
-def _tag_problems(sha, compiled):
+def _tag_problems(sha, folded_terms):
     """A pushed annotated tag exposes its tagger and message as well."""
     text = git("cat-file", "tag", sha)
     tagger = re.search(r"^tagger (.*?) <", text, re.M)
-    problems = [why for _, why in scan_text(text, compiled)]
+    problems = [why for _, why in scan_text(text, folded_terms)]
     if not tagger or tagger.group(1) != PUBLIC_NAME:
         problems.append(f"tagger is not {PUBLIC_NAME}")
     return problems
@@ -235,15 +254,15 @@ def guard(remote, url, lines, root=None, terms_path=None):
         return []
     root = root or os.environ.get(ROOT_ENV) or PUBLIC_ROOT
     terms = private_terms(terms_path)
-    compiled = _compile(terms)
+    folded_terms = _fold_terms(terms)
     report, commits, tips = [], [], []
     for line in lines:
         _, local_sha, ref, remote_sha = line.split()
         if set(local_sha) == {"0"}:
             continue
-        report += [f"ref name: {why}" for _, why in scan_text(ref, compiled)]
+        report += [f"ref name: {why}" for _, why in scan_text(ref, folded_terms)]
         if git("cat-file", "-t", local_sha).strip() == "tag":
-            report += [f"annotated tag: {why}" for why in _tag_problems(local_sha, compiled)]
+            report += [f"annotated tag: {why}" for why in _tag_problems(local_sha, folded_terms)]
             local_sha = git("rev-parse", f"{local_sha}^{{commit}}").strip()
         tips.append(local_sha)
         commits += [c for c in pushed_commits(remote, local_sha, remote_sha, root) if c not in commits]
@@ -251,10 +270,12 @@ def guard(remote, url, lines, root=None, terms_path=None):
         report += [f"{sha[:7]}: {why}" for sha, why in not_public(commits, root)]
         report += [f"{sha[:7]}: {place}" + (f" line {n}" if n else "") + f": {why}"
                    for sha, place, n, why in scan_range(commits, terms)]
+    trees = {}
     for tip in tips:
-        tree = {f: blob(f, tip) for f in tracked_files(tip)}
+        trees.setdefault(git("rev-parse", f"{tip}^{{tree}}").strip(), tip)
+    for tip in trees.values():
         report += [f"{tip[:7]}: {place}" + (f" line {n}" if n else "") + f": {why}"
-                   for place, n, why in scan(tree, terms)]
+                   for place, n, why in scan(tree_blobs(tip), terms)]
     return report
 
 

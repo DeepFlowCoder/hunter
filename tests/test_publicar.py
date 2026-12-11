@@ -363,6 +363,14 @@ def test_the_repository_hooks_still_run_the_global_commit_msg_hook(pushing, tmp_
     assert (blocked.returncode, allowed.returncode) == (1, 0)
 
 
+def test_a_clean_accented_file_name_is_pushed(pushing):
+    r, root, push, remote_head = pushing
+    tip = _commit(r, {"docs/ideas-área.md": "Hunter abre en tu Mac.\n"}, "docs: nombre con acento")
+    done = push()
+    assert done.returncode == 0, done.stderr
+    assert remote_head() == tip
+
+
 def test_a_leak_already_in_the_public_history_is_refused_by_the_tree_scan(pushing):
     r, root, push, remote_head = pushing
     leak = _commit(r, {"docs/app.md": "gracias a proyecto-hermano\n"}, "docs: gracias")
