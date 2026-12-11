@@ -210,7 +210,7 @@ def first_calls_html(s):
     lanes = "".join(
         f"<tr><td>{_e(ui_text.lane(k))}</td><td class=n>{n}</td><td class=n>{scr}</td>"
         f"<td class=n>{100 * scr / n:.0f}%</td>"
-        f"<td style=\"width:40%\"><div class=bar><i style=\"width:{100 * scr / n:.0f}%\"></i></div></td></tr>"
+        f"<td style=\"width:24%\"><div class=bar><i style=\"width:{100 * scr / n:.0f}%\"></i></div></td></tr>"
         for k, (n, scr) in sorted(s["by_lane"].items(), key=lambda x: -x[1][0]))
     return (f"<div class=box><h3>Primera llamada por tipo de puesto</h3>"
             f"<p class=hint>De {ui_text.n(s['submitted'], 'postulación', 'postulaciones')}, {s['screened']} {'llegó' if s['screened'] == 1 else 'llegaron'} a "
