@@ -116,14 +116,30 @@ def stamped(pdf):
     return entry if isinstance(entry, dict) else {}
 
 
-def record(pdf, fp, docx_sha=""):
-    """Remember what `pdf` printed. Callers hold the app lock and print through Chrome."""
+LAYOUT = ("style", "pt", "pages", "overflow", "target")  # how a CV was printed (documents.render_pdf)
+
+
+def layout(pdf, **printed):
+    """Remember how `pdf` was laid out, keeping what it already records about its values."""
     pdf = Path(pdf)
     stamps = _stamps(pdf)
-    if fp is None:
+    entry = stamps.get(pdf.name) if isinstance(stamps.get(pdf.name), dict) else {}
+    stamps[pdf.name] = {**entry, **printed}
+    _write(pdf.parent / STAMPS, json.dumps(stamps, ensure_ascii=False, indent=2))
+
+
+def record(pdf, fp, docx_sha=""):
+    """Remember what `pdf` printed. Callers hold the app lock and print through Chrome.
+
+    The layout recorded by `layout` stays: it describes the same print.
+    """
+    pdf = Path(pdf)
+    stamps = _stamps(pdf)
+    kept = {k: v for k, v in (stamped(pdf)).items() if k in LAYOUT}
+    if fp is None and not kept:
         stamps.pop(pdf.name, None)
     else:
-        stamps[pdf.name] = {"fp": fp, "docx": docx_sha}
+        stamps[pdf.name] = {**({} if fp is None else {"fp": fp, "docx": docx_sha}), **kept}
     path = pdf.parent / STAMPS
     if stamps:
         _write(path, json.dumps(stamps, ensure_ascii=False, indent=2))

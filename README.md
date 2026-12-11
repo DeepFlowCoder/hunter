@@ -55,8 +55,9 @@ doble clic, pulsa **Listo**, y luego entra a *Ajustes del Sistema → Privacidad
 seguridad → Seguridad → Abrir igualmente*. Los pasos completos y el uso diario están en
 [`docs/compartir.md`](docs/compartir.md) y [`docs/app.md`](docs/app.md).
 
-Al abrirla por primera vez, la Bienvenida te pregunta qué buscas, en qué país y en qué
-ciudades. Tus datos viven en `~/Library/Application Support/Mi búsqueda/`.
+The first time you open it, Hunter offers to bring the data you exported from another Hunter or
+to start from scratch; starting from scratch opens the Bienvenida, which asks what you look for,
+in which country and in which cities. Your data lives in `~/Library/Application Support/Mi búsqueda/`.
 
 ## Para quien quiere entender o aportar
 

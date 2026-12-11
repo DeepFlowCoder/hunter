@@ -14,3 +14,6 @@ __pycache__/
 
 # os
 .DS_Store
+
+# a .zip of the previous search that an import saves first
+antes-de-importar/

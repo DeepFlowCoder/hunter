@@ -8,7 +8,7 @@ from tooling import gmail_alerts as gm
 from tooling import mail_replies as mr
 from tooling import workflow, ui_text
 from tests.test_discover import TODAY, env, fake_client  # noqa: F401 (env is a fixture)
-from tests.test_gmail_alerts import CLIENT_JSON, FakeGoogle, _connected
+from tests.test_gmail_alerts import FakeGoogle, _connected
 from tests.test_app import running  # noqa: F401 (fixture)
 
 
@@ -222,3 +222,38 @@ def test_gmail_sync_handles_html_only_multipart_reply(pipeline_with_applied, tmp
                      on_other=mr.handler())
     assert any(e["id"] == "r2" and e["kind"] == "invite" for e in result["mail_events"])
     assert "Private body" not in pipeline_with_applied.events.read_text()
+
+
+def test_settling_a_mail_marks_it_and_the_roles_earlier_ones_and_keeps_only_states(tmp_path):
+    """Intent (approved plan «Hunter como usuario», part tarjetas-de-decision): «Ya respondí» closes the card; states and dates only."""
+    path = str(tmp_path / "events.json")
+    first = {"id": "1", "company": "Example Co", "kind": "reply", "at": "2026-11-20", "key": "a"}
+    asked = {"id": "2", "company": "Example Co", "kind": "invite", "at": "2026-11-22", "key": "a"}
+    later = {"id": "3", "company": "Example Co", "kind": "reply", "at": "2026-11-24", "key": "a"}
+    other = {"id": "4", "company": "SampleCorp", "kind": "reply", "at": "2026-11-21", "key": "b"}
+    mr.save_events([first, asked, later, other], path)
+    assert mr.settle("2", "answered", "2026-11-25", path) == {**asked, "handled": "2026-11-25", "how": "answered"}
+    assert mr.load_events(path) == [{**first, "handled": "2026-11-25", "how": "earlier"},
+                                    {**asked, "handled": "2026-11-25", "how": "answered"}, later, other]
+    assert mr.settle("2", "closed", "2026-11-26", path) is None  # already dealt with: nothing changes
+    assert mr.load_events(path)[1]["how"] == "answered"
+    with pytest.raises(ValueError, match="No encuentro ese correo"):
+        mr.settle("9", "answered", "2026-11-25", path)
+    with pytest.raises(ValueError, match="No reconozco esa respuesta"):
+        mr.settle("3", "borrado", "2026-11-25", path)
+
+
+def test_the_mail_a_reply_would_answer_is_the_newest_unhandled_one_and_never_a_rejection(tmp_path):
+    path = str(tmp_path / "events.json")
+    mr.save_events([{"id": "1", "kind": "reply", "at": "2026-11-20", "key": "a"},
+                    {"id": "2", "kind": "invite", "at": "2026-11-22", "key": "a"},
+                    {"id": "3", "kind": "rejection", "at": "2026-11-23", "key": "a"},
+                    {"id": "4", "kind": "reply", "at": "2026-11-24", "key": "a", "handled": "2026-11-24", "how": "answered"}], path)
+    assert mr.waiting("a", path=path)["id"] == "2" and mr.waiting("a", "1", path)["id"] == "1"
+    assert mr.waiting("a", "3", path) is None and mr.waiting("a", "4", path) is None and mr.waiting("b", path=path) is None
+
+
+@pytest.mark.parametrize("mail_id,url", [("19b3f0c2a1d4e5f0", "https://mail.google.com/mail/#all/19b3f0c2a1d4e5f0"),
+                                         ("r2\"><script>", "https://mail.google.com/mail/"), ("", "https://mail.google.com/mail/")])
+def test_the_gmail_link_opens_that_message_only_for_a_gmail_shaped_id(mail_id, url):
+    assert mr.gmail_url({"id": mail_id}) == url

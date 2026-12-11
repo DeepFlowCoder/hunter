@@ -4,7 +4,6 @@ Synthetic questions yield traced answers; an untraced one is never saved; a sala
 the request; prefill.plan fills the approved answer for that role only. Sizes and words are typed here.
 """
 import json
-import re
 import urllib.parse
 
 import pytest

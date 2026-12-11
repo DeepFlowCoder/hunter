@@ -1,7 +1,6 @@
 """tooling/mudanza.py: the move of private data out of an old bundle never overwrites."""
 import errno
 import os
-import shutil
 
 import pytest
 

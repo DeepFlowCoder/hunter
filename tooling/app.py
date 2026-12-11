@@ -2,7 +2,7 @@
 """
 app.py — the local app: the whole daily loop in a browser, no terminal.
 
-Screens: Cómo va (flow and clocks), Decidir (all eligible decisions),
+Screens: Conversación (flow and clocks), Decidir (all eligible decisions),
 En curso (confirmed application and interview stages), Vacante (score, JD,
 private application packet), Tu semana, Lo que busco and Fuentes (including an
 opt-in daily schedule). workflow.py owns stage clocks and decision history;
@@ -38,6 +38,7 @@ import re
 import sys
 import io
 import contextlib
+import shutil
 import signal
 import secrets
 import argparse
@@ -68,6 +69,7 @@ try:
     import prep_ui
     import drafting
     import drafting_ui
+    import cv_ui
     import por_enviar_ui
     import llm_jobs
     import prefill
@@ -77,12 +79,15 @@ try:
     import icono
     import uploads
     import home_ui
+    import conversacion_ui
     import copiloto_ui
     import decidir_ui
     import intake_ui
     import vacante_ui
     import documents_ui
     import settings_ui
+    import datos_ui
+    import datos_zip
     import sources_ui
     import gmail_guide_ui
     import profile_ui
@@ -91,22 +96,23 @@ try:
     from app_core import ENTRY_TTL, PAIR_TTL, _now_iso, _sources, capture_one, db_rows
     from cards_html import capture_form_html
     from profile_edit import private_profiles
-    from ui_base import COPY_SCRIPT, CSS, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, LIBRARY, NAV, SECTION, SHEET_SCRIPT, _e, _hidden
+    from ui_base import COPY_SCRIPT, CSS, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, NAV, PHONE_COLORS, SECTION, SUBVIEWS, SHEET_SCRIPT, _e, _hidden
     from daily_schedule import Schedule
     from process_lock import ProcessLock
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, search_log, triage, workflow, referrals_ui, fit_ui, fit_review, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, drafting, drafting_ui, por_enviar_ui, llm_jobs, prefill, prefill_ui, paquete, ui_text, icono, uploads, home_ui, copiloto_ui, decidir_ui, intake_ui, vacante_ui, documents_ui, settings_ui, sources_ui, gmail_guide_ui, profile_ui, survey_ui
+    from tooling import discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, search_log, triage, workflow, referrals_ui, fit_ui, fit_review, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, llm_jobs, prefill, prefill_ui, paquete, ui_text, icono, uploads, home_ui, conversacion_ui, copiloto_ui, decidir_ui, intake_ui, vacante_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources_ui, gmail_guide_ui, profile_ui, survey_ui
     from tooling import app_core as core
     from tooling.app_core import ENTRY_TTL, PAIR_TTL, _now_iso, _sources, capture_one, db_rows
     from tooling.cards_html import capture_form_html
     from tooling.profile_edit import private_profiles
-    from tooling.ui_base import COPY_SCRIPT, CSS, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, LIBRARY, NAV, SECTION, SHEET_SCRIPT, _e, _hidden
+    from tooling.ui_base import COPY_SCRIPT, CSS, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, NAV, PHONE_COLORS, SECTION, SUBVIEWS, SHEET_SCRIPT, _e, _hidden
     from tooling.daily_schedule import Schedule
     from tooling.process_lock import ProcessLock
 
 PORT = 18094     # el 8094 es de finco; tooling/app.sh y extension/manifest.json repiten este número
 # Raw-body POSTs (a file the person picked): CSRF in a header, and the body is read only after both checks pass.
-UPLOADS = {"/grabaciones/subir", "/bienvenida/cv/subir", "/banco/subir", "/fuentes/conexiones"}
+UPLOADS = {"/grabaciones/subir", "/bienvenida/cv/subir", "/banco/subir", "/fuentes/conexiones",
+           "/ajustes/importar/zip", "/ajustes/importar/empezar", "/ajustes/importar/archivo", "/ajustes/importar/listo"}
 MAX_BODY = 1_000_000     # bytes per POST
 ERROR_TITLES = {400: "No se pudo completar", 403: "Sin permiso", 404: "No lo encuentro",
                 413: "Demasiado texto"}
@@ -232,6 +238,7 @@ class App:
         self.client_factory = client_factory or discover.PoliteClient
         self.capture_client_factory = client_factory or capture.client
         self.lock = ProcessLock(pipeline_db.DB + ".app.lock")
+        self.data_root = os.path.abspath(paquete.data_folder() or discover.ROOT)  # where data/, Opportunities/ and recordings/ live
         self.schedule = schedule or Schedule(discover.ROOT)
         self.entry_lock = threading.RLock()  # reentrant: SIGUSR2 mints from the main thread
         self.browser_entries = {}     # one-time links for the person's browser: token -> expiry
@@ -370,18 +377,21 @@ def make_handler(app):
 
     prep_views = prep_ui.Views(lambda key: core.find_row(key, app.targets_path), core._today, result, likely, jobs)
     draft_views = drafting_ui.Views(lambda key: core.find_row(key, app.targets_path), core._today, result, workflow.history, jobs)
+    cv_views = cv_ui.Views(lambda key: core.find_row(key, app.targets_path), core._today, result, jobs)
     por_enviar_views = por_enviar_ui.Views(
         app, lambda: [r["key"] for r in db_rows("SELECT key, status FROM opportunities") if r.get("status") in prefill.PREPARING],
         lambda key: core.find_row(key, app.targets_path), core._today, result, workflow.history, jobs, lambda: app.targets_path)
     prefill_views = prefill_ui.Views(app, lambda: db_rows("SELECT key, url, status, company, title FROM opportunities"),
                                      _sources, lambda key: core.find_row(key, app.targets_path), core._today, result)
     copilot_views = copiloto_ui.Views(app, prep_views)
-    home_views = home_ui.Views(app, prep_views, copilot_views)
+    home_views = home_ui.Views(app, prep_views)
     decidir_views = decidir_ui.Views(app)
     intake_views = intake_ui.Views(app, jobs)
     vacante_views = vacante_ui.Views(app, draft_views, jobs)
+    conversation_views = conversacion_ui.Views(app, copilot_views, vacante_views.move_stage)
     documents_views = documents_ui.Views(app)
     settings_views = settings_ui.Views(app)
+    datos_views = datos_ui.Views(app)
     sources_views = sources_ui.Views(app)
     gmail_guide_views = gmail_guide_ui.Views(app)
     fit_review_views = fit_review_ui.Views(app)
@@ -399,9 +409,10 @@ def make_handler(app):
         # ---- plumbing ----
         def _send(self, status, body="", ctype="text/html; charset=utf-8", headers=()):
             data = body.encode("utf-8") if isinstance(body, str) else body
+            size = os.fstat(data.fileno()).st_size if hasattr(data, "fileno") else len(data)  # an open file is streamed
             self.send_response(status)
             self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Content-Length", str(size))
             if not any(k.lower() == "cache-control" for k, _ in headers):
                 self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
@@ -418,15 +429,18 @@ def make_handler(app):
                 self.send_header(k, v)
             self.end_headers()
             if self.command != "HEAD":
-                self.wfile.write(data)
+                if hasattr(data, "fileno"):
+                    shutil.copyfileobj(data, self.wfile)
+                else:
+                    self.wfile.write(data)
 
         def _redirect(self, location, headers=()):
             self._send(303, "", headers=[("Location", location), *headers])
 
         def _plain(self, status, text):
-            """An error or notice with a title, a way back to Cómo va and, inside a session, the usual menu."""
+            """An error or notice with a title, a way back to the Conversación and, inside a session, the usual menu."""
             title = ERROR_TITLES.get(status, "Aviso")
-            back = f'<p><a class="btn t" href="/">Volver a Cómo va</a></p>'
+            back = '<p><a class="btn t" href="/">Volver a la Conversación</a></p>'
             body = f"<h1>{_e(title)}</h1><p class=sub>{_e(text)}</p>{back}"
             if getattr(self, "sess", None) is not None:
                 return self.page("/", title, body, status=status)
@@ -503,7 +517,7 @@ def make_handler(app):
                     return self._plain(404, "No existe ese archivo.")
                 return self._send(200, icono.servido(name), "image/png", [("Cache-Control", "public, max-age=86400")])
             if method == "GET" and u.path == "/manifest.webmanifest":
-                return self._send(200, json.dumps(icono.manifiesto(ICON_PATH)), "application/manifest+json")
+                return self._send(200, json.dumps(icono.manifiesto(ICON_PATH, **PHONE_COLORS)), "application/manifest+json")
             if method == "GET" and u.path == "/entrar":
                 return self.entrar(q)
             if method == "GET" and u.path == "/emparejar":
@@ -572,8 +586,7 @@ def make_handler(app):
                 return self._plain(403, "Ese enlace ya se usó o venció. Abre Hunter desde su icono, o pide otro en la ventana: Mandar vacante → Abrir Hunter en mi navegador.")
             sid = app.new_session()
             cookie = f"{app.cookie}={sid}; HttpOnly; SameSite=Strict; Path=/"
-            start = "/bienvenida" if "/bienvenida" in GET and not private_profiles() else "/"
-            self._redirect(start, headers=[("Set-Cookie", cookie)])
+            self._redirect("/", headers=[("Set-Cookie", cookie)])
 
         # ---- phone pairing ----
         def emparejar(self, q):
@@ -620,10 +633,10 @@ def make_handler(app):
                      f"{capture_form_html(self.sess['csrf'], {}, '', 'sheet')}"
                      "<p><a href=/capturar>Desde el navegador o por correo</a></p></dialog>")
             library = ""
-            if section == "/biblioteca" and active != "/biblioteca":
-                library = ("<nav class=seg aria-label=Biblioteca>" + "".join(
-                    f"<a class={'on' if href == active else 'x'}{current(href, active)} href={href}>{label}</a>"
-                    for href, label in LIBRARY) + "</nav>")
+            if section in SUBVIEWS and active != section:
+                library = (f"<nav class=seg aria-label={SUBVIEWS[section][0]}>" + "".join(
+                    f"<a class={'on' if href == active else 'x'}{current(href, active)} href=\"{href}\">{label}</a>"
+                    for href, label in SUBVIEWS[section][1]) + "</nav>")
             refresh = "<meta http-equiv=refresh content=5>" if st["running"] and active == "/" else ""
             job = self.sess.get('llm_job')
             claude_link = ('<p><a href=/claude>' + _e(job['label'] if job['running'] else 'Ver resultado de Claude') + '</a></p>') if job and not getattr(self, 'quiet_claude_link', False) else ''
@@ -639,7 +652,7 @@ def make_handler(app):
                             f"<nav class=mobile-tabs aria-label=Pestañas>"
                             + "".join(f'<a class={"on" if href == section else "x"}{current(href, section)} href="{href}">{label}'
                                       f'{" · " + str(counts[href]) if counts.get(href) else ""}</a>' for href, label in NAV)
-                            + f"</nav>{sheet}<script nonce=\"{self.nonce}\">{COPY_SCRIPT + SHEET_SCRIPT + recordings_ui.SCRIPT + uploads.SCRIPT}</script></body></html>")
+                            + f"</nav>{sheet}<script nonce=\"{self.nonce}\">{COPY_SCRIPT + SHEET_SCRIPT + recordings_ui.SCRIPT + uploads.SCRIPT + uploads.CARPETA_SCRIPT}</script></body></html>")
 
         def _profiles(self):
             return triage.load_profiles()
@@ -668,14 +681,14 @@ def make_handler(app):
                     f"<a href=\"{link}\">Crea tu perfil</a> para que los puntajes sean tuyos.</p>")
 
 
-    GET = {"/claude": jobs.show, "/grabaciones": recording_views.show, "/grabaciones/audio": recording_views.audio, "/banco": bank_views.show, "/banco/revisar": bank_views.revisar, "/preparar": prep_views.show, "/borrador": draft_views.show, "/": home_views.hoy, "/decidir": decidir_views.decidir, "/en-curso": vacante_views.en_curso, "/por-completar": lambda h: h._redirect("/decidir?vista=sin-descripcion"), "/vacante": vacante_views.vacante,
+    GET = {"/claude": jobs.show, "/grabaciones": recording_views.show, "/grabaciones/audio": recording_views.audio, "/banco": bank_views.show, "/banco/revisar": bank_views.revisar, "/preparar": prep_views.show, "/borrador": draft_views.show, "/cv": cv_views.show, "/": conversation_views.inicio, "/proceso": conversation_views.proceso, "/historial": conversation_views.historial, "/decidir": decidir_views.decidir, "/en-curso": vacante_views.en_curso, "/por-completar": lambda h: h._redirect("/decidir?vista=sin-descripcion"), "/vacante": vacante_views.vacante,
            "/contactos": referral_views.show, "/comparar": fit_views.show,
            "/capturar": intake_views.capturar,
            "/documentos": documents_views.documentos, "/documentos/archivo": documents_views.documento_archivo,
            "/documentos/comparar": documents_views.comparar_documento,
            "/postulacion/archivo": vacante_views.archivo_postulacion, "/mensaje": vacante_views.mensaje,
            "/resumen": home_views.resumen, "/entrevistas": lambda h: h._redirect("/en-curso"),
-           "/biblioteca": home_views.biblioteca, "/ajustes": settings_views.ajustes,
+           "/biblioteca": home_views.biblioteca, "/ajustes": settings_views.ajustes, "/ajustes/importar/vista": datos_views.vista,
            "/ajustes/claude": settings_views.claude_ajustes, "/ajustes/laboratorio": settings_views.laboratorio,
            "/ajustes/telefono": sources_views.telefono_ajustes,
            "/embudo": home_views.embudo, "/perfil": profile_views.perfil, "/perfil/encuesta": survey_views.encuesta, "/perfil/valor": fit_review_views.valor,
@@ -690,6 +703,7 @@ def make_handler(app):
             "/grabaciones/transcribir": lambda h, f: recording_views.action(h, f, "transcribe"),
             "/grabaciones/texto": lambda h, f: recording_views.action(h, f, "text"),
             "/grabaciones/revisar": lambda h, f: recording_views.action(h, f, "review"),
+            "/grabaciones/voz": lambda h, f: recording_views.action(h, f, "voice"),
             "/grabaciones/evaluar": lambda h, f: recording_views.action(h, f, "evaluate"),
             "/grabaciones/privacidad": recording_views.privacy, "/grabaciones/coaching": recording_views.coaching,
             "/banco/agregar": bank_views.add, "/banco/subir": bank_views.subir, "/fuentes/conexiones": sources_views.conexiones,
@@ -698,16 +712,18 @@ def make_handler(app):
             "/preparar/revisar": prep_views.review, "/preparar/claude": prep_views.create,
             "/por-enviar/revisar": por_enviar_views.review, "/por-enviar/redactar": por_enviar_views.create,
             "/por-enviar/enviado": por_enviar_views.sent, "/borrador/revisar": draft_views.review, "/borrador/redactar": draft_views.create,
-            "/borrador/editar": draft_views.edit, "/borrador/cv": draft_views.save_cv, "/borrador/nota": draft_views.save_note, "/borrador/respuestas": draft_views.save_answers, "/etapa": vacante_views.etapa, "/disposicion": decidir_views.disposicion, "/pegar": intake_views.pegar, "/vacante/leer": vacante_views.leer, "/buscar": intake_views.buscar,
+            "/cv/revisar": cv_views.review, "/cv/redactar": cv_views.create, "/cv/editar": cv_views.edit, "/cv/medir": cv_views.count, "/cv/guardar": cv_views.save, "/perfil/cv": settings_views.cv, "/borrador/editar": draft_views.edit, "/borrador/cv": draft_views.save_cv, "/borrador/nota": draft_views.save_note, "/borrador/respuestas": draft_views.save_answers, "/etapa": vacante_views.etapa, "/disposicion": decidir_views.disposicion, "/pegar": intake_views.pegar, "/vacante/leer": vacante_views.leer, "/buscar": intake_views.buscar,
             "/capturar": intake_views.guardar_captura, "/capturar/navegador": intake_views.navegador,
             "/documentos/pdf": documents_views.guardar_pdf, "/documentos/finder": documents_views.documentos_finder,
             "/documentos/regenerar": documents_views.regenerar_pdfs,
             "/postulacion": vacante_views.preparar_postulacion, "/mensaje/confirmar": vacante_views.confirmar_mensaje,
             "/resumen": home_views.guardar_resumen,
+            "/conversacion": conversation_views.escribir, "/conversacion/correo": conversation_views.correo,
+            "/conversacion/pendientes": conversation_views.pendientes,
             "/copiloto/revisar": copilot_views.revisar, "/copiloto/preguntar": copilot_views.preguntar,
             "/alerta": intake_views.alerta, "/fuentes/agregar": sources_views.fuentes_agregar,
             "/fuentes/revisar": sources_views.fuentes_revisar, "/fuentes/empresa": sources_views.fuentes_empresa_guardar,
-            "/fuentes/horario": sources_views.fuentes_horario,
+            "/fuentes/horario": sources_views.fuentes_horario, "/fuentes/getonboard": sources_views.fuentes_getonboard,
             "/fuentes/quitar": sources_views.fuentes_quitar, "/perfil": profile_views.guardar_perfil,
             "/perfil/encuesta": survey_views.guardar_encuesta, "/perfil/borrador": survey_views.guardar_borrador,
             "/perfil/borrador/ia": survey_views.ia_revisar, "/perfil/borrador/ia-armar": survey_views.ia_armar,
@@ -717,6 +733,10 @@ def make_handler(app):
             "/ajustes/misma-empresa": settings_views.misma_empresa,
             "/ajustes/buscar-version": settings_views.buscar_version,
             "/ajustes/canal": settings_views.canal,
+            "/ajustes/exportar": datos_views.exportar, "/ajustes/importar/confirmar": datos_views.confirmar,
+            "/ajustes/importar/cancelar": datos_views.cancelar, "/ajustes/importar/zip": datos_views.subir_zip,
+            "/ajustes/importar/empezar": datos_views.empezar, "/ajustes/importar/archivo": datos_views.archivo,
+            "/ajustes/importar/listo": datos_views.listo,
             "/ajustes/quitar": settings_views.quitar, "/ajustes/quitar/carpeta": settings_views.quitar_carpeta,
             "/perfil/encaje": fit_review_views.switch, "/perfil/encaje/listas": fit_review_views.lists,
             "/perfil/encaje/revisar": fit_review_views.review, "/perfil/encaje/leer": fit_review_views.read,
@@ -754,6 +774,11 @@ def main(argv=None):
         paquete.sync_extension()
     except OSError as e:
         print(f"app: no pude actualizar la copia de la extensión: {e}", file=sys.stderr)
+    try:
+        with app.lock:
+            datos_zip.recuperar(app.data_root)  # an import cut short by a crash is undone before anything reads the folders
+    except OSError as e:
+        print(f"app: no pude deshacer una importación a medias: {e}", file=sys.stderr)
     documents.VENTANA_ARCHIVO = os.path.join(os.path.dirname(os.path.abspath(a.entrada)), "ventana")
     try:
         server = app.serve()

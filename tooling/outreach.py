@@ -11,10 +11,12 @@ try:
     import pipeline_db as db
     import workflow
     import interviews
+    import mail_replies
 except ImportError:
-    from tooling import pipeline_db as db, workflow, interviews
+    from tooling import pipeline_db as db, workflow, interviews, mail_replies
 
-KINDS = {"referral", "referral_followup", "followup", "thanks"}
+# `reply` answers a company's mail: it has no receipt row here; the mail's own handled mark (mail_replies.settle) is its receipt.
+KINDS = {"referral", "referral_followup", "followup", "thanks", "reply"}
 
 
 def records():
@@ -64,6 +66,8 @@ def allowed(row, kind, hist, today=None):
         return True  # a request can also be made to someone outside the CSV
     if kind == "thanks":
         return bool(interviews.records(row["key"]))
+    if kind == "reply":
+        return mail_replies.waiting(row["key"]) is not None
     if kind == "referral_followup":
         d = due(row, kind, hist, today)
         ask = receipt(row, "referral", hist)
@@ -103,6 +107,8 @@ def confirm(key, kind, stage, since, action="sent", today=None, fp=""):
     `fp` is the one-way fingerprint of the person asked (referrals.fingerprint);
     a name is never stored.
     """
+    if kind == "reply":
+        raise ValueError("Tipo de mensaje inválido.")
     hist = workflow.history()
     today = (workflow.date(today) or dt.date.today()).isoformat()
     con = db.connect()
@@ -159,5 +165,6 @@ def draft(row, kind):
     text = {"referral": f"vi la vacante de {role}. ¿Me podrías referir o poner en contacto con quien lleva la contratación? Gracias.",
             "referral_followup": f"quería retomar mi mensaje sobre {role}. ¿Tuviste oportunidad de verlo? Gracias por tu ayuda.",
             "followup": f"quería dar seguimiento a mi proceso para {role}. Sigo interesado y me gustaría saber si hay novedades sobre el siguiente paso. Gracias.",
-            "thanks": f"gracias por la conversación sobre {role}. Me dio mucho gusto conocer más del equipo. Quedo pendiente del siguiente paso."}[kind]
+            "thanks": f"gracias por la conversación sobre {role}. Me dio mucho gusto conocer más del equipo. Quedo pendiente del siguiente paso.",
+            "reply": f"gracias por su mensaje sobre {role}. Sigo interesado y quedo pendiente para coordinar el siguiente paso."}[kind]
     return f"{hello} {text}"

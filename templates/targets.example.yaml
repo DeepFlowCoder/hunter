@@ -6,8 +6,8 @@
 #
 # One entry per company:
 #   company   display name (required)
-#   ats       greenhouse | lever | ashby | own-site
-#   token     the board token in the company's public board URL (required unless own-site):
+#   ats       greenhouse | lever | ashby | own-site | getonboard
+#   token     the board token in the company's public board URL (required unless own-site or getonboard):
 #               boards.greenhouse.io/<token>  ·  jobs.lever.co/<token>  ·  jobs.ashbyhq.com/<token>
 #   own-site  Amazon, Google, Microsoft work without a token (case-insensitive company).
 #             For a different display name, use token: amazon | google | microsoft.

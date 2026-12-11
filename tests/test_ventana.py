@@ -6,6 +6,7 @@ The in-process harness (tests/ventana_harness) opens the real `Ventana` window, 
 while a scenario runs (accessory policy: no Dock icon), with the browser
 opener, panels and alerts replaced by recorders. No test opens a browser or asks for a click.
 """
+import json
 import os
 import re
 import shutil
@@ -16,7 +17,7 @@ import pytest
 
 import tooling.documents as documents
 from tooling.app import PORT
-from tooling import bank, cv_profile
+from tooling import bank, cv_profile, datos_zip, ui_base
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VENTANA = os.path.join(ROOT, "tooling", "ventana")
@@ -152,7 +153,7 @@ PAGE = """<!doctype html><meta charset=utf-8><title>Inicio</title>
 <a id=mail href="mailto:alguien@example.com">correo</a>
 <a id=script href="javascript:document.title='ejecutado'">script</a>
 <a id=interno href="/segunda" target=_blank>interna</a>
-<a id=adj href="/cv.pdf">cv</a><a id=lento href="/lento.pdf">lento</a>
+<a id=datos href="/Hunter-datos-2026-12-10.zip">datos</a><a id=adj href="/cv.pdf">cv</a><a id=lento href="/lento.pdf">lento</a>
 <form method=post action=/apagar><button id=apagar>Apagar</button></form>
 <a data-sheet=mandar href=/capturar onclick="document.title='Hoja';return false">mandar</a>
 <input type=file id=f><div id=out></div>
@@ -216,8 +217,11 @@ def site(tmp_path):
             routes = {"/": ("text/html", PAGE, {}), "/segunda": ("text/html", "<title>Segunda</title>", {}),
                       "/ajustes": ("text/html", ajustes, {}), "/decidir": ("text/html", "<title>Decidir</title>", {}),
                       "/en-curso": ("text/html", "<title>En curso</title>", {}),
+                      "/proceso": ("text/html", "<title>Proceso</title>", {}),
+                      "/historial": ("text/html", "<title>Historial</title>", {}),
                       "/biblioteca": ("text/html", "<title>Biblioteca</title>", {}),
-                      "/cv.pdf": ("application/pdf", "%PDF-nuevo", {"Content-Disposition": 'attachment; filename="CV.pdf"'})}
+                      "/cv.pdf": ("application/pdf", "%PDF-nuevo", {"Content-Disposition": 'attachment; filename="CV.pdf"'}),
+                      "/Hunter-datos-2026-12-10.zip": ("application/zip", "PK-datos", {"Content-Disposition": 'attachment; filename="Hunter-datos-2026-12-10.zip"'})}
             ctype, body, extra = routes.get(self.path.split("?")[0], ("text/html", "<title>Entrada</title>", {}))
             self.send_response(200)
             self.send_header("Content-Type", ctype)
@@ -249,9 +253,14 @@ def site(tmp_path):
 # What the launcher doubles keep running instead of `sleep`: it holds a shared lock for as long as it lives
 # and ends by itself when the stop file appears. The cleanup then needs no pid and signals nothing: it
 # asks the doubles to end, and what is still running is read from the lock the kernel releases on exit.
+# With HUNTER_READY set it prints one line once it holds the lock: a test waits for that line, never for a
+# time, because a loaded Mac can take seconds to start Python. Scenarios leave it unset, so the window
+# reads nothing extra on the launcher's stdout.
 VIVE_PY = """import fcntl, os, time
 lock = open(os.environ["HUNTER_LOCK"], "a")
 fcntl.flock(lock, fcntl.LOCK_SH)
+if os.environ.get("HUNTER_READY"):
+    print("ready", flush=True)
 end = time.time() + 120
 while not os.path.exists(os.environ["HUNTER_STOP"]) and time.time() < end:
     time.sleep(0.05)
@@ -362,6 +371,76 @@ def test_a_download_replaces_an_existing_file_only_once_it_finished(harness, sit
 
 
 @NEEDS_SWIFT
+def test_exporting_data_into_an_icloud_folder_warns_and_saves_where_the_person_then_chooses(harness, site):
+    """Intent: «si la carpeta se sube a iCloud (regla de instalar-icono.sh), avisa con «Elegir otra carpeta» por defecto»."""
+    got, _ = run_harness(harness, "datos-icloud", site.servidor(STAYS_ALIVE), site.tmp)
+    assert got["pidioGuardar"] == ["Hunter-datos-2026-12-10.zip"] * 2 and got["avisoICloud"] == ["icloud"]
+    assert got["guardoFuera"] and not got["guardoEnICloud"] and got["avisos"] == []
+
+
+@NEEDS_SWIFT
+def test_exporting_data_into_a_folder_iCloud_does_not_sync_saves_without_a_warning(harness, site):
+    got, _ = run_harness(harness, "datos-sin-icloud", site.servidor(STAYS_ALIVE), site.tmp)
+    assert got["pidioGuardar"] == ["Hunter-datos-2026-12-10.zip"] and "avisoICloud" not in got and got["guardoFuera"]
+
+
+@NEEDS_SWIFT
+def test_a_downloaded_file_that_is_not_the_data_zip_is_never_questioned_about_icloud(harness, site):
+    (site.tmp / "guardado.pdf").write_text("viejo")
+    got, _ = run_harness(harness, "descarga", site.servidor(STAYS_ALIVE), site.tmp)
+    assert "avisoICloud" not in got
+
+
+@NEEDS_SWIFT
+def test_a_chosen_folder_with_a_link_in_its_data_is_refused_but_code_and_links_elsewhere_are_not_looked_at(harness, site):
+    """Intent: rechaza «enlaces o archivos especiales» before anything is read from a picked folder."""
+    elegida = site.tmp / "elegida"
+    (elegida / "data").mkdir(parents=True)
+    (elegida / "data" / "a.txt").write_text("a")
+    os.symlink("/etc/hosts", elegida / "data" / "enlace")
+    limpia = site.tmp / "limpia"
+    (limpia / "data").mkdir(parents=True)
+    (limpia / "data" / "a.txt").write_text("a")
+    (limpia / ".venv" / "bin").mkdir(parents=True)
+    os.symlink("/usr/bin/python3", limpia / ".venv" / "bin" / "python")
+    (limpia / "tooling").mkdir()
+    os.symlink("/etc/hosts", limpia / "tooling" / "enlace")
+    # What the Mac rebuilds or keeps for itself is never sent, so its links (bin/python of the transcription
+    # environment) are no reason to refuse: built from datos_zip's own lists Ventana.primerNoRegular repeats those lists by hand, so a list that grows here fails this test until the Swift copy follows.
+    for d in datos_zip.EXCLUDED_DIRS:
+        (limpia / "data" / d / "bin").mkdir(parents=True)
+        os.symlink("/usr/bin/python3", limpia / "data" / d / "bin" / "python")
+    for name in [f"x{suffix}" for suffix in datos_zip.EXCLUDED_SUFFIXES] + [".DS_Store"]:
+        os.symlink("/etc/hosts", limpia / "data" / name)
+    (limpia / "data" / "prellenado").mkdir()
+    for rel in datos_zip.MACHINE_FILES:
+        os.symlink("/etc/hosts", limpia / rel)
+    got, _ = run_harness(harness, "carpeta-con-enlace", site.servidor(STAYS_ALIVE), site.tmp)
+    assert got["enlaceEnElegida"] == "data/enlace" and got["enlaceEnLimpia"] == ""
+    assert got["importo"] == "" and len(got["avisos"]) == 1 and "enlace" in got["avisos"][0]
+
+
+@NEEDS_SWIFT
+def test_icloud_detection_follows_the_file_provider_mark_on_the_folder_or_a_parent(harness, site):
+    """The real `carpetaEnICloud`, not the name check the other scenarios substitute; the mark is the one iCloud Drive sets."""
+    (site.tmp / "marcada" / "hijo").mkdir(parents=True)
+    (site.tmp / "libre").mkdir()
+    marked = subprocess.run(["xattr", "-w", "com.apple.file-provider-domain-id", "com.apple.CloudDocs.iCloudDriveFileProvider",
+                             str(site.tmp / "marcada")], capture_output=True, text=True)
+    if marked.returncode:
+        pytest.skip("this macOS refuses to set the file-provider attribute: " + marked.stderr.strip())
+    got, _ = run_harness(harness, "icloud-deteccion", site.servidor(STAYS_ALIVE), site.tmp)
+    assert (got["marcada"], got["hijoDeMarcada"], got["libre"]) == (True, True, False)
+
+
+@NEEDS_SWIFT
+def test_icloud_drive_and_its_app_folders_count_as_icloud_by_path_without_any_attribute(harness, site):
+    """The approved part (1): warn when the folder goes to iCloud. A real Mac marks neither iCloud Drive nor Pages' folder."""
+    got, _ = run_harness(harness, "icloud-raiz", site.servidor(STAYS_ALIVE), site.tmp)
+    assert (got["driveRaiz"], got["driveHijo"], got["appPages"], got["parecida"], got["libre"]) == (True, True, True, False, False)
+
+
+@NEEDS_SWIFT
 def test_a_download_never_replaces_a_file_the_person_did_not_confirm_replacing(harness, site):
     got, _ = run_harness(harness, "descarga-aparece", site.servidor(STAYS_ALIVE), site.tmp)
     assert got["habiaParcial"] and got["avisaron"] and got["contenido"] == "ajeno" and got["restos"] == []  # kept theirs, left no partial file
@@ -456,11 +535,15 @@ def test_the_cleanup_sees_an_orphan_of_a_scenario_ends_it_and_signals_nothing_el
     """Owner of the harness cleanup: a double that outlives its parent is reported as left running, ends by
     its stop file, and a neighbouring process is never touched (nothing is signalled)."""
     vive = write_vive(tmp_path)
-    env = {**os.environ, "HUNTER_LOCK": str(tmp_path / "vive.lock"), "HUNTER_STOP": str(tmp_path / "parar")}
+    env = {**os.environ, "HUNTER_LOCK": str(tmp_path / "vive.lock"), "HUNTER_STOP": str(tmp_path / "parar"),
+           "HUNTER_READY": "1"}
     neighbour = subprocess.Popen(["sleep", "30"])
     try:
         assert not vive_held(tmp_path)
-        subprocess.run(["sh", "-c", f'"{vive}" & sleep 0.5'], env=env, timeout=10)  # the parent is gone
+        parent = subprocess.Popen(["sh", "-c", f'"{vive}" &'], env=env, stdout=subprocess.PIPE, text=True)
+        assert parent.wait(timeout=10) == 0  # the parent is gone
+        with parent.stdout:
+            assert parent.stdout.readline() == "ready\n"  # "" would mean the orphan ended before it held the lock
         assert stop_vive(tmp_path) is True
         assert not vive_held(tmp_path) and neighbour.poll() is None
     finally:
@@ -470,7 +553,6 @@ def test_the_cleanup_sees_an_orphan_of_a_scenario_ends_it_and_signals_nothing_el
 
 def test_a_double_that_starts_after_the_cleanup_began_still_ends(tmp_path):
     """The stop order outlives the cleanup, so a double not yet holding its lock cannot slip past it."""
-    import time
     vive = write_vive(tmp_path)
     env = {**os.environ, "HUNTER_LOCK": str(tmp_path / "vive.lock"), "HUNTER_STOP": str(tmp_path / "parar")}
     late = subprocess.Popen(["sh", "-c", f'sleep 1; exec "{vive}"'], env=env)
@@ -492,7 +574,7 @@ MENUS = [
      f"Seleccionar todo|a|{CMD}", f"Buscar…|f|{CMD}", f"Buscar siguiente|g|{CMD}"],
     ["Ver", f"Atrás|[|{CMD}", f"Adelante|]|{CMD}", f"Recargar|r|{CMD}", f"Tamaño real|0|{CMD}", f"Acercar|+|{CMD}",
      f"Alejar|-|{CMD}", f"Pantalla completa|f|{CMD | CTRL}"],
-    ["Ir", f"Cómo va|1|{CMD}", f"Decidir|2|{CMD}", f"En curso|3|{CMD}", f"Biblioteca|4|{CMD}"],
+    ["Ir", f"Conversación|1|{CMD}", f"Proceso|2|{CMD}", f"Historial|3|{CMD}", f"Biblioteca|4|{CMD}"],
     ["Ventana", f"Minimizar|m|{CMD}", "Zoom||0", "Traer todo al frente||0"],
     ["Ayuda", "Guía de Hunter||0", "Ver el registro||0"],
 ]
@@ -516,14 +598,24 @@ def run_harness(harness, scenario, servidor, folder, plazo=None, timeout=60, nom
     return _run_harness(harness, scenario, servidor, folder, plazo, timeout, nombre)
 
 
+def _palettes(css):
+    """ui_base.CSS's colors by name: its first :root block (light), then the one under prefers-color-scheme:dark."""
+    light = re.search(r":root\{([^}]*)\}", css).group(1)
+    dark = re.search(r"@media \(prefers-color-scheme:dark\)\{:root\{([^}]*)\}", css).group(1)
+    return [dict(re.findall(r"(--[\w-]+):([^;]+)", block)) for block in (light, dark)]
+
+
 @NEEDS_SWIFT
 def test_opening_shows_hunter_is_opening_within_half_a_second_in_the_apps_colors_light_and_dark(harness, site):
     got, _ = run_harness(harness, "apertura", site.servidor('exec "$VIVE"\n'), site.tmp)
     assert got["aparecio"] and "Abriendo Hunter…" in got["cuerpo"]
     assert 0 <= got["cpu"] < 0.5, got  # wall time is recorded in got["segundos"] but depends on how busy the Mac is
-    # ui_base.CSS --bg in both appearances; the window itself carries the dark one too, so nothing flashes
-    assert got["fondoClaro"] == "rgb(238, 241, 247)" and got["fondoOscuro"] == "rgb(5, 7, 13)"
-    assert got["ventanaOscura"] == "5,7,13"
+    # The page's colors and the window behind it are ui_base.CSS's in both appearances, so nothing flashes or changes palette
+    for sufijo, palette in zip(("Claro", "Oscuro"), _palettes(ui_base.CSS)):
+        colores = json.loads(got["colores" + sufijo])
+        assert {"--bg", "--apply"} <= colores.keys() and colores == {k: palette.get(k) for k in colores}, sufijo
+        r, g, b = (int(palette["--bg"][i:i + 2], 16) for i in (1, 3, 5))
+        assert got["fondo" + sufijo] == f"rgb({r}, {g}, {b})" and got["ventana" + sufijo] == f"{r},{g},{b}", sufijo
     assert got["ajustesActivo"] is False and got["registroActivo"] is True  # nothing to navigate yet; the log is always there
 
 
@@ -569,7 +661,7 @@ def test_the_menu_bar_has_the_34_spanish_commands_with_their_shortcuts_and_every
 def test_cmd_1_to_4_open_the_four_moments(harness, site):
     got, _ = run_harness(harness, "ir", site.servidor(STAYS_ALIVE), site.tmp)
     assert got["cargo"] and [got["tecla" + c] for c in "2341"] == [True] * 4
-    assert got["rutas"] == ["/decidir", "/en-curso", "/biblioteca", "/"]
+    assert got["rutas"] == ["/proceso", "/historial", "/biblioteca", "/"]
 
 
 @NEEDS_SWIFT

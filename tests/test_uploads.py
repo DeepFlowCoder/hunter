@@ -8,7 +8,6 @@ import json
 import os
 import re
 import tempfile
-import urllib.parse
 
 import pytest
 

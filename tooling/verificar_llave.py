@@ -11,7 +11,6 @@ RFC 8032 reference algorithm in plain Python so the runner needs no extra packag
 import argparse
 import base64
 import hashlib
-import subprocess
 import sys
 import tempfile
 from pathlib import Path

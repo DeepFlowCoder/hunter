@@ -1,7 +1,6 @@
 """Ajustes, Claude y gastos, Laboratorio, Teléfono pairing and Apagar. `Views` is built and routed in app.make_handler."""
 import os
 import re
-import urllib.parse
 try:
     import phone
     import qrcode_min
@@ -11,12 +10,15 @@ try:
     import actualizaciones
     import canal
     import paquete
+    import cv_gen
+    import cv_ui
+    import datos_ui
     from version import VERSION
     from cards_html import models_box_html, second_box_html
     from targets_edit import read_targets
     from ui_base import CSS, _e, _hidden
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import phone, qrcode_min, providers, second_reader, grouping, actualizaciones, canal, paquete
+    from tooling import phone, qrcode_min, providers, second_reader, grouping, actualizaciones, canal, paquete, cv_gen, cv_ui, datos_ui
     from tooling.version import VERSION
     from tooling.cards_html import models_box_html, second_box_html
     from tooling.targets_edit import read_targets
@@ -28,6 +30,7 @@ class Views:
         self.app = app
 
     def ajustes(self, h, resultado=None):
+        h.sess.pop("desde", None)
         n_targets = len(read_targets(self.app.targets_path)) if os.path.isfile(self.app.targets_path) else 0
         sections = [
             ("/perfil", "Lo que busco", "Tipos de puesto, habilidades, ubicación y sueldo."),
@@ -59,6 +62,8 @@ class Views:
             off = (f"<details class=box><summary>Apagar Hunter</summary>"
                    f"<p>Se cierra en esta Mac. Para volver, sal de la ventana con Cmd+Q y abre Hunter otra vez.</p>"
                    f"<form method=post action=/apagar>{_hidden(h.sess['csrf'])}<button>Sí, apagar Hunter</button></form></details>")
+            off = (f'<section class=box id=datos aria-labelledby=tus-datos><h2 id=tus-datos class=group style="margin-top:0">'
+                   f'Tus datos</h2>{datos_ui.section(h.sess["csrf"])}</section>' + off)
             off += self._quitar_box(h)
         h.page("/ajustes", "Ajustes", f"<h1>Ajustes</h1><p class=sub>{_e(h._schedule_status()[1])}</p>"
                                          f"<nav class=box aria-label=\"Secciones de Ajustes\">{rows}</nav>"
@@ -166,7 +171,7 @@ class Views:
 
     def claude_ajustes(self, h):
         h.page("/ajustes/claude", "Claude y gastos", '<h1>Claude y gastos</h1><p class=sub>Elige quién recibe tus datos y cuánto gastar.</p>'
-                  + second_box_html(h.sess["csrf"]) + models_box_html(h.sess["csrf"]))
+                  + second_box_html(h.sess["csrf"]) + models_box_html(h.sess["csrf"]) + cv_ui.settings_html(h.sess["csrf"]))
 
     def misma_empresa(self, h, form):
         try:
@@ -263,6 +268,17 @@ class Views:
             h._flash("err", str(exc))
         h._redirect("/ajustes/claude")
 
+    def cv(self, h, form):
+        try:
+            with self.app.lock:
+                text = None if form.get("restaurar") else form.get("instrucciones", "")
+                second_reader.set_cv_config(form.get("paginas"), text, cv_gen.DEFAULT_INSTRUCTIONS)
+            h._flash("ok", "Instrucciones de Hunter restauradas." if form.get("restaurar") else "Generador de CV guardado. "
+                     "La copia anterior de tus instrucciones sigue en tu Mac.")
+        except (ValueError, OSError) as exc:
+            h._flash("err", str(exc))
+        h._redirect("/ajustes/claude")
+
     def clave(self, h, form):
         provider = form.get("proveedor", "")
         try:
@@ -288,7 +304,7 @@ class Views:
         try:
             with self.app.lock:
                 second_reader.set_enabled(on)
-            h._flash("ok", "Segundo lector encendido: Claude leerá las vacantes nuevas en la próxima búsqueda."
+            h._flash("ok", f"Segundo lector encendido: {second_reader.credit('calificacion')} leerá las vacantes nuevas en la próxima búsqueda."
                         if on else "Segundo lector apagado: solo reglas, como antes.")
         except OSError:
             h._flash("err", "No pude guardar el cambio; el segundo lector sigue como estaba.")

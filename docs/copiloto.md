@@ -1,19 +1,24 @@
 # Tu copiloto
 
-Una sección de **Cómo va**, sin pestaña nueva. Tiene dos partes: tarjetas que no usan ningún modelo y una línea para
-preguntar. El copiloto **copia, abre o propone; nunca envía nada por ti**. Cada botón es un enlace a la pantalla y a la
-puerta de siempre (`/decidir`, `/en-curso`, `/vacante`, `/preparar`).
+It lives in the **Conversación** (`/`), with no tab of its own, and has two parts: the situation the decision
+cards are drawn from, which uses no model, and the composer: what the local rules do not understand offers
+«¿Pregunto al copiloto?», which opens the review below. The copilot **copies, opens or proposes; it never sends
+anything for you**.
 
-## Tarjetas (sin modelo)
+## The situation behind the cards (no model)
 
-`copiloto.situation` las arma de reglas que la app ya tiene; `copiloto.cards` las dibuja. No hay tarjeta vacía.
+`copiloto.situation` gathers what the app's own rules already know; `decision_cards.build` turns it, with the mail
+states and this Mac's import record, into the cards of the Conversación, and `decision_cards_html` draws them. The
+cards, their buttons and the gate each button goes through are in `docs/app.md`, «Decision cards in the
+Conversación». The same situation fills the envelope of a question.
 
-| Tarjeta | De dónde sale | Botón |
-|---|---|---|
-| Por decidir | Las vacantes sin decidir con recomendación APPLY (`triage`, el umbral de cada perfil). Solo un número: Decidir tiene la lista. | `/decidir` |
-| Referencia confirmada | Las que quedan debajo del umbral (CONSIDER, nunca SKIP) con referencia confirmada (`outreach.referral_state`). | `/decidir` y cada vacante |
-| Atoradas | Las vacantes cuya etapa pasó su plazo (`workflow.clock`, estado `stuck`; puede ser Preparando, una entrevista u Oferta, no solo una postulación), de más a menos días de retraso. | `/en-curso` y cada vacante |
-| Entrevistas próximas | Las agendadas en los siguientes 7 días, con las historias que `prep` eligió para esa ronda. | `/en-curso` y `/preparar` en cada una |
+| Part of the situation | Where it comes from |
+|---|---|
+| `apply` | Undecided roles with recommendation APPLY (`triage`, each profile's threshold). |
+| `referral` | Roles under the threshold (CONSIDER, never SKIP) with a confirmed referral (`outreach.referral_state`). |
+| `stuck` | Roles whose stage passed its deadline (`workflow.clock`, state `stuck`; it can be Preparando, an interview or Oferta, not only an application), most overdue first. |
+| `interviews` | The ones booked in the next 7 days, with the stories `prep` chose for that round. |
+| `search` | The last finished search (the `AAAA-MM-DD-discovery.json` report `discover.py run` writes) and the daily schedule's state (`daily_schedule`). No network, no model. |
 
 ## Preguntar (séptimo envío de la visión)
 
@@ -39,7 +44,7 @@ y la respuesta es una ayuda para leerlas.
 
 ## Sin clave, sin presupuesto o sin precio
 
-Las tarjetas siguen igual. La pregunta vuelve a Cómo va con el motivo (falta la clave, el presupuesto del día no alcanza,
+Las tarjetas siguen igual. La pregunta vuelve a la Conversación con el motivo (falta la clave, el presupuesto del día no alcanza,
 el modelo no tiene precio) y no sale ningún texto.
 
 ## Pruebas

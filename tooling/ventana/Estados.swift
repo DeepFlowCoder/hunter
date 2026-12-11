@@ -22,8 +22,8 @@ enum Pantalla {
     /// so nothing flashes before the first page paints.
     static let fondo = NSColor(name: nil) { a in
         a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(srgbRed: 0x05 / 255, green: 0x07 / 255, blue: 0x0d / 255, alpha: 1)
-            : NSColor(srgbRed: 0xee / 255, green: 0xf1 / 255, blue: 0xf7 / 255, alpha: 1)
+            ? NSColor(srgbRed: 0x0f / 255, green: 0x14 / 255, blue: 0x11 / 255, alpha: 1)
+            : NSColor(srgbRed: 0xf6 / 255, green: 0xf2 / 255, blue: 0xe9 / 255, alpha: 1)
     }
 
     static func escapar(_ s: String) -> String {
@@ -55,8 +55,8 @@ enum Pantalla {
         return """
         <!doctype html><html lang=es><meta charset=utf-8><meta name=color-scheme content="light dark">
         <title>\(titulo)</title><style>
-        :root{--bg:#eef1f7;--fg:#151b2b;--muted:#4d5a75;--card:#fff;--line:#d6dae1;--field:#6c7891;--apply:#0a72a8;--on-apply:#fff;--track:#e7ecf5}
-        @media (prefers-color-scheme:dark){:root{--bg:#05070d;--fg:#e9eef8;--muted:#98a4bd;--card:#0f1424;--line:#2a3450;--field:#66728f;--apply:#7fdcff;--on-apply:#05070d;--track:#161c30}}
+        :root{--bg:#f6f2e9;--fg:#1d2621;--muted:#55605a;--card:#fffdf8;--line:#ddd5c4;--field:#78806f;--apply:#2f6b4f;--on-apply:#ffffff;--track:#ebe5d6}
+        @media (prefers-color-scheme:dark){:root{--bg:#0f1411;--fg:#e6ede8;--muted:#9aa8a0;--card:#161d19;--line:#26302a;--field:#66756b;--apply:#7fd1a6;--on-apply:#0f1411;--track:#1b241f}}
         *{box-sizing:border-box}html,body{height:100%;margin:0}
         body{background:var(--bg);color:var(--fg);font:16px/1.55 -apple-system,BlinkMacSystemFont,sans-serif;-webkit-font-smoothing:antialiased;
         display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center}

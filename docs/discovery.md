@@ -30,6 +30,34 @@ of LinkedIn or Indeed.
 | Google (`own-site`) | `www.google.com/about/careers/applications/jobs/results/?location=Spain&page=1&hl=en` (embedded JSON in public HTML) |
 | Microsoft (`own-site`) | `apply.careers.microsoft.com/api/pcsx/search?domain=microsoft.com&location=Spain&start=0&num=2`, then `/api/pcsx/position_details?position_id=<id>&domain=microsoft.com` |
 
+Get on Board (`ats: getonboard`, added from Fuentes) is read through its
+[public API](https://www.getonbrd.com/api-doc.html), free and keyless, by
+`tooling/getonboard.py`:
+
+| Request | When |
+|---|---|
+| `GET /api/v0/categories` | once per search |
+| `GET /api/v0/categories/<slug>/jobs?country_code=<MX>&per_page=120&page=<n>&expand[]=company&expand[]=location_cities` | per category and page |
+
+The query carries only the category and the person's own country (the API
+answers with that country's postings and its remote ones); never a title, city,
+profile or anything else. Title and city filters, `geography.in_geo` and the
+entry's own filters run on this Mac afterwards, then the normal score and
+75 gate. Its terms (section 7.1) ask for the credit and link, which Hunter
+keeps: each role shows «Get on Board» as its source and links to the original
+posting (`public_url`), and nothing about applicants is read or collected. A
+company already read through its own board is skipped here, so a role is not
+brought twice. The API publishes no numeric rate limit: reads are spaced 2 s
+apart with a cap of 60 requests per run. A failed page fails the whole source
+for that run (nothing partial is ingested); a 429 gets the one end-of-run retry.
+Salary is stored as published, with no currency or period, because the API
+states neither. The terms also ask that postings the API stops returning be
+removed within 24 hours: after each complete read, a Get on Board role the API
+no longer lists and the person has not decided on becomes «Caducada» (status
+`Expired`, a line in its folder's decision log), which takes it out of Decidir.
+Roles with a decision or stage keep their folder and state, and a read that
+fails or lists nothing retires nothing.
+
 Additional own-site endpoints:
 
 | System | Public endpoint |

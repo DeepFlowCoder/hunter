@@ -22,7 +22,7 @@ class Jobs:
         # start the session's next job without a page ever seeing the slot empty.
         current = h.sess.get('llm_job')
         if current and current['running']:
-            raise ValueError('Claude ya está trabajando. Espera el resultado antes de pedir otro.')
+            raise ValueError('El modelo ya está trabajando. Espera el resultado antes de pedir otro.')
         job = {'running': True, 'label': label, 'back': back, 'key': key, 'done': threading.Event()}
         h.sess['llm_job'] = job
 
@@ -36,7 +36,7 @@ class Jobs:
                     job['error'] = str(exc)
             except Exception:
                 with self.lock:
-                    job['error'] = 'No pude completar el trabajo de Claude. Intenta de nuevo.'
+                    job['error'] = 'No pude completar el trabajo del modelo. Intenta de nuevo.'
             finally:
                 with self.lock:
                     job['running'] = False
@@ -51,7 +51,7 @@ class Jobs:
             threading.Thread(target=work, daemon=True).start()
         except RuntimeError:
             h.sess.pop('llm_job', None)
-            raise ValueError('No pude iniciar el trabajo de Claude. Intenta de nuevo.') from None
+            raise ValueError('No pude iniciar el trabajo del modelo. Intenta de nuevo.') from None
 
     def read_role(self, h, key, profiles, *, targets_path):
         """Read one role's description with the model in the background: "started", "busy" (this
@@ -104,7 +104,7 @@ class Jobs:
             if job.get('error'):
                 h._flash('err', job['error'])
             return h._redirect(job.get('url') or job['back'])
-        h.page('/en-curso', 'Claude',
+        h.page('/en-curso', 'Modelo',
                f'<h1 role=status>{ui.e(job["label"])}</h1>'
                '<p>Puedes seguir usando la app. Esta página se actualiza sola.</p>'
                '<p><a href=/claude>Actualizar estado</a> · <a href=/>Ir al inicio</a></p>'

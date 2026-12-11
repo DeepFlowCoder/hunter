@@ -27,8 +27,10 @@ BUSINESS = {"Applied", "Submitted"}
 INTERVIEWS = {"Phone Screen", "Technical", "Onsite"}
 CLOSED = db.DEAD | {"Withdrawn"}
 # Runs where the app moved a stage on its own; pace and news count only the person's moves.
-AUTOMATIC = {"app-auto-close-30d", "app-missing-jd-5d", "app-snooze-return"}
+AUTOMATIC = {"app-auto-close-30d", "app-missing-jd-5d", "app-snooze-return", "discover-getonboard-retired"}
 DISCARD_REASONS = ("sueldo", "ubicación", "nivel", "sector", "no me llama")
+# `pipeline_db hold-expire` skips a Hold once it is 28 days old, so a pause the person dates comes back before that.
+HOLD_MAX_DAYS = 27
 
 
 def date(value):
@@ -177,19 +179,24 @@ def _silent(row, hist, today):
     return c["age"] or 0
 
 
-def decide(key, status, today=None, reason="", referral_reason=""):
+def decide(key, status, today=None, reason="", referral_reason="", return_on=""):
     """One transaction for the decision, its audit record and the stage history.
 
     `reason` is a discard reason (Skipped only). `referral_reason` is the
     one-line justification for applying under the score gate with a confirmed
     referral (To Apply only). It lives in app_decisions, never in notes_raw,
-    so it cannot fake a warm-path bonus (triage._detect_warm).
+    so it cannot fake a warm-path bonus (triage._detect_warm). `return_on` is
+    the day the person wants a paused role back (Hold only); without it the
+    pause lasts seven days.
     """
     today = (date(today) or dt.date.today()).isoformat()
     referral_reason = " ".join((referral_reason or "").split())[:140]
     if (status not in {"To Apply", "Hold", "Skipped"} or reason and reason not in DISCARD_REASONS
             or referral_reason and status != "To Apply"):
         raise ValueError("Decisión o razón de descarte inválida.")
+    back = date(return_on) if return_on else None
+    if return_on and (status != "Hold" or back is None or not 0 < (back - date(today)).days <= HOLD_MAX_DAYS):
+        raise ValueError(f"Elige una fecha entre mañana y {HOLD_MAX_DAYS} días para volver a verla.")
     con = db.connect()
     con.row_factory = sqlite3.Row
     try:
@@ -197,7 +204,7 @@ def decide(key, status, today=None, reason="", referral_reason=""):
         if row is None or row["status"]:
             raise ValueError("Esta vacante ya tiene una decisión; recarga la página.")
         run_id = db._new_run(con, "app-decision")
-        _change(con, row, status, today, run_id)
+        _change(con, row, status, today, run_id, due_on=back.isoformat() if back else None)
         note = reason if status == "Skipped" else referral_reason if status == "To Apply" else ""
         con.execute("INSERT INTO app_decisions(key,day,choice,reason) VALUES(?,?,?,?)",
                     (key, today, status, note))
@@ -242,16 +249,23 @@ def apply_mail(key, kind, today=None):
             con.close()
 
 
+def hold_return(row, history=()):
+    """The day a paused role comes back: the date the person chose for this pause, else seven days after it began."""
+    promised = next((h.get("due_on") for h in reversed(history) if h["key"] == row["key"] and h["status"] == "Hold"), None)
+    start = date(row.get("hold_since"))
+    return date(promised) or (start + dt.timedelta(days=DEADLINES["Hold"]) if start else None)
+
+
 def return_holds(today=None):
-    """A dated seven-day snooze. A second ignored snooze archives the role."""
+    """A dated snooze: seven days, or the day the person chose. A second ignored snooze archives the role."""
     if not os.path.isfile(db.DB):
         return
     today = date(today) or dt.date.today()
+    hist = history()
     con = db.connect()
     con.row_factory = sqlite3.Row
     rows = [dict(r) for r in con.execute("SELECT * FROM opportunities WHERE status='Hold'")]
-    due = [r for r in rows if date(r.get("hold_since")) and
-           (today - date(r["hold_since"])).days >= 7]
+    due = [r for r in rows if (hold_return(r, hist) or today + dt.timedelta(days=1)) <= today]
     if not due:
         con.close()
         return
@@ -268,12 +282,17 @@ def expire_missing(rows, today=None):
     today = date(today) or dt.date.today()
     expired = [r for r in rows if not r.get("jd_path") and date(r.get("date_added")) and
                (today - date(r["date_added"])).days >= 5]
-    if not expired:
+    return expire(expired, today, "app-missing-jd-5d")
+
+
+def expire(rows, today, op):
+    """Close these undecided rows as Expired (shown as «Caducada»). -> how many."""
+    if not rows:
         return 0
     con = db.connect()
-    run_id = db._new_run(con, "app-missing-jd-5d")
-    for r in expired:
+    run_id = db._new_run(con, op)
+    for r in rows:
         _change(con, r, "Expired", today.isoformat(), run_id)
-    db._finish_run(con, run_id, len(expired))
+    db._finish_run(con, run_id, len(rows))
     db.commit_back(con)
-    return len(expired)
+    return len(rows)

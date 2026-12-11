@@ -45,7 +45,7 @@ STATUS_ES = {
     "no_evidence": "Ninguna responsabilidad de la lectura citó la vacante tal cual: cuenta el sistema actual "
                    "de reglas.",
 }
-OUTCOME_ES = {"applied": "Postulaste", "skipped": "Descartaste", "hold": "En 7 días", "other": "Otra"}
+OUTCOME_ES = {"applied": "Postulaste", "skipped": "Descartaste", "hold": "En pausa", "other": "Otra"}
 REC_ES = {"APPLY": "APLICAR", "CONSIDER": "CONSIDERAR", "SKIP": "NO PASA"}
 FIELDS = tuple(f"fit_{name}" for name in role_fit.LISTS)
 
@@ -169,18 +169,19 @@ def adjustment(res):
     delta = next((d for d in res.get("deltas") or [] if d["name"] == "second_reader"), None)
     if delta is None:
         return None
-    return delta["points"], _when((res.get("second_reader") or {}).get("created"))
+    reading = res.get("second_reader") or {}
+    return delta["points"], _when(reading.get("created")), providers.credit(reading.get("provider"))
 
 
 def source_text(res, key=None):
-    """Where the score came from: «Leída por Claude · 3 dic», «Reglas + ajuste de Claude +7 · 3 dic» or
+    """Where the score came from: «Leída por Claude · 3 dic», «Reglas + ajuste de DeepSeek +7 · 3 dic» or
     «Solo reglas · <why>»."""
     fit = _fit(res)
     status = fit.get("status")
     adjusted = adjustment(res) if status != "ok" else None
     if adjusted:
-        points, when = adjusted
-        return f"Reglas + ajuste de Claude {points:+g}" + (f" · {when}" if when else "")
+        points, when, who = adjusted
+        return f"Reglas + ajuste de {who} {points:+g}" + (f" · {when}" if when else "")
     if status == "ok":
         reading = res.get("fit_reading") or {}
         who = WHO.get(reading.get("provider"), f"por {reading.get('provider') or 'el modelo'}")
@@ -305,7 +306,7 @@ def against_html(res):
         body = "<p>La lectura no encontró nada en contra.</p>"
     note = "" if found["reading"] else (
         "<p class=hint>Sin lectura del modelo por encaje: esto sale de las reglas por palabras clave"
-        + (" y el ajuste de Claude" if found["adjusted"] else "") + ".</p>")
+        + (f" y el ajuste de {adjustment(res)[2]}" if found["adjusted"] else "") + ".</p>")
     return f"<section class=box><h2>Por qué no encaja del todo</h2>{body}{note}</section>"
 
 

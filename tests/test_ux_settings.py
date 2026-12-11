@@ -1,5 +1,5 @@
 """Settings navigation and laboratory visibility never perform credential reads."""
-from tooling import app as appmod, role_fit, second_reader
+from tooling import role_fit, second_reader
 from tooling import ui_base
 from tests.test_app import running  # noqa: F401
 from tests.test_discover import env  # noqa: F401

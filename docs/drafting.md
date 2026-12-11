@@ -14,9 +14,12 @@ de postulación. Claude propone:
   probables con Claude, que eligen entre todo tu banco
   ([interview-bank.md](interview-bank.md)).
 
-En **Revisa tu mensaje** (seguimiento, agradecimiento, petición o recordatorio de
-referencia) también puedes pedir el cuerpo del mensaje a Claude. El saludo con el
-nombre del contacto se añade en este Mac; los nombres de contactos no se envían.
+In **Revisa tu mensaje** you can also ask Claude for the body of the message: a
+follow-up, a thank-you, a referral ask or its reminder, and a reply to a company's
+mail. The greeting is added on this Mac, with the contact's name only in a referral
+message; contact names are never sent. A reply is drafted without the company's
+mail, because Hunter never stores its text: read it in Gmail and adjust the draft
+before you paste it.
 
 ## Qué sale del Mac y cuándo
 
@@ -84,3 +87,44 @@ Después de guardar la nota: **Copiar la nota y abrir la página oficial** y, al
 volver, **¿La enviaste?** Solo ese «Sí, hoy» cambia la etapa a Postulada. En los
 mensajes, «Sí, lo envié» registra el envío como siempre. La app nunca envía
 nada. Las pruebas usan datos sintéticos, una API simulada y un Llavero de prueba.
+
+## CV completo (tipo `cv`)
+
+Aparte de los seis cambios a la variante, **CV completo** escribe el CV entero desde tu CV maestro. Se pide desde
+**Redactar con Claude** de cada vacante (ajustado a su descripción) y desde Biblioteca → Documentos → Maestro, sin
+vacante. Vive en `tooling/cv_gen.py` (lógica) y `tooling/cv_ui.py` (pantalla `/cv` y su cuadro en Ajustes).
+
+**Ajustes → Claude y gastos → Generador de CV:** su propio uso `cv` con selector de modelo (por defecto Anthropic
+`claude-opus-5-5`, unos 0.09 USD por CV; DeepSeek sigue en la lista con su aviso), las **páginas meta** (1 a 3, por
+defecto 2) y las **instrucciones de estilo**, editables, con el texto por defecto de Hunter (cabecera, resumen,
+habilidades, experiencia, viñetas «Etiqueta: qué hiciste y el resultado», qué quitar primero, educación y cursos).
+**Restaurar las de Hunter** las regresa; al guardar, la copia anterior se conserva, solo en tu Mac, y se muestra en la
+misma caja. Las **reglas de hechos son fijas** y no se editan: el contenido del usuario es dato, solo hechos del maestro,
+cifras, fechas y empleadores exactos, y ni el nombre ni el contacto los escribe el modelo.
+
+**Qué sale** (la pantalla de revisión lo muestra completo, con empresa, modelo y costo estimado): las reglas fijas, tus
+instrucciones, las páginas meta y un tope de palabras (675 por página: 1,350 para 2), la vacante si hay, la variante como
+guía de énfasis y tu CV maestro con números de línea. Nombre y contacto salen como marcadores (`datos.mask`). Nunca salen
+historias del banco, contactos, notas ni rutas. Misma ruta que los borradores: la clave se lee solo al confirmar, la red
+corre sin el candado, un solo intento, y el gasto va a `uso.jsonl` con `via: "cv"`, fuera de `BUDGET_VIAS`.
+
+**Qué vuelve:** JSON validado por esquema (títulos de sección, línea de puestos, resumen, grupos de habilidades, puestos
+con viñetas, educación y cursos). El código arma el Markdown con la cabecera del maestro; Hunter lo imprime con la hoja
+de CV ([cv-variants.md](cv-variants.md)) y muestra páginas, letra y líneas que sobran.
+
+**Verificación en cada vista**, solo contra el maestro (no el banco): cada frase del resumen y cada viñeta pasa
+`claims.check` estricto; además cada habilidad y cada empleador deben aparecer como palabras completas del maestro, las
+fechas, el puesto y la ciudad de cada experiencia y la línea de puestos no pueden traer cifras ni palabras que el maestro no
+tenga, los títulos de sección y las etiquetas de habilidades pasan `claims.check` (cifras y nombres propios; los títulos conservan sus mayúsculas y no cuentan las palabras de sección habituales) y cada línea
+de educación y cursos pasa el rastreo estricto. Una línea marcada se edita en la pantalla (vacía,
+la línea se quita; los títulos, en una línea con «·», y la cabecera de cada puesto, como «Puesto — Empresa · Ciudad | fechas», no pueden quedar vacíos) y se verifica de nuevo; **nada se guarda mientras haya una marca**. Una edición borra el conteo de
+páginas: «Contar páginas» lo imprime otra vez.
+
+**Acortar:** si el CV pasa de las páginas meta, «Acortar» abre otra revisión con el CV actual y las líneas que sobran, y
+una segunda llamada produce un borrador nuevo (el anterior se conserva, no hay reintento automático).
+
+**Guardar:** en una vacante crea `CV/CV_<Empresa>_<Variante>_vN.md` con su `.docx`, su PDF (impreso con las páginas meta
+de ese CV, que quedan en la marca del PDF) y una entrada en `CV/cambios.md`. Desde el maestro eliges la variante y se
+escribe `variantes/<Variante>.md` (con PDF); la anterior se guarda antes como `variantes/anteriores/<Variante>_<fecha>.md`.
+`maestro.md` nunca se escribe. Los borradores viven en `Borradores/` de la vacante o en `data/cv/borradores/`.
+Pruebas: `tests/test_cv_gen.py`.

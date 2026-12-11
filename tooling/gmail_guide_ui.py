@@ -16,7 +16,7 @@ PROJECT, APP_NAME, CLIENT = "hunter-local", "Hunter", "hunter"
 # (title, link or None, what to do). The console may be in English: labels carry both languages.
 STEPS = (
     ("Crea tu proyecto de Google", "https://console.cloud.google.com/projectcreate",
-     [f"Entra con la cuenta de Gmail que recibe tus alertas.",
+     ["Entra con la cuenta de Gmail que recibe tus alertas.",
       f"<i>Nombre del proyecto</i>: <code>{PROJECT}</code> → <b>Crear</b> (<i>Create</i>).",
       "Arriba a la izquierda, revisa que ese proyecto quedó seleccionado."]),
     ("Activa la API de Gmail", "https://console.cloud.google.com/apis/library/gmail.googleapis.com",

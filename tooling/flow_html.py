@@ -15,11 +15,9 @@ try:
     import prefill_ui
     import ui_text
     from ui_base import _e, _hidden, _is_linkedin, _safe_href
-    from panels_html import counts as panels_counts, panels_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import funnel_metrics, mail_replies, workflow, applications, outreach, interviews, documents, bank_ui, prep, prefill_ui, ui_text
     from tooling.ui_base import _e, _hidden, _is_linkedin, _safe_href
-    from tooling.panels_html import counts as panels_counts, panels_html
 
 
 def packet_html(row, res, csrf):
@@ -59,10 +57,10 @@ def _packet_html(row, res, csrf):
             out.append(bank_ui.pdf_actions(row, note, csrf, "de la nota"))
         else:
             out.append(f'<a class=btn href="/postulacion/archivo?k={k}&amp;tipo=nota">Descargar nota por completar</a>'
-                       '<p class=hint>Su PDF se genera cuando la terminas: con Claude en «Ajustar CV y nota», o en '
+                       '<p class=hint>Su PDF se genera cuando la terminas: con el modelo en «Ajustar CV y nota», o en '
                        'Finder quitando «Nota por completar» del título.</p>')
     out.append(f'<p><a href="/documentos?k={k}">Revisar documentos y copias enviadas</a></p>'
-               f'<p><a href="/borrador?k={k}">Ajustar CV y nota con Claude</a></p>')
+               f'<p><a href="/borrador?k={k}">Ajustar CV y nota con el modelo</a></p>')
     if row.get("status") in PREPARING:
         out.append(f'<form method=post action=/postulacion>{_hidden(csrf, k=row["key"])}'
                    f'<button>{"Volver a preparar" if saved else "Preparar carpeta y CV"}</button>'
@@ -103,7 +101,7 @@ def apply_steps_html(row, res, csrf, step="1"):
 
 
 CLOSED_ES = {"Ghosted": "Cerrada por silencio", "Withdrawn": "Cerrada", "Expired": "Caducada",
-             "Rejected": "Rechazada", "Skipped": "Descartada", "Hold": "En 7 días"}
+             "Rejected": "Rechazada", "Skipped": "Descartada", "Hold": "En pausa"}
 
 
 def closed_label(status):
@@ -181,9 +179,9 @@ def interview_card_html(lead):
             f'<a class="btn p" href="/resumen?k={k}">¿Cómo te fue?</a></section>')
 
 
-def screen_figure_html(rows, hist, today):
+def screen_figure_html(rows, hist, today, m=None):
     """The one number of the search, said in a sentence, with eight weeks of cohorts below."""
-    m = funnel_metrics.summarize(rows, hist)
+    m = m or funnel_metrics.summarize(rows, hist)
     if not m["submitted"]:
         return ('<section class="box figure"><p class=eyebrow>Llegan a primera llamada</p>'
                 '<p>Cuando postules, aquí verás cuántas de tus postulaciones llegan a primera llamada.</p></section>')
@@ -203,16 +201,23 @@ def screen_figure_html(rows, hist, today):
             f'<a href=/embudo>Ver tu semana</a></p></section>')
 
 
-def home_html(rows, hist, candidates, today, letter=""):
-    """Cómo va: one sentence, the interview that leads, the Hoy/En curso panels, one number (rule 1: the interview leads)."""
-    lead = leading_interview(rows, hist, today)
-    out = [f'<div class=home><h1>Cómo va</h1><p class=say>{_e(week_sentence(hist, today))}</p>']
-    if lead:
-        out.append(interview_card_html(lead))
-    out.append(letter)
-    out.append(panels_html(panels_counts(rows, hist, candidates, today), lead[2] if lead and lead[3] else None))
-    out.append(screen_figure_html(rows, hist, today))
-    return "".join(out) + "</div>"
+def first_calls_html(s):
+    """«Primera llamada por tipo de puesto» from funnel_metrics.summarize: the metric to watch, conversion and not volume."""
+    if not s["submitted"]:
+        return ("<div class=box><h3>Primera llamada por tipo de puesto</h3><p class=hint>Aún no hay "
+                "vacantes aplicadas. Las etapas avanzan cuando registras el estado de cada "
+                "vacante: postulada, primera llamada, técnica, final u oferta.</p></div>")
+    lanes = "".join(
+        f"<tr><td>{_e(ui_text.lane(k))}</td><td class=n>{n}</td><td class=n>{scr}</td>"
+        f"<td class=n>{100 * scr / n:.0f}%</td>"
+        f"<td style=\"width:40%\"><div class=bar><i style=\"width:{100 * scr / n:.0f}%\"></i></div></td></tr>"
+        for k, (n, scr) in sorted(s["by_lane"].items(), key=lambda x: -x[1][0]))
+    return (f"<div class=box><h3>Primera llamada por tipo de puesto</h3>"
+            f"<p class=hint>De {ui_text.n(s['submitted'], 'postulación', 'postulaciones')}, {s['screened']} {'llegó' if s['screened'] == 1 else 'llegaron'} a "
+            f"entrevista o más lejos ({100 * s['screened'] / s['submitted']:.0f}%). "
+            f"Es la métrica a vigilar: mide la conversión, no el volumen.</p>"
+            f"<table><tr><th>Tipo de puesto</th><th>Aplicadas</th><th>Con entrevista</th>"
+            f"<th>Tasa</th><th></th></tr>{lanes}</table></div>")
 
 
 def _sent_documents(row):
@@ -352,7 +357,7 @@ def _rate(pair):
 
 
 def letter_html(summary):
-    """The Sunday letter itself: on Tu semana, and on Cómo va when the day is Sunday."""
+    """The Sunday letter itself: on Tu semana, and on the Conversación when the day is Sunday."""
     s = summary
     total = sum(p[0] for p in s["by_lane"].values())
     screened = sum(p[1] for p in s["by_lane"].values())

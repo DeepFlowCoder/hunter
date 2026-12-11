@@ -81,4 +81,4 @@ Entre semana, al terminar la búsqueda de las 6:30 llega **una** notificación:
 «Va bien · 2 decisiones · 1 respondió · Entrevista: Kiln». Sábado y domingo no
 hay aviso. No hay nada que configurar; vive en `tooling/daily_notice.py` y lo
 manda el horario diario. En el teléfono, la misma frase es lo primero que ves
-al abrir **Cómo va**.
+al abrir la **Conversación**.

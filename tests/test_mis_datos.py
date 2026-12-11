@@ -6,7 +6,6 @@ data never leaves the Mac. Synthetic person and fake Chrome throughout.
 import os
 from pathlib import Path
 
-import pytest
 
 from tooling import applications as a, datos, documents as d, drafting, prefill
 from tests.test_discover import env, TODAY  # noqa: F401

@@ -6,7 +6,7 @@ import urllib.parse
 
 import pytest
 
-from tooling import app, capture, discover
+from tooling import capture, discover
 from tooling import app_core
 from tests.test_discover import env, fake_client, TODAY  # noqa: F401
 from tests.test_app import running, _db  # noqa: F401

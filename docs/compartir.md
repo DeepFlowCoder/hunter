@@ -66,6 +66,53 @@ nueva (un `<item>` sin canal) y, solo si es más nueva, la de prueba con `<spark
 lista que solo traiga una de prueba. Pasar de Prueba a Estable estando en una versión de prueba no ofrece nada hasta
 que salga una estable más nueva.
 
+## Tus datos: exportar e importar
+
+Hunter and your data are separate things: you can remove Hunter, install it again (or open it on another Mac) and fill it back from a .zip or a folder. It works the same in the downloaded app and in the project install; only where your folder lives changes (`Mi búsqueda`, or the project root).
+
+**Export** (Ajustes → Tus datos → «Exportar mis datos», Mac only). The window opens its save panel with `Hunter-datos-AAAA-MM-DD.zip`. If the chosen folder syncs to iCloud (it, or a folder above it, carries the CloudDocs file-provider mark as `instalar-icono.sh` reads it, or it is anything under `~/Library/Mobile Documents`, iCloud Drive and its app folders, which carry no mark), it warns with «Elegir otra carpeta» as the default button. The .zip holds `hunter-datos.json` (format 1, version, date, and each file's path, size and sha256), `data/`, `Opportunities/`, `recordings/` and `canal-versiones`. Left out is whatever each Mac rebuilds or ties to its own connections: `data/respaldos`, `data/models`, `data/transcription-env`, locks (`*.lock`), logs (`*.log`), `tmp`, `__pycache__`, the extension copy, `antes-de-importar`, the import record (`data/import_record.json`), and the Gmail, phone and paired-Chrome state. No keys: they live in the Keychain, which Hunter does not read. The database goes out as sqlite's online backup copy, under the app's lock. If the files add up to more than the 2 GB the importer accepts, the export first says Hunter could not import that .zip back (delete recordings you no longer use first) and hands it over after one confirming click («Exportar de todos modos»); it streams the .zip to the browser instead of loading it.
+
+**Import** (Ajustes → Tus datos → «Importar una carpeta o un .zip», the «Trae tus datos» card the Conversación shows on a first start, and step 1 of Bienvenida: «¿Ya usabas Hunter? Trae tus datos»). A .zip arrives in the request body, streamed to a private temp folder; a folder arrives as files from the open panel, one by one with their path inside the folder, never as a disk path. Both routes share one limit of 2 GB. The page sends only `data/`, `Opportunities/`, `recordings/`, `canal-versiones` and `hunter-datos.json`, and drops the same excluded paths as the export; the server reads and discards any body it does not keep. The root is the folder that holds `data/` or `Opportunities/` (at the top or one folder down): a Hunter .zip, a copy of `Mi búsqueda` or the project folder all work, and from a project folder only those folders enter, never code or `.git`.
+
+Before writing anything, Hunter rejects with a reason: absolute or `..` paths, links or special files (for a folder the window detects them when it is chosen), more than 50,000 files or 2 GB, a hash that differs from the list, a database that fails `PRAGMA integrity_check`, or a format newer than the one Hunter reads. Then it shows how many vacantes, perfiles, documentos and historias it holds, and its date.
+
+On «Importar»: if a search already exists, Hunter first saves a .zip of what is there in `antes-de-importar/`. It builds the new folders beside the live ones and swaps them with journaled renames, so any failure (the final re-read included) puts the previous data back. The import replaces everything: every live top folder (`data/`, `Opportunities/`, `recordings/`) is moved aside, including the ones the package lacks, so two searches are never mixed; the backup .zip holds the old ones. Only what belongs to this Mac (backups, models, locks, logs and connections) stays in place. File dates are kept from the package. Then Hunter re-reads every file against the package and says «N archivos, iguales al .zip», and lists «Lo que falta» (AI key, Gmail, extension, daily search, phone) without reading the Keychain. The import leaves its day in `data/import_record.json`, and the Conversación keeps that list as a «Lo que falta» card until you press «Ya quedó». If the app is cut off midway, the next server start undoes a journal it finds and removes any half-built `.importando-*` folder.
+
+## El repositorio es público (y la guardia que lo cuida)
+
+El código vive en el repositorio público `DeepFlowCoder/hunter`, bajo licencia MIT. Nada de tus datos
+entra: `data/` y `Opportunities/` están en `.gitignore`, y las cifras de una búsqueda real
+(`findings.md`) viven en `data/`, fuera de git. Cada commit que se publica lleva solo la identidad
+pública (`DeepFlowCoder`) como autor y como committer.
+
+Una guardia revisa cada empuje a ese repositorio antes de que salga de tu Mac. Se activa una vez por
+copia del repositorio:
+
+    sh tooling/ganchos.sh
+
+Eso apunta `core.hooksPath`, con ruta absoluta, al `.githooks/` de la copia principal (así lo comparten todos
+sus worktrees, aunque su rama no lo tenga), que tiene su propio `commit-msg` (entrega primero el mensaje
+al `commit-msg` global, para que sus reglas sigan valiendo) y un `pre-push`. La guardia
+(`python3 tooling/publicar.py guardia`) rechaza el empuje completo si algún commit que se enviaría:
+
+- does not descend from the public root (`PUBLIC_ROOT` in `tooling/publicar.py`; when the repository is recreated,
+  the first push carries the new root in `HUNTER_RAIZ_PUBLICA`, and it is then pinned as `PUBLIC_ROOT`),
+- tiene un autor o un committer distinto de `DeepFlowCoder` (también el autor de una etiqueta anotada),
+- trae, en sus archivos, su mensaje, su autor o su committer, una llave de tarea, vocabulario de la
+  herramienta del mantenedor, una ruta de casa, un correo personal o un término de
+  `data/publicar_privado.txt`.
+
+Dice qué commit, qué lugar y qué motivo (por ejemplo, `docs/app.md line 1: private term #2`), nunca el
+texto que coincidió. Sin ese archivo de términos, se niega a empujar: una lista vacía no prueba nada.
+Solo revisa lo que el destino todavía no tiene: quedan fuera los commits que ya alcanzan sus ramas de
+seguimiento que descienden de la raíz pública (por ejemplo los de una fusión hecha por GitHub); una rama de
+seguimiento de la línea privada, que sobrevive a un cambio de `origin`, no cuenta. También revisa los nombres de las ramas y etiquetas que se empujan. Los empujes a cualquier otro destino pasan sin revisión.
+`python3 tooling/publicar.py armar DESTINO --nombre N --correo C` arma, hasta terminar la mudanza, una copia de
+un solo commit del árbol versionado, después de escanearlo con los términos reales. Para revisar un rango a mano:
+`python3 tooling/publicar.py rango origin/main..HEAD`. Las pruebas (`tests/test_publicar.py`) hacen
+empujes reales entre repositorios desechables; los dos puntos de prueba son `HUNTER_RAIZ_PUBLICA` y
+`HUNTER_TERMINOS_PRIVADOS`.
+
 ## Armar el paquete a mano (tú, una vez por versión)
 
 Quien arma necesita `swiftc` (Herramientas de línea de comandos de Xcode:
@@ -101,11 +148,13 @@ guion; `BUSQUEDA_SIN_ACTUALIZADOR=1` arma sin Sparkle (lo usan las pruebas, sin 
    dura cerca de una hora; si ya no está, repite el paso 2.
    Se hace una sola vez: después abre con doble clic.
    (En macOS 12 a 14, «clic derecho → Abrir → Abrir» también funciona.)
-4. La app abre su **Bienvenida**: elegir su país y ciudades, crear el perfil
-   propio (qué puestos busca esa persona, sueldo), las empresas de ejemplo para
-   empezar y, si quiere, su propio Gmail con su propio proyecto de Google
-   (**Fuentes → Gmail → Guía paso a paso**, o `docs/gmail.md`). Nada tuyo
-   viaja con la app. La versión de Hunter se ve al final de **Ajustes**.
+4. The app opens on the **Conversación** with one card, «Trae tus datos»: someone who
+   already used Hunter picks their exported .zip or data folder there, and anyone else
+   presses «Empezar de cero», which opens the **Bienvenida**: choose their country and
+   cities, create their own profile (which roles they look for, salary), the example
+   companies to start with and, if they want, their own Gmail with their own Google
+   project (**Fuentes → Gmail → Guía paso a paso**, or `docs/gmail.md`). Nothing of
+   yours travels with the app. Hunter's version shows at the end of **Ajustes**.
 5. **Opcional: una llave de IA.** Hunter funciona sin ninguna: califica solo con
    reglas. Si quiere que Claude (Anthropic) o DeepSeek lean las vacantes,
    cada persona pone su propia llave en **Ajustes → Claude y gastos**; se

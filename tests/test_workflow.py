@@ -80,6 +80,35 @@ def test_snooze_returns_after_seven_days_and_second_snooze_archives(pipeline):
     assert w.history()[-1]["status"] == "Skipped"
 
 
+def test_a_dated_snooze_returns_on_the_day_the_person_chose(pipeline):
+    """Intent (approved plan «Hunter como usuario», part tarjetas-de-decision): «Después pide fecha»."""
+    key = seed(pipeline, "")
+    w.decide(key, "Hold", "2026-12-01", return_on="2026-12-11")
+    assert w.hold_return({"key": key, "hold_since": "2026-12-01"}, w.history()).isoformat() == "2026-12-11"
+    w.return_holds("2026-12-10")  # past the usual seven days, before the chosen one
+    assert w.history()[-1]["status"] == "Hold"
+    w.return_holds("2026-12-11")
+    assert w.history()[-1]["status"] == ""
+    w.decide(key, "Hold", "2026-12-11")  # a second pause without a date goes back to seven days
+    assert w.hold_return({"key": key, "hold_since": "2026-12-11"}, w.history()).isoformat() == "2026-12-18"
+
+
+@pytest.mark.parametrize("day", ["2026-12-01", "2026-11-30", "2026-12-29", "pronto"])
+def test_a_snooze_date_outside_tomorrow_to_twenty_seven_days_is_refused(pipeline, day):
+    key = seed(pipeline, "")
+    with pytest.raises(ValueError, match="entre mañana y 27 días"):
+        w.decide(key, "Hold", "2026-12-01", return_on=day)
+    assert w.history()[-1]["status"] == ""
+    w.decide(key, "Hold", "2026-12-01", return_on="2026-12-28")  # the last day the pause allows
+
+
+@pytest.mark.parametrize("status", ["To Apply", "Skipped"])
+def test_a_return_date_is_refused_outside_a_snooze(pipeline, status):
+    key = seed(pipeline, "")
+    with pytest.raises(ValueError, match="entre mañana y 27 días"):
+        w.decide(key, status, "2026-12-01", return_on="2026-12-05")
+
+
 def test_referral_reason_only_for_to_apply_single_line_and_never_in_notes(pipeline):
     key = seed(pipeline, "")
     w.decide(key, "To Apply", "2026-12-01", referral_reason="Me refirió\nalguien   de adentro")

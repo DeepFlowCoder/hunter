@@ -1,5 +1,4 @@
 import datetime as dt
-import io
 import json
 import re
 import threading
@@ -7,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from tooling import app, bank, documents, drafting, interview_coach as coach, recordings as rec, second_reader as sr, triage
+from tooling import documents, drafting, interview_coach as coach, recordings as rec, second_reader as sr, triage
 from tooling import app_core, cards_html
 from tooling.process_lock import ProcessLock
 from tests.test_app import running, _key, Browser  # noqa: F401

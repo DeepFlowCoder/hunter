@@ -6,7 +6,6 @@ import pytest
 import yaml
 
 from tooling import triage
-from tooling import pipeline_db
 
 
 def make_profile():

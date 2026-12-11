@@ -15,19 +15,25 @@ El archivo está bajo los datos gitignorados y nunca se sirve al navegador.
 
 ## Pantallas
 
-La navegación sigue los momentos de la búsqueda: cuatro pestañas, **Cómo va ·
-Decidir · En curso · Biblioteca**. En el escritorio van en una barra lateral con
+La navegación sigue los momentos de la búsqueda: cuatro pestañas, **Conversación ·
+Proceso · Historial · Biblioteca**. En el escritorio van en una barra lateral con
 **＋ Mandar vacante** arriba y **⚙︎ Ajustes** abajo; en el teléfono, abajo, con
 ＋ y ⚙︎ en la barra de arriba. ＋ abre una hoja con el formulario de Mandar
 vacante (sin JavaScript, abre su pantalla). Cada pantalla vive dentro de un
-momento (`ui_base.SECTION`): Mi embudo en Cómo va, Entrevistas en En curso, Por
-completar en Decidir como pestaña «Sin descripción», Mi banco, Documentos y Mis
-contactos en Biblioteca (Historias · CV · Contactos), y Mi perfil, Fuentes y Mis
-datos para postular en Ajustes.
+momento (`ui_base.SECTION`): En curso, Decidir (por empresa y mapa), Tu semana y
+Por enviar en Proceso (con un selector En curso · Decidir · Tu semana arriba,
+`ui_base.SUBVIEWS`), Mi banco, Documentos y Mis contactos en Biblioteca
+(Historias · CV · Contactos), y Mi perfil, Fuentes y Mis datos para postular en
+Ajustes. Las rutas viejas (`/decidir`, `/en-curso`, `/embudo`) siguen
+respondiendo y se resaltan bajo Proceso. El look es «Hunter nuevo»: papel
+cálido y verde bosque (tokens `:root` de `ui_base.CSS`), con las letras locales
+de siempre.
 
 | Pantalla | Qué hace |
 |---|---|
-| **Cómo va** | El inicio cuenta cómo va la búsqueda, no una lista de pendientes: una frase de tu semana (lo que mandaste y quién te llamó, sin contar lo que la app cerró o devolvió sola, `workflow.AUTOMATIC`); la **próxima entrevista** de los siete días siguientes con su hora relativa y «Preparar» como único botón lleno (en los dos días después, si falta el resumen, «¿Cómo te fue?»); dos paneles a un lado (debajo en el teléfono, `panels_html.py`), que solo muestran cuentas que ya existen: **Hoy, Hunter** (vacantes nuevas desde ayer, un número sin títulos que llega a cero al decidir, `ui_base.is_new`; y las que la app cerró sola desde ayer, solo si hay) y **En curso** (las que pasaron su plazo, las que esperan a tiempo y la hora de la próxima entrevista, de `workflow.clock`); y una cifra en una frase, «14 de 44 llegan a primera llamada (32 %)», con ocho semanas por semana en que postulaste (`funnel_metrics.screen_by_week`) y el enlace a Mi embudo. El domingo, la carta llega al inicio. Debajo, **Tu copiloto**: tarjetas sin modelo (por decidir, referencias confirmadas, atoradas, entrevistas próximas) y una línea para preguntar con un sobre sin nombres de personas (`docs/copiloto.md`). |
+| **Conversación** | `/` (`conversacion_ui.py`, rules in `conversacion.py`). Hunter writes how the search is going: one sentence about your week (what you sent and who called, not counting what the app closed or returned on its own, `workflow.AUTOMATIC`), the Sunday letter, the first-call figure with eight weeks and **Primera llamada por tipo de puesto**. Then your last five choices as your own messages (`conversacion.messages`) and **up to three decision cards** with «Muéstrame más» (`?cartas=`): every decision Hunter asks for is a card here, see «Decision cards in the Conversación». No counters of pending items and no streaks (Vision: the home is not a to-do list). The **next interview** of the following seven days is the «Siguiente paso» card; the home draws its own interview block only when that card is not among the ones shown, and in the two days after an interview without its summary («¿Cómo te fue?»). The composer understands by local rules «cómo voy», «qué sigue», «buscar» a company or role and «abrir» a view; anything else offers «¿Pregunto al copiloto?», which leads to the review screen (`/copiloto/revisar`). A `POST /conversacion` answers by drawing the page: nothing typed is stored. With a **panel** (`?panel=proceso|historial|biblioteca`) the conversation and one view sit side by side; under 1000 px and on the phone, one column. |
+| **Proceso** | `/proceso`: etapas del embudo, primera llamada por tipo de puesto y entradas a En curso, Decidir por empresa, Mapa (si el encaje por puesto está activo) y Tu semana. |
+| **Historial** | `/historial`: timeline, newest first, of your decisions (`app_decisions`; a dated pause reads «Verla el 5 dic 2026»), stage changes (`status_history`, without the ones the app made on its own), interview summaries (`interview_debriefs`), company mails you marked as answered or closed, follow-ups you confirmed sending and, on the Mac, the import of your data; 40 at a time. |
 | **Decidir** | Cuatro pestañas: **Nuevas** (llegaron desde ayer, la vista por omisión), **Todas**, **Mapa** y **Sin descripción** (ver «Decidir por empresa y el mapa»); Nuevas y Todas van de mayor a menor puntaje, sin límite diario, y las que mandaste tú y no pasan esperan en su propio grupo al final. Cada vacante es una **tarjeta corta**: puntaje, título, una línea de por qué encaja (y el «Ojo» más flojo), a quién conoces y botones teñidos. El título abre **el caso completo** (`?caso=`): una hoja en el teléfono y el panel de detalle junto a la lista en el escritorio (Esc o Cerrar vuelven), con el desglose, la variante, los contactos y el único botón lleno. La lista termina con calma: «Viste las N nuevas. Lo demás puede esperar.» *Postular* → `To Apply` y abre la vacante: solo al confirmar **¿La enviaste? → Sí, hoy** queda `Applied`. Entre 60 y 74 puntos el botón es **Pedir referencia**; con la referencia confirmada, *Postular con referencia* se hace desde el caso con una razón de una línea, que sale en la carta del domingo; los descalificadores duros nunca se saltan. *En 7 días* → `Hold`: regresa a la semana; una segunda pausa se archiva al vencer. *Descartar* → `Skipped`, con razón opcional en el caso. |
 | **En curso** | Etapas con un toque: Postulada → Primera llamada → Técnica → Final → Oferta → Cerrada. Cada etapa registra su fecha sin cambiar la fecha de descubrimiento. Una página autenticada actualiza los relojes bajo el candado de la app: plazo de 10 días hábiles para la postulación, 5 días naturales por ronda de entrevista y oferta, 2 para preparar. Después del plazo aparece «Toca un empujón». Una entrevista agendada en Preparar (`prep.agenda`) para la ronda actual reinicia el reloj en su fecha: antes de ella y durante los 5 días siguientes nunca está atorada, y en la vacante el botón principal es «Preparar entrevista» antes de la hora y «¿Cómo te fue?» después («Pasé a…» y Cerrar quedan en un menú). Tras postular, la vacante ya no abre con el puntaje. A los 30 días naturales en la misma etapa (o desde la entrevista agendada), las postuladas y entrevistas pasan a `Ghosted`; las ofertas y los borradores no se cierran solos. No detecta respuestas del correo. La lista muestra solo lo vivo, con «Próximas entrevistas» primero (las agendadas, de la más cercana a la más lejana); «En pausa» y «Cerradas» quedan plegadas al final, una línea por vacante. Las transcripciones por evaluar aparecen arriba como aviso plegado. |
 | **Decidir · Sin descripción** | Vacantes sin descripción (`/por-completar` redirige aquí). *Abrir en LinkedIn ↗* la abre en **tu** navegador; pegas la descripción y se califica en ese momento. Caducan a los cinco días sin descripción al visitar la app. La app nunca abre LinkedIn por su cuenta. |
@@ -40,10 +46,60 @@ datos para postular en Ajustes.
 | **Lo que busco** | `/perfil`: una página corta con un solo Guardar. Títulos, habilidades, ubicaciones y sueldo; los demás criterios se despliegan en Afinar la calificación. Conserva una copia anterior al guardar. **Crea tu perfil de valor con IA**: una caja que abre la página con su estado (solo reglas, o encaje encendido con N lecturas) y una línea en Cómo va mientras el encaje esté apagado o ningún perfil tenga listas (`survey.value_state`). Tres pasos: 1 Encuesta (`/perfil/encuesta`), 2 Borrador (`/perfil/borrador`), 3 La IA lee tus vacantes (`/perfil/valor`, el mismo interruptor del encaje y «Revisar K vacantes» con su pantalla de permiso; releer tras cambiar listas siempre pregunta). «Escribir las listas yo» sigue en la caja y en el paso 3. Pasos 1 y 2: siete preguntas guardadas en `data/encuesta.json` (privado, solo en la Mac) y un borrador armado por código local (sin modelo ni red, salvo que la persona pida «Armar mis listas con IA»): las cuatro listas de encaje, el % de novedad y cambios propuestos a lugar, sueldo mínimo y nivel, cada uno con su casilla. En el paso 2, «Armar mis listas con IA» (junto a «Escribirlas yo») abre «Revisar antes de enviar» y, tras confirmar, un trabajo de `llm_jobs` propone las listas desde las respuestas 1 a 5 (`survey_ai.py`, uso `perfil` en Claude y gastos; ver `docs/llm-safety.md`); llenan el Borrador y no se guarda nada hasta *Guardar en mis perfiles*. *Guardar en mis perfiles* escribe solo en los perfiles marcados y conserva la copia anterior en `.backups/`. |
 | **Claude y gastos** | Ajustes → Claude y gastos: segundo lector, presupuesto diario en centavos de dólar, gasto estimado, opciones por uso y claves en el Llavero. Cada opción dice qué empresa recibe los datos. |
 | **Laboratorio** | Oculto por defecto; Opciones de prueba en Ajustes permite mostrarlo sin cambiar el interruptor de encaje. Solo enlaza a Comparar (el interruptor, las listas y «Revisar vacantes» están en Lo que busco › Encaje por rol). Comparar muestra 12 vacantes por página, con filas legibles en el teléfono; solo su botón de lectura consulta vacantes ya decididas. |
-| **Fuentes** | Empresas objetivo, conexión de Gmail, conexiones y alertas pegadas. *Agregar una empresa* recibe el enlace de su página de empleo, reconoce el sistema y muestra cuántas vacantes traería con tus filtros antes de guardar; si no la puede leer, lo dice y ofrece *Mandar vacante*. Cada empresa muestra su última lectura, cuántas vacantes trajo o su falla en palabras simples, y abre sus filtros (ciudades, puestos que sí y que no, otros nombres) y *Quitar* (`docs/discovery.md`, «Adding a source by link»). *Buscar ahora* ejecuta el ciclo completo. El interruptor **Buscar cada mañana a las 6:30** instala y activa un horario de launchd solo cuando lo pulsas; apagarlo descarga el horario y elimina su plist. Si launchd falla, la app muestra el error y conserva un estado recuperable. |
+| **Fuentes** | Empresas objetivo, conexión de Gmail, conexiones y alertas pegadas. *Agregar una empresa* recibe el enlace de su página de empleo, reconoce el sistema y muestra cuántas vacantes traería con tus filtros antes de guardar; si no la puede leer, lo dice y ofrece *Mandar vacante*. Cada empresa muestra su última lectura, cuántas vacantes trajo o su falla en palabras simples, y abre sus filtros (ciudades, puestos que sí y que no, otros nombres) y *Quitar* (`docs/discovery.md`, «Adding a source by link»). *Agregar Get on Board* (un botón, necesita tu país de Lo que busco) añade su API pública como fuente: solo se le pide categoría y país, y cada vacante dice que viene de Get on Board y enlaza a su publicación (`docs/discovery.md`). *Buscar ahora* ejecuta el ciclo completo. El interruptor **Buscar cada mañana a las 6:30** instala y activa un horario de launchd solo cuando lo pulsas; apagarlo descarga el horario y elimina su plist. Si launchd falla, la app muestra el error y conserva un estado recuperable. |
 | **Ajustes** | Lo que busco · Claude y gastos · Mis datos · Fuentes y conexiones · Teléfono · Laboratorio (solo cuando se muestra). **Apagar Hunter** aparece solo en la Mac, pide confirmación y recibe 403 desde el teléfono. |
 
 La vacante en preparación guía **Postular en 3 pasos**: CV listo → Abre y llena → ¿La enviaste? Solo Sí, hoy registra el envío. La extensión forma parte del segundo paso; la persona revisa y envía. Las reglas por palabras clave, la descripción, los documentos y el historial se despliegan sin competir con la acción de la etapa. Medición antes/después y procedimiento: [UX review 2](ux-review-2.md).
+
+## Decision cards in the Conversación
+
+Every decision Hunter asks for is a card in the Conversación, and a card can do nothing its own screen refuses:
+`decision_cards.build` decides which cards exist (rules only, no model) and `decision_cards_html` draws each one
+with buttons that are forms or links to the route that screen already uses. Nothing is sent for you: Hunter copies,
+opens or records, and you send. Decidir, En curso and each role's screen keep working as before.
+
+| Card | When it appears | Buttons and the gate each one goes through |
+|---|---|---|
+| **¿Postulas a \<puesto\> en \<empresa\>?** | An undecided role whose recommendation is APPLY (your threshold, 75 unless your profile changes it). Under the threshold, only a CONSIDER role with a **confirmed** referral; without one there is no card. | **Postular** → `POST /disposicion` (`d=aplicar`), Decidir's handler: it needs the description, never passes a hard disqualifier, asks the one-line reason under the threshold and the «Sí, postular también a esta» tick when you already applied to that company. It prepares the CV and the note and opens the role with the company's page. **Después** asks a date → the same route with `d=despues` and `vuelve`. **Descartar** is one tap on a reason (`razon`, one of `workflow.DISCARD_REASONS`, or «Otro motivo»). |
+| **¿Enviaste tu postulación a …?** | A role you chose to apply to and have not marked as sent. | **Sí, la envié** → `POST /etapa` to `Applied`; **Continuar postulación** opens the role; **Ya no voy a postular** → `POST /etapa` to `Withdrawn`. |
+| **\<empresa\> respondió \<día\>** | A mail `mail_replies` classified for a role in your pipeline (reply, invitation or rejection) in the last 14 days that you have not dealt with; one card per role, its newest mail. Only the company, the kind and the day: Hunter never stores the mail's text. | **Escribir respuesta** → `/mensaje?tipo=reply`: the review screen of every message, with a template or a draft that passed the claims gate, to copy and paste in Gmail; «Sí, lo envié» marks the mail as answered. **Abrir Gmail** opens that mail in your own Gmail (the inbox when its id is not a Gmail one); Hunter never requests it. **Ya respondí** → `POST /conversacion/correo`. An invitation adds **Preparar entrevista** (`/preparar`). A rejection offers **Cerrar** (the same route) and Abrir Gmail. |
+| **Siguiente paso: entrevista con …** | An interview booked in the next seven days. | **Preparar entrevista** → `/preparar`; **Practicar** → `/preparar?vista=practicar`. |
+| **Siguiente paso: \<empresa\> lleva N días en \<etapa\>** | A role past its stage's deadline (`workflow.clock`), unless a mail of that role waits or a follow-up was sent less than five days ago. | **Dar seguimiento** → `/mensaje?tipo=followup` (once per stage; after it, «Abrir la vacante»); **Cerrar** → `POST /etapa` to `Withdrawn`. |
+| **Trae tus datos** | First start on a Mac: no profile of your own yet. | The two pickers of the import («Elegir un .zip…», «Elegir una carpeta…») and **Empezar de cero** → `/bienvenida`. |
+| **Lo que falta** | After an import, until you say it is in place. | Links to each thing a Mac sets up for itself (AI key, Gmail, extension, daily search, phone) and **Ya quedó** → `POST /conversacion/pendientes`. |
+| **Buscar vacantes nuevas** | The last finished search is more than two days old or the daily search is off, once you have a profile. Always after the cards about a role. | **Ir a Fuentes y conexiones**. |
+
+**Order.** The families (set-up, applying, mail, next step) take turns, so the first three cards are of different
+kinds; a role in progress has one card at a time. Three cards show at once, «Muéstrame más» adds three, and no
+number of pending items is shown.
+
+**What a button does that its screen did not do before.**
+
+- *A dated pause.* «Después» sends `vuelve` (a day from tomorrow to `workflow.HOLD_MAX_DAYS`, 27 days ahead);
+  `workflow.decide` refuses any other date and keeps it as the pause's `due_on`. Without `vuelve`, as in Decidir's
+  «En 7 días», the pause lasts seven days. En curso and Historial show the day you chose.
+- *Answering a mail.* `reply` is one more message kind of `/mensaje`, allowed only while a reply or an invitation of
+  that role waits (`mail_replies.waiting`). It leaves no row in `outreach`: its receipt is the mail's handled mark.
+- *The handled mark.* `mail_replies.settle` adds `handled` (the day) and `how` (`answered` or `closed`) to the mail's
+  event in the private events file; the text of the mail is never read or stored. `POST /conversacion/correo`
+  (`id`, `que=respondido|cerrar`, `actual`) refuses a mail it does not know and «cerrar» on anything but a
+  rejection; closing a rejection whose role is still open withdraws it through the role screen's own stage change,
+  so a stale card is refused like a stale form there.
+- *The first start.* The entry link always lands on the Conversación. Without a profile the Mac shows a welcome line
+  and «Trae tus datos»; the phone never shows it (the import is Mac only). An import you cancel from that card
+  comes back to the Conversación.
+- *After an import.* The importer writes `data/import_record.json` (`datos_zip.record_import`: the day it happened),
+  which belongs to this Mac: it is left out of an export and kept in place by an import. «Ya quedó» writes its
+  `done_on` (`datos_zip.finish_setup`) and the card leaves; a phone session gets 403.
+
+**What stays of a choice.** The card closes because the record it was drawn from changed, and the choice reads as
+your own message («Decidí postular a Initech», «Dejé Acme para el 5 dic 2026», «Ya respondí a Northwind») and as a
+line of Historial. Both are derived from records that already exist (`app_decisions`, `status_history`, the mail
+marks, follow-up receipts, the import record): no chat log is kept. «Empezar de cero» leaves no message.
+
+Tests: `tests/test_decision_cards.py` presses every button through the running app and checks the same refusals
+its screen gives (a forged discard reason, a date out of range, a low role without a confirmed referral, a stale
+stage); `tests/test_datos_http.py` covers the two set-up cards.
 
 ## Decidir por empresa y el mapa
 
@@ -104,7 +160,7 @@ extracción envía al modelo el texto visible de esa página pública y gasta de
 **Bienvenida en tres pasos.** 1) Tu CV o un ejemplo: «Elegir mi CV…» abre el selector de archivos
 de la Mac (también se arrastra); el archivo (PDF, DOCX, Markdown o TXT, hasta 8 MB) viaja solo a
 Hunter en `127.0.0.1`, se lee y se borra. 2) Dónde buscas. 3) Revisa la propuesta y «Crear perfil y
-buscar», que corre la primera búsqueda y lleva a Cómo va. Hunter propone puestos, habilidades y
+buscar», que corre la primera búsqueda y lleva a la Conversación. Hunter propone puestos, habilidades y
 país/ciudad con reglas fijas y sin ninguna IA; no se guarda nada hasta «Crear perfil» y tu CV
 maestro (`data/cv/maestro.md`) no se toca. Un PDF se lee con `pdftotext` si está, y si no con el
 lector de la propia Mac. Durante la Bienvenida no se ven las cuatro secciones de navegación.
@@ -444,8 +500,8 @@ queda rastro.
 - **Menús en español, 34 órdenes** (`tooling/ventana/Menu.swift`): Hunter (Acerca de, Buscar versión nueva…,
   Ajustes… ⌘,, Ocultar, Ocultar otros, Mostrar todo, Apagar Hunter, Salir), Archivo (Mandar vacante ⌘N,
   Cerrar ventana ⌘W), Edición (con Rehacer, Buscar… ⌘F, Buscar siguiente ⌘G), Ver (Atrás, Adelante,
-  Recargar, Tamaño real ⌘0, Acercar ⌘+, Alejar ⌘−, Pantalla completa), Ir (Cómo va ⌘1, Decidir ⌘2,
-  En curso ⌘3, Biblioteca ⌘4), Ventana y Ayuda (Guía de Hunter, Ver el registro). «Buscar versión nueva…»
+  Recargar, Tamaño real ⌘0, Acercar ⌘+, Alejar ⌘−, Pantalla completa), Ir (Conversación ⌘1, Proceso ⌘2,
+  Historial ⌘3, Biblioteca ⌘4), Ventana y Ayuda (Guía de Hunter, Ver el registro). «Buscar versión nueva…»
   abre el diálogo de actualización de Sparkle, igual que el botón de Ajustes (en la instalación desde el proyecto
   envía el formulario de Ajustes). El tamaño del texto se recuerda
   entre aperturas y la ventana no baja de 480 por 600. `servidor --log` imprime la ruta del registro.
@@ -457,6 +513,10 @@ queda rastro.
   (ese python3 necesita PyYAML: `python3 -m pip install -r requirements.txt`).
   Si mueves el repo o cambias de python, el icono te lo avisa. Vuelve a correr
   el instalador.
+
+## Tus datos: exportar e importar
+
+`datos_zip.py` (package, rejections, journaled swap) and `datos_ui.py` (screens and the one staged import the app holds). Ajustes → Tus datos has «Exportar mis datos» (POST with CSRF; answers a streamed `Hunter-datos-AAAA-MM-DD.zip` attachment, built under the app lock) and «Importar una carpeta o un .zip». The upload routes (`/ajustes/importar/zip`, `/empezar`, `/archivo`, `/listo`) are in `UPLOADS` (CSRF header and allowed Origin), write to a private temp folder, and nothing touches `data/` until `POST /ajustes/importar/confirmar`. `App.data_root` is `HUNTER_DATOS` or the project root; `main()` runs `datos_zip.recuperar` on it once at start. Everything is Mac only: a phone session gets 403 on the pages and 400 on the upload routes. Details and limits: `docs/compartir.md`.
 
 ## Banco y preparación
 

@@ -24,8 +24,11 @@ class Chrome:
         actions = [(os.POSIX_SPAWN_DUP2, high[0], 3), (os.POSIX_SPAWN_DUP2, high[1], 4),
                    (os.POSIX_SPAWN_OPEN, 1, "/dev/null", os.O_WRONLY, 0),
                    (os.POSIX_SPAWN_OPEN, 2, "/dev/null", os.O_WRONLY, 0)]
+        # Without --use-mock-keychain the first HTTPS page makes Chrome fetch its encryption key from
+        # the macOS Keychain through the system framework, past the conftest `security` stub: under a
+        # HOME with no keychain that opens a «keychain not found» dialog and the page never loads.
         args = [CHROME, "--headless=new", f"--user-data-dir={profile}", "--remote-debugging-pipe",
-                "--no-first-run", "--no-default-browser-check", "--disable-sync",
+                "--no-first-run", "--no-default-browser-check", "--disable-sync", "--use-mock-keychain",
                 "--disable-background-networking", "--disable-component-update", *extra, "about:blank"]
         self.pid = os.posix_spawn(CHROME, args, dict(os.environ), file_actions=actions)
         for fd in (to_r, from_w, *high):

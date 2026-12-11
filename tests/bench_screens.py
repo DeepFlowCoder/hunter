@@ -27,7 +27,7 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 N_ROLES, N_TARGETS, N_CONTACTS, N_CONTACT_COMPANIES = 675, 47, 857, 635
 TODAY = "2026-12-01"
-SCREENS = [("Cómo va", "/"), ("Decidir", "/decidir"), ("Sin descripción", "/decidir?vista=sin-descripcion"),
+SCREENS = [("Conversación", "/"), ("Proceso", "/proceso"), ("Historial", "/historial"), ("Decidir", "/decidir"), ("Sin descripción", "/decidir?vista=sin-descripcion"),
            ("En curso", "/en-curso"), ("Vacante", None), ("Mi embudo", "/embudo"),
            ("Fuentes", "/fuentes"), ("Mis contactos", "/contactos")]
 
@@ -141,7 +141,7 @@ def run(profile):
     try:
         isolate(tmp)
         keys = build(tmp, random.Random(7))
-        from tooling import app as appmod, phone
+        from tooling import app as appmod
         from tooling.daily_schedule import Schedule
         from tooling import app_core
         from tests.test_daily_schedule import FakeLaunchd

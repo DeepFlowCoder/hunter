@@ -6,7 +6,6 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
-import sys
 import urllib.parse
 
 import pytest
@@ -17,7 +16,7 @@ from tooling import app_core
 from tests.test_app import running, _db, _key, Browser  # noqa: F401
 from tests.test_discover import env, TODAY  # noqa: F401
 from tests.test_documents import prepared  # noqa: F401
-from tests.test_document_pdfs import FAKE_CHROME
+from tests.test_document_pdfs import chrome  # noqa: F401
 from tests.test_drafting import drafted, OUTPUT, Store, fake_api  # noqa: F401
 
 FIXTURES = Path(__file__).parent / "fixtures" / "prellenado"
@@ -551,14 +550,10 @@ def test_a_role_already_sent_warns_and_a_role_outside_the_list_is_still_refused(
     assert status == 404 and "no está en tu lista" in answer["error"]
 
 
-def test_the_approved_note_goes_up_as_a_pdf_where_the_form_asks_a_cover_letter_file(running, tmp_path, monkeypatch):
+def test_the_approved_note_goes_up_as_a_pdf_where_the_form_asks_a_cover_letter_file(running, chrome, monkeypatch):
     a, b = running.app, running.browser
     token = pair(running)
     key = postular(running)
-    chrome = tmp_path / "fake-chrome"
-    chrome.write_text(FAKE_CHROME)
-    chrome.chmod(0o755)
-    monkeypatch.setattr(documents, "CHROMES", (str(chrome),))
     monkeypatch.setattr(prefill, "approved_note", lambda row, result: ("Nota aprobada para Example Co.", None))
     Path(applications.VARIANTS_DIR).mkdir(parents=True, exist_ok=True)
     (Path(applications.VARIANTS_DIR) / "Program-Regulated.pdf").write_bytes(b"%PDF-1.4 synthetic cv")
@@ -622,13 +617,8 @@ def test_mis_datos_page_needs_the_session_and_saves_privately(running):
     assert yaml.safe_load(prefill.DATA_PATH.read_text())["city"] == ANA["city"]
 
 
-def test_mis_datos_lists_cv_markers_and_saving_reprints_the_pdfs_that_changed(running, tmp_path, monkeypatch):
+def test_mis_datos_lists_cv_markers_and_saving_reprints_the_pdfs_that_changed(running, chrome):
     # Intent: the person's CV must not print [phone]; saving Mis datos refreshes the affected PDFs.
-    fake = tmp_path / "chrome"
-    fake.write_text(f"#!{sys.executable}\nimport sys\nout = next(a.split('=', 1)[1] for a in sys.argv if a.startswith('--print-to-pdf='))\n"
-                    "open(out, 'wb').write(b'%PDF-fake ' + open(sys.argv[-1].replace('file://', ''), 'rb').read())\n")
-    fake.chmod(0o755)
-    monkeypatch.setattr(documents, "CHROMES", (str(fake),))
     (documents.CV_ROOT / "variantes").mkdir(parents=True)
     master = documents.CV_ROOT / "maestro.md"
     master.write_text("# Ana\n\n[phone] \u2022 [email]\n\nLed [N] teams\n")

@@ -2,7 +2,6 @@
 may go to a model after an on-screen review, and salary, currency, modality, places and the master CV never do).
 Every test runs on fake transports and the stub Keychain: no network, no real credential store."""
 import json
-import urllib.error
 
 import pytest
 import yaml

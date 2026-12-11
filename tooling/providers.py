@@ -70,6 +70,13 @@ USES = {
         "data": "la vacante, tu CV maestro y tus historias del banco, sin tu nombre completo ni tus datos de contacto (van como [phone], [email]…)",
         "tokens": (12000, 4000),
     },
+    "cv": {
+        "label": "Generador de CV (CV completo)",
+        "data": "tu CV maestro con números de línea, la variante como guía de énfasis y, si lo pides desde una vacante, "
+                "su descripción; sin tu nombre completo ni tus datos de contacto (van como [phone], [email]…); "
+                "nunca historias del banco, contactos, notas ni rutas",
+        "tokens": (8000, 3000),
+    },
     "coaching": {
         "label": "Revisión de entrevistas",
         "data": "la transcripción sin nombres que revisaste, el resumen, los comentarios locales y tus historias",
@@ -82,7 +89,7 @@ USES = {
         "tokens": (1500, 800),
     },
     "asistente": {
-        "label": "Tu copiloto (preguntas en Cómo va)",
+        "label": "Tu copiloto (preguntas en la Conversación)",
         "data": "tu pregunta tal como la escribes y un resumen de tu búsqueda (empresa y título de cada vacante, "
                 "etapas, días, puntajes y perfiles; los contactos van como «persona 1»); nunca notas, CV, "
                 "correos, sueldo ni nombres de personas",
@@ -95,6 +102,11 @@ USES = {
         "tokens": (20000, 2500),
     },
 }
+
+
+def credit(provider):
+    """The name a reading or send is credited to: the model family for Anthropic, the company otherwise."""
+    return "Claude" if provider in (None, "", "anthropic") else PROVIDERS.get(provider, {}).get("short", "el modelo")
 
 
 def known(provider, model):

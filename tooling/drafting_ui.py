@@ -80,23 +80,28 @@ class Views:
         except (ValueError, OSError) as exc:
             h._flash('err', str(exc))
             return h._redirect('/vacante?k=' + urllib.parse.quote(h.q.get('k', ''), safe=''))
-        variant = applications.variant(row, result)
+        applications.variant(row, result)  # raises for an invalid CV variant before anything renders
         out = [f'<h1>Postulación · {e(row.get("title"))}</h1><p class=sub>{e(row.get("company"))} · '
                f'{e(ui_text.lane(result.get("lane")))}</p>',
                f'<p><a href="/vacante?k={urllib.parse.quote(row["key"], safe="")}">Vacante</a> · '
                f'<a href="/documentos?k={urllib.parse.quote(row["key"], safe="")}">Documentos</a>'
                + (f' · <a href="/por-enviar/siguiente?k={urllib.parse.quote(row["key"], safe="")}">Siguiente vacante</a>'
                   if row.get('status') in SENT_STAGES else '') + '</p>']
+        who, cv_who, firm = (second_reader.credit('borradores'), second_reader.credit('cv'),
+                             _provider('borradores')['short'])
         if state is None:
-            out.append('<div class=box><h3>Redactar con Claude</h3><p>Claude propone cambios a tu variante con la línea de la vacante que los motiva, '
-                       'una nota de presentación y preguntas probables. Usa tu clave Anthropic del Llavero.</p>'
+            out.append(f'<div class=box><h3>Redactar con {who}</h3><p>{who} propone cambios a tu variante con la línea de la vacante que los motiva, '
+                       f'una nota de presentación y preguntas probables. Usa tu clave {firm} del Llavero.</p>'
                        '<p class=hint>La app comprueba cada afirmación contra tu CV maestro y tu banco, y marca lo que no encuentra. '
                        'Nada se envía: tú copias, abres la página oficial y la envías.</p></div>')
         else:
             out.append(self.application(h, row, saved[-1], state))
         out.append(self.answers(h, row))
+        out.append(f'<section class=box><h3>CV completo</h3><p>{cv_who} escribe tu CV completo desde el maestro, ajustado a esta vacante y a las '
+                   'páginas que elegiste en Ajustes. Es aparte de los cambios a tu variante de arriba.</p>'
+                   f'<a class="btn t" href="/cv?k={urllib.parse.quote(row["key"], safe="")}">CV completo con {cv_who}</a></section>')
         out.append(f'<form class=box method=post action=/borrador/revisar>{hidden(h, k=row["key"], tipo="application")}'
-                   f'<h3>{"Otra versión" if state else "Empezar"}</h3><p>Primero verás exactamente lo que saldrá a Anthropic.</p>'
+                   f'<h3>{"Otra versión" if state else "Empezar"}</h3><p>Primero verás exactamente lo que saldrá a {firm}.</p>'
                    '<button>Revisar lo que se enviará</button></form>')
         h.page('/en-curso', 'Postulación', ''.join(out))
 
@@ -246,7 +251,7 @@ class Views:
                 saved = drafting.draft(row, result, kind, snapshot, True, today,
                                        hist=hist, lock=self.jobs.lock)
                 return self.url(row) if kind in ('application', drafting.ANSWERS) else self.message_url(row, kind, saved['id'])
-            self.jobs.start(h, work, label='Redactando con Claude...',
+            self.jobs.start(h, work, label=f"Redactando con {second_reader.credit('borradores')}...",
                             back=self.url(row) if kind in ('application', drafting.ANSWERS) else self.message_url(row, kind))
             h.sess.pop('draft_preview', None)
         except LookupError:
@@ -298,7 +303,7 @@ class Views:
         if kind not in drafting.NUDGES:
             return None, ''
         form = (f'<form class=box method=post action=/borrador/revisar>{hidden(h, k=row["key"], tipo=kind)}'
-                '<h3>Redactar con Claude</h3><p class=hint>Usa tu clave del Llavero y hechos de tu CV maestro y tu banco. '
+                f'<h3>Redactar con {second_reader.credit("borradores")}</h3><p class=hint>Usa tu clave del Llavero y hechos de tu CV maestro y tu banco. '
                 'Primero revisas lo que se enviará; nada se envía a nadie.</p><button>Revisar lo que se enviará</button></form>')
         if not draft_id:
             return None, form
@@ -309,7 +314,7 @@ class Views:
             state = drafting.review(row, self.score(row), saved)
         except (ValueError, OSError) as exc:
             return None, f'<p class=warn>{e(exc)}</p>' + form
-        out = ['<section class=box><h3>Borrador de Claude</h3>', summary(state['message']) if drafting.counts(state['message'])[1] else
+        out = [f'<section class=box><h3>Borrador de {providers.credit(saved.get("provider"))}</h3>', summary(state['message']) if drafting.counts(state['message'])[1] else
                '<p>✓ Sin afirmaciones sobre tu experiencia que rastrear.</p>', checks_html(state['message'])]
         clean = not any(c['status'] == 'flag' for c in state['message'])
         out.append(f'<form method=post action=/borrador/editar>{hidden(h, k=row["key"], id=saved["id"], parte="message")}'

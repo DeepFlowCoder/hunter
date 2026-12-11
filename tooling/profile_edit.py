@@ -8,11 +8,11 @@ try:
     import geography
     import triage
     import fit_ui
-    from targets_edit import _backup, _csv, _dump_yaml, read_location, write_location
+    from targets_edit import _backup, _csv, _dump_yaml, write_location
     from ui_base import _fmt
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import discover, geography, triage, fit_ui
-    from tooling.targets_edit import _backup, _csv, _dump_yaml, read_location, write_location
+    from tooling.targets_edit import _backup, _csv, _dump_yaml, write_location
     from tooling.ui_base import _fmt
 
 

@@ -7,7 +7,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from tooling import discover
-from tests.test_discover import env, fake_client  # shared isolated pipeline fixture
+from tests.test_discover import env, fake_client  # noqa: F401 (env is a fixture)
 
 FIXTURES = Path(__file__).parent / "fixtures"
 

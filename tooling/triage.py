@@ -563,7 +563,7 @@ def score_jd(jd_text, *, company="", title="", location="", warm=False, profile=
     }
 
 
-def apply_second_reading(result, profile, reading):
+def apply_second_reading(result, profile, reading, provider=None):
     """Stack one profile's verified second-reader adjustment on its rules verdict.
 
     The rules verdict stays in `rules_score` / `rules_recommendation`; the
@@ -574,7 +574,7 @@ def apply_second_reading(result, profile, reading):
     apply_at, consider_floor = _thresholds(profile)
     rec = "APPLY" if score >= apply_at else "CONSIDER" if score >= consider_floor else "SKIP"
     kept, dropped = len(reading["reasons"]), len(reading["dropped"])
-    why = f"Claude, {kept} reason(s) quoted from the JD" + (f", {dropped} dropped (quote not found)" if dropped else "")
+    why = f"{second_reader.providers.credit(provider)}, {kept} reason(s) quoted from the JD" + (f", {dropped} dropped (quote not found)" if dropped else "")
     deltas = [d for d in result["deltas"] if d["name"] != "adjacent_lane_cap"]
     deltas.append({"name": "second_reader", "points": float(reading["adjustment"]), "reason": why})
     if _is_adjacent(profile, result["lane"]) and rec == "APPLY":
@@ -661,7 +661,7 @@ def score_jd_multi(jd_text, *, company="", title="", location="", warm=False, pr
     With `role_key`, each profile's verdict first takes its second-reader
     adjustment (apply_second_reading), and `second_reader` holds the reading:
     from the cache only, unless a second_reader.Caller (which may spend money
-    on an Anthropic call) is given.
+    on a provider call) is given.
 
     With `role_key` and fit by role on (`fit_mode`, default the Mi perfil
     switch), the caller buys the fit reading instead of a second reading, each
@@ -681,7 +681,7 @@ def score_jd_multi(jd_text, *, company="", title="", location="", warm=False, pr
     if role_key:
         reading = _second_reading(results, profiles, role_key, jd_text, company, title, location,
                                   None if fit_on else caller)
-        results = [apply_second_reading(r, prof, reading["profiles"][_label(r["profile"])])
+        results = [apply_second_reading(r, prof, reading["profiles"][_label(r["profile"])], reading.get("provider"))
                    if _label(r["profile"]) in reading["profiles"] else r
                    for r, (_, prof) in zip(results, profiles)]
     if fit_on:
@@ -906,8 +906,8 @@ def _print_daily(summary):
     if sr and sr["key"]:
         print(f"second reader: {sr['calls']} new reading(s), {sr['failed']} invalid answer(s) saved nothing"
               if sr["key"] == "ok" else
-              {"missing": "second reader: no Anthropic key in the Keychain; rules only",
-               "error": "second reader: could not read the Anthropic key; rules only"}[sr["key"]])
+              {"missing": f"second reader: no {second_reader.recipient('calificacion')} key in the Keychain; rules only",
+               "error": f"second reader: could not read the {second_reader.recipient('calificacion')} key; rules only"}[sr["key"]])
 
 
 def cmd_score(args):

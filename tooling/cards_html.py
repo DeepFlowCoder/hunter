@@ -238,7 +238,8 @@ def second_html(res):
     reading = res.get("second_reader")
     if not reading:
         return ""
-    head = "<p style=\"margin:8px 0 0\"><b>Segundo lector · Claude</b></p>"
+    who = providers.credit(reading.get("provider")) if reading.get("status") == "ok" else second_reader.credit("calificacion")
+    head = f"<p style=\"margin:8px 0 0\"><b>Segundo lector · {_e(who)}</b></p>"
     mine = _second_mine(res)
     if mine is None:
         status = ("disqualified" if res.get("disqualifiers") else
@@ -250,7 +251,7 @@ def second_html(res):
                                f"{_e(providers.PROVIDERS[sel['provider']]['short'])} que pueda usar en el Llavero "
                                "(ver Claude y gastos).</p>")
         return head + f"<p class=hint>{_e(SECOND_ES[status])}</p>"
-    out = [head, f"<p>Reglas <b>{_e(_fmt(round(res.get('rules_score', res['final_score']))))}</b> · ajuste de Claude "
+    out = [head, f"<p>Reglas <b>{_e(_fmt(round(res.get('rules_score', res['final_score']))))}</b> · ajuste de {_e(who)} "
                  f"<b>{_e(_signed(mine['adjustment']))}</b> → <b>{_e(_fmt(round(res['final_score'])))}</b> "
                  f"<span class=hint>(acotado a ±{second_reader.MAX_ADJUST} · "
                  f"{_e(ui_text.date(reading.get('created')))})</span></p>"]
@@ -259,7 +260,7 @@ def second_html(res):
                                     f"<span class=hint>Cita de la vacante: «{_e(r['quote'])}»</span></li>"
                                     for r in mine["reasons"]) + "</ul>")
     else:
-        out.append("<p class=hint>Claude no propuso cambios al puntaje de reglas.</p>")
+        out.append(f"<p class=hint>{_e(who)} no propuso cambios al puntaje de reglas.</p>")
     if mine["dropped"]:
         out.append("<p class=warn>Descartadas, no cuentan:</p><ul>" + "".join(
             f"<li>{_e(_signed(r['points']))} {_e(r['why'])} · «{_e(r['quote'])}» · {_e(r['problem'])}</li>"
@@ -302,8 +303,8 @@ def second_box_html(csrf):
     warn = {"missing": f"No encontré tu clave de {_e(company)} en el Llavero ({_e(ui_text.date(when))}): por ahora solo reglas. "
                        "Guárdala desde esta misma página.",
             "error": f"No pude leer tu clave de {_e(company)} del Llavero ({_e(ui_text.date(when))}): por ahora solo reglas."}.get(key)
-    return (f"<div class=box><h3>Segundo lector · Claude</h3>"
-            f"<p><b>{'Encendido' if on else 'Apagado'}.</b> Encima de tus reglas, Claude lee cada vacante con "
+    return (f"<div class=box><h3>Segundo lector · {_e(providers.credit(sel['provider']))}</h3>"
+            f"<p><b>{'Encendido' if on else 'Apagado'}.</b> Encima de tus reglas, {_e(providers.credit(sel['provider']))} lee cada vacante con "
             f"descripción contra tus perfiles y propone un ajuste de hasta ±{second_reader.MAX_ADJUST} puntos. Cada "
             "razón cita la línea de la vacante que la justifica; la app descarta las que no encuentra. Solo sale del "
             f"Mac la descripción de la vacante y tus perfiles, que recibe {_e(company)} con tu clave del Llavero; "

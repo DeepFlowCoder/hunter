@@ -1,0 +1,10 @@
+target-version = "py312"
+
+[lint]
+select = ["E9", "F", "ANN201"]
+# F811 fires on every `try: import x / except ImportError: from tooling import x`.
+ignore = ["F811"]
+
+# ANN201 (public function without a return type) only for the modules pyright checks.
+[lint.per-file-ignores]
+"!tooling/{discover,pipeline_db,app_core}.py" = ["ANN201"]

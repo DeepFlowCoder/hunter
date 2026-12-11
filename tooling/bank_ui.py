@@ -5,11 +5,6 @@ import secrets
 import urllib.parse
 
 try:
-    import ui_text
-except ImportError:
-    from tooling import ui_text
-
-try:
     import bank
     import documents
     import interviews
@@ -30,11 +25,16 @@ def pdf_actions(row, entry, csrf, what, back='vacante'):
     """Open/download a generated PDF, or say plainly why it is missing or old."""
     k = urllib.parse.quote(row['key'], safe='')
     url = f'/documentos/archivo?k={k}&amp;ruta={urllib.parse.quote(entry["pdf"], safe="")}'
+    fit = entry.get('layout') if entry['state'] != 'enviado' else None
     if entry['state'] in ('listo', 'enviado'):
+        text, over = documents.fit_note(fit) if fit else ('', False)
         return (f'<a class="btn t" href="{url}&amp;ver=1">Abrir PDF {what}</a> '
-                f'<a class=btn href="{url}">Descargar PDF</a> ')
+                f'<a class=btn href="{url}">Descargar PDF</a> ' +
+                (f'<p class={"warn" if over else "hint"}>{e(text)}</p>' if text else ''))
     stale = entry['state'] == 'desactualizado'
-    reason = entry['error'] or ('Cambiaste el documento después de generar su PDF.' if stale else 'Todavía no tiene PDF.')
+    reason = entry['error'] or (
+        'Se imprimió con el formato anterior del CV.' if entry.get('style') else
+        'Cambiaste el documento después de generar su PDF.' if stale else 'Todavía no tiene PDF.')
     previous = f'<a class=btn href="{url}&amp;ver=1">Abrir el PDF anterior</a>' if stale else ''
     return (f'<p class=warn>PDF {what}: {e(reason)}</p>'
             f'<form method=post action=/documentos/regenerar class=row>'

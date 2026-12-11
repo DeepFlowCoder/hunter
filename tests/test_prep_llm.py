@@ -9,7 +9,7 @@ import urllib.parse
 
 import pytest
 
-from tooling import app, bank, documents, interview_coach as coach, prep, prep_llm, recordings as rec, second_reader as sr
+from tooling import bank, documents, interview_coach as coach, prep, prep_llm, recordings as rec, second_reader as sr
 from tooling import app_core
 from tooling.process_lock import ProcessLock
 from tests.test_app import running, _key  # noqa: F401

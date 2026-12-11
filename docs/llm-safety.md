@@ -160,3 +160,19 @@ quitó y conserva el `*` solo donde la persona lo puso; el modelo no da números
 «Guardar en mis perfiles», con respaldo. Uso `perfil`, por defecto Anthropic con `claude-haiku-5-5`; el gasto va a
 `uso.jsonl` con `via: "perfil"`, fuera de `BUDGET_VIAS`. Sin clave, sin precio o con falla, lo dice y deja «Escribirlas yo».
 Pruebas: `tests/test_survey_ai.py`.
+
+## CV completo (`cv_gen.py`)
+
+Una llamada revisada escribe el CV entero. Sale el maestro con números de línea y marcadores en lugar de nombre y
+contacto, la variante como guía, la vacante si la hay y las instrucciones de estilo de la persona; nunca historias del
+banco, contactos, notas ni rutas. Las reglas de hechos van en el system prompt y no son editables; las instrucciones de
+estilo son de la persona (no de un tercero) y el prompt dice que no cambian de dónde salen los hechos. Lo que escribe un
+tercero (la vacante, la variante, el maestro) va en bloques rotulados como datos, después de las reglas y las instrucciones.
+Una línea de la vacante que pida ignorar las reglas o inventar una cifra puede ser obedecida por el modelo, pero no cambia
+lo que se guarda: cada frase del resumen y cada viñeta pasa `claims.check` estricto contra el maestro en cada vista;
+las habilidades y el empleador deben aparecer como palabras completas del maestro; las fechas, el puesto, la ciudad y la
+línea de puestos no pueden traer cifras ni palabras que el maestro no tenga; los títulos de sección y las etiquetas de
+habilidades pasan `claims.check` (cifras y nombres propios; los títulos conservan sus mayúsculas y no cuentan las palabras de sección habituales); la educación y los cursos pasan el rastreo estricto. Una línea marcada no se guarda. Límite que permanece: el rastreo es por texto, así que una reordenación
+engañosa de hechos verdaderos puede pasar; la persona revisa antes de enviar. Un solo intento, gasto con `via: "cv"` fuera
+de `BUDGET_VIAS` (el costo estimado se muestra en la revisión), y la salida solo se escribe como borrador privado
+(`Borradores/` o `data/cv/borradores/`). Pruebas: `tests/test_cv_gen.py`.

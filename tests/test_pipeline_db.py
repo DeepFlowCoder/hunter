@@ -2,7 +2,6 @@ import sqlite3
 
 import openpyxl
 
-from tooling import pipeline_db
 
 
 def _row(url, *, company="Acme", title="PM", status="", rec="CONSIDER",

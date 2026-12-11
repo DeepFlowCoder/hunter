@@ -42,7 +42,7 @@ INTERVIEW_TRANSCRIBE_PYTHON=/ruta/a/python \
 INTERVIEW_TRANSCRIBE_MODEL=/ruta/al/modelo tooling/app.sh abrir
 ```
 
-**En el paquete `Hunter.app`:** busca lo mismo en el `data` de la persona (`INTERVIEW_DATA_DIR`, bajo Application Support). El entorno virtual no se puede mover: hay que crearlo ahí. Además el paquete solo ve `/usr/bin:/bin:/usr/sbin:/sbin`, así que un `ffmpeg` de Homebrew no lo encuentra y la transcripción local no queda lista; en el paquete adjunta un TXT.
+**En el paquete `Hunter.app`:** busca lo mismo en el `data` de la persona (`INTERVIEW_DATA_DIR`, bajo Application Support): el entorno virtual no se puede mover, hay que crearlo ahí con las mismas órdenes (cambia `data/` por esa carpeta). Aunque el paquete solo ve `/usr/bin:/bin:/usr/sbin:/sbin`, Hunter busca `ffmpeg` también en `/opt/homebrew/bin` y `/usr/local/bin` y se lo pasa al transcriptor. La pantalla de la grabación dice qué falta (ffmpeg, el entorno mlx-audio, el modelo) y muestra el paso exacto de cada pieza; la app sigue sin instalar ni descargar nada.
 
 El transcriptor recibe la **ruta de una carpeta de modelo ya descargada** y corre
 con `HF_HUB_OFFLINE=1`: nunca descarga ni usa la red. Procesa en segundo plano,
@@ -55,7 +55,13 @@ transcripción en la nube.
 idioma menos hablado (fijar el idioma tampoco lo evita). Si pasa, revisa los
 huecos contra el audio y completa el texto a mano.
 
-La transcripción no hace diarización. Escucha el audio y confirma **Soy yo / Otra persona**
+Para proponer quién habla, Hunter corre **sherpa-onnx** con pyannote segmentation 3.0 y un modelo de voz (titanet) en el mismo entorno que Cohere, sin red, con dos voces (tú y quien entrevista). Es opcional y solo con tu OK (unos 50 MB):
+
+```sh
+data/transcription-env/bin/python -m pip install sherpa-onnx==2.0.3 && mkdir -p data/models/diarization && cd data/models/diarization && curl -fL -o seg.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2 && tar xjf seg.tar.bz2 --strip-components=1 sherpa-onnx-pyannote-segmentation-3-0/model.onnx && mv model.onnx segmentation.onnx && rm seg.tar.bz2 && curl -fL -o embedding.onnx.part https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/nemo_en_titanet_small.onnx && mv embedding.onnx.part embedding.onnx
+```
+
+Se eligió por medición en audio público en español (OpenSLR 71, voces chilenas, audio limpio y sin traslape; no es una entrevista real). Con clips de unos 100 s y dos voces, Sortformer v1 (mlx-audio) acertó todos los turnos; sherpa-onnx, tal como lo usa Hunter (titanet, dos voces fijas), acertó 100 % con voz mixta y 53 % con dos voces del mismo sexo en clips de 3 a 4 minutos, pero **Sortformer v1 no sirve con entrevistas largas**: en un Mac M1 con 8 GB funcionó con 12 minutos y falló con 15, 29 y 35 (se queda sin memoria de GPU; el límite crece con la memoria del Mac), y Sortformer en flujo intercambia las voces a mitad de la grabación (55 %). Con 35 minutos sherpa-onnx acertó 100 % con voz mixta y con 29 minutos 68 % con dos voces del mismo sexo, en unos 4 minutos. Con el modelo instalado, Hunter propone qué voz habla en cada tramo y pregunta **«¿Cuál voz eres tú?»**: tu elección solo rellena una propuesta. Sin ese modelo, o si falla, todo queda «Por confirmar». En ambos casos escucha el audio y confirma o corrige **Soy yo / Otra persona**
 en cada tramo, corrigiendo el texto cuando sea necesario. No se presentan
 porcentajes mientras haya voces por confirmar. El TXT acepta una intervención
 por línea con prefijos `yo:` y `otra:`; sin tiempos, los porcentajes y duraciones

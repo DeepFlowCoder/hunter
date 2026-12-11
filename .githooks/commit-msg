@@ -1,0 +1,13 @@
+#!/bin/sh
+# Hooks of this repository (tooling/ganchos.sh sets core.hooksPath to the main checkout's .githooks by absolute
+# path, see docs/compartir.md). A repository-level
+# hooksPath replaces the global one, so this hands the commit message to the global commit-msg
+# hook first; without that the machine-wide commit message rules would stop applying here.
+set -eu
+
+# `git config --global` reads only ~/.gitconfig when that file exists, but the global hooksPath may live in
+# ~/.config/git/config; --show-scope reads every global file and lets us skip the repository's own value.
+global="$(git config --show-scope --type=path --get-all core.hooksPath | sed -n 's/^global[[:space:]]*//p' | tail -n 1)"
+if [ -n "$global" ] && [ -x "$global/commit-msg" ] && [ ! "$global/commit-msg" -ef "$0" ]; then
+  "$global/commit-msg" "$@"
+fi

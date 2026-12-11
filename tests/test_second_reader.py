@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from tooling import app, interview_coach as coach, recordings as rec, second_reader as sr, triage
+from tooling import interview_coach as coach, recordings as rec, second_reader as sr, triage
 from tooling import capture
 from tooling import app_core, cards_html
 from tests.test_app import running, wait_reading, _db  # noqa: F401 (running is a fixture)
@@ -387,7 +387,7 @@ def test_daily_network_releases_lock_and_preserves_concurrent_edits(env, tmp_pat
 
 
 def test_capture_saves_rules_before_short_llm_call_outside_lock(env, monkeypatch, tmp_path):
-    from tooling import discover, pipeline_db
+    from tooling import discover
     from tooling.process_lock import ProcessLock
     from tests.test_discover import fake_client, TODAY
     lock = ProcessLock(str(tmp_path / "app.lock"))

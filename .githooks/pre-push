@@ -1,0 +1,9 @@
+#!/bin/sh
+# Refuses a push to the public Hunter repository of any commit that would expose private
+# data or a private identity (tooling/publicar.py guardia). Other remotes pass untouched.
+# It runs the publicar.py that sits beside this hook, so every worktree of the clone is
+# guarded by the same, current rules, whatever its own branch holds.
+set -eu
+
+here="$(cd "$(dirname "$0")" && pwd)"
+exec python3 "$here/../tooling/publicar.py" guardia "$@"

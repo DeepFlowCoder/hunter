@@ -2,7 +2,6 @@
 that holds, saved lists that read nothing, and automatic searches that pay only a role's first reading."""
 import html
 import threading
-import urllib.parse
 
 import yaml
 

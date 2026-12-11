@@ -8,11 +8,6 @@ import html
 import urllib.parse
 
 try:
-    import ui_text
-except ImportError:
-    from tooling import ui_text
-
-try:
     import linkedin_connections
     import outreach
     import paging
