@@ -101,15 +101,17 @@ al `commit-msg` global, para que sus reglas sigan valiendo) y un `pre-push`. La 
 - trae, en sus archivos, su mensaje, su autor o su committer, una llave de tarea, vocabulario de la
   herramienta del mantenedor, una ruta de casa, un correo personal o un término de
   `data/publicar_privado.txt`.
+- The tree of each pushed tip, in any file, holds one of those same leaks, even when the commit that
+  carries it is already public. CI (`pruebas`) runs the built-in part of that tree scan through
+  `tests/test_publicar.py`; the private terms exist only on this Mac.
 
 Dice qué commit, qué lugar y qué motivo (por ejemplo, `docs/app.md line 1: private term #2`), nunca el
 texto que coincidió. Sin ese archivo de términos, se niega a empujar: una lista vacía no prueba nada.
 Solo revisa lo que el destino todavía no tiene: quedan fuera los commits que ya alcanzan sus ramas de
 seguimiento que descienden de la raíz pública (por ejemplo los de una fusión hecha por GitHub); una rama de
 seguimiento de la línea privada, que sobrevive a un cambio de `origin`, no cuenta. También revisa los nombres de las ramas y etiquetas que se empujan. Los empujes a cualquier otro destino pasan sin revisión.
-`python3 tooling/publicar.py armar DESTINO --nombre N --correo C` arma, hasta terminar la mudanza, una copia de
-un solo commit del árbol versionado, después de escanearlo con los términos reales. Para revisar un rango a mano:
-`python3 tooling/publicar.py rango origin/main..HEAD`. Las pruebas (`tests/test_publicar.py`) hacen
+The one-commit copy command `armar` is retired: the public `main` now holds the tree itself. To check a range
+by hand: `python3 tooling/publicar.py rango origin/main..HEAD`. Las pruebas (`tests/test_publicar.py`) hacen
 empujes reales entre repositorios desechables; los dos puntos de prueba son `HUNTER_RAIZ_PUBLICA` y
 `HUNTER_TERMINOS_PRIVADOS`.
 
