@@ -34,6 +34,8 @@ or by the window program's WebKit printer when Chrome is absent
 saved as sent is never reprinted, including older sent copies frozen before the
 `_enviado` suffix, which share a source's name.
 
+CVs print with their own stylesheet (`documents._cv_css`: Letter, 12.7/13 mm margins, Helvetica Neue, accent section headings, square bullets), the same for `data/cv/maestro.md`, `data/cv/variantes/*.md` and each role's `CV/*.md`; cover notes and `Prep/` keep the plain one. A CV aims for two pages (one to three for a CV written with the generator, kept as `target` in the stamp): Hunter prints at 10 pt and steps the body size down to 9.5, 9.25 and 9 pt until the PDF fits the target (it reads the count from the PDF itself). A CV that is still longer at 9 pt keeps that print and records how many lines run over; **Documentos** (Maestro, Variantes) and the role page show each CV's pages, its size and that overflow, which is a cue to shorten the text. The pages and overflow live in the private `.datos-pdf.json` stamp beside each PDF, with the stylesheet version: a CV PDF printed with an older version shows as out of date until **Regenerar PDF**. A sent copy (`_enviado`) is never reprinted, nor is a dated copy under `data/cv/variantes/anteriores/`. Full-CV drafts from the generator are private JSON: `Borradores/<date>_cv_completo_<id>.json` in a role folder, `data/cv/borradores/` for the master.
+
 The app's **Documentos** screen browses this tree, offers each PDF first (open or
 download) and then its editable, compares the editable CV with its variant, and
 opens the folder in Finder. **Guardar copia enviada** saves the PDF you actually used; it never

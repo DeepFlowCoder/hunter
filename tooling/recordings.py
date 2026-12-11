@@ -13,8 +13,6 @@ import re
 import shutil
 import subprocess
 import tempfile
-import urllib.error
-import urllib.request
 
 try:
     import applications as a
@@ -23,9 +21,9 @@ try:
     import documents
     import interviews
     import retro_watch
-    import gmail_alerts
+    import gmail_alerts  # noqa: F401 (tests reach rec.gmail_alerts.Keychain)
 except ImportError:
-    from tooling import applications as a, bank, discover, documents, interviews, retro_watch, gmail_alerts
+    from tooling import applications as a, bank, discover, documents, interviews, retro_watch, gmail_alerts  # noqa: F401 (tests reach rec.gmail_alerts.Keychain)
 
 AUDIO = {'.m4a', '.mp3', '.wav', '.mp4', '.webm', '.ogg', '.flac'}
 MAX_AUDIO = 256 * 1024 * 1024
@@ -156,17 +154,83 @@ def text_segments(text):
 PAUSE = 0.5  # seconds of silence between words that starts a new segment
 
 
-def dependencies():
+BREW_DIRS = ('/opt/homebrew/bin', '/usr/local/bin')  # Hunter.app's PATH skips Homebrew
+DIAR_DIR = 'diarization'
+SHERPA_PIN = 'sherpa-onnx==2.0.3'
+SEGMENTATION_URL = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2'
+EMBEDDING_URL = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/nemo_en_titanet_small.onnx'
+DIAR_STEPS = ('"{data}/transcription-env/bin/python" -m pip install ' + SHERPA_PIN + ' && mkdir -p "{model}" && cd "{model}" && '
+              'curl -fL -o seg.tar.bz2 ' + SEGMENTATION_URL + ' && '
+              'tar xjf seg.tar.bz2 --strip-components=1 sherpa-onnx-pyannote-segmentation-3-0/model.onnx && '
+              'mv model.onnx segmentation.onnx && rm seg.tar.bz2 && curl -fL -o embedding.onnx.part ' + EMBEDDING_URL + ' && mv embedding.onnx.part embedding.onnx')
+ENV_STEPS = ('python3 -m venv "{data}/transcription-env" && "{data}/transcription-env/bin/python" -m pip install '
+             '-U pip "mlx-audio==0.6.10" huggingface_hub')
+MODEL_STEPS = ('"{data}/transcription-env/bin/python" -c "from huggingface_hub import snapshot_download; '
+               'snapshot_download(\'mlx-community/cohere-transcribe-2.0-8bit\', local_dir=\'{model}\')"')
+
+
+def find_ffmpeg():
+    found = shutil.which('ffmpeg')
+    for folder in BREW_DIRS:
+        found = found or shutil.which('ffmpeg', path=folder)
+    return found
+
+
+def _paths():
     data = Path(os.environ.get('INTERVIEW_DATA_DIR') or Path(discover.ROOT) / 'data')
     model = Path(os.environ.get('INTERVIEW_TRANSCRIBE_MODEL', str(data / 'models' / 'cohere-transcribe-2.0-8bit'))).expanduser()
-    # The Desktop icon starts the app without a shell PATH, so the repo-local venv from
+    # The Desktop icon starts the app without a shell PATH, so the local venv from
     # docs/interview-recordings.md is the default; the env var still wins.
     local = data / 'transcription-env' / 'bin' / 'python'
     python = os.environ.get('INTERVIEW_TRANSCRIBE_PYTHON') or (str(local) if local.is_file() else '')
-    executable = shutil.which(python) if python else None
-    if not executable or not shutil.which('ffmpeg') or not (model / 'config.json').is_file():
-        raise ValueError('Transcripción local pendiente de instalar: mlx-audio, ffmpeg y el modelo Cohere local. Puedes adjuntar un TXT; consulta docs/interview-recordings.md.')
-    return executable, model.resolve()
+    return data, model, python
+
+
+def missing():
+    """What local transcription still lacks, each with the exact step; the app installs nothing."""
+    data, model, python = _paths()
+    out = []
+    if not find_ffmpeg():
+        out.append(('ffmpeg', 'brew install ffmpeg'))
+    if not (python and shutil.which(python)):
+        out.append(('el entorno mlx-audio (con Python 3.11 o más)', ENV_STEPS.format(data=data)))
+    if not (model / 'config.json').is_file():
+        out.append(('el modelo Cohere (unos 2,6 GB)', MODEL_STEPS.format(data=data, model=model)))
+    return out
+
+
+def diar_model():
+    data, _, _ = _paths()
+    return data / 'models' / DIAR_DIR
+
+
+def diar_missing():
+    """Optional piece: without it the transcript comes out the same, only unlabelled by voice.
+    The package and both model files are all needed; a models folder alone would not run."""
+    model = diar_model()
+    data, _, python = _paths()
+    site = Path(python).parent.parent / 'lib' if python else None
+    installed = bool(site) and any(site.glob('python*/site-packages/sherpa_onnx'))
+    if installed and (model / 'segmentation.onnx').is_file() and (model / 'embedding.onnx').is_file():
+        return None
+    return ('sherpa-onnx y los modelos de voces (unos 50 MB)', DIAR_STEPS.format(data=data, model=model))
+
+
+def _env():
+    # HF_HUB_OFFLINE: models are read from their folders only. PYTHONPATH is dropped because the
+    # package exports its bundled Python's packages, which must not shadow the transcription env's.
+    env = {k: v for k, v in os.environ.items() if k != 'PYTHONPATH'}
+    return {**env, 'HF_HUB_OFFLINE': '1',
+            'PATH': os.pathsep.join([str(Path(find_ffmpeg()).parent), env.get('PATH', '')])}
+
+
+def dependencies():
+    lacking = missing()
+    if lacking:
+        raise ValueError('Transcripción local pendiente de instalar: ' + ', '.join(n for n, _ in lacking)
+                         + '. Puedes adjuntar un TXT; consulta docs/interview-recordings.md.')
+    _, model, python = _paths()
+    return shutil.which(python), model.resolve()
 
 
 def group_words(content):
@@ -190,15 +254,87 @@ def local_transcribe(audio, runner=None):
     python, model = dependencies()
     with tempfile.TemporaryDirectory(prefix='interview-local-') as temporary:
         os.chmod(temporary, 0o700)
-        # HF_HUB_OFFLINE: the audio never needs a network and the model is read from its folder only.
         result = (runner or subprocess.run)([python, '-m', 'mlx_audio.stt.generate', '--model', str(model),
                                             '--audio', str(audio), '--output-path', str(Path(temporary) / 'out'),
                                             '--format', 'json', '--gen-kwargs', '{"word_timestamps": true}'],
                                            capture_output=True, timeout=7200,
-                                           env={**os.environ, 'HF_HUB_OFFLINE': '1'})
+                                           env=_env())
         if result.returncode:
             raise ValueError('No pude transcribir localmente. El audio sigue guardado; revisa mlx-audio/ffmpeg o adjunta un TXT.')
         return group_words(json.loads((Path(temporary) / 'out.json').read_text(encoding='utf-8')))
+
+
+DIAR_SCRIPT = """
+import json, subprocess, sys
+import numpy as np
+import sherpa_onnx as so
+folder, audio = sys.argv[1], sys.argv[2]
+raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', audio, '-ac', '1', '-ar', '16000', '-f', 'f32le', '-'],
+                     capture_output=True, check=True).stdout
+config = so.OfflineSpeakerDiarizationConfig(
+    segmentation=so.OfflineSpeakerSegmentationModelConfig(
+        pyannote=so.OfflineSpeakerSegmentationPyannoteModelConfig(model=folder + '/segmentation.onnx')),
+    embedding=so.SpeakerEmbeddingExtractorConfig(model=folder + '/embedding.onnx'),
+    clustering=so.FastClusteringConfig(num_clusters=2, threshold=0.5),
+    min_duration_on=0.2, min_duration_off=0.3)
+result = so.OfflineSpeakerDiarization(config).process(np.frombuffer(raw, dtype='float32').copy()).sort_by_start_time()
+print(json.dumps([{'start': t.start, 'end': t.end, 'voice': str(t.speaker)} for t in result]))
+"""
+
+
+def local_diarize(audio, runner=None):
+    """Speaker turns from sherpa-onnx with pyannote segmentation 3.0, a subprocess of the transcription
+    env with local models and no network. Two clusters: the interviewer and the person. Chosen over
+    Sortformer (mlx-audio), which runs out of GPU memory on interview-length audio;
+    docs/interview-recordings.md has the measurements."""
+    python, _ = dependencies()
+    result = (runner or subprocess.run)([python, '-c', DIAR_SCRIPT, str(diar_model()), str(audio)],
+                                        capture_output=True, timeout=3600, env=_env())
+    if result.returncode:
+        raise ValueError('No pude separar las voces.')
+    out = result.stdout.decode() if isinstance(result.stdout, bytes) else result.stdout
+    return json.loads(out.strip().splitlines()[-1])
+
+
+def with_voices(audio, segments):
+    """(segments, problem): labels segments by voice when the optional voice model is installed;
+    a failure never blocks the transcript, it comes back as the sentence to show."""
+    if diar_missing():
+        return segments, None
+    try:
+        return propose_voices(segments, local_diarize(audio)), None
+    except Exception:
+        return segments, 'No pude proponer quién habla; confirma cada tramo a mano.'
+
+
+def propose_voices(segments, turns):
+    """Label each segment with the voice that overlaps it most. Turns come from a local
+    diarizer as [{'start','end','voice'}]; the person still decides who is who."""
+    out = []
+    for segment in segments:
+        overlap = {}
+        for turn in turns:
+            share = min(segment['end'], turn['end']) - max(segment['start'], turn['start'])
+            if share > 0:
+                voice_id = str(turn['voice'])
+                overlap[voice_id] = overlap.get(voice_id, 0) + share
+        voice = max(overlap, key=overlap.get) if overlap else None
+        out.append({**segment, **({'voice': voice} if voice is not None else {})})
+    return out
+
+
+def voices(data):
+    return sorted({s['voice'] for s in data['segments'] if s.get('voice')})
+
+
+def propose_self(row, session, voice, expected):
+    """«¿Cuál voz eres tú?»: a proposal per segment, never a confirmation."""
+    data = transcript(row, session)
+    if voice not in voices(data):
+        raise ValueError('Elige una de las voces propuestas.')
+    segments = [{**s, 'proposal': 'yo' if s.get('voice') == voice else 'otra'} if s['speaker'] == '?' and s.get('voice') else s
+                for s in data['segments']]
+    save_segments(row, session, segments, data['timed'], expected)
 
 
 def transcript(row, session):
@@ -217,7 +353,8 @@ def save_segments(row, session, segments, timed=True, expected=None):
         if (not math.isfinite(start) or not math.isfinite(end) or start < previous or end < start
                 or speaker not in {'yo', 'otra', '?'}):
             raise ValueError('Revisa los tiempos y las voces de la transcripción.')
-        cleaned.append({'start': start, 'end': end, 'speaker': speaker, 'text': text})
+        kept = {k: str(segment[k]) for k in ('voice', 'proposal') if segment.get(k) is not None}
+        cleaned.append({'start': start, 'end': end, 'speaker': speaker, 'text': text, **kept})
         previous = end
     if not cleaned or not any(s['text'] for s in cleaned):
         raise ValueError('La transcripción está vacía.')

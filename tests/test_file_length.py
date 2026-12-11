@@ -10,7 +10,7 @@ import os
 
 CAP = 1000
 TOOLING = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tooling")
-EXCEPTIONS = {"discover.py": 1147}
+EXCEPTIONS = {"discover.py": 1100}
 
 
 def lengths(folder=TOOLING):

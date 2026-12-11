@@ -9,7 +9,7 @@ same-shaped rows straight from pipeline_db — both call summarize().
 Run:  python3 tooling/funnel_metrics.py
 The point: instrument the CONSTRAINT (conversion), not the top of funnel.
 """
-import sys, datetime, os
+import datetime, os
 from collections import Counter, defaultdict
 
 TRACKER = os.environ.get("PIPELINE_XLSX") or os.path.join(

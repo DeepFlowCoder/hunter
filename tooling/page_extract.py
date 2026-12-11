@@ -7,7 +7,6 @@ quotes that each appear once; anything ambiguous is dropped, never guessed.
 """
 import json
 import re
-from html.parser import HTMLParser
 
 try:
     import discover

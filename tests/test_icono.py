@@ -5,12 +5,13 @@ la pestaña del navegador, el de la pantalla de inicio del teléfono con su mani
 página ... el icono se distingue a 16 px"). Offline: images are drawn and decoded in memory.
 """
 import json
+import re
 import struct
 import zlib
 from pathlib import Path
 
-from tooling import icono
-from tests.test_app import running  # noqa: F401 (fixture)
+from tooling import icono, ui_base
+from tests.test_app import _tokens, running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
 from tests.test_local_fonts import fetch
 
@@ -69,6 +70,15 @@ def test_app_serves_tab_phone_icons_and_the_manifest_that_names_them(running):
     _, _, page = running.browser.get("/decidir")
     assert 'rel=icon type=image/png sizes=32x32 href=/assets/icono/pestana-32.png' in page
     assert "rel=apple-touch-icon" in page and "rel=manifest" in page
+
+
+def test_installed_phone_app_uses_the_apps_warm_paper_and_forest_green_like_the_page(running):
+    # Intent: an installed Hunter's splash and title bar take the app's light palette (--bg, --bar) from the install
+    # manifest, the same accent the page's own theme-color names.
+    light = _tokens(re.search(r":root\{([^}]*)\}", ui_base.CSS).group(1))
+    manifest = json.loads(fetch(running.app.port, "/manifest.webmanifest")[2])
+    assert (manifest["background_color"], manifest["theme_color"]) == (light["bg"], light["bar"])
+    assert f'<meta name=theme-color content="{light["bar"]}">' in running.browser.get("/decidir")[2]
 
 
 def test_icon_reads_at_16px():

@@ -1,5 +1,6 @@
 """Screen basics shared by every view: Spanish labels, escaping, the CSS, the page scripts, navigation tables and icons."""
 import html
+import re
 try:
     import discover
     import report
@@ -18,14 +19,14 @@ DIM_ES = {"title": "Título", "seniority": "Nivel", "geography": "Geografía",
 REC_ES = {"APPLY": "APLICAR", "CONSIDER": "CONSIDERAR", "SKIP": "NO PASA"}
 
 SECOND_ES = {"off": "Apagado en Claude y gastos: este puntaje es solo de reglas.",
-             "pending": "Pendiente: se pide en la próxima búsqueda si tienes tu clave Anthropic en el Llavero. "
+             "pending": "Pendiente: se pide en la próxima búsqueda si tienes la clave del proveedor elegido en el Llavero. "
                         "Mientras, cuenta solo el puntaje de reglas.",
              "unreachable": "Sin lectura: ni con +25 puntos llegaría a CONSIDERAR, así que no se gasta una consulta.",
              "disqualified": "Sin lectura: un descalificador de tus reglas la deja en 0.",
              "too_long": "Sin lectura: la descripción es demasiado larga y no se envía cortada."}
 
 SOURCE_ES = {"linkedin": "LinkedIn", "greenhouse": "Bolsa oficial", "lever": "Bolsa oficial",
-             "ashby": "Bolsa oficial", "own-site": "Sitio propio"}
+             "ashby": "Bolsa oficial", "own-site": "Sitio propio", "getonboard": "Get on Board"}
 
 def _e(s):
     return html.escape(str(s if s is not None else ""), quote=True)
@@ -58,11 +59,11 @@ def is_new(row, today):
 
 CSS = """
 /* WCAG 2.1 AA: text 4.5:1 (on-apply/on-consider over their fills too), control borders (--field) 3:1. */
-:root{--bg:#eef1f7;--fg:#151b2b;--muted:#4d5a75;--line:#d6dae1;--field:#6c7891;--card:#ffffff;--chip:#e7f4fa;
---apply:#0a72a8;--on-apply:#ffffff;--consider:#9e5510;--on-consider:#ffffff;--bar:#0a72a8;--track:#e7ecf5;--err:#b8401f}
-@media (prefers-color-scheme:dark){:root{--bg:#05070d;--fg:#e9eef8;--muted:#98a4bd;--line:#2a3450;--field:#66728f;
---card:#0f1424;--chip:#1f3043;--apply:#7fdcff;--on-apply:#05070d;--consider:#ffa257;--on-consider:#05070d;
---bar:#7fdcff;--track:#161c30;--err:#ff6b52}}
+:root{--bg:#f6f2e9;--fg:#1d2621;--muted:#55605a;--line:#ddd5c4;--field:#78806f;--card:#fffdf8;--chip:#e6efe8;
+--apply:#2f6b4f;--on-apply:#ffffff;--consider:#9e5510;--on-consider:#ffffff;--bar:#2f6b4f;--track:#ebe5d6;--err:#b8401f}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1411;--fg:#e6ede8;--muted:#9aa8a0;--line:#26302a;--field:#66756b;
+--card:#161d19;--chip:#1f2c24;--apply:#7fd1a6;--on-apply:#0f1411;--consider:#ffa257;--on-consider:#0f1411;
+--bar:#7fd1a6;--track:#1b241f;--err:#ff6b52}}
 /* Sizes in rem follow the browser's text size; on iPhone and iPad, Dynamic Type sets the root. */
 @supports (font:-apple-system-body) and (-webkit-touch-callout:none){html{font:-apple-system-body}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);
@@ -256,6 +257,30 @@ details.box>summary,.box>details>summary{font-weight:600}
 .row>select,.row>input:not([type=checkbox]):not([type=radio]){min-width:0;flex:1 1 12rem}
 @media (max-width:760px){.seg{gap:2px}.seg a{padding:6px 4px;font-size:.8125rem;white-space:nowrap;min-width:0}
 .apply-steps a{flex-direction:column;gap:4px;line-height:1.25}}
+
+/* Conversación: Hunter's lines on the left, the person's on the right, a view beside it when there is room. */
+.conv{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:24px;align-items:start;max-width:76rem}
+.chat{display:flex;flex-direction:column;gap:12px;min-width:0}.chat h1{margin:0}
+.say-hunter{max-width:88%}.say-hunter .who{margin:0 0 2px;font-size:.8125rem;color:var(--muted)}
+.say-hunter .say{margin:0;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:10px 14px;font-size:1.0625rem}
+.say-hunter .reply{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:6px 14px}
+.chat .say.me{align-self:flex-end;max-width:88%;margin:0}.chat .say.me p{margin:0;background:var(--chip);border-radius:16px;padding:8px 14px}
+.chat .box,.chat .home{margin:0}.chat th{overflow-wrap:normal}.dcard p{margin:0 0 8px}
+.dhead{display:flex;gap:12px;align-items:center;margin-bottom:8px}.dhead .score{flex:none}.dcard h2{margin:0;font:600 1.125rem/1.3 var(--font-ui)}
+.dcard ul{margin:0 0 8px;padding-left:1.2rem}.dcard .drop{margin:0 0 8px}
+.acts{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start}
+.acts form{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin:0}.acts label{margin:0}.acts>form:has(>label){display:contents}.acts>form>label{flex-basis:100%}
+.acts details[open]{flex-basis:100%}.acts details form{margin-top:8px}.acts input[type=date]{display:block;width:auto}
+.acts summary{display:inline-flex;align-items:center;padding:5px 12px;border:1px solid var(--field);border-radius:10px;
+font-weight:500;font-size:.9375rem;list-style:none}.acts summary::-webkit-details-marker{display:none}
+.composer{position:sticky;bottom:0;background:var(--bg);padding:8px 0 10px;border-top:1px solid var(--line)}
+.composer .row{margin-top:0;flex-wrap:nowrap}.composer .hint{margin:6px 0 0}
+.panel{position:sticky;top:14px;min-width:0}.panel h2{margin:4px 0 8px}
+.stage-row{display:grid;grid-template-columns:96px minmax(0,1fr) 28px;gap:8px;align-items:center;margin:6px 0;color:var(--muted)}
+.stage-row .num{font-family:var(--font-mono);text-align:right;color:var(--fg)}
+.timeline{list-style:none;padding:0;margin:0 0 8px}.timeline li{padding:8px 0;border-top:1px solid var(--line)}
+.timeline li:first-child{border-top:0}.day{margin:10px 0 2px;font-size:.9375rem;color:var(--muted)}
+@media (max-width:1000px){.conv{display:block}.panel{position:static;margin-top:18px}.chat .composer{bottom:60px}}
 """ + quadrant.CSS
 
 NEW_CHIP = "<span class=\"chip new\">NUEVA</span>"
@@ -319,18 +344,29 @@ if (debrief) {
   debrief.querySelector('[data-review]').addEventListener('click', () => steps.forEach(step => step.hidden = false));
 }
 """
+# What a phone draws around Hunter outside the page: the browser bar (theme-color) and an installed app's title bar
+# and splash (the manifest app.py serves). Read from CSS's light palette so they cannot drift from it; light only,
+# because a manifest holds one value of each.
+_LIGHT = re.search(r":root\{([^}]*)\}", CSS).group(1)
+PHONE_COLORS = {"background_color": re.search(r"--bg:(#[0-9a-f]{6})", _LIGHT).group(1),
+                "theme_color": re.search(r"--bar:(#[0-9a-f]{6})", _LIGHT).group(1)}
 # The icon Hunter shows in a browser tab, on a phone's home screen and in the install manifest; the files
 # are served by app.py from icono.py's one drawing.
 ICON_PATH = "/assets/icono/"
 HEAD_ICONS = (f'<link rel=icon type=image/png sizes=32x32 href={ICON_PATH}pestana-32.png>'
               f'<link rel=icon type=image/png sizes=16x16 href={ICON_PATH}pestana-16.png>'
               f'<link rel=apple-touch-icon href={ICON_PATH}telefono-180.png>'
-              '<link rel=manifest href=/manifest.webmanifest><meta name=theme-color content="#0a72a8">')
+              f'<link rel=manifest href=/manifest.webmanifest><meta name=theme-color content="{PHONE_COLORS["theme_color"]}">')
 # Four moments of the search; every other screen lives inside one of them (SECTION),
-# behind ＋ (send a vacancy, a sheet) or behind ⚙︎ Ajustes.
-NAV = (("/", "Cómo va"), ("/decidir", "Decidir"), ("/en-curso", "En curso"), ("/biblioteca", "Biblioteca"))
+# behind ＋ (send a vacancy, a sheet) or behind ⚙︎ Ajustes. The home is the conversation; Proceso, Historial and
+# Biblioteca are views beside it.
+NAV = (("/", "Conversación"), ("/proceso", "Proceso"), ("/historial", "Historial"), ("/biblioteca", "Biblioteca"))
 LIBRARY = (("/banco", "Historias"), ("/documentos", "Documentos"), ("/contactos", "Contactos"))
-SECTION = {"/embudo": "/", "/por-enviar": "/en-curso", "/por-enviar/conocidos": "/en-curso", "/banco": "/biblioteca", "/documentos": "/biblioteca", "/contactos": "/biblioteca",
+PROCESO = (("/en-curso", "En curso"), ("/decidir", "Decidir"), ("/embudo", "Tu semana"))
+# Sections whose inner screens show a switcher: (aria label, links).
+SUBVIEWS = {"/biblioteca": ("Biblioteca", LIBRARY), "/proceso": ("Proceso", PROCESO)}
+SECTION = {"/embudo": "/proceso", "/decidir": "/proceso", "/en-curso": "/proceso", "/por-enviar": "/proceso",
+           "/por-enviar/conocidos": "/proceso", "/banco": "/biblioteca", "/documentos": "/biblioteca", "/contactos": "/biblioteca",
            "/perfil": "/ajustes", "/fuentes": "/ajustes", "/fuentes/nueva": "/ajustes",
            "/fuentes/empresa": "/ajustes", "/prellenado": "/ajustes",
            "/comparar": "/ajustes", "/ajustes/claude": "/ajustes",

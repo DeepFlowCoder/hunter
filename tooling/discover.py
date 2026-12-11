@@ -16,6 +16,7 @@ Sources (public posting APIs, no credentials):
   ashby       https://api.ashbyhq.com/posting-api/job-board/<token>?includeCompensation=true
   own-site    Amazon, Google, Microsoft; verified Workday, Eightfold, BambooHR,
               Teamtailor and existing-board routes in career_sites.py
+  getonboard  Get on Board's public API (tooling/getonboard.py): category + country only
   linkedin    job-alert emails only (tooling/linkedin_alerts.py); linkedin.com is never fetched
 
 Targets: a PRIVATE YAML file (default data/targets.yaml, gitignored; --targets or
@@ -37,11 +38,10 @@ import html
 import argparse
 import datetime
 import contextlib
-import urllib.error
-import urllib.parse
-import urllib.request
+import urllib.error, urllib.parse, urllib.request
 from dataclasses import dataclass, asdict, field
 from html.parser import HTMLParser
+from typing import Any
 
 if __name__ == "__main__":
     # Company readers import this module too; keep one Role/FetchError identity
@@ -51,10 +51,12 @@ if __name__ == "__main__":
 try:
     import geography
     import pipeline_db
-    from geography import CITY_ALIASES, COUNTRIES, fold as _fold, has as _has, in_geo as _in_geo
+    from role_render import render_jd, render_readme
+    from geography import CITY_ALIASES, COUNTRIES, fold as _fold, has as _has, in_geo as _in_geo  # noqa: F401 (reached as d.CITY_ALIASES, d._fold, d._has by career_sites and referrals.fingerprint)
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import geography, pipeline_db
-    from tooling.geography import CITY_ALIASES, COUNTRIES, fold as _fold, has as _has, in_geo as _in_geo
+    from tooling.role_render import render_jd, render_readme
+    from tooling.geography import CITY_ALIASES, COUNTRIES, fold as _fold, has as _has, in_geo as _in_geo  # noqa: F401 (reached as d.CITY_ALIASES, d._fold, d._has by career_sites and referrals.fingerprint)
 
 ROOT = os.environ.get("PIPELINE_ROOT") or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 OPPS_DIR = os.environ.get("OPPORTUNITIES_DIR") or os.path.join(ROOT, "Opportunities")
@@ -102,7 +104,7 @@ class Role:
     description: str = ""       # plain text
     meta: dict = field(default_factory=dict)  # target annotations (bucket, geos, why)
 
-    def to_dict(self):
+    def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
 
@@ -157,12 +159,12 @@ class PoliteClient:
         self._resumed = set()
         self._limits = {}
 
-    def restrict_host(self, host, *, interval=MIN_INTERVAL, max_requests=200):
+    def restrict_host(self, host, *, interval=MIN_INTERVAL, max_requests=200) -> None:
         """Limits persist across targets; retries count toward the same budget."""
         previous = self._limits.get(host, (0, max_requests))
         self._limits[host] = (max(interval, previous[0]), min(max_requests, previous[1]))
 
-    def retry_later(self, host):
+    def retry_later(self, host) -> bool:
         """One end-of-run retry for a deferred (rate-limited) host, after a bounded wait.
 
         False when the host was not deferred, is Microsoft (deferred for the whole
@@ -192,11 +194,11 @@ class PoliteClient:
                 self.sleep(interval - gap)
         self._last[host] = self.clock()
 
-    def get_json(self, url):
+    def get_json(self, url) -> Any:
         body = self.get_text(url)
         return self._json(url, body)
 
-    def post_json(self, url, payload):
+    def post_json(self, url, payload) -> Any:
         """Workday's public search uses POST; share every GET transport limit."""
         return self._json(url, self.get_text(url, data=json.dumps(payload).encode("utf-8")))
 
@@ -207,7 +209,7 @@ class PoliteClient:
         except ValueError as e:
             raise FetchError(url, f"invalid JSON: {e}")
 
-    def get_text(self, url, *, data=None):
+    def get_text(self, url, *, data=None) -> str:
         """Shared bounded transport for public HTML, JSON and search POSTs."""
         host = urllib.parse.urlsplit(url).netloc
         if is_never_fetch(url):
@@ -258,7 +260,7 @@ class PoliteClient:
         raise AssertionError("unreachable")  # pragma: no cover
 
 
-def is_never_fetch(url):
+def is_never_fetch(url) -> bool:
     host = (urllib.parse.urlsplit(url or "").hostname or "").lower().rstrip(".")
     return any(host == h or host.endswith("." + h) for h in NEVER_FETCH)
 
@@ -296,7 +298,7 @@ class _TextExtractor(HTMLParser):
         self.parts.append(data)
 
 
-def html_to_text(s):
+def html_to_text(s) -> str:
     """HTML (possibly entity-escaped, as Greenhouse sends it) -> readable plain text."""
     if not s:
         return ""
@@ -351,19 +353,19 @@ def _comp(currency, lo, hi, interval):
 
 
 # ---------- adapters ----------
-def greenhouse_url(board):
+def greenhouse_url(board) -> str:
     return f"https://boards-api.greenhouse.io/v1/boards/{board}/jobs?content=true"
 
 
-def greenhouse_list_url(board):
+def greenhouse_list_url(board) -> str:
     return f"https://boards-api.greenhouse.io/v1/boards/{board}/jobs"
 
 
-def greenhouse_job_url(board, job_id):
+def greenhouse_job_url(board, job_id) -> str:
     return f"https://boards-api.greenhouse.io/v1/boards/{board}/jobs/{job_id}"
 
 
-def parse_greenhouse(payload, company, board):
+def parse_greenhouse(payload, company, board) -> list[Role]:
     roles = []
     for j in (payload or {}).get("jobs") or []:
         loc = ((j.get("location") or {}).get("name") or "").strip()
@@ -379,11 +381,11 @@ def parse_greenhouse(payload, company, board):
     return roles
 
 
-def lever_url(board):
+def lever_url(board) -> str:
     return f"https://api.lever.co/v0/postings/{board}?mode=json"
 
 
-def parse_lever(payload, company, board):
+def parse_lever(payload, company, board) -> list[Role]:
     roles = []
     for j in payload if isinstance(payload, list) else []:
         cats = j.get("categories") or {}
@@ -406,11 +408,11 @@ def parse_lever(payload, company, board):
     return roles
 
 
-def ashby_url(board):
+def ashby_url(board) -> str:
     return f"https://api.ashbyhq.com/posting-api/job-board/{board}?includeCompensation=true"
 
 
-def parse_ashby(payload, company, board):
+def parse_ashby(payload, company, board) -> list[Role]:
     roles = []
     for j in (payload or {}).get("jobs") or []:
         if j.get("isListed") is False:
@@ -448,36 +450,36 @@ NO_ADAPTER = {"own-site"}  # other company careers sites remain recognized/skipp
 OWN_SITES = {"amazon", "google", "microsoft"}
 
 
-def geo_rules(geos, home=None):
+def geo_rules(geos, home=None) -> list[tuple[str, str, bool]]:
     try:
         return geography.geo_rules(geos, home)
     except geography.GeoError as exc:
         raise FetchError("own-site", str(exc)) from exc
 
 
-def target_geos(target):
+def target_geos(target) -> Any:
     """A target's own city filter (`cities`) wins; own-site falls back to its `geos`, then the person's own."""
     return target.get("cities") or (target.get("meta") or {}).get("geos")
 
 
-def amazon_url(country, offset=0):
+def amazon_url(country, offset=0) -> str:
     return "https://amazon.jobs/en/search.json?" + urllib.parse.urlencode({
         "base_query": "", "loc_query": COUNTRIES[country][0], "offset": offset,
         "result_limit": 100, "country": COUNTRIES[country][1]})
 
 
-def google_url(country, page=1):
+def google_url(country, page=1) -> str:
     return "https://www.google.com/about/careers/applications/jobs/results/?" + urllib.parse.urlencode({
         "location": COUNTRIES[country][0], "page": page, "hl": "en"})
 
 
-def microsoft_url(country, offset=0):
+def microsoft_url(country, offset=0) -> str:
     return f"https://{MICROSOFT_HOST}/api/pcsx/search?" + urllib.parse.urlencode({
         "domain": "microsoft.com", "location": COUNTRIES[country][0],
         "start": offset, "num": 2})
 
 
-def microsoft_detail_url(external_id):
+def microsoft_detail_url(external_id) -> str:
     return f"https://{MICROSOFT_HOST}/api/pcsx/position_details?" + urllib.parse.urlencode({
         "position_id": external_id, "domain": "microsoft.com"})
 
@@ -536,6 +538,7 @@ def _google_page(page, company):
     # wrappers/field positions rather than guessing at a different data block.
     match = re.search(r"AF_initDataCallback\(\{key:\s*'ds:1',\s*hash:\s*'[^']*',\s*data:", page)
     _require(match is not None, "missing Google jobs data block")
+    assert match is not None  # _require raised otherwise; this narrows the type
     data, _ = json.JSONDecoder().raw_decode(page[match.end():].lstrip())
     _require(isinstance(data, list) and len(data) == 4, "invalid Google search envelope")
     total = _count(data[2])
@@ -610,7 +613,7 @@ def _microsoft_page(payload, company):
     return [_microsoft_role(job, company) for job in data["positions"]], total
 
 
-def fetch_own_site(client, target):
+def fetch_own_site(client, target) -> list[Role]:
     board, company = target["board"], target["company"]
     if board not in OWN_SITES:
         return _career_sites().fetch(client, target)
@@ -674,11 +677,19 @@ def _career_sites():
     return career_sites
 
 
-def own_site_board(entry):
+def _getonboard():
+    try:
+        import getonboard
+    except ImportError:
+        from tooling import getonboard
+    return getonboard
+
+
+def own_site_board(entry) -> Any:
     return _career_sites().board_for(entry)
 
 
-def own_site_reason(entry):
+def own_site_reason(entry) -> str:
     """Configuration coverage, independent of whether a daily report exists."""
     return _career_sites().unsupported_reason(entry)
 
@@ -689,7 +700,7 @@ def _as_list(v):
     return [str(x) for x in (v if isinstance(v, list) else [v]) if str(x).strip()]
 
 
-def load_targets(path=None):
+def load_targets(path=None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Read the private targets file.
 
     Accepts either a top-level list of entries, or a mapping with `targets:` and
@@ -732,7 +743,7 @@ def load_targets(path=None):
     return targets, skipped
 
 
-def make_target(e, defaults=None, home=None):
+def make_target(e, defaults=None, home=None) -> dict[str, Any]:
     """One validated target (or a skipped own-site entry, with its `reason`).
 
     Raises ValueError with a message that follows "entry N" in load_targets.
@@ -748,9 +759,10 @@ def make_target(e, defaults=None, home=None):
         if not own_board:
             return {"company": company, "ats": ats, "reason": own_site_reason(e)}
         board = own_board
-    if ats not in ADAPTERS and ats != "own-site":
+    board = "getonboard" if ats == "getonboard" else board
+    if ats not in ADAPTERS and ats not in ("own-site", "getonboard"):
         raise ValueError(f" ({company}): unknown ats '{ats}' "
-                         f"(expected one of {sorted(ADAPTERS) + sorted(NO_ADAPTER)})")
+                         f"(expected one of {sorted(ADAPTERS) + sorted(NO_ADAPTER) + ['getonboard']})")
     if not BOARD_RX.match(board):
         raise ValueError(f" ({company}): invalid or missing token '{board}'")
     t = {"company": company, "ats": ats, "board": board,
@@ -777,7 +789,7 @@ def _kw_hit(text, kws):
     return any(re.search(r"(?<![a-z0-9])" + re.escape(k.lower()) + r"(?![a-z0-9])", t) for k in kws)
 
 
-def keep_role(role, target, *, filter_geos=True):
+def keep_role(role, target, *, filter_geos=True) -> bool:
     """Optional per-target filters: title include/exclude, location include."""
     if target["title_include"] and not _kw_hit(role.title, target["title_include"]):
         return False
@@ -787,13 +799,13 @@ def keep_role(role, target, *, filter_geos=True):
         loc = role.location.lower()
         if not any(k.lower() in loc for k in target["location_include"]):
             return False
-    if filter_geos and (target.get("ats") == "own-site" or target.get("cities")):
+    if filter_geos and (target.get("ats") in ("own-site", "getonboard") or target.get("cities")):
         return _in_geo(role, geo_rules(target_geos(target), target.get("home")))
     return True
 
 
 # ---------- dedup + write ----------
-def norm_title(title):
+def norm_title(title) -> str:
     """Lowercase, drop parentheticals and trailing ' - Remote'-style suffixes, collapse."""
     t = (title or "").lower()
     t = re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", t)
@@ -801,7 +813,7 @@ def norm_title(title):
     return re.sub(r"[^a-z0-9]+", " ", t).strip()
 
 
-def norm_key(company, title):
+def norm_key(company, title) -> str:
     return f"{re.sub(r'[^a-z0-9]+', ' ', (company or '').lower()).strip()}::{norm_title(title)}"
 
 
@@ -809,7 +821,7 @@ def _safe(s, n):
     return re.sub(r"[^A-Za-z0-9]+", "-", s or "").strip("-")[:n].strip("-") or "x"
 
 
-def folder_name(role, taken):
+def folder_name(role, taken) -> str:
     base = f"{_safe(role.company, 40)}_{_safe(role.title, 60)}"
     name = base
     if name in taken or os.path.exists(os.path.join(OPPS_DIR, name)):
@@ -817,70 +829,7 @@ def folder_name(role, taken):
     return name
 
 
-def render_jd(role, today):
-    """JD.md: a short metadata header the scorer can read, then the posting verbatim.
-
-    Everything here is scored text, so LinkedIn alert names and badges stay out
-    (they live in the folder's linkedin.json); only the canonical job URL and
-    the board the JD was resolved from are stated.
-    """
-    li = (role.meta or {}).get("linkedin") or {}
-    lines = [f"# {role.title} — {role.company}", "",
-             f"- **Source:** {role.source} (board `{role.board}`, id `{role.external_id}`)",
-             f"- **URL:** {role.url}"]
-    if li.get("url") and li["url"] != role.url:
-        lines.append(f"- **LinkedIn:** {li['url']}")
-    if li.get("resolved_from"):
-        lines.append(f"- **JD resolved from:** {li['resolved_from']}")
-    lines.append(f"- **Location:** {role.location or 'not published'}")
-    # Only state the workplace when published; a literal "remote: no" would
-    # falsely match a geography tier like "remote".
-    if role.remote or role.workplace:
-        wp = role.workplace or "remote"
-        if role.remote and wp != "remote":
-            wp += " (remote eligible)"
-        lines.append(f"- **Workplace:** {wp}")
-    lines.append(f"- **Compensation (published):** {role.comp['text'] if role.comp else 'not published'}")
-    if role.posted_at:
-        lines.append(f"- **Posted:** {role.posted_at}")
-    lines += [f"- **Captured:** {today}", "", "---", "", role.description or "(empty description)", ""]
-    return "\n".join(lines)
-
-
-def render_readme(role, today):
-    meta = role.meta or {}
-    why = f"\n- **Why this company:** {meta['why']}" if meta.get("why") else ""
-    li = meta.get("linkedin")
-    if li:
-        how = ("LinkedIn job alert; JD resolved from " + li["resolved_from"] if li.get("resolved_from")
-               else "LinkedIn job alert; needs JD (paste it in the app)")
-        more = f"\n- LinkedIn: {li['url']}" if li.get("url") and li["url"] != role.url else ""
-    else:
-        how, more = f"auto-discovery via {role.source} board `{role.board}`", ""
-    return f"""# {role.company} — {role.title}
-
-## Status
-
-- **Stage:** discovery
-- **Score:** pending triage · **Lane:** pending triage
-- **CV variant:** —{why}
-
-## Decision log (append-only)
-
-- {today} — discovered — {how}; awaiting triage
-
-## Next action
-
-- [ ] Read the triage verdict in today's report — owner: me
-
-## Links
-
-- JD: `JD.md`
-- Application: {role.url}{more}
-"""
-
-
-def append_decision(folder, line):
+def append_decision(folder, line) -> None:
     """Append one line to a folder README's decision log (append-only by convention)."""
     path = os.path.join(folder, "README.md")
     try:
@@ -922,7 +871,7 @@ class Known:
         finally:
             con.close()
 
-    def reason(self, role):
+    def reason(self, role) -> str | None:
         """'dup_id' | 'dup_url' | 'dup_title' | None, in the documented rule order."""
         if (role.source, role.board, role.external_id) in self.ids:
             return "dup_id"
@@ -933,14 +882,14 @@ class Known:
             return "dup_title"
         return None
 
-    def add(self, role):
+    def add(self, role) -> None:
         self.ids.add((role.source, role.board, role.external_id))
         self.urls.add(role.url)
         self.keys.add(norm_key(role.company, role.title))
         self.slugs.add(pipeline_db.slugkey(role.company, role.title))
 
 
-def ingest(roles, today=None, dry_run=False):
+def ingest(roles, today=None, dry_run=False) -> dict[str, Any]:
     """Dedup roles against the pipeline and write the new ones. -> stats dict.
 
     Folders are written before the DB commit. If a run dies in between, the next
@@ -1003,7 +952,7 @@ def ingest(roles, today=None, dry_run=False):
     return stats
 
 
-def fetch_greenhouse(client, target):
+def fetch_greenhouse(client, target) -> list[Role]:
     """Large boards (MongoDB, Fever) exceed MAX_RESPONSE_BYTES with content=true.
 
     A filtered target reads the list without content, then one detail per role
@@ -1033,9 +982,11 @@ def fetch_greenhouse(client, target):
 
 
 # ---------- the run ----------
-def fetch_target(client, target):
+def fetch_target(client, target) -> list[Role]:
     if target["ats"] == "own-site":
         roles = fetch_own_site(client, target)
+    elif target["ats"] == "getonboard":
+        roles = _getonboard().fetch(client, target)
     elif target["ats"] == "greenhouse":
         roles = fetch_greenhouse(client, target)
     else:
@@ -1048,12 +999,13 @@ def fetch_target(client, target):
 
 
 def run(targets_path=None, client=None, today=None, dry_run=False, log=sys.stderr, lock=None,
-        on_error=None):
+        on_error=None) -> dict[str, Any]:
     """Fetch every target, then ingest. `lock` (e.g. the app's) guards only the
     DB part: boards are fetched without holding it."""
     today = today or datetime.date.today().isoformat()
     targets, skipped = load_targets(targets_path)
     client = client or PoliteClient()
+    _getonboard().cover(targets)
     roles, per_target, failed, retried, later = [], [], [], [], []
 
     def fail(t, e, note=""):
@@ -1100,9 +1052,10 @@ def run(targets_path=None, client=None, today=None, dry_run=False, log=sys.stder
         print(f"discover: {s['company']} skipped: {s['reason']}", file=log)
     with lock or contextlib.nullcontext():
         stats = ingest(roles, today=today, dry_run=dry_run)
+        retired = 0 if dry_run else _getonboard().retire(targets, today)
     summary = {"date": today, "dry_run": dry_run, "targets": per_target, "failed": failed,
                "retried": retried, "skipped": skipped, "new": stats["new"], "dup_id": stats["dup_id"],
-               "dup_url": stats["dup_url"], "dup_title": stats["dup_title"]}
+               "dup_url": stats["dup_url"], "dup_title": stats["dup_title"], "retired": retired}
     if not dry_run:
         _write_atomic(os.path.join(REPORTS_DIR, f"{today}-discovery.json"),
                       json.dumps(summary, ensure_ascii=False, indent=2))
@@ -1124,7 +1077,7 @@ def _print_summary(s):
             print(f"  RETRY {r['company']} ({r['ats']}/{r['board']}): read on a deferred retry after: {r['error']}")
 
 
-def main(argv=None):
+def main(argv=None) -> int | None:
     ap = argparse.ArgumentParser(prog="discover.py",
                                  description="Discover roles from public ATS boards and feed the triage gate.")
     sub = ap.add_subparsers(dest="cmd", required=True)

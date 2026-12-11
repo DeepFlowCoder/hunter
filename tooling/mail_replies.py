@@ -5,7 +5,8 @@ Reads mail only from (a) the companies already in the pipeline and (b) the ATS
 senders (Greenhouse, Lever, Ashby), over the existing gmail.readonly grant —
 no new credential. The body is classified in memory and discarded; only the
 resulting state (reply / rejection / invite), the company and the time are
-stored, in data/mail_events.json (gitignored). Stages move on their own from
+stored, in data/mail_events.json (gitignored), plus the day the person marked
+it as dealt with (`settle`). Stages move on their own from
 those states (workflow.apply_mail): a rejection closes the role, an invite to
 a just-applied role opens the screen stage. The Fuentes screen says exactly
 this.
@@ -32,12 +33,10 @@ import sqlite3
 
 try:
     import discover
-    import linkedin_alerts
     import pipeline_db as db
     import workflow
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import discover
-    from tooling import linkedin_alerts
     from tooling import pipeline_db as db
     from tooling import workflow
 
@@ -152,6 +151,50 @@ def save_events(events, path=None):
 
 def events_for(key, path=None):
     return [e for e in load_events(path) if e.get("key") == key]
+
+
+HANDLED = ("answered", "closed")
+GMAIL = "https://mail.google.com/mail/"
+_GMAIL_ID = re.compile(r"[0-9a-f]{8,32}")
+
+
+def gmail_url(event):
+    """Where the person reads this mail in their own Gmail: the message when its id is a Gmail one, else the inbox.
+
+    Only a link for the person's browser; Hunter never requests it."""
+    mid = str(event.get("id") or "")
+    return GMAIL + ("#all/" + mid if _GMAIL_ID.fullmatch(mid) else "")
+
+
+def waiting(key, event_id="", path=None):
+    """The role's unanswered reply or invite a message would answer: the one named, else the newest. None when none waits."""
+    mine = [e for e in events_for(key, path) if e.get("kind") in ("reply", "invite") and not e.get("handled")]
+    if event_id:
+        return next((e for e in mine if e.get("id") == event_id), None)
+    return max(mine, key=lambda e: str(e.get("at") or ""), default=None)
+
+
+def settle(event_id, how, today=None, path=None):
+    """The person dealt with this mail: mark it, and the same role's earlier unmarked ones. -> the event or None.
+
+    Only the mark (`handled`: the day, `how`: answered | closed) is added; call it under the app lock."""
+    if how not in HANDLED:
+        raise ValueError("No reconozco esa respuesta.")
+    today = (workflow.date(today) or datetime.date.today()).isoformat()
+    events = load_events(path)
+    found = next((e for e in events if e.get("id") == event_id and e.get("key")), None)
+    if found is None:
+        raise ValueError("No encuentro ese correo; recarga la Conversación.")
+    if found.get("handled"):
+        return None
+    for e in events:
+        if e.get("key") == found["key"] and not e.get("handled") and str(e.get("at") or "") <= str(found.get("at") or ""):
+            e["handled"] = today
+            if e is not found:
+                e["how"] = "earlier"  # settled with a later mail of the same role: no message of its own
+    found["how"] = how
+    save_events(events, path)
+    return found
 
 
 def _received_at(msg_raw, today):

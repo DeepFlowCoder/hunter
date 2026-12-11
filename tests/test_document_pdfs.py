@@ -6,7 +6,7 @@ import urllib.parse
 
 import pytest
 
-from tooling import app, applications as a, documents as d, drafting, prefill, prep
+from tooling import applications as a, documents as d, drafting, prefill, prep
 from tooling import app_core
 from tests.test_discover import env, TODAY  # noqa: F401
 from tests.test_documents import prepared  # noqa: F401

@@ -9,7 +9,6 @@ import os
 import plistlib
 import shutil
 
-import pytest
 
 from tooling import gmail_alerts, info_plist, paquete, providers
 from tooling.version import VERSION, sparkle_version

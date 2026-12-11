@@ -47,7 +47,7 @@ class Browser:
             h["Content-Type"] = "application/x-www-form-urlencoded"
         c.request(method, path, body=body, headers=h)
         r = c.getresponse()
-        text = r.read().decode("utf-8")
+        text = r.read().decode("utf-8", errors="replace")  # an export answers with a .zip
         hdrs = dict(r.getheaders())
         c.close()
         if "Set-Cookie" in hdrs:
@@ -86,6 +86,7 @@ def running(env, tmp_path, monkeypatch, stub_credential_store):
                    gmail_state=str(tmp_path / "gmail_state.json"), inbox_dir=str(tmp_path / "inbox"),
                    gmail_http=gm.Http(google), client_factory=lambda: fake_client(calls),
                    schedule=Schedule(tmp_path / "scheduled-repo", tmp_path / "LaunchAgents", FakeLaunchd()))
+    a.data_root = str(tmp_path / "mi-busqueda")  # never the checkout's own data/
     server = a.serve()
     t = threading.Thread(target=server.serve_forever, daemon=True)
     t.start()
@@ -300,13 +301,13 @@ def test_booked_interview_leads_the_role_and_hides_the_score_headline(running, m
     assert "¿Cómo te fue?" not in page
     menu = page[page.index("<details class=stage-menu>"):]
     assert menu.index("Pasé a técnica") < menu.index("</details>")
-    home = b.get("/")[2]  # the interview leads the home: its hour, and Preparar as the one filled button
-    hero = home[home.index('<section class="box hero">'):].split("</section>")[0]
-    assert "Próxima entrevista" in hero and "<p class=big>Mañana, 10:00</p>" in hero, hero
-    assert f'<a class="btn p" href="/preparar?k={k}">Preparar</a>' in hero
-    assert home.count('class="btn p"') == 1
-    assert '<span class=plabel>Toca un empujón</span><b class=pval>0</b>' in home
-    assert '<span class=plabel>Entrevista</span><b class=pval>mañana, 10:00</b>' in home
+    home = b.get("/")[2]  # on the home the interview is its «Siguiente paso» card: its hour, prepare or practice
+    card = home[home.index("<article class=\"box dcard\" data-card=interview"):].split("</article>")[0]
+    assert "Siguiente paso: entrevista con Example Co, mañana, 10:00" in card
+    assert f'<a class="btn t" href="/preparar?k={k}">Preparar entrevista</a>' in card
+    assert f'<a class=btn href="/preparar?k={k}&amp;vista=practicar">Practicar</a>' in card
+    assert "Próxima entrevista" not in home and 'class="btn p"' not in home  # one place for it; the composer keeps the filled button
+    assert "<span class=plabel>" not in home
     assert workflow.auto_close("2026-12-20") == 0  # 48 days in the stage, booked 24 days ago
     with pytest.MonkeyPatch.context() as mp:  # after its hour, the debrief leads
         mp.setattr(app_core, "_today", lambda: "2026-11-27")
@@ -537,20 +538,16 @@ def test_decidir_queue_shows_all_eligible_roles_in_score_order_your_failing_ones
     assert [r["key"] for r in needs] == ["needs"]
 
 
-def test_home_is_one_sentence_new_count_and_one_number(running):
+def test_home_is_a_conversation_with_one_sentence_and_no_pending_counters(running):
     page = running.browser.get("/")[2]
-    assert "<h1>Cómo va</h1><p class=say>Semana tranquila" in page
-    # what is new to decide is a number and a tap, never a list of titles
-    new = int(re.search(r"<span class=plabel>Encontró vacantes nuevas</span><b class=pval>(\d+)</b>", page).group(1))
-    assert new > 0 and "Senior Program Manager, Operations" not in page
-    assert "Cuando postules, aquí verás" in page and 'class="btn p"' not in page
-    assert "value=aplicar" not in page and "Buscar ahora" not in page and "Screen rate" not in page
-    for _ in range(new):  # deciding every new role brings the number to zero
-        page = running.browser.get("/decidir")[2]
-        k = re.search(r'name=k value="([^"]+)"', page).group(1)
-        running.browser.post("/disposicion", {"csrf": running.browser.csrf(), "k": k, "d": "descartar"})
-    page = running.browser.get("/")[2]
-    assert "<span class=plabel>Encontró vacantes nuevas</span><b class=pval>0</b>" in page
+    assert "<h1>Conversación</h1>" in page and "Semana tranquila" in page
+    # Vision and the approved plan «Hunter como usuario»: no list of pending items, no counter, no streak; what Hunter
+    # asks comes as decision cards, at most three at a time (here the one role over the threshold and the search reminder)
+    assert "<span class=plabel>" not in page and "<b class=pval>" not in page and "Encontró vacantes nuevas" not in page
+    assert "racha" not in page.lower() and page.count("data-card=") == 2
+    assert "¿Postulas a Senior Program Manager, Operations en Example Co?" in page
+    assert "Cuando postules, aquí verás" in page and "Buscar ahora" not in page
+    assert "Primera llamada por tipo de puesto" in page
 
 
 def test_home_sentence_figure_and_sunday_letter(running, monkeypatch):
@@ -584,10 +581,10 @@ def test_screen_by_week_cohorts():
 
 def test_four_phone_tabs(running):
     page = running.browser.get("/")[2]
-    assert "value=aplicar" not in page and "Buscar ahora" not in page
+    assert "Buscar ahora" not in page
     nav = page.split('<nav class=mobile-tabs aria-label=Pestañas>')[1].split('</nav>')[0]
     assert nav.count('<a ') == 4
-    assert all(x in nav for x in ("Cómo va", "Decidir", "En curso", "Biblioteca"))
+    assert all(x in nav for x in ("Conversación", "Proceso", "Historial", "Biblioteca"))
     assert "Buscar ahora" in running.browser.get("/fuentes")[2]
 
 
@@ -603,11 +600,12 @@ def test_navigation_is_four_moments_a_sheet_and_ajustes(running):
     assert "<dialog id=mandar class=sheet" in page and "name=texto required" in page.split("<dialog")[1]
     assert "<dialog" not in b.get("/capturar")[2]  # the page itself is the form
     # every old screen still answers, highlighted under its moment
-    for path, section in (("/embudo", "/"), ("/banco", "/biblioteca"), ("/contactos", "/biblioteca"),
+    for path, section in (("/embudo", "/proceso"), ("/decidir", "/proceso"), ("/en-curso", "/proceso"), ("/banco", "/biblioteca"), ("/contactos", "/biblioteca"),
                           ("/documentos", "/biblioteca"), ("/perfil", "/ajustes"), ("/fuentes", "/ajustes")):
         page = b.get(path)[2]
         assert f'aria-current=page href="{section}"' in page or f"aria-current=page href={section}" in page, path
     assert "<nav class=seg aria-label=Biblioteca>" in b.get("/banco")[2]
+    assert "<nav class=seg aria-label=Proceso>" in b.get("/decidir")[2]
     status, hdrs, _ = b.get("/por-completar")
     assert status == 303 and hdrs["Location"] == "/decidir?vista=sin-descripcion"
     assert "Sin descripción · " in b.get("/decidir")[2]
@@ -669,9 +667,9 @@ def test_base_accessibility_contrast_type_targets_and_landmarks(running):
     page = running.browser.get("/decidir")[2]
     body = page.split("<body>", 1)[1]
     assert body.startswith("<a class=skip href=#contenido>Saltar al contenido</a>") and "<main id=contenido" in body
-    assert page.count('aria-current=page href="/decidir"') == 2  # the sidebar and the phone tabs
+    assert page.count('aria-current=page href="/proceso"') == 2  # the sidebar and the phone tabs
     names = re.findall(r'<nav[^>]*aria-label=("[^"]+"|\w+)', page)
-    assert len(names) == len(set(names)) == 3
+    assert len(names) == len(set(names)) == 4  # Principal, Proceso, Vistas de Decidir, Pestañas
     assert page.count("<article class=card>") == page.count("<h2><a class=ttl") > 0
 
 
@@ -742,7 +740,8 @@ def test_aplicar_writes_the_disposition_and_the_decision_log(running):
     assert _db(running, "SELECT status FROM opportunities WHERE key=?", (k,)) == [("To Apply",)]
     page = b.get("/")[2]
     assert "Postular: Example Co" in page  # flash
-    assert f'value="{k}"' not in page
+    assert "¿Postulas a Senior Program Manager, Operations" not in page  # decided: the home asks next whether it went out
+    assert "¿Enviaste tu postulación a Senior Program Manager, Operations en Example Co?" in page
     folder = running.opps / "Example-Co_Senior-Program-Manager-Operations"
     assert "To Apply — decidido en la app" in (folder / "README.md").read_text(encoding="utf-8")
 
@@ -1004,6 +1003,36 @@ def test_fuentes_status_says_last_read_vacancies_and_failures_in_plain_words(run
     assert "Leída el 29 nov 2026 · 2 vacantes con tus filtros" in page
     assert "try later" not in page and "HTTP 429" not in page
     assert "1 se lee sin problemas; 1 necesita atención." in page and "Ver las otras (1)" in page
+
+
+def test_fuentes_offers_get_on_board_with_its_credit_and_adds_it_only_with_a_country(running):
+    b = running.browser
+    page = b.get("/fuentes")[2]
+    assert "Solo se le pide la categoría y tu país" in page and "enlaza a su publicación original" in page
+    b.post("/fuentes/getonboard", {"csrf": b.csrf("/fuentes")})
+    assert all(t.get("ats") != "getonboard" for t in targets_edit.read_targets(running.app.targets_path))
+    assert "Elige tu país" in b.get("/fuentes")[2]
+    targets_edit.write_location(running.app.targets_path, {"country": "MX", "cities": ["CDMX"]})
+    b.post("/fuentes/getonboard", {"csrf": b.csrf("/fuentes")})
+    assert {"company": "Get on Board", "ats": "getonboard"} in targets_edit.read_targets(running.app.targets_path)
+    page = b.get("/fuentes")[2]
+    assert "Agregar Get on Board" not in page and "Todavía no se ha leído" in page
+
+
+def test_fuentes_shows_get_on_board_status_new_roles_and_a_plain_failure(running):
+    targets_edit.write_location(running.app.targets_path, {"country": "MX", "cities": ["CDMX"]})
+    targets_edit.add_target(running.app.targets_path, {"company": "Get on Board", "ats": "getonboard"})
+    b = running.browser
+    _report(running, "2026-11-28", targets=[{"company": "Get on Board", "ats": "getonboard", "found": 9, "kept": 3}],
+            new=[{"company": "Boosmap", "source": "getonboard"}, {"company": "Alluxi", "source": "getonboard"},
+                 {"company": "Example Co", "source": "greenhouse"}], failed=[])
+    assert "Leída el 28 nov 2026 · 3 vacantes con tus filtros, 2 nuevas" in b.get("/fuentes")[2]
+    _report(running, "2026-11-29", targets=[], failed=[{"company": "Get on Board", "ats": "getonboard",
+                                                       "error": "HTTP 503 after 4 attempts"}])
+    page = b.get("/fuentes")[2]
+    assert "No se pudo leer el 29 nov 2026: La página falló de su lado" in page and "HTTP 503" not in page
+    detail = b.get("/fuentes/empresa?c=Get%20on%20Board")[2]
+    assert 'href="https://www.getonbrd.com/"' in detail and "Get on Board" in detail
 
 
 def test_fuentes_adds_a_company_by_link_after_a_preview(running):
@@ -1385,7 +1414,7 @@ def test_the_gmail_guide_walks_through_a_google_project_of_ones_own(running):
     assert 'href=/gmail/guia' in b.get("/fuentes")[2]
     page = b.get("/gmail/guia")[2]
     for step in ("projectcreate", "gmail.googleapis.com", "auth/overview", "auth/audience", "auth/clients"):
-        assert f"https://console.cloud.google.com/" in page and step in page
+        assert "https://console.cloud.google.com/" in page and step in page
     assert page.count('target=_blank rel=noopener') >= 6 and "gmail.readonly" in page
     assert "<i>En prueba</i>" in page and "Reconecta Gmail" in page and "Salta al paso 6" not in page
     # Once a credential is stored the guide points at the step that is left.

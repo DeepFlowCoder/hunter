@@ -8,7 +8,7 @@ import urllib.parse
 
 import pytest
 
-from tooling import applications as a, app, documents as d, pipeline_db as db
+from tooling import applications as a, datos, documents as d
 from tooling import app_core
 from tests.test_discover import env, TODAY  # noqa: F401
 from tests.test_applications import row, saved_row
@@ -212,6 +212,8 @@ def test_regenerate_pdfs_rebuilds_only_md_backed_pdfs(tmp_path):
     assert len(calls) == 2
     assert calls[0][:3] == [str(chrome), "--headless=new", "--disable-gpu"]
     assert "--no-pdf-header-footer" in calls[0] and calls[0][-1].startswith("file://")
+    # Never the person's Keychain: under a HOME without one, Chrome waits on a dialog nobody answers.
+    assert "--use-mock-keychain" in calls[0]
 
     def failing(args, **kw):
         return SimpleNamespace(returncode=1)
@@ -238,6 +240,7 @@ def test_stale_pdfs_flags_md_newer_than_pdf():
     md.write_text("# Synthetic master")
     pdf = root / "maestro.pdf"
     pdf.write_bytes(b"%PDF-synthetic")
+    datos.layout(pdf, style=d.CV_STYLE)  # printed with today's stylesheet: only the .md date counts here
     os.utime(pdf, (1, 1))
     assert d.stale_pdfs() == ["maestro.pdf"]
     os.utime(md, (1, 1))
@@ -252,6 +255,7 @@ def test_maestro_lists_pdf_regenerates_and_serves_inline(running, tmp_path, monk
     md.write_text("# Synthetic master")
     pdf = root / "maestro.pdf"
     pdf.write_bytes(b"%PDF-synthetic master")
+    datos.layout(pdf, style=d.CV_STYLE)
     token = b.csrf("/documentos?seccion=maestro")
     page = b.get("/documentos?seccion=maestro")[2]
     assert "maestro.md" in page and "maestro.pdf" in page and "Regenerar PDF" in page

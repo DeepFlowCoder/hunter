@@ -1,4 +1,4 @@
-"""«Hoy, Hunter» and «En curso» panels of Cómo va: only counts Hunter already computes elsewhere."""
+"""«Hoy, Hunter» and «En curso» panels (no longer on the home): only counts Hunter already computes elsewhere."""
 try:
     import workflow
     from ui_base import _e, is_new

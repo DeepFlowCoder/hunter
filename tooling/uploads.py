@@ -12,8 +12,9 @@ import tempfile
 
 try:
     import bank
+    import datos_zip
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import bank
+    from tooling import bank, datos_zip
 
 MAX_UPLOAD = bank.MAX_SOURCE  # the same 8 MB ceiling bank.extract enforces on any source
 
@@ -33,6 +34,25 @@ def read_body(h):
 
 class TooBig(ValueError):
     pass
+
+
+def body_chunks(h, limit, name="Ese archivo", allow_empty=False):
+    """The request's bytes in blocks, for a body too big to hold in memory (a data .zip); refused unread past `limit`."""
+    try:
+        n = int(h.headers.get("Content-Length") or 0)
+    except ValueError:
+        n = 0
+    if n < 0 or (n == 0 and not allow_empty):
+        raise ValueError("No llegó ningún archivo.")
+    if n > limit:
+        size = f"{limit / 1024 ** 3:g} GB" if limit >= 1024 ** 3 else f"{limit // 1_000_000} MB"
+        raise TooBig(f"{name} pesa más de {size}; Hunter no lo importa.")
+    while n > 0:
+        block = h.rfile.read(min(n, 1 << 20))
+        if not block:
+            raise ValueError("La subida se cortó antes de terminar.")
+        n -= len(block)
+        yield block
 
 
 @contextlib.contextmanager
@@ -74,7 +94,8 @@ document.querySelectorAll('[data-subida]').forEach(zone => {
   const csrf = zone.querySelector('input[name=csrf]').value;
   async function send(file) {
     if (!file) return;
-    if (file.size > 8000000) { status.textContent = 'Ese archivo pesa más de 8 MB; elige uno más pequeño.'; return; }
+    const max = Number(zone.dataset.max || 8000000);
+    if (file.size > max) { status.textContent = 'Ese archivo pesa más de ' + (max >= 1024 ** 3 ? max / 1024 ** 3 + ' GB' : Math.round(max / 1000000) + ' MB') + '; elige uno más pequeño.'; return; }
     status.textContent = 'Leyendo ' + file.name + ' en este Mac…';
     const query = new URLSearchParams({nombre: file.name});
     zone.querySelectorAll('[data-extra]').forEach(x => query.set(x.name, x.value));
@@ -101,14 +122,65 @@ document.querySelectorAll('[data-subida]').forEach(zone => {
 '''
 
 
-def zone(csrf, action, label, hint, accept, extra_html="", **extra):
+def zone(csrf, action, label, hint, accept, extra_html="", max_bytes=None, **extra):
     """The picker and drop target: a real «Elegir…» button (the Mac's file chooser) plus drag and drop."""
     import html
     e = lambda v: html.escape(str(v), quote=True)
     ident = "f" + action.replace("/", "-")
     fields = "".join(f'<input type=hidden data-extra name="{e(k)}" value="{e(v)}">' for k, v in extra.items())
-    return (f'<form class="drop" data-subida="{e(action)}" onsubmit="return false">'
+    limit = f' data-max="{int(max_bytes)}"' if max_bytes else ""
+    return (f'<form class="drop" data-subida="{e(action)}"{limit} onsubmit="return false">'
             f'<input type=hidden name=csrf value="{e(csrf)}">{fields}{extra_html}'
             f'<label class="btn t pick" for="{ident}">{e(label)}</label>'
             f'<input id="{ident}" class=visually-hidden type=file accept="{e(accept)}">'
+            f'<span class=hint>{e(hint)}</span><p role=status class=hint></p></form>')
+
+
+# A form marked data-carpeta="/ruta-base" picks a whole folder. The window's panel hands the page its files, each with
+# its path inside the folder, never a path on disk. Only data/, Opportunities/, recordings/, canal-versiones and
+# hunter-datos.json are sent: the project's code, .git and the like never leave the page.
+CARPETA_SCRIPT = r'''
+document.querySelectorAll('[data-carpeta]').forEach(zone => {
+  const input = zone.querySelector('input[type=file]');
+  const status = zone.querySelector('[role=status]');
+  const csrf = zone.querySelector('input[name=csrf]').value;
+  const base = zone.dataset.carpeta;
+  const TOPS = ['data', 'Opportunities', 'recordings'];
+  const EXC = __EXCLUDED__;
+  const excluded = rel => { const s = rel.split('/'); const n = s[s.length - 1];
+    return EXC.machine.includes(rel) || s.some(x => EXC.dirs.includes(x)) || EXC.suffixes.some(x => n.endsWith(x)) || n === '.DS_Store'; };
+  const relevant = p => { const s = p.split('/'); for (const d of [0, 1]) {
+    if (s.length > d + 1 && TOPS.includes(s[d])) return !excluded(s.slice(d).join('/'));
+    if (s.length === d + 1 && ['canal-versiones', 'hunter-datos.json'].includes(s[d])) return true; } return false; };
+  const post = (path, init) => fetch(base + path, {method: 'POST', headers: {'X-CSRF-Token': csrf, 'Content-Type': 'application/octet-stream'}, ...init})
+    .then(async r => { const j = await r.json(); if (!r.ok) throw new Error(j.error || 'No pude leer la carpeta.'); return j; });
+  input.addEventListener('change', async () => {
+    const files = [...input.files].filter(f => relevant(f.webkitRelativePath || f.name));
+    try {
+      await post('/empezar');
+      let hechos = 0, i = 0;
+      const worker = async () => { while (i < files.length) { const f = files[i++];
+        await post('/archivo?' + new URLSearchParams({ruta: f.webkitRelativePath || f.name, m: String(Math.floor(f.lastModified / 1000))}), {body: f});
+        hechos++; status.textContent = 'Leyendo ' + hechos + ' de ' + files.length + ' archivos en este Mac…'; } };
+      await Promise.all([worker(), worker(), worker(), worker()]);
+      location.href = (await post('/listo')).url;
+    } catch (error) { status.textContent = error.message; input.value = ''; }
+  });
+});
+'''
+
+CARPETA_SCRIPT = CARPETA_SCRIPT.replace("__EXCLUDED__", json.dumps({
+    "dirs": sorted(datos_zip.EXCLUDED_DIRS), "suffixes": list(datos_zip.EXCLUDED_SUFFIXES),
+    "machine": sorted(datos_zip.MACHINE_FILES)}))
+
+
+def carpeta_zone(csrf, base, label, hint):
+    """The folder picker: «Elegir carpeta…» opens the Mac's panel on folders; the files go to `base`/empezar, /archivo and /listo."""
+    import html
+    e = lambda v: html.escape(str(v), quote=True)
+    ident = "f" + base.replace("/", "-")
+    return (f'<form class="drop" data-carpeta="{e(base)}" onsubmit="return false">'
+            f'<input type=hidden name=csrf value="{e(csrf)}">'
+            f'<label class="btn t pick" for="{ident}">{e(label)}</label>'
+            f'<input id="{ident}" class=visually-hidden type=file webkitdirectory multiple>'
             f'<span class=hint>{e(hint)}</span><p role=status class=hint></p></form>')

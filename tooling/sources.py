@@ -35,7 +35,7 @@ SAMPLE = 3
 LABELS = {"greenhouse": "Greenhouse", "lever": "Lever", "ashby": "Ashby", "workday": "Workday",
           "eightfold": "Eightfold", "teamtailor": "Teamtailor", "bamboohr": "BambooHR",
           "google": "Empleos de Google", "amazon": "Empleos de Amazon",
-          "microsoft": "Empleos de Microsoft"}
+          "microsoft": "Empleos de Microsoft", "getonboard": "Get on Board"}
 def city_label(value):
     """How the app names a stored `cities` value: remote work by country, a city as typed."""
     rest = value[7:].strip() if value.lower().startswith("remote ") else None
@@ -317,7 +317,7 @@ def plain_failure(reason):
 def system_of(entry):
     """LABELS key for a targets.yaml entry, or None for a page Hunter cannot read."""
     ats = str(entry.get("ats") or "").lower()
-    if ats in discover.ADAPTERS:
+    if ats in discover.ADAPTERS or ats == "getonboard":
         return ats
     if ats != "own-site":
         return None
@@ -342,7 +342,8 @@ def manual_reason(entry):
 PUBLIC = {"greenhouse": "https://job-boards.greenhouse.io/{}", "lever": "https://jobs.lever.co/{}",
           "ashby": "https://jobs.ashbyhq.com/{}",
           "google": "https://www.google.com/about/careers/applications/jobs/results",
-          "amazon": "https://www.amazon.jobs/", "microsoft": "https://jobs.careers.microsoft.com/"}
+          "amazon": "https://www.amazon.jobs/", "microsoft": "https://jobs.careers.microsoft.com/",
+          "getonboard": "https://www.getonbrd.com/"}
 
 
 def public_link(entry):
@@ -393,6 +394,7 @@ def statuses(entries, reports_dir, date_text):
         for r in data.get("new") or []:
             if isinstance(r, dict) and r.get("company"):
                 new[(r["company"], day)] += 1
+                new[(r.get("source"), day)] += 1  # Get on Board lists its employers' names, not its own
     out = {}
     for e in entries:
         company = str(e.get("company") or "")
@@ -406,7 +408,7 @@ def statuses(entries, reports_dir, date_text):
                 text += f" Última lectura buena: {date_text(good[0])}."
             out[company] = Status("err", text, good[0] if good else "")
         elif good:
-            n_new = new[(company, good[0])]
+            n_new = new[("getonboard" if e.get("ats") == "getonboard" else company, good[0])]
             text = (f"Leída el {date_text(good[0])} · {good[1]} vacante{'s' if good[1] != 1 else ''} "
                     f"con tus filtros" + (f", {n_new} nueva{'s' if n_new != 1 else ''}" if n_new else ""))
             out[company] = Status("ok", text, good[0], good[1], n_new)

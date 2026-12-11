@@ -88,6 +88,13 @@ class Views:
                    f"BambooHR y las páginas de empleo de Google, Amazon y Microsoft. Antes de guardar verás "
                    f"cuántas vacantes traería.</p></section>")
         n = len(attention) + len(fine)
+        gob_box = "" if any(t.get("ats") == "getonboard" for t in entries) else (
+            f"<section class=box aria-labelledby=gob-t><h3 id=gob-t>Get on Board</h3>"
+            f"<p>Vacantes de tecnología de tu país y remotas, leídas de su API pública y gratuita. "
+            f"Solo se le pide la categoría y tu país; tus puestos y tus ciudades se filtran en este Mac. "
+            f"Cada vacante dice que viene de Get on Board y enlaza a su publicación original.</p>"
+            f"<form method=post action=/fuentes/getonboard>{_hidden(csrf)}"
+            f"<div class=row><button class=t>Agregar Get on Board</button></div></form></section>")
         summary = (f"{len(fine)} se lee{'n' if len(fine) != 1 else ''} sin problemas"
                    + (f"; {len(attention)} necesita{'n' if len(attention) != 1 else ''} atención." if attention else "."))
         targets_box = (f"<section class=\"box sources\" aria-labelledby=empresas-t><h3 id=empresas-t>Tus empresas ({n})</h3>"
@@ -120,7 +127,7 @@ class Views:
                    "(ATS). De estos últimos solo guarda el estado — respuesta, rechazo o invitación — "
                    "y su fecha; nunca el texto del correo. Permiso de solo lectura. "
                    "Conecta tu cuenta una vez desde aquí.</p>"
-                 + (f"<p><a class=\"btn t\" href=/gmail/conectar>Conectar Gmail</a></p>" if gm.get("client_saved")
+                 + ("<p><a class=\"btn t\" href=/gmail/conectar>Conectar Gmail</a></p>" if gm.get("client_saved")
                     else "<p><a class=\"btn t\" href=/gmail/guia>Guía paso a paso: crea tu proyecto de Google</a></p>")
                  + f"<form method=post action=/gmail/cliente>{_hidden(csrf)}"
                  f"<label>Credencial de Google <span class=hint>el archivo client_secret….json "
@@ -150,7 +157,7 @@ class Views:
         h.page("/fuentes", "Fuentes", "<h1>Fuentes</h1><p class=sub>De dónde salen tus vacantes.</p>"
                   + f"<form method=post action=/buscar class=box>{_hidden(csrf)}<button class=p>Buscar ahora</button>"
                   + "<p class=hint>Lee Gmail, tus bolsas y vuelve a calificar.</p></form>"
-                  + schedule_box + add_box + targets_box + contacts_box + f"<div class=two>{gmail_box}{paste_box}</div>")
+                  + schedule_box + add_box + gob_box + targets_box + contacts_box + f"<div class=two>{gmail_box}{paste_box}</div>")
 
     def conexiones(self, h):
         """The official Connections.csv picked in the browser: checked, then kept where the contact map reads it."""
@@ -225,7 +232,7 @@ class Views:
         system = sources.system_of(entry)
         label = sources.LABELS[system] if system else "Página de la empresa"
         status = (f"<p class=warn>⚠ {_e(st.text)}</p>" if st.kind == "err" else f"<p>{_e(st.text)}</p>")
-        manual = (f"<p><a class=\"btn t\" href=/capturar data-sheet=mandar>＋ Mandar vacante</a></p>"
+        manual = ("<p><a class=\"btn t\" href=/capturar data-sheet=mandar>＋ Mandar vacante</a></p>"
                   if st.kind == "manual" else "")
         link = sources.public_link(entry)
         body = (f"<p><a href=/fuentes>← Fuentes</a></p><h1>{_e(company)}</h1>"
@@ -298,6 +305,16 @@ class Views:
         except ValueError as e:
             h._flash("err", str(e))
         h._redirect("/fuentes/empresa?c=" + urllib.parse.quote(company, safe=""))
+
+    def fuentes_getonboard(self, h, form):
+        try:
+            if not read_location(self.app.targets_path):
+                raise ValueError("Elige tu país en Lo que busco → Dónde buscas antes de agregar Get on Board.")
+            add_target(self.app.targets_path, {"company": "Get on Board", "ats": "getonboard"})
+            h._flash("ok", "Agregada: Get on Board. Entra en la próxima búsqueda.")
+        except ValueError as e:
+            h._flash("err", str(e))
+        h._redirect("/fuentes")
 
     def fuentes_horario(self, h, form):
         try:

@@ -5,7 +5,6 @@ import urllib.parse
 
 import pytest
 
-from tooling import app as appmod
 from tooling import app_core
 from tooling import grouping, quadrant, role_fit
 from tests.test_app import _db, _key, running  # noqa: F401 (running is a fixture)

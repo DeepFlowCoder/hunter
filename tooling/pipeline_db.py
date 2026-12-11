@@ -39,7 +39,7 @@ Disposition loop (pull-based WIP limits):
   python3 tooling/pipeline_db.py hold-expire [--days 28] # auto-Skip Hold rows older than N days (no silent slow-Skip)
 """
 import os, re, json, sqlite3, datetime, sys, shutil, tempfile, argparse
-
+from typing import Any
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 DB   = os.environ.get("PIPELINE_DB") or os.path.join(ROOT, "data", "pipeline.sqlite")
 XLSX = os.environ.get("PIPELINE_XLSX") or os.path.join(ROOT, "data", "pipeline.xlsx")
@@ -62,16 +62,16 @@ DEAD   = {"Skipped","Rejected","Ghosted","Expired","Withdrawn"}
 PARKED = {"Hold"}   # "interesting but not convinced" — decided, not pursued yet
 
 # ---------- helpers ----------
-def slugkey(company, title):
+def slugkey(company, title) -> str:
     return re.sub(r"[^a-z0-9]+","-",f"{company}-{title}".lower()).strip("-")[:80]
-def norm_date(v):
+def norm_date(v) -> str:
     if v is None: return ""
     if hasattr(v,"strftime"): return v.strftime("%Y-%m-%d")
     m=re.search(r"(\d{4}-\d{2}-\d{2})",str(v)); return m.group(1) if m else str(v)[:10]
-def to_int(v):
+def to_int(v) -> int | None:
     try: return int(float(v))
     except (TypeError,ValueError): return None
-def outcome(s):
+def outcome(s) -> str:
     return "active" if s in ACTIVE else "dead" if s in DEAD else "hold" if s in PARKED else "undispositioned"
 
 # CV variant archetypes (strategic positioning, not title). Best-effort auto-tag at discovery;
@@ -80,7 +80,7 @@ CV_VARIANTS = ["Process-Improvement","AI-Builder","AI-Change","Data-GTM","Progra
 LANE_VARIANTS = {"ai-deployment": "AI-Builder", "ai-transformation": "AI-Change",
                  "ai-adjacent": "AI-Change", "strategy-ops": "Data-GTM", "marketplace-ops": "Data-GTM",
                  "process-improvement": "Process-Improvement", "program-regulated": "Program-Regulated"}
-def classify_variant(title, lane="", strengths="", gaps="", profile=None):
+def classify_variant(title, lane="", strengths="", gaps="", profile=None) -> str:
     scored = profile is not None
     profile = profile or {}
     explicit = (profile.get("cv_variants") or {}).get(lane) or profile.get("cv_variant")
@@ -107,10 +107,10 @@ def classify_variant(title, lane="", strengths="", gaps="", profile=None):
 # Higher rank = keep when two rows share a URL (most-progressed wins).
 _RANK=["Offer","Onsite","Technical","Phone Screen","Submitted","Applied","Re-engagement — awaiting recruiter ping",
        "Staged","Ready to Apply","To Apply","Hold","Live","Drafted","New","Withdrawn","Rejected","Ghosted","Expired","Skipped"]
-def status_rank(s):
+def status_rank(s) -> int:
     s=(s or "").strip()
     return (len(_RANK)-_RANK.index(s)) if s in _RANK else 0
-def parse_notes(notes):
+def parse_notes(notes) -> dict[str, str]:
     out={"verification":"","cv_path":"","folder_path":"","jd_path":"","comp_stated":""}
     if not notes: return out
     for seg in [s.strip() for s in str(notes).split("|") if s.strip()]:
@@ -126,7 +126,7 @@ def parse_notes(notes):
     return out
 
 # ---------- connection (copy-through-tmp) ----------
-def connect(seed_if_missing=True):
+def connect(seed_if_missing=True) -> sqlite3.Connection:
     if os.path.exists(DB):
         shutil.copyfile(DB, WORK)
     elif os.path.exists(WORK):
@@ -139,7 +139,7 @@ BACKUP_DIR = os.environ.get("PIPELINE_BACKUP_DIR") or os.path.join(os.path.dirna
 def _backup_failed(exc):
     # A backup problem must never block the save, but it must not be silent either.
     print(f"respaldo: no se pudo respaldar la base ({exc})", file=sys.stderr)
-def backup_daily(today=None):
+def backup_daily(today=None) -> str | None:
     """Keep one local copy per day of the DB as it stood BEFORE that day's first save,
     so a bad save is recoverable. sqlite's online backup reads a consistent snapshot and
     refuses an unreadable file; the copy is written aside and renamed into place."""
@@ -162,7 +162,7 @@ def backup_daily(today=None):
         if os.path.exists(tmp): os.remove(tmp)
         _backup_failed(e)
         return None
-def commit_back(con):
+def commit_back(con) -> None:
     con.commit(); con.close()
     backup_daily()
     # Copy beside DB and rename: os.replace is atomic on one volume, so a save that
@@ -175,7 +175,7 @@ def commit_back(con):
     except BaseException:
         if os.path.exists(tmp): os.remove(tmp)
         raise
-def ensure_schema(con):
+def ensure_schema(con) -> None:
     con.executescript("""
     CREATE TABLE IF NOT EXISTS opportunities(
       key TEXT PRIMARY KEY, slug TEXT, company TEXT, title TEXT, role_slug TEXT, location TEXT,
@@ -233,9 +233,9 @@ def ensure_schema(con):
     try: con.execute("ALTER TABLE outreach ADD COLUMN contact_fp TEXT")
     except sqlite3.OperationalError: pass
 
-def load_fmap():
+def load_fmap() -> dict[str, Any]:
     return json.load(open(FMAP_PATH)) if os.path.exists(FMAP_PATH) else {}
-def inventory(folder):
+def inventory(folder) -> dict[str, Any]:
     import glob
     base=os.path.join(ROOT,"Opportunities",folder)
     if not folder or not os.path.isdir(base):
@@ -305,7 +305,7 @@ def _finish_run(con, run_id, transitions):
                 (tot[0],tot[1] or 0,tot[2] or 0,transitions,run_id))
 
 # ---------- operations ----------
-def op_import_xlsx(path=None):
+def op_import_xlsx(path=None) -> None:
     """xlsx -> DB. Rebuilds opportunities (preserving rowid order), keeps history/scores. Seed + manual-edit reconcile."""
     import openpyxl
     src=path or XLSX
@@ -338,7 +338,7 @@ def op_import_xlsx(path=None):
     dropped=seq-len(seen)
     print(f"import-xlsx: {seq} source rows -> {len(seen)} opportunities ({dropped} same-URL duplicates merged, {trans} transitions logged)")
 
-def op_append(rows):
+def op_append(rows) -> None:
     """rows: list of dicts with the 13 column names (new discovered postings)."""
     fmap=load_fmap(); con=connect(); now=datetime.datetime.now().isoformat(timespec="seconds")
     run_id=_new_run(con,"append"); added=0; trans=0
@@ -350,7 +350,7 @@ def op_append(rows):
     _finish_run(con,run_id,trans); commit_back(con)
     print(f"append: {added} new opportunities ({trans} transitions)")
 
-def op_set_status(url, status, note=None, date=None):
+def op_set_status(url, status, note=None, date=None) -> None:
     con=connect(); now=datetime.datetime.now().isoformat(timespec="seconds")
     row=con.execute("SELECT key,company,title,score,notes_raw FROM opportunities WHERE url=?",(url,)).fetchone()
     if not row: con.close(); sys.exit(f"No opportunity with URL {url}")
@@ -371,7 +371,7 @@ def op_set_status(url, status, note=None, date=None):
     _finish_run(con,run_id,trans); commit_back(con)
     print(f"set-status: {company} -> {status} ({'logged' if trans else 'no change'})")
 
-def op_bulk_status(updates):
+def op_bulk_status(updates) -> int:
     """updates: list of {url, status, note?, date?}. One transaction for the whole batch."""
     con=connect(); now=datetime.datetime.now().isoformat(timespec="seconds")
     run_id=_new_run(con,"bulk-status"); changed=0; trans=0
@@ -392,7 +392,7 @@ def op_bulk_status(updates):
     print(f"bulk-status: {changed} rows updated ({trans} transitions)")
     return changed
 
-def op_set_variant(url, variant):
+def op_set_variant(url, variant) -> int:
     """Manually set the CV archetype for one opportunity (overrides the auto-classifier)."""
     if variant not in CV_VARIANTS:
         raise ValueError("Unknown CV variant")
@@ -403,7 +403,7 @@ def op_set_variant(url, variant):
     print(f"set-variant: {url} -> {variant} ({'ok' if n else 'no match'})")
     return n
 
-def op_seed_scores():
+def op_seed_scores() -> None:
     """Fold scores.json (one-time) into the scores table."""
     p=os.path.join(ROOT,"Automation","scores.json")
     if not os.path.exists(p): print("scores.json absent, skipping"); return
@@ -418,7 +418,7 @@ def op_seed_scores():
     commit_back(con); print(f"seed-scores: {n} rubric breakdowns folded into scores table")
 
 # ---------- disposition loop (Phase 3: pull-based WIP limits) ----------
-def op_dispose(floor=50):
+def op_dispose(floor=50) -> int:
     """Forward junk-guard: auto-Skip undispositioned APPLY/CONSIDER rows scoring BELOW floor.
     Conservative by design (default 50, under the live CONSIDER score floor), so it never skips
     a legitimately-scored candidate; it only catches scorer misfires. Every skip is logged in
@@ -440,7 +440,7 @@ def op_dispose(floor=50):
     print(f"dispose: {len(rows)} auto-skipped below floor {floor}")
     return len(rows)
 
-def op_batch(n=10):
+def op_batch(n=10) -> int:
     """Pull queue: surface the top N unsurfaced undispositioned rows for today's decisions.
     Idempotent within a day (only marks rows not already surfaced). Bounds the human decision
     load so discovery cannot flood disposition. surfaced_at is managed only here (never by upsert)."""
@@ -455,7 +455,7 @@ def op_batch(n=10):
     print(f"batch: surfaced {len(rows)} row(s) for {today}")
     return len(rows)
 
-def op_hold_expire(days=28):
+def op_hold_expire(days=28) -> int:
     """Backstop so Hold never becomes a silent slow-Skip: move Hold rows older than `days`
     (by hold_since, falling back to the last status_history date) to Skipped. Logged + reversible."""
     con=connect(); now=datetime.datetime.now().isoformat(timespec="seconds"); today=datetime.date.today()
@@ -479,7 +479,7 @@ def op_hold_expire(days=28):
     return expired
 
 # ---------- exports (DB -> views) ----------
-def aggregate(recs):
+def aggregate(recs) -> dict[str, Any]:
     from collections import Counter
     def cnt(k): return dict(Counter(r[k] or "(blank)" for r in recs).most_common())
     scored=[r["score"] for r in recs if r["score"] is not None]
@@ -506,11 +506,11 @@ def aggregate(recs):
                       "applied_or_beyond":sum(r["outcome"]=="active" for r in recs),
                       "in_interview":sum(r["status"] in ("Phone Screen","Technical","Onsite") for r in recs)}}
 
-def read_recs(con):
+def read_recs(con) -> list[dict[str, Any]]:
     cols=[c[1] for c in con.execute("PRAGMA table_info(opportunities)")]
     return [dict(zip(cols,row)) for row in con.execute("SELECT * FROM opportunities ORDER BY rowid")]
 
-def build_payload(con):
+def build_payload(con) -> dict[str, Any]:
     recs=read_recs(con)
     return {"generated":datetime.datetime.now().isoformat(timespec="seconds"),
             "source":"pipeline.sqlite (DB-primary; xlsx is a derived view)","count":len(recs),
@@ -520,13 +520,16 @@ def build_payload(con):
             "runs":[dict(zip(["run_id","run_at","op","total","active","dead","new_transitions"],row))
                     for row in con.execute("SELECT run_id,run_at,op,total,active,dead,new_transitions FROM runs ORDER BY run_id")]}
 
-def op_export():
+def op_export() -> None:
     import openpyxl
     from openpyxl.styles import PatternFill, Font
+    from openpyxl.utils import get_column_letter
     con=connect()
     recs=read_recs(con)
     # ---- derived xlsx (human read-only view) ----
-    wb=openpyxl.Workbook(); ws=wb.active; ws.title="Job Pipeline"
+    wb=openpyxl.Workbook(); ws=wb.active
+    assert ws is not None  # a new Workbook always has its first sheet
+    ws.title="Job Pipeline"
     ws.append(COLS)
     for c in ws[1]: c.font=Font(bold=True)
     def fill(hexc): return PatternFill("solid", fgColor=hexc)
@@ -540,7 +543,7 @@ def op_export():
         if r["status"] in STATUS_FILL: row[9].fill=fill(STATUS_FILL[r["status"]])
     ws.freeze_panes="A2"
     for i,w in enumerate([7,11,40,20,22,9,16,40,30,16,50,12,10],1):
-        ws.column_dimensions[openpyxl.utils.get_column_letter(i)].width=w
+        ws.column_dimensions[get_column_letter(i)].width=w
     # banner sheet so a human knows it is derived
     note=wb.create_sheet("READ_ME"); note["A1"]="DERIVED VIEW — generated from data/pipeline.sqlite."
     note["A2"]="Do NOT hand-edit. Source of truth is the database. To capture an edit: pipeline_db.py import-xlsx"
@@ -557,14 +560,14 @@ def op_export():
     print(f"export: {len(recs)} rows -> {XLSX} (derived view) + {JS}")
     print(f"        funnel={a['funnel']} avg_score={a['avg_score_overall']}")
 
-def op_query(sql):
+def op_query(sql) -> None:
     con=connect()
     try:
         for row in con.execute(sql).fetchall(): print(row)
     finally: con.close()
 
 # ---------- persistence heartbeat (Phase 1) ----------
-def op_dump():
+def op_dump() -> str:
     """Write a deterministic SQL text dump of the DB. This is the CANONICAL, diffable,
     human-readable backup (the binary pipeline.sqlite is snapshot-only). Restore with:
     sqlite3 data/pipeline.sqlite < data/pipeline.sql"""
@@ -584,7 +587,7 @@ def _git(*args):
     import subprocess
     return subprocess.run(["git","-C",ROOT,*args],capture_output=True,text=True)
 
-def op_commit(message=None):
+def op_commit(message=None) -> int:
     """Stage the content allowlist (explicit paths, never -A) and commit if there is a delta."""
     if _git("rev-parse","--is-inside-work-tree").returncode!=0:
         print("commit: not a git repo, skipping"); return 0
@@ -599,7 +602,7 @@ def op_commit(message=None):
     print(f"commit: {len(staged.splitlines())} paths committed ({msg})")
     return len(staged.splitlines())
 
-def op_snapshot(push=False):
+def op_snapshot(push=False) -> None:
     """Off-disk durability. `--push` pushes to the git remote (the real off-disk copy).
     A local binary snapshot dir can be set via PIPELINE_SNAPSHOT_DIR (pruned to last 14);
     note the house automation rule discourages iCloud paths, so git remote is preferred."""
@@ -621,7 +624,7 @@ def op_snapshot(push=False):
             out.append("no git remote configured, skip push")
     print("snapshot: "+("; ".join(out) if out else "nothing to do (set PIPELINE_SNAPSHOT_DIR or pass --push)"))
 
-def op_stamp(task_id):
+def op_stamp(task_id) -> int:
     """Write last_run (UTC ISO) for a scheduled task into jh_tasks.json. Self-stamping removes
     the manual 'actualiza el monitor' nudge: each skill stamps itself on completion."""
     if not os.path.exists(JH_TASKS): print(f"stamp: {JH_TASKS} absent"); return 0
@@ -641,12 +644,12 @@ def op_stamp(task_id):
     print(f"stamp: {task_id} last_run={now}")
     return 1
 
-def op_persist(message=None, push=False):
+def op_persist(message=None, push=False) -> None:
     """One-line heartbeat for skill tails: dump -> commit -> optional push."""
     op_dump(); op_commit(message); op_snapshot(push=push)
 
 # ---------- CLI ----------
-def main():
+def main() -> None:
     ap=argparse.ArgumentParser(); sub=ap.add_subparsers(dest="cmd",required=True)
     sub.add_parser("export")
     ix=sub.add_parser("import-xlsx"); ix.add_argument("path",nargs="?")

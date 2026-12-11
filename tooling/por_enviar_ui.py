@@ -18,7 +18,6 @@ try:
     import datos
     import drafting
     import drafting_ui
-    import interview_coach as coach
     import linkedin_connections
     import outreach
     import prefill
@@ -26,7 +25,7 @@ try:
     import referrals
     import second_reader
 except ImportError:
-    from tooling import (bank_ui as ui, datos, drafting, drafting_ui, interview_coach as coach,
+    from tooling import (bank_ui as ui, datos, drafting, drafting_ui,
                          linkedin_connections, outreach, prefill, providers, referrals, second_reader)
 
 e, hidden = ui.e, ui.hidden

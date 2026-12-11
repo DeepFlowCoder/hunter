@@ -3,6 +3,7 @@ import os
 import urllib.parse
 try:
     import cv_profile
+    import datos_ui
     import geography
     import triage
     import uploads
@@ -10,7 +11,7 @@ try:
     from profile_edit import apply_profile_form, create_profile, private_profiles, profile_form, profile_label, save_profile, strip_placeholders, wizard_bases
     from ui_base import _e, _hidden
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import cv_profile, geography, triage, uploads
+    from tooling import cv_profile, datos_ui, geography, triage, uploads
     from tooling.targets_edit import read_location, write_location
     from tooling.profile_edit import apply_profile_form, create_profile, private_profiles, profile_form, profile_label, save_profile, strip_placeholders, wizard_bases
     from tooling.ui_base import _e, _hidden
@@ -132,7 +133,13 @@ class Views:
                       "sin ninguna llave. Si quieres que Claude o DeepSeek lean las vacantes, cada persona usa su propia "
                       "llave, que se guarda en su Llavero y nunca se pide aquí. Gasta como máximo US$1 al día mientras no "
                       "lo cambies. Cuando quieras: <a href=/ajustes/claude>Ajustes → Claude y gastos</a>.</p></details>")
-            return h.focus(title, bar, body, script=uploads.SCRIPT)
+            if first and h.sess.get("via") != "phone":
+                h.sess["desde"] = "bienvenida"
+                body += ("<details><summary>¿Ya usabas Hunter? Trae tus datos</summary>"
+                         "<p class=hint>Si exportaste tus datos antes, o tienes la carpeta de datos de otra Hunter, no empieces de cero: "
+                         "Hunter te muestra qué trae antes de cambiar nada.</p>"
+                         f"{datos_ui.section_import(csrf)}</details>")
+            return h.focus(title, bar, body, script=uploads.SCRIPT + uploads.CARPETA_SCRIPT)
         if step == "2":
             body = (f"<h1>Dónde buscas</h1><form method=get action=/bienvenida class=box>"
                     f"<input type=hidden name=paso value=3><input type=hidden name=base value=\"{_e(sel)}\">"
@@ -150,7 +157,6 @@ class Views:
         name = values.get("name") if "name" in values else draft.get("name") or ""
         skills_hint = ("una línea por grupo: «grupo: palabra, palabra»" if f["skills_grouped"]
                        else "una palabra clave por línea")
-        has_targets = os.path.isfile(self.app.targets_path)
 
         def area(nm, label, hint=""):
             return (f"<label>{_e(label)} <span class=hint>{_e(hint)}</span></label>"
@@ -159,7 +165,7 @@ class Views:
         def num(nm, label):
             return f"<div><label>{_e(label)}</label><input name={nm} value=\"{_e(f[nm])}\" inputmode=decimal></div>"
 
-        body = (f"<h1>Revisa la propuesta</h1>"
+        body = ("<h1>Revisa la propuesta</h1>"
                 + f"<form method=post action=/bienvenida class=box>{_hidden(csrf, base=sel, pais=home.get('country', ''), ciudades=chr(10).join(home.get('cities') or []))}"
                   f"<label>Nombre del perfil <span class=hint>por ejemplo «operaciones» o «datos»</span></label>"
                   f"<input name=name required value=\"{_e(name)}\">"
@@ -167,7 +173,7 @@ class Views:
                 + ('<input type=hidden name=ejemplo_empresas value=1>' if (values.get("ejemplo_empresas") or h.q.get("ejemplo_empresas")) else "")
                 + f"<div class=row><button class=p>Crear perfil y buscar</button>"
                   f"<a class=btn href=\"/bienvenida?paso=2&base={_e(sel)}\">Atrás</a>"
-                  f"<span class=hint>Corre la primera búsqueda y te lleva a Cómo va.</span></div></form>")
+                  f"<span class=hint>Corre la primera búsqueda y te lleva a la Conversación.</span></div></form>")
         h.focus(title, bar, body)
 
     def cv_subir(self, h):

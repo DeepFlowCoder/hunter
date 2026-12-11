@@ -1,8 +1,8 @@
 """Vacante, En curso, the application packet, outreach messages and stage changes. `Views` is built and routed in app.make_handler."""
-import datetime
 import urllib.parse
 try:
     import linkedin_alerts
+    import mail_replies
     import second_reader
     import workflow
     import applications
@@ -21,7 +21,7 @@ try:
     from flow_html import PREPARING, _paste_box, apply_steps_html, closed_label, folded_html, interview_sort, outreach_html, packet_html, stage_html
     from ui_base import APPLIED, REC_ES, _e, _fmt, _hidden, _is_linkedin, _safe_href
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import linkedin_alerts, second_reader, workflow, applications, outreach, referrals, fit_ui, role_fit, interviews, retro_watch, ui_text, grouping, paging
+    from tooling import linkedin_alerts, mail_replies, second_reader, workflow, applications, outreach, referrals, fit_ui, role_fit, interviews, retro_watch, ui_text, grouping, paging
     from tooling import app_core as core
     from tooling.app_core import append_decision, db_rows
     from tooling.cards_html import SAME_CONFIRM, contacts_html, rules_details_html, same_company, second_html
@@ -213,8 +213,7 @@ class Views:
                                              "Cuando elijas Postular, aquí podrás seguir su avance.") + "</div>")
         body.append(paging.footer("/en-curso", {}, len(shown_talks) + len(shown_live), total, n))
         body.append(folded_html("En pausa", paused, lambda r: "vuelve " + (
-            ui_text.date((workflow.date(r.get("hold_since")) + datetime.timedelta(days=7)).isoformat())
-            if workflow.date(r.get("hold_since")) else "en 7 días")))
+            ui_text.date(workflow.hold_return(r, hist).isoformat()) if workflow.hold_return(r, hist) else "en 7 días")))
         body.append(folded_html("Cerradas", closed, lambda r: f"{closed_label(r.get('status') or '')} · "
                                                           f"{ui_text.date(clocks[r['key']]['since'])}"))
         h.page("/en-curso", "En curso", "".join(body))
@@ -255,9 +254,14 @@ class Views:
         if r is None:
             return h._plain(404, "No encuentro esa vacante.")
         kind, hist = h.q.get("tipo", ""), workflow.history()
+        mail = None
         try:
             if not outreach.allowed(r, kind, hist, core._today()):
                 raise ValueError("Este mensaje ya no corresponde a la etapa actual.")
+            if kind == "reply":
+                mail = mail_replies.waiting(r["key"], h.q.get("correo", ""))
+                if mail is None:
+                    raise ValueError("Ese correo ya quedó respondido.")
             stage, since = outreach.scope(r, kind, hist)
             text = outreach.draft(r, kind)
         except ValueError as e:
@@ -268,28 +272,42 @@ class Views:
         huella = (referrals.fingerprint(contacts[0]["name"], r.get("company"))
                   if kind == "referral" and contacts else "")
         href = ("https://www.linkedin.com/messaging/" if kind.startswith("referral") else
+                mail_replies.gmail_url(mail) if mail else
                 "mailto:?" + urllib.parse.urlencode({"subject": "Seguimiento · " + r['title'], "body": text}, quote_via=urllib.parse.quote))
+        where = "LinkedIn" if kind.startswith("referral") else "Gmail" if mail else "correo"
+        back = h._back(h.q, "/vacante?k=" + urllib.parse.quote(r["key"], safe=""))
+        unread = ("<p class=hint>Hunter no guarda el texto de su correo: léelo en Gmail y ajusta este borrador antes de pegarlo.</p>"
+                  if mail else "")
         body = (f'<h1>Revisa tu mensaje</h1><p class=sub>{_e(r["company"])} · {_e(r["title"])}</p>'
-                f'<div class=box><p>{"Borrador de Claude, verificado" if claude_text else "Plantilla"} para revisar. Tú eliges el destinatario y lo envías.</p>'
+                f'<div class=box><p>{"Borrador de " + second_reader.credit("borradores") + ", verificado" if claude_text else "Plantilla"} para revisar. Tú eliges el destinatario y lo envías.</p>{unread}'
                 f'<label for=borrador>Borrador</label><textarea id=borrador readonly>{_e(text)}</textarea>'
-                f'<p><button type=button data-copy-open="{_e(href)}">Copiar y abrir {"LinkedIn" if kind.startswith("referral") else "correo"} ↗</button></p>'
+                f'<p><button type=button data-copy-open="{_e(href)}">Copiar y abrir {where} ↗</button></p>'
                 '<p id=copy-status class=hint role=status>También puedes seleccionar el texto y copiarlo manualmente.</p>'
                 f'<a href="{_e(href)}" target=_blank rel="noopener noreferrer">Abrir sin copiar ↗</a></div>{claude_html}'
-                f'<form method=post action=/mensaje/confirmar class=box>{_hidden(h.sess["csrf"], k=r["key"], tipo=kind, actual=stage, desde=since, huella=huella)}'
+                f'<form method=post action=/mensaje/confirmar class=box>{_hidden(h.sess["csrf"], k=r["key"], tipo=kind, actual=stage, desde=since, huella=huella, correo=mail["id"] if mail else "", volver=back)}'
                 '<h3>Al volver: ¿lo enviaste?</h3><div class=row><button class=p name=accion value=sent>Sí, lo envié</button>'
-                f'<a class=btn href="/vacante?k={urllib.parse.quote(r["key"], safe="")}">Todavía no</a></div>'
+                f'<a class=btn href="{_e(back)}">Todavía no</a></div>'
                 '<p class=hint>Copiar o abrir no registra ningún envío. La app nunca envía por ti.</p></form>')
         h.page("/en-curso", "Mensaje", body)
 
     def confirmar_mensaje(self, h, form):
         try:
-            outreach.confirm(form.get("k", ""), form.get("tipo", ""), form.get("actual", ""),
-                             form.get("desde", ""), form.get("accion", ""), core._today(),
-                             fp=form.get("huella", ""))
+            if form.get("tipo") == "reply":
+                # A reply's receipt is the mail's own handled mark: one per mail, not one per stage.
+                if form.get("accion") != "sent":
+                    raise ValueError("Primero confirma que enviaste la respuesta.")
+                mail = mail_replies.waiting(form.get("k", ""), form.get("correo", "")) if form.get("correo") else None
+                if mail is None:
+                    raise ValueError("Ese correo ya quedó respondido.")
+                mail_replies.settle(mail["id"], "answered", core._today())
+            else:
+                outreach.confirm(form.get("k", ""), form.get("tipo", ""), form.get("actual", ""),
+                                 form.get("desde", ""), form.get("accion", ""), core._today(),
+                                 fp=form.get("huella", ""))
             h._flash("ok", "Confirmación guardada.")
         except ValueError as e:
             h._flash("err", str(e))
-        h._redirect("/vacante?k=" + urllib.parse.quote(form.get("k", ""), safe=""))
+        h._redirect(h._back(form, "/vacante?k=" + urllib.parse.quote(form.get("k", ""), safe="")))
 
     def preparar_postulacion(self, h, form):
         try:
@@ -303,15 +321,19 @@ class Views:
             h._flash("err", str(e))
         h._redirect("/vacante?k=" + urllib.parse.quote(form.get("k", ""), safe=""))
 
+    def move_stage(self, key, to, expected):
+        """The person's own stage change, with its line in the role's log. -> False when it was already there; ValueError when stale."""
+        with self.app.lock:
+            changed = workflow.transition(key, to, expected, core._today())
+            r = core.find_row(key, self.app.targets_path)
+            if changed and r and r.get("folder"):
+                append_decision(r["folder"], f"{core._today()} — {r['status']} — etapa en la app")
+        return changed
+
     def etapa(self, h, form):
         try:
-            with self.app.lock:
-                changed = workflow.transition(form.get("k", ""), form.get("etapa", ""),
-                                              form.get("actual", ""), core._today())
-                r = core.find_row(form.get("k", ""), self.app.targets_path)
-                if changed and r and r.get("folder"):
-                    append_decision(r["folder"], f"{core._today()} — {r['status']} — etapa en la app")
+            changed = self.move_stage(form.get("k", ""), form.get("etapa", ""), form.get("actual", ""))
             h._flash("ok", "Etapa guardada." if changed else "La etapa ya estaba guardada.")
         except ValueError as e:
             h._flash("err", str(e))
-        h._redirect("/vacante?k=" + urllib.parse.quote(form.get("k", ""), safe=""))
+        h._redirect(h._back(form, "/vacante?k=" + urllib.parse.quote(form.get("k", ""), safe="")))

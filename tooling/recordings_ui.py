@@ -120,23 +120,37 @@ class Views:
         if job:
             out.append(f'<p role=status>{e(job)}</p><p><a class=btn href="{e(self.url(row,session))}">Actualizar estado</a></p>')
         if not data:
-            try:
-                rec.dependencies()
-                available = True
-            except ValueError as exc:
-                available = False
-                out.append(f'<p class=warn>{e(exc)}</p>')
+            lacking = rec.missing()
+            available = not lacking
+            if lacking:
+                steps = ''.join(f'<li>Falta {e(name)}: <code>{e(step)}</code></li>' for name, step in lacking)
+                out.append('<div class=warn><p>Transcripción local pendiente de instalar. Hunter no instala ni descarga nada por su cuenta: '
+                           'ejecuta cada paso tú en la Terminal, y vuelve a abrir esta pantalla.</p>'
+                           f'<ol>{steps}</ol><p class=hint>Mientras tanto puedes pegar o adjuntar un TXT.</p></div>')
+            optional = rec.diar_missing()
+            if available and optional:
+                out.append(f'<p class=hint>Para que Hunter proponga quién habla en cada tramo falta {e(optional[0])}: <code>{e(optional[1])}</code>. Sin él, confirmas cada tramo a mano.</p>')
             if available:
                 out.append(f'<form method=post action=/grabaciones/transcribir>{base}<button>Transcribir en este Mac</button></form>')
             out.append('<p>También puedes pegar una transcripción obtenida localmente. Sin tiempos no se inventarán duraciones ni porcentajes.</p>'
                        f'<form method=post action=/grabaciones/texto>{base}<label for=transcripcion>Transcripción local</label><textarea id=transcripcion name=texto required></textarea><button>Guardar transcripción local</button></form>')
         else:
-            out.append('<h3>¿Esta voz eres tú?</h3><p class=hint>La transcripción no separa voces. Escucha y marca cada tramo; corrige el texto al revisar. Si la entrevista cambió de idioma, revisa los huecos: el modelo puede omitir las frases del idioma menos hablado sin avisar. Las métricas solo se calculan con todas las voces confirmadas.</p>'
+            out.append('<h3>Voces y tramos</h3>')
+            proposed = rec.voices(data)
+            if proposed and any(s['speaker'] == '?' and s.get('voice') and not s.get('proposal') for s in data['segments']):
+                radios = ''
+                for voice in proposed:
+                    sample = next(s['text'] for s in data['segments'] if s.get('voice') == voice)
+                    radios += f'<label><input style="width:auto" type=radio name=voz value="{e(voice)}" required> Voz {e(voice)}: «{e(sample[:90])}»</label>'
+                out.append(f'<form class=box method=post action=/grabaciones/voz>{base}{hidden(h, revision=rec.revision(row,session))}'
+                           f'<h3>¿Cuál voz eres tú?</h3><p class=hint>Hunter separó las voces en este Mac y es solo una propuesta. Elige la tuya; luego confirmas y corriges cada tramo.</p>{radios}<button>Proponer mis tramos</button></form>')
+            out.append('<p class=hint>Escucha el audio y confirma o corrige cada tramo; corrige el texto al revisar. Si la entrevista cambió de idioma, revisa los huecos: el modelo puede omitir las frases del idioma menos hablado sin avisar. Las métricas solo se calculan con todas las voces confirmadas.</p>'
                        f'<form method=post action=/grabaciones/revisar>{base}{hidden(h, revision=rec.revision(row,session))}')
             for i, segment in enumerate(data['segments']):
                 minute = f'{segment["start"]/60:.1f} min' if data['timed'] else 'Sin tiempos'
-                options = ''.join(f'<option value="{value}" {"selected" if segment["speaker"] == value else ""}>{label}</option>' for value,label in [('?', 'Por confirmar'), ('yo','Soy yo'), ('otra','Otra persona')])
-                out.append(f'<fieldset><legend>Tramo {i+1} · {minute}</legend><label for=voz{i}>Voz</label><select id=voz{i} name=voz{i}>{options}</select>'
+                shown = segment['speaker'] if segment['speaker'] != '?' else segment.get('proposal', '?')
+                options = ''.join(f'<option value="{value}" {"selected" if shown == value else ""}>{label}</option>' for value,label in [('?', 'Por confirmar'), ('yo','Soy yo'), ('otra','Otra persona')])
+                out.append(f'<fieldset><legend>Tramo {i+1} · {minute}{' · propuesta: guarda para confirmar' if segment['speaker'] == '?' and segment.get('proposal') else ''}</legend><label for=voz{i}>Voz</label><select id=voz{i} name=voz{i}>{options}</select>'
                            f'<label for=texto{i}>Texto</label><textarea id=texto{i} name=texto{i}>{e(segment["text"])}</textarea></fieldset>')
             out.append('<button>Guardar voces y correcciones</button></form>')
             notes = [n for n in rec.interviews.records(row['key']) if n['saved_on'] == saved['date']]
@@ -167,8 +181,8 @@ class Views:
             else:
                 out.append('<p>No hay resumen guardado para ese día. Puedes completar tus cinco toques.</p>')
             if result.get('coaching'):
-                out.append('<h3>Revisar con Claude</h3><pre>' + e(result['coaching']) + '</pre>')
-            out.append(f'<form class=box method=post action=/grabaciones/privacidad>{base}<h3>Revisar con Claude · solo texto sin nombres</h3>'
+                out.append(f'<h3>Revisar con {second_reader.credit("coaching")}</h3><pre>' + e(result['coaching']) + '</pre>')
+            out.append(f'<form class=box method=post action=/grabaciones/privacidad>{base}<h3>Revisar con {second_reader.credit("coaching")} · solo texto sin nombres</h3>'
                        '<p>Se eliminarán nombres de personas y empresas en este Mac. Antes de enviar verás el texto completo. El audio nunca se envía.</p>'
                        '<label for=nombres>Nombres, apodos y empresas que deben ocultarse (uno por línea)</label><textarea id=nombres name=nombres></textarea>'
                        '<button>Preparar texto sin nombres</button></form>')
@@ -203,8 +217,10 @@ class Views:
                 rec.save_segments(row,session,rec.text_segments(form.get('texto','')),timed=False)
             elif action == 'review':
                 data = rec.transcript(row,session)
-                segments = [{**s,'speaker':form.get('voz'+str(i),'?'),'text':form.get('texto'+str(i),s['text'])} for i,s in enumerate(data['segments'])]
+                segments = [{**{k:v for k,v in s.items() if k != 'proposal'},'speaker':form.get('voz'+str(i),'?'),'text':form.get('texto'+str(i),s['text'])} for i,s in enumerate(data['segments'])]
                 rec.save_segments(row,session,segments,data['timed'],form.get('revision',''))
+            elif action == 'voice':
+                rec.propose_self(row,session,form.get('voz',''),form.get('revision',''))
             elif action == 'evaluate':
                 rec.evaluate(row,session,form.get('debrief'))
             h._flash('ok','Transcripción en curso; puedes seguir usando la app.' if action == 'transcribe' else 'Guardado en este Mac.')
@@ -225,10 +241,11 @@ class Views:
         def work():
             try:
                 segments = rec.local_transcribe(audio)
+                segments, problem = rec.with_voices(audio, segments)
                 with self.app.lock:
                     if not rec.transcript(row,session):
                         rec.save_segments(row,session,segments)
-                    self.jobs[identity] = 'Transcripción lista. Confirma tu voz y revisa el texto.'
+                    self.jobs[identity] = 'Transcripción lista. Confirma tu voz y revisa el texto.' + (' ' + problem if problem else '')
             except Exception:
                 with self.app.lock:
                     self.jobs[identity] = 'No pude transcribir. El audio sigue local; revisa la instalación o pega una transcripción.'
@@ -265,7 +282,7 @@ class Views:
             def work():
                 coach.coach(row, session, snapshot, True, lock=self.app.lock)
                 return self.url(row, session)
-            self.llm_jobs.start(h, work, label='Evaluando entrevista con Claude...', back=self.url(row, session))
+            self.llm_jobs.start(h, work, label=f"Evaluando entrevista con {second_reader.credit('coaching')}...", back=self.url(row, session))
             h.sess.pop('coach_preview',None)
             return h._redirect('/claude')
         except (ValueError,OSError) as exc:

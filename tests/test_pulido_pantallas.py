@@ -5,7 +5,6 @@ the Mapa tab, texts and the dollar budget field.
 """
 import re
 import sqlite3
-import urllib.parse
 
 from tooling import app_core, paging, referrals, role_fit, ui_text
 from tests.test_app import _db, running  # noqa: F401 (running is a fixture)
@@ -90,8 +89,8 @@ def test_error_pages_keep_the_menu_have_a_title_and_lead_back_to_como_va(running
     status, _, page = running.browser.get("/no-existe")
     assert status == 404
     assert "<title>No lo encuentro — Hunter</title>" in page and "<h1>No lo encuentro</h1>" in page
-    assert "No existe esa pantalla." in page and 'href="/">Volver a Cómo va</a>' in page
-    assert "aria-label=Principal" in page and 'href="/decidir"' in page
+    assert "No existe esa pantalla." in page and 'href="/">Volver a la Conversación</a>' in page
+    assert "aria-label=Principal" in page and 'href="/proceso"' in page
 
 
 def test_the_map_tab_exists_only_while_fit_by_role_is_on(running):

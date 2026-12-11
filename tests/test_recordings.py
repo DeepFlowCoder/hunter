@@ -1,4 +1,3 @@
-import hashlib
 import io
 import json
 from pathlib import Path
@@ -87,14 +86,14 @@ def model_folder(tmp_path):
 def test_missing_local_dependency_and_local_model_folder_no_download(prepared,tmp_path,monkeypatch):
     _,row,_=prepared
     session=intake(row)
-    monkeypatch.setattr(rec.shutil,'which',lambda _:None)
+    monkeypatch.setattr(rec.shutil,'which',lambda *_,**__:None)
     with pytest.raises(ValueError,match='pendiente de instalar'):
         rec.transcribe(row,session)
     assert rec.transcript(row,session) is None and rec.audio_path(rec.load(row,session)).is_file()
     model=model_folder(tmp_path)
     monkeypatch.setenv('INTERVIEW_TRANSCRIBE_MODEL',str(model))
     monkeypatch.setenv('INTERVIEW_TRANSCRIBE_PYTHON','/fake/python')
-    monkeypatch.setattr(rec.shutil,'which',lambda name:'/fake/'+name.lstrip('/').split('/')[-1])
+    monkeypatch.setattr(rec.shutil,'which',lambda name,path=None:'/fake/'+name.lstrip('/').split('/')[-1])
     calls=[]
     def runner(args,**kwargs):
         calls.append((args,kwargs))
@@ -126,7 +125,7 @@ def test_transcriber_defaults_to_the_repo_local_env_and_the_env_var_wins(tmp_pat
     monkeypatch.delenv('INTERVIEW_TRANSCRIBE_PYTHON',raising=False)
     monkeypatch.delenv('INTERVIEW_TRANSCRIBE_MODEL',raising=False)
     real_which=rec.shutil.which
-    monkeypatch.setattr(rec.shutil,'which',lambda name:'/fake/ffmpeg' if name=='ffmpeg' else real_which(name,path=''))
+    monkeypatch.setattr(rec.shutil,'which',lambda name,path=None:'/fake/ffmpeg' if name=='ffmpeg' else real_which(name,path=''))
     model=tmp_path/'data'/'models'/'cohere-transcribe-2.0-8bit'
     model.mkdir(parents=True)
     with pytest.raises(ValueError,match='pendiente de instalar'):
@@ -347,3 +346,242 @@ def test_missing_key_and_tampered_preview_never_call_api(prepared):
     with pytest.raises(ValueError,match='Revisa de nuevo'):
         coach.coach(row,session,changed,True,keychain=store,api=lambda *_:pytest.fail('no unreviewed request'))
     assert calls==[rec.KEYCHAIN_ACCOUNT]
+
+
+def fake_exe(path):
+    path.parent.mkdir(parents=True,exist_ok=True)
+    path.write_text('#!/bin/sh\nexit 0\n')
+    path.chmod(0o755)
+    return path
+
+
+def test_package_path_finds_homebrew_ffmpeg_and_hands_it_to_the_transcriber(prepared,tmp_path,monkeypatch):
+    # The package exports PATH=/usr/bin:/bin:/usr/sbin:/sbin, which has no Homebrew.
+    _,row,_=prepared
+    session=intake(row)
+    monkeypatch.setenv('PATH','/usr/bin:/bin:/usr/sbin:/sbin')
+    brew=tmp_path/'homebrew'/'bin'
+    fake_exe(brew/'ffmpeg')
+    python=fake_exe(tmp_path/'env'/'bin'/'python')
+    model=model_folder(tmp_path)
+    monkeypatch.setenv('INTERVIEW_TRANSCRIBE_PYTHON',str(python))
+    monkeypatch.setenv('INTERVIEW_TRANSCRIBE_MODEL',str(model))
+    monkeypatch.setattr(rec,'BREW_DIRS',('/nonexistent-dir',))
+    assert rec.find_ffmpeg() is None and [n for n,_ in rec.missing()]==['ffmpeg']
+    monkeypatch.setattr(rec,'BREW_DIRS',('/nonexistent-dir',str(brew)))
+    assert rec.find_ffmpeg()==str(brew/'ffmpeg') and rec.missing()==[]
+    seen=[]
+    def runner(args,**kwargs):
+        seen.append(kwargs['env'])
+        Path(args[args.index('--output-path')+1]+'.json').write_text(COHERE_JSON.read_text(encoding='utf-8'),encoding='utf-8')
+        return SimpleNamespace(returncode=0)
+    rec.local_transcribe(rec.audio_path(rec.load(row,session)),runner)
+    assert seen[0]['PATH'].split(':')[0]==str(brew) and seen[0]['HF_HUB_OFFLINE']=='1'
+
+
+def test_missing_pieces_each_come_with_their_exact_step(tmp_path,monkeypatch):
+    monkeypatch.setenv('INTERVIEW_DATA_DIR',str(tmp_path/'data'))
+    monkeypatch.delenv('INTERVIEW_TRANSCRIBE_PYTHON',raising=False)
+    monkeypatch.delenv('INTERVIEW_TRANSCRIBE_MODEL',raising=False)
+    monkeypatch.setattr(rec.shutil,'which',lambda *_,**__:None)
+    steps=dict(rec.missing())
+    assert list(steps)==['ffmpeg','el entorno mlx-audio (con Python 3.11 o más)','el modelo Cohere (unos 2,6 GB)']
+    assert steps['ffmpeg']=='brew install ffmpeg'
+    assert f'{tmp_path}/data/transcription-env' in steps['el entorno mlx-audio (con Python 3.11 o más)'] and 'mlx-audio==0.6.10' in steps['el entorno mlx-audio (con Python 3.11 o más)']
+    assert f"local_dir='{tmp_path}/data/models/cohere-transcribe-2.0-8bit'" in steps['el modelo Cohere (unos 2,6 GB)']
+
+
+def two_voices():
+    return [dict(start=0,end=4,speaker='?',text='Cuéntame de tu experiencia.'),
+            dict(start=4.5,end=20,speaker='?',text='Trabajé en planeación y reduje retrasos 12%.'),
+            dict(start=20.5,end=24,speaker='?',text='¿Y un conflicto con tu equipo?')]
+
+
+TURNS=[{'start':0,'end':4.2,'voice':'A'},{'start':4.2,'end':20.2,'voice':'B'},{'start':20.2,'end':25,'voice':'A'}]
+
+
+def test_voices_are_proposed_by_overlap_and_only_the_person_confirms(prepared):
+    _,row,_=prepared
+    session=intake(row)
+    proposed=rec.propose_voices(two_voices(),TURNS)
+    assert [s['voice'] for s in proposed]==['A','B','A']
+    rec.save_segments(row,session,proposed)
+    data=rec.transcript(row,session)
+    assert rec.voices(data)==['A','B']
+    with pytest.raises(ValueError,match='Elige una de las voces'):
+        rec.propose_self(row,session,'C',rec.revision(row,session))
+    rec.propose_self(row,session,'B',rec.revision(row,session))
+    data=rec.transcript(row,session)
+    assert [(s['speaker'],s['proposal']) for s in data['segments']]==[('?','otra'),('?','yo'),('?','otra')]
+    with pytest.raises(ValueError,match='Confirma tu voz'):
+        rec.evaluate(row,session)  # a proposal is not a confirmation
+    confirmed=[{**{k:v for k,v in s.items() if k!='proposal'},'speaker':s['proposal']} for s in data['segments']]
+    confirmed[2]['speaker']='yo'  # the person corrects one tramo
+    rec.save_segments(row,session,confirmed,expected=rec.revision(row,session))
+    final=rec.transcript(row,session)
+    assert [s['speaker'] for s in final['segments']]==['otra','yo','yo'] and not any('proposal' in s for s in final['segments'])
+    assert rec.evaluate(row,session)['answers']>=1
+
+
+def test_voice_screen_asks_which_voice_is_yours_and_lists_missing_pieces(running,monkeypatch):
+    b=running.browser
+    key=_key(running,'Senior Program Manager, Operations')
+    monkeypatch.setattr(rec.shutil,'which',lambda *_,**__:None)
+    monkeypatch.setenv('INTERVIEW_DATA_DIR',str(Path(retro_watch.REC).parent/'nodata'))
+    monkeypatch.delenv('INTERVIEW_TRANSCRIBE_PYTHON',raising=False)
+    monkeypatch.delenv('INTERVIEW_TRANSCRIBE_MODEL',raising=False)
+    csrf=b.csrf()
+    path='/grabaciones/subir?'+urllib.parse.urlencode(dict(k=key,fecha=TODAY,ronda='screen',extension='.m4a'))
+    status,body=raw_upload(b,path,b'synthetic',csrf)
+    assert status==200
+    url=json.loads(body)['url']
+    page=b.get(url)[2]
+    assert 'Falta ffmpeg: <code>brew install ffmpeg</code>' in page and 'no instala ni descarga nada' in page
+    assert 'Transcribir en este Mac' not in page
+    from tooling import app_core
+    row=app_core.find_row(key,running.targets)
+    session=urllib.parse.parse_qs(urllib.parse.urlparse(url).query)['sesion'][0]
+    rec.save_segments(row,session,rec.propose_voices(two_voices(),TURNS))
+    page=b.get(url)[2]
+    assert '¿Cuál voz eres tú?' in page and 'marca cada tramo' not in page.lower() and 'Voz B:' in page
+    chosen=b.post('/grabaciones/voz',{'k':key,'sesion':session,'voz':'B','revision':rec.revision(row,session),'csrf':csrf})
+    assert chosen[0]==303
+    page=b.get(url)[2]
+    assert '¿Cuál voz eres tú?' not in page and 'value="yo" selected' in page
+    assert 'Tramo 2 · 0.1 min · propuesta: guarda para confirmar' in page
+
+
+def test_voice_model_step_is_optional_and_the_doc_repeats_the_exact_commands(tmp_path,monkeypatch):
+    monkeypatch.setenv('INTERVIEW_DATA_DIR',str(tmp_path/'data'))
+    name,step=rec.diar_missing()
+    assert 'sherpa-onnx' in name and f'cd "{tmp_path}/data/models/diarization"' in step and rec.SHERPA_PIN in step
+    # A failed or cut download must not leave a file diar_missing() accepts as installed.
+    assert step.count('curl -fL')==2 and 'curl -L' not in step
+    assert 'curl -fL -o embedding.onnx.part' in step and step.endswith('mv embedding.onnx.part embedding.onnx')
+    fake_exe(tmp_path/'data'/'transcription-env'/'bin'/'python')
+    folder=tmp_path/'data'/'models'/rec.DIAR_DIR
+    folder.mkdir(parents=True)
+    (folder/'segmentation.onnx').write_text('x')
+    assert rec.diar_missing() is not None  # both model files are needed
+    (folder/'embedding.onnx').write_text('x')
+    assert rec.diar_missing() is not None  # models without the package would fail every run
+    (tmp_path/'data'/'transcription-env'/'lib'/'python3.12'/'site-packages'/'sherpa_onnx').mkdir(parents=True)
+    assert rec.diar_missing() is None
+    doc=(Path(__file__).parent.parent/'docs'/'interview-recordings.md').read_text(encoding='utf-8')
+    import re
+    pin=re.search(r'mlx-audio==[\d.]+',rec.ENV_STEPS).group(0)
+    cohere=re.search(r"mlx-community/[\w.-]+",rec.MODEL_STEPS).group(0)
+    assert pin in doc and cohere in doc and rec.SHERPA_PIN in doc and rec.SEGMENTATION_URL in doc and rec.EMBEDDING_URL in doc
+
+
+def test_transcriber_and_diarizer_do_not_inherit_the_package_pythonpath(prepared,tmp_path,monkeypatch):
+    _,row,_=prepared
+    session=intake(row)
+    python=fake_exe(tmp_path/'env'/'bin'/'python')
+    fake_exe(tmp_path/'brew'/'ffmpeg')
+    model=model_folder(tmp_path)
+    monkeypatch.setenv('INTERVIEW_TRANSCRIBE_PYTHON',str(python))
+    monkeypatch.setenv('INTERVIEW_TRANSCRIBE_MODEL',str(model))
+    monkeypatch.setenv('PYTHONPATH','/Applications/Hunter.app/Contents/Resources/pkgs')
+    monkeypatch.setattr(rec,'BREW_DIRS',(str(tmp_path/'brew'),))
+    seen=[]
+    def runner(args,**kwargs):
+        seen.append((args,kwargs['env']))
+        return SimpleNamespace(returncode=0,stdout=b'[{"start":0,"end":4,"voice":"0"}]')
+    turns=rec.local_diarize(rec.audio_path(rec.load(row,session)),runner)
+    assert turns==[{'start':0,'end':4,'voice':'0'}]
+    def transcriber(args,**kwargs):
+        seen.append((args,kwargs['env']))
+        Path(args[args.index('--output-path')+1]+'.json').write_text(COHERE_JSON.read_text(encoding='utf-8'),encoding='utf-8')
+        return SimpleNamespace(returncode=0)
+    rec.local_transcribe(rec.audio_path(rec.load(row,session)),transcriber)
+    assert len(seen)==2
+    for args,call_env in seen:
+        assert 'PYTHONPATH' not in call_env and call_env['HF_HUB_OFFLINE']=='1' and args[0]==str(python)
+
+
+def test_voice_ids_from_zero_survive_and_match_the_form_value(prepared):
+    _,row,_=prepared
+    session=intake(row)
+    turns=[{'start':0,'end':4.2,'voice':0},{'start':4.2,'end':25,'voice':1}]
+    rec.save_segments(row,session,rec.propose_voices(two_voices(),turns))
+    data=rec.transcript(row,session)
+    assert rec.voices(data)==['0','1'] and [s['voice'] for s in data['segments']]==['0','1','1']
+    rec.propose_self(row,session,'0',rec.revision(row,session))
+    assert [s['proposal'] for s in rec.transcript(row,session)['segments']]==['yo','otra','otra']
+
+
+def worker_setup(prepared,tmp_path,monkeypatch,diarizer):
+    from tooling import recordings_ui
+    _,row,_=prepared
+    session=intake(row)
+    monkeypatch.setenv('INTERVIEW_DATA_DIR',str(tmp_path/'data'))
+    folder=tmp_path/'data'/'models'/rec.DIAR_DIR
+    folder.mkdir(parents=True)
+    (folder/'segmentation.onnx').write_text('x')
+    (folder/'embedding.onnx').write_text('x')
+    fake_exe(tmp_path/'data'/'transcription-env'/'bin'/'python')
+    (tmp_path/'data'/'transcription-env'/'lib'/'python3.12'/'site-packages'/'sherpa_onnx').mkdir(parents=True)
+    monkeypatch.setattr(rec,'local_transcribe',lambda audio:two_voices())
+    monkeypatch.setattr(rec,'local_diarize',diarizer)
+    monkeypatch.setattr(rec,'dependencies',lambda:('/fake/python',tmp_path))
+    app=SimpleNamespace(lock=__import__('threading').RLock())
+    views=recordings_ui.Views(app,lambda key:row,lambda:TODAY,None)
+    views.start_transcription(row,session)
+    import time
+    for _ in range(100):
+        if rec.transcript(row,session): break
+        time.sleep(0.05)
+    return row,session,views
+
+
+def test_worker_saves_proposed_voices_from_the_diarizer(prepared,tmp_path,monkeypatch):
+    row,session,views=worker_setup(prepared,tmp_path,monkeypatch,lambda audio:TURNS)
+    assert [s['voice'] for s in rec.transcript(row,session)['segments']]==['A','B','A']
+
+
+def test_worker_keeps_the_transcript_when_the_diarizer_fails(prepared,tmp_path,monkeypatch):
+    def broken(audio): raise ValueError('boom')
+    row,session,views=worker_setup(prepared,tmp_path,monkeypatch,broken)
+    data=rec.transcript(row,session)
+    assert len(data['segments'])==3 and not rec.voices(data)
+    import time
+    for _ in range(100):
+        if 'Transcripción lista' in views.jobs[(row['key'],session)]: break
+        time.sleep(0.05)
+    assert 'No pude proponer quién habla; confirma cada tramo a mano.' in views.jobs[(row['key'],session)]
+
+
+def test_review_save_confirms_only_what_the_person_chose(prepared):
+    from tooling import recordings_ui
+    _,row,_=prepared
+    session=intake(row)
+    rec.save_segments(row,session,rec.propose_voices(two_voices(),TURNS))
+    rec.propose_self(row,session,'B',rec.revision(row,session))
+    views=recordings_ui.Views(SimpleNamespace(lock=None),lambda key:row,lambda:TODAY,None)
+    flashes=[]
+    h=SimpleNamespace(_flash=lambda *a:flashes.append(a),_redirect=lambda *a:None)
+    form={'k':row['key'],'sesion':session,'revision':rec.revision(row,session),
+          'voz0':'otra','voz1':'?','voz2':'yo','texto0':'a','texto1':'b','texto2':'c'}
+    views.action(h,form,'review')
+    data=rec.transcript(row,session)
+    assert [s['speaker'] for s in data['segments']]==['otra','?','yo']
+    assert not any('proposal' in s for s in data['segments'])  # the person's «Por confirmar» stays unconfirmed
+
+
+def test_screen_offers_transcription_when_every_piece_is_present(running,tmp_path,monkeypatch):
+    b=running.browser
+    key=_key(running,'Senior Program Manager, Operations')
+    python=fake_exe(tmp_path/'env'/'bin'/'python')
+    fake_exe(tmp_path/'brew'/'ffmpeg')
+    monkeypatch.setattr(rec,'BREW_DIRS',(str(tmp_path/'brew'),))
+    monkeypatch.setenv('INTERVIEW_TRANSCRIBE_PYTHON',str(python))
+    monkeypatch.setenv('INTERVIEW_TRANSCRIBE_MODEL',str(model_folder(tmp_path)))
+    monkeypatch.setenv('INTERVIEW_DATA_DIR',str(tmp_path/'nodata'))
+    monkeypatch.setattr(rec.shutil,'which',lambda name,path=None:str(python) if name==str(python) else (str(tmp_path/'brew'/'ffmpeg') if path and name=='ffmpeg' else None))
+    csrf=b.csrf()
+    path='/grabaciones/subir?'+urllib.parse.urlencode(dict(k=key,fecha=TODAY,ronda='screen',extension='.m4a'))
+    url=json.loads(raw_upload(b,path,b'synthetic',csrf)[1])['url']
+    page=b.get(url)[2]
+    assert 'Transcribir en este Mac' in page and 'Falta ffmpeg' not in page
+    assert 'falta sherpa-onnx y los modelos de voces' in page

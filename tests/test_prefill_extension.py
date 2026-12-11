@@ -21,7 +21,7 @@ import urllib.parse
 
 import pytest
 
-from tooling import app as appmod, applications, prefill
+from tooling import applications, prefill
 from tooling import app_core
 from tests.chrome_pipe import CHROME, EXTENSION, FIXTURES, Chrome
 from tests.test_app import running, _key  # noqa: F401
@@ -213,10 +213,10 @@ def test_the_click_helper_refuses_submit_apply_next_and_anything_outside_a_label
                      "{kind: 'option', owner: document.querySelector('.file-upload'), label: 'Resume/CV'})") is False  # not an option
         assert press("MiBusquedaForm.press(document.querySelectorAll('.yesno')[1].querySelector('button'), "
                      f"{owner})") is False  # another question's button
-        assert press(f"MiBusquedaForm.press(yes, {{kind: 'option', owner: q, label: ''}})") is False  # unlabelled question
-        assert press(f"MiBusquedaForm.press(yes, {{kind: 'option', owner: q}})") is False
-        assert press(f"MiBusquedaForm.press(control, {{kind: 'open', owner: control, label: 'Location (City)'}})") is True
-        assert press(f"MiBusquedaForm.press(yes, {{kind: 'open', owner: q, label: 'x'}})") is False  # only a menu opens
+        assert press("MiBusquedaForm.press(yes, {kind: 'option', owner: q, label: ''})") is False  # unlabelled question
+        assert press("MiBusquedaForm.press(yes, {kind: 'option', owner: q})") is False
+        assert press("MiBusquedaForm.press(control, {kind: 'open', owner: control, label: 'Location (City)'})") is True
+        assert press("MiBusquedaForm.press(yes, {kind: 'open', owner: q, label: 'x'})") is False  # only a menu opens
         assert page.eval("window.clickLog").count("Submit application") == 0
         assert page.eval("window.submitted") == 0
     finally:

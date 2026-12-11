@@ -152,7 +152,7 @@ def _checked_cities(entry, home, choices):
 
 
 def filters_html(entry, defaults, home=None):
-    own = str(entry.get("ats") or "").lower() == "own-site"
+    own = str(entry.get("ats") or "").lower() in ("own-site", "getonboard")
     choices = sources.city_choices(home, entry)
     checked = _checked_cities(entry, home, choices)
     boxes = "".join(f'<label><input type=checkbox name=ciudad{i} value=1{" checked" if value in checked else ""}>'

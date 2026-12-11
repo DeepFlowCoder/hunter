@@ -72,9 +72,9 @@ extension Ventana {
             orden("Pantalla completa", #selector(pantallaCompleta), "f", [.command, .control], propio: true),
         ]))
         barra.addItem(menu("Ir", [
-            orden("Cómo va", #selector(irDesdeMenu(_:)), "1", propio: true, ruta: "/"),
-            orden("Decidir", #selector(irDesdeMenu(_:)), "2", propio: true, ruta: "/decidir"),
-            orden("En curso", #selector(irDesdeMenu(_:)), "3", propio: true, ruta: "/en-curso"),
+            orden("Conversación", #selector(irDesdeMenu(_:)), "1", propio: true, ruta: "/"),
+            orden("Proceso", #selector(irDesdeMenu(_:)), "2", propio: true, ruta: "/proceso"),
+            orden("Historial", #selector(irDesdeMenu(_:)), "3", propio: true, ruta: "/historial"),
             orden("Biblioteca", #selector(irDesdeMenu(_:)), "4", propio: true, ruta: "/biblioteca"),
         ]))
         let ventana = menu("Ventana", [

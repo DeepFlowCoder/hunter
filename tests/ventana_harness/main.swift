@@ -35,6 +35,22 @@ let v = Ventana(servidor: URL(fileURLWithPath: args[2]), plazoEntrada: args.coun
 v.abrirExterno = { anotar("externos", $0.absoluteString) }
 v.elegirDestino = { nombre in anotar("pidioGuardar", nombre); let u = carpeta.appendingPathComponent("guardado.pdf"); return (u, Ventana.identidad(u)) }
 v.elegirArchivos = { _ in anotar("pidioArchivo", "si"); return [carpeta.appendingPathComponent("importar.csv")] }
+if escenario.hasPrefix("datos-") {
+    // «Exportar mis datos»: the first folder offered is an iCloud one in "datos-icloud"; the person then picks another.
+    var intentos = 0
+    v.elegirDestino = { nombre in
+        anotar("pidioGuardar", nombre); intentos += 1
+        let dir = carpeta.appendingPathComponent(escenario == "datos-icloud" && intentos == 1 ? "icloud" : "fuera")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let u = dir.appendingPathComponent(nombre)
+        return (u, Ventana.identidad(u))
+    }
+    v.enICloud = { $0.lastPathComponent == "icloud" }
+    v.elegirOtraCarpeta = { anotar("avisoICloud", $0.lastPathComponent); return true }
+}
+if escenario == "carpeta-con-enlace" {
+    v.elegirArchivos = { _ in anotar("pidioArchivo", "si"); return [carpeta.appendingPathComponent("elegida")] }
+}
 v.alFallar = { anotar("fallos", $0) }
 v.avisar = { anotar("avisos", $0) }
 // Text size and the Cmd+Q note live in a private defaults domain of this scenario's folder, never the person's:
@@ -304,6 +320,38 @@ Task { @MainActor in
         v.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification))
         registro["restos"] = restos()
         imprimirYSalir()
+    case "datos-icloud", "datos-sin-icloud":
+        registro["cargo"] = await cargada("Inicio")
+        _ = await js("document.getElementById('datos').click()")
+        let nombre = "Hunter-datos-2026-12-10.zip"
+        registro["guardoFuera"] = await esperar { FileManager.default.fileExists(atPath: carpeta.appendingPathComponent("fuera").appendingPathComponent(nombre).path) }
+        registro["guardoEnICloud"] = FileManager.default.fileExists(atPath: carpeta.appendingPathComponent("icloud").appendingPathComponent(nombre).path)
+        imprimirYSalir()
+    case "icloud-deteccion":
+        // The real detection on folders the test marked (or not) with the file-provider attribute iCloud Drive sets.
+        registro["marcada"] = Ventana.carpetaEnICloud(carpeta.appendingPathComponent("marcada"))
+        registro["hijoDeMarcada"] = Ventana.carpetaEnICloud(carpeta.appendingPathComponent("marcada/hijo"))
+        registro["libre"] = Ventana.carpetaEnICloud(carpeta.appendingPathComponent("libre"))
+        imprimirYSalir()
+    case "icloud-raiz":
+        // iCloud Drive and its app folders carry no attribute: only their path says so. `carpeta` stands for the person's home.
+        let raiz = carpeta.appendingPathComponent("Library/Mobile Documents").path
+        let en = { (ruta: String) in Ventana.carpetaEnICloud(URL(fileURLWithPath: ruta), raiz: raiz) }
+        registro["driveRaiz"] = en(raiz + "/com~apple~CloudDocs")
+        registro["driveHijo"] = en(raiz + "/com~apple~CloudDocs/Datos/2026")
+        registro["appPages"] = en(raiz + "/com~apple~Pages/Documents")
+        registro["parecida"] = en(raiz + "-otra/x")
+        registro["libre"] = en(carpeta.appendingPathComponent("Documentos").path)
+        imprimirYSalir()
+    case "carpeta-con-enlace":
+        registro["cargo"] = await cargada("Inicio")
+        _ = await js("document.getElementById('f').click()")
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
+        registro["importo"] = await js("document.getElementById('out').textContent")
+        let limpia = carpeta.appendingPathComponent("limpia")
+        registro["enlaceEnLimpia"] = Ventana.primerNoRegular(limpia) ?? ""
+        registro["enlaceEnElegida"] = Ventana.primerNoRegular(carpeta.appendingPathComponent("elegida")) ?? ""
+        imprimirYSalir()
     case "importar":
         registro["cargo"] = await cargada("Inicio")
         _ = await js("document.getElementById('f').click()")
@@ -344,17 +392,23 @@ Task { @MainActor in
         registro["cpu"] = (v.cpuAlPedir ?? -1) - (v.cpuAlLanzar ?? 0)
         registro["segundosPintado"] = (v.primerPintado ?? Date()).timeIntervalSince(v.lanzado ?? t0)
         registro["cuerpo"] = await js("document.body.innerText")
-        @MainActor func fondo(_ nombre: NSAppearance.Name) async -> String {
+        // In one appearance: the page's painted background, the value of every color its :root declares, and the window's own background.
+        @MainActor func aspecto(_ nombre: NSAppearance.Name, _ sufijo: String) async {
             v.window.appearance = NSAppearance(named: nombre)
             // The web view follows its window's appearance after a moment.
-            let esperado = nombre == .darkAqua ? "rgb(5, 7, 13)" : "rgb(238, 241, 247)"
-            _ = await esperar(3) { await js("getComputedStyle(document.body).backgroundColor") == esperado }
-            return await js("getComputedStyle(document.body).backgroundColor")
+            let oscuro = nombre == .darkAqua ? "true" : "false"
+            _ = await esperar(3) { await js("String(matchMedia('(prefers-color-scheme: dark)').matches)") == oscuro }
+            registro["fondo" + sufijo] = await js("getComputedStyle(document.body).backgroundColor")
+            registro["colores" + sufijo] = await js("""
+                JSON.stringify(Object.fromEntries(Array.from(document.styleSheets[0].cssRules)
+                  .filter(r => r.selectorText === ':root').flatMap(r => Array.from(r.style))
+                  .map(n => [n, getComputedStyle(document.documentElement).getPropertyValue(n).trim()])))
+                """)
+            NSAppearance.current = v.window.effectiveAppearance
+            registro["ventana" + sufijo] = v.window.backgroundColor.usingColorSpace(.sRGB).map { "\(Int(round($0.redComponent * 255))),\(Int(round($0.greenComponent * 255))),\(Int(round($0.blueComponent * 255)))" } ?? ""
         }
-        registro["fondoClaro"] = await fondo(.aqua)
-        registro["fondoOscuro"] = await fondo(.darkAqua)
-        NSAppearance.current = v.window.effectiveAppearance
-        registro["ventanaOscura"] = v.window.backgroundColor.usingColorSpace(.sRGB).map { "\(Int(round($0.redComponent * 255))),\(Int(round($0.greenComponent * 255))),\(Int(round($0.blueComponent * 255)))" } ?? ""
+        await aspecto(.aqua, "Claro")
+        await aspecto(.darkAqua, "Oscuro")
         registro["ajustesActivo"] = v.validateMenuItem(orden("Ajustes…"))
         registro["registroActivo"] = v.validateMenuItem(orden("Ver el registro"))
         imprimirYSalir()
@@ -419,7 +473,7 @@ Task { @MainActor in
         var rutas: [String] = []
         for (c, code) in [("2", UInt16(19)), ("3", 20), ("4", 21), ("1", 18)] {
             registro["tecla" + c] = tecla(c, code)
-            let ruta = ["1": "/", "2": "/decidir", "3": "/en-curso", "4": "/biblioteca"][c]!
+            let ruta = ["1": "/", "2": "/proceso", "3": "/historial", "4": "/biblioteca"][c]!
             _ = await esperar(5) { rutaActual() == ruta }
             rutas.append(rutaActual())
         }

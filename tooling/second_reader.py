@@ -151,12 +151,23 @@ def key_saved_at(provider):
 # ---------- model selection per use (Mi perfil) ----------
 def selection(use):
     """Effective {"provider", "model"} for one use: the Mi perfil choice, else the env/default model."""
-    default = {"calificacion": MODEL, "perfil": "claude-haiku-5-5", "asistente": "claude-haiku-5-5"}.get(use, coach.rec.MODEL)
+    default = {"calificacion": MODEL, "perfil": "claude-haiku-5-5", "asistente": "claude-haiku-5-5",
+               "cv": "claude-opus-5-5"}.get(use, coach.rec.MODEL)
     fallback = {"provider": "anthropic", "model": default}
     saved = (_state().get("modelos") or {}).get(use) or {}
     if providers.known(saved.get("provider"), saved.get("model")):
         return {"provider": saved["provider"], "model": saved["model"]}
     return fallback
+
+
+def credit(use):
+    """Who reads or receives the text of `use` right now: «Claude» or «DeepSeek»."""
+    return providers.credit(selection(use)["provider"])
+
+
+def recipient(use):
+    """The company that receives the text of `use` right now, as «Anthropic» or «DeepSeek»."""
+    return providers.PROVIDERS[selection(use)["provider"]]["short"]
 
 
 def set_selection(use, provider, model):
@@ -167,6 +178,43 @@ def set_selection(use, provider, model):
     modelos = dict(_state().get("modelos") or {})
     modelos[use] = {"provider": provider, "model": model}
     _save_state(modelos=modelos)
+
+
+# ---------- CV generator settings (Ajustes → Claude y gastos) ----------
+CV_PAGES = (1, 2, 3)
+CV_INSTRUCTIONS_MAX = 4000
+
+
+def cv_config():
+    """{"pages", "instructions", "previous"}: instructions is None while Hunter's default stands."""
+    saved = _state().get("cv") or {}
+    pages = saved.get("pages")
+    text = lambda key: saved[key] if isinstance(saved.get(key), str) and saved[key].strip() else None
+    return {"pages": pages if pages in CV_PAGES else 2, "instructions": text("instructions"),
+            "previous": text("previous")}
+
+
+def set_cv_config(pages, instructions, default):
+    """Save the target pages and the instructions; None or Hunter's `default` text restores the default.
+
+    The effective text being replaced is kept once as `previous`, so a bad edit is never lost.
+    """
+    try:
+        pages = int(pages)
+    except (TypeError, ValueError):
+        pages = 0
+    if pages not in CV_PAGES:
+        raise ValueError("Las páginas meta van de 1 a 3.")
+    text = None if instructions is None else instructions.strip()
+    if text is not None and (not text or len(text) > CV_INSTRUCTIONS_MAX):
+        raise ValueError(f"Escribe instrucciones de hasta {CV_INSTRUCTIONS_MAX} caracteres, o restaura las de Hunter.")
+    if text == default.strip():
+        text = None
+    current = cv_config()
+    previous = current["previous"]
+    if (text or default.strip()) != (current["instructions"] or default.strip()):
+        previous = current["instructions"] or default.strip()
+    _save_state(cv={"pages": pages, "instructions": text, "previous": previous})
 
 
 # ---------- spend (uso.jsonl: one line per call, never rewritten) ----------

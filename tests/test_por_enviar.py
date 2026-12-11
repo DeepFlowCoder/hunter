@@ -12,7 +12,7 @@ import pytest
 from tooling import app_core, drafting, linkedin_connections, outreach, recordings as rec, referrals
 from tests.test_app import running, _db, _key, _force_recommendation  # noqa: F401 (fixture)
 from tests.test_discover import env, TODAY  # noqa: F401 (fixture)
-from tests.test_drafting import MASTER, OUTPUT, VARIANT, setup_material
+from tests.test_drafting import OUTPUT, VARIANT, setup_material
 
 ROLES = ("Senior Program Manager, Operations", "Operations Manager", "Head of Operations")
 CSV = ("First Name,Last Name,Company,Position,Email Address,URL\n"

@@ -1,5 +1,6 @@
 // busqueda                         the app (what a double click on Hunter.app runs)
-// busqueda --pdf in.html out.pdf   print one file, no window (tooling/documents.py)
+// busqueda --pdf in.html out.pdf [margin-v-mm margin-h-mm [height-mm]]
+//                                  print one file, no window (tooling/documents.py)
 // busqueda --texto in.pdf out.txt  read a PDF's text, no window (tooling/bank.py)
 // busqueda --aviso "texto"         post the daily notice as Hunter and exit (tooling/daily_notice.py)
 import AppKit
@@ -7,10 +8,12 @@ import AppKit
 let args = CommandLine.arguments
 if args.count == 4 && args[1] == "--texto" {
     exit(extraerTexto(entrada: URL(fileURLWithPath: args[2]), salida: URL(fileURLWithPath: args[3])))
-} else if args.count == 4 && args[1] == "--pdf" {
+} else if [4, 6, 7].contains(args.count) && args[1] == "--pdf" {
     let app = NSApplication.shared
     app.setActivationPolicy(.prohibited)
-    let impresora = Impresora(entrada: URL(fileURLWithPath: args[2]), salida: URL(fileURLWithPath: args[3]))
+    let medidas = args.dropFirst(4).compactMap { Double($0) }
+    let impresora = Impresora(entrada: URL(fileURLWithPath: args[2]), salida: URL(fileURLWithPath: args[3]),
+                              medidas: medidas.count == args.count - 4 ? medidas : [])
     DispatchQueue.main.async { impresora.empezar() }
     app.run()
 } else if args.count == 3 && args[1] == "--aviso" {

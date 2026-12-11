@@ -172,6 +172,7 @@ class Views:
         """Who chose the questions, at the foot: the content leads, the machinery follows."""
         c, failure = p['claude'], claude['failure']
         company = providers.PROVIDERS[second_reader.selection(prep_llm.USE)['provider']]['company']
+        who = second_reader.credit(prep_llm.USE)
         if c:
             day = c['created'][:10]
             try:
@@ -183,17 +184,17 @@ class Views:
                    + (f' {ui_text.n(c["dropped"], "pregunta descartada", "preguntas descartadas")}: su cita no aparece en la vacante.' if c['dropped'] else '') + '</p>']
         else:
             reason = (failure.get('message') if failure else
-                      'Ninguna pregunta de Claude pasó la verificación de citas.' if claude['result'] else
-                      'Todavía no pediste las preguntas a Claude para esta ronda.')
+                      f'Ninguna pregunta de {who} pasó la verificación de citas.' if claude['result'] else
+                      f'Todavía no pediste las preguntas a {who} para esta ronda.')
             out = [f'<p class={"warn" if failure else "prov"}>Esta página usa la selección por temas fijos ({THEMES}). {e(reason)}</p>'
-                   '<p class=prov>Claude puede leer tu banco completo y la vacante, proponer las preguntas más probables de esta '
+                   f'<p class=prov>{who} puede leer tu banco completo y la vacante, proponer las preguntas más probables de esta '
                    'ronda y elegir para cada una la historia que mejor la responde, o decirte que ninguna encaja.</p>']
         if row.get('jd_path'):
             out.append(f'<form method=post action=/preparar/revisar class=row>{hidden(h, k=row["key"], ronda=round_name)}'
                        f'<button class=tint>{"Pedir otra versión" if c else "Revisar lo que se enviará"}</button>'
                        f'<span class=hint>Primero verás exactamente lo que saldrá a {e(company)}.</span></form>')
         else:
-            out.append('<p class=hint>Pega la descripción de la vacante para pedirlas a Claude.</p>')
+            out.append(f'<p class=hint>Pega la descripción de la vacante para pedirlas a {who}.</p>')
         return ''.join(out)
 
     def answer(self, x):
@@ -405,7 +406,7 @@ class Views:
                 except prep_llm.Fallback:
                     pass  # recorded: the page keeps the fixed themes and says why
                 return self.url(row, round_name)
-            self.jobs.start(h, work, label='Preparando la entrevista con Claude...', back=self.url(row, round_name))
+            self.jobs.start(h, work, label=f"Preparando la entrevista con {second_reader.credit(prep_llm.USE)}...", back=self.url(row, round_name))
             h.sess.pop('prep_preview', None)
         except (ValueError, OSError) as exc:
             h._flash('err', str(exc))

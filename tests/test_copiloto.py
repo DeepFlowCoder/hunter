@@ -59,22 +59,12 @@ def search(env, monkeypatch, mexico_clock):
                               lambda row: ["Historia 1", "Historia 2", "Historia 3"] if row["key"] == "i" else [])
 
 
-def test_the_cards_come_from_the_existing_rules_and_every_button_is_a_link_to_the_usual_door(search):
-    cards = {c["id"]: c for c in copiloto.cards(search)}
-    assert set(cards) == {"decidir", "referencia", "atoradas", "entrevistas"}
-    assert "2 vacantes pasan tu umbral" in cards["decidir"]["text"] and cards["decidir"]["href"] == "/decidir"
-    assert cards["decidir"]["items"] == []  # Decidir owns the list: the home shows a number and a tap
-    assert [t for t, _ in cards["referencia"]["items"]] == ["Jade Group · Jefa de operaciones · 66 puntos"]
-    assert cards["atoradas"]["items"][0][0].startswith("Cobre Norte · Analista senior · Postulada · 36 días en la etapa")
-    assert cards["atoradas"]["items"][0][1] == "/vacante?k=l"
-    assert cards["entrevistas"]["items"] == [("Jue 10 dic, 11:00 · Zafiro Labs · Líder de datos en Zafiro Labs · "
-                                              "3 historias elegidas", "/preparar?k=i")]
-    for card in cards.values():
-        assert card["href"] in {"/decidir", "/en-curso"} and all(h.startswith(("/vacante", "/preparar")) for _, h in card["items"])
-
-
-def test_an_empty_search_has_no_cards():
-    assert copiloto.cards(copiloto.situation([], [], [], TODAY)) == []
+def test_the_situation_reads_what_waits_from_the_existing_rules(search):
+    assert [c["key"] for c in search["apply"]] == ["a", "b"]  # over the threshold
+    assert [c["key"] for c in search["referral"]] == ["c"]  # under it, only with the referral confirmed
+    assert [(r["key"], c["label"], c["age"], over) for r, c, over in search["stuck"]] == [("l", "Postulada", 36, 22)]
+    assert [(r["key"], when, days, stories) for r, _, when, days, stories in search["interviews"]] == [
+        ("i", "jue 10 dic, 11:00", 2, ["Historia 1", "Historia 2", "Historia 3"])]
 
 
 def test_the_envelope_has_counts_stages_days_scores_titles_profiles_and_public_companies_but_no_private_text(search):
@@ -209,13 +199,13 @@ def test_the_assistant_is_a_use_with_a_price_a_budgeted_via_and_the_company_name
     assert "nunca notas, CV, correos, sueldo ni nombres de personas" in providers.USES["asistente"]["data"]
 
 
-def test_the_home_shows_the_copilot_without_a_new_tab_and_a_question_goes_through_a_review(running):
+def test_the_conversation_offers_the_copilot_only_for_what_local_rules_do_not_understand_and_a_question_goes_through_a_review(running):
     b = running.browser
-    home = b.get("/")[2]
-    assert "Tu copiloto" in home and "action=/copiloto/revisar" in home
-    section = home[home.index("<section class=copilot"):home.index("</section>", home.index("<section class=copilot"))]
-    assert "class=p>" not in section and 'class="btn p"' not in section  # Preparar stays the one filled button
-    assert [label for _, label in ui_base.NAV] == ["Cómo va", "Decidir", "En curso", "Biblioteca"]
+    assert "action=/conversacion" in b.get("/")[2]
+    typed = b.post("/conversacion", {"csrf": b.csrf(), "texto": "¿Qué piensas de mi semana?", "panel": "proceso"})[2]
+    assert "¿Pregunto al copiloto?" in typed and "action=/copiloto/revisar" in typed
+    assert "name=pregunta value=\"¿Qué piensas de mi semana?\"" in typed
+    assert [label for _, label in ui_base.NAV] == ["Conversación", "Proceso", "Historial", "Biblioteca"]
     status, _, review = b.post("/copiloto/revisar", {"csrf": b.csrf(), "pregunta": "¿Con cuál empiezo hoy?"})
     assert status == 200 and "Revisar antes de enviar" in review and "Anthropic (EE. UU.)" in review
     assert "Los nombres de las empresas de tus vacantes sí van" in review and "revisa que no lleve nombres de personas" in review
@@ -238,7 +228,7 @@ def test_confirming_without_a_saved_key_goes_back_home_with_the_reason_and_sends
 
 def test_settings_lists_the_assistant_next_to_the_other_uses_with_its_company_and_data(running):
     page = running.browser.get("/ajustes/claude")[2]
-    assert "Tu copiloto (preguntas en Cómo va)" in page and "tu pregunta tal como la escribes" in page
+    assert "Tu copiloto (preguntas en la Conversación)" in page and "tu pregunta tal como la escribes" in page
 
 
 def test_labels_are_checked_in_any_capitalization_and_the_envelope_header_is_not_a_label(search):
@@ -261,9 +251,6 @@ def test_a_role_still_preparing_is_not_called_an_application_waiting_for_an_answ
     preparing = {"key": "p", "company": "Lirio", "title": "Analista", "status": "To Apply", "date_added": "2026-11-01"}
     hist = [{"key": "p", "status": "To Apply", "snapshot_date": "2026-11-02", "op": "app-decide"}]
     sit = copiloto.situation([], [preparing], hist, TODAY)
-    card = copiloto.cards(sit)[0]
-    assert card["id"] == "atoradas" and "plazo de su etapa" in card["text"] and "postulación" not in card["text"]
-    assert card["items"][0][0].startswith("Lirio · Analista · Preparando · ")
     text = copiloto.envelope(sit)[0]
     assert "Vacantes que pasaron el plazo de su etapa: 1" in text and "etapa Preparando" in text
     assert "Sin respuesta" not in text and "postulación" not in text
@@ -277,3 +264,10 @@ def test_a_damaged_bank_never_stops_the_home_from_counting_stories(failure, monk
     views = copiloto_ui.Views(type("App", (), {"targets_path": None})(), Prep())
     monkeypatch.setattr(copiloto_ui.core, "find_row", lambda key, targets: {"key": key, "status": "Technical"})
     assert views.stories_for({"key": "i"}) == []
+
+
+def test_last_search_reads_the_newest_report_name(tmp_path):
+    for name in ("2026-12-01-discovery.json", "2026-12-05-discovery.json", "2026-12-07-triage.md"):
+        (tmp_path / name).write_text("{}")
+    assert copiloto.last_search(str(tmp_path)) == "2026-12-05"
+    assert copiloto.last_search(str(tmp_path / "missing")) is None

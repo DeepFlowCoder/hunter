@@ -135,11 +135,12 @@ def servido(name):
         return f.read()
 
 
-def manifiesto(prefix):
-    """The phone's install manifest; `prefix` is where the app serves the icons."""
+def manifiesto(prefix, background_color, theme_color):
+    """The phone's install manifest; `prefix` is where the app serves the icons. app.py hands in the colors
+    (ui_base.PHONE_COLORS) because this file stays stdlib-only and may not import a screen module."""
     return {
         "name": "Hunter", "short_name": "Hunter", "lang": "es", "start_url": "/", "scope": "/",
-        "display": "standalone", "background_color": "#eef1f7", "theme_color": "#0a72a8",
+        "display": "standalone", "background_color": background_color, "theme_color": theme_color,
         "icons": [{"src": prefix + f"telefono-{n}.png", "sizes": f"{n}x{n}", "type": "image/png"} for n in (192, 512)],
     }
 

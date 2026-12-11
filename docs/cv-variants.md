@@ -55,6 +55,17 @@ Unmapped profiles use Data-GTM until you set a default or lane rule; scored
 roles never use a title regex. The old title fallback only tags unscored
 discoveries. A manual `pipeline_db.py set-variant` choice survives rescoring.
 
+### How the CV prints
+
+The master, the variants and each role's CV print to PDF with one CV format (Letter, 12.7 mm
+margins, Helvetica Neue): your name large, the first line under it as an accent headline, the next
+lines as small grey contact lines, uppercase section headings, `### Title — Company` in bold
+followed by an italic `City | dates` line, and square bullets (start a bullet with `**Lead-in:**`
+for a bold lead-in). The goal is two pages. Hunter steps the body text from 10 pt down to 9 pt
+until it fits and never goes below 9 pt: if the CV still runs over, it prints anyway and
+**Documentos** says how many lines to cut. Shortening the text is a change to the `.md`, never
+automatic. Cover notes keep their own look.
+
 **Postular** creates a private packet under the role's opportunity folder,
 `Postulacion/<role-identity>-<variant>/`. It records the winning profile/lane,
 copies the CV when present, and creates `Nota.md` from
@@ -87,3 +98,5 @@ If the selected CV is missing, the app shows the exact private filename to
 add. It does not substitute a different CV. **Abrir página oficial** opens the
 posting from its stored URL or the resolved JD metadata in your browser.
 You fill and submit the company's form, then confirm **¿La enviaste?**.
+
+Un CV escrito con el generador ([drafting.md](drafting.md), «CV completo») se imprime con las páginas meta que elegiste (1 a 3) y las guarda en la marca de su PDF; «Regenerar PDF» y las reimpresiones por cambios en Mis datos las respetan. Los demás CV siguen con 2.

@@ -17,7 +17,7 @@ from tests.test_app import TODAY, running, wait_reading  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
 from tests import test_second_reader as second
 from tests.test_second_reader import Store
-from tests.test_role_fit import JD, LISTS, RESPS, _set_key, answer, fake_api, profile, score
+from tests.test_role_fit import JD, RESPS, _set_key, answer, fake_api, profile, score
 
 K = "https://www.linkedin.com/jobs/view/4100000004/"  # a fixture role without description
 QUOTE = "answer support tickets on weekends"

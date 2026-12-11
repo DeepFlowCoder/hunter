@@ -9,6 +9,8 @@ import contextlib
 import json
 import sqlite3
 import datetime
+from typing import Any
+
 try:
     import discover
     import linkedin_connections
@@ -19,11 +21,10 @@ try:
     import outreach
     import capture
     import page_extract
-    import sources
     import quadrant
     from ui_base import DISPOSITIONS, SOURCE_ES
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, linkedin_connections, pipeline_db, second_reader, triage, workflow, outreach, capture, page_extract, sources, quadrant
+    from tooling import discover, linkedin_connections, pipeline_db, second_reader, triage, workflow, outreach, capture, page_extract, quadrant
     from tooling.ui_base import DISPOSITIONS, SOURCE_ES
 
 
@@ -47,7 +48,7 @@ PAIR_TTL = 300           # seconds a phone-pairing link stays valid
 ENTRY_TTL = 120          # seconds an entry link stays valid
 
 
-def db_rows(sql, params=()):
+def db_rows(sql, params=()) -> list[dict[str, Any]]:
     """Read-only query on the pipeline DB -> list of dicts ([] before the first run)."""
     if not os.path.isfile(pipeline_db.DB):
         return []
@@ -94,7 +95,7 @@ def _enrich(row, fmap, sources, captured=None):
             "li": li, "source": src, "source_es": SOURCE_ES.get(src, "Manual" if not src else src)}
 
 
-def undispositioned(targets_path=None):
+def undispositioned(targets_path=None) -> list[dict[str, Any]]:
     fmap, sources, captured = pipeline_db.load_fmap(), _sources(), _captured_keys()
     connections = linkedin_connections.load(targets_path=targets_path)
     rows = db_rows("""SELECT * FROM opportunities WHERE (status IS NULL OR status='') ORDER BY rowid""")
@@ -106,7 +107,7 @@ def undispositioned(targets_path=None):
 SCORE_MEMO_MAX = 4096  # entries; a full memo is simply cleared
 
 
-def score_row(row, profiles, caller=None, memo=None, profiles_key=None):
+def score_row(row, profiles, caller=None, memo=None, profiles_key=None) -> tuple[str, dict[str, Any]]:
     """Rules plus the cached second reading; only with a caller may a reading be bought now.
 
     Without a caller the result is a pure function of the JD text, the row
@@ -119,7 +120,7 @@ def score_row(row, profiles, caller=None, memo=None, profiles_key=None):
     """
     with open(row["jd_path"], encoding="utf-8", errors="replace") as f:
         jd = f.read()
-    args = dict(company=row.get("company") or "", title=row.get("title") or "",
+    args: dict[str, Any] = dict(company=row.get("company") or "", title=row.get("title") or "",
                 location=row.get("location") or "",
                 warm=triage._detect_warm(row.get("notes_raw")) or bool(row.get("contacts")))
     if caller is not None or memo is None:
@@ -133,7 +134,7 @@ def score_row(row, profiles, caller=None, memo=None, profiles_key=None):
     return jd, pickle.loads(memo[key])  # a fresh copy, far cheaper than deepcopy
 
 
-def queues(profiles, targets_path=None, memo=None, rows=None):
+def queues(profiles, targets_path=None, memo=None, rows=None) -> tuple[list[Any], list[Any]]:
     """(today: scored APPLY/CONSIDER rows best first, then your own that fail the gate; needs_jd: rows without a JD).
 
     `rows`: this request's undispositioned() snapshot, when it already has one.
@@ -156,7 +157,7 @@ def queues(profiles, targets_path=None, memo=None, rows=None):
     return passing + [r for r in today if r not in passing], needs
 
 
-def find_row(key, targets_path=None):
+def find_row(key, targets_path=None) -> dict[str, Any] | None:
     rows = db_rows("SELECT * FROM opportunities WHERE key=?", (key,))
     if not rows:
         return None
@@ -166,7 +167,7 @@ def find_row(key, targets_path=None):
     return row
 
 
-def decision_log(folder):
+def decision_log(folder) -> list[Any]:
     try:
         with open(os.path.join(folder, "README.md"), encoding="utf-8") as f:
             text = f.read()
@@ -176,18 +177,18 @@ def decision_log(folder):
     return [ln[2:].strip() for ln in (m.group(1) if m else "").splitlines() if ln.startswith("- ")]
 
 
-def append_decision(folder, line):
+def append_decision(folder, line) -> None:
     """Append one line to the folder README's decision log (append-only by convention)."""
     discover.append_decision(folder, line)
 
 
 # ---------- writing (always under the app lock) ----------
-def set_disposition(row, code, today=None, reason="", referral_reason=""):
+def set_disposition(row, code, today=None, reason="", referral_reason="", return_on="") -> str:
     status, label = DISPOSITIONS[code]
     if row.get("status"):
         raise ValueError("Esta vacante ya tiene una decisión; recarga la página.")
     try:
-        workflow.decide(row["key"], status, today or _today(), reason, referral_reason)
+        workflow.decide(row["key"], status, today or _today(), reason, referral_reason, return_on)
     except SystemExit as e:
         raise ValueError(str(e)) from e
     if row.get("folder"):
@@ -206,7 +207,7 @@ def _role_for(row, description):
                          description=description, meta=meta)
 
 
-def paste_jd(row, text, profiles, today=None, *, lock=None, read=True):
+def paste_jd(row, text, profiles, today=None, *, lock=None, read=True) -> dict[str, Any]:
     """Write the pasted description as JD.md, score it and record the score. -> result.
 
     `read=False`: rules only; the caller launches the model's reading itself (llm_jobs.read_role)."""
@@ -242,7 +243,7 @@ def _paste_jd_rules(row, text, profiles, today=None):
     return res
 
 
-def record_score(row, res):
+def record_score(row, res) -> None:
     con = pipeline_db.connect()
     triage._insert_score(con, res, row.get("url"), row.get("company"), row.get("title"))
     if not (row.get("rec") or "").lower().endswith(("overridden", "overridden)")):
@@ -253,7 +254,7 @@ def record_score(row, res):
     pipeline_db.commit_back(con)
 
 
-def capture_one(form, profiles, *, targets_path, http, lock, today=None, read=True, notes=None):
+def capture_one(form, profiles, *, targets_path, http, lock, today=None, read=True, notes=None) -> Any:
     """Save the sent role with its rules score. `read=False` leaves the model's reading to the caller;
     otherwise it is read here, which suits a caller that already runs in the background.
     `notes` collects what reading the link found. The model extracts a page without structured data
@@ -269,6 +270,7 @@ def capture_one(form, profiles, *, targets_path, http, lock, today=None, read=Tr
     with lock:
         key = capture.save(role, route, today, targets_path=targets_path, http=http, lock=lock)
         row = find_row(key, targets_path)
+        assert row is not None  # capture.save stored this key a line ago
         if not row["jd_path"] and role.description:
             paste_jd(row, role.description, profiles, today, read=False)
         elif row["jd_path"]:

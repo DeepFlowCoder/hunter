@@ -91,7 +91,7 @@ def export(phase):
                'sin-descripcion': '/decidir?vista=sin-descripcion', 'en-curso': '/en-curso', 'banco': '/banco',
                'bienvenida-paso-1': '/bienvenida', 'bienvenida-paso-2': '/bienvenida?paso=2&base=ai-fde',
                'bienvenida-paso-3': '/bienvenida?paso=3&base=ai-fde&pais=CO',
-               'como-va': '/', 'decidir-nuevas': '/decidir', 'decidir-todas': '/decidir?vista=todas'}
+               'conversacion': '/', 'conversacion-historial': '/?panel=historial', 'proceso': '/proceso', 'historial': '/historial', 'decidir-nuevas': '/decidir', 'decidir-todas': '/decidir?vista=todas'}
     try:
         # Enable only the UI laboratory, when that independent setting exists.
         if hasattr(second_reader, 'set_laboratory'):

@@ -80,6 +80,17 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
         guard p.runModal() == .OK, let u = p.url else { return nil }
         return (u, confirmacion.visto)
     }
+    /// «Exportar mis datos» saves a .zip of the person's whole search: a folder that iCloud syncs would send it to the cloud.
+    /// The rule is instalar-icono.sh's (the folder, or one above it, belongs to the CloudDocs file-provider domain) plus ~/Library/Mobile Documents by path.
+    var enICloud: (URL) -> Bool = { Ventana.carpetaEnICloud($0) }
+    /// True when the person chooses another folder (the default button); false keeps this one.
+    var elegirOtraCarpeta: (URL) -> Bool = { carpeta in
+        let a = NSAlert()
+        a.messageText = "Esa carpeta se sube a iCloud"
+        a.informativeText = "Tus datos de búsqueda saldrían de tu Mac. ¿Guardas el .zip en otra carpeta?"
+        a.addButton(withTitle: "Elegir otra carpeta"); a.addButton(withTitle: "Guardar aquí")
+        return a.runModal() == .alertFirstButtonReturn
+    }
     var elegirArchivos: (WKOpenPanelParameters) -> [URL]? = { o in
         let p = NSOpenPanel()
         p.allowsMultipleSelection = o.allowsMultipleSelection
@@ -517,12 +528,65 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
     /// confirm replacing a file. The bytes land in a hidden file beside the destination (same
     /// volume, so the swap is atomic) and replace it only if the person confirmed a replacement.
     func download(_ d: WKDownload, decideDestinationUsing r: URLResponse, suggestedFilename name: String, completionHandler: @escaping (URL?) -> Void) {
-        guard let eleccion = elegirDestino(name) else { completionHandler(nil); return }
+        var elegida = elegirDestino(name)
+        while let e = elegida, name.hasPrefix("Hunter-datos-"), enICloud(e.url.deletingLastPathComponent()),
+              elegirOtraCarpeta(e.url.deletingLastPathComponent()) {
+            elegida = elegirDestino(name)
+        }
+        guard let eleccion = elegida else { completionHandler(nil); return }
         let destino = eleccion.url
         let temporal = destino.deletingLastPathComponent()
             .appendingPathComponent(".\(destino.lastPathComponent).hunter-\(UUID().uuidString)")
         descargas[ObjectIdentifier(d)] = (temporal, destino, eleccion.visto)
         completionHandler(temporal)
+    }
+    /// iCloud Drive's own folder (com~apple~CloudDocs) and the app folders beside it (Pages, Numbers...) carry no
+    /// file-provider attribute on macOS (only Desktop and Documents do), so everything under ~/Library/Mobile Documents
+    /// is recognised by where it lives. `raiz` is a parameter for the tests only.
+    static func carpetaEnICloud(_ url: URL, raiz: String = NSHomeDirectory() + "/Library/Mobile Documents") -> Bool {
+        let dentro = { (p: String) in p == raiz || p.hasPrefix(raiz + "/") }
+        if dentro(url.standardizedFileURL.path) || dentro(url.resolvingSymlinksInPath().path) { return true }
+        var actual = url.standardizedFileURL
+        while actual.path != "/" {
+            let n = getxattr(actual.path, "com.apple.file-provider-domain-id", nil, 0, 0, 0)
+            if n > 0 {
+                var buffer = [UInt8](repeating: 0, count: n)
+                getxattr(actual.path, "com.apple.file-provider-domain-id", &buffer, n, 0, 0)
+                if String(decoding: buffer, as: UTF8.self).contains("CloudDocs") { return true }
+            }
+            actual.deleteLastPathComponent()
+        }
+        return false
+    }
+    /// The first link or special file a chosen folder holds where a data package would read it (data/, Opportunities/,
+    /// recordings/, at the top or one folder down); the page receives the bytes of what a link points to, so the window
+    /// refuses the pick instead. Code, .git and the like are never sent, so they are not looked at.
+    static func primerNoRegular(_ carpeta: URL) -> String? {
+        let tops: Set<String> = ["data", "Opportunities", "recordings"]
+        // The same exclusions as datos_zip.py (tests/test_ventana.py builds this folder from its constants): what a
+        // Mac rebuilds or keeps for itself is never sent, so its links (the transcription environment's bin/python) are no reason to refuse.
+        let carpetasFuera: Set<String> = ["respaldos", "models", "transcription-env", "tmp", "__pycache__", "antes-de-importar"]
+        let sufijosFuera = [".lock", ".log", ".tmp", ".saving"]
+        let deEstaMac: Set<String> = ["data/gmail_state.json", "data/phone.json", "data/prellenado/navegador.json", "data/import_record.json"]
+        let fm = FileManager.default
+        guard let it = fm.enumerator(at: carpeta, includingPropertiesForKeys: [.isSymbolicLinkKey, .isRegularFileKey, .isDirectoryKey]) else { return nil }
+        let base = carpeta.standardizedFileURL.path
+        for case let u as URL in it {
+            let rel = String(u.standardizedFileURL.path.dropFirst(base.count + 1))
+            let parts = rel.split(separator: "/").map(String.init)
+            let v = try? u.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey, .isDirectoryKey])
+            let inTop = parts.firstIndex(where: { tops.contains($0) }).map { $0 <= 1 } ?? false
+            if !inTop {
+                if v?.isDirectory == true && !(v?.isSymbolicLink ?? false) && parts.count >= 2 { it.skipDescendants() }
+                continue
+            }
+            let desdeTop = parts[parts.firstIndex(where: { tops.contains($0) })!...].joined(separator: "/")
+            let nombre = parts.last ?? ""
+            if deEstaMac.contains(desdeTop) || nombre == ".DS_Store" || sufijosFuera.contains(where: { nombre.hasSuffix($0) }) { continue }
+            if carpetasFuera.contains(nombre) { it.skipDescendants(); continue }
+            if v?.isSymbolicLink == true || (v?.isRegularFile != true && v?.isDirectory != true) { return rel }
+        }
+        return nil
     }
     /// Which file is at `url` right now (nil if none or unreadable): the panel's confirmation covers
     /// only this one. A file put in its place can reuse the old inode number, so the time and size
@@ -588,7 +652,15 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
 
     // <input type=file> for imports; alert/confirm/prompt from the pages.
     func webView(_ w: WKWebView, runOpenPanelWith o: WKOpenPanelParameters, initiatedByFrame f: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
-        completionHandler(elegirArchivos(o))
+        guard let urls = elegirArchivos(o) else { completionHandler(nil); return }
+        for u in urls where (try? u.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
+            if let malo = Ventana.primerNoRegular(u) {
+                avisar("No importé la carpeta: «\(malo)» es un enlace o un archivo especial. Hunter solo importa archivos normales.")
+                completionHandler(nil)
+                return
+            }
+        }
+        completionHandler(urls)
     }
     func webView(_ w: WKWebView, runJavaScriptAlertPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo, completionHandler: @escaping () -> Void) {
         let a = NSAlert(); a.messageText = m; a.addButton(withTitle: "Aceptar"); a.runModal(); completionHandler()

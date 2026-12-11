@@ -4,7 +4,7 @@ import sqlite3
 
 import pytest
 
-from tooling import applications as a, pipeline_db as db, triage, discover
+from tooling import applications as a, pipeline_db as db, triage
 from tests.test_discover import env  # noqa: F401
 from tests.test_triage import make_two_profiles
 

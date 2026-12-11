@@ -9,16 +9,22 @@ try:
     import applications
     import documents
     import ui_text
+    import second_reader
     import app_core as core
     from app_core import _enrich, db_rows
     from flow_html import _sent_documents, closed_label, folded_html
     from ui_base import PDF_SCRIPT, _e, _hidden
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import pipeline_db, workflow, applications, documents, ui_text
+    from tooling import pipeline_db, workflow, applications, documents, ui_text, second_reader
     from tooling import app_core as core
     from tooling.app_core import _enrich, db_rows
     from tooling.flow_html import _sent_documents, closed_label, folded_html
     from tooling.ui_base import PDF_SCRIPT, _e, _hidden
+
+
+def _fit_note(fit):
+    text, over = documents.fit_note(fit)
+    return f'<p class={"warn" if over else "hint"}>{_e(text)}</p>'
 
 
 class Views:
@@ -45,12 +51,15 @@ class Views:
             if stale:
                 body.append('<p class=warn>PDF desactualizado: el .md es más nuevo que ' + _e(', '.join(stale)) +
                             '. Usa Regenerar PDF en la pestaña Maestro.</p>')
+                if any(documents.old_style(documents.CV_ROOT / p) for p in stale):
+                    body.append('<p class=warn>Algunos se imprimieron con el formato anterior del CV.</p>')
             body.append('<p class=hint>Agrega o edita tus documentos en la carpeta de CV. Solo en tu Mac.</p>')
             if section == "maestro":
                 body.append(f'<form method=post action=/documentos/regenerar>{_hidden(h.sess["csrf"])}'
                             '<button class=p>Regenerar PDF</button></form>'
                             '<p class=hint>Actualiza el PDF del CV maestro y de las variantes editables. '
-                            'Se conservan los documentos que solo tienen PDF.</p>')
+                            'Se conservan los documentos que solo tienen PDF.</p>'
+                            f'<p><a class="btn t" href=/cv>Escribir una variante con {_e(second_reader.credit("cv"))} desde el maestro</a></p>')
             body.append(f'<form method=post action=/documentos/finder>{_hidden(h.sess["csrf"])}'
                         '<button>Abrir en Finder</button></form></div>')
         elif key:
@@ -60,10 +69,9 @@ class Views:
             try:
                 names = documents.files(row)
                 records = documents.receipts(row)
-                root = documents.role_root(row)
                 labels = []
                 for record in records:
-                    path = documents.file_path(row, record["path"])
+                    documents.file_path(row, record["path"])  # raises for a receipt whose file is gone
                     # The receipt identifies the exact bytes uploaded, not
                     # a claim that the app submitted the employer's form.
                     labels.append(f'<li>{_e(ui_text.date(record["saved_on"]))} · copia enviada</li>')
@@ -133,7 +141,11 @@ class Views:
                 if n != pdf:
                     parts.append(f'<a href="{url(n)}">{"Descargar en Word" if n.endswith(".docx") else "Ver texto"}</a>')
             entry = states.get(pdf) or {}
-            if entry.get("state") == "desactualizado" or pdf in stale:
+            fit = entry.get("layout") or (documents.layout(documents.CV_ROOT / pdf) if row is None and pdf in group else {})
+            if entry.get("style"):
+                parts.append("<p class=warn>PDF desactualizado: se imprimió con el formato anterior del CV. "
+                             "Regenerar PDF lo imprime con el formato nuevo.</p>")
+            elif entry.get("state") == "desactualizado" or pdf in stale:
                 parts.append("<p class=warn>PDF desactualizado: cambiaste el documento después de generarlo.</p>")
             elif entry.get("state") == "falta":
                 parts.append("<p class=warn>Todavía no tiene PDF.</p>")
@@ -141,6 +153,8 @@ class Views:
                 parts.append("<p class=hint>Al terminarla, quita «Nota por completar» del título para generar su PDF.</p>")
             elif entry.get("state") == "enviado":
                 parts.append("<p class=hint>Este PDF es la copia que enviaste; se conserva tal cual.</p>")
+            if fit and entry.get("state") != "enviado":
+                parts.append(_fit_note(fit))
             if entry.get("error"):
                 parts.append(f"<p class=warn>{_e(entry['error'])}</p>")
             items.append("<li>" + " ".join(parts) + "</li>")
@@ -185,7 +199,7 @@ class Views:
             if row is None:
                 raise ValueError("No encuentro esa vacante.")
             data = base64.b64decode(form.get("pdf", ""), altchars=b"-_", validate=True)
-            record = documents.freeze(row, form.get("tipo", ""), data, core._today())
+            documents.freeze(row, form.get("tipo", ""), data, core._today())
             h._flash("ok", 'Copia enviada guardada. Las anteriores se conservan.')
         except (OSError, ValueError, binascii.Error) as exc:
             h._flash("err", str(exc))

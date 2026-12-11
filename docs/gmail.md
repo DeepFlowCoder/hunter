@@ -62,7 +62,7 @@ van las dos.
    (*Access blocked*, `access_denied`) al conectar.
 
    Consecuencia de quedarse *En prueba*: Google revoca el permiso cada 7 días.
-   La app lo detecta y muestra **Reconecta Gmail** en *Cómo va* y en
+   La app lo detecta y muestra **Reconecta Gmail** en la *Conversación* y en
    **Fuentes**; un clic y repites los pasos 5.2 a 5.4 (la credencial sigue en
    el Llavero, no hay que volver a subir el JSON). Mientras tanto la búsqueda
    diaria sigue con las demás fuentes y anota que falta reconectar.
@@ -130,5 +130,5 @@ token del Llavero. Para revocarlo también del lado de Google:
 <https://myaccount.google.com/connections> → *Job search local* → **Eliminar acceso**.
 
 Si Google revoca el acceso (cada 7 días mientras la app está *En prueba*),
-*Cómo va* y **Fuentes** muestran **Reconecta Gmail**: un clic, eliges tu
+la *Conversación* y **Fuentes** muestran **Reconecta Gmail**: un clic, eliges tu
 cuenta y das permiso otra vez.

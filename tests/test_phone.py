@@ -12,7 +12,6 @@ from tests.test_app import running  # noqa: F401 (fixture)
 # ---- phone state and host validation ----
 
 def test_host_validation_accepts_only_a_bare_dotted_hostname(tmp_path):
-    path = str(tmp_path / "phone.json")
     assert phone.valid_host("  Mac-Ejemplo.Colas-Alfa.TS.Net. ") == "mac-ejemplo.colas-alfa.ts.net"
     for bad in ("", "sin-puntos", "https://mac.ts.net", "mac.ts.net:443", "user@mac.ts.net",
                 "mac.ts.net/extra", "a..ts.net", "-mac.ts.net", "mac.-ts.net"):

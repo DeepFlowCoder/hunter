@@ -1,17 +1,18 @@
-"""Tu copiloto: tarjetas de Cómo va sin modelo y una pregunta con un sobre sin nombres de personas.
+"""Tu copiloto: the situation the Conversación's cards are drawn from, and one question with an envelope that names no person.
 
-Las tarjetas salen solo de reglas que la app ya tiene (el umbral de postular, los plazos de En curso, las
-entrevistas agendadas con sus historias elegidas por prep y las referencias confirmadas); no llaman a ningún
-modelo. La pregunta es el séptimo envío de la visión: el código arma un sobre con lo mínimo (conteos, etapas,
-días, puntajes, títulos y perfiles) donde cada vacante lleva una etiqueta («vacante A») junto al nombre público de su empresa y cada contacto
-es «persona 1»; nunca van notas, CV, correos, sueldo ni nombres de personas. La pregunta sale como la escribió la persona. La respuesta tiene un esquema fijo y `verify` descarta cualquier oración
-con una cifra o un seudónimo que no esté en lo enviado; las etiquetas se cambian por empresa y título al dibujar la pantalla.
-Nada de la conversación se guarda: la bitácora de gasto (second_reader) conserva uso y costo, sin contenido.
+`situation` gathers what the app's own rules already know (the apply threshold, En curso's deadlines, booked
+interviews with the stories prep chose, confirmed referrals); `decision_cards` turns it into cards with no model.
+The question is the Vision's seventh send: code builds an envelope with the minimum (counts, stages, days,
+scores, titles and profiles) where each role carries a label («vacante A») beside its company's public name and
+each contact is «persona 1»; notes, CV, mail, salary and people's names never go. The question leaves as the
+person typed it. The answer has a fixed schema and `verify` drops any sentence with a figure or a label that was
+not sent; labels become company and title only when the screen is drawn. Nothing of the conversation is stored:
+the spend log (second_reader) keeps use and cost, no content.
 """
 import contextlib
 import json
+import os
 import re
-import urllib.parse
 
 try:
     import flow_html
@@ -25,7 +26,7 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
 
 USE = "asistente"
 MAX_QUESTION = 200
-MAX_PER_SECTION = 5  # items named in the envelope and on a card; the count is always complete
+MAX_PER_SECTION = 5  # items named in the envelope; the count is always complete
 MAX_SENTENCES = 6
 MAX_SENTENCE = 300
 MAX_OUTPUT_TOKENS = 700
@@ -60,11 +61,24 @@ def _day_word(n, one, many):
     return f"{n} {one if n == 1 else many}"
 
 
-def situation(candidates, rows, hist, today, stories_for=lambda row: []):
-    """What the home cards and the envelope are both drawn from.
+_REPORT = re.compile(r"(\d{4}-\d{2}-\d{2})-discovery\.json$")
+
+
+def last_search(reports_dir):
+    """Date (ISO) of the newest finished search report discover.py run wrote, or None. Reads names only."""
+    try:
+        days = [m.group(1) for name in os.listdir(reports_dir) if (m := _REPORT.match(name))]
+    except OSError:
+        return None
+    return max(days, default=None)
+
+
+def situation(candidates, rows, hist, today, stories_for=lambda row: [], search=None):
+    """What the Conversación's cards (decision_cards) and the envelope are both drawn from.
 
     `candidates` are core.queues' scored undecided roles, `rows` every role in the pipeline and
-    `stories_for(row)` the titles of the stories prep chose for its next interview.
+    `stories_for(row)` the titles of the stories prep chose for its next interview. `search` is
+    {"last": ISO date or None, "daily": daily_schedule status}; without it no search card is drawn.
     """
     day = workflow.date(today)
     apply_ = [c for c in candidates if c["result"]["recommendation"] == "APPLY"]
@@ -91,44 +105,13 @@ def situation(candidates, rows, hist, today, stories_for=lambda row: []):
             interviews.append((flow_html.interview_sort(c["booking"]), r, c, when, days))
     interviews.sort(key=lambda x: x[0])
     return {"today": day.isoformat(), "apply": apply_, "referral": referral, "stuck": stuck,
-            "interviews": [(r, c, when, days, list(stories_for(r))) for _, r, c, when, days in interviews]}
+            "interviews": [(r, c, when, days, list(stories_for(r))) for _, r, c, when, days in interviews],
+            "search": search and {"daily": search["daily"], "last": search["last"],
+                                  "age": (day - workflow.date(search["last"])).days if search["last"] else None}}
 
 
 def _role(row):
     return f"{row.get('company') or 'la empresa'} · {row.get('title') or 'sin título'}"
-
-
-def _door(row):
-    return "/vacante?k=" + urllib.parse.quote(row["key"], safe="")
-
-
-def cards(sit):
-    """The model-free cards: [{id, text, items: [(text, href)], href, button}], none when there is nothing."""
-    out = []
-    if sit["apply"]:
-        n = len(sit["apply"])
-        out.append({"id": "decidir", "href": "/decidir", "button": "Decidir",
-                    "text": f"{_day_word(n, 'vacante pasa', 'vacantes pasan')} tu umbral y {'espera' if n == 1 else 'esperan'} tu decisión.",
-                    "items": []})  # Decidir owns the list: the home shows this as a number and a tap
-    if sit["referral"]:
-        out.append({"id": "referencia", "href": "/decidir", "button": "Ver en Decidir",
-                    "text": "Debajo del umbral, pero con referencia confirmada: puedes postular con una razón de una línea.",
-                    "items": [(f"{_role(c)} · {c['result']['final_score']:.0f} puntos", _door(c))
-                              for c in sit["referral"][:MAX_PER_SECTION]]})
-    if sit["stuck"]:
-        n = len(sit["stuck"])
-        out.append({"id": "atoradas", "href": "/en-curso", "button": "Ir a En curso",
-                    "text": f"{_day_word(n, 'vacante pasó', 'vacantes pasaron')} el plazo de su etapa.",
-                    "items": [(f"{_role(r)} · {c['label']} · {c['age']} días en la etapa", _door(r))
-                              for r, c, _ in sit["stuck"][:MAX_PER_SECTION]]})
-    if sit["interviews"]:
-        out.append({"id": "entrevistas", "href": "/en-curso", "button": "Ir a En curso",
-                    "text": "Entrevistas en los próximos siete días, con las historias que Hunter eligió.",
-                    "items": [(f"{when[:1].upper() + when[1:]} · {_role(r)} · "
-                               f"{_day_word(len(stories), 'historia elegida', 'historias elegidas')}",
-                               "/preparar?k=" + urllib.parse.quote(r["key"], safe=""))
-                              for r, _, when, _, stories in sit["interviews"][:MAX_PER_SECTION]]})
-    return out
 
 
 class Labels:

@@ -257,9 +257,44 @@ _PDF_CSS = (
     "li{margin:0 0 2pt;break-inside:avoid}")
 
 
-def _md_to_html(markdown, title=""):
-    """Headings #/##/###, '- ' bullets, **bold** and *italic*; nothing more."""
-    lines, in_list = [], False
+# CV-only stylesheet, modeled on the person's 2-page reference CV. Everything scales from the body
+# size so stepping it down (CV_SIZES) shrinks the whole page evenly. Letter with 12.7/13 mm margins;
+# an A4 sheet is 6 mm narrower and 18 mm taller, so it prints without clipping too.
+CV_STYLE = 1  # bump when _cv_css changes: PDFs printed with another version show out of date
+CV_PAGES = 2
+CV_SIZES = (10, 9.5, 9.25, 9)  # pt, largest first; the smallest never goes below 9
+
+
+CV_MARGINS = ("12.7", "13")  # mm, top/bottom and sides: the @page of _cv_css, also given to WebKit
+
+
+def _cv_css(pt, height=None):
+    return (
+        "@page{size:" + (f"215.9mm {height:.1f}mm" if height else "Letter") + ";margin:" + " ".join(
+            m + "mm" for m in CV_MARGINS) + "}"
+        "body{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:" + f"{pt:g}" + "pt;line-height:1.25;"
+        "color:#1a1a1a;margin:0}"
+        "h1{font-size:2em;line-height:1.15;margin:0 0 .15em;font-weight:700}"
+        "p{margin:0 0 .25em;orphans:3;widows:3}"
+        "p.headline{font-size:1.05em;font-weight:600;color:#1f4e79;margin:0 0 .35em}"
+        "p.contact{font-size:.85em;color:#666;margin:0 0 .1em}"
+        "h2{font-size:1em;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:#1f4e79;"
+        "border-bottom:.5pt solid #bbb;padding-bottom:.15em;margin:.65em 0 .25em;break-after:avoid}"
+        "h2.first{border-top:1pt solid #333;padding-top:.4em;margin-top:.6em}"
+        "h3{font-size:1em;font-weight:700;margin:.45em 0 0;break-after:avoid}"
+        "p.meta{font-style:italic;color:#555;font-size:.92em;margin:0 0 .15em;break-after:avoid}"
+        "ul{margin:.1em 0 .2em;padding-left:1.2em;list-style:square}"
+        "li{margin:0 0 .06em;break-inside:avoid}li::marker{font-size:.8em}"
+        "p.meta+ul>li:first-child{break-before:avoid}")
+
+
+def _md_to_html(markdown, title="", css=_PDF_CSS, cv=False):
+    """Headings #/##/###, '- ' bullets, **bold** and *italic*; nothing more.
+
+    A CV also marks what the CV stylesheet styles: the paragraphs before the first ## are the
+    headline and the contact lines; the paragraph right after a ### is its italic 'City | dates' line.
+    """
+    lines, in_list, seen_h2, after_h3, top = [], False, False, False, 0
     for raw in markdown.splitlines():
         line = raw.strip()
         if line.startswith("- "):
@@ -267,22 +302,34 @@ def _md_to_html(markdown, title=""):
                 lines.append("<ul>")
                 in_list = True
             lines.append("<li>" + _md_inline(line[2:].strip()) + "</li>")
+            after_h3 = False
             continue
         if in_list:
             lines.append("</ul>")
             in_list = False
         if line.startswith("### "):
             lines.append("<h3>" + _md_inline(line[4:]) + "</h3>")
-        elif line.startswith("## "):
-            lines.append("<h2>" + _md_inline(line[3:]) + "</h2>")
+            after_h3 = True
+            continue
+        if line.startswith("## "):
+            lines.append("<h2" + ("" if seen_h2 or not cv else " class=first") + ">" + _md_inline(line[3:]) + "</h2>")
+            seen_h2 = True
         elif line.startswith("# "):
             lines.append("<h1>" + _md_inline(line[2:]) + "</h1>")
         elif line:
-            lines.append("<p>" + _md_inline(line) + "</p>")
+            mark = ""
+            if cv and after_h3:
+                mark = " class=meta"
+            elif cv and not seen_h2 and lines:
+                top += 1
+                mark = " class=headline" if top == 1 else " class=contact"
+            lines.append("<p" + mark + ">" + _md_inline(line) + "</p>")
+        if line:
+            after_h3 = False
     if in_list:
         lines.append("</ul>")
     return ("<!doctype html><html><head><meta charset=utf-8><title>" + html.escape(title) +
-            "</title><style>" + _PDF_CSS + "</style></head><body>" + "".join(lines) + "</body></html>")
+            "</title><style>" + css + "</style></head><body>" + "".join(lines) + "</body></html>")
 
 
 # Where the launcher leaves the window program's path (tooling/app.sh), for a server that was
@@ -344,7 +391,69 @@ def _replace(target, data):
         raise OSError("No pude verificar el PDF generado.")
 
 
-def render_pdf(markdown, target, runner=None, chrome=None, data=None):
+_PAGES = re.compile(rb"<<[^<>]*?/Type\s*/Pages\b[^<>]*?>>")
+
+
+def pdf_pages(data):
+    """Page count of a printed PDF from its page tree (/Type /Pages /Count n), or None if unreadable.
+
+    The root node has the largest count. Chrome writes the tree as plain objects; WebKit's output
+    is read the same way and a PDF whose tree is compressed returns None rather than a guess.
+    """
+    counts = [int(m.group(1)) for node in _PAGES.findall(data) for m in re.finditer(rb"/Count\s+(\d+)", node)]
+    return max(counts) if counts else None
+
+
+def _print(motor, program, runner, page, name, geometry=()):
+    """One print of `page` (an HTML file) to PDF bytes; raises the plain-Spanish failure.
+
+    `geometry` is what WebKit needs on its command line because it lays pages out from its print
+    settings, not from @page: the margins in mm, then optionally the page height in mm.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "documento.pdf"
+        try:
+            # The throwaway profile stores nothing worth encrypting, so a mock keychain keeps Chrome
+            # from reaching the person's macOS Keychain, or waiting on its dialog when none is found.
+            command = ([program, "--headless=new", "--disable-gpu", "--no-pdf-header-footer",
+                        "--no-first-run", "--use-mock-keychain", "--user-data-dir=" + str(Path(tmp) / "perfil"),
+                        "--print-to-pdf=" + str(out), Path(page).resolve().as_uri()]
+                       if motor == "Chrome" else [program, "--pdf", str(page), str(out), *geometry])
+            result = (runner or subprocess.run)(command, check=False, capture_output=True, timeout=120)
+        except subprocess.TimeoutExpired:
+            raise ValueError(f"{motor} tardó demasiado en generar {name}; el anterior se conserva.")
+        except OSError:
+            raise ValueError(f"No pude abrir {'Google Chrome' if motor == 'Chrome' else motor} "
+                             f"para generar {name}; el anterior se conserva.")
+        data = out.read_bytes() if out.is_file() else b""
+    # Chrome's exit status also covers its shutdown after the PDF is on disk: on a heavily loaded Mac
+    # it has exited nonzero after writing a whole PDF. So a nonzero exit fails the print only when
+    # the file is missing or cut off (no %%EOF).
+    whole = motor == "Chrome" and data.rstrip().endswith(b"%%EOF")
+    if (result.returncode and not whole) or not data.startswith(b"%PDF"):
+        raise ValueError(f"{motor} no pudo generar {name}; el anterior se conserva.")
+    return data
+
+
+def _overflow_lines(print_at, pt, pages, counted):
+    """About how many lines of text spill past `pages` pages at `pt`, or None when pages are not countable.
+
+    Prints the same CV on one tall page, bisecting its height (a page is one print) until it just
+    fits: that height is the content's length, and what exceeds the target pages' height is the
+    overflow. The 1.25 line height matches _cv_css.
+    """
+    usable = 279.4 - 2 * 12.7  # Letter height minus its margins, mm
+    low, high = usable * pages, usable * counted
+    for _ in range(7):
+        middle = (low + high) / 2
+        counted = pdf_pages(print_at(middle + 2 * float(CV_MARGINS[0])))
+        if counted is None:
+            return None
+        low, high = (middle, high) if counted > 1 else (low, middle)
+    return max(1, round((high - usable * pages) / (pt * 1.25 * 25.4 / 72)))
+
+
+def render_pdf(markdown, target, runner=None, chrome=None, data=None, kind="doc", pages=CV_PAGES):
     """Print one Markdown document to `target` with headless Chrome, or with WebKit without it.
 
     Selectable text, no browser header or footer. The previous PDF is kept
@@ -352,32 +461,37 @@ def render_pdf(markdown, target, runner=None, chrome=None, data=None):
     Chrome (header through %%EOF) counts even when Chrome exits nonzero.
     [phone]-style markers print as the person's Mis datos; the source text is
     not changed.
+
+    kind='cv' prints with the CV stylesheet and steps the body size down through CV_SIZES until
+    the PDF has at most `pages` pages. At the smallest size it keeps that print and records how many
+    lines overflow; the size, page count and overflow go in the PDF's private stamp (datos.layout).
     """
     target = Path(target)
     motor, program = _motor(chrome)
     markdown = datos.fill(markdown, datos.current() if data is None else data)[0]
     with tempfile.TemporaryDirectory() as tmp:
-        page, out = Path(tmp) / "documento.html", Path(tmp) / "documento.pdf"
-        page.write_text(_md_to_html(markdown, target.stem), encoding="utf-8")
-        try:
-            command = ([program, "--headless=new", "--disable-gpu", "--no-pdf-header-footer",
-                        "--no-first-run", "--user-data-dir=" + str(Path(tmp) / "perfil"),
-                        "--print-to-pdf=" + str(out), page.resolve().as_uri()]
-                       if motor == "Chrome" else [program, "--pdf", str(page), str(out)])
-            result = (runner or subprocess.run)(command, check=False, capture_output=True, timeout=120)
-        except subprocess.TimeoutExpired:
-            raise ValueError(f"{motor} tardó demasiado en generar {target.name}; el anterior se conserva.")
-        except OSError:
-            raise ValueError(f"No pude abrir {'Google Chrome' if motor == 'Chrome' else motor} "
-                             f"para generar {target.name}; el anterior se conserva.")
-        data = out.read_bytes() if out.is_file() else b""
-    # Chrome's exit status also covers its shutdown after the PDF is on disk: on a heavily loaded Mac
-    # it has exited nonzero after writing a whole PDF. So a nonzero exit fails the print only when
-    # the file is missing or cut off (no %%EOF).
-    whole = motor == "Chrome" and data.rstrip().endswith(b"%%EOF")
-    if (result.returncode and not whole) or not data.startswith(b"%PDF"):
-        raise ValueError(f"{motor} no pudo generar {target.name}; el anterior se conserva.")
+        page = Path(tmp) / "documento.html"
+
+        def print_at(pt=None, height=None):
+            page.write_text(_md_to_html(markdown, target.stem, _cv_css(pt, height), True) if kind == "cv" else
+                            _md_to_html(markdown, target.stem), encoding="utf-8")
+            geometry = (*CV_MARGINS, *([f"{height:.1f}"] if height else [])) if kind == "cv" else ()
+            return _print(motor, program, runner, page, target.name, geometry)
+
+        if kind != "cv":
+            data = print_at()
+        else:
+            for pt in CV_SIZES:
+                data = print_at(pt)
+                counted = pdf_pages(data)
+                if counted is None or counted <= pages:
+                    break
+            overflow = 0
+            if counted is not None and counted > pages:
+                overflow = _overflow_lines(lambda height: print_at(pt, height), pt, pages, counted)
     _replace(target, data)
+    if kind == "cv":
+        datos.layout(target, style=CV_STYLE, pt=pt, pages=counted, overflow=overflow, target=pages)
     return target
 
 
@@ -400,7 +514,8 @@ def regenerate_pdfs(runner=None, chrome=None):
     made, data = [], datos.current()
     for md in sources:
         text_ = md.read_text(encoding="utf-8")
-        target = render_pdf(text_, md.with_suffix(".pdf"), runner, chrome, data)
+        target = render_pdf(text_, md.with_suffix(".pdf"), runner, chrome, data, kind="cv",
+                            pages=datos.stamped(md.with_suffix(".pdf")).get("target", CV_PAGES))
         datos.record(target, datos.fingerprint(text_, data))
         made.append(str(target.relative_to(root)))
     return made
@@ -414,13 +529,38 @@ def _data():
         return None
 
 
+def old_style(pdf):
+    """A CV PDF printed with an older CV stylesheet than CV_STYLE (or before there was one)."""
+    return datos.stamped(pdf).get("style") != CV_STYLE
+
+
+def layout(pdf):
+    """How a CV PDF printed: {'pages', 'pt', 'overflow', 'target'} from its stamp, {} for one never measured."""
+    stamp = datos.stamped(pdf)
+    return {k: stamp[k] for k in ("pages", "pt", "overflow", "target") if k in stamp} if isinstance(stamp.get("pages"), int) else {}
+
+
+def fit_note(fit):
+    """(text, over): what to tell the person about a CV's pages; over when it ran past the target."""
+    pages, size, goal = fit["pages"], f"{fit['pt']:g}", fit.get("target", CV_PAGES)
+    if fit.get("overflow"):
+        return (f"{pages} páginas a {size} pt: sobran unas {fit['overflow']} líneas sobre las {goal} "
+                "páginas meta. Acorta el texto del CV.", True)
+    return f"{pages} {'página' if pages == 1 else 'páginas'} · letra de {size} pt.", False
+
+
+ARCHIVE = "anteriores"  # variantes/anteriores/: where cv_gen keeps a replaced variant, never reprinted
+
+
 def stale_pdfs():
-    """PDFs whose sibling .md is newer or whose Mis datos changed: out of date."""
+    """PDFs whose sibling .md is newer, whose Mis datos changed or that printed with an old CV style."""
     root = Path(CV_ROOT).resolve()
     data, out = _data(), []
     for md in sorted(root.rglob("*.md")) if root.is_dir() else []:
         pdf = md.with_suffix(".pdf")
-        if pdf.is_file() and (md.stat().st_mtime > pdf.stat().st_mtime
+        if ARCHIVE in md.relative_to(root).parts:
+            continue  # dated copies of replaced variants are kept as they were printed
+        if pdf.is_file() and (md.stat().st_mtime > pdf.stat().st_mtime or old_style(pdf)
                               or (data is not None and datos.data_stale(pdf, md.read_text(encoding="utf-8"), data))):
             out.append(str(pdf.relative_to(root)))
     return out
@@ -470,6 +610,7 @@ def _pdf_entry(root, md, sent, errors, data=None):
     sources = _sources(root, md)
     newest = max(sources, key=lambda p: p.stat().st_mtime)
     md_text = md.read_text(encoding="utf-8")
+    cv = md.parent.name == "CV"
     entry = {"source": str(md.relative_to(root)), "pdf": relative, "error": "",
              "editable": str(sources[-1].relative_to(root))}
     if relative in sent:
@@ -483,10 +624,16 @@ def _pdf_entry(root, md, sent, errors, data=None):
     elif data is not None and datos.data_stale(pdf, md_text, data):
         entry["state"] = "desactualizado"
         entry["_data"] = True  # printed other Mis datos: the editable files themselves did not change
+    elif cv and old_style(pdf):
+        entry["state"] = "desactualizado"
+        entry["_style"] = True
+        entry["style"] = True  # shown as such: the document did not change, its printed look did
     else:
         entry["state"] = "listo"
     if entry["state"] in {"falta", "desactualizado"}:
         entry["error"] = str(errors.get(relative) or "")
+    if cv and pdf.is_file():
+        entry["layout"] = layout(pdf)
     entry["_newest"] = newest
     entry["_text"] = md_text
     return entry
@@ -528,11 +675,13 @@ def ensure_pdfs(root, only=None, runner=None, chrome=None):
         source, docx = entry["_newest"], md.with_suffix(".docx")
         # Only Mis datos changed: reprint from the Markdown, which keeps the markers,
         # unless the Word copy was edited by hand (its text is then the newest truth).
-        if entry.get("_data") and not (docx.is_file() and datos.stamped(root / entry["pdf"]).get("docx") != _sha(docx)):
+        if (entry.get("_data") or entry.get("_style")) and not (docx.is_file() and datos.stamped(root / entry["pdf"]).get("docx") != _sha(docx)):
             source = md
         try:
             used = data if data is not None else datos.current()
-            render_pdf(text(source), root / entry["pdf"], runner, chrome, used)
+            render_pdf(text(source), root / entry["pdf"], runner, chrome, used,
+                       kind="cv" if entry["source"].startswith("CV/") else "doc",
+                       pages=datos.stamped(root / entry["pdf"]).get("target", CV_PAGES))
             datos.record(root / entry["pdf"], datos.fingerprint(entry["_text"], used),
                          _sha(docx) if docx.is_file() else "")
             errors.pop(entry["pdf"], None)
@@ -582,7 +731,8 @@ def reprint_changed(runner=None, chrome=None):
             for relative in stale:
                 md = cv / Path(relative).with_suffix(".md")
                 text_ = md.read_text(encoding="utf-8")
-                target = render_pdf(text_, md.with_suffix(".pdf"), runner, chrome, data)
+                target = render_pdf(text_, md.with_suffix(".pdf"), runner, chrome, data, kind="cv",
+                            pages=datos.stamped(md.with_suffix(".pdf")).get("target", CV_PAGES))
                 datos.record(target, datos.fingerprint(text_, data))
                 made.append(relative)
         except (OSError, ValueError) as exc:

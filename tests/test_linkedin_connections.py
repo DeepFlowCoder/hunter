@@ -4,7 +4,7 @@ import sqlite3
 import pytest
 import yaml
 
-from tooling import app, discover, linkedin_connections as lc, triage
+from tooling import discover, linkedin_connections as lc, triage
 from tooling import app_core, cards_html
 from tests.test_discover import TODAY, env, fake_client  # noqa: F401
 from tests.test_triage import make_profile

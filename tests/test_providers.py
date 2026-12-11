@@ -9,7 +9,7 @@ import urllib.error
 
 import pytest
 
-from tooling import app, interview_coach as coach, providers, recordings as rec, second_reader as sr
+from tooling import interview_coach as coach, providers, recordings as rec, second_reader as sr
 from tests.test_app import running, _db  # noqa: F401 (running is a fixture)
 from tests.test_discover import env  # noqa: F401 (env is a fixture)
 
@@ -186,7 +186,7 @@ def test_caller_follows_the_deepseek_selection_and_logs_provider_and_spend():
 
 
 def test_deepseek_selection_changes_the_cache_identity(env):
-    from tests.test_second_reader import JD, VALID, Store as SrStore, fake_api, score
+    from tests.test_second_reader import VALID, Store as SrStore, fake_api, score
     calls = []
     res = score(sr.Caller(keychain=SrStore(), api=fake_api(VALID, calls)))
     assert res["second_reader"]["provider"] == "anthropic" and len(calls) == 1
@@ -208,7 +208,7 @@ def test_perfil_shows_the_selector_costs_recipients_and_policy(running):
     assert "la descripción de la vacante y tus perfiles" in page
     assert "tu CV maestro y tus historias del banco" in page
     assert "Perfil de valor" in page and "tus respuestas 1 a 5" in page and "Preparación de entrevistas" in page and "tu banco completo (historias, preguntas y casos)" in page
-    assert page.count("action=/perfil/modelo") == 6 and "Tu copiloto (preguntas en Cómo va)" in page and page.count("action=/perfil/clave") == 2
+    assert page.count("action=/perfil/modelo") == 7 and "Tu copiloto (preguntas en la Conversación)" in page and page.count("action=/perfil/clave") == 2
 
 
 def test_modelo_post_needs_csrf_and_saves_the_choice(running):

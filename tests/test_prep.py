@@ -6,7 +6,7 @@ import zoneinfo
 
 import pytest
 
-from tooling import app, bank, documents, prep
+from tooling import bank, documents, prep
 from tooling import workflow
 from tooling import app_core
 from tests.test_discover import env, TODAY  # noqa: F401

@@ -1,4 +1,4 @@
-"""Cómo va, Tu semana, Resumen and Biblioteca. `Views` is built and routed in app.make_handler."""
+"""Tu semana, Resumen and Biblioteca. `Views` is built and routed in app.make_handler."""
 import os
 import urllib.parse
 try:
@@ -8,45 +8,21 @@ try:
     import outreach
     import interviews
     import ui_text
-    import survey
     import app_core as core
     from app_core import db_rows
-    from flow_html import home_html, letter_html, sunday_html
-    from ui_base import LIBRARY, _e, _hidden, is_new
+    from flow_html import first_calls_html, sunday_html
+    from ui_base import LIBRARY, _e, _hidden
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import funnel_metrics, pipeline_db, workflow, outreach, interviews, survey, ui_text
+    from tooling import funnel_metrics, pipeline_db, workflow, outreach, interviews, ui_text
     from tooling import app_core as core
     from tooling.app_core import db_rows
-    from tooling.flow_html import home_html, letter_html, sunday_html
-    from tooling.ui_base import LIBRARY, _e, _hidden, is_new
+    from tooling.flow_html import first_calls_html, sunday_html
+    from tooling.ui_base import LIBRARY, _e, _hidden
 
 
 class Views:
-    def __init__(self, app, prep_views, copilot):
-        self.app, self.prep_views, self.copilot = app, prep_views, copilot
-
-    def hoy(self, h):
-        candidates, needs = core.queues(h._profiles(), self.app.targets_path, self.app.scores, h.pending)
-        h.counts = {"/decidir": sum(is_new(r, core._today()) for r in candidates)}
-        rows, hist, today = db_rows("SELECT * FROM opportunities"), workflow.history(), core._today()
-        letter = ""
-        if workflow.date(today).weekday() == 6:  # on Sunday the letter comes to the home
-            decisions = db_rows("SELECT * FROM app_decisions") if os.path.isfile(pipeline_db.DB) else []
-            letter = letter_html(funnel_metrics.weekly(rows, hist, outreach.records(), decisions, today))
-        body = home_html(rows, hist, candidates, today, letter)
-        body += self.copilot.block(h, self.copilot.situation(h, candidates))
-        st = self.app.search.status
-        if st["running"] or st["finished"]:
-            body += f"<p class=hint>{'Buscando…' if st['running'] else 'Búsqueda de las ' + st['finished']}. "
-            body += '<a href=/fuentes>Ver fuentes</a></p>'
-        fr = self.app.fit_review.status
-        if fr["running"]:
-            body += (f"<p class=hint>Revisando vacantes con el modelo… {fr['done']} de {fr['total']}. "
-                     "<a href=/perfil>Ver en Lo que busco</a></p>")
-        if not all(survey.value_state(h._profiles())):
-            body += ("<p class=hint><a href=/perfil/encuesta><b>Crea tu perfil de valor con IA</b></a> · Responde siete "
-                     "preguntas, revisa tus listas y deja que el modelo lea tus vacantes con ellas.</p>")
-        h.page("/", "Cómo va", h._gmail_reconnect() + h._example_warning() + body)
+    def __init__(self, app, prep_views):
+        self.app, self.prep_views = app, prep_views
 
     def embudo(self, h):
         rows = db_rows("SELECT * FROM opportunities")
@@ -65,22 +41,7 @@ class Views:
                   ("offer", "Ofertas"), ("closed", "Cerradas"))
         boxes = "".join(f"<div class=\"box stat\"><div class=big>{s['stages'][k]}</div>"
                         f"<div class=hint>{_e(label)}</div></div>" for k, label in labels)
-        if s["submitted"]:
-            lanes = "".join(
-                f"<tr><td>{_e(ui_text.lane(k))}</td><td class=n>{n}</td><td class=n>{scr}</td>"
-                f"<td class=n>{100 * scr / n:.0f}%</td>"
-                f"<td style=\"width:40%\"><div class=bar><i style=\"width:{100 * scr / n:.0f}%\"></i></div></td></tr>"
-                for k, (n, scr) in sorted(s["by_lane"].items(), key=lambda x: -x[1][0]))
-            metric = (f"<div class=box><h3>Primera llamada por tipo de puesto</h3>"
-                      f"<p class=hint>De {ui_text.n(s['submitted'], 'postulación', 'postulaciones')}, {s['screened']} {'llegó' if s['screened'] == 1 else 'llegaron'} a "
-                      f"entrevista o más lejos ({100 * s['screened'] / s['submitted']:.0f}%). "
-                      f"Es la métrica a vigilar: mide la conversión, no el volumen.</p>"
-                      f"<table><tr><th>Tipo de puesto</th><th>Aplicadas</th><th>Con entrevista</th>"
-                      f"<th>Tasa</th><th></th></tr>{lanes}</table></div>")
-        else:
-            metric = ("<div class=box><h3>Primera llamada por tipo de puesto</h3><p class=hint>Aún no hay "
-                      "vacantes aplicadas. Las etapas avanzan cuando registras el estado de cada "
-                      "vacante: postulada, primera llamada, técnica, final u oferta.</p></div>")
+        metric = first_calls_html(s)
         h.page("/embudo", "Tu semana",
                   f"<h1>Tu semana</h1><p class=sub>De {ui_text.n(s['discovered'], 'vacante descubierta', 'vacantes descubiertas')}, "
                   f"lo que ya aplicaste y dónde está ahora: aplicada → entrevista → oferta → "

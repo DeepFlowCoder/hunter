@@ -1,4 +1,4 @@
-"""Tu copiloto, en Cómo va: tarjetas sin modelo y una línea para preguntar. `Views` is built and routed in app.make_handler.
+"""Tu copiloto: la revisión y la respuesta de una pregunta (las tarjetas las dibuja conversacion_ui, sin modelo). `Views` is built and routed in app.make_handler.
 
 Every button is a link to a screen that already exists, with its own gate; the copilot never sends anything.
 A question first shows the exact text that would leave and the company that receives it (`/copiloto/revisar`);
@@ -13,14 +13,14 @@ import yaml
 try:
     import app_core as core
     import copiloto
+    import discover
     import prep
     import providers
-    import second_reader
     import workflow
     from app_core import db_rows
     from ui_base import _e, _hidden
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import app_core as core, copiloto, prep, providers, second_reader, workflow
+    from tooling import app_core as core, copiloto, discover, prep, providers, workflow
     from tooling.app_core import db_rows
     from tooling.ui_base import _e, _hidden
 
@@ -38,41 +38,17 @@ class Views:
             built = self.prep_views.assemble(full, prep.round_for(full)) if full else {"stories": []}
             return [s["title"] for s in built["stories"]]
         except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError):
-            return []  # the story count is optional: a hand-edited bank must never stop Cómo va
+            return []  # the story count is optional: a hand-edited bank must never stop the Conversación
 
-    def situation(self, h, candidates=None):
+    def situation(self, h, candidates=None, rows=None, hist=None):
         with self.app.lock:
             if candidates is None:
                 candidates, _ = core.queues(h._profiles(), self.app.targets_path, self.app.scores)
-            return copiloto.situation(candidates, db_rows("SELECT * FROM opportunities"), workflow.history(),
-                                      core._today(), self.stories_for)
-
-    def block(self, h, sit):
-        """The «Tu copiloto» section of Cómo va."""
-        cards = copiloto.cards(sit)
-        if cards:
-            body = "".join(self._card(c) for c in cards)
-        else:
-            body = "<p class=hint>Nada pide tu atención ahora: sin vacantes sobre el umbral, sin plazos vencidos ni entrevistas cerca.</p>"
-        sel = second_reader.selection(copiloto.USE)
-        company = providers.PROVIDERS[sel["provider"]]["company"]
-        suggested = "".join(f"<button class=t name=sugerida value={i}>{_e(q)}</button> "
-                            for i, q in enumerate(copiloto.SUGGESTED))
-        form = (f"<form method=post action=/copiloto/revisar class=box>{_hidden(h.sess['csrf'])}"
-                f"<label for=pregunta>Pregúntale a tu copiloto</label>"
-                f"<div class=row><input id=pregunta name=pregunta maxlength={copiloto.MAX_QUESTION} "
-                f"placeholder=\"Escribe sin nombres de personas\" autocomplete=off><button class=t>Revisar y preguntar</button></div>"
-                f"<div class=row>{suggested}</div>"
-                f"<p class=hint>Antes de enviar ves el texto exacto: tu pregunta tal como la escribes y "
-                f"un resumen de tus vacantes (empresa, etapa, días y puntaje; tus contactos van como «persona 1»). Lo recibe "
-                f"{_e(company)} con tu clave; la respuesta no se guarda. Sin clave, tus tarjetas siguen igual.</p></form>")
-        return f"<section class=copilot aria-labelledby=copiloto><h2 id=copiloto class=eyebrow>Tu copiloto</h2>{body}{form}</section>"
-
-    @staticmethod
-    def _card(card):
-        items = "".join(f"<li><a href=\"{_e(href)}\">{_e(text)}</a></li>" for text, href in card["items"])
-        return (f"<div class=box><p>{_e(card['text'])}</p>{'<ul>' + items + '</ul>' if items else ''}"
-                f"<a class=\"btn t\" href=\"{_e(card['href'])}\">{_e(card['button'])}</a></div>")
+            return copiloto.situation(candidates, db_rows("SELECT * FROM opportunities") if rows is None else rows,
+                                      workflow.history() if hist is None else hist,
+                                      core._today(), self.stories_for,
+                                      search={"last": copiloto.last_search(discover.REPORTS_DIR),
+                                              "daily": h._schedule_status()[0]})
 
     def revisar(self, h, form):
         suggested = form.get("sugerida", "")
@@ -139,4 +115,4 @@ class Views:
         return (f"<h1>Tu copiloto</h1><p class=sub>Preguntaste: {_e(snapshot['question'] or '¿Qué hago hoy?')}</p>"
                 f"<div class=box>{sentences}{('<ul>' + doors + '</ul>') if doors else ''}{dropped}"
                 f"<p class=hint>Respondió {_e(result['company'])}. Esta respuesta no se guarda; tú decides y envías.</p></div>"
-                "<p><a class=\"btn t\" href=/>Volver a Cómo va</a></p>")
+                "<p><a class=\"btn t\" href=/>Volver a la Conversación</a></p>")

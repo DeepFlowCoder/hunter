@@ -10,7 +10,6 @@ created once and never overwritten, so edits made in Finder survive.
 import datetime as dt
 import json
 import math
-from pathlib import Path
 import re
 import zoneinfo
 

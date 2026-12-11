@@ -141,7 +141,7 @@ def limitations(report):
         out.append(f"Solo {applied} postulaciones con descripción: no es una medida estadística; cada caso más "
                    "mueve mucho el AUC.")
     if report["without_jd"]:
-        out.append((f"1 decisión sin descripción (JD.md) no cuenta para ningún sistema." if report['without_jd'] == 1 else
+        out.append(("1 decisión sin descripción (JD.md) no cuenta para ningún sistema." if report['without_jd'] == 1 else
                     f"{report['without_jd']} decisiones sin descripción (JD.md) no cuentan para ningún sistema."))
     if report["no_reason"]:
         out.append(f"{report['no_reason']} {'descarte' if report['no_reason'] == 1 else 'descartes'} sin razón: no se puede saber si descartaste por el rol, "

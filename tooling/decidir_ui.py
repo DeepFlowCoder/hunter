@@ -8,13 +8,14 @@ try:
     import quadrant
     import paging
     import role_fit
+    import ui_text
     import app_core as core
     from app_core import set_disposition
     from cards_html import _signals, applied_companies, card_html, case_html, same_company
     from flow_html import _n, _paste_box
     from ui_base import DISPOSITIONS, NEW_CHIP, _e, is_new
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import workflow, applications, outreach, grouping, quadrant, paging, role_fit
+    from tooling import workflow, applications, outreach, grouping, quadrant, paging, role_fit, ui_text
     from tooling import app_core as core
     from tooling.app_core import set_disposition
     from tooling.cards_html import _signals, applied_companies, card_html, case_html, same_company
@@ -212,7 +213,10 @@ class Views:
                 same = same_company(r, core._today()) if code == "aplicar" else None
                 if same and form.get("misma_empresa") != "1":
                     raise ValueError(grouping.warning(same) + " Marca «Sí, postular también a esta» para seguir.")
-                label = set_disposition(r, code, reason=form.get("razon", ""), referral_reason=motivo)
+                back_on = form.get("vuelve", "") if code == "despues" else ""
+                label = set_disposition(r, code, reason=form.get("razon", ""), referral_reason=motivo, return_on=back_on)
+                if back_on:
+                    label = f"Vuelve el {ui_text.date(back_on)}"
                 if res is not None:
                     applications.prepare(r, res, core._today())
             h._flash("ok", f"{label}: {r.get('company')} — {r.get('title')}")
