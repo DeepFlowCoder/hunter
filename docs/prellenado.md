@@ -30,7 +30,7 @@ carpeta y del emparejamiento. Estos son los mismos pasos a mano:
      actualiza en cada arranque (si cambia, recarga la extensión en Chrome).
      Elígela en el selector.
 4. Fija el icono: pieza de rompecabezas en la barra de Chrome → chincheta junto
-   a **Hunter · Prellenado**.
+   a **Hunter**.
 5. Abre la app desde su icono → **Ajustes** → **Mis datos**. Llena tus datos y pulsa **Guardar**.
 6. En esa misma pantalla, pulsa **Emparejar este navegador**. Aparece un código
    como `ABCD-EFGH`. Sirve **una sola vez** y vence en **cinco minutos**.
@@ -132,19 +132,18 @@ solo para esa vacante; nunca se reutilizan entre empresas.
   (Local Network Access), y además le faltarían el Origin y la clave.
 - El código de emparejamiento sale solo de tu sesión en la app. Un intento
   equivocado lo gasta, así que adivinar da un solo intento.
-- La extensión pide tres permisos: `storage`, y `activeTab` y `scripting`, que
-  solo sirven para la pestaña donde pulsas **Llenar esta página** (ver arriba:
-  sin pulsar, no se inyecta nada; la app y la extensión rechazan LinkedIn y
-  todo lo que no sea `https` o lleve puerto, usuario o una IP). Solo puede
-  hablar con `http://127.0.0.1:18094`. Sus scripts fijos corren únicamente en los dominios de Greenhouse,
-  Lever, Ashby, Workable (`apply.workable.com`), Workday (`*.myworkdayjobs.com`),
-  Teamtailor (`*.teamtailor.com` y el dominio verificado de la lista de
-  fuentes), BambooHR (`*.bamboohr.com`) y Eightfold (`*.eightfold.ai` y su
-  dominio verificado), también dentro del iframe de Greenhouse incrustado en el
-  sitio de una empresa. Son los mismos sistemas y dominios de
-  `tooling/career_sites.py`. La dirección que manda a la app la pone Chrome
-  (`sender.url`), no la página. Un comodín `*.` nunca acepta el dominio pelado
-  ni uno parecido (`evilbamboohr.com`).
+- The extension asks for three permissions: `storage`, and `activeTab` and `scripting`. `activeTab` serves two
+  uses on the tab where the person clicks the icon: the worker may inject the fixed scripts for **Llenar esta
+  página** (without the click nothing is injected; the app and the extension refuse LinkedIn and anything not
+  `https` or with a port, username or IP address), and it may read the address and title of a LinkedIn job tab
+  for **Mandar a Hunter** (nothing is injected into LinkedIn). The extension can only talk to
+  `http://127.0.0.1:18094`. Its fixed scripts run only on the domains of Greenhouse, Lever, Ashby, Workable
+  (`apply.workable.com`), Workday (`*.myworkdayjobs.com`), Teamtailor (`*.teamtailor.com` and the verified domain
+  of the sources list), BambooHR (`*.bamboohr.com`) and Eightfold (`*.eightfold.ai` and its verified domain),
+  also inside a Greenhouse iframe embedded in a company's site. They are the same systems and domains as
+  `tooling/career_sites.py`. Chrome sets the address the extension sends to the app (`sender.url`, or
+  `chrome.tabs` for a LinkedIn job); the page never does. A `*.` wildcard never accepts the bare domain or a
+  lookalike (`evilbamboohr.com`).
 - **Un solo ayudante pulsa:** `press()` en `extension/form.js` es el único lugar
   donde la extensión hace clic. Solo acepta una opción (`role=option`, un radio
   o un botón Sí/No) de una pregunta con etiqueta, o abrir la propia lista de
@@ -204,6 +203,41 @@ marcadores de Mis datos, variante, hasta 12 historias del banco y la vacante, tr
   ofrecer; puedes editarla y verificarla de nuevo.
 - **Guardar las marcadas** llama a `prefill.save_answer` con el alcance de **esa vacante** y la quita de la
   lista de pendientes: el siguiente **Llenar** la escribe. Nunca se guarda para todas las vacantes.
+
+## Sending a LinkedIn job to Hunter
+
+The extension's popup has a second job besides filling forms: on a LinkedIn job tab it sends that job to the
+local pipeline. Hunter never opens linkedin.com and the extension never reads or injects anything into it; the
+person copies the job text and pastes it into the popup.
+
+1. Open the job on LinkedIn (`/jobs/view/<id>`, or the search list whose address carries `currentJobId`).
+2. Select the job text, copy it (Cmd+C), click the Hunter icon and paste it (Cmd+V) into the box. The popup shows
+   the job id and the word count. Puesto and Empresa are prefilled only when the tab title reads
+   `<title> | <company> | LinkedIn`; otherwise type them. Ciudad is optional.
+3. Press **Mandar a Hunter**. The popup answers whether the job was saved, got its description added or was already
+   known, with the rules score, the verdict and the 60/75 ruler.
+
+With no pasted text only the link is sent: Hunter looks for the job on the company's official board and, if it
+finds nothing, leaves it in «Sin descripción». A job that is already known (for example from an alert) takes the
+pasted description instead of being duplicated; one that already has a description is left as it is.
+
+How it is built:
+
+- `extension/worker.js` answers `linkedin-tab` and `linkedin-send` only for the popup (`sender.url` under the
+  extension's own origin). The address comes from `chrome.tabs`, never from the page or the message, and must be an
+  `https` linkedin.com address under `/jobs/` with a job id. Nothing is injected into LinkedIn and filling stays
+  refused there (`activeTab` already covers reading the tab's address and title; no permission was added).
+- `POST /llenar/capturar` sits behind the same gate as the other `/llenar/*` calls (loopback Host, paired Origin and
+  token, POST JSON, `MAX_JSON`). `prefill_ui.Views.capture` accepts LinkedIn job addresses only, calls
+  `app_core.capture_one(read=False)` outside the app lock (never wrapped in it) and, only when the model reading is
+  on, starts it in a background thread. The role lands in Decidir with the chip «la mandaste tú»; the score gate is
+  unchanged.
+- There is deliberately no right-click menu: it would need `contextMenus` and would copy LinkedIn's content from
+  the page's selection, which LinkedIn's terms name. Pasting stays the person's own action.
+- The popup follows the app's design base (paper and forest green, warm-ink dark through `prefers-color-scheme`,
+  Space Grotesk copied to `extension/fonts/`). Version 1.3.0 renames the extension to «Hunter»; reload it in
+  `chrome://extensions` after updating.
+- Tests: `tests/test_prefill_linkedin.py` (route, gate, duplicates, worker and popup probes under node, manifest).
 
 ## Fases siguientes (no incluidas)
 
