@@ -7,9 +7,14 @@ the figure with its basis, state chips with sign and word, and quiet notes.
 """
 import re
 
-from tooling import icono, prep_ui, ui_base
+import yaml
+
+from tooling import app_core, icono, prep_ui, second_reader, ui_base
 from tests.test_app import _key, running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
+from tests.test_triage import GOOD_JD, make_profile
+
+RULED_OUT = "Customer service representative needed."  # one of make_profile()'s disqualifiers
 
 SHEETS = {"ui_base.CSS": ui_base.CSS, "prep_ui.FOCUS_CSS": prep_ui.FOCUS_CSS}  # the map's sheet is part of ui_base.CSS
 
@@ -66,6 +71,63 @@ def test_a_moments_views_hang_under_it_with_how_many_roles_wait_in_each(running)
     # the phone has no sidebar: the same views and counts are tabs on the screen
     assert ('<nav class="tabs views" aria-label="Proceso"><a href="/en-curso">En curso <span class=n>1</span></a>'
             '<a href="/decidir">Decidir <span class=n>0</span></a><a aria-current=page href="/embudo">Tu semana</a></nav>') in page
+
+
+def test_the_count_beside_decidir_follows_a_posting_and_a_profile_saved_again(running):
+    b = running.browser
+
+    def beside_decidir():  # read on Tu semana, a screen that does not list the roles itself
+        side = b.get("/embudo")[2].split("<nav class=side aria-label=Principal>")[1].split("</nav>")[0]
+        return int(re.search(r'">Decidir<span class=n>(\d+)</span>', side).group(1))
+
+    def listed():
+        return b.get("/decidir?vista=todas")[2].count("<article class=card>")
+    assert beside_decidir() == 2
+    # an editor saves one posting again, now as a role the profile rules out; nothing in the pipeline moved
+    posting = next(r["jd_path"] for r in app_core.undispositioned(running.targets) if r["title"] == "Operations Manager")
+    with open(posting, "w", encoding="utf-8") as f:
+        f.write(RULED_OUT)
+    assert beside_decidir() == 1 and listed() == 1
+    # the profile saved again rules out the other one too
+    profile = running.profiles / "test.yaml"
+    edited = yaml.safe_load(profile.read_text(encoding="utf-8"))
+    edited["disqualifiers"].append("program manager")
+    profile.write_text(yaml.safe_dump(edited), encoding="utf-8")
+    assert beside_decidir() == 0 and listed() == 0
+
+
+def test_the_count_beside_decidir_scores_only_the_roles_whose_inputs_were_saved_again(tmp_path, monkeypatch):
+    def role(key, text, **more):
+        (tmp_path / f"{key}.md").write_text(text, encoding="utf-8")
+        return {"key": key, "jd_path": str(tmp_path / f"{key}.md"), "captured": False, "company": "Example Co",
+                "title": "Program Manager", "location": "Remote US", **more}
+    rows = [role("a", GOOD_JD), role("b", GOOD_JD), role("c", RULED_OUT), role("sent", RULED_OUT, captured=True),
+            {"key": "bare", "jd_path": "", "captured": False}]
+    scored = []
+    real = app_core.score_row
+    monkeypatch.setattr(app_core, "score_row", lambda row, *a, **kw: scored.append(row["key"]) or real(row, *a, **kw))
+    profiles, memo, seen = [("test", make_profile())], {}, {}
+
+    def count(rows):
+        scored.clear()
+        return app_core.decide_count(profiles, rows, memo, seen), sorted(scored)
+    # a and b pass the gate, c does not, the one you sent is listed whatever it scored, one without a posting is not
+    assert count(rows) == (3, ["a", "b", "c", "sent"])
+    assert count(rows) == (3, [])
+    assert count(rows[1:]) == (2, [])  # a role you decided leaves; nothing about the others was saved again
+    (tmp_path / "b.md").write_text(RULED_OUT, encoding="utf-8")
+    assert count(rows[1:]) == (1, ["b"])
+    assert count([{**rows[1], "contacts": [{"name": "Fictional"}]}] + rows[2:]) == (1, ["b"])  # someone you know there
+    second_reader.set_enabled(False)  # the reader's switch (estado.json) is read by every score
+    assert count(rows[1:]) == (1, ["b", "c", "sent"])
+    second_reader._store("c", {"id": "x", "profiles": {}})  # a new saved reading
+    assert count(rows[1:]) == (1, ["b", "c", "sent"])
+    second_reader._store("c", {"id": "y", "profiles": {}}, "encaje")  # a new saved fit reading
+    assert count(rows[1:]) == (1, ["b", "c", "sent"])
+    edited = make_profile()
+    edited["aim"]["title_points"]["project manager"] = 1
+    profiles[:] = [("test", edited)]
+    assert count(rows[1:]) == (1, ["b", "c", "sent"])
 
 
 def test_tabs_mark_the_view_you_are_in_and_carry_a_count_only_when_there_is_one():

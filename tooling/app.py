@@ -252,6 +252,7 @@ class App:
         self.fit_review = fit_review.Run()  # «Revisar K vacantes» on /perfil
         self.fit_caller = second_reader.Caller  # tests swap in a Caller with a simulated transport
         self.scores = {}              # page-view scoring memo (score_row)
+        self.listed = {}              # each role's place in Decidir, for the frame's count (decide_count)
         self.server = None
         self.cookie = f"busqueda_{port}"
 
@@ -670,8 +671,10 @@ def make_handler(app):
                     if "/en-curso" not in counts:
                         counts["/en-curso"] = len(core.in_progress()[1])
                     if "/decidir" not in counts:
-                        counts["/decidir"] = len(core.queues(self._profiles(), app.targets_path, app.scores,
-                                                             getattr(self, "pending", None))[0])
+                        rows = getattr(self, "pending", None)
+                        counts["/decidir"] = core.decide_count(
+                            self._profiles(), core.undispositioned(app.targets_path) if rows is None else rows,
+                            app.scores, app.listed)
             return counts
 
         def _profiles(self):

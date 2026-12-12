@@ -134,6 +134,11 @@ def score_row(row, profiles, caller=None, memo=None, profiles_key=None) -> tuple
     return jd, pickle.loads(memo[key])  # a fresh copy, far cheaper than deepcopy
 
 
+def _listed(row, res) -> bool:
+    """Decidir lists a role that passes the gate, and one you sent yourself whatever it scored."""
+    return bool(row["captured"]) or res["recommendation"] in ("APPLY", "CONSIDER")
+
+
 def queues(profiles, targets_path=None, memo=None, rows=None) -> tuple[list[Any], list[Any]]:
     """(today: scored APPLY/CONSIDER rows best first, then your own that fail the gate; needs_jd: rows without a JD).
 
@@ -147,7 +152,7 @@ def queues(profiles, targets_path=None, memo=None, rows=None) -> tuple[list[Any]
             needs.append(r)
             continue
         jd, res = score_row(r, profiles, memo=memo, profiles_key=profiles_key)
-        if r["captured"] or res["recommendation"] in ("APPLY", "CONSIDER"):
+        if _listed(r, res):
             prof = next((p for name, p in profiles if name == res.get("profile")), None)
             today.append({**r, "result": res, "ref_state": outreach.referral_state(receipts, r["key"]),
                           "salary_ratio": quadrant.salary_ratio(jd, prof)})
@@ -155,6 +160,29 @@ def queues(profiles, targets_path=None, memo=None, rows=None) -> tuple[list[Any]
     # The ones you sent always appear; those that fail the gate wait in their own group at the end.
     passing = [r for r in today if r["result"]["recommendation"] in ("APPLY", "CONSIDER")]
     return passing + [r for r in today if r not in passing], needs
+
+
+def decide_count(profiles, rows, memo, seen) -> int:
+    """How many roles Decidir lists, len(queues(...)[0]), for the frame that every screen of Proceso draws.
+
+    Scoring keys its memo on bytes, so each view reads every posting and its readings again; for one number
+    that made each screen of Proceso as slow as Decidir. `seen` (a dict the App owns) keeps each role's
+    verdict under the same inputs taken by `second_reader.saved` instead of read, so a view scores only the
+    roles whose inputs were saved again since the last one.
+    """
+    world = (second_reader.profiles_hash(profiles), second_reader.state_stamp())
+    verdicts = seen.get("verdicts", {}) if seen.get("world") == world else {}
+    kept = {}
+    for r in rows:
+        if not r["jd_path"]:
+            continue
+        key = (r["key"], r["captured"], r.get("company"), r.get("title"), r.get("location"), r.get("notes_raw"),
+               bool(r.get("contacts")), r["jd_path"], second_reader.saved(r["jd_path"]))
+        if key not in verdicts:
+            verdicts[key] = _listed(r, score_row(r, profiles, memo=memo, profiles_key=world[0])[1])
+        kept[key] = verdicts[key]
+    seen.update(world=world, verdicts=kept)
+    return sum(kept.values())
 
 
 def in_progress() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:

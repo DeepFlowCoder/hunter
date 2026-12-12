@@ -89,7 +89,8 @@ repeats the palette because it draws before the server answers) read them by pos
 - **On the Mac**, a sidebar on the sunken surface: Hunter's mark, **Mandar vacante**, the four moments
   (`ui_base.NAV`) each with a line icon (`ui_base.NAV_ICONS`), and at the foot the last search, the Gmail state
   and Ajustes. The moment you are in lists its views (`ui_base.SUBVIEWS`) under it, each with how many roles wait
-  there when the view counts something (`Handler._view_counts`).
+  there when the view counts something (`Handler._view_counts`). A count is drawn on every screen of the moment,
+  so it must cost next to nothing there: Decidir's goes through `app_core.decide_count`.
 - **On the phone** (760 px and under) there is no sidebar: a top bar with the name, ＋ and ⚙︎, the moments at the
   bottom, and the views of the moment as slim tabs at the top of the screen, with the same counts.
 
