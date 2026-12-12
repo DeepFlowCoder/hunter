@@ -30,7 +30,7 @@ carpeta y del emparejamiento. Estos son los mismos pasos a mano:
      actualiza en cada arranque (si cambia, recarga la extensión en Chrome).
      Elígela en el selector.
 4. Fija el icono: pieza de rompecabezas en la barra de Chrome → chincheta junto
-   a **Hunter · Prellenado**.
+   a **Hunter**.
 5. Abre la app desde su icono → **Ajustes** → **Mis datos**. Llena tus datos y pulsa **Guardar**.
 6. En esa misma pantalla, pulsa **Emparejar este navegador**. Aparece un código
    como `ABCD-EFGH`. Sirve **una sola vez** y vence en **cinco minutos**.
@@ -204,6 +204,41 @@ marcadores de Mis datos, variante, hasta 12 historias del banco y la vacante, tr
   ofrecer; puedes editarla y verificarla de nuevo.
 - **Guardar las marcadas** llama a `prefill.save_answer` con el alcance de **esa vacante** y la quita de la
   lista de pendientes: el siguiente **Llenar** la escribe. Nunca se guarda para todas las vacantes.
+
+## Sending a LinkedIn job to Hunter
+
+The extension's popup has a second job besides filling forms: on a LinkedIn job tab it sends that job to the
+local pipeline. Hunter never opens linkedin.com and the extension never reads or injects anything into it; the
+person copies the job text and pastes it into the popup.
+
+1. Open the job on LinkedIn (`/jobs/view/<id>`, or the search list whose address carries `currentJobId`).
+2. Select the job text, copy it (Cmd+C), click the Hunter icon and paste it (Cmd+V) into the box. The popup shows
+   the job id and the word count. Puesto and Empresa are prefilled only when the tab title reads
+   `<title> | <company> | LinkedIn`; otherwise type them. Ciudad is optional.
+3. Press **Mandar a Hunter**. The popup answers whether the job was saved, got its description added or was already
+   known, with the rules score, the verdict and the 60/75 ruler.
+
+With no pasted text only the link is sent: Hunter looks for the job on the company's official board and, if it
+finds nothing, leaves it in «Sin descripción». A job that is already known (for example from an alert) takes the
+pasted description instead of being duplicated; one that already has a description is left as it is.
+
+How it is built:
+
+- `extension/worker.js` answers `linkedin-tab` and `linkedin-send` only for the popup (`sender.url` under the
+  extension's own origin). The address comes from `chrome.tabs`, never from the page or the message, and must be an
+  `https` linkedin.com address under `/jobs/` with a job id. Nothing is injected into LinkedIn and filling stays
+  refused there (`activeTab` already covers reading the tab's address and title; no permission was added).
+- `POST /llenar/capturar` sits behind the same gate as the other `/llenar/*` calls (loopback Host, paired Origin and
+  token, POST JSON, `MAX_JSON`). `prefill_ui.Views.capture` accepts LinkedIn job addresses only, calls
+  `app_core.capture_one(read=False)` outside the app lock (never wrapped in it) and, only when the model reading is
+  on, starts it in a background thread. The role lands in Decidir with the chip «la mandaste tú»; the score gate is
+  unchanged.
+- There is deliberately no right-click menu: it would need `contextMenus` and would copy LinkedIn's content from
+  the page's selection, which LinkedIn's terms name. Pasting stays the person's own action.
+- The popup follows the app's design base (paper and forest green, warm-ink dark through `prefers-color-scheme`,
+  Space Grotesk copied to `extension/fonts/`). Version 1.3.0 renames the extension to «Hunter»; reload it in
+  `chrome://extensions` after updating.
+- Tests: `tests/test_prefill_linkedin.py` (route, gate, duplicates, worker and popup probes under node, manifest).
 
 ## Fases siguientes (no incluidas)
 

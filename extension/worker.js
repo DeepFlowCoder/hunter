@@ -1,7 +1,7 @@
 // worker.js: the only part of the extension that talks to the app, and only on
 // 127.0.0.1. The pairing token lives in chrome.storage.local, out of reach of
 // the employer's page; the page URL sent to the app comes from Chrome
-// (sender.url), never from the page.
+// (sender.url, or chrome.tabs for a LinkedIn job the popup sends), never from the page.
 "use strict";
 const MANIFEST = chrome.runtime.getManifest();
 const APP = new URL(MANIFEST.host_permissions[0].replace("/*", "/")).origin;
@@ -33,6 +33,36 @@ function pageUrl(url) {
   } catch (error) {
     return false;
   }
+}
+
+// A LinkedIn job tab: https, no port or credentials, a /jobs/ path and a job id in the path or in
+// currentJobId (the same two places the app reads). The address comes from Chrome's tab, never the page.
+const LINKEDIN_HOST = /(^|\.)linkedin\.com$/;
+function linkedinJob(url) {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "https:" || parsed.port || parsed.username || parsed.password
+        || !LINKEDIN_HOST.test(parsed.hostname.replace(/\.$/, "")) || !parsed.pathname.startsWith("/jobs/")) return null;
+    const found = /\/jobs\/view\/(?:[^/?#]*-)?(\d{6,})(?:[/?#]|$)/.exec(parsed.pathname + "/")
+      || /[?&]currentJobId=(\d{6,})/.exec(parsed.search);
+    return found ? found[1] : null;
+  } catch (error) {
+    return null;
+  }
+}
+
+// «Puesto | Empresa | LinkedIn» is the only title shape read; anything else leaves the boxes for the person.
+function titleParts(title) {
+  const found = /^(?:\(\d+\)\s*)?([^|]+?)\s+\|\s+([^|]+?)\s+\|\s+LinkedIn$/.exec(String(title || "").trim());
+  return found ? { title: found[1], company: found[2] } : { title: "", company: "" };
+}
+
+const NO_JOB = "Abre una vacante de LinkedIn en esta pestaña (su dirección trae el número de la vacante).";
+
+async function linkedinTab(tabId) {
+  const tab = await chrome.tabs.get(Number(tabId));
+  const jobId = tab && linkedinJob(tab.url);
+  return jobId ? { tab, jobId } : null;
 }
 
 // Tabs the person pressed Llenar on, kept in session storage because this
@@ -118,6 +148,19 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   }
   if (message.type === "status") {
     chrome.storage.local.get("token").then(({ token }) => reply({ paired: Boolean(token) }));
+    return true;
+  }
+  if (message.type === "linkedin-tab") {
+    linkedinTab(message.tabId).then((found) => reply(found
+      ? { ok: true, jobId: found.jobId, ...titleParts(found.tab.title) } : { ok: false, error: NO_JOB }),
+    () => reply({ ok: false, error: NO_JOB }));
+    return true;
+  }
+  if (message.type === "linkedin-send") {
+    linkedinTab(message.tabId).then((found) => (found
+      ? call("/llenar/capturar", { url: found.tab.url, title: String(message.title || ""), company: String(message.company || ""),
+                                   location: String(message.location || ""), texto: String(message.texto || "") })
+      : { ok: false, error: NO_JOB })).then(reply, () => reply({ ok: false, error: NO_JOB }));
     return true;
   }
   if (message.type === "page-roles") {

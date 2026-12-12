@@ -12,6 +12,7 @@ import json
 import os
 import re
 import secrets
+import threading
 import urllib.parse
 
 try:
@@ -20,20 +21,27 @@ except ImportError:
     from tooling import ui_text
 
 try:
+    import app_core as core
     import applications
     import bank_ui as ui
     import datos
     import documents
+    import linkedin_alerts as li
     import paquete
     import prefill
+    import second_reader
+    import triage
 except ImportError:
-    from tooling import applications, bank_ui as ui, datos, documents, paquete, prefill
+    from tooling import app_core as core, applications, bank_ui as ui, datos, documents, linkedin_alerts as li, paquete, prefill, second_reader, triage
 
 e, hidden = ui.e, ui.hidden
 CODE_TTL = 300               # seconds a pairing code stays valid
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAX_JSON = 300_000           # bytes per extension request
 SENT = prefill.SENT
+LINKEDIN_HOST = re.compile(r"(?:[a-z0-9-]+\.)*linkedin\.com")
+READERS = []                 # background model readings started by /llenar/capturar
+MAX_FIELD = 300              # characters of Puesto, Empresa and Ciudad
 
 
 def _vacante(key):
@@ -110,8 +118,14 @@ class Views:
         if not prefill.authorized(origin, h.headers.get("X-Prellenado-Token", "")):
             return self._json(h, 401, error="La extensión no está emparejada con esta app. "
                                             "Empareja de nuevo desde Mis datos.")
-        if path not in {"/llenar/vacante", "/llenar/valores", "/llenar/roles"}:
+        if path not in {"/llenar/vacante", "/llenar/valores", "/llenar/roles", "/llenar/capturar"}:
             return self._json(h, 404, error="No existe esa dirección.")
+        if path == "/llenar/capturar":
+            # The page and the board lookup take seconds: capture_one takes the app lock only for its own writes.
+            try:
+                return self._json(h, 200, **self.capture(body))
+            except (ValueError, OSError) as exc:
+                return self._json(h, 422, error=str(exc))
         try:
             with self.app.lock:
                 return self._json(h, 200, **self.answer(path, body, h.headers.get("X-Prellenado-Version", "")))
@@ -119,6 +133,65 @@ class Views:
             return self._json(h, 404, error=str(exc))
         except (ValueError, OSError) as exc:
             return self._json(h, 422, error=str(exc))
+
+    @staticmethod
+    def linkedin_job(url):
+        """(job id, canonical link) of an https linkedin.com job address, else ValueError. Nothing is requested."""
+        try:
+            parsed = urllib.parse.urlsplit(str(url or ""))
+            host = (parsed.hostname or "").lower().rstrip(".")
+            plain = parsed.scheme == "https" and not parsed.port and not parsed.username and not parsed.password
+        except ValueError:
+            plain, host, parsed = False, "", None
+        job = li.job_id_from_url(url) if plain and LINKEDIN_HOST.fullmatch(host) and parsed.path.startswith("/jobs/") else None
+        if not job:
+            raise ValueError("Solo mando vacantes de LinkedIn: abre la vacante (/jobs/view/…) en la pestaña.")
+        return job, li.canonical_url(job)
+
+    def capture(self, body):
+        """Save the LinkedIn job the popup names. Runs outside the app lock: capture_one takes it for its writes."""
+        _, link = self.linkedin_job(body.get("url"))
+        field = lambda name: re.sub(r"\s+", " ", str(body.get(name) or "")).strip()[:MAX_FIELD]  # noqa: E731
+        text = str(body.get("texto") or "").strip()
+        form = {"texto": link, "title": field("title"), "company": field("company"),
+                "location": field("location"), "jd": text}
+        with self.app.lock:
+            before = self.find_row(link)
+            known = {r["key"] for r in self.rows()}
+        profiles = triage.load_profiles()
+        key = core.capture_one(form, profiles, targets_path=self.app.targets_path,
+                               http=self.app.capture_client_factory(), lock=self.app.lock, read=False)
+        with self.app.lock:
+            row = self.find_row(key)
+            # a repost of a known company and title lands on that row, whose earlier description is not known here
+            had = bool(before and before.get("jd_path")) or (key in known and key != link)
+            has = bool(row and row.get("jd_path"))
+            result = self.score(row) if has else None
+        status = ("saved" if key not in known else "description-added" if has and not had else "already-known")
+        out = {"outcome": status, "key": key, "company": row.get("company") or "", "title": row.get("title") or "",
+               "has_description": has, "score": None, "verdict": "", "ruler": {"consider": 60, "apply": 75},
+               "reading": False}
+        if result:
+            best = next((prof for name, prof in profiles if name == result.get("profile")), None)
+            apply_at, consider = triage._thresholds(best)
+            out.update(score=round(result["final_score"]), verdict=result["recommendation"],
+                       ruler={"consider": round(consider), "apply": round(apply_at)})
+            if status != "already-known" and second_reader.enabled():
+                out["reading"] = self._read_later(key, profiles)
+        return out
+
+    def _read_later(self, key, profiles):
+        """The rules score is saved; the model's reading follows in the background. True when it started."""
+        def work():
+            try:
+                core._read_captured(key, profiles, lock=self.app.lock, targets_path=self.app.targets_path,
+                                    caller=second_reader.Caller(lock=self.app.lock))
+            except (ValueError, OSError):
+                pass  # a failed reading leaves the rules score; the vacante page shows why
+        thread = threading.Thread(target=work, daemon=True)
+        READERS[:] = [t for t in READERS if t.is_alive()] + [thread]
+        thread.start()
+        return True
 
     def pair_browser(self, h, origin, body):
         if not self.take_code(body.get("code")):
@@ -289,7 +362,7 @@ class Views:
                 '<li>Pulsa <b>Cargar descomprimida</b> y elige esta carpeta. Pulsa <b>Mostrar la carpeta</b> '
                 f'para verla en el Finder. {mark(ready)}{"Carpeta lista." if ready else "La carpeta aún no existe."}'
                 f'<br><span class=inf-mono>{e(folder)}</span></li>'
-                '<li>Fija el icono: pieza de rompecabezas, luego la chincheta junto a «Hunter · Prellenado».</li>'
+                '<li>Fija el icono: pieza de rompecabezas, luego la chincheta junto a «Hunter».</li>'
                 '<li>Llena y guarda tus datos aquí, pulsa <b>Emparejar este navegador</b> y escribe el código en la extensión. '
                 f'{mark(paired)}{"Extensión emparejada." if paired else "Sin emparejar."}</li></ol>'
                 '<p class=hint>Hunter actualiza la carpeta en cada arranque; si cambia, recárgala en Chrome. '

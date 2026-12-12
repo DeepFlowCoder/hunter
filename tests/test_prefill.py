@@ -479,7 +479,7 @@ const el = (id) => els[id] || (els[id] = {id, hidden: false, disabled: false, va
 const scenario = JSON.parse(process.argv[3]);
 const sent = [];
 const chrome = {runtime: {sendMessage: async (m) => { sent.push(m.type);
-  return m.type === "status" ? {paired: true} : m.type === "page-roles" ? scenario.roles : {ok: true, filled: 3, left: 1}; }},
+  return m.type === "status" ? {paired: true} : m.type === "linkedin-tab" ? {ok: false} : m.type === "page-roles" ? scenario.roles : {ok: true, filled: 3, left: 1}; }},
   tabs: {query: async () => [{id: 5}], sendMessage: async (id, m) => {
     if (m.type === "probe") throw new Error("no receiver");
     return {ok: true, filled: 3, left: 1}; }}};

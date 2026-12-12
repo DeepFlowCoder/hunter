@@ -1,5 +1,6 @@
-// popup.js: pairing and the Llenar button. It sends messages to this tab's
-// form (content.js) and to the worker; it never touches the page itself.
+// popup.js: pairing, the Llenar button and «Mandar a Hunter». It sends messages to this tab's
+// form (content.js) and to the worker; it never touches the page itself, and on LinkedIn it
+// sends nothing to the tab at all: the person pastes the job text into the popup.
 "use strict";
 const $ = (id) => document.getElementById(id);
 const NO_FORM = "No veo un formulario de un sistema conocido (Greenhouse, Lever, Ashby, Workable, Workday, Teamtailor, BambooHR o Eightfold) en esta pestaña. Ábrelo (o recarga la página) y vuelve a pulsar el icono.";
@@ -25,15 +26,74 @@ async function toForm(message) {
   }
 }
 
+let linkedinTab = null;  // set only on a LinkedIn job tab, where the popup offers «Mandar a Hunter» and never Llenar
+
+const VERDICTS = { APPLY: ["▲", "APLICAR", ""], CONSIDER: ["●", "CONSIDERAR", "consider"], SKIP: ["✕", "NO PASA", "skip"] };
+const OUTCOMES = { "saved": "Guardada en Hunter: la mandaste tú.",
+                   "description-added": "Ya la tenías sin descripción: la completé, no la dupliqué.",
+                   "already-known": "Hunter ya conocía esta vacante y su descripción; no cambié nada." };
+
+function words(text) {
+  return (text.trim().match(/\S+/g) || []).length;
+}
+
+function countLine() {
+  const n = words($("send-text").value);
+  $("send-count").textContent = n ? `${n} ${n === 1 ? "palabra" : "palabras"}` : "0 palabras · sin texto, mando solo el enlace";
+}
+
+async function offerLinkedin(tab) {
+  const found = await chrome.runtime.sendMessage({ type: "linkedin-tab", tabId: tab.id });
+  if (!found || !found.ok) return false;
+  linkedinTab = tab.id;
+  $("job-id").textContent = found.jobId;
+  $("send-title").value = found.title;
+  $("send-company").value = found.company;
+  $("linkedin").hidden = false;
+  $("footer-hint").hidden = true;
+  countLine();
+  say("");
+  return true;
+}
+
+function showResult(answer) {
+  $("linkedin").hidden = true;
+  $("result").hidden = false;
+  $("result-line").textContent = OUTCOMES[answer.outcome] || "Hunter la recibió.";
+  $("result-job").textContent = `${answer.company} · ${answer.title}`;
+  $("result-score").hidden = answer.score === null;
+  if (answer.score === null) {
+    $("result-note").textContent = "Sin descripción todavía: Hunter la busca en la página oficial de la empresa; si no está, queda en «Sin descripción».";
+    return;
+  }
+  const [sign, word, kind] = VERDICTS[answer.verdict] || ["", answer.verdict, "skip"];
+  $("result-chip").textContent = `${sign} ${word}`;
+  $("result-chip").className = `chip ${kind}`;
+  $("result-number").textContent = `${answer.score} de 100`;
+  const place = (id, value) => { $(id).style.left = `${Math.max(0, Math.min(100, value))}%`; };
+  place("mark-consider", answer.ruler.consider);
+  place("mark-apply", answer.ruler.apply);
+  place("mark-score", answer.score);
+  $("mark-consider-n").textContent = answer.ruler.consider;
+  $("mark-apply-n").textContent = answer.ruler.apply;
+  $("ruler").setAttribute("aria-label", `Puntaje ${answer.score}; considerar desde ${answer.ruler.consider}, aplicar desde ${answer.ruler.apply}`);
+  $("result-note").textContent = "Puntaje de reglas" + (answer.reading ? "; el modelo sigue leyendo la descripción y Decidir lo actualizará." : ".");
+}
+
 async function start() {
   const { paired } = await chrome.runtime.sendMessage({ type: "status" });
   $("pair").hidden = paired;
   $("unpair").hidden = !paired;
   $("job").hidden = true;
+  $("linkedin").hidden = true;
+  $("result").hidden = true;
+  linkedinTab = null;
   if (!paired) return say("");
   say("Buscando la vacante…");
   pageTab = null;
   $("page").hidden = true;
+  const tab = await activeTab();
+  if (tab && (await offerLinkedin(tab))) return;
   const found = await toForm({ type: "probe" });
   if (!found.ok) return offerPage(found.error);
   $("job-title").textContent = `${found.company} · ${found.title}`;
@@ -79,6 +139,24 @@ $("pair-form").addEventListener("submit", async (event) => {
   if (!answer.ok) return say(answer.error || "No se pudo emparejar.", true);
   $("code").value = "";
   await start();
+});
+
+$("send-text").addEventListener("input", countLine);
+
+$("send-form").addEventListener("submit", async (event) => {
+  event.preventDefault();  // the popup's own form
+  if (!$("send-title").value.trim() || !$("send-company").value.trim()) {
+    return say("Escribe el puesto y la empresa tal como aparecen en la vacante.", true);
+  }
+  $("send").disabled = true;
+  say("Mandando…");
+  const answer = await chrome.runtime.sendMessage({
+    type: "linkedin-send", tabId: linkedinTab, title: $("send-title").value, company: $("send-company").value,
+    location: $("send-city").value, texto: $("send-text").value });
+  $("send").disabled = false;
+  if (!answer || !answer.ok) return say((answer && answer.error) || "No se pudo mandar.", true);
+  say("");
+  showResult(answer);
 });
 
 $("fill").addEventListener("click", async () => {
