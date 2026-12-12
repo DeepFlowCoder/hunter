@@ -70,6 +70,8 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
     // What touches the person's Mac outside this window. The app uses the defaults;
     // tests/ventana_harness replaces them to observe the same code without panels or a browser.
     var abrirExterno: (URL) -> Void = { NSWorkspace.shared.open($0) }
+    /// Hunter in front of the person's other apps: what they type goes to this window from then on.
+    var traerAlFrente: () -> Void = { NSApp.activate(ignoringOtherApps: true) }
     /// The chosen file and which file (see `identidad`) was at it when the panel confirmed: replacing
     /// is allowed only for that one. The default reads it inside the panel's own validation step.
     var elegirDestino: (String) -> (url: URL, visto: String?)? = { nombre in
@@ -185,7 +187,7 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
         window.setFrameAutosaveName("Hunter")
         respetarMinimo()
         window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        traerAlFrente()
         // Only an app inside a bundle has a notification center; the delegate also receives the tap that launched it.
         if Bundle.main.bundleIdentifier != nil { UNUserNotificationCenter.current().delegate = self }
         activarActualizaciones()

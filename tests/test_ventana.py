@@ -3,7 +3,7 @@
 Link decisions run in a Swift program compiled from Destino.swift alone; printing runs the real
 window binary in its headless `--pdf` mode (a borderless off-screen WebKit view, no Dock icon).
 The in-process harness (tests/ventana_harness) opens the real `Ventana` window, placed off every display
-while a scenario runs (accessory policy: no Dock icon), with the browser
+while a scenario runs (accessory policy: no Dock icon) and never made the active app, with the browser
 opener, panels and alerts replaced by recorders. No test opens a browser or asks for a click.
 """
 import json
@@ -322,6 +322,8 @@ def run_harness(harness, scenario, servidor, folder, plazo=None, timeout=60, nom
     done.left = left
     got = json.loads(lines[0])
     assert got["enPantalla"] == 0, got  # no test window is on the screen of whoever runs the suite
+    # Nor does it take their keyboard: a key typed into their own app would reach the scenario (Delete goes back a page).
+    assert got["pidioFoco"] == 0, got
     return got, done
 
 

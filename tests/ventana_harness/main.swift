@@ -13,6 +13,8 @@ let args = CommandLine.arguments
 let escenario = args[1]
 let carpeta = URL(fileURLWithPath: args[3])
 var registro: [String: Any] = ["externos": [String](), "fallos": [String](), "avisos": [String]()]
+// This process's requests to become the active app, the one that gets what the person types: this must stay 0.
+var pedidosDeFoco = 0
 
 // Windows of this process shown inside a display now: the test window is placed off every display, so this must stay 0.
 // (The window server lists a window ordered in off every display as on screen, so the frame is what is checked.)
@@ -22,6 +24,7 @@ func ventanasEnPantalla() -> Int {
 func imprimirYSalir(_ code: Int32 = 0) -> Never {
     registro["escenario"] = escenario
     registro["enPantalla"] = ventanasEnPantalla()
+    registro["pidioFoco"] = pedidosDeFoco
     let d = try! JSONSerialization.data(withJSONObject: registro, options: [.sortedKeys])
     FileHandle.standardOutput.write(d + Data("\n".utf8))
     exit(code)
@@ -32,6 +35,9 @@ let t0 = Date()  // fallback origin when the app did not record its launch
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 let v = Ventana(servidor: URL(fileURLWithPath: args[2]), plazoEntrada: args.count > 4 ? Double(args[4])! : 20)
+// The test window never takes the keyboard of whoever is using this Mac: what they type into their own app would land
+// here instead (Delete goes back a page) and change what the scenario sees.
+v.traerAlFrente = {}
 v.abrirExterno = { anotar("externos", $0.absoluteString) }
 v.elegirDestino = { nombre in anotar("pidioGuardar", nombre); let u = carpeta.appendingPathComponent("guardado.pdf"); return (u, Ventana.identidad(u)) }
 v.elegirArchivos = { _ in anotar("pidioArchivo", "si"); return [carpeta.appendingPathComponent("importar.csv")] }
@@ -77,6 +83,16 @@ extension NSWindow {
 method_exchangeImplementations(
     class_getInstanceMethod(NSWindow.self, #selector(NSWindow.constrainFrameRect(_:to:)))!,
     class_getInstanceMethod(NSWindow.self, #selector(NSWindow.harnessConstrainFrameRect(_:toScreen:)))!)
+// Counted, then passed on to AppKit unchanged: whatever asks, Ventana or a scenario, is seen.
+extension NSApplication {
+    @objc(harnessActivateIgnoringOtherApps:) func harnessActivate(ignoringOtherApps otras: Bool) {
+        pedidosDeFoco += 1
+        harnessActivate(ignoringOtherApps: otras)  // after the exchange, this name runs AppKit's own method
+    }
+}
+method_exchangeImplementations(
+    class_getInstanceMethod(NSApplication.self, #selector(NSApplication.activate(ignoringOtherApps:)))!,
+    class_getInstanceMethod(NSApplication.self, #selector(NSApplication.harnessActivate(ignoringOtherApps:)))!)
 NotificationCenter.default.addObserver(forName: NSApplication.didFinishLaunchingNotification, object: nil, queue: nil) { _ in
     v.window.setFrameOrigin(fueraDePantalla)
 }
@@ -175,7 +191,6 @@ Task { @MainActor in
         _ = await js("document.getElementById('interno').click()")
         registro["fueASegunda"] = await cargada("Segunda")
         v.window.alphaValue = 1
-        NSApp.activate(ignoringOtherApps: true)
         v.window.makeKeyAndOrderFront(nil)
         try? await Task.sleep(nanoseconds: 1_500_000_000)
         let marco = v.window.contentView!.superview!
@@ -195,7 +210,6 @@ Task { @MainActor in
         let medir = "JSON.stringify([...document.querySelectorAll('#canal-versiones label')].map(l => { const r = l.getBoundingClientRect(); return [l.textContent.trim(), Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)] }))"
         func foto(_ sufijo: String) async {
             v.window.alphaValue = 1
-            NSApp.activate(ignoringOtherApps: true)
             v.window.makeKeyAndOrderFront(nil)
             _ = await js("document.querySelector('#canal-versiones').scrollIntoView({block: 'center'})")
             try? await Task.sleep(nanoseconds: 1_000_000_000)
@@ -371,6 +385,7 @@ Task { @MainActor in
         imprimirSalida: do {
             registro["cmdQ"] = true
             registro["enPantalla"] = ventanasEnPantalla()
+            registro["pidioFoco"] = pedidosDeFoco
             let d = try! JSONSerialization.data(withJSONObject: registro.merging(["escenario": escenario]) { a, _ in a }, options: [.sortedKeys])
             FileHandle.standardOutput.write(d + Data("\n".utf8))
             _ = tecla("q", 12)  // Cmd+Q through the real menu: terminate -> applicationWillTerminate
