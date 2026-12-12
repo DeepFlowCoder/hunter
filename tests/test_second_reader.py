@@ -427,7 +427,16 @@ def test_http_intake_does_not_retain_dispatch_lock_during_llm(running, monkeypat
     assert b.post(route, form)[0] == 303
     assert called.wait(10)  # no polling of /claude (it takes the lock) while the worker checks the depth
     wait_reading(b)
-    assert len(seen) == 1 and depths == [0] and not running.app.lock.depth
+    assert len(seen) == 1 and depths == [0]
+    # The handler that answered the last /claude writes its 303 inside the lock and leaves it a moment later,
+    # so reading the depth here races it. Waiting on the lock orders this check after that handler; the bound
+    # turns a lock some thread kept into a failure instead of a hung run.
+    lock = running.app.lock
+    assert lock.thread.acquire(timeout=10), "a thread kept the app lock after the reading"
+    try:
+        assert lock.depth == 0
+    finally:
+        lock.thread.release()
 
 
 def test_search_keeps_serving_profile_during_failed_llm_calls(running, monkeypatch):
