@@ -8,6 +8,7 @@ opener, panels and alerts replaced by recorders. No test opens a browser or asks
 """
 import json
 import os
+import plistlib
 import re
 import shutil
 import subprocess
@@ -583,12 +584,21 @@ MENUS = [
 LAYOUT_PAIR = {"[": "{", "]": "}"}
 
 
+def _remove_harness_plist(suite):
+    # `defaults delete` leaves an empty plist behind, so remove the harness's own file too.
+    try:
+        os.unlink(os.path.expanduser(f"~/Library/Preferences/{suite}.plist"))
+    except FileNotFoundError:
+        pass
+
+
 @pytest.fixture(scope="module", autouse=True)
 def _forget_harness_defaults():
     """The harness keeps text size and the Cmd+Q note in a defaults domain per scenario folder; none outlives the module."""
     yield
     for suite in USED_SUITES:
         subprocess.run(["defaults", "delete", suite], capture_output=True)
+        _remove_harness_plist(suite)
 
 
 USED_SUITES = set()
@@ -598,6 +608,21 @@ _run_harness = run_harness
 def run_harness(harness, scenario, servidor, folder, plazo=None, timeout=60, nombre=None):  # noqa: F811 - records the domain to forget
     USED_SUITES.add("hunter-harness-" + folder.name)
     return _run_harness(harness, scenario, servidor, folder, plazo, timeout, nombre)
+
+
+def test_harness_cleanup_removes_its_empty_plist_without_touching_other_preferences(tmp_path, monkeypatch):
+    """Window-harness cleanup: `defaults delete` leaves a 42-byte plist; remove only the harness's own file."""
+    preferences = tmp_path / "Library" / "Preferences"
+    preferences.mkdir(parents=True)
+    harness_plist = preferences / "hunter-harness-scenario.plist"
+    harness_plist.write_bytes(plistlib.dumps({}))
+    unrelated = preferences / "another-app.plist"
+    unrelated.write_bytes(b"keep")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    _remove_harness_plist("hunter-harness-scenario")
+    _remove_harness_plist("hunter-harness-scenario")  # a domain that wrote no plist is also clean
+    assert not harness_plist.exists()
+    assert unrelated.read_bytes() == b"keep"
 
 
 def _palettes(css):
