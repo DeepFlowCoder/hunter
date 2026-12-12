@@ -49,7 +49,7 @@ Controls are at least 44 px tall and wide.
 
 ## Colour roles
 
-Light is warm paper with forest green; dark is warm ink, the same hues on a brown-black instead of a blue-black.
+Light is warm paper with forest green; dark is warm ink, the same hues on a brown-black.
 A rule names a role, never a value.
 
 | Role | Light | Dark | What it is for |
