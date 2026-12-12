@@ -32,7 +32,7 @@ def checks_html(checked):
         if c["status"] == "ok":
             out.append(f'<p>✓ {e(c["text"])}<br><span class=hint>{e(c["source"])}: «{e(c["quote"])}»</span></p>')
         elif c["status"] == "flag":
-            out.append(f'<p class=warn>⚠ {e(c["text"])}<br><span class=hint>{e(c["reason"])}</span></p>')
+            out.append(f'<p class=warn><span class=visually-hidden>⚠ </span>{e(c["text"])}<br><span class=hint>{e(c["reason"])}</span></p>')
     return ''.join(out)
 
 
@@ -40,7 +40,7 @@ def summary(checked):
     traced, total = drafting.counts(checked)
     if traced == total:
         return f'<p>✓ {traced} de {total} afirmaciones salen de tu CV maestro o tu banco.</p>'
-    return (f'<p class=warn>⚠ {total - traced} de {total} afirmaciones sin respaldo en tu CV maestro o tu banco. '
+    return (f'<p class=warn><span class=visually-hidden>⚠ </span>{total - traced} de {total} afirmaciones sin respaldo en tu CV maestro o tu banco. '
             'No se pueden guardar ni copiar así: corrígelas o quítalas.</p>')
 
 
@@ -118,7 +118,7 @@ class Views:
                        f'{"Incluir" if c["ok"] else "No se puede incluir"}</label>'
                        f'<p><s>{e(c["before"])}</s><br>→ <b>{e(c["after"] or "(quitar la línea)")}</b>{" · sube al inicio" if c["move_up"] else ""}</p>'
                        f'<p class=ev>← «{e(c["jd_quote"])}»</p><p class=hint>{e(c["why"])}</p>'
-                       + ''.join(f'<p class=warn>⚠ {e(p)}</p>' for p in dict.fromkeys(c['problems']))
+                       + ''.join(f'<p class=warn><span class=visually-hidden>⚠ </span>{e(p)}</p>' for p in dict.fromkeys(c['problems']))
                        + checks_html([x for x in c['checks'] if x['status'] == 'ok']) + '</div>')
         if saved['approved'].get('cv'):
             out.append('<p>✓ CV ajustado guardado en la carpeta de la vacante. Tu variante y tus archivos anteriores siguen intactos.</p></form>'
@@ -175,7 +175,7 @@ class Views:
             for x in state['answers']:
                 out.append(f'<div class=box><p><b>{e(x["question"])}</b></p>'
                            + (summary(x['checks']) + checks_html(x['checks']) if x['checks'] else '')
-                           + ''.join(f'<p class=warn>⚠ {e(p)}</p>' for p in x['problems']))
+                           + ''.join(f'<p class=warn><span class=visually-hidden>⚠ </span>{e(p)}</p>' for p in x['problems']))
                 if x['approved']:
                     out.append(f'<p>✓ Guardada para esta vacante.</p><textarea readonly>{e(x["text"])}</textarea></div>')
                     continue

@@ -176,10 +176,8 @@ class Views:
 
     def en_curso(self, h):
         hist, today = workflow.history(), core._today()
-        tracked = {x['key'] for x in outreach.records()}
-        rows = [r for r in db_rows("SELECT * FROM opportunities") if r.get("status") or r["key"] in tracked]
+        rows, live = core.in_progress()
         clocks = {r["key"]: workflow.clock(r, hist, today) for r in rows}
-        live = [r for r in rows if (r.get("status") or "") in workflow.STAGES or not r.get("status")]
         paused = [r for r in rows if r.get("status") == "Hold"]
         closed = [r for r in rows if r.get("status") and r["status"] not in workflow.STAGES and r["status"] != "Hold"]
         live.sort(key=lambda r: (clocks[r["key"]]["state"] != "stuck", r.get("company") or ""))
@@ -192,6 +190,7 @@ class Views:
                 '<p><a class=btn href=/por-enviar>Por enviar</a></p>', self._retro_notice(h)]
         n = paging.limit(h.q)
         total = len(talks) + len(live)
+        h.counts = {"/en-curso": total}
         shown_talks, used = paging.take(talks, n)
         shown_live, used = paging.take(live, n - used) if n > used else ([], used)
         if talks:

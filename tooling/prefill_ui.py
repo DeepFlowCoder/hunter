@@ -343,7 +343,7 @@ class Views:
             out.append('<p>Sin emparejar. Instala la extensión Hunter en Chrome y '
                        'emparéjala con un código de un solo uso.</p>')
         if code:
-            out.append(f'<p style="font:700 1.625rem var(--font-mono);letter-spacing:.08em">{e(code[:4])}-{e(code[4:])}</p>'
+            out.append(f'<p style="font:700 var(--t-xl) var(--font-mono);letter-spacing:.08em">{e(code[:4])}-{e(code[4:])}</p>'
                        '<p class=hint>Escríbelo en la extensión (icono «Hunter» en Chrome). Sirve una sola vez '
                        'y vence en cinco minutos. Emparejar de nuevo reemplaza al navegador anterior.</p>')
         out.append(f'<div class=row><form method=post action=/prellenado/emparejar>{hidden(h)}'

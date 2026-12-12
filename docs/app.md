@@ -15,19 +15,22 @@ El archivo está bajo los datos gitignorados y nunca se sirve al navegador.
 
 ## Pantallas
 
-La navegación sigue los momentos de la búsqueda: cuatro pestañas, **Conversación ·
-Proceso · Historial · Biblioteca**. En el escritorio van en una barra lateral con
-**＋ Mandar vacante** arriba y **⚙︎ Ajustes** abajo; en el teléfono, abajo, con
-＋ y ⚙︎ en la barra de arriba. ＋ abre una hoja con el formulario de Mandar
-vacante (sin JavaScript, abre su pantalla). Cada pantalla vive dentro de un
-momento (`ui_base.SECTION`): En curso, Decidir (por empresa y mapa), Tu semana y
-Por enviar en Proceso (con un selector En curso · Decidir · Tu semana arriba,
-`ui_base.SUBVIEWS`), Mi banco, Documentos y Mis contactos en Biblioteca
-(Historias · CV · Contactos), y Mi perfil, Fuentes y Mis datos para postular en
-Ajustes. Las rutas viejas (`/decidir`, `/en-curso`, `/embudo`) siguen
-respondiendo y se resaltan bajo Proceso. El look es «Hunter nuevo»: papel
-cálido y verde bosque (tokens `:root` de `ui_base.CSS`), con las letras locales
-de siempre.
+Navigation follows the moments of the search, four of them: **Conversación ·
+Proceso · Historial · Biblioteca**. On the desktop they sit in a sidebar, each
+with a line icon, under Hunter's mark and **Mandar vacante** and above the Gmail
+state and **Ajustes**; the moment you are in lists its views under it, with how
+many roles wait in En curso and in Decidir. On the phone the moments are at the
+bottom, ＋ and ⚙︎ in the top bar, and the same views are slim underlined tabs at
+the top of the screen. ＋ opens a sheet with the Mandar vacante form (without
+JavaScript it opens its screen). Every screen lives inside a moment
+(`ui_base.SECTION`): En curso, Decidir (by company and map), Tu semana and Por
+enviar in Proceso (views En curso · Decidir · Tu semana, `ui_base.SUBVIEWS`),
+Mi banco, Documentos and Mis contactos in Biblioteca (Historias · Documentos ·
+Contactos), and Mi perfil, Fuentes and Mis datos para postular in Ajustes. The
+old routes (`/decidir`, `/en-curso`, `/embudo`) keep answering and are
+highlighted under Proceso. The look is warm paper and forest green, with a
+warm-ink dark theme, on one scale of type, spacing and corners:
+`docs/design-language.md`.
 
 | Pantalla | Qué hace |
 |---|---|

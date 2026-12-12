@@ -32,41 +32,36 @@ THEMES = 'liderazgo, conflicto, datos, fracaso, ambigüedad, influencia, cliente
 
 VIEWS = {'plan': 'Plan', 'practicar': 'Practicar', 'repaso': 'Repaso'}
 FOCUS_CSS = """
-.focus main{max-width:1100px;margin:0 auto;padding:0 22px 40px;font-size:1rem}
-.fbar{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:8px;
-min-height:52px;margin:0 -22px 16px;padding:4px 14px;background:var(--card);border-bottom:1px solid var(--line)}
-.fbar>b{font-size:1rem;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.fbar>a,.menu>summary{min-height:44px;min-width:44px;display:flex;align-items:center;justify-content:center;padding:0 8px;
-font-size:1.0625rem;color:var(--bar);text-decoration:none;cursor:pointer}
+.focus main{max-width:1100px;margin:0 auto;padding:0 var(--sp-5) var(--sp-7)}
+.fbar{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2);
+min-height:52px;margin:0 calc(-1*var(--sp-5)) var(--sp-4);padding:var(--sp-1) var(--sp-4);background:var(--card);border-bottom:1px solid var(--line)}
+.fbar>b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fbar>a,.menu>summary{min-height:44px;min-width:44px;display:flex;align-items:center;justify-content:center;padding:0 var(--sp-2);
+font-size:var(--t-lg);color:var(--bar);text-decoration:none;cursor:pointer}
 .menu{position:relative}.menu>summary{list-style:none;font-weight:700}.menu>summary::-webkit-details-marker{display:none}
 .menu>div{position:absolute;right:0;top:100%;width:min(340px,calc(100vw - 32px));background:var(--card);border:1px solid var(--line);
-border-radius:12px;padding:6px 14px 12px;box-shadow:0 8px 24px rgba(0,0,0,.18)}
-.menu form,.menu .links{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}
-.menu .tabs a[aria-current]{background:var(--chip);border-color:var(--bar);color:var(--bar)}
-.seg{display:flex;background:var(--track);border-radius:10px;padding:2px;margin:0 0 18px;max-width:420px}
-.seg a{flex:1;min-height:44px;display:flex;align-items:center;justify-content:center;border-radius:8px;font-weight:600;
-color:var(--muted);text-decoration:none}
-.seg a[aria-current]{background:var(--card);color:var(--fg);box-shadow:0 1px 2px rgba(0,0,0,.14)}
-.eyebrow{font-size:.8125rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin:0 0 4px}
-.focus h1.when{font:600 2.125rem/1.15 var(--font-ui);margin:0 0 4px}
-.focus h2{font-size:1.0625rem;margin:20px 0 8px}
-.plan{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr);gap:24px;align-items:start}
-.qa{padding:12px 0;border-top:1px solid var(--line)}.qa:first-child{border-top:0}.qa>b{display:block}
-.qa .st{margin-top:4px}.st.none{color:var(--consider)}.qa .ev{font-size:.9375rem;margin-top:4px}
-.prov{color:var(--muted);font-size:.9375rem;margin:14px 0}
-.focus .btn,.focus button{min-height:44px;font-size:.9375rem}
+border-radius:var(--r-3);padding:var(--sp-2) var(--sp-4) var(--sp-3);box-shadow:0 8px 24px rgba(0,0,0,.18)}
+.menu form,.menu .links{border-top:1px solid var(--line);padding-top:var(--sp-3);margin-top:var(--sp-3)}
+.menu .btnrow a[aria-current]{background:var(--chip);border-color:var(--bar);color:var(--bar)}
+.eyebrow{margin:0 0 var(--sp-1)}
+.focus h1.when{font:600 var(--t-2xl)/1.15 var(--font-ui);margin:0 0 var(--sp-1)}
+.focus h2{margin:var(--sp-5) 0 var(--sp-2)}
+.plan{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr);gap:var(--sp-5);align-items:start}
+.qa{padding:var(--sp-3) 0;border-top:1px solid var(--line)}.qa:first-child{border-top:0}.qa>b{display:block}
+.qa .st{margin-top:var(--sp-1)}.st.none{color:var(--consider)}.qa .ev{font-size:var(--t-sm);margin-top:var(--sp-1)}
+.prov{color:var(--muted);font-size:var(--t-sm);margin:var(--sp-4) 0}
 .wide{display:flex!important;width:100%;min-height:50px!important;align-items:center;justify-content:center;
-border-radius:14px;font-size:1.0625rem!important;margin-top:12px}
+border-radius:var(--r-3);font-size:var(--t-lg)!important;margin-top:var(--sp-3)}
 .tint{background:var(--chip);border-color:transparent;color:var(--bar)}
-.focus h1.ask{font:600 1.5rem/1.3 var(--font-ui);margin:0 0 12px}
-.count{font:700 2.75rem/1.1 var(--font-mono);margin:0 0 6px}
-.say{font:1.125rem/1.45 var(--font-ui);margin:0 0 14px}
-.story{display:flex;flex-direction:column;padding:10px 0;border-top:1px solid var(--line)}.story:first-of-type{border-top:0}
-.story span{color:var(--muted);font-size:.9375rem}
-.steps{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:8px;align-items:end}
-.steps>a{display:flex;align-items:center;justify-content:center;min-height:50px;border-radius:14px;font-size:1.0625rem}
-@media (max-width:760px){.focus main{padding:0 16px 32px}.fbar{margin:0 -16px 14px;padding:4px 6px}
-.plan{grid-template-columns:minmax(0,1fr)}.focus h1.when{font-size:1.875rem}}
+.focus h1.ask{font:600 var(--t-xl)/1.3 var(--font-ui);margin:0 0 var(--sp-3)}
+.count{font:700 var(--t-2xl)/1.1 var(--font-mono);margin:0 0 var(--sp-2)}
+.say{font:var(--t-lg)/1.45 var(--font-ui);margin:0 0 var(--sp-4)}
+.story{display:flex;flex-direction:column;padding:var(--sp-3) 0;border-top:1px solid var(--line)}.story:first-of-type{border-top:0}
+.story span{color:var(--muted);font-size:var(--t-sm)}
+.steps{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:var(--sp-2);align-items:end}
+.steps>a{display:flex;align-items:center;justify-content:center;min-height:50px;border-radius:var(--r-3);font-size:var(--t-lg)}
+@media (max-width:760px){.focus main{padding:0 var(--sp-4) var(--sp-6)}.fbar{margin:0 calc(-1*var(--sp-4)) var(--sp-4);padding:var(--sp-1) var(--sp-2)}
+.plan{grid-template-columns:minmax(0,1fr)}.focus h1.when{font-size:var(--t-xl)}}
 """
 SCRIPT = """
 const count = document.querySelector('[data-start]');
@@ -118,7 +113,7 @@ class Views:
         seg = ''.join(f'<a href="{e(self.url(row, round_name, v))}"{" aria-current=page" if v == view else ""}>{label}</a>'
                       for v, label in VIEWS.items())
         render = {'plan': self.plan, 'practicar': self.practice, 'repaso': self.review_screen}[view]
-        body = f'<nav class=seg aria-label="Modo entrevista">{seg}</nav>' + render(h, row, round_name, p, items, claude, now)
+        body = f'<nav class=tabs aria-label="Modo entrevista">{seg}</nav>' + render(h, row, round_name, p, items, claude, now)
         h.focus(f'{VIEWS[view]} · {p["company"]}', self.bar(h, row, round_name, p, view), body, css=FOCUS_CSS, script=SCRIPT)
 
     def bar(self, h, row, round_name, p, view):
@@ -126,7 +121,7 @@ class Views:
         key = urllib.parse.quote(row['key'], safe='')
         rounds = ' '.join(f'<a class=btn href="{e(self.url(row, r, view))}"{" aria-current=page" if r == round_name else ""}>{label}</a>'
                           for r, label in prep.ROUND_ES.items())
-        menu = [f'<p class=eyebrow>Ronda</p><div class=tabs>{rounds}</div>']
+        menu = [f'<p class=eyebrow>Ronda</p><div class=btnrow>{rounds}</div>']
         if p['schedule'] or view != 'plan':  # without a date, the Plan asks for it in the page itself
             menu.append(self.agenda_form(h, row, round_name, p, 'menu-'))
         menu.append(f'<form method=post action=/preparar/guardar>{hidden(h, k=row["key"], ronda=round_name)}'

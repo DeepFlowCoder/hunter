@@ -157,6 +157,14 @@ def queues(profiles, targets_path=None, memo=None, rows=None) -> tuple[list[Any]
     return passing + [r for r in today if r not in passing], needs
 
 
+def in_progress() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """(rows, live): every role with a stage or a message of yours, and those among them still moving.
+    En curso lists `live` and the frame counts it, so both read one definition."""
+    tracked = {x["key"] for x in outreach.records()}
+    rows = [r for r in db_rows("SELECT * FROM opportunities") if r.get("status") or r["key"] in tracked]
+    return rows, [r for r in rows if (r.get("status") or "") in workflow.STAGES or not r.get("status")]
+
+
 def find_row(key, targets_path=None) -> dict[str, Any] | None:
     rows = db_rows("SELECT * FROM opportunities WHERE key=?", (key,))
     if not rows:

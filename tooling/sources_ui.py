@@ -231,7 +231,7 @@ class Views:
         st = sources.statuses([entry], discover.REPORTS_DIR, ui_text.date)[company]
         system = sources.system_of(entry)
         label = sources.LABELS[system] if system else "Página de la empresa"
-        status = (f"<p class=warn>⚠ {_e(st.text)}</p>" if st.kind == "err" else f"<p>{_e(st.text)}</p>")
+        status = (f"<p class=warn><span class=visually-hidden>⚠ </span>{_e(st.text)}</p>" if st.kind == "err" else f"<p>{_e(st.text)}</p>")
         manual = ("<p><a class=\"btn t\" href=/capturar data-sheet=mandar>＋ Mandar vacante</a></p>"
                   if st.kind == "manual" else "")
         link = sources.public_link(entry)

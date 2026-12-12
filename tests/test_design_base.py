@@ -1,0 +1,132 @@
+"""The design base Hunter shares with its family: one scale, the frame, slim tabs and the shared pieces.
+
+Intent source: the approved design base (docs/design-language.md). One type scale (13, 14, 15, 18, 24 and 40 px),
+one spacing scale (4 to 48 px) and three radii (6, 10, 14); on the Mac the views of the moment you are in hang under
+it in the sidebar with their counts, and on the phone the same views are slim tabs; four shared pieces: the ruler,
+the figure with its basis, state chips with sign and word, and quiet notes.
+"""
+import re
+
+from tooling import icono, prep_ui, ui_base
+from tests.test_app import _key, running  # noqa: F401 (fixture)
+from tests.test_discover import env  # noqa: F401 (fixture)
+
+SHEETS = {"ui_base.CSS": ui_base.CSS, "prep_ui.FOCUS_CSS": prep_ui.FOCUS_CSS}  # the map's sheet is part of ui_base.CSS
+
+
+def _declared(css, *properties):
+    """Values of every declaration of those properties, `!important` aside; an @supports condition declares nothing."""
+    found = re.findall(r"(?<![\w-])([a-z-]+):([^;{}]+)", re.sub(r"@supports[^{]+", "", css))
+    return [value.replace("!important", "").strip() for name, value in found if name in properties]
+
+
+def test_the_scale_is_the_familys():
+    scale = dict(re.findall(r"--((?:t|sp|r)-\w+):([^;}]+)", ui_base.CSS))
+    assert scale == {"t-xs": ".8125rem", "t-sm": ".875rem", "t-md": ".9375rem", "t-lg": "1.125rem", "t-xl": "1.5rem",
+                     "t-2xl": "2.5rem",  # 13, 14, 15, 18, 24 and 40 px at a 16 px root
+                     "sp-1": "4px", "sp-2": "8px", "sp-3": "12px", "sp-4": "16px", "sp-5": "24px", "sp-6": "32px",
+                     "sp-7": "48px", "r-1": "6px", "r-2": "10px", "r-3": "14px"}
+
+
+def test_every_rule_takes_its_type_size_gaps_and_corners_from_the_scale():
+    for name, css in SHEETS.items():
+        for value in _declared(css, "font-size"):
+            assert re.fullmatch(r"var\(--t-\w+\)", value), (name, value)
+        for value in _declared(css, "font"):
+            # a field keeps 1rem (iOS zooms into a smaller one) and iOS takes its root size from Dynamic Type
+            assert re.search(r"var\(--t-\w+\)", value) or value in ("1rem var(--font-ui)", "-apple-system-body"), (name, value)
+        for value in _declared(css, "border-radius"):
+            for corner in value.split():
+                assert re.fullmatch(r"var\(--r-\d\)|50%|999px|0|[1-4]px", corner), (name, value)
+        spacing = ("margin", "padding", "gap", "column-gap", "row-gap") + tuple(
+            f"{box}-{side}" for box in ("margin", "padding") for side in ("top", "right", "bottom", "left"))
+        for value in _declared(css, *spacing):
+            # what may stand beside a step of the scale: nothing, auto, a 1-2 px nudge, a whole multiple,
+            # the phone's safe area and half an icon
+            rest = re.sub(r"var\(--sp-\d\)|var\(--icon\)|env\(safe-area-inset-bottom\)|calc|[()+*/]", " ", value)
+            assert all(re.fullmatch(r"0|auto|[12]px|-?[12]", atom) for atom in rest.split()), (name, value)
+
+
+def test_a_moments_views_hang_under_it_with_how_many_roles_wait_in_each(running):
+    b = running.browser
+    # The fixture leaves two roles to decide (one to apply, one to consider) and nothing under way.
+    for path in ("/embudo", "/en-curso", "/decidir", "/proceso"):
+        page = b.get(path)[2]
+        side = page.split("<nav class=side aria-label=Principal>")[1].split("</nav>")[0]
+        assert '">En curso<span class=n>0</span></a>' in side and '">Decidir<span class=n>2</span></a>' in side, path
+        assert 'href="/embudo">Tu semana</a>' in side, path  # a view that counts nothing shows no number
+    assert b.get("/decidir?vista=todas")[2].count("<article class=card>") == 2  # the number beside Decidir is its list
+    token = b.csrf()
+    assert b.post("/disposicion", {"csrf": token, "k": _key(running, "Senior Program Manager, Operations"), "d": "aplicar"})[0] == 303
+    # a role you discard leaves Decidir too, but nothing about it is under way
+    assert b.post("/disposicion", {"csrf": token, "k": _key(running, "Operations Manager"), "d": "descartar"})[0] == 303
+    page = b.get("/embudo")[2]
+    side = page.split("<nav class=side aria-label=Principal>")[1].split("</nav>")[0]
+    assert '">En curso<span class=n>1</span></a>' in side and '">Decidir<span class=n>0</span></a>' in side
+    # the phone has no sidebar: the same views and counts are tabs on the screen
+    assert ('<nav class="tabs views" aria-label="Proceso"><a href="/en-curso">En curso <span class=n>1</span></a>'
+            '<a href="/decidir">Decidir <span class=n>0</span></a><a aria-current=page href="/embudo">Tu semana</a></nav>') in page
+
+
+def test_tabs_mark_the_view_you_are_in_and_carry_a_count_only_when_there_is_one():
+    html = ui_base.tabs_html("Vistas de Decidir", [("/decidir?vista=nuevas", "Nuevas", 0), ("/decidir?vista=todas", "Todas", 41),
+                                                   ("/decidir?vista=mapa", "Mapa", None)], "/decidir?vista=todas")
+    assert html == ('<nav class="tabs" aria-label="Vistas de Decidir"><a href="/decidir?vista=nuevas">Nuevas <span class=n>0</span></a>'
+                    '<a aria-current=page href="/decidir?vista=todas">Todas <span class=n>41</span></a>'
+                    '<a href="/decidir?vista=mapa">Mapa</a></nav>')
+
+
+def test_the_ruler_keeps_its_fill_marks_and_marker_on_the_track():
+    html = ui_base.ruler_html(76, "76 de 100; considerar desde 60, postular desde 75",
+                              [(60, "considerar 60", "before"), (75, "75 postular", "after")], here="76")
+    assert 'role=img aria-label="76 de 100; considerar desde 60, postular desde 75"' in html
+    assert '<span class="ruler-fill" style="width:76%"></span>' in html
+    assert '<i class="ruler-mark is-before" style="left:60%"><b>considerar 60</b></i>' in html
+    assert '<span class=ruler-here style="left:76%">76</span>' in html
+    over = ui_base.ruler_html(140, "140 de 100", [(-5, "inicio")], here="140", tone="warn")
+    assert '<span class="ruler-fill is-warn" style="width:100%"></span>' in over and 'style="left:0%"><b>inicio</b>' in over
+    assert '<span class=ruler-here style="left:100%">140</span>' in over
+    assert "ruler-here" not in ui_base.ruler_html(40, "40 de 100")  # no marker unless asked for
+
+
+def test_the_figure_says_where_it_comes_from():
+    html = ui_base.datum_html("Llegan a primera llamada", "3 de 12", "Postulaciones <con fecha> de las últimas 8 semanas",
+                              stamp="calculado")
+    assert html == ('<div class=datum><p class=eyebrow>Llegan a primera llamada</p><p class="datum-num">3 de 12</p>'
+                    '<p class=datum-basis>Postulaciones &lt;con fecha&gt; de las últimas 8 semanas '
+                    '<span class=stamp>calculado</span></p></div>')
+    plain = ui_base.datum_html("Puntaje", "76", "de 100, por reglas", big=True)
+    assert '<p class="datum-num is-big">76</p>' in plain and "stamp" not in plain
+
+
+def test_the_verdict_is_a_state_chip_with_its_word(running):
+    b = running.browser
+    page = b.get("/decidir?vista=todas")[2]
+    cases = dict(re.findall(r'caso=([^#"]+)#caso">([^<]+)</a>', page))
+    words = {}
+    for quoted, title in cases.items():
+        sheet = b.get("/decidir?vista=todas&caso=" + quoted)[2].split("<section class=case id=caso")[1].split("</section>")[0]
+        words[title] = re.search(r'<div class=chips><span class=("chip [\w-]+"|chip)>([^<]+)</span>', sheet).groups()
+    assert words == {"Senior Program Manager, Operations": ('"chip is-ok"', "APLICAR"),
+                     "Operations Manager": ('"chip is-warn"', "CONSIDERAR")}
+
+
+def test_a_state_never_shares_its_class_with_something_styled_on_its_own():
+    # The bug this keeps out: a chip marked `warn` also took the padding and the sign of `.warn`, the note.
+    css = re.sub(r"/\*.*?\*/", "", ui_base.CSS, flags=re.S)
+    selectors = {" ".join(one.split()) for group in re.findall(r"([^{}]+)\{", css) for one in group.split(",")}
+    for piece in ("chip", "ruler-fill", "ruler-mark", "datum-num"):
+        states = {state for one in selectors for state in re.findall(rf"\.{piece}\.([\w-]+)", one)}
+        assert states, piece
+        for state in states:
+            elsewhere = [one for one in selectors if re.search(rf"(?<![\w-])\.{state}(?![\w-])", one.replace(f".{piece}.{state}", ""))]
+            assert not elsewhere, (piece, state, elsewhere)
+
+
+def test_the_sidebars_mark_is_the_icons_own_drawing_in_the_pages_colours(running):
+    mark = icono.svg("var(--bar)", "var(--on-apply)")
+    # the H's two posts, its crossbar and the dot are filled; the ring is a stroke; the body and the gap around
+    # the ring take the other colour
+    assert mark.count('fill="var(--on-apply)"') == 4 and mark.count('stroke="var(--on-apply)"') == 1
+    assert mark.count('fill="var(--bar)"') == 2
+    assert f"<div class=logo>{mark}Hunter</div>" in running.browser.get("/")[2]

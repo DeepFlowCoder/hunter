@@ -96,7 +96,7 @@ try:
     from app_core import ENTRY_TTL, PAIR_TTL, _now_iso, _sources, capture_one, db_rows
     from cards_html import capture_form_html
     from profile_edit import private_profiles
-    from ui_base import COPY_SCRIPT, CSS, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, NAV, PHONE_COLORS, SECTION, SUBVIEWS, SHEET_SCRIPT, _e, _hidden
+    from ui_base import BRAND_MARK, COPY_SCRIPT, CSS, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, NAV, NAV_ICONS, PHONE_COLORS, SECTION, SUBVIEWS, SHEET_SCRIPT, _e, _hidden, tabs_html
     from daily_schedule import Schedule
     from process_lock import ProcessLock
 except ImportError:  # pragma: no cover - exercised when imported as a package
@@ -105,7 +105,7 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling.app_core import ENTRY_TTL, PAIR_TTL, _now_iso, _sources, capture_one, db_rows
     from tooling.cards_html import capture_form_html
     from tooling.profile_edit import private_profiles
-    from tooling.ui_base import COPY_SCRIPT, CSS, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, NAV, PHONE_COLORS, SECTION, SUBVIEWS, SHEET_SCRIPT, _e, _hidden
+    from tooling.ui_base import BRAND_MARK, COPY_SCRIPT, CSS, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, NAV, NAV_ICONS, PHONE_COLORS, SECTION, SUBVIEWS, SHEET_SCRIPT, _e, _hidden, tabs_html
     from tooling.daily_schedule import Schedule
     from tooling.process_lock import ProcessLock
 
@@ -610,33 +610,40 @@ def make_handler(app):
                 kind, text = self.sess["flash"]
                 self.sess["flash"] = None
                 flash = f"<p class=\"flash {'err' if kind == 'err' else ''}\">{_e(text)}</p>"
-            counts = getattr(self, "counts", None) or {}
             section = SECTION.get(active, active)
+            views = SUBVIEWS.get(section)
+            counts = self._view_counts(section)
 
             def current(href, on):
                 return " aria-current=page" if href == on else ""
-            links = "".join(
-                f"<a class={'on' if href == section else 'x'}{current(href, section)} href=\"{href}\">{_e(label)}"
-                f"<span class=n>{counts.get(href, '')}</span></a>" for href, label in NAV)
+
+            def moment(href, label):
+                sub = ""
+                if views and href == section:
+                    sub = "<div class=views>" + "".join(
+                        f"<a{current(to, active)} href=\"{to}\">{name}"
+                        f"{f'<span class=n>{counts[to]}</span>' if to in counts else ''}</a>" for to, name in views[1]) + "</div>"
+                return f"<a{current(href, section)} href=\"{href}\">{NAV_ICONS[href]}{_e(label)}</a>{sub}"
+            links = "".join(moment(href, label) for href, label in NAV)
             gm = gmail_alerts.load_state(app.gmail_state)
             st = app.search.status
             last = ("Buscando…" if st["running"]
                     else f"Última búsqueda: {ui_text.date(st['finished'])}" if st["finished"] else "")
-            foot = (f"<div class=foot>{_e(last)}{'<br>' if last else ''}"
-                    f"Gmail {'conectado' if gm.get('connected') else 'por reconectar' if gm.get('needs_reconnect') else 'sin conectar'}"
-                    f"<a class={'on' if section == '/ajustes' else 'x'}{current('/ajustes', section)} href=/ajustes>"
-                    f"<span class=ico>{ICON_GEAR}Ajustes</span></a></div>")
-            add = (f"<a class=\"btn t add\"{current('/capturar', section)} href=/capturar data-sheet=mandar>＋ Mandar vacante</a>")
+            dot, gmail = (("", "conectado") if gm.get("connected") else (" consider", "por reconectar")
+                          if gm.get("needs_reconnect") else (" idle", "sin conectar"))
+            foot = (f"<div class=foot>{f'<p>{_e(last)}</p>' if last else ''}"
+                    f"<p><span class=\"dot{dot}\"></span>Gmail {gmail}</p>"
+                    f"<a{current('/ajustes', section)} href=/ajustes>{ICON_GEAR}Ajustes</a></div>")
+            add = f"<a class=add{current('/capturar', section)} href=/capturar data-sheet=mandar>{ICON_PLUS}Mandar vacante</a>"
             sheet = ("" if section == "/capturar" else
                      "<dialog id=mandar class=sheet aria-labelledby=mandar-t><div class=sheet-head>"
                      "<h2 id=mandar-t>Mandar una vacante</h2><form method=dialog><button>Cerrar</button></form></div>"
                      f"{capture_form_html(self.sess['csrf'], {}, '', 'sheet')}"
                      "<p><a href=/capturar>Desde el navegador o por correo</a></p></dialog>")
+            # The phone has no sidebar, so a moment's views are tabs on each of them.
             library = ""
-            if section in SUBVIEWS and active != section:
-                library = (f"<nav class=seg aria-label={SUBVIEWS[section][0]}>" + "".join(
-                    f"<a class={'on' if href == active else 'x'}{current(href, active)} href=\"{href}\">{label}</a>"
-                    for href, label in SUBVIEWS[section][1]) + "</nav>")
+            if views and active != section:
+                library = tabs_html(views[0], [(to, name, counts.get(to)) for to, name in views[1]], active, "tabs views")
             refresh = "<meta http-equiv=refresh content=5>" if st["running"] and active == "/" else ""
             job = self.sess.get('llm_job')
             claude_link = ('<p><a href=/claude>' + _e(job['label'] if job['running'] else 'Ver resultado de Claude') + '</a></p>') if job and not getattr(self, 'quiet_claude_link', False) else ''
@@ -644,15 +651,28 @@ def make_handler(app):
                             f"<meta name=viewport content=\"width=device-width,initial-scale=1\">{refresh}"
                             f"<title>{_e(title)} — Hunter</title>{HEAD_ICONS}<style>{CSS}</style></head><body>"
                             f"<a class=skip href=#contenido>Saltar al contenido</a>"
-                            f"<div class=app><nav class=side aria-label=Principal><div class=logo>Hunter</div>{add}{links}{foot}</nav>"
+                            f"<div class=app><nav class=side aria-label=Principal><div class=logo>{BRAND_MARK}Hunter</div>{add}{links}{foot}</nav>"
                             f"<header class=topbar><span class=logo>Hunter</span>"
                             f"<a class=icon href=/capturar data-sheet=mandar aria-label=\"Mandar vacante\"{current('/capturar', section)}>{ICON_PLUS}</a>"
                             f"<a class=icon href=/ajustes aria-label=Ajustes{current('/ajustes', section)}>{ICON_GEAR}</a></header>"
                             f"<main id=contenido tabindex=-1>{library}{flash}{claude_link}{body}</main></div>"
                             f"<nav class=mobile-tabs aria-label=Pestañas>"
-                            + "".join(f'<a class={"on" if href == section else "x"}{current(href, section)} href="{href}">{label}'
-                                      f'{" · " + str(counts[href]) if counts.get(href) else ""}</a>' for href, label in NAV)
+                            + "".join(f'<a{current(href, section)} href="{href}">{label}</a>' for href, label in NAV)
                             + f"</nav>{sheet}<script nonce=\"{self.nonce}\">{COPY_SCRIPT + SHEET_SCRIPT + recordings_ui.SCRIPT + uploads.SCRIPT + uploads.CARPETA_SCRIPT}</script></body></html>")
+
+        def _view_counts(self, section):
+            """How many roles wait in each view of Proceso, by route: what the frame draws beside its name.
+            The screen that already listed one hands it in through `self.counts`."""
+            counts = dict(getattr(self, "counts", None) or {})
+            if section == "/proceso":
+                # The pipeline's readers are serialized by this lock; a GET already holds it and it is reentrant.
+                with app.lock:
+                    if "/en-curso" not in counts:
+                        counts["/en-curso"] = len(core.in_progress()[1])
+                    if "/decidir" not in counts:
+                        counts["/decidir"] = len(core.queues(self._profiles(), app.targets_path, app.scores,
+                                                             getattr(self, "pending", None))[0])
+            return counts
 
         def _profiles(self):
             return triage.load_profiles()

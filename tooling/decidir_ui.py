@@ -13,14 +13,14 @@ try:
     from app_core import set_disposition
     from cards_html import _signals, applied_companies, card_html, case_html, same_company
     from flow_html import _n, _paste_box
-    from ui_base import DISPOSITIONS, NEW_CHIP, _e, is_new
+    from ui_base import DISPOSITIONS, NEW_CHIP, _e, is_new, tabs_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import workflow, applications, outreach, grouping, quadrant, paging, role_fit, ui_text
     from tooling import app_core as core
     from tooling.app_core import set_disposition
     from tooling.cards_html import _signals, applied_companies, card_html, case_html, same_company
     from tooling.flow_html import _n, _paste_box
-    from tooling.ui_base import DISPOSITIONS, NEW_CHIP, _e, is_new
+    from tooling.ui_base import DISPOSITIONS, NEW_CHIP, _e, is_new, tabs_html
 
 
 class Views:
@@ -31,7 +31,7 @@ class Views:
         today_rows, needs = core.queues(h._profiles(), self.app.targets_path, self.app.scores, h.pending)
         today = core._today()
         fresh = [r for r in today_rows if is_new(r, today)]
-        h.counts = {"/decidir": len(fresh)}
+        h.counts = {"/decidir": len(today_rows)}
         fit_on = role_fit.enabled()
         # The map reads fit readings, so its tab and page exist only while fit by role is on.
         vista = h.q.get("vista") if h.q.get("vista") in ("todas", "sin-descripcion") + (("mapa",) if fit_on else ()) else "nuevas"
@@ -39,10 +39,8 @@ class Views:
                 ("sin-descripcion", "Sin descripción", len(needs)))
         if not fit_on:
             tabs = tuple(t for t in tabs if t[0] != "mapa")
-        seg = ('<nav class=seg aria-label="Vistas de Decidir">' + "".join(
-            f'<a class={"on" if v == vista else "x"}{" aria-current=page" if v == vista else ""} '
-            f'href="/decidir?vista={v}">{label}{"" if n is None else f" · {n}"}</a>' for v, label, n in tabs)
-               + "</nav>")
+        seg = tabs_html("Vistas de Decidir", [(f"/decidir?vista={v}", label, n) for v, label, n in tabs],
+                        f"/decidir?vista={vista}")
         done = applied_companies(today)
         for r in today_rows:
             r["same"] = done.get(grouping.company_key(r.get("company")))

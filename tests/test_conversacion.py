@@ -158,7 +158,7 @@ def test_proceso_gathers_en_curso_decidir_and_the_funnel_and_old_routes_live_ins
     for link in ('href=/en-curso', 'agrupar=empresa', 'href=/embudo'):
         assert link in page
     for old in ("/en-curso", "/decidir", "/embudo"):
-        assert "<nav class=seg aria-label=Proceso>" in b.get(old)[2] and 'aria-current=page href="/proceso"' in b.get(old)[2]
+        assert '<nav class="tabs views" aria-label="Proceso">' in b.get(old)[2] and 'aria-current=page href="/proceso"' in b.get(old)[2]
 
 
 def test_the_historial_shows_a_decision_and_pages_by_forty(running):

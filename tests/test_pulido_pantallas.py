@@ -137,6 +137,6 @@ def test_the_count_is_the_tabs_even_when_some_roles_wait_in_their_own_group(runn
     monkeypatch.setattr(app_core, "_today", lambda: TODAY)
     b = running.browser
     first = b.get("/decidir")[2]
-    assert "Nuevas · 35" in first and "25 de 35" in first and "Las mandaste tú y no pasan" not in first
+    assert "Nuevas <span class=n>35</span>" in first and "25 de 35" in first and "Las mandaste tú y no pasan" not in first
     last = b.get("/decidir?n=50")[2]
     assert "35 de 35" in last and "Las mandaste tú y no pasan" in last and "Viste las 35 nuevas" in last

@@ -26,7 +26,7 @@ try:
     from decision_cards_html import card_html, title_of
     from flow_html import first_calls_html, interview_card_html, leading_interview, letter_html, screen_figure_html, week_sentence
     from profile_edit import private_profiles
-    from ui_base import LIBRARY, _e, _hidden
+    from ui_base import LIBRARY, _e, _hidden, tabs_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import (app_core as core, conversacion, datos_zip, decision_cards, funnel_metrics, mail_replies, outreach,
                          pipeline_db, role_fit, survey, ui_text, workflow)
@@ -34,7 +34,7 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling.decision_cards_html import card_html, title_of
     from tooling.flow_html import first_calls_html, interview_card_html, leading_interview, letter_html, screen_figure_html, week_sentence
     from tooling.profile_edit import private_profiles
-    from tooling.ui_base import LIBRARY, _e, _hidden
+    from tooling.ui_base import LIBRARY, _e, _hidden, tabs_html
 
 CARDS_AT_A_TIME = 3
 PAST_MESSAGES = 5
@@ -168,9 +168,8 @@ class Views:
         body = {"proceso": lambda: self.proceso_html(summary, compact=True),
                 "historial": lambda: self.historial_html(h, rows, hist, PANEL_HISTORY, "/historial", records),
                 "biblioteca": lambda: self.biblioteca_html()}[name]()
-        seg = '<nav class=seg aria-label="Vista junto a la conversación">' + "".join(
-            f"<a class={'on' if k == name else 'x'}{' aria-current=page' if k == name else ''} href=\"/?panel={k}\">{label}</a>"
-            for k, label in PANELS.items()) + "</nav>"
+        seg = tabs_html("Vista junto a la conversación", [(f"/?panel={k}", label) for k, label in PANELS.items()],
+                        f"/?panel={name}")
         return f"<aside class=panel aria-label=\"Vista\">{seg}{body}</aside>"
 
     def _page(self, h, exchange="", panel=None):
