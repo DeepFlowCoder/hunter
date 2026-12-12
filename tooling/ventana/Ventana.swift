@@ -165,15 +165,6 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
     func applicationDidFinishLaunching(_ n: Notification) {
         lanzado = Date()
         cpuAlLanzar = Double(clock()) / Double(CLOCKS_PER_SEC)
-        let configuracion = WKWebViewConfiguration()
-        configuracion.userContentController.add(self, name: "hunter")
-        web = WKWebView(frame: .zero, configuration: configuracion)
-        web.navigationDelegate = self
-        web.uiDelegate = self
-        web.allowsBackForwardNavigationGestures = true
-        web.underPageBackgroundColor = Pantalla.fondo
-        let guardado = CGFloat(ajustes.double(forKey: "zoom"))
-        if guardado >= Ventana.pasos.first!, guardado <= Ventana.pasos.last! { web.pageZoom = guardado }
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 820),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "Hunter"
@@ -181,7 +172,6 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
         window.contentMinSize = Ventana.minimo
         // Closing only hides the window: Hunter stays in the Dock and the server keeps running.
         window.isReleasedWhenClosed = false
-        window.contentView = web
         flechas()
         window.center()
         window.setFrameAutosaveName("Hunter")
@@ -230,7 +220,37 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
         }
     }
 
+    /// Every web view of the window shares it, so the state pages' message handler is registered once.
+    lazy var configuracion: WKWebViewConfiguration = {
+        let c = WKWebViewConfiguration()
+        c.userContentController.add(self, name: "hunter")
+        return c
+    }()
+
+    /// A state page is put in a new web view, so nothing is behind it. WebKit keeps no history item for a page given
+    /// as text (loadHTMLString): in the same view the earlier pages stayed in its history, and Back, ⌘[, Delete or
+    /// the swipe showed WebKit's copy of a page whose server may no longer answer (after Apagar it never does). The
+    /// next start's pages load in this view too, so they never lead back to the server that was turned off either.
+    /// The replaced view stops reporting to the window: a late failure of its loads is not this start's.
+    func nuevaVista() {
+        if let vieja = web { vieja.navigationDelegate = nil; vieja.uiDelegate = nil }
+        web = WKWebView(frame: .zero, configuration: configuracion)
+        web.navigationDelegate = self
+        web.uiDelegate = self
+        web.allowsBackForwardNavigationGestures = true
+        web.underPageBackgroundColor = Pantalla.fondo
+        let guardado = CGFloat(ajustes.double(forKey: "zoom"))
+        if guardado >= Ventana.pasos.first!, guardado <= Ventana.pasos.last! { web.pageZoom = guardado }
+        window.contentView = web
+        window.makeFirstResponder(web)
+        observadores = [
+            web.observe(\.canGoBack, options: [.initial, .new]) { [weak self] w, _ in self?.botonAtras?.isEnabled = w.canGoBack },
+            web.observe(\.canGoForward, options: [.initial, .new]) { [weak self] w, _ in self?.botonAdelante?.isEnabled = w.canGoForward },
+        ]
+    }
+
     func mostrar(_ estado: Estado) {
+        nuevaVista()
         mostrando = estado.nombre
         if primerPedido == nil { primerPedido = Date(); cpuAlPedir = Double(clock()) / Double(CLOCKS_PER_SEC) }
         web.loadHTMLString(Pantalla.html(estado), baseURL: nil)
@@ -300,10 +320,6 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
         // The menu's key is localized after launch and the menu announces the change, even if the window never becomes key.
         NotificationCenter.default.addObserver(self, selector: #selector(menuCambio), name: NSMenu.didChangeItemNotification, object: nil)
         window.toolbarStyle = .unifiedCompact
-        observadores = [
-            web.observe(\.canGoBack, options: [.initial, .new]) { [weak self] w, _ in self?.botonAtras?.isEnabled = w.canGoBack },
-            web.observe(\.canGoForward, options: [.initial, .new]) { [weak self] w, _ in self?.botonAdelante?.isEnabled = w.canGoForward },
-        ]
     }
     /// AppKit localizes the menu's keys after launch, so the hints are read again whenever a menu item changes
     /// (`menuCambio`), not just once at launch.
