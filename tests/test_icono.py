@@ -82,13 +82,24 @@ def test_installed_phone_app_uses_the_apps_warm_paper_and_forest_green_like_the_
 
 
 def test_icon_reads_at_16px():
-    # Distinguishable at 16 px: transparent corners, a body color, and a clearly lighter mark inside it.
+    # Distinguishable at 16 px: transparent corners, a body color, and a clearly darker mark inside it.
     n, rows = decode(icono.png(16, "pestana"))
     flat = [p for r in rows for p in r]
     assert rows[0][0][3] == 0
     assert rows[8][1][:3] == icono.BG
-    light = [p for p in flat if p[3] == 255 and sum(p[:3]) > 600]
-    assert 20 <= len(light) <= 120, len(light)  # a mark, not a blank body or a white square
+    dark = [p for p in flat if p[3] == 255 and sum(p[:3]) < 400]
+    assert 20 <= len(dark) <= 120, len(dark)  # a mark, not a blank body or a filled square
+    assert icono.INK in {p[:3] for p in dark}  # the thickest strokes keep the full ink at this size
+
+
+def test_icon_is_the_pages_paper_with_its_forest_green_mark():
+    # Intent (the approved design base): the icon is the app's light paper with the mark in its forest green,
+    # the same two colours the sidebar's mark takes from the page.
+    light = _tokens(re.search(r":root\{([^}]*)\}", ui_base.CSS).group(1))
+    assert ("#%02x%02x%02x" % icono.BG, "#%02x%02x%02x" % icono.INK) == (light["bg"], light["bar"])
+    n, rows = decode(icono.png(180, "telefono"))
+    seen = {p[:3] for r in rows for p in r}
+    assert rows[0][0][:3] == icono.BG and icono.INK in seen  # the phone's square is paper edge to edge
 
 
 def test_app_icon_follows_apples_grid():
