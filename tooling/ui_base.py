@@ -104,7 +104,7 @@ a{color:var(--bar)}main a{min-height:44px;min-width:44px;display:inline-flex;ali
 nav.side{background:var(--sunken);border-right:1px solid var(--line);padding:var(--sp-4) var(--sp-3);display:flex;
 flex-direction:column;gap:var(--sp-1);position:sticky;top:0;height:100vh;overflow-y:auto}
 .logo{display:flex;align-items:center;gap:var(--sp-2);margin:0;padding:var(--sp-2) var(--sp-2) var(--sp-4);
-font:600 var(--t-lg)/1 var(--font-ui);letter-spacing:-.01em}.logo svg{flex:none;width:1.375rem;height:1.375rem}
+font:600 var(--t-lg)/1 var(--font-ui);letter-spacing:-.01em}nav.side .logo svg{flex:none;width:1.375rem;height:1.375rem}
 nav.side a{display:flex;align-items:center;gap:var(--sp-3);min-height:44px;padding:0 var(--sp-3);border-radius:var(--r-2);
 color:var(--fg);font-size:var(--t-md);font-weight:500;text-decoration:none}
 nav.side a[aria-current]{background:var(--chip);color:var(--bar);font-weight:600}
