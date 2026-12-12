@@ -104,7 +104,8 @@ The icon files (`tooling/icono.py`) are the light theme's paper with the mark in
 Each is a function or a class in `ui_base`; a screen uses it instead of styling its own.
 
 **Tabs** (`tabs_html(label, links, current)`): slim, underlined, the current one marked with `aria-current`;
-a link may carry a count. Use them for the views of one place. A row of buttons is `.btnrow`, not tabs.
+a link may carry a count. Use them for the views of one place. A strip wider than the screen wraps onto a
+second row, so no view is ever off screen. A row of buttons is `.btnrow`, not tabs.
 
 **The ruler** (`ruler_html(value, label, marks, here, tone)`): a track filled up to a value on a scale of 0 to
 100, with named marks for the thresholds that give the value its meaning and, optionally, a marker where the

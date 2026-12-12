@@ -122,13 +122,13 @@ font-size:var(--t-xs);color:var(--muted)}
 nav.side .foot p{display:flex;align-items:center;gap:var(--sp-2);margin:0;padding:var(--sp-1) var(--sp-3)}
 .dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--bar)}.dot.consider{background:var(--consider)}.dot.idle{background:var(--faint)}
 .topbar{display:none}.mobile-tabs{display:none}
-/* Tabs: slim, underlined, with an optional count. The strip scrolls sideways when a phone cannot hold them all. */
-.tabs{display:flex;gap:var(--sp-5);margin:0 0 var(--sp-4);box-shadow:inset 0 -1px 0 var(--line);overflow-x:auto;scrollbar-width:none}
+/* Tabs: slim, underlined, with an optional count. A strip a phone cannot hold on one row wraps onto the next,
+   and the hairline is a tile as tall as a tab, so every row stands on one. */
+.tabs{display:flex;flex-wrap:wrap;gap:0 var(--sp-5);margin:0 0 var(--sp-4);
+background:linear-gradient(to top,var(--line) 1px,transparent 1px) 0 0/100% 44px}
 .tabs a{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:var(--sp-2);min-height:44px;min-width:44px;
 border-bottom:2px solid transparent;color:var(--muted);font:500 var(--t-sm)/1.2 var(--font-ui);text-decoration:none;white-space:nowrap}
 .tabs a[aria-current]{border-bottom-color:var(--bar);color:var(--fg);font-weight:600}
-/* The strip clips what leaves it, so the focus ring is drawn inside the tab. */
-.tabs::-webkit-scrollbar{display:none}.tabs a:focus-visible{outline-offset:-2px}
 .tabs.views{display:none}
 
 main{padding:var(--sp-5) var(--sp-6);max-width:1200px;min-width:0;width:100%;overflow-wrap:anywhere}
@@ -342,7 +342,7 @@ font-weight:500;font-size:var(--t-sm);list-style:none}.acts summary::-webkit-det
 border-bottom:1px solid var(--line);padding:2px var(--sp-2) 2px var(--sp-4)}.topbar .logo{margin:0 auto 0 0;padding:0}
 .topbar .icon{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;color:var(--bar);border-radius:var(--r-2)}
 .topbar .icon[aria-current]{background:var(--chip)}
-.tabs{gap:var(--sp-4)}.tabs.views{display:flex}
+.tabs{column-gap:var(--sp-4)}.tabs.views{display:flex}
 dialog.sheet{margin:auto 0 0;width:100%;max-width:100%;border-radius:var(--r-3) var(--r-3) 0 0}
 .mobile-tabs{display:grid;position:fixed;bottom:0;left:0;right:0;z-index:10;grid-template-columns:repeat(4,minmax(0,1fr));
 padding:var(--sp-1) var(--sp-1) calc(var(--sp-1) + env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line)}
