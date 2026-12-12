@@ -267,10 +267,11 @@ def capture_one(form, profiles, *, targets_path, http, lock, today=None, read=Tr
                                   company=form.get("company", ""), location=form.get("location", ""),
                                   description=form.get("jd", ""), targets_path=targets_path, http=http,
                                   extract=extract, notes=notes)
+    key = capture.save(role, route, today, targets_path=targets_path, http=http, lock=lock)
     with lock:
-        key = capture.save(role, route, today, targets_path=targets_path, http=http, lock=lock)
         row = find_row(key, targets_path)
-        assert row is not None  # capture.save stored this key a line ago
+        if row is None:  # the board lookup ran with the lock free, when an import of Tus datos can swap the database
+            raise ValueError("La vacante cambió mientras buscaba su descripción; mándala otra vez.")
         if not row["jd_path"] and role.description:
             paste_jd(row, role.description, profiles, today, read=False)
         elif row["jd_path"]:

@@ -122,7 +122,7 @@ class Views:
         if path not in {"/llenar/vacante", "/llenar/valores", "/llenar/roles", "/llenar/capturar"}:
             return self._json(h, 404, error="No existe esa dirección.")
         if path == "/llenar/capturar":
-            # The route holds no app lock: capture_one takes it for its own writes, which include the board lookup.
+            # The route holds no app lock: capture_one takes it to read and write, never during the board lookup.
             try:
                 return self._json(h, 200, **self.capture(body))
             except (ValueError, OSError) as exc:
