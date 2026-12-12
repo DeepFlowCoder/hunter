@@ -132,19 +132,18 @@ solo para esa vacante; nunca se reutilizan entre empresas.
   (Local Network Access), y además le faltarían el Origin y la clave.
 - El código de emparejamiento sale solo de tu sesión en la app. Un intento
   equivocado lo gasta, así que adivinar da un solo intento.
-- La extensión pide tres permisos: `storage`, y `activeTab` y `scripting`, que
-  solo sirven para la pestaña donde pulsas **Llenar esta página** (ver arriba:
-  sin pulsar, no se inyecta nada; la app y la extensión rechazan LinkedIn y
-  todo lo que no sea `https` o lleve puerto, usuario o una IP). Solo puede
-  hablar con `http://127.0.0.1:18094`. Sus scripts fijos corren únicamente en los dominios de Greenhouse,
-  Lever, Ashby, Workable (`apply.workable.com`), Workday (`*.myworkdayjobs.com`),
-  Teamtailor (`*.teamtailor.com` y el dominio verificado de la lista de
-  fuentes), BambooHR (`*.bamboohr.com`) y Eightfold (`*.eightfold.ai` y su
-  dominio verificado), también dentro del iframe de Greenhouse incrustado en el
-  sitio de una empresa. Son los mismos sistemas y dominios de
-  `tooling/career_sites.py`. La dirección que manda a la app la pone Chrome
-  (`sender.url`), no la página. Un comodín `*.` nunca acepta el dominio pelado
-  ni uno parecido (`evilbamboohr.com`).
+- The extension asks for three permissions: `storage`, and `activeTab` and `scripting`. `activeTab` serves two
+  uses on the tab where the person clicks the icon: the worker may inject the fixed scripts for **Llenar esta
+  página** (without the click nothing is injected; the app and the extension refuse LinkedIn and anything not
+  `https` or with a port, username or IP address), and it may read the address and title of a LinkedIn job tab
+  for **Mandar a Hunter** (nothing is injected into LinkedIn). The extension can only talk to
+  `http://127.0.0.1:18094`. Its fixed scripts run only on the domains of Greenhouse, Lever, Ashby, Workable
+  (`apply.workable.com`), Workday (`*.myworkdayjobs.com`), Teamtailor (`*.teamtailor.com` and the verified domain
+  of the sources list), BambooHR (`*.bamboohr.com`) and Eightfold (`*.eightfold.ai` and its verified domain),
+  also inside a Greenhouse iframe embedded in a company's site. They are the same systems and domains as
+  `tooling/career_sites.py`. Chrome sets the address the extension sends to the app (`sender.url`, or
+  `chrome.tabs` for a LinkedIn job); the page never does. A `*.` wildcard never accepts the bare domain or a
+  lookalike (`evilbamboohr.com`).
 - **Un solo ayudante pulsa:** `press()` en `extension/form.js` es el único lugar
   donde la extensión hace clic. Solo acepta una opción (`role=option`, un radio
   o un botón Sí/No) de una pregunta con etiqueta, o abrir la propia lista de

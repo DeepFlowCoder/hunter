@@ -30,8 +30,9 @@ let linkedinTab = null;  // set only on a LinkedIn job tab, where the popup offe
 
 const VERDICTS = { APPLY: ["▲", "APLICAR", ""], CONSIDER: ["●", "CONSIDERAR", "consider"], SKIP: ["✕", "NO PASA", "skip"] };
 const OUTCOMES = { "saved": "Guardada en Hunter: la mandaste tú.",
-                   "description-added": "Ya la tenías sin descripción: la completé, no la dupliqué.",
-                   "already-known": "Hunter ya conocía esta vacante y su descripción; no cambié nada." };
+                   "description-added": "Hunter ya la tenía sin descripción: la completé con tu texto, sin duplicarla.",
+                   "already-known": "Hunter ya la tenía con su descripción: la dejé como estaba y ahora aparece como «la mandaste tú».",
+                   "already-known-empty": "Hunter ya la tenía, pero sigue sin descripción: cópiala en LinkedIn y pégala aquí." };
 
 function words(text) {
   return (text.trim().match(/\S+/g) || []).length;
@@ -59,7 +60,7 @@ async function offerLinkedin(tab) {
 function showResult(answer) {
   $("linkedin").hidden = true;
   $("result").hidden = false;
-  $("result-line").textContent = OUTCOMES[answer.outcome] || "Hunter la recibió.";
+  $("result-line").textContent = OUTCOMES[answer.outcome === "already-known" && !answer.has_description ? "already-known-empty" : answer.outcome] || "Hunter la recibió.";
   $("result-job").textContent = `${answer.company} · ${answer.title}`;
   $("result-score").hidden = answer.score === null;
   if (answer.score === null) {

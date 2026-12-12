@@ -1,7 +1,7 @@
 """«Mandar a Hunter»: the extension sends the LinkedIn job the person is viewing to /llenar/capturar.
 
-Intent: send the job on screen, with the text the person pasted, to the pipeline
-through the paired extension's door, without Hunter or the extension ever reading linkedin.com.
+Intent: send the job on screen, with the text the person pasted, to the pipeline through the paired extension's
+door, without Hunter or the extension ever reading linkedin.com.
 """
 import json
 import shutil
@@ -83,6 +83,33 @@ def test_the_model_reading_starts_in_the_background_only_when_it_is_on(running, 
     for thread in prefill_ui.READERS:
         thread.join(10)
     assert answer["reading"] is True and started == ["https://www.linkedin.com/jobs/view/7700000002/"]
+
+
+def test_a_known_alert_row_sent_with_only_its_link_stays_without_a_description(running, monkeypatch):
+    monkeypatch.setattr(second_reader, "enabled", lambda: False)
+    token = pair(running)
+    key = "https://www.linkedin.com/jobs/view/4100000004/"
+    (company, title), = _db(running, "SELECT company, title FROM opportunities WHERE key=?", (key,))
+    status, answer = send(running, token, {"url": key, "title": title, "company": company, "texto": ""})
+    assert status == 200 and answer["outcome"] == "already-known" and answer["key"] == key
+    assert answer["has_description"] is False and answer["score"] is None
+    assert _db(running, "SELECT COUNT(*) FROM captured_roles WHERE key=?", (key,)) == [(1,)]  # it is now «la mandaste tú»
+
+
+def test_a_repost_landing_on_a_known_row_gets_the_pasted_description_and_the_reading(running, monkeypatch):
+    started = []
+    monkeypatch.setattr(app_core, "_read_captured", lambda key, profiles, **kw: started.append(key))
+    monkeypatch.setattr(second_reader, "enabled", lambda: True)
+    token = pair(running)
+    first = send(running, token, {**SEND, "texto": ""})[1]
+    repost = {**SEND, "url": "https://www.linkedin.com/jobs/view/7700000002/"}  # same company and title, another id
+    status, answer = send(running, token, repost)
+    for thread in prefill_ui.READERS:
+        thread.join(10)
+    assert status == 200 and answer["key"] == first["key"] and answer["outcome"] == "description-added"
+    assert answer["has_description"] is True and answer["reading"] is True and started == [first["key"]]
+    again = send(running, token, {**repost, "url": "https://www.linkedin.com/jobs/view/7700000003/", "texto": JD + " Different words."})[1]
+    assert again["outcome"] == "already-known" and again["reading"] is False and started == [first["key"]]
 
 
 @pytest.mark.parametrize("url", ["https://www.linkedin.com/in/someone/", "https://www.linkedin.com/jobs/",
@@ -270,5 +297,11 @@ def test_the_popup_asks_for_the_missing_name_and_shows_the_apps_refusal_and_a_li
     assert "puesto y la empresa" in blank["status"] and blank["resultHidden"] is True
     refused = popup(tmp_path, text="x", answer={"ok": False, "error": "La app no responde en http://127.0.0.1:18094."})
     assert refused["statusClass"] == "err" and "La app no responde" in refused["status"] and refused["resultHidden"] is True
+    for known, has, line in ((True, True, "la dejé como estaba"), (True, False, "sigue sin descripción")):
+        shown = popup(tmp_path, text="", answer={**ANSWER, "outcome": "already-known", "has_description": has,
+                                                 "score": 68 if has else None})
+        assert line in shown["line"] and "no cambié nada" not in shown["line"]
+    added = popup(tmp_path, text="x", answer={**ANSWER, "outcome": "description-added"})
+    assert "la completé con tu texto" in added["line"]
     alone = popup(tmp_path, text="", answer={**ANSWER, "score": None, "verdict": "", "has_description": False, "reading": False})
     assert alone["scoreHidden"] is True and "Sin descripción todavía" in alone["note"]

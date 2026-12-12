@@ -3,7 +3,7 @@
 Authenticated pages go through app dispatch with the session and CSRF token.
 /llenar/* is the one door for the Chrome extension: POST JSON on 127.0.0.1
 only, an exact chrome-extension:// Origin and the paired token. Nothing here
-submits a form or talks to any employer.
+submits a form; the only request it can cause is capture's lookup on a company's official board.
 """
 import base64
 import datetime
@@ -121,7 +121,7 @@ class Views:
         if path not in {"/llenar/vacante", "/llenar/valores", "/llenar/roles", "/llenar/capturar"}:
             return self._json(h, 404, error="No existe esa dirección.")
         if path == "/llenar/capturar":
-            # The page and the board lookup take seconds: capture_one takes the app lock only for its own writes.
+            # The route holds no app lock: capture_one takes it for its own writes, which include the board lookup.
             try:
                 return self._json(h, 200, **self.capture(body))
             except (ValueError, OSError) as exc:
@@ -149,25 +149,24 @@ class Views:
         return job, li.canonical_url(job)
 
     def capture(self, body):
-        """Save the LinkedIn job the popup names. Runs outside the app lock: capture_one takes it for its writes."""
+        """Save the LinkedIn job the popup names. No page is read; capture_one takes the app lock itself."""
         _, link = self.linkedin_job(body.get("url"))
         field = lambda name: re.sub(r"\s+", " ", str(body.get(name) or "")).strip()[:MAX_FIELD]  # noqa: E731
         text = str(body.get("texto") or "").strip()
         form = {"texto": link, "title": field("title"), "company": field("company"),
                 "location": field("location"), "jd": text}
         with self.app.lock:
-            before = self.find_row(link)
-            known = {r["key"] for r in self.rows()}
+            had = self._descriptions()
         profiles = triage.load_profiles()
         key = core.capture_one(form, profiles, targets_path=self.app.targets_path,
                                http=self.app.capture_client_factory(), lock=self.app.lock, read=False)
         with self.app.lock:
             row = self.find_row(key)
-            # a repost of a known company and title lands on that row, whose earlier description is not known here
-            had = bool(before and before.get("jd_path")) or (key in known and key != link)
             has = bool(row and row.get("jd_path"))
             result = self.score(row) if has else None
-        status = ("saved" if key not in known else "description-added" if has and not had else "already-known")
+        # The row may be an older one (a repost of a known company and title), so compare with the snapshot of
+        # every row's JD.md taken before the call rather than with the address that was sent.
+        status = "saved" if key not in had else "description-added" if has and not had[key] else "already-known"
         out = {"outcome": status, "key": key, "company": row.get("company") or "", "title": row.get("title") or "",
                "has_description": has, "score": None, "verdict": "", "ruler": {"consider": 60, "apply": 75},
                "reading": False}
@@ -179,6 +178,13 @@ class Views:
             if status != "already-known" and second_reader.enabled():
                 out["reading"] = self._read_later(key, profiles)
         return out
+
+    def _descriptions(self):
+        """{key: whether its JD.md exists} for every row, from the database and the folder map alone."""
+        fmap = core.pipeline_db.load_fmap()
+        rows = core.db_rows("SELECT * FROM opportunities")
+        return {r["key"]: bool(core._folder(r, fmap) and os.path.isfile(os.path.join(core._folder(r, fmap), "JD.md")))
+                for r in rows}
 
     def _read_later(self, key, profiles):
         """The rules score is saved; the model's reading follows in the background. True when it started."""
