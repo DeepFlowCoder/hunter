@@ -15,7 +15,7 @@ import pytest
 from tooling import canal
 from tests.test_app import running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
-from tests.test_ventana import harness, run_harness, write_vive  # noqa: F401 (fixtures and helpers)
+from tests.test_ventana import _remove_harness_plist, harness, run_harness, write_vive  # noqa: F401 (fixtures and helpers)
 
 pytestmark = pytest.mark.skipif(not (sys.platform == "darwin" and shutil.which("swiftc")), reason="needs macOS and swiftc")
 
@@ -33,6 +33,7 @@ def test_the_channel_is_drawn_side_by_side_and_prueba_is_chosen_and_kept_when_it
     servidor.chmod(0o755)
     got, _ = run_harness(harness, "canal", servidor, tmp_path, timeout=90, nombre="canal")
     subprocess.run(["defaults", "delete", "hunter-harness-" + tmp_path.name], capture_output=True)
+    _remove_harness_plist("hunter-harness-" + tmp_path.name)
     assert got["cargo"] is True and got["enAjustes"] is True, got
     cajas = json.loads(got["cajas"])
     assert [c[0] for c in cajas] == ["Estable", "Prueba"]
