@@ -493,10 +493,12 @@ queda rastro.
   o `sh tooling/app.sh cerrar`. Tras Apagar la misma ventana dice «Hunter está apagado» y ofrece
   **Encender de nuevo**. Con `app.sh cerrar` desde la terminal la ventana conserva su última página;
   si luego falla una carga porque el servidor ya no responde, dice el motivo y ofrece **Reintentar**.
-- **Al abrir** la ventana dibuja al instante «Abriendo Hunter…» con los colores de la app (claro y oscuro);
-  si no arranca, la misma ventana dice el motivo (las últimas líneas de la app, con el enlace de entrada
-  tapado) y ofrece **Reintentar** y **Ver el registro**. Esas tres pantallas son HTML local de
-  `tooling/ventana/Estados.swift`; solo ellas pueden pulsar sus botones.
+- **On opening** the window draws «Abriendo Hunter…» at once in the app's colors (light and dark);
+  if the server does not start, the same window says why (the app's last lines, with the entry link
+  hidden) and offers **Reintentar** and **Ver el registro**. Those three pages are local HTML from
+  `tooling/ventana/Estados.swift`; only they can press their buttons. Each one opens with nothing behind it,
+  so Atrás, ⌘[, Delete and the swipe never bring back a page of a server that was turned off or stopped
+  answering, and the first page after **Encender de nuevo** or **Reintentar** cannot lead back to one either.
 - **Menús en español, 34 órdenes** (`tooling/ventana/Menu.swift`): Hunter (Acerca de, Buscar versión nueva…,
   Ajustes… ⌘,, Ocultar, Ocultar otros, Mostrar todo, Apagar Hunter, Salir), Archivo (Mandar vacante ⌘N,
   Cerrar ventana ⌘W), Edición (con Rehacer, Buscar… ⌘F, Buscar siguiente ⌘G), Ver (Atrás, Adelante,

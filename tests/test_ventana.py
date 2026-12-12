@@ -647,6 +647,19 @@ def test_after_apagar_the_window_says_hunter_is_off_and_turns_it_on_again_withou
 
 
 @NEEDS_SWIFT
+def test_back_from_hunter_is_off_never_shows_a_page_of_the_server_that_was_turned_off(harness, site):
+    """Bug: Back, ⌘[ or Delete from «Hunter está apagado» showed WebKit's copy of the page before it, whose server no
+    longer answered; Back from the first page after Encender de nuevo led to the off page again."""
+    got, _ = run_harness(harness, "atras-apagado", site.servidor(STAYS_ALIVE), site.tmp)
+    assert got["cargo"] and got["apago"]
+    nowhere = {"flecha": False, "menu": False, "puede": False}  # arrow and Ver ▸ Atrás dim; Delete and the swipe have no page
+    assert got["enApagado"] == nowhere, got
+    assert got["dejoApagado"] is False and got["botonTrasAtras"] == "Encender de nuevo", got
+    assert got["reencendio"] and got["enInicio"] == nowhere and got["dejoInicio"] is False, got
+    assert site.posts == ["/apagar"]
+
+
+@NEEDS_SWIFT
 def test_the_menu_bar_has_the_34_spanish_commands_with_their_shortcuts_and_every_one_has_something_to_act_on(harness, site):
     got, _ = run_harness(harness, "menus", site.servidor(STAYS_ALIVE), site.tmp)
     seen = got["menus"]

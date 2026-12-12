@@ -460,6 +460,35 @@ Task { @MainActor in
         _ = await js("webkit.messageHandlers.hunter.postMessage('reintentar')")
         registro["intentosPorPagina"] = v.intento - antes
         imprimirYSalir()
+    case "atras-apagado":
+        // Back from «Hunter está apagado» by the title-bar arrow, Ver ▸ Atrás and Delete, pressed even where they are dim;
+        // the swipe asks WebKit for the same back item `puede` reads. Then the same from the first page after Encender de nuevo.
+        @MainActor func atras() -> [String: Bool] {
+            ["flecha": v.botonAtras!.isEnabled, "menu": v.validateMenuItem(orden("Atrás")), "puede": v.web.canGoBack]
+        }
+        @MainActor func pulsarTodo() {
+            _ = NSApp.sendAction(v.botonAtras!.action!, to: v.botonAtras!.target, from: v.botonAtras)
+            _ = pulsarOrden("Atrás")
+            for tipo in [NSEvent.EventType.keyDown, .keyUp] {
+                v.window.sendEvent(NSEvent.keyEvent(with: tipo, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                    windowNumber: v.window.windowNumber, context: nil, characters: "\u{7F}",
+                                                    charactersIgnoringModifiers: "\u{7F}", isARepeat: false, keyCode: 51)!)
+            }
+        }
+        registro["cargo"] = await cargada("Inicio")
+        _ = await js("document.getElementById('apagar').click()")
+        registro["apago"] = await esperar { await titulo() == "Hunter está apagado" }
+        registro["enApagado"] = atras()
+        pulsarTodo()
+        // WebKit shows its copy of the page before within milliseconds; two seconds without a change is nothing shown.
+        registro["dejoApagado"] = await esperar(2) { await titulo() != "Hunter está apagado" }
+        registro["botonTrasAtras"] = await js("Array.from(document.querySelectorAll('button')).map(b => b.textContent).join('|')")
+        _ = await js("document.querySelector('button').click()")  // Encender de nuevo
+        registro["reencendio"] = await cargada("Inicio")
+        registro["enInicio"] = atras()
+        pulsarTodo()
+        registro["dejoInicio"] = await esperar(2) { await titulo() != "Inicio" || v.mostrando != nil }
+        imprimirYSalir()
     case "menus":
         // Every command with its shortcut, as the menu bar holds them.
         registro["cargo"] = await cargada("Inicio")
