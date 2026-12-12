@@ -110,7 +110,7 @@ class Views:
         if saved['parent']:
             out.append('<p class=hint>Es la versión acortada de otro borrador, que sigue guardado.</p>')
         out.append(self.pages_html(h, saved, state, base, bool(done)))
-        out.append(f'<p class={"hint" if traced == total else "warn"}>{"✓" if traced == total else "⚠"} {traced} de {total} '
+        out.append(f'<p class={"hint" if traced == total else "warn"}>{"✓ " if traced == total else "<span class=visually-hidden>⚠ </span>"}{traced} de {total} '
                    'afirmaciones salen de tu CV maestro.</p>')
         for line in state['lines']:
             label = KINDS.get(line['kind'], '')
@@ -118,7 +118,7 @@ class Views:
                 trace = ''.join(f'<p class=hint>{e(c["source"])}: «{e(c["quote"])}»</p>' for c in line['checks'] if c['status'] == 'ok')
                 out.append(f'<div><p>✓ <b>{e(label)}</b> · {e(line["text"])}</p>{trace}</div>')
                 continue
-            out.append(f'<div class=box><p class=warn>⚠ <b>{e(label)}</b> · {e(line["text"])}</p>'
+            out.append(f'<div class=box><p class=warn><span class=visually-hidden>⚠ </span><b>{e(label)}</b> · {e(line["text"])}</p>'
                        + ''.join(f'<p class=warn>{e(p)}</p>' for p in dict.fromkeys(line['problems'])))
             if line['editable'] and not done:
                 out.append(f'<form method=post action=/cv/editar>{hidden(h, **base, parte=line["id"])}'

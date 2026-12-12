@@ -74,7 +74,7 @@ class Views:
                        else "una palabra clave por línea")
         found = self.fit_views.scan_if_on()
         body = (f"<h1>Lo que busco</h1><p class=sub>Lo que buscas, en tus palabras. Cada vacante se califica "
-                f"con todos tus perfiles y gana el que mejor encaja.</p>{self.fit_views.box(sel, found)}<div class=tabs>{tabs}</div>"
+                f"con todos tus perfiles y gana el que mejor encaja.</p>{self.fit_views.box(sel, found)}<div class=btnrow>{tabs}</div>"
                 f"<form method=post action=/perfil/ubicacion class=box>{_hidden(h.sess['csrf'], p=sel)}"
                 f"<h3>Dónde buscas</h3>{_where_fields(read_location(self.app.targets_path))}"
                 f"<div class=row><button>Guardar dónde busco</button></div></form>"
@@ -127,7 +127,7 @@ class Views:
                     + "<p class=hint>Hunter lo lee solo en tu Mac, sin ninguna IA, y no guarda el archivo: "
                       "propone puestos y habilidades y tú los corriges antes de crear el perfil.</p>"
                     + ("<p class=ok>Ya leí tu CV. <a class=\"btn t\" href=\"/bienvenida?paso=2&base=" + _e(sel) + "\">Seguir con esa propuesta</a></p>" if draft else "")
-                    + f"</div><div class=box><h3>O empieza de un ejemplo</h3><div class=tabs>{examples}</div>"
+                    + f"</div><div class=box><h3>O empieza de un ejemplo</h3><div class=btnrow>{examples}</div>"
                       f"<p class=hint>Trae puestos, niveles y sectores de muestra para corregir en el paso 3.</p></div>"
                       "<details><summary>Sobre una llave de IA (opcional)</summary><p class=hint>Hunter califica con reglas "
                       "sin ninguna llave. Si quieres que Claude o DeepSeek lean las vacantes, cada persona usa su propia "

@@ -10,7 +10,8 @@ the repository (extension/icons, sitio/icono, tooling/iconos); tests/test_icono.
 Geometry is Apple's icon grid: a 1024 canvas with an 824 body (100 px margin) whose corner radius is 185.
 `pestana` surfaces (tab, toolbar, page) fill more of the canvas, because 16 px has no room for a margin;
 `telefono` is full-bleed and square, because iOS and Android round it themselves.
-Colors are the app's own tokens (ui_base.CSS --bar, light and dark).
+Colors are the app's own light tokens (ui_base.CSS): --bg, the warm paper, for the body and --bar, the forest
+green, for the mark and its dot. `svg` writes the same drawing for the page's brand mark, in the page's colours.
 
   python3 tooling/icono.py --salida icon.png [--lado 1024] [--variante pestana]
   python3 tooling/icono.py --iconset DIR        # the ten sizes iconutil wants
@@ -22,9 +23,8 @@ import zlib
 import struct
 import argparse
 
-BG = (10, 114, 168)       # --bar, light theme
-INK = (255, 255, 255)
-ACCENT = (127, 220, 255)  # --bar, dark theme
+BG = (246, 242, 233)   # --bg, light theme
+INK = (47, 107, 79)    # --bar, light theme
 
 # Geometry in body coordinates: the body is the unit square, (0, 0) its top-left.
 APP_MARGIN = 100 / 1024   # Apple's grid
@@ -58,21 +58,45 @@ def _bar(x0, y0, x1, y1):
 
 
 def _dibujo():
-    """An H whose crossbar runs into a sight: the bar stops at the ring, the dot is the target."""
+    """An H whose crossbar runs into a sight: the bar stops at the ring, the dot is the target.
+
+    Shapes in drawing order, each with the colour it takes: "ink" or "bg" (which cuts the bar around the ring)."""
     w, t, r = 0.12, 0.075, 0.17
     return [
-        (_bar(0.16, 0.18, 0.16 + w, 0.82), INK),
-        (_bar(0.84 - w, 0.18, 0.84, 0.82), INK),
-        (_bar(0.25, 0.5 - t / 2, 0.75, 0.5 + t / 2), INK),
-        (_disc(0.5, 0.5, r + t / 2), BG),
-        (_ring(0.5, 0.5, r, t), INK),
-        (_disc(0.5, 0.5, 0.08), ACCENT),
+        ("bar", (0.16, 0.18, 0.16 + w, 0.82), "ink"),
+        ("bar", (0.84 - w, 0.18, 0.84, 0.82), "ink"),
+        ("bar", (0.25, 0.5 - t / 2, 0.75, 0.5 + t / 2), "ink"),
+        ("disc", (0.5, 0.5, r + t / 2), "bg"),
+        ("ring", (0.5, 0.5, r, t), "ink"),
+        ("disc", (0.5, 0.5, 0.08), "ink"),
     ]
+
+
+def svg(bg, ink):
+    """The drawing as inline SVG with the `pestana` corners; `bg` and `ink` are CSS colours."""
+    def n(v):
+        return f"{100 * v:.4g}"
+    color = {"bg": bg, "ink": ink}
+    out = [f'<rect width="100" height="100" rx="{n(PESTANA_RADIUS)}" fill="{bg}"/>']
+    for kind, dims, role in _dibujo():
+        if kind == "bar":
+            x0, y0, x1, y1 = dims
+            out.append(f'<rect x="{n(x0)}" y="{n(y0)}" width="{n(x1 - x0)}" height="{n(y1 - y0)}" '
+                       f'rx="{n(min(x1 - x0, y1 - y0) / 2)}" fill="{color[role]}"/>')
+        elif kind == "disc":
+            cx, cy, radius = dims
+            out.append(f'<circle cx="{n(cx)}" cy="{n(cy)}" r="{n(radius)}" fill="{color[role]}"/>')
+        else:
+            cx, cy, radius, width = dims
+            out.append(f'<circle cx="{n(cx)}" cy="{n(cy)}" r="{n(radius)}" fill="none" stroke="{color[role]}" '
+                       f'stroke-width="{n(width)}"/>')
+    return f'<svg aria-hidden="true" viewBox="0 0 100 100">{"".join(out)}</svg>'
 
 
 def pixels(n, variante="app"):
     """RGBA rows for an n x n icon; edges are anti-aliased by distance coverage."""
-    layers = _dibujo()
+    sdf_of = {"bar": _bar, "disc": _disc, "ring": _ring}
+    layers = [(sdf_of[kind](*dims), {"bg": BG, "ink": INK}[role]) for kind, dims, role in _dibujo()]
     margin, radius = VARIANTES[variante]
     body = _rbox(0.5, 0.5, 0.5, 0.5, radius)
     scale = 1 - 2 * margin

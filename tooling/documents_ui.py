@@ -34,7 +34,7 @@ class Views:
     def documentos(self, h):
         section = h.q.get("seccion", "roles")
         key = h.q.get("k", "")
-        tabs = ('<div class=tabs><a class=btn href=/documentos>Por vacante</a>'
+        tabs = ('<div class=btnrow><a class=btn href=/documentos>Por vacante</a>'
                 '<a class=btn href=/documentos?seccion=variantes>Variantes</a>'
                 '<a class=btn href=/documentos?seccion=maestro>Maestro</a></div>')
         body = ['<h1>Documentos</h1><p class=sub>Qué preparaste y qué enviaste a cada empresa.</p>', tabs]

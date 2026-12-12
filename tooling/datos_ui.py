@@ -219,6 +219,7 @@ class Views:
         except OSError as e:
             h._flash("err", f"Tus datos ya están aquí, pero no pude anotar la importación ({e}): la lista de lo que falta queda solo en esta página.")
         self.app.scores.clear()
+        self.app.listed.clear()
         h.sess.pop("desde", None)
         origin = "al .zip" if kind == "zip" else "a lo que elegiste"
         saved = ("<p class=hint>Lo que había antes quedó en <span class=inf-mono>antes-de-importar</span>.</p>"

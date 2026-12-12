@@ -494,12 +494,12 @@ def test_decidir_shows_scored_cards_with_bars_and_dispositions(running, monkeypa
 def test_decidir_shows_new_first_and_ends_calmly(running, monkeypatch):
     b = running.browser
     page = b.get("/decidir")[2]  # Nuevas by default
-    n = int(re.search(r"Nuevas · (\d+)</a>", page).group(1))
+    n = int(re.search(r"Nuevas <span class=n>(\d+)</span></a>", page).group(1))
     assert n > 0 and 'aria-current=page href="/decidir?vista=nuevas">Nuevas' in page
     assert f"Viste las {n} nuevas. Lo demás puede esperar." in page and "NUEVA</span>" not in page
     monkeypatch.setattr(app_core, "_today", lambda: "2026-12-30")  # a month later nothing is new
     page = b.get("/decidir")[2]
-    assert "Nuevas · 0</a>" in page and "No hay nuevas desde ayer. Lo demás puede esperar." in page
+    assert "Nuevas <span class=n>0</span></a>" in page and "No hay nuevas desde ayer. Lo demás puede esperar." in page
     assert "<article class=card>" not in page
     page = b.get("/decidir?vista=todas")[2]
     assert "Llegaste al final. Por hoy, deja que avance." in page and "<article class=card>" in page
@@ -604,11 +604,16 @@ def test_navigation_is_four_moments_a_sheet_and_ajustes(running):
                           ("/documentos", "/biblioteca"), ("/perfil", "/ajustes"), ("/fuentes", "/ajustes")):
         page = b.get(path)[2]
         assert f'aria-current=page href="{section}"' in page or f"aria-current=page href={section}" in page, path
-    assert "<nav class=seg aria-label=Biblioteca>" in b.get("/banco")[2]
-    assert "<nav class=seg aria-label=Proceso>" in b.get("/decidir")[2]
+    # a moment's views hang under it in the sidebar; the phone, which has no sidebar, gets them as tabs
+    banco = b.get("/banco")[2]
+    assert ('<div class=views><a aria-current=page href="/banco">Historias</a><a href="/documentos">Documentos</a>'
+            '<a href="/contactos">Contactos</a></div>') in banco.split("<nav class=side aria-label=Principal>")[1].split("</nav>")[0]
+    assert '<nav class="tabs views" aria-label="Biblioteca"><a aria-current=page href="/banco">Historias</a>' in banco
+    assert '<nav class="tabs views" aria-label="Proceso">' in b.get("/decidir")[2]
+    assert "<div class=views>" not in b.get("/historial")[2]  # a moment without views shows none
     status, hdrs, _ = b.get("/por-completar")
     assert status == 303 and hdrs["Location"] == "/decidir?vista=sin-descripcion"
-    assert "Sin descripción · " in b.get("/decidir")[2]
+    assert 'href="/decidir?vista=sin-descripcion">Sin descripción <span class=n>3</span></a>' in b.get("/decidir")[2]
     ajustes = b.get("/ajustes")[2]
     assert "<summary>Apagar Hunter</summary>" in ajustes and "action=/apagar" in ajustes
 
@@ -656,11 +661,18 @@ def test_base_accessibility_contrast_type_targets_and_landmarks(running):
     for block in (light, dark):
         t = {**_tokens(light), **_tokens(block)}
         for fg, bg in (("on-apply", "apply"), ("on-consider", "consider"), ("muted", "bg"), ("muted", "card"),
-                       ("apply", "card"), ("consider", "card"), ("consider", "bg"), ("fg", "bg")):
+                       ("apply", "card"), ("consider", "card"), ("consider", "bg"), ("err", "card"), ("err", "bg"),
+                       ("fg", "bg")):
+            assert _contrast(t[fg], t[bg]) >= 4.5, (fg, bg)
+        # the design base's surfaces: the sunken sidebar, the neutral and the green chip, and the two quiet notes
+        for fg, bg in (("fg", "sunken"), ("muted", "sunken"), ("bar", "sunken"), ("fg", "chip"), ("muted", "chip"),
+                       ("bar", "chip"), ("consider-ink", "consider-soft"), ("fg", "consider-soft"),
+                       ("err-ink", "err-soft"), ("fg", "err-soft")):
             assert _contrast(t[fg], t[bg]) >= 4.5, (fg, bg)
         assert _contrast(t["field"], t["card"]) >= 3 and _contrast(t["field"], t["bg"]) >= 3
     for css in (ui_base.CSS, prep_ui.FOCUS_CSS):  # interview mode adds its own sheet
         assert not re.search(r"font[^;{}]*\b\d+px", css) and "color:#fff" not in css
+        assert not re.search(r"(?<![\w-])color:var\(--faint\)", css)  # the third ink draws marks, never words
     sizes = [float(x) for x in re.findall(r"font(?:-size)?:[^;{}]*?([\d.]+)rem", ui_base.CSS)]
     assert min(sizes) >= 0.8125  # 13 px at the default 16 px root
     assert "min-height:44px" in ui_base.CSS.split(".btn,button{", 1)[1].split("}", 1)[0]
@@ -675,7 +687,7 @@ def test_base_accessibility_contrast_type_targets_and_landmarks(running):
 
 def test_every_screen_carries_the_hunter_name(running):
     page = running.browser.get("/")[2]
-    assert "— Hunter</title>" in page and "<div class=logo>Hunter</div>" in page
+    assert "— Hunter</title>" in page and f"<div class=logo>{ui_base.BRAND_MARK}Hunter</div>" in page
     assert "★ Mandar a Hunter" in running.browser.get("/capturar")[2]
 
 

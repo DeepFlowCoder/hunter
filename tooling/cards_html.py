@@ -93,14 +93,17 @@ def contacts_html(row):
 
 def _chips(r, res, today):
     rec = res["recommendation"]
-    chips = [REC_ES.get(rec, rec)]
+    # The verdict is a state: postular reads as bien, considerar as ojo; one that does not pass stays neutral.
+    state = {"APPLY": "chip is-ok", "CONSIDER": "chip is-warn"}.get(rec, "chip")
+    chips = []
     if res.get("profile"):
         chips.append(ui_text.profile(res["profile"]))
     chips.append(r["source_es"])
     if r.get("captured"):
         chips.append("la mandaste tú")
     chips.append(fit_ui.chip(res, r.get("key")))
-    return "".join(f"<span class=chip>{_e(c)}</span>" for c in chips) + (NEW_CHIP if is_new(r, today) else "")
+    return (f'<span class="{state}">{_e(REC_ES.get(rec, rec))}</span>'
+            + "".join(f"<span class=chip>{_e(c)}</span>" for c in chips) + (NEW_CHIP if is_new(r, today) else ""))
 
 
 def short_why(res):
@@ -179,7 +182,7 @@ def same_company(row, today):
 
 
 def same_badge(r):
-    return f"<span class=\"chip same\">{_e(grouping.badge(r['same']))}</span>" if r.get("same") else ""
+    return f"<span class=\"chip is-warn\">{_e(grouping.badge(r['same']))}</span>" if r.get("same") else ""
 
 
 def card_html(r, csrf, today, vista="todas"):

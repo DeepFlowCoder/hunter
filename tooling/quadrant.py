@@ -154,13 +154,13 @@ def case_link(view):
 
 
 CSS = """
-.qmap{margin:0 0 12px}.qmap figcaption h2{font:600 1.25rem/1.3 var(--font-ui);margin:0 0 2px}
-.qplot{position:relative;max-width:560px;margin:8px 22px 0 34px;padding:22px 0 44px}
+.qmap{margin:0 0 var(--sp-3)}.qmap figcaption h2{font:600 var(--t-lg)/1.3 var(--font-ui);margin:0 0 2px}
+.qplot{position:relative;max-width:560px;margin:var(--sp-2) var(--sp-5) 0 var(--sp-6);padding:var(--sp-5) 0 var(--sp-7)}
 .qarea{position:relative;aspect-ratio:1/1;background:var(--card);border-left:1px solid var(--field);
 border-bottom:1px solid var(--field)}
 .ql{position:absolute;background:var(--line)}.ql.v{left:50%;top:0;bottom:0;width:1px}.ql.h{bottom:50%;left:0;right:0;height:1px}
-.qq{position:absolute;max-width:46%;font-size:.8125rem;font-weight:600;letter-spacing:.03em;text-transform:uppercase;
-color:var(--muted);line-height:1.2;z-index:4;pointer-events:none;
+.qq{position:absolute;max-width:46%;font:600 var(--t-xs)/1.2 var(--font-mono);letter-spacing:.03em;text-transform:uppercase;
+color:var(--muted);z-index:4;pointer-events:none;
 text-shadow:0 0 3px var(--card),0 0 3px var(--card),0 0 3px var(--card)}.qq.tr{top:6px;right:6px;text-align:right;color:var(--fg)}.qq.br{bottom:6px;right:6px;text-align:right}
 .qq.tl{top:6px;left:6px}.qq.bl{bottom:6px;left:6px}
 .pt{position:absolute;width:44px;height:44px;transform:translate(-50%,50%);border-radius:50%;z-index:1}
@@ -172,16 +172,17 @@ border-radius:50%;background:var(--apply);opacity:.9;box-shadow:0 0 0 1px var(--
 .pt.top{z-index:3}
 .pt:hover::before{opacity:1}.pt:focus-visible{outline:2px solid var(--bar);outline-offset:0;z-index:2}
 .pt .lbl{position:absolute;top:50%;left:calc(50% + var(--d) / 2 + 4px);transform:translateY(-50%);white-space:nowrap;
-max-width:8rem;overflow:hidden;text-overflow:ellipsis;font-size:.8125rem;font-weight:600;color:var(--fg);
+max-width:8rem;overflow:hidden;text-overflow:ellipsis;font-size:var(--t-xs);font-weight:600;color:var(--fg);
 text-shadow:0 0 3px var(--card),0 0 3px var(--card),0 0 3px var(--card)}
 .pt .lbl.izq{left:auto;right:calc(50% + var(--d) / 2 + 4px);text-align:right}
-.qticks{position:absolute;inset:22px 0 44px;pointer-events:none;font-size:.8125rem;color:var(--muted);
-font-variant-numeric:tabular-nums}
+/* The ticks cover the plot's own area: the same insets as .qplot's padding. */
+.qticks{position:absolute;inset:var(--sp-5) 0 var(--sp-7);pointer-events:none;font-size:var(--t-xs);font-family:var(--font-mono);
+color:var(--muted);font-variant-numeric:tabular-nums}
 .tk{position:absolute}.tk.x0{left:0;bottom:-1.5rem}.tk.x5{left:50%;bottom:-1.5rem;transform:translateX(-50%)}
 .tk.x1{right:0;bottom:-1.5rem}.tk.y5{bottom:50%;left:-1.9rem;transform:translateY(50%)}.tk.y1{top:0;left:-1.9rem}
-.qy{position:absolute;top:0;left:0;font-size:.8125rem;font-weight:600;color:var(--muted)}
-.qx{position:absolute;bottom:0;right:0;font-size:.8125rem;font-weight:600;color:var(--muted)}
-.qkey{display:flex;flex-wrap:wrap;gap:4px 14px;margin:6px 0 0;font-size:.9375rem}.qkey span{display:inline-flex;align-items:center;gap:6px}
+.qy{position:absolute;top:0;left:0;font-size:var(--t-xs);font-weight:600;color:var(--muted)}
+.qx{position:absolute;bottom:0;right:0;font-size:var(--t-xs);font-weight:600;color:var(--muted)}
+.qkey{display:flex;flex-wrap:wrap;gap:var(--sp-1) var(--sp-4);margin:var(--sp-2) 0 0;font-size:var(--t-sm)}.qkey span{display:inline-flex;align-items:center;gap:var(--sp-2)}
 .sw{display:inline-block;width:12px;height:12px;border-radius:50%;background:var(--apply)}.sw.c{background:var(--consider)}
 .sw.g{background:var(--field)}.sw.ring{background:var(--card);box-shadow:0 0 0 2px var(--bar)}
 """

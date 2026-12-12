@@ -1,0 +1,141 @@
+# Design language
+
+Hunter's screens stand on one base: a scale for type, spacing and corners, a palette of named roles in a light and
+a dark theme, a frame, and four shared pieces. This page says what each is for and where it lives. The values
+themselves are owned by `tooling/ui_base.py` (`CSS`); where this page and the stylesheet differ, the stylesheet
+is right and this page needs the fix.
+
+The screens are Spanish; this page names classes and tokens as the code does.
+
+## Principles
+
+- **Paper, not chrome.** Panels are flat: the card colour and a hairline, no shadow. Depth comes from two
+  surfaces only, the page and the sunken sidebar.
+- **One filled button per screen or sheet** (`.btn.p`). Everything else is outlined or tinted (`.btn.t`).
+- **A state never rests on colour alone.** A chip or a note that says good, look or bad carries a sign and a word.
+- **A figure says where it comes from.** A number that matters stands with a line naming its basis.
+- **The home is not a to-do list.** Counts belong to the views of Proceso, never to the Conversación.
+
+## The scale
+
+A rule takes its type size, its gaps and its corners from these tokens and from nowhere else;
+`tests/test_design_base.py` fails on a literal.
+
+| Type | rem | at a 16 px root | Used for |
+|---|---|---|---|
+| `--t-xs` | .8125 | 13 px | eyebrows, chips, counts, table text on the phone; nothing is smaller |
+| `--t-sm` | .875 | 14 px | secondary text, buttons, tabs, notes, tables |
+| `--t-md` | .9375 | 15 px | body |
+| `--t-lg` | 1.125 | 18 px | section headings, the brand |
+| `--t-xl` | 1.5 | 24 px | screen titles, a figure |
+| `--t-2xl` | 2.5 | 40 px | the one big figure of a screen |
+
+Sizes are in rem so they follow the reader's text size (on iPhone and iPad, Dynamic Type sets the root).
+Two exceptions: a field keeps `1rem`, because iOS zooms the page into a smaller one on focus, and the root itself.
+
+| Spacing | px | | Radius | px | Used for |
+|---|---|---|---|---|---|
+| `--sp-1` | 4 | | `--r-1` | 6 | chips, labels, sidebar views |
+| `--sp-2` | 8 | | `--r-2` | 10 | buttons, fields, notes |
+| `--sp-3` | 12 | | `--r-3` | 14 | panels, sheets |
+| `--sp-4` | 16 | | | | |
+| `--sp-5` | 24 | | | | |
+| `--sp-6` | 32 | | | | |
+| `--sp-7` | 48 | | | | |
+
+Beside a step of the spacing scale a rule may use `0`, `auto`, a 1-2 px optical nudge, a whole multiple in
+`calc()`, the phone's safe area and `--icon` (the 18 px line icon). Pills and dots use `999px` and `50%`.
+Controls are at least 44 px tall and wide.
+
+## Colour roles
+
+Light is warm paper with forest green; dark is warm ink, the same hues on a brown-black.
+A rule names a role, never a value.
+
+| Role | Light | Dark | What it is for |
+|---|---|---|---|
+| `--bg` | `#f6f2e9` | `#171512` | the page |
+| `--card` | `#fffdf8` | `#201d19` | panels, fields, sheets |
+| `--sunken` | `#efe9dc` | `#12100e` | the sidebar, the neutral chip |
+| `--fg` | `#1d2621` | `#ece6da` | text |
+| `--muted` | `#55605a` | `#aca595` | secondary text |
+| `--faint` | `#a39f92` | `#6b655a` | marks and idle dots; never text |
+| `--line` | `#ddd5c4` | `#332f28` | hairlines |
+| `--field` | `#78806f` | `#6f695d` | control borders (3:1) |
+| `--track` | `#ebe5d6` | `#2c2822` | the empty part of a ruler or bar |
+| `--bar`, `--apply` | `#2f6b4f` | `#8fd0a8` | the accent: links, the filled button, what is done or good |
+| `--on-apply` | `#ffffff` | `#10130f` | text on the accent |
+| `--chip` | `#e6efe8` | `#243329` | the accent's soft fill: the current item, good chips and notes |
+| `--consider` | `#9e5510` | `#f0a35c` | look: a fill or a short word on the page or a panel |
+| `--on-consider` | `#ffffff` | `#10130f` | text on that fill |
+| `--consider-soft`, `--consider-ink` | `#f6e8d2`, `#8c4b0c` | `#3a2b1a`, `#f4b272` | look, as a soft fill with its own ink |
+| `--err` | `#b8401f` | `#ff7a5c` | bad: a fill or a short word on the page or a panel |
+| `--err-soft`, `--err-ink` | `#f7e1d9`, `#9a3418` | `#3b211a`, `#ff9078` | bad, as a soft fill with its own ink |
+
+Text meets WCAG 2.1 AA (4.5:1) on every surface it is set on, in both themes: `--fg`, `--muted` and `--bar` on
+the page, panels, the sidebar and the accent's soft fill; each `-ink` and `--fg` on its `-soft`. On a soft fill
+use the `-ink`, not `--consider` or `--err`, which are only measured against the page and panels. The pairs are
+recomputed by `tests/test_app.py::test_base_accessibility_contrast_type_targets_and_landmarks`; a new pair is
+added there before it is used.
+
+The two themes are the first two `:root` blocks of the sheet and stay there: the phone's install colours
+(`ui_base.PHONE_COLORS`), the tests and the window's own state pages (`tooling/ventana/Estados.swift`, which
+repeats the palette because it draws before the server answers) read them by position. The extension's popup
+(`extension/popup.html`) repeats the roles it uses for the same reason: it opens while the app is closed. A
+changed value is changed in those copies too; `tests/test_ventana.py` and `tests/test_design_base.py` fail
+until they follow.
+
+## The frame
+
+`Handler.page()` in `tooling/app.py` draws it; a screen only passes its path.
+
+- **On the Mac**, a sidebar on the sunken surface: Hunter's mark, **Mandar vacante**, the four moments
+  (`ui_base.NAV`) each with a line icon (`ui_base.NAV_ICONS`), and at the foot the last search, the Gmail state
+  and Ajustes. The moment you are in lists its views (`ui_base.SUBVIEWS`) under it, each with how many roles wait
+  there when the view counts something (`Handler._view_counts`). A count is drawn on every screen of the moment,
+  so it must cost next to nothing there: Decidir's goes through `app_core.decide_count`.
+- **On the phone** (760 px and under) there is no sidebar: a top bar with the name, ＋ and ⚙︎, the moments at the
+  bottom, and the views of the moment as slim tabs at the top of the screen, with the same counts.
+
+A new screen maps its path to a moment in `ui_base.SECTION`; it never adds a moment.
+
+The mark in the sidebar is the icon's own drawing (`icono.svg`) in the page's colours, so it follows the theme.
+The icon files (`tooling/icono.py`) are the light theme's paper with the mark in forest green.
+
+## Shared pieces
+
+Each is a function or a class in `ui_base`; a screen uses it instead of styling its own.
+
+**Tabs** (`tabs_html(label, links, current)`): slim, underlined, the current one marked with `aria-current`;
+a link may carry a count. Use them for the views of one place. A strip wider than the screen wraps onto a
+second row, so no view is ever off screen. A row of buttons is `.btnrow`, not tabs.
+
+**The ruler** (`ruler_html(value, label, marks, here, tone)`): a track filled up to a value on a scale of 0 to
+100, with named marks for the thresholds that give the value its meaning and, optionally, a marker where the
+value stands. Use it where a number is read against a line it has to cross. `label` is the whole drawing in
+words, for a screen reader. A mark's name does not wrap: keep it to a word, and set it `before` or `after`
+the mark where it would otherwise run past an end of the track on a phone. The small `.bar` is its row-sized
+relative: a share of a whole, without marks.
+
+**The figure with its basis** (`datum_html(label, figure, basis, stamp, big)`): what is measured, the figure,
+and a line saying what it was counted from; `stamp` adds its provenance in a word. Use it for any figure a
+person might act on.
+
+**State chips** (`.chip` with `.is-ok`, `.is-warn` or `.is-bad`): a word on a soft fill with a check, a triangle or a
+cross before it. Without a state class the chip is neutral and carries the word only. The signs are CSS masks
+(`ui_base.SIGNS`), so they take the chip's ink. A state modifier is always `is-…`, on the ruler's fill
+too, so it never meets `.warn`, the note.
+
+**Quiet notes** (`.flash`, `.warn`, `.flash.err`): one sentence in the text colour on a soft fill, with the sign
+in the gutter: it went well, it asks for a look, it failed. The sign is drawn by the stylesheet; a note whose
+text starts with a typed sign wraps that sign in `.visually-hidden`, so it is read out but not drawn twice.
+
+## Where each sheet lives
+
+| Sheet | For |
+|---|---|
+| `ui_base.CSS` | every screen |
+| `quadrant.CSS` | Decidir's map; appended to `ui_base.CSS` |
+| `prep_ui.FOCUS_CSS` | the full-screen interview mode, added on top |
+| `tooling/ventana/Estados.swift` | the window's state pages, which repeat the palette |
+| `extension/popup.html` | the extension's popup, which repeats the palette's roles it uses |
