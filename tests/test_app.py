@@ -661,7 +661,8 @@ def test_base_accessibility_contrast_type_targets_and_landmarks(running):
     for block in (light, dark):
         t = {**_tokens(light), **_tokens(block)}
         for fg, bg in (("on-apply", "apply"), ("on-consider", "consider"), ("muted", "bg"), ("muted", "card"),
-                       ("apply", "card"), ("consider", "card"), ("consider", "bg"), ("fg", "bg")):
+                       ("apply", "card"), ("consider", "card"), ("consider", "bg"), ("err", "card"), ("err", "bg"),
+                       ("fg", "bg")):
             assert _contrast(t[fg], t[bg]) >= 4.5, (fg, bg)
         # the design base's surfaces: the sunken sidebar, the neutral and the green chip, and the two quiet notes
         for fg, bg in (("fg", "sunken"), ("muted", "sunken"), ("bar", "sunken"), ("fg", "chip"), ("muted", "chip"),
