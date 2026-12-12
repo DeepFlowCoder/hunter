@@ -2,13 +2,14 @@ import contextlib
 import json
 from pathlib import Path
 import sqlite3
+import threading
 import urllib.parse
 
 import pytest
 
-from tooling import capture, discover
+from tooling import capture, discover, pipeline_db, second_reader
 from tooling import app_core
-from tests.test_discover import env, fake_client, TODAY  # noqa: F401
+from tests.test_discover import env, fake_client, fixture_opener, TODAY  # noqa: F401
 from tests.test_app import running, _db  # noqa: F401
 from tests.test_triage import make_two_profiles
 
@@ -88,6 +89,50 @@ def test_unresolved_linkedin_probes_only_official_boards_and_can_take_pasted_jd(
     app_core.capture_one(form, make_two_profiles(), targets_path=env.targets, http=fake_client(calls),
                     lock=contextlib.nullcontext(), today=TODAY)
     assert app_core.find_row(key, env.targets)["jd_path"] and not calls
+
+
+def test_a_page_answers_while_a_linkedin_capture_waits_on_a_company_board(running, monkeypatch):
+    """A LinkedIn capture looks up company boards with the app lock released: the app's dispatch keeps intake off
+    the lock so pages never wait on a fetch, and the board lookup is the fetch a LinkedIn link causes."""
+    monkeypatch.setattr(second_reader, "enabled", lambda: False)
+    serve, answered, askers = fixture_opener(), [], []
+
+    def board(url, timeout):
+        if not answered:
+            asker = threading.Thread(target=running.browser.get, args=("/",))
+            asker.start()
+            asker.join(5)  # under a held lock the page waits for this very board, so the join gives up
+            answered.append(not asker.is_alive())
+            askers.append(asker)
+        return serve(url, timeout)
+
+    monkeypatch.setattr(running.app, "capture_client_factory",
+                        lambda: discover.PoliteClient(opener=board, sleep=lambda s: None, clock=lambda: 0.0))
+    form = {"texto": "https://www.linkedin.com/jobs/view/555556/ · Senior FDE at Fictional",
+            "csrf": running.browser.csrf()}
+    status, headers, _ = running.browser.post("/capturar", form)
+    for asker in askers:
+        asker.join(15)
+    assert status == 303 and headers["Location"].startswith("/vacante?k=")
+    assert answered == [True]
+
+
+def test_a_capture_whose_row_was_replaced_during_the_board_lookup_asks_to_send_it_again(env):
+    """With the lock free during the lookup, an import of Tus datos can replace every row before the score is saved:
+    the person is asked to send the job again instead of the capture stopping on an internal error."""
+    serve = fixture_opener()
+
+    def board(url, timeout):
+        con = pipeline_db.connect()
+        con.execute("DELETE FROM opportunities")
+        pipeline_db.commit_back(con)
+        return serve(url, timeout)
+
+    form = {"texto": "https://linkedin.com/jobs/view/555556/ · Senior FDE at Fictional"}
+    http = discover.PoliteClient(opener=board, sleep=lambda s: None, clock=lambda: 0.0)
+    with pytest.raises(ValueError, match="mándala otra vez"):
+        app_core.capture_one(form, make_two_profiles(), targets_path=env.targets, http=http,
+                             lock=contextlib.nullcontext(), today=TODAY)
 
 
 def test_bookmarklet_prefill_is_authenticated_csrf_gated_and_escaped(running):

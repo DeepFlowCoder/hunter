@@ -3,6 +3,7 @@
 Future share/mail adapters can supply the same fields. GET never captures.
 LinkedIn uses the existing pending resolver, with no request to LinkedIn.
 """
+import contextlib
 import hashlib
 from http.client import HTTPConnection, HTTPSConnection
 from html.parser import HTMLParser
@@ -379,7 +380,16 @@ def _notice(url, title, company, description):
 
 
 def save(role, intake_route, today, *, targets_path=None, http=None, lock=None):
-    """Ingest/dedup, mark provenance, resolve LinkedIn. Caller holds the lock."""
+    """Ingest/dedup and mark provenance under `lock`, then resolve LinkedIn. Call it without the lock held:
+    resolve_pending fetches company boards with the lock released and takes it only to read and write rows."""
+    with lock or contextlib.nullcontext():
+        key = _store(role, intake_route, today)
+    if intake_route == "linkedin":
+        li.resolve_pending(targets_path=targets_path, client=http or client(), today=today, lock=lock)
+    return key
+
+
+def _store(role, intake_route, today):
     discover.ingest([role], today=today)
     con = db.connect()
     try:
@@ -400,6 +410,4 @@ def save(role, intake_route, today, *, targets_path=None, http=None, lock=None):
     finally:
         if con is not None:
             con.close()
-    if intake_route == "linkedin":
-        li.resolve_pending(targets_path=targets_path, client=http or client(), today=today, lock=lock)
     return key
