@@ -3,17 +3,21 @@
 Intent source: the approved design base (docs/design-language.md). One type scale (13, 14, 15, 18, 24 and 40 px),
 one spacing scale (4 to 48 px) and three radii (6, 10, 14); on the Mac the views of the moment you are in hang under
 it in the sidebar with their counts, and on the phone the same views are slim tabs; four shared pieces: the ruler,
-the figure with its basis, state chips with sign and word, and quiet notes.
+the figure with its basis, state chips with sign and word, and quiet notes; one palette in a light and a dark theme,
+which the extension's popup wears too (docs/prellenado.md).
 """
 import re
+from pathlib import Path
 
 import yaml
 
 from tooling import app_core, icono, prep_ui, second_reader, ui_base
-from tests.test_app import _key, running  # noqa: F401 (fixture)
+from tests.test_app import _contrast, _key, running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
 from tests.test_triage import GOOD_JD, make_profile
+from tests.test_ventana import _palettes
 
+POPUP = Path(__file__).resolve().parents[1] / "extension" / "popup.html"
 RULED_OUT = "Customer service representative needed."  # one of make_profile()'s disqualifiers
 
 SHEETS = {"ui_base.CSS": ui_base.CSS, "prep_ui.FOCUS_CSS": prep_ui.FOCUS_CSS}  # the map's sheet is part of ui_base.CSS
@@ -192,3 +196,25 @@ def test_the_sidebars_mark_is_the_icons_own_drawing_in_the_pages_colours(running
     assert mark.count('fill="var(--on-apply)"') == 4 and mark.count('stroke="var(--on-apply)"') == 1
     assert mark.count('fill="var(--bar)"') == 2
     assert f"<div class=logo>{mark}Hunter</div>" in running.browser.get("/")[2]
+
+
+def _popup_colours():
+    """The popup's own colour roles in its light and its dark theme; its font role is not a colour."""
+    return [{role: value for role, value in theme.items() if value.startswith("#")}
+            for theme in _palettes(POPUP.read_text(encoding="utf-8"))]
+
+
+def test_the_extensions_popup_wears_the_apps_palette_in_both_themes():
+    # the popup cannot load the app's sheet (it opens with the app closed), so it repeats the roles it uses
+    for theme, popup, app in zip(("light", "dark"), _popup_colours(), _palettes(ui_base.CSS)):
+        assert {"--bg", "--fg", "--apply", "--consider", "--err"} <= popup.keys(), theme
+        assert popup == {role: app.get(role) for role in popup}, theme
+
+
+def test_the_popups_own_colour_pairs_keep_aa_contrast():
+    # tests/test_app.py's contrast test owns the pairs it measures for the app; these three it does not: the accent
+    # on the page (links, the outlined button) and on its soft fill (the APLICAR chip), and the look colour on that
+    # fill (the CONSIDERAR chip)
+    for theme, popup in zip(("light", "dark"), _popup_colours()):
+        for ink, fill in (("--apply", "--bg"), ("--apply", "--chip"), ("--consider", "--chip")):
+            assert _contrast(popup[ink], popup[fill]) >= 4.5, (theme, ink, fill)

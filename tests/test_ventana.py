@@ -626,7 +626,7 @@ def test_harness_cleanup_removes_its_empty_plist_without_touching_other_preferen
 
 
 def _palettes(css):
-    """ui_base.CSS's colors by name: its first :root block (light), then the one under prefers-color-scheme:dark."""
+    """A sheet's roles by name: its first :root block (light), then the one under prefers-color-scheme:dark."""
     light = re.search(r":root\{([^}]*)\}", css).group(1)
     dark = re.search(r"@media \(prefers-color-scheme:dark\)\{:root\{([^}]*)\}", css).group(1)
     return [dict(re.findall(r"(--[\w-]+):([^;]+)", block)) for block in (light, dark)]
