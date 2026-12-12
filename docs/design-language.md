@@ -110,7 +110,9 @@ second row, so no view is ever off screen. A row of buttons is `.btnrow`, not ta
 **The ruler** (`ruler_html(value, label, marks, here, tone)`): a track filled up to a value on a scale of 0 to
 100, with named marks for the thresholds that give the value its meaning and, optionally, a marker where the
 value stands. Use it where a number is read against a line it has to cross. `label` is the whole drawing in
-words, for a screen reader. The small `.bar` is its row-sized relative: a share of a whole, without marks.
+words, for a screen reader. A mark's name does not wrap: keep it to a word, and set it `before` or `after`
+the mark where it would otherwise run past an end of the track on a phone. The small `.bar` is its row-sized
+relative: a share of a whole, without marks.
 
 **The figure with its basis** (`datum_html(label, figure, basis, stamp, big)`): what is measured, the figure,
 and a line saying what it was counted from; `stamp` adds its provenance in a word. Use it for any figure a
