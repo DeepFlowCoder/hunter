@@ -651,7 +651,7 @@ def test_manifest_reaches_only_the_known_systems_and_the_local_app():
     assert wildcards == {f"https://*.{h.split('.', 1)[1]}/*" for h in vendors}  # a subdomain wildcard, never a bare "*"
     assert script["exclude_matches"] == ["*://*.linkedin.com/*"] and script["all_frames"] is True
     assert manifest["host_permissions"] == [f"http://127.0.0.1:{appmod.PORT}/*"]
-    assert manifest["permissions"] == ["storage", "activeTab", "scripting"]  # the two for the page the person presses Llenar on
+    assert manifest["permissions"] == ["storage", "activeTab", "scripting"]  # the tab's address and title for «Mandar a Hunter», and with scripting the page the person presses Llenar on
     for risky in ("externally_connectable", "web_accessible_resources", "optional_permissions", "optional_host_permissions"):
         assert risky not in manifest
     assert manifest["version"] == prefill.extension_version()

@@ -302,6 +302,6 @@ def test_the_popup_asks_for_the_missing_name_and_shows_the_apps_refusal_and_a_li
                                                  "score": 68 if has else None})
         assert line in shown["line"] and "no cambié nada" not in shown["line"]
     added = popup(tmp_path, text="x", answer={**ANSWER, "outcome": "description-added"})
-    assert "la completé con tu texto" in added["line"]
+    assert "la completé, sin duplicarla" in added["line"]
     alone = popup(tmp_path, text="", answer={**ANSWER, "score": None, "verdict": "", "has_description": False, "reading": False})
     assert alone["scoreHidden"] is True and "Sin descripción todavía" in alone["note"]

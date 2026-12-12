@@ -3,7 +3,8 @@
 Authenticated pages go through app dispatch with the session and CSRF token.
 /llenar/* is the one door for the Chrome extension: POST JSON on 127.0.0.1
 only, an exact chrome-extension:// Origin and the paired token. Nothing here
-submits a form; the only request it can cause is capture's lookup on a company's official board.
+submits a form. /llenar/capturar can cause two requests: capture's lookup on a company's official board and,
+when the model reading is on, the description sent to the chosen AI provider.
 """
 import base64
 import datetime
