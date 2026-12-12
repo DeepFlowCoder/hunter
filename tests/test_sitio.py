@@ -1,9 +1,10 @@
-"""The public page (sitio/index.html).
+"""The public pages (sitio/index.html and sitio/download/index.html).
 
-Intent sources: the approved plan's page part ("página estática en español ... qué hace, qué nunca hace, qué sale
-de la Mac, capturas con datos de prueba, un video corto, descarga de la última versión, instalación en Sequoia y
-licencia; sin cifras ni nombres reales"). Offline: the page is parsed, never fetched.
+Intent sources: the approved plan's page part (a landing page and a download page in English, the
+app's screens named as Spanish; static HTML and CSS with no scripts or outside resources; test screenshots only;
+the update lists under sitio/actualizaciones/ stay served from the same site). Offline: pages are parsed, never fetched.
 """
+import html
 import re
 from html.parser import HTMLParser
 from pathlib import Path
@@ -11,6 +12,8 @@ from pathlib import Path
 from tooling import version
 
 SITIO = Path(__file__).resolve().parent.parent / "sitio"
+WORKFLOW = SITIO.parent / ".github" / "workflows" / "pagina.yml"
+REPO_URL = f"https://github.com/{version.REPO}"
 
 
 class Page(HTMLParser):
@@ -37,8 +40,11 @@ class Page(HTMLParser):
         if tag == "video":
             self.videos.append(a)
             self.refs.append(a.get("poster", ""))
-        if tag == "source":
-            self.refs.append(a["src"])
+        if tag in ("source", "script"):
+            if "src" in a:
+                self.refs.append(a["src"])
+        if tag == "link" and "href" in a:
+            self.refs.append(a["href"])
         if tag == "a":
             self.hrefs.append(a["href"])
 
@@ -51,46 +57,92 @@ class Page(HTMLParser):
             self._in_title = False
 
 
-def page():
+def read(name):
+    return (SITIO / name).read_text(encoding="utf-8")
+
+
+def parse(name):
     p = Page()
-    p.feed((SITIO / "index.html").read_text(encoding="utf-8"))
+    p.feed(read(name))
     return p
 
 
-def test_every_local_file_and_in_page_anchor_the_page_names_exists():
-    p = page()
-    css = re.findall(r"url\(([^)]+)\)", (SITIO / "index.html").read_text(encoding="utf-8"))
-    for ref in p.refs + css:
+PAGES = ("index.html", "download/index.html")
+
+
+def test_every_local_file_and_in_page_anchor_the_pages_name_exists():
+    for name in PAGES:
+        p = parse(name)
+        folder = (SITIO / name).parent
+        for ref in p.refs:
+            if not ref.startswith("https://"):
+                assert (folder / ref).is_file(), (name, ref)
+        for href in p.hrefs:
+            if href.startswith("#"):
+                assert href[1:] in p.ids, (name, href)
+            elif not href.startswith("https://"):
+                target = (folder / href).resolve()
+                assert (target / "index.html" if target.is_dir() else target).is_file(), (name, href)
+    for ref in re.findall(r"url\(([^)]+)\)", read("style.css")):
         assert (SITIO / ref).is_file(), ref
-    for href in p.hrefs:
-        if href.startswith("#"):
-            assert href[1:] in p.ids, href
 
 
-def test_page_is_spanish_with_alt_text_and_a_poster_and_no_scripts():
-    p = page()
-    assert p.lang == "es" and p.title
-    assert p.imgs and all(i.get("alt", "").strip() for i in p.imgs)
-    assert p.videos and all(v.get("poster") for v in p.videos)
-    assert p.scripts == 0
+def test_pages_are_english_static_and_load_nothing_from_outside():
+    for name in PAGES:
+        p = parse(name)
+        assert p.lang == "en" and p.title
+        assert p.scripts == 0
+        assert p.imgs and all(i.get("alt", "").strip() for i in p.imgs if i["src"].startswith("img/"))
+        assert all(v.get("poster") for v in p.videos)
+        # Links may leave the site; subresources never do.
+        assert all(not r.startswith(("http:", "https:", "//")) for r in p.refs), name
+    assert "url(http" not in read("style.css") and "@import" not in read("style.css")
 
 
-def test_download_goes_to_the_latest_release_of_the_repository_the_app_checks():
-    assert f"https://github.com/{version.REPO}/releases/latest" in page().hrefs
+def test_front_page_tells_the_app_screens_are_spanish():
+    assert "screens are in Spanish" in read("index.html")
+    assert "screens are in Spanish" in read("download/index.html")
 
 
-def test_page_answers_what_it_does_never_does_what_leaves_the_mac_how_to_install_and_license():
-    text = (SITIO / "index.html").read_text(encoding="utf-8")
-    for needle in ("Qué hace", "Nunca envía nada por ti", "Lo único que puede salir de tu Mac", "Sequoia",
-                   "Abrir igualmente", "licencia MIT", "Apple Silicon", "Intel", "SHA256SUMS"):
+def test_front_page_has_the_download_and_github_actions_and_the_never_sends_promise():
+    p = parse("index.html")
+    assert "download/" in p.hrefs and REPO_URL in p.hrefs
+    text = read("index.html")
+    for needle in ("Download Hunter", "View on GitHub", "Never sends for you", "No accounts, no cloud",
+                   "Your AI key, optional", "Before you install", "hunter.io", "MIT license", "Free and open source."):
         assert needle in text, needle
 
 
-def test_page_states_no_figures_about_a_real_search():
+def test_download_buttons_go_to_the_latest_release_assets_of_the_repository_the_app_checks():
+    p = parse("download/index.html")
+    base = f"{REPO_URL}/releases/latest"
+    assert f"{base}/download/Hunter-apple-silicon.dmg" in p.hrefs
+    assert f"{base}/download/Hunter-intel.dmg" in p.hrefs
+    text = read("download/index.html")
+    for needle in ("SHA256SUMS", "Sequoia", "Open Anyway", "Stable", "Test"):
+        assert needle in text, needle
+
+
+def test_update_lists_stay_served_and_the_workflow_still_copies_them():
+    flow = WORKFLOW.read_text(encoding="utf-8")
+    assert "--pattern 'lista-*.xml' --dir sitio/actualizaciones" in flow
+    assert "path: sitio" in flow
+    # The app's updater reads its lists from this page folder.
+    swift = (SITIO.parent / "tooling" / "ventana" / "Actualizador.swift").read_text(encoding="utf-8")
+    assert "https://deepflowcoder.github.io/hunter/actualizaciones/" in swift
+
+
+def test_workflow_writes_the_newest_stable_version_between_the_markers_of_the_download_page():
+    flow = WORKFLOW.read_text(encoding="utf-8")
+    assert "--exclude-pre-releases" in flow
+    assert re.search(r"<!--stable-->[^<]+<!--/stable-->", read("download/index.html"))
+
+
+def test_pages_state_no_figures_about_a_real_search():
     # Real counts, percentages or money would be a person's own search; the only numbers allowed are versions,
-    # the macOS releases and step numbers the install steps name, and the ten-second tour.
-    body = re.sub(r"<style.*?</style>", "", (SITIO / "index.html").read_text(encoding="utf-8"), flags=re.S)
-    text = re.sub(r"<[^>]+>", " ", body)
-    allowed = {"1", "2", "10", "12", "14", "15"}
-    found = set(re.findall(r"\b\d+\b", text)) - allowed
-    assert found == set(), found
+    # the macOS releases, step numbers and the ten-second tour.
+    found = set()
+    for name in PAGES:
+        text = html.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"<!--.*?-->", "", read(name), flags=re.S)))
+        found |= set(re.findall(r"\b\d+\b", text))
+    assert found - {"1", "2", "3", "4", "10", "12", "14"} == set(), found

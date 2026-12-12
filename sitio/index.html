@@ -1,160 +1,70 @@
 <!doctype html>
-<html lang="es">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" type="image/png" sizes="32x32" href="icono/icono-32.png">
 <link rel="apple-touch-icon" href="icono/icono-180.png">
-<title>Hunter, copiloto de búsqueda de empleo para tu Mac</title>
-<meta name="description" content="Hunter encuentra vacantes, las califica contra tu perfil y te prepara para cada paso. Gratis, de código abierto, y tus datos se quedan en tu Mac.">
-<style>
-@font-face{font-family:"Space Grotesk";src:url(fonts/spacegrotesk-latin.woff2) format("woff2");font-weight:300 700;font-display:swap}
-@font-face{font-family:"JetBrains Mono";src:url(fonts/jetbrainsmono-normal-latin.woff2) format("woff2");font-weight:100 800;font-display:swap}
-:root{--bg:#eef1f7;--fg:#151b2b;--muted:#4d5a75;--line:#d6dae1;--card:#ffffff;--chip:#e7f4fa;
---accent:#0a72a8;--on-accent:#ffffff;--warn:#9e5510;--font:"Space Grotesk",system-ui,-apple-system,"Segoe UI",sans-serif;
---mono:ui-monospace,"JetBrains Mono",SFMono-Regular,Menlo,monospace}
-@media (prefers-color-scheme:dark){:root{--bg:#05070d;--fg:#e9eef8;--muted:#98a4bd;--line:#2a3450;--card:#0f1424;
---chip:#1f3043;--accent:#7fdcff;--on-accent:#05070d;--warn:#ffa257}}
-*{box-sizing:border-box}
-html{scroll-behavior:smooth}
-@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
-body{margin:0;background:var(--bg);color:var(--fg);font:1.0625rem/1.6 var(--font)}
-a{color:var(--accent)}
-.skip{position:absolute;left:-9999px;top:8px;z-index:10}
-.skip:focus{left:8px;background:var(--card);padding:8px 12px;border-radius:7px}
-header.top{display:flex;align-items:center;justify-content:space-between;gap:16px;max-width:64rem;margin:0 auto;padding:16px}
-header.top b{font-size:1.125rem}
-header.top nav{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}
-header.top nav a{display:inline-flex;align-items:center;min-height:44px;padding:0 10px;color:var(--fg);text-decoration:none;border-radius:7px}
-header.top nav a:hover{background:var(--chip)}
-main{max-width:64rem;margin:0 auto;padding:0 16px 48px}
-.hero{padding:32px 0 24px}
-h1{font-size:clamp(1.9rem,5vw,3rem);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
-h2{font-size:1.5rem;line-height:1.25;margin:0 0 12px}
-h3{font-size:1.0625rem;margin:0 0 6px}
-.lede{font-size:1.25rem;color:var(--muted);max-width:40rem;margin:0 0 24px}
-.cta{display:flex;gap:12px;flex-wrap:wrap}
-.btn{display:inline-flex;align-items:center;min-height:48px;padding:0 20px;border-radius:9px;font-weight:600;text-decoration:none;border:1px solid var(--accent);color:var(--accent)}
-.btn.p{background:var(--accent);color:var(--on-accent)}
-.btn:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
-section{padding:32px 0;border-top:1px solid var(--line)}
-.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr))}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
-.card p{margin:0;color:var(--muted)}
-.note{color:var(--muted);font-size:.9375rem}
-figure{margin:0}
-figure img,video{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:12px;background:var(--card)}
-figcaption{color:var(--muted);font-size:.9375rem;margin-top:6px}
-.shots{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(17rem,1fr));margin-top:16px}
-ol.steps{padding-left:1.4rem;max-width:44rem}
-ol.steps li{margin-bottom:12px}
-code,kbd{font-family:var(--mono);font-size:.9375rem;background:var(--chip);border-radius:5px;padding:1px 6px}
-.warn{border-left:4px solid var(--warn);padding:4px 0 4px 14px;max-width:44rem}
-details{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:4px 16px;margin-bottom:8px;max-width:44rem}
-summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
-details p{margin:0 0 12px;color:var(--muted)}
-footer{max-width:64rem;margin:0 auto;padding:24px 16px 48px;color:var(--muted);font-size:.9375rem;border-top:1px solid var(--line)}
-</style>
+<title>Hunter, your own job-search copilot for Mac</title>
+<meta name="description" content="Hunter finds openings, scores each one against your profile and prepares you for every step. Free, open source, and your search stays on your Mac.">
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-<a class="skip" href="#contenido">Saltar al contenido</a>
-<header class="top">
-  <b>Hunter</b>
-  <nav aria-label="Secciones">
-    <a href="#hace">Qué hace</a>
-    <a href="#privacidad">Privacidad</a>
-    <a href="#descargar">Descargar</a>
-    <a href="#instalar">Instalar</a>
-    <a href="#licencia">Licencia</a>
-  </nav>
-</header>
-<main id="contenido">
-  <div class="hero">
-    <h1>Hunter, copiloto de búsqueda de empleo que corre en tu propia Mac</h1>
-    <p class="lede">Encuentra vacantes, las califica contra tu perfil, te prepara para cada paso y te muestra cómo va tu búsqueda. Gratis, de código abierto, y tus datos se quedan en tu computadora.</p>
-    <div class="cta">
-      <a class="btn p" href="#descargar">Descargar para Mac</a>
-      <a class="btn" href="https://github.com/DeepFlowCoder/hunter">Ver el código</a>
-    </div>
-    <p class="note">Hunter no tiene relación con hunter.io, el buscador de correos para ventas.</p>
+<a class="skip" href="#main">Skip to content</a>
+<div class="nav-outer"><div class="nav">
+  <img src="icono/icono-180.png" alt=""><b>Hunter</b>
+  <span class="sp"></span>
+  <a class="lk" href="https://github.com/DeepFlowCoder/hunter">GitHub</a>
+  <a class="pill" href="download/">Download</a>
+</div></div>
+<main id="main">
+<div class="wrap hero">
+  <h1>Your own job&#8209;search copilot</h1>
+  <p class="sub">Finds openings, scores each one against your profile and prepares you for every step.<br>Free, open source, and your search stays on your Mac.</p>
+  <div class="btns"><a class="b p" href="download/">Download Hunter</a><a class="b o" href="https://github.com/DeepFlowCoder/hunter">View on GitHub</a></div>
+  <p class="facts">Free and open source<span>·</span>macOS 12 or later, Apple silicon and Intel<span>·</span>Works with no AI key, or with your own</p>
+  <div class="heroshot shot">
+    <video controls preload="none" poster="img/recorrido.jpg" width="1280" height="720" aria-describedby="v-desc">
+      <source src="img/recorrido.mp4" type="video/mp4">
+      Your browser does not play video; the screenshots below show the same screens.
+    </video>
   </div>
-
-  <section id="hace" aria-labelledby="t-hace">
-    <h2 id="t-hace">Qué hace</h2>
-    <div class="grid">
-      <div class="card"><h3>Busca</h3><p>En tableros públicos de empleo (Greenhouse, Lever, Ashby, Workday y otros) y en los sitios de las empresas que tú eliges.</p></div>
-      <div class="card"><h3>Califica</h3><p>Cada vacante contra tu perfil, antes de gastar esfuerzo en ella. Por debajo de tu puntaje mínimo no te deja postular sin una recomendación confirmada.</p></div>
-      <div class="card"><h3>Te prepara</h3><p>CV y nota de presentación a partir de tu CV maestro, y entrevistas de práctica con tus propias historias.</p></div>
-      <div class="card"><h3>Te muestra cómo vas</h3><p>Qué decidir hoy, qué espera respuesta y qué se atoró.</p></div>
-    </div>
-    <div class="shots">
-      <figure><img src="img/decidir.png" width="1280" height="720" loading="lazy" alt="Pantalla Decidir de Hunter: lista de vacantes con puntaje, empresa y los botones Postular, En 7 días y Descartar."><figcaption>Decidir: las vacantes del día, de mayor a menor puntaje.</figcaption></figure>
-      <figure><img src="img/vacante.png" width="1280" height="720" loading="lazy" alt="Pantalla de una vacante en Hunter con su puntaje, el siguiente paso y secciones plegables sobre por qué encaja."><figcaption>Una vacante: por qué encaja y qué sigue.</figcaption></figure>
-      <figure><img src="img/en-curso.png" width="1280" height="720" loading="lazy" alt="Pantalla En curso de Hunter: próximas entrevistas y postulaciones con el plazo de cada etapa."><figcaption>En curso: cada etapa tiene su reloj.</figcaption></figure>
-    </div>
-    <p class="note">Las capturas usan datos de prueba: empresas, personas y puestos inventados.</p>
-    <h3 style="margin-top:20px">Un recorrido de diez segundos</h3>
-    <figure>
-      <video controls preload="none" poster="img/recorrido.jpg" width="1280" height="720" aria-describedby="v-desc">
-        <source src="img/recorrido.mp4" type="video/mp4">
-        Tu navegador no reproduce video; las capturas de arriba muestran las mismas pantallas.
-      </video>
-      <figcaption id="v-desc">Decidir, una vacante y En curso, con datos de prueba y sin sonido.</figcaption>
-    </figure>
-  </section>
-
-  <section id="privacidad" aria-labelledby="t-priv">
-    <h2 id="t-priv">Lo que nunca hace y qué sale de tu Mac</h2>
-    <div class="grid">
-      <div class="card"><h3>Nunca envía nada por ti</h3><p>Ni postulaciones, ni mensajes, ni seguimientos. Escribe el borrador, abre la página oficial de la empresa y tú presionas Enviar.</p></div>
-      <div class="card"><h3>No inventa logros</h3><p>Todo lo que dice tu CV sale de tu CV maestro.</p></div>
-      <div class="card"><h3>Sin cuentas ni nube</h3><p>No hay cuentas de Hunter ni servidor donde se guarden tus datos. Viven en una carpeta de tu Mac.</p></div>
-      <div class="card"><h3>Nunca abre LinkedIn</h3><p>LinkedIn entra solo por los correos de tus alertas y por tu exportación oficial de contactos.</p></div>
-    </div>
-    <h3 style="margin-top:24px">Lo único que puede salir de tu Mac</h3>
-    <p style="max-width:44rem">Nada, salvo lo que tú autorizas con tu <b>propia llave</b> de un modelo de IA (Anthropic o DeepSeek, a elegir por uso). Hunter funciona sin ninguna llave: califica solo con reglas. Si pones una, cada pantalla dice qué empresa recibe qué texto, hay un tope diario de gasto y la llave vive en el Llavero de tu Mac, nunca en un archivo. Las grabaciones de entrevistas no salen de tu computadora.</p>
-    <p style="max-width:44rem">Gmail es opcional, de solo lectura y con tu propio proyecto de Google; la guía paso a paso está dentro de la app.</p>
-  </section>
-
-  <section id="descargar" aria-labelledby="t-desc">
-    <h2 id="t-desc">Descargar la última versión</h2>
-    <p style="max-width:44rem">Requiere macOS 12 o posterior. Cada versión trae una imagen de disco para Apple Silicon (M1 y posteriores), otra para Intel, y un archivo <code>SHA256SUMS</code> para comprobar la descarga.</p>
-    <div class="cta">
-      <a class="btn p" href="https://github.com/DeepFlowCoder/hunter/releases/latest/download/Hunter-apple-silicon.dmg">Descargar para Apple Silicon</a>
-      <a class="btn" href="https://github.com/DeepFlowCoder/hunter/releases/latest/download/Hunter-intel.dmg">Descargar para Intel</a>
-    </div>
-    <p class="note">Las Macs recientes son casi todas Apple Silicon. <a href="https://github.com/DeepFlowCoder/hunter/releases/latest">Ver la versión en GitHub</a>, con sus notas y el archivo <code>SHA256SUMS</code>. Si no sabes qué Mac tienes: menú Apple → Acerca de esta Mac. «Chip» seguido de Apple es Apple Silicon; «Procesador» es Intel.</p>
-    <p class="note">Hunter no se actualiza solo. En <b>Ajustes → Buscar versión nueva</b> consulta GitHub únicamente cuando presionas el botón.</p>
-    <p class="note" id="canales"><b>Dos canales de versiones.</b> En <b>Ajustes → Canal de versiones</b> eliges «Estable» o «Prueba». Estable recibe las versiones publicadas. Prueba recibe también versiones anticipadas. Cambiar de canal nunca instala una versión anterior. El botón de arriba descarga siempre la estable, y tus datos no se tocan al cambiar de canal ni al actualizar.</p>
-  </section>
-
-  <section id="instalar" aria-labelledby="t-inst">
-    <h2 id="t-inst">Instalar en macOS Sequoia</h2>
-    <p class="warn">Hunter no está firmada con un certificado de Apple. Por eso macOS la bloquea la primera vez y hay un paso extra, que se hace una sola vez. En Sequoia ya no sirve «clic derecho → Abrir» para apps sin firma.</p>
-    <ol class="steps">
-      <li>Abre la imagen de disco y arrastra <b>Hunter</b> a <b>Aplicaciones</b>. Después expulsa la imagen.</li>
-      <li>Abre Hunter desde Aplicaciones con doble clic. Saldrá «Hunter no se abrió»: pulsa <b>Listo</b>.</li>
-      <li>Abre <b>Ajustes del Sistema → Privacidad y seguridad</b> y baja hasta <b>Seguridad</b>. Verás que Hunter fue bloqueada para proteger tu Mac: pulsa <b>Abrir igualmente</b>, escribe la contraseña de tu Mac y pulsa <b>Abrir igualmente</b> otra vez.</li>
-      <li>Ese botón aparece solo después de intentar abrirla y dura cerca de una hora. Si ya no está, repite el paso 2.</li>
-      <li>Hunter abre en su propia ventana. La Bienvenida te pregunta qué buscas, en qué país y en qué ciudades.</li>
-    </ol>
-    <p class="note">En macOS 12 a 14, «clic derecho → Abrir → Abrir» también funciona. Para quitarlo, usa <b>Ajustes → Quitar Hunter de esta Mac</b> y arrastra la app a la papelera; tus datos, en la carpeta <code>Mi búsqueda</code> (en Library → Application Support), solo se borran si tú los tiras.</p>
-    <h3 style="margin-top:20px">Preguntas frecuentes</h3>
-    <details><summary>¿Por qué pide mi contraseña?</summary><p>Es el paso normal de macOS para abrir una app que no está firmada con un certificado de Apple. Hunter no la guarda ni la usa para otra cosa.</p></details>
-    <details><summary>¿Necesito una llave de IA?</summary><p>No. Sin llave, Hunter califica con reglas. Si quieres que Claude (Anthropic) o DeepSeek lean las vacantes, pones tu propia llave en Ajustes → Claude y gastos.</p></details>
-    <details><summary>¿Dónde quedan mis datos?</summary><p>En tu Mac, en <code>~/Library/Application Support/Mi búsqueda/</code>. Esta versión no guarda nada dentro de la app: reemplazarla o borrarla no toca lo que ya esté en esa carpeta (si vienes de la primera versión, cópialos antes de reemplazarla: los pasos están en las notas de la versión nueva). No viajan con la app ni se suben a ningún servidor.</p></details>
-  </section>
-
-  <section id="licencia" aria-labelledby="t-lic">
-    <h2 id="t-lic">Licencia y código</h2>
-    <p style="max-width:44rem">Hunter es software libre con <b>licencia MIT</b>: puedes usarlo, copiarlo, modificarlo y compartirlo, y se ofrece tal cual, sin garantía. El código completo, la documentación y la lista de cambios están en GitHub.</p>
-    <div class="cta">
-      <a class="btn" href="https://github.com/DeepFlowCoder/hunter">Código en GitHub</a>
-      <a class="btn" href="https://github.com/DeepFlowCoder/hunter/blob/main/LICENSE">Leer la licencia</a>
-      <a class="btn" href="https://github.com/DeepFlowCoder/hunter/issues">Reportar un problema</a>
-    </div>
-  </section>
+  <p class="cap" id="v-desc">A 10-second tour with made-up data and no sound. The app's screens are in Spanish.</p>
+</div>
+<div class="wrap sec">
+  <p class="eyebrow">No endless tabs.</p>
+  <h2>It finds openings and scores them against you.</h2>
+  <p class="lead">Hunter reads public job boards such as Greenhouse, Lever, Ashby and Workday, and the career pages you pick. Each opening gets a score against your profile before you spend effort on it.</p>
+  <div class="shot crop"><img src="img/vacante.png" width="1280" height="720" loading="lazy" alt="Hunter's page for one opening: its score, the next step and collapsible sections on why it fits. Test data, in Spanish."></div>
+</div>
+<div class="wrap sec">
+  <p class="eyebrow">No lost threads.</p>
+  <h2>Every stage has its clock.</h2>
+  <p class="lead">In progress shows what to decide today, what is waiting for a reply and what has stalled, with practice interviews built from your own stories.</p>
+  <div class="shot crop"><img src="img/en-curso.png" width="1280" height="720" loading="lazy" alt="Hunter's In progress screen: upcoming interviews and applications with the deadline of each stage. Test data, in Spanish."></div>
+  <p class="cap">All screenshots use made-up companies, people and roles.</p>
+</div>
+<div class="wrap sec">
+  <h2>You press Send.</h2>
+  <p class="lead">Hunter drafts and prepares. Nothing leaves without you.</p>
+  <div class="three">
+    <div><h3>Never sends for you.</h3><p>No applications, messages or follow-ups go out on their own. Hunter writes the draft and opens the company's page.</p></div>
+    <div><h3>No accounts, no cloud.</h3><p>Your search lives in a folder on your Mac. There is no Hunter server to sign in to.</p></div>
+    <div><h3>Your AI key, optional.</h3><p>Without a key, Hunter scores by rules. With yours, each screen says what text goes to which provider, under a daily cap.</p></div>
+  </div>
+</div>
+<div class="wrap sec" id="faq">
+  <h2>Before you install</h2>
+  <div class="faq">
+    <div><h3>Is Hunter free and open source?</h3><p>Yes, under the MIT license. The code, the changes and every version are on <a href="https://github.com/DeepFlowCoder/hunter" style="text-decoration:underline">GitHub</a>.</p></div>
+    <div><h3>Why does macOS block it the first time?</h3><p>Hunter is not signed with an Apple certificate. You allow it once in System Settings; the <a href="download/" style="text-decoration:underline">download page</a> shows each step.</p></div>
+    <div><h3>Do I need an AI key?</h3><p>No. With your own Anthropic or DeepSeek key, Hunter can also read openings with a model. The key stays in your Mac's Keychain.</p></div>
+    <div><h3>What language is the app in?</h3><p>The app's screens are in Spanish for now; this page is in English.</p></div>
+    <div><h3>Is this hunter.io?</h3><p>No. Hunter has no relation to hunter.io, the sales email finder.</p></div>
+  </div>
+</div>
+<div class="wrap cta"><h2>Free and open source.</h2><p>macOS 12 or later · Apple silicon and Intel</p><div class="btns"><a class="b p" href="download/">Download Hunter</a></div></div>
 </main>
-<footer>Hunter, copiloto de búsqueda de empleo. Código abierto bajo licencia MIT. Las capturas y el video usan datos de prueba.</footer>
+<footer><div class="wrap"><span>Hunter, your own job-search copilot.</span><nav aria-label="Footer"><a href="download/">Download</a><a href="https://github.com/DeepFlowCoder/hunter">GitHub</a><a href="https://github.com/DeepFlowCoder/hunter/blob/main/LICENSE">License</a><a href="https://github.com/DeepFlowCoder/hunter/issues">Report a problem</a></nav></div></footer>
 </body>
 </html>
