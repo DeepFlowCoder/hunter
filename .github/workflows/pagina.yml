@@ -41,6 +41,17 @@ jobs:
           else
             echo "Todavía no hay una versión publicada con listas."
           fi
+      - name: Newest stable version on the download page
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Prereleases are excluded so the page never calls a test version "stable". No stable release yet keeps
+          # the version already committed in the page.
+          TAG="$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // empty')"
+          if [ -n "$TAG" ]; then
+            sed -i "s|<!--stable-->.*<!--/stable-->|<!--stable-->${TAG#v}<!--/stable-->|" sitio/download/index.html
+            grep -q "<!--stable-->${TAG#v}<!--/stable-->" sitio/download/index.html
+          fi
       - uses: actions/upload-pages-artifact@v3
         with:
           path: sitio

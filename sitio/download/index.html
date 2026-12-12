@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" type="image/png" sizes="32x32" href="../icono/icono-32.png">
+<link rel="apple-touch-icon" href="../icono/icono-180.png">
+<title>Download Hunter for Mac</title>
+<meta name="description" content="Download Hunter for Apple silicon or Intel Macs, verify it with SHA256SUMS and open it the first time on macOS Sequoia.">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="nav-outer"><div class="nav">
+  <img src="../icono/icono-180.png" alt=""><a href="../"><b>Hunter</b></a>
+  <span class="sp"></span>
+  <a class="lk" href="https://github.com/DeepFlowCoder/hunter">GitHub</a>
+  <a class="pill" href="./">Download</a>
+</div></div>
+<main id="main" class="dl">
+  <p class="rel">Stable release · <!--stable-->1.3<!--/stable--></p>
+  <h1>Download Hunter</h1>
+  <p class="sub">Your own job-search copilot for macOS.</p>
+  <div class="box">
+    <h2>macOS</h2>
+    <p class="m">Apple silicon and Intel · macOS 12 or later</p>
+    <div class="btns">
+      <a class="b p" href="https://github.com/DeepFlowCoder/hunter/releases/latest/download/Hunter-apple-silicon.dmg">Download for Apple silicon</a>
+      <a class="b o" href="https://github.com/DeepFlowCoder/hunter/releases/latest/download/Hunter-intel.dmg">Download for Intel</a>
+    </div>
+    <p class="note">Not sure which Mac you have? Apple menu → About This Mac. “Chip” followed by Apple means Apple silicon; “Processor” means Intel.</p>
+    <p class="note">Check the download against <code>SHA256SUMS</code>, listed with each <a href="https://github.com/DeepFlowCoder/hunter/releases/latest">release on GitHub</a>.</p>
+  </div>
+  <div class="box">
+    <h2>First open on macOS Sequoia</h2>
+    <p class="m">Hunter is not signed with an Apple certificate, so macOS asks once. “Right-click → Open” no longer works for unsigned apps on Sequoia.</p>
+    <ol>
+      <li>Open the disk image and drag <b>Hunter</b> to <b>Applications</b>. Then eject the image.</li>
+      <li>Open Hunter from Applications. When macOS says it was not opened, press <b>Done</b>.</li>
+      <li>Open <b>System Settings → Privacy &amp; Security</b> and scroll to <b>Security</b>. Press <b>Open Anyway</b>, enter your Mac's password and press <b>Open Anyway</b> again.</li>
+      <li>That button shows up only after you try to open the app, for about an hour. If it is gone, repeat step 2.</li>
+    </ol>
+    <p class="note">On macOS 12 to 14, right-click → Open → Open also works.</p>
+  </div>
+  <div class="box">
+    <h2>Stable and Test channels</h2>
+    <p class="m" style="margin:0">In the app, Settings → Release channel picks Stable or Test. Test gets early versions too. Switching never installs an older version, and an update never touches your data. The buttons above always download the stable release. The app screens are in Spanish.</p>
+  </div>
+</main>
+<footer style="margin-top:60px"><div class="wrap"><span>Hunter, your own job-search copilot.</span><nav aria-label="Footer"><a href="../">Home</a><a href="https://github.com/DeepFlowCoder/hunter">GitHub</a><a href="https://github.com/DeepFlowCoder/hunter/blob/main/LICENSE">License</a><a href="https://github.com/DeepFlowCoder/hunter/issues">Report a problem</a></nav></div></footer>
+</body>
+</html>
