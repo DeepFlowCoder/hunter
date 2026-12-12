@@ -1,0 +1,143 @@
+{
+  "name": "Local app",
+  "about": "The server and search workflow live directly in this folder. The native window and bundled resources have separate folders.",
+  "groups": [
+    {
+      "name": "Desktop",
+      "why": "Open the app and check for updates."
+    },
+    {
+      "name": "Page resources",
+      "why": "Ship with the app and require no external asset server."
+    }
+  ],
+  "parts": [
+    {
+      "name": "Mac window",
+      "path": "tooling/ventana",
+      "about": "WebKit shell, entry launcher, link policy and windowless PDF and text modes.",
+      "group": "Desktop"
+    },
+    {
+      "name": "Updater pin",
+      "path": "tooling/sparkle",
+      "about": "Pins the Sparkle framework used when packaging the window.",
+      "group": "Desktop"
+    },
+    {
+      "name": "Typefaces",
+      "path": "tooling/fonts",
+      "about": "Locally served fonts for the search interface.",
+      "group": "Page resources"
+    },
+    {
+      "name": "App icons",
+      "path": "tooling/iconos",
+      "about": "Browser tab and phone home-screen images.",
+      "group": "Page resources"
+    }
+  ],
+  "outside": [
+    {
+      "name": "Loopback server",
+      "about": "Python application in the parent level; renders pages and owns the search records."
+    },
+    {
+      "name": "Packager",
+      "about": "Shell scripts in this folder build the native binary and bundle its resources."
+    },
+    {
+      "name": "Update feeds",
+      "path": "sitio",
+      "about": "Published update lists for the chip and release channel."
+    }
+  ],
+  "links": [
+    {
+      "from": "Mac window",
+      "to": "Loopback server",
+      "why": "starts or reuses the server and opens its one-time entry link"
+    },
+    {
+      "from": "Loopback server",
+      "to": "Mac window",
+      "why": "uses windowless PDF printing or text extraction when needed"
+    },
+    {
+      "from": "Mac window",
+      "to": "Update feeds",
+      "why": "checks for eligible updates through Sparkle"
+    },
+    {
+      "from": "Packager",
+      "to": "Updater pin",
+      "why": "verifies the downloaded framework"
+    },
+    {
+      "from": "Packager",
+      "to": "Mac window",
+      "why": "compiles and links the native shell"
+    },
+    {
+      "from": "Loopback server",
+      "to": "Typefaces",
+      "why": "serves fonts to the interface"
+    },
+    {
+      "from": "Loopback server",
+      "to": "App icons",
+      "why": "serves tab and phone icons"
+    }
+  ],
+  "machines": [
+    {
+      "name": "Window session",
+      "in": "Mac window",
+      "about": "The window can close without shutting down the local server.",
+      "states": [
+        "Opening",
+        "Search interface",
+        "Failed",
+        "Powered off"
+      ],
+      "moves": [
+        {
+          "from": "Opening",
+          "to": "Search interface",
+          "why": "launcher supplies the local entry link",
+          "by": "Mac window"
+        },
+        {
+          "from": "Opening",
+          "to": "Failed",
+          "why": "launch fails or times out",
+          "by": "Mac window"
+        },
+        {
+          "from": "Search interface",
+          "to": "Failed",
+          "why": "connection to the server is lost",
+          "by": "Mac window"
+        },
+        {
+          "from": "Search interface",
+          "to": "Powered off",
+          "why": "shutdown page finishes loading",
+          "by": "Mac window"
+        },
+        {
+          "from": "Powered off",
+          "to": "Opening",
+          "why": "person chooses to start again",
+          "by": "Mac window"
+        },
+        {
+          "from": "Failed",
+          "to": "Opening",
+          "why": "person retries",
+          "by": "Mac window"
+        }
+      ]
+    }
+  ]
+}

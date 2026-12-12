@@ -1,0 +1,393 @@
+{
+  "name": "Hunter",
+  "about": "Find jobs, score them against local profiles, and prepare applications and interviews on a Mac. The person submits each application.",
+  "groups": [
+    {
+      "name": "Job search",
+      "why": "Run locally or supply the starting files for a search."
+    },
+    {
+      "name": "Distribution",
+      "why": "Build and deliver the downloadable app."
+    }
+  ],
+  "parts": [
+    {
+      "name": "Local app",
+      "path": "tooling",
+      "about": "Loopback server, discovery, scoring, application workflow, document preparation and native window.",
+      "group": "Job search"
+    },
+    {
+      "name": "Chrome extension",
+      "path": "extension",
+      "about": "Fills supported fields in the current application form without submitting it.",
+      "group": "Job search"
+    },
+    {
+      "name": "Starter templates",
+      "path": "templates",
+      "about": "Starting documents and example search targets.",
+      "group": "Job search"
+    },
+    {
+      "name": "Build and release",
+      "path": ".github/workflows",
+      "about": "Checks changes, packages releases and publishes the download site.",
+      "group": "Distribution"
+    },
+    {
+      "name": "Download site",
+      "path": "sitio",
+      "about": "Static installation guide and platform downloads.",
+      "group": "Distribution"
+    }
+  ],
+  "outside": [
+    {
+      "name": "Career sites",
+      "about": "Public job boards and employer application pages."
+    },
+    {
+      "name": "Gmail",
+      "about": "Optional read-only source of alerts and application replies."
+    },
+    {
+      "name": "Model providers",
+      "about": "Anthropic or DeepSeek, selected separately for each use."
+    },
+    {
+      "name": "Local search records",
+      "about": "Private SQLite pipeline, profiles and per-role document folders."
+    },
+    {
+      "name": "Keychain",
+      "about": "The operating system stores credentials outside the search records."
+    }
+  ],
+  "links": [
+    {
+      "from": "Local app",
+      "to": "Starter templates",
+      "why": "seeds the search target configuration"
+    },
+    {
+      "from": "Local app",
+      "to": "Career sites",
+      "why": "discovers postings and retrieves job descriptions"
+    },
+    {
+      "from": "Local app",
+      "to": "Gmail",
+      "why": "imports alerts and classifies replies without changing mail"
+    },
+    {
+      "from": "Local app",
+      "to": "Model providers",
+      "why": "requests optional scoring, drafts and interview preparation"
+    },
+    {
+      "from": "Local app",
+      "to": "Local search records",
+      "why": "scores roles against profiles and records decisions, stages and documents"
+    },
+    {
+      "from": "Local app",
+      "to": "Keychain",
+      "why": "retrieves credentials for enabled integrations"
+    },
+    {
+      "from": "Chrome extension",
+      "to": "Local app",
+      "why": "requests role-matched field values from the paired loopback endpoint"
+    },
+    {
+      "from": "Chrome extension",
+      "to": "Career sites",
+      "why": "fills the current form; leaves submission to the person"
+    },
+    {
+      "from": "Build and release",
+      "to": "Local app",
+      "why": "tests and packages the app for each chip"
+    },
+    {
+      "from": "Build and release",
+      "to": "Download site",
+      "why": "publishes downloads and update feeds"
+    },
+    {
+      "from": "Local app",
+      "to": "Download site",
+      "why": "checks the release feed for the selected channel"
+    }
+  ],
+  "machines": [
+    {
+      "name": "Decision on a new role",
+      "in": "Local app",
+      "about": "From intake through the first decision; To Apply starts application preparation.",
+      "states": [
+        "Undecided",
+        "To Apply",
+        "Hold",
+        "Skipped",
+        "Expired"
+      ],
+      "moves": [
+        {
+          "from": "Undecided",
+          "to": "To Apply",
+          "why": "application passes the score or referral gate",
+          "by": "Local app"
+        },
+        {
+          "from": "Undecided",
+          "to": "Hold",
+          "why": "person pauses the decision",
+          "by": "Local app"
+        },
+        {
+          "from": "Undecided",
+          "to": "Skipped",
+          "why": "person discards the role",
+          "by": "Local app"
+        },
+        {
+          "from": "Undecided",
+          "to": "Expired",
+          "why": "description is still missing after five days or listing retires",
+          "by": "Local app"
+        },
+        {
+          "from": "Hold",
+          "to": "Undecided",
+          "why": "first pause reaches its return date",
+          "by": "Local app"
+        },
+        {
+          "from": "Hold",
+          "to": "Skipped",
+          "why": "a repeated pause reaches its return date",
+          "by": "Local app"
+        }
+      ],
+      "opens": {
+        "To Apply": "Application progression"
+      }
+    },
+    {
+      "name": "Application progression",
+      "in": "Local app",
+      "about": "Forward stages recorded through the stage form. Ready to Apply, Staged and Submitted are existing entry statuses.",
+      "states": [
+        "To Apply",
+        "Ready to Apply",
+        "Staged",
+        "Applied",
+        "Submitted",
+        "Phone Screen",
+        "Technical",
+        "Onsite",
+        "Offer",
+        "Withdrawn",
+        "Rejected",
+        "Ghosted"
+      ],
+      "moves": [
+        {
+          "from": "To Apply",
+          "to": "Applied",
+          "why": "person records submission",
+          "by": "Local app"
+        },
+        {
+          "from": "Ready to Apply",
+          "to": "Applied",
+          "why": "person records submission",
+          "by": "Local app"
+        },
+        {
+          "from": "Staged",
+          "to": "Applied",
+          "why": "person records submission",
+          "by": "Local app"
+        },
+        {
+          "from": "Applied",
+          "to": "Phone Screen",
+          "why": "person advances or an invitation arrives",
+          "by": "Local app"
+        },
+        {
+          "from": "Submitted",
+          "to": "Phone Screen",
+          "why": "person advances or an invitation arrives",
+          "by": "Local app"
+        },
+        {
+          "from": "Phone Screen",
+          "to": "Technical",
+          "why": "person advances the stage",
+          "by": "Local app"
+        },
+        {
+          "from": "Technical",
+          "to": "Onsite",
+          "why": "person advances the stage",
+          "by": "Local app"
+        },
+        {
+          "from": "Onsite",
+          "to": "Offer",
+          "why": "person advances the stage",
+          "by": "Local app"
+        },
+        {
+          "from": "To Apply",
+          "to": "Withdrawn",
+          "why": "person withdraws",
+          "by": "Local app"
+        },
+        {
+          "from": "Ready to Apply",
+          "to": "Withdrawn",
+          "why": "person withdraws",
+          "by": "Local app"
+        },
+        {
+          "from": "Staged",
+          "to": "Withdrawn",
+          "why": "person withdraws",
+          "by": "Local app"
+        },
+        {
+          "from": "Applied",
+          "to": "Withdrawn",
+          "why": "person withdraws",
+          "by": "Local app"
+        },
+        {
+          "from": "Submitted",
+          "to": "Withdrawn",
+          "why": "person withdraws",
+          "by": "Local app"
+        },
+        {
+          "from": "Phone Screen",
+          "to": "Withdrawn",
+          "why": "person withdraws",
+          "by": "Local app"
+        },
+        {
+          "from": "Technical",
+          "to": "Withdrawn",
+          "why": "person withdraws",
+          "by": "Local app"
+        },
+        {
+          "from": "Onsite",
+          "to": "Withdrawn",
+          "why": "person withdraws",
+          "by": "Local app"
+        },
+        {
+          "from": "Offer",
+          "to": "Withdrawn",
+          "why": "person withdraws",
+          "by": "Local app"
+        },
+        {
+          "from": "Applied",
+          "to": "Rejected",
+          "why": "rejection mail arrives",
+          "by": "Local app"
+        },
+        {
+          "from": "Applied",
+          "to": "Ghosted",
+          "why": "thirty silent days after stage entry or booked interview",
+          "by": "Local app"
+        },
+        {
+          "from": "Submitted",
+          "to": "Rejected",
+          "why": "rejection mail arrives",
+          "by": "Local app"
+        },
+        {
+          "from": "Submitted",
+          "to": "Ghosted",
+          "why": "thirty silent days after stage entry or booked interview",
+          "by": "Local app"
+        },
+        {
+          "from": "Phone Screen",
+          "to": "Rejected",
+          "why": "rejection mail arrives",
+          "by": "Local app"
+        },
+        {
+          "from": "Phone Screen",
+          "to": "Ghosted",
+          "why": "thirty silent days after stage entry or booked interview",
+          "by": "Local app"
+        },
+        {
+          "from": "Technical",
+          "to": "Rejected",
+          "why": "rejection mail arrives",
+          "by": "Local app"
+        },
+        {
+          "from": "Technical",
+          "to": "Ghosted",
+          "why": "thirty silent days after stage entry or booked interview",
+          "by": "Local app"
+        },
+        {
+          "from": "Onsite",
+          "to": "Rejected",
+          "why": "rejection mail arrives",
+          "by": "Local app"
+        },
+        {
+          "from": "Onsite",
+          "to": "Ghosted",
+          "why": "thirty silent days after stage entry or booked interview",
+          "by": "Local app"
+        }
+      ]
+    },
+    {
+      "name": "Reviewed model job",
+      "in": "Local app",
+      "about": "A session owns one background request at a time. Other sessions do not see its result.",
+      "states": [
+        "Running",
+        "Result ready",
+        "Failed"
+      ],
+      "moves": [
+        {
+          "from": "Running",
+          "to": "Result ready",
+          "why": "worker saves the destination for the next page",
+          "by": "Local app"
+        },
+        {
+          "from": "Running",
+          "to": "Failed",
+          "why": "worker records an error for the session",
+          "by": "Local app"
+        },
+        {
+          "from": "Result ready",
+          "to": "Failed",
+          "why": "starting the follow-up reading fails",
+          "by": "Local app"
+        }
+      ]
+    }
+  ]
+}
