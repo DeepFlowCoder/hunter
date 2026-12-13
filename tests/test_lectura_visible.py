@@ -119,8 +119,8 @@ def test_with_a_verified_reading_the_criteria_are_its_three_parts_out_of_their_s
 
 
 def test_the_verdict_header_names_the_adjustments_so_its_rows_add_up_to_the_score():
-    """Intent (approved redesign: the score stands above its criteria's points) and the defect it would show: a
-    contact's bonus and a preferred company's moved the score while the rows under it added up to less."""
+    """Intent (approved redesign: the score stands above its criteria's points): a contact's bonus and a preferred
+    company's must not move the score while the rows under it add up to less."""
     jd = "Program Manager, senior, SaaS. SQL, Python, Lean, Six Sigma, stakeholder management. No salary."
     p = make_profile()
     html = cards_html.verdict_html(triage.score_jd(jd, company="Acme", title="Program Manager", warm=True, profile=p),
@@ -137,8 +137,8 @@ def test_the_verdict_header_names_the_adjustments_so_its_rows_add_up_to_the_scor
 
 
 def test_the_verdict_header_names_a_related_roles_cap_which_holds_the_verdict_without_moving_a_point():
-    """The defect it would show (found reviewing the redesign): a related role drew its score past the «postular»
-    mark beside CONSIDERAR, with the reason two folds away."""
+    """Intent (approved redesign: the verdict stands beside its score and ruler): a related role must not draw its
+    score past the «postular» mark beside CONSIDERAR with the reason two folds away."""
     p = make_profile()
     capped = triage.score_jd("Operations Manager in customer success and support. Senior SaaS role, Remote US. "
                              "SQL, Python, Lean, Six Sigma, stakeholder management. $120,000.",

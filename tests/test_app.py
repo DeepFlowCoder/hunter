@@ -556,7 +556,7 @@ def test_a_consider_case_asks_for_a_referral(running, monkeypatch):
         return b.get(f"/decidir?caso={k}")[2].split("<section class=case id=caso")[1].split("</main>")[0]
     asking = case()
     assert f'<a class="btn p" href="/mensaje?k={k}&amp;tipo=referral">Pedir referencia</a>' in asking
-    # the gate's button is the one ask: the fold under it offered the same request a second time
+    # the gate's button is the one ask; the fold under it does not repeat it
     assert asking.count("Pedir referencia") == 1
     assert "value=aplicar" not in asking and "name=motivo" not in asking and "value=despues" in asking
     _confirm_referral(b, key)
@@ -903,7 +903,7 @@ def test_en_curso_is_one_row_per_application_with_its_stage_its_clock_and_its_ne
 
 def test_a_role_still_to_decide_has_no_deadline_so_its_clock_is_its_day_without_a_bar(running):
     # Approved redesign of En curso: the clock is since and deadline. A role that waits in En curso for a referral
-    # before any decision has no deadline; the bar drawn there stayed empty and read as time not yet started.
+    # before any decision has no deadline, and an empty bar there would read as time not yet started.
     b = running.browser
     key = _key(running, "Operations Manager")
     outreach.confirm(key, "referral", "", "", today="2026-11-23")
