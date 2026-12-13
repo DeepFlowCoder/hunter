@@ -165,6 +165,16 @@ def test_the_figure_says_where_it_comes_from():
     assert '<p class="datum-num is-big">76</p>' in plain and "stamp" not in plain
 
 
+def test_tu_semana_uses_a_figure_with_its_basis_for_each_stage(running):
+    page = running.browser.get("/embudo")[2]
+    funnel = page.split("<div class=grid4>", 1)[1].split("</details>", 1)[0]
+    assert funnel.count("<div class=datum>") == 4
+    for label in ("Aplicadas", "Entrevistas", "Ofertas", "Cerradas"):
+        assert f"<p class=eyebrow>{label}</p>" in funnel
+    assert funnel.count("Vacantes en esta etapa <span class=stamp>actual</span>") == 4
+    assert "<div class=big>" not in funnel
+
+
 def test_the_verdict_is_a_state_chip_with_its_word(running):
     b = running.browser
     page = b.get("/decidir?vista=todas")[2]

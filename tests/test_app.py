@@ -1201,10 +1201,10 @@ def test_mi_embudo_shows_stages_and_screen_rate_per_lane(running):
 
     assert status == 200
     # each role counts once, where it stands now
-    assert "<div class=big>2</div><div class=hint>Aplicadas</div>" in page
-    assert "<div class=big>1</div><div class=hint>Entrevistas</div>" in page
-    assert "<div class=big>1</div><div class=hint>Ofertas</div>" in page
-    assert "<div class=big>1</div><div class=hint>Cerradas</div>" in page
+    assert '<p class=eyebrow>Aplicadas</p><p class="datum-num">2</p>' in page
+    assert '<p class=eyebrow>Entrevistas</p><p class="datum-num">1</p>' in page
+    assert '<p class=eyebrow>Ofertas</p><p class="datum-num">1</p>' in page
+    assert '<p class=eyebrow>Cerradas</p><p class="datum-num">1</p>' in page
     # the one metric, from tooling/funnel_metrics.py: lane A 1/3, lane B 1/2
     assert "De 5 postulaciones, 2 llegaron" in page
     assert "<td>Otros puestos</td><td class=n>3</td><td class=n>1</td><td class=n>33%</td>" in page
@@ -1215,7 +1215,7 @@ def test_mi_embudo_without_applications_yet(running):
     status, _, page = running.browser.get("/embudo")
 
     assert status == 200
-    assert "Aún no hay vacantes aplicadas" in page and "<div class=big>0</div>" in page
+    assert "Aún no hay vacantes aplicadas" in page and '<p class="datum-num">0</p>' in page
 
 
 @pytest.mark.parametrize("label,module,method", [

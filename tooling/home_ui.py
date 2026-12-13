@@ -11,13 +11,13 @@ try:
     import app_core as core
     from app_core import db_rows
     from flow_html import first_calls_html, sunday_html
-    from ui_base import LIBRARY, _e, _hidden
+    from ui_base import LIBRARY, _e, _hidden, datum_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import funnel_metrics, pipeline_db, workflow, outreach, interviews, ui_text
     from tooling import app_core as core
     from tooling.app_core import db_rows
     from tooling.flow_html import first_calls_html, sunday_html
-    from tooling.ui_base import LIBRARY, _e, _hidden
+    from tooling.ui_base import LIBRARY, _e, _hidden, datum_html
 
 
 class Views:
@@ -39,8 +39,8 @@ class Views:
                   '<button>Ver semana</button></form>' + sunday_html(weekly))
         labels = (("applied", "Aplicadas"), ("interview", "Entrevistas"),
                   ("offer", "Ofertas"), ("closed", "Cerradas"))
-        boxes = "".join(f"<div class=\"box stat\"><div class=big>{s['stages'][k]}</div>"
-                        f"<div class=hint>{_e(label)}</div></div>" for k, label in labels)
+        boxes = "".join(f'<div class="box stat">{datum_html(label, s["stages"][k], "Vacantes en esta etapa", stamp="actual")}</div>'
+                        for k, label in labels)
         metric = first_calls_html(s)
         h.page("/embudo", "Tu semana",
                   f"<h1>Tu semana</h1><p class=sub>De {ui_text.n(s['discovered'], 'vacante descubierta', 'vacantes descubiertas')}, "

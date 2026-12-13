@@ -10,7 +10,8 @@ for (const phase of (typeof PHASES === 'undefined' ? ['baseline', 'final'] : PHA
     await page.open(root + phase + '/' + name + '.html');
     const metrics = await page.eval(() => {
       if (!((innerWidth === 360 && innerHeight === 780) || (innerWidth === 1440 && innerHeight === 900))) throw Error('Wrong viewport');
-      const visible = e => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden';
+      const visible = e => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden'
+        && !e.classList.contains('visually-hidden');
       const controls = [...document.querySelectorAll('a,button,input,select,textarea,summary')].filter(visible).filter(e => !e.classList.contains('skip'));
       return {
         width: innerWidth, height: innerHeight,
