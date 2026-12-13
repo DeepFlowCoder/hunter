@@ -31,6 +31,10 @@ def capture_form_html(csrf, draft, text, prefix="capture"):
             "<div class=row><button class=p>Calificar</button></div></form>")
 
 
+DELTA_ES = {"warm_path_bonus": "Contacto en la empresa", "brand_gate": "Empresa preferida",
+            "adjacent_lane_cap": "Puesto afín: requiere una referencia", "second_reader": "Segunda lectura"}
+
+
 def criteria_html(res):
     """Each criterion's points out of its maximum, as rows. With a verified fit reading the criteria are its three
     parts, each worth its weight's share of 100; otherwise the six of the rules. A criterion under half of its
@@ -62,9 +66,7 @@ def rules_details_html(res):
         evidence = '; '.join((res.get("evidence") or {}).get(key) or [])
         rows.append(f'<tr><td data-label="Criterio">{DIM_ES[key]}</td><td data-label="Puntos">{points} de {round(maxima[key])}</td>'
                     f'<td data-label="En la vacante">{_e(evidence) if evidence else "Sin coincidencias"}</td></tr>')
-    changes = {"warm_path_bonus": "Contacto en la empresa", "brand_gate": "Empresa preferida",
-               "adjacent_lane_cap": "Puesto afín: requiere una referencia", "second_reader": "Segunda lectura"}
-    adjustments = ''.join(f'<li>{changes.get(d["name"], "Ajuste de tus preferencias")}: {round(d["points"]):+d} puntos</li>' for d in res.get("deltas") or [])
+    adjustments = ''.join(f'<li>{DELTA_ES.get(d["name"], "Ajuste de tus preferencias")}: {round(d["points"]):+d} puntos</li>' for d in res.get("deltas") or [])
     return ('<table class=review-table><caption>Encaje con tus preferencias</caption><thead><tr><th>Criterio</th><th>Puntos</th><th>En la vacante</th></tr></thead><tbody>'
             + ''.join(rows) + '</tbody></table><p><b>Ajustes de la calificación</b></p><ul>'
             + (adjustments or '<li>Sin ajustes.</li>') + '</ul>')
@@ -108,16 +110,24 @@ def score_ruler_html(res, profiles=()):
                       marks=_marks(consider, apply_at), here="", tone=tone)
 
 
+def adjustments_html(res):
+    """The points the app added to or took from the criteria's sum, named, so the rows and the score above them
+    agree. Nothing when no adjustment moved the score."""
+    moved = [f"{_e(DELTA_ES.get(d['name'], 'Ajuste de tus preferencias'))} {round(d['points']):+d}"
+             for d in res.get("deltas") or [] if round(d["points"])]
+    return f"<p class=hint>Ajustes: {' · '.join(moved)}</p>" if moved else ""
+
+
 def verdict_html(res, profiles=()):
     """The verdict header a case and a role's page share: the score, its verdict as a state, where it came from,
-    the ruler with the thresholds and the criteria with their points."""
+    the ruler with the thresholds, the criteria with their points and the adjustments on top of them."""
     rec = res["recommendation"]
     # The verdict is a state: postular reads as bien, considerar as ojo; one that does not pass stays neutral.
     state = {"APPLY": "chip is-ok", "CONSIDER": "chip is-warn"}.get(rec, "chip")
     return (f"<div class=verdict><p class=verdict-num>{_e(_fmt(round(res['final_score'])))}</p>"
             f"<span class=\"{state}\">{_e(REC_ES.get(rec, rec))}</span>"
             f"<span class=hint>de 100 · {_e(fit_ui.source_short(res))}</span></div>"
-            f"{score_ruler_html(res, profiles)}{criteria_html(res)}")
+            f"{score_ruler_html(res, profiles)}{criteria_html(res)}{adjustments_html(res)}")
 
 
 def _signals(li):

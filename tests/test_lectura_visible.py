@@ -13,12 +13,13 @@ import urllib.parse
 
 import yaml
 
-from tooling import cards_html, fit_ui, role_fit, second_reader as sr, workflow
+from tooling import cards_html, fit_ui, role_fit, second_reader as sr, triage, workflow
 from tests.test_app import TODAY, running, wait_reading  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
 from tests import test_second_reader as second
 from tests.test_second_reader import Store
 from tests.test_role_fit import JD, RESPS, _set_key, answer, fake_api, profile, score
+from tests.test_triage import make_profile
 
 K = "https://www.linkedin.com/jobs/view/4100000004/"  # a fixture role without description
 QUOTE = "answer support tickets on weekends"
@@ -115,6 +116,26 @@ def test_with_a_verified_reading_the_criteria_are_its_three_parts_out_of_their_s
                       r'<span class="num( ojo)?">(\d+ de \d+)</span>', html) == [
         ("Rol", " class=is-warn", "25", " ojo", "10 de 42"), ("Fortalezas", "", "75", "", "25 de 33"),
         ("Aprendizaje", " class=is-warn", "25", " ojo", "6 de 25")]
+
+
+def test_the_verdict_header_names_the_adjustments_so_its_rows_add_up_to_the_score():
+    """Intent (approved redesign: the score stands above its criteria's points) and the defect it would show: a
+    contact's bonus and a preferred company's moved the score while the rows under it added up to less."""
+    jd = "Program Manager, senior, SaaS. SQL, Python, Lean, Six Sigma, stakeholder management. No salary."
+    p = make_profile()
+    html = cards_html.verdict_html(triage.score_jd(jd, company="Acme", title="Program Manager", warm=True, profile=p),
+                                   [("test", p)])
+    # title 25, level 10, place 0, undisclosed salary 10, skills 20 and sector 15 are 80; the contact adds 5 and
+    # the preferred company 8
+    assert "<p class=verdict-num>93</p>" in html
+    assert re.findall(r'<span class="num[^"]*">(\d+) de \d+</span>', html) == ["25", "10", "0", "10", "20", "15"]
+    assert html.endswith("</div><p class=hint>Ajustes: Contacto en la empresa +5 · Empresa preferida +8</p>")
+    # an adjustment that moves no points (a related role's cap on the verdict) is not part of the sum
+    capped = triage.score_jd("Operations Manager in customer success and support. Senior SaaS role, Remote US. "
+                             "SQL, Python, Lean, Six Sigma, stakeholder management. $120,000.",
+                             title="Operations Manager", location="Remote US", company="Gamma", profile=p)
+    assert [d["name"] for d in capped["deltas"]] == ["adjacent_lane_cap"]
+    assert cards_html.verdict_html(capped, [("test", p)]).endswith('<span class="num">15 de 15</span></div>')
 
 
 def test_without_a_reading_the_weakest_rules_dimension_is_named_and_flagged():

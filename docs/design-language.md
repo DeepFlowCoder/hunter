@@ -151,7 +151,9 @@ drawn by one function so they cannot differ. The score as the screen's big figur
 (the app's own words, `ui_base.REC_ES`), «de 100» with where the score came from, the score on the ruler, and
 the criteria (`cards_html.criteria_html`): one `.bar` per criterion with its points out of its maximum, in the
 caution tone under half. By rules they are the six of `triage.DIMENSIONS`; with a verified fit reading they are
-its three parts, each worth its weight's share of 100.
+its three parts, each worth its weight's share of 100. When the app moved the score after them (a contact at the
+company, a preferred company, the second reading), one quiet line under the rows names each adjustment with its
+points (`cards_html.adjustments_html`), so the rows and the figure above them agree.
 
 **Rows beside a case** (`.decide`, `.item`, `.case`; `cards_html.row_html`, `case_html`): a list where each
 row is one link and the place to decide is the case of the row chosen. Over 1000 px the case is a pane that
