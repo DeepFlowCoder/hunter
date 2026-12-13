@@ -284,17 +284,20 @@ def _day(value, today):
 def clock_html(c, today):
     """A stage's clock: how much of the time from the day it started to its deadline has gone, with both days.
 
-    Past the deadline the bar is full, in the caution colour, and the second day reads «venció»."""
+    Past the deadline the bar is full, in the caution colour, and the second day reads «venció». A stage with no
+    deadline (a role still to decide) has no time to measure: its day alone, without an empty bar."""
     if not c["since"]:
         return "<div class=clock><p><span>sin fecha registrada</span></p></div>"
+    start = f"<span>desde {_e(_day(c['since'], today))}</span>"
+    if not c["due"]:
+        return f"<div class=clock><p>{start}</p></div>"
     late = c["state"] == "stuck"
     since, due, now = workflow.date(c["since"]), workflow.date(c["due"]), workflow.date(today)
-    span = (due - since).days if due else 0
+    span = (due - since).days
     gone = 100 if late else max(0, min(100, round(100 * (now - since).days / span))) if span > 0 else 0
-    end = "" if not due else (f"<span class=ojo>venció {_e(_day(c['due'], today))}</span>" if late else
-                              f"<span>plazo {_e(_day(c['due'], today))}</span>")
+    end = f"<span class=ojo>venció {_e(_day(c['due'], today))}</span>" if late else f"<span>plazo {_e(_day(c['due'], today))}</span>"
     return (f"<div class=clock><div class=bar aria-hidden=true><i{' class=is-warn' if late else ''} "
-            f"style=\"width:{gone}%\"></i></div><p><span>desde {_e(_day(c['since'], today))}</span>{end}</p></div>")
+            f"style=\"width:{gone}%\"></i></div><p>{start}{end}</p></div>")
 
 
 def progress_row_html(row, hist, today, saved=None):

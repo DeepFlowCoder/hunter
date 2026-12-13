@@ -895,6 +895,18 @@ def test_en_curso_is_one_row_per_application_with_its_stage_its_clock_and_its_ne
     assert 'class="btn p"' not in page and "class=p>" not in page and "<form" not in page
 
 
+def test_a_role_still_to_decide_has_no_deadline_so_its_clock_is_its_day_without_a_bar(running):
+    # Approved redesign of En curso: the clock is since and deadline. A role that waits in En curso for a referral
+    # before any decision has no deadline; the bar drawn there stayed empty and read as time not yet started.
+    b = running.browser
+    key = _key(running, "Operations Manager")
+    outreach.confirm(key, "referral", "", "", today="2026-11-23")
+    page = b.get("/en-curso")[2].split("<main")[1].split("</main>")[0]
+    assert page.count("<div class=fila>") == 1
+    assert re.search(r'<span class="chip">Por decidir</span><span>Se mueve</span></div>'
+                     r'<div class=clock><p><span>desde \d+ \w+(?: \d+)?</span></p></div><div class=fila-acts>', page)
+
+
 def test_stages_require_csrf_and_reject_stale_forms(running, monkeypatch):
     monkeypatch.setattr(app_core, "_today", lambda: TODAY)
     b = running.browser

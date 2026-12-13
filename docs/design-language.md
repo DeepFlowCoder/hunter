@@ -164,7 +164,8 @@ shortens.
 
 **The clock** (`flow_html.clock_html`, `.clock`): how much of a stage's time has gone, as a `.bar` over the
 day it started and the day it is due. Past due the bar is full in the caution tone and the day reads «venció»;
-the word beside the stage chip («Toca un empujón») says the same, so the colour is never alone.
+the word beside the stage chip («Toca un empujón») says the same, so the colour is never alone. A stage with
+no deadline (a role still to decide) shows the day it started alone, without a bar.
 
 **A screen's head** (`.head`): the moment as an eyebrow, the title, and beside them one muted sentence about
 what the list below holds; a screen-level link sits at its end. On the phone the eyebrow goes, since the
