@@ -531,7 +531,7 @@ if (decide) {
   if (kept !== null && !document.querySelector('.flash.err')) scrollTo(0, Number(kept));
   const keep = () => sessionStorage.setItem(place, String(scrollY));
   decide.addEventListener('click', event => {
-    const link = event.target.closest('a[data-row],a[data-close-case]');
+    const link = event.target.closest('a[data-row],a[data-close-case],a.case-dim');
     if (!link || event.metaKey || event.ctrlKey || event.shiftKey) return;
     keep();
     event.preventDefault();
