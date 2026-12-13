@@ -326,7 +326,7 @@ min-height:68px;padding:var(--sp-2) var(--sp-4);border-bottom:1px solid var(--li
 .clock .bar{margin:0 0 var(--sp-1)}.clock p{display:flex;justify-content:space-between;gap:var(--sp-2);margin:0}
 .fila-acts{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:var(--sp-1) var(--sp-3);font-size:var(--t-sm)}
 
-/* A role's page and En curso: the three steps of applying and each stage with its clock. */
+/* A role's page: the three steps of applying and the menu of a stage's other moves. */
 .apply-steps{list-style:none;padding:0;margin:var(--sp-3) 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--sp-2);counter-reset:paso}
 .apply-steps li{counter-increment:paso;min-width:0}
 .apply-steps a{display:inline-flex;align-items:center;justify-content:center;gap:var(--sp-2);width:100%;min-height:44px;padding:var(--sp-1) var(--sp-2);

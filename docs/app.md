@@ -260,12 +260,13 @@ revisa y lo guarda en `data/linkedin/Connections.csv` dentro de este repo (priva
 git); también puedes dejarlo ahí a mano. **Fuentes** muestra cuántas conexiones pudo leer o avisa
 si el archivo es inválido. No necesitas reiniciar la app.
 
-Las tarjetas de **Hoy** y la pantalla **Vacante**, incluso sin descripción,
-muestran los contactos de esa empresa y sus puestos. Primero se sugiere un
-puesto con palabras de la vacante; después, alguien de selección. La petición
-propuesta sirve para pedir referencia o contacto con quien lleva la contratación;
-la app no envía mensajes ni sabe quién es el hiring manager. Confirma que la
-persona siga en la empresa: el CSV es una fotografía de cuando lo exportaste.
+A role's case in **Decidir** and the **Vacante** screen (the latter even without
+a description) show your contacts at that company and their positions. A contact
+whose position shares words with the role is suggested first; then someone in
+recruiting. The proposed request serves to ask for a referral or for a word with
+whoever runs the hiring; the app sends no messages and does not know who the
+hiring manager is. Confirm that the person is still at the company: the CSV is a
+snapshot of the day you exported it.
 
 El cruce ignora acentos, mayúsculas y formas legales; los **otros nombres de
 empresa** en Fuentes (`aliases` en `data/targets.yaml`) cubren otras variantes.
@@ -552,7 +553,7 @@ mlx-audio y el modelo Cohere son opcionales y necesitan autorización para insta
 
 ## La lectura del modelo, a la vista
 
-Cada tarjeta de Decidir y cada vacante dicen de dónde sale el puntaje (`fit_ui.chip`): «Leída por Claude · 3 dic» (o «en tu Mac», «por DeepSeek») «Reglas + ajuste de Claude +N · fecha» (sin lectura por encaje, pero el segundo lector sumó su ajuste; la nota «por qué no» lo nombra) o «Solo reglas · motivo» (filtro, sin descripción, sin lectura todavía, sin clave, sin presupuesto del día, sin precio para el modelo elegido, descripción demasiado larga, ninguna cita verificada, encaje por rol apagado). En una vacante leída, «Lo que harías, según la vacante» va abierto bajo el puntaje, seguido de «Por qué no encaja del todo»; «Cómo salió el puntaje» y «Reglas por palabras clave» quedan cerradas (en una vacante ya postulada o en entrevista, la etapa y su acción van antes que la lectura), y la descripción marca con `<mark>` las citas verificadas (`fit_ui.mark_quotes`, con la misma normalización que `claims.quoted`).
+A role's case in Decidir and its own page say where the score came from (`fit_ui.chip`): «Leída por Claude · 3 dic» (or «en tu Mac», «por DeepSeek»), «Reglas + ajuste de Claude +N · fecha» (no fit reading, but the second reader added its adjustment; the «por qué no» note names it) or «Solo reglas · motivo» (a filter, no description, no reading yet, no key, no budget left for the day, no price for the chosen model, a description that is too long, no verified quote, fit by role off). A row of Decidir carries no such chip: its line gives the reason and the caution. On a role that was read, «Lo que harías, según la vacante» stands open under the score, followed by «Por qué no encaja del todo»; «Cómo salió el puntaje» and «Reglas por palabras clave» stay closed (on a role already applied to or in interviews, the stage and its action come before the reading), and the description marks the verified quotes with `<mark>` (`fit_ui.mark_quotes`, with the same normalization as `claims.quoted`).
 
 «Por qué no encaja del todo» lo arma el código con la misma lectura, sin otra consulta (`fit_ui.against`): responsabilidades que tocan tu lista de evitar (con su cita), centrales que no usan ninguna fortaleza, trabajo nuevo a 20 puntos o más de tu ideal y filtros «sin confirmar». Sin nada en contra lo dice; sin lectura usa la dimensión de reglas más débil y avisa que es de reglas. La frase de la tarjeta suma la razón más fuerte.
 
