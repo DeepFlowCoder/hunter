@@ -62,13 +62,13 @@ class Views:
             off = (f"<details class=box><summary>Apagar Hunter</summary>"
                    f"<p>Se cierra en esta Mac. Para volver, sal de la ventana con Cmd+Q y abre Hunter otra vez.</p>"
                    f"<form method=post action=/apagar>{_hidden(h.sess['csrf'])}<button>Sí, apagar Hunter</button></form></details>")
-            off = (f'<section class=box id=datos aria-labelledby=tus-datos><h2 id=tus-datos class=group style="margin-top:0">'
+            off = (f'<section class=box id=datos aria-labelledby=tus-datos><h2 id=tus-datos class=group>'
                    f'Tus datos</h2>{datos_ui.section(h.sess["csrf"])}</section>' + off)
             off += self._quitar_box(h)
         h.page("/ajustes", "Ajustes", f"<h1>Ajustes</h1><p class=sub>{_e(h._schedule_status()[1])}</p>"
                                          f"<nav class=box aria-label=\"Secciones de Ajustes\">{rows}</nav>"
-                                         f"<section class=box aria-labelledby=mas-opciones><h2 id=mas-opciones class=group "
-                                         f"style=\"margin-top:0\">Más opciones</h2>{same}{lab}</section>{off}"
+                                         f"<section class=box aria-labelledby=mas-opciones><h2 id=mas-opciones class=group>"
+                                         f"Más opciones</h2>{same}{lab}</section>{off}"
                                          f"<p class=hint id=version>Hunter {_e(VERSION)}</p>"
                                          + self._buscar_version(h, resultado))
 
