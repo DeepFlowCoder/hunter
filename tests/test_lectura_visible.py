@@ -7,6 +7,7 @@ nothing reaches the network.
 """
 import datetime
 import inspect
+import re
 import threading
 import urllib.parse
 
@@ -102,6 +103,18 @@ def test_card_line_carries_the_strongest_reason_against():
     line = cards_html.short_why(score(role_fit.Recorded(answer())))
     assert line == ("<p class=why>Puntaje de la lectura del modelo. "
                     "En contra: toca lo que evitas (support tickets).</p>")
+
+
+def test_with_a_verified_reading_the_criteria_are_its_three_parts_out_of_their_share_of_100():
+    """Intent (approved redesign of Decidir and the vacancy page): each criterion shows its points of its maximum."""
+    html = cards_html.criteria_html(score(role_fit.Recorded(answer())))
+    # weights 5, 4 and 3 of 12 are worth 42, 33 and 25 points; the reading gives 0.25, 0.75 and 0.25 of them,
+    # which add up to its score of 41.7. A part under half of its maximum is flagged.
+    assert html.startswith("<p class=eyebrow>Encaje según la lectura</p><div class=criteria>")
+    assert re.findall(r'<span>(\w+)</span><div class=bar><i( class=is-warn)? style="width:(\d+)%"></i></div>'
+                      r'<span class="num( ojo)?">(\d+ de \d+)</span>', html) == [
+        ("Rol", " class=is-warn", "25", " ojo", "10 de 42"), ("Fortalezas", "", "75", "", "25 de 33"),
+        ("Aprendizaje", " class=is-warn", "25", " ojo", "6 de 25")]
 
 
 def test_without_a_reading_the_weakest_rules_dimension_is_named_and_flagged():

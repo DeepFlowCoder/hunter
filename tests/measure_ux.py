@@ -5,10 +5,12 @@ Run once per revision: python3 tests/measure_ux.py baseline|final
 Output stays in ignored data/ux-review; credentials are stubbed before imports.
 Use chrome-devtools-axi on the exported HTML at 360×780 and 1440×900.
 """
+from html import unescape
 import json
 import os
 from pathlib import Path
 import random
+import re
 import sys
 import threading
 import urllib.parse
@@ -115,6 +117,11 @@ def export(phase):
                 screens['perfil-valor'] = '/perfil/valor'
         for name, url in screens.items():
             save(b, dest, name, url)
+        # A role's case as its row opens it (a sheet on the phone): the second row, so the choice is not the default.
+        cases = re.findall(r'href="(/decidir\?[^"#]*caso=[^"#]+)#caso"', (dest / 'decidir-todas.html').read_text())
+        if cases:
+            screens['decidir-caso'] = unescape(cases[min(1, len(cases) - 1)])
+            save(b, dest, 'decidir-caso', screens['decidir-caso'])
         if has_module('quadrant'):
             # The fixture has no fit readings: give each scored role synthetic role/strengths/learning
             # parts, in this export only, so the map has points (no reading, key or network involved).

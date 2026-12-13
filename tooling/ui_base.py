@@ -226,16 +226,15 @@ background:var(--bar);-webkit-mask:var(--sign-ok) center/contain no-repeat;mask:
 .ruler{position:relative;padding:var(--sp-5) 0}
 .ruler-track{position:relative;height:8px;border-radius:999px;background:var(--track)}
 .ruler-fill{position:absolute;left:0;top:0;bottom:0;border-radius:999px;background:var(--bar)}
-.ruler-fill.is-warn{background:var(--consider)}.ruler-fill.is-bad{background:var(--err)}
+.ruler-fill.is-warn{background:var(--consider)}.ruler-fill.is-bad{background:var(--err)}.ruler-fill.is-off{background:var(--muted)}
 .ruler-mark{position:absolute;top:-5px;width:2px;height:18px;border-radius:1px;background:var(--fg);transform:translateX(-1px)}
 .ruler-mark b{position:absolute;top:22px;left:50%;transform:translateX(-50%);font:500 var(--t-xs)/1 var(--font-mono);color:var(--muted);white-space:nowrap}
 .ruler-mark.is-before b{left:auto;right:var(--sp-1);transform:none}.ruler-mark.is-after b{left:var(--sp-1);transform:none}
 .ruler-here{position:absolute;top:-24px;min-height:12px;transform:translateX(-50%);font:600 var(--t-xs)/1 var(--font-mono);color:var(--fg);white-space:nowrap}
 .ruler-here::after{content:"";position:absolute;left:50%;top:15px;width:8px;height:8px;border-radius:1px;background:var(--fg);transform:translateX(-50%) rotate(45deg)}
-/* The small track of a row: a share of a whole, without marks. */
+/* The small track of a row: a share of a whole, without marks; a share that asks for a look takes the caution tone. */
 .bar{height:6px;background:var(--track);border-radius:999px;overflow:hidden;min-width:40px}.bar i{display:block;height:100%;border-radius:999px;background:var(--bar)}
-td .bar{margin-top:var(--sp-1)}
-.bars{margin-top:var(--sp-2);display:grid;grid-template-columns:repeat(3,72px 1fr 34px);gap:2px var(--sp-2);font-size:var(--t-xs);color:var(--muted);align-items:center}
+.bar i.is-warn{background:var(--consider)}td .bar{margin-top:var(--sp-1)}
 /* The figure with its basis: what it measures, the figure, and a line saying where it comes from. */
 .datum-num{margin:var(--sp-1) 0;font:500 var(--t-xl)/1.15 var(--font-mono);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
 .datum-num.is-big{font-size:var(--t-2xl);line-height:1.05;letter-spacing:-.02em}
@@ -255,37 +254,77 @@ caption{text-align:left;font-weight:600;padding:var(--sp-2) 0}
 .review-table td{border:0;padding:var(--sp-1) 0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);gap:var(--sp-3)}
 .review-table td::before{content:attr(data-label);font-weight:600}.review-table td br{display:none}}
 
-/* Roles to decide: the card of the list and the case open beside it. */
-.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r-3);padding:var(--sp-3);margin-bottom:var(--sp-3);min-width:0;
-display:grid;grid-template-columns:56px 1fr auto;gap:var(--sp-3);align-items:start}
-.score{width:52px;height:52px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:600 var(--t-lg) var(--font-mono)}
-.score.a{background:var(--apply);color:var(--on-apply)}.score.c{background:var(--consider);color:var(--on-consider)}.score.s{background:var(--muted);color:var(--card)}
-.card h2{font:600 var(--t-md)/1.3 var(--font-ui);margin:calc(-1*var(--sp-2)) 0 calc(-1*var(--sp-1))}
+/* A role's score: a 44 px square in its verdict's tint, bien or ojo, neutral when it does not pass. On the
+   Conversación a card that asks about something else carries its kind's icon in the same square. */
+.score{flex:none;width:44px;height:44px;border-radius:var(--r-2);display:flex;align-items:center;justify-content:center;
+background:var(--sunken);color:var(--muted);font:600 var(--t-lg)/1 var(--font-mono);font-variant-numeric:tabular-nums}
+.score.a{background:var(--chip);color:var(--bar)}.score.c{background:var(--consider-soft);color:var(--consider-ink)}
+.score svg{width:var(--icon);height:var(--icon)}
+/* A screen's head: its moment, its title and, beside them, one line about what the list holds. */
+.head{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:var(--sp-2) var(--sp-5);margin:0 0 var(--sp-3)}
+.head h1{margin:0}.head .hint{margin:0;max-width:36rem}.head .btnrow{margin:0;align-items:center}
+
+/* Decidir: one row per role and, beside the list, the case of the one chosen. Up to 1000 px wide the list stands
+   alone and a chosen case rises over it as a sheet. */
+.item{display:grid;grid-template-columns:44px minmax(0,1fr);gap:var(--sp-4);align-items:center;min-height:68px;
+padding:var(--sp-2) var(--sp-4);border-bottom:1px solid var(--line);color:var(--fg);text-decoration:none}
+.item:hover .item-t>span:first-child{text-decoration:underline}
+.item[aria-current]{background:var(--card);box-shadow:inset 3px 0 0 var(--bar)}
+.item-t,.item-s{display:flex;align-items:center;gap:var(--sp-2);min-width:0}
+.item-t{font-weight:600}.item-s{font-size:var(--t-sm);color:var(--muted)}
+.item-t>span:first-child,.item-s>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item .ojo,.item .chip{flex:none}
 .ttl{font-weight:600;color:var(--fg);text-decoration:none}.ttl:hover{text-decoration:underline}
-.card .ttl{display:inline-flex;align-items:center;min-height:44px}
 .co{color:var(--muted);font-size:var(--t-sm)}
 .warm{color:var(--apply);font-size:var(--t-sm);margin-top:var(--sp-1)}
-.why{margin:var(--sp-1) 0 0;font-size:var(--t-sm)}.gate{max-width:16rem}.gate .hint,.gate .warn{margin:0 0 var(--sp-2)}
-.group{font-size:var(--t-lg);margin:var(--sp-4) 0 var(--sp-2)}.done{display:flex;gap:var(--sp-2);align-items:center;color:var(--apply);font-weight:600;margin:var(--sp-4) 0}
-.decide.open{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:var(--sp-4);align-items:start}
-.decide.open .list{grid-column:1;grid-row:1}.decide.open .card{grid-template-columns:56px minmax(0,1fr)}
-.decide.open .gate{grid-column:2;max-width:none}.decide.open .gate .btns{flex-direction:row;flex-wrap:wrap}
-.case{grid-column:2;grid-row:1;position:sticky;top:var(--sp-4);max-height:calc(100vh - 2*var(--sp-4));overflow:auto;background:var(--card);
-border:1px solid var(--line);border-radius:var(--r-3);padding:var(--sp-4)}
-.case h2{font:500 var(--t-lg)/1.25 var(--font-ui);letter-spacing:-.01em;margin:var(--sp-3) 0 2px}
-.case .btns{flex-direction:row;flex-wrap:wrap;align-items:end;margin:var(--sp-2) 0 0}.case .btns label{flex-basis:100%;margin:0}
-/* The actions stay in view while the case scrolls; the negative offset is the case's own padding. */
-.case .actions{position:sticky;bottom:calc(-1*var(--sp-4));background:var(--card);border-top:1px solid var(--line);margin:var(--sp-3) 0 0;padding:var(--sp-3) 0 var(--sp-4)}
-.case .actions .hint,.case .actions .warn{margin:0}
-.case-dim{display:none}
-.groupby{display:flex;flex-wrap:wrap;gap:var(--sp-2);align-items:center;margin:0 0 var(--sp-3)}.groupby .hint{margin-right:var(--sp-1)}
+.why{margin:var(--sp-1) 0 0;font-size:var(--t-sm)}
+.group{font-size:var(--t-lg);margin:var(--sp-4) 0 var(--sp-2)}
+.cohead{margin:0;padding:var(--sp-4) var(--sp-4) var(--sp-1);font:600 var(--t-sm)/1.3 var(--font-ui)}
+.done{display:flex;gap:var(--sp-2);align-items:center;color:var(--apply);font-weight:600;margin:var(--sp-4)}
+.case{min-width:0;background:var(--card);border:1px solid var(--line);border-radius:var(--r-3);padding:var(--sp-4) var(--sp-5)}
+.case .sheet-head{align-items:start}.case h2{font:500 var(--t-lg)/1.25 var(--font-ui);letter-spacing:-.01em;margin:0}
+.case .btns{flex-direction:row;flex-wrap:wrap;align-items:end}.case .btns label{flex-basis:100%;margin:0}
+.case .actions{margin:var(--sp-3) 0;padding:var(--sp-3) 0 0;border-top:1px solid var(--line)}
+.case .actions .hint,.case .actions .warn{margin:0 0 var(--sp-2)}.case .actions form+.hint{margin:var(--sp-2) 0 0}
+.case:focus{outline:0}.case-dim{display:none}
+/* The verdict header a case and a role's page share: the score, its verdict in a word, where it came from, the
+   ruler with the two thresholds, and each criterion's points out of its maximum. */
+.verdict{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-1) var(--sp-3);margin:var(--sp-3) 0 0}
+.verdict-num{margin:0;font:600 var(--t-2xl)/1 var(--font-mono);font-variant-numeric:tabular-nums;letter-spacing:-.03em}
+.verdict+.ruler{padding:var(--sp-4) 0 var(--sp-6)}
+.criteria{display:grid;grid-template-columns:6rem minmax(0,1fr) 4.5rem;gap:var(--sp-2) var(--sp-3);align-items:center;
+margin:var(--sp-2) 0 var(--sp-3);font-size:var(--t-sm)}
+.criteria .num{text-align:right;color:var(--muted);font:500 var(--t-xs)/1.3 var(--font-mono);font-variant-numeric:tabular-nums}
+.criteria .num.ojo{color:var(--consider)}
+details.fold{border-top:1px solid var(--line)}details.fold>summary{font-weight:600;font-size:var(--t-sm)}
+.groupby{display:flex;flex-wrap:wrap;gap:var(--sp-2);align-items:center;margin:0 0 var(--sp-2)}.groupby .hint{margin-right:var(--sp-1)}
 .groupby a{min-height:44px;padding:0 var(--sp-3);border:1px solid var(--field);border-radius:999px;color:var(--fg);text-decoration:none;
 font-size:var(--t-sm)}.groupby a.on{border-color:var(--bar);background:var(--chip);color:var(--bar);font-weight:600}
-.company{margin:0 0 var(--sp-3)}.cohead{font-size:var(--t-lg);margin:var(--sp-4) 0 var(--sp-2)}
-details.more{margin:calc(-1*var(--sp-1)) 0 var(--sp-3)}details.more>summary{color:var(--bar);font-weight:600}
-.samebox>summary{font-weight:600}
-.more-rows{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--sp-3);margin:var(--sp-4) 0}
+details.more{border-bottom:1px solid var(--line)}details.more>summary{padding:var(--sp-3) var(--sp-4);color:var(--bar);font-weight:600;font-size:var(--t-sm)}
+details.more[open]>summary{border-bottom:1px solid var(--line)}details.more>.item:last-child{border-bottom:0}
+.samebox{margin-top:var(--sp-3)}.samebox>summary{font-weight:600}
+.more-rows{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--sp-3);margin:var(--sp-4)}
 .more-rows .count{margin:0;color:var(--muted)}
+@media (min-width:1001px){.decide.has-case{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,29rem);gap:var(--sp-5);align-items:start}
+.item.on{background:var(--card);box-shadow:inset 3px 0 0 var(--bar)}
+.case{position:sticky;top:var(--sp-4);max-height:calc(100vh - 2*var(--sp-4));overflow:auto}.case [data-close-case]{display:none}}
+
+/* En curso: one row per application: the role, its stage and state in words, its clock and its next step. */
+.group-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:0 var(--sp-3);margin:var(--sp-4) 0 var(--sp-2)}
+.group-head h2{flex:none;margin:0}
+.rows{background:var(--card);border:1px solid var(--line);border-radius:var(--r-3);margin:0 0 var(--sp-3)}
+.fila{display:grid;grid-template-columns:minmax(0,1fr) 9.5rem 13rem 19rem;gap:var(--sp-2) var(--sp-4);align-items:center;
+min-height:68px;padding:var(--sp-2) var(--sp-4);border-bottom:1px solid var(--line)}
+.fila:last-child{border-bottom:0}
+.fila-role{display:flex;flex-direction:column;align-items:stretch;justify-content:center;min-width:0;color:var(--fg);
+ text-decoration:none}
+.fila-role span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fila-role b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-weight:600;line-height:1.3}
+.fila-role span{font-size:var(--t-sm);color:var(--muted)}.fila-role:hover b{text-decoration:underline}
+.fila-stage{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;font-size:var(--t-xs);color:var(--muted)}
+.clock{min-width:0;font:500 var(--t-xs)/1.3 var(--font-mono);color:var(--muted)}
+.clock .bar{margin:0 0 var(--sp-1)}.clock p{display:flex;justify-content:space-between;gap:var(--sp-2);margin:0}
+.fila-acts{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:var(--sp-1) var(--sp-3);font-size:var(--t-sm)}
 
 /* A role's page and En curso: the three steps of applying and each stage with its clock. */
 .apply-steps{list-style:none;padding:0;margin:var(--sp-3) 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--sp-2);counter-reset:paso}
@@ -297,11 +336,9 @@ height:1.5rem;border-radius:50%;background:var(--track);font:600 var(--t-xs) var
 .apply-steps [aria-current=step]{border-color:var(--bar);background:var(--chip);color:var(--bar);font-weight:700}
 .apply-steps [aria-current=step]::before{background:var(--apply);color:var(--on-apply)}
 details.stage-menu{margin-top:var(--sp-2)}details.stage-menu summary{color:var(--bar)}
-.stage{margin-top:var(--sp-3)}.stage h3{margin:0 0 var(--sp-2)}.stage .row{margin:var(--sp-3) 0 0}.stage p{margin:0 0 var(--sp-2)}
 
 /* The home figure and the panels beside it. */
 .home{max-width:46rem}.say{font:var(--t-lg)/1.4 var(--font-ui);letter-spacing:-.005em;margin:var(--sp-1) 0 var(--sp-4)}
-.figure .say{margin:var(--sp-1) 0 var(--sp-2)}
 .panels{background:var(--card);border:1px solid var(--line);border-radius:var(--r-3);padding:var(--sp-1) var(--sp-4) var(--sp-3);margin-bottom:var(--sp-3)}
 .panels section+section{margin-top:var(--sp-3)}.panels .eyebrow{padding:var(--sp-3) 0 var(--sp-1)}
 .prow{display:flex;align-items:center;gap:var(--sp-3);min-height:44px;color:var(--fg);text-decoration:none;border-top:1px solid var(--line)}
@@ -309,34 +346,60 @@ details.stage-menu{margin-top:var(--sp-2)}details.stage-menu summary{color:var(-
 .plabel{flex:1;min-width:0}.pval{font:500 var(--t-sm) var(--font-mono);font-variant-numeric:tabular-nums}
 @media (min-width:1000px){.home{max-width:72rem;display:grid;grid-template-columns:minmax(0,46rem) minmax(15rem,1fr);column-gap:var(--sp-6);align-items:start}
 .home>*{grid-column:1}.home>.panels{grid-column:2;grid-row:1/span 4}}
-.weeks{display:flex;align-items:end;gap:var(--sp-1);height:64px;margin:var(--sp-2) 0}.weeks span{flex:1;min-width:0;border-radius:3px 3px 0 0;background:var(--bar)}
-.weeks span.empty{background:var(--track)}
-
-/* Conversación: Hunter's lines on the left, the person's on the right, a view beside it when there is room. */
-.conv{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:var(--sp-5);align-items:start;max-width:76rem}
-.chat{display:flex;flex-direction:column;gap:var(--sp-3);min-width:0}.chat h1{margin:0}
+/* Conversación: Hunter's voice and the decisions it asks for, the person's own lines on the right, and a view of
+   the search beside them when there is room. */
+.conv{display:grid;grid-template-columns:minmax(0,1fr) 22.5rem;gap:var(--sp-6);align-items:start;max-width:76rem}
+.chat{display:flex;flex-direction:column;gap:var(--sp-4);min-width:0}
+.voice{margin:2px 0 0;font:500 var(--t-xl)/1.3 var(--font-ui);letter-spacing:-.01em}
 .say-hunter{max-width:88%}.say-hunter .who{margin:0 0 2px;font-size:var(--t-xs);color:var(--muted)}
 .say-hunter .say{margin:0;background:var(--card);border:1px solid var(--line);border-radius:var(--r-3);padding:var(--sp-3) var(--sp-4)}
 .say-hunter .reply{background:var(--card);border:1px solid var(--line);border-radius:var(--r-3);padding:var(--sp-2) var(--sp-4)}
-.chat .say.me{align-self:flex-end;max-width:88%;margin:0}.chat .say.me p{margin:0;background:var(--chip);border-radius:var(--r-3);padding:var(--sp-2) var(--sp-4)}
-.chat .box,.chat .home{margin:0}.chat th{overflow-wrap:normal}.dcard p{margin:0 0 var(--sp-2)}
-.dhead{display:flex;gap:var(--sp-3);align-items:center;margin-bottom:var(--sp-2)}.dhead .score{flex:none}.dcard h2{margin:0;font:600 var(--t-lg)/1.3 var(--font-ui)}
+.chat .say.me{align-self:flex-end;max-width:88%;margin:0}.chat .say.me p{margin:0;background:var(--sunken);border-radius:var(--r-3);padding:var(--sp-2) var(--sp-4)}
+.mine{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--sp-2)}.mine .say.me{max-width:100%;font-size:var(--t-sm)}
+.chat .mine .say.me p{padding:0 var(--sp-4)}
+.chat .box{margin:0}.dcard{padding:var(--sp-4) var(--sp-5)}.dcard p{margin:0 0 var(--sp-2)}
+.dhead{display:flex;gap:var(--sp-4);align-items:flex-start;margin-bottom:var(--sp-2)}.dhead>div{min-width:0}
+.dcard h2{margin:0;min-height:44px;display:flex;align-items:center;font:600 var(--t-lg)/1.3 var(--font-ui)}.dhead .why{margin:0}
+.dcard .ruler{padding:var(--sp-4) 0 var(--sp-6)}
 .dcard ul{margin:0 0 var(--sp-2);padding-left:var(--sp-4)}.dcard .drop{margin:0 0 var(--sp-2)}
-.acts{display:flex;flex-wrap:wrap;gap:var(--sp-2);align-items:flex-start}
+.acts{display:flex;flex-wrap:wrap;gap:var(--sp-2);align-items:flex-start}.acts .more{margin-left:auto;gap:var(--sp-1);font-size:var(--t-sm)}
 .acts form{display:flex;flex-wrap:wrap;gap:var(--sp-2);align-items:end;margin:0}.acts label{margin:0}.acts>form:has(>label){display:contents}.acts>form>label{flex-basis:100%}
 .acts details[open]{flex-basis:100%}.acts details form{margin-top:var(--sp-2)}.acts input[type=date]{display:block;width:auto}
 .acts summary{display:inline-flex;align-items:center;padding:var(--sp-1) var(--sp-3);border:1px solid var(--field);border-radius:var(--r-2);
 font-weight:500;font-size:var(--t-sm);list-style:none}.acts summary::-webkit-details-marker{display:none}
-.composer{position:sticky;bottom:0;background:var(--bg);padding:var(--sp-2) 0 var(--sp-3);border-top:1px solid var(--line)}
+/* The composer: four phrases Hunter understands, one tap each, above the field. */
+.composer{position:sticky;bottom:0;background:var(--bg);padding:var(--sp-3) 0;border-top:1px solid var(--line)}
+.sug{display:flex;flex-wrap:wrap;gap:var(--sp-2);margin:0 0 var(--sp-2)}
+.sug button{flex:none;padding:0 var(--sp-3);border-radius:999px;color:var(--muted);font-weight:400}
 .composer .row{margin-top:0;flex-wrap:nowrap}.composer .hint{margin:var(--sp-1) 0 0}
-.panel{position:sticky;top:var(--sp-4);min-width:0}.panel h2{margin:var(--sp-1) 0 var(--sp-2)}
-.stage-row{display:grid;grid-template-columns:96px minmax(0,1fr) 28px;gap:var(--sp-2);align-items:center;margin:var(--sp-1) 0;color:var(--muted)}
+/* The view beside the conversation: the search's one figure with its eight weeks, then each stage and each kind of role as rows. */
+.panel{position:sticky;top:var(--sp-4);min-width:0;max-height:calc(100vh - 2*var(--sp-4));overflow-y:auto}.panel h2{margin:var(--sp-1) 0 var(--sp-2)}
+.panel .eyebrow{margin:0 0 var(--sp-1)}.panel .datum-num{margin:0}
+.panel .datum-num span{font-size:var(--t-lg);color:var(--muted);letter-spacing:0}
+.weeks{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:var(--sp-2);align-items:end;height:84px;margin:var(--sp-5) 0 0}
+.weeks span{position:relative;min-height:3px;border-radius:3px 3px 0 0;background:var(--track)}
+.weeks i{position:absolute;left:0;right:0;bottom:0;border-radius:3px 3px 0 0;background:var(--bar)}
+.weeks b{position:absolute;top:-1.125rem;left:0;right:0;text-align:center;font:500 var(--t-xs)/1 var(--font-mono);color:var(--muted)}
+.weeks-axis{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:var(--sp-2);margin:var(--sp-1) 0 0;text-align:center;
+font:500 var(--t-xs)/1.25 var(--font-mono);color:var(--muted)}.weeks-axis em{display:block;font-style:normal}
+.legend{display:flex;flex-wrap:wrap;gap:var(--sp-1) var(--sp-4);margin:var(--sp-2) 0;font-size:var(--t-xs);color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:var(--sp-1)}
+.legend i{width:9px;height:9px;border-radius:2px;background:var(--track)}.legend i.on{background:var(--bar)}
+.stage-row{display:grid;grid-template-columns:6rem minmax(0,1fr) 1.75rem;gap:var(--sp-2);align-items:center;margin:var(--sp-1) 0;color:var(--muted)}
 .stage-row .num{font-family:var(--font-mono);text-align:right;color:var(--fg)}
+.lane-row{display:flex;justify-content:space-between;align-items:baseline;gap:var(--sp-3);padding:var(--sp-2) 0;border-top:1px solid var(--line);font-size:var(--t-sm)}
+.eyebrow+.lane-row{border-top:0}.lane-row .num{flex:none;font:500 var(--t-sm)/1.3 var(--font-mono);font-variant-numeric:tabular-nums}
 .timeline{list-style:none;padding:0;margin:0 0 var(--sp-2)}.timeline li{padding:var(--sp-2) 0;border-top:1px solid var(--line)}
 .timeline li:first-child{border-top:0}.day{margin:var(--sp-3) 0 2px;font-size:var(--t-sm);color:var(--muted)}
-.count,td.n,.bars{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+.count,td.n{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
 
-@media (max-width:1000px){.conv{display:block}.panel{position:static;margin-top:var(--sp-4)}.chat .composer{bottom:60px}}
+@media (max-width:1200px){.fila{grid-template-columns:minmax(0,1fr) auto;padding:var(--sp-3) var(--sp-4)}.fila-stage{align-items:flex-end;text-align:right}.clock{max-width:13rem}}
+@media (max-width:1000px){.conv{display:block}.panel{position:static;max-height:none;margin-top:var(--sp-4)}.chat .composer{bottom:60px}
+.decide:not(.open) .case{display:none}
+.case{position:fixed;left:0;right:0;bottom:0;z-index:30;width:min(100%,40rem);max-height:88vh;margin:0 auto;overflow:auto;
+border-radius:var(--r-3) var(--r-3) 0 0;padding-bottom:calc(var(--sp-4) + env(safe-area-inset-bottom))}
+.decide.open .case-dim{display:block;position:fixed;inset:0;z-index:25;background:rgb(0 0 0 / .45)}
+.clock,.fila-acts{grid-column:1/-1}.clock{max-width:none}.fila-acts{justify-content:flex-start;gap:var(--sp-1) var(--sp-2)}}
 @media (max-width:760px){.app{display:block}nav.side{display:none}main{padding:var(--sp-4) var(--sp-4) calc(2*var(--sp-7))}
 .topbar{display:flex;align-items:center;gap:var(--sp-1);position:sticky;top:0;z-index:10;background:var(--card);
 border-bottom:1px solid var(--line);padding:2px var(--sp-2) 2px var(--sp-4)}.topbar .logo{margin:0 auto 0 0;padding:0}
@@ -349,13 +412,13 @@ padding:var(--sp-1) var(--sp-1) calc(var(--sp-1) + env(safe-area-inset-bottom));
 .mobile-tabs a{display:flex;align-items:center;justify-content:center;min-height:48px;padding:0 2px;border-radius:var(--r-2);color:var(--fg);
 font-size:var(--t-xs);text-decoration:none;white-space:nowrap}
 .mobile-tabs a[aria-current]{background:var(--chip);color:var(--bar);font-weight:500}
-.card{grid-template-columns:40px minmax(0,1fr);gap:var(--sp-2)}.score{width:40px;height:40px;font-size:var(--t-md)}
-.btns{flex-direction:row;flex-wrap:wrap;grid-column:1/-1}.btn,button{white-space:normal}
-.gate,.decide.open .gate{grid-column:1/-1;max-width:none}.decide.open{display:block}.decide.open .card{grid-template-columns:40px minmax(0,1fr)}
-.case{position:fixed;left:0;right:0;bottom:0;top:auto;z-index:30;max-height:88vh;border-radius:var(--r-3) var(--r-3) 0 0;
-padding-bottom:calc(var(--sp-4) + env(safe-area-inset-bottom))}.case-dim{display:block;position:fixed;inset:0;z-index:25;background:rgb(0 0 0 / .45)}
+.btns{flex-direction:row;flex-wrap:wrap}.btn,button{white-space:normal}
+.head .eyebrow{display:none}.voice{font-size:var(--t-lg)}.dcard{padding:var(--sp-3) var(--sp-4)}.dcard .ruler,.verdict+.ruler{margin-right:var(--sp-4)}
+.item{gap:var(--sp-3);padding:var(--sp-3) 0}.item-s{flex-wrap:wrap;gap:0 var(--sp-2)}
+.item-t>span:first-child,.item-s>span:first-child{white-space:normal}.cohead,details.more>summary{padding-left:0;padding-right:0}
+.sug{flex-wrap:nowrap;overflow-x:auto}
 p>a:only-child,h3>a:only-child,li>a:first-child{display:inline-flex;align-items:center;min-height:44px}
-.two,.grid3,.grid4{grid-template-columns:minmax(0,1fr)}.bars{grid-template-columns:72px minmax(0,1fr) 34px}
+.two,.grid3,.grid4{grid-template-columns:minmax(0,1fr)}
 .kv{grid-template-columns:100px minmax(0,1fr)}table{font-size:var(--t-xs);table-layout:fixed}td,th{padding:var(--sp-1);overflow-wrap:anywhere}
 td.n{width:auto;white-space:normal}td.d{width:60px}.grid4{grid-template-columns:repeat(2,minmax(0,1fr))}
 .apply-steps a{flex-direction:column;gap:var(--sp-1);line-height:1.25}}
@@ -456,13 +519,41 @@ document.querySelectorAll('[data-sheet]').forEach(link => link.addEventListener(
   const sheet = document.getElementById(link.dataset.sheet);
   if (sheet && sheet.showModal) { event.preventDefault(); sheet.showModal(); }
 }));
-const closeCase = document.querySelector('[data-close-case]');
-if (closeCase) {
-  document.getElementById('caso').focus();
-  document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && !document.querySelector('dialog[open]')) location.href = closeCase.href;
+// Decidir keeps its place. Choosing a row, closing its case or setting a role aside loads the page again, which
+// would send a long list back to its top. A row's link ends in #caso for a page without scripts; here it is
+// followed without it, because the case stays in view on its own and the jump to it would move the list. Applying
+// leaves for the role's page and an error is said at the top, so neither keeps the place.
+const decide = document.querySelector('.decide');
+if (decide) {
+  const place = 'decidir:' + (new URLSearchParams(location.search).get('vista') || 'nuevas');
+  const kept = sessionStorage.getItem(place);
+  sessionStorage.removeItem(place);
+  if (kept !== null && !document.querySelector('.flash.err')) scrollTo(0, Number(kept));
+  const keep = () => sessionStorage.setItem(place, String(scrollY));
+  decide.addEventListener('click', event => {
+    const link = event.target.closest('a[data-row],a[data-close-case]');
+    if (!link || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    keep();
+    event.preventDefault();
+    location.href = link.href.split('#')[0];
+  });
+  decide.addEventListener('submit', event => {
+    const pressed = event.submitter && event.submitter.value;
+    if (event.target.getAttribute('action') === '/disposicion' && pressed !== 'aplicar') keep();
   });
 }
+const closeCase = document.querySelector('[data-close-case]');
+if (closeCase) {
+  document.getElementById('caso').focus({preventScroll: true});
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !document.querySelector('dialog[open]')) closeCase.click();
+  });
+}
+document.querySelectorAll('[data-fill]').forEach(chip => chip.addEventListener('click', () => {
+  const field = document.getElementById('escribe');
+  field.value = chip.dataset.fill;
+  field.focus();
+}));
 """
 ICON_PLUS = ('<svg aria-hidden=true viewBox="0 0 24 24" width=22 height=22 fill=none stroke=currentColor '
              'stroke-width=2 stroke-linecap=round><path d="M12 5v14M5 12h14"/></svg>')
@@ -510,7 +601,8 @@ def ruler_html(value, label, marks=(), here=None, tone=""):
 
     `marks` are (position, name) or (position, name, side); side "before" or "after" sets the name beside the mark
     when centred under it would run off an end. `here` puts a marker at the value carrying that text. `tone` is
-    "", "warn" or "bad". A screen reader gets the whole drawing as one image named `label`."""
+    "", "warn", "bad" or "off" (a value that does not count). A screen reader gets the whole drawing as one image
+    named `label`."""
     def mark(position, name, side=""):
         return (f'<i class="ruler-mark{" is-" + side if side else ""}" style="left:{_percent(position)}">'
                 f"<b>{_e(name)}</b></i>")

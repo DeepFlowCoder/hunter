@@ -492,4 +492,4 @@ def test_vacante_and_perfil_show_rules_adjustment_quotes_spend_and_switch(runnin
     assert b.post("/perfil/segundo-lector", {"csrf": b.csrf("/perfil"), "estado": "off"})[0] == 303
     assert "<b>Apagado.</b>" in b.get("/ajustes/claude")[2] and not sr.enabled()
     page = b.get("/vacante?k=" + urllib.parse.quote(k, safe=""))[2]
-    assert "Apagado en Claude y gastos" in page and f"<b>{rules:g} · " in page
+    assert "Apagado en Claude y gastos" in page and f"<p class=verdict-num>{rules:g}</p>" in page

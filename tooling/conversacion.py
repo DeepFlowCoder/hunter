@@ -1,7 +1,7 @@
 """Conversación: what Hunter understands of a typed line by local rules, the person's own messages and the timeline of Historial.
 
 Intent (approved plan «Hunter como usuario», part conversacion): the composer understands a few phrases
-(cómo voy, qué sigue, buscar una empresa o puesto, abrir una vista) with no model; everything else offers
+(cómo voy, qué sigue, buscar una empresa o puesto, abrir una vista o una vacante) with no model; everything else offers
 «¿Pregunto al copiloto?», which goes to the reviewed question of the day. Nothing typed is stored.
 """
 import re
@@ -42,7 +42,8 @@ def fold(text):
 
 
 def interpret(text):
-    """-> {"kind": "how"|"next"|"search"|"open"|"other", ...}; `other` carries the line for the copilot."""
+    """-> {"kind": "how"|"next"|"search"|"open"|"other", ...}; `other` carries the line for the copilot, and
+    `what` when the person asked to open something that is no view (a role, perhaps)."""
     typed = " ".join(str(text or "").split())[:MAX_TYPED]
     said = fold(typed)
     if not said:
@@ -51,9 +52,9 @@ def interpret(text):
         return {"kind": "how", "text": typed}
     if said in _NEXT:
         return {"kind": "next", "text": typed}
-    found = _OPEN.match(said)
-    if found and found.group(1) in VIEWS:
-        label, route, panel = VIEWS[found.group(1)]
+    opened = _OPEN.match(said)
+    if opened and opened.group(1) in VIEWS:
+        label, route, panel = VIEWS[opened.group(1)]
         return {"kind": "open", "text": typed, "label": label, "route": route, "panel": panel}
     if said in VIEWS:  # the bare name of a view is a request to open it
         label, route, panel = VIEWS[said]
@@ -61,7 +62,7 @@ def interpret(text):
     found = _SEARCH.match(said)
     if found:
         return {"kind": "search", "text": typed, "what": found.group(1)}
-    return {"kind": "other", "text": typed}
+    return {"kind": "other", "text": typed, **({"what": opened.group(1)} if opened else {})}
 
 
 def find_roles(rows, what, limit=MAX_FOUND):

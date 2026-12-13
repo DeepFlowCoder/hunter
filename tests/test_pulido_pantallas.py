@@ -22,7 +22,7 @@ def _rows(n, **extra):
 
 
 def _order(page):
-    return re.findall(r'caso=(r\d{3})#caso">Role', page)
+    return re.findall(r'caso=(r\d{3})#caso" data-row>', page)
 
 
 def test_take_cuts_the_item_that_crosses_the_line_and_counts_exactly():
@@ -76,8 +76,8 @@ def test_en_curso_and_contactos_list_25_at_a_time(running, monkeypatch):
     con.close()
     b = running.browser
     page = b.get("/en-curso")[2]
-    assert page.count("<div class=box><h3>") == 25 and "25 de 30" in page and "Ver 5 más" in page
-    assert b.get("/en-curso?n=50")[2].count("<div class=box><h3>") == 30
+    assert page.count("<div class=fila>") == 25 and "25 de 30" in page and "Ver 5 más" in page
+    assert b.get("/en-curso?n=50")[2].count("<div class=fila>") == 30
     entries = [{"company": f"Co {i:02d}", "roles": [{"key": f"k{i}", "title": "Role", "score": 80, "asks": []}],
                 "suggested": None, "contacts": []} for i in range(40)]
     monkeypatch.setattr(referrals, "company_map", lambda *a, **k: entries)

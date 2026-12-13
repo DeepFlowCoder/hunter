@@ -17,15 +17,15 @@ try:
     import paging
     import app_core as core
     from app_core import append_decision, db_rows
-    from cards_html import SAME_CONFIRM, contacts_html, rules_details_html, same_company, second_html
-    from flow_html import PREPARING, _paste_box, apply_steps_html, closed_label, folded_html, interview_sort, outreach_html, packet_html, stage_html
+    from cards_html import SAME_CONFIRM, contacts_html, criteria_html, rules_details_html, same_company, second_html, verdict_html
+    from flow_html import PREPARING, _paste_box, apply_steps_html, closed_label, folded_html, interview_sort, outreach_html, packet_html, progress_row_html, stage_html
     from ui_base import APPLIED, REC_ES, _e, _fmt, _hidden, _is_linkedin, _safe_href
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import linkedin_alerts, mail_replies, second_reader, workflow, applications, outreach, referrals, fit_ui, role_fit, interviews, retro_watch, ui_text, grouping, paging
     from tooling import app_core as core
     from tooling.app_core import append_decision, db_rows
-    from tooling.cards_html import SAME_CONFIRM, contacts_html, rules_details_html, same_company, second_html
-    from tooling.flow_html import PREPARING, _paste_box, apply_steps_html, closed_label, folded_html, interview_sort, outreach_html, packet_html, stage_html
+    from tooling.cards_html import SAME_CONFIRM, contacts_html, criteria_html, rules_details_html, same_company, second_html, verdict_html
+    from tooling.flow_html import PREPARING, _paste_box, apply_steps_html, closed_label, folded_html, interview_sort, outreach_html, packet_html, progress_row_html, stage_html
     from tooling.ui_base import APPLIED, REC_ES, _e, _fmt, _hidden, _is_linkedin, _safe_href
 
 
@@ -134,7 +134,9 @@ class Views:
         reading = ""
         if read_ok:
             reading = fit_ui.responsibilities_html(res)
-            fit = f"<details class=box><summary>Cómo salió el puntaje</summary>{fit}</details>"
+            # The criteria lead the page with the verdict; where the verdict is hidden they wait here.
+            fit = (f"<details class=box><summary>Cómo salió el puntaje</summary>"
+                   f"{criteria_html(res) if decided in APPLIED else ''}{fit}</details>")
             rules_title = (f"Reglas por palabras clave: {_fmt(round(current.get('score', 0)))} · "
                            f"{REC_ES.get(current.get('recommendation'), '')}")
         else:
@@ -151,8 +153,7 @@ class Views:
                    f"<details class=box><summary>Documentos e historial</summary>"
                    f"{'' if decided in PREPARING else packet_html(r, res, csrf)}"
                    f"<div class=row>{' · '.join(links)}</div><ul>{log or '<li>Sin movimientos todavía.</li>'}</ul></details>")
-        headline = ("" if decided in APPLIED else
-                    f"<p><b>{_e(_fmt(round(res['final_score'])))} · {_e(REC_ES.get(res['recommendation'], ''))}</b></p>")
+        headline = "" if decided in APPLIED else verdict_html(res, h._profiles())
         quotes = [x["quote"] for x in res["fit"]["responsibilities"]] if read_ok else []
         why = (f"<p><span class=chip>{_e(fit_ui.chip(res, r['key']))}</span></p>"
                f"{self._reading_status(h, r, res, key_missing)}{reading}{against}")
@@ -185,28 +186,27 @@ class Views:
         talks = sorted((r for r in live if r.get("status") in interviews.STAGES),
                        key=lambda r: (not clocks[r["key"]]["booking"], interview_sort(clocks[r["key"]]["booking"])))
         live = [r for r in live if r not in talks]
-        body = ["<h1>En curso</h1><p class=sub>Cada etapa tiene su reloj. "
-                "Las postulaciones sin señal se cierran a los 30 días; las ofertas se conservan.</p>",
-                '<p><a class=btn href=/por-enviar>Por enviar</a></p>', self._retro_notice(h)]
+        body = ["<div class=head><div><p class=eyebrow>Proceso</p><h1>En curso</h1></div><div class=btnrow>"
+                "<p class=hint>Cada etapa tiene su reloj. Las postulaciones sin señal se cierran a los 30 días; "
+                "las ofertas se conservan.</p><a class=btn href=/por-enviar>Por enviar</a></div></div>",
+                self._retro_notice(h)]
         n = paging.limit(h.q)
         total = len(talks) + len(live)
         h.counts = {"/en-curso": total}
         shown_talks, used = paging.take(talks, n)
         shown_live, used = paging.take(live, n - used) if n > used else ([], used)
-        if talks:
-            body.append("<h2>Próximas entrevistas</h2>")
+        saved = outreach.records()
 
-        def role_box(r):
-            k = urllib.parse.quote(r["key"], safe="")
-            return (f"<div class=box><h3><a href=\"/vacante?k={k}\">{_e(r.get('company'))} · "
-                    f"{_e(r.get('title'))}</a></h3><div class=stage>{stage_html(r, h.sess['csrf'], hist, today, compact=True)}</div>"
-                    f"<div class=stage>{outreach_html(r, h.sess['csrf'], hist, today)}</div></div>")
-        for i, r in enumerate(shown_talks):
-            body.append(paging.marker(i) + role_box(r))
-        if talks and shown_live:
-            body.append("<h2>Lo demás</h2>")
-        for i, r in enumerate(shown_live, len(shown_talks)):
-            body.append(paging.marker(i) + role_box(r))
+        def group(title, note, shown, start):
+            rows = "".join(paging.marker(i) + progress_row_html(r, hist, today, saved) for i, r in enumerate(shown, start))
+            head = f"<div class=group-head><h2>{title}</h2><span class=hint>{note}</span></div>" if title else ""
+            return f"{head}<div class=rows>{rows}</div>"
+        if shown_talks:
+            body.append(group("Próximas entrevistas", len(talks), shown_talks, 0))
+        if shown_live:
+            pushes = sum(1 for r in live if clocks[r["key"]]["state"] == "stuck")
+            note = f"{len(live)} · las que piden un empujón, primero" if pushes else len(live)
+            body.append(group("Lo demás" if talks else "", note, shown_live, len(shown_talks)))
         if not live and not talks:
             body.append("<div class=box>" + ("Nada en curso ahora." if rows else
                                              "Cuando elijas Postular, aquí podrás seguir su avance.") + "</div>")

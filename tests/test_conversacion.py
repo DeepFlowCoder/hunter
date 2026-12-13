@@ -1,6 +1,10 @@
 """Intent (approved plan «Hunter como usuario», part conversacion): the home is a conversation with Proceso,
 Historial and Biblioteca as views; at most three decision cards at a time; no pending counters; the composer
-understands a few phrases by local rules and offers the reviewed copilot for the rest; nothing typed is stored."""
+understands a few phrases by local rules and offers the reviewed copilot for the rest; nothing typed is stored.
+The approved redesign of the screen adds: one status sentence, the figures in the panel, four shortcuts over the
+field with the short placeholder «Escríbele a Hunter», and «abrir» followed by a role's words lists those roles."""
+import re
+
 import pytest
 
 from tooling import conversacion, providers, ui_text, workflow
@@ -25,6 +29,12 @@ def test_opening_a_view_names_its_route_and_whether_it_fits_beside_the_conversat
     assert conversacion.interpret("abrir Historial") == {"kind": "open", "text": "abrir Historial", "label": "Historial",
                                                          "route": "/historial", "panel": True}
     assert conversacion.interpret("abre En curso")["route"] == "/en-curso" and not conversacion.interpret("abre En curso")["panel"]
+
+
+def test_opening_what_is_no_view_keeps_its_words_so_the_roles_they_name_can_be_listed():
+    assert conversacion.interpret("Abrir la Senior Program") == {"kind": "other", "text": "Abrir la Senior Program",
+                                                                 "what": "senior program"}
+    assert "what" not in conversacion.interpret("¿Qué piensas de mi semana?")
 
 
 def test_a_search_needs_every_word_in_the_company_or_title_and_ignores_accents():
@@ -107,7 +117,8 @@ def test_the_persons_messages_say_each_choice_once_in_the_order_it_was_made():
 def test_the_home_opens_with_how_the_search_goes_and_first_calls_with_no_counters_and_no_model(running, monkeypatch):
     monkeypatch.setattr(providers, "call", lambda *a, **kw: pytest.fail("a view called a model"))
     page = running.browser.get("/")[2]
-    assert "<h1>Conversación</h1>" in page and "Primera llamada por tipo de puesto" in page
+    assert "<h1 class=visually-hidden>Conversación</h1>" in page and "Primera llamada por tipo de puesto" in page
+    assert page.count("<p class=voice>") == 1  # how the search goes, in one sentence
     assert "Muéstrame más" not in page and "<span class=plabel>" not in page and "<aside class=panel" in page
     for path in ("/proceso", "/historial", "/?panel=historial", "/?panel=biblioteca"):
         assert running.browser.get(path)[0] == 200, path
@@ -143,6 +154,27 @@ def test_typed_lines_are_answered_locally_and_nothing_typed_is_kept(running):
     assert (status, headers["Location"]) == (303, "/?panel=historial")
     assert b.post("/conversacion", {"csrf": b.csrf(), "texto": "abrir ajustes"})[1]["Location"] == "/ajustes"
     assert "buscar Senior Program" not in b.get("/")[2]
+
+
+def test_the_composer_has_four_shortcuts_and_a_short_placeholder(running):
+    b = running.browser
+    composer = b.get("/")[2].split("<div class=composer>")[1].split("</section>")[0]
+    shortcuts, field = composer.split("</form>")[:2]
+    # two send their phrase as it is; the other two start a line in the field for the person to finish
+    assert re.findall(r"<button ([^>]+)>([^<]+)</button>", shortcuts) == [
+        ('name=texto value="¿Cómo voy?"', "¿Cómo voy?"), ('name=texto value="¿Qué sigue?"', "¿Qué sigue?"),
+        ('type=button data-fill="buscar "', "Buscar una empresa"), ('type=button data-fill="abrir "', "Abrir una vacante")]
+    assert 'placeholder="Escríbele a Hunter"' in field and "<button>Enviar</button>" in field
+    assert "id=escribe" in field and "id=escribe" not in shortcuts  # Enter in the field never sends a shortcut
+    sent = b.post("/conversacion", {"csrf": b.csrf(), "texto": "¿Qué sigue?", "panel": "proceso"})[2]
+    assert '<div class="say me"><p>¿Qué sigue?</p></div>' in sent
+    # «abrir » finished with a role's words lists the roles they name; one that names nothing offers the copilot
+    found = b.post("/conversacion", {"csrf": b.csrf(), "texto": "abrir Senior Program", "panel": "proceso"})[2]
+    reply = found.split("<div class=reply>")[1].split("</div>")[0]
+    assert "<p>Encontré estas:</p>" in reply and ">Example Co · Senior Program Manager, Operations</a>" in reply
+    assert reply.count("<li>") == 1 and "copiloto" not in reply
+    miss = b.post("/conversacion", {"csrf": b.csrf(), "texto": "abrir la nevera", "panel": "proceso"})[2]
+    assert "«abrir» una vista o una vacante" in miss and "¿Pregunto al copiloto?" in miss
 
 
 def test_what_local_rules_do_not_read_offers_the_copilot_review_and_sends_nothing(running, monkeypatch):

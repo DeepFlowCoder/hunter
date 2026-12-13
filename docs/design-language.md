@@ -1,7 +1,7 @@
 # Design language
 
 Hunter's screens stand on one base: a scale for type, spacing and corners, a palette of named roles in a light and
-a dark theme, a frame, and four shared pieces. This page says what each is for and where it lives. The values
+a dark theme, a frame, and a set of shared pieces. This page says what each is for and where it lives. The values
 themselves are owned by `tooling/ui_base.py` (`CSS`); where this page and the stylesheet differ, the stylesheet
 is right and this page needs the fix.
 
@@ -12,6 +12,8 @@ The screens are Spanish; this page names classes and tokens as the code does.
 - **Paper, not chrome.** Panels are flat: the card colour and a hairline, no shadow. Depth comes from two
   surfaces only, the page and the sunken sidebar.
 - **One filled button per screen or sheet** (`.btn.p`). Everything else is outlined or tinted (`.btn.t`).
+  A list never repeats it in each row: it stands where the decision is made, in the case beside Decidir's list
+  or on the first card of the Conversación.
 - **A state never rests on colour alone.** A chip or a note that says good, look or bad carries a sign and a word.
 - **A figure says where it comes from.** A number that matters stands with a line naming its basis.
 - **The home is not a to-do list.** Counts belong to the views of Proceso, never to the Conversación.
@@ -114,8 +116,17 @@ second row, so no view is ever off screen. A row of buttons is `.btnrow`, not ta
 100, with named marks for the thresholds that give the value its meaning and, optionally, a marker where the
 value stands. Use it where a number is read against a line it has to cross. `label` is the whole drawing in
 words, for a screen reader. A mark's name does not wrap: keep it to a word, and set it `before` or `after`
-the mark where it would otherwise run past an end of the track on a phone. The small `.bar` is its row-sized
-relative: a share of a whole, without marks.
+the mark where it would otherwise run past an end of the track on a phone. `tone` is the state of the value:
+none for good, `warn` for look, `bad`, or `off` for a value that does not count (a score that does not pass).
+The small `.bar` is its row-sized relative: a share of a whole, without marks; a share that asks for a look
+takes `is-warn`.
+
+**A score on the ruler** (`cards_html.score_ruler_html`): the ruler with the two thresholds a score is read
+against, taken from the profile that won it (`cards_html.thresholds`; 60 and 75 unless that profile says
+otherwise). `cards_html._marks` names them «considerar 60» before its mark and «75 postular» after it; when
+other thresholds would push a name off the track or into the other mark, the name moves to the free side or the
+marks show their numbers alone. The fill is plain for a role to apply to, `warn` for one to consider and `off`
+for one that does not pass.
 
 **The figure with its basis** (`datum_html(label, figure, basis, stamp, big)`): what is measured, the figure,
 and a line saying what it was counted from; `stamp` adds its provenance in a word. Use it for any figure a
@@ -129,6 +140,40 @@ too, so it never meets `.warn`, the note.
 **Quiet notes** (`.flash`, `.warn`, `.flash.err`): one sentence in the text colour on a soft fill, with the sign
 in the gutter: it went well, it asks for a look, it failed. The sign is drawn by the stylesheet; a note whose
 text starts with a typed sign wraps that sign in `.visually-hidden`, so it is read out but not drawn twice.
+
+**The score square** (`cards_html.score_html`, `.score`): a role's score in a 44 px square on its verdict's soft
+fill, good or look, neutral when it does not pass; the verdict's word is in the square for a screen reader. It
+opens a row of Decidir and a vacancy's card in the Conversación, where a card about something else carries its
+kind's line icon in the same square.
+
+**The verdict header** (`cards_html.verdict_html`): what a role's case in Decidir and its own page open with,
+drawn by one function so they cannot differ. The score as the screen's big figure, its verdict as a state chip
+(the app's own words, `ui_base.REC_ES`), «de 100» with where the score came from, the score on the ruler, and
+the criteria (`cards_html.criteria_html`): one `.bar` per criterion with its points out of its maximum, in the
+caution tone under half. By rules they are the six of `triage.DIMENSIONS`; with a verified fit reading they are
+its three parts, each worth its weight's share of 100.
+
+**Rows beside a case** (`.decide`, `.item`, `.case`; `cards_html.row_html`, `case_html`): a list where each
+row is one link and the place to decide is the case of the row chosen. Over 1000 px the case is a pane that
+stays in view beside the list and is never empty (the first row in sight shows its case until another is
+chosen); under that width the list stands alone and a chosen case rises as a sheet with its way back. A row
+keeps to a 68 px line: the square, a title, then one muted line whose caution keeps its place while the rest
+shortens.
+
+**The clock** (`flow_html.clock_html`, `.clock`): how much of a stage's time has gone, as a `.bar` over the
+day it started and the day it is due. Past due the bar is full in the caution tone and the day reads «venció»;
+the word beside the stage chip («Toca un empujón») says the same, so the colour is never alone.
+
+**A screen's head** (`.head`): the moment as an eyebrow, the title, and beside them one muted sentence about
+what the list below holds; a screen-level link sits at its end. On the phone the eyebrow goes, since the
+moment is in the bar below.
+
+**Columns by week** (`.weeks`, `.weeks-axis`, `.legend`; `flow_html.first_call_figure_html`): eight columns,
+each a week's whole with its counted part filled, the count above it and its Monday below, the month named
+where it changes, and a legend. The drawing is one image for a screen reader, named with every week's counts.
+
+**Composer shortcuts** (`.sug`): the phrases a field understands, as outlined pills above it. One sends its
+phrase; one that needs a word more only fills the field (`data-fill`). On the phone the strip scrolls sideways.
 
 ## Where each sheet lives
 
