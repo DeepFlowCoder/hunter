@@ -127,9 +127,11 @@ class Views:
         shown = chosen or rows.first
         case = ""
         if shown:
+            # Under the threshold the gate's own button is the referral ask, so the fold does not offer it again.
+            follow = outreach_html(shown, h.sess["csrf"], workflow.history(), today,
+                                   referral=shown["result"]["recommendation"] != "CONSIDER")
             case = case_html(shown, h.sess["csrf"], today, back, profiles=profiles, jd=_posting(shown),
-                             follow=outreach_html(shown, h.sess["csrf"], workflow.history(), today), close=bool(chosen),
-                             new=rows.new)
+                             follow=follow, close=bool(chosen), new=rows.new)
         state = (" has-case" if case else "") + (" open" if chosen else "")
         body.append(f"<div class=\"decide{state}\"><div class=list>{''.join(cards)}</div>{case}</div>")
         h.page("/decidir", chosen.get("title") if chosen else "Decidir", "".join(body))

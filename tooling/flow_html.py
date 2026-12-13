@@ -385,7 +385,10 @@ def stage_html(row, csrf, hist, today):
     return "".join(out)
 
 
-def outreach_html(row, csrf, hist, today):
+def outreach_html(row, csrf, hist, today, referral=True):
+    """A role's requests to people: the referral ask and its answer, then the follow-ups its stage allows.
+
+    `referral=False` leaves out the button that asks for a referral, where the screen's own gate already offers it."""
     saved = outreach.records()
     ask = outreach.receipt(row, "referral", hist, saved)
     k = urllib.parse.quote(row["key"], safe="")
@@ -400,7 +403,7 @@ def outreach_html(row, csrf, hist, today):
                 out.append(f'<form method=post action=/mensaje/confirmar class=row>{_hidden(csrf, k=row["key"], tipo="referral", actual="", desde="")}'
                            '<button name=accion value=confirmed>Sí, me refiere</button>'
                            '<button name=accion value=declined>No puede referirme</button></form>')
-    elif outreach.allowed(row, "referral", hist, today):
+    elif referral and outreach.allowed(row, "referral", hist, today):
         out.append(f'<p><a class=btn href="/mensaje?k={k}&amp;tipo=referral">Pedir referencia</a></p>')
     for kind, label in (("referral_followup", "Recordar la petición"), ("followup", "Dar seguimiento"), ("thanks", "Agradecer la entrevista")):
         if not outreach.allowed(row, kind, hist, today):

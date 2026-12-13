@@ -515,6 +515,10 @@ def test_decidir_lists_rows_and_decides_in_the_case_beside_them(running, monkeyp
     assert "Bolsa oficial" in case and "name=razon" in case and "Abrir la vacante completa" in case
     assert "<summary>Descripción del puesto</summary><pre>Example Co builds SaaS" in case
     assert "<summary>Referencias y seguimiento</summary>" in case
+    # at the threshold the gate offers Postular, so asking for a referral waits in that fold
+    first = urllib.parse.quote(_key(running, "Senior Program Manager, Operations"), safe="")
+    assert case.count("Pedir referencia") == 1
+    assert f'<p><a class=btn href="/mensaje?k={first}&amp;tipo=referral">Pedir referencia</a></p>' in case
     # the one filled button of the screen is the case's Postular; only the APPLY role's case offers it
     assert page.count("value=aplicar") == 1 and main.count("class=p>") + main.count('class="btn p"') == 1
     assert 'name=volver value="/decidir?vista=todas"' in case
@@ -552,6 +556,8 @@ def test_a_consider_case_asks_for_a_referral(running, monkeypatch):
         return b.get(f"/decidir?caso={k}")[2].split("<section class=case id=caso")[1].split("</main>")[0]
     asking = case()
     assert f'<a class="btn p" href="/mensaje?k={k}&amp;tipo=referral">Pedir referencia</a>' in asking
+    # the gate's button is the one ask: the fold under it offered the same request a second time
+    assert asking.count("Pedir referencia") == 1
     assert "value=aplicar" not in asking and "name=motivo" not in asking and "value=despues" in asking
     _confirm_referral(b, key)
     confirmed = case()
