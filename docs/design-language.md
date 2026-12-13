@@ -153,7 +153,9 @@ the criteria (`cards_html.criteria_html`): one `.bar` per criterion with its poi
 caution tone under half. By rules they are the six of `triage.DIMENSIONS`; with a verified fit reading they are
 its three parts, each worth its weight's share of 100. When the app moved the score after them (a contact at the
 company, a preferred company, the second reading), one quiet line under the rows names each adjustment with its
-points (`cards_html.adjustments_html`), so the rows and the figure above them agree.
+points (`cards_html.adjustments_html`), so the rows and the figure above them agree. The same line names a
+related role's cap, which holds the verdict at considerar without moving a point, so a score past the «postular»
+mark never stands beside CONSIDERAR unexplained.
 
 **Rows beside a case** (`.decide`, `.item`, `.case`; `cards_html.row_html`, `case_html`): a list where each
 row is one link and the place to decide is the case of the row chosen. Over 1000 px the case is a pane that

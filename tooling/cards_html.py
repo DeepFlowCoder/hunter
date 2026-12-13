@@ -111,11 +111,17 @@ def score_ruler_html(res, profiles=()):
 
 
 def adjustments_html(res):
-    """The points the app added to or took from the criteria's sum, named, so the rows and the score above them
-    agree. Nothing when no adjustment moved the score."""
-    moved = [f"{_e(DELTA_ES.get(d['name'], 'Ajuste de tus preferencias'))} {round(d['points']):+d}"
-             for d in res.get("deltas") or [] if round(d["points"])]
-    return f"<p class=hint>Ajustes: {' · '.join(moved)}</p>" if moved else ""
+    """What the app changed after the criteria, named: the points it added to or took from their sum, so the rows and
+    the score above them agree, and a related role's cap, which holds the verdict at considerar without moving a
+    point. Nothing when no adjustment changed the score or the verdict."""
+    named = []
+    for d in res.get("deltas") or []:
+        label = _e(DELTA_ES.get(d["name"], "Ajuste de tus preferencias"))
+        if round(d["points"]):
+            named.append(f"{label} {round(d['points']):+d}")
+        elif d["name"] == "adjacent_lane_cap":
+            named.append(label)
+    return f"<p class=hint>Ajustes: {' · '.join(named)}</p>" if named else ""
 
 
 def verdict_html(res, profiles=()):

@@ -130,12 +130,25 @@ def test_the_verdict_header_names_the_adjustments_so_its_rows_add_up_to_the_scor
     assert "<p class=verdict-num>93</p>" in html
     assert re.findall(r'<span class="num[^"]*">(\d+) de \d+</span>', html) == ["25", "10", "0", "10", "20", "15"]
     assert html.endswith("</div><p class=hint>Ajustes: Contacto en la empresa +5 · Empresa preferida +8</p>")
-    # an adjustment that moves no points (a related role's cap on the verdict) is not part of the sum
+    # a contact's bonus the guard withheld (criteria under 60) changed nothing and is not named
+    held = triage.score_jd("Program Manager. No salary.", company="Gamma", title="Program Manager", warm=True, profile=p)
+    assert [(d["name"], d["points"]) for d in held["deltas"]] == [("warm_path_bonus", 0.0)]
+    assert cards_html.verdict_html(held, [("test", p)]).endswith('<span class="num ojo">0 de 15</span></div>')
+
+
+def test_the_verdict_header_names_a_related_roles_cap_which_holds_the_verdict_without_moving_a_point():
+    """The defect it would show (found reviewing the redesign): a related role drew its score past the «postular»
+    mark beside CONSIDERAR, with the reason two folds away."""
+    p = make_profile()
     capped = triage.score_jd("Operations Manager in customer success and support. Senior SaaS role, Remote US. "
                              "SQL, Python, Lean, Six Sigma, stakeholder management. $120,000.",
                              title="Operations Manager", location="Remote US", company="Gamma", profile=p)
+    html = cards_html.verdict_html(capped, [("test", p)])
     assert [d["name"] for d in capped["deltas"]] == ["adjacent_lane_cap"]
-    assert cards_html.verdict_html(capped, [("test", p)]).endswith('<span class="num">15 de 15</span></div>')
+    # title 20, level 10, place 15, salary 15, skills 20 and sector 15 are the 95, over the 75 that would apply
+    assert '<p class=verdict-num>95</p><span class="chip is-warn">CONSIDERAR</span>' in html
+    assert html.endswith('<span class="num">15 de 15</span></div>'
+                         "<p class=hint>Ajustes: Puesto afín: requiere una referencia</p>")
 
 
 def test_without_a_reading_the_weakest_rules_dimension_is_named_and_flagged():
