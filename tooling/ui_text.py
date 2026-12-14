@@ -36,6 +36,12 @@ def date(value):
     return f'{day.day} {MONTHS[day.month - 1]} {day.year}'
 
 
+def referral_requirement(result):
+    if any(delta['name'] == 'adjacent_lane_cap' for delta in result['deltas']):
+        return 'You need a confirmed referral to apply because your profile lists this as a related role.'
+    return 'You need a confirmed referral to apply because this score is below the apply threshold in your profile.'
+
+
 def lane(value):
     return LANES.get(value, 'Otros puestos')
 

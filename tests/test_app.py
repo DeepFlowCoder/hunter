@@ -162,19 +162,34 @@ def _confirm_referral(b, key):
     b.post("/mensaje/confirmar", {**form, "accion": "confirmed"})
 
 
-def test_consider_applies_only_with_confirmed_referral_and_one_line_reason(running, monkeypatch):
-    _force_recommendation(monkeypatch, "CONSIDER", 65.0)
+@pytest.mark.parametrize("related,reason_for_referral", [
+    (False, "below the apply threshold in your profile"),
+    (True, "your profile lists this as a related role"),
+])
+def test_consider_applies_only_with_confirmed_referral_and_one_line_reason(running, monkeypatch, related, reason_for_referral):
+    # Both scores exceed the default apply threshold; only one verdict comes from the score.
+    profile_path = running.profiles / "test.yaml"
+    profile = yaml.safe_load(profile_path.read_text(encoding="utf-8"))
+    profile["sector"]["points"]["saas"] = 9 if related else 6
+    if related:
+        profile["lanes"] = {"definitions": {"adjacent": {"keywords": ["program manager"]}}}
+    else:
+        profile["rubric"] = {"thresholds": {"apply": 80}}
+    profile_path.write_text(yaml.safe_dump(profile), encoding="utf-8")
     b = running.browser
     key = _key(running, "Senior Program Manager, Operations")
     url = "/vacante?k=" + urllib.parse.quote(key, safe="")
     notes_before = _db(running, "SELECT notes_raw FROM opportunities WHERE key=?", (key,))
 
     page = b.get(url)[2]
-    assert "value=aplicar" not in page and "referencia confirmada" in page
+    assert "value=aplicar" not in page
+    hint = re.search(r'<form [^>]*action=/disposicion.*?</form><p class=hint>(.*?)</p>', page, re.S)[1]
+    assert reason_for_referral in hint and "confirmed referral" in hint
     form = {"csrf": b.csrf(), "k": key, "d": "aplicar"}
     assert b.post("/disposicion", form)[0] == 303
     assert _db(running, "SELECT status FROM opportunities WHERE key=?", (key,)) == [("",)]
-    assert "Pídela desde la vacante" in b.get(url)[2]
+    rejection = re.search(r'<p class="flash err">(.*?)</p>', b.get(url)[2])[1]
+    assert reason_for_referral in rejection and "confirmed referral" in rejection
 
     _confirm_referral(b, key)
     assert b.post("/disposicion", form)[0] == 303  # missing one-line reason still blocks
