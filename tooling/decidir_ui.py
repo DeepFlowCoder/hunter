@@ -202,8 +202,7 @@ class Views:
                     if res["recommendation"] == "CONSIDER":
                         ask = outreach.receipt(r, "referral", workflow.history())
                         if not ask or ask["state"] != "confirmed":
-                            raise ValueError("Entre 60 y 74 puntos solo puedes postular con una referencia "
-                                             "confirmada. Pídela desde la vacante.")
+                            raise ValueError(ui_text.referral_requirement(res) + " Request one from the job page.")
                         motivo = form.get("motivo", "")
                         if not motivo.strip():
                             raise ValueError("Escribe la razón de una línea para postular bajo el umbral; "

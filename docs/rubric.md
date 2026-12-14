@@ -17,10 +17,13 @@ Tune the values to your own profile — the structure is the reusable part.
 
 ## Thresholds
 
+These are the default thresholds before the adjacent-lane cap. A profile can
+override them with `rubric.thresholds.apply` and `rubric.thresholds.consider_floor`.
+
 | Recommendation | Score |
 |---|---|
 | **APPLY** | ≥ 75 |
-| **CONSIDER** | 60–74 |
+| **CONSIDER** | ≥ 60 and < 75 |
 | **SKIP** | < 60 |
 
 The thresholds matter more than the exact points. They turn a fuzzy "should I
