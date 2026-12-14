@@ -158,7 +158,7 @@ class Views:
                      f"<form method=post action=/copiloto/revisar>{_hidden(h.sess['csrf'], pregunta=text)}"
                      "<button class=t>¿Pregunto al copiloto?</button> "
                      "<span class=hint>Antes de enviar ves el texto exacto.</span></form>")
-        return f'{me}<div class=say-hunter><p class=who>Hunter</p><div class=reply>{reply}</div></div>'
+        return f'{me}<div class=say-hunter><p class=who>Hunter</p><div class=reply tabindex=-1 autofocus>{reply}</div></div>'
 
     @staticmethod
     def _open_href(said):
