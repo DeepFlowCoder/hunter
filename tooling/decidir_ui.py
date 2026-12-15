@@ -220,19 +220,38 @@ class Views:
 
     def disposicion(self, h, form):
         """Sets a role aside, in the queue or as applied. The deck's fetch (Accept: application/json) gets one short
-        JSON answer, `ok` and a sentence, and is never redirected; everything else keeps the flash and redirect."""
+        JSON answer, `ok` and a sentence, and is never redirected; everything else keeps the flash and redirect.
+        A page that is closing sends what waits as one `lote`, a JSON list of those same forms: each is decided in the
+        order chosen, through its own gates and receipt, before the next one starts."""
         wants_json = "application/json" in h.headers.get("Accept", "")
-        # The deck sending again what it could not confirm gets the result the first send got, with the role's card
-        # as it is now; the same id for another session or for a different decision is not that send.
+        if wants_json and form.get("lote"):
+            try:
+                items = json.loads(form["lote"])
+                if not isinstance(items, list) or len(items) > 50 or not all(isinstance(i, dict) for i in items):
+                    raise ValueError
+            except ValueError:
+                return h._send(400, json.dumps({"ok": False, "mensaje": "Lote no válido."}), "application/json; charset=utf-8")
+            out = []
+            for item in items:
+                self._decide(h, {k: str(v) for k, v in item.items()}, True, out)
+            with self.app.lock:
+                en_curso = len(core.in_progress()[1])
+            return h._send(200, json.dumps({"ok": all(o["ok"] for o in out), "resultados": out, "en_curso": en_curso}),
+                           "application/json; charset=utf-8")
+        return self._decide(h, form, wants_json)
+
+    def _decide(self, h, form, wants_json, out=None):
+        # The deck sending again what it could not confirm gets the result the first send got; the same id for
+        # another session or for a different decision is not that send.
         sent = (h.sess["csrf"], form.get("envio", "")) if wants_json and form.get("envio") else None
         if sent and sent in self.sent:
             signature, short = self.sent[sent]
             if signature == self._signature(form):
-                return self._reply(h, short)
-            return self._reply(h, {"ok": False, "mensaje": "Ese envío ya se usó para otra decisión.", "aviso": False})
+                return self._deliver(h, short, out)
+            return self._deliver(h, {"ok": False, "mensaje": "Ese envío ya se usó para otra decisión.", "aviso": False}, out)
         code = form.get("d")
         if code not in DISPOSITIONS:
-            return self._answer(h, form, wants_json, False, "No encontré esa vacante.")
+            return self._answer(h, form, wants_json, False, "No encontré esa vacante.", out=out)
         r = None
         try:
             with self.app.lock:
@@ -270,9 +289,9 @@ class Views:
                 # The decision is saved: a later step (the decision log, the CV variant) failed. Saying it was not
                 # registered would offer the role again and the second try would be refused.
                 return self._answer(h, form, wants_json, True, f"Decisión guardada: {r.get('company')} — {r.get('title')}. "
-                                    f"Un paso posterior falló ({e}); ábrela para retomar la preparación.", r, aviso=True)
-            return self._answer(h, form, wants_json, False, str(e), r)
-        self._answer(h, form, wants_json, True, f"{label}: {r.get('company')} — {r.get('title')}", r)
+                                    f"Un paso posterior falló ({e}); ábrela para retomar la preparación.", r, aviso=True, out=out)
+            return self._answer(h, form, wants_json, False, str(e), r, out=out)
+        self._answer(h, form, wants_json, True, f"{label}: {r.get('company')} — {r.get('title')}", r, out=out)
 
     def _stored(self, key):
         with self.app.lock:
@@ -291,14 +310,17 @@ class Views:
             en_curso = len(core.in_progress()[1])
         return h._send(200, json.dumps({**short, "en_curso": en_curso}), "application/json; charset=utf-8")
 
-    def _answer(self, h, form, wants_json, ok, text, r=None, aviso=False):
+    def _deliver(self, h, short, out):
+        return out.append(short) if out is not None else self._reply(h, short)
+
+    def _answer(self, h, form, wants_json, ok, text, r=None, aviso=False, out=None):
         if wants_json:
             short = {"ok": ok, "mensaje": text, "aviso": aviso}
             if form.get("envio"):
                 self.sent[(h.sess["csrf"], form["envio"])] = (self._signature(form), short)
                 while len(self.sent) > 200:
                     del self.sent[next(iter(self.sent))]
-            return self._reply(h, short)
+            return self._deliver(h, short, out)
         h._flash("ok" if ok else "err", text)
         code, back = form.get("d"), h._back(form)
         if code == "aplicar" and r is not None and r.get("status") in (None, ""):

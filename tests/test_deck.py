@@ -270,3 +270,22 @@ def test_a_replayed_answer_counts_en_curso_now_not_as_it_was(running):
     now = len(app_core.in_progress()[1])
     assert now == first["en_curso"] + 1
     assert _decide(running, key, d="aplicar", envio="c1")["en_curso"] == now
+
+
+def test_a_lote_is_decided_in_the_order_chosen_so_the_first_of_a_company_is_the_one_prepared(running, monkeypatch):
+    _force_recommendation(monkeypatch, "APPLY", 90.0)
+    _db_write(running, "UPDATE opportunities SET company = 'Example Co'")
+    first, second = _key(running, APPLY_ROLE), _key(running, CONSIDER_ROLE)
+    b = running.browser
+
+    def lote(*keys):
+        entries = [{"k": k, "d": "aplicar", "envio": f"e{n}", "volver": "/decidir"} for n, k in enumerate(keys)]
+        status, _, text = b.post("/disposicion", {"csrf": b.csrf(), "lote": json.dumps(entries)}, headers=JSON)
+        assert status == 200
+        return json.loads(text)
+    answer = lote(first, second)
+    assert [r["ok"] for r in answer["resultados"]] == [True, False]  # the second must be confirmed, the first is applied
+    assert _status(running, first) == "To Apply" and _status(running, second) is None
+    assert answer["ok"] is False and answer["en_curso"] == len(app_core.in_progress()[1])
+    status, _, _ = b.post("/disposicion", {"csrf": b.csrf(), "lote": "{}"}, headers=JSON)
+    assert status == 400

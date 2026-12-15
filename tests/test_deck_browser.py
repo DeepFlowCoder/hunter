@@ -519,3 +519,15 @@ def test_a_second_role_of_the_company_just_applied_to_can_be_confirmed_without_r
     page.eval("document.querySelector('.deck-gate input[type=checkbox]').checked = true")
     page.eval("document.querySelector('.deck-gate button.t').click()")
     assert settle(running, second, "To Apply") == "To Apply"
+
+
+def test_closing_with_two_decisions_waiting_sends_one_request_in_the_order_chosen(deck, running):
+    page = deck()
+    log_posts(page)
+    page.eval("document.getElementById('deck').dataset.wait = 8000")
+    drag(running, 0, -240)  # first chosen: En 7 días for the role on top
+    drag(running, -260, 0)  # second chosen: Descartar
+    page.eval("window.dispatchEvent(new Event('pagehide'))")
+    assert settle(running, CONSIDER_ROLE, "Skipped") == "Skipped" and status(running, APPLY_ROLE) == "Hold"
+    sent = page.eval("window.__posts.map(p => new URLSearchParams(p[1]).get('lote'))")
+    assert len(sent) == 1 and [e["d"] for e in json.loads(sent[0])] == ["despues", "descartar"]

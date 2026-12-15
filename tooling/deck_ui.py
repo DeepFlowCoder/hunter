@@ -352,11 +352,17 @@ deck.addEventListener('keydown', e => {
 deck.addEventListener('wheel', e => { if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) e.preventDefault(); }, {passive: false});
 // The page is going: nothing can wait for an answer, so what waits goes out now, in the order it was chosen.
 addEventListener('pagehide', () => {
-  // What is not yet on its way (still waiting, or behind a send in flight in the queue) goes out now, in the order
-  // it was chosen; `fired` leaves the queue's own turn nothing to send if the page comes back.
-  [...waiting.splice(0), ...queued].sort((x, y) => x.seq - y.seq).forEach(item => {
-    clearTimeout(item.timer); queued.delete(item); item.fired = true; once(item).catch(() => {});
-  });
+  // What is not yet on its way (still waiting, or behind a send in flight in the queue) goes out now as ONE request
+  // in the order it was chosen, so the server applies each gate in that order (the first of two roles of a company
+  // is prepared first); `fired` leaves the queue's own turn nothing to send if the page comes back.
+  const items = [...waiting.splice(0), ...queued].sort((x, y) => x.seq - y.seq);
+  items.forEach(item => { clearTimeout(item.timer); queued.delete(item); item.fired = true; });
+  if (items.length === 1) once(items[0]).catch(() => {});
+  else if (items.length) {
+    const p = new URLSearchParams({csrf: body(items[0]).get('csrf'), lote: JSON.stringify(items.map(i => Object.fromEntries(body(i))))});
+    fetch('/disposicion', {method: 'POST', keepalive: true, credentials: 'same-origin',
+      headers: {Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded'}, body: p}).catch(() => {});
+  }
 });
 // A page kept by the browser's back button has a stale deck and a navigation flag left over: start from the server's.
 addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
