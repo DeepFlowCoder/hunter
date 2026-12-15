@@ -1,23 +1,32 @@
-"""The public pages (sitio/index.html and sitio/download/index.html).
+"""The public pages: a front page and a download page, in Spanish at the root and in English under en/.
 
-Intent sources: the approved plan's page part (a landing page and a download page in English, the
-app's screens named as Spanish; static HTML and CSS with no scripts or outside resources; test screenshots only;
-the update lists under sitio/actualizaciones/ stay served from the same site), and the approved design plan's
-colour answer (the page wears the app's paper and forest green in its light and its dark theme, with the app's
-pictures in each). Offline: pages are parsed, never fetched.
+Intent sources: the approved plan's page part (a landing page and a download page, the app's screens named as
+Spanish; static HTML and CSS with no scripts or outside resources; test screenshots only; the update lists under
+sitio/actualizaciones/ stay served from the same site), the approved design plan's colour answer (the page wears
+the app's paper and forest green in its light and its dark theme, with the app's pictures in each), and the
+download-page plan: Spanish and English with a language switch, the stable version with its date and
+the dmg sizes written by the workflow, share tags with a 1200x630 picture. Offline: pages are parsed, never fetched.
 """
 import html
+import json
+import os
 import re
+import shutil
+import struct
+import subprocess
 from html.parser import HTMLParser
 from pathlib import Path
 
-from tooling import ui_base, version
+import yaml
+
+from tooling import pagina_datos, ui_base, version
 from tests.test_app import _contrast
 from tests.test_ventana import _palettes
 
 SITIO = Path(__file__).resolve().parent.parent / "sitio"
 WORKFLOW = SITIO.parent / ".github" / "workflows" / "pagina.yml"
 REPO_URL = f"https://github.com/{version.REPO}"
+SITE_URL = "https://deepflowcoder.github.io/hunter"
 
 
 class Page(HTMLParser):
@@ -26,7 +35,7 @@ class Page(HTMLParser):
         self.refs, self.imgs, self.ids, self.scripts, self.hrefs = [], [], set(), 0, []
         self.lang = self.title = None
         self._in_title = False
-        self.videos = []
+        self.videos, self.meta, self.alternates, self.canonical = [], {}, {}, None
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
@@ -49,7 +58,13 @@ class Page(HTMLParser):
                 self.refs.append(a["src"])
             # a <picture>'s source names its files, one per comma, each before its optional size
             self.refs += [candidate.split()[0] for candidate in a.get("srcset", "").split(",") if candidate.strip()]
-        if tag == "link" and "href" in a:
+        if tag == "meta" and ("property" in a or "name" in a):
+            self.meta[a.get("property") or a["name"]] = a.get("content", "")
+        if tag == "link" and a.get("rel") == "alternate":
+            self.alternates[a["hreflang"]] = a["href"]
+        elif tag == "link" and a.get("rel") == "canonical":
+            self.canonical = a["href"]
+        elif tag == "link" and "href" in a:
             self.refs.append(a["href"])
         if tag == "a":
             self.hrefs.append(a["href"])
@@ -73,7 +88,9 @@ def parse(name):
     return p
 
 
-PAGES = ("index.html", "download/index.html")
+LANG = {"index.html": "es", "download/index.html": "es", "en/index.html": "en", "en/download/index.html": "en"}
+PAGES = tuple(LANG)
+DOWNLOADS = ("download/index.html", "en/download/index.html")
 
 
 def test_every_local_file_and_in_page_anchor_the_pages_name_exists():
@@ -93,40 +110,95 @@ def test_every_local_file_and_in_page_anchor_the_pages_name_exists():
         assert (SITIO / ref).is_file(), ref
 
 
-def test_pages_are_english_static_and_load_nothing_from_outside():
+def test_pages_declare_their_language_are_static_and_load_nothing_from_outside():
     for name in PAGES:
         p = parse(name)
-        assert p.lang == "en" and p.title
+        assert p.lang == LANG[name] and p.title
         assert p.scripts == 0
-        assert p.imgs and all(i.get("alt", "").strip() for i in p.imgs if i["src"].startswith("img/"))
+        # A screenshot is an image from sitio/img, wherever the page sits; the icons are decorative.
+        shots = [i for i in p.imgs if (SITIO / name).parent.joinpath(i["src"]).resolve().parent == SITIO / "img"]
+        assert len(shots) == (2 if name.endswith("index.html") and "download" not in name else 0), name
+        assert p.imgs and all(i.get("alt", "").strip() for i in shots), name
         assert all(v.get("poster") for v in p.videos)
         # Links may leave the site; subresources never do.
         assert all(not r.startswith(("http:", "https:", "//")) for r in p.refs), name
     assert "url(http" not in read("style.css") and "@import" not in read("style.css")
 
 
-def test_front_page_tells_the_app_screens_are_spanish():
-    assert "screens are in Spanish" in read("index.html")
-    assert "screens are in Spanish" in read("download/index.html")
+def test_english_pages_tell_the_app_screens_are_spanish():
+    assert "screens are in Spanish" in read("en/index.html")
+    assert "screens are in Spanish" in read("en/download/index.html")
 
 
-def test_front_page_has_the_download_and_github_actions_and_the_never_sends_promise():
-    p = parse("index.html")
-    assert "download/" in p.hrefs and REPO_URL in p.hrefs
-    text = read("index.html")
-    for needle in ("Download Hunter", "View on GitHub", "Never sends for you", "No accounts, no cloud",
-                   "Your AI key, optional", "Before you install", "hunter.io", "MIT license", "Free and open source."):
-        assert needle in text, needle
+def test_front_pages_have_the_download_and_github_actions_and_the_never_sends_promise():
+    words = {
+        "index.html": ("Descarga Hunter", "Ver en GitHub", "Nunca envía por ti", "Sin cuentas, sin nube",
+                       "Tu llave de IA, opcional", "Antes de instalar", "hunter.io", "licencia MIT", "Gratis y de código abierto."),
+        "en/index.html": ("Download Hunter", "View on GitHub", "Never sends for you", "No accounts, no cloud",
+                          "Your AI key, optional", "Before you install", "hunter.io", "MIT license", "Free and open source."),
+    }
+    for name, needles in words.items():
+        p = parse(name)
+        assert "download/" in p.hrefs, name
+        # the hero's second button, not only the footer link, goes to the repository
+        assert re.search(rf'<a class="b o" href="{re.escape(REPO_URL)}">(Ver en|View on) GitHub</a>', read(name)), name
+        text = read(name)
+        for needle in needles:
+            assert needle in text, (name, needle)
 
 
-def test_download_buttons_go_to_the_latest_release_assets_of_the_repository_the_app_checks():
-    p = parse("download/index.html")
+def test_download_buttons_and_the_checksum_go_to_the_latest_release_assets_of_the_repository_the_app_checks():
     base = f"{REPO_URL}/releases/latest"
-    assert f"{base}/download/Hunter-apple-silicon.dmg" in p.hrefs
-    assert f"{base}/download/Hunter-intel.dmg" in p.hrefs
-    text = read("download/index.html")
-    for needle in ("SHA256SUMS", "Sequoia", "Open Anyway", "Stable", "Test"):
-        assert needle in text, needle
+    for name in DOWNLOADS:
+        p = parse(name)
+        assert f"{base}/download/Hunter-apple-silicon.dmg" in p.hrefs, name
+        assert f"{base}/download/Hunter-intel.dmg" in p.hrefs, name
+        assert f"{base}/download/SHA256SUMS" in p.hrefs, name
+        assert "shasum -a 256 -c SHA256SUMS" in read(name)
+
+
+def test_download_pages_draw_the_three_first_open_steps_in_the_words_of_each_language():
+    needles = {
+        "download/index.html": ("Aplicaciones", "Listo", "Trasladar a la papelera", "Ajustes del Sistema",
+                                "Privacidad y seguridad", "Abrir igualmente", "contraseña", "Aceptar", "una hora",
+                                "clic derecho", "Buscar versión nueva"),
+        "en/download/index.html": ("Applications", "Done", "Move to Trash", "System Settings",
+                                   "Privacy &amp; Security", "Open Anyway", "password", "OK", "about an hour",
+                                   "right-click", "Buscar versión nueva"),
+    }
+    for name, words in needles.items():
+        text = read(name)
+        assert text.count('class="mac"') == 3, name
+        for word in words:
+            assert word in text, (name, word)
+        # Only the Apple chip card is highlighted.
+        assert text.count('class="chip-card main"') == 1 and text.count('class="chip-card"') == 1, name
+
+
+def test_every_page_links_to_its_twin_in_the_other_language_and_declares_both_to_search_engines():
+    twins = {"index.html": "en/index.html", "download/index.html": "en/download/index.html"}
+    twins.update({v: k for k, v in list(twins.items())})
+    for name, twin in twins.items():
+        p = parse(name)
+        assert any((SITIO / name).parent.joinpath(h).resolve() in {(SITIO / twin).resolve(), (SITIO / twin).parent.resolve()}
+                   for h in p.hrefs if not h.startswith("https://")), name
+        url = {page: f"{SITE_URL}/" + page.removesuffix("index.html") for page in (name, twin)}
+        assert p.alternates == {LANG[name]: url[name], LANG[twin]: url[twin]}, name
+        assert p.canonical == url[name], name
+
+
+def test_pages_carry_share_tags_with_a_1200_by_630_picture_of_the_download_page():
+    picture = (SITIO / "img" / "compartir.png").read_bytes()
+    assert picture[:8] == b"\x89PNG\r\n\x1a\n"
+    assert struct.unpack(">II", picture[16:24]) == (1200, 630)
+    for name in PAGES:
+        m = parse(name).meta
+        assert m["og:image"] == f"{SITE_URL}/img/compartir.png", name
+        assert (m["og:image:width"], m["og:image:height"]) == ("1200", "630"), name
+        assert m["twitter:card"] == "summary_large_image", name
+        assert m["og:image:alt"].strip() and m["og:title"].strip() and m["og:description"].strip(), name
+        assert m["og:url"] == parse(name).canonical, name
+        assert m["og:locale"] == {"es": "es_MX", "en": "en_US"}[LANG[name]], name
 
 
 def test_update_lists_stay_served_and_the_workflow_still_copies_them():
@@ -138,20 +210,180 @@ def test_update_lists_stay_served_and_the_workflow_still_copies_them():
     assert "https://deepflowcoder.github.io/hunter/actualizaciones/" in swift
 
 
-def test_workflow_writes_the_newest_stable_version_between_the_markers_of_the_download_page():
-    flow = WORKFLOW.read_text(encoding="utf-8")
-    assert "--exclude-pre-releases" in flow
-    assert re.search(r"<!--stable-->[^<]+<!--/stable-->", read("download/index.html"))
+# What `gh release view v1.4 --json tagName,publishedAt,assets` answers for the published 1.4 release (assets trimmed
+# to the fields the script reads).
+RELEASE_1_4 = {
+    "tagName": "v1.4", "publishedAt": "2026-12-15T05:40:11Z",
+    "assets": [{"name": "Hunter-apple-silicon.dmg", "size": 22773255}, {"name": "Hunter-intel.dmg", "size": 22896392},
+               {"name": "lista-apple-silicon.xml", "size": 3826}, {"name": "SHA256SUMS", "size": 174}],
+}
+
+
+def _site_copy(tmp_path, monkeypatch):
+    pages = {}
+    for lang, original in pagina_datos.PAGES.items():
+        pages[lang] = tmp_path / lang / "index.html"
+        pages[lang].parent.mkdir()
+        pages[lang].write_text(original.read_text(encoding="utf-8"), encoding="utf-8")
+    monkeypatch.setattr(pagina_datos, "PAGES", pages)
+    return pages
+
+
+def _run(tmp_path, release):
+    f = tmp_path / "release.json"
+    f.write_text(json.dumps(release), encoding="utf-8")
+    return pagina_datos.main([str(f)])
+
+
+def _card(page, chip):
+    return re.search(rf'<section class="chip-card[^"]*" aria-labelledby="c-{chip}">.*?</section>', read(page), re.S).group(0)
+
+
+def test_release_data_lands_between_the_markers_of_both_download_pages_in_each_language(tmp_path, monkeypatch):
+    pages = _site_copy(tmp_path, monkeypatch)
+    # sizes unlike each other and unlike the committed ones, so a swapped or skipped update shows
+    release = dict(RELEASE_1_4, tagName="v1.5", publishedAt="2027-01-03T23:59:59Z",
+                   assets=[{"name": "Hunter-apple-silicon.dmg", "size": 31_400_000}, {"name": "Hunter-intel.dmg", "size": 27_100_000}])
+    assert _run(tmp_path, release) == 0
+    es, en = (pages[k].read_text(encoding="utf-8") for k in ("es", "en"))
+    assert "<!--stable-->1.5<!--/stable-->" in es and "<!--stable-->1.5<!--/stable-->" in en
+    assert "<!--fecha-->3 ene 2027<!--/fecha-->" in es and "<!--fecha-->Jan 3, 2027<!--/fecha-->" in en
+    for page in (es, en):
+        apple = re.search(r'c-apple">.*?</section>', page, re.S).group(0)
+        intel = re.search(r'c-intel">.*?</section>', page, re.S).group(0)
+        assert "Hunter-apple-silicon.dmg · <!--tam-apple-->31 MB<!--/tam-apple-->" in apple
+        assert "Hunter-intel.dmg · <!--tam-intel-->27 MB<!--/tam-intel-->" in intel
+
+
+def test_the_committed_chip_cards_name_each_file_with_its_own_marker():
+    for page in DOWNLOADS:
+        for marker in ("stable", "fecha", "tam-apple", "tam-intel"):
+            assert len(re.findall(rf"<!--{marker}-->[^<]+<!--/{marker}-->", read(page))) == 1, (page, marker)
+        assert "Hunter-apple-silicon.dmg · <!--tam-apple-->" in _card(page, "apple"), page
+        assert "Hunter-intel.dmg · <!--tam-intel-->" in _card(page, "intel"), page
+
+
+def test_committed_pages_already_show_the_values_of_the_newest_release(tmp_path, monkeypatch):
+    pages = _site_copy(tmp_path, monkeypatch)
+    before = {k: v.read_text(encoding="utf-8") for k, v in pages.items()}
+    assert _run(tmp_path, RELEASE_1_4) == 0
+    assert {k: v.read_text(encoding="utf-8") for k, v in pages.items()} == before
+
+
+def test_a_release_the_script_cannot_read_leaves_both_pages_untouched_and_does_not_raise(tmp_path, monkeypatch):
+    pages = _site_copy(tmp_path, monkeypatch)
+    before = {k: v.read_bytes() for k, v in pages.items()}
+    no_intel = dict(RELEASE_1_4, assets=RELEASE_1_4["assets"][:1])
+    test_tag = dict(RELEASE_1_4, tagName="v1.5-prueba.1")
+    for release in (no_intel, test_tag, {}):
+        assert _run(tmp_path, release) == 1
+    assert pagina_datos.main([str(tmp_path / "missing.json")]) == 1
+    # a page that lost a marker blocks the English page too: nothing is half updated
+    pages["en"].write_text(before["en"].decode().replace("<!--/tam-intel-->", ""), encoding="utf-8")
+    broken = pages["en"].read_bytes()
+    assert _run(tmp_path, dict(RELEASE_1_4, tagName="v1.5")) == 1
+    assert pages["es"].read_bytes() == before["es"] and pages["en"].read_bytes() == broken
+
+
+def test_a_write_that_fails_on_the_second_page_puts_the_first_back(tmp_path, monkeypatch):
+    pages = _site_copy(tmp_path, monkeypatch)
+    before = pages["es"].read_bytes()
+    real, failed = Path.write_text, []
+
+    def failing(self, text, *args, **kwargs):
+        if self == pages["en"] and not failed:
+            failed.append(self)  # only the forward write fails; the restore of the English page goes through
+            raise OSError("disk full")
+        return real(self, text, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", failing)
+    assert _run(tmp_path, dict(RELEASE_1_4, tagName="v1.5")) == 1
+    monkeypatch.undo()
+    assert pages["es"].read_bytes() == before
+
+
+def _workflow():
+    return yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+
+
+def _data_step_script():
+    steps = _workflow()["jobs"]["publicar"]["steps"]
+    names = [s.get("id") or s.get("uses", "") or s.get("name", "") for s in steps]
+    lists = next(i for i, s in enumerate(steps) if "lista-*.xml" in s.get("run", ""))
+    data = names.index("datos")
+    restore = steps[data + 1]
+    upload = next(i for i, s in enumerate(steps) if s.get("uses", "").startswith("actions/upload-pages-artifact"))
+    return steps, lists, data, restore, upload
+
+
+def test_workflow_gives_the_pages_the_newest_stable_release_and_never_lets_that_stop_the_lists():
+    wf = _workflow()
+    steps, lists, data, restore, upload = _data_step_script()
+    assert lists < data < data + 1 < upload
+    assert steps[data]["continue-on-error"] is True
+    # a failed data step puts both pages back as committed before they are uploaded
+    assert restore["if"] == "steps.datos.outcome == 'failure'"
+    assert restore["run"].split() == ["git", "checkout", "--", "sitio/download/index.html", "sitio/en/download/index.html"]
+    assert "tooling/pagina_datos.py" in wf[True]["push"]["paths"]
+
+
+def _run_data_step(tmp_path, release):
+    """Runs the workflow's data step with a stand-in `gh` over a copy of the generator and the two pages."""
+    script = _data_step_script()[0][_data_step_script()[2]]["run"]
+    root = tmp_path / "repo"
+    (root / "tooling").mkdir(parents=True)
+    shutil.copy(SITIO.parent / "tooling" / "pagina_datos.py", root / "tooling")
+    for rel in ("download", "en/download"):
+        (root / "sitio" / rel).mkdir(parents=True)
+        shutil.copy(SITIO / rel / "index.html", root / "sitio" / rel)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    gh = bin_dir / "gh"
+    gh.write_text('#!/bin/sh\necho "$@" >> "$CALLS"\n[ -f "$RELEASE" ] && cat "$RELEASE"\n', encoding="utf-8")
+    gh.chmod(0o755)
+    release_file = tmp_path / "gh-answer.json"
+    if release is not None:
+        release_file.write_text(json.dumps(release), encoding="utf-8")
+    env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", GITHUB_REPOSITORY=version.REPO, RUNNER_TEMP=str(tmp_path),
+               CALLS=str(tmp_path / "calls"), RELEASE=str(release_file), GH_TOKEN="x")
+    done = subprocess.run(["bash", "-e", "-c", script], cwd=root, env=env, capture_output=True, text=True)
+    calls = (tmp_path / "calls").read_text().splitlines() if (tmp_path / "calls").exists() else []
+    return done, root, calls
+
+
+def test_the_data_step_asks_for_the_latest_release_once_and_fills_both_pages(tmp_path):
+    done, root, calls = _run_data_step(tmp_path, dict(RELEASE_1_4, tagName="v1.5"))
+    assert done.returncode == 0, done.stderr
+    assert calls == [f"release view --repo {version.REPO} --json tagName,publishedAt,assets"]
+    for rel in ("download", "en/download"):
+        assert "<!--stable-->1.5<!--/stable-->" in (root / "sitio" / rel / "index.html").read_text(encoding="utf-8")
+
+
+def test_the_data_step_without_a_stable_release_keeps_the_pages_and_succeeds(tmp_path):
+    done, root, calls = _run_data_step(tmp_path, None)
+    assert done.returncode == 0, done.stderr
+    assert len(calls) == 1
+    for rel in ("download", "en/download"):
+        assert (root / "sitio" / rel / "index.html").read_bytes() == (SITIO / rel / "index.html").read_bytes()
+
+
+def test_the_data_step_fails_loudly_on_an_unreadable_release_so_the_restore_step_runs(tmp_path):
+    done, root, _ = _run_data_step(tmp_path, dict(RELEASE_1_4, assets=[]))
+    assert done.returncode != 0
+    for rel in ("download", "en/download"):
+        assert (root / "sitio" / rel / "index.html").read_bytes() == (SITIO / rel / "index.html").read_bytes()
 
 
 def test_pages_state_no_figures_about_a_real_search():
     # Real counts, percentages or money would be a person's own search; the only numbers allowed are versions,
-    # the macOS releases, step numbers and the ten-second tour.
+    # the macOS releases, step numbers, the shasum bit length and the ten-second tour.
     found = set()
     for name in PAGES:
-        text = html.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"<!--.*?-->", "", read(name), flags=re.S)))
+        # the version, date and sizes between markers come from the newest release, not from a search
+        page = re.sub(r"<!--(\S+?)-->.*?<!--/\1-->", "", read(name))
+        text = html.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"<!--.*?-->", "", page, flags=re.S)))
         found |= set(re.findall(r"\b\d+\b", text))
-    assert found - {"1", "2", "3", "4", "10", "12", "14"} == set(), found
+    assert found - {"1", "2", "3", "4", "10", "12", "14", "256"} == set(), found
 
 
 # The colour roles the page draws with. Typed, not read from the sheet: a role one theme forgot would then

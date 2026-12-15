@@ -1,52 +1,124 @@
 <!doctype html>
-<html lang="en">
+<html lang="es">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" type="image/png" sizes="32x32" href="../icono/icono-32.png">
 <link rel="apple-touch-icon" href="../icono/icono-180.png">
-<title>Download Hunter for Mac</title>
-<meta name="description" content="Download Hunter for Apple silicon or Intel Macs, verify it with SHA256SUMS and open it the first time on macOS Sequoia.">
+<title>Descarga Hunter para Mac</title>
+<meta name="description" content="Descarga Hunter para Mac con chip Apple o Intel y ábrelo la primera vez en tres pasos.">
+<link rel="canonical" href="https://deepflowcoder.github.io/hunter/download/">
+<link rel="alternate" hreflang="es" href="https://deepflowcoder.github.io/hunter/download/">
+<link rel="alternate" hreflang="en" href="https://deepflowcoder.github.io/hunter/en/download/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Hunter">
+<meta property="og:locale" content="es_MX">
+<meta property="og:locale:alternate" content="en_US">
+<meta property="og:url" content="https://deepflowcoder.github.io/hunter/download/">
+<meta property="og:title" content="Descarga Hunter para Mac">
+<meta property="og:description" content="Tu copiloto de búsqueda de empleo, en tu propia Mac. Gratis y de código abierto.">
+<meta property="og:image" content="https://deepflowcoder.github.io/hunter/img/compartir.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="La página de descarga de Hunter: el ícono de la app y las dos descargas, para Mac con chip Apple y para Mac con Intel.">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="../style.css">
 </head>
 <body>
-<a class="skip" href="#main">Skip to content</a>
+<a class="skip" href="#main">Saltar al contenido</a>
 <div class="nav-outer"><div class="nav">
   <img src="../icono/icono-180.png" alt=""><a href="../"><b>Hunter</b></a>
   <span class="sp"></span>
+  <a class="lk" href="../en/download/" hreflang="en" lang="en">English</a>
   <a class="lk" href="https://github.com/DeepFlowCoder/hunter">GitHub</a>
-  <a class="pill" href="./">Download</a>
+  <a class="pill" href="./" aria-current="page">Descargar</a>
 </div></div>
-<main id="main" class="dl">
-  <p class="rel">Stable release · <!--stable-->1.3<!--/stable--></p>
-  <h1>Download Hunter</h1>
-  <p class="sub">Your own job-search copilot for macOS.</p>
-  <div class="box">
-    <h2>macOS</h2>
-    <p class="m">Apple silicon and Intel · macOS 12 or later</p>
-    <div class="btns">
-      <a class="b p" href="https://github.com/DeepFlowCoder/hunter/releases/latest/download/Hunter-apple-silicon.dmg">Download for Apple silicon</a>
-      <a class="b o" href="https://github.com/DeepFlowCoder/hunter/releases/latest/download/Hunter-intel.dmg">Download for Intel</a>
-    </div>
-    <p class="note">Not sure which Mac you have? Apple menu → About This Mac. “Chip” followed by Apple means Apple silicon; “Processor” means Intel.</p>
-    <p class="note">Check the download against <code>SHA256SUMS</code>, listed with each <a href="https://github.com/DeepFlowCoder/hunter/releases/latest">release on GitHub</a>.</p>
+<main id="main" class="dl2">
+  <header class="top">
+    <img class="app" src="../icono/icono-180.png" width="88" height="88" alt="">
+    <p class="rel">Hunter <!--stable-->1.4<!--/stable--> · estable · <!--fecha-->15 dic 2026<!--/fecha--> · <a href="https://github.com/DeepFlowCoder/hunter/releases/latest">Novedades</a></p>
+    <h1>Descarga Hunter</h1>
+    <p class="sub">Tu copiloto de búsqueda de empleo, en tu propia Mac. Gratis y de código abierto.</p>
+  </header>
+
+  <div class="chips">
+    <section class="chip-card main" aria-labelledby="c-apple">
+      <svg class="glyph" viewBox="0 0 64 64" aria-hidden="true"><g class="pins"><path d="M20 4v8M32 4v8M44 4v8M20 52v8M32 52v8M44 52v8M4 20h8M4 32h8M4 44h8M52 20h8M52 32h8M52 44h8"/></g><rect x="12" y="12" width="40" height="40" rx="9"/><text x="32" y="37.5">M</text></svg>
+      <h2 id="c-apple">Mac con chip Apple</h2>
+      <p class="m">M1, M2, M3, M4 y posteriores</p>
+      <a class="b p" href="https://github.com/DeepFlowCoder/hunter/releases/latest/download/Hunter-apple-silicon.dmg">Descargar para chip Apple</a>
+      <p class="file">Hunter-apple-silicon.dmg · <!--tam-apple-->23 MB<!--/tam-apple--></p>
+    </section>
+    <section class="chip-card" aria-labelledby="c-intel">
+      <svg class="glyph" viewBox="0 0 64 64" aria-hidden="true"><g class="pins"><path d="M20 4v8M32 4v8M44 4v8M20 52v8M32 52v8M44 52v8M4 20h8M4 32h8M4 44h8M52 20h8M52 32h8M52 44h8"/></g><rect x="12" y="12" width="40" height="40" rx="9"/><text x="32" y="37.5" class="sm">Intel</text></svg>
+      <h2 id="c-intel">Mac con Intel</h2>
+      <p class="m">Mac con procesador Intel</p>
+      <a class="b o" href="https://github.com/DeepFlowCoder/hunter/releases/latest/download/Hunter-intel.dmg">Descargar para Intel</a>
+      <p class="file">Hunter-intel.dmg · <!--tam-intel-->23 MB<!--/tam-intel--></p>
+    </section>
   </div>
-  <div class="box">
-    <h2>First open on macOS Sequoia</h2>
-    <p class="m">Hunter is not signed with an Apple certificate, so macOS asks once. “Right-click → Open” no longer works for unsigned apps on Sequoia.</p>
-    <ol>
-      <li>Open the disk image and drag <b>Hunter</b> to <b>Applications</b>. Then eject the image.</li>
-      <li>Open Hunter from Applications. When macOS says it was not opened, press <b>Done</b>.</li>
-      <li>Open <b>System Settings → Privacy &amp; Security</b> and scroll to <b>Security</b>. Press <b>Open Anyway</b>, enter your Mac's password and press <b>Open Anyway</b> again.</li>
-      <li>That button shows up only after you try to open the app, for about an hour. If it is gone, repeat step 2.</li>
+  <p class="which"><b>¿Cuál tengo?</b> Menú Apple → Acerca de esta Mac. Si dice «Chip» y Apple M, es chip Apple; si dice «Procesador» e Intel, es Intel. Requiere macOS 12 o posterior.</p>
+
+  <section class="first" aria-labelledby="t-first">
+    <h2 id="t-first">Ábrela la primera vez</h2>
+    <p class="lead">Hunter no está firmada con un certificado de Apple, así que macOS pide tu permiso una sola vez. En cada dibujo, lo que pulsas va marcado en verde.</p>
+    <ol class="steps">
+      <li>
+        <figure class="mac" aria-hidden="true">
+          <div class="win">
+            <div class="bar"><i></i><i></i><i></i><span>Hunter</span></div>
+            <div class="drag">
+              <div class="ico"><img src="../icono/icono-180.png" alt=""><span>Hunter</span></div>
+              <svg class="arrow" viewBox="0 0 80 24"><path d="M4 12h64M58 4l10 8-10 8"/></svg>
+              <div class="ico"><svg class="folder" viewBox="0 0 48 40"><path d="M3 8a4 4 0 0 1 4-4h11l5 5h18a4 4 0 0 1 4 4v20a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4z"/><path class="a" d="M17 19l7 7 7-7M24 26V14"/></svg><span>Aplicaciones</span></div>
+            </div>
+          </div>
+        </figure>
+        <h3><span class="n">1</span>Arrástrala a Aplicaciones</h3>
+        <p>Abre el <code>.dmg</code> que descargaste y arrastra Hunter a la carpeta Aplicaciones. Luego expulsa la imagen.</p>
+      </li>
+      <li>
+        <figure class="mac" aria-hidden="true">
+          <div class="alert">
+            <div class="aico"><img src="../icono/icono-180.png" alt=""><b>!</b></div>
+            <span class="ln t"></span><span class="ln"></span><span class="ln s"></span>
+            <span class="btn ring">Listo</span>
+            <span class="btn">Trasladar a la papelera</span>
+          </div>
+        </figure>
+        <h3><span class="n">2</span>Ábrela y pulsa «Listo»</h3>
+        <p>Abre Hunter desde Aplicaciones. macOS avisa que no la abrió: pulsa «Listo», no «Trasladar a la papelera».</p>
+      </li>
+      <li>
+        <figure class="mac" aria-hidden="true">
+          <div class="win set">
+            <div class="side"><i></i><i></i><i class="on">Privacidad y seguridad</i><i></i><i></i></div>
+            <div class="pane">
+              <p class="ph">Seguridad</p>
+              <span class="ln"></span><span class="ln s"></span>
+              <span class="btn ring">Abrir igualmente</span>
+            </div>
+          </div>
+        </figure>
+        <h3><span class="n">3</span>Pulsa «Abrir igualmente»</h3>
+        <p>En Ajustes del Sistema → Privacidad y seguridad, baja hasta Seguridad y pulsa «Abrir igualmente». Escribe la contraseña de tu Mac y pulsa «Aceptar».</p>
+      </li>
     </ol>
-    <p class="note">On macOS 12 to 14, right-click → Open → Open also works.</p>
-  </div>
-  <div class="box">
-    <h2>Stable and Test channels</h2>
-    <p class="m" style="margin:0">In the app, Settings → Release channel picks Stable or Test. Test gets early versions too. Switching never installs an older version, and an update never touches your data. The buttons above always download the stable release. The app screens are in Spanish.</p>
+    <p class="note">El botón «Abrir igualmente» aparece durante una hora después del paso 2; si ya no está, repite el paso 2. En macOS 12 a 14 basta con clic derecho en Hunter → Abrir → Abrir.</p>
+  </section>
+
+  <div class="pair">
+    <section class="box" aria-labelledby="t-check">
+      <h2 id="t-check">Comprueba la descarga</h2>
+      <p class="m">Opcional. Baja <a href="https://github.com/DeepFlowCoder/hunter/releases/latest/download/SHA256SUMS">SHA256SUMS</a> a la misma carpeta y, en Terminal, dentro de ella:</p>
+      <pre><code>shasum -a 256 -c SHA256SUMS <span class="nw">--ignore-missing</span></code></pre>
+    </section>
+    <section class="box" aria-labelledby="t-upd">
+      <h2 id="t-upd">Las siguientes versiones</h2>
+      <p class="m">En Ajustes, «Buscar versión nueva» busca la siguiente y te pide confirmar antes de instalarla; tus vacantes, documentos y llaves se quedan como estaban. El canal Prueba recibe también las versiones anticipadas.</p>
+    </section>
   </div>
 </main>
-<footer style="margin-top:60px"><div class="wrap"><span>Hunter, your own job-search copilot.</span><nav aria-label="Footer"><a href="../">Home</a><a href="https://github.com/DeepFlowCoder/hunter">GitHub</a><a href="https://github.com/DeepFlowCoder/hunter/blob/main/LICENSE">License</a><a href="https://github.com/DeepFlowCoder/hunter/issues">Report a problem</a></nav></div></footer>
+<footer style="margin-top:60px"><div class="wrap"><span>Hunter, tu copiloto de búsqueda de empleo.</span><nav aria-label="Pie"><a href="../">Inicio</a><a href="https://github.com/DeepFlowCoder/hunter">GitHub</a><a href="https://github.com/DeepFlowCoder/hunter/blob/main/LICENSE">Licencia</a><a href="https://github.com/DeepFlowCoder/hunter/issues">Reportar un problema</a></nav></div></footer>
 </body>
 </html>

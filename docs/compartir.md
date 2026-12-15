@@ -146,8 +146,8 @@ guion; `BUSQUEDA_SIN_ACTUALIZADOR=1` arma sin Sparkle (lo usan las pruebas, sin 
    **Listo**. En Sequoia ya no sirve «clic derecho → Abrir» para apps sin firma.
 3. Abre **Ajustes del Sistema → Privacidad y seguridad** y baja hasta
    *Seguridad*. Verás «“Hunter” fue bloqueada para proteger tu Mac»: pulsa
-   **Abrir igualmente**, escribe la contraseña de tu Mac y pulsa **Abrir
-   igualmente** otra vez. El botón aparece solo después de intentar abrirla y
+   **Abrir igualmente**, escribe la contraseña de tu Mac y pulsa
+   **Aceptar**. El botón aparece solo después de intentar abrirla y
    dura cerca de una hora; si ya no está, repite el paso 2.
    Se hace una sola vez: después abre con doble clic.
    (En macOS 12 a 14, «clic derecho → Abrir → Abrir» también funciona.)
