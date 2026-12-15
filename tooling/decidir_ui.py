@@ -236,8 +236,12 @@ class Views:
                 return h._send(400, json.dumps({"ok": False, "mensaje": "Lote no válido."}), "application/json; charset=utf-8")
             out = []
             with self.app.lock:  # a receipt is read and written under the one lock, so a send met twice is decided once
+                keys = {deck_ui.ref(r["key"]): r["key"] for r in core.db_rows("SELECT key FROM opportunities")}
                 for item in items:
-                    self._decide(h, {k: str(v) for k, v in item.items()}, True, out)
+                    one = {k: str(v) for k, v in item.items()}
+                    if "k" not in one:  # a closing page names the role by its short `data-ref`
+                        one["k"] = keys.get(one.pop("r", ""), "")
+                    self._decide(h, one, True, out)
                 en_curso = len(core.in_progress()[1])
             return h._send(200, json.dumps({"ok": all(o["ok"] for o in out), "resultados": out, "en_curso": en_curso}),
                            "application/json; charset=utf-8")
@@ -309,7 +313,7 @@ class Views:
     @staticmethod
     def _signature(form):
         """What makes two sends the same decision: the role, the choice and each field that is saved with it."""
-        return tuple(form.get(x) for x in ("k", "d", "razon", "motivo", "misma_empresa", "vuelve"))
+        return tuple(form.get(x) or "" for x in ("k", "d", "razon", "motivo", "misma_empresa", "vuelve"))
 
     def _reply(self, h, short):
         """The short JSON answer. `en_curso` is the frame's own count as it is now, also for a replayed answer, so the

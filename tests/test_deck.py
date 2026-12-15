@@ -292,6 +292,23 @@ def test_a_lote_is_decided_in_the_order_chosen_so_the_first_of_a_company_is_the_
     assert status == 400
 
 
+def test_a_lote_names_each_role_by_its_card_ref_and_the_same_send_met_twice_is_decided_once(running):
+    from tooling import deck_ui
+    key = _key(running, APPLY_ROLE)
+    b = running.browser
+    assert f'data-ref="{deck_ui.ref(key)}"' in running.browser.get("/decidir")[2]
+
+    def lote(entry):
+        status, _, text = b.post("/disposicion", {"csrf": b.csrf(), "lote": json.dumps([entry])}, headers=JSON)
+        assert status == 200
+        return json.loads(text)["resultados"][0]
+    saved = lote({"r": deck_ui.ref(key), "d": "descartar", "envio": "r1"})  # a closing page omits an empty reason
+    assert saved["ok"] is True and _status(running, key) == "Skipped"
+    # the same send arriving again as the form posts it, an empty reason included, is that send, not another decision
+    assert _decide(running, key, d="descartar", envio="r1", razon="")["mensaje"] == saved["mensaje"]
+    assert lote({"r": "0" * 16, "d": "descartar", "envio": "r2"})["ok"] is False  # a ref no role has decides nothing
+
+
 def test_a_card_is_asked_for_by_key_wherever_it_sits_in_the_deck(running, monkeypatch):
     from tooling import deck_ui
     monkeypatch.setattr(deck_ui, "MAX_CARDS", 1)

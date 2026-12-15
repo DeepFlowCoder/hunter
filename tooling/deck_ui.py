@@ -4,6 +4,7 @@ Every decision is the existing /disposicion form (`cards_html._gate` is each car
 JavaScript shows for the top card); the script reads its fields, sends it as a fetch and the server keeps every gate.
 `Views` in decidir_ui draws this inside Decidir.
 """
+import hashlib
 import urllib.parse
 try:
     import grouping
@@ -18,6 +19,12 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
 # More than this many roles at once is more than anyone decides in one sitting; the rest wait behind the link.
 MAX_CARDS = 60
 WAIT_MS = 8000
+
+
+def ref(key):
+    """A role's short name for the batch a closing page sends: keys can be long and keepalive requests share 64 KiB.
+    The server finds the role again by the same digest (`decidir_ui.disposicion`)."""
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
 
 
 def order(shown):
@@ -52,7 +59,7 @@ def card_html(r, csrf, back, profiles=()):
               "<span class=\"deck-stamp no\" aria-hidden=true>Descartar</span>"
               "<span class=\"deck-stamp up\" aria-hidden=true>En 7 días</span>")
     chips = _chips(r)
-    return (f"<article class=deck-card data-k=\"{_e(r['key'])}\" data-name=\"{_e(name)}\" "
+    return (f"<article class=deck-card data-k=\"{_e(r['key'])}\" data-ref=\"{ref(r['key'])}\" data-name=\"{_e(name)}\" "
             f"aria-label=\"{_e(r.get('title') or '(sin título)')}\">{stamps}"
             f"{verdict_head_html(res, profiles)}"
             f"<h2 class=deck-title>{_e(r.get('title') or '(sin título)')}</h2>"
@@ -182,6 +189,7 @@ function bring(card, text) {
 }
 async function once(item) {
   const p = body(item);
+  item.size = p.toString().length;
   const res = await fetch('/disposicion', {method: 'POST', keepalive: true, credentials: 'same-origin',
     headers: {Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded'}, body: p});
   return res.json();
@@ -362,18 +370,14 @@ addEventListener('pagehide', () => {
   // answers a send it already registered from its receipt (the same `envio`), so that one is never decided twice.
   const items = [...waiting.splice(0), ...queued, ...onWire].sort((x, y) => x.seq - y.seq);
   items.forEach(item => { clearTimeout(item.timer); queued.delete(item); item.fired = true; });
-  if (items.length === 1) once(items[0]).catch(() => {});
-  else if (items.length) {
-    // keepalive requests share 64 KiB: each entry carries only what decides it, and the batch is cut after the last
-    // entry that fits, so the first chosen always go, in order, instead of the browser refusing the whole request.
-    const fields = ['k', 'd', 'envio', 'razon', 'motivo', 'misma_empresa', 'vuelve'];
-    const entries = items.map(i => { const f = body(i); return Object.fromEntries(fields.filter(n => f.get(n)).map(n => [n, f.get(n)])); });
-    const csrf = body(items[0]).get('csrf');
-    const fits = n => new URLSearchParams({csrf, lote: JSON.stringify(entries.slice(0, n))}).toString().length <= 60000;
-    let n = entries.length;
-    while (n > 1 && !fits(n)) n--;
-    const p = new URLSearchParams({csrf, lote: JSON.stringify(entries.slice(0, n))});
-    fetch('/disposicion', {method: 'POST', keepalive: true, credentials: 'same-origin',
+  if (items.length) {
+    // Every entry names its role by `data-ref` and carries only what decides it, so all of them fit keepalive's
+    // 64 KiB with room for what is already on its way (those requests share the quota until answered).
+    const fields = ['d', 'envio', 'razon', 'motivo', 'misma_empresa', 'vuelve'];
+    const entries = items.map(i => { const f = body(i); return {r: i.card.dataset.ref, ...Object.fromEntries(fields.filter(n => f.get(n)).map(n => [n, f.get(n)]))}; });
+    const p = new URLSearchParams({csrf: body(items[0]).get('csrf'), lote: JSON.stringify(entries)});
+    const room = 65536 - 2048 - [...onWire].reduce((n, i) => n + (i.size || 0), 0);
+    fetch('/disposicion', {method: 'POST', keepalive: p.toString().length <= room, credentials: 'same-origin',
       headers: {Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded'}, body: p}).catch(() => {});
   }
 });

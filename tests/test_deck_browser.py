@@ -570,21 +570,20 @@ def test_closing_with_two_decisions_waiting_sends_one_request_in_the_order_chose
     assert len(sent) == 1 and [e["d"] for e in json.loads(sent[0])] == ["despues", "descartar"]
 
 
-def test_a_lote_too_big_for_keepalive_still_sends_the_first_chosen_in_order(deck, running):
+def test_a_lote_names_roles_by_a_short_ref_so_long_keys_never_cost_a_decision(deck, running):
     _db_write(running, "INSERT INTO captured_roles SELECT key, '2020-01-01', 'manual' FROM opportunities")
     page = deck()
     log_posts(page)
     page.eval("document.getElementById('deck').dataset.wait = 8000")
-    drag(running, -260, 0)  # A, with its real key
-    for _ in range(2):  # B and C carry keys as long as a URL with a long query can be
-        page.eval("(() => { const f = document.querySelector('.deck-card:not([data-leaving]) form'); "
-                  "f.elements.k.value = 'x'.repeat(35000); })()")
-        drag(running, 0, -240)
+    page.eval("document.querySelectorAll('.deck-card').forEach(c => { c.dataset.k = 'x'.repeat(35000); "
+              "c.querySelector('form').elements.k.value = 'x'.repeat(35000); })")
+    drag(running, -260, 0)  # A: Descartar
+    drag(running, 0, -240)  # B: En 7 días
     page.eval("window.dispatchEvent(new Event('pagehide'))")
     page.wait("window.__posts.length === 1")
-    assert page.eval("window.__posts[0][1].length") <= 61000  # inside what keepalive allows
-    assert sent(page) == [["descartar", "despues"]]  # A and B went, in order; C did not fit
-    assert settle(running, APPLY_ROLE, "Skipped") == "Skipped"
+    assert page.eval("window.__posts[0][1].length") < 2000  # nothing of the 35,000-character keys went out
+    assert sent(page) == [["descartar", "despues"]]  # both decisions, in the order chosen
+    assert settle(running, APPLY_ROLE, "Skipped") == "Skipped" and settle(running, CONSIDER_ROLE, "Hold") == "Hold"
 
 
 def test_a_card_dragged_while_a_navigation_waits_goes_back_and_decides_nothing(deck, running):
