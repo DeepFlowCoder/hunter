@@ -472,9 +472,9 @@ class Views:
         handed over, which is not proof of how much the model received."""
         out = ""
         for n, failed in enumerate(reversed(thread.failures)):
-            out += (f"<details{' open' if n == 0 else ''}><summary>Lo que Hunter entregó en un intento que falló: "
+            out += (f"<details{' open' if n == 0 else ''}><summary>Lo que Hunter intentó entregar (intento fallido): "
                     f"{_e(failed['question'])}</summary>"
-                    "<p class=hint>Hunter lanzó Claude Code con este texto y no pudo confirmar cuánto alcanzó el modelo a leer; "
+                    "<p class=hint>Hunter lanzó Claude Code e intentó entregarle este texto completo; no pudo confirmar cuánto alcanzó el modelo a leer; "
                     "lo que sigue es lo que devolvieron tus consultas:</p>"
                     f"{self._receipt(failed['sent'], failed['received'], failed.get('refused', ()))}</details>")
         return out

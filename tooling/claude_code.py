@@ -13,6 +13,7 @@ import http.server
 import json
 import os
 import secrets
+import select
 import shutil
 import subprocess
 import tempfile
@@ -110,24 +111,39 @@ def command(exe, model, config_path, tool_names, system):
 
 
 CHUNK = 8192
+UNCONFIRMED = ("No pude confirmar que Claude Code recibiera toda la pregunta, así que no uso su respuesta. El recibo muestra "
+               "el texto completo que Hunter intentó entregar, no cuánto alcanzó a leer.")
 
 
 def _deliver(pipe, prompt, gate, outcome):
-    """Write the prompt in chunks, asking `gate` before each one so a switch-off stops what is still waiting to go out
-    (bytes already in the pipe stay delivered). `outcome["error"]` says why the program did not get all of it."""
+    """Write the prompt without ever waiting for the program while holding the gate.
+
+    Each step asks `gate` and does one non-blocking write inside it, so a switch-off lands before or after a write,
+    never between the check and the bytes (bytes already in the pipe stay delivered). Waiting for room happens outside
+    the gate. `outcome["done"]` is set only once everything was written and the pipe closed; `outcome["error"]` says
+    why the program did not get all of it."""
+    data = prompt.encode("utf-8")
+    fd = pipe.fileno()
     try:
-        with pipe:
-            for start in range(0, len(prompt), CHUNK):
-                if gate:
-                    with gate():
-                        pass
-                pipe.write(prompt[start:start + CHUNK])
-                pipe.flush()
+        os.set_blocking(fd, False)
+        sent = 0
+        while sent < len(data):
+            with (gate() if gate else contextlib.nullcontext()):
+                try:
+                    sent += os.write(fd, data[sent:sent + CHUNK])
+                    continue
+                except BlockingIOError:
+                    pass
+            select.select([], [fd], [], 0.2)
+        pipe.close()
+        outcome["done"] = True
     except Failed as exc:
         outcome["error"] = str(exc)
     except (OSError, ValueError):
-        outcome["error"] = ("Claude Code cerró su entrada antes de recibir toda la pregunta. No uso su respuesta; "
-                            "lo que recibió queda en el recibo de este intento.")
+        outcome["error"] = UNCONFIRMED
+    finally:
+        with contextlib.suppress(OSError, ValueError):
+            pipe.close()
 
 
 def run(prompt, system, model, url, secret, tool_names, timeout=TIMEOUT, gate=None, on_launch=None):
@@ -176,8 +192,8 @@ def run(prompt, system, model, url, secret, tool_names, timeout=TIMEOUT, gate=No
             proc.communicate()
             raise Failed("Claude Code tardó más de dos minutos y lo detuve. Intenta una pregunta más corta.") from None
         writer.join(timeout=5)  # the program has exited: the pipe is closed and the writer ends
-        if outcome.get("error"):
-            raise Failed(outcome["error"])
+        if not outcome.get("done"):
+            raise Failed(outcome.get("error") or UNCONFIRMED)
     finally:
         shutil.rmtree(folder, ignore_errors=True)
     try:

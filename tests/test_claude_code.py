@@ -197,20 +197,25 @@ def test_a_refusal_at_the_gate_starts_nothing_and_a_passed_gate_covers_the_hand_
         raise claude_code.Failed("Tu copiloto está apagado.")
         yield
 
+    import threading
+    holders = set()
+
     @contextlib.contextmanager
     def open_gate():
-        events.append("in")
-        yield
-        events.append("out")
+        me = threading.get_ident()
+        holders.add(me)
+        try:
+            yield
+        finally:
+            holders.discard(me)
     program.script(answer="ok")
     with claude_code.ToolServer([], lambda n, a: "") as server:
         with pytest.raises(claude_code.Failed, match="apagado"):
             claude_code.run("p", "s", "sonnet", server.url, server.secret, [], gate=closed, on_launch=lambda: events.append("x"))
         assert events == [] and program.launches() == []
         claude_code.run("p", "s", "sonnet", server.url, server.secret, [], gate=open_gate,
-                        on_launch=lambda: events.append("launched"))
-    # the launch call enters the gate once and reports inside it; the writer asks it again before its one chunk
-    assert events.count("launched") == 1 and events.count("in") == 2 and events.count("out") == 2 and events[0] == "in"
+                        on_launch=lambda: events.append(threading.get_ident() in holders))
+    assert events == [True]  # the launch is reported by the thread that still holds the gate
     assert program.launches()[0]["stdin"] == "p"
 
 
@@ -244,29 +249,49 @@ def test_a_slow_program_is_stopped_at_the_deadline_even_when_it_never_reads_its_
     assert time.monotonic() - start < 10
 
 
-def test_a_switch_off_stops_the_part_of_the_prompt_still_waiting_to_go_out(program):
+def test_a_switch_off_lands_before_or_after_a_write_never_between_the_check_and_the_bytes(program, monkeypatch):
     import contextlib
     import time
     prompt = "z" * 1_000_000
-    calls = []
+    state = {"inside": False, "entries": 0, "outside_writes": 0}
+    real_write = os.write
+
+    def watched_write(fd, data):
+        if not state["inside"]:
+            state["outside_writes"] += 1
+        return real_write(fd, data)
+    monkeypatch.setattr(claude_code.os, "write", watched_write)
 
     @contextlib.contextmanager
     def gate():
-        calls.append(1)
-        if len(calls) > 3:
+        state["entries"] += 1
+        if state["entries"] > 6:  # the switch goes off while the program is not reading and text is still waiting
             raise claude_code.Failed("Apagaste el copiloto.")
-        yield
+        state["inside"] = True
+        try:
+            yield
+        finally:
+            state["inside"] = False
     program.script(read_delay=1, answer="ok")
     start = time.monotonic()
     with claude_code.ToolServer([], lambda n, a: "") as server:
         with pytest.raises(claude_code.Failed, match="Apagaste"):
             claude_code.run(prompt, "s", "sonnet", server.url, server.secret, [], gate=gate)
     assert time.monotonic() - start < 10
-    assert 0 < len(program.launches()[0]["stdin"]) <= 3 * claude_code.CHUNK
+    received = len(program.launches()[0]["stdin"])
+    assert state["outside_writes"] == 0 and 0 < received < len(prompt)
 
 
 def test_a_program_that_closes_its_input_early_does_not_get_its_answer_accepted(program):
     program.script(read_only=10, answer="ok")
     with claude_code.ToolServer([], lambda n, a: "") as server:
-        with pytest.raises(claude_code.Failed, match="cerró su entrada"):
+        with pytest.raises(claude_code.Failed, match="No pude confirmar que Claude Code recibiera"):
             claude_code.run("q" * 1_000_000, "s", "sonnet", server.url, server.secret, [])
+
+
+def test_an_answer_is_refused_when_delivery_cannot_be_confirmed(program, monkeypatch):
+    monkeypatch.setattr(claude_code, "_deliver", lambda pipe, *args: pipe.close())  # a writer that ends without reporting success
+    program.script(answer="ok")
+    with claude_code.ToolServer([], lambda n, a: "") as server:
+        with pytest.raises(claude_code.Failed, match="No pude confirmar que Claude Code recibiera"):
+            claude_code.run("p", "s", "sonnet", server.url, server.secret, [])

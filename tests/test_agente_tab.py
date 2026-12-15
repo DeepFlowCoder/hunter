@@ -95,7 +95,7 @@ def test_a_program_that_fails_says_so_and_keeps_the_visit(running, program):
     page = _ask(b, pregunta="Segunda")
     assert "Claude Code no pudo contestar" in page and "Empieza por" in page and "name=pregunta" in page
     # the program was launched with the question and the first lookups: the exact text stays readable, said as handed over
-    assert "Lo que Hunter entregó" in page and "PREGUNTA ACTUAL\nSegunda" in page and "no pudo confirmar" in page
+    assert "Lo que Hunter intentó entregar" in page and "PREGUNTA ACTUAL\nSegunda" in page and "no pudo confirmar" in page
 
 
 def test_the_tab_has_no_model_picker_and_names_the_provider_with_a_link_to_ajustes(running, program):
@@ -328,7 +328,7 @@ def test_a_refusal_before_the_program_starts_keeps_the_receipt_of_the_last_real_
     _on(b)
     program.script(exit=1, calls=[["roles_to_decide", {}]])
     page = _ask(b, pregunta="Primera")
-    assert "Lo que Hunter entregó" in page and "PREGUNTA ACTUAL\nPrimera" in page
+    assert "Lo que Hunter intentó entregar" in page and "PREGUNTA ACTUAL\nPrimera" in page
     program.script(auth={"authMethod": "apiKey"})  # the account changed after the tab last looked: refused at launch
     page = _ask(b, pregunta="Segunda")
     # nothing of "Segunda" was handed over: the page still shows the delivery of "Primera", not a new one
@@ -340,13 +340,13 @@ def test_a_question_the_session_refuses_keeps_the_receipt_of_the_earlier_failed_
     b = running.browser
     _on(b)
     program.script(exit=1, calls=[["roles_to_decide", {}]])
-    assert "Lo que Hunter entregó" in _ask(b, pregunta="Primera")
+    assert "Lo que Hunter intentó entregar" in _ask(b, pregunta="Primera")
     with running.app.lock:
         sess = next(iter(running.app.sessions.values()))
         sess["llm_job"] = {"running": True, "label": "x", "back": "/", "key": "x"}
     b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "Segunda"})
     page = b.get("/copiloto")[2]
-    assert "Lo que Hunter entregó" in page and "PREGUNTA ACTUAL\nPrimera" in page
+    assert "Lo que Hunter intentó entregar" in page and "PREGUNTA ACTUAL\nPrimera" in page
     assert len(program.launches()) == 1
 
 
@@ -496,7 +496,7 @@ def test_every_failed_delivery_of_the_visit_stays_readable_not_only_the_last(run
     program.script(exit=1, calls=[["counts", {}]])
     _ask(b, pregunta="Primera pregunta")
     page = _ask(b, pregunta="Segunda pregunta")
-    assert page.count("Lo que Hunter entregó en un intento que falló") == 2
+    assert page.count("Lo que Hunter intentó entregar (intento fallido)") == 2
     assert "PREGUNTA ACTUAL\nPrimera pregunta" in page and "PREGUNTA ACTUAL\nSegunda pregunta" in page
 
 
@@ -566,10 +566,10 @@ def test_six_kept_deliveries_stop_a_seventh_before_it_could_push_the_first_recei
     program.script(exit=1, calls=[["counts", {}]])
     for n in range(agente.MAX_TURNS):
         page = _ask(b, pregunta=f"Intento {n}")
-    assert page.count("Lo que Hunter entregó en un intento que falló") == agente.MAX_TURNS
+    assert page.count("Lo que Hunter intentó entregar (intento fallido)") == agente.MAX_TURNS
     b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "Séptimo"})
     page = b.get("/copiloto")[2]
-    assert "PREGUNTA ACTUAL\nIntento 0" in page and "Séptimo" not in page.split("Lo que Hunter entregó", 1)[-1]
+    assert "PREGUNTA ACTUAL\nIntento 0" in page and "Séptimo" not in page.split("Lo que Hunter intentó entregar", 1)[-1]
     assert len(program.launches()) == agente.MAX_TURNS and "seis vueltas o intentos" in page
 
 
