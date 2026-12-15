@@ -4,6 +4,8 @@ Intent sources: the approved plan (seven questions kept in the private folder; B
 four lists and each filter change accepted separately; Guardar en mis perfiles with one box per profile and
 a backup) and the Vision's rule that personal data stays on the Mac.
 """
+import html.parser
+
 import yaml
 import pytest
 
@@ -39,12 +41,18 @@ def test_clean_keeps_the_seven_answers_and_drops_repeated_lines():
     assert a["places"] == "CDMX\nremote mexico"
 
 
-@pytest.mark.parametrize("form,message", [({}, "al menos una pregunta"),
-                                           ({"q_salary": "mucho"}, "Sueldo mínimo"),
-                                           ({"q_do": "x", "q_new": "100"}, "entre 5 y 95")])
-def test_clean_refuses_an_empty_or_invalid_survey(form, message):
-    with pytest.raises(ValueError, match=message):
+def test_clean_refuses_an_empty_survey():
+    with pytest.raises(ValueError, match="al menos una pregunta"):
+        survey.clean({})
+
+
+@pytest.mark.parametrize("form,field", [({"q_salary": "mucho"}, "q_salary"), ({"q_do": "x", "q_new": "100"}, "q_new"),
+                                        ({"q_do": "x", "q_new": "la mitad"}, "q_new")])
+def test_clean_names_the_field_an_invalid_answer_belongs_to(form, field):
+    # The screen marks that field and puts the reason beside it.
+    with pytest.raises(survey.AnswerError) as refused:
         survey.clean(form)
+    assert refused.value.field == field
 
 
 def test_proposals_list_only_filters_that_would_change():
@@ -101,8 +109,118 @@ def test_saving_with_no_profile_checked_is_refused(running):
     b = running.browser
     _post(b, "/perfil/encuesta", FORM)
     before = (running.profiles / "test.yaml").read_bytes()
-    _post(b, "/perfil/borrador", {"fit_do": "x", "fit_ideal": "40"})
+    sent = {"fit_do": "Diseñar tableros para dirección", "fit_avoid": "", "fit_strengths": "", "fit_learn": "",
+            "fit_ideal": "40"}
+    _post(b, "/perfil/borrador", sent)
     assert (running.profiles / "test.yaml").read_bytes() == before
+    page = _Form.read(b.get("/perfil/borrador")[2], "/perfil/borrador")
+    assert page.sends == sent
+    assert "Marca al menos un perfil donde guardar. No se guardó nada; lo que escribiste sigue aquí." in page.text
+
+
+class _Form(html.parser.HTMLParser):
+    """A screen as the person meets it: what the form posting to `action` would send if pressed now (`sends`),
+    each of its fields' attributes, the order of fields and notes, and the words of each note with an id."""
+
+    def __init__(self, action):
+        super().__init__()
+        self.action, self.inside = action, False
+        self.sends, self.attrs, self.notes, self.order, self.text = {}, {}, {}, [], ""
+        self.textarea = self.select = self.note = None
+        self.options = []
+
+    @classmethod
+    def read(cls, page, action):
+        form = cls(action)
+        form.feed(page)
+        return form
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        name = a.get("name")
+        if tag == "form":
+            self.inside = a.get("action") == self.action
+        elif tag in ("input", "textarea", "select") and name and self.inside and a.get("type") != "hidden":
+            self.attrs[name] = a
+            self.order.append(name)
+            if tag == "textarea":
+                self.textarea, self.sends[name] = name, ""
+            elif tag == "select":
+                self.select, self.options = name, []
+            elif a.get("type") != "checkbox" or "checked" in a:  # a box travels only when ticked
+                self.sends[name] = a.get("value", "")
+        elif tag == "option" and self.select:
+            self.options.append({"value": a.get("value"), "selected": "selected" in a, "text": ""})
+        elif tag == "p" and a.get("id"):
+            self.note = a["id"]
+            self.notes[self.note] = ""
+            self.order.append(self.note)
+
+    def handle_endtag(self, tag):
+        if tag == "form":
+            self.inside = False
+        elif tag == "textarea":
+            self.textarea = None
+        elif tag == "select" and self.select:
+            # The selected option, else the first; an option without a value sends its words.
+            chosen = next((o for o in self.options if o["selected"]), self.options[0])
+            self.sends[self.select] = chosen["text"] if chosen["value"] is None else chosen["value"]
+            self.select = None
+        elif tag == "p":
+            self.note = None
+
+    def handle_data(self, data):
+        self.text += data
+        if self.textarea:
+            self.sends[self.textarea] += data
+        if self.select and self.options:
+            self.options[-1]["text"] += data
+        if self.note:
+            self.notes[self.note] += data
+
+
+def test_a_refused_survey_comes_back_with_every_answer_and_the_reason_beside_its_field(running):
+    # Intent: a person sent the survey with «¿Cuánto de la vacante debe ser nuevo para ti?» outside 5-95; it was
+    # refused and everything they had written was gone, so it felt lost.
+    b = running.browser
+    sent = {**FORM, "q_new": "100", "q_currency": "USD"}
+    status, hdrs, _ = _post(b, "/perfil/encuesta", sent)
+    assert (status, hdrs["Location"]) == (303, "/perfil/encuesta")
+    assert survey.load() == {}
+    page = _Form.read(b.get("/perfil/encuesta")[2], "/perfil/encuesta")
+    assert page.sends == sent
+    assert [name for name, a in page.attrs.items() if a.get("aria-invalid") == "true"] == ["q_new"]
+    note = page.attrs["q_new"]["aria-describedby"]
+    assert page.order[page.order.index("q_new") + 1] == note
+    assert page.notes[note] == "Escribe un porcentaje entre 5 y 95."
+    assert ("Corrige la pregunta «¿Cuánto de la vacante debe ser nuevo para ti?», marcada abajo. "
+            "No se guardó nada; lo que escribiste sigue aquí.") in page.text
+
+    status, hdrs, _ = _post(b, "/perfil/encuesta", {**page.sends, "q_new": "40"})
+    assert (status, hdrs["Location"]) == (303, "/perfil/borrador")
+    assert survey.load() == {**survey.clean(FORM), "currency": "USD"}
+
+
+def test_a_refused_draft_comes_back_with_its_lists_ideal_and_ticks(running):
+    # Intent: as above, on step 2's «Cuánto debe ser nuevo (%)», where the four lists are typed by hand.
+    b = running.browser
+    _post(b, "/perfil/encuesta", FORM)
+    before = (running.profiles / "test.yaml").read_bytes()
+    drawn = _Form.read(b.get("/perfil/borrador")[2], "/perfil/borrador").sends
+    assert {"cambio_places", "cambio_salary", "cambio_level", "perfil_test.yaml"} <= set(drawn)  # ticked at first
+    sent = {"fit_do": "* Diseñar tableros para dirección\nmejora de procesos", "fit_avoid": "ventas en frío\nguardias",
+            "fit_strengths": "* SQL\nPython", "fit_learn": "pronósticos con aprendizaje automático",
+            "fit_ideal": "200", "cambio_salary": "1", "perfil_test.yaml": "1"}
+    status, hdrs, _ = _post(b, "/perfil/borrador", sent)
+    assert (status, hdrs["Location"]) == (303, "/perfil/borrador")
+    assert (running.profiles / "test.yaml").read_bytes() == before
+    page = _Form.read(b.get("/perfil/borrador")[2], "/perfil/borrador")
+    assert page.sends == sent
+    assert [name for name, a in page.attrs.items() if a.get("aria-invalid") == "true"] == ["fit_ideal"]
+    note = page.attrs["fit_ideal"]["aria-describedby"]
+    assert page.order[page.order.index("fit_ideal") + 1] == note
+    assert page.notes[note] == "Escribe un porcentaje entre 5 y 95."
+    assert "Corrige la pregunta «Cuánto debe ser nuevo (%)», marcada abajo. No se guardó nada" in page.text
 
 
 # The visible path «Crea tu perfil de valor con IA» (approved plan, part «camino visible»).
