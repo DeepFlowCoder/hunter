@@ -154,23 +154,23 @@ def test_pages_state_no_figures_about_a_real_search():
     assert found - {"1", "2", "3", "4", "10", "12", "14"} == set(), found
 
 
-def _page_colours():
-    """The page's own colour roles in its light and its dark theme; its font roles are not colours."""
-    return [{role: value for role, value in theme.items() if value.startswith("#")}
-            for theme in _palettes(read("style.css"))]
+# The colour roles the page draws with. Typed, not read from the sheet: a role one theme forgot would then
+# leave the comparison, and the dark page would show its light value.
+PAGE_ROLES = {"--bg", "--card", "--fg", "--muted", "--line", "--field", "--apply", "--on-apply", "--chip"}
 
 
 def test_the_page_wears_the_apps_palette_in_both_themes():
     # the page is served without the app, so its sheet repeats the roles it uses
-    for theme, page, app in zip(("light", "dark"), _page_colours(), _palettes(ui_base.CSS)):
-        assert {"--bg", "--card", "--fg", "--muted", "--apply", "--on-apply"} <= page.keys(), theme
-        assert page == {role: app.get(role) for role in page}, theme
+    sheet = read("style.css")
+    assert set(re.findall(r"var\((--[\w-]+)", sheet)) - {"--font", "--mono"} == PAGE_ROLES
+    for theme, page, app in zip(("light", "dark"), _palettes(sheet), _palettes(ui_base.CSS)):
+        assert {role: page.get(role) for role in PAGE_ROLES} == {role: app[role] for role in PAGE_ROLES}, theme
 
 
 def test_the_pages_own_colour_pairs_keep_aa_contrast():
     # The design language asks AA of text on every surface. tests/test_app.py's contrast test owns the pairs it
     # measures for the app; these two it does not: the accent on the page ground (the eyebrows, the release line,
     # links in notes) and the text colour on a panel (the bar's name, card and box headings).
-    for theme, page in zip(("light", "dark"), _page_colours()):
+    for theme, page in zip(("light", "dark"), _palettes(read("style.css"))):
         for ink, fill in (("--apply", "--bg"), ("--fg", "--card")):
             assert _contrast(page[ink], page[fill]) >= 4.5, (theme, ink, fill)
