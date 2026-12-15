@@ -26,7 +26,7 @@ class FakeSource:
         return ["Marta Ibarra", "Pedro Salas"]
 
     def own_names(self):
-        return ["Elena Prueba", "Elena", "Prueba"]
+        return ["Renata Prueba", "Renata", "Prueba"]
 
     def floor(self, p):
         return "sueldo mínimo 60000 MXN al año"
@@ -248,7 +248,7 @@ def test_the_persons_own_name_links_and_phones_never_leave_even_with_no_contacts
         def names(self):
             return []
     tools = agente.Tools(Alone(), copiloto.Labels())
-    text = agente.scrub("Elena Prueba vive cerca; Elena escribe a x@y.mx, +52 55 1234 5678, www.ejemplo.mx/elena", tools.names)
+    text = agente.scrub("Renata Prueba vive cerca; Renata escribe a x@y.mx, +52 55 1234 5678, www.ejemplo.mx/renata", tools.names)
     assert text == "una persona vive cerca; una persona escribe a [correo omitido], [teléfono omitido], [enlace omitido]"
     assert agente.scrub("Sueldo 70,000 MXN, rango 100000 - 120000") == "Sueldo 70,000 MXN, rango 100000 - 120000"
 
@@ -310,10 +310,10 @@ def test_the_profile_lists_the_titles_and_levels_the_person_edits_in_bienvenida(
 
 def test_the_master_cv_leaves_without_its_header_block_even_with_no_mis_datos(tmp_path, monkeypatch):
     from tooling import documents
-    (tmp_path / "maestro.md").write_text("# Elena Prueba\nelena@x.mx · +52 55 1234 5678 · CDMX\n\n## Experiencia\nAnalista en Marfil.\n")
+    (tmp_path / "maestro.md").write_text("# Renata Prueba\nrenata@x.mx · +52 55 1234 5678 · CDMX\n\n## Experiencia\nAnalista en Marfil.\n")
     monkeypatch.setattr(documents, "CV_ROOT", tmp_path)
     cv = _source(mine={}).master()
-    assert cv == "## Experiencia\nAnalista en Marfil." and "Elena" not in cv and "1234" not in cv
+    assert cv == "## Experiencia\nAnalista en Marfil." and "Renata" not in cv and "1234" not in cv
 
 
 def test_an_interview_next_step_uses_the_booking_the_stage_and_never_says_to_wait_on_an_offer():
