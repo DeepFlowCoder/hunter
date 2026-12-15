@@ -7,8 +7,8 @@ import pytest
 
 from tooling import agente, copiloto, second_reader as sr
 
-NOTE = "Hablar con Marta Ibarra (marta.ibarra@ejemplo.mx) antes del viernes"
-POSTING = "Buscamos analista. Escribe a reclutamiento@marfil.example o con Pedro Salas. Sueldo 70000 MXN."
+NOTE = "Hay que hablar con Marta Ibarra (marta.ibarra@ejemplo.mx) antes del viernes"
+POSTING = "Buscamos analista. Hay contacto en reclutamiento@marfil.example o con Pedro Salas. Hay sueldo de 70000 MXN."
 
 
 def _row(key, company, title, **extra):
@@ -110,7 +110,7 @@ def test_notes_and_the_minimum_salary_go_only_where_the_rule_allows_them():
     allowed.call("role", {"label": "vacante A"})
     allowed.call("search_profile", {})
     text = allowed.sent()
-    assert "Tus notas: Hablar con una persona" in text and "sueldo mínimo 60000 MXN al año" in text
+    assert "Tus notas: Hay que hablar con una persona" in text and "sueldo mínimo 60000 MXN al año" in text
     denied = _tools(notes=False, salary=False)
     denied.call("role", {"label": "vacante A"})
     denied.call("search_profile", {})
@@ -260,13 +260,16 @@ def test_a_visit_can_label_more_than_twenty_six_roles_each_with_its_own_label():
     assert copiloto._VACANCY_LABEL.fullmatch("vacante AB") and copiloto._VACANCY_LABEL.fullmatch("Vacante Z")
 
 
-def test_the_prompt_scrubs_the_question_and_the_earlier_turns():
+def test_the_prompt_scrubs_and_omits_the_question_and_the_earlier_turns():
+    """Intent: the chosen privacy policy covers what the person typed and the reused answers, not only documents."""
     thread = agente.Thread()
-    thread.turns.append({"question": "¿Y Marta Ibarra?", "sentences": ["Escribe a marta@x.mx."]})
-    names = agente.name_pattern(["Marta Ibarra"])
-    text = agente.prompt(thread, "Habla con Pedro Salas y marta@x.mx", "2026-12-15", agente.name_pattern(["Pedro Salas", "Marta Ibarra"]))
-    assert "Marta" not in text and "Pedro" not in text and "marta@x.mx" not in text and text.count("una persona") == 2
-    assert names is not None
+    thread.turns.append({"question": "¿Y Marta Ibarra?", "sentences": ["Escribe a marta@x.mx. Hay una cita con Wendolyne."]})
+    names = agente.name_pattern(["Pedro Salas", "Marta Ibarra"])
+    text = agente.prompt(thread, "Hay que hablar con Pedro Salas, marta@x.mx y Octavio", "2026-12-15", names)
+    for leaked in ("Marta", "Pedro", "marta@x.mx", "Wendolyne", "Octavio"):
+        assert leaked not in text
+    assert "La persona preguntó: ¿Y una persona?" in text and "Tú contestaste: [correo omitido]" not in text
+    assert text.count(agente.OMITTED) >= 2 and text.endswith(agente.OMITTED)
 
 
 def _source(**attrs):
@@ -536,11 +539,11 @@ def test_a_fragment_that_may_name_an_unknown_person_is_omitted_and_the_safe_fact
     """Intent: omit doubtful fragments: a name nobody saved cannot be found, so the
     fragment around any unfamiliar capitalised word goes; companies, titles, technologies and acronyms stay."""
     text = ("Hablé con Roberta Quiñones sobre el puesto. Trabajarás con Python y SQL en Marfil SA. "
-            "Te reporta Octavio.\nPagan en pesos. Usamos ONU y AWS.")
+            "Te reporta Octavio.\nAlba confirmó la entrevista. Hay pagos en pesos. Usamos ONU y AWS.")
     out, dropped = agente.omit_doubtful(text, ["Marfil", "SA"])
-    assert dropped == 2
+    assert dropped == 3  # a sentence that opens with a name nobody saved goes too
     assert out == (f"{agente.OMITTED} Trabajarás con Python y SQL en Marfil SA. "
-                   f"{agente.OMITTED}\nPagan en pesos. Usamos ONU y AWS.")
+                   f"{agente.OMITTED}\n{agente.OMITTED} Hay pagos en pesos. Usamos ONU y AWS.")
     assert agente.omit_doubtful("Sin nombres aquí. Usamos AWS y GitHub.") == ("Sin nombres aquí. Usamos AWS y GitHub.", 0)
 
 
@@ -552,3 +555,34 @@ def test_a_role_lookup_omits_the_fragments_with_a_name_nobody_saved_and_says_how
     text = tools.call("role", {"label": "vacante A"})
     assert "Wendolyne" not in text and agente.OMITTED in text and "Omití 1 fragmento" in text
     assert "Marfil SA" in text  # the structured line keeps the company
+
+
+def test_a_cut_text_keeps_the_omission_notice_and_gives_no_label_it_no_longer_shows():
+    """Intent: the receipt and the visit's labels match the text that was handed over (review round 16)."""
+    tools = _tools()
+    source = tools.source
+    original = source.role
+    long_posting = "Hay que hablar con Wendolyne. " + "Hay trabajo de análisis. " * 400
+    source.role = lambda key: (lambda r: (r[0], long_posting, r[2]))(original(key))
+    text = tools.call("role", {"label": "vacante A"})
+    assert len(text) <= agente.MAX_TEXT and "Omití 1 fragmento" in text and "Wendolyne" not in text
+    base = copiloto.Labels()
+    fork = base.fork()
+    fork.vacancy(_row("z", "Zeta SA", "Piloto"))
+    fork.person_for("Zeta SA", 0)
+    fork.prune("sin etiquetas", base)
+    assert fork.vacancies == {} and fork.people == {} and fork.known_people == {}
+
+
+def test_the_master_cv_loses_its_name_and_contact_lines_before_the_first_section(tmp_path):
+    tools = _tools()
+    tools.source.master = lambda: "Renata Prueba\nrenata@x.mx · CDMX\n\n## Experiencia\nAnalista en Marfil.\n"
+    cv = tools.call("master_cv", {})
+    assert "Renata" not in cv and "CDMX" not in cv and "## Experiencia" in cv
+
+
+def test_a_contact_position_with_a_name_nobody_saved_is_omitted():
+    tools = _tools()
+    tools.source.contacts = lambda company: ["Directora de datos", "Amiga de Octavio"]
+    text = tools.call("contacts", {"company": "Marfil SA"})
+    assert "persona 1 · Directora de datos" in text and "Octavio" not in text and "persona 2 · puesto omitido" in text

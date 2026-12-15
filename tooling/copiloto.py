@@ -139,6 +139,13 @@ class Labels:
         copy.vacancies, copy.people, copy.known_people = dict(self.vacancies), dict(self.people), dict(self.known_people)
         return copy
 
+    def prune(self, text, base):
+        """Forget the labels given since `base` that `text` does not mention: the text is what was handed over."""
+        for mine, before in ((self.vacancies, base.vacancies), (self.people, base.people)):
+            for key in [k for k in mine if k not in before and (mine[k]["label"] if mine is self.vacancies else k) not in text]:
+                del mine[key]
+        self.known_people = {k: v for k, v in self.known_people.items() if v in self.people or v in base.people}
+
     def adopt(self, other):
         for mine, theirs in ((self.vacancies, other.vacancies), (self.people, other.people),
                              (self.known_people, other.known_people)):

@@ -189,7 +189,7 @@ def test_without_claude_code_or_a_session_the_tab_says_what_is_missing(running, 
 def test_what_the_person_types_leaves_under_the_same_rules_as_every_lookup(running, program):
     b = running.browser
     _on(b)
-    _ask(b, pregunta="Escríbele a ana.perez@ejemplo.mx o llama al +52 55 1234 5678 sobre https://linkedin.com/in/ana")
+    _ask(b, pregunta="Hay que escribir a ana.perez@ejemplo.mx o llamar al +52 55 1234 5678 sobre https://linkedin.com/in/ana")
     (launch,) = program.launches()
     assert "ana.perez@ejemplo.mx" not in launch["stdin"] and "1234 5678" not in launch["stdin"]
     assert "linkedin.com" not in launch["stdin"]
