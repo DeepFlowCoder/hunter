@@ -120,6 +120,9 @@ class Tools:
         self._used = 0
         self.closed = False  # set when the attempt ends: a lookup still running cannot return data or touch the receipt
         self.on_lookup = None  # called under the lock with each lookup's name, once its text is kept
+        self.defer = False  # set by `run`: results count only once `delivery()` accepted them
+        self.deadline = None  # monotonic time after which no result is handed back
+        self._tls = threading.local()  # what the lookup in this thread staged for its delivery
         self._commit = threading.RLock()  # held only to keep or refuse a lookup's result; close() never waits for a read
         self._lock = threading.Lock()  # the MCP server answers on several threads; the cap and the label map are shared
 
@@ -132,62 +135,114 @@ class Tools:
             self.closed = True
 
     def call(self, name, args):
+        """One lookup. With `defer` (set by `run`) its text, receipt entry, labels and proposals stay staged and the
+        lookup lock stays held until `delivery()` decides: only a result written back to the program counts."""
+        if self.closed:
+            raise Refusal(CLOSED)
+        self._lock.acquire()
+        self._tls.staged, self._tls.undo, self._tls.held = [], None, self.defer
+        try:
+            return self._lookup(name, args)
+        except Refusal:
+            raise
+        except BaseException:
+            self._tls.held = False
+            self._lock.release()
+            raise
+        finally:
+            if not self.defer:
+                self._lock.release()
+
+    def _lookup(self, name, args):
         if self.closed:
             raise Refusal(CLOSED)
         if name not in LABEL_OF:
             raise Refusal(self._refuse(name, "Esa consulta no existe. Usa solo las consultas de la lista."))
-        with self._lock:
+        if not self.allowed():
+            raise Refusal(self._refuse(name, "La persona apagó el copiloto; no hay más consultas."))
+        if self._used >= self.cap:
+            raise Refusal(self._refuse(name, f"Ya hiciste {self.cap} consultas; contesta con lo que ya tienes."))
+        self._used += 1  # reserved before any data is read, so a failing lookup still counts
+        args = args if isinstance(args, dict) else {}
+        undo = self.labels.snapshot(), len(self.proposals)  # labels and proposals stay local until accepted
+        try:
+            text = scrub(getattr(self, "_" + name)(**{k: str(args.get(k, "")) for k in
+                                                       next(t for t in TOOLS if t["name"] == name)["inputSchema"]["properties"]}),
+                         self.names)[:MAX_TEXT]
+        except Refusal as exc:
+            self._discard(undo)
+            raise Refusal(self._refuse(name, str(exc))) from None
+        except Exception:  # an internal error can quote a private value: only a fixed sentence goes to the model
+            self._discard(undo)
+            raise Refusal(self._refuse(name, "No pude leer esa consulta ahora; contesta con lo que ya tienes.")) from None
+        with self._commit:  # the read may have outlived the attempt or the switch
             if self.closed:
+                self._discard(undo)
                 raise Refusal(CLOSED)
             if not self.allowed():
+                self._discard(undo)
                 raise Refusal(self._refuse(name, "La persona apagó el copiloto; no hay más consultas."))
-            if self._used >= self.cap:
-                raise Refusal(self._refuse(name, f"Ya hiciste {self.cap} consultas; contesta con lo que ya tienes."))
-            self._used += 1  # reserved before any data is read, so a failing lookup still counts
-            args = args if isinstance(args, dict) else {}
-            snap, kept = self.labels.snapshot(), len(self.proposals)  # labels and proposals stay local until accepted
-            try:
-                text = scrub(getattr(self, "_" + name)(**{k: str(args.get(k, "")) for k in
-                                                           next(t for t in TOOLS if t["name"] == name)["inputSchema"]["properties"]}),
-                             self.names)[:MAX_TEXT]
-            except Refusal as exc:
-                self._discard(snap, kept)
-                raise Refusal(self._refuse(name, str(exc))) from None
-            except Exception:  # an internal error can quote a private value: only a fixed sentence goes to the model
-                self._discard(snap, kept)
-                raise Refusal(self._refuse(name, "No pude leer esa consulta ahora; contesta con lo que ya tienes.")) from None
-            with self._commit:  # the result counts only if the attempt is still open and the switch still on
-                if self.closed:
-                    self._discard(snap, kept)
-                    raise Refusal(CLOSED)
-                if not self.allowed():
-                    self._discard(snap, kept)
-                    raise Refusal(self._refuse(name, "La persona apagó el copiloto; no hay más consultas."))
-                self.received.append({"name": name, "label": LABEL_OF[name], "args": args, "text": text})
-                if self.on_lookup:
-                    self.on_lookup(name)
-            return text
+            entry = {"name": name, "label": LABEL_OF[name], "args": args, "text": text}
+            if self.defer:
+                self._tls.staged.append(("received", entry))
+                self._tls.undo = undo
+            else:
+                self._keep("received", entry)
+        return text
 
-    def _discard(self, snap, kept):
+    def _discard(self, undo):
+        snap, kept = undo
         self.labels.restore(snap)
         del self.proposals[kept:]
 
-    @contextlib.contextmanager
-    def delivery(self):
-        """Held while a result is written back to the program: nothing is handed over once the attempt ended or the
-        person switched the copilot off. The lock is held only for that write, never for a read."""
+    def _keep(self, kind, item):
+        """Make a lookup's receipt entry final; the lock makes it all-or-nothing with `close()`."""
         with self._commit:
             if self.closed:
-                raise Refusal(CLOSED)
-            if not self.allowed():
-                raise Refusal("La persona apagó el copiloto; no hay más consultas.")
-            yield
+                return
+            if kind == "received":
+                self.received.append(item)
+                if self.on_lookup:
+                    self.on_lookup(item["name"])
+            else:
+                self.refused.append(item)
+
+    @contextlib.contextmanager
+    def delivery(self):
+        """The one acceptance of a lookup: held while its result is written back to the program. Nothing is handed
+        over, recorded or labelled once the attempt ended, its deadline passed or the person switched the copilot
+        off; Apagar and this write take the same lock, so one comes entirely before the other."""
+        staged, undo, held = self._tls.staged, self._tls.undo, self._tls.held
+        self._tls.staged, self._tls.undo, self._tls.held = [], None, False
+        done = False
+        try:
+            with self._commit:
+                if self.closed or (self.deadline is not None and time.monotonic() >= self.deadline):
+                    raise Refusal(CLOSED)
+                if not _handoff.acquire(timeout=GATE_WAIT):
+                    raise Refusal("No pude comprobar el interruptor a tiempo; no entrego nada más.")
+                try:
+                    if not self.allowed():
+                        raise Refusal("La persona apagó el copiloto; no hay más consultas.")
+                    yield
+                finally:
+                    _handoff.release()
+                for kind, item in staged:
+                    self._keep(kind, item)
+                done = True
+        finally:
+            if not done and undo:
+                self._discard(undo)
+            if held:
+                self._lock.release()
 
     def _refuse(self, name, message):
         """An error the model is told instead of a lookup's text: it is part of what reached it, so the receipt keeps it."""
-        with self._commit:
-            if not self.closed:  # after the attempt ended the receipt is final
-                self.refused.append({"label": LABEL_OF.get(name, "una consulta que no existe"), "text": message})
+        item = {"label": LABEL_OF.get(name, "una consulta que no existe"), "text": message}
+        if self.defer:
+            self._tls.staged.append(("refused", item))
+        else:
+            self._keep("refused", item)
         return message
 
     def sent(self):
@@ -449,6 +504,7 @@ def run(tools, thread, question, today, model, claude=None):
         from tooling import claude_code
     claude = claude or claude_code
     thread.live = []
+    tools.defer, tools.deadline = True, time.monotonic() + claude.TIMEOUT
 
     tools.on_lookup = lambda name: thread.live.append(LABEL_OF[name])
     text = prompt(thread, question, today, tools.names)

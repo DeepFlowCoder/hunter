@@ -421,18 +421,61 @@ def test_a_writer_that_cannot_start_leaves_no_private_folder_behind(program, mon
     assert [p for p in tmp_path.iterdir() if p.name.startswith("hunter-claude-")] == []
 
 
-def test_a_result_is_not_written_back_once_the_attempt_closed(program):
+def _delivered_tools():
     from tooling import agente, copiloto
     from tests.test_agente import FakeSource
     tools = agente.Tools(FakeSource(), copiloto.Labels())
-    listed = [{"name": "counts", "description": "d", "inputSchema": {"type": "object"}}]
+    tools.defer = True
+    return tools
 
-    def read_then_close(name, args):
-        text = tools.call(name, args)
-        tools.close()  # the attempt ends after the lookup accepted its text and before it is written back
+
+def _call_over_http(tools, name="counts", args=None, after_read=None):
+    listed = [{"name": name, "description": "d", "inputSchema": {"type": "object"}}]
+
+    def call(n, a):
+        text = tools.call(n, a)
+        if after_read:
+            after_read()
         return text
-    with claude_code.ToolServer(listed, read_then_close, deliver=tools.delivery) as server:
-        body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "counts", "arguments": {}}}
-        reply = _post(server.url, server.secret, body)
-    assert reply["result"]["isError"] and "ya terminó" in reply["result"]["content"][0]["text"]
-    assert "Etapa" not in json.dumps(reply)
+    with claude_code.ToolServer(listed, call, deliver=tools.delivery) as server:
+        body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args or {}}}
+        return _post(server.url, server.secret, body)["result"]
+
+
+def test_a_delivered_result_is_recorded_once_it_was_written_back():
+    tools = _delivered_tools()
+    result = _call_over_http(tools)
+    assert not result["isError"] and "Postuladas: 3" in result["content"][0]["text"]
+    assert [r["name"] for r in tools.received] == ["counts"]
+
+
+def test_a_result_is_not_written_back_or_recorded_once_the_attempt_closed():
+    tools = _delivered_tools()
+    result = _call_over_http(tools, after_read=tools.close)  # the attempt ends after the read, before the write
+    assert result["isError"] and "ya terminó" in result["content"][0]["text"]
+    assert "Postuladas" not in json.dumps(result) and tools.received == []
+
+
+def test_a_result_is_not_written_back_after_the_deadline():
+    tools = _delivered_tools()
+    result = _call_over_http(tools, after_read=lambda: setattr(tools, "deadline", time.monotonic() - 1))
+    assert result["isError"] and "Postuladas" not in json.dumps(result) and tools.received == []
+
+
+def test_a_result_is_not_written_back_after_the_switch_went_off():
+    tools = _delivered_tools()
+    on = [True]
+    tools.allowed = lambda: on[0]
+    result = _call_over_http(tools, after_read=lambda: on.__setitem__(0, False))
+    assert result["isError"] and "apagó" in result["content"][0]["text"]
+    assert "Postuladas" not in json.dumps(result) and tools.received == []
+
+
+def test_a_refused_delivery_keeps_the_labels_and_proposals_of_earlier_lookups():
+    tools = _delivered_tools()
+    _call_over_http(tools, "roles_to_decide")  # delivered: «vacante A» exists
+    kept = dict(tools.labels.vacancies)
+    assert kept
+    result = _call_over_http(tools, "propose_decision_card", {"label": "vacante A"}, after_read=tools.close)
+    assert result["isError"] and tools.proposals == [] and tools.labels.vacancies == kept
+    assert len(tools.received) == 1

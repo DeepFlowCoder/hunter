@@ -255,7 +255,7 @@ class ToolServer:
         outer = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
-            timeout = 5  # a result is written while holding the delivery lock: a reader that stalls cannot hold it
+            timeout = 1  # a result is written while holding the delivery lock: a reader that stalls cannot hold it
 
             def log_message(self, *args):  # the program's own log is the only one
                 pass

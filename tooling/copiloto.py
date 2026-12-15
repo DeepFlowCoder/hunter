@@ -134,11 +134,14 @@ class Labels:
         return self.vacancies.get(row["key"])
 
     def snapshot(self):
-        return dict(self.vacancies), dict(self.people), dict(self.known_people)
+        return set(self.vacancies), set(self.people), set(self.known_people)
 
     def restore(self, snap):
-        """Forget the labels given since `snap`: a lookup that never reached the model gives none of them out."""
-        self.vacancies, self.people, self.known_people = (dict(x) for x in snap)
+        """Forget only the labels given since `snap`: a lookup that never reached the model gives none of them out,
+        and every label handed out before it stays."""
+        for mine, before in zip((self.vacancies, self.people, self.known_people), snap):
+            for key in [k for k in mine if k not in before]:
+                del mine[key]
 
     def known(self):
         """Every label this visit gave out: an answer may name only these, whatever the text sent says."""
