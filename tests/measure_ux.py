@@ -56,14 +56,14 @@ def sources_screens(a, b, dest, screens):
                     'fuentes-empresa': '/fuentes/empresa?c=' + urllib.parse.quote(companies[0], safe='')})
 
 
-def export(phase):
-    dest = ROOT / 'data' / 'ux-review' / phase
-    dest.mkdir(parents=True, exist_ok=False)
-    home = dest / 'synthetic'
-    home.mkdir()
+def start(home):
+    """Build the synthetic search under `home` and serve the app over it on loopback.
+
+    Returns the app, a signed-in client, the role keys and the server, which the caller shuts down.
+    tests/site_pictures.py photographs the public page's pictures from the same start."""
     bench.isolate(str(home))
     keys = bench.build(str(home), random.Random(7))
-    from tooling import app, app_core, workflow, second_reader, triage
+    from tooling import app, app_core, workflow, triage
     # The isolated root has no tooling/ folder: the wizard's examples come from this checkout's.
     triage.EXAMPLE_PROFILES_DIR = str(ROOT / 'tooling' / 'profiles')
     triage.EXAMPLE_PROFILE = str(ROOT / 'tooling' / 'targeting_profile.yaml')
@@ -84,6 +84,16 @@ def export(phase):
     threading.Thread(target=server.serve_forever, daemon=True).start()
     b = Browser(a.port)
     b.get('/entrar?t=' + a.mint_entry())
+    return a, b, keys, server
+
+
+def export(phase):
+    dest = ROOT / 'data' / 'ux-review' / phase
+    dest.mkdir(parents=True, exist_ok=False)
+    home = dest / 'synthetic'
+    home.mkdir()
+    a, b, keys, server = start(home)
+    from tooling import app_core, second_reader
     screens = {'vacante-decidir': '/vacante?k=' + urllib.parse.quote(keys[62], safe=''),
                'vacante-preparando': '/vacante?k=' + urllib.parse.quote(keys[60], safe=''),
                'vacante-abre': '/vacante?paso=2&k=' + urllib.parse.quote(keys[60], safe=''),

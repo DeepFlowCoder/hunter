@@ -2,14 +2,18 @@
 
 Intent sources: the approved plan's page part (a landing page and a download page in English, the
 app's screens named as Spanish; static HTML and CSS with no scripts or outside resources; test screenshots only;
-the update lists under sitio/actualizaciones/ stay served from the same site). Offline: pages are parsed, never fetched.
+the update lists under sitio/actualizaciones/ stay served from the same site), and the approved design plan's
+colour answer (the page wears the app's paper and forest green in its light and its dark theme, with the app's
+pictures in each). Offline: pages are parsed, never fetched.
 """
 import html
 import re
 from html.parser import HTMLParser
 from pathlib import Path
 
-from tooling import version
+from tooling import ui_base, version
+from tests.test_app import _contrast
+from tests.test_ventana import _palettes
 
 SITIO = Path(__file__).resolve().parent.parent / "sitio"
 WORKFLOW = SITIO.parent / ".github" / "workflows" / "pagina.yml"
@@ -43,6 +47,8 @@ class Page(HTMLParser):
         if tag in ("source", "script"):
             if "src" in a:
                 self.refs.append(a["src"])
+            # a <picture>'s source names its files, one per comma, each before its optional size
+            self.refs += [candidate.split()[0] for candidate in a.get("srcset", "").split(",") if candidate.strip()]
         if tag == "link" and "href" in a:
             self.refs.append(a["href"])
         if tag == "a":
@@ -146,3 +152,25 @@ def test_pages_state_no_figures_about_a_real_search():
         text = html.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"<!--.*?-->", "", read(name), flags=re.S)))
         found |= set(re.findall(r"\b\d+\b", text))
     assert found - {"1", "2", "3", "4", "10", "12", "14"} == set(), found
+
+
+# The colour roles the page draws with. Typed, not read from the sheet: a role one theme forgot would then
+# leave the comparison, and the dark page would show its light value.
+PAGE_ROLES = {"--bg", "--card", "--fg", "--muted", "--line", "--field", "--apply", "--on-apply", "--chip"}
+
+
+def test_the_page_wears_the_apps_palette_in_both_themes():
+    # the page is served without the app, so its sheet repeats the roles it uses
+    sheet = read("style.css")
+    assert set(re.findall(r"var\((--[\w-]+)", sheet)) - {"--font", "--mono"} == PAGE_ROLES
+    for theme, page, app in zip(("light", "dark"), _palettes(sheet), _palettes(ui_base.CSS)):
+        assert {role: page.get(role) for role in PAGE_ROLES} == {role: app[role] for role in PAGE_ROLES}, theme
+
+
+def test_the_pages_own_colour_pairs_keep_aa_contrast():
+    # The design language asks AA of text on every surface. tests/test_app.py's contrast test owns the pairs it
+    # measures for the app; these two it does not: the accent on the page ground (the eyebrows, the release line,
+    # links in notes) and the text colour on a panel (the bar's name, card and box headings).
+    for theme, page in zip(("light", "dark"), _palettes(read("style.css"))):
+        for ink, fill in (("--apply", "--bg"), ("--fg", "--card")):
+            assert _contrast(page[ink], page[fill]) >= 4.5, (theme, ink, fill)
