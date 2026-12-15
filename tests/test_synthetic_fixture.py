@@ -1,9 +1,10 @@
 """The synthetic search of tests/bench_screens.py keeps to its own folder.
 
 Intent source: the fixture's promise that every private path points into its temp directory, which the speed
-bench, the UX export and the public page's pictures stand on, and the bug this guards: a path setting inherited
-from the shell (a bundle's launcher exports them all) survived `isolate` when the fixture did not bind it, so a
-screen read the person's data folder and a save kept its backup, and pruned older ones, in the real backup folder.
+bench, the UX export and the public page's pictures stand on, and the bug this guards: a private-path setting
+handed down by the shell survived `isolate` when the fixture did not bind it. With `HUNTER_DATOS` handed down a
+screen would read that data folder, and with `PIPELINE_BACKUP_DIR` a save would keep its backup in that folder
+and prune an older one there.
 """
 import json
 import os

@@ -80,9 +80,9 @@ def isolate(tmp):
         "EVALUATIONS_DIR": os.path.join(tmp, "data", "evaluations"),
         "RECORDINGS_DIR": os.path.join(tmp, "recordings"),
     }
-    # A shell can hand down any private path (the packaged app's launcher exports them all). The ones not bound
-    # above are dropped, so each falls back to its place under tmp or to none; HUNTER_DATOS is dropped rather
-    # than bound because the app runs as the packaged one whenever it is set.
+    # A shell can hand down any private path. The ones not bound above are dropped, so each falls back to its
+    # place under tmp or to none; HUNTER_DATOS is dropped rather than bound because the app runs as the packaged
+    # one whenever it is set.
     for name in ("HUNTER_DATOS", "PIPELINE_BACKUP_DIR", "PIPELINE_SNAPSHOT_DIR", "BOARD_DISCOVERY_CACHE",
                  "PREFILL_DATA", "PREFILL_DIR", "CV_DIR", "BANK_DIR", "SURVEY_PATH", "TARGETING_PROFILE",
                  "INTERVIEW_DATA_DIR", "BUSQUEDA_VENTANA"):
