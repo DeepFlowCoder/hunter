@@ -196,18 +196,14 @@ def chip(res, key=None):
     return source_text(res, key)
 
 
-def bars(res, stacked=False):
-    """Bars for a fit score (three per row on cards, one per row when stacked), or None to keep the rules bars."""
-    fit = _fit(res)
-    if fit.get("status") != "ok":
-        return None
-    out = []
-    for part in role_fit.PARTS:
-        value = fit["parts"][part]
-        out.append(f"<span>{e(PART_ES[part])}</span><div class=bar><i style=\"width:{100 * value:.0f}%\"></i></div>"
-                   f"<span>{e(_pct(value))}</span>")
-    style = " style=\"grid-template-columns:90px minmax(0,1fr) 40px\"" if stacked else ""
-    return f"<div class=bars{style}>{''.join(out)}</div>"
+def source_short(res):
+    """The score's source in a few words, for the line under a verdict: «por reglas», «reglas y ajuste de Claude»
+    or «leída por Claude»."""
+    if _fit(res).get("status") == "ok":
+        reading = res.get("fit_reading") or {}
+        return "leída " + WHO.get(reading.get("provider"), f"por {reading.get('provider') or 'el modelo'}")
+    adjusted = adjustment(res)
+    return f"reglas y ajuste de {adjusted[2]}" if adjusted else "por reglas"
 
 
 def _failed(fit):
@@ -215,16 +211,15 @@ def _failed(fit):
 
 
 def why(res):
-    """The card's «Por qué encaja» for a fit verdict, or None to keep the rules one."""
+    """What a fit verdict adds under its criteria: the filters it fails, or how much of the work is new. None
+    for a score by the rules."""
     fit = _fit(res)
     if fit.get("status") == "filtered":
         return "".join(f"<p class=warn>No pasa el filtro de {e(FILTER_ES[c['name']])}: {e(c['detail'])}.</p>"
                        for c in _failed(fit))
     if fit.get("status") != "ok":
         return None
-    parts = "".join(f"<li>{e(PART_ES[k])}: {e(_pct(fit['parts'][k]))}</li>" for k in role_fit.PARTS)
-    return (f"<p><b>Por qué encaja</b></p><ul>{parts}</ul>"
-            f"<p class=hint>{e(_pct(fit['new']))} del trabajo es nuevo para ti (tu punto ideal: "
+    return (f"<p class=hint>{e(_pct(fit['new']))} del trabajo es nuevo para ti (tu punto ideal: "
             f"{e(_num(fit['ideal_new']))}%). Confirma las frases citadas antes de postular.</p>")
 
 
@@ -396,7 +391,6 @@ def breakdown_html(res, *, key_missing=False, responsibilities=True):
     split = " · ".join(f"{PART_ES[k].lower()} {e(_pct(weights[k] / total))}" for k in role_fit.PARTS)
     out = [f"<p><b>Encaje {round(res['final_score'])}</b> <span class=hint>({split} · "
            f"{e(ui_text.date(reading.get('created')))})</span></p>",
-           bars(res, stacked=True),
            f"<p class=hint>{e(_pct(fit['new']))} del trabajo es nuevo para ti (punto ideal "
            f"{e(_num(fit['ideal_new']))}%); de lo nuevo, {e(_pct(fit['wanted']))} está en lo que quieres "
            "aprender.</p>", head]

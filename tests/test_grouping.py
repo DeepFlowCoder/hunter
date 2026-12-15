@@ -163,13 +163,17 @@ def test_decidir_moves_an_applied_company_aside_and_the_apply_step_asks_to_confi
     k = _key(running, "Senior Program Manager, Operations")
     q = urllib.parse.quote(k, safe="")
     page = b.get("/decidir?vista=todas")[2]
-    aside = page[page.index("Misma empresa donde ya postulaste"):].split("</details>")[0]
+    listed, case = page.split("<a class=case-dim")
+    aside = listed[listed.index("<summary>Misma empresa donde ya postulaste · 1</summary>"):].split("</details>")[0]
     assert "Senior Program Manager, Operations" in aside and "Ya postulaste aquí: Earlier Role, 20 nov 2026" in aside
-    card = page[page.index(q):].split("</article>")[0]
-    assert "value=aplicar" not in card and ">Postular</a>" in card  # the card sends you to the case to confirm
-    sheet = b.get(f"/decidir?vista=todas&caso={q}")[2]
-    assert "Ya postulaste a Earlier Role en Example Co el 20 nov 2026 y sigue en curso" in sheet
-    assert "name=misma_empresa value=1 required" in sheet
+    # its row waits folded and decides nothing; the case beside the list is another company's
+    assert f"caso={q}#caso\" data-row>" in aside and "<button" not in listed and "<h2 id=caso-t>Operations Manager</h2>" in case
+    listed, case = b.get(f"/decidir?vista=todas&caso={q}")[2].split("<a class=case-dim")
+    assert '<details class="box samebox" open>' in listed  # the chosen row is in sight beside its case
+    assert "Ya postulaste a Earlier Role en Example Co el 20 nov 2026 y sigue en curso" in case
+    # the apply step asks to confirm, in the same form as Postular
+    form = case.split("<form class=btns method=post action=/disposicion>")[1].split("</form>")[0]
+    assert "name=misma_empresa value=1 required" in form and "<button name=d value=aplicar class=p>Postular</button>" in form
     # without the confirmation nothing is decided; the vacancy page repeats the note and the box
     status, hdrs, _ = b.post("/disposicion", {"csrf": b.csrf(), "k": k, "d": "aplicar", "volver": "/decidir"})
     assert status == 303 and _db(running, "SELECT status FROM opportunities WHERE key=?", (k,)) in ([(None,)], [("",)])
@@ -199,13 +203,24 @@ def test_decidir_groups_by_company_and_offers_one_group_by_control(running, monk
     monkeypatch.setattr(app_core, "_today", lambda: TODAY)
     b = running.browser
     page = b.get("/decidir?vista=todas")[2]
-    assert "Amazon · 4 vacantes <span class=hint>· la mejor: Role a0</span>" in page
-    assert "<summary>Ver 3 otras de Amazon</summary>" in page and page.count("<section class=company>") == 1
+    assert "<h2 class=cohead>Amazon · 4 vacantes <span class=hint>· la mejor: Role a0</span></h2>" in page
+    assert "<details class=more><summary>Ver 3 otras de Amazon</summary>" in page and page.count("<section class=company>") == 1
     assert 'aria-current=true href="/decidir?vista=todas&amp;agrupar=empresa">Empresa</a>' in page
+    # the case beside the list is the first row in sight: the company's best role, never one inside a closed group
+    assert '<a class="item on" href="/decidir?vista=todas&amp;caso=a0#caso" data-row>' in page
+    assert "<h2 id=caso-t>Role a0</h2>" in page
+    assert "Descripción del puesto" not in page  # these roles' posting file is not there: the case is drawn without it
+    # choosing a role inside a closed group opens that group, so its row is in sight beside its case
+    chosen = b.get("/decidir?vista=todas&caso=a2")[2]
+    assert "<details class=more open><summary>Ver 3 otras de Amazon</summary>" in chosen
+    assert '<a class=item aria-current=true href="/decidir?vista=todas&amp;caso=a2#caso" data-row>' in chosen
+    assert "<h2 id=caso-t>Role a2</h2>" in chosen
     page = b.get("/decidir?vista=todas&agrupar=lugar")[2]
-    assert "<h2 class=group>Remoto · 4</h2>" in page and "<h2 class=group>Madrid · 1</h2>" in page
+    assert "<h2 class=cohead>Remoto · 4</h2>" in page and "<h2 class=cohead>Madrid · 1</h2>" in page
+    # a decision made from a grouped list comes back to the same grouping
+    assert 'name=volver value="/decidir?vista=todas&amp;agrupar=lugar"' in page
     nuevas = b.get("/decidir")[2]
-    order = re.findall(r'caso=(a\d|b)#caso">Role', nuevas)
+    order = re.findall(r'caso=(a\d|b)#caso" data-row>', nuevas)
     assert order[:3] == ["a0", "b", "a1"] and "<summary>Más de Amazon · 2</summary>" in nuevas
     role_fit.set_enabled(True)
     mapa = b.get("/decidir?vista=mapa")[2]

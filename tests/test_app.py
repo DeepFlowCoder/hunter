@@ -197,7 +197,7 @@ def test_consider_applies_only_with_confirmed_referral_and_one_line_reason(runni
 
     page = b.get(url)[2]
     assert "Postular con referencia" in page and "name=motivo" in page
-    assert "Postular con referencia" in b.get("/decidir")[2]  # the card opens the case, where the reason goes
+    assert "Postular con referencia" in b.get("/decidir?caso=" + urllib.parse.quote(key, safe=""))[2]  # its case in Decidir too
     reason = "Me refirió una persona del equipo de operaciones"
     assert b.post("/disposicion", {**form, "motivo": reason})[0] == 303
     assert _db(running, "SELECT status FROM opportunities WHERE key=?", (key,)) == [("To Apply",)]
@@ -306,7 +306,7 @@ def test_booked_interview_leads_the_role_and_hides_the_score_headline(running, m
     workflow.transition(key, "Applied", "To Apply", "2026-11-01")
     workflow.transition(key, "Phone Screen", "Applied", "2026-11-02")
     page = b.get("/vacante?k=" + k)[2]
-    assert "Toca un empujón" in page and "NO PASA" not in page and "PASA ·" not in page
+    assert "Toca un empujón" in page and "<div class=verdict>" not in page and "<p class=verdict-num>" not in page
     assert "Por qué no encaja del todo" in page
     form = dict(csrf=b.csrf(), k=key, ronda="Phone Screen", fecha="2026-11-26", hora="10:00", zona="America/Mexico_City")
     assert b.post("/preparar/agenda", form)[0] == 303
@@ -319,9 +319,11 @@ def test_booked_interview_leads_the_role_and_hides_the_score_headline(running, m
     home = b.get("/")[2]  # on the home the interview is its «Siguiente paso» card: its hour, prepare or practice
     card = home[home.index("<article class=\"box dcard\" data-card=interview"):].split("</article>")[0]
     assert "Siguiente paso: entrevista con Example Co, mañana, 10:00" in card
-    assert f'<a class="btn t" href="/preparar?k={k}">Preparar entrevista</a>' in card
+    # Approved redesign of the Conversación: the first card holds the screen's one filled button; «Enviar» is outlined.
+    assert f'<a class="btn p" href="/preparar?k={k}">Preparar entrevista</a>' in card
     assert f'<a class=btn href="/preparar?k={k}&amp;vista=practicar">Practicar</a>' in card
-    assert "Próxima entrevista" not in home and 'class="btn p"' not in home  # one place for it; the composer keeps the filled button
+    screen = home.split("<main")[1].split("</main>")[0]  # the capture sheet is its own surface, with its own button
+    assert "Próxima entrevista" not in home and screen.count('class="btn p"') + screen.count("class=p>") == 1  # one place for it
     assert "<span class=plabel>" not in home
     assert workflow.auto_close("2026-12-20") == 0  # 48 days in the stage, booked 24 days ago
     with pytest.MonkeyPatch.context() as mp:  # after its hour, the debrief leads
@@ -480,30 +482,54 @@ def test_pages_are_self_contained_and_locked_down(running):
 
 # ---- Hoy ----
 
-def test_decidir_shows_scored_cards_with_bars_and_dispositions(running, monkeypatch):
+def test_decidir_lists_rows_and_decides_in_the_case_beside_them(running, monkeypatch):
+    # Approved redesign of Decidir: rows with score, title, company, city, reason and caution; one case beside the
+    # list holds the verdict, the criteria with their points, the gate's buttons and the two folds.
     monkeypatch.setattr(app_core, "_today", lambda: TODAY)  # the NUEVA chip compares against the real date
     b = running.browser
     status, _, page = b.get("/decidir?vista=todas")
 
     assert status == 200
-    assert "Senior Program Manager, Operations" in page
-    assert "Customer Service Representative" not in page  # disqualified: never reaches Hoy
-    assert page.count("value=aplicar") == 1  # only the APPLY card; CONSIDER needs a confirmed referral
-    assert "solo puedes postular con una referencia confirmada" in page
-    assert "NUEVA" in page
-    # short cards: tinted buttons, no filled one, no breakdown; the case holds the rest
+    assert "Customer Service Representative" not in page  # disqualified: never reaches Decidir
     main = page.split("<main")[1].split("</main>")[0]
-    assert 'class="btn p"' not in main and "class=p>" not in main and "value=aplicar class=t>Postular" in main
-    assert "class=bar>" not in main and "name=razon" not in main
-    k = _key(running, "Senior Program Manager, Operations")
-    case = b.get("/decidir?vista=todas&caso=" + urllib.parse.quote(k, safe=""))[2]
-    sheet = case[case.index("<section class=case id=caso"):].split("</section>")[0]
-    for label in ui_base.DIM_ES.values():
-        assert f"<span>{label}</span><div class=bar>" in sheet
-    assert "Bolsa oficial" in sheet and "name=razon" in sheet and "Abrir la vacante completa" in sheet
-    assert sheet.count("class=p>") + sheet.count('class="btn p"') == 1  # the one filled button lives in the sheet
-    assert 'href="/decidir?vista=todas" data-close-case>Cerrar</a>' in sheet
-    assert 'name=volver value="/decidir?vista=todas"' in sheet
+    listed, case = main.split("<a class=case-dim")
+    rows = re.findall(r'<a (class=item|class="item on") href="[^"]+#caso" data-row><span class="score (\w)">'
+                      r'<span class=visually-hidden>(\w+) </span>(\d+)</span><span class=item-main><span class=item-t>'
+                      r'<span>([^<]+)</span>(.*?)</span><span class=item-s>(.*?)</span></span></a>', listed)
+    assert [(mark, tint, verdict, title, rest) for mark, tint, verdict, _, title, _, rest in rows] == [
+        ('class="item on"', "a", "APLICAR", "Senior Program Manager, Operations",
+         "<span>Example Co · Remote - US · Encaja por título y nivel.</span><span class=ojo>Ojo: geografía.</span>"),
+        ("class=item", "c", "CONSIDERAR", "Operations Manager",
+         "<span>SampleCorp · Mexico City; Remote, Mexico · Encaja por geografía y sueldo.</span>"
+         "<span class=ojo>Ojo: habilidades.</span>")]
+    assert all("NUEVA" in chips for *_, chips, _ in rows)
+    # a row decides nothing: no button, no criteria and no reason in the list
+    assert "<button" not in listed and "class=bar>" not in listed and "name=razon" not in listed
+    # with no choice the first row's case stands beside the list, with nothing to close
+    assert '<div class="decide has-case">' in main and "<h2 id=caso-t>Senior Program Manager, Operations</h2>" in case
+    assert "data-close-case" not in case and f"<p class=verdict-num>{rows[0][3]}</p>" in case
+    points = re.findall(r'<span>([^<]+)</span><div class=bar><i[^>]*></i></div><span class="num[^"]*">(\d+) de (\d+)</span>', case)
+    assert [(label, int(most)) for label, _, most in points] == [
+        (ui_base.DIM_ES[k], round(triage.DIM_MAX[k])) for k in triage.DIMENSIONS]
+    assert sum(int(got) for _, got, _ in points) == int(rows[0][3])  # no adjustments on this role: its criteria add up to its score
+    assert "Bolsa oficial" in case and "name=razon" in case and "Abrir la vacante completa" in case
+    assert "<summary>Descripción del puesto</summary><pre>Example Co builds SaaS" in case
+    assert "<summary>Referencias y seguimiento</summary>" in case
+    # at the threshold the gate offers Postular, so asking for a referral waits in that fold
+    first = urllib.parse.quote(_key(running, "Senior Program Manager, Operations"), safe="")
+    assert case.count("Pedir referencia") == 1
+    assert f'<p><a class=btn href="/mensaje?k={first}&amp;tipo=referral">Pedir referencia</a></p>' in case
+    # the one filled button of the screen is the case's Postular; only the APPLY role's case offers it
+    assert page.count("value=aplicar") == 1 and main.count("class=p>") + main.count('class="btn p"') == 1
+    assert 'name=volver value="/decidir?vista=todas"' in case
+    k = _key(running, "Operations Manager")
+    main = b.get("/decidir?vista=todas&caso=" + urllib.parse.quote(k, safe=""))[2].split("<main")[1].split("</main>")[0]
+    listed, case = main.split("<a class=case-dim")
+    # a chosen row is marked as the current one and its case can be closed (a sheet on the phone)
+    assert '<div class="decide has-case open">' in main and 'class="item on"' not in listed
+    assert listed.count("class=item aria-current=true") == 1 and "<h2 id=caso-t>Operations Manager</h2>" in case
+    assert 'href="/decidir?vista=todas" data-close-case>Cerrar</a>' in case
+    assert "value=aplicar" not in case and "solo puedes postular con una referencia confirmada" in case
 
 
 def test_decidir_shows_new_first_and_ends_calmly(running, monkeypatch):
@@ -515,26 +541,27 @@ def test_decidir_shows_new_first_and_ends_calmly(running, monkeypatch):
     monkeypatch.setattr(app_core, "_today", lambda: "2026-12-30")  # a month later nothing is new
     page = b.get("/decidir")[2]
     assert "Nuevas <span class=n>0</span></a>" in page and "No hay nuevas desde ayer. Lo demás puede esperar." in page
-    assert "<article class=card>" not in page
+    assert " data-row>" not in page
     page = b.get("/decidir?vista=todas")[2]
-    assert "Llegaste al final. Por hoy, deja que avance." in page and "<article class=card>" in page
+    assert "Llegaste al final. Por hoy, deja que avance." in page and " data-row>" in page
 
 
-def test_consider_card_asks_for_a_referral(running, monkeypatch):
+def test_a_consider_case_asks_for_a_referral(running, monkeypatch):
     _force_recommendation(monkeypatch, "CONSIDER", 68.0)
     b = running.browser
     key = _key(running, "Senior Program Manager, Operations")
     k = urllib.parse.quote(key, safe="")
-    page = b.get("/decidir")[2]
-    card = page[page.index(k):].split("</article>")[0]
-    assert f'<a class="btn t" href="/mensaje?k={k}&amp;tipo=referral">Pedir referencia</a>' in card
-    assert "value=aplicar" not in card and "value=despues" not in card
+
+    def case():
+        return b.get(f"/decidir?caso={k}")[2].split("<section class=case id=caso")[1].split("</main>")[0]
+    asking = case()
+    assert f'<a class="btn p" href="/mensaje?k={k}&amp;tipo=referral">Pedir referencia</a>' in asking
+    # the gate's button is the one ask; the fold under it does not repeat it
+    assert asking.count("Pedir referencia") == 1
+    assert "value=aplicar" not in asking and "name=motivo" not in asking and "value=despues" in asking
     _confirm_referral(b, key)
-    page = b.get("/decidir")[2]
-    card = page[page.index(k):].split("</article>")[0]
-    assert ">Postular con referencia</a>" in card and "name=motivo" not in card
-    sheet = b.get(f"/decidir?caso={k}")[2]
-    assert "name=motivo" in sheet and "value=aplicar class=p>Postular con referencia" in sheet
+    confirmed = case()
+    assert "name=motivo" in confirmed and "value=aplicar class=p>Postular con referencia" in confirmed
 
 
 def test_decidir_queue_shows_all_eligible_roles_in_score_order_your_failing_ones_last(monkeypatch):
@@ -555,7 +582,9 @@ def test_decidir_queue_shows_all_eligible_roles_in_score_order_your_failing_ones
 
 def test_home_is_a_conversation_with_one_sentence_and_no_pending_counters(running):
     page = running.browser.get("/")[2]
-    assert "<h1>Conversación</h1>" in page and "Semana tranquila" in page
+    # one status sentence leads; the screen's name stays for a screen reader
+    assert "<h1 class=visually-hidden>Conversación</h1>" in page and page.count("<p class=voice>") == 1
+    assert "<p class=voice>Semana tranquila por ahora: todavía no hay postulaciones nuevas.</p>" in page
     # Vision and the approved plan «Hunter como usuario»: no list of pending items, no counter, no streak; what Hunter
     # asks comes as decision cards, at most three at a time (here the one role over the threshold and the search reminder)
     assert "<span class=plabel>" not in page and "<b class=pval>" not in page and "Encontró vacantes nuevas" not in page
@@ -574,11 +603,27 @@ def test_home_sentence_figure_and_sunday_letter(running, monkeypatch):
     workflow.transition(keys[0], "Phone Screen", "Applied", "2026-11-20")
     monkeypatch.setattr(app_core, "_today", lambda: "2026-11-21")  # a Saturday
     page = b.get("/")[2]
-    assert "Vas bien. Esta semana mandaste 3 postulaciones y te llamaron de 1 empresa." in page
-    assert "1 de 3 llegan a primera llamada (33\u00a0%)." in page
-    weeks = page.split("<div class=weeks")[1].split("</div>")[0]
-    assert weeks.count("<span") == 8 and 'aria-label="Por semana en que postulaste' in weeks and "1 de 3" in weeks
-    assert "Carta del domingo" not in page and "href=/embudo" in page
+    assert "<p class=voice>Vas bien. Esta semana mandaste 3 postulaciones y te llamaron de 1 empresa.</p>" in page
+    # Approved redesign: the figure stands in the panel beside the conversation, never in the conversation itself.
+    chat, panel = page.split("<aside class=panel")
+    assert "primera llamada" not in chat and "class=weeks" not in chat
+    assert "<p class=datum-num>1 de 3 <span>· 33\u00a0%</span></p>" in panel
+    weeks = panel.split("<div class=weeks")[1].split("</div>")[0]
+    # eight weeks ending with this one (Monday 16 nov): each column carries its count, its filled part the calls
+    assert weeks.count("<span") == 8 and weeks.count("<b>") == 1
+    assert 'aria-label="Por semana en que postulaste, últimas 8 semanas. 16 nov: 3, 1 con primera llamada."' in weeks
+    assert '<span style="height:100%" title="Semana del 16 nov: 1 de 3"><b>3</b><i style="height:33%"></i></span>' in weeks
+    axis = panel.split("<div class=weeks-axis aria-hidden=true>")[1].split("</div>")[0]
+    assert re.findall(r"<span>(\d+)<em>(\w*)</em></span>", axis) == [
+        ("28", "sep"), ("5", "oct"), ("12", ""), ("19", ""), ("26", ""), ("2", "nov"), ("9", ""), ("16", "")]
+    assert "<p class=legend><span><i></i>Postulaciones</span><span><i class=on></i>Con primera llamada</span></p>" in panel
+    # under the chart, the count by stage and the rate by type of role, as rows
+    stages = re.findall(r"<div class=stage-row><span>(\w+)</span><span class=bar><i [^>]*></i></span><span class=num>(\d+)</span></div>", panel)
+    assert stages == [("Aplicadas", "2"), ("Entrevistas", "1"), ("Ofertas", "0"), ("Cerradas", "0")]
+    assert "<div class=lane-row><span>Otros puestos</span><span class=num>1 de 3 · 33\u00a0%</span></div>" in panel
+    assert (panel.index("Llegan a primera llamada") < panel.index("Dónde está cada una")
+            < panel.index("Primera llamada por tipo de puesto"))
+    assert "Carta del domingo" not in page and "href=/embudo" in panel
     monkeypatch.setattr(app_core, "_today", lambda: "2026-11-22")
     page = b.get("/")[2]
     assert "Carta del domingo" in page and "Esta semana mandaste 3 postulaciones" in page
@@ -697,7 +742,7 @@ def test_base_accessibility_contrast_type_targets_and_landmarks(running):
     assert page.count('aria-current=page href="/proceso"') == 2  # the sidebar and the phone tabs
     names = re.findall(r'<nav[^>]*aria-label=("[^"]+"|\w+)', page)
     assert len(names) == len(set(names)) == 4  # Principal, Proceso, Vistas de Decidir, Pestañas
-    assert page.count("<article class=card>") == page.count("<h2><a class=ttl") > 0
+    assert page.count(" data-row>") == page.count("<span class=item-t>") > 0 and page.count("<h2 id=caso-t>") == 1
 
 
 def test_every_screen_carries_the_hunter_name(running):
@@ -813,12 +858,59 @@ def test_lists_hold_only_live_roles_and_counts_agree(running):
     folded = page[page.index("<summary>Cerradas · 1</summary>"):]
     assert f'/vacante?k={urllib.parse.quote(gone, safe="")}"' in folded and "Cerrada por silencio" in folded
     assert "<summary>En pausa · 1</summary>" in page
-    assert page.count("<div class=box><h3>") == 1  # only the live application gets a full card
+    assert page.count("<div class=fila>") == 1  # only the live application gets a row
     docs = b.get("/documentos")[2]
     assert docs.count("<div class=box><h3>") == 1 and "<summary>Cerradas · 1</summary>" in docs
     home = b.get("/")[2]
     # the hand-made re-entry counts; the app's own two closings are not news
     assert "Cerrada por silencio" not in home and "Esta semana mandaste 1 postulación." in home
+
+
+def test_en_curso_is_one_row_per_application_with_its_stage_its_clock_and_its_next_step(running):
+    # Approved redesign of En curso: a row per application with its stage chip, its state in words, the clock
+    # (since and deadline; overdue in the caution colour) and its next step; interviews first, then the ones
+    # that need a push.
+    b = running.browser
+    late, fresh, talk = (_key(running, t) for t in ("Senior Program Manager, Operations", "Operations Manager", "Head of Operations"))
+    for key, day in ((late, "2026-11-02"), (fresh, "2026-11-23"), (talk, "2026-11-18")):
+        workflow.decide(key, "To Apply", day)
+        workflow.transition(key, "Applied", "To Apply", day)
+    workflow.transition(talk, "Phone Screen", "Applied", "2026-11-24")
+    page = b.get("/en-curso")[2].split("<main")[1].split("</main>")[0]
+    rows = re.findall(r'<div class=fila><a class=fila-role href="[^"]+"><b>([^<]+)</b><span>([^<]+)</span></a>'
+                      r'<div class=fila-stage><span class="chip( is-\w+)?">([^<]+)</span><span>([^<]+)</span></div>'
+                      r'<div class=clock><div class=bar aria-hidden=true><i( class=is-warn)? style="width:(\d+)%"></i></div>'
+                      r'<p><span>([^<]+)</span><span( class=ojo)?>([^<]+)</span></p></div>', page)
+    # Today is Wednesday 25 nov. An application has ten working days (2 nov -> 16 nov, 23 nov -> 7 dic) and an
+    # interview stage five days (24 nov -> 29 nov); the bar is the share of that time already gone.
+    assert rows == [
+        ("Head of Operations", "DemoOrg", " is-ok", "Primera llamada", "Se mueve", "", "20", "desde 24 nov", "", "plazo 29 nov"),
+        ("Senior Program Manager, Operations", "Example Co", " is-warn", "Postulada", "Toca un empujón",
+         " class=is-warn", "100", "desde 2 nov", " class=ojo", "venció 16 nov"),
+        ("Operations Manager", "SampleCorp", "", "Postulada", "Se mueve", "", "14", "desde 23 nov", "", "plazo 7 dic")]
+    assert "<div class=group-head><h2>Próximas entrevistas</h2><span class=hint>1</span></div>" in page
+    assert "<div class=group-head><h2>Lo demás</h2><span class=hint>2 · las que piden un empujón, primero</span></div>" in page
+    assert page.index("Próximas entrevistas") < page.index("Head of Operations") < page.index("Lo demás") < page.index("Example Co")
+    # each row offers one step, through the route its own screen uses: preparing the interview, or the follow-up
+    # an application without one may write; nothing here is filled or sent
+    steps = re.findall(r'<a class=(?:btn|"btn t") href="([^"]+)">([^<]+)</a></div></div>', page)
+    quoted = [urllib.parse.quote(k, safe="") for k in (talk, late, fresh)]
+    assert steps == [(f"/preparar?k={quoted[0]}", "Preparar entrevista"),
+                     (f"/mensaje?k={quoted[1]}&amp;tipo=followup&amp;volver=/en-curso", "Dar seguimiento"),
+                     (f"/mensaje?k={quoted[2]}&amp;tipo=followup&amp;volver=/en-curso", "Dar seguimiento")]
+    assert 'class="btn p"' not in page and "class=p>" not in page and "<form" not in page
+
+
+def test_a_role_still_to_decide_has_no_deadline_so_its_clock_is_its_day_without_a_bar(running):
+    # Approved redesign of En curso: the clock is since and deadline. A role that waits in En curso for a referral
+    # before any decision has no deadline, and an empty bar there would read as time not yet started.
+    b = running.browser
+    key = _key(running, "Operations Manager")
+    outreach.confirm(key, "referral", "", "", today="2026-11-23")
+    page = b.get("/en-curso")[2].split("<main")[1].split("</main>")[0]
+    assert page.count("<div class=fila>") == 1
+    assert re.search(r'<span class="chip">Por decidir</span><span>Se mueve</span></div>'
+                     r'<div class=clock><p><span>desde \d+ \w+(?: \d+)?</span></p></div><div class=fila-acts>', page)
 
 
 def test_stages_require_csrf_and_reject_stale_forms(running, monkeypatch):
@@ -943,6 +1035,30 @@ def test_vacante_shows_breakdown_cv_variant_jd_and_log(running):
     assert "Lead continuous improvement across operations" in page
     assert "Descubierta" in page  # decision log
     assert 'href="https://job-boards.greenhouse.io/exampleco/jobs/4001001"' in page
+
+
+def test_a_roles_page_opens_with_the_verdict_header_of_its_case_until_it_is_sent(running):
+    # Approved redesign: the vacancy page carries the same verdict header and criteria as the Decidir detail.
+    # An applied role keeps its stage first and its score out of the headline (the rule the interview test pins).
+    b = running.browser
+    key = _key(running, "Senior Program Manager, Operations")
+    k = urllib.parse.quote(key, safe="")
+
+    def header(page):  # from the score to the last criterion
+        return re.search(r'<div class=verdict>.*?<div class=criteria>(?:<span>[^<]+</span><div class=bar><i[^>]*></i></div>'
+                         r'<span class="num[^"]*">\d+ de \d+</span>)+</div>', page, re.S).group(0)
+    case = header(b.get(f"/decidir?vista=todas&caso={k}")[2])
+    assert case.startswith('<div class=verdict><p class=verdict-num>85</p><span class="chip is-ok">APLICAR</span>'
+                           "<span class=hint>de 100 · por reglas</span></div><div class=ruler ")
+    assert case.count(" de ") == 1 + 6  # the ruler's name and six criteria
+    page = b.get("/vacante?k=" + k)[2]
+    assert header(page) == case and page.index("<div class=verdict>") < page.index("<h2>Siguiente paso</h2>")
+    workflow.decide(key, "To Apply", "2026-11-24")
+    assert header(b.get("/vacante?k=" + k)[2]) == case  # while the application is being prepared too
+    workflow.transition(key, "Applied", "To Apply", "2026-11-24")
+    page = b.get("/vacante?k=" + k)[2]
+    assert "<div class=verdict>" not in page and "class=ruler" not in page and "<h2>Siguiente paso</h2>" in page
+    assert '<td data-label="Puntos">25 de 25</td>' in page  # its criteria wait under «Reglas por palabras clave»
 
 
 # ---- Mi perfil ----

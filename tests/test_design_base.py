@@ -11,7 +11,7 @@ from pathlib import Path
 
 import yaml
 
-from tooling import app_core, icono, prep_ui, second_reader, ui_base
+from tooling import app_core, cards_html, icono, prep_ui, second_reader, ui_base
 from tests.test_app import _contrast, _key, running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
 from tests.test_triage import GOOD_JD, make_profile
@@ -64,7 +64,7 @@ def test_a_moments_views_hang_under_it_with_how_many_roles_wait_in_each(running)
         side = page.split("<nav class=side aria-label=Principal>")[1].split("</nav>")[0]
         assert '">En curso<span class=n>0</span></a>' in side and '">Decidir<span class=n>2</span></a>' in side, path
         assert 'href="/embudo">Tu semana</a>' in side, path  # a view that counts nothing shows no number
-    assert b.get("/decidir?vista=todas")[2].count("<article class=card>") == 2  # the number beside Decidir is its list
+    assert b.get("/decidir?vista=todas")[2].count(" data-row>") == 2  # the number beside Decidir is its list's rows
     token = b.csrf()
     assert b.post("/disposicion", {"csrf": token, "k": _key(running, "Senior Program Manager, Operations"), "d": "aplicar"})[0] == 303
     # a role you discard leaves Decidir too, but nothing about it is under way
@@ -85,7 +85,7 @@ def test_the_count_beside_decidir_follows_a_posting_and_a_profile_saved_again(ru
         return int(re.search(r'">Decidir<span class=n>(\d+)</span>', side).group(1))
 
     def listed():
-        return b.get("/decidir?vista=todas")[2].count("<article class=card>")
+        return b.get("/decidir?vista=todas")[2].count(" data-row>")
     assert beside_decidir() == 2
     # an editor saves one posting again, now as a role the profile rules out; nothing in the pipeline moved
     posting = next(r["jd_path"] for r in app_core.undispositioned(running.targets) if r["title"] == "Operations Manager")
@@ -155,6 +155,34 @@ def test_the_ruler_keeps_its_fill_marks_and_marker_on_the_track():
     assert "ruler-here" not in ui_base.ruler_html(40, "40 de 100")  # no marker unless asked for
 
 
+def test_a_scores_ruler_marks_the_thresholds_of_the_profile_that_scored_it():
+    # Approved redesign: the score stands on the ruler with marks where considering and applying start (60 and 75
+    # unless the person's profile says otherwise: the numbers are the app's, never fixed in the drawing).
+    res = {"final_score": 71.4, "recommendation": "CONSIDER", "profile": "ops"}
+    html = cards_html.score_ruler_html(res)
+    assert html.startswith('<div class=ruler role=img aria-label="71 de 100; considerar desde 60, postular desde 75">')
+    assert '<span class="ruler-fill is-warn" style="width:71%"></span>' in html
+    assert '<i class="ruler-mark is-before" style="left:60%"><b>considerar 60</b></i>' in html
+    assert '<i class="ruler-mark is-after" style="left:75%"><b>75 postular</b></i>' in html
+    # another profile's thresholds are not this score's
+    other = [("sales", {"rubric": {"thresholds": {"apply": 90, "consider_floor": 80}}})]
+    assert cards_html.score_ruler_html(res, other) == html
+    # an apply line too near the end for its name to follow it: both names stand before their marks
+    high = cards_html.score_ruler_html(res, [("ops", {"rubric": {"thresholds": {"apply": 85, "consider_floor": 50}}})])
+    assert 'aria-label="71 de 100; considerar desde 50, postular desde 85"' in high
+    assert '<i class="ruler-mark is-before" style="left:50%"><b>considerar 50</b></i>' in high
+    assert '<i class="ruler-mark is-before" style="left:85%"><b>postular 85</b></i>' in high
+    # two lines with no room for a name between them or after them show their numbers alone
+    tight = cards_html.score_ruler_html(res, [("ops", {"rubric": {"thresholds": {"apply": 90, "consider_floor": 80}}})])
+    assert '<i class="ruler-mark is-before" style="left:80%"><b>80</b></i>' in tight
+    assert '<i class="ruler-mark is-after" style="left:90%"><b>90</b></i>' in tight
+    # a score that passes fills in the app's green; one that does not pass does not count on the ruler
+    assert '<span class="ruler-fill" style="width:85%"></span>' in cards_html.score_ruler_html(
+        {"final_score": 85, "recommendation": "APPLY"})
+    assert '<span class="ruler-fill is-off" style="width:41%"></span>' in cards_html.score_ruler_html(
+        {"final_score": 41.2, "recommendation": "SKIP"})
+
+
 def test_the_figure_says_where_it_comes_from():
     html = ui_base.datum_html("Llegan a primera llamada", "3 de 12", "Postulaciones <con fecha> de las últimas 8 semanas",
                               stamp="calculado")
@@ -178,11 +206,12 @@ def test_tu_semana_uses_a_figure_with_its_basis_for_each_stage(running):
 def test_the_verdict_is_a_state_chip_with_its_word(running):
     b = running.browser
     page = b.get("/decidir?vista=todas")[2]
-    cases = dict(re.findall(r'caso=([^#"]+)#caso">([^<]+)</a>', page))
+    cases = dict(re.findall(r'caso=([^#"]+)#caso" data-row>.*?<span class=item-t><span>([^<]+)</span>', page))
     words = {}
     for quoted, title in cases.items():
         sheet = b.get("/decidir?vista=todas&caso=" + quoted)[2].split("<section class=case id=caso")[1].split("</section>")[0]
-        words[title] = re.search(r'<div class=chips><span class=("chip [\w-]+"|chip)>([^<]+)</span>', sheet).groups()
+        words[title] = re.search(r'<div class=verdict><p class=verdict-num>\d+</p><span class=("chip [\w-]+"|chip)>([^<]+)</span>',
+                                 sheet).groups()
     assert words == {"Senior Program Manager, Operations": ('"chip is-ok"', "APLICAR"),
                      "Operations Manager": ('"chip is-warn"', "CONSIDERAR")}
 

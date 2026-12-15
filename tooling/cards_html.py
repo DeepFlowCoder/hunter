@@ -1,5 +1,4 @@
-"""HTML for decision cards, the capture form, score breakdowns and the Claude and model boxes."""
-import re
+"""HTML for Decidir's rows and case, the verdict header, the capture form, score breakdowns and the Claude and model boxes."""
 import urllib.parse
 try:
     import providers
@@ -8,14 +7,15 @@ try:
     import workflow
     import applications
     import fit_ui
+    import role_fit
     import ui_text
     import grouping
     from app_core import db_rows
-    from ui_base import DIM_ES, NEW_CHIP, REC_ES, SECOND_ES, _e, _fmt, _hidden, is_new
+    from ui_base import DIM_ES, NEW_CHIP, REC_ES, SECOND_ES, _e, _fmt, _hidden, is_new, ruler_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import providers, second_reader, triage, workflow, applications, fit_ui, ui_text, grouping
+    from tooling import providers, second_reader, triage, workflow, applications, fit_ui, role_fit, ui_text, grouping
     from tooling.app_core import db_rows
-    from tooling.ui_base import DIM_ES, NEW_CHIP, REC_ES, SECOND_ES, _e, _fmt, _hidden, is_new
+    from tooling.ui_base import DIM_ES, NEW_CHIP, REC_ES, SECOND_ES, _e, _fmt, _hidden, is_new, ruler_html
 
 
 def capture_form_html(csrf, draft, text, prefix="capture"):
@@ -31,15 +31,31 @@ def capture_form_html(csrf, draft, text, prefix="capture"):
             "<div class=row><button class=p>Calificar</button></div></form>")
 
 
-def bars_html(res):
-    fr, dm = res.get("fractions") or {}, res.get("dim_max") or triage.DIM_MAX
+DELTA_ES = {"warm_path_bonus": "Contacto en la empresa", "brand_gate": "Empresa preferida",
+            "adjacent_lane_cap": "Puesto afín: requiere una referencia", "second_reader": "Segunda lectura"}
+
+
+def criteria_html(res):
+    """Each criterion's points out of its maximum, as rows. With a verified fit reading the criteria are its three
+    parts, each worth its weight's share of 100; otherwise the six of the rules. A criterion under half of its
+    maximum takes the caution tone."""
+    fit = res.get("fit") or {}
+    if fit.get("status") == "ok":
+        total = sum(fit["weights"].values()) or 1.0
+        rows = [(fit_ui.PART_ES[p], 100.0 * fit["weights"][p] / total * fit["parts"][p], 100.0 * fit["weights"][p] / total)
+                for p in role_fit.PARTS]
+        title = "Encaje según la lectura"
+    else:
+        fr, dm = res.get("fractions") or {}, res.get("dim_max") or triage.DIM_MAX
+        rows = [(DIM_ES[d], float(fr.get(d, 0)), float(dm[d])) for d in triage.DIMENSIONS]
+        title = "Encaje con tus preferencias"
     out = []
-    for d in triage.DIMENSIONS:
-        v, mx = float(fr.get(d, 0)), float(dm[d]) or 1.0
-        pct = max(0.0, min(100.0, 100.0 * v / mx))
-        out.append(f"<span>{_e(DIM_ES[d])}</span><div class=bar><i style=\"width:{pct:.0f}%\"></i></div>"
-                   f"<span>{_e(_fmt(round(v)))}/{_e(_fmt(round(mx)))}</span>")
-    return f"<div class=bars>{''.join(out)}</div>"
+    for label, points, most in rows:
+        pct = max(0.0, min(100.0, 100.0 * points / most)) if most else 0.0
+        weak = points < most / 2
+        out.append(f"<span>{_e(label)}</span><div class=bar><i{' class=is-warn' if weak else ''} style=\"width:{pct:.0f}%\"></i></div>"
+                   f"<span class=\"num{' ojo' if weak else ''}\">{round(points)} de {round(most)}</span>")
+    return f"<p class=eyebrow>{title}</p><div class=criteria>{''.join(out)}</div>"
 
 
 def rules_details_html(res):
@@ -50,22 +66,74 @@ def rules_details_html(res):
         evidence = '; '.join((res.get("evidence") or {}).get(key) or [])
         rows.append(f'<tr><td data-label="Criterio">{DIM_ES[key]}</td><td data-label="Puntos">{points} de {round(maxima[key])}</td>'
                     f'<td data-label="En la vacante">{_e(evidence) if evidence else "Sin coincidencias"}</td></tr>')
-    changes = {"warm_path_bonus": "Contacto en la empresa", "brand_gate": "Empresa preferida",
-               "adjacent_lane_cap": "Puesto afín: requiere una referencia", "second_reader": "Segunda lectura"}
-    adjustments = ''.join(f'<li>{changes.get(d["name"], "Ajuste de tus preferencias")}: {round(d["points"]):+d} puntos</li>' for d in res.get("deltas") or [])
+    adjustments = ''.join(f'<li>{DELTA_ES.get(d["name"], "Ajuste de tus preferencias")}: {round(d["points"]):+d} puntos</li>' for d in res.get("deltas") or [])
     return ('<table class=review-table><caption>Encaje con tus preferencias</caption><thead><tr><th>Criterio</th><th>Puntos</th><th>En la vacante</th></tr></thead><tbody>'
             + ''.join(rows) + '</tbody></table><p><b>Ajustes de la calificación</b></p><ul>'
             + (adjustments or '<li>Sin ajustes.</li>') + '</ul>')
 
 
-
-
-
-
-
-
 def _score_class(rec):
     return {"APPLY": "a", "CONSIDER": "c"}.get(rec, "s")
+
+
+def score_html(res):
+    """The score in its square. The tint follows the verdict, which a screen reader hears as a word."""
+    rec = res["recommendation"]
+    return (f"<span class=\"score {_score_class(rec)}\"><span class=visually-hidden>{_e(REC_ES.get(rec, rec))} </span>"
+            f"{_e(_fmt(round(res['final_score'])))}</span>")
+
+
+def thresholds(res, profiles=()):
+    """(consider from, apply from) of the profile that won this score; the defaults when it is not among `profiles`."""
+    apply_at, consider = triage._thresholds(next((p for name, p in profiles if name == res.get("profile")), None))
+    return consider, apply_at
+
+
+def _marks(consider, apply_at):
+    """The two thresholds as the ruler's marks. A name takes about a third of a phone's track, so it goes on the
+    side of its mark where it stays on the track and clear of the other mark; thresholds that leave no such side
+    show their numbers alone."""
+    low, high = _fmt(consider), _fmt(apply_at)
+    if consider >= 36 and apply_at <= 78:
+        return (consider, f"considerar {low}", "before"), (apply_at, f"{high} postular", "after")
+    if consider >= 36 and apply_at - consider >= 32:
+        return (consider, f"considerar {low}", "before"), (apply_at, f"postular {high}", "before")
+    return (consider, low, "before"), (apply_at, high, "after")
+
+
+def score_ruler_html(res, profiles=()):
+    """The score on the ruler, with the two lines it is read against: where considering starts and where applying does."""
+    consider, apply_at = thresholds(res, profiles)
+    score = round(res["final_score"])
+    tone = {"APPLY": "", "CONSIDER": "warn"}.get(res["recommendation"], "off")
+    return ruler_html(score, f"{score} de 100; considerar desde {_fmt(consider)}, postular desde {_fmt(apply_at)}",
+                      marks=_marks(consider, apply_at), here="", tone=tone)
+
+
+def adjustments_html(res):
+    """What the app changed after the criteria, named: the points it added to or took from their sum, so the rows and
+    the score above them agree, and a related role's cap, which holds the verdict at considerar without moving a
+    point. Nothing when no adjustment changed the score or the verdict."""
+    named = []
+    for d in res.get("deltas") or []:
+        label = _e(DELTA_ES.get(d["name"], "Ajuste de tus preferencias"))
+        if round(d["points"]):
+            named.append(f"{label} {round(d['points']):+d}")
+        elif d["name"] == "adjacent_lane_cap":
+            named.append(label)
+    return f"<p class=hint>Ajustes: {' · '.join(named)}</p>" if named else ""
+
+
+def verdict_html(res, profiles=()):
+    """The verdict header a case and a role's page share: the score, its verdict as a state, where it came from,
+    the ruler with the thresholds, the criteria with their points and the adjustments on top of them."""
+    rec = res["recommendation"]
+    # The verdict is a state: postular reads as bien, considerar as ojo; one that does not pass stays neutral.
+    state = {"APPLY": "chip is-ok", "CONSIDER": "chip is-warn"}.get(rec, "chip")
+    return (f"<div class=verdict><p class=verdict-num>{_e(_fmt(round(res['final_score'])))}</p>"
+            f"<span class=\"{state}\">{_e(REC_ES.get(rec, rec))}</span>"
+            f"<span class=hint>de 100 · {_e(fit_ui.source_short(res))}</span></div>"
+            f"{score_ruler_html(res, profiles)}{criteria_html(res)}{adjustments_html(res)}")
 
 
 def _signals(li):
@@ -91,23 +159,32 @@ def contacts_html(row):
             "Contacto disponible; referencia aún no confirmada.</span></div>")
 
 
-def _chips(r, res, today):
-    rec = res["recommendation"]
-    # The verdict is a state: postular reads as bien, considerar as ojo; one that does not pass stays neutral.
-    state = {"APPLY": "chip is-ok", "CONSIDER": "chip is-warn"}.get(rec, "chip")
-    chips = []
+def _chips(r, res, today, new=True):
+    """What a case says beside its verdict: where the score came from, the profile, the source and who you know there."""
+    chips = [fit_ui.chip(res, r.get("key"))]
     if res.get("profile"):
         chips.append(ui_text.profile(res["profile"]))
     chips.append(r["source_es"])
     if r.get("captured"):
         chips.append("la mandaste tú")
-    chips.append(fit_ui.chip(res, r.get("key")))
-    return (f'<span class="{state}">{_e(REC_ES.get(rec, rec))}</span>'
-            + "".join(f"<span class=chip>{_e(c)}</span>" for c in chips) + (NEW_CHIP if is_new(r, today) else ""))
+    people = r.get("contacts") or []
+    if people:
+        chips.append(f"Conoces a {len(people)} · {people[0]['name']}"
+                     + (f" ({people[0]['position']})" if people[0].get("position") else ""))
+    return "".join(f"<span class=chip>{_e(c)}</span>" for c in chips) + (NEW_CHIP if new and is_new(r, today) else "")
+
+
+def _rules_fit(res):
+    """(the two criteria that fit best, the weakest one when it is under half of its maximum) by the rules."""
+    fr, mx = res.get("fractions") or {}, res.get("dim_max") or triage.DIM_MAX
+    dims = sorted(triage.DIMENSIONS, key=lambda k: fr.get(k, 0) / (mx.get(k) or 1), reverse=True)
+    weak = dims[-1]
+    return (" y ".join(DIM_ES[k].lower() for k in dims[:2]),
+            DIM_ES[weak].lower() if fr.get(weak, 0) < (mx.get(weak) or 1) / 2 else "")
 
 
 def short_why(res):
-    """The card's one line: what fits best and the weakest point. The whole case is in the sheet."""
+    """A card's one line: what fits best and the weakest point. The whole case is one tap away."""
     status = (res.get("fit") or {}).get("status")
     if status == "filtered":
         return fit_ui.why(res)
@@ -115,53 +192,55 @@ def short_why(res):
         items = fit_ui.against(res)["items"]
         against = (f"En contra: {_e(items[0]['brief'])}." if items else "La lectura no encontró nada en contra.")
         return f"<p class=why>Puntaje de la lectura del modelo. {against}</p>"
-    fr, mx = res.get("fractions") or {}, res.get("dim_max") or triage.DIM_MAX
-    dims = sorted(triage.DIMENSIONS, key=lambda k: fr.get(k, 0) / (mx.get(k) or 1), reverse=True)
-    best = " y ".join(DIM_ES[k].lower() for k in dims[:2])
-    weak = dims[-1]
-    ojo = (f" <span class=ojo>Ojo: {_e(DIM_ES[weak].lower())}.</span>"
-           if fr.get(weak, 0) < (mx.get(weak) or 1) / 2 else "")
+    best, weak = _rules_fit(res)
+    ojo = f" <span class=ojo>Ojo: {_e(weak)}.</span>" if weak else ""
     return f"<p class=why>Encaja por {_e(best)}.{ojo}</p>"
 
 
-def _gate(r, csrf, back, case, full):
-    """Decision buttons. On the short card (full=False) they are tinted or plain; the case sheet has the one filled button."""
+def why_parts(res):
+    """A row's reason and its caution, as plain text; either may be empty."""
+    status = (res.get("fit") or {}).get("status")
+    if status in ("ok", "filtered"):
+        items = fit_ui.against(res)["items"]
+        reason = "" if status == "filtered" else "Lectura del modelo" if items else "La lectura no encontró nada en contra"
+        return reason, items[0]["brief"] if items else ""
+    best, weak = _rules_fit(res)
+    return f"Encaja por {best}", weak
+
+
+def _gate(r, csrf, back):
+    """A case's decision buttons behind their gates: the one filled button is Postular, or the step that unlocks it."""
     res, k = r["result"], urllib.parse.quote(r["key"], safe="")
-    rec, main = res["recommendation"], " class=p" if full else " class=t"
-    ask = f'<a class="btn{" p" if full else " t"}" href="/mensaje?k={k}&amp;tipo=referral">Pedir referencia</a>'
+    rec = res["recommendation"]
+    ask = f'<a class="btn p" href="/mensaje?k={k}&amp;tipo=referral">Pedir referencia</a>'
     later = "<button name=d value=despues>En 7 días</button>"
     reason = ("<label class=hint>Razón (opcional)<select name=razon><option value=''>Sin indicar</option>"
-              + "".join(f'<option>{_e(x)}</option>' for x in workflow.DISCARD_REASONS) + "</select></label>") if full else ""
+              + "".join(f'<option>{_e(x)}</option>' for x in workflow.DISCARD_REASONS) + "</select></label>")
     drop = "<button name=d value=descartar>Descartar</button>" + reason
     if rec == "SKIP":
         hint = "<p class=warn>No pasa tu compuerta. Revisa el desglose o ajusta tu perfil.</p>"
-        buttons, after = drop, ("<a href=/perfil>Ajustar mi perfil</a>" if full else "")
-    elif rec == "CONSIDER" and r.get("ref_state") == "confirmed" and full:
+        buttons, after = drop, "<a href=/perfil>Ajustar mi perfil</a>"
+    elif rec == "CONSIDER" and r.get("ref_state") == "confirmed":
         hint = "<p class=hint>Referencia confirmada: puedes postular bajo el umbral.</p>"
         buttons = ("<label class=hint>Razón de una línea (obligatoria; sale en la carta del domingo)"
                    "<input name=motivo maxlength=140></label>"
-                   f"<button name=d value=aplicar{main}>Postular con referencia</button>" + later + drop)
+                   "<button name=d value=aplicar class=p>Postular con referencia</button>" + later + drop)
         after = ""
-    elif rec == "CONSIDER" and r.get("ref_state") == "confirmed":
-        hint = "<p class=hint>Referencia confirmada: postula desde el caso, con una razón de una línea.</p>"
-        buttons, after = f'<a class="btn t" href="{case}">Postular con referencia</a>' + drop, ""
     elif rec == "CONSIDER":
         waiting = r.get("ref_state") == "sent"
         hint = ("<p class=hint>Pediste la referencia; esperas respuesta. Bajo tu umbral solo puedes postular con "
                 "una referencia confirmada.</p>" if waiting else
                 "<p class=hint>Bajo tu umbral: solo puedes postular con una referencia confirmada; "
                 "los descalificadores duros nunca se saltan.</p>")
-        buttons, after = ("" if waiting else ask) + (later if waiting or full else "") + drop, ""
+        buttons, after = ("" if waiting else ask) + later + drop, ""
     else:
         hint = ""
-        buttons, after = f"<button name=d value=aplicar{main}>Postular</button>" + later + drop, ""
+        buttons, after = "<button name=d value=aplicar class=p>Postular</button>" + later + drop, ""
     same = r.get("same")
     if same and "value=aplicar" in buttons:
-        # Soft guard: the person confirms in the case; nothing is blocked or sent.
-        hint = f"<p class=warn>{_e(grouping.warning(same))}</p>" + hint if full else hint
-        buttons = (SAME_CONFIRM + buttons if full else
-                   re.sub(r"<button name=d value=aplicar[^>]*>([^<]*)</button>",
-                          lambda m: f'<a class="btn t" href="{case}">{m.group(1)}</a>', buttons))
+        # Soft guard: the person confirms here; nothing is blocked or sent.
+        hint = f"<p class=warn>{_e(grouping.warning(same))}</p>" + hint
+        buttons = SAME_CONFIRM + buttons
     form = f"<form class=btns method=post action=/disposicion>{_hidden(csrf, k=r['key'], volver=back)}{buttons}</form>"
     return hint + form + after
 
@@ -185,27 +264,30 @@ def same_badge(r):
     return f"<span class=\"chip is-warn\">{_e(grouping.badge(r['same']))}</span>" if r.get("same") else ""
 
 
-def card_html(r, csrf, today, vista="todas"):
-    """The short card: score, title (opens the case), one line of why, who you know, tinted buttons."""
+def row_html(r, today, href, chosen="", new=True):
+    """A role as one row of Decidir's list: its score, its title, then company, city, the reason and the caution.
+
+    The whole row is the link that opens its case. `chosen` is "current" for the role the person picked and
+    "default" for the one the list shows a case for on its own.
+    """
     res = r["result"]
-    rec = res["recommendation"]
-    back = f"/decidir?vista={vista}"
-    case = f"/decidir?vista={vista}&amp;caso={urllib.parse.quote(r['key'], safe='')}#caso"
-    where = " · ".join(x for x in (r.get("company"), r.get("location")) if x)
-    people = r.get("contacts") or []
-    known = (f"<span class=chip>Conoces a {len(people)} · {_e(people[0]['name'])}"
-             f"{' (' + _e(people[0]['position']) + ')' if people[0].get('position') else ''}</span>" if people else "")
-    new = NEW_CHIP if vista != "nuevas" and is_new(r, today) else ""
-    new += same_badge(r)
-    return (f"<article class=card><div class=\"score {_score_class(rec)}\">{_e(_fmt(round(res['final_score'])))}</div>"
-            f"<div><h2><a class=ttl href=\"{case}\">{_e(r.get('title') or '(sin título)')}</a></h2>"
-            f"<div class=co>{_e(where)}</div>{short_why(res) or ''}"
-            f"<div class=chips><span class=chip>{_e(fit_ui.chip(res, r['key']))}</span>{known}{new}</div></div>"
-            f"<div class=gate>{_gate(r, csrf, back, case, False)}</div></article>")
+    reason, caution = why_parts(res)
+    where = " · ".join(_e(x) for x in (r.get("company"), r.get("location"), reason and reason + ".") if x)
+    ojo = f"<span class=ojo>Ojo: {_e(caution)}.</span>" if caution else ""
+    marks = (NEW_CHIP if new and is_new(r, today) else "") + same_badge(r)
+    state = {"current": "class=item aria-current=true", "default": "class=\"item on\""}.get(chosen, "class=item")
+    return (f"<a {state} href=\"{href}\" data-row>{score_html(res)}"
+            f"<span class=item-main><span class=item-t><span>{_e(r.get('title') or '(sin título)')}</span>{marks}</span>"
+            f"<span class=item-s><span>{where}</span>{ojo}</span></span></a>")
 
 
-def case_html(r, csrf, today, back):
-    """The whole case, one tap from the card: a sheet on the phone, the detail pane on the desktop."""
+def case_html(r, csrf, today, back, *, profiles=(), jd="", follow="", close=True, new=True):
+    """A role's whole case: the pane beside the list on the desktop, a sheet over it on the phone.
+
+    `jd` is the posting's text and `follow` the role's «Referencias y seguimiento», both folded. `close` draws the
+    way back to the list, which a case the person did not ask for has no use for. `new` is the list's: where
+    every role is new, none is marked.
+    """
     res = r["result"]
     k = urllib.parse.quote(r["key"], safe="")
     where = " · ".join(x for x in (r.get("company"), r.get("location"), r.get("type")) if x)
@@ -213,18 +295,20 @@ def case_html(r, csrf, today, back):
         variant = f"<p class=hint>Si postulas: variante {_e(applications.variant(r, res))}, según tu perfil y carril.</p>"
     except ValueError as exc:
         variant = f"<p class=warn>{_e(exc)}</p>"
-    return (f"<a class=case-dim href=\"{back}\" tabindex=-1 aria-hidden=true></a>"
+    closer = f"<a class=btn href=\"{_e(back)}\" data-close-case>Cerrar</a>" if close else ""
+    quotes = [x["quote"] for x in res["fit"]["responsibilities"]] if (res.get("fit") or {}).get("status") == "ok" else []
+    posting = (f"<details class=fold><summary>Descripción del puesto{', con las citas marcadas' if quotes else ''}</summary>"
+               f"<pre>{fit_ui.mark_quotes(jd, quotes)}</pre></details>" if jd else "")
+    people = contacts_html(r) + _signals(r.get("li") or {}) + follow
+    return (f"<a class=case-dim href=\"{_e(back)}\" tabindex=-1 aria-hidden=true></a>"
             f"<section class=case id=caso tabindex=-1 aria-labelledby=caso-t>"
-            f"<div class=sheet-head><div class=\"score {_score_class(res['recommendation'])}\">"
-            f"{_e(_fmt(round(res['final_score'])))}</div>"
-            f"<a class=btn href=\"{back}\" data-close-case>Cerrar</a></div>"
-            f"<h2 id=caso-t>{_e(r.get('title') or '(sin título)')}</h2><div class=co>{_e(where)}</div>"
-            f"<div class=chips>{_chips(r, res, today)}{same_badge(r)}</div>"
-            f"{fit_ui.why(res) or fit_html(res)}<details><summary>Ver desglose</summary>"
-            f"{fit_ui.bars(res, stacked=True) or bars_html(res)}</details>"
-            f"{variant}{contacts_html(r)}{_signals(r.get('li') or {})}"
-            f"<p><a href=\"/vacante?k={k}\">Abrir la vacante completa</a></p>"
-            f"<div class=actions>{_gate(r, csrf, back, '', True)}</div></section>")
+            f"<div class=sheet-head><div><h2 id=caso-t>{_e(r.get('title') or '(sin título)')}</h2>"
+            f"<div class=co>{_e(where)}</div></div>{closer}</div>"
+            f"{verdict_html(res, profiles)}{fit_ui.why(res) or ''}"
+            f"<div class=chips>{_chips(r, res, today, new)}{same_badge(r)}</div>"
+            f"<div class=actions>{_gate(r, csrf, back)}{variant}</div>{posting}"
+            + (f"<details class=fold><summary>Referencias y seguimiento</summary>{people}</details>" if people else "")
+            + f"<p><a href=\"/vacante?k={k}\">Abrir la vacante completa</a></p></section>")
 
 
 def _second_mine(res):
@@ -375,13 +459,3 @@ def models_box_html(csrf):
             + "".join(uses)
             + f"<p class=warn>{_e(deepseek['company'])}: {_e(deepseek['policy'])}</p>"
             + "".join(keys) + "</div>")
-
-
-def fit_html(res):
-    fr, mx = res.get("fractions") or {}, res.get("dim_max") or triage.DIM_MAX
-    dims = sorted(triage.DIMENSIONS, key=lambda k: fr.get(k, 0) / (mx.get(k) or 1), reverse=True)
-    reasons = "".join(f"<li>{_e(DIM_ES[k])}: {_fmt(round(fr.get(k, 0)))}/{_fmt(mx[k])}</li>" for k in dims[:3])
-    weak = dims[-1]
-    return (f"<p><b>Por qué encaja</b></p><ul>{reasons}</ul>"
-            f"<p class=hint>Lo más flojo: {_e(DIM_ES[weak])} · {_fmt(round(fr.get(weak, 0)))}/{_fmt(mx[weak])}. "
-            "Confirma este punto antes de postular.</p>")

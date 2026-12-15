@@ -1,4 +1,7 @@
-"""Decidir and the disposition POST (apply, hold, skip). `Views` is built and routed in app.make_handler."""
+"""Decidir (a list of rows beside the chosen role's case) and the disposition POST (apply, hold, skip).
+
+`Views` is built and routed in app.make_handler.
+"""
 import urllib.parse
 try:
     import workflow
@@ -11,16 +14,48 @@ try:
     import ui_text
     import app_core as core
     from app_core import set_disposition
-    from cards_html import _signals, applied_companies, card_html, case_html, same_company
-    from flow_html import _n, _paste_box
+    from cards_html import _signals, applied_companies, case_html, row_html, same_company
+    from flow_html import _n, _paste_box, outreach_html
     from ui_base import DISPOSITIONS, NEW_CHIP, _e, is_new, tabs_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import workflow, applications, outreach, grouping, quadrant, paging, role_fit, ui_text
     from tooling import app_core as core
     from tooling.app_core import set_disposition
-    from tooling.cards_html import _signals, applied_companies, card_html, case_html, same_company
-    from tooling.flow_html import _n, _paste_box
+    from tooling.cards_html import _signals, applied_companies, case_html, row_html, same_company
+    from tooling.flow_html import _n, _paste_box, outreach_html
     from tooling.ui_base import DISPOSITIONS, NEW_CHIP, _e, is_new, tabs_html
+
+
+def _posting(row):
+    """The role's saved description, without its header. The row was scored from this file a moment ago; if it is
+    gone since, the case is drawn without its description rather than failing the whole list."""
+    try:
+        with open(row["jd_path"], encoding="utf-8", errors="replace") as f:
+            return f.read().split("\n---\n", 1)[-1].strip()
+    except OSError:
+        return ""
+
+
+class _Rows:
+    """Draws the list's rows and remembers which one the case beside them belongs to."""
+
+    def __init__(self, today, back, chosen, new):
+        self.today, self.back, self.chosen, self.new = today, back, chosen, new
+        self.first = None
+
+    def html(self, r, folded=False):
+        """One row. `folded` says it sits inside a group that starts closed, so it cannot be the one shown first."""
+        mark = ""
+        if self.chosen is not None:
+            mark = "current" if r is self.chosen else ""
+        elif self.first is None and not folded:
+            self.first, mark = r, "default"
+        href = _e(f"{self.back}&caso={urllib.parse.quote(r['key'], safe='')}") + "#caso"
+        return row_html(r, self.today, href, mark, self.new)
+
+    def open(self, group):
+        """A folded group opens when it holds the chosen role, so its row is in sight beside its case."""
+        return " open" if any(r is self.chosen for r in group) else ""
 
 
 class Views:
@@ -28,7 +63,8 @@ class Views:
         self.app = app
 
     def decidir(self, h):
-        today_rows, needs = core.queues(h._profiles(), self.app.targets_path, self.app.scores, h.pending)
+        profiles = h._profiles()
+        today_rows, needs = core.queues(profiles, self.app.targets_path, self.app.scores, h.pending)
         today = core._today()
         fresh = [r for r in today_rows if is_new(r, today)]
         h.counts = {"/decidir": len(today_rows)}
@@ -52,14 +88,21 @@ class Views:
             head = (f"Buscando… (desde {st['started']}; esta página se actualiza sola)" if st["running"]
                     else f"Búsqueda de las {st['finished']}")
             status = f"<div class=box><b>{_e(head)}</b><ul>{items}</ul></div>"
-        body = ["<h1>Decidir</h1>", seg, h._example_warning(), status]
-        back = f"/decidir?vista={vista}"
+        say = {"nuevas": "Llegaron desde ayer, de mayor a menor puntaje, sin dos de la misma empresa seguidas. "
+                         "Toca una fila para ver su caso.",
+               "todas": "Todas las que pasan tu compuerta, de mayor a menor puntaje. Toca una fila para ver su caso.",
+               "sin-descripcion": "Llegaron sin descripción (casi siempre de tus alertas de LinkedIn). "
+                                  "La app nunca abre LinkedIn por su cuenta."}.get(vista, "")
+        body = ["<div class=head><div><p class=eyebrow>Proceso</p><h1>Decidir</h1></div>"
+                + (f"<p class=hint>{say}</p>" if say else "") + "</div>", seg, h._example_warning(), status]
+        by = h.q.get("agrupar") if vista == "todas" and h.q.get("agrupar") in dict(grouping.BY) else "empresa"
+        n = paging.limit(h.q)
+        # Where a decision or a closed case comes back to: the same list, grouped and as long as it was.
+        back = "/decidir?" + urllib.parse.urlencode({"vista": vista, **({"agrupar": by} if by != "empresa" else {}),
+                                                     **({"n": n} if n > paging.STEP else {})})
         if vista == "sin-descripcion":
-            body.append("<p class=sub>Llegaron sin descripción (casi siempre de tus alertas de LinkedIn). "
-                        "La app nunca abre LinkedIn por su cuenta.</p>")
             if not needs:
                 body.append("<div class=box>Nada pendiente.</div>")
-            n = paging.limit(h.q)
             shown, _ = paging.take(needs, n)
             for i, r in enumerate(shown):
                 body.append(paging.marker(i))
@@ -74,42 +117,43 @@ class Views:
                             f"{_paste_box(r, h.sess['csrf'], back, primary=False)}</div>")
             body.append(paging.footer("/decidir", {"vista": vista}, len(shown), len(needs), n))
             return h.page("/decidir", "Decidir", "".join(body))
-        back = f"/decidir?vista={vista}"
-        if vista == "mapa":
-            figure = quadrant.html_map(today_rows, done, grouping.company_key, quadrant.case_link("mapa"))
-            cards = [figure]
-        else:
-            cards = self._decidir_list(h, fresh if vista == "nuevas" else today_rows, vista, today)
         chosen = next((r for r in today_rows if r["key"] == h.q.get("caso")), None)
-        case = case_html(chosen, h.sess["csrf"], today, back) if chosen else ""
-        body.append(f"<div class=\"decide{' open' if case else ''}\">{case}<div class=list>{''.join(cards)}</div></div>")
+        rows = _Rows(today, back, chosen, new=vista != "nuevas")
+        if vista == "mapa":
+            cards = [quadrant.html_map(today_rows, done, grouping.company_key, quadrant.case_link("mapa"))]
+        else:
+            cards = self._decidir_list(fresh if vista == "nuevas" else today_rows, vista, by, n, rows)
+        # Without a choice the first row in sight shows its case, so the pane beside the list is never empty.
+        shown = chosen or rows.first
+        case = ""
+        if shown:
+            # Under the threshold the gate's own button is the referral ask, so the fold does not offer it again.
+            follow = outreach_html(shown, h.sess["csrf"], workflow.history(), today,
+                                   referral=shown["result"]["recommendation"] != "CONSIDER")
+            case = case_html(shown, h.sess["csrf"], today, back, profiles=profiles, jd=_posting(shown),
+                             follow=follow, close=bool(chosen), new=rows.new)
+        state = (" has-case" if case else "") + (" open" if chosen else "")
+        body.append(f"<div class=\"decide{state}\"><div class=list>{''.join(cards)}</div>{case}</div>")
         h.page("/decidir", chosen.get("title") if chosen else "Decidir", "".join(body))
 
-    def _decidir_list(self, h, shown, vista, today):
+    def _decidir_list(self, shown, vista, by, n, rows):
         """Nuevas: a stream with no company twice in a row. Todas: grouped by one attribute, company first.
 
         Companies where the person already applied (grouping.applied) wait in
         their own folded group; roles that you sent and fail the gate stay last.
         """
-        csrf = h.sess["csrf"]
         passing = [r for r in shown if r["result"]["recommendation"] in ("APPLY", "CONSIDER")]
         main = [r for r in passing if not r.get("same")]
         same = [r for r in passing if r.get("same")]
         own = [r for r in shown if r not in passing]
-        by = h.q.get("agrupar") if h.q.get("agrupar") in dict(grouping.BY) else "empresa"
         cards = []
-        n = paging.limit(h.q)
         total, used = len(main), 0
         if vista == "nuevas":
-            cards.append("<p class=sub>Llegaron desde ayer, de mayor a menor puntaje, sin dos de la misma empresa "
-                         "seguidas. Toca el título para ver el caso completo.</p>")
             items, used = paging.take(grouping.interleave(main), n,
                                       lambda item: 1 if item[0] == "card" else len(item[2]),
                                       lambda item, room: (item[0], item[1], item[2][:room]))
-            cards += self._stream(h, items, today, vista)
+            cards += self._stream(items, rows)
         else:
-            cards.append("<p class=sub>Todas las que pasan tu compuerta, de mayor a menor puntaje. "
-                         "Toca el título para ver el caso completo.</p>")
             cards.append('<nav class=groupby aria-label="Agrupar por"><span class=hint>Agrupar por</span>' + "".join(
                 f'<a class={"on" if k == by else "x"}{" aria-current=true" if k == by else ""} '
                 f'href="/decidir?vista=todas&amp;agrupar={k}">{_e(label)}</a>' for k, label in grouping.BY)
@@ -117,28 +161,28 @@ class Views:
             groups, used = paging.take(grouping.grouped(main, by), n, lambda g: len(g[1]),
                                        lambda g, room: (g[0], g[1][:room]))
             seen = 0
-            for label, rows in groups:
-                cards.append(paging.marker(seen, len(rows)))
+            for label, group in groups:
+                cards.append(paging.marker(seen, len(group)))
                 if by == "empresa":
-                    cards.append(self._company(h, label, rows, today, vista))
+                    cards.append(self._company(label, group, rows))
                 else:
-                    cards.append(f"<h2 class=group>{_e(label)} · {len(rows)}</h2>")
-                    cards += self._stream(h, grouping.interleave(rows), today, vista, seen, markers=False)
-                seen += len(rows)
+                    cards.append(f"<h2 class=cohead>{_e(label)} · {len(group)}</h2>")
+                    cards += self._stream(grouping.interleave(group), rows, seen, markers=False)
+                seen += len(group)
         # The count is the tab's: after the main list come the folded same-company roles, then the ones you sent.
         same, own = same[:max(n - used, 0)], own[:max(n - used - len(same), 0)]
         used += len(same) + len(own)
         total = len(shown)
         if same:
-            inner = "".join(self._company(h, label, rows, today, vista, fold=False)
-                            for label, rows in grouping.grouped(same, "empresa"))
-            cards.append(f"<details class=\"box samebox\"><summary>Misma empresa donde ya postulaste · {len(same)}"
-                         f"</summary><p class=hint>Sus otras vacantes esperan aquí para no competir con las nuevas. "
-                         f"Aviso de los últimos {grouping.window_days()} días; cámbialo en "
+            inner = "".join(self._company(label, group, rows, fold=False, folded=True)
+                            for label, group in grouping.grouped(same, "empresa"))
+            cards.append(f"<details class=\"box samebox\"{rows.open(same)}><summary>Misma empresa donde ya postulaste · "
+                         f"{len(same)}</summary><p class=hint>Sus otras vacantes esperan aquí para no competir con las "
+                         f"nuevas. Aviso de los últimos {grouping.window_days()} días; cámbialo en "
                          f"<a href=/ajustes>Ajustes</a>.</p>{inner}</details>")
         if own:
-            cards.append("<h2 class=group>Las mandaste tú y no pasan</h2>")
-            cards += [card_html(r, csrf, today, vista) for r in own]
+            cards.append("<h2 class=cohead>Las mandaste tú y no pasan</h2>")
+            cards += [rows.html(r) for r in own]
         params = {"vista": vista, **({"agrupar": by} if vista == "todas" else {})}
         cards.append(paging.footer("/decidir", params, used, total, n))
         if used < total:
@@ -152,32 +196,31 @@ class Views:
         cards.append(f"<p class=done><span aria-hidden=true>✓</span> {end}</p>")
         return cards
 
-    def _stream(self, h, items, today, vista, start=0, markers=True):
+    def _stream(self, items, rows, start=0, markers=True):
         out, seen = [], start
         for item in items:
             size = 1 if item[0] == "card" else len(item[2])
             out.append(paging.marker(seen, size) if markers else "")
             seen += size
             if item[0] == "card":
-                out.append(card_html(item[1], h.sess["csrf"], today, vista))
+                out.append(rows.html(item[1]))
             else:
-                out.append(f"<details class=more><summary>Más de {_e(item[1])} · {len(item[2])}</summary>"
-                           + "".join(card_html(r, h.sess["csrf"], today, vista) for r in item[2]) + "</details>")
+                out.append(f"<details class=more{rows.open(item[2])}><summary>Más de {_e(item[1])} · {len(item[2])}"
+                           "</summary>" + "".join(rows.html(r, folded=True) for r in item[2]) + "</details>")
         return out
 
-    def _company(self, h, label, rows, today, vista, fold=True):
-        """One company: its best role's card on top, the rest one tap away."""
-        csrf = h.sess["csrf"]
-        if len(rows) == 1 and fold:
-            return card_html(rows[0], csrf, today, vista)
-        head = (f"<h2 class=cohead>{_e(label)} · {_n(len(rows), 'vacante', 'vacantes')}"
-                + (f" <span class=hint>· la mejor: {_e(rows[0].get('title') or '(sin título)')}</span>"
-                   if len(rows) > 1 else "") + "</h2>")
+    def _company(self, label, group, rows, fold=True, folded=False):
+        """One company: its best role's row on top, the rest one tap away."""
+        if len(group) == 1 and fold:
+            return rows.html(group[0], folded)
+        head = (f"<h2 class=cohead>{_e(label)} · {_n(len(group), 'vacante', 'vacantes')}"
+                + (f" <span class=hint>· la mejor: {_e(group[0].get('title') or '(sin título)')}</span>"
+                   if len(group) > 1 else "") + "</h2>")
         rest = ""
-        if len(rows) > 1:
-            rest = (f"<details class=more><summary>Ver {_n(len(rows) - 1, 'otra', 'otras')} de {_e(label)}</summary>"
-                    + "".join(card_html(r, csrf, today, vista) for r in rows[1:]) + "</details>")
-        return f"<section class=company>{head}{card_html(rows[0], csrf, today, vista)}{rest}</section>"
+        if len(group) > 1:
+            rest = (f"<details class=more{rows.open(group[1:])}><summary>Ver {_n(len(group) - 1, 'otra', 'otras')} de "
+                    f"{_e(label)}</summary>" + "".join(rows.html(r, folded=True) for r in group[1:]) + "</details>")
+        return f"<section class=company>{head}{rows.html(group[0], folded)}{rest}</section>"
 
     def disposicion(self, h, form):
         code = form.get("d")

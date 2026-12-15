@@ -1,4 +1,4 @@
-"""HTML for the application packet, the home figure, interview stage cards and the Sunday letter."""
+"""HTML for the application packet, the first-call figure, En curso's rows, a role's stage and the Sunday letter."""
 import datetime
 import urllib.parse
 import zoneinfo
@@ -117,8 +117,6 @@ def folded_html(title, rows, note):
     return f'<details class=box><summary>{_e(title)} · {len(rows)}</summary><ul>{items}</ul></details>'
 
 
-
-
 def _n(count, one, many):
     return f"{count} {one if count == 1 else many}"
 
@@ -179,26 +177,35 @@ def interview_card_html(lead):
             f'<a class="btn p" href="/resumen?k={k}">¿Cómo te fue?</a></section>')
 
 
-def screen_figure_html(rows, hist, today, m=None):
-    """The one number of the search, said in a sentence, with eight weeks of cohorts below."""
+def first_call_figure_html(rows, hist, today, m=None):
+    """The search's one figure, for the panel beside the conversation: how many applications reach a first call,
+    then eight weeks of cohorts as columns. A column is that week's applications, its filled part the ones that
+    got the call; each carries its count above and its Monday below."""
     m = m or funnel_metrics.summarize(rows, hist)
     if not m["submitted"]:
-        return ('<section class="box figure"><p class=eyebrow>Llegan a primera llamada</p>'
+        return ('<section class=box><p class=eyebrow>Llegan a primera llamada</p>'
                 '<p>Cuando postules, aquí verás cuántas de tus postulaciones llegan a primera llamada.</p></section>')
     weeks = funnel_metrics.screen_by_week(rows, hist, today)
-    bars = "".join(f'<span class={"on" if n else "empty"} style="height:{max(6, 100 * scr / n) if n else 6:.0f}%" '
-                   f'title="Semana del {monday.day} {prep.MONTHS[monday.month - 1]}: {scr} de {n}"></span>'
-                   for monday, n, scr in weeks)
-    dated = [(n, scr) for _, n, scr in weeks if n]
-    summary = ("Ninguna postulación con fecha en las últimas 8 semanas." if not dated else
-               f"Por semana en que postulaste, últimas 8 semanas; la más reciente con postulaciones: "
-               f"{dated[-1][1]} de {dated[-1][0]}.")
+    top = max([n for _, n, _ in weeks] + [1])
+    columns, axis, said, month = [], [], [], None
+    for monday, n, scr in weeks:
+        day = f"{monday.day} {ui_text.MONTHS[monday.month - 1]}"
+        if n:
+            said.append(f"{day}: {n}" + (f", {scr} con primera llamada" if scr else ""))
+        called = f'<i style="height:{100 * scr / n:.0f}%"></i>' if scr else ""
+        columns.append(f'<span style="height:{100 * n / top:.0f}%" title="Semana del {day}: {scr} de {n}">'
+                       + (f"<b>{n}</b>{called}" if n else "") + "</span>")
+        axis.append(f"<span>{monday.day}<em>{ui_text.MONTHS[monday.month - 1] if monday.month != month else ''}</em></span>")
+        month = monday.month
+    summary = ("Ninguna postulación con fecha en las últimas 8 semanas." if not said else
+               "Por semana en que postulaste, últimas 8 semanas. " + "; ".join(said) + ".")
     pct = round(100 * m["screened"] / m["submitted"])
-    return (f'<section class="box figure"><p class=eyebrow>Llegan a primera llamada</p>'
-            f'<p class=say>{m["screened"]} de {m["submitted"]} llegan a primera llamada ({pct}\u00a0%).</p>'
-            f'<div class=weeks role=img aria-label="{_e(summary)}">{bars}</div>'
-            f'<p class=hint>Por semana en que postulaste; las recientes aún pueden subir. '
-            f'<a href=/embudo>Ver tu semana</a></p></section>')
+    return (f'<section class=box><p class=eyebrow>Llegan a primera llamada</p>'
+            f'<p class=datum-num>{m["screened"]} de {m["submitted"]} <span>· {pct}\u00a0%</span></p>'
+            f'<div class=weeks role=img aria-label="{_e(summary)}">{"".join(columns)}</div>'
+            f'<div class=weeks-axis aria-hidden=true>{"".join(axis)}</div>'
+            '<p class=legend><span><i></i>Postulaciones</span><span><i class=on></i>Con primera llamada</span></p>'
+            '<p class=hint>Por semana en que postulaste; las recientes aún pueden subir.</p></section>')
 
 
 def first_calls_html(s):
@@ -263,30 +270,88 @@ def interview_sort(booking):
     return prep.starts(booking).astimezone(datetime.timezone.utc).isoformat()
 
 
-def stage_html(row, csrf, hist, today, *, compact=False):
+STATE_ES = {"moving": "Se mueve", "waiting": "Espera a tiempo", "stuck": "Toca un empujón", "closed": "Cerrada"}
+MAIL_ES = {"reply": "Respondieron por correo", "rejection": "Rechazo detectado en el correo",
+           "invite": "Invitación detectada en el correo"}
+
+
+def _day(value, today):
+    """«20 nov»: a day without its year while that year is today's."""
+    text = ui_text.date(value)
+    return text.rsplit(" ", 1)[0] if str(value)[:4] == str(today)[:4] else text
+
+
+def clock_html(c, today):
+    """A stage's clock: how much of the time from the day it started to its deadline has gone, with both days.
+
+    Past the deadline the bar is full, in the caution colour, and the second day reads «venció». A stage with no
+    deadline (a role still to decide) has no time to measure: its day alone, without an empty bar."""
+    if not c["since"]:
+        return "<div class=clock><p><span>sin fecha registrada</span></p></div>"
+    start = f"<span>desde {_e(_day(c['since'], today))}</span>"
+    if not c["due"]:
+        return f"<div class=clock><p>{start}</p></div>"
+    late = c["state"] == "stuck"
+    since, due, now = workflow.date(c["since"]), workflow.date(c["due"]), workflow.date(today)
+    span = (due - since).days
+    gone = 100 if late else max(0, min(100, round(100 * (now - since).days / span))) if span > 0 else 0
+    end = f"<span class=ojo>venció {_e(_day(c['due'], today))}</span>" if late else f"<span>plazo {_e(_day(c['due'], today))}</span>"
+    return (f"<div class=clock><div class=bar aria-hidden=true><i{' class=is-warn' if late else ''} "
+            f"style=\"width:{gone}%\"></i></div><p>{start}{end}</p></div>")
+
+
+def progress_row_html(row, hist, today, saved=None):
+    """One application in En curso: the role, its stage with its state in words, the stage's clock and its next step.
+
+    The row offers one step and, quietly, the referral ask; everything else a stage can do is on the role's page.
+    `saved` is outreach.records(), read once for the whole list."""
     c = workflow.clock(row, hist, today)
-    state = {"moving": "Se mueve", "waiting": "Espera a tiempo", "stuck": "Toca un empujón", "closed": "Cerrada"}[c["state"]]
+    k = urllib.parse.quote(row["key"], safe="")
+    status = row.get("status") or ""
+    when, ahead = interview_when(c["booking"], today) if c["booking"] else ("", False)
+    tone = " is-warn" if c["state"] == "stuck" else " is-ok" if status in workflow.INTERVIEWS or status == "Offer" else ""
+    mail = max(mail_replies.events_for(row["key"]), key=lambda e: str(e.get("at") or ""), default=None)
+    note = (f"<span>✉ {_e(MAIL_ES.get(mail.get('kind'), mail.get('kind')))} · {_e(_day(mail.get('at'), today))}</span>"
+            if mail else "")
+    if status in PREPARING:
+        step = f'<a class=btn href="/vacante?k={k}">Continuar postulación</a>'
+    elif status in workflow.INTERVIEWS:
+        step = (f'<a class="btn t" href="/resumen?k={k}">¿Cómo te fue?</a>' if when and not ahead else
+                f'<a class="btn t" href="/preparar?k={k}">Preparar entrevista</a>')
+    elif outreach.allowed(row, "followup", hist, today) and not outreach.receipt(row, "followup", hist, saved):
+        step = f'<a class=btn href="/mensaje?k={k}&amp;tipo=followup&amp;volver=/en-curso">Dar seguimiento</a>'
+    else:
+        step = f'<a class=btn href="/vacante?k={k}">Ver siguiente paso</a>'
+    ask = outreach.receipt(row, "referral", hist, saved)
+    quiet = ""
+    if ask and ask["state"] == "sent" and outreach.allowed(row, "referral_followup", hist, today) and not outreach.receipt(
+            row, "referral_followup", hist, saved):
+        quiet = f'<a href="/mensaje?k={k}&amp;tipo=referral_followup&amp;volver=/en-curso">Recordar la petición</a>'
+    elif ask:
+        quiet = ("<span class=hint>" + {"sent": "Petición enviada", "confirmed": "Referencia confirmada",
+                                        "declined": "No hubo referencia"}[ask["state"]] + "</span>")
+    elif outreach.allowed(row, "referral", hist, today):
+        quiet = f'<a href="/mensaje?k={k}&amp;tipo=referral&amp;volver=/en-curso">Pedir referencia</a>'
+    return (f'<div class=fila><a class=fila-role href="/vacante?k={k}"><b>{_e(row.get("title") or "(sin título)")}</b>'
+            f'<span>{_e(row.get("company"))}</span>{note}</a>'
+            f'<div class=fila-stage><span class="chip{tone}">{_e(c["label"])}</span>'
+            f'<span>{_e(when) if when else STATE_ES[c["state"]]}</span></div>'
+            f'{clock_html(c, today)}<div class=fila-acts>{quiet}{step}</div></div>')
+
+
+def stage_html(row, csrf, hist, today):
+    c = workflow.clock(row, hist, today)
+    state = STATE_ES[c["state"]]
     when, ahead = interview_when(c["booking"], today) if c["booking"] else ("", False)
     text = (f"Desde {ui_text.date(c['since'])} · plazo normal hasta {ui_text.date(c['due'])}" if c["due"] else
             "Sin fecha registrada" if not c["since"] else f"Desde {ui_text.date(c['since'])}")
     out = [f"<p><b>{_e(c['label'])} · {_e(when) if when else state}</b><br><span class=hint>{_e(text)}</span></p>"]
-    mail_labels = {"reply": "Respondieron por correo", "rejection": "Rechazo detectado en el correo",
-                   "invite": "Invitación detectada en el correo"}
     for e in mail_replies.events_for(row["key"])[-3:]:
-        out.append(f"<p class=hint>✉ {_e(mail_labels.get(e.get('kind'), e.get('kind')))} · "
+        out.append(f"<p class=hint>✉ {_e(MAIL_ES.get(e.get('kind'), e.get('kind')))} · "
                    f"{_e(ui_text.date(e.get('at')))} <span class=ev>(solo se guarda el estado, no el texto)</span></p>")
     status = row.get("status") or ""
     nxt = workflow.NEXT.get(status)
     k = urllib.parse.quote(row["key"], safe="")
-    if compact:
-        href, label = f"/vacante?k={k}", "Ver siguiente paso"
-        if status in PREPARING:
-            label = "Continuar postulación"
-        elif status in workflow.INTERVIEWS:
-            after = bool(when and not ahead)
-            href = f"/{'resumen' if after else 'preparar'}?k={k}"
-            label = "¿Cómo te fue?" if after else "Preparar entrevista"
-        return "".join(out) + f'<div class=row><a class="btn t" href="{href}">{label}</a></div>'
     saved = interviews.records(row["key"])
     labels = {"Phone Screen": "Tengo entrevista", "Technical": "Pasé a técnica", "Onsite": "Pasé a final", "Offer": "Tengo oferta"}
     if status in workflow.INTERVIEWS:
@@ -320,11 +385,14 @@ def stage_html(row, csrf, hist, today, *, compact=False):
     return "".join(out)
 
 
-def outreach_html(row, csrf, hist, today):
+def outreach_html(row, csrf, hist, today, referral=True):
+    """A role's requests to people: the referral ask and its answer, then the follow-ups its stage allows.
+
+    `referral=False` leaves out the button that asks for a referral, where the screen's own gate already offers it."""
     saved = outreach.records()
     ask = outreach.receipt(row, "referral", hist, saved)
     k = urllib.parse.quote(row["key"], safe="")
-    out = ['<h3>Referencias y seguimiento</h3>']
+    out = []
     if ask:
         label = {"sent": "Petición enviada; referencia aún no confirmada", "confirmed": "Referencia confirmada",
                  "declined": "No hubo referencia"}[ask["state"]]
@@ -335,7 +403,7 @@ def outreach_html(row, csrf, hist, today):
                 out.append(f'<form method=post action=/mensaje/confirmar class=row>{_hidden(csrf, k=row["key"], tipo="referral", actual="", desde="")}'
                            '<button name=accion value=confirmed>Sí, me refiere</button>'
                            '<button name=accion value=declined>No puede referirme</button></form>')
-    elif outreach.allowed(row, "referral", hist, today):
+    elif referral and outreach.allowed(row, "referral", hist, today):
         out.append(f'<p><a class=btn href="/mensaje?k={k}&amp;tipo=referral">Pedir referencia</a></p>')
     for kind, label in (("referral_followup", "Recordar la petición"), ("followup", "Dar seguimiento"), ("thanks", "Agradecer la entrevista")):
         if not outreach.allowed(row, kind, hist, today):
