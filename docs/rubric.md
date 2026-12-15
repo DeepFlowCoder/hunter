@@ -107,9 +107,9 @@ profiles and propose an **adjustment** on top of the rules:
   borradores, coaching — to another provider (today DeepSeek, OpenAI-compatible,
   key in `job-search-as-a-process.deepseek` / `api-key`, saved from the app
   itself and never to a file). Each row shows the chosen model, its tradeoff
-  tag and the estimated cost of one call in cents; **which company receives
-  which data** is under the row's folded «Qué se envía» and in each option
-  group's heading;
+  tag and the estimated cost of one call in cents; **which data
+  leaves, and the company that receives it today**, is under the row's folded «Qué se envía»,
+  while each option group's heading states that company's conditions;
   DeepSeek processes and stores inputs in China and its privacy policy allows
   training on them unless you opt out, so the choice is explicit per use.
   `tooling/providers.py` owns the catalog, the prices (`PRICES`, verified

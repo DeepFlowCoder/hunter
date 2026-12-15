@@ -179,9 +179,10 @@ class Views:
 
     def claude_ajustes(self, h):
         csrf = h.sess["csrf"]
+        budget = second_reader.daily_usage()  # one read of uso.jsonl for both boxes
         h.page("/ajustes/claude", "Claude y gastos", '<h1>Claude y gastos</h1><p class=sub>Elige quién recibe tus datos y cuánto gastar.</p>'
-                  + models_box_html(csrf)
-                  + "<details class=box><summary>Segundo lector y presupuesto diario</summary>" + second_box_html(csrf) + "</details>"
+                  + models_box_html(csrf, budget)
+                  + "<details class=box><summary>Segundo lector y presupuesto diario</summary>" + second_box_html(csrf, budget) + "</details>"
                   + "<details class=box><summary>Generador de CV: páginas e instrucciones</summary>" + cv_ui.settings_html(csrf) + "</details>")
 
     def misma_empresa(self, h, form):

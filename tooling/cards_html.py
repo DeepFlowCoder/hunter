@@ -374,11 +374,11 @@ def _pending_sentence(pending):
             "o a que aumentes el presupuesto.")
 
 
-def second_box_html(csrf):
+def second_box_html(csrf, budget=None):
     """Lo que busco: the on/off switch, what leaves the Mac, this month's spend and the key status."""
     on = second_reader.enabled()
     use = second_reader.month_usage()
-    budget = second_reader.daily_usage()
+    budget = budget or second_reader.daily_usage()
     sel = second_reader.selection("calificacion")
     company = providers.PROVIDERS[sel["provider"]]["company"]
     key, when = second_reader.key_status(sel["provider"])
@@ -434,7 +434,7 @@ def _chip(text, kind=""):
 
 def _option(use, provider, model, chosen):
     info = providers.CATALOG[model]
-    factory = " " + _chip("De fábrica") if second_reader.default_model(use) == model and provider == "anthropic" else ""
+    factory = " " + _chip("De fábrica") if second_reader.factory_model(use) == model and provider == "anthropic" else ""
     return (f"<label class=opt><input type=radio name=opcion value=\"{_e(provider)}|{_e(model)}\""
             f"{' checked' if chosen else ''}><span class=opt-t><b>{_e(info['name'])}</b> · {_e(info['tag'])}{factory}</span>"
             f"<span class=opt-c>{_e(ui_text.cents(providers.estimate(use, provider, model)))}</span>"
@@ -457,7 +457,7 @@ def _options(use, sel):
     return "".join(out)
 
 
-def models_box_html(csrf):
+def models_box_html(csrf, budget=None):
     """Claude y gastos: one row per use with its model, tradeoff and cost; «Cambiar» opens the grouped options."""
     uses = []
     for use, meta in providers.USES.items():
@@ -494,7 +494,7 @@ def models_box_html(csrf):
                     f"<input type=password name=clave autocomplete=off>"
                     f"<div class=row><button>Guardar clave</button><button name=borrar value=1>Borrar</button>"
                     f"<span class=hint>Queda en tu Llavero; nunca en un archivo.</span></div></form>")
-    budget = second_reader.daily_usage()
+    budget = budget or second_reader.daily_usage()
     return ("<div class='box models'><h3>Modelos de IA</h3>"
             f"<p>Hoy llevas <b>{_usd_exact(budget['usd'])}</b> de tu tope de {_usd_exact(budget['limit_usd'])}.</p>"
             "<p class=hint>¢ = centavos de dólar, estimados por cada vez. "

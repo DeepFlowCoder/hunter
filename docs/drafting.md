@@ -32,11 +32,10 @@ redactar**, después de marcar que revisaste el texto, y si el texto cambió
 desde la revisión (CV, banco o vacante) se pide revisar de nuevo. Por defecto
 usa el mismo cliente, la misma clave del Llavero y el mismo modelo que el
 coaching de entrevistas: ver [interview-recordings.md](interview-recordings.md)
-(`job-search-as-a-process.anthropic` / `api-key`, `INTERVIEW_COACH_MODEL`). En
-Ajustes → Claude y gastos → **Modelos de IA** puedes elegir otro proveedor o modelo
-solo para borradores (hoy también DeepSeek, con su propia clave del Llavero
-guardada desde la app); la pantalla de revisión siempre dice qué empresa
-recibe el texto. La respuesta está restringida a JSON validado en código; una
+(`job-search-as-a-process.anthropic` / `api-key`, `INTERVIEW_COACH_MODEL`). In
+Ajustes → Claude y gastos → **Modelos de IA** you can pick another provider or model
+for drafts only (today also DeepSeek, with its own Keychain key saved from the
+app); the review screen always names the company that receives the text. La respuesta está restringida a JSON validado en código; una
 respuesta cortada, rechazada o mal formada no guarda nada. El segundo lector
 de la calificación usa el mismo cliente y la misma clave, pero solo envía la
 vacante y tus perfiles: ver [rubric.md](rubric.md).
@@ -96,8 +95,8 @@ vacante. Vive en `tooling/cv_gen.py` (lógica) y `tooling/cv_ui.py` (pantalla `/
 
 **Ajustes → Claude y gastos:** the `cv` use has its own row in **Modelos de IA** («CV completo»; Anthropic
 `claude-opus-5-5` by default, about 10 ¢ per CV; DeepSeek stays in the options with its warning). The
-**Generador de CV** box below holds the **páginas meta** (1 a 3, por
-defecto 2) y las **instrucciones de estilo**, editables, con el texto por defecto de Hunter (cabecera, resumen,
+**Generador de CV** box below holds the **páginas meta** (1 to 3, 2 by
+default) and the editable **instrucciones de estilo**, con el texto por defecto de Hunter (cabecera, resumen,
 habilidades, experiencia, viñetas «Etiqueta: qué hiciste y el resultado», qué quitar primero, educación y cursos).
 **Restaurar las de Hunter** las regresa; al guardar, la copia anterior se conserva, solo en tu Mac, y se muestra en la
 misma caja. Las **reglas de hechos son fijas** y no se editan: el contenido del usuario es dato, solo hechos del maestro,

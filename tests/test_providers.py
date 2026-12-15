@@ -283,9 +283,10 @@ def test_each_option_group_states_its_own_company_conditions(running):
     options = _row(running.browser.get("/ajustes/claude")[2], "Calificar vacantes").split("<div class=opts")[1]
     anthropic, rest = options.split("DeepSeek · China")
     deepseek, older = rest.split("<details class=older>")
+    older = older.split("</details>")[0]  # the folded group only, not «Qué se envía» after it
     assert "Anthropic no usa lo que envías" in anthropic and "servidores en China" not in anthropic
     assert "servidores en China" in deepseek and "Anthropic no usa" not in deepseek
-    assert "Anthropic no usa lo que envías" in older
+    assert "Anthropic no usa lo que envías" in older and "servidores en China" not in older
 
 
 def test_older_models_stay_folded_unless_the_chosen_one_is_older(running):
@@ -306,6 +307,20 @@ def test_ajustes_shows_a_deepseek_choice_with_its_warning(running):
     assert "DeepSeek Flash" in summary and "Muy barato" in summary and "China" in summary
     assert _checked(row) == "deepseek|deepseek-flash" and _factory(row) == "anthropic|claude-sonnet-4-6"
     assert "lo recibe <b>DeepSeek (Hangzhou, China)</b>" in _sent(row)
+
+
+def test_de_fabrica_marks_the_shipped_model_not_an_environment_override(running, monkeypatch):
+    monkeypatch.setattr(sr, "MODEL", "claude-sonnet-5-5")  # SECOND_READER_MODEL set locally to another catalog model
+    row = _row(running.browser.get("/ajustes/claude")[2], "Calificar vacantes")
+    assert _checked(row) == "anthropic|claude-sonnet-5-5" and _factory(row) == "anthropic|claude-haiku-5-5"
+
+
+def test_the_page_reads_the_daily_spend_once(running, monkeypatch):
+    reads = []
+    real = sr.daily_usage
+    monkeypatch.setattr(sr, "daily_usage", lambda *a, **k: reads.append(1) or real(*a, **k))
+    running.browser.get("/ajustes/claude")
+    assert len(reads) == 1
 
 
 def test_a_model_set_only_through_the_environment_still_opens_the_page(running, monkeypatch):
