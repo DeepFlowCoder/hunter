@@ -243,8 +243,8 @@ def _db_write(env, sql):
 
 
 def log_posts(page):
-    page.eval("window.__posts = []; const f = window.fetch; window.fetch = (u, o) => { "
-              "if (String(u).includes('/disposicion')) window.__posts.push([Date.now(), String(o.body)]); return f(u, o); }")
+    page.eval("(() => { window.__posts = []; const f = window.fetch; window.fetch = (u, o) => { "
+              "if (String(u).includes('/disposicion')) window.__posts.push([Date.now(), String(o.body)]); return f(u, o); }; })()")
 
 
 def test_one_key_press_is_one_decision_and_the_send_waits_the_real_eight_seconds(deck, running):
@@ -446,3 +446,60 @@ def test_without_javascript_discard_submits_the_visible_form_past_the_same_compa
 
 def top_title_plain(page):
     return page.eval("document.querySelector('.deck-card .deck-title').textContent")
+
+
+def slow_first_post(page, ms):
+    """The first /disposicion answer arrives `ms` late, so its send is in flight while the person goes on."""
+    page.eval(f"(() => {{ window.__slow = {ms}; const f = window.fetch; window.fetch = async (u, o) => {{ const r = await f(u, o); "
+              "if (String(u).includes('/disposicion') && window.__slow) { const w = window.__slow; window.__slow = 0; "
+              "await new Promise(ok => setTimeout(ok, w)); } return r; }; })()")
+
+
+def test_a_refusal_already_in_flight_when_the_link_is_pressed_still_keeps_the_person_here(deck, running, monkeypatch):
+    _db_write(running, "INSERT INTO captured_roles SELECT key, '2020-01-01', 'manual' FROM opportunities")
+    page = deck()
+    log_posts(page)
+    slow_first_post(page, 2500)
+    refuse_apply_of(monkeypatch, APPLY_ROLE)
+    page.eval("document.getElementById('deck').dataset.wait = 100")
+    drag(running, 260, 0)  # A: sent after 0.1 s, its refusal arrives late
+    page.wait("window.__posts.length === 1")
+    page.eval("document.getElementById('deck').dataset.wait = 8000")
+    drag(running, 0, -240)  # B waits
+    page.eval("document.querySelector('a[href=\"/\"]').click()")
+    page.wait("document.querySelector('.deck-msg')", timeout=10)
+    time.sleep(0.8)
+    assert page.eval("location.pathname") == "/decidir" and top_title(page) == APPLY_ROLE
+    assert status(running, CONSIDER_ROLE) == "Hold"
+
+
+def test_closing_while_a_send_is_in_flight_still_delivers_the_decision_queued_behind_it(deck, running):
+    page = deck()
+    slow_first_post(page, 3000)
+    page.eval("document.getElementById('deck').dataset.wait = 100")
+    drag(running, -260, 0)  # A in flight, answer late
+    drag(running, 0, -240)  # B's wait ends behind A in the queue
+    time.sleep(0.6)
+    page.eval("location.href = '/'")  # the page goes: B's request had not begun
+    assert settle(running, CONSIDER_ROLE, "Hold") == "Hold"
+    rows = _db(running, "SELECT count(*) FROM app_decisions WHERE key=?", (_key(running, CONSIDER_ROLE),))
+    assert rows[0][0] == 1
+
+
+def test_a_second_role_of_the_company_just_applied_to_can_be_confirmed_without_reloading(deck, running, monkeypatch):
+    from tests.test_app import _force_recommendation
+    _force_recommendation(monkeypatch, "APPLY", 90.0)
+    _db_write(running, "UPDATE opportunities SET company = 'Example Co'")  # every role is of one company
+    page = deck()
+    page.eval("document.getElementById('deck').dataset.wait = 100")
+    first, second = top_title(page), None
+    drag(running, 260, 0)
+    assert settle(running, first, "To Apply") == "To Apply"
+    second = top_title(page)
+    drag(running, 260, 0)  # the card was dealt before the first application: the server asks for the box
+    page.wait("document.querySelector('.deck-msg')", timeout=8)
+    drag(running, 260, 0)  # now its own card asks, and it can be confirmed
+    assert not page.eval("document.querySelector('.deck-gate').hidden")
+    page.eval("document.querySelector('.deck-gate input[type=checkbox]').checked = true")
+    page.eval("document.querySelector('.deck-gate button.t').click()")
+    assert settle(running, second, "To Apply") == "To Apply"

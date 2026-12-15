@@ -63,7 +63,7 @@ class _Rows:
 class Views:
     def __init__(self, app):
         self.app = app
-        self.sent = {}  # `envio` of each deck send the server answered -> that answer, the last 200
+        self.sent = {}  # (session, `envio`) of each deck send answered -> ((role, decision), answer), the last 200
 
     def decidir(self, h):
         profiles = h._profiles()
@@ -222,10 +222,15 @@ class Views:
         """Sets a role aside, in the queue or as applied. The deck's fetch (Accept: application/json) gets one short
         JSON answer, `ok` and a sentence, and is never redirected; everything else keeps the flash and redirect."""
         wants_json = "application/json" in h.headers.get("Accept", "")
-        sent = form.get("envio", "") if wants_json else ""
+        # The deck sending again what it could not confirm gets the answer the first send got; the same id for
+        # another session or another decision is not that send.
+        sent = (h.sess["csrf"], form.get("envio", "")) if wants_json and form.get("envio") else None
         if sent and sent in self.sent:
-            # The deck sending again what it could not confirm: the answer is the one the first send got.
-            return h._send(200, self.sent[sent], "application/json; charset=utf-8")
+            signature, body = self.sent[sent]
+            if signature == (form.get("k"), form.get("d")):
+                return h._send(200, body, "application/json; charset=utf-8")
+            return h._send(200, json.dumps({"ok": False, "mensaje": "Ese envío ya se usó para otra decisión."}),
+                           "application/json; charset=utf-8")
         code = form.get("d")
         if code not in DISPOSITIONS:
             return self._answer(h, form, wants_json, False, "No encontré esa vacante.")
@@ -279,10 +284,15 @@ class Views:
         """The role's card as Nuevas deals it now, or "" when it is no longer there (decided, or not listed)."""
         profiles = h._profiles()
         with self.app.lock:
-            rows, _ = core.queues(profiles, self.app.targets_path, self.app.scores)
+            row = core.find_row(key, self.app.targets_path)
+            if row is None or row.get("status") or not row["jd_path"]:
+                return ""
             today = core._today()
-            r = next((x for x in rows if x["key"] == key and is_new(x, today)), None)
-            return deck_ui.card_html(r, h.sess["csrf"], form.get("volver", "/decidir"), profiles) if r else ""
+            r = core.queue_row(row, profiles, outreach.records())
+            if r is None or not is_new(r, today):
+                return ""
+            r["same"] = applied_companies(today).get(grouping.company_key(r.get("company")))
+            return deck_ui.card_html(r, h.sess["csrf"], form.get("volver", "/decidir"), profiles)
 
     def _answer(self, h, form, wants_json, ok, text, r=None, aviso=False):
         if wants_json:
@@ -293,8 +303,8 @@ class Views:
             if not ok and r is not None:
                 answer["tarjeta"] = self._fresh_card(h, form, r["key"])
             body = json.dumps(answer)
-            if ok and form.get("envio"):
-                self.sent[form["envio"]] = body
+            if form.get("envio"):
+                self.sent[(h.sess["csrf"], form["envio"])] = ((form.get("k"), form.get("d")), body)
                 while len(self.sent) > 200:
                     del self.sent[next(iter(self.sent))]
             return h._send(200, body, "application/json; charset=utf-8")

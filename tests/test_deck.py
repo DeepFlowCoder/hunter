@@ -219,3 +219,19 @@ def test_without_javascript_discarding_does_not_wait_for_the_same_company_box(ru
     for value in ("descartar", "despues"):
         assert f"name=d value={value} formnovalidate" in form
     assert "value=aplicar formnovalidate" not in form
+
+
+def test_an_envio_identifies_only_the_send_that_used_it(running):
+    key = _key(running, APPLY_ROLE)
+    first = _decide(running, key, d="aplicar", envio="r1")
+    assert first["ok"] is True
+    reused = _decide(running, key, d="descartar", envio="r1")  # same id, another decision: not a resend
+    assert reused == {"ok": False, "mensaje": "Ese envío ya se usó para otra decisión."}
+    assert _status(running, key) == "To Apply"
+
+
+def test_a_refusal_for_the_same_company_carries_a_card_that_can_confirm(running):
+    _apply_elsewhere(running, "Example Co")
+    answer = _decide(running, _key(running, APPLY_ROLE), d="aplicar")
+    assert answer["ok"] is False and "name=misma_empresa" in answer["tarjeta"]
+    assert "Ya postulaste a Earlier Role" in html.unescape(answer["tarjeta"])

@@ -119,17 +119,17 @@ presenta la lista; ningún puntaje ni compuerta cambia.
   otras» for the rest), Tipo de puesto (the winning profile), Remoto o ciudad,
   Nivel (by words of the title) and Fuente. A folded group opens on its own when
   it holds the role whose case is shown.
-- **Misma empresa.** Una empresa cuenta como «ya postulaste» si tienes ahí una
-  vacante preparándose o en curso, o una enviada dentro de la ventana de Ajustes
-  (90 días por omisión; 0 = solo las que siguen en curso; guardada en
-  `data/misma_empresa.json`, `SAME_COMPANY_STATE`). Sus otras vacantes esperan
-  en Todas dobladas en «Misma empresa donde ya postulaste» (en el mazo van al final como tarjetas), con la etiqueta «Ya postulaste
-  aquí: <rol>, <fecha>» («Ya elegiste postular aquí» mientras se prepara). Antes
-  de *Postular* a una de ellas, el caso y la vacante dicen cuál fue la otra y piden
-  marcar «Sí, postular también a esta»; el servidor lo vuelve a comprobar. Es un
-  aviso, nunca un bloqueo. Las empresas se comparan por nombre normalizado
-  (mayúsculas, acentos, puntuación y sufijos legales como Inc. o S.A. de C.V.), no
-  por parecido: «Amazon Web Services» y «Amazon» son dos empresas.
+- **Same company.** A company counts as «ya postulaste» if you have a role there being
+  prepared or in progress, or one sent within the window set in Ajustes (90 days by default;
+  0 = only those still in progress; stored in `data/misma_empresa.json`,
+  `SAME_COMPANY_STATE`). Its other roles wait folded in «Misma empresa donde ya postulaste»
+  in Todas, and come after the rest as ordinary cards in the deck, labelled «Ya postulaste
+  aquí: <role>, <date>» («Ya elegiste postular aquí» while it is being prepared). Before
+  *Postular* to one of them, the case or card names the other role and asks to tick «Sí,
+  postular también a esta»; the server checks it again. It is a notice, never a block.
+  Companies are compared by normalized name (case, accents, punctuation and legal suffixes
+  such as Inc. or S.A. de C.V.), never by resemblance: «Amazon Web Services» and «Amazon»
+  are two companies.
 - **Mapa.** Las mismas vacantes de Todas en cuatro cuadrantes. X = encaje con el
   rol: las partes rol y fortalezas del encaje por rol, combinadas con los pesos del
   perfil. Y = la parte de aprendizaje. Ambas de 0 a 100, y **solo** de una lectura

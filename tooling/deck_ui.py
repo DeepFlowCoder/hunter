@@ -109,7 +109,8 @@ const why = deck.querySelector('.deck-why'), whySel = why.querySelector('select'
 const end = deck.querySelector('.deck-end'), bar = deck.querySelector('.deck-bar');
 const VERB = {aplicar: 'Postular', descartar: 'Descartar', despues: 'En 7 días'};
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-const waiting = [], inflight = new Set();
+const waiting = [], inflight = new Set(), queued = new Set();
+let going = false;
 const newId = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
 // A card in flight is already decided: it is no longer the top one, whatever is left of its animation.
 const top = () => stage.querySelector('.deck-card:not([data-leaving])');
@@ -146,6 +147,7 @@ function refreshNotice() {
   else if (info) parts.push(info.text);
   say.textContent = parts.join(' ') + ' ';
   undoBtn.hidden = !last;
+  gate.querySelectorAll('[data-gate-undo]').forEach(b => { b.hidden = !last; });
   why.hidden = !last || last.d !== 'descartar';
   if (last) whySel.value = last.extra.razon || '';
   // «Abrir ahora» is the Postular that waits; «Retomar la preparación» is the role of the warning, never another.
@@ -189,11 +191,14 @@ async function once(item) {
 // A refusal brings the card back only as the server now deals it (verdict, gate, form), or not at all.
 async function post(item) {
   let answer;
+  queued.delete(item);
   try { answer = await once(item); } catch (e) {
     try { answer = await once(item); } catch (e2) { answer = null; }
   }
   clearTimeout(item.flight);
   if (answer && answer.ok) {
+    item.card.remove();
+    layout();
     count(answer);
     info = {text: answer.mensaje, k: item.d === 'aplicar' ? item.card.dataset.k : ''};
     if (answer.aviso) warn = {text: answer.mensaje, k: item.card.dataset.k};
@@ -220,6 +225,7 @@ function send(item) {
   const at = waiting.indexOf(item);
   if (at < 0) return Promise.resolve(true);
   waiting.splice(at, 1);
+  queued.add(item);
   const job = tail = tail.then(() => post(item)).catch(() => false).finally(() => { inflight.delete(job); refreshNotice(); });
   inflight.add(job);
   refreshNotice();
@@ -229,7 +235,7 @@ function send(item) {
 // The decision exists from the gesture on: it waits for its 8 s and the pagehide send from this line, and the
 // card's flight is only how it looks.
 function leave(card, d, extra) {
-  if (card !== top()) return;
+  if (going || card !== top()) return;
   card.dataset.leaving = d;
   const item = {card, d, extra, id: newId(), timer: 0, flight: 0};
   item.timer = setTimeout(() => send(item), Number(deck.dataset.wait));
@@ -294,7 +300,7 @@ function askBefore(card) {
   actions.append(cancel);
   if (waiting.length) {
     const undo = document.createElement('button'); undo.type = 'button'; undo.textContent = 'Deshacer';
-    undo.addEventListener('click', undoLast); actions.append(undo);
+    undo.dataset.gateUndo = ''; undo.addEventListener('click', undoLast); actions.append(undo);
   }
   gate.append(actions);
   (motivo || again || cancel).focus();
@@ -334,7 +340,10 @@ deck.addEventListener('keydown', e => {
 // A trackpad's sideways scroll is how WebKit goes back a page: here it decides nothing and goes nowhere.
 deck.addEventListener('wheel', e => { if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) e.preventDefault(); }, {passive: false});
 // The page is going: nothing can wait for an answer, so what waits goes out now, in the order it was chosen.
-addEventListener('pagehide', () => waiting.splice(0).forEach(item => { clearTimeout(item.timer); once(item).catch(() => {}); }));
+addEventListener('pagehide', () => {
+  // What is not yet on its way (still waiting, or behind a send in flight in the queue) goes out now; each once.
+  [...waiting.splice(0), ...queued].forEach(item => { clearTimeout(item.timer); queued.delete(item); once(item).catch(() => {}); });
+});
 // Going to another page of Hunter first lets what waits (and what is on its way) reach the server, so the next
 // page never offers again what was just decided.
 document.addEventListener('click', e => {
@@ -344,8 +353,12 @@ document.addEventListener('click', e => {
   // Only a jump to a place in this same page keeps the page; a link to its own address is a reload.
   if (a.hash && a.pathname + a.search === location.pathname + location.search) return;
   e.preventDefault();
+  // The place clicked is read now, and no decision is taken while the answers are awaited: the page that follows
+  // must be the one the person asked for, after exactly what was shown.
+  const href = a.href;
+  going = true;
   const jobs = [...inflight, ...waiting.slice().map(send)];
-  Promise.all(jobs).then(done => { if (done.every(Boolean)) location.href = a.href; });
+  Promise.all(jobs).then(done => { if (done.every(Boolean)) location.href = href; else going = false; });
 });
 
 let drag = null;

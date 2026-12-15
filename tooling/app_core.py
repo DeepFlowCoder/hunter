@@ -139,6 +139,16 @@ def _listed(row, res) -> bool:
     return bool(row["captured"]) or res["recommendation"] in ("APPLY", "CONSIDER")
 
 
+def queue_row(r, profiles, receipts, memo=None, profiles_key=None) -> dict[str, Any] | None:
+    """The role as Decidir lists it (score, referral state, salary ratio), or None when it is not listed."""
+    jd, res = score_row(r, profiles, memo=memo, profiles_key=profiles_key)
+    if not _listed(r, res):
+        return None
+    prof = next((p for name, p in profiles if name == res.get("profile")), None)
+    return {**r, "result": res, "ref_state": outreach.referral_state(receipts, r["key"]),
+            "salary_ratio": quadrant.salary_ratio(jd, prof)}
+
+
 def queues(profiles, targets_path=None, memo=None, rows=None) -> tuple[list[Any], list[Any]]:
     """(today: scored APPLY/CONSIDER rows best first, then your own that fail the gate; needs_jd: rows without a JD).
 
@@ -151,11 +161,9 @@ def queues(profiles, targets_path=None, memo=None, rows=None) -> tuple[list[Any]
         if not r["jd_path"]:
             needs.append(r)
             continue
-        jd, res = score_row(r, profiles, memo=memo, profiles_key=profiles_key)
-        if _listed(r, res):
-            prof = next((p for name, p in profiles if name == res.get("profile")), None)
-            today.append({**r, "result": res, "ref_state": outreach.referral_state(receipts, r["key"]),
-                          "salary_ratio": quadrant.salary_ratio(jd, prof)})
+        listed = queue_row(r, profiles, receipts, memo, profiles_key)
+        if listed:
+            today.append(listed)
     today.sort(key=lambda r: (-r["result"]["final_score"], r.get("company") or "", r.get("title") or ""))
     # The ones you sent always appear; those that fail the gate wait in their own group at the end.
     passing = [r for r in today if r["result"]["recommendation"] in ("APPLY", "CONSIDER")]
