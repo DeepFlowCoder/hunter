@@ -515,9 +515,10 @@ def test_a_reply_the_program_never_received_leaves_no_receipt_label_or_proposal(
     with pytest.raises(BrokenPipeError):
         tools.serve("roles_to_decide", {}, broken_pipe)
     assert tools.labels.vacancies == {} and tools.received == []
-    assert [r["text"] for r in tools.refused] == [agente.UNCERTAIN]  # said as uncertain, never used as a figure source
+    assert tools.refused == [] and [r["label"] for r in tools.uncertain] == ["las vacantes por decidir"] \
+        and "vacante A" in tools.uncertain[0]["text"]  # kept apart as attempted text, never a figure source
     assert tools.sent() == ""
-    tools.refused.clear()
+    tools.uncertain.clear()
     tools.serve("roles_to_decide", {}, lambda text, error: None)  # delivered: «vacante A» exists
     kept = dict(tools.labels.vacancies)
     assert kept and len(tools.received) == 1
@@ -603,3 +604,39 @@ def test_a_lookup_that_waited_for_the_switch_past_its_deadline_hands_over_only_t
     tools.serve("counts", {}, lambda text, error: sent.append((text, error)))
     assert sent == [(agente.LATE, True)] and tools.received == []
     assert [r["text"] for r in tools.refused] == [agente.LATE] and "Postuladas" not in tools.sent()
+
+
+def test_a_name_that_only_looks_like_a_common_word_is_omitted_at_the_start_of_a_fragment():
+    """Intent: omit what cannot be verified safe (review round 17): «Fernando» ends like a gerund, «Asunción» like a noun."""
+    for name in ("Fernando confirmó la entrevista", "Asunción confirmó la entrevista", "Soledad confirmó la entrevista"):
+        assert agente.omit_doubtful(name) == (agente.OMITTED, 1)
+    assert agente.omit_doubtful("Hay que confirmar la entrevista") == ("Hay que confirmar la entrevista", 0)
+
+
+def test_a_lookup_that_found_the_attempt_closed_while_waiting_for_the_switch_leaves_no_refusal_in_the_receipt():
+    """Intent: a finished visit acquires nothing new (review round 17)."""
+    tools = agente.Tools(FakeSource(), copiloto.Labels())
+    read = tools._read
+
+    def read_then_close(name, args):
+        reply = read(name, args)
+        tools.close()  # the attempt ends between the read and the hand-over
+        return reply
+    tools._read = read_then_close
+    agente._handoff.acquire()
+    try:
+        sent = []
+        tools.serve("counts", {}, lambda text, error: sent.append((text, error)))
+    finally:
+        agente._handoff.release()
+    assert sent == [(agente.CLOSED, True)] and tools.refused == [] and tools.received == []
+
+
+def test_a_label_is_kept_only_when_the_final_text_names_it_as_a_whole_token():
+    """Intent: only delivered facts justify a label (review round 17): «vacante AB» never keeps «vacante A»."""
+    base = copiloto.Labels()
+    view = base.fork()
+    view.vacancy(FakeSource().a)
+    label = next(iter(view.vacancies.values()))["label"]
+    view.prune(label + "B se ve bien", base)
+    assert view.vacancies == {}

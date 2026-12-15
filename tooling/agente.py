@@ -122,8 +122,7 @@ COMMON_START = frozenset(w.casefold() for w in (
     "Segunda Segundo Tercera Intento Pregunta Directora Director Gerente Reclutadora Reclutador Analista Ingeniero Ingeniera Líder Jefe Jefa Coordinador Coordinadora "
     "Manager Engineer Analyst Developer Recruiter Designer "
     "The A An We You Our Your This These Responsibilities Requirements Benefits Skills About Role Team").split())
-_PLAIN_ENDINGS = ("ción", "sión", "dad", "dades", "mos", "rás", "rá", "rán", "encia", "ancia", "mento", "mentos", "ando",
-                  "iendo", "ing", "tion", "ment", "ity", "ness", "ers", "able", "ones", "itos", "icios", "cias")
+_PLAIN_ENDINGS = ("mos", "rás", "rá", "rán", "encia", "ancia", "mento", "mentos", "tion", "ment", "ity", "ness", "able", "icios")
 
 
 def _plain_start(word):
@@ -192,6 +191,7 @@ class Tools:
         self._fresh = []  # the proposals that lookup made, published with it
         self.received = []  # [{"name", "label", "args", "text"}] in order
         self.refused = []  # [{"label", "text"}]: the errors returned to the model in place of a lookup
+        self.uncertain = []  # [{"label", "text"}]: replies whose write broke; the text is what was attempted, never a fact
         self.proposals = []  # [{"kind": "card" | "view", ...}]
         self.names = name_pattern(source.names(), source.own_names())
         self.allowed = allowed  # false once the person switched the copilot off: no lookup reads after that
@@ -233,7 +233,8 @@ class Tools:
             reply = self._read(name, args)
             with self._commit:
                 if not _handoff.acquire(timeout=GATE_WAIT):
-                    return self._hand(write, name, self._refusal(name, WAITED))
+                    return self._hand(write, name, (CLOSED, True, None, None) if self.closed
+                                      else self._refusal(name, WAITED))
                 try:
                     if self.closed or self._late():
                         reply = (CLOSED, True, None, None) if self.closed else self._refusal(name, LATE)
@@ -251,7 +252,7 @@ class Tools:
             write(reply[0], reply[1])
         except BaseException:
             if not self.closed:
-                self.refused.append({"label": LABEL_OF.get(name, "una consulta que no existe"), "text": UNCERTAIN})
+                self.uncertain.append({"label": LABEL_OF.get(name, "una consulta que no existe"), "text": reply[0]})
             raise
         self._publish(reply)
 

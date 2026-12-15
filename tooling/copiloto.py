@@ -142,7 +142,7 @@ class Labels:
     def prune(self, text, base):
         """Forget the labels given since `base` that `text` does not mention: the text is what was handed over."""
         for mine, before in ((self.vacancies, base.vacancies), (self.people, base.people)):
-            for key in [k for k in mine if k not in before and (mine[k]["label"] if mine is self.vacancies else k) not in text]:
+            for key in [k for k in mine if k not in before and not re.search(r"(?<!\w)" + re.escape(mine[k]["label"] if mine is self.vacancies else k) + r"(?!\w)", text)]:
                 del mine[key]
         self.known_people = {k: v for k, v in self.known_people.items() if v in self.people or v in base.people}
 

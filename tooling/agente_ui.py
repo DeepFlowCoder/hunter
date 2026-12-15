@@ -437,7 +437,10 @@ class Views:
         extra = "" if provider_id == "claude_plan" else (
             "<p class=warn>Ahora el copiloto de esta pestaña solo sirve con tu suscripción de Claude. "
             "<a href=/ajustes/claude>Elígela en Ajustes</a> y vuelve aquí.</p>")
-        confirm = "" if provider_id != "claude_plan" else (
+        status = claude_status()
+        blocked = "" if provider_id != "claude_plan" or (status["signed_in"] and status["account"]) else (
+            f"<p class=warn>{_e(status['detail'] if not status['signed_in'] else 'No pude identificar la cuenta de Claude Code con sesión; no puedes encenderlo hasta que pueda.')}</p>")
+        confirm = blocked if provider_id != "claude_plan" or blocked else (
             f"<form method=post action=/copiloto/activar>{_hidden(h.sess['csrf'])}"
             "<p class=warn>Tu suscripción incluye un límite de uso. Si en tu cuenta de Claude está encendido el «uso "
             "adicional», Claude Code puede cobrarte créditos cuando ese límite se acaba, y Hunter no puede leer ese ajuste. "
@@ -455,7 +458,7 @@ class Views:
                 "solo como «persona 1».</p><p><b>Lo que nunca sale:</b> correos, nombres de personas y grabaciones de "
                 "entrevistas reales. Hunter reconoce los nombres de tus contactos y los tuyos; en tus notas, tu CV, tus "
                 f"historias y los anuncios omite además cada fragmento con una palabra con mayúscula que no conoce, y dice cuántos omitió. "
-                f"Lo que escribes tú sale tal cual: no pongas nombres.</p><p><b>Quién lo recibe:</b> {_e(who)}.</p>"
+                f"Lo que escribes tú, y tus preguntas anteriores, pasan por el mismo filtro; aun así, no pongas nombres.</p><p><b>Quién lo recibe:</b> {_e(who)}.</p>"
                 f"<p class=hint>{_e(provider['policy'])}</p>{extra}"
                 f"<p class=hint>Lo enciendes una vez; el texto exacto de cada envío queda a la vista y puedes apagarlo en "
                 f"Ajustes → Claude y gastos.</p>{confirm}</div>")
@@ -470,13 +473,15 @@ class Views:
                 f"<button class=\"btn p\">Preguntar</button><div class=suggested>{suggested}</div></form>")
 
     @staticmethod
-    def _receipt(sent, received, refused):
+    def _receipt(sent, received, refused, uncertain=()):
         """The whole text Hunter built for the program (kept before it knows how much was read), then what each lookup returned, then the refusals returned in their place."""
         pre = "<pre style=\"white-space:pre-wrap\">"
         got = "".join(f"<h4>{_e(r['label'])}</h4>{pre}{_e(r['text'])}</pre>" for r in received)
         no = ("<h4>Respuestas de rechazo</h4>" + "".join(f"{pre}{_e(r['label'])}: {_e(r['text'])}</pre>" for r in refused)
               if refused else "")
-        return f"{pre}{_e(sent)}</pre>{got}{no}"
+        maybe = (f"<h4>Entrega incierta</h4><p class=hint>{_e(agente.UNCERTAIN)}</p>" +
+                 "".join(f"{pre}{_e(r['label'])}: {_e(r['text'])}</pre>" for r in uncertain) if uncertain else "")
+        return f"{pre}{_e(sent)}</pre>{got}{no}{maybe}"
 
     def _failed(self, thread):
         """Every attempt of this visit that started the program and did not end in an answer, newest first. The kept
@@ -487,7 +492,7 @@ class Views:
                     f"{_e(failed['question'])}</summary>"
                     "<p class=hint>Hunter lanzó Claude Code e intentó entregarle este texto completo; no pudo confirmar cuánto alcanzó el modelo a leer; "
                     "lo que sigue es lo que devolvieron tus consultas:</p>"
-                    f"{self._receipt(failed['sent'], failed['received'], failed.get('refused', ()))}</details>")
+                    f"{self._receipt(failed['sent'], failed['received'], failed.get('refused', ()), failed.get('uncertain', ()))}</details>")
         return out
 
     def _footer(self, csrf, sel, provider, thread):
@@ -525,7 +530,7 @@ class Views:
                 proposals += f"<p><a class=\"btn t\" href=\"{_e(p['href'])}\">Ir a {_e(p['name'])}</a></p>"
         return (f"<div class=turn><p class=you>{_e(turn['question'])}</p><div class=said>{said}{dropped}</div>{used}{proposals}"
                 f"<details><summary>Ver lo que recibió el modelo</summary><p class=hint>Tu pregunta y estas consultas, tal "
-                f"como salieron de tu Mac:</p>{self._receipt(turn['sent'], turn['received'], turn.get('refused', ()))}</details></div>")
+                f"como salieron de tu Mac:</p>{self._receipt(turn['sent'], turn['received'], turn.get('refused', ()), turn.get('uncertain', ()))}</details></div>")
 
     # ---- what the person does
     def activar(self, h, form):
@@ -624,7 +629,7 @@ class Views:
                     thread.turns.append({"question": question, "sentences": result["sentences"], "dropped": result["dropped"],
                                          "lookups": result["lookups"], "sent": result["sent"], "received": list(tools.received),
                                          "refused": list(tools.refused),
-                                         "proposals": list(tools.proposals), "labels": thread.labels})
+                                         "uncertain": list(tools.uncertain), "proposals": list(tools.proposals), "labels": thread.labels})
                     thread.touch()
             except claude_code.Failed as exc:
                 thread.error = str(exc)
@@ -633,7 +638,8 @@ class Views:
             finally:
                 if thread.error and thread.launched > started:
                     thread.failures.append({"question": question, "sent": thread.last_sent,
-                                            "received": list(tools.received), "refused": list(tools.refused)})
+                                            "received": list(tools.received), "refused": list(tools.refused),
+                                            "uncertain": list(tools.uncertain)})
                 thread.attempt = {"serial": serial, "lookups": [r["label"] for r in tools.received], "ok": not thread.error}
                 thread.running = False
             return ROUTE

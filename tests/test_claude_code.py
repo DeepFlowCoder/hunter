@@ -490,7 +490,6 @@ def test_a_reply_a_stalled_reader_never_takes_is_not_waited_for_and_is_kept_as_u
     """Intent: the switch's lock is never held by a reader that stopped reading, and the receipt says the delivery
     is uncertain instead of showing nothing (review round 16)."""
     import socket
-    from tooling import agente
     tools = _delivered_tools()
     big = {"name": "counts", "description": "d", "inputSchema": {"type": "object"}}
     original = tools._read
@@ -502,11 +501,11 @@ def test_a_reply_a_stalled_reader_never_takes_is_not_waited_for_and_is_kept_as_u
         sock.sendall((f"POST /mcp HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {server.secret}\r\n"
                       f"Content-Length: {len(body)}\r\n\r\n{body}").encode())  # and never reads the reply
         start = time.monotonic()
-        while not tools.refused and time.monotonic() - start < 5:
+        while not tools.uncertain and time.monotonic() - start < 5:
             time.sleep(0.01)
         took = time.monotonic() - start
         sock.close()
-    assert [r["text"] for r in tools.refused] == [agente.UNCERTAIN] and tools.received == [] and tools.sent() == ""
+    assert len(tools.uncertain) == 1 and tools.refused == [] and tools.received == [] and tools.sent() == ""
     assert took < 0.9  # the blocking send waited the handler's whole second before giving up
 
 
@@ -521,3 +520,9 @@ def test_run_refuses_an_account_other_than_the_confirmed_one_or_one_it_cannot_id
         assert program.launches() == []
         claude_code.run("p", "s", "sonnet", server.url, server.secret, [], account=mine)
     assert len(program.launches()) == 1
+
+
+def test_an_account_without_an_email_cannot_be_told_apart_from_another_of_its_organisation():
+    """Intent: block sends whose cost is uncertain: the confirmation is about one account, never an organisation (review round 17)."""
+    assert claude_code.identity({"orgId": "o", "subscriptionType": "max", "authMethod": "claude.ai"}) == ""
+    assert claude_code.identity({"email": "a@example.test"}) != claude_code.identity({"email": "b@example.test"})

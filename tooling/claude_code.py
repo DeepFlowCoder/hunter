@@ -95,7 +95,7 @@ def identity(auth):
     about one account is never taken for another. It proves who is signed in, never what that account's settings are."""
     auth = auth if isinstance(auth, dict) else {}
     parts = [str(auth.get(k) or "") for k in ("email", "orgId", "subscriptionType", "authMethod")]
-    return hashlib.sha256("\0".join(parts).encode()).hexdigest() if parts[0] or parts[1] else ""
+    return hashlib.sha256("\0".join(parts).encode()).hexdigest() if parts[0] else ""
 
 
 def status():
