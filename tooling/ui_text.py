@@ -36,10 +36,20 @@ def date(value):
     return f'{day.day} {MONTHS[day.month - 1]} {day.year}'
 
 
-def referral_requirement(result):
+def referral_reason(result):
+    """Why a CONSIDER verdict needs a confirmed referral, as the clause after "because". triage adds the related-role
+    cap only to a score at or over the apply threshold, so a capped role is never below it."""
     if any(delta['name'] == 'adjacent_lane_cap' for delta in result['deltas']):
-        return 'You need a confirmed referral to apply because your profile lists this as a related role.'
-    return 'You need a confirmed referral to apply because this score is below the apply threshold in your profile.'
+        return 'your profile lists this as a related role'
+    return 'this score is below the apply threshold in your profile'
+
+
+def referral_requirement(result):
+    return f'You need a confirmed referral to apply because {referral_reason(result)}.'
+
+
+def referral_confirmed(result):
+    return f'Your referral is confirmed, so you can apply even though {referral_reason(result)}.'
 
 
 def lane(value):

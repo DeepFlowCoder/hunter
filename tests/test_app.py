@@ -163,7 +163,7 @@ def _confirm_referral(b, key):
 
 
 @pytest.mark.parametrize("related,reason_for_referral", [
-    (False, "below the apply threshold in your profile"),
+    (False, "this score is below the apply threshold in your profile"),
     (True, "your profile lists this as a related role"),
 ])
 def test_consider_applies_only_with_confirmed_referral_and_one_line_reason(running, monkeypatch, related, reason_for_referral):
@@ -179,25 +179,56 @@ def test_consider_applies_only_with_confirmed_referral_and_one_line_reason(runni
     b = running.browser
     key = _key(running, "Senior Program Manager, Operations")
     url = "/vacante?k=" + urllib.parse.quote(key, safe="")
+    case = "/decidir?vista=todas&caso=" + urllib.parse.quote(key, safe="")
     notes_before = _db(running, "SELECT notes_raw FROM opportunities WHERE key=?", (key,))
+
+    def case_hint():
+        return re.search(r'<div class=actions><p class=hint>(.*?)</p>', b.get(case)[2], re.S)[1]
+
+    def never_below_threshold(notice):
+        # Bug: a related role over the apply threshold read «bajo tu umbral» in Decidir and once its referral was confirmed.
+        assert not related or not re.search(r"umbral|threshold", notice), notice
 
     page = b.get(url)[2]
     assert "value=aplicar" not in page
     hint = re.search(r'<form [^>]*action=/disposicion.*?</form><p class=hint>(.*?)</p>', page, re.S)[1]
     assert reason_for_referral in hint and "confirmed referral" in hint
+    hint = case_hint()
+    assert reason_for_referral in hint and "confirmed referral" in hint
+    never_below_threshold(hint)
     form = {"csrf": b.csrf(), "k": key, "d": "aplicar"}
     assert b.post("/disposicion", form)[0] == 303
     assert _db(running, "SELECT status FROM opportunities WHERE key=?", (key,)) == [("",)]
     rejection = re.search(r'<p class="flash err">(.*?)</p>', b.get(url)[2])[1]
     assert reason_for_referral in rejection and "confirmed referral" in rejection
 
-    _confirm_referral(b, key)
+    ask = dict(csrf=b.csrf(), k=key, tipo="referral", actual="", desde="")
+    b.post("/mensaje/confirmar", {**ask, "accion": "sent"})
+    hint = case_hint()
+    assert "waiting for an answer" in hint and reason_for_referral in hint
+    never_below_threshold(hint)
+    b.post("/mensaje/confirmar", {**ask, "accion": "confirmed"})
     assert b.post("/disposicion", form)[0] == 303  # missing one-line reason still blocks
     assert _db(running, "SELECT status FROM opportunities WHERE key=?", (key,)) == [("",)]
-
     page = b.get(url)[2]
+    rejection = re.search(r'<p class="flash err">(.*?)</p>', page)[1]
+    assert "one-line reason" in rejection
+    never_below_threshold(rejection)
+
     assert "Postular con referencia" in page and "name=motivo" in page
-    assert "Postular con referencia" in b.get("/decidir?caso=" + urllib.parse.quote(key, safe=""))[2]  # its case in Decidir too
+    hint = re.search(r'<form method=post action=/disposicion>.*?<p class=hint>(.*?)</p>', page, re.S)[1]
+    assert "referral is confirmed" in hint and reason_for_referral in hint
+    never_below_threshold(hint)
+    assert "Postular con referencia" in b.get(case)[2]  # its case in Decidir too
+    hint = case_hint()
+    assert "referral is confirmed" in hint and reason_for_referral in hint
+    never_below_threshold(hint)
+    home = b.get("/?cartas=30")[2]
+    card = re.search(r'<article class="box dcard" data-card=apply [^>]*>(?:(?!</article>).)*?'
+                     r'Senior Program Manager, Operations.*?</article>', home, re.S)[0]
+    hint = re.search(r'<p class=hint>(.*?)</p>', card)[1]
+    assert "referral is confirmed" in hint and reason_for_referral in hint
+    never_below_threshold(hint)
     reason = "Me refirió una persona del equipo de operaciones"
     assert b.post("/disposicion", {**form, "motivo": reason})[0] == 303
     assert _db(running, "SELECT status FROM opportunities WHERE key=?", (key,)) == [("To Apply",)]
@@ -529,7 +560,7 @@ def test_decidir_lists_rows_and_decides_in_the_case_beside_them(running, monkeyp
     assert '<div class="decide has-case open">' in main and 'class="item on"' not in listed
     assert listed.count("class=item aria-current=true") == 1 and "<h2 id=caso-t>Operations Manager</h2>" in case
     assert 'href="/decidir?vista=todas" data-close-case>Cerrar</a>' in case
-    assert "value=aplicar" not in case and "solo puedes postular con una referencia confirmada" in case
+    assert "value=aplicar" not in case and "You need a confirmed referral to apply" in case
 
 
 def test_decidir_shows_new_first_and_ends_calmly(running, monkeypatch):

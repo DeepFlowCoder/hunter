@@ -86,8 +86,7 @@ def _apply(card, csrf, today, main):
     note = f"<p class=warn>{_e(grouping.warning(same))}</p>" if same else ""
     reason = ("<label class=hint>Razón de una línea (obligatoria; sale en la carta del domingo)"
               "<input name=motivo maxlength=140 required></label>" if card["referral"] else "")
-    under = ("<p class=hint>Está debajo de tu umbral, pero tu referencia está confirmada: puedes postular con una razón.</p>"
-             if card["referral"] else "")
+    under = f"<p class=hint>{_e(ui_text.referral_confirmed(row['result']))}</p>" if card["referral"] else ""
     day = workflow.date(today)
     later = (f"<details><summary>Después</summary><form method=post action=/disposicion>{hidden}"
              f"<label>Volver a verla el <input type=date name=vuelve required value={(day + datetime.timedelta(days=7)).isoformat()} "

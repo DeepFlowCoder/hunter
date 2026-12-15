@@ -63,7 +63,7 @@ opens or records, and you send. Decidir, En curso and each role's screen keep wo
 
 | Card | When it appears | Buttons and the gate each one goes through |
 |---|---|---|
-| **¿Postulas a \<puesto\> en \<empresa\>?** | An undecided role whose recommendation is APPLY (your threshold, 75 unless your profile changes it). Under the threshold, only a CONSIDER role with a **confirmed** referral; without one there is no card. The card shows the score, the reason with its «Ojo», the score on the ruler with your two thresholds, and «Ver el caso completo», which opens the role's case in Decidir. | **Postular** → `POST /disposicion` (`d=aplicar`), Decidir's handler: it needs the description, never passes a hard disqualifier, asks the one-line reason under the threshold and the «Sí, postular también a esta» tick when you already applied to that company. It prepares the CV and the note and opens the role with the company's page. **Después** asks a date → the same route with `d=despues` and `vuelve`. **Descartar** is one tap on a reason (`razon`, one of `workflow.DISCARD_REASONS`, or «Otro motivo»). |
+| **¿Postulas a \<puesto\> en \<empresa\>?** | An undecided role whose recommendation is APPLY (your threshold, 75 unless your profile changes it). Otherwise only a CONSIDER role (under the threshold, or a related role your profile caps) with a **confirmed** referral; without one there is no card. The card shows the score, the reason with its «Ojo», the score on the ruler with your two thresholds, and «Ver el caso completo», which opens the role's case in Decidir. | **Postular** → `POST /disposicion` (`d=aplicar`), Decidir's handler: it needs the description, never passes a hard disqualifier, asks the one-line reason for a CONSIDER role and the «Sí, postular también a esta» tick when you already applied to that company. It prepares the CV and the note and opens the role with the company's page. **Después** asks a date → the same route with `d=despues` and `vuelve`. **Descartar** is one tap on a reason (`razon`, one of `workflow.DISCARD_REASONS`, or «Otro motivo»). |
 | **¿Enviaste tu postulación a …?** | A role you chose to apply to and have not marked as sent. | **Sí, la envié** → `POST /etapa` to `Applied`; **Continuar postulación** opens the role; **Ya no voy a postular** → `POST /etapa` to `Withdrawn`. |
 | **\<empresa\> respondió \<día\>** | A mail `mail_replies` classified for a role in your pipeline (reply, invitation or rejection) in the last 14 days that you have not dealt with; one card per role, its newest mail. Only the company, the kind and the day: Hunter never stores the mail's text. | **Escribir respuesta** → `/mensaje?tipo=reply`: the review screen of every message, with a template or a draft that passed the claims gate, to copy and paste in Gmail; «Sí, lo envié» marks the mail as answered. **Abrir Gmail** opens that mail in your own Gmail (the inbox when its id is not a Gmail one); Hunter never requests it. **Ya respondí** → `POST /conversacion/correo`. An invitation adds **Preparar entrevista** (`/preparar`). A rejection offers **Cerrar** (the same route) and Abrir Gmail. |
 | **Siguiente paso: entrevista con …** | An interview booked in the next seven days. | **Preparar entrevista** → `/preparar`; **Practicar** → `/preparar?vista=practicar`. |
@@ -336,13 +336,15 @@ retrasa el cierre por silencio. Un formulario de una etapa anterior se rechaza.
 Solo se guardan estado y fechas en la base privada, sin nombres, mensajes ni
 cambios en las notas usadas para puntuar.
 
-A **CONSIDER** role needs a confirmed referral to apply. The job page and a
-rejected application explain which rule led to that verdict: the score fell
-below the profile’s apply threshold, or the profile capped a related role
-that otherwise qualified. Once the referral is confirmed, **Postular con
-referencia** requires a one-line reason. Hunter saves it in `app_decisions`,
-not in the notes used for scoring, and includes it in the Sunday letter.
-A referral never overrides a hard disqualifier.
+A **CONSIDER** role needs a confirmed referral to apply. The job page, its
+case in Decidir, its Conversación card and a rejected application explain
+which rule led to that verdict, before and after the referral is confirmed
+(`ui_text.referral_reason`): the score fell below the profile’s apply
+threshold, or the profile capped a related role that otherwise qualified, so
+a related role is never called below the threshold. Once the referral is
+confirmed, **Postular con referencia** requires a one-line reason. Hunter
+saves it in `app_decisions`, not in the notes used for scoring, and includes
+it in the Sunday letter. A referral never overrides a hard disqualifier.
 
 ## Resumen y retro de entrevistas
 
