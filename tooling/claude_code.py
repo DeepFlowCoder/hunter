@@ -109,13 +109,25 @@ def command(exe, model, config_path, tool_names, system):
             "--system-prompt", system]
 
 
-def _deliver(pipe, prompt):
-    """Write the prompt and close; a program that exits or is killed first only ends the write."""
+CHUNK = 8192
+
+
+def _deliver(pipe, prompt, gate, outcome):
+    """Write the prompt in chunks, asking `gate` before each one so a switch-off stops what is still waiting to go out
+    (bytes already in the pipe stay delivered). `outcome["error"]` says why the program did not get all of it."""
     try:
         with pipe:
-            pipe.write(prompt)
+            for start in range(0, len(prompt), CHUNK):
+                if gate:
+                    with gate():
+                        pass
+                pipe.write(prompt[start:start + CHUNK])
+                pipe.flush()
+    except Failed as exc:
+        outcome["error"] = str(exc)
     except (OSError, ValueError):
-        pass
+        outcome["error"] = ("Claude Code cerró su entrada antes de recibir toda la pregunta. No uso su respuesta; "
+                            "lo que recibió queda en el recibo de este intento.")
 
 
 def run(prompt, system, model, url, secret, tool_names, timeout=TIMEOUT, gate=None, on_launch=None):
@@ -152,7 +164,9 @@ def run(prompt, system, model, url, secret, tool_names, timeout=TIMEOUT, gate=No
             pipe, proc.stdin = proc.stdin, None  # communicate() must not also touch it
             # Delivery starts while the gate still holds, from a thread: a program that is slow to read must not hold
             # the gate or the deadline, and the conversation never reaches disk.
-            threading.Thread(target=_deliver, args=(pipe, prompt), daemon=True).start()
+            outcome = {}
+            writer = threading.Thread(target=_deliver, args=(pipe, prompt, gate, outcome), daemon=True)
+            writer.start()
             if on_launch:
                 on_launch()
         try:
@@ -161,6 +175,9 @@ def run(prompt, system, model, url, secret, tool_names, timeout=TIMEOUT, gate=No
             proc.kill()
             proc.communicate()
             raise Failed("Claude Code tardó más de dos minutos y lo detuve. Intenta una pregunta más corta.") from None
+        writer.join(timeout=5)  # the program has exited: the pipe is closed and the writer ends
+        if outcome.get("error"):
+            raise Failed(outcome["error"])
     finally:
         shutil.rmtree(folder, ignore_errors=True)
     try:

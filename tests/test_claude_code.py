@@ -209,7 +209,8 @@ def test_a_refusal_at_the_gate_starts_nothing_and_a_passed_gate_covers_the_hand_
         assert events == [] and program.launches() == []
         claude_code.run("p", "s", "sonnet", server.url, server.secret, [], gate=open_gate,
                         on_launch=lambda: events.append("launched"))
-    assert events == ["in", "launched", "out"]  # the launch is reported while the gate still holds the hand-over
+    # the launch call enters the gate once and reports inside it; the writer asks it again before its one chunk
+    assert events.count("launched") == 1 and events.count("in") == 2 and events.count("out") == 2 and events[0] == "in"
     assert program.launches()[0]["stdin"] == "p"
 
 
@@ -224,12 +225,13 @@ def test_a_long_prompt_is_handed_over_whole_and_never_holds_the_gate_while_the_p
         start = time.monotonic()
         yield
         held.append(time.monotonic() - start)
-    program.script(read_delay=2, answer="ok")  # the program reads nothing for two seconds
+    prompt = "MARCA-SINTETICA " + prompt
+    program.script(read_delay=2, answer="ok", marker="MARCA-SINTETICA")  # the program reads nothing for two seconds
     with claude_code.ToolServer([], lambda n, a: "") as server:
         assert claude_code.run(prompt, "s", "sonnet", server.url, server.secret, [], gate=gate) == "ok"
     launch = program.launches()[0]
     assert launch["stdin"] == prompt and held and held[0] < 1.0
-    assert launch["files"] == ["mcp.json"]  # the conversation never reaches disk: only the private tool config does
+    assert launch["leaks"] == []  # the conversation never reaches a file Hunter made in the launch folder
 
 
 def test_a_slow_program_is_stopped_at_the_deadline_even_when_it_never_reads_its_prompt(program):
@@ -240,3 +242,31 @@ def test_a_slow_program_is_stopped_at_the_deadline_even_when_it_never_reads_its_
         with pytest.raises(claude_code.Failed, match="más de dos minutos"):
             claude_code.run("y" * 1_000_000, "s", "sonnet", server.url, server.secret, [], timeout=1)
     assert time.monotonic() - start < 10
+
+
+def test_a_switch_off_stops_the_part_of_the_prompt_still_waiting_to_go_out(program):
+    import contextlib
+    import time
+    prompt = "z" * 1_000_000
+    calls = []
+
+    @contextlib.contextmanager
+    def gate():
+        calls.append(1)
+        if len(calls) > 3:
+            raise claude_code.Failed("Apagaste el copiloto.")
+        yield
+    program.script(read_delay=1, answer="ok")
+    start = time.monotonic()
+    with claude_code.ToolServer([], lambda n, a: "") as server:
+        with pytest.raises(claude_code.Failed, match="Apagaste"):
+            claude_code.run(prompt, "s", "sonnet", server.url, server.secret, [], gate=gate)
+    assert time.monotonic() - start < 10
+    assert 0 < len(program.launches()[0]["stdin"]) <= 3 * claude_code.CHUNK
+
+
+def test_a_program_that_closes_its_input_early_does_not_get_its_answer_accepted(program):
+    program.script(read_only=10, answer="ok")
+    with claude_code.ToolServer([], lambda n, a: "") as server:
+        with pytest.raises(claude_code.Failed, match="cerró su entrada"):
+            claude_code.run("q" * 1_000_000, "s", "sonnet", server.url, server.secret, [])
