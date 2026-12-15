@@ -441,6 +441,43 @@ font:500 var(--t-xs)/1.25 var(--font-mono);color:var(--muted)}.weeks-axis em{dis
 .timeline li:first-child{border-top:0}.day{margin:var(--sp-3) 0 2px;font-size:var(--t-sm);color:var(--muted)}
 .count,td.n{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
 
+/* Nuevas as a deck (deck_ui.py): the cards stack in one grid cell, the top one follows the pointer. Without the
+   script (no .live) the top card shows its plain form and the rest wait. */
+html:has(.deck.live){overscroll-behavior-x:none}
+.deck{max-width:32rem;margin:0 auto}.deck [hidden]{display:none!important}
+.deck-stage{display:grid;position:relative;margin-bottom:var(--sp-4)}
+.deck-card{grid-area:1/1;position:relative;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:var(--r-3);padding:var(--sp-5)}
+.deck:not(.live) .deck-card:not(:first-child),.deck.live .deck-card[data-depth=far]{display:none}
+.deck:not(.live) :is(.deck-bar,.deck-notice,.deck-keys),.deck.live .deck-form,.deck.live .deck-end:not(.on){display:none}
+.deck.live .deck-card{user-select:none;-webkit-user-select:none;touch-action:none;cursor:grab;transition:transform .2s ease,opacity .2s ease}
+.deck.live .deck-card.dragging{transition:none;cursor:grabbing}
+/* With the criteria open a finger scrolls the page; the card still goes left and right, and up is the button. */
+.deck.live .deck-card:has(.deck-more[open]){touch-action:pan-y}
+.deck.live .deck-card[data-depth="0"]{z-index:3}
+.deck.live .deck-card[data-depth="1"]{z-index:2;pointer-events:none;transform:translateY(var(--sp-3)) scale(.96)}
+.deck.live .deck-card[data-depth="2"]{z-index:1;pointer-events:none;transform:translateY(var(--sp-5)) scale(.92)}
+.deck.live .deck-card:not([data-depth="0"]) *{visibility:hidden}
+.deck-title{margin:var(--sp-3) 0 0;font:500 var(--t-lg)/1.25 var(--font-ui);letter-spacing:-.01em}
+.deck-co{margin:var(--sp-1) 0 0;color:var(--muted)}
+.deck-more{margin-top:var(--sp-3)}.deck-more>summary{min-height:44px;display:flex;align-items:center;cursor:pointer;color:var(--bar);font-weight:600}
+.deck-stamp{position:absolute;bottom:var(--sp-4);padding:var(--sp-1) var(--sp-3);border:2px solid currentColor;border-radius:var(--r-2);
+background:var(--card);font:700 var(--t-md)/1.2 var(--font-ui);opacity:0;pointer-events:none;z-index:4}
+.deck-stamp.go{right:var(--sp-4);color:var(--bar)}.deck-stamp.no{left:var(--sp-4);color:var(--err-ink)}
+.deck-stamp.up{left:50%;translate:-50% 0;color:var(--consider-ink)}
+.deck-bar{display:flex;gap:var(--sp-3)}.deck-bar button{flex:1;min-height:48px}
+.deck-gate{margin:0 0 var(--sp-3);padding:var(--sp-3) var(--sp-4);background:var(--card);border:1px solid var(--line);border-radius:var(--r-2)}
+.deck-gate>*{margin:var(--sp-1) 0}.deck-gate input:not([type=checkbox]){width:100%}
+.deck-notice{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2) var(--sp-3);min-height:44px;margin-top:var(--sp-3)}
+.deck-notice .deck-why{display:flex;align-items:center;gap:var(--sp-2);margin:0}
+.deck-msg{margin:var(--sp-3) 0 0}.deck-end .done{margin:var(--sp-4) 0}
+@media (prefers-reduced-motion:reduce){.deck.live .deck-card{transition:none}}
+/* The phone has no room under the card: the buttons stay above the bottom tabs and the notice floats above them. */
+@media (max-width:760px){body:has(.deck) .head>.hint{display:none}.deck{padding-bottom:calc(var(--sp-7) + var(--sp-7) + var(--sp-5))}
+.deck.live .deck-bar{position:fixed;left:var(--sp-4);right:var(--sp-4);bottom:calc(60px + env(safe-area-inset-bottom));z-index:14;
+margin:0;padding:var(--sp-2) 0;background:var(--bg)}
+.deck.live .deck-notice,.deck-gate:not([hidden]){position:fixed;left:var(--sp-4);right:var(--sp-4);bottom:calc(128px + env(safe-area-inset-bottom));
+z-index:15;margin:0;background:var(--card);border:1px solid var(--line);border-radius:var(--r-2);padding:var(--sp-2) var(--sp-3);box-shadow:0 2px 12px rgb(0 0 0 / .2)}
+.deck.live .deck-notice:has(.deck-say:empty){display:none}.deck-gate:not([hidden]){z-index:16;max-height:50vh;overflow:auto}}
 @media (max-width:1000px){.conv{display:block}.panel{position:static;max-height:none;margin-top:var(--sp-4)}.chat .composer{bottom:60px}
 .decide:not(.open) .case{display:none}
 .case{position:fixed;left:0;right:0;bottom:0;z-index:30;width:min(100%,40rem);max-height:88vh;margin:0 auto;overflow:auto;

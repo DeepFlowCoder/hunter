@@ -219,9 +219,8 @@ def test_decidir_groups_by_company_and_offers_one_group_by_control(running, monk
     assert "<h2 class=cohead>Remoto · 4</h2>" in page and "<h2 class=cohead>Madrid · 1</h2>" in page
     # a decision made from a grouped list comes back to the same grouping
     assert 'name=volver value="/decidir?vista=todas&amp;agrupar=lugar"' in page
-    nuevas = b.get("/decidir")[2]
-    order = re.findall(r'caso=(a\d|b)#caso" data-row>', nuevas)
-    assert order[:3] == ["a0", "b", "a1"] and "<summary>Más de Amazon · 2</summary>" in nuevas
+    nuevas = b.get("/decidir")[2]  # the deck keeps the stream's order: no company twice in a row while another waits
+    assert re.findall(r'<article class=deck-card data-k="(a\d|b)"', nuevas) == ["a0", "b", "a1", "a2", "a3"]
     role_fit.set_enabled(True)
     mapa = b.get("/decidir?vista=mapa")[2]
     assert 'aria-current=page href="/decidir?vista=mapa">Mapa</a>' in mapa and "Todavía no hay lecturas de encaje" in mapa
