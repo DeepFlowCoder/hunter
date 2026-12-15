@@ -204,7 +204,8 @@ def test_pages_carry_share_tags_with_a_1200_by_630_picture_of_the_download_page(
 def test_update_lists_stay_served_and_the_workflow_still_copies_them():
     flow = WORKFLOW.read_text(encoding="utf-8")
     assert "--pattern 'lista-*.xml' --dir sitio/actualizaciones" in flow
-    assert "path: sitio" in flow
+    # what is published is sitio/ itself or its whole copy, so the lists downloaded into it are served either way
+    assert "|| 'sitio'" in flow and 'cp -R sitio "$RUNNER_TEMP/sitio"' in _data_step()["run"]
     # The app's updater reads its lists from this page folder.
     swift = (SITIO.parent / "tooling" / "ventana" / "Actualizador.swift").read_text(encoding="utf-8")
     assert "https://deepflowcoder.github.io/hunter/actualizaciones/" in swift
@@ -285,51 +286,33 @@ def test_a_release_the_script_cannot_read_leaves_both_pages_untouched_and_does_n
     assert pages["es"].read_bytes() == before["es"] and pages["en"].read_bytes() == broken
 
 
-def test_a_write_that_fails_on_the_second_page_puts_the_first_back(tmp_path, monkeypatch):
-    pages = _site_copy(tmp_path, monkeypatch)
-    before = pages["es"].read_bytes()
-    real, failed = Path.write_text, []
-
-    def failing(self, text, *args, **kwargs):
-        if self == pages["en"] and not failed:
-            failed.append(self)  # only the forward write fails; the restore of the English page goes through
-            raise OSError("disk full")
-        return real(self, text, *args, **kwargs)
-
-    monkeypatch.setattr(Path, "write_text", failing)
-    assert _run(tmp_path, dict(RELEASE_1_4, tagName="v1.5")) == 1
-    monkeypatch.undo()
-    assert pages["es"].read_bytes() == before
-
-
 def _workflow():
     return yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
 
 
-def _data_step_script():
-    steps = _workflow()["jobs"]["publicar"]["steps"]
-    names = [s.get("id") or s.get("uses", "") or s.get("name", "") for s in steps]
+def _steps():
+    return _workflow()["jobs"]["publicar"]["steps"]
+
+
+def _data_step():
+    return next(s for s in _steps() if s.get("id") == "datos")
+
+
+def test_workflow_prepares_the_release_data_on_a_copy_and_uploads_it_only_when_that_worked():
+    wf, steps = _workflow(), _steps()
     lists = next(i for i, s in enumerate(steps) if "lista-*.xml" in s.get("run", ""))
-    data = names.index("datos")
-    restore = steps[data + 1]
+    data = steps.index(_data_step())
     upload = next(i for i, s in enumerate(steps) if s.get("uses", "").startswith("actions/upload-pages-artifact"))
-    return steps, lists, data, restore, upload
-
-
-def test_workflow_gives_the_pages_the_newest_stable_release_and_never_lets_that_stop_the_lists():
-    wf = _workflow()
-    steps, lists, data, restore, upload = _data_step_script()
-    assert lists < data < data + 1 < upload
+    assert lists < data < upload
+    # the data step cannot stop the update lists from publishing, and nothing after it needs to undo it
     assert steps[data]["continue-on-error"] is True
-    # a failed data step puts both pages back as committed before they are uploaded
-    assert restore["if"] == "steps.datos.outcome == 'failure'"
-    assert restore["run"].split() == ["git", "checkout", "--", "sitio/download/index.html", "sitio/en/download/index.html"]
+    assert upload == data + 1 and "if" not in steps[upload]
+    assert steps[upload]["with"]["path"] == "${{ steps.datos.outputs.sitio || 'sitio' }}"
     assert "tooling/pagina_datos.py" in wf[True]["push"]["paths"]
 
 
 def _run_data_step(tmp_path, release):
-    """Runs the workflow's data step with a stand-in `gh` over a copy of the generator and the two pages."""
-    script = _data_step_script()[0][_data_step_script()[2]]["run"]
+    """Runs the workflow's data step with a stand-in `gh` over a copy of the generator and the site's pages."""
     root = tmp_path / "repo"
     (root / "tooling").mkdir(parents=True)
     shutil.copy(SITIO.parent / "tooling" / "pagina_datos.py", root / "tooling")
@@ -344,34 +327,43 @@ def _run_data_step(tmp_path, release):
     release_file = tmp_path / "gh-answer.json"
     if release is not None:
         release_file.write_text(json.dumps(release), encoding="utf-8")
-    env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", GITHUB_REPOSITORY=version.REPO, RUNNER_TEMP=str(tmp_path),
-               CALLS=str(tmp_path / "calls"), RELEASE=str(release_file), GH_TOKEN="x")
-    done = subprocess.run(["bash", "-e", "-c", script], cwd=root, env=env, capture_output=True, text=True)
+    temp = tmp_path / "runner"
+    temp.mkdir()
+    env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", GITHUB_REPOSITORY=version.REPO, RUNNER_TEMP=str(temp),
+               CALLS=str(tmp_path / "calls"), RELEASE=str(release_file), GH_TOKEN="x", GITHUB_OUTPUT=str(tmp_path / "output"))
+    (tmp_path / "output").touch()
+    done = subprocess.run(["bash", "-e", "-c", _data_step()["run"]], cwd=root, env=env, capture_output=True, text=True)
     calls = (tmp_path / "calls").read_text().splitlines() if (tmp_path / "calls").exists() else []
-    return done, root, calls
+    return done, root, temp, calls, (tmp_path / "output").read_text()
 
 
-def test_the_data_step_asks_for_the_latest_release_once_and_fills_both_pages(tmp_path):
-    done, root, calls = _run_data_step(tmp_path, dict(RELEASE_1_4, tagName="v1.5"))
+def _committed_pages_untouched(root):
+    for rel in ("download", "en/download"):
+        assert (root / "sitio" / rel / "index.html").read_bytes() == (SITIO / rel / "index.html").read_bytes(), rel
+
+
+def test_the_data_step_asks_for_the_latest_release_once_and_publishes_a_filled_copy(tmp_path):
+    done, root, temp, calls, output = _run_data_step(tmp_path, dict(RELEASE_1_4, tagName="v1.5"))
     assert done.returncode == 0, done.stderr
     assert calls == [f"release view --repo {version.REPO} --json tagName,publishedAt,assets"]
+    assert output == f"sitio={temp}/sitio\n"
     for rel in ("download", "en/download"):
-        assert "<!--stable-->1.5<!--/stable-->" in (root / "sitio" / rel / "index.html").read_text(encoding="utf-8")
+        assert "<!--stable-->1.5<!--/stable-->" in (temp / "sitio" / rel / "index.html").read_text(encoding="utf-8")
+    _committed_pages_untouched(root)
 
 
-def test_the_data_step_without_a_stable_release_keeps_the_pages_and_succeeds(tmp_path):
-    done, root, calls = _run_data_step(tmp_path, None)
+def test_the_data_step_without_a_stable_release_publishes_the_committed_site_and_succeeds(tmp_path):
+    done, root, temp, calls, output = _run_data_step(tmp_path, None)
     assert done.returncode == 0, done.stderr
-    assert len(calls) == 1
-    for rel in ("download", "en/download"):
-        assert (root / "sitio" / rel / "index.html").read_bytes() == (SITIO / rel / "index.html").read_bytes()
+    assert len(calls) == 1 and output == "" and not (temp / "sitio").exists()
+    _committed_pages_untouched(root)
 
 
-def test_the_data_step_fails_loudly_on_an_unreadable_release_so_the_restore_step_runs(tmp_path):
-    done, root, _ = _run_data_step(tmp_path, dict(RELEASE_1_4, assets=[]))
-    assert done.returncode != 0
-    for rel in ("download", "en/download"):
-        assert (root / "sitio" / rel / "index.html").read_bytes() == (SITIO / rel / "index.html").read_bytes()
+def test_the_data_step_on_an_unreadable_release_fails_without_choosing_the_copy(tmp_path):
+    # the step failing is what lets the workflow carry on with the site as committed
+    done, root, temp, _, output = _run_data_step(tmp_path, dict(RELEASE_1_4, assets=[]))
+    assert done.returncode != 0 and output == ""
+    _committed_pages_untouched(root)
 
 
 def test_pages_state_no_figures_about_a_real_search():

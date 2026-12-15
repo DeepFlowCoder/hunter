@@ -2,14 +2,15 @@
 """Writes the newest stable release's version, date and dmg sizes into the two download pages.
 
     gh release view --json tagName,publishedAt,assets > release.json   # the latest stable release
-    python3 tooling/pagina_datos.py release.json
+    python3 tooling/pagina_datos.py release.json [site-folder]
+
+The site folder defaults to sitio/; the workflow passes a copy, so the pages that stay committed are never edited.
 
 Run by .github/workflows/pagina.yml before the site is published. The pages carry their values between comment
 markers (<!--stable-->…<!--/stable-->, <!--fecha-->, <!--tam-apple-->, <!--tam-intel-->), so they read well when
 nobody has run this. Nothing is written unless every marker of every page was found and every value could be
-read, and a write that fails puts the first page back: a half-updated page, or a failure here, must never be the
-reason the update lists under sitio/actualizaciones/ stay unpublished. The workflow treats a non-zero exit as
-«keep the pages as committed».
+read, and the workflow runs this on a copy of the site, publishing the copy only when it succeeds: a half-updated
+page, or a failure here, must never be the reason the update lists under sitio/actualizaciones/ stay unpublished.
 """
 import datetime as dt
 import json
@@ -18,7 +19,13 @@ import sys
 from pathlib import Path
 
 SITIO = Path(__file__).resolve().parent.parent / "sitio"
-PAGES = {"es": SITIO / "download" / "index.html", "en": SITIO / "en" / "download" / "index.html"}
+
+
+def pages(root):
+    return {"es": root / "download" / "index.html", "en": root / "en" / "download" / "index.html"}
+
+
+PAGES = pages(SITIO)
 ASSETS = {"tam-apple": "Hunter-apple-silicon.dmg", "tam-intel": "Hunter-intel.dmg"}
 MONTHS = {
     "es": ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"),
@@ -63,20 +70,13 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     try:
         release = json.loads(Path(argv[0]).read_text(encoding="utf-8"))
+        targets = pages(Path(argv[1])) if len(argv) > 1 else PAGES
         written = {}
-        for lang, path in PAGES.items():
+        for lang, path in targets.items():
             written[path] = fill(path.read_text(encoding="utf-8"), values(release, lang))
-    except (IndexError, OSError, KeyError, ValueError) as e:
-        print(f"The download pages keep their committed values: {e!r}", file=sys.stderr)
-        return 1
-    done = {}
-    try:
         for path, text in written.items():
-            done[path] = path.read_text(encoding="utf-8")
             path.write_text(text, encoding="utf-8")
-    except OSError as e:
-        for path, original in done.items():
-            path.write_text(original, encoding="utf-8")
+    except (IndexError, OSError, KeyError, ValueError) as e:
         print(f"The download pages keep their committed values: {e!r}", file=sys.stderr)
         return 1
     return 0
