@@ -144,13 +144,11 @@ guion; `BUSQUEDA_SIN_ACTUALIZADOR=1` arma sin Sparkle (lo usan las pruebas, sin 
 2. **Ábrela con doble clic desde Aplicaciones.** En macOS Sequoia (15) y posteriores sale
    «Hunter no se abrió» y solo ofrece *Listo* o *Mover a la papelera*: pulsa
    **Listo**. En Sequoia ya no sirve «clic derecho → Abrir» para apps sin firma.
-3. Abre **Ajustes del Sistema → Privacidad y seguridad** y baja hasta
-   *Seguridad*. Verás «“Hunter” fue bloqueada para proteger tu Mac»: pulsa
-   **Abrir igualmente**, escribe la contraseña de tu Mac y pulsa **Abrir
-   igualmente** otra vez. El botón aparece solo después de intentar abrirla y
-   dura cerca de una hora; si ya no está, repite el paso 2.
-   Se hace una sola vez: después abre con doble clic.
-   (En macOS 12 a 14, «clic derecho → Abrir → Abrir» también funciona.)
+3. Open **Ajustes del Sistema → Privacidad y seguridad** and scroll to *Seguridad*. You will
+   see «“Hunter” fue bloqueada para proteger tu Mac»: press **Abrir igualmente**, enter your
+   Mac's password and press **Aceptar**. The button shows up only after you try to open the
+   app and lasts about an hour; if it is gone, repeat step 2. You do this once: afterwards
+   it opens with a double click. (On macOS 12 to 14, «clic derecho → Abrir → Abrir» also works.)
 4. The app opens on the **Conversación** with one card, «Trae tus datos»: someone who
    already used Hunter picks their exported .zip or data folder there, and anyone else
    presses «Empezar de cero», which opens the **Bienvenida**: choose their country and

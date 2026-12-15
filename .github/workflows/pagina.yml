@@ -4,7 +4,7 @@ name: pagina
 on:
   push:
     branches: [main]
-    paths: ["sitio/**", ".github/workflows/pagina.yml"]
+    paths: ["sitio/**", ".github/workflows/pagina.yml", "tooling/pagina_datos.py"]
   workflow_dispatch:
 
 permissions:
@@ -41,19 +41,25 @@ jobs:
           else
             echo "Todavía no hay una versión publicada con listas."
           fi
-      - name: Newest stable version on the download page
+      - name: Newest stable version, date and file sizes on a copy of the download pages
+        id: datos
+        # Cosmetic: a failure here publishes sitio/ as committed, update lists included.
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Prereleases are excluded so the page never calls a test version "stable". No stable release yet keeps
-          # the version already committed in the page.
-          TAG="$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // empty')"
-          if [ -n "$TAG" ]; then
-            sed -i "s|<!--stable-->.*<!--/stable-->|<!--stable-->${TAG#v}<!--/stable-->|" sitio/download/index.html
-            grep -q "<!--stable-->${TAG#v}<!--/stable-->" sitio/download/index.html
+          # Without a tag, `gh release view` reads the release GitHub marks as latest (never a prerelease), the same
+          # one the page's buttons download through releases/latest. No stable release yet keeps the committed values.
+          if gh release view --repo "$GITHUB_REPOSITORY" --json tagName,publishedAt,assets > "$RUNNER_TEMP/release.json"; then
+            cp -R sitio "$RUNNER_TEMP/sitio"
+            python3 tooling/pagina_datos.py "$RUNNER_TEMP/release.json" "$RUNNER_TEMP/sitio"
+            echo "sitio=$RUNNER_TEMP/sitio" >> "$GITHUB_OUTPUT"
+          else
+            echo "No stable release yet: the download pages keep their committed values."
           fi
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: sitio
+          # The copy with the release data, only when it was written whole; otherwise the site as committed.
+          path: ${{ steps.datos.outputs.sitio || 'sitio' }}
       - id: despliegue
         uses: actions/deploy-pages@v4

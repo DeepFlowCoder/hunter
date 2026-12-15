@@ -24,6 +24,9 @@ MAX_AGE_DAYS = 45
 ROOT = Path(__file__).resolve().parent.parent
 NOVEDADES = ROOT / "docs" / "novedades"
 HEADING = "## Qué hay de nuevo"
+# The public page where people land from the repository: the first line of every release's notes. Its buttons
+# always give the newest stable version, which is not this release when these are the notes of a test or older one.
+DOWNLOAD_PAGE = "https://deepflowcoder.github.io/hunter/download/"
 VERIFIED = re.compile(r"^# (Anthropic|DeepSeek): verified (\d{4}-\d{2}-\d{2})", re.M)
 
 
@@ -67,7 +70,9 @@ def notes(version, novedades, prices=None, dates=None, repo=None):
     prices = providers.PRICES if prices is None else prices
     dates = verification_dates() if dates is None else dates
     rows = "\n".join(f"| `{m}` | {i:.2f} | {o:.2f} |" for m, (i, o) in prices.items())
-    return f"""# Hunter {version}
+    return f"""Descarga la última versión estable de Hunter desde su página: {DOWNLOAD_PAGE}
+
+# Hunter {version}
 
 Descarga la imagen de disco (`.dmg`) que corresponde a tu Mac: **Apple Silicon** (M1 o posterior) o **Intel**.
 Si no sabes cuál es, mira Menú Apple → Acerca de esta Mac.

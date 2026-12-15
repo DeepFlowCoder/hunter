@@ -36,24 +36,25 @@ un archivo. Las grabaciones de entrevistas no salen de tu computadora.
 Gmail es opcional, de solo lectura y con tu propio proyecto de Google: la guía paso a paso
 está dentro de la app y en [`docs/gmail.md`](docs/gmail.md).
 
-## Instalar
+## Install
 
-Requisito: macOS 12 o posterior, Apple Silicon o Intel.
+Requires macOS 12 or later, Apple silicon or Intel.
 
-Las versiones descargables llegan en la siguiente etapa del proyecto. Mientras tanto
-puedes armar la app tú misma o tú mismo, con las Herramientas de línea de comandos de
-Xcode (`xcode-select --install`):
+Download Hunter from the [download page](https://deepflowcoder.github.io/hunter/download/): pick
+the file for your Mac (Apple chip or Intel), drag Hunter to Applications and follow the page's three
+steps for the first open. Or build it yourself, with the Xcode command line tools
+(`xcode-select --install`):
 
 ```sh
 git clone https://github.com/DeepFlowCoder/hunter.git
 cd hunter
-sh tooling/empaquetar.sh      # arma dist/Hunter.app con su propio Python
+sh tooling/empaquetar.sh      # builds dist/Hunter.app with its own Python
 ```
 
-Hunter.app no está firmada con un certificado de Apple. En macOS Sequoia (15) ábrela con
-doble clic, pulsa **Listo**, y luego entra a *Ajustes del Sistema → Privacidad y
-seguridad → Seguridad → Abrir igualmente*. Los pasos completos y el uso diario están en
-[`docs/compartir.md`](docs/compartir.md) y [`docs/app.md`](docs/app.md).
+Hunter.app is not signed with an Apple certificate. On macOS Sequoia (15), open it with a double click,
+press **Listo** (Done), then go to *Ajustes del Sistema → Privacidad y seguridad → Seguridad → Abrir igualmente*
+(System Settings → Privacy & Security → Security → Open Anyway). The full steps and daily use are in
+[`docs/compartir.md`](docs/compartir.md) and [`docs/app.md`](docs/app.md).
 
 The first time you open it, Hunter offers to bring the data you exported from another Hunter or
 to start from scratch; starting from scratch opens the Bienvenida, which asks what you look for,

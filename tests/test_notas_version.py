@@ -39,6 +39,12 @@ def test_notes_name_both_disk_images_the_whats_new_and_the_prices():
     assert "Anthropic verificado el 2026-12-01" in text
 
 
+def test_notes_start_with_the_download_page_link_in_spanish():
+    # The approved plan (download page): people who reach a release from GitHub find the page first.
+    first = notas_version.notes("1.2", NOTA).splitlines()[0]
+    assert first == "Descarga la última versión estable de Hunter desde su página: https://deepflowcoder.github.io/hunter/download/"
+
+
 def test_a_version_without_whats_new_in_spanish_cannot_be_published(tmp_path):
     text, problems = notas_version.whats_new("1.2", tmp_path)
     assert text == "" and "docs/novedades/1.2.md" in problems[0]
@@ -67,4 +73,4 @@ def test_cli_refuses_without_notes_or_on_stale_prices_and_writes_nothing(tmp_pat
     assert notas_version.main([*base, "--hoy", "2027-06-01"]) == 1
     assert not out.exists() and "se verificaron el 2026-12-01" in capsys.readouterr().err
     assert notas_version.main([*base, "--hoy", "2026-12-02"]) == 0
-    assert out.read_text(encoding="utf-8").startswith("# Hunter 1.0")
+    assert "\n# Hunter 1.0\n" in out.read_text(encoding="utf-8")
