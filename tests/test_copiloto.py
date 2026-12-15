@@ -272,3 +272,9 @@ def test_last_search_reads_the_newest_report_name(tmp_path):
         (tmp_path / name).write_text("{}")
     assert copiloto.last_search(str(tmp_path)) == "2026-12-05"
     assert copiloto.last_search(str(tmp_path / "missing")) is None
+
+
+def test_an_answer_that_names_a_role_label_the_visit_never_had_is_dropped():
+    sent = "- vacante A · Marfil SA: «Analista»"
+    kept, dropped = copiloto.verify_free("Revisa la vacante A. Revisa la vacante AAA. Revisa la vacante Z.", sent)
+    assert kept == ["Revisa la vacante A."] and dropped == 2

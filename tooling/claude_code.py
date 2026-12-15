@@ -7,6 +7,7 @@ in: the environment goes through as it is and the program uses whatever session 
 Models are Claude Code's aliases from `providers.PROVIDERS["claude_plan"]`, never Fable, which `-p` can bill as
 credits without asking.
 """
+import contextlib
 import hmac
 import http.server
 import json
@@ -108,12 +109,12 @@ def command(exe, model, config_path, tool_names, system):
             "--system-prompt", system]
 
 
-def run(prompt, system, model, url, secret, tool_names, timeout=TIMEOUT, before_launch=None, on_launch=None):
+def run(prompt, system, model, url, secret, tool_names, timeout=TIMEOUT, gate=None, on_launch=None):
     """Ask the program once -> its answer text. The prompt goes in through stdin, the secret through a private file.
 
     The mode is read again here, at launch, never taken from an earlier look: the person may have changed account since.
-    `before_launch` may refuse (raise Failed) right before anything is handed over; `on_launch` is called once the program
-    has started, the first moment the text can have left Hunter."""
+    `gate` is a context manager held from the start of the program until the prompt is written: it may refuse (raise
+    Failed) right before anything is handed over. `on_launch` is called once the text is handed over."""
     exe = executable()
     if not exe:
         raise Failed(status()["detail"])
@@ -132,17 +133,23 @@ def run(prompt, system, model, url, secret, tool_names, timeout=TIMEOUT, before_
             json.dump({"mcpServers": {SERVER: {"type": "http", "url": url,
                                                "headers": {"Authorization": f"Bearer {secret}"}}}}, f)
         args = command(exe, model, config, tool_names, system)
-        if before_launch:
-            before_launch()
+        with (gate() if gate else contextlib.nullcontext()):
+            try:
+                proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                        text=True, cwd=folder)
+            except OSError:
+                raise Failed("No pude lanzar Claude Code. Revisa que siga instalado.") from None
+            try:
+                proc.stdin.write(prompt)
+                proc.stdin.flush()
+            except OSError:
+                proc.kill()
+                proc.communicate()
+                raise Failed("No pude lanzar Claude Code. Revisa que siga instalado.") from None
+            if on_launch:
+                on_launch()
         try:
-            proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                                    cwd=folder)
-        except OSError:
-            raise Failed("No pude lanzar Claude Code. Revisa que siga instalado.") from None
-        if on_launch:
-            on_launch()
-        try:
-            out, _ = proc.communicate(prompt, timeout=timeout)
+            out, _ = proc.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.communicate()

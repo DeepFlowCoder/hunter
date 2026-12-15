@@ -49,7 +49,8 @@ SCHEMA = {"type": "object", "additionalProperties": False, "required": ["oracion
                          "vacantes": {"type": "array", "items": {"type": "string"}}}}
 
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
-_VACANCY_LABEL = re.compile(r"[Vv]acante [A-Z]{1,2}\b")
+_VACANCY_LABEL = re.compile(r"[Vv]acante [A-Z]{1,2}\b")  # the labels the assigner can produce (A … ZZ)
+_VACANCY_REF = re.compile(r"[Vv]acante [A-Z]+\b")  # anything the text names as one, so an invented «vacante AAA» is caught
 _PERSON_LABEL = re.compile(r"[Pp]ersona \d+")
 _LINK = re.compile(r"https?:|www\.|@|<|>")
 
@@ -217,7 +218,7 @@ def _validate(raw):
 
 def labels_in(text):
     """The «vacante X» and «persona N» labels in `text`, capital first letter folded so «Vacante Z» is one too."""
-    return {m[0].lower() + m[1:] for m in _VACANCY_LABEL.findall(text) + _PERSON_LABEL.findall(text)}
+    return {m[0].lower() + m[1:] for m in _VACANCY_REF.findall(text) + _PERSON_LABEL.findall(text)}
 
 
 def _numbers(text):

@@ -90,19 +90,21 @@ const note = document.querySelector('.ripple-note');
 const LINES = %s;
 function show(state) { mark.dataset.s = state; note.textContent = LINES[state]; }
 if (field && mark && mark.dataset.s !== 'looking') {
-  field.addEventListener('input', () => show(field.value.trim() ? 'listening' : mark.dataset.rest));
+  field.addEventListener('input', () => { mark.classList.remove('play'); show(field.value.trim() ? 'listening' : mark.dataset.rest); });
 }
-// Each lookup is played once, one pass and its name at a time, whatever the refreshes: the count already played is kept
-// for the visit's question, the answer waits for the passes still owed, and the mark then rests.
+// Each lookup is played once, one pass and its name at a time, whatever the refreshes. The count already played belongs to
+// the question that made it (data-q); the answer waits for the passes still owed, and the mark then rests.
 if (mark) {
-  const was = sessionStorage.getItem('copilotSeen');
-  const state = mark.dataset.s;
-  if (state === 'looking' && was === null) sessionStorage.setItem('copilotSeen', '0');
-  if (state === 'looking' || (state === 'done' && was !== null)) {
+  const state = mark.dataset.s, q = mark.dataset.q;
+  if (state === 'looking' || state === 'done') {
     const names = JSON.parse(mark.dataset.names || '[]');
-    let seen = +(was || 0);
+    const same = sessionStorage.getItem('copilotQ') === q;
+    let seen = same ? +(sessionStorage.getItem('copilotSeen') || 0) : (state === 'done' ? names.length : 0);
+    sessionStorage.setItem('copilotQ', q); sessionStorage.setItem('copilotSeen', seen);
     const queue = names.slice(seen);
+    const quiet = () => mark.dataset.s === 'listening';  // typing wins over any pass or timer still running
     const next = () => {
+      if (quiet()) return;
       if (queue.length) {
         const name = queue.shift();
         sessionStorage.setItem('copilotSeen', ++seen);
@@ -113,12 +115,11 @@ if (mark) {
       }
       mark.classList.remove('play');
       if (state === 'looking') { setTimeout(() => location.reload(), 1000); return; }
-      sessionStorage.removeItem('copilotSeen');
       show('done');
-      setTimeout(() => { mark.dataset.rest = 'rest'; show('rest'); }, 2500);
+      setTimeout(() => { if (!quiet()) { mark.dataset.rest = 'rest'; show('rest'); } }, 2500);
     };
     next();
-  } else { sessionStorage.removeItem('copilotSeen'); }
+  }
 }
 """
 STATE_LINES = {"rest": "Pregúntame lo que quieras de tu búsqueda.", "listening": "Te escucho.",
@@ -127,13 +128,14 @@ _RINGS = ("<circle class=halo r=56 /><circle class=\"o o0\" r=20 /><circle class
           "<circle class=\"o o3\" r=44 /><circle class=\"o o4\" r=56 /><circle class=dot r=9 />")
 
 
-def _ripples(state, looked=(), empty=False):
+def _ripples(state, looked=(), question=0):
     """The mark and its line of text, which is the state for a screen reader. `looked` are the lookups of the question in
     progress or just answered, in order: the page's script plays each one once, a pass and its name at a time."""
     rest = "done" if state == "done" else "rest"
     line = STATE_LINES[state] if not (state == "looking" and looked) else f"Consulta {looked[-1]}…"
     names = f" data-names=\"{_e(json.dumps(list(looked), ensure_ascii=False))}\"" if looked else ""
-    return (f"<svg class=mark viewBox=\"-70 -70 140 140\" data-s={state} data-rest={rest} aria-hidden=true{names}>{_RINGS}</svg>"
+    return (f"<svg class=mark viewBox=\"-70 -70 140 140\" data-s={state} data-rest={rest} data-q={question} "
+            f"aria-hidden=true{names}>{_RINGS}</svg>"
             f"<p class=ripple-note role=status aria-live=polite>{_e(line)}</p>")
 
 
@@ -392,8 +394,10 @@ class Views:
             pending = f"<div class=turn><p class=you>{_e(thread.pending)}</p><p class=hint>Consultando tus datos…</p></div>"
             lookups = ("<ul class=lookups>" + "".join(f"<li>Consultó {_e(n)}</li>" for n in thread.live) + "</ul>"
                        "<p class=meta><a class=\"btn t\" href=/copiloto>Ver si ya contestó</a></p>")
-        state = "looking" if working else "done" if thread.turns else "rest"
-        body = ["<h1>Tu copiloto</h1>", _ripples(state, thread.live if working else (thread.turns[-1]["lookups"] if thread.turns else ())), failure, turns, pending, lookups,
+        last = thread.attempt
+        state = "looking" if working else "done" if last["ok"] and thread.turns else "rest"
+        looked, question = (thread.live, thread.serial) if working else (last["lookups"], last["serial"])
+        body = ["<h1>Tu copiloto</h1>", _ripples(state, looked, question), failure, turns, pending, lookups,
                 self._failed(thread)]
         if status is None:
             body.append("<p class=warn>Tu copiloto todavía no sirve con clave de API; por ahora la Conversación te deja "
@@ -463,15 +467,16 @@ class Views:
         return f"{pre}{_e(sent)}</pre>{got}{no}"
 
     def _failed(self, thread):
-        """An attempt that started the program and did not end in an answer: what Hunter handed over, which is not proof of
-        how much the model received."""
-        failed = thread.failed
-        if not failed:
-            return ""
-        return ("<details open><summary>Lo que Hunter entregó en el intento que falló</summary>"
-                "<p class=hint>Hunter lanzó Claude Code con este texto y no pudo confirmar cuánto alcanzó el modelo a leer; "
-                "lo que sigue es lo que devolvieron tus consultas:</p>"
-                f"{self._receipt(failed['sent'], failed['received'], failed.get('refused', ()))}</details>")
+        """Every attempt of this visit that started the program and did not end in an answer, newest first: what Hunter
+        handed over, which is not proof of how much the model received."""
+        out = ""
+        for n, failed in enumerate(reversed(thread.failures)):
+            out += (f"<details{' open' if n == 0 else ''}><summary>Lo que Hunter entregó en un intento que falló: "
+                    f"{_e(failed['question'])}</summary>"
+                    "<p class=hint>Hunter lanzó Claude Code con este texto y no pudo confirmar cuánto alcanzó el modelo a leer; "
+                    "lo que sigue es lo que devolvieron tus consultas:</p>"
+                    f"{self._receipt(failed['sent'], failed['received'], failed.get('refused', ()))}</details>")
+        return out
 
     def _footer(self, csrf, sel, provider, thread):
         model = ui_model(sel)
@@ -479,7 +484,7 @@ class Views:
         usage = (f"Hoy llevas {used} de {agente.DAILY_QUESTIONS} preguntas." if not providers.uses_key(sel["provider"])
                  else "")
         new = (f"<form method=post action=/copiloto/nueva>{_hidden(csrf)}<button class=\"btn t\">Nueva conversación</button></form>"
-               if thread.turns or thread.failed else "")
+               if thread.turns or thread.failures else "")
         return (f"<p class=meta>Sale de tu Mac tu pregunta, lo hablado antes en esta conversación (hasta "
                 f"{agente.MAX_TURNS} vueltas) y lo que devuelve cada consulta, sin correos ni los nombres que Hunter conoce; "
                 f"lo recibe {_e(provider['company'])}. Usa {_e(provider['short'])} · {_e(model)}. "
@@ -573,9 +578,11 @@ class Views:
             h._flash("err", problem)
             return h._redirect(ROUTE)
         source = Source(self, h)
-        tools = agente.Tools(source, thread.labels, allowed=agente.activated)
+        tools = agente.Tools(source, thread.labels, allowed=agente.permit())
         today = core._today()
         thread.running, thread.pending = True, question
+        thread.serial += 1
+        serial = thread.serial
         thread.touch()
         self._start_cleanup()
 
@@ -586,7 +593,7 @@ class Views:
                 with self.app.lock:  # the brake is checked and spent in one step, so two questions cannot both pass it
                     if agente.used_today() >= agente.DAILY_QUESTIONS:
                         raise claude_code.Failed(f"Llegaste al freno de {agente.DAILY_QUESTIONS} preguntas de hoy.")
-                    if not agente.activated():
+                    if not tools.allowed():
                         raise claude_code.Failed("Tu copiloto está apagado.")
                     agente.count_question()
                 result = agente.run(tools, thread, question, today, sel["model"])
@@ -602,7 +609,9 @@ class Views:
                 thread.error = "No pude completar la pregunta. Intenta de nuevo."
             finally:
                 if thread.error and thread.launched > started:
-                    thread.failed = {"sent": thread.last_sent, "received": list(tools.received), "refused": list(tools.refused)}
+                    thread.failures = [*thread.failures, {"question": question, "sent": thread.last_sent,
+                                                          "received": list(tools.received), "refused": list(tools.refused)}][-agente.MAX_TURNS:]
+                thread.attempt = {"serial": serial, "lookups": [r["label"] for r in tools.received], "ok": not thread.error}
                 thread.running = False
             return ROUTE
 

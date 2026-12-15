@@ -8,6 +8,7 @@ where `Rules` allows them. Every text a lookup returned is kept in memory (`Tool
 modelo» and as the union `copiloto.verify_free` checks every figure and label of the answer against. The thread lives in
 memory only: six turns, 60 idle minutes, never on disk. The plan's daily brake is the only thing this module writes.
 """
+import contextlib
 import datetime as dt
 import re
 import threading
@@ -295,8 +296,10 @@ class Thread:
         self.live = []  # labels of the lookups of the question in progress, for the ripples
         self.running, self.error = False, ""
         self.pending, self.last_sent = "", ""  # the question in progress; the exact text of the last launch
-        self.failed = None  # {"sent", "received", "refused"} of a launch that did not end in an answer
+        self.failures = []  # {"question", "sent", "received", "refused"} of each launch that did not end in an answer
         self.launched = 0  # how many times the program was started in this visit
+        self.serial = 0  # which question of the visit is current: the ripples follow it, not a bare count
+        self.attempt = {"serial": 0, "lookups": [], "ok": False}  # the last finished attempt, for the ripples
 
     def expired(self):
         return self.now() - self.touched > IDLE_SECONDS
@@ -344,8 +347,22 @@ def activated():
     return bool((sr._state().get("copiloto") or {}).get("on"))
 
 
+_handoff = threading.Lock()  # a hand-over of text and a switch-off never interleave
+_epoch = 0  # raised by every change of the switch: a job started before it can never be authorised again
+
+
 def set_activated(on):
-    sr._save_state(copiloto={"on": bool(on), "at": dt.datetime.now().isoformat(timespec="seconds")})
+    global _epoch
+    with _handoff:
+        _epoch += 1
+        sr._save_state(copiloto={"on": bool(on), "at": dt.datetime.now().isoformat(timespec="seconds")})
+
+
+def permit():
+    """-> a check for one job: true only while the switch is on and has not been touched since the job started, so
+    switching off and on again does not authorise the job that was already running."""
+    mine = _epoch
+    return lambda: activated() and _epoch == mine
 
 
 def used_today(today=None):
@@ -375,19 +392,22 @@ def run(tools, thread, question, today, model, claude=None):
         return text
     text = prompt(thread, question, today, tools.names)
 
-    def before():
-        if not tools.allowed():  # switching it off holds until the text is handed over, not only for later lookups
-            raise claude.Failed("Tu copiloto está apagado.")
+    @contextlib.contextmanager
+    def gate():
+        with _handoff:  # held from the check to the hand-over: Apagar is either before it (refused) or after it
+            if not tools.allowed():
+                raise claude.Failed("Tu copiloto está apagado.")
+            yield
 
     def launched():
         # Only once the program really started: a refusal before that sent nothing, so it leaves no receipt and the
         # receipt of an earlier delivery stays until a new delivery replaces it.
-        thread.last_sent, thread.failed = text, None
+        thread.last_sent = text
         thread.launched += 1
 
     with claude.ToolServer([{k: v for k, v in t.items() if k != "label"} for t in TOOLS], call) as server:
         answer = claude.run(text, SYSTEM, model, server.url, server.secret, [t["name"] for t in TOOLS],
-                          before_launch=before, on_launch=launched)
+                          gate=gate, on_launch=launched)
     sentences, dropped = copiloto.verify_free(answer, text + "\n" + tools.sent())
     return {"sentences": sentences, "dropped": dropped, "lookups": [r["label"] for r in tools.received], "sent": text}
 

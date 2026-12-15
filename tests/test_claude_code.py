@@ -188,13 +188,26 @@ def test_the_screen_exporters_isolation_puts_a_refusing_claude_first_on_the_path
     assert out[0] == str(home / "stub-bin" / "claude") and out[1] == "44"
 
 
-def test_a_refusal_in_before_launch_starts_nothing_and_reports_no_launch(program):
-    seen = []
+def test_a_refusal_at_the_gate_starts_nothing_and_a_passed_gate_covers_the_hand_over(program):
+    import contextlib
+    events = []
 
-    def refuse():
+    @contextlib.contextmanager
+    def closed():
         raise claude_code.Failed("Tu copiloto está apagado.")
+        yield
+
+    @contextlib.contextmanager
+    def open_gate():
+        events.append("in")
+        yield
+        events.append("out")
+    program.script(answer="ok")
     with claude_code.ToolServer([], lambda n, a: "") as server:
         with pytest.raises(claude_code.Failed, match="apagado"):
-            claude_code.run("p", "s", "sonnet", server.url, server.secret, [], before_launch=refuse,
-                            on_launch=lambda: seen.append(1))
-    assert seen == [] and program.launches() == []
+            claude_code.run("p", "s", "sonnet", server.url, server.secret, [], gate=closed, on_launch=lambda: events.append("x"))
+        assert events == [] and program.launches() == []
+        claude_code.run("p", "s", "sonnet", server.url, server.secret, [], gate=open_gate,
+                        on_launch=lambda: events.append("launched"))
+    assert events == ["in", "launched", "out"]  # the launch is reported while the gate still holds the hand-over
+    assert program.launches()[0]["stdin"] == "p"

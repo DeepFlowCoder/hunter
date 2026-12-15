@@ -475,7 +475,8 @@ def test_the_page_plays_every_lookup_once_in_order_then_the_mark_rests(running, 
     chrome = Chrome(tmp_path / "profile")
     try:
         tab = chrome.open(f"file://{file}")
-        tab.eval("sessionStorage.setItem('copilotSeen', '1')")  # one lookup was already played before the answer came
+        q = tab.eval("document.querySelector('.mark').dataset.q")
+        tab.eval(f"sessionStorage.setItem('copilotQ', '{q}'); sessionStorage.setItem('copilotSeen', '1')")  # one was played already
         tab.eval("location.reload()")
         tab.wait("document.readyState === 'complete'")
         seen = []
@@ -485,5 +486,75 @@ def test_the_page_plays_every_lookup_once_in_order_then_the_mark_rests(running, 
         order = [t for i, t in enumerate(seen) if i == 0 or t != seen[i - 1]]
         assert order[:2] == ["Consulta los conteos…", "Consulta el historial reciente…"]
         assert "Listo." in order and order[-1] == "Pregúntame lo que quieras de tu búsqueda."
+    finally:
+        chrome.close()
+
+
+def test_every_failed_delivery_of_the_visit_stays_readable_not_only_the_last(running, program):
+    b = running.browser
+    _on(b)
+    program.script(exit=1, calls=[["counts", {}]])
+    _ask(b, pregunta="Primera pregunta")
+    page = _ask(b, pregunta="Segunda pregunta")
+    assert page.count("Lo que Hunter entregó en un intento que falló") == 2
+    assert "PREGUNTA ACTUAL\nPrimera pregunta" in page and "PREGUNTA ACTUAL\nSegunda pregunta" in page
+
+
+def test_switching_off_and_on_again_during_the_check_does_not_authorise_the_job_already_running(running, program, monkeypatch):
+    b = running.browser
+    _on(b)
+    real = claude_code._auth
+
+    def off_then_on(exe):
+        auth = real(exe)
+        assert b.post("/copiloto/interruptor", {"csrf": b.csrf(), "estado": "off"})[0] == 303
+        assert b.post("/copiloto/activar", {"csrf": b.csrf()})[0] == 303  # back on before the job reaches the hand-over
+        return auth
+    monkeypatch.setattr(claude_code, "_auth", off_then_on)
+    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "¿Cómo voy?"})
+    for _ in range(100):
+        if not _running(running):
+            break
+        time.sleep(.05)
+    assert agente.activated() and program.launches() == []
+
+
+def _chrome_page(running, program, tmp_path, name, **script):
+    from tests.chrome_pipe import Chrome
+    b = running.browser
+    _on(b)
+    program.script(**script)
+    page = _ask(b, pregunta="¿Cómo voy?")
+    file = tmp_path / f"{name}.html"
+    file.write_text(re.sub(r"<script nonce=\"[^\"]*\">", "<script>", page), encoding="utf-8")
+    chrome = Chrome(tmp_path / f"profile-{name}")
+    return chrome, chrome.open(f"file://{file}")
+
+
+@pytest.mark.skipif(not __import__("os").path.exists(__import__("tests.chrome_pipe", fromlist=["CHROME"]).CHROME), reason="needs Chrome")
+def test_an_answer_opened_with_no_progress_still_says_done_and_then_rests(running, program, tmp_path):
+    chrome, tab = _chrome_page(running, program, tmp_path, "direct", calls=[["counts", {}]], answer="Listo.")
+    try:
+        seen = []
+        for _ in range(45):
+            seen.append(tab.eval("document.querySelector('.ripple-note').textContent"))
+            time.sleep(.1)
+        assert "Listo." in seen and seen[-1] == "Pregúntame lo que quieras de tu búsqueda."
+        assert not any(t.startswith("Consulta ") for t in seen)  # a visit that did not watch it live does not replay it
+    finally:
+        chrome.close()
+
+
+@pytest.mark.skipif(not __import__("os").path.exists(__import__("tests.chrome_pipe", fromlist=["CHROME"]).CHROME), reason="needs Chrome")
+def test_typing_during_the_closing_passes_is_never_overwritten_by_the_page(running, program, tmp_path):
+    chrome, tab = _chrome_page(running, program, tmp_path, "typing", calls=[["counts", {}], ["history", {}]], answer="Listo.")
+    try:
+        q = tab.eval("document.querySelector('.mark').dataset.q")
+        tab.eval(f"sessionStorage.setItem('copilotQ', '{q}'); sessionStorage.setItem('copilotSeen', '0')")
+        tab.eval("location.reload()")
+        tab.wait("document.readyState === 'complete'")
+        tab.eval("const f = document.querySelector('[data-copilot-field]'); f.value = 'hola'; f.dispatchEvent(new Event('input'))")
+        time.sleep(3.5)  # longer than the passes and the rest timer
+        assert tab.eval("document.querySelector('.ripple-note').textContent") == "Te escucho."
     finally:
         chrome.close()
