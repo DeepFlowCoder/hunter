@@ -361,6 +361,18 @@ def set_activated(on):
         sr._save_state(copiloto={"on": bool(on), "at": dt.datetime.now().isoformat(timespec="seconds")})
 
 
+def switch_gate(allowed, failed):
+    """The gate `claude_code.run` holds around each step of handing text over: Apagar lands either before a step
+    (refused) or after it, never inside."""
+    @contextlib.contextmanager
+    def gate():
+        with _handoff:
+            if not allowed():
+                raise failed("Tu copiloto está apagado.")
+            yield
+    return gate
+
+
 def permit():
     """-> a check for one job: true only while the switch is on and has not been touched since the job started, so
     switching off and on again does not authorise the job that was already running."""
@@ -395,12 +407,7 @@ def run(tools, thread, question, today, model, claude=None):
         return text
     text = prompt(thread, question, today, tools.names)
 
-    @contextlib.contextmanager
-    def gate():
-        with _handoff:  # held from the check to the hand-over: Apagar is either before it (refused) or after it
-            if not tools.allowed():
-                raise claude.Failed("Tu copiloto está apagado.")
-            yield
+    gate = switch_gate(tools.allowed, claude.Failed)
 
     def launched():
         # Only once the program really started: a refusal before that sent nothing, so it leaves no receipt and the

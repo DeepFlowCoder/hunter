@@ -295,3 +295,15 @@ def test_an_answer_is_refused_when_delivery_cannot_be_confirmed(program, monkeyp
     with claude_code.ToolServer([], lambda n, a: "") as server:
         with pytest.raises(claude_code.Failed, match="No pude confirmar que Claude Code recibiera"):
             claude_code.run("p", "s", "sonnet", server.url, server.secret, [])
+
+
+def test_a_child_holding_the_pipes_open_cannot_keep_an_attempt_or_its_writer_alive(program):
+    import threading
+    import time
+    program.script(read_only=10, hold=8, answer="ok")  # the program exits early; a child keeps its pipes open
+    start = time.monotonic()
+    with claude_code.ToolServer([], lambda n, a: "") as server:
+        with pytest.raises(claude_code.Failed):
+            claude_code.run("q" * 1_000_000, "s", "sonnet", server.url, server.secret, [], timeout=1)
+    assert time.monotonic() - start < 7  # one deadline and a short cleanup, not the child's eight seconds
+    assert not [t for t in threading.enumerate() if t.name == "hunter-prompt-writer"]

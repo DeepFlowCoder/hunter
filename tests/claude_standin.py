@@ -1,5 +1,5 @@
 """A stand-in `claude` program for tests: no network, no model, no session. Behaviour comes from STANDIN_SCRIPT (JSON):
-{"calls": [[tool, arguments], ...], "answer": text, "exit": code, "sleep": seconds, "read_delay": seconds before the prompt is read, "read_only": characters of the prompt it reads before exiting, "marker": text that must appear in no file of its folder, "signed_in": bool, "auth": extra fields of `auth status`}.
+{"calls": [[tool, arguments], ...], "answer": text, "exit": code, "sleep": seconds, "hold": seconds a child keeps every inherited pipe open, "read_delay": seconds before the prompt is read, "read_only": characters of the prompt it reads before exiting, "marker": text that must appear in no file of its folder, "signed_in": bool, "auth": extra fields of `auth status`}.
 
 It reads the --mcp-config file it is given, speaks MCP over HTTP to Hunter's server like the real program would, makes
 the scripted calls and prints `--output-format json`. Every launch appends {"argv", "env", "cwd", "stdin", "config"}
@@ -29,6 +29,9 @@ SOURCE = textwrap.dedent('''\
              "env": {{k: v for k, v in os.environ.items() if k.startswith("HUNTER_TEST_")}}, "env_has_key": "ANTHROPIC_API_KEY" in os.environ}}
     with open(os.environ["STANDIN_LOG"], "a") as f:
         f.write(json.dumps(entry) + "\\n")
+    if script.get("hold"):  # a child that keeps the program's pipes open after it exits
+        import subprocess
+        subprocess.Popen(["sleep", str(script["hold"])])
     time.sleep(script.get("sleep", 0))
     server = config.get("mcpServers", {{}}).get("hunter")
     def rpc(method, params=None, ident=1):

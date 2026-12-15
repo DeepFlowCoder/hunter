@@ -460,7 +460,7 @@ class Views:
 
     @staticmethod
     def _receipt(sent, received, refused):
-        """The text Hunter handed to the program, then what each lookup returned, then the refusals returned in their place."""
+        """The whole text Hunter built for the program (kept before it knows how much was read), then what each lookup returned, then the refusals returned in their place."""
         pre = "<pre style=\"white-space:pre-wrap\">"
         got = "".join(f"<h4>{_e(r['label'])}</h4>{pre}{_e(r['text'])}</pre>" for r in received)
         no = ("<h4>Respuestas de rechazo</h4>" + "".join(f"{pre}{_e(r['label'])}: {_e(r['text'])}</pre>" for r in refused)
@@ -468,8 +468,8 @@ class Views:
         return f"{pre}{_e(sent)}</pre>{got}{no}"
 
     def _failed(self, thread):
-        """Every attempt of this visit that started the program and did not end in an answer, newest first: what Hunter
-        handed over, which is not proof of how much the model received."""
+        """Every attempt of this visit that started the program and did not end in an answer, newest first. The kept
+        text is what Hunter tried to hand over in full; a failed attempt cannot show how much the model received."""
         out = ""
         for n, failed in enumerate(reversed(thread.failures)):
             out += (f"<details{' open' if n == 0 else ''}><summary>Lo que Hunter intentó entregar (intento fallido): "

@@ -94,7 +94,7 @@ def test_a_program_that_fails_says_so_and_keeps_the_visit(running, program):
     program.script(exit=1)
     page = _ask(b, pregunta="Segunda")
     assert "Claude Code no pudo contestar" in page and "Empieza por" in page and "name=pregunta" in page
-    # the program was launched with the question and the first lookups: the exact text stays readable, said as handed over
+    # the program was launched with the question and the first lookups: the exact text stays readable, worded as attempted, not as read
     assert "Lo que Hunter intentó entregar" in page and "PREGUNTA ACTUAL\nSegunda" in page and "no pudo confirmar" in page
 
 
@@ -331,7 +331,7 @@ def test_a_refusal_before_the_program_starts_keeps_the_receipt_of_the_last_real_
     assert "Lo que Hunter intentó entregar" in page and "PREGUNTA ACTUAL\nPrimera" in page
     program.script(auth={"authMethod": "apiKey"})  # the account changed after the tab last looked: refused at launch
     page = _ask(b, pregunta="Segunda")
-    # nothing of "Segunda" was handed over: the page still shows the delivery of "Primera", not a new one
+    # nothing of "Segunda" was sent: the page still shows the delivery of "Primera", not a new one
     assert "suscripción" in page and "PREGUNTA ACTUAL\nPrimera" in page and "PREGUNTA ACTUAL\nSegunda" not in page
     assert len(program.launches()) == 1
 
@@ -625,3 +625,29 @@ def test_clearing_the_field_after_the_closing_timer_returns_to_rest_not_to_done(
         assert tab.eval("document.querySelector('.ripple-note').textContent") == "Pregúntame lo que quieras de tu búsqueda."
     finally:
         chrome.close()
+
+
+def test_switching_off_with_text_still_waiting_answers_at_once_and_no_more_bytes_leave(running, program):
+    import threading
+    prompt = "w" * 1_000_000  # far past the pipe's buffer, with a program that has not started reading
+    agente.set_activated(True)
+    program.script(read_delay=3, answer="ok")
+    gate = agente.switch_gate(agente.permit(), claude_code.Failed)
+    outcome = {}
+
+    def work():
+        with claude_code.ToolServer([], lambda n, a: "") as server:
+            try:
+                claude_code.run(prompt, "s", "sonnet", server.url, server.secret, [], gate=gate)
+            except claude_code.Failed as exc:
+                outcome["error"] = str(exc)
+    thread = threading.Thread(target=work)
+    thread.start()
+    time.sleep(1.5)  # the pipe is full and the writer is waiting for room
+    start = time.monotonic()
+    agente.set_activated(False)
+    answered = time.monotonic() - start
+    thread.join(timeout=30)
+    assert answered < 0.5 and not thread.is_alive() and "apagado" in outcome["error"]
+    received = len(program.launches()[0]["stdin"])
+    assert 0 < received < 200_000  # what the pipe already held, never the rest of the 1 MB
