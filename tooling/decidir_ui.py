@@ -2,6 +2,7 @@
 
 `Views` is built and routed in app.make_handler.
 """
+import base64
 import json
 import urllib.parse
 try:
@@ -227,17 +228,19 @@ class Views:
         A page that is closing sends what waits as one `lote`, a JSON list of those same forms: each is decided in the
         order chosen, through its own gates and receipt, before the next one starts."""
         wants_json = "application/json" in h.headers.get("Accept", "")
-        if wants_json and form.get("lote"):
+        if wants_json and (form.get("lote") or form.get("lote64")):
             try:
-                items = json.loads(form["lote"])
+                raw = form.get("lote") or base64.urlsafe_b64decode(form["lote64"] + "=" * (-len(form["lote64"]) % 4)).decode("utf-8")
+                items = json.loads(raw)
                 if not isinstance(items, list) or len(items) > deck_ui.MAX_CARDS or not all(isinstance(i, dict) for i in items):
                     raise ValueError
-            except ValueError:
+            except ValueError:  # includes a bad base64 or UTF-8 text
                 return h._send(400, json.dumps({"ok": False, "mensaje": "Lote no válido."}), "application/json; charset=utf-8")
             out = []
             with self.app.lock:  # a receipt is read and written under the one lock, so a send met twice is decided once
+                keys = self._ref_keys() if any("r" in i and "k" not in i for i in items) else {}
                 for item in items:
-                    self._decide(h, self._named({k: str(v) for k, v in item.items()}), True, out)
+                    self._decide(h, self._named({k: str(v) for k, v in item.items()}, keys), True, out)
                 en_curso = len(core.in_progress()[1])
             return h._send(200, json.dumps({"ok": all(o["ok"] for o in out), "resultados": out, "en_curso": en_curso}),
                            "application/json; charset=utf-8")
@@ -249,12 +252,15 @@ class Views:
         return self._reply(h, out[0])
 
     @staticmethod
-    def _named(form):
+    def _ref_keys():
+        return {deck_ui.ref(r["key"]): r["key"] for r in core.db_rows("SELECT key FROM opportunities")}
+
+    def _named(self, form, keys=None):
         """The deck names a role by its short `data-ref` (`deck_ui.ref`) so no request carries a long key: this finds
-        the key again, or leaves it empty for a ref no role has."""
+        the key again (`keys` read once for a whole batch), or leaves it empty for a ref no role has."""
         if "k" in form or "r" not in form:
             return form
-        keys = {deck_ui.ref(r["key"]): r["key"] for r in core.db_rows("SELECT key FROM opportunities")}
+        keys = self._ref_keys() if keys is None else keys
         return {**{k: v for k, v in form.items() if k != "r"}, "k": keys.get(form["r"], "")}
 
     def _decide(self, h, form, wants_json, out=None):

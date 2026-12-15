@@ -4,8 +4,11 @@ Intent source: the approved plan of the deck, whose gestures are right = Postula
 pointer drag, three buttons and arrow keys, a trackpad that decides nothing, 8 s before a decision is sent with
 Deshacer in that time, pagehide sending what waits, and a plain form without JavaScript. Skips without Chrome.
 """
+import base64
 import json
+import threading
 import time
+import urllib.parse
 from pathlib import Path
 
 import pytest
@@ -459,10 +462,16 @@ def hold_posts(page, count, before=False):
               f"if (mine >= 0 && {'false' if before else 'true'}) await gate(); return r; }}; }})()")
 
 
+def lote_of(body):
+    """The decisions of a closing page's batch (`lote64`, URL-safe base64 of a JSON list), or None for a single send."""
+    text = urllib.parse.parse_qs(body).get("lote64")
+    return json.loads(base64.urlsafe_b64decode(text[0] + "=" * (-len(text[0]) % 4))) if text else None
+
+
 def sent(page):
     """Each logged send: its decision, or the decisions of its lote in order."""
-    return page.eval("window.__posts.map(p => { const q = new URLSearchParams(p[1]); "
-                     "return q.get('lote') ? JSON.parse(q.get('lote')).map(e => e.d) : q.get('d'); })")
+    return [[e["d"] for e in lote_of(b)] if lote_of(b) else urllib.parse.parse_qs(b)["d"][0]
+            for b in page.eval("window.__posts.map(p => p[1])")]
 
 
 def test_a_refusal_keeps_the_person_here_whatever_the_clicks_before_and_after_it(deck, running, monkeypatch):
@@ -566,8 +575,7 @@ def test_closing_with_two_decisions_waiting_sends_one_request_in_the_order_chose
     drag(running, -260, 0)  # second chosen: Descartar
     page.eval("window.dispatchEvent(new Event('pagehide'))")
     assert settle(running, CONSIDER_ROLE, "Skipped") == "Skipped" and status(running, APPLY_ROLE) == "Hold"
-    sent = page.eval("window.__posts.map(p => new URLSearchParams(p[1]).get('lote'))")
-    assert len(sent) == 1 and [e["d"] for e in json.loads(sent[0])] == ["despues", "descartar"]
+    assert sent(page) == [["despues", "descartar"]]
 
 
 LONG = "k" * 3000
@@ -579,38 +587,49 @@ def _give_long_keys(env):
     _db_write(env, "INSERT INTO captured_roles SELECT key, '2020-01-01', 'manual' FROM opportunities")
 
 
-def test_a_closing_deck_sends_every_decision_once_in_order_inside_the_shared_keepalive_budget(deck, running):
+def test_leaving_the_window_with_a_send_still_arriving_records_every_decision_once_in_order(deck, running, monkeypatch):
+    """A's request has reached the server and waits there; B still waits in the page, which really goes away."""
     _give_long_keys(running)
+    entered, release, real = threading.Event(), threading.Event(), app_core.workflow.decide
+
+    def slow_first(*args, **kwargs):
+        if not entered.is_set():
+            entered.set()
+            assert release.wait(30)
+        return real(*args, **kwargs)
+    monkeypatch.setattr(app_core.workflow, "decide", slow_first)
     page = deck()
-    hold_posts(page, 1, before=True)  # A's send is on its way (not yet arrived) when the page closes
     log_posts(page)
     page.eval("document.getElementById('deck').dataset.wait = 100")
-    drag(running, -260, 0)  # A: Descartar
-    page.wait("window.__posts.length === 1")
+    drag(running, -260, 0)  # A: Descartar, at the server and held there
+    assert entered.wait(10)
     page.eval("document.getElementById('deck').dataset.wait = 8000")
-    drag(running, 0, -240)  # B: En 7 días, still waiting
-    page.eval("window.dispatchEvent(new Event('pagehide'))")
-    page.wait("window.__posts.length === 2")
-    first, closing = page.eval("window.__posts.map(p => [p[1].length, p[2]])")
-    assert first[1] and closing[1]  # both sent protected: they outlive the page
-    assert first[0] < 3000 and closing[0] < 3000  # nothing of the 3,000-character keys goes out, in either
-    assert sent(page) == ["descartar", ["descartar", "despues"]]  # A is in the batch, ahead of B
-    page.eval("window.__release(0)")
+    drag(running, 0, -240)  # B: En 7 días, still waiting in the page
+    page.eval("location.href = '/'")  # the page is destroyed: only what the browser keeps alive reaches the server
+    page.wait("location.pathname === '/'", timeout=10)
+    release.set()
     assert settle(running, APPLY_ROLE, "Skipped") == "Skipped" and settle(running, CONSIDER_ROLE, "Hold") == "Hold"
-    assert _db(running, "SELECT COUNT(*) FROM app_decisions")[0][0] == 2  # each decision once, A's two arrivals included
+    assert _db(running, "SELECT COUNT(*) FROM app_decisions")[0][0] == 2
+    assert [row[0] for row in _db(running, "SELECT key FROM app_decisions ORDER BY rowid")] == [
+        _key(running, APPLY_ROLE), _key(running, CONSIDER_ROLE)]
 
 
-def test_a_gesture_that_could_not_go_out_with_the_others_when_the_page_closes_is_not_taken(deck, running):
+def test_sixty_of_the_largest_valid_decisions_and_one_send_on_its_way_fit_the_shared_keepalive_budget(deck, running):
     page = deck()
     log_posts(page)
     page.eval("document.getElementById('deck').dataset.wait = 8000")
-    page.eval("(() => { const f = document.querySelector('.deck-card form'); const i = document.createElement('input'); "
-              "i.type = 'hidden'; i.name = 'motivo'; i.value = '\\u00f1'.repeat(30000); f.append(i); })()")
+    page.eval("document.querySelectorAll('.deck-card form').forEach(f => { const i = document.createElement('input'); "
+              "i.type = 'hidden'; i.name = 'motivo'; i.value = '\\u20ac'.repeat(140); f.append(i); })")  # the field's own limit, 3-byte characters
     drag(running, -260, 0)
-    assert top_title(page) == APPLY_ROLE and "Espera un momento" in page.eval("document.querySelector('.deck-msg').textContent")
+    drag(running, 0, -240)
     page.eval("window.dispatchEvent(new Event('pagehide'))")
-    time.sleep(0.3)
-    assert page.eval("window.__posts.length") == 0 and status(running, APPLY_ROLE) is None
+    page.wait("window.__posts.length === 1")
+    body, keepalive = page.eval("window.__posts[0][1]"), page.eval("window.__posts[0][2]")
+    entries = lote_of(body)
+    assert keepalive and [e["d"] for e in entries] == ["descartar", "despues"]
+    assert all(e["motivo"] == "\u20ac" * 140 for e in entries)  # nothing is cut, the text goes whole
+    per_entry = (len(body) - 200) / 2  # csrf and the field name are the rest
+    assert 60 * per_entry + 4096 < 65536  # the deck's 60 cards, and a single send in flight (under 4 KiB), fit
 
 
 def test_a_card_dragged_while_a_navigation_waits_goes_back_and_decides_nothing(deck, running):

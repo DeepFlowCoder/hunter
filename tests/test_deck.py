@@ -309,6 +309,21 @@ def test_a_lote_names_each_role_by_its_card_ref_and_the_same_send_met_twice_is_d
     assert lote({"r": "0" * 16, "d": "descartar", "envio": "r2"})["ok"] is False  # a ref no role has decides nothing
 
 
+def test_a_lote_sent_as_url_safe_base64_decides_each_entry_and_a_bad_one_is_refused(running):
+    import base64
+    from tooling import deck_ui
+    key = _key(running, APPLY_ROLE)
+    b = running.browser
+
+    def lote64(text):
+        return b.post("/disposicion", {"csrf": b.csrf(), "lote64": text}, headers=JSON)
+    entries = [{"r": deck_ui.ref(key), "d": "descartar", "envio": "b1", "razon": "ubicación"}]
+    status, _, text = lote64(base64.urlsafe_b64encode(json.dumps(entries).encode()).decode().rstrip("="))
+    assert status == 200 and json.loads(text)["resultados"][0]["ok"] is True
+    assert _db(running, "SELECT reason FROM app_decisions WHERE key=?", (key,))[0][0] == "ubicación"
+    assert lote64("not base64 \u00ff")[0] == 400 and lote64("e30")[0] == 400  # not text, and not a list
+
+
 def test_a_card_is_asked_for_by_key_wherever_it_sits_in_the_deck(running, monkeypatch):
     from tooling import deck_ui
     monkeypatch.setattr(deck_ui, "MAX_CARDS", 1)

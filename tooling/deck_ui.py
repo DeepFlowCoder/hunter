@@ -181,14 +181,17 @@ function body(item) {
   Object.entries(item.extra).forEach(([k, v]) => { if (v) p.set(k, v); });
   return p;
 }
-// What a closing page sends: every decision not yet known to the server, each entry only what decides it. A
-// keepalive request shares 64 KiB with the others on their way, so `leave` takes no gesture that would not fit.
+// What a closing page sends: every decision not yet known to the server, each entry only what decides it, as one
+// URL-safe base64 text (`lote64`) so a multi-byte reason costs 4/3 of its bytes, not the 3x of a form encoding. An
+// entry is at most about 0.8 KB (the reason list is short, a referral reason holds 140 characters), so the 60 cards
+// of a deck and the one send on its way stay inside the 64 KiB that keepalive requests share.
 const ENTRY = ['r', 'd', 'envio', 'razon', 'motivo', 'misma_empresa', 'vuelve'];
 function lote(items) {
   const entries = items.map(i => { const f = body(i); return Object.fromEntries(ENTRY.filter(n => f.get(n)).map(n => [n, f.get(n)])); });
-  return new URLSearchParams({csrf: body(items[0]).get('csrf'), lote: JSON.stringify(entries)});
+  let raw = '';
+  new TextEncoder().encode(JSON.stringify(entries)).forEach(b => { raw += String.fromCharCode(b); });
+  return new URLSearchParams({csrf: body(items[0]).get('csrf'), lote64: btoa(raw).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')});
 }
-const room = () => 65536 - 4096 - [...onWire].reduce((n, i) => n + (i.size || 0), 0);
 function bring(card, text) {
   reset(card);
   delete card.dataset.leaving;
@@ -198,7 +201,6 @@ function bring(card, text) {
 }
 async function once(item) {
   const p = body(item);
-  item.size = p.toString().length;
   const res = await fetch('/disposicion', {method: 'POST', keepalive: true, credentials: 'same-origin',
     headers: {Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded'}, body: p});
   return res.json();
@@ -268,13 +270,8 @@ function send(item) {
 // card's flight is only how it looks.
 function leave(card, d, extra) {
   if (going || card !== top()) return;
-  const item = {card, d, extra, id: newId(), seq: seq, fired: false, timer: 0, flight: 0};
-  if (lote([...waiting, ...queued, ...onWire, item]).toString().length > room()) {
-    spring(card);  // what would wait could no longer all go out when the page closes: take it after the earlier ones are in
-    return note(card, 'Hay muchas decisiones esperando. Espera un momento y vuelve a intentarlo.');
-  }
-  seq++;
   card.dataset.leaving = d;
+  const item = {card, d, extra, id: newId(), seq: seq++, fired: false, timer: 0, flight: 0};
   item.timer = setTimeout(() => send(item), Number(deck.dataset.wait));
   waiting.push(item);
   const hadGate = !gate.hidden;
