@@ -174,6 +174,7 @@ WAITED = "No pude comprobar el interruptor a tiempo; no entrego nada más."
 LATE = "Se acabó el tiempo de la pregunta; no hay más consultas."
 UNCERTAIN = ("Entrega incierta: la escritura se interrumpió y no sé si Claude Code recibió esta respuesta; no la usé "
              "para comprobar cifras, etiquetas ni propuestas.")
+NOT_SENT = "No se envió: Claude Code no recibió ni un byte de esta respuesta; este texto no salió de tu Mac."
 OFF = "La persona apagó el copiloto; no hay más consultas."
 
 
@@ -191,7 +192,8 @@ class Tools:
         self._fresh = []  # the proposals that lookup made, published with it
         self.received = []  # [{"name", "label", "args", "text"}] in order
         self.refused = []  # [{"label", "text"}]: the errors returned to the model in place of a lookup
-        self.uncertain = []  # [{"label", "text"}]: replies whose write broke; the text is what was attempted, never a fact
+        self.uncertain = []  # [{"label", "text", "sent"}]: replies whose write broke; the text is what was attempted, never a fact
+                             # ("sent" False: not a byte was accepted)
         self.proposals = []  # [{"kind": "card" | "view", ...}]
         self.names = name_pattern(source.names(), source.own_names())
         self.allowed = allowed  # false once the person switched the copilot off: no lookup reads after that
@@ -250,9 +252,10 @@ class Tools:
     def _hand(self, write, name, reply):
         try:
             write(reply[0], reply[1])
-        except BaseException:
+        except BaseException as exc:
             if not self.closed:
-                self.uncertain.append({"label": LABEL_OF.get(name, "una consulta que no existe"), "text": reply[0]})
+                self.uncertain.append({"label": LABEL_OF.get(name, "una consulta que no existe"), "text": reply[0],
+                                       "sent": not getattr(exc, "not_sent", False)})
             raise
         self._publish(reply)
 
@@ -318,6 +321,12 @@ class Tools:
         text, dropped = omit_doubtful(scrub(text, self.names), safe_words(self.labels))
         return "puesto omitido" if dropped else text or "sin puesto"
 
+    def _value(self, text, label=""):
+        """One value the person typed into their own search (a profile name, a target title) or a score breakdown built
+        from it: kept only when Hunter can tell it is safe, otherwise «valor omitido» in its place."""
+        kept, dropped = omit_doubtful(scrub(text, self.names), safe_words(self.labels))
+        return f"{label} (valor omitido)".strip() if dropped else f"{label} {kept}".strip()
+
     def _vacancy(self, row):
         v = self.labels.vacancy(row)
         return v["label"] if v else None
@@ -352,7 +361,7 @@ class Tools:
         row, jd, res = found
         out = [self._line(row, f"etapa {self.source.stage(row)}" if row.get("status") else "sin decidir")]
         if res:
-            out.append(f"Puntaje: {res['final_score']:.0f} de 100 · {self.source.criteria(res)}")
+            out.append(f"Puntaje: {res['final_score']:.0f} de 100 · {self._value(self.source.criteria(res))}")
         if row.get("status"):
             out.append(self.source.deadline(row))
         if self.rules.notes and (row.get("notes_raw") or "").strip():
@@ -389,7 +398,9 @@ class Tools:
         out = []
         for name, p in self.source.profiles():
             comp = p.get("comp") or {}
-            line = f"Perfil «{name}»: " + "; ".join(self.source.profile_facts(p))
+            facts = [self._value(rest, label) for label, _, rest in (f.partition(" ") for f in self.source.profile_facts(p))]
+            shown = self._value(name)
+            line = f"Perfil «{'nombre omitido' if 'valor omitido' in shown else shown}»: " + "; ".join(facts)
             if self.rules.salary and comp.get("hard_floor"):
                 line += "; " + self.source.floor(p)
             out.append(line)

@@ -44,6 +44,18 @@ ACCOUNT_CHANGED = ("La cuenta de Claude Code no es la que confirmaste o no pude 
                    "vuelve a encender Tu copiloto y confirma que el uso adicional de esta cuenta está apagado.")
 
 
+# Claude Code exposes no signal that a send would use only the plan's included limit, so none goes while this is set.
+# It is a constant only so the tests that exercise the launch can lift it; no setting or confirmation lifts it.
+QUOTA_BLOCK = ("Hunter no puede comprobar que tu cuenta use solo el límite incluido de tu plan: Claude Code no muestra si el "
+               "«uso adicional» está encendido, y de estarlo una pregunta podría cobrarte créditos. Por eso no envío preguntas "
+               "con tu suscripción por ahora; tu pregunta no salió de tu Mac.")
+
+
+class NotSent(OSError):
+    """A reply none of whose bytes was accepted: the reader certainly did not get it."""
+    not_sent = True
+
+
 class Failed(ValueError):
     """The program could not answer: the message says what to do, in the person's words."""
 
@@ -60,9 +72,10 @@ def executable():
 
 
 def blocked(env=None, auth=None):
-    """Why this launch could be billed to something other than the person's plan or sent elsewhere, in the person's words
-    ('' only when the environment is clean and `auth`, the parsed `claude auth status`, positively says claude.ai and
-    Anthropic's own provider: a missing field is as ambiguous as another method or a key in the environment)."""
+    """Why this launch cannot go, in the person's words: it could be billed to something other than the plan, sent elsewhere,
+    or (QUOTA_BLOCK, even when the environment is clean and `auth`, the parsed `claude auth status`, positively says
+    claude.ai and Anthropic's own provider) its included limit cannot be shown. A missing field is as ambiguous as another
+    method or a key in the environment."""
     env = os.environ if env is None else env
     found = [n for n in BILLING_ENV if env.get(n)]
     if found:
@@ -76,7 +89,7 @@ def blocked(env=None, auth=None):
     if auth.get("authMethod") != "claude.ai" or auth.get("apiProvider") != "firstParty":
         return ("Claude Code no inició sesión con tu suscripción de Claude (usa otra forma de acceso). No envío nada; "
                 "abre `claude` en Terminal e inicia sesión con tu suscripción.")
-    return ""
+    return QUOTA_BLOCK
 
 
 def _auth(exe):
@@ -325,7 +338,13 @@ class ToolServer:
                 raw = (b"HTTP/1.0 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
                        + str(len(data)).encode() + b"\r\n\r\n" + data)
                 self.connection.setblocking(False)
-                if self.connection.send(raw) != len(raw):
+                try:
+                    wrote = self.connection.send(raw)
+                except OSError as exc:  # nothing was accepted: the reader never got a byte
+                    raise NotSent(str(exc)) from None
+                if wrote == 0:
+                    raise NotSent("nothing was written")
+                if wrote != len(raw):
                     raise OSError("the reply was only partly written")
 
             def do_GET(self):

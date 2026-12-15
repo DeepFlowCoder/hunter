@@ -13,10 +13,13 @@ import pytest
 from tooling import claude_code, providers
 from tests import claude_standin
 
+REAL_BLOCK = claude_code.QUOTA_BLOCK
+
 
 @pytest.fixture
 def program(tmp_path, monkeypatch):
     path = claude_standin.install(tmp_path)
+    monkeypatch.setattr(claude_code, "QUOTA_BLOCK", "")  # the launch tests stand in for a program that can show its quota
     log = tmp_path / "launches.jsonl"
     monkeypatch.setattr(claude_code, "executable", lambda: path)
     monkeypatch.setenv("STANDIN_LOG", str(log))
@@ -526,3 +529,14 @@ def test_an_account_without_an_email_cannot_be_told_apart_from_another_of_its_or
     """Intent: block sends whose cost is uncertain: the confirmation is about one account, never an organisation (review round 17)."""
     assert claude_code.identity({"orgId": "o", "subscriptionType": "max", "authMethod": "claude.ai"}) == ""
     assert claude_code.identity({"email": "a@example.test"}) != claude_code.identity({"email": "b@example.test"})
+
+
+def test_without_a_way_to_see_the_extra_usage_setting_the_plan_never_launches(program, monkeypatch):
+    """Maintainer's choice on require-current-included-quota: the tab stays, the block is explained and nothing is sent."""
+    assert REAL_BLOCK
+    monkeypatch.setattr(claude_code, "QUOTA_BLOCK", REAL_BLOCK)
+    assert claude_code.status()["blocked"] == REAL_BLOCK
+    with claude_code.ToolServer([], lambda n, a: "") as server:
+        with pytest.raises(claude_code.Failed, match="uso adicional"):
+            claude_code.run("p", "s", "sonnet", server.url, server.secret, [])
+    assert program.launches() == []

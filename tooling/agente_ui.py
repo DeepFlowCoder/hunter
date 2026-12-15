@@ -458,7 +458,7 @@ class Views:
                 "solo como «persona 1».</p><p><b>Lo que nunca sale:</b> correos, nombres de personas y grabaciones de "
                 "entrevistas reales. Hunter reconoce los nombres de tus contactos y los tuyos; en tus notas, tu CV, tus "
                 f"historias y los anuncios omite además cada fragmento con una palabra con mayúscula que no conoce, y dice cuántos omitió. "
-                f"Lo que escribes tú, y tus preguntas anteriores, pasan por el mismo filtro; aun así, no pongas nombres.</p><p><b>Quién lo recibe:</b> {_e(who)}.</p>"
+                f"Lo que escribes tú, y tus preguntas anteriores, pasan por el mismo filtro, que puede dejar pasar un nombre que Hunter no conoce: no pongas nombres.</p><p><b>Quién lo recibe:</b> {_e(who)}.</p>"
                 f"<p class=hint>{_e(provider['policy'])}</p>{extra}"
                 f"<p class=hint>Lo enciendes una vez; el texto exacto de cada envío queda a la vista y puedes apagarlo en "
                 f"Ajustes → Claude y gastos.</p>{confirm}</div>")
@@ -479,8 +479,9 @@ class Views:
         got = "".join(f"<h4>{_e(r['label'])}</h4>{pre}{_e(r['text'])}</pre>" for r in received)
         no = ("<h4>Respuestas de rechazo</h4>" + "".join(f"{pre}{_e(r['label'])}: {_e(r['text'])}</pre>" for r in refused)
               if refused else "")
-        maybe = (f"<h4>Entrega incierta</h4><p class=hint>{_e(agente.UNCERTAIN)}</p>" +
-                 "".join(f"{pre}{_e(r['label'])}: {_e(r['text'])}</pre>" for r in uncertain) if uncertain else "")
+        maybe = ("".join(f"<h4>{'Entrega incierta' if r.get('sent', True) else 'No enviado'}</h4><p class=hint>"
+                         f"{_e(agente.UNCERTAIN if r.get('sent', True) else agente.NOT_SENT)}</p>"
+                         f"{pre}{_e(r['label'])}: {_e(r['text'])}</pre>" for r in uncertain))
         return f"{pre}{_e(sent)}</pre>{got}{no}{maybe}"
 
     def _failed(self, thread):

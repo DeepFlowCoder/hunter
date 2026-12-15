@@ -623,10 +623,14 @@ def test_a_lookup_that_found_the_attempt_closed_while_waiting_for_the_switch_lea
         tools.close()  # the attempt ends between the read and the hand-over
         return reply
     tools._read = read_then_close
+    sent = []
     agente._handoff.acquire()
     try:
-        sent = []
-        tools.serve("counts", {}, lambda text, error: sent.append((text, error)))
+        runner = threading.Thread(target=tools.serve, args=("counts", {}, lambda text, error: sent.append((text, error))),
+                                  daemon=True)
+        runner.start()
+        runner.join(5)  # an unbounded wait for the switch would leave it alive here instead of hanging pytest
+        assert not runner.is_alive()
     finally:
         agente._handoff.release()
     assert sent == [(agente.CLOSED, True)] and tools.refused == [] and tools.received == []
@@ -640,3 +644,50 @@ def test_a_label_is_kept_only_when_the_final_text_names_it_as_a_whole_token():
     label = next(iter(view.vacancies.values()))["label"]
     view.prune(label + "B se ve bien", base)
     assert view.vacancies == {}
+
+
+def test_a_write_that_accepted_no_byte_is_kept_as_not_sent_and_any_other_break_as_uncertain():
+    """Intent: the receipt tells a reply that certainly did not leave from one that may have (review round 17)."""
+    from tooling import agente_ui, claude_code
+    tools = agente.Tools(FakeSource(), copiloto.Labels())
+
+    def refuse(text, error):
+        raise claude_code.NotSent("nothing was written")
+
+    def half(text, error):
+        raise OSError("partly written")
+    for write in (refuse, half):
+        with pytest.raises(OSError):
+            tools.serve("counts", {}, write)
+    assert [u["sent"] for u in tools.uncertain] == [False, True] and tools.received == [] and tools.sent() == ""
+    page = agente_ui.Views._receipt("pregunta", [], [], tools.uncertain)
+    assert page.index("No enviado") < page.index("Entrega incierta") and agente.NOT_SENT in page
+
+
+def test_a_lookup_cut_to_the_size_limit_gives_out_only_the_labels_its_final_text_shows(monkeypatch):
+    """Intent: only delivered facts justify a label (review round 17): a row cut off by the limit keeps none."""
+    class Many(FakeSource):
+        def candidates(self):
+            return [{**_row(k, f"Empresa{k} SA", "Analista"), "result": self.a["result"]} for k in "xyz"]
+    monkeypatch.setattr(agente, "MAX_TEXT", 150)
+    tools = agente.Tools(Many(), copiloto.Labels())
+    text = tools.call("roles_to_decide", {})
+    assert len(text) <= 150 and "Empresax" in text and "Empresaz" not in text
+    shown = {line.split(" · ")[0].lstrip("- ") for line in text.splitlines() if line.startswith("- ")}
+    assert tools.labels.known() == shown and len(shown) < 3
+
+
+def test_a_custom_profile_name_and_title_are_omitted_from_the_send_while_thresholds_and_the_salary_floor_stay():
+    """Maintainer's choice on custom-profile-detail: omit the doubtful value, keep what Hunter can classify."""
+    class Custom(FakeSource):
+        def profiles(self):
+            return [("Fernanda Quiroz", {"comp": {"hard_floor": 60000, "currency": "MXN"}})]
+
+        def profile_facts(self, p):
+            return ["títulos Quiroz, Analista", "postular desde 70 de 100, considerar desde 40"]
+
+    tools = agente.Tools(Custom(), copiloto.Labels(), agente.Rules(salary=True), cap=agente.MAX_LOOKUPS)
+    text = tools.call("search_profile", {})
+    assert "Fernanda" not in text and "Quiroz" not in text
+    assert "nombre omitido" in text and "títulos (valor omitido)" in text
+    assert "postular desde 70 de 100, considerar desde 40" in text and "sueldo mínimo 60000 MXN al año" in text

@@ -10,6 +10,8 @@ import pytest
 
 from tooling import agente, claude_code, second_reader as sr
 from tests import claude_standin
+
+REAL_BLOCK = claude_code.QUOTA_BLOCK
 from tests.test_app import running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
 
@@ -17,6 +19,7 @@ from tests.test_discover import env  # noqa: F401 (fixture)
 @pytest.fixture
 def program(tmp_path, monkeypatch):
     path = claude_standin.install(tmp_path)
+    monkeypatch.setattr(claude_code, "QUOTA_BLOCK", "")  # the launch tests stand in for a program that can show its quota
     log = tmp_path / "launches.jsonl"
     monkeypatch.setattr(claude_code, "executable", lambda: path)
     monkeypatch.setenv("STANDIN_LOG", str(log))
@@ -708,3 +711,17 @@ def test_a_confirmation_given_for_one_account_is_asked_again_and_refused_at_laun
     _on(b)
     page = b.get("/copiloto")[2]
     assert "name=pregunta" in page
+
+
+def test_the_tab_stays_visible_explains_the_quota_block_and_sends_nothing(running, program, monkeypatch):
+    """Maintainer's choice on require-current-included-quota: show the tab and explain the block, never launch."""
+    b = running.browser
+    _on(b)
+    from tooling import agente_ui
+    monkeypatch.setattr(claude_code, "QUOTA_BLOCK", REAL_BLOCK)
+    agente_ui.forget_status()
+    page = b.get("/copiloto")[2]
+    assert "Tu copiloto" in page and "uso adicional" in page and "name=pregunta" not in page
+    status, _, _ = b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "¿Qué hago hoy?"})
+    assert status == 303 and "uso adicional" in b.get("/copiloto")[2]
+    assert program.launches() == []
