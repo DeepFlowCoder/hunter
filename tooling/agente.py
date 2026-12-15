@@ -113,6 +113,7 @@ SAFE_WORDS = frozenset(w.casefold() for w in (
     "Jueves Viernes Sábado Domingo Remote Hybrid Senior Junior Lead Manager Director Engineer Analyst Developer").split())
 _FRAGMENT = re.compile(r"(?<=[.!?;:])\s+|\n+")
 OMITTED = "[fragmento omitido]"
+_PLACEHOLDER = r"\[[^\]]*omitido\]|\(valor omitido\)|\buna persona\b"
 
 
 def safe_words(labels, *rows):
@@ -252,21 +253,24 @@ class Tools:
         self._used += 1  # reserved before any data is read, so a failing lookup still counts
         args = args if isinstance(args, dict) else {}
         self._view, self._fresh, self._rows = self._base.fork(), [], []
-        self._free_seen = self._free_kept = False
+        self._free_seen, self._free_chunks = False, []
         try:
             text = scrub(getattr(self, "_" + name)(**{k: str(args.get(k, "")) for k in
                                                        next(t for t in TOOLS if t["name"] == name)["inputSchema"]["properties"]}),
                          self.names)
-            if n := self._omitted_in(text):  # counted before the cut, so a long source cannot push the signal out
+            n = self._omitted_in(text)  # counted before the cut, so a long source cannot push the signal out
+            bare = False
+            if n or len(text) > MAX_TEXT:
                 cut = len(text) > MAX_TEXT - NOTICE_ROOM
-                bare = " Ningún fragmento de texto libre tuvo detalle verificable: contesta solo con los datos que sí aparecen." \
-                    if self._free_seen and not self._free_kept else ""
-                text = (f"(Omití {n} fragmento{'s' if n != 1 else ''} que no puedo comprobar como seguro{'s' if n != 1 else ''}"
-                        f"{' y acorté el texto por su longitud' if cut else ''}.{bare})\n" + text[:MAX_TEXT - NOTICE_ROOM])
-            else:
-                text = text[:MAX_TEXT]
+                body = text[:MAX_TEXT - NOTICE_ROOM]
+                bare = self._free_seen and not any(c[:30] in body for c in self._free_chunks)
+                said = ([f"omití {n} fragmento{'s' if n != 1 else ''} que no puedo comprobar como seguro{'s' if n != 1 else ''}"] if n else []) \
+                    + (["acorté el texto por su longitud"] if cut else [])
+                text = (f"({' y '.join(said).capitalize()}."
+                        + (" Ningún fragmento de texto libre tuvo detalle verificable: contesta solo con los datos que sí aparecen." if bare else "")
+                        + ")\n" + body)
             self._view.prune(self._shown(text), self._base)  # a label whose own row was not delivered whole is not given out
-            return text, False, ("received", {"name": name, "label": LABEL_OF[name], "args": args, "text": text}), \
+            return text, False, ("received", {"name": name, "label": LABEL_OF[name], "args": args, "text": text, "bare": bare}), \
                 (self._view, self._fresh)
         except Refusal as exc:
             return self._refusal(name, str(exc))
@@ -306,7 +310,7 @@ class Tools:
         text, _ = omit_typed(scrub(text, self.names), safe_words(self.labels, *rows))
         if text.strip():
             self._free_seen = True
-            self._free_kept |= bool(re.search(r"[^\W\d_]", re.sub(r"\[fragmento omitido\]|\(valor omitido\)", "", text)))
+            self._free_chunks += [c.strip() for c in _FRAGMENT.split(re.sub(_PLACEHOLDER, " ", text)) if re.search(r"[^\W\d_]", c)]
         return text
 
     def _position(self, text):
@@ -372,7 +376,9 @@ class Tools:
         row, jd, res = found
         out = [self._line(row, f"etapa {self.source.stage(row)}" if row.get("status") else "sin decidir")]
         if res:
-            out.append(f"Puntaje: {res['final_score']:.0f} de 100 · {self._value(self.source.criteria(res))}")
+            criteria = self.source.criteria(res)  # fixed dimension names and numbers, unless the score comes from the fit reading's prose
+            out.append(f"Puntaje: {res['final_score']:.0f} de 100 · "
+                       f"{self._value(criteria) if (res.get('fit') or {}).get('status') in ('ok', 'filtered') else criteria}")
         if row.get("status"):
             out.append(self.source.deadline(row))
         if self.rules.notes and (row.get("notes_raw") or "").strip():
@@ -480,12 +486,15 @@ SYSTEM = ("Eres el copiloto de una persona que busca trabajo, dentro de su app H
 
 
 def needs_rewording(question, labels, names=None):
-    """True when no usable question remains: every fragment of it held a word Hunter cannot tell safe (or the text was
-    only a placeholder). A question with some safe fragments goes with the others omitted and its receipt says so."""
+    """True when no usable question remains: every fragment of it held a word Hunter cannot tell safe, the text was only
+    a placeholder, or something was dropped and what survives is courtesy («Gracias por tu ayuda»). A question with a
+    recognised request goes with the other fragments omitted and its receipt says so."""
     kept, dropped = omit_typed(scrub(question, names), safe_words(labels))
-    left = re.sub(r"\[[^\]]*omitido\]|\buna persona\b", " ", kept)
-    words = {vocabulario.fold(w) for w in re.findall(r"[^\W\d_]+", left)}
-    return not words or bool(dropped) and words <= vocabulario.COURTESY
+    asks = False
+    for fragment in _FRAGMENT.split(re.sub(r"\[[^\]]*omitido\]|\buna persona\b", " ", kept)):
+        words = {vocabulario.fold(w) for w in re.findall(r"[^\W\d_]+", fragment)}
+        asks |= bool(words) and not (dropped and words <= vocabulario.COURTESY | vocabulario.FILLER)
+    return not asks
 
 
 def prompt(thread, question, today, names=None):

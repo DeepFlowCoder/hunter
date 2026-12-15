@@ -853,3 +853,70 @@ def test_a_lookup_whose_free_text_had_no_verifiable_detail_says_so_and_keeps_the
     source.role = lambda key: (lambda r: (r[0], "Hay trabajo de análisis. Buscamos a Wendolyne.", r[2]))(original(key))
     mixed = tools.call("role", {"label": "vacante A"})
     assert "Hay trabajo de análisis" in mixed and "detalle verificable" not in mixed
+
+
+def test_a_word_that_is_also_a_name_is_recognised_only_where_a_month_is_written():
+    """Policy: «Abril» may be a person; a capitalised month or weekday is never taken for a safe word."""
+    labels = copiloto.Labels()
+    assert agente.needs_rewording("¿Debo contactar a Abril?", labels)
+    assert not agente.needs_rewording("¿Qué tengo que hacer en abril?", labels)
+    text, dropped = agente.omit_typed("Revisa la lista de empresas. Hay que llamar a Abril.")
+    assert (text, dropped) == (f"Revisa la lista de empresas. {agente.OMITTED}", 1)
+
+
+def test_a_courtesy_beside_an_omitted_request_asks_for_rewording_and_a_surviving_request_does_not():
+    """Policy: with the request omitted, «Gracias por tu ayuda» is not a question."""
+    labels = copiloto.Labels()
+    assert agente.needs_rewording("Gracias por tu ayuda. ¿Qué le digo a florencia?", labels)
+    assert not agente.needs_rewording("Gracias por tu ayuda. ¿Qué vacantes tengo que revisar? ¿Y a florencia?", labels)
+
+
+def test_the_fixed_score_breakdown_keeps_its_figures_and_only_prose_goes_through_the_value_check():
+    """Policy: dimension names and numbers Hunter wrote are facts; the fit reading's prose may quote typed values."""
+    tools = _tools()
+    tools.source.criteria = lambda res: "geografía 1 de 2, habilidades 3 de 4, sector 0 de 1"
+    assert "geografía 1 de 2, habilidades 3 de 4, sector 0 de 1" in tools.call("role", {"label": "vacante A"})
+    tools.source.a["result"] = {**tools.source.a["result"], "fit": {"status": "ok"}}
+    assert "(valor omitido)" in tools.call("role", {"label": "vacante A"})
+    assert tools._value("analista, Quiroz") == "analista, (valor omitido)"
+
+
+def test_notes_and_reasons_arrive_as_their_recognised_sentences_only_where_the_rule_allows_them():
+    """Policy: the allowed lookup carries each recognised sentence of a note, the denied one carries none."""
+    for notes, expected in ((True, "Revisa la lista de empresas"), (False, None)):
+        tools = _tools(notes=notes)
+        tools.source.a["notes_raw"] = "Revisa la lista de empresas. Hablar con Wendolyne."
+        text = tools.call("role", {"label": "vacante A"})
+        assert ("Revisa la lista de empresas" in text) == bool(expected) and "Wendolyne" not in text
+
+
+def test_an_unmarked_cut_says_so_and_the_partial_notice_judges_the_delivered_text():
+    """Policy: a text cut to the limit opens with one notice even without omissions, and «no verifiable detail» is judged
+    on what was delivered, not on what was read."""
+    tools = _tools()
+    posting = "Hay trabajo de análisis. " * 400
+    tools.source.a["notes_raw"] = ""
+    original = tools.source.role
+    tools.source.role = lambda key: (lambda r: (r[0], posting, r[2]))(original(key))
+    cut = tools.call("role", {"label": "vacante A"})
+    assert cut.startswith("(Acorté el texto por su longitud.)") and len(cut) <= agente.MAX_TEXT
+    assert "detalle verificable" not in cut
+    tools = _tools(notes=True)
+    tools.source.a["notes_raw"] = "Hablar con Wendolyne. " * 400
+    original = tools.source.role
+    tools.source.role = lambda key: (lambda r: (r[0], "Hay trabajo de análisis.", r[2]))(original(key))
+    text = tools.call("role", {"label": "vacante A"})
+    assert text.startswith("(Omití") and "acorté el texto" in text and "Hay trabajo de análisis" not in text
+    assert "Ningún fragmento de texto libre tuvo detalle verificable" in text  # the safe sentence did not fit
+
+
+def test_the_answer_says_which_delivered_lookup_had_no_verifiable_detail():
+    """Policy: the visible answer names a lookup whose free text could not be verified, even if the model says nothing."""
+    from tooling import agente_ui
+    turn = {"labels": copiloto.Labels(), "question": "¿Qué dice?", "sentences": ["Analista."], "dropped": 0, "lookups": [],
+            "proposals": [], "received": [{"label": "el anuncio", "bare": True, "text": "x", "name": "role", "args": {}}],
+            "sent": "q", "refused": [], "uncertain": []}
+    page = agente_ui.Views._turn(agente_ui.Views, None, turn, "2026-12-15")
+    assert "no pude comprobar ningún texto libre" in page and "el anuncio" in page
+    turn["received"][0]["bare"] = False
+    assert "no pude comprobar" not in agente_ui.Views._turn(agente_ui.Views, None, turn, "2026-12-15")

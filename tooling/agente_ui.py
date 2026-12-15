@@ -553,13 +553,15 @@ class Views:
         dropped = (f"<p class=hint>Descarté {turn['dropped']} {'oración' if turn['dropped'] == 1 else 'oraciones'} con una "
                    "cifra o una etiqueta que no estaba en lo que consulté.</p>" if turn["dropped"] else "")
         used = ("<ul class=lookups>" + "".join(f"<li>Consultó {_e(n)}</li>" for n in turn["lookups"]) + "</ul>") if turn["lookups"] else ""
+        partial = "".join(f"<p class=hint>De «{_e(r['label'])}» no pude comprobar ningún texto libre (anuncio, notas, CV o historias): "
+                          "la respuesta usa solo los datos que sí aparecen.</p>" for r in turn["received"] if r.get("bare"))
         proposals = ""
         for n, p in enumerate(turn["proposals"], 1):
             if p["kind"] == "card":
                 proposals += decision_cards_html.card_html(p["card"], h.sess["csrf"], today, f"p{n}", h._profiles())
             else:
                 proposals += f"<p><a class=\"btn t\" href=\"{_e(p['href'])}\">Ir a {_e(p['name'])}</a></p>"
-        return (f"<div class=turn><p class=you>{_e(turn['question'])}</p><div class=said>{said}{dropped}</div>{used}{proposals}"
+        return (f"<div class=turn><p class=you>{_e(turn['question'])}</p><div class=said>{said}{dropped}{partial}</div>{used}{proposals}"
                 f"<details><summary>{'Ver lo que preparó Hunter y su entrega' if turn.get('uncertain') else 'Ver lo que recibió el modelo'}</summary><p class=hint>Tu pregunta y estas consultas "
                 f"como Hunter las preparó; cada bloque de abajo dice si se entregó, si no se envió o si no consta la entrega:</p>{self._receipt(turn['sent'], turn['received'], turn.get('refused', ()), turn.get('uncertain', ()))}</details></div>")
 
