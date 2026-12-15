@@ -35,6 +35,9 @@ class FakeSource:
     def interview_stages():
         return {"Phone Screen"}
 
+    def current(self, row):
+        return row
+
     def candidates(self):
         return [self.a]
 
@@ -287,13 +290,12 @@ def test_a_role_is_read_only_from_its_own_jd_file_inside_the_opportunities_folde
     assert not own_of({"jd_path": str(other)}) and not own_of({"jd_path": str(elsewhere)}) and not own_of({"jd_path": str(link)})
 
 
-def test_the_minimum_salary_carries_the_currency_the_person_confirmed_and_never_a_guessed_one():
+def test_the_minimum_salary_carries_only_the_currency_its_own_profile_holds_never_one_matched_by_amount():
+    """A saved survey with the same amount in another currency is not the profile's confirmation."""
     profile = {"comp": {"hard_floor": 60000}}
-    confirmed = _source(answers={"salary": 60000, "currency": "USD"})
-    assert confirmed.floor(profile) == "sueldo mínimo 60000 USD al año"
-    assert confirmed.floor({"comp": {"hard_floor": 60000, "currency": "mxn"}}) == "sueldo mínimo 60000 MXN al año"
-    assert "moneda no está confirmada" in _source(answers={"salary": 50000, "currency": "USD"}).floor(profile)
-    assert "moneda no está confirmada" in _source(answers={}).floor(profile)
+    assert _source().floor({"comp": {"hard_floor": 60000, "currency": "mxn"}}) == "sueldo mínimo 60000 MXN al año"
+    assert _source().floor(profile) == "sueldo mínimo 60000 al año (la moneda no está confirmada)"
+    assert not hasattr(_source(), "answers")  # the survey is no source of this lookup
 
 
 def test_the_profile_lists_the_titles_and_levels_the_person_edits_in_bienvenida():
@@ -343,3 +345,48 @@ def test_a_proposal_to_prepare_an_interview_needs_a_role_in_an_interview_stage()
     assert tools.proposals == [{"kind": "view", "view": "preparar", "href": "/preparar?k=b", "name": "Preparar entrevista (vacante B)"}]
     with pytest.raises(ValueError, match="no está en una etapa de entrevista"):
         tools.call("propose_view", {"view": "preparar", "label": "vacante A"})
+
+
+def test_a_proposal_to_prepare_reads_the_stage_the_role_has_now_not_the_one_its_label_was_given_at():
+    class Moved(FakeSource):
+        now = "Applied"
+
+        def current(self, row):
+            return {**row, "status": self.now}
+    source = Moved()
+    tools = agente.Tools(source, copiloto.Labels())
+    tools.labels.vacancy({**source.b, "status": "Phone Screen"})  # labelled while it was in an interview stage
+    with pytest.raises(ValueError, match="no está en una etapa de entrevista"):
+        tools.call("propose_view", {"view": "preparar", "label": "vacante A"})
+    source.now = "Phone Screen"
+    tools.call("propose_view", {"view": "preparar", "label": "vacante A"})
+    assert tools.proposals[0]["href"] == "/preparar?k=b"
+
+
+def test_the_errors_returned_to_the_model_are_kept_for_the_receipt():
+    tools = agente.Tools(FakeSource(), copiloto.Labels(), cap=1)
+    tools.call("counts", {})
+    for name, args in (("counts", {}), ("nope", {}), ("role", {"label": "vacante Z"})):
+        with pytest.raises(ValueError):
+            tools.call(name, args)
+    assert [r["text"] for r in tools.refused] == ["Ya hiciste 1 consultas; contesta con lo que ya tienes.",
+                                                    "Esa consulta no existe. Usa solo las consultas de la lista.",
+                                                    "Ya hiciste 1 consultas; contesta con lo que ya tienes."]
+    assert [r["label"] for r in tools.received] == ["los conteos"]
+
+
+def test_a_typed_line_waiting_for_the_tab_is_dropped_after_the_idle_hour_and_by_the_cleanup():
+    class Clock:
+        now = 5000.0
+    clock = lambda: Clock.now  # noqa: E731
+    sess = {}
+    agente.keep_draft(sess, "¿Cómo voy?", clock)
+    assert agente.take_draft(sess, clock) == "¿Cómo voy?" and "copiloto_borrador" not in sess  # taken once
+    agente.keep_draft(sess, "otra", clock)
+    Clock.now += agente.IDLE_SECONDS + 1
+    assert agente.take_draft(sess, clock) == ""
+    agente.keep_draft(sess, "olvidada", clock)
+    Clock.now += agente.IDLE_SECONDS + 1
+    sessions = {"x": sess}
+    agente.expire_threads(sessions, clock)
+    assert "copiloto_borrador" not in sess

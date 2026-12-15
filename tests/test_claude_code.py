@@ -70,7 +70,8 @@ def test_a_billable_connection_or_an_alias_override_in_the_environment_stops_the
         with pytest.raises(claude_code.Failed, match=name):
             claude_code.run("p", "s", "sonnet", server.url, server.secret, [])
     assert program.launches() == []
-    assert claude_code.blocked() and claude_code.status()["blocked"] == claude_code.blocked(auth={"loggedIn": True})
+    assert claude_code.blocked() and claude_code.status()["blocked"] == claude_code.blocked(
+        auth={"loggedIn": True, "authMethod": "claude.ai", "apiProvider": "firstParty"})
 
 
 def test_a_session_that_is_not_the_claude_ai_plan_is_not_used(program):
@@ -80,6 +81,39 @@ def test_a_session_that_is_not_the_claude_ai_plan_is_not_used(program):
     assert claude_code.status()["blocked"]
     program.script(auth={"authMethod": "claude.ai", "apiProvider": "firstParty"})
     assert claude_code.status()["blocked"] == ""
+
+
+def test_a_status_that_does_not_positively_say_claude_ai_is_never_enough_to_send(program):
+    # `loggedIn` alone, a failed exit or an answer that is not a JSON object all leave the mode unknown.
+    assert claude_code.blocked(auth={"loggedIn": True})
+    program.script(auth={"authMethod": None, "apiProvider": None})
+    assert claude_code.status()["blocked"]
+    program.script(auth_exit=1)
+    assert claude_code.status()["signed_in"] is False
+    with claude_code.ToolServer([], lambda n, a: "") as server:
+        with pytest.raises(claude_code.Failed, match="No pude confirmar"):
+            claude_code.run("p", "s", "sonnet", server.url, server.secret, [])
+    assert program.launches() == []
+
+
+def test_the_mode_is_read_again_at_launch_not_taken_from_an_earlier_look(program):
+    assert claude_code.status()["blocked"] == ""  # signed in with the plan when the person looked
+    program.script(auth={"authMethod": "apiKey"})  # then they changed account
+    with claude_code.ToolServer([], lambda n, a: "") as server:
+        with pytest.raises(claude_code.Failed, match="suscripción"):
+            claude_code.run("p", "s", "sonnet", server.url, server.secret, [])
+    assert program.launches() == []
+
+
+def test_on_launch_is_called_only_when_the_program_really_starts(program):
+    seen = []
+    program.script(answer="ok")
+    with claude_code.ToolServer([], lambda n, a: "") as server:
+        claude_code.run("p", "s", "sonnet", server.url, server.secret, [], on_launch=lambda: seen.append(1))
+        program.script(auth={"authMethod": "apiKey"})
+        with pytest.raises(claude_code.Failed):
+            claude_code.run("p", "s", "sonnet", server.url, server.secret, [], on_launch=lambda: seen.append(2))
+    assert seen == [1]
 
 
 @pytest.mark.parametrize("model", ["fable", "claude-sonnet-5-5", "", "opus "])
@@ -135,16 +169,20 @@ def test_a_program_that_fails_or_hangs_says_what_to_do_and_leaves_nothing_behind
 
 def test_the_screen_exporters_isolation_puts_a_refusing_claude_first_on_the_path(tmp_path):
     """tests/measure_ux.py opens Ajustes, which asks `claude auth status`: outside pytest only this stub keeps it from the
-    person's own session."""
+    person's own session. The subprocess gets a disposable PATH and nothing runs until the path is proved to be the stub."""
     import subprocess
     import sys
-    code = ("import shutil, subprocess, sys; from tests import bench_screens as b; b.isolate(sys.argv[1]); "
-            "exe = shutil.which('claude'); "
-            "print(exe); print(subprocess.run([exe, 'auth', 'status', '--json'], capture_output=True).returncode)")
+    code = ("import os, shutil, subprocess, sys; from tests import bench_screens as b; b.isolate(sys.argv[1]); "
+            "exe = shutil.which('claude'); print(exe); "
+            "sys.exit(3) if os.path.dirname(exe) != os.path.join(sys.argv[1], 'stub-bin') else None; "
+            "print(subprocess.run([exe, 'auth', 'status', '--json'], capture_output=True).returncode)")
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     home = tmp_path / "exporter-home"
     home.mkdir()
-    done = subprocess.run([sys.executable, "-c", code, str(home)], capture_output=True, text=True, cwd=root)
+    bare = tmp_path / "bare-bin"  # a PATH with no `claude` at all: any other one found would be the person's own
+    bare.mkdir()
+    env = {"PATH": f"{bare}:{os.path.dirname(sys.executable)}:/usr/bin:/bin", "HOME": str(home)}
+    done = subprocess.run([sys.executable, "-c", code, str(home)], capture_output=True, text=True, cwd=root, env=env)
     out = done.stdout.split()
     assert len(out) == 2, done.stderr
     assert out[0] == str(home / "stub-bin" / "claude") and out[1] == "44"

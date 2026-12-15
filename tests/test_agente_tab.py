@@ -37,6 +37,15 @@ def _ask(b, **form):
     raise AssertionError("the copilot never finished")
 
 
+def _db_rows(running, key):
+    import sqlite3
+    con = sqlite3.connect(running.db)
+    try:
+        return con.execute("SELECT 1 FROM app_decisions WHERE key=?", (key,)).fetchall()
+    finally:
+        con.close()
+
+
 def _on(b):
     assert b.post("/copiloto/activar", {"csrf": b.csrf()})[0] == 303
 
@@ -85,8 +94,8 @@ def test_a_program_that_fails_says_so_and_keeps_the_visit(running, program):
     program.script(exit=1)
     page = _ask(b, pregunta="Segunda")
     assert "Claude Code no pudo contestar" in page and "Empieza por" in page and "name=pregunta" in page
-    # the model had already received the question and the first lookups: the exact text stays readable
-    assert "Lo que alcanzó a salir" in page and "PREGUNTA ACTUAL\nSegunda" in page
+    # the program was launched with the question and the first lookups: the exact text stays readable, said as handed over
+    assert "Lo que Hunter entregó" in page and "PREGUNTA ACTUAL\nSegunda" in page and "no pudo confirmar" in page
 
 
 def test_the_tab_has_no_model_picker_and_names_the_provider_with_a_link_to_ajustes(running, program):
@@ -313,3 +322,84 @@ def test_an_idle_thread_of_a_session_that_never_returns_is_released():
     thread.running = False
     agente.expire_threads(sessions)
     assert "copiloto_hilo" not in sessions["a"]
+
+
+def test_a_refusal_before_the_program_starts_leaves_no_receipt(running, program):
+    b = running.browser
+    _on(b)
+    program.script(exit=1, calls=[["roles_to_decide", {}]])
+    page = _ask(b, pregunta="Primera")
+    assert "Lo que Hunter entregó" in page and "PREGUNTA ACTUAL\nPrimera" in page
+    program.script(auth={"authMethod": "apiKey"})  # the account changed after the tab last looked: refused at launch
+    page = _ask(b, pregunta="Segunda")
+    assert "suscripción" in page and "Lo que Hunter entregó" not in page  # nothing of "Segunda" was handed over
+    assert len(program.launches()) == 1
+
+
+def test_a_question_the_session_refuses_keeps_the_receipt_of_the_earlier_failed_attempt(running, program):
+    b = running.browser
+    _on(b)
+    program.script(exit=1, calls=[["roles_to_decide", {}]])
+    assert "Lo que Hunter entregó" in _ask(b, pregunta="Primera")
+    with running.app.lock:
+        sess = next(iter(running.app.sessions.values()))
+        sess["llm_job"] = {"running": True, "label": "x", "back": "/", "key": "x"}
+    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "Segunda"})
+    page = b.get("/copiloto")[2]
+    assert "Lo que Hunter entregó" in page and "PREGUNTA ACTUAL\nPrimera" in page
+    assert len(program.launches()) == 1
+
+
+def test_a_failure_after_lookups_also_shows_the_refusals_the_model_was_told(running, program):
+    b = running.browser
+    _on(b)
+    program.script(exit=1, calls=[["roles_to_decide", {}], ["role", {"label": "vacante ZZ"}]])
+    page = _ask(b, pregunta="¿Y esa?")
+    assert "Respuestas de rechazo" in page and "No conozco esa etiqueta" in page
+
+
+def test_the_proposed_decision_card_works_through_its_own_gate_to_the_recorded_decision(running, program):
+    b = running.browser
+    _on(b)
+    program.script(calls=[["roles_to_decide", {}], ["propose_decision_card", {"label": "vacante A"}]], answer="Mira la vacante A.")
+    page = _ask(b, pregunta="¿Qué hago?")
+    form = re.search(r'<form method=post action=/disposicion>(.*?)</form>', page, re.S)[1]
+    fields = dict(re.findall(r'name=(\w+) value="?([^">]*)"?', form))
+    assert fields["d"] == "aplicar" and fields["k"].startswith("https://")
+    status, headers, _ = b.post("/disposicion", {**fields, "csrf": b.csrf()})
+    assert status == 303
+    assert _db_rows(running, fields["k"])
+
+
+def test_a_line_from_the_conversation_waits_in_the_session_not_in_an_address_and_shows_once(running, program):
+    b = running.browser
+    _on(b)
+    status, headers, _ = b.post("/copiloto/borrador", {"csrf": b.csrf(), "q": "¿Qué hago hoy?"})
+    assert status == 303 and "q=" not in str(headers.get("Location", ""))
+    assert "¿Qué hago hoy?" in b.get("/copiloto")[2]
+    assert "¿Qué hago hoy?" not in b.get("/copiloto")[2]
+
+
+def test_seven_questions_stop_at_the_sixth_turn_and_the_seventh_never_launches(running, program):
+    b = running.browser
+    _on(b)
+    for n in range(agente.MAX_TURNS):
+        _ask(b, pregunta=f"Pregunta {n}")
+    assert len(program.launches()) == agente.MAX_TURNS
+    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "Una más"})
+    assert "seis vueltas" in b.get("/copiloto")[2] and len(program.launches()) == agente.MAX_TURNS
+    assert agente.used_today() == agente.MAX_TURNS
+
+
+def test_the_looking_ripples_carry_how_many_lookups_were_made_so_a_refresh_animates_only_the_new_ones(running, program):
+    b = running.browser
+    _on(b)
+    program.script(sleep=2, calls=[["roles_to_decide", {}]], answer="Listo.")
+    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "¿Cómo voy?"})
+    assert "data-looked=0" in b.get("/copiloto")[2]
+    for _ in range(100):
+        page = b.get("/copiloto")[2]
+        if "data-looked=1" in page or "data-s=done" in page:
+            break
+        time.sleep(.05)
+    assert "data-looked=1" in page or "data-s=done" in page

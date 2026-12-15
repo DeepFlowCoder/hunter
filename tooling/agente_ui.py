@@ -26,10 +26,11 @@ try:
     import flow_html
     import funnel_metrics
     import linkedin_connections
+    import mail_replies
+    import outreach
     import pipeline_db
     import providers
     import second_reader as sr
-    import survey
     import ui_text
     import workflow
     from app_core import db_rows
@@ -38,13 +39,14 @@ try:
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import (agente, app_core as core, bank, cards_html, claude_code, copiloto, datos, decision_cards,
                          decision_cards_html, discover, documents, flow_html, funnel_metrics,
-                         linkedin_connections, pipeline_db, providers, second_reader as sr, survey, ui_text, workflow)
+                         linkedin_connections, mail_replies, outreach, pipeline_db, providers, second_reader as sr, ui_text, workflow)
     from tooling.app_core import db_rows
     from tooling.conversacion import find_roles
     from tooling.ui_base import _e, _hidden
 
 ROUTE = "/copiloto"
 STATUS_TTL = 60
+REAP_SECONDS = 60
 _LABEL = re.compile(r"[Vv]acante [A-Z]{1,2}\b|[Pp]ersona \d+")
 _status = {"at": 0.0, "value": None}
 _probe = threading.Lock()  # one `claude auth status` at a time, never under the app lock
@@ -67,6 +69,7 @@ CSS = """
 .mark[data-s=listening] .o{animation:ola 2s ease-in-out 1 reverse}
 .mark[data-s=looking] .o{animation:ola 1s ease-in-out var(--n,4)}
 .mark[data-s=looking] .dot{animation:gota 1s ease-in-out var(--n,4)}
+.mark[data-s=looking][data-fresh="0"] .o,.mark[data-s=looking][data-fresh="0"] .dot{animation:none}
 @keyframes ola{to{transform:scale(var(--z));opacity:var(--q)}}
 @keyframes ola-rest{33%{transform:scale(var(--z));opacity:var(--q)}33.1%,100%{transform:scale(var(--s,1));opacity:var(--r)}}
 @keyframes gota{30%{transform:scale(.78)}}
@@ -90,7 +93,15 @@ function show(state) { mark.dataset.s = state; note.textContent = LINES[state]; 
 if (field && mark && mark.dataset.s !== 'looking') {
   field.addEventListener('input', () => show(field.value.trim() ? 'listening' : mark.dataset.rest));
 }
-if (mark && mark.dataset.s === 'looking') { setTimeout(() => location.reload(), 1500); }
+// A refresh must not replay the passes already seen: only the lookups new since the last refresh animate.
+if (mark && mark.dataset.s === 'looking') {
+  const seen = +(sessionStorage.getItem('copilotSeen') || 0), now = +mark.dataset.looked;
+  const fresh = now === 0 ? 1 : Math.max(0, now - seen);
+  mark.dataset.fresh = fresh;
+  mark.style.setProperty('--n', Math.max(1, fresh));
+  sessionStorage.setItem('copilotSeen', now);
+  setTimeout(() => location.reload(), 1500);
+} else { sessionStorage.removeItem('copilotSeen'); }
 """
 STATE_LINES = {"rest": "Pregúntame lo que quieras de tu búsqueda.", "listening": "Te escucho.",
                "looking": "Consultando tus datos…", "done": "Listo."}
@@ -102,7 +113,7 @@ def _ripples(state, looked=(), empty=False):
     """The mark and its line of text, which is the state for a screen reader. `looked` are the lookups so far."""
     rest = "done" if state == "done" else "rest"
     line = STATE_LINES[state] if not (state == "looking" and looked) else f"Consulta {looked[-1]}…"
-    steps = f" style=\"--n:{len(looked) + 1}\"" if state == "looking" else ""
+    steps = f" data-looked={len(looked)} style=\"--n:{len(looked) + 1}\"" if state == "looking" else ""
     return (f"<svg class=mark viewBox=\"-70 -70 140 140\" data-s={state} data-rest={rest} aria-hidden=true{steps}>{_RINGS}</svg>"
             f"<p class=ripple-note role=status aria-live=polite>{_e(line)}</p>")
 
@@ -152,9 +163,10 @@ class Source:
                             for r in db_rows("SELECT key, day, reason FROM app_decisions WHERE COALESCE(reason, '') != ''")}
             self.today = core._today()
             self.sit = views.copilot.situation(h, self.candidates_, self.rows, self.hist)
-            self.cards = decision_cards.build(self.sit, self.rows, self.hist)
+            # The same inputs as the Conversación's cards (answered mail, messages already sent), so a proposal never
+            # offers a step the rules have already settled.
+            self.cards = decision_cards.build(self.sit, self.rows, self.hist, mail_replies.load_events(), outreach.records())
         self.connections = linkedin_connections.load(targets_path=self.targets_path)
-        self.answers = survey.load() or {}
         try:
             self.mine = datos.current()
         except (OSError, ValueError):
@@ -177,6 +189,10 @@ class Source:
 
     def _find(self, key):
         return next((r for r in [*self.candidates_, *self.rows] if r.get("key") == key), None)
+
+    def current(self, row):
+        """The role as it stands now: a label keeps the row it was given earlier in the visit, which may be a stage behind."""
+        return self._find(row.get("key")) or row
 
     def role(self, key):
         row = self._find(key)
@@ -274,12 +290,9 @@ class Source:
         return [f for f in facts if f]
 
     def floor(self, p):
-        """The minimum salary with the currency the person confirmed, never a guessed one: the profile's own, or the
-        survey's when its amount is the one the profile holds."""
+        """The minimum salary with the currency the profile itself holds, never one matched by amount from another record."""
         amount = (p.get("comp") or {}).get("hard_floor")
         currency = str((p.get("comp") or {}).get("currency") or "").upper()
-        if not currency and float(self.answers.get("salary") or 0) == float(amount):
-            currency = str(self.answers.get("currency") or "")
         return (f"sueldo mínimo {amount:g} {currency} al año" if currency
                 else f"sueldo mínimo {amount:g} al año (la moneda no está confirmada)")
 
@@ -337,6 +350,7 @@ class Views:
     def __init__(self, app, copilot_views, jobs):
         self.app, self.copilot, self.jobs = app, copilot_views, jobs
         self._reaper = None
+        self._closed = threading.Event()
 
     # ---- what the person sees
     def tab(self, h):
@@ -374,7 +388,7 @@ class Views:
         elif agente.used_today() >= agente.DAILY_QUESTIONS:
             body.append(f"<p>Hoy llegaste a las {agente.DAILY_QUESTIONS} preguntas del freno diario; vuelve mañana.</p>")
         elif not working:
-            body.append(self._form(csrf, thread, h.sess.pop("copiloto_borrador", "")))
+            body.append(self._form(csrf, thread, agente.take_draft(h.sess)))
         body.append(self._footer(csrf, sel, provider, thread))
         _page(h, "".join(body), empty=not (thread.turns or working))
 
@@ -419,16 +433,25 @@ class Views:
                 f"placeholder=\"Pregúntale a tu copiloto\">{_e(draft)}</textarea>"
                 f"<button class=\"btn p\">Preguntar</button><div class=suggested>{suggested}</div></form>")
 
+    @staticmethod
+    def _receipt(sent, received, refused):
+        """The text Hunter handed to the program, then what each lookup returned, then the refusals returned in their place."""
+        pre = "<pre style=\"white-space:pre-wrap\">"
+        got = "".join(f"<h4>{_e(r['label'])}</h4>{pre}{_e(r['text'])}</pre>" for r in received)
+        no = ("<h4>Respuestas de rechazo</h4>" + "".join(f"{pre}{_e(r['label'])}: {_e(r['text'])}</pre>" for r in refused)
+              if refused else "")
+        return f"{pre}{_e(sent)}</pre>{got}{no}"
+
     def _failed(self, thread):
-        """What reached the model in an attempt that did not end in an answer: the same exact text as a successful send."""
+        """An attempt that started the program and did not end in an answer: what Hunter handed over, which is not proof of
+        how much the model received."""
         failed = thread.failed
         if not failed:
             return ""
-        received = "".join(f"<h4>{_e(r['label'])}</h4><pre style=\"white-space:pre-wrap\">{_e(r['text'])}</pre>"
-                           for r in failed["received"])
-        return ("<details open><summary>Lo que alcanzó a salir en el intento que falló</summary>"
-                "<p class=hint>El modelo ya había recibido esto antes de fallar:</p>"
-                f"<pre style=\"white-space:pre-wrap\">{_e(failed['sent'])}</pre>{received}</details>")
+        return ("<details open><summary>Lo que Hunter entregó en el intento que falló</summary>"
+                "<p class=hint>Hunter lanzó Claude Code con este texto y no pudo confirmar cuánto alcanzó el modelo a leer; "
+                "lo que sigue es lo que devolvieron tus consultas:</p>"
+                f"{self._receipt(failed['sent'], failed['received'], failed.get('refused', ()))}</details>")
 
     def _footer(self, csrf, sel, provider, thread):
         model = ui_model(sel)
@@ -463,11 +486,9 @@ class Views:
                 proposals += decision_cards_html.card_html(p["card"], h.sess["csrf"], today, f"p{n}", h._profiles())
             else:
                 proposals += f"<p><a class=\"btn t\" href=\"{_e(p['href'])}\">Ir a {_e(p['name'])}</a></p>"
-        received = "".join(f"<h4>{_e(r['label'])}</h4><pre style=\"white-space:pre-wrap\">{_e(r['text'])}</pre>"
-                           for r in turn["received"])
         return (f"<div class=turn><p class=you>{_e(turn['question'])}</p><div class=said>{said}{dropped}</div>{used}{proposals}"
                 f"<details><summary>Ver lo que recibió el modelo</summary><p class=hint>Tu pregunta y estas consultas, tal "
-                f"como salieron de tu Mac:</p><pre style=\"white-space:pre-wrap\">{_e(turn['sent'])}</pre>{received}</details></div>")
+                f"como salieron de tu Mac:</p>{self._receipt(turn['sent'], turn['received'], turn.get('refused', ()))}</details></div>")
 
     # ---- what the person does
     def activar(self, h, form):
@@ -489,16 +510,19 @@ class Views:
 
     def borrador(self, h, form):
         """A line from the Conversación waits in the session, never in an address or on disk, until the field shows it."""
-        h.sess["copiloto_borrador"] = " ".join(form.get("q", "").split())[:agente.MAX_QUESTION]
+        agente.keep_draft(h.sess, " ".join(form.get("q", "").split())[:agente.MAX_QUESTION])
         h._redirect(ROUTE)
 
     def nueva(self, h, form):
         h.sess.pop("copiloto_hilo", None)
         h._redirect(ROUTE)
 
+    def close(self):
+        """Stops the cleanup with the server, so it never outlives it."""
+        self._closed.set()
+
     def _reap(self):
-        while True:
-            time.sleep(60)
+        while not self._closed.wait(REAP_SECONDS):
             with self.app.lock:
                 agente.expire_threads(self.app.sessions)
 
@@ -525,13 +549,14 @@ class Views:
         source = Source(self, h)
         tools = agente.Tools(source, thread.labels, allowed=agente.activated)
         today = core._today()
-        thread.running, thread.error, thread.failed, thread.pending, thread.last_sent = True, "", None, question, ""
+        thread.running, thread.pending = True, question
         thread.touch()
         if self._reaper is None:
             self._reaper = threading.Thread(target=self._reap, daemon=True)
             self._reaper.start()
 
         def work():
+            thread.error, thread.failed, thread.last_sent = "", None, ""  # the earlier receipt stays until a new job is admitted
             try:
                 with self.app.lock:  # the brake is checked and spent in one step, so two questions cannot both pass it
                     if agente.used_today() >= agente.DAILY_QUESTIONS:
@@ -543,6 +568,7 @@ class Views:
                 with self.app.lock:
                     thread.turns.append({"question": question, "sentences": result["sentences"], "dropped": result["dropped"],
                                          "lookups": result["lookups"], "sent": result["sent"], "received": list(tools.received),
+                                         "refused": list(tools.refused),
                                          "proposals": list(tools.proposals), "labels": thread.labels})
                     thread.touch()
             except claude_code.Failed as exc:
@@ -551,7 +577,7 @@ class Views:
                 thread.error = "No pude completar la pregunta. Intenta de nuevo."
             finally:
                 if thread.error and thread.last_sent:
-                    thread.failed = {"sent": thread.last_sent, "received": list(tools.received)}
+                    thread.failed = {"sent": thread.last_sent, "received": list(tools.received), "refused": list(tools.refused)}
                 thread.running = False
             return ROUTE
 

@@ -15,8 +15,9 @@ SOURCE = textwrap.dedent('''\
     script = json.loads(os.environ.get("STANDIN_SCRIPT", "{{}}"))
     argv = sys.argv[1:]
     if argv[:2] == ["auth", "status"]:
-        print(json.dumps({{"loggedIn": script.get("signed_in", True), **script.get("auth", {{}})}}))
-        sys.exit(0)
+        print(json.dumps({{"loggedIn": script.get("signed_in", True), "authMethod": "claude.ai", "apiProvider": "firstParty",
+                          **script.get("auth", {{}})}}))
+        sys.exit(script.get("auth_exit", 0))
     config = {{}}
     if "--mcp-config" in argv:
         with open(argv[argv.index("--mcp-config") + 1]) as f:

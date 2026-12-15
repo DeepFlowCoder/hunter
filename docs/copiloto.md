@@ -12,12 +12,13 @@ anything for you**.
 and `haiku` (never Fable, which `claude -p` can bill as credits), accepted only by uses listed in its `uses`, today
 `asistente`. It is chosen on Ajustes → Claude y gastos like any provider; the tab has no engine or model picker, it names
 the provider and model in use and links there. Activation happens once (`agente.activated`), on a screen naming what is
-read, who receives it and the provider, with a switch in Ajustes; the default is the plan with `sonnet` only when
-`claude auth status` shows a session.
+read, who receives it and the provider, with a switch in Ajustes; the default is the plan with `sonnet` whenever the Claude Code program is installed (the tab then guides signing in if
+there is no session yet) and Anthropic with `sonnet` and the person's key when it is not; a saved choice is never replaced.
 
 A question launches the person's unmodified `claude -p` (`claude_code.command`: `--tools ""`, `--strict-mcp-config`,
 `--setting-sources ""`, `--no-session-persistence`, `--disable-slash-commands`). Hunter never reads or limits the
-program's sign-in. Its only tools are Hunter's own: `claude_code.ToolServer` listens on 127.0.0.1 for the length of the
+program's sign-in, but it sends only when `claude auth status` positively says `claude.ai` and Anthropic's own provider, read
+again at each launch, and the environment holds no API key, cloud flag or model-alias override. Its only tools are Hunter's own: `claude_code.ToolServer` listens on 127.0.0.1 for the length of the
 question, behind a per-question secret that reaches the program through a private 0600 file, never argv. The tools
 (`agente.LOOKUPS`, `agente.PROPOSALS`) run inside Hunter's process, at most 8 lookups per question: ten lookups
 (roles to decide, one role, roles in progress, search, counts, history, search profile, master CV without name or
@@ -26,7 +27,7 @@ their own gates; Hunter proposes and never sends.
 
 | Data rule | Where it is enforced |
 |---|---|
-| Notes and the minimum salary are allowed; the currency is the profile's own or the survey's when its amount is the profile's, else «la moneda no está confirmada» | `agente.Rules`, `agente_ui.Source.floor` |
+| Notes and the minimum salary are allowed; the currency is the one the profile itself holds, never matched by amount from another record, else «la moneda no está confirmada» | `agente.Rules`, `agente_ui.Source.floor` |
 | A role is «vacante A», a contact «persona 1»; real names return only on screen | `copiloto.Labels` |
 | Emails, links, phone numbers, contact names and the person's own name never leave: every lookup and the typed question with the earlier turns go through one scrub; a name nobody saved cannot be found, and the activation screen says so | `agente.scrub`, `agente.name_pattern`, `agente.prompt` |
 | The master CV leaves without its header block; a posting is read only from the role's own `JD.md` inside Opportunities | `Source.master`, `Source._own_jd` |

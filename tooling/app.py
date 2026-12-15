@@ -389,7 +389,7 @@ def make_handler(app):
     prefill_views = prefill_ui.Views(app, lambda: db_rows("SELECT key, url, status, company, title FROM opportunities"),
                                      _sources, lambda key: core.find_row(key, app.targets_path), core._today, result)
     copilot_views = copiloto_ui.Views(app, prep_views)
-    agent_views = agente_ui.Views(app, copilot_views, jobs)
+    agent_views = app.agent_views = agente_ui.Views(app, copilot_views, jobs)  # main() closes it with the server
     home_views = home_ui.Views(app, prep_views)
     decidir_views = decidir_ui.Views(app)
     intake_views = intake_ui.Views(app, jobs)
@@ -833,6 +833,8 @@ def main(argv=None):
         pass
     finally:
         server.server_close()
+        if getattr(app, "agent_views", None):
+            app.agent_views.close()
         try:
             os.remove(a.entrada)
         except OSError:

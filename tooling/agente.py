@@ -104,6 +104,7 @@ class Tools:
     def __init__(self, source, labels, rules=None, cap=MAX_LOOKUPS, allowed=lambda: True):
         self.source, self.labels, self.rules, self.cap = source, labels, rules or Rules(), cap
         self.received = []  # [{"name", "label", "args", "text"}] in order
+        self.refused = []  # [{"label", "text"}]: the errors returned to the model in place of a lookup
         self.proposals = []  # [{"kind": "card" | "view", ...}]
         self.names = name_pattern(source.names(), source.own_names())
         self.allowed = allowed  # false once the person switched the copilot off: no lookup reads after that
@@ -115,19 +116,27 @@ class Tools:
 
     def call(self, name, args):
         if name not in LABEL_OF:
-            raise ValueError("Esa consulta no existe. Usa solo las consultas de la lista.")
+            raise ValueError(self._refuse(name, "Esa consulta no existe. Usa solo las consultas de la lista."))
         with self._lock:
             if not self.allowed():
-                raise ValueError("La persona apagó el copiloto; no hay más consultas.")
+                raise ValueError(self._refuse(name, "La persona apagó el copiloto; no hay más consultas."))
             if self._used >= self.cap:
-                raise ValueError(f"Ya hiciste {self.cap} consultas; contesta con lo que ya tienes.")
+                raise ValueError(self._refuse(name, f"Ya hiciste {self.cap} consultas; contesta con lo que ya tienes."))
             self._used += 1  # reserved before any data is read, so a failing lookup still counts
             args = args if isinstance(args, dict) else {}
-            text = scrub(getattr(self, "_" + name)(**{k: str(args.get(k, "")) for k in
-                                                       next(t for t in TOOLS if t["name"] == name)["inputSchema"]["properties"]}),
-                         self.names)[:MAX_TEXT]
+            try:
+                text = scrub(getattr(self, "_" + name)(**{k: str(args.get(k, "")) for k in
+                                                           next(t for t in TOOLS if t["name"] == name)["inputSchema"]["properties"]}),
+                             self.names)[:MAX_TEXT]
+            except ValueError as exc:
+                raise ValueError(self._refuse(name, str(exc))) from None
             self.received.append({"name": name, "label": LABEL_OF[name], "args": args, "text": text})
             return text
+
+    def _refuse(self, name, message):
+        """An error the model is told instead of a lookup's text: it is part of what reached it, so the receipt keeps it."""
+        self.refused.append({"label": LABEL_OF.get(name, "una consulta que no existe"), "text": message})
+        return message
 
     def sent(self):
         return "\n\n".join(f"{r['name']}\n{r['text']}" for r in self.received)
@@ -239,7 +248,7 @@ class Tools:
             raise ValueError("Esa vista no existe. Elige una de: " + ", ".join(VIEWS) + ".")
         href, name = VIEWS[view]
         if view in FOR_ROLE:
-            row = self._row(label)
+            row = self.source.current(self._row(label))  # the stage now, not the one the label was given at
             if (row.get("status") or "") not in self.source.interview_stages():
                 raise ValueError("Esa vacante no está en una etapa de entrevista.")
             href, name = f"{href}?k={urllib.parse.quote(row['key'], safe='')}", f"{name} ({self._vacancy(row)})"
@@ -278,7 +287,7 @@ class Thread:
         self.live = []  # labels of the lookups of the question in progress, for the ripples
         self.running, self.error = False, ""
         self.pending, self.last_sent = "", ""  # the question in progress; the exact text of the last launch
-        self.failed = None  # {"sent", "received"} of an attempt that reached the model and did not answer
+        self.failed = None  # {"sent", "received", "refused"} of a launch that did not end in an answer
 
     def expired(self):
         return self.now() - self.touched > IDLE_SECONDS
@@ -298,13 +307,27 @@ def thread_of(sess, now=time.time):
     return thread
 
 
+def keep_draft(sess, text, now=time.time):
+    """A line typed elsewhere waits in the session with its time: the same hour as a thread, never on disk."""
+    sess["copiloto_borrador"] = {"text": text, "at": now()}
+
+
+def take_draft(sess, now=time.time):
+    """The waiting line, once, and only while it is less than an hour old."""
+    draft = sess.pop("copiloto_borrador", None) or {}
+    return draft.get("text", "") if now() - draft.get("at", 0) <= IDLE_SECONDS else ""
+
+
 def expire_threads(sessions, now=time.time):
-    """Drop every idle thread of every session, so an abandoned visit does not keep its answers and lookups until the
-    server stops. A thread whose question is still running stays until it ends."""
+    """Drop every idle thread and stale draft of every session, so an abandoned visit does not keep its answers, lookups
+    or typed line until the server stops. A thread whose question is still running stays until it ends."""
     for sess in list(sessions.values()):
         thread = sess.get("copiloto_hilo")
         if thread is not None and thread.expired() and not thread.running:
             sess.pop("copiloto_hilo", None)
+        draft = sess.get("copiloto_borrador")
+        if draft is not None and now() - draft.get("at", 0) > IDLE_SECONDS:
+            sess.pop("copiloto_borrador", None)
 
 
 # ---- switch and daily brake (the only things written to disk)
@@ -342,9 +365,12 @@ def run(tools, thread, question, today, model, claude=None):
         thread.live.append(LABEL_OF[name])
         return text
     text = prompt(thread, question, today, tools.names)
-    thread.last_sent = text  # kept even if the program fails: the model already has this
+
+    def launched():
+        thread.last_sent = text  # set when the program starts: a refusal before that sent nothing, so it leaves no receipt
+
     with claude.ToolServer([{k: v for k, v in t.items() if k != "label"} for t in TOOLS], call) as server:
-        answer = claude.run(text, SYSTEM, model, server.url, server.secret, [t["name"] for t in TOOLS])
+        answer = claude.run(text, SYSTEM, model, server.url, server.secret, [t["name"] for t in TOOLS], on_launch=launched)
     sentences, dropped = copiloto.verify_free(answer, text + "\n" + tools.sent())
     return {"sentences": sentences, "dropped": dropped, "lookups": [r["label"] for r in tools.received], "sent": text}
 
