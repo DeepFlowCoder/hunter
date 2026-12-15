@@ -96,8 +96,8 @@ vacante. Vive en `tooling/cv_gen.py` (lógica) y `tooling/cv_ui.py` (pantalla `/
 **Ajustes → Claude y gastos:** the `cv` use has its own row in **Modelos de IA** («CV completo»; Anthropic
 `claude-opus-5-5` by default, about 10 ¢ per CV; DeepSeek stays in the options with its warning). The
 **Generador de CV** box below holds the **páginas meta** (1 to 3, 2 by
-default) and the editable **instrucciones de estilo**, con el texto por defecto de Hunter (cabecera, resumen,
-habilidades, experiencia, viñetas «Etiqueta: qué hiciste y el resultado», qué quitar primero, educación y cursos).
+default) and the editable **instrucciones de estilo**, with Hunter's default text (header, summary,
+skills, experience, bullets shaped «Etiqueta: qué hiciste y el resultado», what to cut first, education and courses).
 **Restaurar las de Hunter** las regresa; al guardar, la copia anterior se conserva, solo en tu Mac, y se muestra en la
 misma caja. Las **reglas de hechos son fijas** y no se editan: el contenido del usuario es dato, solo hechos del maestro,
 cifras, fechas y empleadores exactos, y ni el nombre ni el contacto los escribe el modelo.

@@ -91,10 +91,10 @@ Los recibos antiguos conservan su compatibilidad.
 
 Usa exclusivamente tu propia clave del Llavero de macOS. La pantalla y el
 inicio de la app **no consultan el Llavero**. La lectura ocurre al pulsar
-**Enviar este texto y evaluar**, después de revisar el texto. Guarda la clave
+**Enviar este texto y evaluar**, después de revisar el texto. Save the key
 from **Ajustes → Claude y gastos → Claves de Anthropic y DeepSeek** (it never goes to a file), or
-configura la contraseña genérica mediante **Acceso a Llaveros**, sin poner la
-clave en un comando, archivo, variable de entorno o mensaje:
+set the generic password through **Acceso a Llaveros**, without putting the
+key in a command, file, environment variable or message:
 
 - Nombre del ítem/servicio: `job-search-as-a-process.anthropic`
 - Cuenta: `api-key`
