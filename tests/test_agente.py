@@ -44,7 +44,7 @@ class FakeSource:
     def candidates(self):
         return [self.a]
 
-    def why(self, res):
+    def why(self, res, item=str):
         return "encaja por título"
 
     def role(self, key):
@@ -53,7 +53,7 @@ class FakeSource:
     def stage(self, row):
         return "Postulada" if row.get("status") == "Applied" else "Por decidir"
 
-    def criteria(self, res):
+    def criteria(self, res, item=str):
         return "título 20 de 25"
 
     def deadline(self, row):
@@ -704,17 +704,17 @@ def test_a_custom_profile_name_and_title_are_omitted_from_the_send_while_thresho
     assert "postular desde" in text and "sueldo mínimo 60000 MXN al año" in text
 
 
-def test_each_custom_profile_value_is_judged_alone_in_every_list_and_breakdown():
+def test_each_custom_profile_value_is_judged_alone_in_every_list_and_breakdown(monkeypatch):
     """Policy: a doubtful title, lane or profile name is omitted wherever it appears; recognised ones beside it stay."""
     from tooling import agente_ui
 
     class Custom(FakeSource):
         def __init__(self):
             super().__init__()
-            self.a["result"] = {"final_score": 82, "profile": "Quiroz"}
+            self.a["result"] = {"final_score": 82, "profile": "Quiroz", "fit": {"status": "ok"}}
 
-        def why(self, res):
-            return "encaja con Quiroz, Analista"
+        def why(self, res, item=str):
+            return agente_ui.Source.why(self, res, item)
 
         def counts(self, shown=str):
             rows = [{"key": "k", "lane": "Quiroz", "status": "Applied", "score": 80, "title": "T", "company": "C"}]
@@ -724,10 +724,12 @@ def test_each_custom_profile_value_is_judged_alone_in_every_list_and_breakdown()
             return [("Analítica", {"aim": {"title_points": {"Quiroz": 3, "Analista": 2}}})]
         profile_facts = agente_ui.Source.profile_facts
 
+    monkeypatch.setattr(agente_ui.cards_html, "why_parts", lambda res: ("Lectura del modelo", "Quiroz, Analista"))
     tools = agente.Tools(Custom(), copiloto.Labels(), agente.Rules(), cap=agente.MAX_LOOKUPS)
     listed, counted, profile = (tools.call(n, {}) for n in ("roles_to_decide", "counts", "search_profile"))
     assert "Quiroz" not in listed + counted + profile
-    assert "perfil «nombre omitido»" in listed and "(valor omitido), Analista" in listed
+    assert "perfil «nombre omitido»" in listed
+    assert "lectura del modelo; ojo: (valor omitido), Analista" in listed  # the fixed reason stays, the quoted list is judged per value
     assert "Tipo de puesto «(valor omitido)»" in counted and "Quiroz" not in counted
     assert "títulos (valor omitido), Analista" in profile
 
@@ -855,13 +857,15 @@ def test_a_lookup_whose_free_text_had_no_verifiable_detail_says_so_and_keeps_the
     assert "Hay trabajo de análisis" in mixed and "detalle verificable" not in mixed
 
 
-def test_a_word_that_is_also_a_name_is_recognised_only_where_a_month_is_written():
-    """Policy: «Abril» may be a person; a capitalised month or weekday is never taken for a safe word."""
+def test_a_word_that_is_also_a_name_is_never_recognised_on_its_own_but_stays_inside_a_shown_role():
+    """Policy: «abril» may be the month or a person, so a fragment with it is omitted in any case; the company of a role
+    the visit shows keeps its own words."""
     labels = copiloto.Labels()
-    assert agente.needs_rewording("¿Debo contactar a Abril?", labels)
-    assert not agente.needs_rewording("¿Qué tengo que hacer en abril?", labels)
-    text, dropped = agente.omit_typed("Revisa la lista de empresas. Hay que llamar a Abril.")
+    for question in ("¿Debo contactar a Abril?", "¿Debo contactar a abril?", "¿Debo contactar a Ruby?"):
+        assert agente.needs_rewording(question, labels), question
+    text, dropped = agente.omit_typed("Revisa la lista de empresas. Hay que llamar a abril.")
     assert (text, dropped) == (f"Revisa la lista de empresas. {agente.OMITTED}", 1)
+    assert agente.omit_typed("Abril Capital", {"Abril", "Capital"}) == ("Abril Capital", 0)
 
 
 def test_a_courtesy_beside_an_omitted_request_asks_for_rewording_and_a_surviving_request_does_not():
@@ -874,10 +878,10 @@ def test_a_courtesy_beside_an_omitted_request_asks_for_rewording_and_a_surviving
 def test_the_fixed_score_breakdown_keeps_its_figures_and_only_prose_goes_through_the_value_check():
     """Policy: dimension names and numbers Hunter wrote are facts; the fit reading's prose may quote typed values."""
     tools = _tools()
-    tools.source.criteria = lambda res: "geografía 1 de 2, habilidades 3 de 4, sector 0 de 1"
+    tools.source.criteria = lambda res, item=str: "geografía 1 de 2, habilidades 3 de 4, sector 0 de 1"
     assert "geografía 1 de 2, habilidades 3 de 4, sector 0 de 1" in tools.call("role", {"label": "vacante A"})
-    tools.source.a["result"] = {**tools.source.a["result"], "fit": {"status": "ok"}}
-    assert "(valor omitido)" in tools.call("role", {"label": "vacante A"})
+    tools.source.criteria = lambda res, item=str: f"puntaje por encaje: {item('analista, Quiroz')}"
+    assert "puntaje por encaje: analista, (valor omitido)" in tools.call("role", {"label": "vacante A"})
     assert tools._value("analista, Quiroz") == "analista, (valor omitido)"
 
 
@@ -917,6 +921,49 @@ def test_the_answer_says_which_delivered_lookup_had_no_verifiable_detail():
             "proposals": [], "received": [{"label": "el anuncio", "bare": True, "text": "x", "name": "role", "args": {}}],
             "sent": "q", "refused": [], "uncertain": []}
     page = agente_ui.Views._turn(agente_ui.Views, None, turn, "2026-12-15")
-    assert "no pude comprobar ningún texto libre" in page and "el anuncio" in page
+    answer = page.split("<div class=said>")[1].split("<details>")[0]  # the receipt below names the lookup anyway
+    assert "no pude comprobar ningún texto libre" in answer and "«el anuncio»" in answer
     turn["received"][0]["bare"] = False
     assert "no pude comprobar" not in agente_ui.Views._turn(agente_ui.Views, None, turn, "2026-12-15")
+
+
+def test_a_reason_in_the_history_is_delivered_as_its_recognised_sentence_only_where_notes_are_allowed():
+    """Policy: the history's written reason follows the notes rule and each of its sentences is judged alone."""
+    for notes in (True, False):
+        tools = _tools(notes=notes)
+        original = tools.source.history
+        tools.source.history = lambda: [({**h, "reason": "Revisa la lista de empresas. Me cae mal Wendolyne."}, row)
+                                        for h, row in original()]
+        text = tools.call("history", {})
+        assert ("motivo: Revisa la lista de empresas" in text) == notes
+        assert "Wendolyne" not in text and ("fragmento omitido" in text) == notes
+
+
+def test_a_lookup_whose_only_free_text_is_a_masked_email_says_it_had_no_verifiable_detail():
+    """Policy: a marker such as the one that hides an email is not detail; the lookup says so even with no other omission."""
+    tools = _tools(notes=True)
+    tools.source.a["notes_raw"] = "marta.ibarra@ejemplo.mx"
+    original = tools.source.role
+    tools.source.role = lambda key: (lambda r: (r[0], "", r[2]))(original(key))
+    text = tools.call("role", {"label": "vacante A"})
+    assert text.startswith("(") and "Ningún fragmento de texto libre tuvo detalle verificable" in text.split("\n", 1)[0]
+    assert "ejemplo.mx" not in text
+
+
+def test_the_posting_is_not_delivered_detail_when_its_words_only_appear_in_the_title_line():
+    """Policy: detail is judged where the free text lies, not by finding its words anywhere in the delivered text."""
+    tools = _tools(notes=True)
+    tools.source.a["notes_raw"] = "Hablar con Wendolyne. " * 400
+    original = tools.source.role
+    tools.source.role = lambda key: (lambda r: (r[0], "Analista de planeación.", r[2]))(original(key))
+    text = tools.call("role", {"label": "vacante A"})
+    assert "«Analista de planeación»" in text.split("\n", 2)[1]  # the title line carries the words
+    assert "Ningún fragmento de texto libre tuvo detalle verificable" in text
+
+
+def test_a_short_greeting_that_asks_nothing_does_not_count_as_a_request_once_the_request_was_dropped():
+    """Policy: «Hola de nuevo» beside an omitted request is not a question to send."""
+    labels = copiloto.Labels()
+    assert agente.needs_rewording("Hola de nuevo. ¿Qué le digo a florencia?", labels)
+    assert not agente.needs_rewording("¿Qué sigue?", labels)
+    assert not agente.needs_rewording("Hola de nuevo. ¿Qué vacantes tengo que revisar?", labels)

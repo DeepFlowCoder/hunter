@@ -105,15 +105,16 @@ def scrub(text, names=None):
 SAFE_WORDS = frozenset(w.casefold() for w in (
     "Python Java JavaScript TypeScript Excel Word PowerPoint Google Microsoft Amazon Apple Meta Oracle SAP Salesforce Slack "
     "Jira Notion Figma Tableau Looker Docker Kubernetes Linux Windows Android Git GitHub GitLab Azure Snowflake Databricks "
-    "Spark Hadoop Airflow Django Flask React Angular Node Rust Go Ruby Swift Kotlin Scala Postgres PostgreSQL MySQL MongoDB "
+    "Spark Hadoop Airflow Django Flask React Angular Node Rust Go Kotlin Scala Postgres PostgreSQL MySQL MongoDB "
     "Redis Kafka Terraform Ansible Jenkins Agile Scrum Kanban English Spanish México Mexico Monterrey Guadalajara Ciudad "
-    "Estados Unidos España Colombia Argentina Chile Perú Brasil Canadá Europa América Latinoamérica Enero Febrero Marzo Abril "
-    "Mayo Junio Julio Agosto Septiembre Octubre Noviembre Diciembre January February March April May June July August "
-    "September October November December Monday Tuesday Wednesday Thursday Friday Saturday Sunday Lunes Martes Miércoles "
-    "Jueves Viernes Sábado Domingo Remote Hybrid Senior Junior Lead Manager Director Engineer Analyst Developer").split())
+    "Estados Unidos España Colombia Argentina Chile Perú Brasil Canadá Europa América Latinoamérica Enero Febrero "
+    "Septiembre Octubre Noviembre Diciembre January February "
+    "September October November December Monday Tuesday Wednesday Thursday Friday Saturday Lunes Martes Miércoles "
+    "Jueves Viernes Sábado Remote Hybrid Senior Junior Lead Manager Director Engineer Analyst Developer").split())
 _FRAGMENT = re.compile(r"(?<=[.!?;:])\s+|\n+")
 OMITTED = "[fragmento omitido]"
 _PLACEHOLDER = r"\[[^\]]*omitido\]|\(valor omitido\)|\buna persona\b"
+_OPEN, _CLOSE = "\x02", "\x03"  # frame the free text a lookup returns, so the delivered cut can tell where it lies
 
 
 def safe_words(labels, *rows):
@@ -253,22 +254,23 @@ class Tools:
         self._used += 1  # reserved before any data is read, so a failing lookup still counts
         args = args if isinstance(args, dict) else {}
         self._view, self._fresh, self._rows = self._base.fork(), [], []
-        self._free_seen, self._free_chunks = False, []
         try:
             text = scrub(getattr(self, "_" + name)(**{k: str(args.get(k, "")) for k in
                                                        next(t for t in TOOLS if t["name"] == name)["inputSchema"]["properties"]}),
                          self.names)
+            text, spans = self._unmark(text)
             n = self._omitted_in(text)  # counted before the cut, so a long source cannot push the signal out
-            bare = False
+            room = MAX_TEXT - NOTICE_ROOM
+            cut = len(text) > room
+            # free text counts as delivered detail only where a recognised sentence of it lies inside what is kept
+            bare = bool(spans) and not any(
+                re.search(r"[^\W\d_]", re.sub(_PLACEHOLDER + r"|\[[^\]]*$|\([^)]*$", " ", text[a:min(b, room)])) for a, b in spans if a < room)
             if n or len(text) > MAX_TEXT:
-                cut = len(text) > MAX_TEXT - NOTICE_ROOM
-                body = text[:MAX_TEXT - NOTICE_ROOM]
-                bare = self._free_seen and not any(c[:30] in body for c in self._free_chunks)
                 said = ([f"omití {n} fragmento{'s' if n != 1 else ''} que no puedo comprobar como seguro{'s' if n != 1 else ''}"] if n else []) \
                     + (["acorté el texto por su longitud"] if cut else [])
-                text = (f"({' y '.join(said).capitalize()}."
+                text = ("(" + (" y ".join(said).capitalize() + "." if said else "")
                         + (" Ningún fragmento de texto libre tuvo detalle verificable: contesta solo con los datos que sí aparecen." if bare else "")
-                        + ")\n" + body)
+                        + ")\n" + text[:room])
             self._view.prune(self._shown(text), self._base)  # a label whose own row was not delivered whole is not given out
             return text, False, ("received", {"name": name, "label": LABEL_OF[name], "args": args, "text": text, "bare": bare}), \
                 (self._view, self._fresh)
@@ -306,12 +308,23 @@ class Tools:
     def _free(self, text, *rows):
         """Free text kept only in the fragments whose every word Hunter recognises: a posting, a note or a story is
         never quoted on a guess about what is not a name. The count joins the one notice that opens the whole lookup,
-        so cutting the end of the text never takes it away; `_free_seen` and `_free_kept` tell it when nothing survived."""
+        so cutting the end of the text never takes it away; the frame it puts around its output tells the lookup whether any
+        recognised sentence survived the cut."""
         text, _ = omit_typed(scrub(text, self.names), safe_words(self.labels, *rows))
-        if text.strip():
-            self._free_seen = True
-            self._free_chunks += [c.strip() for c in _FRAGMENT.split(re.sub(_PLACEHOLDER, " ", text)) if re.search(r"[^\W\d_]", c)]
-        return text
+        return f"{_OPEN}{text}{_CLOSE}" if text.strip() else text
+
+    def _unmark(self, text):
+        """-> (text without the markers `_free` puts around its output, the (start, end) of each such span in it)."""
+        spans, out, last, shift = [], [], 0, 0
+        for m in re.finditer(f"{_OPEN}(.*?){_CLOSE}", text, re.S):
+            out.append(text[last:m.start()])
+            start = m.start() - shift
+            out.append(m.group(1))
+            spans.append((start, start + len(m.group(1))))
+            shift += 2
+            last = m.end()
+        out.append(text[last:])
+        return "".join(out), spans
 
     def _position(self, text):
         text, dropped = omit_typed(scrub(text, self.names), safe_words(self.labels))
@@ -331,7 +344,7 @@ class Tools:
         return f"{label} {', '.join(self._item(i) for i in items)}".strip()
 
     def _omitted_in(self, text):
-        return len(re.findall(r"\(valor omitido\)|\[fragmento omitido\]|puesto omitido|nombre omitido", text))
+        return len(re.findall(r"\(valor omitido\)|\[[^\]]*omitido\]|puesto omitido|nombre omitido", text))
 
     def _shown(self, text):
         """The labels whose own row is in the delivered text as a whole line: -> ({vacancy keys}, {person labels})."""
@@ -365,7 +378,7 @@ class Tools:
         for c in rows[:MAX_LIST]:
             res = c["result"]
             out.append(self._line(c, f"puntaje {res['final_score']:.0f} de 100", f"perfil «{self._profile_name(res.get('profile'))}»",
-                                  c.get("location") and f"ciudad {c['location']}", self._value(self.source.why(res))))
+                                  c.get("location") and f"ciudad {c['location']}", self.source.why(res, self._value)))
         return "\n".join(out)
 
     def _role(self, label):
@@ -376,9 +389,7 @@ class Tools:
         row, jd, res = found
         out = [self._line(row, f"etapa {self.source.stage(row)}" if row.get("status") else "sin decidir")]
         if res:
-            criteria = self.source.criteria(res)  # fixed dimension names and numbers, unless the score comes from the fit reading's prose
-            out.append(f"Puntaje: {res['final_score']:.0f} de 100 · "
-                       f"{self._value(criteria) if (res.get('fit') or {}).get('status') in ('ok', 'filtered') else criteria}")
+            out.append(f"Puntaje: {res['final_score']:.0f} de 100 · {self.source.criteria(res, self._value)}")
         if row.get("status"):
             out.append(self.source.deadline(row))
         if self.rules.notes and (row.get("notes_raw") or "").strip():
@@ -492,8 +503,11 @@ def needs_rewording(question, labels, names=None):
     kept, dropped = omit_typed(scrub(question, names), safe_words(labels))
     asks = False
     for fragment in _FRAGMENT.split(re.sub(r"\[[^\]]*omitido\]|\buna persona\b", " ", kept)):
-        words = {vocabulario.fold(w) for w in re.findall(r"[^\W\d_]+", fragment)}
-        asks |= bool(words) and not (dropped and words <= vocabulario.COURTESY | vocabulario.FILLER)
+        seq = [vocabulario.fold(w) for w in re.findall(r"[^\W\d_]+", fragment)]
+        words = set(seq)
+        # a short statement that opens with a courtesy word and asks nothing is one («Hola de nuevo»), whatever its other words
+        greeting = words <= vocabulario.COURTESY | vocabulario.FILLER or (seq[:1] and seq[0] in vocabulario.COURTESY and len(seq) <= 4 and "?" not in fragment)
+        asks |= bool(words) and not (dropped and greeting)
     return not asks
 
 

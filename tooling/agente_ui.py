@@ -211,8 +211,12 @@ class Source:
     def candidates(self):
         return self.candidates_
 
-    def why(self, res):
+    def why(self, res, item=str):
+        """The reason a role scored as it did. The rules' reason is fixed wording; the fit reading's caution quotes the
+        person's own lists, so it goes through `item` (the caller's check on a value the person typed)."""
         reason, caution = cards_html.why_parts(res)
+        if caution and (res.get("fit") or {}).get("status") in ("ok", "filtered"):
+            caution = item(caution)
         return (reason[:1].lower() + reason[1:] if reason else "") + (f"; ojo: {caution}" if caution else "")
 
     def _find(self, key):
@@ -248,9 +252,9 @@ class Source:
         status = row.get("status") or ""
         return workflow.STAGES.get(status) or copilot_stage(status)
 
-    def criteria(self, res):
+    def criteria(self, res, item=str):
         if (res.get("fit") or {}).get("status") in ("ok", "filtered"):  # the score comes from the verified reading, not these fractions
-            return f"puntaje por encaje con tus listas: {self.why(res) or 'sin detalle'}"
+            return f"puntaje por encaje con tus listas: {self.why(res, item) or 'sin detalle'}"
         fractions, top = res.get("fractions") or {}, res.get("dim_max") or {}
         return ", ".join(f"{cards_html.DIM_ES[k].lower()} {fractions[k]:.0f} de {top.get(k, 0):g}"
                          for k in cards_html.DIM_ES if k in fractions and k in top) or "sin desglose"

@@ -61,8 +61,9 @@ def fold(word):
 
 COURTESY = frozenset({"hola", "gracias", "favor", "por", "buen", "buenos", "buenas", "dias", "tardes", "noches"})  # greetings carry no request
 FILLER = frozenset({"tu", "tus", "mi", "mis", "ayuda", "de", "la", "el", "a", "un", "una", "me", "te", "mucho", "muchas"})  # words that only decorate a courtesy
-# Words that are also somebody's name: recognised only in lowercase, where Spanish writes a month or a weekday.
-NAMESAKES = frozenset(fold(w) for w in "abril mayo marzo junio julio agosto domingo april may march june july august".split())
+# Words that are also somebody's name, in any case: never recognised on their own, because a sentence cannot tell
+# «abril» the month from «Abril» the person; they stay only inside the company and title of a role the visit shows.
+NAMESAKES = frozenset(fold(w) for w in "abril mayo marzo junio julio agosto domingo ruby swift april may march june july august".split())
 WORDS = frozenset(fold(w) for w in _WORDS.split())
 _TOKEN = re.compile(r"[^\W\d_]+", re.UNICODE)
 _LABELS = re.compile(r"\b(?:vacante|persona)\s+(?:[A-Z]{1,2}|\d+)\b")
@@ -73,4 +74,4 @@ def unknown_words(text, known=()):
     «persona 1» label, nor a number: what could be somebody's name."""
     text = _LABELS.sub(" ", text or "")
     return [w for w in _TOKEN.findall(text)
-            if (fold(w) not in WORDS and fold(w) not in known) or (fold(w) in NAMESAKES and w != w.lower())]
+            if (fold(w) not in WORDS or fold(w) in NAMESAKES) and fold(w) not in known]
