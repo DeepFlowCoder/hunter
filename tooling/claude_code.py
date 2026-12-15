@@ -288,11 +288,11 @@ class ToolServer:
 
                     def write(text, error):
                         sent.append(1)
-                        self._send(200, {"jsonrpc": "2.0", "id": message["id"], "result": {
+                        self._send_now({"jsonrpc": "2.0", "id": message["id"], "result": {
                             "content": [{"type": "text", "text": text}], "isError": error}})
                     try:
                         outer._serve(str(params.get("name")), params.get("arguments") or {}, write)
-                    except OSError:  # the program stopped reading: nothing was handed over
+                    except OSError:  # the program stopped reading: `serve` recorded the delivery as uncertain
                         pass
                     except Exception:
                         if not sent:
@@ -300,6 +300,16 @@ class ToolServer:
                     return
                 reply = outer.handle(message)
                 self._send(202 if reply is None else 200, reply)
+
+            def _send_now(self, body):
+                """The whole reply in one send that never waits for the reader: it goes out whole or raises, so the
+                switch's lock is never held by a stalled reader."""
+                data = json.dumps(body).encode()
+                raw = (b"HTTP/1.0 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+                       + str(len(data)).encode() + b"\r\n\r\n" + data)
+                self.connection.setblocking(False)
+                if self.connection.send(raw) != len(raw):
+                    raise OSError("the reply was only partly written")
 
             def do_GET(self):
                 self._send(405, {"error": "post only"})

@@ -171,6 +171,10 @@ def omit_doubtful(text, safe=()):
 
 
 CLOSED = "La pregunta ya terminó; no hay más consultas."
+WAITED = "No pude comprobar el interruptor a tiempo; no entrego nada más."
+LATE = "Se acabó el tiempo de la pregunta; no hay más consultas."
+UNCERTAIN = ("Entrega incierta: la escritura se interrumpió y no sé si Claude Code recibió esta respuesta; no la usé "
+             "para comprobar cifras, etiquetas ni propuestas.")
 OFF = "La persona apagó el copiloto; no hay más consultas."
 
 
@@ -220,23 +224,36 @@ class Tools:
         return text
 
     def serve(self, name, args, write):
-        """The one operation of a lookup: read it, hand the reply to `write(text, error)` while the attempt is open,
-        before its deadline and with the switch on, and only then record it. A reply that was not written leaves
-        no receipt, no label and no proposal."""
+        """The one operation of a lookup: read it, then, while the attempt is open, before its deadline and with the
+        switch on, hand the reply to `write(text, error)` and only then record it. The permission and the deadline are
+        judged under the switch's lock, and `write` must not wait for the reader: it either sends everything or raises.
+        A reply that was not written leaves no label, no proposal and no figure; one whose write broke is kept in the
+        receipt as an uncertain delivery."""
         with self._lock:
             reply = self._read(name, args)
             with self._commit:
-                if self.closed or (self.deadline is not None and time.monotonic() >= self.deadline):
-                    return write(CLOSED, True)
                 if not _handoff.acquire(timeout=GATE_WAIT):
-                    return write("No pude comprobar el interruptor a tiempo; no entrego nada más.", True)
+                    return self._hand(write, name, self._refusal(name, WAITED))
                 try:
-                    if not self.allowed():
+                    if self.closed or self._late():
+                        reply = (CLOSED, True, None, None) if self.closed else self._refusal(name, LATE)
+                    elif not self.allowed():
                         reply = self._refusal(name, OFF)
-                    write(reply[0], reply[1])
+                    self._hand(write, name, reply)
                 finally:
                     _handoff.release()
-                self._publish(reply)
+
+    def _late(self):
+        return self.deadline is not None and time.monotonic() >= self.deadline
+
+    def _hand(self, write, name, reply):
+        try:
+            write(reply[0], reply[1])
+        except BaseException:
+            if not self.closed:
+                self.refused.append({"label": LABEL_OF.get(name, "una consulta que no existe"), "text": UNCERTAIN})
+            raise
+        self._publish(reply)
 
     def _read(self, name, args):
         if self.closed:

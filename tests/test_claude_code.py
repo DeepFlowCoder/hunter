@@ -482,3 +482,27 @@ def test_a_handler_that_meets_a_closed_attempt_answers_with_the_fixed_refusal():
     tools.close()  # closed before the request: the handler thread never staged anything
     result = _call_over_http(tools)
     assert result["isError"] and "ya terminó" in result["content"][0]["text"] and tools.received == []
+
+
+def test_a_reply_a_stalled_reader_never_takes_is_not_waited_for_and_is_kept_as_uncertain():
+    """Intent: the switch's lock is never held by a reader that stopped reading, and the receipt says the delivery
+    is uncertain instead of showing nothing (review round 16)."""
+    import socket
+    from tooling import agente
+    tools = _delivered_tools()
+    big = {"name": "counts", "description": "d", "inputSchema": {"type": "object"}}
+    original = tools._read
+    tools._read = lambda *a: (lambda r: ("x" * 8_000_000, *r[1:]))(original(*a))  # more than a socket buffer holds
+    with claude_code.ToolServer([big], tools.call, serve=tools.serve) as server:
+        body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "counts", "arguments": {}}})
+        host, port = server.url.split("//")[1].split("/")[0].split(":")
+        sock = socket.create_connection((host, int(port)))
+        sock.sendall((f"POST /mcp HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {server.secret}\r\n"
+                      f"Content-Length: {len(body)}\r\n\r\n{body}").encode())  # and never reads the reply
+        start = time.monotonic()
+        while not tools.refused and time.monotonic() - start < 5:
+            time.sleep(0.01)
+        took = time.monotonic() - start
+        sock.close()
+    assert [r["text"] for r in tools.refused] == [agente.UNCERTAIN] and tools.received == [] and tools.sent() == ""
+    assert took < 0.9  # the blocking send waited the handler's whole second before giving up

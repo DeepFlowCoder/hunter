@@ -2,6 +2,7 @@
 eight per question, notes and minimum salary allowed, never emails or the names of people, the thread in memory only).
 A synthetic search with planted names, emails and notes: no real data, no model."""
 import os
+import threading
 
 import pytest
 
@@ -513,7 +514,10 @@ def test_a_reply_the_program_never_received_leaves_no_receipt_label_or_proposal(
 
     with pytest.raises(BrokenPipeError):
         tools.serve("roles_to_decide", {}, broken_pipe)
-    assert tools.labels.vacancies == {} and tools.received == [] and tools.refused == []
+    assert tools.labels.vacancies == {} and tools.received == []
+    assert [r["text"] for r in tools.refused] == [agente.UNCERTAIN]  # said as uncertain, never used as a figure source
+    assert tools.sent() == ""
+    tools.refused.clear()
     tools.serve("roles_to_decide", {}, lambda text, error: None)  # delivered: «vacante A» exists
     kept = dict(tools.labels.vacancies)
     assert kept and len(tools.received) == 1
@@ -586,3 +590,16 @@ def test_a_contact_position_with_a_name_nobody_saved_is_omitted():
     tools.source.contacts = lambda company: ["Directora de datos", "Amiga de Octavio"]
     text = tools.call("contacts", {"company": "Marfil SA"})
     assert "persona 1 · Directora de datos" in text and "Octavio" not in text and "persona 2 · puesto omitido" in text
+
+
+def test_a_lookup_that_waited_for_the_switch_past_its_deadline_hands_over_only_the_refusal():
+    """Intent: the deadline is judged after the permission is obtained, not before waiting for it (review round 16)."""
+    import time
+    tools = agente.Tools(FakeSource(), copiloto.Labels())
+    tools.deadline = time.monotonic() + 0.3
+    agente._handoff.acquire()
+    threading.Timer(0.6, agente._handoff.release).start()
+    sent = []
+    tools.serve("counts", {}, lambda text, error: sent.append((text, error)))
+    assert sent == [(agente.LATE, True)] and tools.received == []
+    assert [r["text"] for r in tools.refused] == [agente.LATE] and "Postuladas" not in tools.sent()
