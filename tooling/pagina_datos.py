@@ -77,7 +77,7 @@ def main(argv=None):
         for path, text in written.items():
             path.write_text(text, encoding="utf-8")
     except (IndexError, OSError, KeyError, ValueError) as e:
-        print(f"The download pages keep their committed values: {e!r}", file=sys.stderr)
+        print(f"The release data was not written to the download pages: {e!r}", file=sys.stderr)
         return 1
     return 0
 

@@ -204,8 +204,6 @@ def test_pages_carry_share_tags_with_a_1200_by_630_picture_of_the_download_page(
 def test_update_lists_stay_served_and_the_workflow_still_copies_them():
     flow = WORKFLOW.read_text(encoding="utf-8")
     assert "--pattern 'lista-*.xml' --dir sitio/actualizaciones" in flow
-    # what is published is sitio/ itself or its whole copy, so the lists downloaded into it are served either way
-    assert "|| 'sitio'" in flow and 'cp -R sitio "$RUNNER_TEMP/sitio"' in _data_step()["run"]
     # The app's updater reads its lists from this page folder.
     swift = (SITIO.parent / "tooling" / "ventana" / "Actualizador.swift").read_text(encoding="utf-8")
     assert "https://deepflowcoder.github.io/hunter/actualizaciones/" in swift
@@ -311,6 +309,16 @@ def test_workflow_prepares_the_release_data_on_a_copy_and_uploads_it_only_when_t
     assert "tooling/pagina_datos.py" in wf[True]["push"]["paths"]
 
 
+# An update list as the workflow's earlier step leaves it in sitio/actualizaciones/ (bytes the app's updater reads).
+FEED = b'<?xml version="1.0"?><rss version="2.0"><channel><title>Hunter</title></channel></rss>\n'
+
+
+def _published_feed(root, output):
+    """The list as found in the folder the workflow would upload: the copy the step named, else sitio/."""
+    folder = Path(output.strip().split("=", 1)[1]) if output else root / "sitio"
+    return (folder / "actualizaciones" / "lista-intel.xml").read_bytes()
+
+
 def _run_data_step(tmp_path, release):
     """Runs the workflow's data step with a stand-in `gh` over a copy of the generator and the site's pages."""
     root = tmp_path / "repo"
@@ -319,6 +327,8 @@ def _run_data_step(tmp_path, release):
     for rel in ("download", "en/download"):
         (root / "sitio" / rel).mkdir(parents=True)
         shutil.copy(SITIO / rel / "index.html", root / "sitio" / rel)
+    (root / "sitio" / "actualizaciones").mkdir()
+    (root / "sitio" / "actualizaciones" / "lista-intel.xml").write_bytes(FEED)
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     gh = bin_dir / "gh"
@@ -349,6 +359,7 @@ def test_the_data_step_asks_for_the_latest_release_once_and_publishes_a_filled_c
     assert output == f"sitio={temp}/sitio\n"
     for rel in ("download", "en/download"):
         assert "<!--stable-->1.5<!--/stable-->" in (temp / "sitio" / rel / "index.html").read_text(encoding="utf-8")
+    assert _published_feed(root, output) == FEED
     _committed_pages_untouched(root)
 
 
@@ -356,6 +367,7 @@ def test_the_data_step_without_a_stable_release_publishes_the_committed_site_and
     done, root, temp, calls, output = _run_data_step(tmp_path, None)
     assert done.returncode == 0, done.stderr
     assert len(calls) == 1 and output == "" and not (temp / "sitio").exists()
+    assert _published_feed(root, output) == FEED
     _committed_pages_untouched(root)
 
 
@@ -363,6 +375,7 @@ def test_the_data_step_on_an_unreadable_release_fails_without_choosing_the_copy(
     # the step failing is what lets the workflow carry on with the site as committed
     done, root, temp, _, output = _run_data_step(tmp_path, dict(RELEASE_1_4, assets=[]))
     assert done.returncode != 0 and output == ""
+    assert _published_feed(root, output) == FEED
     _committed_pages_untouched(root)
 
 
