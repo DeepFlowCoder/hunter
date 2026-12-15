@@ -3,6 +3,8 @@
 program's lookups from inside its own process. Every test runs a stand-in program: no network, no model, no session."""
 import json
 import os
+import threading
+import time
 import urllib.error
 import urllib.request
 
@@ -319,10 +321,49 @@ def test_a_step_waiting_for_the_gate_when_the_attempt_ends_writes_nothing():
     def gate():
         stop.set()  # the attempt ends while this step waits for its turn
         yield
-    claude_code._deliver(os.fdopen(write_end, "w"), "q" * 100, gate, outcome, stop)
+    claude_code._deliver(os.fdopen(write_end, "w"), "q" * 100, gate, outcome, stop, time.monotonic() + 60)
     assert os.read(read_end, 10) == b""  # end of input with no byte before it
     os.close(read_end)
     assert not outcome.get("done") and outcome["error"]
+
+
+def test_a_step_after_the_deadline_writes_nothing():
+    read_end, write_end = os.pipe()
+    outcome = {}
+    claude_code._deliver(os.fdopen(write_end, "w"), "q" * 100, None, outcome, threading.Event(), time.monotonic() - 1)
+    assert os.read(read_end, 10) == b""
+    os.close(read_end)
+    assert not outcome.get("done")
+
+
+def test_a_deadline_already_spent_launches_nothing(program, monkeypatch):
+    real_auth = claude_code._auth
+
+    def slow_auth(exe):
+        time.sleep(0.3)
+        return real_auth(exe)
+    monkeypatch.setattr(claude_code, "_auth", slow_auth)
+    program.script(answer="ok")
+    started = []
+    real_popen = claude_code.subprocess.Popen
+    monkeypatch.setattr(claude_code.subprocess, "Popen", lambda *a, **k: started.append(a[0][1]) or real_popen(*a, **k))
+    with claude_code.ToolServer([], lambda n, a: "") as server:
+        with pytest.raises(claude_code.Failed, match="más de dos minutos"):
+            claude_code.run("p", "s", "sonnet", server.url, server.secret, [], timeout=0.1)
+    assert "-p" not in started  # the time ran out in the account check: only `auth status` ran
+
+
+def test_a_writer_waiting_for_a_held_gate_gives_up(monkeypatch):
+    from tooling import agente
+    monkeypatch.setattr(agente, "GATE_WAIT", 0.1)
+
+    class Failed(Exception):
+        pass
+    gate = agente.switch_gate(lambda: True, Failed)
+    with agente._handoff:
+        with pytest.raises(Failed, match="a tiempo"):
+            with gate():
+                pass
 
 
 def test_the_account_check_counts_against_the_one_deadline(program, monkeypatch):
@@ -353,6 +394,6 @@ def test_a_writer_that_cannot_start_leaves_no_private_folder_behind(program, mon
     monkeypatch.setattr(claude_code.threading, "Thread", NoStart)
     program.script(answer="ok")
     with claude_code.ToolServer([], lambda n, a: "") as server:
-        with pytest.raises(claude_code.Failed, match="No pude lanzar"):
+        with pytest.raises(claude_code.Failed, match="no pude iniciar|no pudo iniciar"):
             claude_code.run("p", "s", "sonnet", server.url, server.secret, [])
     assert [p for p in tmp_path.iterdir() if p.name.startswith("hunter-claude-")] == []

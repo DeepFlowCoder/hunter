@@ -406,3 +406,56 @@ def test_a_lookup_after_the_attempt_ended_returns_nothing_and_leaves_the_receipt
     with pytest.raises(agente.Refusal, match="ya terminó"):
         tools.call("counts", {})
     assert (tools.received, tools.refused, seen) == before and tools.count() == 1
+
+
+def test_an_unknown_lookup_after_the_attempt_ended_is_refused_without_touching_the_receipt():
+    tools = agente.Tools(FakeSource(), copiloto.Labels())
+    tools.close()
+    with pytest.raises(agente.Refusal, match="ya terminó"):
+        tools.call("no_such_lookup", {})
+    assert tools.refused == []
+
+
+def test_closing_does_not_wait_for_a_read_and_that_read_returns_nothing():
+    import threading
+    tools = agente.Tools(FakeSource(), copiloto.Labels())
+    reading, release = threading.Event(), threading.Event()
+    real = tools._counts
+
+    def slow(**kw):
+        reading.set()
+        release.wait(5)
+        return real(**kw)
+    tools._counts = slow
+    outcome = {}
+
+    def lookup():
+        try:
+            outcome["text"] = tools.call("counts", {})
+        except agente.Refusal as exc:
+            outcome["refused"] = str(exc)
+    thread = threading.Thread(target=lookup)
+    thread.start()
+    assert reading.wait(5)
+    closer = threading.Thread(target=tools.close)
+    closer.start()
+    closer.join(2)
+    assert not closer.is_alive() and tools.closed  # revoked while the read is still going
+    release.set()
+    thread.join(5)
+    assert "text" not in outcome and "ya terminó" in outcome["refused"]
+    assert tools.received == [] and tools.refused == []
+
+
+def test_a_switch_turned_off_during_a_read_returns_nothing():
+    on = [True]
+    tools = agente.Tools(FakeSource(), copiloto.Labels(), allowed=lambda: on[0])
+    real = tools._counts
+
+    def switch_off(**kw):
+        on[0] = False
+        return real(**kw)
+    tools._counts = switch_off
+    with pytest.raises(agente.Refusal, match="apagó"):
+        tools.call("counts", {})
+    assert tools.received == []

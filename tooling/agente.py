@@ -100,6 +100,9 @@ def scrub(text, names=None):
     return names.sub("una persona", text) if names else text
 
 
+CLOSED = "La pregunta ya terminó; no hay más consultas."
+
+
 class Refusal(ValueError):
     """A rejection written by Hunter, safe to tell the model; any other error is replaced by a fixed sentence."""
 
@@ -117,22 +120,25 @@ class Tools:
         self._used = 0
         self.closed = False  # set when the attempt ends: a lookup still running cannot return data or touch the receipt
         self.on_lookup = None  # called under the lock with each lookup's name, once its text is kept
+        self._commit = threading.RLock()  # held only to keep or refuse a lookup's result; close() never waits for a read
         self._lock = threading.Lock()  # the MCP server answers on several threads; the cap and the label map are shared
 
     def count(self):
         return self._used
 
     def close(self):
-        """Wait for a lookup in flight, then refuse every later one: the receipt is final once this returns."""
-        with self._lock:
+        """Refuse every later lookup and any result still being read: the receipt is final once this returns."""
+        with self._commit:
             self.closed = True
 
     def call(self, name, args):
+        if self.closed:
+            raise Refusal(CLOSED)
         if name not in LABEL_OF:
             raise Refusal(self._refuse(name, "Esa consulta no existe. Usa solo las consultas de la lista."))
         with self._lock:
             if self.closed:
-                raise Refusal("La pregunta ya terminó; no hay más consultas.")
+                raise Refusal(CLOSED)
             if not self.allowed():
                 raise Refusal(self._refuse(name, "La persona apagó el copiloto; no hay más consultas."))
             if self._used >= self.cap:
@@ -147,14 +153,21 @@ class Tools:
                 raise Refusal(self._refuse(name, str(exc))) from None
             except Exception:  # an internal error can quote a private value: only a fixed sentence goes to the model
                 raise Refusal(self._refuse(name, "No pude leer esa consulta ahora; contesta con lo que ya tienes.")) from None
-            self.received.append({"name": name, "label": LABEL_OF[name], "args": args, "text": text})
-            if self.on_lookup:
-                self.on_lookup(name)
+            with self._commit:  # the result counts only if the attempt is still open and the switch still on
+                if self.closed:
+                    raise Refusal(CLOSED)
+                if not self.allowed():
+                    raise Refusal(self._refuse(name, "La persona apagó el copiloto; no hay más consultas."))
+                self.received.append({"name": name, "label": LABEL_OF[name], "args": args, "text": text})
+                if self.on_lookup:
+                    self.on_lookup(name)
             return text
 
     def _refuse(self, name, message):
         """An error the model is told instead of a lookup's text: it is part of what reached it, so the receipt keeps it."""
-        self.refused.append({"label": LABEL_OF.get(name, "una consulta que no existe"), "text": message})
+        with self._commit:
+            if not self.closed:  # after the attempt ended the receipt is final
+                self.refused.append({"label": LABEL_OF.get(name, "una consulta que no existe"), "text": message})
         return message
 
     def sent(self):
@@ -361,6 +374,7 @@ def activated():
     return bool((sr._state().get("copiloto") or {}).get("on"))
 
 
+GATE_WAIT = 1  # seconds a step waits for the hand-over lock before giving up
 _handoff = threading.Lock()  # a hand-over of text and a switch-off never interleave
 _epoch = 0  # raised by every change of the switch: a job started before it can never be authorised again
 
@@ -377,10 +391,14 @@ def switch_gate(allowed, failed):
     (refused) or after it, never inside."""
     @contextlib.contextmanager
     def gate():
-        with _handoff:
+        if not _handoff.acquire(timeout=GATE_WAIT):  # never wait for a permission without end
+            raise failed("No pude comprobar el interruptor a tiempo; no envío nada más.")
+        try:
             if not allowed():
                 raise failed("Tu copiloto está apagado.")
             yield
+        finally:
+            _handoff.release()
     return gate
 
 

@@ -112,11 +112,12 @@ def command(exe, model, config_path, tool_names, system):
 
 
 CHUNK = 8192
+EXPIRED = "Claude Code tardó más de dos minutos y lo detuve. Intenta una pregunta más corta."
 UNCONFIRMED = ("No pude confirmar que Claude Code recibiera toda la pregunta, así que no uso su respuesta. El recibo muestra "
                "el texto completo que Hunter intentó entregar, no cuánto alcanzó a leer.")
 
 
-def _deliver(pipe, prompt, gate, outcome, stop):
+def _deliver(pipe, prompt, gate, outcome, stop, deadline):
     """Write the prompt without ever waiting for the program while holding the gate.
 
     Each step asks `gate` and does one non-blocking write inside it, so a switch-off lands before or after a write,
@@ -129,10 +130,10 @@ def _deliver(pipe, prompt, gate, outcome, stop):
         os.set_blocking(fd, False)
         sent = 0
         while sent < len(data):
-            if stop.is_set():
+            if stop.is_set() or time.monotonic() >= deadline:
                 raise OSError("stopped")
             with (gate() if gate else contextlib.nullcontext()):
-                if stop.is_set():  # the attempt ended while this step waited for the gate: nothing more leaves
+                if stop.is_set() or time.monotonic() >= deadline:  # ended while this step waited for the gate
                     raise OSError("stopped")
                 try:
                     sent += os.write(fd, data[sent:sent + CHUNK])
@@ -153,21 +154,21 @@ def _deliver(pipe, prompt, gate, outcome, stop):
 
 def _reap(proc, writer, stop):
     """End an attempt: stop the writer, kill the program and release every handle, even when another process still
-    holds the program's pipes open (our ends are closed, nothing more is read). Nothing is sent again, and it never
-    raises, so the private folder is always removed after it."""
+    holds the program's pipes open (our ends are closed, nothing more is read). Nothing is sent again. The writer
+    leaves at its next step: the gate itself gives up after a second, so it is never held waiting for a permission."""
     if stop:
         stop.set()
     if proc is not None:
-        if proc.poll() is None:
-            proc.kill()
-            with contextlib.suppress(subprocess.TimeoutExpired, OSError):
+        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+            if proc.poll() is None:
+                proc.kill()
                 proc.wait(timeout=1)
         for stream in (proc.stdout, proc.stderr):
             with contextlib.suppress(OSError, ValueError):
                 if stream:
                     stream.close()
     if writer is not None and writer.is_alive():
-        writer.join(timeout=1)
+        writer.join(timeout=2)
 
 
 def run(prompt, system, model, url, secret, tool_names, timeout=TIMEOUT, gate=None, on_launch=None):
@@ -198,6 +199,8 @@ def run(prompt, system, model, url, secret, tool_names, timeout=TIMEOUT, gate=No
                                                "headers": {"Authorization": f"Bearer {secret}"}}}}, f)
         args = command(exe, model, config, tool_names, system)
         with (gate() if gate else contextlib.nullcontext()):
+            if time.monotonic() >= deadline:
+                raise Failed(EXPIRED)
             try:
                 proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                         text=True, cwd=folder)
@@ -207,25 +210,30 @@ def run(prompt, system, model, url, secret, tool_names, timeout=TIMEOUT, gate=No
             # Delivery starts while the gate still holds, from a thread: a program that is slow to read must not hold
             # the gate or the deadline, and the conversation never reaches disk.
             outcome, stop = {}, threading.Event()
-            writer = threading.Thread(target=_deliver, args=(pipe, prompt, gate, outcome, stop), daemon=True,
+            writer = threading.Thread(target=_deliver, args=(pipe, prompt, gate, outcome, stop, deadline), daemon=True,
                                      name="hunter-prompt-writer")
             try:
                 writer.start()
             except RuntimeError:
                 pipe.close()
-                raise Failed("No pude lanzar Claude Code. Revisa que siga instalado.") from None
+                raise Failed("Hunter no pudo iniciar el envío de tu pregunta: no la entregué. Intenta de nuevo.") from None
             if on_launch:
                 on_launch()
+        left = deadline - time.monotonic()
         try:
-            out, _ = proc.communicate(timeout=max(deadline - time.monotonic(), 0.1))
+            if left <= 0:
+                raise subprocess.TimeoutExpired(args, 0)
+            out, _ = proc.communicate(timeout=left)
         except subprocess.TimeoutExpired:
-            raise Failed("Claude Code tardó más de dos minutos y lo detuve. Intenta una pregunta más corta.") from None
-        writer.join(timeout=max(min(deadline - time.monotonic(), 5), 0.1))  # the pipe is closed: the writer ends
+            raise Failed(EXPIRED) from None
+        writer.join(timeout=max(min(deadline - time.monotonic(), 5), 0))  # the pipe is closed: the writer ends
         if not outcome.get("done"):
             raise Failed(outcome.get("error") or UNCONFIRMED)
     finally:
-        _reap(proc, writer, stop)
-        shutil.rmtree(folder, ignore_errors=True)
+        try:
+            _reap(proc, writer, stop)
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
     try:
         reply = json.loads(out)
         text, failed = str(reply["result"]), bool(reply.get("is_error"))
