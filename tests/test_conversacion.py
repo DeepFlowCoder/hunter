@@ -170,7 +170,7 @@ def test_the_composer_has_four_shortcuts_and_a_short_placeholder(running):
     assert '<div class="say me"><p>¿Qué sigue?</p></div>' in sent
     # «abrir » finished with a role's words lists the roles they name; one that names nothing offers the copilot
     found = b.post("/conversacion", {"csrf": b.csrf(), "texto": "abrir Senior Program", "panel": "proceso"})[2]
-    reply = found.split("<div class=reply>")[1].split("</div>")[0]
+    reply = re.search(r"<div class=reply\b[^>]*>(.*?)</div>", found, re.S)[1]
     assert "<p>Encontré estas:</p>" in reply and ">Example Co · Senior Program Manager, Operations</a>" in reply
     assert reply.count("<li>") == 1 and "copiloto" not in reply
     miss = b.post("/conversacion", {"csrf": b.csrf(), "texto": "abrir la nevera", "panel": "proceso"})[2]
