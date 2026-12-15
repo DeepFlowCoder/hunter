@@ -94,8 +94,9 @@ Aparte de los seis cambios a la variante, **CV completo** escribe el CV entero d
 **Redactar con Claude** de cada vacante (ajustado a su descripción) y desde Biblioteca → Documentos → Maestro, sin
 vacante. Vive en `tooling/cv_gen.py` (lógica) y `tooling/cv_ui.py` (pantalla `/cv` y su cuadro en Ajustes).
 
-**Ajustes → Claude y gastos → Generador de CV:** su propio uso `cv` con selector de modelo (por defecto Anthropic
-`claude-opus-5-5`, unos 0.09 USD por CV; DeepSeek sigue en la lista con su aviso), las **páginas meta** (1 a 3, por
+**Ajustes → Claude y gastos:** the `cv` use has its own row in **Modelos de IA** («CV completo»; Anthropic
+`claude-opus-5-5` by default, about 10 ¢ per CV; DeepSeek stays in the options with its warning). The
+**Generador de CV** box below holds the **páginas meta** (1 a 3, por
 defecto 2) y las **instrucciones de estilo**, editables, con el texto por defecto de Hunter (cabecera, resumen,
 habilidades, experiencia, viñetas «Etiqueta: qué hiciste y el resultado», qué quitar primero, educación y cursos).
 **Restaurar las de Hunter** las regresa; al guardar, la copia anterior se conserva, solo en tu Mac, y se muestra en la

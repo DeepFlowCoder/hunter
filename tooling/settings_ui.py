@@ -178,8 +178,11 @@ class Views:
         self.ajustes(h, actualizaciones.check())
 
     def claude_ajustes(self, h):
+        csrf = h.sess["csrf"]
         h.page("/ajustes/claude", "Claude y gastos", '<h1>Claude y gastos</h1><p class=sub>Elige quién recibe tus datos y cuánto gastar.</p>'
-                  + second_box_html(h.sess["csrf"]) + models_box_html(h.sess["csrf"]) + cv_ui.settings_html(h.sess["csrf"]))
+                  + models_box_html(csrf)
+                  + "<details class=box><summary>Segundo lector y presupuesto diario</summary>" + second_box_html(csrf) + "</details>"
+                  + "<details class=box><summary>Generador de CV: páginas e instrucciones</summary>" + cv_ui.settings_html(csrf) + "</details>")
 
     def misma_empresa(self, h, form):
         try:

@@ -79,7 +79,7 @@ CATALOG = {
 
 
 def model_name(model):
-    return CATALOG.get(model, {}).get("name", "Otra opción")
+    return CATALOG.get(model, {}).get("name", model)
 
 
 def successor(model):

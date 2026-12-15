@@ -413,20 +413,19 @@ def second_box_html(csrf):
             "<span class=hint>Apagado: solo reglas, como antes.</span></form></div>")
 
 
-def _costo_estimado(amount):
-    if amount is None:
-        return "precio no disponible"
-    return ui_text.money(amount)
-
-
 # Staged setting modelos_anteriores: "plegados" keeps the older generation folded in the options, "visibles" opens it.
 OLDER_FOLDED = True
-GROUPS = (("anthropic", "Anthropic · EE. UU.", ""), ("deepseek", "DeepSeek · China", "Tus textos se guardan en China"),
-          ("older", "Anteriores", ""))
+# (group, title, warning chip, provider whose conditions the group shows): older models are all Anthropic's.
+GROUPS = (("anthropic", "Anthropic · EE. UU.", "", "anthropic"),
+          ("deepseek", "DeepSeek · China", "Tus textos se guardan en China", "deepseek"),
+          ("older", "Anteriores", "", "anthropic"))
 
 
 def _group(model):
-    return "older" if providers.successor(model) else next(p for p, i in providers.PROVIDERS.items() if model in i["models"])
+    """The option group of a model; a model outside the catalog (an environment override) belongs to none."""
+    if providers.successor(model):
+        return "older"
+    return next((p for p, i in providers.PROVIDERS.items() if model in i["models"]), None)
 
 
 def _chip(text, kind=""):
@@ -444,12 +443,11 @@ def _option(use, provider, model, chosen):
 
 def _options(use, sel):
     out = []
-    for group, title, warn in GROUPS:
+    for group, title, warn, owner in GROUPS:
         models = [(p, m) for p, i in providers.PROVIDERS.items() for m in i["models"] if _group(m) == group]
         body = "".join(_option(use, p, m, (p, m) == (sel["provider"], sel["model"])) for p, m in models)
         head = f"<div class=og>{_e(title)}{' ' + _chip(warn, 'warn') if warn else ''}</div>"
-        if group == "deepseek":
-            head += f"<p class=hint>{_e(providers.PROVIDERS['deepseek']['policy'])}</p>"
+        head += f"<p class=hint>{_e(providers.PROVIDERS[owner]['policy'])}</p>"
         if group == "older":
             opened = not OLDER_FOLDED or _group(sel["model"]) == "older"
             out.append(f"<details class=older{' open' if opened else ''}><summary>"
@@ -464,7 +462,7 @@ def models_box_html(csrf):
     uses = []
     for use, meta in providers.USES.items():
         sel = second_reader.selection(use)
-        info = providers.CATALOG.get(sel["model"], {})
+        info = providers.CATALOG.get(sel["model"], {})  # empty for a model set only through the environment
         chosen = providers.PROVIDERS[sel["provider"]]
         flag = " " + _chip("China", "warn") if sel["provider"] == "deepseek" else ""
         newer = providers.successor(sel["model"])
@@ -477,8 +475,8 @@ def models_box_html(csrf):
             f"<span class=hint>{_e(meta['unit'])}</span></div></div>{upgrade}"
             f"<div class=mfoot><details class=mchange><summary>Cambiar</summary><form method=post action=/perfil/modelo>{_hidden(csrf, uso=use)}"
             f"<div class=opts role=radiogroup aria-label=\"Modelo para {_e(meta['name'])}\">{_options(use, sel)}</div>"
-            f"<div class=row><button class=p>Guardar</button></div></form></details>"
-            f"<details class=msend><summary>Qué se envía</summary><p class=hint>Recibe <b>{_e(chosen['company'])}</b>: "
+            f"<div class=row><button class=t>Guardar</button></div></form></details>"
+            f"<details class=msend><summary>Qué se envía</summary><p class=hint>Con lo que tienes guardado lo recibe <b>{_e(chosen['company'])}</b>: "
             f"{_e(meta['data'])}. {_e(chosen['policy'])}</p></details></div></div>")
     keys = []
     for p, info in providers.PROVIDERS.items():
@@ -496,8 +494,10 @@ def models_box_html(csrf):
                     f"<input type=password name=clave autocomplete=off>"
                     f"<div class=row><button>Guardar clave</button><button name=borrar value=1>Borrar</button>"
                     f"<span class=hint>Queda en tu Llavero; nunca en un archivo.</span></div></form>")
+    budget = second_reader.daily_usage()
     return ("<div class='box models'><h3>Modelos de IA</h3>"
-            "<p class=hint>¢ = centavos de dólar, estimados por cada vez. El gasto real se cuenta por uso, arriba. "
+            f"<p>Hoy llevas <b>{_usd_exact(budget['usd'])}</b> de tu tope de {_usd_exact(budget['limit_usd'])}.</p>"
+            "<p class=hint>¢ = centavos de dólar, estimados por cada vez. "
             "Por defecto todo sigue con Anthropic; cada uso puede ir con otra empresa.</p>"
             + "".join(uses) + "</div>"
             + "<details class=box><summary>Claves de Anthropic y DeepSeek</summary>" + "".join(keys) + "</details>")

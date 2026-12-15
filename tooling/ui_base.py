@@ -206,6 +206,7 @@ button,a,input,select,textarea{touch-action:manipulation}button:focus-visible,a:
 /* State chips: a word on a soft fill and, for bien (.is-ok), ojo (.is-warn) and mal (.is-bad), a sign too, so a
    state never rests on colour alone. Without a state the chip is neutral and carries the word only. The is-
    prefix keeps a state apart from .warn, the note. */
+details.box>.box{border:0;padding:0;margin:0}
 .mrow{padding:var(--sp-3) 0;border-top:1px solid var(--line)}.models>h3+.hint+.mrow{border-top:0}
 .mhead{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr) 9rem;gap:var(--sp-3);align-items:start}
 .mwho,.mnow,.mcost{display:flex;flex-direction:column;gap:var(--sp-1)}.mcost{text-align:right;font:500 var(--t-md) var(--font-mono);font-variant-numeric:tabular-nums}
