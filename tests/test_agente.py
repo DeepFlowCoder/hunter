@@ -530,3 +530,25 @@ def test_a_lookup_labels_nothing_in_the_visit_while_it_is_still_being_read():
 
     tools.serve("roles_to_decide", {}, write)
     assert seen == [{}] and tools.labels.vacancies
+
+
+def test_a_fragment_that_may_name_an_unknown_person_is_omitted_and_the_safe_facts_stay():
+    """Review round 15 (the maintainer chose to omit doubtful fragments): a name nobody saved cannot be found, so the
+    fragment around any unfamiliar capitalised word goes; companies, titles, technologies and acronyms stay."""
+    text = ("Hablé con Roberta Quiñones sobre el puesto. Trabajarás con Python y SQL en Marfil SA. "
+            "Te reporta Octavio.\nPagan en pesos. Usamos ONU y AWS.")
+    out, dropped = agente.omit_doubtful(text, ["Marfil", "SA"])
+    assert dropped == 2
+    assert out == (f"{agente.OMITTED} Trabajarás con Python y SQL en Marfil SA. "
+                   f"{agente.OMITTED}\nPagan en pesos. Usamos ONU y AWS.")
+    assert agente.omit_doubtful("Sin nombres aquí. Usamos AWS y GitHub.") == ("Sin nombres aquí. Usamos AWS y GitHub.", 0)
+
+
+def test_a_role_lookup_omits_the_fragments_with_a_name_nobody_saved_and_says_how_many():
+    tools = _tools()
+    source = tools.source
+    original = source.role
+    source.role = lambda key: (lambda r: (r[0], r[1] + " Consulta a Wendolyne Treviño para dudas.", r[2]))(original(key))
+    text = tools.call("role", {"label": "vacante A"})
+    assert "Wendolyne" not in text and agente.OMITTED in text and "Omití 1 fragmento" in text
+    assert "Marfil SA" in text  # the structured line keeps the company
