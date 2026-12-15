@@ -117,7 +117,7 @@ def test_plurals_and_the_dollar_budget_field(running):
 def test_library_tab_and_page_share_the_documents_name(running):
     b = running.browser
     page = b.get("/documentos")[2]
-    assert ">Documentos</a>" in page and "<title>Documentos — Hunter</title>" in page
+    assert re.search(r">Documentos( <span class=n>\d+</span>|<span class=n>\d+</span>)?</a>", page) and "<title>Documentos — Hunter</title>" in page
     assert ">CV</a>" not in b.get("/biblioteca")[2]
 
 

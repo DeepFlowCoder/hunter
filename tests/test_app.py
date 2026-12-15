@@ -709,9 +709,12 @@ def test_navigation_is_four_moments_a_sheet_and_ajustes(running):
         assert f'aria-current=page href="{section}"' in page or f"aria-current=page href={section}" in page, path
     # a moment's views hang under it in the sidebar; the phone, which has no sidebar, gets them as tabs
     banco = b.get("/banco")[2]
-    assert ('<div class=views><a aria-current=page href="/banco">Historias</a><a href="/documentos">Documentos</a>'
-            '<a href="/contactos">Contactos</a></div>') in banco.split("<nav class=side aria-label=Principal>")[1].split("</nav>")[0]
-    assert '<nav class="tabs views" aria-label="Biblioteca"><a aria-current=page href="/banco">Historias</a>' in banco
+    # the library's views carry their counts beside the names, as Proceso's do (intent: the shelves' sidebar keeps its counts)
+    assert re.search(r'<div class=views><a aria-current=page href="/banco">Historias<span class=n>\d+</span></a>'
+                     r'<a href="/documentos">Documentos<span class=n>\d+</span></a>'
+                     r'<a href="/contactos">Contactos<span class=n>\d+</span></a></div>',
+                     banco.split("<nav class=side aria-label=Principal>")[1].split("</nav>")[0])
+    assert re.search(r'<nav class="tabs views" aria-label="Biblioteca"><a aria-current=page href="/banco">Historias <span class=n>\d+</span></a>', banco)
     assert '<nav class="tabs views" aria-label="Proceso">' in b.get("/decidir")[2]
     assert ('<nav class="tabs views" aria-label="Historial"><a aria-current=page href="/historial">Historial</a>'
             '<a href="/embudo">Tu semana</a></nav>') in b.get("/historial")[2]  # the first view tabs its own page too

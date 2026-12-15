@@ -680,6 +680,9 @@ def make_handler(app):
                         counts["/decidir"] = core.decide_count(
                             self._profiles(), core.undispositioned(app.targets_path) if rows is None else rows,
                             app.scores, app.listed)
+            elif section == "/biblioteca" and not counts:
+                with app.lock:
+                    counts = home_views.library_counts()
             return counts
 
         def _profiles(self):

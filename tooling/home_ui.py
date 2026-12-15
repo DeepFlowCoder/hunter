@@ -1,23 +1,35 @@
 """Tu semana, Resumen and Biblioteca. `Views` is built and routed in app.make_handler."""
+import datetime as dt
 import os
+import re
 import urllib.parse
+
+import yaml
+from pathlib import Path
 try:
     import funnel_metrics
     import pipeline_db
     import workflow
     import outreach
     import interviews
+    import bank
+    import documents
+    import linkedin_connections
+    import prep
+    import referrals
+    import referrals_ui
     import ui_text
     import app_core as core
     from app_core import db_rows
-    from flow_html import first_calls_html, sunday_html
-    from ui_base import LIBRARY, _e, _hidden, datum_html
+    from flow_html import first_calls_html, leading_interview, sunday_html
+    from ui_base import _e, _hidden, datum_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import funnel_metrics, pipeline_db, workflow, outreach, interviews, ui_text
+    from tooling import bank, documents, linkedin_connections, prep, referrals, referrals_ui
     from tooling import app_core as core
     from tooling.app_core import db_rows
-    from tooling.flow_html import first_calls_html, sunday_html
-    from tooling.ui_base import LIBRARY, _e, _hidden, datum_html
+    from tooling.flow_html import first_calls_html, leading_interview, sunday_html
+    from tooling.ui_base import _e, _hidden, datum_html
 
 
 class Views:
@@ -85,11 +97,124 @@ class Views:
             h._flash("err", str(e))
         h._redirect("/vacante?k=" + urllib.parse.quote(form.get("k", ""), safe=""))
 
+    def library_facts(self):
+        """What each shelf of the Biblioteca holds, as {shelf: facts}. A shelf whose module cannot say
+        (a missing or unreadable private folder) is left out, never filled with a guess."""
+        facts = {}
+        try:
+            stories = [r for r in bank.library() if r["kind"] == "story"]
+            told = max(stories, key=lambda r: len(r.get("uses") or []), default=None)
+            facts["historias"] = {
+                "n": len(stories),
+                "sin_cifra": sum(not re.search(r"\d", r.get("body", "")) for r in stories),
+                "mas_contada": told if told and told.get("uses") else None}
+        except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError):
+            pass
+        try:
+            names = documents.files()
+            master = Path(documents.CV_ROOT) / "maestro.md"
+            stale = documents.stale_pdfs()
+            facts["documentos"] = {
+                "variantes": sum(n.startswith("variantes/") and n.endswith(".md") and documents.ARCHIVE not in n.split("/")
+                                 for n in names),
+                "maestro": dt.date.fromtimestamp(master.stat().st_mtime).isoformat() if "maestro.md" in names else None,
+                "maestro_al_dia": "maestro.pdf" not in stale,
+                "por_reimprimir": len(stale)}
+        except (OSError, ValueError):
+            pass
+        try:
+            rows = [r for r in db_rows("SELECT key, company, title, status, score, rec FROM opportunities")
+                    if referrals_ui._counts(r)]
+            rows.sort(key=lambda r: (-(r.get("score") or 0), (r.get("company") or "").casefold()))
+            entries = referrals.company_map(
+                rows, linkedin_connections.load(targets_path=self.app.targets_path), outreach.records(),
+                referrals.load_manual(), core._today())
+            facts["contactos"] = {
+                "n": len({c["fp"] for e in entries for c in e["contacts"]}),
+                "con_alguien": sum(bool(e["contacts"]) for e in entries), "empresas": len(entries),
+                "por_confirmar": sum(a["state"] == "sent" for e in entries for r in e["roles"] for a in r["asks"]),
+                "sin_exportacion": referrals.csv_age_days(today=core._today()) is None}
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        return facts
+
+    def library_counts(self):
+        """The numbers the sidebar draws beside Historias, Documentos and Contactos."""
+        f = self.library_facts()
+        return {href: n for href, n in (("/banco", f.get("historias", {}).get("n")),
+                                        ("/documentos", f.get("documentos", {}).get("variantes")),
+                                        ("/contactos", f.get("contactos", {}).get("n"))) if n is not None}
+
+    def upcoming_interview(self):
+        """(row, day label, story titles) of the interview that leads the home, only while it is still ahead."""
+        rows, _ = core.in_progress()
+        lead = leading_interview(rows, workflow.history(), core._today())
+        if not lead or not lead[3]:
+            return None
+        row, clock = lead[0], lead[1]
+        start = prep.starts(clock["booking"]).astimezone()
+        day = f"{prep.WEEKDAYS[start.weekday()]} {start.day} {prep.MONTHS[start.month - 1]}"
+        try:
+            full = core.find_row(row["key"], self.app.targets_path) or row
+            chosen = self.prep_views.assemble(full, prep.round_for(full))["stories"]
+        except (OSError, ValueError, KeyError):
+            chosen = []
+        return row, day, [s["title"] for s in chosen[:2]]
+
     def biblioteca(self, h):
-        rows = "".join(f'<a class=row-link href={href}><b>{label}</b><span class=hint>{hint}</span></a>'
-                       for (href, label), hint in zip(LIBRARY, (
-                           "Las que cuentas en las entrevistas, con su cifra.",
-                           "Tu CV maestro, sus variantes y lo que mandaste a cada vacante.",
-                           "Quién te puede referir en cada empresa.")))
-        h.page("/biblioteca", "Biblioteca", f"<h1>Biblioteca</h1><p class=sub>Lo que tienes para buscar: "
-                                               f"historias, CV y contactos.</p><div class=box>{rows}</div>")
+        facts = self.library_facts()
+        h.counts = {href: n for href, n in (("/banco", facts.get("historias", {}).get("n")),
+                                            ("/documentos", facts.get("documentos", {}).get("variantes")),
+                                            ("/contactos", facts.get("contactos", {}).get("n"))) if n is not None}
+        shelves = [x for x in (self._historias(facts.get("historias")), self._documentos(facts.get("documentos")),
+                               self._contactos(facts.get("contactos"))) if x]
+        h.page("/biblioteca", "Biblioteca", f"<h1>Biblioteca</h1><p class=sub>Lo que llevas a cada postulación.</p>"
+                                           f"{self._interview_block()}<div class=shelves>{''.join(shelves)}</div>")
+
+    def _interview_block(self):
+        try:
+            up = self.upcoming_interview()
+        except (OSError, ValueError, KeyError):
+            up = None
+        if not up:
+            return ""
+        row, day, titles = up
+        company = _e(row.get("company") or "la empresa")
+        stories = (f"<p>Lleva {' y '.join(f'«{_e(t)}»' for t in titles)}.</p>" if titles else "")
+        return (f'<section class="box hero"><h2>Para tu entrevista del {_e(day)} · {company}</h2>{stories}'
+                f'<a class="btn p" href="/preparar?k={urllib.parse.quote(row["key"], safe="")}">Preparar entrevista</a></section>')
+
+    @staticmethod
+    def _shelf(title, big, lines, chips, href, action):
+        chips = "".join(f'<span class="chip is-{tone}">{_e(text)}</span>' for tone, text in chips)
+        return (f'<section class="box shelf"><h2>{title}</h2><p class=big>{big}</p>'
+                + "".join(f"<p class=hint>{ln}</p>" for ln in lines)
+                + (f"<div class=chips>{chips}</div>" if chips else "") + f'<a class="btn t" href={href}>{action}</a></section>')
+
+    def _historias(self, f):
+        if f is None:
+            return ""
+        top = f["mas_contada"]
+        lines = [f"La más contada: «{_e(top['title'])}», {ui_text.n(len(top['uses']), 'vez', 'veces')}."] if top else []
+        chips = [("warn", f"{f['sin_cifra']} sin cifra")] if f["sin_cifra"] else [("ok", "Todas con cifra")] if f["n"] else []
+        return self._shelf("Historias", f["n"], lines, chips, "/banco", "Abrir historias")
+
+    def _documentos(self, f):
+        if f is None:
+            return ""
+        chips = []
+        if f["maestro"]:
+            chips.append(("ok", f"CV maestro al día · {ui_text.date(f['maestro'])}") if f["maestro_al_dia"]
+                         else ("warn", f"CV maestro cambió · {ui_text.date(f['maestro'])}"))
+        if f["por_reimprimir"]:
+            chips.append(("warn", f"{ui_text.n(f['por_reimprimir'], 'PDF', 'PDF')} por reimprimir"))
+        return self._shelf("Documentos", f["variantes"], ["variantes de tu CV"], chips, "/documentos", "Abrir documentos")
+
+    def _contactos(self, f):
+        if f is None:
+            return ""
+        lines = ([f"Conocen a alguien en {f['con_alguien']} de tus {f['empresas']} empresas."] if f["empresas"] else [])
+        chips = ([("warn", f"{ui_text.n(f['por_confirmar'], 'referencia', 'referencias')} por confirmar")] if f["por_confirmar"] else [])
+        if f["sin_exportacion"]:
+            chips.append(("warn", "Sin Connections.csv"))
+        return self._shelf("Contactos", f["n"], lines, chips, "/contactos", "Abrir contactos")
