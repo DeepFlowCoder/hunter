@@ -380,7 +380,9 @@ class Views:
         csrf = h.sess["csrf"]
         sel = sr.selection(agente.USE)
         provider = providers.PROVIDERS[sel["provider"]]
-        if not agente.activated():
+        if not agente.activated() or (not providers.uses_key(sel["provider"])
+                                      and claude_status()["signed_in"]
+                                      and agente.confirmed_account() != claude_status()["account"]):
             return _page(h, self.activation(h, sel), empty=True)
         thread = agente.thread_of(h.sess)
         status = None if providers.uses_key(sel["provider"]) else claude_status()
@@ -435,6 +437,15 @@ class Views:
         extra = "" if provider_id == "claude_plan" else (
             "<p class=warn>Ahora el copiloto de esta pestaña solo sirve con tu suscripción de Claude. "
             "<a href=/ajustes/claude>Elígela en Ajustes</a> y vuelve aquí.</p>")
+        confirm = "" if provider_id != "claude_plan" else (
+            f"<form method=post action=/copiloto/activar>{_hidden(h.sess['csrf'])}"
+            "<p class=warn>Tu suscripción incluye un límite de uso. Si en tu cuenta de Claude está encendido el «uso "
+            "adicional», Claude Code puede cobrarte créditos cuando ese límite se acaba, y Hunter no puede leer ese ajuste. "
+            "Por eso solo lo enciendes si ya lo apagaste. La confirmación vale para la cuenta que tiene sesión ahora; "
+            "si cambias de cuenta, la pido otra vez.</p>"
+            "<label><input type=checkbox name=extra_off value=1 required> Confirmo que el uso adicional de mi cuenta de "
+            "Claude está apagado.</label>"
+            "<button class=\"btn p\">Encender Tu copiloto</button></form>")
         return ("<h1>Tu copiloto</h1>" + _ripples("rest") +
                 "<div class=box><h2>Antes de encenderlo</h2>"
                 "<p>Un copiloto con quien hablas. Contesta tus preguntas consultando tus datos y te propone tarjetas; nunca "
@@ -447,13 +458,7 @@ class Views:
                 f"Lo que escribes tú sale tal cual: no pongas nombres.</p><p><b>Quién lo recibe:</b> {_e(who)}.</p>"
                 f"<p class=hint>{_e(provider['policy'])}</p>{extra}"
                 f"<p class=hint>Lo enciendes una vez; el texto exacto de cada envío queda a la vista y puedes apagarlo en "
-                f"Ajustes → Claude y gastos.</p><form method=post action=/copiloto/activar>{_hidden(h.sess['csrf'])}"
-                "<p class=warn>Tu suscripción incluye un límite de uso. Si en tu cuenta de Claude está encendido el «uso "
-                "adicional», Claude Code puede cobrarte créditos cuando ese límite se acaba, y Hunter no puede leer ese ajuste. "
-                "Por eso solo lo enciendes si ya lo apagaste.</p>"
-                "<label><input type=checkbox name=extra_off value=1 required> Confirmo que el uso adicional de mi cuenta de "
-                "Claude está apagado.</label>"
-                "<button class=\"btn p\">Encender Tu copiloto</button></form></div>")
+                f"Ajustes → Claude y gastos.</p>{confirm}</div>")
 
     def _form(self, csrf, thread, draft):
         suggested = "".join(f"<button name=sugerida value={i} class=\"btn t\">{_e(q)}</button>"
@@ -529,9 +534,16 @@ class Views:
             return h._redirect(ROUTE)
         with self.app.lock:
             provider, model, saved = self.initial(sr.selection(agente.USE))
+            if provider != "claude_plan":
+                h._flash("err", "Elige tu suscripción de Claude en Ajustes → Claude y gastos para encender Tu copiloto.")
+                return h._redirect(ROUTE)
+            account = claude_status()["account"]
+            if not account:
+                h._flash("err", "No pude identificar la cuenta de Claude Code con sesión; no enciendo Tu copiloto.")
+                return h._redirect(ROUTE)
             if not saved:
                 sr.set_selection(agente.USE, provider, model)
-            agente.set_activated(True, extra_off=True)
+            agente.set_activated(True, extra_off=True, account=account)
         h._redirect(ROUTE)
 
     def interruptor(self, h, form):
@@ -581,6 +593,7 @@ class Views:
                    ("Esta pestaña todavía no sirve con clave de API." if uses_key else "") or
                    (status["detail"] if not (status["installed"] and status["signed_in"]) else "") or
                    (status["blocked"] if status["blocked"] else "") or
+                   (claude_code.ACCOUNT_CHANGED if agente.confirmed_account() != status["account"] else "") or
                    ("Ya hay una pregunta en camino." if thread.running else "") or
                    ("Esta conversación ya tiene seis vueltas o intentos; empieza una nueva." if thread.full() else "") or
                    (f"Llegaste al freno de {agente.DAILY_QUESTIONS} preguntas de hoy." if agente.used_today() >= agente.DAILY_QUESTIONS else ""))

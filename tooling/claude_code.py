@@ -10,6 +10,7 @@ credits without asking.
 import contextlib
 import hmac
 import http.server
+import hashlib
 import json
 import os
 import secrets
@@ -37,6 +38,10 @@ BILLING_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"
 ALIAS_ENV = ("ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL",
              "ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_SMALL_FAST_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL")
 PLACES = ("~/.local/bin/claude", "~/.claude/local/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude")
+
+
+ACCOUNT_CHANGED = ("La cuenta de Claude Code no es la que confirmaste o no pude identificarla. No envío nada; "
+                   "vuelve a encender Tu copiloto y confirma que el uso adicional de esta cuenta está apagado.")
 
 
 class Failed(ValueError):
@@ -85,18 +90,27 @@ def _auth(exe):
     return auth if done.returncode == 0 and isinstance(auth, dict) else None
 
 
+def identity(auth):
+    """A one-way mark of the account `claude auth status` names ('' when it names none), so a confirmation the person gave
+    about one account is never taken for another. It proves who is signed in, never what that account's settings are."""
+    auth = auth if isinstance(auth, dict) else {}
+    parts = [str(auth.get(k) or "") for k in ("email", "orgId", "subscriptionType", "authMethod")]
+    return hashlib.sha256("\0".join(parts).encode()).hexdigest() if parts[0] or parts[1] else ""
+
+
 def status():
-    """{"installed", "signed_in", "detail", "blocked"}: `claude auth status`, which does not call the model."""
+    """{"installed", "signed_in", "detail", "blocked", "account"}: `claude auth status`, which does not call the model."""
     exe = executable()
     if not exe:
-        return {"installed": False, "signed_in": False, "blocked": "",
+        return {"installed": False, "signed_in": False, "blocked": "", "account": "",
                 "detail": "No encuentro Claude Code en este Mac. Instálalo desde claude.com/claude-code."}
     auth = _auth(exe)
     if auth is None:
-        return {"installed": True, "signed_in": False, "blocked": "",
+        return {"installed": True, "signed_in": False, "blocked": "", "account": "",
                 "detail": "No pude leer si Claude Code tiene sesión. Ábrelo una vez en Terminal con `claude`."}
     signed = auth.get("loggedIn") is True
     return {"installed": True, "signed_in": signed, "blocked": blocked(auth=auth) if signed else "",
+            "account": identity(auth) if signed else "",
             "detail": "Claude Code está instalado y con sesión." if signed else
                       "Claude Code está instalado pero sin sesión. Ábrelo en Terminal con `claude` e inicia sesión."}
 
@@ -172,14 +186,15 @@ def _reap(proc, writer, stop):
         writer.join(timeout=2)
 
 
-def run(prompt, system, model, url, secret, tool_names, timeout=TIMEOUT, gate=None, on_launch=None, deadline=None):
+def run(prompt, system, model, url, secret, tool_names, timeout=TIMEOUT, gate=None, on_launch=None, deadline=None, account=None):
     """Ask the program once -> its answer text. The prompt goes in through stdin from memory, the secret through a private file.
 
     The mode is read again here, at launch, never taken from an earlier look: the person may have changed account since.
     `gate` is a context manager held while the program is started: it may refuse (raise Failed) right before anything is
     handed over. The prompt is written to the program's stdin by a thread started under the gate, so the hand-over never
     waits on the program and never touches disk. `on_launch` is called once the program has started with it. `deadline`
-    is the caller's own monotonic limit when the lookups it serves must end at the same moment."""
+    is the caller's own monotonic limit when the lookups it serves must end at the same moment. `account`, when given, is
+    the identity the person confirmed: any other account (or one that cannot be identified) is refused before anything is sent."""
     deadline = deadline or time.monotonic() + timeout  # one deadline for the whole attempt, the account check included
     exe = executable()
     if not exe:
@@ -190,6 +205,8 @@ def run(prompt, system, model, url, secret, tool_names, timeout=TIMEOUT, gate=No
     why = blocked(auth=auth)
     if why:
         raise Failed(why)
+    if account is not None and (not account or identity(auth) != account):
+        raise Failed(ACCOUNT_CHANGED)
     folder = tempfile.mkdtemp(prefix="hunter-claude-")
     proc = writer = stop = None
     try:

@@ -61,7 +61,7 @@ tabla `second_reader.PRICES`, también para respuestas fallidas con tokens. Las
 llamadas se imputan al día local en que empieza cada intento (`budget_day`),
 incluso si terminan después de medianoche. Las
 entradas antiguas sin `via` se interpretan como segundo lector. Los borradores y
-el coaching se suman al mes, pero no a este presupuesto; tampoco «Armar mis listas con IA» ni la voz de Hunter en la conversación de perfil (`via: "perfil"`). The questions of the Conversación's copilot with a key (`via: "asistente"`, `docs/copiloto.md`) do use this budget; Tu copiloto with the Claude subscription charges nothing per question and has its own brake of 50 questions a day (`agente.DAILY_QUESTIONS`), checked and spent in one step under the app lock. Revisar `PRICES` cada
+el coaching se suman al mes, pero no a este presupuesto; tampoco «Armar mis listas con IA» ni la voz de Hunter en la conversación de perfil (`via: "perfil"`). The questions of the Conversación's copilot with a key (`via: "asistente"`, `docs/copiloto.md`) do use this budget; Tu copiloto with the Claude subscription is included in the plan's own usage limit (Hunter charges nothing per question; if the account has extra usage on, Claude Code may bill past that limit, a setting Hunter cannot read, so the person confirms it is off for the signed-in account and the confirmation is bound to that account's identity) and has its own brake of 50 questions a day (`agente.DAILY_QUESTIONS`), checked and spent in one step under the app lock. Revisar `PRICES` cada
 vez que se cambie de modelo; un modelo sin precio conocido impide nuevas
 lecturas automáticas hasta conocer su coste, sin adivinar un precio.
 

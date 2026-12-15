@@ -149,8 +149,10 @@ def test_the_server_answers_only_with_the_secret_and_serves_the_lookups(program)
 
 
 def test_status_tells_installed_and_signed_in_without_calling_the_model(program, monkeypatch):
-    assert claude_code.status() == {"installed": True, "signed_in": True, "blocked": "",
-                                    "detail": "Claude Code está instalado y con sesión."}
+    got = claude_code.status()
+    assert got["account"] == claude_code.identity({"email": "persona@example.test", "subscriptionType": "max", "authMethod": "claude.ai"})
+    assert got == {"installed": True, "signed_in": True, "blocked": "", "account": got["account"],
+                   "detail": "Claude Code está instalado y con sesión."}
     program.script(signed_in=False)
     assert claude_code.status()["signed_in"] is False and "inicia sesión" in claude_code.status()["detail"]
     assert program.launches() == []  # `auth status` never reaches the stand-in's model path
@@ -506,3 +508,16 @@ def test_a_reply_a_stalled_reader_never_takes_is_not_waited_for_and_is_kept_as_u
         sock.close()
     assert [r["text"] for r in tools.refused] == [agente.UNCERTAIN] and tools.received == [] and tools.sent() == ""
     assert took < 0.9  # the blocking send waited the handler's whole second before giving up
+
+
+def test_run_refuses_an_account_other_than_the_confirmed_one_or_one_it_cannot_identify_before_sending_anything(program):
+    """Intent: block sends whose cost is uncertain; the confirmation covers one account only."""
+    mine = claude_code.identity({"email": "persona@example.test", "subscriptionType": "max", "authMethod": "claude.ai"})
+    program.script(answer="Listo.")
+    with claude_code.ToolServer([], lambda n, a: "") as server:
+        for confirmed in ("", "otra"):
+            with pytest.raises(claude_code.Failed, match="no es la que confirmaste"):
+                claude_code.run("p", "s", "sonnet", server.url, server.secret, [], account=confirmed)
+        assert program.launches() == []
+        claude_code.run("p", "s", "sonnet", server.url, server.secret, [], account=mine)
+    assert len(program.launches()) == 1

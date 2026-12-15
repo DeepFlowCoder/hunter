@@ -534,11 +534,17 @@ _handoff = threading.Lock()  # a hand-over of text and a switch-off never interl
 _epoch = 0  # raised by every change of the switch: a job started before it can never be authorised again
 
 
-def set_activated(on, extra_off=False):
+def confirmed_account():
+    """The identity of the Claude account the person confirmed has extra usage off ('' when none)."""
+    return (sr._state().get("copiloto") or {}).get("account", "")
+
+
+def set_activated(on, extra_off=False, account=""):
     global _epoch
     with _handoff:
         _epoch += 1
         sr._save_state(copiloto={"on": bool(on), "extra_off": bool(on and extra_off),
+                                 "account": account if on and extra_off else "",
                                  "at": dt.datetime.now().isoformat(timespec="seconds")})
 
 
@@ -601,7 +607,8 @@ def run(tools, thread, question, today, model, claude=None):
     with claude.ToolServer([{k: v for k, v in t.items() if k != "label"} for t in TOOLS], tools.call, serve=tools.serve) as server:
         try:
             answer = claude.run(text, SYSTEM, model, server.url, server.secret, [t["name"] for t in TOOLS],
-                              gate=gate, on_launch=launched, deadline=deadline)
+                              gate=gate, on_launch=launched, deadline=deadline,
+                              account=confirmed_account())
         finally:
             tools.close()
     sentences, dropped = copiloto.verify_free(answer, text + "\n" + tools.sent(), thread.labels.known())

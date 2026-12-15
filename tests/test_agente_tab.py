@@ -113,20 +113,20 @@ def test_only_the_assistant_offers_the_plan_and_it_is_chosen_in_ajustes(running,
     settings = b.get("/ajustes/claude")[2]
     options = re.findall(r'<form method=post action=/perfil/modelo>.*?</form>', settings, re.S)
     plan = [o for o in options if "claude_plan|" in o]
-    assert len(plan) == 1 and 'value=uso' not in plan[0] and "asistente" in plan[0] and "sin cobro por pregunta" in plan[0]
+    assert len(plan) == 1 and 'value=uso' not in plan[0] and "asistente" in plan[0] and "incluido en tu suscripción, con su límite" in plan[0]
     assert "Clave de Anthropic (EE. UU.)" in settings and settings.count("Clave de ") == 2  # the plan has no key form
     assert b.post("/perfil/modelo", {"csrf": b.csrf(), "uso": "calificacion", "opcion": "claude_plan|opus"})[0] == 303
     assert sr.selection("calificacion")["provider"] == "anthropic"
     with pytest.raises(ValueError, match="todavía no sirve para este uso"):
         sr.set_selection("calificacion", "claude_plan", "opus")
     sr.set_selection("asistente", "claude_plan", "opus")
-    agente.set_activated(True, extra_off=True)
+    agente.set_activated(True, extra_off=True, account=claude_code.status()["account"])
     assert "Anthropic (tu plan) · Claude Opus" in b.get("/copiloto")[2]
 
 
 def test_with_a_key_provider_chosen_the_tab_says_the_key_loop_is_not_here_yet_and_sends_nothing(running, program):
     b = running.browser
-    agente.set_activated(True, extra_off=True)
+    agente.set_activated(True, extra_off=True, account=claude_code.status()["account"])
     page = b.get("/copiloto")[2]
     assert "todavía no sirve con clave de API" in page and "name=pregunta" not in page
     b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "Hola"})
@@ -163,7 +163,7 @@ def test_a_new_conversation_forgets_the_thread_and_the_switch_in_ajustes_turns_t
 def test_the_conversation_sends_a_line_it_does_not_understand_to_the_tab_already_written_when_the_plan_is_chosen(running, program):
     b = running.browser
     sr.set_selection("asistente", "claude_plan", "sonnet")
-    agente.set_activated(True, extra_off=True)
+    agente.set_activated(True, extra_off=True, account=claude_code.status()["account"])
     typed = b.post("/conversacion", {"csrf": b.csrf(), "texto": "¿Qué piensas de mi semana?", "panel": "proceso"})[2]
     assert "Preguntarle a Tu copiloto" in typed and "action=/copiloto/revisar" not in typed
     assert "?q=" not in typed  # the draft never rides in an address: not in the log, not in the history
@@ -215,16 +215,24 @@ def test_the_first_choice_is_the_plan_with_sonnet_when_claude_code_is_installed_
     from tooling import agente_ui
     program.script(signed_in=False)  # installed but not signed in: still the plan, and the tab guides the sign-in
     assert "Anthropic (EE. UU.), con tu suscripción" in b.get("/copiloto")[2]
+    _on(b)  # no session names no account to confirm, so it stays off
+    assert "Antes de encenderlo" in b.get("/copiloto")[2] and not agente.activated()
+    program.script()
+    agente_ui.forget_status()
     _on(b)
     assert sr.selection("asistente") == {"provider": "claude_plan", "model": "sonnet"}
+    program.script(signed_in=False)
+    agente_ui.forget_status()
     assert "inicia sesión" in b.get("/copiloto")[2]
     b.post("/copiloto/interruptor", {"csrf": b.csrf(), "estado": "off"})
     sr._save_state(modelos={})
     monkeypatch.setattr(claude_code, "executable", lambda: None)
     agente_ui.forget_status()
     assert "modelo Claude · detallada" in b.get("/copiloto")[2]
+    page = b.get("/copiloto")[2]
+    assert "name=extra_off" not in page and "Elígela en Ajustes" in page  # nothing to confirm for a key
     _on(b)
-    assert sr.selection("asistente") == {"provider": "anthropic", "model": "claude-sonnet-5-5"}
+    assert not agente.activated()
 
 
 def test_a_saved_provider_choice_is_never_replaced_by_turning_the_copilot_on(running, program):
@@ -300,7 +308,7 @@ def test_the_claude_status_is_read_outside_the_app_lock(running, program, monkey
         t = __import__("threading").Thread(target=take)
         t.start(); t.join(2)
         seen.append(bool(got))
-        return {"installed": True, "signed_in": True, "blocked": "", "detail": "ok"}
+        return {"installed": True, "signed_in": True, "blocked": "", "detail": "ok", "account": "x"}
     monkeypatch.setattr(claude_code, "status", probe)
     agente_ui.forget_status()
     b.get("/copiloto")
@@ -681,3 +689,22 @@ def test_the_copilot_stays_off_and_sends_nothing_until_the_person_confirms_extra
     assert agente.activated()
     _ask(b, pregunta="Hola")
     assert len(program.launches()) == 1
+
+
+def test_a_confirmation_given_for_one_account_is_asked_again_and_refused_at_launch_for_another(running, program):
+    """Intent: block sends whose cost is uncertain; the person's word about extra usage covers one account only."""
+    from tooling import agente_ui
+    b = running.browser
+    agente_ui.forget_status()
+    _on(b)
+    assert "name=pregunta" in b.get("/copiloto")[2]
+    program.script(auth={"email": "otra@example.test"})
+    agente_ui.forget_status()
+    page = b.get("/copiloto")[2]
+    assert "Antes de encenderlo" in page and "name=extra_off" in page and "name=pregunta" not in page
+    before = len(program.launches())
+    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "Hola"})
+    assert len(program.launches()) == before  # the form is not even offered, and a posted question sends nothing
+    _on(b)
+    page = b.get("/copiloto")[2]
+    assert "name=pregunta" in page
