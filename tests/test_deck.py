@@ -23,6 +23,14 @@ def _status(env, key):
     return _db(env, "SELECT status FROM opportunities WHERE key=?", (key,))[0][0] or None
 
 
+def _db_write(env, sql):
+    import sqlite3
+    con = sqlite3.connect(env.db)
+    con.execute(sql)
+    con.commit()
+    con.close()
+
+
 def _decide(env, key, **form):
     b = env.browser
     status, hdrs, text = b.post("/disposicion", {"csrf": b.csrf(), "k": key, **form}, headers=JSON)
@@ -47,7 +55,7 @@ def test_nuevas_deals_the_roles_as_cards_in_the_order_of_its_old_list(running):
         assert part in first, part
     assert "data-row>" not in page and "racha" not in page.lower()
     assert 'aria-current=page href="/decidir?vista=nuevas">Nuevas' in page
-    assert "<div class=deck id=deck data-wait=8000 " in page  # each decision waits 8 s before it is sent
+    assert "<div class=deck id=deck data-wait=8000>" in page  # each decision waits 8 s before it is sent
 
 
 def test_todas_keeps_the_list_with_its_case(running):
@@ -177,12 +185,26 @@ def test_the_end_of_the_deck_shows_without_javascript_only_when_no_card_is_left(
     assert "deck-end on" in page and "Ver todas" in page
 
 
-def test_sending_a_decision_the_server_already_holds_is_answered_as_registered(running):
+def test_a_resend_gets_the_first_answer_and_another_tabs_decision_is_never_claimed(running, monkeypatch):
+    from tooling import decidir_ui
+    monkeypatch.setattr(decidir_ui.applications, "prepare", lambda *a, **k: (_ for _ in ()).throw(OSError("x")))
     key = _key(running, APPLY_ROLE)
-    assert _decide(running, key, d="descartar")["ok"] is True
-    again = _decide(running, key, d="descartar")  # the answer was lost and the deck sent it once more
-    assert again["ok"] is True and _status(running, key) == "Skipped"
-    assert _decide(running, key, d="aplicar")["ok"] is False  # a different decision is still refused
+    first = _decide(running, key, d="aplicar", envio="abc")
+    assert first["aviso"] is True
+    assert _decide(running, key, d="aplicar", envio="abc") == first  # the answer was lost; the warning is not
+    other = _decide(running, key, d="descartar", envio="other-tab", razon="sueldo")
+    assert other["ok"] is False and "ya tiene una decisión" in other["mensaje"]  # a different send is not «registered»
+    assert _status(running, key) == "To Apply"
+
+
+def test_a_refusal_carries_the_card_as_it_is_now_or_nothing(running, monkeypatch):
+    _force_recommendation(monkeypatch, "SKIP", 0.0, ["ubicación fuera de tu lista"])
+    app_core_captured = "INSERT INTO captured_roles SELECT key, '2020-01-01', 'manual' FROM opportunities"
+    key = _key(running, APPLY_ROLE)
+    assert _decide(running, key, d="aplicar")["tarjeta"] == ""  # not listed any more: nothing to offer again
+    _db_write(running, app_core_captured)
+    card = _decide(running, key, d="aplicar")["tarjeta"]
+    assert f"<h2 class=deck-title>{APPLY_ROLE}</h2>" in card and "No pasa tu compuerta" in card and "value=aplicar" not in card
 
 
 def test_the_answer_carries_the_frame_count_of_en_curso(running):

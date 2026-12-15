@@ -180,20 +180,37 @@ def test_a_company_already_applied_to_asks_to_confirm_and_skip_springs_back(deck
     assert settle(running, APPLY_ROLE, "To Apply") == "To Apply"
 
 
-def test_a_refused_card_comes_back_with_hunters_sentence(deck, running, monkeypatch):
-    page = deck()
-    page.eval("document.getElementById('deck').dataset.wait = 100")
-    # the person's profile changes under the open page: the server refuses what the page thought was fine
+def refuse_apply_of(monkeypatch, title=None):
+    """The server now finds the role under the gate (the person's profile changed under the open page)."""
     real = app_core.score_row
 
     def refuse(row, profiles, caller=None, **memo):
         jd, res = real(row, profiles, caller, **memo)
-        return jd, {**res, "recommendation": "SKIP"}
+        return jd, ({**res, "recommendation": "SKIP"} if title in (None, row.get("title")) else res)
     monkeypatch.setattr(app_core, "score_row", refuse)
+
+
+def test_a_refused_card_comes_back_as_the_server_deals_it_now(deck, running, monkeypatch):
+    _db_write(running, "INSERT INTO captured_roles SELECT key, '2020-01-01', 'manual' FROM opportunities")  # listed whatever it scores
+    page = deck()
+    page.eval("document.getElementById('deck').dataset.wait = 100")
+    refuse_apply_of(monkeypatch)
     drag(running, 260, 0)
     page.wait("document.querySelector('.deck-msg')", timeout=5)
     assert top_title(page) == APPLY_ROLE and "No pasa tu compuerta" in page.eval("document.querySelector('.deck-msg').textContent")
+    # the card is the server's new one: its verdict and form changed with the gate, so there is no Postular to retry
+    assert "No pasa tu compuerta" in page.eval("document.querySelector('.deck-card .deck-form').textContent")
+    assert page.eval("document.querySelector('.deck-card .deck-form button[value=aplicar]')") is None
     assert status(running, APPLY_ROLE) is None
+
+
+def test_a_refused_role_the_list_no_longer_deals_is_not_offered_again(deck, running, monkeypatch):
+    page = deck()
+    page.eval("document.getElementById('deck').dataset.wait = 100")
+    refuse_apply_of(monkeypatch)
+    drag(running, 260, 0)
+    page.wait("document.querySelector('.deck-say').textContent.includes('ya no aparece en Nuevas')", timeout=5)
+    assert top_title(page) != APPLY_ROLE and status(running, APPLY_ROLE) is None
 
 
 def test_without_javascript_the_top_card_is_a_plain_form(deck, running):
@@ -366,22 +383,42 @@ def test_a_role_that_is_skip_when_the_deck_opens_springs_back_from_postular(deck
     assert page.eval("window.__posts.length") == 0 and status(running, role) is None
 
 
-def test_leaving_while_the_server_refuses_keeps_the_person_on_the_card_with_the_reason(deck, running, monkeypatch):
+def test_a_refusal_while_the_link_waits_for_another_decision_keeps_the_person_on_the_card(deck, running, monkeypatch):
+    _db_write(running, "INSERT INTO captured_roles SELECT key, '2020-01-01', 'manual' FROM opportunities")
     page = deck()
     page.eval("document.getElementById('deck').dataset.wait = 8000")
-    real = app_core.score_row
-
-    def refuse(row, profiles, caller=None, **memo):
-        jd, res = real(row, profiles, caller, **memo)
-        return jd, {**res, "recommendation": "SKIP"}
-    monkeypatch.setattr(app_core, "score_row", refuse)
+    refuse_apply_of(monkeypatch, APPLY_ROLE)  # A is refused, B is accepted: B's result must not hide A's
     drag(running, 260, 0)
+    drag(running, 0, -240)
     page.eval("document.querySelector('a[href=\"/\"]').click()")
-    page.wait("document.querySelector('.deck-say').textContent.includes('No pasa tu compuerta')", timeout=5)
-    time.sleep(0.5)
-    # the role no longer passes, so the fresh page does not deal it: it is not offered again, and nothing navigated
-    assert page.eval("location.pathname") == "/decidir" and status(running, APPLY_ROLE) is None
-    assert "ya no aparece en Nuevas" in page.eval("document.querySelector('.deck-say').textContent")
+    page.wait("document.querySelector('.deck-msg')", timeout=8)
+    time.sleep(0.8)
+    assert page.eval("location.pathname") == "/decidir" and top_title(page) == APPLY_ROLE
+    assert status(running, CONSIDER_ROLE) == "Hold" and status(running, APPLY_ROLE) is None
+
+
+def test_the_link_to_the_next_batch_is_a_reload_and_sends_first(deck, running):
+    page = deck()
+    page.eval("document.getElementById('deck').dataset.wait = 8000")
+    page.eval("window.__same = 1")
+    drag(running, -260, 0)
+    page.eval("const a = document.createElement('a'); a.href = location.href; a.id = 'again'; a.textContent = 'x'; "
+              "document.getElementById('deck').append(a); a.click()")
+    page.wait("window.__same === undefined", timeout=8)  # the page reloaded, after the send
+    assert status(running, APPLY_ROLE) == "Skipped" and top_title(page) == CONSIDER_ROLE
+
+
+def test_the_destination_page_no_longer_offers_the_decided_role(deck, running):
+    page = deck()
+    key = _key(running, APPLY_ROLE)
+    assert page.eval(f"document.querySelector('input[name=k][value={json.dumps(key)}]') !== null")
+    page.eval("document.getElementById('deck').dataset.wait = 8000")
+    drag(running, -260, 0)
+    page.eval("document.querySelector('a[href=\"/\"]').click()")
+    page.wait("location.pathname === '/'", timeout=8)
+    page.wait("document.readyState === 'complete'")
+    assert page.eval(f"document.querySelector('input[name=k][value={json.dumps(key)}]')") is None
+    assert APPLY_ROLE not in page.eval("document.body.textContent")
 
 
 def test_the_deck_does_not_take_the_keys_until_the_person_chooses_it(deck, running):

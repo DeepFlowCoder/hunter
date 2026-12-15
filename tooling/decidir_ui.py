@@ -63,6 +63,7 @@ class _Rows:
 class Views:
     def __init__(self, app):
         self.app = app
+        self.sent = {}  # `envio` of each deck send the server answered -> that answer, the last 200
 
     def decidir(self, h):
         profiles = h._profiles()
@@ -221,6 +222,10 @@ class Views:
         """Sets a role aside, in the queue or as applied. The deck's fetch (Accept: application/json) gets one short
         JSON answer, `ok` and a sentence, and is never redirected; everything else keeps the flash and redirect."""
         wants_json = "application/json" in h.headers.get("Accept", "")
+        sent = form.get("envio", "") if wants_json else ""
+        if sent and sent in self.sent:
+            # The deck sending again what it could not confirm: the answer is the one the first send got.
+            return h._send(200, self.sent[sent], "application/json; charset=utf-8")
         code = form.get("d")
         if code not in DISPOSITIONS:
             return self._answer(h, form, wants_json, False, "No encontré esa vacante.")
@@ -230,9 +235,6 @@ class Views:
                 r = core.find_row(form.get("k", ""), self.app.targets_path)
                 if r is None:
                     raise ValueError("No encontré esa vacante.")
-                if wants_json and r.get("status") == DISPOSITIONS[code][0]:
-                    # The deck sending again what it could not confirm: the first send did arrive.
-                    return self._answer(h, form, True, True, f"{DISPOSITIONS[code][1]}: {r.get('company')} — {r.get('title')}", r)
                 res = None
                 motivo = ""
                 if code == "aplicar":
@@ -273,13 +275,29 @@ class Views:
             row = core.find_row(key, self.app.targets_path)
         return bool(row and row.get("status"))
 
+    def _fresh_card(self, h, form, key):
+        """The role's card as Nuevas deals it now, or "" when it is no longer there (decided, or not listed)."""
+        profiles = h._profiles()
+        with self.app.lock:
+            rows, _ = core.queues(profiles, self.app.targets_path, self.app.scores)
+            today = core._today()
+            r = next((x for x in rows if x["key"] == key and is_new(x, today)), None)
+            return deck_ui.card_html(r, h.sess["csrf"], form.get("volver", "/decidir"), profiles) if r else ""
+
     def _answer(self, h, form, wants_json, ok, text, r=None, aviso=False):
         if wants_json:
             # `en_curso` is the frame's own count, so the deck never recomputes what En curso lists.
             with self.app.lock:
                 en_curso = len(core.in_progress()[1])
-            return h._send(200, json.dumps({"ok": ok, "mensaje": text, "aviso": aviso, "en_curso": en_curso}),
-                           "application/json; charset=utf-8")
+            answer = {"ok": ok, "mensaje": text, "aviso": aviso, "en_curso": en_curso}
+            if not ok and r is not None:
+                answer["tarjeta"] = self._fresh_card(h, form, r["key"])
+            body = json.dumps(answer)
+            if ok and form.get("envio"):
+                self.sent[form["envio"]] = body
+                while len(self.sent) > 200:
+                    del self.sent[next(iter(self.sent))]
+            return h._send(200, body, "application/json; charset=utf-8")
         h._flash("ok" if ok else "err", text)
         code, back = form.get("d"), h._back(form)
         if code == "aplicar" and r is not None and r.get("status") in (None, ""):

@@ -79,7 +79,7 @@ def deck_html(roles, csrf, back, profiles, nonce):
     reasons = "".join(f"<option>{_e(x)}</option>" for x in workflow.DISCARD_REASONS)
     keys = ("<p class=\"hint deck-keys\">Haz clic en el mazo o llega con Tab; entonces → postular · ← descartar · ↑ en 7 días · Z deshace. "
             "Cada decisión espera 8 segundos antes de registrarse.</p>")
-    return (f"<div class=deck id=deck data-wait={WAIT_MS} data-csrf=\"{_e(csrf)}\" data-back=\"{_e(back)}\">"
+    return (f"<div class=deck id=deck data-wait={WAIT_MS}>"
             f"<div class=deck-stage>{cards}</div>"
             f"<div class=\"deck-end{'' if roles else ' on'}\">"
             f"{f'<p class=done><span aria-hidden=true>✓</span> {end}</p>' if end else ''}{more}{all_link}</div>"
@@ -92,7 +92,7 @@ def deck_html(roles, csrf, back, profiles, nonce):
             "<label class=\"hint deck-why\" hidden>Razón (opcional)<select><option value=''>Sin indicar</option>"
             f"{reasons}</select></label>"
             "<button type=button class=t data-undo hidden aria-keyshortcuts=z>Deshacer</button>"
-            "<a class=deck-open hidden>Abrir ahora</a></div>"
+            "<a class=deck-open hidden>Abrir ahora</a><a class=deck-recover hidden>Retomar la preparación</a></div>"
             f"{keys}<script nonce=\"{nonce}\">{SCRIPT}</script></div>")
 
 
@@ -104,13 +104,13 @@ deck.classList.add('live');
 deck.tabIndex = 0;
 const stage = deck.querySelector('.deck-stage'), gate = deck.querySelector('.deck-gate');
 const say = deck.querySelector('.deck-say'), undoBtn = deck.querySelector('[data-undo]');
-const openLink = deck.querySelector('.deck-open');
+const openLink = deck.querySelector('.deck-open'), recover = deck.querySelector('.deck-recover');
 const why = deck.querySelector('.deck-why'), whySel = why.querySelector('select');
 const end = deck.querySelector('.deck-end'), bar = deck.querySelector('.deck-bar');
-const csrf = deck.dataset.csrf, back = deck.dataset.back;
 const VERB = {aplicar: 'Postular', descartar: 'Descartar', despues: 'En 7 días'};
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const waiting = [], inflight = new Set();
+const newId = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
 // A card in flight is already decided: it is no longer the top one, whatever is left of its animation.
 const top = () => stage.querySelector('.deck-card:not([data-leaving])');
 const formOf = card => card.querySelector('.deck-form form');
@@ -134,25 +134,27 @@ function reset(card) {
   card.querySelectorAll('.deck-stamp').forEach(s => { s.style.opacity = ''; });
 }
 
-// What the notice says: a warning the server gave about the last accepted decision stays until something else
-// replaces it, beside the undo of whatever waits now.
-let info = null;
+// What the notice says. `warn` (the server accepted a decision but could not prepare its documents, or could not
+// confirm it) stays with its own link until another warning replaces it; `info` is the last accepted decision.
+let info = null, warn = null;
 function refreshNotice() {
   const last = waiting[waiting.length - 1];
   const parts = [];
-  if (info && info.warn) parts.push(info.text);
+  if (warn) parts.push(warn.text);
   if (last) parts.push(`${VERB[last.d]}: ${last.card.dataset.name}.`);
-  else if (info && !info.warn) parts.push(info.text);
+  else if (inflight.size) parts.push('Registrando…');
+  else if (info) parts.push(info.text);
   say.textContent = parts.join(' ') + ' ';
   undoBtn.hidden = !last;
   why.hidden = !last || last.d !== 'descartar';
   if (last) whySel.value = last.extra.razon || '';
-  // «Abrir ahora» goes to the Postular the notice names: the one waiting, else the one just accepted.
+  // «Abrir ahora» is the Postular that waits; «Retomar la preparación» is the role of the warning, never another.
   const k = last ? (last.d === 'aplicar' ? last.card.dataset.k : '') : (info && info.k) || '';
-  openLink.hidden = !k;
+  openLink.hidden = !k || !!(warn && warn.k === k);
   if (k) openLink.href = '/vacante?k=' + encodeURIComponent(k);
+  recover.hidden = !(warn && warn.k);
+  if (warn && warn.k) recover.href = '/vacante?k=' + encodeURIComponent(warn.k);
 }
-function show(text, k, warn) { info = {text, k, warn: !!warn}; refreshNotice(); }
 // The frame's numbers follow what the server accepted: the role left Decidir, and an application is under way.
 function bump(href, delta) {
   document.querySelectorAll(`a[href="${href}"] .n`).forEach(n => { n.textContent = String(Math.max(0, Number(n.textContent) + delta)); });
@@ -165,6 +167,7 @@ function count(answer) {
 function body(item) {
   const p = new URLSearchParams(new FormData(formOf(item.card)));
   p.set('d', item.d);
+  p.set('envio', item.id);
   Object.entries(item.extra).forEach(([k, v]) => { if (v) p.set(k, v); });
   return p;
 }
@@ -175,56 +178,51 @@ function bring(card, text) {
   note(card, text);
   layout();
 }
-// The page the card came from knows its gate now: a second role of the same company, a referral that changed.
-async function renew(card) {
-  try {
-    const res = await fetch(location.href, {credentials: 'same-origin'});
-    const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
-    const fresh = [...doc.querySelectorAll('.deck-card')].find(c => c.dataset.k === card.dataset.k);
-    if (!fresh) return false;
-    card.querySelector('.deck-form').replaceWith(fresh.querySelector('.deck-form'));
-    return true;
-  } catch (e) { return null; }
-}
 async function once(item) {
+  const p = body(item);
   const res = await fetch('/disposicion', {method: 'POST', keepalive: true, credentials: 'same-origin',
-    headers: {Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded'}, body: body(item)});
+    headers: {Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded'}, body: p});
   return res.json();
 }
-// -> true when the server registered it. A lost answer is not a refusal: the server answers a repeated send of a
-// decision it already holds as registered, so one resend settles it; still nothing, and the card stays out.
+// -> true when the server registered it. A lost answer is not a refusal: the same send (its `envio`) is answered
+// with what the server said the first time, so one resend settles it; still nothing, and the card stays out.
+// A refusal brings the card back only as the server now deals it (verdict, gate, form), or not at all.
 async function post(item) {
   let answer;
   try { answer = await once(item); } catch (e) {
     try { answer = await once(item); } catch (e2) { answer = null; }
   }
+  clearTimeout(item.flight);
   if (answer && answer.ok) {
     count(answer);
-    show(answer.mensaje, item.d === 'aplicar' ? item.card.dataset.k : '', answer.aviso);
+    info = {text: answer.mensaje, k: item.d === 'aplicar' ? item.card.dataset.k : ''};
+    if (answer.aviso) warn = {text: answer.mensaje, k: item.card.dataset.k};
     return true;
   }
-  clearTimeout(item.flight);
+  item.card.remove();
   if (!answer) {
-    item.card.remove();
-    show('No pude confirmar que Hunter registró la última decisión. Recarga la página para ver cómo quedó.', '', true);
-    return false;
+    warn = {text: 'No pude confirmar que Hunter registró la última decisión. Recarga la página para ver cómo quedó.', k: ''};
+  } else if (answer.tarjeta) {
+    const fresh = new DOMParser().parseFromString(answer.tarjeta, 'text/html').querySelector('.deck-card');
+    stage.insertBefore(document.importNode(fresh, true), stage.firstElementChild);
+    note(top(), answer.mensaje);
+  } else {
+    warn = {text: `${answer.mensaje} Esa vacante ya no aparece en Nuevas.`, k: ''};
   }
-  bring(item.card, answer.mensaje);
-  const found = await renew(item.card);
-  if (found === false) {
-    // It is no longer in this list (another screen decided it, or it changed): never offered again from here.
-    item.card.remove(); layout();
-    show(`${answer.mensaje} Esa vacante ya no aparece en Nuevas.`, '', true);
-  } else refreshNotice();
+  layout();
   return false;
 }
+// One queue for every send, the 8 s timers and the links alike, so the server meets decisions in the order chosen
+// and a result is never lost between them.
+let tail = Promise.resolve();
 function send(item) {
   clearTimeout(item.timer);
   const at = waiting.indexOf(item);
   if (at < 0) return Promise.resolve(true);
   waiting.splice(at, 1);
-  const job = post(item).finally(() => inflight.delete(job));
+  const job = tail = tail.then(() => post(item)).catch(() => false).finally(() => { inflight.delete(job); refreshNotice(); });
   inflight.add(job);
+  refreshNotice();
   return job;
 }
 
@@ -233,7 +231,7 @@ function send(item) {
 function leave(card, d, extra) {
   if (card !== top()) return;
   card.dataset.leaving = d;
-  const item = {card, d, extra, timer: 0, flight: 0};
+  const item = {card, d, extra, id: newId(), timer: 0, flight: 0};
   item.timer = setTimeout(() => send(item), Number(deck.dataset.wait));
   waiting.push(item);
   const hadGate = !gate.hidden;
@@ -317,7 +315,7 @@ function undoLast() {
   clearTimeout(item.timer); clearTimeout(item.flight);
   bring(item.card, '');
   clearNote(item.card);
-  info = waiting.length ? info : {text: 'Deshecho.', k: '', warn: false};
+  info = waiting.length ? info : {text: 'Deshecho.', k: ''};
   refreshNotice();
 }
 
@@ -336,23 +334,18 @@ deck.addEventListener('keydown', e => {
 // A trackpad's sideways scroll is how WebKit goes back a page: here it decides nothing and goes nowhere.
 deck.addEventListener('wheel', e => { if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) e.preventDefault(); }, {passive: false});
 // The page is going: nothing can wait for an answer, so what waits goes out now, in the order it was chosen.
-addEventListener('pagehide', () => waiting.slice().forEach(send));
+addEventListener('pagehide', () => waiting.splice(0).forEach(item => { clearTimeout(item.timer); once(item).catch(() => {}); }));
 // Going to another page of Hunter first lets what waits (and what is on its way) reach the server, so the next
 // page never offers again what was just decided.
 document.addEventListener('click', e => {
   const a = e.target.closest && e.target.closest('a[href]');
   if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || a.target
       || a.origin !== location.origin || !(waiting.length || inflight.size)) return;
-  if (a.pathname === location.pathname && a.search === location.search) return;  // same document: nothing to lose
+  // Only a jump to a place in this same page keeps the page; a link to its own address is a reload.
+  if (a.hash && a.pathname + a.search === location.pathname + location.search) return;
   e.preventDefault();
-  // One after another, in the order chosen, so the server meets a second role of a company after the first; the
-  // person goes on only if every one was registered, otherwise they stay to read why a card came back.
-  (async () => {
-    let all = true;
-    while (waiting.length) all = (await send(waiting[0])) && all;
-    const rest = await Promise.all([...inflight]);
-    if (all && rest.every(Boolean)) location.href = a.href;
-  })();
+  const jobs = [...inflight, ...waiting.slice().map(send)];
+  Promise.all(jobs).then(done => { if (done.every(Boolean)) location.href = a.href; });
 });
 
 let drag = null;
