@@ -544,12 +544,12 @@ def test_a_fragment_that_may_name_an_unknown_person_is_omitted_and_the_safe_fact
     """Intent: omit doubtful fragments: a name nobody saved cannot be found, so the
     fragment around any unfamiliar capitalised word goes; companies, titles, technologies and acronyms stay."""
     text = ("Hablé con Roberta Quiñones sobre el puesto. Trabajarás con Python y SQL en Marfil SA. "
-            "Te reporta Octavio.\nAlba confirmó la entrevista. Hay pagos en pesos. Usamos ONU y AWS.")
+            "Te reporta Octavio.\nAlba confirmó la entrevista. Hay pagos en pesos. Las herramientas son ONU y AWS.")
     out, dropped = agente.omit_doubtful(text, ["Marfil", "SA"])
     assert dropped == 3  # a sentence that opens with a name nobody saved goes too
     assert out == (f"{agente.OMITTED} Trabajarás con Python y SQL en Marfil SA. "
-                   f"{agente.OMITTED}\n{agente.OMITTED} Hay pagos en pesos. Usamos ONU y AWS.")
-    assert agente.omit_doubtful("Sin nombres aquí. Usamos AWS y GitHub.") == ("Sin nombres aquí. Usamos AWS y GitHub.", 0)
+                   f"{agente.OMITTED}\n{agente.OMITTED} Hay pagos en pesos. Las herramientas son ONU y AWS.")
+    assert agente.omit_doubtful("Sin nombres aquí. Las herramientas son AWS y GitHub.") == ("Sin nombres aquí. Las herramientas son AWS y GitHub.", 0)
 
 
 def test_a_role_lookup_omits_the_fragments_with_a_name_nobody_saved_and_says_how_many():
@@ -678,7 +678,7 @@ def test_a_lookup_cut_to_the_size_limit_gives_out_only_the_labels_its_final_text
 
 
 def test_a_custom_profile_name_and_title_are_omitted_from_the_send_while_thresholds_and_the_salary_floor_stay():
-    """Maintainer's choice on custom-profile-detail: omit the doubtful value, keep what Hunter can classify."""
+    """Policy: omit the doubtful value, keep what Hunter can classify."""
     class Custom(FakeSource):
         def profiles(self):
             return [("Fernanda Quiroz", {"comp": {"hard_floor": 60000, "currency": "MXN"}})]
@@ -691,3 +691,62 @@ def test_a_custom_profile_name_and_title_are_omitted_from_the_send_while_thresho
     assert "Fernanda" not in text and "Quiroz" not in text
     assert "nombre omitido" in text and "títulos (valor omitido)" in text
     assert "postular desde 70 de 100, considerar desde 40" in text and "sueldo mínimo 60000 MXN al año" in text
+
+
+def test_each_custom_profile_value_is_judged_alone_in_every_list_and_breakdown():
+    """Policy: a doubtful title, lane or profile name is omitted wherever it appears; recognised ones beside it stay."""
+    class Custom(FakeSource):
+        def __init__(self):
+            super().__init__()
+            self.a["result"] = {"final_score": 82, "profile": "Quiroz"}
+
+        def why(self, res):
+            return "encaja con Quiroz, Analista"
+
+        def counts(self):
+            return "Postuladas: 3\nTipo de puesto «Quiroz»: 2 postuladas, 1 con primera llamada"
+
+        def profile_facts(self, p):
+            return ["títulos Quiroz, Analista"]
+
+    tools = agente.Tools(Custom(), copiloto.Labels(), agente.Rules(), cap=agente.MAX_LOOKUPS)
+    listed, counted, profile = (tools.call(n, {}) for n in ("roles_to_decide", "counts", "search_profile"))
+    assert "Quiroz" not in listed + counted + profile
+    assert "perfil «nombre omitido»" in listed and "(valor omitido), Analista" in listed
+    assert "Tipo de puesto «(valor omitido)»: 2 postuladas" in counted and "Postuladas: 3" in counted
+    assert "títulos (valor omitido), Analista" in profile
+
+
+def test_a_currency_that_is_not_a_three_letter_code_is_not_confirmed():
+    from tooling import agente_ui
+    src = agente_ui.Source.__new__(agente_ui.Source)
+    assert src.floor({"comp": {"hard_floor": 60000, "currency": "pesos de Quiroz"}}) == "sueldo mínimo 60000 al año (la moneda no está confirmada)"
+
+
+def test_a_question_with_an_unrecognised_capitalised_word_must_be_reworded_before_anything_is_sent():
+    """Policy: a doubtful question is asked again locally, never cut and sent; the suggested ones need no rewording."""
+    labels = copiloto.Labels()
+    for question in ("¿Qué le digo a Fernando?", "¿Qué opinas de Florencia para la entrevista?", "Alba"):
+        assert agente.needs_rewording(question, labels), question
+    assert not any(agente.needs_rewording(q, labels) for q in copiloto.SUGGESTED)
+    assert not agente.needs_rewording("¿Qué sigue con esa vacante?", labels)
+
+
+def test_a_label_needs_its_own_row_not_a_mention_in_another_rows_title():
+    """Policy: a title that says «vacante B» does not give out B when row B is not in the text."""
+    base = copiloto.Labels()
+    fork = base.fork()
+    fork.vacancy(_row("a", "Marfil SA", "Analista"))
+    fork.vacancy(_row("b", "Ónix Corp", "Gerente"))
+    fork.prune("- vacante A · Marfil SA: «Analista, hermano de vacante B»", base)
+    assert [v["label"] for v in fork.vacancies.values()] == ["vacante A"]
+
+
+def test_one_notice_opens_the_whole_text_and_survives_the_cut():
+    tools = _tools()
+    source = tools.source
+    posting = "Hay que hablar con Wendolyne. " + "Hay trabajo de análisis. " * 400
+    original = source.role
+    source.role = lambda key: (lambda r: (r[0], posting, r[2]))(original(key))
+    cut = tools.call("role", {"label": "vacante A"})
+    assert cut.startswith("(Omití 1 fragmento") and cut.count("Omití") == 1 and len(cut) <= agente.MAX_TEXT

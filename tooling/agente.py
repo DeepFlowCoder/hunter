@@ -121,8 +121,10 @@ COMMON_START = frozenset(w.casefold() for w in (
     "Te Se Lo Le Me Ya No Sí Tienes Tiene Tengo Primero Después Luego También Empieza Sigue Postula Prioriza Primera Primer "
     "Segunda Segundo Tercera Intento Pregunta Directora Director Gerente Reclutadora Reclutador Analista Ingeniero Ingeniera Líder Jefe Jefa Coordinador Coordinadora "
     "Manager Engineer Analyst Developer Recruiter Designer "
+    "Experiencia Educación Resumen Habilidades Proyectos Idiomas Certificaciones Formación Perfil Requisitos Responsabilidades "
+    "Beneficios Ofrecemos Buscamos Funciones Descripción Importancia Referencia Presencia Competencia Diferencia "
     "The A An We You Our Your This These Responsibilities Requirements Benefits Skills About Role Team").split())
-_PLAIN_ENDINGS = ("mos", "rás", "rá", "rán", "encia", "ancia", "mento", "mentos", "tion", "ment", "ity", "ness", "able", "icios")
+_PLAIN_ENDINGS = ("rás", "rá", "rán", "mento", "mentos", "tion", "ment", "ity", "ness", "able", "icios")
 
 
 def _plain_start(word):
@@ -175,6 +177,8 @@ LATE = "Se acabó el tiempo de la pregunta; no hay más consultas."
 UNCERTAIN = ("Entrega incierta: la escritura se interrumpió y no sé si Claude Code recibió esta respuesta; no la usé "
              "para comprobar cifras, etiquetas ni propuestas.")
 NOT_SENT = "No se envió: Claude Code no recibió ni un byte de esta respuesta; este texto no salió de tu Mac."
+REFORMULATE = ("Tu pregunta tiene una palabra con mayúscula que no reconozco y podría ser el nombre de una persona. No envié "
+               "nada: reformúlala sin nombres, por ejemplo con «esa vacante» o «mi próxima entrevista».")
 OFF = "La persona apagó el copiloto; no hay más consultas."
 
 
@@ -270,11 +274,16 @@ class Tools:
             return self._refusal(name, f"Ya hiciste {self.cap} consultas; contesta con lo que ya tienes.")
         self._used += 1  # reserved before any data is read, so a failing lookup still counts
         args = args if isinstance(args, dict) else {}
-        self._view, self._fresh = self._base.fork(), []
+        self._view, self._fresh, self._omitted = self._base.fork(), [], 0
         try:
             text = scrub(getattr(self, "_" + name)(**{k: str(args.get(k, "")) for k in
                                                        next(t for t in TOOLS if t["name"] == name)["inputSchema"]["properties"]}),
-                         self.names)[:MAX_TEXT]
+                         self.names)
+            if self._omitted:
+                n = self._omitted
+                text = (f"(Omití {n} fragmento{'s' if n != 1 else ''} que podría{'n' if n != 1 else ''} nombrar a una persona.)\n"
+                        + text)
+            text = text[:MAX_TEXT]
             self._view.prune(text, self._base)  # a label that fell outside the cut text was never given out
             return text, False, ("received", {"name": name, "label": LABEL_OF[name], "args": args, "text": text}), \
                 (self._view, self._fresh)
@@ -310,22 +319,24 @@ class Tools:
 
     # ---- helpers
     def _free(self, text, *rows):
-        """Free text with every fragment that could name someone omitted; a first line says how many went, so a
-        cut of the final text never takes the notice away."""
+        """Free text with every fragment that could name someone omitted; the count joins the one notice that opens the
+        whole lookup, so cutting the end of the text never takes it away."""
         text, dropped = omit_doubtful(scrub(text, self.names), safe_words(self.labels, *rows))
-        notice = (f"(Omití {dropped} fragmento{'s' if dropped != 1 else ''} que podría{'n' if dropped != 1 else ''} "
-                  "nombrar a una persona.)\n" if dropped else "")
-        return notice + text
+        self._omitted += dropped
+        return text
 
     def _position(self, text):
         text, dropped = omit_doubtful(scrub(text, self.names), safe_words(self.labels))
         return "puesto omitido" if dropped else text or "sin puesto"
 
     def _value(self, text, label=""):
-        """One value the person typed into their own search (a profile name, a target title) or a score breakdown built
-        from it: kept only when Hunter can tell it is safe, otherwise «valor omitido» in its place."""
-        kept, dropped = omit_doubtful(scrub(text, self.names), safe_words(self.labels))
-        return f"{label} (valor omitido)".strip() if dropped else f"{label} {kept}".strip()
+        """A list of values the person typed into their own search (profile names, target titles, lanes) or a score
+        breakdown built from them: each item is kept only when Hunter can tell it is safe, otherwise it becomes
+        «valor omitido» alone, so one doubtful title never costs the recognised ones beside it."""
+        safe = safe_words(self.labels)
+        items = [i.strip() for i in re.split(r",\s*", text or "") if i.strip()]
+        shown = [i if not omit_doubtful(scrub(i, self.names), safe)[1] and scrub(i, self.names) == i else "(valor omitido)" for i in items]
+        return f"{label} {', '.join(shown)}".strip()
 
     def _vacancy(self, row):
         v = self.labels.vacancy(row)
@@ -349,8 +360,8 @@ class Tools:
         out = [f"Por decidir: {len(rows)}"]
         for c in rows[:MAX_LIST]:
             res = c["result"]
-            out.append(self._line(c, f"puntaje {res['final_score']:.0f} de 100", f"perfil «{res.get('profile') or 'sin perfil'}»",
-                                  c.get("location") and f"ciudad {c['location']}", self.source.why(res)))
+            out.append(self._line(c, f"puntaje {res['final_score']:.0f} de 100", f"perfil «{self._profile_name(res.get('profile'))}»",
+                                  c.get("location") and f"ciudad {c['location']}", self._value(self.source.why(res))))
         return "\n".join(out)
 
     def _role(self, label):
@@ -384,7 +395,14 @@ class Tools:
         return "\n".join(out)
 
     def _counts(self):
-        return self.source.counts()
+        """The lane of each count is a name the person typed in their targets: each goes through the same omission."""
+        lane = re.compile(r"^(Tipo de puesto «)(.*)(»: .*)$")
+        return "\n".join(m.group(1) + self._value(m.group(2)) + m.group(3) if (m := lane.match(line)) else line
+                         for line in self.source.counts().splitlines())
+
+    def _profile_name(self, name):
+        shown = self._value(name or "")
+        return "sin perfil" if not name else "nombre omitido" if "valor omitido" in shown else shown
 
     def _history(self):
         out = []
@@ -399,8 +417,7 @@ class Tools:
         for name, p in self.source.profiles():
             comp = p.get("comp") or {}
             facts = [self._value(rest, label) for label, _, rest in (f.partition(" ") for f in self.source.profile_facts(p))]
-            shown = self._value(name)
-            line = f"Perfil «{'nombre omitido' if 'valor omitido' in shown else shown}»: " + "; ".join(facts)
+            line = f"Perfil «{self._profile_name(name)}»: " + "; ".join(facts)
             if self.rules.salary and comp.get("hard_floor"):
                 line += "; " + self.source.floor(p)
             out.append(line)
@@ -456,6 +473,12 @@ SYSTEM = ("Eres el copiloto de una persona que busca trabajo, dentro de su app H
           "etiqueta, sin repetir nombres de personas. No inventes cifras, fechas, vacantes ni personas; si las consultas no "
           "alcanzan, dilo. Puedes proponer una tarjeta de decisión o un botón a una vista, pero nunca envías ni decides "
           f"nada por la persona. Haz a lo más {MAX_LOOKUPS} consultas y contesta en texto sencillo, sin tablas ni formato.")
+
+
+def needs_rewording(question, labels, names=None):
+    """True when part of the question cannot be told safe: it is never sent cut, the person words it again here."""
+    kept, dropped = omit_doubtful(scrub(question, names), safe_words(labels))
+    return bool(dropped) or not kept.strip()
 
 
 def prompt(thread, question, today, names=None):

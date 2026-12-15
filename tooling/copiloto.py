@@ -140,9 +140,11 @@ class Labels:
         return copy
 
     def prune(self, text, base):
-        """Forget the labels given since `base` that `text` does not mention: the text is what was handed over."""
+        """Forget the labels given since `base` that `text` does not show on a row of its own: what a quoted title or a
+        note says about «vacante B» proves nothing about row B, and the text is what was handed over."""
+        shown = re.sub(r"«[^»\n]*»", "", text)
         for mine, before in ((self.vacancies, base.vacancies), (self.people, base.people)):
-            for key in [k for k in mine if k not in before and not re.search(r"(?<!\w)" + re.escape(mine[k]["label"] if mine is self.vacancies else k) + r"(?!\w)", text)]:
+            for key in [k for k in mine if k not in before and not re.search(r"(?<!\w)" + re.escape(mine[k]["label"] if mine is self.vacancies else k) + r"(?!\w)", shown)]:
                 del mine[key]
         self.known_people = {k: v for k, v in self.known_people.items() if v in self.people or v in base.people}
 

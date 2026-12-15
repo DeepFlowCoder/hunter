@@ -334,13 +334,13 @@ class ToolServer:
             def _send_now(self, body):
                 """The whole reply in one send that never waits for the reader: it goes out whole or raises, so the
                 switch's lock is never held by a stalled reader."""
-                data = json.dumps(body).encode()
-                raw = (b"HTTP/1.0 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
-                       + str(len(data)).encode() + b"\r\n\r\n" + data)
-                self.connection.setblocking(False)
-                try:
+                try:  # everything before the one send fails with no byte written
+                    data = json.dumps(body).encode()
+                    raw = (b"HTTP/1.0 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+                           + str(len(data)).encode() + b"\r\n\r\n" + data)
+                    self.connection.setblocking(False)
                     wrote = self.connection.send(raw)
-                except OSError as exc:  # nothing was accepted: the reader never got a byte
+                except Exception as exc:  # nothing was accepted: the reader never got a byte
                     raise NotSent(str(exc)) from None
                 if wrote == 0:
                     raise NotSent("nothing was written")

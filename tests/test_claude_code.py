@@ -532,7 +532,7 @@ def test_an_account_without_an_email_cannot_be_told_apart_from_another_of_its_or
 
 
 def test_without_a_way_to_see_the_extra_usage_setting_the_plan_never_launches(program, monkeypatch):
-    """Maintainer's choice on require-current-included-quota: the tab stays, the block is explained and nothing is sent."""
+    """Policy: the tab stays, the block is explained and nothing is sent."""
     assert REAL_BLOCK
     monkeypatch.setattr(claude_code, "QUOTA_BLOCK", REAL_BLOCK)
     assert claude_code.status()["blocked"] == REAL_BLOCK
@@ -540,3 +540,20 @@ def test_without_a_way_to_see_the_extra_usage_setting_the_plan_never_launches(pr
         with pytest.raises(claude_code.Failed, match="uso adicional"):
             claude_code.run("p", "s", "sonnet", server.url, server.secret, [])
     assert program.launches() == []
+
+
+def test_a_reply_that_fails_before_its_one_send_is_recorded_as_not_sent(monkeypatch):
+    """Policy: the receipt keeps «no se envió» for a failure that left no byte out, never «entrega incierta»."""
+    tools = _delivered_tools()
+    counts = {"name": "counts", "description": "d", "inputSchema": {"type": "object"}}
+    real = json.dumps
+    monkeypatch.setattr(claude_code.json, "dumps",
+                        lambda obj, *a, **k: (_ for _ in ()).throw(TypeError("not serializable")) if isinstance(obj, dict) and "result" in obj else real(obj, *a, **k))
+    with claude_code.ToolServer([counts], tools.call, serve=tools.serve) as server:
+        with pytest.raises(Exception):
+            _post(server.url, server.secret, {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                              "params": {"name": "counts", "arguments": {}}})
+        deadline = time.monotonic() + 5
+        while not tools.uncertain and time.monotonic() < deadline:
+            time.sleep(0.01)
+    assert [u["sent"] for u in tools.uncertain] == [False]

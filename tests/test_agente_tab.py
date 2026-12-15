@@ -469,7 +469,7 @@ def test_a_role_that_left_the_search_is_no_longer_offered_for_preparation(runnin
     b = running.browser
     _on(b)
     program.script(exit=1, calls=[["roles_to_decide", {}], ["propose_view", {"view": "preparar", "label": "vacante A"}]])
-    page = _ask(b, pregunta="¿Preparo algo?")
+    page = _ask(b, pregunta="¿Prepara algo?")
     assert "ya no está en tu búsqueda" in page and "/preparar?k=" not in page
 
 
@@ -579,7 +579,7 @@ def test_six_kept_deliveries_stop_a_seventh_before_it_could_push_the_first_recei
     for n in range(agente.MAX_TURNS):
         page = _ask(b, pregunta=f"Intento {n}")
     assert page.count("Lo que Hunter intentó entregar (intento fallido)") == agente.MAX_TURNS
-    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "Séptimo"})
+    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "séptimo"})
     page = b.get("/copiloto")[2]
     assert "PREGUNTA ACTUAL\nIntento 0" in page and "Séptimo" not in page.split("Lo que Hunter intentó entregar", 1)[-1]
     assert len(program.launches()) == agente.MAX_TURNS and "seis vueltas o intentos" in page
@@ -590,10 +590,10 @@ def test_five_answers_and_one_kept_failure_stop_a_seventh_delivery(running, prog
     _on(b)
     program.script(answer="Hay datos.", calls=[["counts", {}]])
     for n in range(5):
-        _ask(b, pregunta=f"Respuesta {n}")
+        _ask(b, pregunta=f"respuesta {n}")
     program.script(exit=1, calls=[["counts", {}]])
-    _ask(b, pregunta="Fallo")
-    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "Séptimo"})
+    _ask(b, pregunta="fallo")
+    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "séptimo"})
     page = b.get("/copiloto")[2]
     assert len(program.launches()) == agente.MAX_TURNS and "seis vueltas o intentos" in page
 
@@ -603,7 +603,7 @@ def test_a_new_conversation_gets_its_own_ripple_progress_even_at_the_same_questi
     _on(b)
     first = re.search(r"data-q=(\S+)", _ask(b, pregunta="Una"))[1]
     b.post("/copiloto/nueva", {"csrf": b.csrf()})
-    second = re.search(r"data-q=(\S+)", _ask(b, pregunta="Otra"))[1]
+    second = re.search(r"data-q=(\S+)", _ask(b, pregunta="otra"))[1]
     assert first.endswith("-1") and second.endswith("-1") and first != second
 
 
@@ -713,15 +713,30 @@ def test_a_confirmation_given_for_one_account_is_asked_again_and_refused_at_laun
     assert "name=pregunta" in page
 
 
-def test_the_tab_stays_visible_explains_the_quota_block_and_sends_nothing(running, program, monkeypatch):
-    """Maintainer's choice on require-current-included-quota: show the tab and explain the block, never launch."""
-    b = running.browser
-    _on(b)
+def test_the_tab_shows_the_quota_block_from_the_first_visit_and_asks_for_nothing(running, program, monkeypatch):
+    """Policy: show the tab and explain the block; no switch, sign-in, account probe or consent for a chat that stays blocked."""
     from tooling import agente_ui
+    b = running.browser
     monkeypatch.setattr(claude_code, "QUOTA_BLOCK", REAL_BLOCK)
+    monkeypatch.setattr(claude_code, "status", lambda: pytest.fail("the account must not be probed while the block stands"))
     agente_ui.forget_status()
     page = b.get("/copiloto")[2]
-    assert "Tu copiloto" in page and "uso adicional" in page and "name=pregunta" not in page
+    assert "uso adicional" in page and "Antes de encenderlo" not in page and "name=pregunta" not in page
+    assert "name=extra_off" not in page and "Encender Tu copiloto" not in page
+    assert b.post("/copiloto/activar", {"csrf": b.csrf(), "extra_off": "1"})[0] == 303
+    assert not agente.activated() and sr.selection("asistente")["provider"] != "claude_plan"
     status, _, _ = b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "¿Qué hago hoy?"})
     assert status == 303 and "uso adicional" in b.get("/copiloto")[2]
+    assert "Ver qué lee y encender" not in b.get("/ajustes/claude")[2]
     assert program.launches() == []
+
+
+def test_a_question_with_a_possible_name_is_refused_for_rewording_before_it_counts_or_launches(running, program):
+    """Policy: the person rewords it locally; nothing is counted, launched or sent."""
+    b = running.browser
+    _on(b)
+    before = agente.used_today()
+    status, _, _ = b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "¿Qué le digo a Fernando?"})
+    assert status == 303 and "reformúlala sin nombres" in b.get("/copiloto")[2]
+    assert program.launches() == [] and agente.used_today() == before
+    assert "Empieza por" in _ask(b, pregunta="¿Con cuál vacante empiezo?")
