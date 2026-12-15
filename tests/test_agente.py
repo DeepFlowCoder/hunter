@@ -4,6 +4,8 @@ A synthetic search with planted names, emails and notes: no real data, no model.
 import os
 import threading
 
+import types
+
 import pytest
 
 from tooling import agente, copiloto, second_reader as sr
@@ -638,7 +640,7 @@ def test_a_lookup_that_found_the_attempt_closed_while_waiting_for_the_switch_lea
     assert sent == [(agente.CLOSED, True)] and tools.refused == [] and tools.received == []
 
 
-def test_a_mention_of_a_label_in_free_text_never_gives_it_out_without_its_own_row():
+def test_a_mention_of_a_label_in_free_text_never_gives_it_out_without_its_own_row(monkeypatch):
     """Intent: only delivered facts justify a label (review round 17): a note that says «vacante B» does not give out B."""
     class Noted(FakeSource):
         def candidates(self):
@@ -647,10 +649,10 @@ def test_a_mention_of_a_label_in_free_text_never_gives_it_out_without_its_own_ro
     tools = agente.Tools(Noted(), copiloto.Labels())
     text = tools.call("roles_to_decide", {})
     assert "- vacante B · Ónix Corp" in text and tools.labels.known() == {"vacante A", "vacante B"}
+    monkeypatch.setattr(agente, "MAX_TEXT", text.split("\n", 1)[1].index("- vacante B") + 10 + agente.NOTICE_ROOM)  # the cut falls inside row B
     cut = agente.Tools(Noted(), copiloto.Labels())
-    cut.source.candidates = lambda: Noted().candidates()[:1]
     text = cut.call("roles_to_decide", {})
-    assert "vecino de vacante B" in text and cut.labels.known() == {"vacante A"}
+    assert "vecino de vacante B" in text and "Ónix Corp" not in text and cut.labels.known() == {"vacante A"}
 
 
 def test_a_write_that_accepted_no_byte_is_kept_as_not_sent_and_any_other_break_as_uncertain():
@@ -687,22 +689,25 @@ def test_a_lookup_cut_to_the_size_limit_gives_out_only_the_labels_its_final_text
 
 def test_a_custom_profile_name_and_title_are_omitted_from_the_send_while_thresholds_and_the_salary_floor_stay():
     """Policy: omit the doubtful value, keep what Hunter can classify."""
+    from tooling import agente_ui
+
     class Custom(FakeSource):
         def profiles(self):
-            return [("Fernanda Quiroz", {"comp": {"hard_floor": 60000, "currency": "MXN"}})]
-
-        def profile_facts(self, p, shown=str):
-            return [f"títulos {shown('Quiroz')}, {shown('Analista')}", "postular desde 70 de 100, considerar desde 40"]
+            return [("Fernanda Quiroz", {"comp": {"hard_floor": 60000, "currency": "MXN"},
+                                         "aim": {"title_points": {"Quiroz": 3, "Analista": 2}}})]
+        profile_facts = agente_ui.Source.profile_facts  # the real formatter, so a raw interpolation shows up here
 
     tools = agente.Tools(Custom(), copiloto.Labels(), agente.Rules(salary=True), cap=agente.MAX_LOOKUPS)
     text = tools.call("search_profile", {})
     assert "Fernanda" not in text and "Quiroz" not in text
-    assert "nombre omitido" in text and "títulos (valor omitido)" in text
-    assert "postular desde 70 de 100, considerar desde 40" in text and "sueldo mínimo 60000 MXN al año" in text
+    assert "nombre omitido" in text and "títulos (valor omitido), Analista" in text
+    assert "postular desde" in text and "sueldo mínimo 60000 MXN al año" in text
 
 
 def test_each_custom_profile_value_is_judged_alone_in_every_list_and_breakdown():
     """Policy: a doubtful title, lane or profile name is omitted wherever it appears; recognised ones beside it stay."""
+    from tooling import agente_ui
+
     class Custom(FakeSource):
         def __init__(self):
             super().__init__()
@@ -712,16 +717,18 @@ def test_each_custom_profile_value_is_judged_alone_in_every_list_and_breakdown()
             return "encaja con Quiroz, Analista"
 
         def counts(self, shown=str):
-            return f"Postuladas: 3\nTipo de puesto «{shown('Quiroz')}»: 2 postuladas, 1 con primera llamada"
+            rows = [{"key": "k", "lane": "Quiroz", "status": "Applied", "score": 80, "title": "T", "company": "C"}]
+            return agente_ui.Source.counts(types.SimpleNamespace(rows=rows, hist=[], today="2026-12-01"), shown)
 
-        def profile_facts(self, p, shown=str):
-            return [f"títulos {shown('Quiroz')}, {shown('Analista')}"]
+        def profiles(self):
+            return [("Analítica", {"aim": {"title_points": {"Quiroz": 3, "Analista": 2}}})]
+        profile_facts = agente_ui.Source.profile_facts
 
     tools = agente.Tools(Custom(), copiloto.Labels(), agente.Rules(), cap=agente.MAX_LOOKUPS)
     listed, counted, profile = (tools.call(n, {}) for n in ("roles_to_decide", "counts", "search_profile"))
     assert "Quiroz" not in listed + counted + profile
     assert "perfil «nombre omitido»" in listed and "(valor omitido), Analista" in listed
-    assert "Tipo de puesto «(valor omitido)»: 2 postuladas" in counted and "Postuladas: 3" in counted
+    assert "Tipo de puesto «(valor omitido)»" in counted and "Quiroz" not in counted
     assert "títulos (valor omitido), Analista" in profile
 
 
@@ -754,18 +761,24 @@ def test_a_lowercase_name_is_not_recognised_and_a_question_keeps_only_its_recogn
 
 def test_a_lowercase_profile_title_is_omitted_before_it_is_formatted():
     """Policy: a profile value the person typed is shown only when recognised, in every list and breakdown."""
+    from tooling import agente_ui
+
     class Custom(FakeSource):
-        def profile_facts(self, p, shown=str):
-            return [f"títulos {shown('quiroz')}, {shown('analista de datos')}"]
+        def profiles(self):
+            return [("Analítica", {"aim": {"title_points": {"quiroz": 3, "analista de datos": 2}}})]
+        profile_facts = agente_ui.Source.profile_facts
     text = agente.Tools(Custom(), copiloto.Labels()).call("search_profile", {})
     assert "quiroz" not in text and "(valor omitido), analista de datos" in text
     assert text.startswith("(Omití 2 fragmentos")  # the profile's own name is the second
 
 
 def test_the_notice_counts_values_dropped_by_the_profile_and_position_checks_not_only_free_text():
+    from tooling import agente_ui
+
     class Custom(FakeSource):
-        def profile_facts(self, p, shown=str):
-            return [f"títulos {shown('quiroz')}, {shown('zamora')}"]
+        def profiles(self):
+            return [("Analítica", {"aim": {"title_points": {"quiroz": 3, "zamora": 2}}})]
+        profile_facts = agente_ui.Source.profile_facts
     tools = agente.Tools(Custom(), copiloto.Labels())
     assert tools.call("search_profile", {}).startswith("(Omití 3 fragmentos")  # two titles and the profile name
     assert agente.Tools(FakeSource(), copiloto.Labels()).call("search_profile", {}).startswith("(Omití 1 fragmento ")
@@ -793,3 +806,35 @@ def test_a_receipt_with_a_delivery_that_did_not_arrive_does_not_present_everythi
     turn["uncertain"] = [{"label": "los conteos", "text": "Postuladas: 3", "sent": False}]
     mixed = views._turn(h, turn, "2026-12-01")
     assert "<summary>Ver lo que preparó Hunter y su entrega</summary>" in mixed and "Ver lo que recibió el modelo" not in mixed
+
+
+def test_a_greeting_beside_an_omitted_request_does_not_count_as_a_question():
+    """Policy: only courtesy left after the omission means no usable question remains; a real request beside it does."""
+    labels = copiloto.Labels()
+    assert agente.needs_rewording("Hola. ¿Qué le digo a florencia?", labels)
+    assert agente.needs_rewording("Gracias por favor. ¿Y florencia?", labels)
+    assert not agente.needs_rewording("Hola. ¿Cómo voy?", labels)
+    assert not agente.needs_rewording("¿Cómo voy? ¿Y florencia?", labels)
+
+
+def test_the_notice_survives_notes_that_fill_the_limit_before_the_announcement():
+    """Policy: the one notice counts what was omitted before the cut and says when the text was shortened."""
+    tools = _tools(notes=True)
+    source = tools.source
+    original = source.role
+    posting = "Hay que hablar con Wendolyne."
+    source.role = lambda key: (lambda r: ({**r[0], "notes_raw": "Hay trabajo de análisis. " * 400}, posting, r[2]))(original(key))
+    text = tools.call("role", {"label": "vacante A"})
+    assert text.startswith("(Omití 1 fragmento") and "acorté el texto por su longitud" in text
+    assert text.count("Omití") == 1 and len(text) <= agente.MAX_TEXT and "Wendolyne" not in text
+
+
+def test_a_position_that_spans_lines_keeps_its_label_when_its_row_is_delivered_whole():
+    """Policy: a row is one line, so a position with a line break neither loses «persona 1» nor reuses its number."""
+    class Wrapped(FakeSource):
+        def contacts(self, company):
+            return ["Directora\nde datos", "Reclutadora"]
+    tools = agente.Tools(Wrapped(), copiloto.Labels())
+    text = tools.call("contacts", {"company": "Marfil SA"})
+    assert "- persona 1 · Directora de datos" in text and "- persona 2 · Reclutadora" in text
+    assert tools.labels.known() >= {"persona 1", "persona 2"}

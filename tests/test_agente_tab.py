@@ -661,8 +661,9 @@ def test_apagar_from_ajustes_with_text_waiting_stops_every_byte_and_reactivating
         steady = written[0]
     else:
         raise AssertionError("the writer never stalled")
+    token = b.csrf()  # read before the clock: it is a GET of the home page, not the property measured
     start = time.monotonic()
-    assert b.post("/copiloto/interruptor", {"csrf": b.csrf(), "estado": "off"})[0] == 303
+    assert b.post("/copiloto/interruptor", {"csrf": token, "estado": "off"})[0] == 303
     answered, at_off = time.monotonic() - start, written[0]
     _on(b)  # switching on again must not authorise the attempt that was running
     for _ in range(200):
@@ -727,6 +728,7 @@ def test_the_tab_shows_the_quota_block_from_the_first_visit_and_asks_for_nothing
     page = b.get("/copiloto")[2]
     assert "uso adicional" in page and "Claude Sonnet" in page and "/ajustes/claude" in page
     assert "pregunta revisada" not in page and "Antes de encenderlo" not in page and "name=pregunta" not in page
+    assert "Pregúntame" not in page and "Ahora no puedo responder" in page  # the ripples' own line, in the HTML and the script
     assert "name=extra_off" not in page and "Encender Tu copiloto" not in page
     assert b.post("/copiloto/activar", {"csrf": b.csrf(), "extra_off": "1"})[0] == 303
     assert not agente.activated()

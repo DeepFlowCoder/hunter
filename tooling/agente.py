@@ -29,7 +29,7 @@ MAX_TURNS = 6
 IDLE_SECONDS = 60 * 60
 DAILY_QUESTIONS = 50  # the plan has no dollar budget; this is the brake the tab shows under the field
 MAX_QUESTION = 400
-NOTICE_ROOM = 100  # characters kept free at the start of a lookup's text for its one omission notice
+NOTICE_ROOM = 160  # characters kept free at the start of a lookup's text for its one omission notice
 MAX_TEXT = 6000  # characters of one lookup's text, so one long posting cannot fill the context
 MAX_LIST = 12
 VIEWS = {"decidir": ("/decidir", "Decidir"), "en-curso": ("/en-curso", "En curso"), "semana": ("/embudo", "Tu semana"),
@@ -307,12 +307,13 @@ class Tools:
         try:
             text = scrub(getattr(self, "_" + name)(**{k: str(args.get(k, "")) for k in
                                                        next(t for t in TOOLS if t["name"] == name)["inputSchema"]["properties"]}),
-                         self.names)[:MAX_TEXT]
-            if self._omitted_in(text):  # the notice counts what the delivered text holds, and takes its own room from it
-                text = text[:MAX_TEXT - NOTICE_ROOM]
-                if n := self._omitted_in(text):
-                    text = (f"(Omití {n} fragmento{'s' if n != 1 else ''} que podría{'n' if n != 1 else ''} nombrar a una "
-                            "persona.)\n" + text)
+                         self.names)
+            if n := self._omitted_in(text):  # counted before the cut, so a long source cannot push the signal out
+                cut = len(text) > MAX_TEXT - NOTICE_ROOM
+                text = (f"(Omití {n} fragmento{'s' if n != 1 else ''} que podría{'n' if n != 1 else ''} nombrar a una "
+                        f"persona{' y acorté el texto por su longitud' if cut else ''}.)\n" + text[:MAX_TEXT - NOTICE_ROOM])
+            else:
+                text = text[:MAX_TEXT]
             self._view.prune(self._shown(text), self._base)  # a label whose own row was not delivered whole is not given out
             return text, False, ("received", {"name": name, "label": LABEL_OF[name], "args": args, "text": text}), \
                 (self._view, self._fresh)
@@ -388,7 +389,7 @@ class Tools:
     def _line(self, row, *facts):
         head = (f"- {self._vacancy(row) or 'vacante sin etiqueta'} · {row.get('company') or 'empresa sin nombre'}: "
                 f"«{row.get('title') or 'sin título'}»")
-        line = " · ".join([head, *[f for f in facts if f]])
+        line = " ".join(" · ".join([head, *[f for f in facts if f]]).split())  # one line, so the cut keeps or drops a row whole
         if self.labels.vacancy(row):
             self._rows.append(("vacancy", row["key"], line))
         return line
@@ -453,8 +454,8 @@ class Tools:
         out = []
         for h, row in self.source.history()[:MAX_LIST * 2]:
             reason = f" · motivo: {self._free(h['reason'], row)}" if self.rules.notes and h.get("reason") else ""
-            line = (f"{h.get('snapshot_date')}: {self._vacancy(row) or 'una vacante'} ({row.get('company')}) → "
-                    f"{self.source.stage(h)}{reason}")
+            line = " ".join((f"{h.get('snapshot_date')}: {self._vacancy(row) or 'una vacante'} ({row.get('company')}) → "
+                             f"{self.source.stage(h)}{reason}").split())
             if self._vacancy(row):
                 self._rows.append(("vacancy", row["key"], line))
             out.append(line)
@@ -487,7 +488,7 @@ class Tools:
         out = [f"Contactos en esa empresa: {len(people)}"]
         for n, position in enumerate(people[:MAX_LIST]):
             label = self.labels.person_for(company, n)
-            out.append(f"- {label} · {self._position(position)}")
+            out.append(" ".join(f"- {label} · {self._position(position)}".split()))
             self._rows.append(("person", label, out[-1]))
         return "\n".join(out)
 
@@ -528,9 +529,10 @@ SYSTEM = ("Eres el copiloto de una persona que busca trabajo, dentro de su app H
 def needs_rewording(question, labels, names=None):
     """True when no usable question remains: every fragment of it held a word Hunter cannot tell safe (or the text was
     only a placeholder). A question with some safe fragments goes with the others omitted and its receipt says so."""
-    kept, _ = omit_typed(scrub(question, names), safe_words(labels))
+    kept, dropped = omit_typed(scrub(question, names), safe_words(labels))
     left = re.sub(r"\[[^\]]*omitido\]|\buna persona\b", " ", kept)
-    return not re.search(r"[^\W\d_]", left)
+    words = {vocabulario.fold(w) for w in re.findall(r"[^\W\d_]+", left)}
+    return not words or bool(dropped) and words <= vocabulario.COURTESY
 
 
 def prompt(thread, question, today, names=None):

@@ -27,7 +27,7 @@ recomiendas recomiendo repasar repaso repasa resume resumir revisar reviso revis
 sugieres tener tocar toca tomar tomo usar uso
 actividad actividades agenda análisis anuncio anuncios aplicación aplicaciones búsqueda búsquedas calificación
 candidatura carta cartas casa cifras cita citas competencia conteos contacto contactos conversación correo correos cv
-decisión decisiones día días diferencia empresa empresas entrevista entrevistas entrevistador entrevistadora escrito
+decisión decisiones día días tardes noches diferencia empresa empresas entrevista entrevistas entrevistador entrevistadora escrito
 etapa etapas experiencia fecha fechas funnel futuro historia historial historias importante lista listas llamada
 llamadas mensaje mensajes mes meses nota notas número oferta ofertas opción opciones orden paso pasos perfil perfiles
 persona personas plan plazo plazos postulación postulaciones prioridad pregunta preguntas primera primero proceso
@@ -59,6 +59,7 @@ def fold(word):
     return "".join(c for c in unicodedata.normalize("NFD", word.casefold()) if unicodedata.category(c) != "Mn")
 
 
+COURTESY = frozenset({"hola", "gracias", "favor", "por", "buen", "buenos", "buenas", "dias", "tardes", "noches"})  # greetings carry no request
 WORDS = frozenset(fold(w) for w in _WORDS.split())
 _TOKEN = re.compile(r"[^\W\d_]+", re.UNICODE)
 _LABELS = re.compile(r"\b(?:vacante|persona)\s+(?:[A-Z]{1,2}|\d+)\b")

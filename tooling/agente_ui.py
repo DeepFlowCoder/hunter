@@ -129,19 +129,22 @@ _RINGS = ("<circle class=halo r=56 /><circle class=\"o o0\" r=20 /><circle class
           "<circle class=\"o o3\" r=44 /><circle class=\"o o4\" r=56 /><circle class=dot r=9 />")
 
 
-def _ripples(state, looked=(), question=0):
+BLOCKED_LINES = {**STATE_LINES, "rest": "Ahora no puedo responder; abajo dice por qué."}
+
+
+def _ripples(state, looked=(), question=0, lines=None):
     """The mark and its line of text, which is the state for a screen reader. `looked` are the lookups of the question in
     progress or just answered, in order: the page's script plays each one once, a pass and its name at a time."""
     rest = "done" if state == "done" else "rest"
-    line = STATE_LINES[state] if not (state == "looking" and looked) else f"Consulta {looked[-1]}…"
+    line = (lines or STATE_LINES)[state] if not (state == "looking" and looked) else f"Consulta {looked[-1]}…"
     names = f" data-names=\"{_e(json.dumps(list(looked), ensure_ascii=False))}\"" if looked else ""
     return (f"<svg class=mark viewBox=\"-70 -70 140 140\" data-s={state} data-rest={rest} data-q={question} "
             f"aria-hidden=true{names}>{_RINGS}</svg>"
             f"<p class=ripple-note role=status aria-live=polite>{_e(line)}</p>")
 
 
-def _page(h, body, empty=False):
-    script = SCRIPT % json.dumps(STATE_LINES, ensure_ascii=False)
+def _page(h, body, empty=False, lines=None):
+    script = SCRIPT % json.dumps(lines or STATE_LINES, ensure_ascii=False)
     return h.page(ROUTE, "Tu copiloto", f"<div class=\"copilot{' empty' if empty else ''}\">{body}</div>"
                   f"<style>{CSS}</style><script nonce=\"{h.nonce}\">{script}</script>")
 
@@ -389,7 +392,7 @@ class Views:
         sel = sr.selection(agente.USE)
         provider = providers.PROVIDERS[sel["provider"]]
         if claude_code.QUOTA_BLOCK:  # from the first visit: nothing to turn on or sign in to for a chat that cannot answer
-            return _page(h, self.blocked(sel), empty=True)
+            return _page(h, self.blocked(sel), empty=True, lines=BLOCKED_LINES)
         if not agente.activated() or (not providers.uses_key(sel["provider"])
                                       and claude_status()["signed_in"]
                                       and agente.confirmed_account() != claude_status()["account"]):
@@ -449,7 +452,7 @@ class Views:
                    "hacer una pregunta revisada: ves el texto exacto antes de enviarlo.")
         else:
             why = _e(claude_code.QUOTA_BLOCK)
-        return ("<h1>Tu copiloto</h1>" + _ripples("rest") +
+        return ("<h1>Tu copiloto</h1>" + _ripples("rest", lines=BLOCKED_LINES) +
                 f"<div class=box><h2>Todavía no puede contestar</h2><p>{why}</p>"
                 f"<p class=hint>Ahora tiene elegido: {_e(uses)}. Lo cambias en "
                 "<a href=/ajustes/claude>Ajustes → Claude y gastos</a>.</p></div>")
