@@ -448,42 +448,58 @@ def top_title_plain(page):
     return page.eval("document.querySelector('.deck-card .deck-title').textContent")
 
 
-def slow_first_post(page, ms):
-    """The first /disposicion answer arrives `ms` late, so its send is in flight while the person goes on."""
-    page.eval(f"(() => {{ window.__slow = {ms}; const f = window.fetch; window.fetch = async (u, o) => {{ const r = await f(u, o); "
-              "if (String(u).includes('/disposicion') && window.__slow) { const w = window.__slow; window.__slow = 0; "
-              "await new Promise(ok => setTimeout(ok, w)); } return r; }; })()")
+def hold_first_post(page):
+    """The first /disposicion answer is held until `window.__release()`, so its send stays in flight for as long as the
+    scenario needs, with no clock to beat."""
+    page.eval("(() => { const f = window.fetch; let held = false; window.fetch = async (u, o) => { const r = await f(u, o); "
+              "if (String(u).includes('/disposicion') && !held) { held = true; await new Promise(ok => { window.__release = ok; }); } "
+              "return r; }; })()")
 
 
-def test_a_refusal_already_in_flight_when_the_link_is_pressed_still_keeps_the_person_here(deck, running, monkeypatch):
+def decisions_sent(page):
+    return page.eval("window.__posts.map(p => new URLSearchParams(p[1]).get('d'))")
+
+
+def test_a_refusal_in_flight_when_the_link_is_pressed_keeps_the_person_here_whatever_the_clicks(deck, running, monkeypatch):
     _db_write(running, "INSERT INTO captured_roles SELECT key, '2020-01-01', 'manual' FROM opportunities")
     page = deck()
     log_posts(page)
-    slow_first_post(page, 2500)
+    hold_first_post(page)
     refuse_apply_of(monkeypatch, APPLY_ROLE)
     page.eval("document.getElementById('deck').dataset.wait = 100")
-    drag(running, 260, 0)  # A: sent after 0.1 s, its refusal arrives late
+    drag(running, 260, 0)  # A: sent after 0.1 s, its refusal is held
     page.wait("window.__posts.length === 1")
     page.eval("document.getElementById('deck').dataset.wait = 8000")
     drag(running, 0, -240)  # B waits
-    page.eval("document.querySelector('a[href=\"/\"]').click()")
+    for _ in range(3):  # one navigation is pending until it settles; the others start nothing
+        page.eval("document.querySelector('a[href=\"/\"]').click()")
+    assert page.eval("location.pathname") == "/decidir" and decisions_sent(page) == ["aplicar"]  # B queues behind A
+    page.eval("window.__release()")
     page.wait("document.querySelector('.deck-msg')", timeout=10)
-    time.sleep(0.8)
     assert page.eval("location.pathname") == "/decidir" and top_title(page) == APPLY_ROLE
-    assert status(running, CONSIDER_ROLE) == "Hold"
+    assert status(running, CONSIDER_ROLE) == "Hold" and decisions_sent(page) == ["aplicar", "despues"]
 
 
-def test_closing_while_a_send_is_in_flight_still_delivers_the_decision_queued_behind_it(deck, running):
+def test_closing_with_a_send_in_flight_delivers_each_decision_once_and_the_restored_page_still_decides(deck, running):
+    _db_write(running, "INSERT INTO captured_roles SELECT key, '2020-01-01', 'manual' FROM opportunities")  # a third card to decide
     page = deck()
-    slow_first_post(page, 3000)
+    log_posts(page)
+    hold_first_post(page)
     page.eval("document.getElementById('deck').dataset.wait = 100")
-    drag(running, -260, 0)  # A in flight, answer late
-    drag(running, 0, -240)  # B's wait ends behind A in the queue
-    time.sleep(0.6)
-    page.eval("location.href = '/'")  # the page goes: B's request had not begun
+    drag(running, -260, 0)  # A is in flight and its answer is held
+    page.wait("window.__posts.length === 1")
+    drag(running, 0, -240)  # B's wait ends (the drag outlasts 0.1 s) behind A in the queue
+    assert decisions_sent(page) == ["descartar"] and status(running, CONSIDER_ROLE) is None
+    page.eval("window.dispatchEvent(new Event('pagehide'))")  # what a close does: B goes out now, A's answer still held
     assert settle(running, CONSIDER_ROLE, "Hold") == "Hold"
-    rows = _db(running, "SELECT count(*) FROM app_decisions WHERE key=?", (_key(running, CONSIDER_ROLE),))
-    assert rows[0][0] == 1
+    page.eval("window.__release()")  # A's answer arrives after the close; the queue's turn for B finds it sent
+    time.sleep(1)
+    assert decisions_sent(page) == ["descartar", "despues"]
+    for title in (APPLY_ROLE, CONSIDER_ROLE):
+        assert _db(running, "SELECT count(*) FROM app_decisions WHERE key=?", (_key(running, title),))[0][0] == 1
+    third = top_title(page)  # the document comes back (a restored page): the current card can still be decided
+    drag(running, -260, 0)
+    assert settle(running, third, "Skipped") == "Skipped" and len(decisions_sent(page)) == 3
 
 
 def test_a_second_role_of_the_company_just_applied_to_can_be_confirmed_without_reloading(deck, running, monkeypatch):
@@ -503,16 +519,3 @@ def test_a_second_role_of_the_company_just_applied_to_can_be_confirmed_without_r
     page.eval("document.querySelector('.deck-gate input[type=checkbox]').checked = true")
     page.eval("document.querySelector('.deck-gate button.t').click()")
     assert settle(running, second, "To Apply") == "To Apply"
-
-
-def test_the_page_going_and_the_queue_never_both_send_the_same_decision(deck, running):
-    page = deck()
-    log_posts(page)
-    slow_first_post(page, 1500)
-    page.eval("document.getElementById('deck').dataset.wait = 100")
-    drag(running, -260, 0)
-    drag(running, 0, -240)  # B's wait ends behind A in the queue
-    time.sleep(0.5)
-    page.eval("window.dispatchEvent(new Event('pagehide'))")  # the page goes; the queue's own turn comes later
-    time.sleep(2.5)
-    assert page.eval("window.__posts.length") == 2 and settle(running, CONSIDER_ROLE, "Hold") == "Hold"

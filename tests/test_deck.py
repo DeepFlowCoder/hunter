@@ -196,13 +196,20 @@ def test_a_resend_gets_the_first_answer_and_another_tabs_decision_is_never_claim
     assert _status(running, key) == "To Apply"
 
 
-def test_a_refusal_carries_the_card_as_it_is_now_or_nothing(running, monkeypatch):
+def _listed_card(env, key):
+    """The card Nuevas deals for a role now, as the deck re-reads it after a refusal; None when not listed."""
+    page = env.browser.get("/decidir?vista=nuevas")[2]
+    return next((c for c in page.split("<article")[1:] if f" data-k={key}" in c.split(">")[0] or f'data-k="{key}"' in c.split(">")[0]), None)
+
+
+def test_a_refusal_is_a_short_answer_and_its_card_is_read_by_key_from_nuevas(running, monkeypatch):
     _force_recommendation(monkeypatch, "SKIP", 0.0, ["ubicación fuera de tu lista"])
-    app_core_captured = "INSERT INTO captured_roles SELECT key, '2020-01-01', 'manual' FROM opportunities"
     key = _key(running, APPLY_ROLE)
-    assert _decide(running, key, d="aplicar")["tarjeta"] == ""  # not listed any more: nothing to offer again
-    _db_write(running, app_core_captured)
-    card = _decide(running, key, d="aplicar")["tarjeta"]
+    assert _listed_card(running, key) is None  # not listed: nothing to offer again
+    _db_write(running, "INSERT INTO captured_roles SELECT key, '2020-01-01', 'manual' FROM opportunities")
+    answer = _decide(running, key, d="aplicar")
+    assert set(answer) == {"ok", "mensaje", "aviso", "en_curso"} and answer["ok"] is False
+    card = _listed_card(running, key)
     assert f"<h2 class=deck-title>{APPLY_ROLE}</h2>" in card and "No pasa tu compuerta" in card and "value=aplicar" not in card
 
 
@@ -229,11 +236,12 @@ def test_an_envio_identifies_only_the_send_that_used_it(running):
     assert _status(running, key) == "To Apply"
 
 
-def test_a_refusal_for_the_same_company_carries_a_card_that_can_confirm(running):
+def test_a_refusal_for_the_same_company_leaves_a_card_that_can_confirm(running):
     _apply_elsewhere(running, "Example Co")
     answer = _decide(running, _key(running, APPLY_ROLE), d="aplicar")
-    assert answer["ok"] is False and "name=misma_empresa" in answer["tarjeta"]
-    assert "Ya postulaste a Earlier Role" in html.unescape(answer["tarjeta"])
+    card = _listed_card(running, _key(running, APPLY_ROLE))
+    assert answer["ok"] is False and "name=misma_empresa" in card
+    assert "Ya postulaste a Earlier Role" in html.unescape(card)
 
 
 def test_the_same_id_with_another_reason_is_not_the_send_that_was_saved(running):
@@ -244,12 +252,21 @@ def test_the_same_id_with_another_reason_is_not_the_send_that_was_saved(running)
     assert _db(running, "SELECT reason FROM app_decisions WHERE key=?", (key,))[0][0] == "sueldo"
 
 
-def test_a_replayed_refusal_reads_the_role_again_instead_of_returning_its_old_card(running, monkeypatch):
+def test_a_replayed_refusal_stores_no_card_so_the_role_is_read_again(running, monkeypatch):
     _force_recommendation(monkeypatch, "SKIP", 0.0)
     _db_write(running, "INSERT INTO captured_roles SELECT key, '2020-01-01', 'manual' FROM opportunities")
     key = _key(running, APPLY_ROLE)
     first = _decide(running, key, d="aplicar", envio="x1")
-    assert first["ok"] is False and "name=d value=descartar" in first["tarjeta"]
+    assert first["ok"] is False and "name=d value=descartar" in _listed_card(running, key)
     assert _decide(running, key, d="descartar")["ok"] is True  # another screen decided it meanwhile
     again = _decide(running, key, d="aplicar", envio="x1")
-    assert again["ok"] is False and again["mensaje"] == first["mensaje"] and again["tarjeta"] == ""
+    assert again["ok"] is False and again["mensaje"] == first["mensaje"] and _listed_card(running, key) is None
+
+
+def test_a_replayed_answer_counts_en_curso_now_not_as_it_was(running):
+    key = _key(running, APPLY_ROLE)
+    first = _decide(running, key, d="aplicar", envio="c1")
+    _apply_elsewhere(running, "DemoOrg")  # another screen puts one more role in En curso meanwhile
+    now = len(app_core.in_progress()[1])
+    assert now == first["en_curso"] + 1
+    assert _decide(running, key, d="aplicar", envio="c1")["en_curso"] == now

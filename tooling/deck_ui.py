@@ -186,6 +186,18 @@ async function once(item) {
     headers: {Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded'}, body: p});
   return res.json();
 }
+// The role's card as Nuevas deals it now (verdict, gate, form), read by key from the Nuevas page itself: put back
+// on the stack, or false when that page no longer lists the role or cannot be read.
+async function offer(k) {
+  try {
+    const res = await fetch('/decidir?vista=nuevas', {credentials: 'same-origin', headers: {Accept: 'text/html'}});
+    const page = new DOMParser().parseFromString(await res.text(), 'text/html');
+    const fresh = [...page.querySelectorAll('#deck .deck-card')].find(c => c.dataset.k === k);
+    if (!fresh) return false;
+    stage.insertBefore(document.importNode(fresh, true), stage.firstElementChild);
+    return true;
+  } catch (e) { return false; }
+}
 // -> true when the server registered it. A lost answer is not a refusal: the same send (its `envio`) is answered
 // with what the server said the first time, so one resend settles it; still nothing, and the card stays out.
 // A refusal brings the card back only as the server now deals it (verdict, gate, form), or not at all.
@@ -208,9 +220,7 @@ async function post(item) {
   item.card.remove();
   if (!answer) {
     warn = {text: 'No pude confirmar que Hunter registró la última decisión. Recarga la página para ver cómo quedó.', k: ''};
-  } else if (answer.tarjeta) {
-    const fresh = new DOMParser().parseFromString(answer.tarjeta, 'text/html').querySelector('.deck-card');
-    stage.insertBefore(document.importNode(fresh, true), stage.firstElementChild);
+  } else if (await offer(item.card.dataset.k)) {
     note(top(), answer.mensaje);
   } else {
     warn = {text: `${answer.mensaje} Esa vacante ya no aparece en Nuevas.`, k: ''};
@@ -359,6 +369,7 @@ document.addEventListener('click', e => {
   // Only a jump to a place in this same page keeps the page; a link to its own address is a reload.
   if (a.hash && a.pathname + a.search === location.pathname + location.search) return;
   e.preventDefault();
+  if (going) return;  // one navigation at a time: a second click waits for the first to settle, never races it
   // The place clicked is read now, and no decision is taken while the answers are awaited: the page that follows
   // must be the one the person asked for, after exactly what was shown.
   const href = a.href;

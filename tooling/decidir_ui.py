@@ -228,8 +228,8 @@ class Views:
         if sent and sent in self.sent:
             signature, short = self.sent[sent]
             if signature == self._signature(form):
-                return self._reply(h, form, short)
-            return self._reply(h, form, {"ok": False, "mensaje": "Ese envío ya se usó para otra decisión.", "aviso": False})
+                return self._reply(h, short)
+            return self._reply(h, {"ok": False, "mensaje": "Ese envío ya se usó para otra decisión.", "aviso": False})
         code = form.get("d")
         if code not in DISPOSITIONS:
             return self._answer(h, form, wants_json, False, "No encontré esa vacante.")
@@ -279,43 +279,26 @@ class Views:
             row = core.find_row(key, self.app.targets_path)
         return bool(row and row.get("status"))
 
-    def _fresh_card(self, h, form, key):
-        """The role's card as Nuevas deals it now, or "" when it is no longer there (decided, or not listed)."""
-        profiles = h._profiles()
-        with self.app.lock:
-            row = core.find_row(key, self.app.targets_path)
-            if row is None or row.get("status") or not row["jd_path"]:
-                return ""
-            today = core._today()
-            r = core.queue_row(row, profiles, outreach.records())
-            if r is None or not is_new(r, today):
-                return ""
-            r["same"] = applied_companies(today).get(grouping.company_key(r.get("company")))
-            return deck_ui.card_html(r, h.sess["csrf"], form.get("volver", "/decidir"), profiles)
-
     @staticmethod
     def _signature(form):
         """What makes two sends the same decision: the role, the choice and each field that is saved with it."""
         return tuple(form.get(x) for x in ("k", "d", "razon", "motivo", "misma_empresa", "vuelve"))
 
-    def _reply(self, h, form, short):
-        """The short JSON answer; a refusal also carries the role's card as Nuevas would deal it now, read by key."""
-        answer = dict(short)
-        if not short["ok"] and form.get("k"):
-            answer["tarjeta"] = self._fresh_card(h, form, form["k"])
-        return h._send(200, json.dumps(answer), "application/json; charset=utf-8")
+    def _reply(self, h, short):
+        """The short JSON answer. `en_curso` is the frame's own count as it is now, also for a replayed answer, so the
+        deck never recomputes what En curso lists; a refused role's card is read by key from the Nuevas page."""
+        with self.app.lock:
+            en_curso = len(core.in_progress()[1])
+        return h._send(200, json.dumps({**short, "en_curso": en_curso}), "application/json; charset=utf-8")
 
     def _answer(self, h, form, wants_json, ok, text, r=None, aviso=False):
         if wants_json:
-            # `en_curso` is the frame's own count, so the deck never recomputes what En curso lists.
-            with self.app.lock:
-                en_curso = len(core.in_progress()[1])
-            short = {"ok": ok, "mensaje": text, "aviso": aviso, "en_curso": en_curso}
+            short = {"ok": ok, "mensaje": text, "aviso": aviso}
             if form.get("envio"):
                 self.sent[(h.sess["csrf"], form["envio"])] = (self._signature(form), short)
                 while len(self.sent) > 200:
                     del self.sent[next(iter(self.sent))]
-            return self._reply(h, form, short)
+            return self._reply(h, short)
         h._flash("ok" if ok else "err", text)
         code, back = form.get("d"), h._back(form)
         if code == "aplicar" and r is not None and r.get("status") in (None, ""):
