@@ -3,6 +3,11 @@ import datetime
 import math
 import re
 
+try:
+    import providers
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import providers
+
 MONTHS = ('ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic')
 LANES = {'strategy-ops': 'Estrategia y operaciones', 'program-ops': 'Gestión de programas',
          'ai-adjacent': 'Tecnología aplicada', 'ai-fde': 'Inteligencia artificial aplicada',
@@ -10,15 +15,20 @@ LANES = {'strategy-ops': 'Estrategia y operaciones', 'program-ops': 'Gestión de
          'primary': 'Puestos principales', 'ai-deployment': 'Implementación de inteligencia artificial',
          'ai-transformation': 'Transformación con inteligencia artificial',
          'marketplace-ops': 'Operaciones de plataformas de compraventa'}
-MODELS = {'claude-haiku-5-5': 'Claude · rápida', 'claude-sonnet-5-5': 'Claude · detallada',
-          'claude-opus-5-5': 'Claude · exhaustiva', 'claude-haiku-4-5': 'Claude · rápida anterior',
-          'claude-sonnet-4-6': 'Claude · detallada anterior',
-          'deepseek-flash': 'DeepSeek · rápida', 'deepseek-v4-pro': 'DeepSeek · detallada'}
+MODELS = {model: info['name'] for model, info in providers.CATALOG.items()}
 
 
 def n(count, one, many):
     """'1 vacante', '3 vacantes': the count with its noun in the right number."""
     return f'{count} {one if count == 1 else many}'
+
+
+def cents(value):
+    """Cost per use in whole cents, rounded up so an estimate never understates a charge: '3 ¢', '< 1 ¢' under one cent."""
+    if value is None:
+        return 'sin precio'
+    scaled = round(float(value) * 100, 8)
+    return f'{math.ceil(scaled)} ¢' if scaled >= 1 else '< 1 ¢'
 
 
 def usd(value):

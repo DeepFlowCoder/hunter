@@ -33,7 +33,7 @@ desde la revisión (CV, banco o vacante) se pide revisar de nuevo. Por defecto
 usa el mismo cliente, la misma clave del Llavero y el mismo modelo que el
 coaching de entrevistas: ver [interview-recordings.md](interview-recordings.md)
 (`job-search-as-a-process.anthropic` / `api-key`, `INTERVIEW_COACH_MODEL`). En
-Ajustes → Claude y gastos → **Modelos y proveedores** puedes elegir otro proveedor o modelo
+Ajustes → Claude y gastos → **Modelos de IA** puedes elegir otro proveedor o modelo
 solo para borradores (hoy también DeepSeek, con su propia clave del Llavero
 guardada desde la app); la pantalla de revisión siempre dice qué empresa
 recibe el texto. La respuesta está restringida a JSON validado en código; una

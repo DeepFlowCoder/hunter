@@ -9,7 +9,7 @@ import urllib.error
 
 import pytest
 
-from tooling import interview_coach as coach, providers, recordings as rec, second_reader as sr
+from tooling import interview_coach as coach, providers, recordings as rec, second_reader as sr, ui_text
 from tests.test_app import running, _db  # noqa: F401 (running is a fixture)
 from tests.test_discover import env  # noqa: F401 (env is a fixture)
 
@@ -198,17 +198,51 @@ def test_deepseek_selection_changes_the_cache_identity(env):
     assert calls[-1][2]["provider"] == "deepseek" and calls[-1][2]["model"] == "deepseek-flash"
 
 
-# ---------- Mi perfil ----------
-def test_perfil_shows_the_selector_costs_recipients_and_policy(running):
+# ---------- Ajustes → Claude y gastos ----------
+def _row(page, name):
+    """The markup of one use's row, from its name to the next row."""
+    return next(r for r in page.split("<div class=mrow>")[1:] if f"<b>{name}</b>" in r)
+
+
+def test_cents_round_up_and_say_under_one_cent():
+    assert ui_text.cents(0.001) == "< 1 ¢" and ui_text.cents(0.01) == "1 ¢"
+    assert ui_text.cents(0.092) == "10 ¢" and ui_text.cents(None) == "sin precio"
+
+
+def test_catalog_names_every_model_and_each_older_one_has_a_cheaper_successor():
+    assert set(providers.CATALOG) == set(providers.PRICES) == {m for i in providers.PROVIDERS.values() for m in i["models"]}
+    assert ui_text.MODELS["deepseek-v4-pro"] == "DeepSeek V4 Pro" and ui_text.MODELS["claude-sonnet-4-6"] == "Sonnet 4.6"
+    for model, info in providers.CATALOG.items():
+        if "successor" in info:
+            assert providers.estimate("borradores", "anthropic", info["successor"]) < providers.estimate("borradores", "anthropic", model)
+
+
+def test_ajustes_lists_one_row_per_use_with_name_tag_and_cents(running):
     page = running.browser.get("/ajustes/claude")[2]
-    assert "Modelos y proveedores" in page
-    assert "Calificación de vacantes" in page and "Borradores" in page and "Revisión de entrevistas" in page
-    assert "DeepSeek (Hangzhou, China)" in page and "servidores en China" in page
-    assert "Anthropic (EE. UU.)" in page and "centavo" in page
-    assert "la descripción de la vacante y tus perfiles" in page
-    assert "tu CV maestro y tus historias del banco" in page
-    assert "Perfil de valor" in page and "tus respuestas 1 a 5" in page and "Preparación de entrevistas" in page and "tu banco completo (historias, preguntas y casos)" in page
-    assert page.count("action=/perfil/modelo") == 7 and "Tu copiloto (preguntas en la Conversación)" in page and page.count("action=/perfil/clave") == 2
+    assert "¢ = centavos de dólar, estimados por cada vez" in page
+    assert page.count("<div class=mrow>") == len(providers.USES) == 7 and page.count("action=/perfil/modelo") == 7
+    row = _row(page, "Calificar vacantes")
+    assert "Haiku 5.5" in row and "Rápido y barato" in row and "&lt; 1 ¢" in row and "por vacante" in row
+    assert "De fábrica" in row and "Anthropic · EE. UU." in row and "Tus textos se guardan en China" in row
+    assert "DeepSeek V4 Pro" in row and "Barato y capaz" in row
+    assert "Recibe <b>Anthropic (EE. UU.)</b>: la descripción de la vacante y tus perfiles" in row
+    assert page.count("action=/perfil/clave") == 2 and "Presupuesto diario" in page and "Generador de CV" in page
+
+
+def test_older_models_stay_folded_unless_the_chosen_one_is_older(running):
+    page = running.browser.get("/ajustes/claude")[2]
+    assert "<details class=older>" in _row(page, "Calificar vacantes")
+    drafts = _row(page, "Borradores")  # drafts still default to Sonnet 4.6, an older model
+    assert "<details class=older open>" in drafts and "Sonnet 4.6" in drafts and "Anterior" in drafts
+    assert "Sonnet 5.5, más nuevo, cuesta 7 ¢ por borrador." in drafts
+    assert drafts.count("De fábrica") == 1
+
+
+def test_ajustes_shows_a_deepseek_choice_with_its_warning(running):
+    sr.set_selection("coaching", "deepseek", "deepseek-flash")
+    row = _row(running.browser.get("/ajustes/claude")[2], "Revisar entrevistas")
+    assert "DeepSeek Flash" in row and "Muy barato" in row and "China" in row
+    assert "Recibe <b>DeepSeek (Hangzhou, China)</b>" in row and "servidores en China" in row
 
 
 def test_modelo_post_needs_csrf_and_saves_the_choice(running):

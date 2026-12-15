@@ -92,7 +92,7 @@ Los recibos antiguos conservan su compatibilidad.
 Usa exclusivamente tu propia clave del Llavero de macOS. La pantalla y el
 inicio de la app **no consultan el Llavero**. La lectura ocurre al pulsar
 **Enviar este texto y evaluar**, después de revisar el texto. Guarda la clave
-desde **Mi perfil → Modelos y proveedores** (nunca queda en un archivo), o
+desde **Mi perfil → Modelos de IA** (nunca queda en un archivo), o
 configura la contraseña genérica mediante **Acceso a Llaveros**, sin poner la
 clave en un comando, archivo, variable de entorno o mensaje:
 
@@ -101,7 +101,7 @@ clave en un comando, archivo, variable de entorno o mensaje:
 - Contraseña: tu propia clave Anthropic.
 
 Por defecto el coaching usa Anthropic (`INTERVIEW_COACH_MODEL`). En **Mi
-perfil → Modelos y proveedores** puedes elegir otro proveedor o modelo solo
+perfil → Modelos de IA** puedes elegir otro proveedor o modelo solo
 para el coaching (hoy también DeepSeek, clave en
 `job-search-as-a-process.deepseek` / `api-key`); la pantalla de revisión
 siempre dice qué empresa recibe el texto.

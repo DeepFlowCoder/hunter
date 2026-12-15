@@ -149,11 +149,15 @@ def key_saved_at(provider):
 
 
 # ---------- model selection per use (Mi perfil) ----------
+def default_model(use):
+    """The Anthropic model a use runs with until the person picks another (the env override included)."""
+    return {"calificacion": MODEL, "perfil": "claude-haiku-5-5", "asistente": "claude-haiku-5-5",
+            "cv": "claude-opus-5-5"}.get(use, coach.rec.MODEL)
+
+
 def selection(use):
     """Effective {"provider", "model"} for one use: the Mi perfil choice, else the env/default model."""
-    default = {"calificacion": MODEL, "perfil": "claude-haiku-5-5", "asistente": "claude-haiku-5-5",
-               "cv": "claude-opus-5-5"}.get(use, coach.rec.MODEL)
-    fallback = {"provider": "anthropic", "model": default}
+    fallback = {"provider": "anthropic", "model": default_model(use)}
     saved = (_state().get("modelos") or {}).get(use) or {}
     if providers.known(saved.get("provider"), saved.get("model")):
         return {"provider": saved["provider"], "model": saved["model"]}
