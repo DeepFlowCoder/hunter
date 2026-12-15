@@ -115,15 +115,24 @@ class Tools:
         self.names = name_pattern(source.names(), source.own_names())
         self.allowed = allowed  # false once the person switched the copilot off: no lookup reads after that
         self._used = 0
+        self.closed = False  # set when the attempt ends: a lookup still running cannot return data or touch the receipt
+        self.on_lookup = None  # called under the lock with each lookup's name, once its text is kept
         self._lock = threading.Lock()  # the MCP server answers on several threads; the cap and the label map are shared
 
     def count(self):
         return self._used
 
+    def close(self):
+        """Wait for a lookup in flight, then refuse every later one: the receipt is final once this returns."""
+        with self._lock:
+            self.closed = True
+
     def call(self, name, args):
         if name not in LABEL_OF:
             raise Refusal(self._refuse(name, "Esa consulta no existe. Usa solo las consultas de la lista."))
         with self._lock:
+            if self.closed:
+                raise Refusal("La pregunta ya terminó; no hay más consultas.")
             if not self.allowed():
                 raise Refusal(self._refuse(name, "La persona apagó el copiloto; no hay más consultas."))
             if self._used >= self.cap:
@@ -139,6 +148,8 @@ class Tools:
             except Exception:  # an internal error can quote a private value: only a fixed sentence goes to the model
                 raise Refusal(self._refuse(name, "No pude leer esa consulta ahora; contesta con lo que ya tienes.")) from None
             self.received.append({"name": name, "label": LABEL_OF[name], "args": args, "text": text})
+            if self.on_lookup:
+                self.on_lookup(name)
             return text
 
     def _refuse(self, name, message):
@@ -401,10 +412,7 @@ def run(tools, thread, question, today, model, claude=None):
     claude = claude or claude_code
     thread.live = []
 
-    def call(name, args):
-        text = tools.call(name, args)
-        thread.live.append(LABEL_OF[name])
-        return text
+    tools.on_lookup = lambda name: thread.live.append(LABEL_OF[name])
     text = prompt(thread, question, today, tools.names)
 
     gate = switch_gate(tools.allowed, claude.Failed)
@@ -415,9 +423,12 @@ def run(tools, thread, question, today, model, claude=None):
         thread.last_sent = text
         thread.launched += 1
 
-    with claude.ToolServer([{k: v for k, v in t.items() if k != "label"} for t in TOOLS], call) as server:
-        answer = claude.run(text, SYSTEM, model, server.url, server.secret, [t["name"] for t in TOOLS],
-                          gate=gate, on_launch=launched)
+    with claude.ToolServer([{k: v for k, v in t.items() if k != "label"} for t in TOOLS], tools.call) as server:
+        try:
+            answer = claude.run(text, SYSTEM, model, server.url, server.secret, [t["name"] for t in TOOLS],
+                              gate=gate, on_launch=launched)
+        finally:
+            tools.close()
     sentences, dropped = copiloto.verify_free(answer, text + "\n" + tools.sent(), thread.labels.known())
     return {"sentences": sentences, "dropped": dropped, "lookups": [r["label"] for r in tools.received], "sent": text}
 

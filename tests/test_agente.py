@@ -394,3 +394,15 @@ def test_a_typed_line_waiting_for_the_tab_is_dropped_after_the_idle_hour_and_by_
     sessions = {"x": sess}
     agente.expire_threads(sessions, clock)
     assert "copiloto_borrador" not in sess
+
+
+def test_a_lookup_after_the_attempt_ended_returns_nothing_and_leaves_the_receipt_alone():
+    tools = agente.Tools(FakeSource(), copiloto.Labels())
+    seen = []
+    tools.on_lookup = seen.append
+    tools.call("counts", {})
+    before = (list(tools.received), list(tools.refused), list(seen))
+    tools.close()
+    with pytest.raises(agente.Refusal, match="ya terminó"):
+        tools.call("counts", {})
+    assert (tools.received, tools.refused, seen) == before and tools.count() == 1

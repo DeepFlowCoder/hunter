@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 
 try:
     import providers
@@ -131,6 +132,8 @@ def _deliver(pipe, prompt, gate, outcome, stop):
             if stop.is_set():
                 raise OSError("stopped")
             with (gate() if gate else contextlib.nullcontext()):
+                if stop.is_set():  # the attempt ended while this step waited for the gate: nothing more leaves
+                    raise OSError("stopped")
                 try:
                     sent += os.write(fd, data[sent:sent + CHUNK])
                     continue
@@ -149,21 +152,22 @@ def _deliver(pipe, prompt, gate, outcome, stop):
 
 
 def _reap(proc, writer, stop):
-    """End an attempt under its one deadline: stop the writer, kill the program and release every handle, even when
-    another process still holds the program's pipes open. Nothing is sent again."""
+    """End an attempt: stop the writer, kill the program and release every handle, even when another process still
+    holds the program's pipes open (our ends are closed, nothing more is read). Nothing is sent again, and it never
+    raises, so the private folder is always removed after it."""
     if stop:
         stop.set()
     if proc is not None:
         if proc.poll() is None:
             proc.kill()
-        with contextlib.suppress(subprocess.TimeoutExpired, OSError, ValueError):
-            proc.communicate(timeout=5)
+            with contextlib.suppress(subprocess.TimeoutExpired, OSError):
+                proc.wait(timeout=1)
         for stream in (proc.stdout, proc.stderr):
             with contextlib.suppress(OSError, ValueError):
                 if stream:
                     stream.close()
-    if writer:
-        writer.join(timeout=2)
+    if writer is not None and writer.is_alive():
+        writer.join(timeout=1)
 
 
 def run(prompt, system, model, url, secret, tool_names, timeout=TIMEOUT, gate=None, on_launch=None):
@@ -173,6 +177,7 @@ def run(prompt, system, model, url, secret, tool_names, timeout=TIMEOUT, gate=No
     `gate` is a context manager held while the program is started: it may refuse (raise Failed) right before anything is
     handed over. The prompt is written to the program's stdin by a thread started under the gate, so the hand-over never
     waits on the program and never touches disk. `on_launch` is called once the program has started with it."""
+    deadline = time.monotonic() + timeout  # one deadline for the whole attempt, the account check included
     exe = executable()
     if not exe:
         raise Failed(status()["detail"])
@@ -204,14 +209,18 @@ def run(prompt, system, model, url, secret, tool_names, timeout=TIMEOUT, gate=No
             outcome, stop = {}, threading.Event()
             writer = threading.Thread(target=_deliver, args=(pipe, prompt, gate, outcome, stop), daemon=True,
                                      name="hunter-prompt-writer")
-            writer.start()
+            try:
+                writer.start()
+            except RuntimeError:
+                pipe.close()
+                raise Failed("No pude lanzar Claude Code. Revisa que siga instalado.") from None
             if on_launch:
                 on_launch()
         try:
-            out, _ = proc.communicate(timeout=timeout)
+            out, _ = proc.communicate(timeout=max(deadline - time.monotonic(), 0.1))
         except subprocess.TimeoutExpired:
             raise Failed("Claude Code tardó más de dos minutos y lo detuve. Intenta una pregunta más corta.") from None
-        writer.join(timeout=5)  # the program has exited: the pipe is closed and the writer ends
+        writer.join(timeout=max(min(deadline - time.monotonic(), 5), 0.1))  # the pipe is closed: the writer ends
         if not outcome.get("done"):
             raise Failed(outcome.get("error") or UNCONFIRMED)
     finally:

@@ -2,6 +2,7 @@
 stand-in `claude` that calls Hunter's lookups, the ripples in four states, the provider chosen per use in Ajustes → Claude
 y gastos and never in the tab. The synthetic search of tests/test_app.py, a stand-in program, no network, no real model."""
 import json
+import os
 import re
 import time
 
@@ -627,27 +628,36 @@ def test_clearing_the_field_after_the_closing_timer_returns_to_rest_not_to_done(
         chrome.close()
 
 
-def test_switching_off_with_text_still_waiting_answers_at_once_and_no_more_bytes_leave(running, program):
-    import threading
-    prompt = "w" * 1_000_000  # far past the pipe's buffer, with a program that has not started reading
-    agente.set_activated(True)
-    program.script(read_delay=3, answer="ok")
-    gate = agente.switch_gate(agente.permit(), claude_code.Failed)
-    outcome = {}
+def test_apagar_from_ajustes_with_text_waiting_stops_every_byte_and_reactivating_resumes_nothing(running, program, monkeypatch):
+    b = running.browser
+    _on(b)
+    monkeypatch.setattr(agente, "prompt", lambda *args: "w" * 1_000_000)  # far past the pipe, so text is left waiting
+    written = [0]
+    real_write = os.write
 
-    def work():
-        with claude_code.ToolServer([], lambda n, a: "") as server:
-            try:
-                claude_code.run(prompt, "s", "sonnet", server.url, server.secret, [], gate=gate)
-            except claude_code.Failed as exc:
-                outcome["error"] = str(exc)
-    thread = threading.Thread(target=work)
-    thread.start()
-    time.sleep(1.5)  # the pipe is full and the writer is waiting for room
+    def counted(fd, data):
+        n = real_write(fd, data)
+        written[0] += n
+        return n
+    monkeypatch.setattr(claude_code.os, "write", counted)
+    program.script(read_delay=4, answer="ok")  # the program reads nothing until the switch has been used
+    assert b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "Hola"})[0] == 303
+    steady = -1
+    for _ in range(100):  # the writer is pending once nothing more fits and the count stops moving
+        time.sleep(.1)
+        if written[0] and written[0] == steady and written[0] < 1_000_000:
+            break
+        steady = written[0]
+    else:
+        raise AssertionError("the writer never stalled")
     start = time.monotonic()
-    agente.set_activated(False)
-    answered = time.monotonic() - start
-    thread.join(timeout=30)
-    assert answered < 0.5 and not thread.is_alive() and "apagado" in outcome["error"]
-    received = len(program.launches()[0]["stdin"])
-    assert 0 < received < 200_000  # what the pipe already held, never the rest of the 1 MB
+    assert b.post("/copiloto/interruptor", {"csrf": b.csrf(), "estado": "off"})[0] == 303
+    answered, at_off = time.monotonic() - start, written[0]
+    _on(b)  # switching on again must not authorise the attempt that was running
+    for _ in range(200):
+        if program.launches():
+            break
+        time.sleep(.1)
+    time.sleep(.5)
+    assert answered < 0.5 and at_off == written[0]
+    assert len(program.launches()[0]["stdin"]) == at_off  # exactly what had left before Apagar, nothing after

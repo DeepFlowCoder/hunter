@@ -307,3 +307,52 @@ def test_a_child_holding_the_pipes_open_cannot_keep_an_attempt_or_its_writer_ali
             claude_code.run("q" * 1_000_000, "s", "sonnet", server.url, server.secret, [], timeout=1)
     assert time.monotonic() - start < 7  # one deadline and a short cleanup, not the child's eight seconds
     assert not [t for t in threading.enumerate() if t.name == "hunter-prompt-writer"]
+
+
+def test_a_step_waiting_for_the_gate_when_the_attempt_ends_writes_nothing():
+    import contextlib
+    import threading
+    read_end, write_end = os.pipe()
+    stop, outcome = threading.Event(), {}
+
+    @contextlib.contextmanager
+    def gate():
+        stop.set()  # the attempt ends while this step waits for its turn
+        yield
+    claude_code._deliver(os.fdopen(write_end, "w"), "q" * 100, gate, outcome, stop)
+    assert os.read(read_end, 10) == b""  # end of input with no byte before it
+    os.close(read_end)
+    assert not outcome.get("done") and outcome["error"]
+
+
+def test_the_account_check_counts_against_the_one_deadline(program, monkeypatch):
+    import time
+    real_auth = claude_code._auth
+
+    def slow_auth(exe):
+        time.sleep(1.5)
+        return real_auth(exe)
+    monkeypatch.setattr(claude_code, "_auth", slow_auth)
+    program.script(read_delay=30)
+    start = time.monotonic()
+    with claude_code.ToolServer([], lambda n, a: "") as server:
+        with pytest.raises(claude_code.Failed, match="más de dos minutos"):
+            claude_code.run("p", "s", "sonnet", server.url, server.secret, [], timeout=2)
+    assert time.monotonic() - start < 3.5  # 2 s in all, not 1.5 s plus 2 s
+
+
+def test_a_writer_that_cannot_start_leaves_no_private_folder_behind(program, monkeypatch, tmp_path):
+    import threading
+    monkeypatch.setattr(claude_code.tempfile, "tempdir", str(tmp_path))
+
+    class NoStart(threading.Thread):
+        def start(self):
+            if self.name == "hunter-prompt-writer":
+                raise RuntimeError("can't start new thread")
+            super().start()
+    monkeypatch.setattr(claude_code.threading, "Thread", NoStart)
+    program.script(answer="ok")
+    with claude_code.ToolServer([], lambda n, a: "") as server:
+        with pytest.raises(claude_code.Failed, match="No pude lanzar"):
+            claude_code.run("p", "s", "sonnet", server.url, server.secret, [])
+    assert [p for p in tmp_path.iterdir() if p.name.startswith("hunter-claude-")] == []
