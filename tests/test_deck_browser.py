@@ -4,7 +4,6 @@ Intent source: the approved plan of the deck, whose gestures are right = Postula
 pointer drag, three buttons and arrow keys, a trackpad that decides nothing, 8 s before a decision is sent with
 Deshacer in that time, pagehide sending what waits, and a plain form without JavaScript. Skips without Chrome.
 """
-import base64
 import json
 import threading
 import time
@@ -462,16 +461,9 @@ def hold_posts(page, count, before=False):
               f"if (mine >= 0 && {'false' if before else 'true'}) await gate(); return r; }}; }})()")
 
 
-def lote_of(body):
-    """The decisions of a closing page's batch (`lote64`, URL-safe base64 of a JSON list), or None for a single send."""
-    text = urllib.parse.parse_qs(body).get("lote64")
-    return json.loads(base64.urlsafe_b64decode(text[0] + "=" * (-len(text[0]) % 4))) if text else None
-
-
 def sent(page):
-    """Each logged send: its decision, or the decisions of its lote in order."""
-    return [[e["d"] for e in lote_of(b)] if lote_of(b) else urllib.parse.parse_qs(b)["d"][0]
-            for b in page.eval("window.__posts.map(p => p[1])")]
+    """The decision of each logged send, in the order the page started them."""
+    return [urllib.parse.parse_qs(b)["d"][0] for b in page.eval("window.__posts.map(p => p[1])")]
 
 
 def test_a_refusal_keeps_the_person_here_whatever_the_clicks_before_and_after_it(deck, running, monkeypatch):
@@ -496,7 +488,7 @@ def test_a_refusal_keeps_the_person_here_whatever_the_clicks_before_and_after_it
     assert status(running, CONSIDER_ROLE) == "Hold" and sent(page) == ["aplicar", "despues"]
 
 
-def test_closing_before_a_send_arrives_still_prepares_the_first_chosen_first(deck, running):
+def test_closing_before_a_send_arrives_sends_it_again_and_decides_each_role_once(deck, running):
     page = deck()
     hold_posts(page, 1, before=True)
     log_posts(page)
@@ -505,12 +497,12 @@ def test_closing_before_a_send_arrives_still_prepares_the_first_chosen_first(dec
     page.wait("window.__posts.length === 1")
     drag(running, 0, -240)  # B is due behind A
     page.eval("window.dispatchEvent(new Event('pagehide'))")
-    assert settle(running, CONSIDER_ROLE, "Hold") == "Hold" and status(running, APPLY_ROLE) == "Skipped"
+    assert settle(running, CONSIDER_ROLE, "Hold") == "Hold" and settle(running, APPLY_ROLE, "Skipped") == "Skipped"
     page.eval("window.__release(0)")  # A's own request finally arrives: the server answers it from its receipt
     time.sleep(1)
-    assert sent(page) == ["descartar", ["descartar", "despues"]]
-    order = [row[0] for row in _db(running, "SELECT key FROM app_decisions ORDER BY rowid")]
-    assert order == [_key(running, APPLY_ROLE), _key(running, CONSIDER_ROLE)]  # chosen order, each decided once
+    assert sent(page) == ["descartar", "descartar", "despues"]  # A again, then B, as chosen
+    for title in (APPLY_ROLE, CONSIDER_ROLE):
+        assert _db(running, "SELECT count(*) FROM app_decisions WHERE key=?", (_key(running, title),))[0][0] == 1
 
 
 def test_closing_with_an_answer_held_delivers_each_decision_once(deck, running):
@@ -567,15 +559,16 @@ def test_a_second_role_of_the_company_just_applied_to_can_be_confirmed_without_r
     assert settle(running, second, "To Apply") == "To Apply"
 
 
-def test_closing_with_two_decisions_waiting_sends_one_request_in_the_order_chosen(deck, running):
+def test_closing_with_two_decisions_waiting_sends_each_as_its_own_request_in_the_order_chosen(deck, running):
     page = deck()
     log_posts(page)
     page.eval("document.getElementById('deck').dataset.wait = 8000")
     drag(running, 0, -240)  # first chosen: En 7 días for the role on top
     drag(running, -260, 0)  # second chosen: Descartar
     page.eval("window.dispatchEvent(new Event('pagehide'))")
-    assert settle(running, CONSIDER_ROLE, "Skipped") == "Skipped" and status(running, APPLY_ROLE) == "Hold"
-    assert sent(page) == [["despues", "descartar"]]
+    assert settle(running, CONSIDER_ROLE, "Skipped") == "Skipped" and settle(running, APPLY_ROLE, "Hold") == "Hold"
+    assert sent(page) == ["despues", "descartar"]
+    assert all(keepalive for _, _, keepalive in page.eval("window.__posts"))
 
 
 LONG = "k" * 3000
@@ -587,7 +580,7 @@ def _give_long_keys(env):
     _db_write(env, "INSERT INTO captured_roles SELECT key, '2020-01-01', 'manual' FROM opportunities")
 
 
-def test_leaving_the_window_with_a_send_still_arriving_records_every_decision_once_in_order(deck, running, monkeypatch):
+def test_leaving_the_window_with_a_send_still_arriving_records_every_decision_once(deck, running, monkeypatch):
     """A's request has reached the server and waits there; B still waits in the page, which really goes away."""
     _give_long_keys(running)
     entered, release, real = threading.Event(), threading.Event(), app_core.workflow.decide
@@ -610,26 +603,6 @@ def test_leaving_the_window_with_a_send_still_arriving_records_every_decision_on
     release.set()
     assert settle(running, APPLY_ROLE, "Skipped") == "Skipped" and settle(running, CONSIDER_ROLE, "Hold") == "Hold"
     assert _db(running, "SELECT COUNT(*) FROM app_decisions")[0][0] == 2
-    assert [row[0] for row in _db(running, "SELECT key FROM app_decisions ORDER BY rowid")] == [
-        _key(running, APPLY_ROLE), _key(running, CONSIDER_ROLE)]
-
-
-def test_sixty_of_the_largest_valid_decisions_and_one_send_on_its_way_fit_the_shared_keepalive_budget(deck, running):
-    page = deck()
-    log_posts(page)
-    page.eval("document.getElementById('deck').dataset.wait = 8000")
-    page.eval("document.querySelectorAll('.deck-card form').forEach(f => { const i = document.createElement('input'); "
-              "i.type = 'hidden'; i.name = 'motivo'; i.value = '\\u20ac'.repeat(140); f.append(i); })")  # the field's own limit, 3-byte characters
-    drag(running, -260, 0)
-    drag(running, 0, -240)
-    page.eval("window.dispatchEvent(new Event('pagehide'))")
-    page.wait("window.__posts.length === 1")
-    body, keepalive = page.eval("window.__posts[0][1]"), page.eval("window.__posts[0][2]")
-    entries = lote_of(body)
-    assert keepalive and [e["d"] for e in entries] == ["descartar", "despues"]
-    assert all(e["motivo"] == "\u20ac" * 140 for e in entries)  # nothing is cut, the text goes whole
-    per_entry = (len(body) - 200) / 2  # csrf and the field name are the rest
-    assert 60 * per_entry + 4096 < 65536  # the deck's 60 cards, and a single send in flight (under 4 KiB), fit
 
 
 def test_a_card_dragged_while_a_navigation_waits_goes_back_and_decides_nothing(deck, running):

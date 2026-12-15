@@ -273,55 +273,22 @@ def test_a_replayed_answer_counts_en_curso_now_not_as_it_was(running):
     assert _decide(running, key, d="aplicar", envio="c1")["en_curso"] == now
 
 
-def test_a_lote_is_decided_in_the_order_chosen_so_the_first_of_a_company_is_the_one_prepared(running, monkeypatch):
-    _force_recommendation(monkeypatch, "APPLY", 90.0)
-    _db_write(running, "UPDATE opportunities SET company = 'Example Co'")
-    first, second = _key(running, APPLY_ROLE), _key(running, CONSIDER_ROLE)
+def test_a_request_names_its_role_by_the_card_ref_and_the_same_send_met_twice_is_decided_once(running):
+    from tooling import deck_ui
+    key = _key(running, APPLY_ROLE)
     b = running.browser
+    assert f'data-ref="{deck_ui.ref(key)}"' in b.get("/decidir")[2]
 
-    def lote(*keys):
-        entries = [{"k": k, "d": "aplicar", "envio": f"e{n}", "volver": "/decidir"} for n, k in enumerate(keys)]
-        status, _, text = b.post("/disposicion", {"csrf": b.csrf(), "lote": json.dumps(entries)}, headers=JSON)
+    def send(ref, envio, **extra):
+        form = {"csrf": b.csrf(), "r": ref, "d": "descartar", "envio": envio, **extra}
+        status, _, text = b.post("/disposicion", form, headers=JSON)
         assert status == 200
         return json.loads(text)
-    answer = lote(first, second)
-    assert [r["ok"] for r in answer["resultados"]] == [True, False]  # the second must be confirmed, the first is applied
-    assert _status(running, first) == "To Apply" and _status(running, second) is None
-    assert answer["ok"] is False and answer["en_curso"] == len(app_core.in_progress()[1])
-    status, _, _ = b.post("/disposicion", {"csrf": b.csrf(), "lote": "{}"}, headers=JSON)
-    assert status == 400
-
-
-def test_a_lote_names_each_role_by_its_card_ref_and_the_same_send_met_twice_is_decided_once(running):
-    from tooling import deck_ui
-    key = _key(running, APPLY_ROLE)
-    b = running.browser
-    assert f'data-ref="{deck_ui.ref(key)}"' in running.browser.get("/decidir")[2]
-
-    def lote(entry):
-        status, _, text = b.post("/disposicion", {"csrf": b.csrf(), "lote": json.dumps([entry])}, headers=JSON)
-        assert status == 200
-        return json.loads(text)["resultados"][0]
-    saved = lote({"r": deck_ui.ref(key), "d": "descartar", "envio": "r1"})  # a closing page omits an empty reason
+    saved = send(deck_ui.ref(key), "r1")  # a closing page omits an empty reason
     assert saved["ok"] is True and _status(running, key) == "Skipped"
     # the same send arriving again as the form posts it, an empty reason included, is that send, not another decision
-    assert _decide(running, key, d="descartar", envio="r1", razon="")["mensaje"] == saved["mensaje"]
-    assert lote({"r": "0" * 16, "d": "descartar", "envio": "r2"})["ok"] is False  # a ref no role has decides nothing
-
-
-def test_a_lote_sent_as_url_safe_base64_decides_each_entry_and_a_bad_one_is_refused(running):
-    import base64
-    from tooling import deck_ui
-    key = _key(running, APPLY_ROLE)
-    b = running.browser
-
-    def lote64(text):
-        return b.post("/disposicion", {"csrf": b.csrf(), "lote64": text}, headers=JSON)
-    entries = [{"r": deck_ui.ref(key), "d": "descartar", "envio": "b1", "razon": "ubicación"}]
-    status, _, text = lote64(base64.urlsafe_b64encode(json.dumps(entries).encode()).decode().rstrip("="))
-    assert status == 200 and json.loads(text)["resultados"][0]["ok"] is True
-    assert _db(running, "SELECT reason FROM app_decisions WHERE key=?", (key,))[0][0] == "ubicación"
-    assert lote64("not base64 \u00ff")[0] == 400 and lote64("e30")[0] == 400  # not text, and not a list
+    assert send(deck_ui.ref(key), "r1", razon="")["mensaje"] == saved["mensaje"]
+    assert send("0" * 16, "r2")["ok"] is False  # a ref no role has decides nothing
 
 
 def test_a_card_is_asked_for_by_key_wherever_it_sits_in_the_deck(running, monkeypatch):
@@ -332,15 +299,3 @@ def test_a_card_is_asked_for_by_key_wherever_it_sits_in_the_deck(running, monkey
     page = running.browser.get("/decidir?vista=nuevas&k=" + urllib.parse.quote(last, safe=""))[2]
     assert page.count("<article") == 1 and f"<h2 class=deck-title>{CONSIDER_ROLE}</h2>" in page
     assert "<article" not in running.browser.get("/decidir?vista=nuevas&k=nope")[2]  # listed no more: an empty deck
-
-
-def test_a_lote_as_long_as_the_deck_is_accepted_and_a_longer_one_is_not(running):
-    from tooling import deck_ui
-    b = running.browser
-
-    def lote(n):
-        entries = [{"k": f"none-{i}", "d": "descartar", "envio": f"l{n}-{i}"} for i in range(n)]
-        return b.post("/disposicion", {"csrf": b.csrf(), "lote": json.dumps(entries)}, headers=JSON)
-    status, _, text = lote(deck_ui.MAX_CARDS)
-    assert status == 200 and len(json.loads(text)["resultados"]) == deck_ui.MAX_CARDS
-    assert lote(deck_ui.MAX_CARDS + 1)[0] == 400

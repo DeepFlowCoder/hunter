@@ -181,17 +181,6 @@ function body(item) {
   Object.entries(item.extra).forEach(([k, v]) => { if (v) p.set(k, v); });
   return p;
 }
-// What a closing page sends: every decision not yet known to the server, each entry only what decides it, as one
-// URL-safe base64 text (`lote64`) so a multi-byte reason costs 4/3 of its bytes, not the 3x of a form encoding. An
-// entry is at most about 0.8 KB (the reason list is short, a referral reason holds 140 characters), so the 60 cards
-// of a deck and the one send on its way stay inside the 64 KiB that keepalive requests share.
-const ENTRY = ['r', 'd', 'envio', 'razon', 'motivo', 'misma_empresa', 'vuelve'];
-function lote(items) {
-  const entries = items.map(i => { const f = body(i); return Object.fromEntries(ENTRY.filter(n => f.get(n)).map(n => [n, f.get(n)])); });
-  let raw = '';
-  new TextEncoder().encode(JSON.stringify(entries)).forEach(b => { raw += String.fromCharCode(b); });
-  return new URLSearchParams({csrf: body(items[0]).get('csrf'), lote64: btoa(raw).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')});
-}
 function bring(card, text) {
   reset(card);
   delete card.dataset.leaving;
@@ -375,16 +364,12 @@ deck.addEventListener('keydown', e => {
 deck.addEventListener('wheel', e => { if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) e.preventDefault(); }, {passive: false});
 // The page is going: nothing can wait for an answer, so what waits goes out now, in the order it was chosen.
 addEventListener('pagehide', () => {
-  // What is not yet decided on the server goes out now as ONE request in the order it was chosen, so the server
-  // applies each gate in that order (the first of two roles of a company is prepared first): what waits, what is
-  // behind a send in flight, and what is on its way but unanswered, which may not have arrived yet; the server
-  // answers a send it already registered from its receipt (the same `envio`), so that one is never decided twice.
+  // What waits, what is behind a send in flight and what is on its way unanswered (it may not have arrived) go out
+  // now, each as its own keepalive request started in the order chosen. The server may meet them in another order;
+  // one it already registered is answered from its receipt (the same `envio`), so a decision is never made twice.
+  // A request names its role by `data-ref` and carries only the form's fields, so none grows with a long key.
   const items = [...waiting.splice(0), ...queued, ...onWire].sort((x, y) => x.seq - y.seq);
-  items.forEach(item => { clearTimeout(item.timer); queued.delete(item); item.fired = true; });
-  if (items.length) {
-    fetch('/disposicion', {method: 'POST', keepalive: true, credentials: 'same-origin',
-      headers: {Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded'}, body: lote(items)}).catch(() => {});
-  }
+  items.forEach(item => { clearTimeout(item.timer); queued.delete(item); item.fired = true; once(item).catch(() => {}); });
 });
 // A page kept by the browser's back button has a stale deck and a navigation flag left over: start from the server's.
 addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
