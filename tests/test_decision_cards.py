@@ -168,7 +168,7 @@ def test_postular_goes_through_the_decision_gate_opens_the_case_and_then_asks_if
     home = b.get("/")[2]
     assert said(home) == ["Decidí postular a Example Co", "Postulé a Example Co"]
     assert not [c for c in cards_of(home) if c["kind"] in ("apply", "sent")]  # the card closed
-    history = b.get("/historial")[2]
+    history = b.get("/?panel=historial")[2]
     assert f"Postular · Example Co · {ROLE}" in history and f"Postulada · Example Co · {ROLE}" in history
 
 
@@ -213,8 +213,9 @@ def test_despues_asks_for_a_date_and_only_a_day_within_the_pause_is_taken(runnin
     assert status_of(running, key) == "Hold"
     home = b.get("/")[2]
     assert said(home) == ["Dejé Example Co para el 5 dic 2026"] and not [c for c in cards_of(home) if c["kind"] == "apply"]
-    assert "vuelve 5 dic 2026" in b.get("/en-curso")[2]
-    assert f"Verla el 5 dic 2026 · Example Co · {ROLE}" in b.get("/historial")[2]
+    assert "Vuelve el 5 dic" in b.get("/proceso")[2]
+    assert f"Example Co ({ROLE}) vuelve el 5 dic" in b.get("/historial")[2]
+    assert f"Verla el 5 dic 2026 · Example Co · {ROLE}" in b.get("/?panel=historial")[2]
 
 
 def test_a_pause_dated_for_another_day_is_not_called_seven_days_afterwards(running):
@@ -238,7 +239,8 @@ def test_descartar_takes_its_reason_in_one_tap(running, tap, reason, message):
     assert _db(running, "SELECT choice, reason FROM app_decisions WHERE key=?", (key,)) == [("Skipped", reason)]
     home = b.get("/")[2]
     assert said(home) == [message] and not [c for c in cards_of(home) if c["kind"] == "apply"]
-    assert f"Descartar · Example Co · {ROLE}" + (f" ({reason})" if reason else "") in b.get("/historial")[2]
+    assert f"<b>{reason.capitalize() or 'Sin motivo'}:</b> Example Co · {ROLE}" in b.get("/historial")[2]
+    assert f"Descartar · Example Co · {ROLE}" + (f" ({reason})" if reason else "") in b.get("/?panel=historial")[2]
 
 
 def test_a_discard_reason_outside_the_fixed_ones_is_refused(running):
@@ -301,7 +303,7 @@ def test_a_companys_mail_is_a_card_with_its_day_and_ya_respondi_closes_it_keepin
                                            "key": key, "handled": TODAY, "how": "answered"}]
     home = b.get("/")[2]
     assert said(home)[-1] == "Ya respondí a Example Co" and not [c for c in cards_of(home) if c["kind"] == "reply"]
-    assert f"Correo respondido · Example Co · {ROLE}" in b.get("/historial")[2]
+    assert f"Correo respondido · Example Co · {ROLE}" in b.get("/?panel=historial")[2]
 
 
 def test_escribir_respuesta_opens_the_reviewed_draft_and_confirming_it_marks_the_mail(running):
@@ -355,7 +357,7 @@ def test_an_invitation_offers_to_prepare_and_a_rejection_only_to_close_through_t
     assert [(e["id"], e["how"]) for e in mail_replies.load_events() if e.get("handled")] == [(MAIL_2, "closed")]
     home = b.get("/")[2]
     assert said(home).count("Cerré DemoOrg") == 1 and "DemoOrg respondió el lunes" not in [c["title"] for c in cards_of(home)]
-    assert "Rechazo cerrado · DemoOrg · Head of Operations" in b.get("/historial")[2]
+    assert "Rechazo cerrado · DemoOrg · Head of Operations" in b.get("/?panel=historial")[2]
 
 
 # ---- «Siguiente paso» ----
@@ -372,7 +374,7 @@ def test_what_is_stuck_comes_with_its_next_step_follow_up_or_close(running, monk
     assert press(b, read(page), "Sí, lo envié")[1]["Location"] == "/"
     home = b.get("/")[2]
     assert said(home)[-1] == "Di seguimiento a Example Co" and not [c for c in cards_of(home) if c["kind"] == "stuck"]
-    assert f"Seguimiento enviado · Example Co · {ROLE}" in b.get("/historial")[2]
+    assert f"Seguimiento enviado · Example Co · {ROLE}" in b.get("/?panel=historial")[2]
     monkeypatch.setattr(app_core, "_today", lambda: "2026-11-30")  # the follow-up's own five days have passed
     again = card(b.get("/")[2], "Siguiente paso: Example Co lleva 21 días en Postulada")
     assert "Diste seguimiento el 25 nov 2026 y sigue sin novedades." in again["text"]

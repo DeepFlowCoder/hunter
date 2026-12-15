@@ -66,8 +66,23 @@ def set_window_days(text, path=None):
         raise ValueError("Escribe un número entero de días.") from None
     if not 0 <= days <= MAX_WINDOW:
         raise ValueError(f"Elige entre 0 y {MAX_WINDOW} días.")
-    bank.private_write(path or STATE_PATH, json.dumps({"window_days": days}, indent=2))
+    write_state({"window_days": days}, path)
     return days
+
+
+def read_state(path=None):
+    """The whole private settings file; Ajustes' other view choices (vistas.py) live in it beside the window."""
+    try:
+        with open(path or STATE_PATH, encoding="utf-8") as f:
+            state = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return state if isinstance(state, dict) else {}
+
+
+def write_state(changes, path=None):
+    """Save `changes` over the file's current contents, so one setting never erases another."""
+    bank.private_write(path or STATE_PATH, json.dumps({**read_state(path), **changes}, indent=2))
 
 
 # ---------- companies ----------

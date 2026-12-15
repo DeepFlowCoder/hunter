@@ -151,7 +151,7 @@ def test_after_an_import_the_conversation_lists_what_is_missing_until_the_person
     home = b.get("/")[2]
     assert "Lo que falta" not in [c["title"] for c in cards_of(home)]
     assert said(home) == ["Importé mis datos", "Ya puse lo que faltaba en esta Mac"]
-    history = b.get("/historial")[2]
+    history = b.get("/?panel=historial")[2]
     assert "Datos importados en esta Mac" in history and "Lo que faltaba en esta Mac, listo" in history
     b.post("/conversacion/pendientes", {"csrf": b.csrf()})  # nothing waits any more
     assert "No hay una importación pendiente en esta Mac." in b.get("/")[2]

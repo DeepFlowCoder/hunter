@@ -309,22 +309,31 @@ details.more[open]>summary{border-bottom:1px solid var(--line)}details.more>.ite
 .item.on{background:var(--card);box-shadow:inset 3px 0 0 var(--bar)}
 .case{position:sticky;top:var(--sp-4);max-height:calc(100vh - 2*var(--sp-4));overflow:auto}.case [data-close-case]{display:none}}
 
-/* En curso: one row per application: the role, its stage and state in words, its clock and its next step. */
+/* Proceso and Historial: a row is a role and why it is there; its action sits at the end. */
 .group-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:0 var(--sp-3);margin:var(--sp-4) 0 var(--sp-2)}
 .group-head h2{flex:none;margin:0}
 .rows{background:var(--card);border:1px solid var(--line);border-radius:var(--r-3);margin:0 0 var(--sp-3)}
-.fila{display:grid;grid-template-columns:minmax(0,1fr) 9.5rem 13rem 19rem;gap:var(--sp-2) var(--sp-4);align-items:center;
-min-height:68px;padding:var(--sp-2) var(--sp-4);border-bottom:1px solid var(--line)}
-.fila:last-child{border-bottom:0}
-.fila-role{display:flex;flex-direction:column;align-items:stretch;justify-content:center;min-width:0;color:var(--fg);
- text-decoration:none}
-.fila-role span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.fila-role b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-weight:600;line-height:1.3}
-.fila-role span{font-size:var(--t-sm);color:var(--muted)}.fila-role:hover b{text-decoration:underline}
-.fila-stage{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;font-size:var(--t-xs);color:var(--muted)}
-.clock{min-width:0;font:500 var(--t-xs)/1.3 var(--font-mono);color:var(--muted)}
-.clock .bar{margin:0 0 var(--sp-1)}.clock p{display:flex;justify-content:space-between;gap:var(--sp-2);margin:0}
-.fila-acts{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:var(--sp-1) var(--sp-3);font-size:var(--t-sm)}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(6.5rem,1fr));gap:var(--sp-2);margin:0 0 var(--sp-2)}
+.paso-etapa{display:flex;flex-direction:column;justify-content:center;min-height:56px;padding:var(--sp-2) var(--sp-3);color:var(--fg);
+ background:var(--card);border:1px solid var(--line);border-radius:var(--r-3);text-decoration:none}
+.paso-etapa b{font:500 var(--t-lg)/1.2 var(--font-mono);font-variant-numeric:tabular-nums}
+.paso-etapa span{font-size:var(--t-sm);color:var(--muted)}.paso-etapa[aria-current]{border-color:var(--bar);background:var(--chip)}
+.paso{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);min-height:48px;padding:var(--sp-1) var(--sp-4);
+ border-bottom:1px solid var(--line)}
+.paso:last-child{border-bottom:0}.paso-role{min-width:0;flex:1 1 auto}.paso-role>a{color:var(--fg);text-decoration:none}
+.paso-role>a:hover b{text-decoration:underline}.paso-role>a span,.paso-role p{color:var(--muted);font-size:var(--t-sm)}
+.paso-role p{margin:0}.paso-role p b{color:var(--fg);font-weight:500}.paso-role p b.ojo{color:var(--consider)}.paso-role{line-height:1.3}.paso-role>a{display:block;min-height:0}.paso>a:only-child{min-height:0;padding:var(--sp-1) 0}.path{line-height:1.3}.paso>.btn,.paso>.chip{flex:none}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(14rem,1fr));gap:var(--sp-3);align-items:start;margin:0 0 var(--sp-3)}
+.col h3{display:flex;justify-content:space-between;margin:0 0 var(--sp-2);font-size:var(--t-md)}
+.mini{display:flex;flex-direction:column;gap:2px;padding:var(--sp-2) var(--sp-3);margin:0 0 var(--sp-2);color:var(--fg);text-decoration:none;
+ background:var(--card);border:1px solid var(--line);border-radius:var(--r-2)}
+.mini span{font-size:var(--t-sm);color:var(--muted)}.mini mark{background:var(--consider-soft);color:var(--consider-ink);border-radius:var(--r-1);padding:0 var(--sp-1)}
+.sum .eyebrow{margin:0 0 var(--sp-2)}.sum-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--sp-3)}
+.sum-grid div{display:flex;flex-direction:column}.sum-grid b{font:500 var(--t-xl)/1.1 var(--font-mono);font-variant-numeric:tabular-nums}
+.sum-grid span{font-size:var(--t-sm);color:var(--muted)}
+.path{list-style:none;display:flex;flex-wrap:wrap;gap:var(--sp-1) var(--sp-3);margin:2px 0 0;padding:0;font-size:var(--t-sm);color:var(--muted)}
+.path li+li::before{content:"›";margin-right:var(--sp-2)}.path time{margin-left:var(--sp-1);font-family:var(--font-mono);font-size:var(--t-xs)}
+details.tap{margin-top:var(--sp-1)}details.tap summary{cursor:pointer;color:var(--bar);font-size:var(--t-sm)}details.tap p{margin:var(--sp-1) 0 0}
 
 /* A role's page: the three steps of applying and the menu of a stage's other moves. */
 .apply-steps{list-style:none;padding:0;margin:var(--sp-3) 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--sp-2);counter-reset:paso}
@@ -393,13 +402,12 @@ font:500 var(--t-xs)/1.25 var(--font-mono);color:var(--muted)}.weeks-axis em{dis
 .timeline li:first-child{border-top:0}.day{margin:var(--sp-3) 0 2px;font-size:var(--t-sm);color:var(--muted)}
 .count,td.n{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
 
-@media (max-width:1200px){.fila{grid-template-columns:minmax(0,1fr) auto;padding:var(--sp-3) var(--sp-4)}.fila-stage{align-items:flex-end;text-align:right}.clock{max-width:13rem}}
 @media (max-width:1000px){.conv{display:block}.panel{position:static;max-height:none;margin-top:var(--sp-4)}.chat .composer{bottom:60px}
 .decide:not(.open) .case{display:none}
 .case{position:fixed;left:0;right:0;bottom:0;z-index:30;width:min(100%,40rem);max-height:88vh;margin:0 auto;overflow:auto;
 border-radius:var(--r-3) var(--r-3) 0 0;padding-bottom:calc(var(--sp-4) + env(safe-area-inset-bottom))}
 .decide.open .case-dim{display:block;position:fixed;inset:0;z-index:25;background:rgb(0 0 0 / .45)}
-.clock,.fila-acts{grid-column:1/-1}.clock{max-width:none}.fila-acts{justify-content:flex-start;gap:var(--sp-1) var(--sp-2)}}
+.paso{flex-wrap:wrap}.sum-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:760px){.app{display:block}nav.side{display:none}main{padding:var(--sp-4) var(--sp-4) calc(2*var(--sp-7))}
 .topbar{display:flex;align-items:center;gap:var(--sp-1);position:sticky;top:0;z-index:10;background:var(--card);
 border-bottom:1px solid var(--line);padding:2px var(--sp-2) 2px var(--sp-4)}.topbar .logo{margin:0 auto 0 0;padding:0}
@@ -504,11 +512,12 @@ HEAD_ICONS = (f'<link rel=icon type=image/png sizes=32x32 href={ICON_PATH}pestan
 # Biblioteca are views beside it.
 NAV = (("/", "Conversación"), ("/proceso", "Proceso"), ("/historial", "Historial"), ("/biblioteca", "Biblioteca"))
 LIBRARY = (("/banco", "Historias"), ("/documentos", "Documentos"), ("/contactos", "Contactos"))
-PROCESO = (("/en-curso", "En curso"), ("/decidir", "Decidir"), ("/embudo", "Tu semana"))
+PROCESO = (("/proceso", "En marcha"), ("/decidir", "Decidir"))
+HISTORIAL = (("/historial", "Historial"), ("/embudo", "Tu semana"))
 # Moments with views of their own: (aria label, links). The sidebar lists them under the moment; the phone,
 # which has no sidebar, shows them as tabs on each of those screens.
-SUBVIEWS = {"/biblioteca": ("Biblioteca", LIBRARY), "/proceso": ("Proceso", PROCESO)}
-SECTION = {"/embudo": "/proceso", "/decidir": "/proceso", "/en-curso": "/proceso", "/por-enviar": "/proceso",
+SUBVIEWS = {"/biblioteca": ("Biblioteca", LIBRARY), "/proceso": ("Proceso", PROCESO), "/historial": ("Historial", HISTORIAL)}
+SECTION = {"/embudo": "/historial", "/decidir": "/proceso", "/en-curso": "/proceso", "/por-enviar": "/proceso",
            "/por-enviar/conocidos": "/proceso", "/banco": "/biblioteca", "/documentos": "/biblioteca", "/contactos": "/biblioteca",
            "/perfil": "/ajustes", "/fuentes": "/ajustes", "/fuentes/nueva": "/ajustes",
            "/fuentes/empresa": "/ajustes", "/prellenado": "/ajustes",

@@ -7,7 +7,7 @@ import re
 
 import pytest
 
-from tooling import conversacion, providers, ui_text, workflow
+from tooling import conversacion, providers, workflow
 from tests.test_app import _db, _force_recommendation, _key, running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
 
@@ -28,7 +28,7 @@ def test_local_rules_read_these_phrases_and_leave_the_rest_to_the_copilot(typed,
 def test_opening_a_view_names_its_route_and_whether_it_fits_beside_the_conversation():
     assert conversacion.interpret("abrir Historial") == {"kind": "open", "text": "abrir Historial", "label": "Historial",
                                                          "route": "/historial", "panel": True}
-    assert conversacion.interpret("abre En curso")["route"] == "/en-curso" and not conversacion.interpret("abre En curso")["panel"]
+    assert conversacion.interpret("abre En curso")["route"] == "/proceso" and not conversacion.interpret("abre En curso")["panel"]
 
 
 def test_opening_what_is_no_view_keeps_its_words_so_the_roles_they_name_can_be_listed():
@@ -184,17 +184,20 @@ def test_what_local_rules_do_not_read_offers_the_copilot_review_and_sends_nothin
     assert "¿Pregunto al copiloto?" in page and "action=/copiloto/revisar" in page
 
 
-def test_proceso_gathers_en_curso_decidir_and_the_funnel_and_old_routes_live_inside_it(running):
+def test_proceso_and_historial_each_hold_their_views_and_old_routes_live_inside_them(running):
     b = running.browser
     page = b.get("/proceso")[2]
-    for link in ('href=/en-curso', 'agrupar=empresa', 'href=/embudo'):
+    for link in ('href="/decidir"', 'href=/embudo'):
         assert link in page
-    for old in ("/en-curso", "/decidir", "/embudo"):
-        assert '<nav class="tabs views" aria-label="Proceso">' in b.get(old)[2] and 'aria-current=page href="/proceso"' in b.get(old)[2]
+    for old, moment in (("/decidir", "/proceso"), ("/embudo", "/historial")):
+        assert f'aria-current=page href="{moment}"' in b.get(old)[2], old
+    assert '<nav class="tabs views" aria-label="Proceso">' in b.get("/decidir")[2]
+    assert '<nav class="tabs views" aria-label="Historial">' in b.get("/embudo")[2]
 
 
-def test_the_historial_shows_a_decision_and_pages_by_forty(running):
+def test_the_historial_shows_a_decision_as_a_step_in_the_roles_dated_path(running):
     key = _key(running, "Senior Program Manager, Operations")
     workflow.decide(key, "To Apply", "2026-11-17")
     page = running.browser.get("/historial")[2]
-    assert "<h1>Historial</h1>" in page and "Postular · Example Co" in page and ui_text.date("2026-11-17") in page
+    assert "<h1>Historial</h1>" in page and "<li>Decidiste postular<time>17 nov</time></li>" in page
+    assert "Postular · Example Co" in running.browser.get("/?panel=historial")[2]  # the timeline stays beside the conversation

@@ -60,8 +60,7 @@ def test_list_actions_are_tinted_and_application_has_three_distinct_steps(runnin
         assert len(re.findall(r'class=(?:p\b|"btn p")', body)) == 1
         assert ('value=Applied' in body) == (step == '3')
         assert _db(running, 'SELECT status FROM opportunities WHERE key=?', (key,)) == [('To Apply',)]
-    for url in ('/decidir?vista=sin-descripcion', '/en-curso'):
-        body = _main(b.get(url)[2])
-        assert not re.search(r'class=(?:p\b|"btn p")', body)
+    assert not re.search(r'class=(?:p\b|"btn p")', _main(b.get('/decidir?vista=sin-descripcion')[2]))
+    assert len(re.findall(r'class=(?:p\b|"btn p")', _main(b.get('/proceso')[2]))) <= 1  # Te toca fills only its first
     assert 'class=review-table' in b.get('/banco')[2]
     assert 'data-label="Historias"' in b.get('/banco')[2]

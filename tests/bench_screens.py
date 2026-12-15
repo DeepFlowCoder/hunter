@@ -28,7 +28,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 N_ROLES, N_TARGETS, N_CONTACTS, N_CONTACT_COMPANIES = 675, 47, 857, 635
 TODAY = "2026-12-01"
 SCREENS = [("Conversación", "/"), ("Proceso", "/proceso"), ("Historial", "/historial"), ("Decidir", "/decidir"), ("Sin descripción", "/decidir?vista=sin-descripcion"),
-           ("En curso", "/en-curso"), ("Vacante", None), ("Mi embudo", "/embudo"),
+           ("Vacante", None), ("Mi embudo", "/embudo"),
            ("Fuentes", "/fuentes"), ("Mis contactos", "/contactos")]
 
 TITLES = ["Senior Program Manager, Operations", "Strategy & Operations Lead", "Forward Deployed Engineer",

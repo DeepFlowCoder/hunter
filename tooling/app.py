@@ -84,6 +84,8 @@ try:
     import decidir_ui
     import intake_ui
     import vacante_ui
+    import proceso_ui
+    import historial_ui
     import documents_ui
     import settings_ui
     import datos_ui
@@ -100,7 +102,7 @@ try:
     from daily_schedule import Schedule
     from process_lock import ProcessLock
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, search_log, triage, workflow, referrals_ui, fit_ui, fit_review, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, llm_jobs, prefill, prefill_ui, paquete, ui_text, icono, uploads, home_ui, conversacion_ui, copiloto_ui, decidir_ui, intake_ui, vacante_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources_ui, gmail_guide_ui, profile_ui, survey_ui
+    from tooling import discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, search_log, triage, workflow, referrals_ui, fit_ui, fit_review, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, llm_jobs, prefill, prefill_ui, paquete, ui_text, icono, uploads, home_ui, conversacion_ui, copiloto_ui, decidir_ui, intake_ui, vacante_ui, proceso_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources_ui, gmail_guide_ui, profile_ui, survey_ui
     from tooling import app_core as core
     from tooling.app_core import ENTRY_TTL, PAIR_TTL, _now_iso, _sources, capture_one, db_rows
     from tooling.cards_html import capture_form_html
@@ -389,6 +391,8 @@ def make_handler(app):
     decidir_views = decidir_ui.Views(app)
     intake_views = intake_ui.Views(app, jobs)
     vacante_views = vacante_ui.Views(app, draft_views, jobs)
+    proceso_views = proceso_ui.Views(app)
+    historial_views = historial_ui.Views(app)
     conversation_views = conversacion_ui.Views(app, copilot_views, vacante_views.move_stage)
     documents_views = documents_ui.Views(app)
     settings_views = settings_ui.Views(app)
@@ -641,9 +645,10 @@ def make_handler(app):
                      "<h2 id=mandar-t>Mandar una vacante</h2><form method=dialog><button>Cerrar</button></form></div>"
                      f"{capture_form_html(self.sess['csrf'], {}, '', 'sheet')}"
                      "<p><a href=/capturar>Desde el navegador o por correo</a></p></dialog>")
-            # The phone has no sidebar, so a moment's views are tabs on each of them.
+            # The phone has no sidebar, so a moment's views are tabs on each of them, and on the moment's own
+            # page when that is the first view (Proceso, Historial); Biblioteca's page lists its views itself.
             library = ""
-            if views and active != section:
+            if views and (active != section or section == views[1][0][0]):
                 library = tabs_html(views[0], [(to, name, counts.get(to)) for to, name in views[1]], active, "tabs views")
             refresh = "<meta http-equiv=refresh content=5>" if st["running"] and active == "/" else ""
             job = self.sess.get('llm_job')
@@ -668,8 +673,8 @@ def make_handler(app):
             if section == "/proceso":
                 # The pipeline's readers are serialized by this lock; a GET already holds it and it is reentrant.
                 with app.lock:
-                    if "/en-curso" not in counts:
-                        counts["/en-curso"] = len(core.in_progress()[1])
+                    if "/proceso" not in counts:
+                        counts["/proceso"] = sum((r.get("status") or "") in workflow.STAGES for r in core.in_progress()[1])
                     if "/decidir" not in counts:
                         rows = getattr(self, "pending", None)
                         counts["/decidir"] = core.decide_count(
@@ -704,13 +709,13 @@ def make_handler(app):
                     f"<a href=\"{link}\">Crea tu perfil</a> para que los puntajes sean tuyos.</p>")
 
 
-    GET = {"/claude": jobs.show, "/grabaciones": recording_views.show, "/grabaciones/audio": recording_views.audio, "/banco": bank_views.show, "/banco/revisar": bank_views.revisar, "/preparar": prep_views.show, "/borrador": draft_views.show, "/cv": cv_views.show, "/": conversation_views.inicio, "/proceso": conversation_views.proceso, "/historial": conversation_views.historial, "/decidir": decidir_views.decidir, "/en-curso": vacante_views.en_curso, "/por-completar": lambda h: h._redirect("/decidir?vista=sin-descripcion"), "/vacante": vacante_views.vacante,
+    GET = {"/claude": jobs.show, "/grabaciones": recording_views.show, "/grabaciones/audio": recording_views.audio, "/banco": bank_views.show, "/banco/revisar": bank_views.revisar, "/preparar": prep_views.show, "/borrador": draft_views.show, "/cv": cv_views.show, "/": conversation_views.inicio, "/proceso": proceso_views.proceso, "/historial": historial_views.historial, "/decidir": decidir_views.decidir, "/en-curso": lambda h: h._redirect("/proceso"), "/por-completar": lambda h: h._redirect("/decidir?vista=sin-descripcion"), "/vacante": vacante_views.vacante,
            "/contactos": referral_views.show, "/comparar": fit_views.show,
            "/capturar": intake_views.capturar,
            "/documentos": documents_views.documentos, "/documentos/archivo": documents_views.documento_archivo,
            "/documentos/comparar": documents_views.comparar_documento,
            "/postulacion/archivo": vacante_views.archivo_postulacion, "/mensaje": vacante_views.mensaje,
-           "/resumen": home_views.resumen, "/entrevistas": lambda h: h._redirect("/en-curso"),
+           "/resumen": home_views.resumen, "/entrevistas": lambda h: h._redirect("/proceso"),
            "/biblioteca": home_views.biblioteca, "/ajustes": settings_views.ajustes, "/ajustes/importar/vista": datos_views.vista,
            "/ajustes/claude": settings_views.claude_ajustes, "/ajustes/laboratorio": settings_views.laboratorio,
            "/ajustes/telefono": sources_views.telefono_ajustes,
@@ -753,7 +758,7 @@ def make_handler(app):
             "/perfil/presupuesto": settings_views.presupuesto_lector, "/perfil/segundo-lector": settings_views.segundo_lector,
             "/perfil/modelo": settings_views.modelo, "/perfil/clave": settings_views.clave,
             "/ajustes/laboratorio/mostrar": settings_views.laboratorio_mostrar,
-            "/ajustes/misma-empresa": settings_views.misma_empresa,
+            "/ajustes/misma-empresa": settings_views.misma_empresa, "/ajustes/vistas": settings_views.vistas,
             "/ajustes/buscar-version": settings_views.buscar_version,
             "/ajustes/canal": settings_views.canal,
             "/ajustes/exportar": datos_views.exportar, "/ajustes/importar/confirmar": datos_views.confirmar,

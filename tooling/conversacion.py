@@ -19,7 +19,7 @@ MAX_FOUND = 5
 # Name a person types -> (label, route, shown beside the conversation when the layout has a panel).
 VIEWS = {"proceso": ("Proceso", "/proceso", True), "historial": ("Historial", "/historial", True),
          "biblioteca": ("Biblioteca", "/biblioteca", True), "conversacion": ("Conversación", "/", False),
-         "en curso": ("En curso", "/en-curso", False), "decidir": ("Decidir", "/decidir", False),
+         "en curso": ("En marcha", "/proceso", False), "decidir": ("Decidir", "/decidir", False),
          "mapa": ("Mapa", "/decidir?vista=mapa", False), "embudo": ("Embudo", "/embudo", False),
          "mi semana": ("Tu semana", "/embudo", False), "tu semana": ("Tu semana", "/embudo", False),
          "ajustes": ("Ajustes", "/ajustes", False), "fuentes": ("Fuentes", "/fuentes", False),

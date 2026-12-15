@@ -56,6 +56,30 @@ def sources_screens(a, b, dest, screens):
                     'fuentes-empresa': '/fuentes/empresa?c=' + urllib.parse.quote(companies[0], safe='')})
 
 
+def in_motion(keys, workflow, app_core):
+    """A search with enough going on to fill Proceso and Historial: eleven applications at different stages and ages
+    (the oldest overdue), a discard per reason and two roles left for later. Only the synthetic pipeline is touched."""
+    import datetime
+    today = datetime.date.fromisoformat(bench.TODAY)
+
+    def ago(days):
+        return (today - datetime.timedelta(days=days)).isoformat()
+    stages = ['Applied', 'Phone Screen', 'Technical', 'Onsite', 'Offer']
+    free = [r['key'] for r in app_core.db_rows("SELECT key FROM opportunities WHERE status IS NULL OR status=''")]
+    free = [k for k in keys if k in free and k not in keys[60:63]]
+    for i, (days, stage) in enumerate([(3, 0), (5, 0), (6, 0), (9, 0), (12, 0), (16, 0), (24, 0), (14, 1), (11, 1), (9, 2), (8, 4)]):
+        key = free[30 + i]
+        workflow.decide(key, 'To Apply', ago(days + 1))
+        workflow.transition(key, 'Applied', 'To Apply', ago(days))
+        for n in range(stage):
+            workflow.transition(key, stages[n + 1], stages[n], ago(days - n - 1))
+    reasons = workflow.DISCARD_REASONS
+    for i, key in enumerate(free[10:22]):
+        workflow.decide(key, 'Skipped', ago(i % 9), reason=reasons[i % len(reasons)])
+    for i, key in enumerate(free[22:24]):
+        workflow.decide(key, 'Hold', ago(i), return_on=(today + datetime.timedelta(days=14 - i)).isoformat())
+
+
 def start(home):
     """Build the synthetic search under `home` and serve the app over it on loopback.
 
@@ -76,6 +100,7 @@ def start(home):
     workflow.decide(keys[61], 'To Apply', bench.TODAY)
     workflow.transition(keys[61], 'Applied', 'To Apply', bench.TODAY)
     workflow.transition(keys[61], 'Phone Screen', 'Applied', bench.TODAY)
+    in_motion(keys, workflow, app_core)
     entry = home / 'entry'
     entry.mkdir(mode=0o700)
     a = app.App(0, str(entry / 'entrada'), targets_path=os.environ['DISCOVER_TARGETS'],
@@ -100,10 +125,10 @@ def export(phase):
                'vacante-confirma': '/vacante?paso=3&k=' + urllib.parse.quote(keys[60], safe=''),
                'vacante-entrevista': '/vacante?k=' + urllib.parse.quote(keys[61], safe=''),
                'ajustes': '/ajustes', 'perfil': '/perfil', 'comparar': '/comparar',
-               'sin-descripcion': '/decidir?vista=sin-descripcion', 'en-curso': '/en-curso', 'banco': '/banco',
+               'sin-descripcion': '/decidir?vista=sin-descripcion', 'proceso-pausa': '/proceso?ver=toca,espera,pausa', 'banco': '/banco',
                'bienvenida-paso-1': '/bienvenida', 'bienvenida-paso-2': '/bienvenida?paso=2&base=ai-fde',
                'bienvenida-paso-3': '/bienvenida?paso=3&base=ai-fde&pais=CO',
-               'conversacion': '/', 'conversacion-historial': '/?panel=historial', 'proceso': '/proceso', 'historial': '/historial',
+               'conversacion': '/', 'conversacion-historial': '/?panel=historial', 'proceso': '/proceso', 'proceso-etapa': '/proceso?etapa=entrevista', 'historial': '/historial', 'historial-descartes': '/historial?filtro=desc',
                'biblioteca': '/biblioteca', 'tu-semana': '/embudo', 'decidir-nuevas': '/decidir', 'decidir-todas': '/decidir?vista=todas'}
     try:
         # Enable only the UI laboratory, when that independent setting exists.

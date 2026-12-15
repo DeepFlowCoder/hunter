@@ -142,7 +142,6 @@ def test_outreach_preview_confirmation_and_referral_response(running):
         assert b.post("/mensaje/confirmar", form)[0] == 303
     assert len(_db(running, "SELECT * FROM outreach")) == 1
     assert "referencia aún no confirmada" in b.get(url)[2]
-    assert "Petición enviada" in b.get("/en-curso")[2]
     b.post("/mensaje/confirmar", {**form, "accion": "confirmed"})
     assert "Referencia confirmada" in b.get(url)[2]
     assert b.get(preview + "bad")[0] == 400
@@ -390,15 +389,16 @@ def test_retro_view_uses_private_synthetic_watch_results(running, tmp_path):
     (evaluated / "Example Co_2026-11-21_retro.md").write_text("Synthetic evaluation")
     (rec / "2026-11-21_screen.txt").write_text("synthetic " * 310)
     b = running.browser
-    assert b.get("/en-curso", cookie=False)[0] == 403
-    page = b.get("/en-curso")[2]
+    assert b.get("/proceso", cookie=False)[0] == 403
+    page = b.get("/proceso")[2]
     assert "<summary>Retro pendiente · 1</summary>" in page and "Lista para evaluar" in page
     assert "Muy corta" in page and "Sin fecha" in page
     assert "2026-11-21" not in page
     assert "Senior Program Manager" in page
     assert "synthetic synthetic" not in page
-    status, hdrs, _ = b.get("/entrevistas")  # old bookmarks land in En curso
-    assert status == 303 and hdrs["Location"] == "/en-curso"
+    for old in ("/entrevistas", "/en-curso"):  # old bookmarks land in Proceso
+        status, hdrs, _ = b.get(old)
+        assert status == 303 and hdrs["Location"] == "/proceso"
 
 
 def test_sunday_letter_has_weekly_rates_confirmed_referrals_and_discard_reasons(running):
@@ -505,7 +505,7 @@ def test_same_origin_form_posts_pass_the_origin_check_as_a_browser_sends_them(ru
 
 
 def test_pages_are_self_contained_and_locked_down(running):
-    for path in ("/", "/decidir", "/decidir?vista=sin-descripcion", "/en-curso", "/embudo", "/biblioteca",
+    for path in ("/", "/decidir", "/decidir?vista=sin-descripcion", "/proceso", "/historial", "/embudo", "/biblioteca",
                  "/ajustes", "/perfil", "/fuentes"):
         status, hdrs, page = running.browser.get(path)
         assert status == 200, path
@@ -703,7 +703,7 @@ def test_navigation_is_four_moments_a_sheet_and_ajustes(running):
     assert "<dialog id=mandar class=sheet" in page and "name=texto required" in page.split("<dialog")[1]
     assert "<dialog" not in b.get("/capturar")[2]  # the page itself is the form
     # every old screen still answers, highlighted under its moment
-    for path, section in (("/embudo", "/proceso"), ("/decidir", "/proceso"), ("/en-curso", "/proceso"), ("/banco", "/biblioteca"), ("/contactos", "/biblioteca"),
+    for path, section in (("/embudo", "/historial"), ("/decidir", "/proceso"), ("/banco", "/biblioteca"), ("/contactos", "/biblioteca"),
                           ("/documentos", "/biblioteca"), ("/perfil", "/ajustes"), ("/fuentes", "/ajustes")):
         page = b.get(path)[2]
         assert f'aria-current=page href="{section}"' in page or f"aria-current=page href={section}" in page, path
@@ -713,7 +713,8 @@ def test_navigation_is_four_moments_a_sheet_and_ajustes(running):
             '<a href="/contactos">Contactos</a></div>') in banco.split("<nav class=side aria-label=Principal>")[1].split("</nav>")[0]
     assert '<nav class="tabs views" aria-label="Biblioteca"><a aria-current=page href="/banco">Historias</a>' in banco
     assert '<nav class="tabs views" aria-label="Proceso">' in b.get("/decidir")[2]
-    assert "<div class=views>" not in b.get("/historial")[2]  # a moment without views shows none
+    assert ('<nav class="tabs views" aria-label="Historial"><a aria-current=page href="/historial">Historial</a>'
+            '<a href="/embudo">Tu semana</a></nav>') in b.get("/historial")[2]  # the first view tabs its own page too
     status, hdrs, _ = b.get("/por-completar")
     assert status == 303 and hdrs["Location"] == "/decidir?vista=sin-descripcion"
     assert 'href="/decidir?vista=sin-descripcion">Sin descripción <span class=n>3</span></a>' in b.get("/decidir")[2]
@@ -878,7 +879,7 @@ def test_application_confirmation_and_one_tap_stages(running, monkeypatch):
         assert b.post("/etapa", {"csrf": b.csrf(), "k": k, "actual": current, "etapa": nxt})[0] == 303
         assert _db(running, "SELECT status FROM opportunities WHERE key=?", (k,)) == [(nxt,)]
     assert _db(running, "SELECT date_added FROM opportunities WHERE key=?", (k,)) == before
-    assert "Cerrada" in b.get("/en-curso")[2]
+    assert "Cerrada" in b.get("/proceso")[2]
 
 
 def test_lists_hold_only_live_roles_and_counts_agree(running):
@@ -897,63 +898,16 @@ def test_lists_hold_only_live_roles_and_counts_agree(running):
         con.execute("UPDATE opportunities SET status='Applied' WHERE key=?", (live,))
         con.execute("INSERT INTO status_history(key,company,title,status,score,snapshot_date,run_id) "
                     "SELECT key,company,title,'Applied',score,?,NULL FROM opportunities WHERE key=?", (TODAY, live))
-    page = b.get("/en-curso")[2]
+    page = b.get("/proceso")[2]
     folded = page[page.index("<summary>Cerradas · 1</summary>"):]
     assert f'/vacante?k={urllib.parse.quote(gone, safe="")}"' in folded and "Cerrada por silencio" in folded
-    assert "<summary>En pausa · 1</summary>" in page
-    assert page.count("<div class=fila>") == 1  # only the live application gets a row
+    assert "<h2>En pausa</h2>" in page
+    assert page.count("<div class=paso-role>") == 2  # the live application and the paused role; the closed one stays folded
     docs = b.get("/documentos")[2]
     assert docs.count("<div class=box><h3>") == 1 and "<summary>Cerradas · 1</summary>" in docs
     home = b.get("/")[2]
     # the hand-made re-entry counts; the app's own two closings are not news
     assert "Cerrada por silencio" not in home and "Esta semana mandaste 1 postulación." in home
-
-
-def test_en_curso_is_one_row_per_application_with_its_stage_its_clock_and_its_next_step(running):
-    # Approved redesign of En curso: a row per application with its stage chip, its state in words, the clock
-    # (since and deadline; overdue in the caution colour) and its next step; interviews first, then the ones
-    # that need a push.
-    b = running.browser
-    late, fresh, talk = (_key(running, t) for t in ("Senior Program Manager, Operations", "Operations Manager", "Head of Operations"))
-    for key, day in ((late, "2026-11-02"), (fresh, "2026-11-23"), (talk, "2026-11-18")):
-        workflow.decide(key, "To Apply", day)
-        workflow.transition(key, "Applied", "To Apply", day)
-    workflow.transition(talk, "Phone Screen", "Applied", "2026-11-24")
-    page = b.get("/en-curso")[2].split("<main")[1].split("</main>")[0]
-    rows = re.findall(r'<div class=fila><a class=fila-role href="[^"]+"><b>([^<]+)</b><span>([^<]+)</span></a>'
-                      r'<div class=fila-stage><span class="chip( is-\w+)?">([^<]+)</span><span>([^<]+)</span></div>'
-                      r'<div class=clock><div class=bar aria-hidden=true><i( class=is-warn)? style="width:(\d+)%"></i></div>'
-                      r'<p><span>([^<]+)</span><span( class=ojo)?>([^<]+)</span></p></div>', page)
-    # Today is Wednesday 25 nov. An application has ten working days (2 nov -> 16 nov, 23 nov -> 7 dic) and an
-    # interview stage five days (24 nov -> 29 nov); the bar is the share of that time already gone.
-    assert rows == [
-        ("Head of Operations", "DemoOrg", " is-ok", "Primera llamada", "Se mueve", "", "20", "desde 24 nov", "", "plazo 29 nov"),
-        ("Senior Program Manager, Operations", "Example Co", " is-warn", "Postulada", "Toca un empujón",
-         " class=is-warn", "100", "desde 2 nov", " class=ojo", "venció 16 nov"),
-        ("Operations Manager", "SampleCorp", "", "Postulada", "Se mueve", "", "14", "desde 23 nov", "", "plazo 7 dic")]
-    assert "<div class=group-head><h2>Próximas entrevistas</h2><span class=hint>1</span></div>" in page
-    assert "<div class=group-head><h2>Lo demás</h2><span class=hint>2 · las que piden un empujón, primero</span></div>" in page
-    assert page.index("Próximas entrevistas") < page.index("Head of Operations") < page.index("Lo demás") < page.index("Example Co")
-    # each row offers one step, through the route its own screen uses: preparing the interview, or the follow-up
-    # an application without one may write; nothing here is filled or sent
-    steps = re.findall(r'<a class=(?:btn|"btn t") href="([^"]+)">([^<]+)</a></div></div>', page)
-    quoted = [urllib.parse.quote(k, safe="") for k in (talk, late, fresh)]
-    assert steps == [(f"/preparar?k={quoted[0]}", "Preparar entrevista"),
-                     (f"/mensaje?k={quoted[1]}&amp;tipo=followup&amp;volver=/en-curso", "Dar seguimiento"),
-                     (f"/mensaje?k={quoted[2]}&amp;tipo=followup&amp;volver=/en-curso", "Dar seguimiento")]
-    assert 'class="btn p"' not in page and "class=p>" not in page and "<form" not in page
-
-
-def test_a_role_still_to_decide_has_no_deadline_so_its_clock_is_its_day_without_a_bar(running):
-    # Approved redesign of En curso: the clock is since and deadline. A role that waits in En curso for a referral
-    # before any decision has no deadline, and an empty bar there would read as time not yet started.
-    b = running.browser
-    key = _key(running, "Operations Manager")
-    outreach.confirm(key, "referral", "", "", today="2026-11-23")
-    page = b.get("/en-curso")[2].split("<main")[1].split("</main>")[0]
-    assert page.count("<div class=fila>") == 1
-    assert re.search(r'<span class="chip">Por decidir</span><span>Se mueve</span></div>'
-                     r'<div class=clock><p><span>desde \d+ \w+(?: \d+)?</span></p></div><div class=fila-acts>', page)
 
 
 def test_stages_require_csrf_and_reject_stale_forms(running, monkeypatch):

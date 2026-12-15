@@ -25,7 +25,7 @@ try:
     import workflow
     from app_core import db_rows
     from decision_cards_html import WEEKDAYS, card_html, title_of
-    from flow_html import first_call_figure_html, first_calls_html, interview_card_html, leading_interview, letter_html, week_sentence
+    from flow_html import first_call_figure_html, interview_card_html, leading_interview, letter_html, week_sentence
     from profile_edit import private_profiles
     from ui_base import LIBRARY, _e, _hidden, tabs_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
@@ -33,7 +33,7 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
                          pipeline_db, role_fit, survey, ui_text, workflow)
     from tooling.app_core import db_rows
     from tooling.decision_cards_html import WEEKDAYS, card_html, title_of
-    from tooling.flow_html import first_call_figure_html, first_calls_html, interview_card_html, leading_interview, letter_html, week_sentence
+    from tooling.flow_html import first_call_figure_html, interview_card_html, leading_interview, letter_html, week_sentence
     from tooling.profile_edit import private_profiles
     from tooling.ui_base import LIBRARY, _e, _hidden, tabs_html
 
@@ -291,15 +291,12 @@ class Views:
 
     @staticmethod
     def _links_html():
-        return ('<div class=box><a class=row-link href=/en-curso><b>En curso</b><span class=hint>Cada postulación, su etapa y su plazo.</span></a>'
+        return ('<div class=box><a class=row-link href=/proceso><b>En marcha</b><span class=hint>Lo que te toca, lo que espera respuesta y lo que está en pausa.</span></a>'
                 '<a class=row-link href="/decidir?vista=todas&amp;agrupar=empresa"><b>Decidir por empresa</b>'
                 '<span class=hint>Las vacantes que esperan una decisión, juntas por empresa.</span></a>'
                 + ('<a class=row-link href="/decidir?vista=mapa"><b>Mapa</b><span class=hint>Dónde cae cada vacante según su encaje.</span></a>'
                    if role_fit.enabled() else "") +
                 '<a class=row-link href=/embudo><b>Tu semana</b><span class=hint>El embudo y la carta del domingo.</span></a></div>')
-
-    def proceso_html(self, s):
-        return f"<div class=box>{self._stages_html(s)}</div>{first_calls_html(s)}{self._links_html()}"
 
     def panel_proceso_html(self, rows, hist, today, s):
         """Proceso beside the conversation: the first-call figure with its weeks, then the count by stage and the
@@ -312,11 +309,6 @@ class Views:
                 + f"<section class=box><p class=eyebrow>Dónde está cada una</p>{self._stages_html(s)}</section>"
                 + "<section class=box><p class=eyebrow>Primera llamada por tipo de puesto</p>"
                 + (lanes or "<p class=hint>Aún no hay vacantes aplicadas.</p>") + "</section>" + self._links_html())
-
-    def proceso(self, h):
-        rows, hist = self._rows(), workflow.history()
-        h.page("/proceso", "Proceso", f"<h1>Proceso</h1><p class=sub>Dónde está cada vacante: lo que decides, lo que sigue en curso "
-                                       f"y cómo avanza el embudo.</p>{self.proceso_html(funnel_metrics.summarize(rows, hist))}")
 
     # ---- Historial ----
     def historial_html(self, h, rows, hist, limit, more_href, records):
@@ -335,13 +327,6 @@ class Views:
         out = "".join(f"<h3 class=day>{_e(ui_text.date(day))}</h3><ul class=timeline>{''.join(items)}</ul>" for day, items in days.items())
         more = (f"<p><a class=btn href=\"{_e(more_href)}\">Ver más</a></p>" if len(events) > limit else "")
         return f"<div class=box>{out}</div>{more}"
-
-    def historial(self, h):
-        limit = _more(h.q.get("n"), HISTORY_PAGE) if h.q.get("n") else HISTORY_PAGE
-        rows, hist = self._rows(), workflow.history()
-        body = self.historial_html(h, rows, hist, limit, f"/historial?n={limit + HISTORY_PAGE}", self._records(h))
-        h.page("/historial", "Historial", "<h1>Historial</h1><p class=sub>Tus decisiones y los cambios de etapa, del más reciente "
-                                          f"al más antiguo.</p>{body}")
 
     @staticmethod
     def biblioteca_html():
