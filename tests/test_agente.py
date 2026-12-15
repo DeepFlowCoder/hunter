@@ -1135,3 +1135,19 @@ def test_a_lookup_longer_than_the_limit_is_cut_at_a_line_so_no_figure_is_split(m
     text = agente._head("\n".join(f"Semana del 2026-11-{d:02d}: {d * 111} postuladas" for d in range(1, 20)), 300)
     assert len(text) <= 300 and text.endswith("postuladas")
     assert all(line.startswith("Semana del") and line.endswith("postuladas") for line in text.splitlines())
+
+
+def test_counts_longer_than_the_limit_arrive_as_whole_rows_with_the_notice_and_the_receipt_keeps_them(monkeypatch):
+    """Intent: the maintainer chose whole rows with a notice when not every count fits (a cut «125» must not read as «12»)."""
+    monkeypatch.setattr(agente, "FREE_TEXT", False)
+    monkeypatch.setattr(agente, "MAX_TEXT", 500)
+
+    class Long(FakeSource):
+        def counts(self, shown=str):
+            return "\n".join(f"Tipo de puesto «Analítica»: {100 + d} postuladas, {d} con primera llamada" for d in range(1, 12))
+    tools = agente.Tools(Long(), copiloto.Labels())
+    text = tools.call("counts", {})
+    rows = [line for line in text.splitlines() if line.startswith("Tipo de puesto")]
+    assert "Acorté el texto por su longitud" in text and 0 < len(rows) < 11 and len(text) <= 500
+    assert all(line.endswith("con primera llamada") for line in rows)
+    assert tools.received[0]["text"] == text
