@@ -2,14 +2,18 @@
 
 Intent sources: the approved plan's page part (a landing page and a download page in English, the
 app's screens named as Spanish; static HTML and CSS with no scripts or outside resources; test screenshots only;
-the update lists under sitio/actualizaciones/ stay served from the same site). Offline: pages are parsed, never fetched.
+the update lists under sitio/actualizaciones/ stay served from the same site), and the approved design plan's
+colour answer (the page wears the app's paper and forest green in its light and its dark theme). Offline: pages
+are parsed, never fetched.
 """
 import html
 import re
 from html.parser import HTMLParser
 from pathlib import Path
 
-from tooling import version
+from tooling import ui_base, version
+from tests.test_app import _contrast
+from tests.test_ventana import _palettes
 
 SITIO = Path(__file__).resolve().parent.parent / "sitio"
 WORKFLOW = SITIO.parent / ".github" / "workflows" / "pagina.yml"
@@ -146,3 +150,25 @@ def test_pages_state_no_figures_about_a_real_search():
         text = html.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"<!--.*?-->", "", read(name), flags=re.S)))
         found |= set(re.findall(r"\b\d+\b", text))
     assert found - {"1", "2", "3", "4", "10", "12", "14"} == set(), found
+
+
+def _page_colours():
+    """The page's own colour roles in its light and its dark theme; its font roles are not colours."""
+    return [{role: value for role, value in theme.items() if value.startswith("#")}
+            for theme in _palettes(read("style.css"))]
+
+
+def test_the_page_wears_the_apps_palette_in_both_themes():
+    # the page is served without the app, so its sheet repeats the roles it uses
+    for theme, page, app in zip(("light", "dark"), _page_colours(), _palettes(ui_base.CSS)):
+        assert {"--bg", "--card", "--fg", "--muted", "--apply", "--on-apply"} <= page.keys(), theme
+        assert page == {role: app.get(role) for role in page}, theme
+
+
+def test_the_pages_own_colour_pairs_keep_aa_contrast():
+    # The design language asks AA of text on every surface. tests/test_app.py's contrast test owns the pairs it
+    # measures for the app; these two it does not: the accent on the page ground (the eyebrows, the release line,
+    # links in notes) and the text colour on a panel (the bar's name, card and box headings).
+    for theme, page in zip(("light", "dark"), _page_colours()):
+        for ink, fill in (("--apply", "--bg"), ("--fg", "--card")):
+            assert _contrast(page[ink], page[fill]) >= 4.5, (theme, ink, fill)

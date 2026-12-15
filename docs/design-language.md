@@ -83,9 +83,10 @@ added there before it is used.
 The two themes are the first two `:root` blocks of the sheet and stay there: the phone's install colours
 (`ui_base.PHONE_COLORS`), the tests and the window's own state pages (`tooling/ventana/Estados.swift`, which
 repeats the palette because it draws before the server answers) read them by position. The extension's popup
-(`extension/popup.html`) repeats the roles it uses for the same reason: it opens while the app is closed. A
-changed value is changed in those copies too; `tests/test_ventana.py` and `tests/test_design_base.py` fail
-until they follow.
+(`extension/popup.html`) repeats the roles it uses for the same reason: it opens while the app is closed. The
+public page (`sitio/style.css`) repeats the roles it uses too, because it is served without the app. A
+changed value is changed in those copies too; `tests/test_ventana.py`, `tests/test_design_base.py` and
+`tests/test_sitio.py` fail until they follow.
 
 ## The frame
 
@@ -189,3 +190,4 @@ phrase; one that needs a word more only fills the field (`data-fill`). On the ph
 | `prep_ui.FOCUS_CSS` | the full-screen interview mode, added on top |
 | `tooling/ventana/Estados.swift` | the window's state pages, which repeat the palette |
 | `extension/popup.html` | the extension's popup, which repeats the palette's roles it uses |
+| `sitio/style.css` | the public page, which repeats the palette's roles it uses |
