@@ -150,7 +150,7 @@ def test_right_on_consider_springs_back_with_the_gate_and_then_asks_for_the_reas
     role = top_title(page)  # forcing every role to CONSIDER reorders the deck; whichever is on top is the one
     drag(running, 260, 0)
     assert top_title(page) == role and status(running, role) is None
-    assert "solo puedes postular con una referencia confirmada" in page.eval("document.querySelector('.deck-gate').textContent")
+    assert "You need a confirmed referral to apply" in page.eval("document.querySelector('.deck-gate').textContent")
     assert page.eval("document.querySelector('.deck-gate a.btn').textContent") == "Pedir referencia"
     _confirm_referral(running.browser, _key(running, role))
     page = load(running)
@@ -503,3 +503,16 @@ def test_a_second_role_of_the_company_just_applied_to_can_be_confirmed_without_r
     page.eval("document.querySelector('.deck-gate input[type=checkbox]').checked = true")
     page.eval("document.querySelector('.deck-gate button.t').click()")
     assert settle(running, second, "To Apply") == "To Apply"
+
+
+def test_the_page_going_and_the_queue_never_both_send_the_same_decision(deck, running):
+    page = deck()
+    log_posts(page)
+    slow_first_post(page, 1500)
+    page.eval("document.getElementById('deck').dataset.wait = 100")
+    drag(running, -260, 0)
+    drag(running, 0, -240)  # B's wait ends behind A in the queue
+    time.sleep(0.5)
+    page.eval("window.dispatchEvent(new Event('pagehide'))")  # the page goes; the queue's own turn comes later
+    time.sleep(2.5)
+    assert page.eval("window.__posts.length") == 2 and settle(running, CONSIDER_ROLE, "Hold") == "Hold"

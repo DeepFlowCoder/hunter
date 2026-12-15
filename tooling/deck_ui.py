@@ -110,7 +110,7 @@ const end = deck.querySelector('.deck-end'), bar = deck.querySelector('.deck-bar
 const VERB = {aplicar: 'Postular', descartar: 'Descartar', despues: 'En 7 días'};
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const waiting = [], inflight = new Set(), queued = new Set();
-let going = false;
+let going = false, seq = 0;
 const newId = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
 // A card in flight is already decided: it is no longer the top one, whatever is left of its animation.
 const top = () => stage.querySelector('.deck-card:not([data-leaving])');
@@ -192,6 +192,7 @@ async function once(item) {
 async function post(item) {
   let answer;
   queued.delete(item);
+  if (item.fired) return true;  // the page went first and sent it itself
   try { answer = await once(item); } catch (e) {
     try { answer = await once(item); } catch (e2) { answer = null; }
   }
@@ -237,7 +238,7 @@ function send(item) {
 function leave(card, d, extra) {
   if (going || card !== top()) return;
   card.dataset.leaving = d;
-  const item = {card, d, extra, id: newId(), timer: 0, flight: 0};
+  const item = {card, d, extra, id: newId(), seq: seq++, fired: false, timer: 0, flight: 0};
   item.timer = setTimeout(() => send(item), Number(deck.dataset.wait));
   waiting.push(item);
   const hadGate = !gate.hidden;
@@ -291,7 +292,7 @@ function askBefore(card) {
     const post = document.createElement('button'); post.type = 'button'; post.className = 't'; post.textContent = go.textContent;
     post.addEventListener('click', () => {
       if (top() !== card || gate.dataset.k !== card.dataset.k) return closeGate();
-      if (motivo && !motivo.value.trim()) { msg.textContent = 'Escribe la razón de una línea para postular bajo el umbral.'; motivo.focus(); return; }
+      if (motivo && !motivo.value.trim()) { msg.textContent = 'Escribe la razón de una línea para postular con tu referencia.'; motivo.focus(); return; }
       if (again && !again.checked) { msg.textContent = 'Marca «Sí, postular también a esta» para seguir.'; again.focus(); return; }
       leave(card, 'aplicar', {motivo: motivo ? motivo.value : '', misma_empresa: again ? '1' : ''});
     });
@@ -341,9 +342,14 @@ deck.addEventListener('keydown', e => {
 deck.addEventListener('wheel', e => { if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) e.preventDefault(); }, {passive: false});
 // The page is going: nothing can wait for an answer, so what waits goes out now, in the order it was chosen.
 addEventListener('pagehide', () => {
-  // What is not yet on its way (still waiting, or behind a send in flight in the queue) goes out now; each once.
-  [...waiting.splice(0), ...queued].forEach(item => { clearTimeout(item.timer); queued.delete(item); once(item).catch(() => {}); });
+  // What is not yet on its way (still waiting, or behind a send in flight in the queue) goes out now, in the order
+  // it was chosen; `fired` leaves the queue's own turn nothing to send if the page comes back.
+  [...waiting.splice(0), ...queued].sort((x, y) => x.seq - y.seq).forEach(item => {
+    clearTimeout(item.timer); queued.delete(item); item.fired = true; once(item).catch(() => {});
+  });
 });
+// A page kept by the browser's back button has a stale deck and a navigation flag left over: start from the server's.
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
 // Going to another page of Hunter first lets what waits (and what is on its way) reach the server, so the next
 // page never offers again what was just decided.
 document.addEventListener('click', e => {

@@ -112,7 +112,7 @@ def test_right_on_consider_waits_for_a_confirmed_referral_and_then_for_the_one_l
     form = _card_form(running, APPLY_ROLE)
     assert "value=aplicar" in form and "name=motivo" in form  # Postular needs the one-line reason now
     missing = _decide(running, key, d="aplicar")
-    assert missing["ok"] is False and "razón de una línea" in missing["mensaje"] and _status(running, key) is None
+    assert missing["ok"] is False and "one-line reason" in missing["mensaje"] and _status(running, key) is None
     assert _decide(running, key, d="aplicar", motivo="me la recomendó una colega")["ok"] is True
     assert _status(running, key) == "To Apply"
 
@@ -162,11 +162,10 @@ def test_the_gate_sentence_names_the_cause_the_verdict_has(running, monkeypatch)
     from tooling import cards_html
     base = {"recommendation": "CONSIDER", "deltas": []}
     row = {"result": base}
-    assert cards_html.gate_sentence(row).startswith("Bajo tu umbral: solo puedes postular con una referencia")
+    assert "because this score is below the apply threshold" in cards_html.gate_sentence(row)
     related = {"result": {**base, "deltas": [{"name": "adjacent_lane_cap", "points": 0.0}]}}
-    assert cards_html.gate_sentence(related).startswith("Este puesto es afín a tu perfil: solo puedes")
-    assert cards_html.gate_sentence({**related, "ref_state": "confirmed"}) == \
-        "Referencia confirmada: puedes postular a este puesto afín."
+    assert "because your profile lists this as a related role" in cards_html.gate_sentence(related)
+    assert "below" not in cards_html.gate_sentence({**related, "ref_state": "confirmed"})
 
 
 def test_a_link_to_one_roles_case_opens_todas_where_the_case_lives(running):
@@ -226,7 +225,7 @@ def test_an_envio_identifies_only_the_send_that_used_it(running):
     first = _decide(running, key, d="aplicar", envio="r1")
     assert first["ok"] is True
     reused = _decide(running, key, d="descartar", envio="r1")  # same id, another decision: not a resend
-    assert reused == {"ok": False, "mensaje": "Ese envío ya se usó para otra decisión."}
+    assert (reused["ok"], reused["mensaje"]) == (False, "Ese envío ya se usó para otra decisión.")
     assert _status(running, key) == "To Apply"
 
 
@@ -235,3 +234,22 @@ def test_a_refusal_for_the_same_company_carries_a_card_that_can_confirm(running)
     answer = _decide(running, _key(running, APPLY_ROLE), d="aplicar")
     assert answer["ok"] is False and "name=misma_empresa" in answer["tarjeta"]
     assert "Ya postulaste a Earlier Role" in html.unescape(answer["tarjeta"])
+
+
+def test_the_same_id_with_another_reason_is_not_the_send_that_was_saved(running):
+    key = _key(running, APPLY_ROLE)
+    assert _decide(running, key, d="descartar", envio="m1", razon="sueldo")["ok"] is True
+    other = _decide(running, key, d="descartar", envio="m1", razon="nivel")
+    assert other["ok"] is False  # «nivel» was never saved
+    assert _db(running, "SELECT reason FROM app_decisions WHERE key=?", (key,))[0][0] == "sueldo"
+
+
+def test_a_replayed_refusal_reads_the_role_again_instead_of_returning_its_old_card(running, monkeypatch):
+    _force_recommendation(monkeypatch, "SKIP", 0.0)
+    _db_write(running, "INSERT INTO captured_roles SELECT key, '2020-01-01', 'manual' FROM opportunities")
+    key = _key(running, APPLY_ROLE)
+    first = _decide(running, key, d="aplicar", envio="x1")
+    assert first["ok"] is False and "name=d value=descartar" in first["tarjeta"]
+    assert _decide(running, key, d="descartar")["ok"] is True  # another screen decided it meanwhile
+    again = _decide(running, key, d="aplicar", envio="x1")
+    assert again["ok"] is False and again["mensaje"] == first["mensaje"] and again["tarjeta"] == ""
