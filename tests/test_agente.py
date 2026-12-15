@@ -837,7 +837,7 @@ def test_a_lookup_longer_than_the_limit_is_cut_at_a_line_so_no_figure_is_split(m
 
 
 def test_counts_longer_than_the_limit_arrive_as_whole_rows_with_the_notice_and_the_receipt_keeps_them(monkeypatch):
-    """Intent: the maintainer chose whole rows with a notice when not every count fits (a cut «125» must not read as «12»)."""
+    """Intent: the chosen behaviour is whole rows with a notice when not every count fits (a cut «125» must not read as «12»)."""
     monkeypatch.setattr(agente, "MAX_TEXT", 500)
 
     class Long(FakeSource):
