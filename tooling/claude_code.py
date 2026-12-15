@@ -108,11 +108,12 @@ def command(exe, model, config_path, tool_names, system):
             "--system-prompt", system]
 
 
-def run(prompt, system, model, url, secret, tool_names, timeout=TIMEOUT, on_launch=None):
+def run(prompt, system, model, url, secret, tool_names, timeout=TIMEOUT, before_launch=None, on_launch=None):
     """Ask the program once -> its answer text. The prompt goes in through stdin, the secret through a private file.
 
     The mode is read again here, at launch, never taken from an earlier look: the person may have changed account since.
-    `on_launch` is called just before the program starts, the first moment the text can have left Hunter."""
+    `before_launch` may refuse (raise Failed) right before anything is handed over; `on_launch` is called once the program
+    has started, the first moment the text can have left Hunter."""
     exe = executable()
     if not exe:
         raise Failed(status()["detail"])
@@ -130,23 +131,30 @@ def run(prompt, system, model, url, secret, tool_names, timeout=TIMEOUT, on_laun
         with os.fdopen(fd, "w") as f:
             json.dump({"mcpServers": {SERVER: {"type": "http", "url": url,
                                                "headers": {"Authorization": f"Bearer {secret}"}}}}, f)
+        args = command(exe, model, config, tool_names, system)
+        if before_launch:
+            before_launch()
+        try:
+            proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                    cwd=folder)
+        except OSError:
+            raise Failed("No pude lanzar Claude Code. Revisa que siga instalado.") from None
         if on_launch:
             on_launch()
         try:
-            done = subprocess.run(command(exe, model, config, tool_names, system), input=prompt, text=True,
-                                  capture_output=True, timeout=timeout, cwd=folder)
+            out, _ = proc.communicate(prompt, timeout=timeout)
         except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.communicate()
             raise Failed("Claude Code tardó más de dos minutos y lo detuve. Intenta una pregunta más corta.") from None
-        except OSError:
-            raise Failed("No pude lanzar Claude Code. Revisa que siga instalado.") from None
     finally:
         shutil.rmtree(folder, ignore_errors=True)
     try:
-        reply = json.loads(done.stdout)
+        reply = json.loads(out)
         text, failed = str(reply["result"]), bool(reply.get("is_error"))
     except (ValueError, KeyError, TypeError):
         text, failed = "", True
-    if done.returncode or failed or not text.strip():
+    if proc.returncode or failed or not text.strip():
         raise Failed("Claude Code no pudo contestar. Revisa que tenga sesión (en Terminal: `claude auth status`) "
                      "y que tu plan tenga límite disponible.")
     return text

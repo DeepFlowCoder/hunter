@@ -67,9 +67,8 @@ CSS = """
 .mark[data-s=rest] .o{animation:ola-rest 6s ease-in-out infinite}
 .mark[data-s=listening] .dot{transform:scale(1.2)}
 .mark[data-s=listening] .o{animation:ola 2s ease-in-out 1 reverse}
-.mark[data-s=looking] .o{animation:ola 1s ease-in-out var(--n,4)}
-.mark[data-s=looking] .dot{animation:gota 1s ease-in-out var(--n,4)}
-.mark[data-s=looking][data-fresh="0"] .o,.mark[data-s=looking][data-fresh="0"] .dot{animation:none}
+.mark.play .o{animation:ola 1s ease-in-out 1}
+.mark.play .dot{animation:gota 1s ease-in-out 1}
 @keyframes ola{to{transform:scale(var(--z));opacity:var(--q)}}
 @keyframes ola-rest{33%{transform:scale(var(--z));opacity:var(--q)}33.1%,100%{transform:scale(var(--s,1));opacity:var(--r)}}
 @keyframes gota{30%{transform:scale(.78)}}
@@ -93,15 +92,34 @@ function show(state) { mark.dataset.s = state; note.textContent = LINES[state]; 
 if (field && mark && mark.dataset.s !== 'looking') {
   field.addEventListener('input', () => show(field.value.trim() ? 'listening' : mark.dataset.rest));
 }
-// A refresh must not replay the passes already seen: only the lookups new since the last refresh animate.
-if (mark && mark.dataset.s === 'looking') {
-  const seen = +(sessionStorage.getItem('copilotSeen') || 0), now = +mark.dataset.looked;
-  const fresh = now === 0 ? 1 : Math.max(0, now - seen);
-  mark.dataset.fresh = fresh;
-  mark.style.setProperty('--n', Math.max(1, fresh));
-  sessionStorage.setItem('copilotSeen', now);
-  setTimeout(() => location.reload(), 1500);
-} else { sessionStorage.removeItem('copilotSeen'); }
+// Each lookup is played once, one pass and its name at a time, whatever the refreshes: the count already played is kept
+// for the visit's question, the answer waits for the passes still owed, and the mark then rests.
+if (mark) {
+  const was = sessionStorage.getItem('copilotSeen');
+  const state = mark.dataset.s;
+  if (state === 'looking' && was === null) sessionStorage.setItem('copilotSeen', '0');
+  if (state === 'looking' || (state === 'done' && was !== null)) {
+    const names = JSON.parse(mark.dataset.names || '[]');
+    let seen = +(was || 0);
+    const queue = names.slice(seen);
+    const next = () => {
+      if (queue.length) {
+        const name = queue.shift();
+        sessionStorage.setItem('copilotSeen', ++seen);
+        mark.classList.remove('play'); void mark.getBoundingClientRect(); mark.classList.add('play');
+        note.textContent = 'Consulta ' + name + '…';
+        setTimeout(next, 1000);
+        return;
+      }
+      mark.classList.remove('play');
+      if (state === 'looking') { setTimeout(() => location.reload(), 1000); return; }
+      sessionStorage.removeItem('copilotSeen');
+      show('done');
+      setTimeout(() => { mark.dataset.rest = 'rest'; show('rest'); }, 2500);
+    };
+    next();
+  } else { sessionStorage.removeItem('copilotSeen'); }
+}
 """
 STATE_LINES = {"rest": "Pregúntame lo que quieras de tu búsqueda.", "listening": "Te escucho.",
                "looking": "Consultando tus datos…", "done": "Listo."}
@@ -110,11 +128,12 @@ _RINGS = ("<circle class=halo r=56 /><circle class=\"o o0\" r=20 /><circle class
 
 
 def _ripples(state, looked=(), empty=False):
-    """The mark and its line of text, which is the state for a screen reader. `looked` are the lookups so far."""
+    """The mark and its line of text, which is the state for a screen reader. `looked` are the lookups of the question in
+    progress or just answered, in order: the page's script plays each one once, a pass and its name at a time."""
     rest = "done" if state == "done" else "rest"
     line = STATE_LINES[state] if not (state == "looking" and looked) else f"Consulta {looked[-1]}…"
-    steps = f" data-looked={len(looked)} style=\"--n:{len(looked) + 1}\"" if state == "looking" else ""
-    return (f"<svg class=mark viewBox=\"-70 -70 140 140\" data-s={state} data-rest={rest} aria-hidden=true{steps}>{_RINGS}</svg>"
+    names = f" data-names=\"{_e(json.dumps(list(looked), ensure_ascii=False))}\"" if looked else ""
+    return (f"<svg class=mark viewBox=\"-70 -70 140 140\" data-s={state} data-rest={rest} aria-hidden=true{names}>{_RINGS}</svg>"
             f"<p class=ripple-note role=status aria-live=polite>{_e(line)}</p>")
 
 
@@ -191,8 +210,9 @@ class Source:
         return next((r for r in [*self.candidates_, *self.rows] if r.get("key") == key), None)
 
     def current(self, row):
-        """The role as it stands now: a label keeps the row it was given earlier in the visit, which may be a stage behind."""
-        return self._find(row.get("key")) or row
+        """The role as it stands now, None when the search no longer has it: a label keeps the row it was given earlier in
+        the visit, which may be a stage behind or gone."""
+        return self._find(row.get("key"))
 
     def role(self, key):
         row = self._find(key)
@@ -373,7 +393,7 @@ class Views:
             lookups = ("<ul class=lookups>" + "".join(f"<li>Consultó {_e(n)}</li>" for n in thread.live) + "</ul>"
                        "<p class=meta><a class=\"btn t\" href=/copiloto>Ver si ya contestó</a></p>")
         state = "looking" if working else "done" if thread.turns else "rest"
-        body = ["<h1>Tu copiloto</h1>", _ripples(state, thread.live if working else ()), failure, turns, pending, lookups,
+        body = ["<h1>Tu copiloto</h1>", _ripples(state, thread.live if working else (thread.turns[-1]["lookups"] if thread.turns else ())), failure, turns, pending, lookups,
                 self._failed(thread)]
         if status is None:
             body.append("<p class=warn>Tu copiloto todavía no sirve con clave de API; por ahora la Conversación te deja "
@@ -511,11 +531,17 @@ class Views:
     def borrador(self, h, form):
         """A line from the Conversación waits in the session, never in an address or on disk, until the field shows it."""
         agente.keep_draft(h.sess, " ".join(form.get("q", "").split())[:agente.MAX_QUESTION])
+        self._start_cleanup()  # a draft nobody ever sends must expire too
         h._redirect(ROUTE)
 
     def nueva(self, h, form):
         h.sess.pop("copiloto_hilo", None)
         h._redirect(ROUTE)
+
+    def _start_cleanup(self):
+        if self._reaper is None:
+            self._reaper = threading.Thread(target=self._reap, daemon=True)
+            self._reaper.start()
 
     def close(self):
         """Stops the cleanup with the server, so it never outlives it."""
@@ -551,12 +577,11 @@ class Views:
         today = core._today()
         thread.running, thread.pending = True, question
         thread.touch()
-        if self._reaper is None:
-            self._reaper = threading.Thread(target=self._reap, daemon=True)
-            self._reaper.start()
+        self._start_cleanup()
 
         def work():
-            thread.error, thread.failed, thread.last_sent = "", None, ""  # the earlier receipt stays until a new job is admitted
+            thread.error = ""
+            started = thread.launched  # the earlier receipt stays until a new delivery replaces it
             try:
                 with self.app.lock:  # the brake is checked and spent in one step, so two questions cannot both pass it
                     if agente.used_today() >= agente.DAILY_QUESTIONS:
@@ -576,7 +601,7 @@ class Views:
             except Exception:
                 thread.error = "No pude completar la pregunta. Intenta de nuevo."
             finally:
-                if thread.error and thread.last_sent:
+                if thread.error and thread.launched > started:
                     thread.failed = {"sent": thread.last_sent, "received": list(tools.received), "refused": list(tools.refused)}
                 thread.running = False
             return ROUTE

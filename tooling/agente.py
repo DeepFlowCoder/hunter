@@ -98,6 +98,10 @@ def scrub(text, names=None):
     return names.sub("una persona", text) if names else text
 
 
+class Refusal(ValueError):
+    """A rejection written by Hunter, safe to tell the model; any other error is replaced by a fixed sentence."""
+
+
 class Tools:
     """The lookups of one question. `source` supplies the data (see agente_ui.Source); this class decides what leaves."""
 
@@ -116,20 +120,22 @@ class Tools:
 
     def call(self, name, args):
         if name not in LABEL_OF:
-            raise ValueError(self._refuse(name, "Esa consulta no existe. Usa solo las consultas de la lista."))
+            raise Refusal(self._refuse(name, "Esa consulta no existe. Usa solo las consultas de la lista."))
         with self._lock:
             if not self.allowed():
-                raise ValueError(self._refuse(name, "La persona apagó el copiloto; no hay más consultas."))
+                raise Refusal(self._refuse(name, "La persona apagó el copiloto; no hay más consultas."))
             if self._used >= self.cap:
-                raise ValueError(self._refuse(name, f"Ya hiciste {self.cap} consultas; contesta con lo que ya tienes."))
+                raise Refusal(self._refuse(name, f"Ya hiciste {self.cap} consultas; contesta con lo que ya tienes."))
             self._used += 1  # reserved before any data is read, so a failing lookup still counts
             args = args if isinstance(args, dict) else {}
             try:
                 text = scrub(getattr(self, "_" + name)(**{k: str(args.get(k, "")) for k in
                                                            next(t for t in TOOLS if t["name"] == name)["inputSchema"]["properties"]}),
                              self.names)[:MAX_TEXT]
-            except ValueError as exc:
-                raise ValueError(self._refuse(name, str(exc))) from None
+            except Refusal as exc:
+                raise Refusal(self._refuse(name, str(exc))) from None
+            except Exception:  # an internal error can quote a private value: only a fixed sentence goes to the model
+                raise Refusal(self._refuse(name, "No pude leer esa consulta ahora; contesta con lo que ya tienes.")) from None
             self.received.append({"name": name, "label": LABEL_OF[name], "args": args, "text": text})
             return text
 
@@ -156,7 +162,7 @@ class Tools:
         for v in self.labels.vacancies.values():
             if v["label"].casefold() == label:
                 return v["row"]
-        raise ValueError("No conozco esa etiqueta. Pide primero una lista de vacantes y usa sus etiquetas.")
+        raise Refusal("No conozco esa etiqueta. Pide primero una lista de vacantes y usa sus etiquetas.")
 
     # ---- lookups
     def _roles_to_decide(self):
@@ -172,7 +178,7 @@ class Tools:
         row = self._row(label)
         found = self.source.role(row["key"])
         if not found:
-            raise ValueError("No pude leer esa vacante.")
+            raise Refusal("No pude leer esa vacante.")
         row, jd, res = found
         out = [self._line(row, f"etapa {self.source.stage(row)}" if row.get("status") else "sin decidir")]
         if res:
@@ -238,19 +244,21 @@ class Tools:
         row = self._row(label)
         card = self.source.card(row["key"])
         if not card:
-            raise ValueError("Las reglas no permiten una tarjeta de decisión para esa vacante ahora.")
+            raise Refusal("Las reglas no permiten una tarjeta de decisión para esa vacante ahora.")
         if not any(p.get("key") == row["key"] for p in self.proposals):
             self.proposals.append({"kind": "card", "key": row["key"], "card": card})
         return f"Le mostraré a la persona la tarjeta de {self._vacancy(row)}."
 
     def _propose_view(self, view, label=""):
         if view not in VIEWS:
-            raise ValueError("Esa vista no existe. Elige una de: " + ", ".join(VIEWS) + ".")
+            raise Refusal("Esa vista no existe. Elige una de: " + ", ".join(VIEWS) + ".")
         href, name = VIEWS[view]
         if view in FOR_ROLE:
             row = self.source.current(self._row(label))  # the stage now, not the one the label was given at
+            if row is None:
+                raise Refusal("Esa vacante ya no está en tu búsqueda.")
             if (row.get("status") or "") not in self.source.interview_stages():
-                raise ValueError("Esa vacante no está en una etapa de entrevista.")
+                raise Refusal("Esa vacante no está en una etapa de entrevista.")
             href, name = f"{href}?k={urllib.parse.quote(row['key'], safe='')}", f"{name} ({self._vacancy(row)})"
         if not any(p.get("href") == href for p in self.proposals):
             self.proposals.append({"kind": "view", "view": view, "href": href, "name": name})
@@ -288,6 +296,7 @@ class Thread:
         self.running, self.error = False, ""
         self.pending, self.last_sent = "", ""  # the question in progress; the exact text of the last launch
         self.failed = None  # {"sent", "received", "refused"} of a launch that did not end in an answer
+        self.launched = 0  # how many times the program was started in this visit
 
     def expired(self):
         return self.now() - self.touched > IDLE_SECONDS
@@ -366,11 +375,19 @@ def run(tools, thread, question, today, model, claude=None):
         return text
     text = prompt(thread, question, today, tools.names)
 
+    def before():
+        if not tools.allowed():  # switching it off holds until the text is handed over, not only for later lookups
+            raise claude.Failed("Tu copiloto está apagado.")
+
     def launched():
-        thread.last_sent = text  # set when the program starts: a refusal before that sent nothing, so it leaves no receipt
+        # Only once the program really started: a refusal before that sent nothing, so it leaves no receipt and the
+        # receipt of an earlier delivery stays until a new delivery replaces it.
+        thread.last_sent, thread.failed = text, None
+        thread.launched += 1
 
     with claude.ToolServer([{k: v for k, v in t.items() if k != "label"} for t in TOOLS], call) as server:
-        answer = claude.run(text, SYSTEM, model, server.url, server.secret, [t["name"] for t in TOOLS], on_launch=launched)
+        answer = claude.run(text, SYSTEM, model, server.url, server.secret, [t["name"] for t in TOOLS],
+                          before_launch=before, on_launch=launched)
     sentences, dropped = copiloto.verify_free(answer, text + "\n" + tools.sent())
     return {"sentences": sentences, "dropped": dropped, "lookups": [r["label"] for r in tools.received], "sent": text}
 

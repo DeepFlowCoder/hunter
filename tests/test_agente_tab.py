@@ -278,7 +278,6 @@ def test_the_ripples_name_each_lookup_and_the_state_is_text_without_javascript(r
     page = b.get("/copiloto")[2]
     assert "data-s=looking data-rest" in page and "¿Cómo voy?" in page  # the pending question is on screen
     assert 'href=/copiloto>Ver si ya contestó' in page and "Consultando tus datos" in page
-    assert 'style="--n:1"' in page  # one step for the first pass, one more per lookup made
     for _ in range(200):
         if "data-s=done data-rest" in b.get("/copiloto")[2]:
             break
@@ -324,7 +323,7 @@ def test_an_idle_thread_of_a_session_that_never_returns_is_released():
     assert "copiloto_hilo" not in sessions["a"]
 
 
-def test_a_refusal_before_the_program_starts_leaves_no_receipt(running, program):
+def test_a_refusal_before_the_program_starts_keeps_the_receipt_of_the_last_real_delivery(running, program):
     b = running.browser
     _on(b)
     program.script(exit=1, calls=[["roles_to_decide", {}]])
@@ -332,7 +331,8 @@ def test_a_refusal_before_the_program_starts_leaves_no_receipt(running, program)
     assert "Lo que Hunter entregó" in page and "PREGUNTA ACTUAL\nPrimera" in page
     program.script(auth={"authMethod": "apiKey"})  # the account changed after the tab last looked: refused at launch
     page = _ask(b, pregunta="Segunda")
-    assert "suscripción" in page and "Lo que Hunter entregó" not in page  # nothing of "Segunda" was handed over
+    # nothing of "Segunda" was handed over: the page still shows the delivery of "Primera", not a new one
+    assert "suscripción" in page and "PREGUNTA ACTUAL\nPrimera" in page and "PREGUNTA ACTUAL\nSegunda" not in page
     assert len(program.launches()) == 1
 
 
@@ -391,15 +391,99 @@ def test_seven_questions_stop_at_the_sixth_turn_and_the_seventh_never_launches(r
     assert agente.used_today() == agente.MAX_TURNS
 
 
-def test_the_looking_ripples_carry_how_many_lookups_were_made_so_a_refresh_animates_only_the_new_ones(running, program):
+def test_the_ripples_carry_each_lookup_by_name_for_the_page_to_play_once(running, program):
     b = running.browser
     _on(b)
-    program.script(sleep=2, calls=[["roles_to_decide", {}]], answer="Listo.")
+    program.script(calls=[["roles_to_decide", {}], ["counts", {}]], answer="Listo.")
+    page = _ask(b, pregunta="¿Cómo voy?")
+    names = re.search(r'data-names="([^"]*)"', page)[1]
+    assert json.loads(names.replace("&quot;", '"')) == ["las vacantes por decidir", "los conteos"]
+
+
+def test_an_internal_error_in_a_lookup_never_reaches_the_model_or_the_receipt(running, program, monkeypatch):
+    from tooling import agente_ui
+    secret = "SUELDO-PRIVADO-91827"
+    monkeypatch.setattr(agente_ui.Source, "counts", lambda self: (_ for _ in ()).throw(ValueError(f"no puedo convertir {secret}")))
+    b = running.browser
+    _on(b)
+    program.script(exit=1, calls=[["counts", {}]])
+    page = _ask(b, pregunta="¿Cómo voy?")
+    assert secret not in page and "No pude leer esa consulta ahora" in page
+
+
+def test_switching_it_off_while_the_account_is_confirmed_stops_the_text_before_it_is_handed_over(running, program, monkeypatch):
+    b = running.browser
+    _on(b)
+    real = claude_code._auth
+
+    def confirm_then_off(exe):
+        auth = real(exe)
+        assert b.post("/copiloto/interruptor", {"csrf": b.csrf(), "estado": "off"})[0] == 303  # the person switches it off
+        return auth
+    monkeypatch.setattr(claude_code, "_auth", confirm_then_off)
     b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "¿Cómo voy?"})
-    assert "data-looked=0" in b.get("/copiloto")[2]
     for _ in range(100):
-        page = b.get("/copiloto")[2]
-        if "data-looked=1" in page or "data-s=done" in page:
+        if not agente.activated() and not _running(running):
             break
         time.sleep(.05)
-    assert "data-looked=1" in page or "data-s=done" in page
+    assert program.launches() == [] and not agente.activated()
+
+
+def _running(running):
+    with running.app.lock:
+        return any(getattr(s.get("copiloto_hilo"), "running", False) for s in running.app.sessions.values())
+
+
+def test_a_first_draft_nobody_sends_expires_by_the_cleanup_alone(running, program, monkeypatch):
+    from tooling import agente_ui
+    monkeypatch.setattr(agente, "IDLE_SECONDS", 0.2)
+    monkeypatch.setattr(agente_ui, "REAP_SECONDS", 0.1)
+    b = running.browser
+    _on(b)
+    assert b.post("/copiloto/borrador", {"csrf": b.csrf(), "q": "¿Qué hago hoy?"})[0] == 303
+    for _ in range(100):
+        with running.app.lock:
+            if not any("copiloto_borrador" in s for s in running.app.sessions.values()):
+                break
+        time.sleep(.05)
+    with running.app.lock:
+        assert not any("copiloto_borrador" in s for s in running.app.sessions.values())
+    assert "¿Qué hago hoy?" not in b.get("/copiloto")[2]
+
+
+def test_a_role_that_left_the_search_is_no_longer_offered_for_preparation(running, program, monkeypatch):
+    from tooling import agente_ui
+    monkeypatch.setattr(agente_ui.Source, "current", lambda self, row: None)
+    b = running.browser
+    _on(b)
+    program.script(exit=1, calls=[["roles_to_decide", {}], ["propose_view", {"view": "preparar", "label": "vacante A"}]])
+    page = _ask(b, pregunta="¿Preparo algo?")
+    assert "ya no está en tu búsqueda" in page and "/preparar?k=" not in page
+
+
+@pytest.mark.skipif(not __import__("os").path.exists(__import__("tests.chrome_pipe", fromlist=["CHROME"]).CHROME), reason="needs Chrome")
+def test_the_page_plays_every_lookup_once_in_order_then_the_mark_rests(running, program, tmp_path):
+    """The page's own script, in headless Chrome: three lookups arrive between two refreshes."""
+    from tests.chrome_pipe import Chrome
+    b = running.browser
+    _on(b)
+    program.script(calls=[["roles_to_decide", {}], ["counts", {}], ["history", {}]], answer="Listo.")
+    page = _ask(b, pregunta="¿Cómo voy?")
+    html = re.sub(r"<script nonce=\"[^\"]*\">", "<script>", page)
+    file = tmp_path / "done.html"
+    file.write_text(html.replace('data-s=done data-rest=done', 'data-s=done data-rest=done'), encoding="utf-8")
+    chrome = Chrome(tmp_path / "profile")
+    try:
+        tab = chrome.open(f"file://{file}")
+        tab.eval("sessionStorage.setItem('copilotSeen', '1')")  # one lookup was already played before the answer came
+        tab.eval("location.reload()")
+        tab.wait("document.readyState === 'complete'")
+        seen = []
+        for _ in range(60):
+            seen.append(tab.eval("document.querySelector('.ripple-note').textContent"))
+            time.sleep(.1)
+        order = [t for i, t in enumerate(seen) if i == 0 or t != seen[i - 1]]
+        assert order[:2] == ["Consulta los conteos…", "Consulta el historial reciente…"]
+        assert "Listo." in order and order[-1] == "Pregúntame lo que quieras de tu búsqueda."
+    finally:
+        chrome.close()

@@ -186,3 +186,15 @@ def test_the_screen_exporters_isolation_puts_a_refusing_claude_first_on_the_path
     out = done.stdout.split()
     assert len(out) == 2, done.stderr
     assert out[0] == str(home / "stub-bin" / "claude") and out[1] == "44"
+
+
+def test_a_refusal_in_before_launch_starts_nothing_and_reports_no_launch(program):
+    seen = []
+
+    def refuse():
+        raise claude_code.Failed("Tu copiloto está apagado.")
+    with claude_code.ToolServer([], lambda n, a: "") as server:
+        with pytest.raises(claude_code.Failed, match="apagado"):
+            claude_code.run("p", "s", "sonnet", server.url, server.secret, [], before_launch=refuse,
+                            on_launch=lambda: seen.append(1))
+    assert seen == [] and program.launches() == []

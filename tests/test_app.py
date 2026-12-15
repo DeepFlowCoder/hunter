@@ -101,6 +101,7 @@ def running(env, tmp_path, monkeypatch, stub_credential_store):
         a.search.thread.join(30)
     server.shutdown()
     server.server_close()
+    a.agent_views.close()  # the tab's cleanup thread must not outlive its server
 
 
 def wait_reading(b):
