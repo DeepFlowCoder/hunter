@@ -393,15 +393,15 @@ def test_the_account_check_counts_against_the_one_deadline(program, monkeypatch)
     real_auth = claude_code._auth
 
     def slow_auth(exe):
-        time.sleep(1.5)
+        time.sleep(3)
         return real_auth(exe)
     monkeypatch.setattr(claude_code, "_auth", slow_auth)
     program.script(read_delay=30)
     start = time.monotonic()
     with claude_code.ToolServer([], lambda n, a: "") as server:
         with pytest.raises(claude_code.Failed, match="más de dos minutos"):
-            claude_code.run("p", "s", "sonnet", server.url, server.secret, [], timeout=2)
-    assert time.monotonic() - start < 3.5  # 2 s in all, not 1.5 s plus 2 s
+            claude_code.run("p", "s", "sonnet", server.url, server.secret, [], timeout=5)
+    assert time.monotonic() - start < 6.5  # 5 s in all, not 3 s plus 5 s
 
 
 def test_a_writer_that_cannot_start_leaves_no_private_folder_behind(program, monkeypatch, tmp_path):
