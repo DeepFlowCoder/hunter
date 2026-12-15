@@ -364,7 +364,15 @@ addEventListener('pagehide', () => {
   items.forEach(item => { clearTimeout(item.timer); queued.delete(item); item.fired = true; });
   if (items.length === 1) once(items[0]).catch(() => {});
   else if (items.length) {
-    const p = new URLSearchParams({csrf: body(items[0]).get('csrf'), lote: JSON.stringify(items.map(i => Object.fromEntries(body(i))))});
+    // keepalive requests share 64 KiB: each entry carries only what decides it, and the batch is cut after the last
+    // entry that fits, so the first chosen always go, in order, instead of the browser refusing the whole request.
+    const fields = ['k', 'd', 'envio', 'razon', 'motivo', 'misma_empresa', 'vuelve'];
+    const entries = items.map(i => { const f = body(i); return Object.fromEntries(fields.filter(n => f.get(n)).map(n => [n, f.get(n)])); });
+    const csrf = body(items[0]).get('csrf');
+    const fits = n => new URLSearchParams({csrf, lote: JSON.stringify(entries.slice(0, n))}).toString().length <= 60000;
+    let n = entries.length;
+    while (n > 1 && !fits(n)) n--;
+    const p = new URLSearchParams({csrf, lote: JSON.stringify(entries.slice(0, n))});
     fetch('/disposicion', {method: 'POST', keepalive: true, credentials: 'same-origin',
       headers: {Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded'}, body: p}).catch(() => {});
   }
@@ -385,6 +393,7 @@ document.addEventListener('click', e => {
   // must be the one the person asked for, after exactly what was shown.
   const href = a.href;
   going = true;
+  cancelDrag();  // a card being dragged goes back where it was: nothing is decided while the answers are awaited
   const jobs = [...inflight, ...waiting.slice().map(send)];
   Promise.all(jobs).then(done => { if (done.every(Boolean)) location.href = href; else going = false; });
 });
@@ -392,6 +401,7 @@ document.addEventListener('click', e => {
 let drag = null;
 function cancelDrag() { if (drag) { spring(drag.card); drag = null; } }
 stage.addEventListener('pointerdown', e => {
+  if (going) return;
   if (drag) { if (e.pointerId !== drag.id) cancelDrag(); return; }  // a second finger ends the drag of the first
   const card = e.target.closest('.deck-card');
   if (!card || card !== top() || e.button > 0 || e.target.closest('summary,a,button,input,select,label,.deck-form,.criteria')) return;
