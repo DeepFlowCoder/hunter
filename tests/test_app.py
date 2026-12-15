@@ -764,7 +764,7 @@ def _tokens(css):
             for k, v in re.findall(r"--([\w-]+):(#[0-9a-f]{6}|#[0-9a-f]{3})\b", css)}
 
 
-def test_base_accessibility_contrast_type_targets_and_landmarks(running):
+def test_base_accessibility_contrast_type_and_landmarks(running):
     light, dark = re.findall(r":root\{([^}]*)\}", ui_base.CSS)[:2]
     for block in (light, dark):
         t = {**_tokens(light), **_tokens(block)}
@@ -783,7 +783,6 @@ def test_base_accessibility_contrast_type_targets_and_landmarks(running):
         assert not re.search(r"(?<![\w-])color:var\(--faint\)", css)  # the third ink draws marks, never words
     sizes = [float(x) for x in re.findall(r"font(?:-size)?:[^;{}]*?([\d.]+)rem", ui_base.CSS)]
     assert min(sizes) >= 0.8125  # 13 px at the default 16 px root
-    assert "min-height:44px" in ui_base.CSS.split(".btn,button{", 1)[1].split("}", 1)[0]
     page = running.browser.get("/decidir")[2]
     body = page.split("<body>", 1)[1]
     assert body.startswith("<a class=skip href=#contenido>Saltar al contenido</a>") and "<main id=contenido" in body

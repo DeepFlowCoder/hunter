@@ -47,7 +47,12 @@ Two exceptions: a field keeps `1rem`, because iOS zooms the page into a smaller 
 
 Beside a step of the spacing scale a rule may use `0`, `auto`, a 1-2 px optical nudge, a whole multiple in
 `calc()`, the phone's safe area and `--icon` (the 18 px line icon). Pills and dots use `999px` and `50%`.
-Controls are at least 44 px tall and wide.
+Controls are at least 44 px tall and wide to the touch. A button (`.btn`, `button`, the summary that opens a
+decision card's menu, and Decidir's group-by pills) is drawn 32 px tall so the screens stay compact: its `::after`
+reaches 6 px past its top and bottom, which makes up the 44 px a finger needs. So two touches meet without
+overlapping, a row that wraps buttons (`.row`, `.btnrow`, `.btns`, `.acts`, `.sug`, `.groupby`) keeps 12 px between
+its lines, and a strip that scrolls sideways keeps 8 px above and below them, or it would clip their touch.
+`tests/test_phone_width.py` measures both on every screen at a phone's width.
 
 ## Colour roles
 
@@ -77,7 +82,7 @@ A rule names a role, never a value.
 Text meets WCAG 2.1 AA (4.5:1) on every surface it is set on, in both themes: `--fg`, `--muted` and `--bar` on
 the page, panels, the sidebar and the accent's soft fill; each `-ink` and `--fg` on its `-soft`. On a soft fill
 use the `-ink`, not `--consider` or `--err`, which are only measured against the page and panels. The pairs are
-recomputed by `tests/test_app.py::test_base_accessibility_contrast_type_targets_and_landmarks`; a new pair is
+recomputed by `tests/test_app.py::test_base_accessibility_contrast_type_and_landmarks`; a new pair is
 added there before it is used.
 
 The two themes are the first two `:root` blocks of the sheet and stay there: the phone's install colours

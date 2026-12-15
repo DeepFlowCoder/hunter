@@ -169,9 +169,9 @@ details.box>summary,.box>details>summary{font-weight:600}
 .kv{display:grid;grid-template-columns:140px 1fr;gap:var(--sp-1) var(--sp-3)}
 .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:0 var(--sp-3)}
 .grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:var(--sp-3);margin-bottom:var(--sp-3)}
-.row{display:flex;gap:var(--sp-2);align-items:center;flex-wrap:wrap;margin-top:var(--sp-2)}
+.row{display:flex;gap:var(--sp-3) var(--sp-2);align-items:center;flex-wrap:wrap;margin-top:var(--sp-2)}
 .row>select,.row>input:not([type=checkbox]):not([type=radio]){min-width:0;flex:1 1 12rem}
-.btnrow{display:flex;gap:var(--sp-2);margin:0 0 var(--sp-3);flex-wrap:wrap}
+.btnrow{display:flex;gap:var(--sp-3) var(--sp-2);margin:0 0 var(--sp-3);flex-wrap:wrap}
 .row-link{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;text-align:left;min-height:56px;
 padding:var(--sp-2) 2px;border-top:1px solid var(--line);color:var(--fg);text-decoration:none}
 .row-link:first-child{border-top:0}.row-link b{color:var(--bar);font-weight:600}
@@ -191,14 +191,18 @@ dialog.sheet::backdrop{background:rgb(0 0 0 / .45)}
 .sheet-head{display:flex;justify-content:space-between;align-items:center;gap:var(--sp-3)}
 .sheet-head h2{font:500 var(--t-lg) var(--font-ui);letter-spacing:-.01em;margin:0}
 
-/* Controls: 44 px to touch; one filled button (.p) per screen, the rest outlined or tinted (.t). */
-.btn,button{border:1px solid var(--field);background:transparent;color:var(--fg);border-radius:var(--r-2);padding:var(--sp-1) var(--sp-3);
-font:500 var(--t-sm) var(--font-ui);cursor:pointer;white-space:nowrap;text-decoration:none;display:inline-flex;align-items:center;
-justify-content:center;min-height:44px;min-width:44px}
+/* Controls: one filled button (.p) per screen, the rest outlined or tinted (.t). A button, like Decidir's group-by
+   pills, is 32 px tall to the eye and 44 px to the touch: its ::after reaches 6 px past its top and bottom. Rows
+   that wrap buttons (.row, .btnrow, .btns, .acts, .sug, .groupby) keep 12 px between lines so the two touches meet
+   without overlapping, and a strip that scrolls sideways keeps 8 px above and below, or it would clip them. */
+.btn,button,.acts summary{position:relative;border:1px solid var(--field);background:transparent;color:var(--fg);
+border-radius:var(--r-2);padding:var(--sp-1) var(--sp-3);font:500 var(--t-sm) var(--font-ui);cursor:pointer;white-space:nowrap;
+text-decoration:none;display:inline-flex;align-items:center;justify-content:center;min-height:32px;min-width:44px}
+.btn::after,button::after,.acts summary::after,.groupby a::after{content:"";position:absolute;inset:min(0px,calc(50% - 22px)) 0}
 .btn.p,button.p{background:var(--apply);border-color:var(--apply);color:var(--on-apply);font-weight:600}
 .btn.t,button.t{background:var(--chip);border-color:var(--bar);color:var(--bar)}
 button.link{border:0;background:none;padding:var(--sp-1) 0;color:var(--muted);font-weight:400}
-.btns{display:flex;flex-direction:column;gap:var(--sp-1)}
+.btns{display:flex;flex-direction:column;gap:var(--sp-3) var(--sp-2)}
 textarea,input,select{width:100%;border:1px solid var(--field);border-radius:var(--r-2);background:var(--card);color:var(--fg);
 padding:var(--sp-2) var(--sp-3);font:1rem var(--font-ui);min-height:44px}
 input[type=checkbox]{min-width:44px}
@@ -215,7 +219,7 @@ fieldset{min-width:0;border:0;padding:0;margin:var(--sp-4) 0}legend{font-weight:
 .choices input:checked+span{border-color:var(--bar);background:var(--chip);color:var(--bar)}
 .choices input:focus-visible+span{outline:2px solid var(--bar);outline-offset:2px}
 input[type=file]{padding:var(--sp-1);color:var(--fg)}
-input[type=file]::file-selector-button{margin-right:var(--sp-3);min-height:44px;padding:var(--sp-1) var(--sp-4);border:1px solid var(--bar);
+input[type=file]::file-selector-button{margin-right:var(--sp-3);min-height:32px;padding:var(--sp-1) var(--sp-4);border:1px solid var(--bar);
 border-radius:var(--r-2);background:var(--chip);color:var(--bar);font:600 var(--t-sm) var(--font-ui);cursor:pointer}
 .drop{border:2px dashed var(--field);border-radius:var(--r-2);padding:var(--sp-4);display:flex;flex-wrap:wrap;gap:var(--sp-3);align-items:center;margin-bottom:var(--sp-3)}
 .drop.over,.drop:focus-within{border-color:var(--bar);background:var(--chip)}.pick{cursor:pointer;display:inline-flex;align-items:center;min-height:44px}
@@ -333,8 +337,8 @@ margin:var(--sp-2) 0 var(--sp-3);font-size:var(--t-sm)}
 .criteria .num{text-align:right;color:var(--muted);font:500 var(--t-xs)/1.3 var(--font-mono);font-variant-numeric:tabular-nums}
 .criteria .num.ojo{color:var(--consider)}
 details.fold{border-top:1px solid var(--line)}details.fold>summary{font-weight:600;font-size:var(--t-sm)}
-.groupby{display:flex;flex-wrap:wrap;gap:var(--sp-2);align-items:center;margin:0 0 var(--sp-2)}.groupby .hint{margin-right:var(--sp-1)}
-.groupby a{min-height:44px;padding:0 var(--sp-3);border:1px solid var(--field);border-radius:999px;color:var(--fg);text-decoration:none;
+.groupby{display:flex;flex-wrap:wrap;gap:var(--sp-3) var(--sp-2);align-items:center;margin:0 0 var(--sp-2)}.groupby .hint{margin-right:var(--sp-1)}
+.groupby a{position:relative;min-height:32px;padding:0 var(--sp-3);border:1px solid var(--field);border-radius:999px;color:var(--fg);text-decoration:none;
 font-size:var(--t-sm)}.groupby a.on{border-color:var(--bar);background:var(--chip);color:var(--bar);font-weight:600}
 details.more{border-bottom:1px solid var(--line)}details.more>summary{padding:var(--sp-3) var(--sp-4);color:var(--bar);font-weight:600;font-size:var(--t-sm)}
 details.more[open]>summary{border-bottom:1px solid var(--line)}details.more>.item:last-child{border-bottom:0}
@@ -407,14 +411,13 @@ details.stage-menu{margin-top:var(--sp-2)}details.stage-menu summary{color:var(-
 .dcard h2{margin:0;min-height:44px;display:flex;align-items:center;font:600 var(--t-lg)/1.3 var(--font-ui)}.dhead .why{margin:0}
 .dcard .ruler{padding:var(--sp-4) 0 var(--sp-6)}
 .dcard ul{margin:0 0 var(--sp-2);padding-left:var(--sp-4)}.dcard .drop{margin:0 0 var(--sp-2)}
-.acts{display:flex;flex-wrap:wrap;gap:var(--sp-2);align-items:flex-start}.acts .more{margin-left:auto;gap:var(--sp-1);font-size:var(--t-sm)}
-.acts form{display:flex;flex-wrap:wrap;gap:var(--sp-2);align-items:end;margin:0}.acts label{margin:0}.acts>form:has(>label){display:contents}.acts>form>label{flex-basis:100%}
+.acts{display:flex;flex-wrap:wrap;gap:var(--sp-3) var(--sp-2);align-items:flex-start}.acts .more{margin-left:auto;gap:var(--sp-1);font-size:var(--t-sm)}
+.acts form{display:flex;flex-wrap:wrap;gap:var(--sp-3) var(--sp-2);align-items:end;margin:0}.acts label{margin:0}.acts>form:has(>label){display:contents}.acts>form>label{flex-basis:100%}
 .acts details[open]{flex-basis:100%}.acts details form{margin-top:var(--sp-2)}.acts input[type=date]{display:block;width:auto}
-.acts summary{display:inline-flex;align-items:center;padding:var(--sp-1) var(--sp-3);border:1px solid var(--field);border-radius:var(--r-2);
-font-weight:500;font-size:var(--t-sm);list-style:none}.acts summary::-webkit-details-marker{display:none}
+.acts summary{list-style:none}.acts summary::-webkit-details-marker{display:none}
 /* The composer: four phrases Hunter understands, one tap each, above the field. */
 .composer{position:sticky;bottom:0;background:var(--bg);padding:var(--sp-3) 0;border-top:1px solid var(--line)}
-.sug{display:flex;flex-wrap:wrap;gap:var(--sp-2);margin:0 0 var(--sp-2)}
+.sug{display:flex;flex-wrap:wrap;gap:var(--sp-3) var(--sp-2);margin:0 0 var(--sp-2)}
 .sug button{flex:none;padding:0 var(--sp-3);border-radius:999px;color:var(--muted);font-weight:400}
 .composer .row{margin-top:0;flex-wrap:nowrap}.composer .hint{margin:var(--sp-1) 0 0}
 /* The view beside the conversation: the search's one figure with its eight weeks, then each stage and each kind of role as rows. */
@@ -460,8 +463,8 @@ font-size:var(--t-xs);text-decoration:none;text-align:center;line-height:1.2}
 .head .eyebrow{display:none}.voice{font-size:var(--t-lg)}.dcard{padding:var(--sp-3) var(--sp-4)}.dcard .ruler,.verdict+.ruler{margin-right:var(--sp-4)}
 .item{gap:var(--sp-3);padding:var(--sp-3) 0}.item-s{flex-wrap:wrap;gap:0 var(--sp-2)}
 .item-t>span:first-child,.item-s>span:first-child{white-space:normal}.cohead,details.more>summary{padding-left:0;padding-right:0}
-.sug{flex-wrap:nowrap;overflow-x:auto}
-p>a:only-child,h3>a:only-child,li>a:first-child{display:inline-flex;align-items:center;min-height:44px}
+.sug{flex-wrap:nowrap;overflow-x:auto;padding:var(--sp-2) 0;margin:calc(-1*var(--sp-2)) 0 0}
+p>a:only-child:not(.btn),h3>a:only-child:not(.btn),li>a:first-child:not(.btn){display:inline-flex;align-items:center;min-height:44px}
 .two,.grid3,.grid4,.shelves{grid-template-columns:minmax(0,1fr)}
 .kv{grid-template-columns:100px minmax(0,1fr)}table{font-size:var(--t-xs);table-layout:fixed}td,th{padding:var(--sp-1);overflow-wrap:anywhere}
 td.n{width:auto;white-space:normal}td.d{width:60px}.grid4{grid-template-columns:repeat(2,minmax(0,1fr))}
