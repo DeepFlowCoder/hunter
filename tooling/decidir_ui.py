@@ -245,11 +245,11 @@ class Views:
                     if res["recommendation"] == "CONSIDER":
                         ask = outreach.receipt(r, "referral", workflow.history())
                         if not ask or ask["state"] != "confirmed":
-                            raise ValueError(ui_text.referral_requirement(res) + " Request one from the job page.")
+                            raise ValueError(ui_text.referral_requirement(res) + " Pídela desde la página de la vacante.")
                         motivo = form.get("motivo", "")
                         if not motivo.strip():
-                            raise ValueError("Write a one-line reason to apply with your referral; "
-                                             "it goes in the Sunday letter.")
+                            raise ValueError("Escribe una razón de una línea para postular con tu referencia; "
+                                             "sale en la carta del domingo.")
                 same = same_company(r, core._today()) if code == "aplicar" else None
                 if same and form.get("misma_empresa") != "1":
                     raise ValueError(grouping.warning(same) + " Marca «Sí, postular también a esta» para seguir.")

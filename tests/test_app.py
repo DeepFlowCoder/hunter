@@ -164,8 +164,8 @@ def _confirm_referral(b, key):
 
 
 @pytest.mark.parametrize("related,reason_for_referral,rule_for_copilot", [
-    (False, "this score is below the apply threshold in your profile", "score below its profile's apply threshold"),
-    (True, "your profile lists this as a related role", "related role in its profile"),
+    (False, "este puntaje está por debajo del umbral de postular de tu perfil", "debajo del umbral de postular de su perfil"),
+    (True, "tu perfil lo lista como puesto afín", "puesto afín de su perfil"),
 ])
 def test_consider_applies_only_with_confirmed_referral_and_one_line_reason(running, monkeypatch, related,
                                                                            reason_for_referral, rule_for_copilot):
@@ -189,52 +189,52 @@ def test_consider_applies_only_with_confirmed_referral_and_one_line_reason(runni
 
     def never_below_threshold(notice):
         # Bug: a related role over the apply threshold read «bajo tu umbral» in Decidir and once its referral was confirmed.
-        assert not related or not re.search(r"umbral|threshold", notice), notice
+        assert not related or "umbral" not in notice, notice
 
     page = b.get(url)[2]
     assert "value=aplicar" not in page
     hint = re.search(r'<form [^>]*action=/disposicion.*?</form><p class=hint>(.*?)</p>', page, re.S)[1]
-    assert reason_for_referral in hint and "confirmed referral" in hint
+    assert reason_for_referral in hint and "referencia confirmada" in hint
     hint = case_hint()
-    assert reason_for_referral in hint and "confirmed referral" in hint
+    assert reason_for_referral in hint and "referencia confirmada" in hint
     never_below_threshold(hint)
     form = {"csrf": b.csrf(), "k": key, "d": "aplicar"}
     assert b.post("/disposicion", form)[0] == 303
     assert _db(running, "SELECT status FROM opportunities WHERE key=?", (key,)) == [("",)]
     rejection = re.search(r'<p class="flash err">(.*?)</p>', b.get(url)[2])[1]
-    assert reason_for_referral in rejection and "confirmed referral" in rejection
+    assert reason_for_referral in rejection and "referencia confirmada" in rejection
 
     ask = dict(csrf=b.csrf(), k=key, tipo="referral", actual="", desde="")
     b.post("/mensaje/confirmar", {**ask, "accion": "sent"})
     hint = case_hint()
-    assert "waiting for an answer" in hint and reason_for_referral in hint
+    assert "esperando respuesta" in hint and reason_for_referral in hint
     never_below_threshold(hint)
     b.post("/mensaje/confirmar", {**ask, "accion": "confirmed"})
     assert b.post("/disposicion", form)[0] == 303  # missing one-line reason still blocks
     assert _db(running, "SELECT status FROM opportunities WHERE key=?", (key,)) == [("",)]
     page = b.get(url)[2]
     rejection = re.search(r'<p class="flash err">(.*?)</p>', page)[1]
-    assert "one-line reason" in rejection
+    assert "razón de una línea" in rejection
     never_below_threshold(rejection)
 
     assert "Postular con referencia" in page and "name=motivo" in page
     hint = re.search(r'<form method=post action=/disposicion>.*?<p class=hint>(.*?)</p>', page, re.S)[1]
-    assert "referral is confirmed" in hint and reason_for_referral in hint
+    assert "Tu referencia está confirmada" in hint and reason_for_referral in hint
     never_below_threshold(hint)
     assert "Postular con referencia" in b.get(case)[2]  # its case in Decidir too
     hint = case_hint()
-    assert "referral is confirmed" in hint and reason_for_referral in hint
+    assert "Tu referencia está confirmada" in hint and reason_for_referral in hint
     never_below_threshold(hint)
     home = b.get("/?cartas=30")[2]
     card = re.search(r'<article class="box dcard" data-card=apply [^>]*>(?:(?!</article>).)*?'
                      r'Senior Program Manager, Operations.*?</article>', home, re.S)[0]
     hint = re.search(r'<p class=hint>(.*?)</p>', card)[1]
-    assert "referral is confirmed" in hint and reason_for_referral in hint
+    assert "Tu referencia está confirmada" in hint and reason_for_referral in hint
     never_below_threshold(hint)
     # Bug: the copilot's envelope sent every such role under «Debajo del umbral con referencia confirmada».
     review = b.post("/copiloto/revisar", {"csrf": b.csrf(), "pregunta": "¿Y hoy?"})[2]
     envelope = html.unescape(re.search(r"<pre[^>]*>(.*?)</pre>", review, re.S)[1])
-    section = envelope.split("Undecided, with the confirmed referral they need to apply: 1\n", 1)[1].split("\n")[0]
+    section = envelope.split("Sin decidir, con la referencia confirmada que necesitan para postular: 1\n", 1)[1].split("\n")[0]
     assert "Senior Program Manager, Operations" in section and rule_for_copilot in section
     never_below_threshold(section)
     reason = "Me refirió una persona del equipo de operaciones"
@@ -247,9 +247,9 @@ def test_consider_applies_only_with_confirmed_referral_and_one_line_reason(runni
     letter = b.get("/embudo")[2]
     # Bug: the letter listed it under «Postuladas bajo el umbral con referencia», «entre 60 y 74 puntos», whatever
     # the profile's threshold or the role's verdict. The decision keeps no verdict, so the box names both rules.
-    box = re.search(r"<h3>Applications that needed a confirmed referral</h3>(.*?)</div>", letter, re.S)[1]
+    box = re.search(r"<h3>Postulaciones que necesitaron una referencia confirmada</h3>(.*?)</div>", letter, re.S)[1]
     assert reason in box and "60" not in box
-    assert "below the apply threshold in your profile" in box and "your profile lists it as a related role" in box
+    assert "por debajo del umbral de postular de tu perfil" in box and "tu perfil la lista como puesto afín" in box
 
 
 def test_referral_never_skips_hard_disqualifiers(running, monkeypatch):
@@ -572,7 +572,7 @@ def test_decidir_lists_rows_and_decides_in_the_case_beside_them(running, monkeyp
     assert '<div class="decide has-case open">' in main and 'class="item on"' not in listed
     assert listed.count("class=item aria-current=true") == 1 and "<h2 id=caso-t>Operations Manager</h2>" in case
     assert 'href="/decidir?vista=todas" data-close-case>Cerrar</a>' in case
-    assert "value=aplicar" not in case and "You need a confirmed referral to apply" in case
+    assert "value=aplicar" not in case and "Necesitas una referencia confirmada para postular" in case
 
 
 def test_decidir_shows_new_first_and_ends_calmly(running, monkeypatch):

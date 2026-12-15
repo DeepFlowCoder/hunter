@@ -387,7 +387,7 @@ evidencia, se sugiere revisar una razón de descarte frecuente o mantener los
 criterios una semana más. Siempre hay una sola sugerencia y nunca cambia el
 perfil automáticamente.
 
-At the end, **Applications that needed a confirmed referral** lists each
+At the end, **Postulaciones que necesitaron una referencia confirmada** lists each
 exception of the week with its date, company and the one-line reason given
 when applying, so the exception stays in view every Sunday. A role needs the
 referral when its score is below the profile's apply threshold or the profile

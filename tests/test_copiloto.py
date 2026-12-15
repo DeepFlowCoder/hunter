@@ -75,9 +75,9 @@ def test_the_envelope_has_counts_stages_days_scores_titles_profiles_and_public_c
         "Por decidir sobre el umbral de postular: 2",
         "- vacante A · Marfil SA: «Analista de planeación» · perfil «Analítica» · puntaje 82 de 100",
         "- vacante B · Ónix Corp: «Gerente de datos» · perfil «Analítica» · puntaje 78 de 100",
-        "Undecided, with the confirmed referral they need to apply: 1",
+        "Sin decidir, con la referencia confirmada que necesitan para postular: 1",
         "- vacante C · Jade Group: «Jefa de operaciones» · perfil «Analítica» · puntaje 66 de 100 · "
-        "score below its profile's apply threshold · referencia confirmada de persona 1",
+        "debajo del umbral de postular de su perfil · referencia confirmada de persona 1",
         "Vacantes que pasaron el plazo de su etapa: 1",
         "- vacante D · Cobre Norte: «Analista senior» · etapa Postulada · 36 días en la etapa · 22 días después de su plazo",
         "Entrevistas en los próximos 7 días: 1",

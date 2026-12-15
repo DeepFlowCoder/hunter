@@ -229,8 +229,8 @@ def _gate(r, csrf, back):
     elif rec == "CONSIDER":
         waiting = r.get("ref_state") == "sent"
         need = _e(ui_text.referral_requirement(res))
-        hint = (f"<p class=hint>You asked for a referral and are waiting for an answer. {need}</p>" if waiting else
-                f"<p class=hint>{need} A referral never overrides a hard disqualifier.</p>")
+        hint = (f"<p class=hint>Pediste una referencia y estás esperando respuesta. {need}</p>" if waiting else
+                f"<p class=hint>{need} Una referencia nunca anula los descalificadores duros.</p>")
         buttons, after = ("" if waiting else ask) + later + drop, ""
     else:
         hint = ""

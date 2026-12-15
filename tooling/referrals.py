@@ -133,7 +133,7 @@ def next_step(entry):
     """One plain next move for the company; no counters, no quotas."""
     asks = [a for role in entry["roles"] for a in role["asks"]]
     if any(a["state"] == "confirmed" for a in asks):
-        return "Referral confirmed: you can apply with your one-line reason."
+        return "Referencia confirmada: puedes postular con tu razón de una línea."
     sent = [_day(a["sent_on"]) for a in asks if a["state"] == "sent"]
     if sent:
         return f"Petición enviada el {max(sent).isoformat()}; si no hay respuesta, el recordatorio sale a los 5 días."

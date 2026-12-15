@@ -45,16 +45,16 @@ def related_cap(result):
 def referral_reason(result):
     """Why a CONSIDER verdict needs a confirmed referral, as the clause after "because"."""
     if related_cap(result):
-        return 'your profile lists this as a related role'
-    return 'this score is below the apply threshold in your profile'
+        return 'tu perfil lo lista como puesto afín'
+    return 'este puntaje está por debajo del umbral de postular de tu perfil'
 
 
 def referral_requirement(result):
-    return f'You need a confirmed referral to apply because {referral_reason(result)}.'
+    return f'Necesitas una referencia confirmada para postular porque {referral_reason(result)}.'
 
 
 def referral_confirmed(result):
-    return f'Your referral is confirmed, so you can apply even though {referral_reason(result)}.'
+    return f'Tu referencia está confirmada, así que puedes postular aunque {referral_reason(result)}.'
 
 
 def lane(value):
