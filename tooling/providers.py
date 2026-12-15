@@ -53,7 +53,8 @@ PROVIDERS = {
         "short": "Anthropic (tu plan)",
         "company": "Anthropic (EE. UU.)",
         "policy": ("Anthropic, con tu plan, bajo sus términos de consumidor: no hay cobro por pregunta y gasta del "
-                   "límite de tu plan. Un ajuste de tu cuenta de Claude decide si lo enviado entrena modelos. "
+                   "límite incluido de tu plan; si tu cuenta tiene el «uso adicional» encendido, Claude puede cobrar créditos al "
+                   "acabarse, algo que Hunter no puede leer, así que no envía hasta que confirmas que lo apagaste. Un ajuste de tu cuenta de Claude decide si lo enviado entrena modelos. "
                    "Hunter solo lanza tu programa Claude Code, sin modificarlo; nunca pide, lee ni guarda tu sesión."),
         "keychain": None,
         "uses": ("asistente",),

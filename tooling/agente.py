@@ -470,7 +470,10 @@ def expire_threads(sessions, now=time.time):
 
 # ---- switch and daily brake (the only things written to disk)
 def activated():
-    return bool((sr._state().get("copiloto") or {}).get("on"))
+    """On, and the person said their Claude account has extra usage off. Claude Code exposes no way to read that
+    setting, so without the person's own confirmation a send could be billed past the plan's included limit: none goes."""
+    state = sr._state().get("copiloto") or {}
+    return bool(state.get("on") and state.get("extra_off"))
 
 
 GATE_WAIT = 1  # seconds a step waits for the hand-over lock before giving up
@@ -478,11 +481,12 @@ _handoff = threading.Lock()  # a hand-over of text and a switch-off never interl
 _epoch = 0  # raised by every change of the switch: a job started before it can never be authorised again
 
 
-def set_activated(on):
+def set_activated(on, extra_off=False):
     global _epoch
     with _handoff:
         _epoch += 1
-        sr._save_state(copiloto={"on": bool(on), "at": dt.datetime.now().isoformat(timespec="seconds")})
+        sr._save_state(copiloto={"on": bool(on), "extra_off": bool(on and extra_off),
+                                 "at": dt.datetime.now().isoformat(timespec="seconds")})
 
 
 def switch_gate(allowed, failed):

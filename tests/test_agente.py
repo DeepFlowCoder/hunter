@@ -199,7 +199,7 @@ def test_the_daily_brake_counts_questions_per_day_and_the_switch_is_a_saved_sett
     agente.count_question("2026-12-14")
     agente.count_question("2026-12-14")
     assert agente.used_today("2026-12-14") == 2 and agente.used_today("2026-12-15") == 0
-    agente.set_activated(True)
+    agente.set_activated(True, extra_off=True)
     assert agente.activated()
     agente.set_activated(False)
     assert not agente.activated()

@@ -48,7 +48,7 @@ def _db_rows(running, key):
 
 
 def _on(b):
-    assert b.post("/copiloto/activar", {"csrf": b.csrf()})[0] == 303
+    assert b.post("/copiloto/activar", {"csrf": b.csrf(), "extra_off": "1"})[0] == 303
 
 
 def test_the_first_visit_names_what_is_read_who_receives_it_and_the_provider_then_turns_on_once(running, program):
@@ -120,13 +120,13 @@ def test_only_the_assistant_offers_the_plan_and_it_is_chosen_in_ajustes(running,
     with pytest.raises(ValueError, match="todavía no sirve para este uso"):
         sr.set_selection("calificacion", "claude_plan", "opus")
     sr.set_selection("asistente", "claude_plan", "opus")
-    agente.set_activated(True)
+    agente.set_activated(True, extra_off=True)
     assert "Anthropic (tu plan) · Claude Opus" in b.get("/copiloto")[2]
 
 
 def test_with_a_key_provider_chosen_the_tab_says_the_key_loop_is_not_here_yet_and_sends_nothing(running, program):
     b = running.browser
-    agente.set_activated(True)
+    agente.set_activated(True, extra_off=True)
     page = b.get("/copiloto")[2]
     assert "todavía no sirve con clave de API" in page and "name=pregunta" not in page
     b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "Hola"})
@@ -163,7 +163,7 @@ def test_a_new_conversation_forgets_the_thread_and_the_switch_in_ajustes_turns_t
 def test_the_conversation_sends_a_line_it_does_not_understand_to_the_tab_already_written_when_the_plan_is_chosen(running, program):
     b = running.browser
     sr.set_selection("asistente", "claude_plan", "sonnet")
-    agente.set_activated(True)
+    agente.set_activated(True, extra_off=True)
     typed = b.post("/conversacion", {"csrf": b.csrf(), "texto": "¿Qué piensas de mi semana?", "panel": "proceso"})[2]
     assert "Preguntarle a Tu copiloto" in typed and "action=/copiloto/revisar" not in typed
     assert "?q=" not in typed  # the draft never rides in an address: not in the log, not in the history
@@ -509,7 +509,7 @@ def test_switching_off_and_on_again_during_the_check_does_not_authorise_the_job_
     def off_then_on(exe):
         auth = real(exe)
         assert b.post("/copiloto/interruptor", {"csrf": b.csrf(), "estado": "off"})[0] == 303
-        assert b.post("/copiloto/activar", {"csrf": b.csrf()})[0] == 303  # back on before the job reaches the hand-over
+        assert b.post("/copiloto/activar", {"csrf": b.csrf(), "extra_off": "1"})[0] == 303  # back on before the job reaches the hand-over
         return auth
     monkeypatch.setattr(claude_code, "_auth", off_then_on)
     b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "¿Cómo voy?"})
@@ -661,3 +661,23 @@ def test_apagar_from_ajustes_with_text_waiting_stops_every_byte_and_reactivating
     time.sleep(.5)
     assert answered < 0.5 and at_off == written[0]
     assert len(program.launches()[0]["stdin"]) == at_off  # exactly what had left before Apagar, nothing after
+
+
+def test_the_copilot_stays_off_and_sends_nothing_until_the_person_confirms_extra_usage_is_off(running, program):
+    """Review round 15 (the maintainer chose to block sends whose cost is uncertain): Claude Code cannot report whether the
+    account has extra usage on, so only the person's confirmation unlocks a send."""
+    b = running.browser
+    page = b.get("/copiloto")[2]
+    assert "uso adicional" in page and "name=extra_off" in page and "required" in page
+    assert b.post("/copiloto/activar", {"csrf": b.csrf()})[0] == 303  # the checkbox was not ticked
+    assert not agente.activated() and "Antes de encenderlo" in b.get("/copiloto")[2]
+    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "Hola"})
+    assert program.launches() == []
+    agente.set_activated(True)  # an activation made before this confirmation existed
+    assert not agente.activated()
+    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "Hola"})
+    assert program.launches() == []
+    _on(b)
+    assert agente.activated()
+    _ask(b, pregunta="Hola")
+    assert len(program.launches()) == 1

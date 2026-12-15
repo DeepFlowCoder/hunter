@@ -448,6 +448,11 @@ class Views:
                 f"<p class=hint>{_e(provider['policy'])}</p>{extra}"
                 f"<p class=hint>Lo enciendes una vez; el texto exacto de cada envío queda a la vista y puedes apagarlo en "
                 f"Ajustes → Claude y gastos.</p><form method=post action=/copiloto/activar>{_hidden(h.sess['csrf'])}"
+                "<p class=warn>Tu suscripción incluye un límite de uso. Si en tu cuenta de Claude está encendido el «uso "
+                "adicional», Claude Code puede cobrarte créditos cuando ese límite se acaba, y Hunter no puede leer ese ajuste. "
+                "Por eso solo lo enciendes si ya lo apagaste.</p>"
+                "<label><input type=checkbox name=extra_off value=1 required> Confirmo que el uso adicional de mi cuenta de "
+                "Claude está apagado.</label>"
                 "<button class=\"btn p\">Encender Tu copiloto</button></form></div>")
 
     def _form(self, csrf, thread, draft):
@@ -519,11 +524,14 @@ class Views:
 
     # ---- what the person does
     def activar(self, h, form):
+        if form.get("extra_off") != "1":
+            h._flash("err", "Para encender Tu copiloto confirma que el uso adicional de tu cuenta de Claude está apagado.")
+            return h._redirect(ROUTE)
         with self.app.lock:
             provider, model, saved = self.initial(sr.selection(agente.USE))
             if not saved:
                 sr.set_selection(agente.USE, provider, model)
-            agente.set_activated(True)
+            agente.set_activated(True, extra_off=True)
         h._redirect(ROUTE)
 
     def interruptor(self, h, form):

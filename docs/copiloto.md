@@ -11,7 +11,7 @@ anything for you**.
 `providers.PROVIDERS["claude_plan"]` is the person's own Claude subscription: no Keychain key, models `sonnet`, `opus`
 and `haiku` (never Fable, which `claude -p` can bill as credits), accepted only by uses listed in its `uses`, today
 `asistente`. It is chosen on Ajustes → Claude y gastos like any provider; the tab has no engine or model picker, it names
-the provider and model in use and links there. Activation happens once (`agente.activated`), on a screen naming what is
+the provider and model in use and links there. Activation happens once (`agente.activated`), only with the person's checked confirmation that their Claude account has extra usage off (Claude Code offers no signal to read it, so without that saved confirmation no send goes and an earlier activation without it asks again), on a screen naming what is
 read, who receives it and the provider, with a switch in Ajustes; the default is the plan with `sonnet` whenever the Claude Code program is installed (the tab then guides signing in if
 there is no session yet) and Anthropic with `sonnet` and the person's key when it is not; a saved choice is never replaced.
 
