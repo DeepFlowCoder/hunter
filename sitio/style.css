@@ -30,6 +30,9 @@ a:focus-visible,summary:focus-visible{outline:3px solid var(--apply);outline-off
 .facts span{margin:0 9px}
 .shot{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--card);box-shadow:0 0 120px color-mix(in srgb,var(--apply) 10%,transparent)}
 .shot img,.shot video{display:block;width:100%;height:auto}
+.shot picture{display:block;height:100%}
+.shot video.dark{display:none}
+@media (prefers-color-scheme:dark){.shot video.light{display:none}.shot video.dark{display:block}}
 .heroshot{max-width:900px;margin:52px auto 0}
 .cap{color:var(--muted);font-size:13px;margin:12px 0 0}
 .sec{padding-top:96px}

@@ -3,8 +3,8 @@
 Intent sources: the approved plan's page part (a landing page and a download page in English, the
 app's screens named as Spanish; static HTML and CSS with no scripts or outside resources; test screenshots only;
 the update lists under sitio/actualizaciones/ stay served from the same site), and the approved design plan's
-colour answer (the page wears the app's paper and forest green in its light and its dark theme). Offline: pages
-are parsed, never fetched.
+colour answer (the page wears the app's paper and forest green in its light and its dark theme, with the app's
+pictures in each). Offline: pages are parsed, never fetched.
 """
 import html
 import re
@@ -47,6 +47,8 @@ class Page(HTMLParser):
         if tag in ("source", "script"):
             if "src" in a:
                 self.refs.append(a["src"])
+            # a <picture>'s source names its files, one per comma, each before its optional size
+            self.refs += [candidate.split()[0] for candidate in a.get("srcset", "").split(",") if candidate.strip()]
         if tag == "link" and "href" in a:
             self.refs.append(a["href"])
         if tag == "a":

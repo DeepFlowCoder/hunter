@@ -88,6 +88,11 @@ public page (`sitio/style.css`) repeats the roles it uses too, because it is ser
 changed value is changed in those copies too; `tests/test_ventana.py`, `tests/test_design_base.py` and
 `tests/test_sitio.py` fail until they follow.
 
+The public page's pictures of the app (`sitio/img`: two stills and a tour, each in the light and the dark
+theme) are photographs of these screens over synthetic data. When a screen on them changes its look, retake
+them with `python3 tests/site_pictures.py`, which needs Google Chrome and ffmpeg, and look at each one before
+committing it.
+
 ## The frame
 
 `Handler.page()` in `tooling/app.py` draws it; a screen only passes its path.
