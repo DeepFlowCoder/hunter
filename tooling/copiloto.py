@@ -133,6 +133,13 @@ class Labels:
                                           "name": _role(row), "row": row}
         return self.vacancies.get(row["key"])
 
+    def snapshot(self):
+        return dict(self.vacancies), dict(self.people), dict(self.known_people)
+
+    def restore(self, snap):
+        """Forget the labels given since `snap`: a lookup that never reached the model gives none of them out."""
+        self.vacancies, self.people, self.known_people = (dict(x) for x in snap)
+
     def known(self):
         """Every label this visit gave out: an answer may name only these, whatever the text sent says."""
         return {v["label"] for v in self.vacancies.values()} | set(self.people)

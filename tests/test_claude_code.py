@@ -348,22 +348,44 @@ def test_a_deadline_already_spent_launches_nothing(program, monkeypatch):
     real_popen = claude_code.subprocess.Popen
     monkeypatch.setattr(claude_code.subprocess, "Popen", lambda *a, **k: started.append(a[0][1]) or real_popen(*a, **k))
     with claude_code.ToolServer([], lambda n, a: "") as server:
-        with pytest.raises(claude_code.Failed, match="más de dos minutos"):
+        with pytest.raises(claude_code.Failed, match="antes de enviar"):
             claude_code.run("p", "s", "sonnet", server.url, server.secret, [], timeout=0.1)
     assert "-p" not in started  # the time ran out in the account check: only `auth status` ran
 
 
 def test_a_writer_waiting_for_a_held_gate_gives_up(monkeypatch):
     from tooling import agente
-    monkeypatch.setattr(agente, "GATE_WAIT", 0.1)
+    monkeypatch.setattr(agente, "GATE_WAIT", 0.2)
 
     class Failed(Exception):
         pass
     gate = agente.switch_gate(lambda: True, Failed)
-    with agente._handoff:
-        with pytest.raises(Failed, match="a tiempo"):
+    holding, release, result = threading.Event(), threading.Event(), {}
+
+    def holder():
+        with agente._handoff:
+            holding.set()
+            release.wait(10)
+
+    def waiter():
+        start = time.monotonic()
+        try:
             with gate():
-                pass
+                result["entered"] = True
+        except Failed as exc:
+            result["error"] = str(exc)
+        result["waited"] = time.monotonic() - start
+    threads = [threading.Thread(target=holder), threading.Thread(target=waiter)]
+    try:
+        threads[0].start()
+        assert holding.wait(5)
+        threads[1].start()
+        threads[1].join(3)  # a regression leaves the waiter alive: the test fails here and still releases the lock
+        assert not threads[1].is_alive()
+    finally:
+        release.set()
+        threads[0].join(5)
+    assert "a tiempo" in result["error"] and result["waited"] < 2 and "entered" not in result
 
 
 def test_the_account_check_counts_against_the_one_deadline(program, monkeypatch):
@@ -397,3 +419,20 @@ def test_a_writer_that_cannot_start_leaves_no_private_folder_behind(program, mon
         with pytest.raises(claude_code.Failed, match="no pude iniciar|no pudo iniciar"):
             claude_code.run("p", "s", "sonnet", server.url, server.secret, [])
     assert [p for p in tmp_path.iterdir() if p.name.startswith("hunter-claude-")] == []
+
+
+def test_a_result_is_not_written_back_once_the_attempt_closed(program):
+    from tooling import agente, copiloto
+    from tests.test_agente import FakeSource
+    tools = agente.Tools(FakeSource(), copiloto.Labels())
+    listed = [{"name": "counts", "description": "d", "inputSchema": {"type": "object"}}]
+
+    def read_then_close(name, args):
+        text = tools.call(name, args)
+        tools.close()  # the attempt ends after the lookup accepted its text and before it is written back
+        return text
+    with claude_code.ToolServer(listed, read_then_close, deliver=tools.delivery) as server:
+        body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "counts", "arguments": {}}}
+        reply = _post(server.url, server.secret, body)
+    assert reply["result"]["isError"] and "ya terminó" in reply["result"]["content"][0]["text"]
+    assert "Etapa" not in json.dumps(reply)

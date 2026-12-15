@@ -113,6 +113,7 @@ def command(exe, model, config_path, tool_names, system):
 
 CHUNK = 8192
 EXPIRED = "Claude Code tardó más de dos minutos y lo detuve. Intenta una pregunta más corta."
+TOO_LATE = "Se acabó el tiempo antes de enviar tu pregunta, así que no salió nada. Intenta de nuevo."
 UNCONFIRMED = ("No pude confirmar que Claude Code recibiera toda la pregunta, así que no uso su respuesta. El recibo muestra "
                "el texto completo que Hunter intentó entregar, no cuánto alcanzó a leer.")
 
@@ -200,7 +201,7 @@ def run(prompt, system, model, url, secret, tool_names, timeout=TIMEOUT, gate=No
         args = command(exe, model, config, tool_names, system)
         with (gate() if gate else contextlib.nullcontext()):
             if time.monotonic() >= deadline:
-                raise Failed(EXPIRED)
+                raise Failed(TOO_LATE)
             try:
                 proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                         text=True, cwd=folder)
@@ -248,12 +249,14 @@ def run(prompt, system, model, url, secret, tool_names, timeout=TIMEOUT, gate=No
 class ToolServer:
     """A minimal MCP server over HTTP (JSON-RPC) for one question: 127.0.0.1 only, one fresh secret."""
 
-    def __init__(self, tools, call):
+    def __init__(self, tools, call, deliver=None):
         """`tools`: [{"name", "description", "inputSchema"}]; `call(name, arguments)` -> text, may raise ValueError."""
         self.secret = secrets.token_urlsafe(24)
         outer = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
+            timeout = 5  # a result is written while holding the delivery lock: a reader that stalls cannot hold it
+
             def log_message(self, *args):  # the program's own log is the only one
                 pass
 
@@ -277,12 +280,19 @@ class ToolServer:
                 if not isinstance(message, dict):
                     return self._send(400, {"error": "bad request"})
                 reply = outer.handle(message)
-                self._send(202 if reply is None else 200, reply)
+                if reply is None or not outer._deliver or message.get("method") != "tools/call":
+                    return self._send(202 if reply is None else 200, reply)
+                try:
+                    with outer._deliver():  # the result leaves only while the attempt is open and the switch on
+                        self._send(200, reply)
+                except ValueError as exc:
+                    self._send(200, {"jsonrpc": "2.0", "id": message.get("id"), "result": {
+                        "content": [{"type": "text", "text": str(exc)}], "isError": True}})
 
             def do_GET(self):
                 self._send(405, {"error": "post only"})
 
-        self._tools, self._call = tools, call
+        self._tools, self._call, self._deliver = tools, call, deliver
         self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}/mcp"
         self._thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)

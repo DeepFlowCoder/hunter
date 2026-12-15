@@ -145,23 +145,43 @@ class Tools:
                 raise Refusal(self._refuse(name, f"Ya hiciste {self.cap} consultas; contesta con lo que ya tienes."))
             self._used += 1  # reserved before any data is read, so a failing lookup still counts
             args = args if isinstance(args, dict) else {}
+            snap, kept = self.labels.snapshot(), len(self.proposals)  # labels and proposals stay local until accepted
             try:
                 text = scrub(getattr(self, "_" + name)(**{k: str(args.get(k, "")) for k in
                                                            next(t for t in TOOLS if t["name"] == name)["inputSchema"]["properties"]}),
                              self.names)[:MAX_TEXT]
             except Refusal as exc:
+                self._discard(snap, kept)
                 raise Refusal(self._refuse(name, str(exc))) from None
             except Exception:  # an internal error can quote a private value: only a fixed sentence goes to the model
+                self._discard(snap, kept)
                 raise Refusal(self._refuse(name, "No pude leer esa consulta ahora; contesta con lo que ya tienes.")) from None
             with self._commit:  # the result counts only if the attempt is still open and the switch still on
                 if self.closed:
+                    self._discard(snap, kept)
                     raise Refusal(CLOSED)
                 if not self.allowed():
+                    self._discard(snap, kept)
                     raise Refusal(self._refuse(name, "La persona apagó el copiloto; no hay más consultas."))
                 self.received.append({"name": name, "label": LABEL_OF[name], "args": args, "text": text})
                 if self.on_lookup:
                     self.on_lookup(name)
             return text
+
+    def _discard(self, snap, kept):
+        self.labels.restore(snap)
+        del self.proposals[kept:]
+
+    @contextlib.contextmanager
+    def delivery(self):
+        """Held while a result is written back to the program: nothing is handed over once the attempt ended or the
+        person switched the copilot off. The lock is held only for that write, never for a read."""
+        with self._commit:
+            if self.closed:
+                raise Refusal(CLOSED)
+            if not self.allowed():
+                raise Refusal("La persona apagó el copiloto; no hay más consultas.")
+            yield
 
     def _refuse(self, name, message):
         """An error the model is told instead of a lookup's text: it is part of what reached it, so the receipt keeps it."""
@@ -441,7 +461,7 @@ def run(tools, thread, question, today, model, claude=None):
         thread.last_sent = text
         thread.launched += 1
 
-    with claude.ToolServer([{k: v for k, v in t.items() if k != "label"} for t in TOOLS], tools.call) as server:
+    with claude.ToolServer([{k: v for k, v in t.items() if k != "label"} for t in TOOLS], tools.call, deliver=tools.delivery) as server:
         try:
             answer = claude.run(text, SYSTEM, model, server.url, server.secret, [t["name"] for t in TOOLS],
                               gate=gate, on_launch=launched)

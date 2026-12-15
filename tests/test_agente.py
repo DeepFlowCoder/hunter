@@ -459,3 +459,34 @@ def test_a_switch_turned_off_during_a_read_returns_nothing():
     with pytest.raises(agente.Refusal, match="apagó"):
         tools.call("counts", {})
     assert tools.received == []
+
+
+def test_a_refused_result_leaves_no_label_or_proposal_behind():
+    on = [True]
+    tools = agente.Tools(FakeSource(), copiloto.Labels(), allowed=lambda: on[0])
+    original = tools._propose_decision_card
+
+    def propose_then_off(label):
+        out = original(label)
+        on[0] = False  # the switch goes off while the proposal is being built
+        return out
+    tools._propose_decision_card = propose_then_off
+    tools.call("roles_to_decide", {})  # hands out «vacante A»
+    with pytest.raises(agente.Refusal, match="apagó"):
+        tools.call("propose_decision_card", {"label": "vacante A"})
+    assert tools.proposals == [] and len(tools.received) == 1
+
+
+def test_a_lookup_that_hands_out_labels_gives_none_when_refused():
+    on = [True]
+    tools = agente.Tools(FakeSource(), copiloto.Labels(), allowed=lambda: on[0])
+    real = tools._roles_to_decide
+
+    def then_off(**kw):
+        out = real(**kw)
+        on[0] = False
+        return out
+    tools._roles_to_decide = then_off
+    with pytest.raises(agente.Refusal):
+        tools.call("roles_to_decide", {})
+    assert tools.labels.vacancies == {} and tools.received == []
