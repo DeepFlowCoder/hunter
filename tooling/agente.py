@@ -3,8 +3,7 @@
 The model never sees the person's files. It asks for lookups by name (`LOOKUPS`), Hunter runs each inside its own
 process through `Tools.call` and returns text; at most `MAX_LOOKUPS` per question. A role is «vacante A» and a contact
 «persona 1», one label map per visit; the real names come back only on the person's screen (`Labels`). Emails never go and
-the names in the contacts export are replaced by their label wherever they appear. The minimum salary goes only where
-`Rules` allows it, and no posting, note, reason, CV, story or contact position is sent. Every text a lookup returned is kept in memory (`Tools.received`) for «Ver lo que recibió el
+the names in the contacts export are replaced by their label wherever they appear. The minimum salary goes with the profile it belongs to, and no posting, note, reason, CV, story or contact position is sent. Every text a lookup returned is kept in memory (`Tools.received`) for «Ver lo que recibió el
 modelo» and as the union `copiloto.verify_free` checks every figure and label of the answer against. The thread lives in
 memory only: six turns, 60 idle minutes, never on disk. The plan's daily brake is the only thing this module writes.
 """
@@ -39,13 +38,6 @@ FOR_ROLE = {"preparar"}  # views that open on one role: `propose_view` needs its
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _URL = re.compile(r"https?://\S+|(?:www\.|linkedin\.com/|github\.com/)\S+", re.I)
 _PHONE = re.compile(r"(?<![\w.,])\+?\d{1,3}[\s.-]?\(?\d{2,4}\)?[\s.-]?\d{3,4}[\s.-]?\d{3,4}(?!\w|[.,]\d)")
-
-
-class Rules:
-    """What the person lets the copilot send beyond the search itself (Ajustes)."""
-
-    def __init__(self, salary=True):
-        self.salary = salary
 
 
 def _tool(name, caption, description, optional=(), **properties):
@@ -189,8 +181,8 @@ class Refusal(ValueError):
 class Tools:
     """The lookups of one question. `source` supplies the data (see agente_ui.Source); this class decides what leaves."""
 
-    def __init__(self, source, labels, rules=None, cap=MAX_LOOKUPS, allowed=lambda: True):
-        self.source, self.rules, self.cap = source, rules or Rules(), cap
+    def __init__(self, source, labels, cap=MAX_LOOKUPS, allowed=lambda: True):
+        self.source, self.cap = source, cap
         self._base = labels  # the visit's labels: changed only when a result was written back to the program
         self._view = None  # the working copy a lookup reads and labels through until its result is delivered
         self._fresh = []  # the proposals that lookup made, published with it
@@ -423,7 +415,7 @@ class Tools:
             comp = p.get("comp") or {}
             facts = self.source.profile_facts(p, self._item)
             line = f"Perfil «{self._profile_name(name)}»: " + "; ".join(facts)
-            if self.rules.salary and comp.get("hard_floor"):
+            if comp.get("hard_floor"):
                 line += "; " + self.source.floor(p)
             out.append(line)
         return "\n".join(out) or "Sin perfiles de búsqueda."

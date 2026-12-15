@@ -29,7 +29,7 @@ their own gates; Hunter proposes and never sends.
 
 | Data rule | Where it is enforced |
 |---|---|
-| The minimum salary is allowed; the currency is the one the profile itself holds, never matched by amount from another record, else «la moneda no está confirmada» | `agente.Rules`, `agente_ui.Source.floor` |
+| The minimum salary is allowed; the currency is the one the profile itself holds, never matched by amount from another record, else «la moneda no está confirmada» | `agente_ui.Source.floor` |
 | A role is «vacante A», a contact «persona 1»; real names return only on screen | `copiloto.Labels` |
 | The typed question never leaves: Hunter sends one of its own sentences for each topic the words name, plus the visit's labels the question uses; a question that names no topic is given back unsent | `agente.request_of`, `agente.needs_rewording` |
 | Emails, links, phone numbers, contact names and the person's own name never leave: every lookup and the earlier answers go through one scrub, and a value the person typed into their search (a profile name, a title, a place, a lane) crosses only when every word in it is recognised (`agente.omit_typed`, the closed list of `vocabulario`), else as «valor omitido» with one notice of how many went | `agente.scrub`, `agente.name_pattern`, `agente.prompt`, `Tools._item` |

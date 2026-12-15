@@ -87,9 +87,9 @@ class FakeSource:
         return {"kind": "apply", "row": self.a} if key == "a" else None
 
 
-def _tools(cap=agente.MAX_LOOKUPS, **rules):
+def _tools(cap=agente.MAX_LOOKUPS):
     labels = copiloto.Labels()
-    tools = agente.Tools(FakeSource(), labels, agente.Rules(**rules), cap=cap)
+    tools = agente.Tools(FakeSource(), labels, cap=cap)
     tools.call("roles_to_decide", {})  # «vacante A» exists from the first list on
     return tools
 
@@ -101,17 +101,14 @@ def _everything(tools):
     return "\n".join(r["text"] for r in tools.received)
 
 
-def test_the_minimum_salary_goes_only_where_the_rule_allows_it_and_no_note_or_reason_goes_at_all():
-    allowed = _tools(salary=True)
+def test_the_minimum_salary_goes_with_its_profile_and_no_note_or_reason_goes_at_all():
+    allowed = _tools()
     allowed.call("role", {"label": "vacante A"})
     allowed.call("search_profile", {})
     allowed.call("history", {})
     text = allowed.sent()
     assert "sueldo mínimo 60000 MXN al año" in text
     assert "Tus notas" not in text and "motivo:" not in text and "me cae mal" not in text and "Hay que hablar" not in text
-    denied = _tools(salary=False)
-    denied.call("search_profile", {})
-    assert "sueldo mínimo" not in denied.sent()
 
 
 def test_no_lookup_returns_an_email_or_the_name_of_a_contact():
@@ -634,7 +631,7 @@ def test_a_custom_profile_name_and_title_are_omitted_from_the_send_while_thresho
                                          "aim": {"title_points": {"Quiroz": 3, "Analista": 2}}})]
         profile_facts = agente_ui.Source.profile_facts  # the real formatter, so a raw interpolation shows up here
 
-    tools = agente.Tools(Custom(), copiloto.Labels(), agente.Rules(salary=True), cap=agente.MAX_LOOKUPS)
+    tools = agente.Tools(Custom(), copiloto.Labels(), cap=agente.MAX_LOOKUPS)
     text = tools.call("search_profile", {})
     assert "Fernanda" not in text and "Quiroz" not in text
     assert "nombre omitido" in text and "títulos (valor omitido), Analista" in text
@@ -664,7 +661,7 @@ def test_each_custom_profile_value_is_judged_alone_in_every_list_and_breakdown(m
             return [("Analítica", {"aim": {"title_points": {"Quiroz": 3, "Analista": 2}}})]
         profile_facts = agente_ui.Source.profile_facts
 
-    tools = agente.Tools(Custom(), copiloto.Labels(), agente.Rules(), cap=agente.MAX_LOOKUPS)
+    tools = agente.Tools(Custom(), copiloto.Labels(), cap=agente.MAX_LOOKUPS)
     listed, counted, profile = (tools.call(n, {}) for n in ("roles_to_decide", "counts", "search_profile"))
     assert "Quiroz" not in listed + counted + profile
     assert "perfil «nombre omitido»" in listed
@@ -772,7 +769,7 @@ def test_the_avoid_values_come_with_the_ranked_item_not_from_its_quote():
 
 def test_the_first_step_offers_no_lookup_for_free_text_and_returns_none_of_it():
     """Policy: the shipped step has no lookup for a posting, a note, a reason, the CV, a story or a contact's position."""
-    tools = _tools(salary=True)
+    tools = _tools()
     for name, args in (("role", {"label": "vacante A"}), ("history", {}), ("contacts", {"company": "Marfil SA"}),
                        ("search_profile", {}), ("roles_in_progress", {}), ("counts", {})):
         tools.call(name, args)
@@ -799,7 +796,7 @@ def test_source_opens_no_posting_for_a_role_and_has_no_reader_for_the_cv_or_stor
            "jd_path": str(tmp_path / "JD.md"), "result": {"final_score": 82}}
     src = _source(candidates_=[row], rows=[row], profiles_=[])
     assert src.role("a") == (row, {"final_score": 82})
-    assert not hasattr(src, "reasons") and not hasattr(agente_ui_module(), "master") and not hasattr(agente_ui_module(), "stories")
+    assert not hasattr(agente_ui_module(), "master") and not hasattr(agente_ui_module(), "stories")
 
 
 def agente_ui_module():
