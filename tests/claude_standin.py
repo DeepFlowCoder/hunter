@@ -1,5 +1,5 @@
 """A stand-in `claude` program for tests: no network, no model, no session. Behaviour comes from STANDIN_SCRIPT (JSON):
-{"calls": [[tool, arguments], ...], "answer": text, "exit": code, "sleep": seconds, "signed_in": bool, "auth": extra fields of `auth status`}.
+{"calls": [[tool, arguments], ...], "answer": text, "exit": code, "sleep": seconds, "read_delay": seconds before the prompt is read, "signed_in": bool, "auth": extra fields of `auth status`}.
 
 It reads the --mcp-config file it is given, speaks MCP over HTTP to Hunter's server like the real program would, makes
 the scripted calls and prints `--output-format json`. Every launch appends {"argv", "env", "cwd", "stdin", "config"}
@@ -22,7 +22,9 @@ SOURCE = textwrap.dedent('''\
     if "--mcp-config" in argv:
         with open(argv[argv.index("--mcp-config") + 1]) as f:
             config = json.load(f)
-    entry = {{"argv": argv, "cwd": os.getcwd(), "stdin": sys.stdin.read(), "config": config,
+    files = sorted(os.listdir(os.getcwd()))
+    time.sleep(script.get("read_delay", 0))  # a program that has not read its prompt yet
+    entry = {{"argv": argv, "cwd": os.getcwd(), "files": files, "stdin": sys.stdin.read(), "config": config,
              "env": {{k: v for k, v in os.environ.items() if k.startswith("HUNTER_TEST_")}}, "env_has_key": "ANTHROPIC_API_KEY" in os.environ}}
     with open(os.environ["STANDIN_LOG"], "a") as f:
         f.write(json.dumps(entry) + "\\n")

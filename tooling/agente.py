@@ -307,8 +307,8 @@ class Thread:
         return self.now() - self.touched > IDLE_SECONDS
 
     def full(self):
-        """Six answers or six kept deliveries: a new delivery would otherwise push an earlier receipt out."""
-        return len(self.turns) >= MAX_TURNS or len(self.failures) >= MAX_TURNS
+        """Six deliveries in all, answered or failed: a seventh would push an earlier receipt out."""
+        return len(self.turns) + len(self.failures) >= MAX_TURNS
 
     def touch(self):
         self.touched = self.now()

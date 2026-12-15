@@ -182,6 +182,10 @@ def test_the_thread_lives_in_memory_for_six_turns_and_an_idle_hour_and_writes_no
     assert agente.thread_of(sess) is thread and not thread.full()
     thread.turns = [{"question": "q", "sentences": ["a"]}] * agente.MAX_TURNS
     assert thread.full()
+    thread.turns, thread.failures = thread.turns[:5], [{"question": "q"}]
+    assert thread.full()  # five answers and one kept failure are six deliveries
+    thread.failures = []
+    assert not thread.full()
     clock[0] += agente.IDLE_SECONDS - 1
     assert not thread.expired()
     clock[0] += 2

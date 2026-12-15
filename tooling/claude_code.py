@@ -109,13 +109,22 @@ def command(exe, model, config_path, tool_names, system):
             "--system-prompt", system]
 
 
+def _deliver(pipe, prompt):
+    """Write the prompt and close; a program that exits or is killed first only ends the write."""
+    try:
+        with pipe:
+            pipe.write(prompt)
+    except (OSError, ValueError):
+        pass
+
+
 def run(prompt, system, model, url, secret, tool_names, timeout=TIMEOUT, gate=None, on_launch=None):
-    """Ask the program once -> its answer text. The prompt goes in through stdin, the secret through a private file.
+    """Ask the program once -> its answer text. The prompt goes in through stdin from memory, the secret through a private file.
 
     The mode is read again here, at launch, never taken from an earlier look: the person may have changed account since.
     `gate` is a context manager held while the program is started: it may refuse (raise Failed) right before anything is
-    handed over. The prompt is a private file the program reads as its stdin, so the hand-over itself never waits on the
-    program. `on_launch` is called once the program has started with it."""
+    handed over. The prompt is written to the program's stdin by a thread started under the gate, so the hand-over never
+    waits on the program and never touches disk. `on_launch` is called once the program has started with it."""
     exe = executable()
     if not exe:
         raise Failed(status()["detail"])
@@ -134,16 +143,16 @@ def run(prompt, system, model, url, secret, tool_names, timeout=TIMEOUT, gate=No
             json.dump({"mcpServers": {SERVER: {"type": "http", "url": url,
                                                "headers": {"Authorization": f"Bearer {secret}"}}}}, f)
         args = command(exe, model, config, tool_names, system)
-        stdin_path = os.path.join(folder, "pregunta.txt")
-        fd = os.open(stdin_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(prompt)
-        with (gate() if gate else contextlib.nullcontext()), open(stdin_path, encoding="utf-8") as stdin:
+        with (gate() if gate else contextlib.nullcontext()):
             try:
-                proc = subprocess.Popen(args, stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                                        cwd=folder)
+                proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                        text=True, cwd=folder)
             except OSError:
                 raise Failed("No pude lanzar Claude Code. Revisa que siga instalado.") from None
+            pipe, proc.stdin = proc.stdin, None  # communicate() must not also touch it
+            # Delivery starts while the gate still holds, from a thread: a program that is slow to read must not hold
+            # the gate or the deadline, and the conversation never reaches disk.
+            threading.Thread(target=_deliver, args=(pipe, prompt), daemon=True).start()
             if on_launch:
                 on_launch()
         try:

@@ -573,6 +573,19 @@ def test_six_kept_deliveries_stop_a_seventh_before_it_could_push_the_first_recei
     assert len(program.launches()) == agente.MAX_TURNS and "seis vueltas o intentos" in page
 
 
+def test_five_answers_and_one_kept_failure_stop_a_seventh_delivery(running, program):
+    b = running.browser
+    _on(b)
+    program.script(answer="Hay datos.", calls=[["counts", {}]])
+    for n in range(5):
+        _ask(b, pregunta=f"Respuesta {n}")
+    program.script(exit=1, calls=[["counts", {}]])
+    _ask(b, pregunta="Fallo")
+    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "Séptimo"})
+    page = b.get("/copiloto")[2]
+    assert len(program.launches()) == agente.MAX_TURNS and "seis vueltas o intentos" in page
+
+
 def test_a_new_conversation_gets_its_own_ripple_progress_even_at_the_same_question_number(running, program):
     b = running.browser
     _on(b)

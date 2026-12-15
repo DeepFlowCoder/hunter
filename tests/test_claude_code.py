@@ -224,15 +224,17 @@ def test_a_long_prompt_is_handed_over_whole_and_never_holds_the_gate_while_the_p
         start = time.monotonic()
         yield
         held.append(time.monotonic() - start)
-    program.script(sleep=2, answer="ok")
+    program.script(read_delay=2, answer="ok")  # the program reads nothing for two seconds
     with claude_code.ToolServer([], lambda n, a: "") as server:
         assert claude_code.run(prompt, "s", "sonnet", server.url, server.secret, [], gate=gate) == "ok"
-    assert program.launches()[0]["stdin"] == prompt and held and held[0] < 1.0
+    launch = program.launches()[0]
+    assert launch["stdin"] == prompt and held and held[0] < 1.0
+    assert launch["files"] == ["mcp.json"]  # the conversation never reaches disk: only the private tool config does
 
 
 def test_a_slow_program_is_stopped_at_the_deadline_even_when_it_never_reads_its_prompt(program):
     import time
-    program.script(sleep=30)
+    program.script(read_delay=30)
     start = time.monotonic()
     with claude_code.ToolServer([], lambda n, a: "") as server:
         with pytest.raises(claude_code.Failed, match="más de dos minutos"):
