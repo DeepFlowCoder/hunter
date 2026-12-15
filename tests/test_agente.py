@@ -1009,3 +1009,42 @@ def test_a_lookup_whose_only_free_text_was_a_known_name_says_it_had_no_verifiabl
     assert "Marta" not in text
     assert "Ningún fragmento de texto libre tuvo detalle verificable" in text.split("\n", 1)[0]
     assert tools.received[-1]["bare"]
+
+
+def test_a_region_word_that_is_also_a_given_name_is_not_recognised_but_other_places_are():
+    """Policy: «América» may be a person, so a fragment with it is omitted; a plain place stays."""
+    labels = copiloto.Labels()
+    assert agente.needs_rewording("¿Debo contactar a América?", labels)
+    assert agente.omit_typed("Revisa la lista. Hoy es lunes en Monterrey.") == ("Revisa la lista. Hoy es lunes en Monterrey.", 0)
+    assert agente.omit_typed("Habla con América.")[1] == 1
+
+
+def test_a_greeting_beside_a_saved_name_masked_by_the_scrub_asks_for_rewording():
+    """Policy: «Hola de nuevo. Marta Ibarra» lost its request to the scrub, so only the greeting is left."""
+    labels = copiloto.Labels()
+    names = agente.name_pattern(["Marta Ibarra"], [])
+    assert agente.needs_rewording("Hola de nuevo. Marta Ibarra", labels, names)
+    assert not agente.needs_rewording("Hola de nuevo. ¿Qué vacantes tengo que revisar? Marta Ibarra", labels, names)
+
+
+def test_a_free_text_sentence_the_limit_cuts_is_not_verifiable_detail():
+    """Policy: only a sentence delivered whole counts as detail, so a single cut letter does not."""
+    tools = _tools(notes=True)
+    tools.source.a["notes_raw"] = ""
+    original = tools.source.role
+    tools.source.role = lambda key: (lambda r: (r[0], "Revisa la lista de empresas. " * 400, r[2]))(original(key))
+    cut_text = tools.call("role", {"label": "vacante A"})
+    assert "Ningún fragmento de texto libre tuvo detalle verificable" not in cut_text
+    tools.source.role = lambda key: (lambda r: (r[0], "Revisa la lista de empresas " * 300 + ".", r[2]))(original(key))
+    assert "Ningún fragmento de texto libre tuvo detalle verificable" in tools.call("role", {"label": "vacante A"})
+
+
+def test_the_avoid_values_come_with_the_ranked_item_not_from_its_quote():
+    """Policy: two responsibilities may share a quote; the caution names the values of the one that ranks first."""
+    from tooling import cards_html
+    fit = {"status": "ok", "new": 0.3, "ideal_new": 30, "responsibilities": [
+        {"weight": "secondary", "quote": "q", "why": "w", "avoid": ["Secundario"], "strengths": ["x"]},
+        {"weight": "central", "quote": "q", "why": "w", "avoid": ["Central"], "strengths": []}]}
+    res = {"final_score": 70, "fit": fit}
+    assert cards_html.caution_avoid(res) == ["Central"]
+    assert cards_html.why_parts(res)[1] == "toca lo que evitas (Central)"

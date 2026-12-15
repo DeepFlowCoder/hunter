@@ -214,9 +214,7 @@ def caution_avoid(res):
     if (res.get("fit") or {}).get("status") not in ("ok", "filtered"):
         return []
     items = fit_ui.against(res)["items"]
-    first = items[0] if items else {}
-    return next((list(r["avoid"]) for r in (res["fit"].get("responsibilities") or [])
-                 if r.get("avoid") and r["quote"] == first.get("quote") and first.get("brief", "").startswith("toca lo que evitas")), [])
+    return list(items[0].get("avoid") or []) if items else []
 
 
 def _gate(r, csrf, back):

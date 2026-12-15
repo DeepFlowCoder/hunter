@@ -105,9 +105,9 @@ def scrub(text, names=None):
 SAFE_WORDS = frozenset(w.casefold() for w in (
     "Python Java JavaScript TypeScript Excel Word PowerPoint Google Microsoft Amazon Apple Meta Oracle SAP Salesforce Slack "
     "Jira Notion Figma Tableau Looker Docker Kubernetes Linux Windows Android Git GitHub GitLab Azure Snowflake Databricks "
-    "Spark Hadoop Airflow Django Flask React Angular Node Rust Go Kotlin Scala Postgres PostgreSQL MySQL MongoDB "
-    "Redis Kafka Terraform Ansible Jenkins Agile Scrum Kanban English Spanish México Mexico Monterrey Guadalajara Ciudad "
-    "Estados Unidos España Colombia Argentina Chile Perú Brasil Canadá Europa América Latinoamérica Enero Febrero "
+    "Spark Hadoop Airflow Flask React Angular Node Rust Go Kotlin Scala Postgres PostgreSQL MySQL MongoDB "
+    "Redis Terraform Ansible Agile Scrum Kanban English Spanish México Mexico Monterrey Guadalajara Ciudad "
+    "Estados Unidos España Colombia Argentina Chile Perú Brasil Canadá Europa Latinoamérica Enero Febrero "
     "Septiembre Octubre Noviembre Diciembre January February "
     "September October November December Monday Tuesday Wednesday Thursday Friday Saturday Lunes Martes Miércoles "
     "Jueves Viernes Sábado Remote Hybrid Senior Junior Lead Manager Director Engineer Analyst Developer").split())
@@ -256,11 +256,15 @@ class Tools:
             n = self._omitted_in(text)  # counted before the cut, so a long source cannot push the signal out
             room = MAX_TEXT - NOTICE_ROOM
 
+            def whole(a, b, limit):
+                """The part of a free-text span that lies inside `limit` as complete sentences: a sentence the limit cuts is not detail."""
+                part = text[a:min(b, limit)]
+                return part if b <= limit or part.rstrip().endswith((".", "!", "?", ";", ":")) else " ".join(_FRAGMENT.split(part)[:-1])
+
             def barren(limit):
-                """No recognised sentence of any free text lies inside the first `limit` characters."""
+                """No recognised sentence of any free text lies whole inside the first `limit` characters."""
                 return bool(spans) and not any(
-                    re.search(r"[^\W\d_]", re.sub(_PLACEHOLDER + r"|\[[^\]]*$|\([^)]*$", " ", text[a:min(b, limit)]))
-                    for a, b in spans if a < limit)
+                    re.search(r"[^\W\d_]", re.sub(_PLACEHOLDER, " ", whole(a, b, limit))) for a, b in spans if a < limit)
             # without a notice the whole text is delivered; a notice takes its room from the end
             notice = bool(n) or len(text) > MAX_TEXT or barren(MAX_TEXT)
             cut = notice and len(text) > room
@@ -501,6 +505,7 @@ def needs_rewording(question, labels, names=None):
     a placeholder, or something was dropped and what survives is courtesy («Gracias por tu ayuda»). A question with a
     recognised request goes with the other fragments omitted and its receipt says so."""
     kept, dropped = omit_typed(scrub(question, names))
+    dropped = dropped or bool(re.search(_PLACEHOLDER, kept))  # a saved name already masked by `scrub` is a dropped request too
     asks = False
     for fragment in _FRAGMENT.split(re.sub(r"\[[^\]]*omitido\]|\buna persona\b", " ", kept)):
         words = {vocabulario.fold(w) for w in re.findall(r"[^\W\d_]+", fragment)}

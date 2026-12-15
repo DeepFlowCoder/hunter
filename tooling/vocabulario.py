@@ -1,8 +1,9 @@
 """The words Hunter recognises in what the person types for the copilot: their questions and the titles, places and
 names of their own search profiles.
 
-A word is safe only when it is listed here, belongs to a role the visit has shown or is a technology, place or month
-of agente.SAFE_WORDS; any other word, capitalised or not, may be a person, so what holds it is left out. The list is
+A word is safe only when it is listed here or is a technology, place or month of agente.SAFE_WORDS, and is not also
+somebody's name (NAMESAKES); any other word, capitalised or not, may be a person, so what holds it is left out. The
+company and title of a role the visit shows are fields of its own row and make no word safe. The list is
 closed on purpose: a longer one would let more through, never fewer."""
 import re
 import unicodedata
@@ -63,7 +64,8 @@ COURTESY = frozenset({"hola", "gracias", "favor", "por", "buen", "buenos", "buen
 FILLER = frozenset({"tu", "tus", "mi", "mis", "ayuda", "de", "la", "el", "a", "un", "una", "me", "te", "mucho", "muchas", "nuevo", "vez", "otra"})  # words that only decorate a courtesy
 # Words that are also somebody's name, in any case: never recognised on their own, because a sentence cannot tell
 # «abril» the month from «Abril» the person.
-NAMESAKES = frozenset(fold(w) for w in "abril mayo marzo junio julio agosto domingo ruby swift april may march june july august".split())
+NAMESAKES = frozenset(fold(w) for w in ("abril mayo marzo junio julio agosto domingo ruby swift april may march june july august "
+                      "america kafka jenkins django").split())
 WORDS = frozenset(fold(w) for w in _WORDS.split())
 _TOKEN = re.compile(r"[^\W\d_]+", re.UNICODE)
 _LABELS = re.compile(r"\b(?:vacante|persona)\s+(?:[A-Z]{1,2}|\d+)\b")
