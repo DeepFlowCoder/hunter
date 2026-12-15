@@ -165,6 +165,22 @@ def test_a_project_install_gets_no_bundle_identifier_nor_a_sessions_libraries(tm
     assert not {"PYTHONPATH", "PYTHONPYCACHEPREFIX"} & set(data["EnvironmentVariables"])
 
 
+def test_a_project_install_opens_no_plist_above_it(tmp_path):
+    # A bug: every schedule read Info.plist two folders above its root before asking whether that root is a
+    # bundle's, so a project's schedule opened whatever plist sat there. A read leaves no trace in the schedule,
+    # so a child process counts its own.
+    (tmp_path / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": "local.example.other"}))
+    code = ("import sys; sys.path.insert(0, sys.argv[1]); from tooling.daily_schedule import Schedule\n"
+            "opened = []\n"
+            "sys.addaudithook(lambda event, args: event == 'open' and opened.append(str(args[0])))\n"
+            "Schedule(sys.argv[2], sys.argv[3])\n"
+            "print(len([path for path in opened if path.endswith('Info.plist')]))")
+    done = subprocess.run([sys.executable, "-c", code, str(Path(__file__).resolve().parents[1]),
+                           str(tmp_path / "project" / "repo"), str(tmp_path / "LaunchAgents")],
+                          capture_output=True, text=True)
+    assert (done.returncode, done.stdout.strip()) == (0, "0"), done.stderr
+
+
 def test_the_next_start_of_a_moved_bundle_corrects_the_agents_path(tmp_path):
     launchd = FakeLaunchd()
     old_root = _bundle(tmp_path / "a")

@@ -78,9 +78,8 @@ def start(home):
     workflow.transition(keys[61], 'Phone Screen', 'Applied', bench.TODAY)
     entry = home / 'entry'
     entry.mkdir(mode=0o700)
-    # Schedule looks for a packaged app's Info.plist two folders above its root: this root keeps the look in home.
     a = app.App(0, str(entry / 'entrada'), targets_path=os.environ['DISCOVER_TARGETS'],
-                schedule=Schedule(str(home / 'project' / 'src' / 'repo'), str(home / 'LA'), FakeLaunchd()))
+                schedule=Schedule(str(home / 'repo'), str(home / 'LA'), FakeLaunchd()))
     server = a.serve()
     threading.Thread(target=server.serve_forever, daemon=True).start()
     b = Browser(a.port)

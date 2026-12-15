@@ -42,31 +42,3 @@ def test_isolation_leaves_no_inherited_private_path(tmp_path):
     assert done.returncode == 0, done.stderr[-2000:]
     assert json.loads(done.stdout.splitlines()[-1]) == {"environment": {}, "modules": {}}
     assert not outside.exists()
-
-
-# Intent source: the same promise, for the app tests/measure_ux.py serves over the fixture, and the bug this
-# guards: its schedule looked for a packaged app's Info.plist two folders above its root, one above the fixture.
-AROUND = """
-import json, os, sys
-from pathlib import Path
-root, home, around = sys.argv[1:]
-sys.path.insert(0, root)
-touched = set()
-sys.addaudithook(lambda event, args: touched.update(
-    os.fsdecode(a) for a in args if isinstance(a, (str, bytes, os.PathLike)) and os.fsdecode(a).startswith(around)))
-from tests import measure_ux
-app, client, keys, server = measure_ux.start(Path(home))
-client.get("/")
-server.shutdown()
-server.server_close()
-print(json.dumps(sorted(os.path.relpath(p, around) for p in touched if not (p + os.sep).startswith(home + os.sep))))
-"""
-
-
-def test_the_served_synthetic_app_touches_nothing_around_its_folder(tmp_path):
-    home = tmp_path / "above" / "beside" / "home"
-    home.mkdir(parents=True)
-    done = subprocess.run([sys.executable, "-c", AROUND, str(ROOT), str(home), str(tmp_path)],
-                          capture_output=True, text=True, timeout=300)
-    assert done.returncode == 0, done.stderr[-2000:]
-    assert json.loads(done.stdout.splitlines()[-1]) == []

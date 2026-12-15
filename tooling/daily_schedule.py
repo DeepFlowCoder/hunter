@@ -78,11 +78,13 @@ class Schedule:
 
     def _read_bundle_id(self):
         """The bundle's identifier, so Ítems de inicio can show the app's name; None outside a bundle."""
+        if self.root.parts[-3:] != BUNDLE_TAIL:
+            return None
         try:
             info = plistlib.loads((self.root.parent.parent / "Info.plist").read_bytes())
         except (OSError, ValueError, plistlib.InvalidFileException):
             return None
-        return info.get("CFBundleIdentifier") if self.root.parts[-3:] == BUNDLE_TAIL else None
+        return info.get("CFBundleIdentifier")
 
     def repair(self):
         """Brings a bundle's saved agent up to date after the app moved or was replaced in place.
