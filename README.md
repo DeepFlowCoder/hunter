@@ -74,3 +74,9 @@ Las pruebas no usan internet ni datos reales: `python3 -m pytest -q` (necesita P
 ## Licencia
 
 MIT, ver [`LICENSE`](LICENSE).
+
+## Contributing
+
+Outside contributions are welcome under a few rules (no personal data, an issue first for big changes, pull requests
+raised through no-mistakes): see [`CONTRIBUTING.md`](CONTRIBUTING.md). Report vulnerabilities privately, as
+[`SECURITY.md`](SECURITY.md) explains.

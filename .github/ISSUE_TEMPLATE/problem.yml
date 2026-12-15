@@ -1,0 +1,37 @@
+name: Problem
+description: Something in Hunter does not work as it should.
+labels: ["needs triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not paste personal data: no CV, profile, emails, contacts, keys or screenshots of your own search. Use made-up examples.
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Use made-up data.
+  - type: input
+    id: version
+    attributes:
+      label: Hunter version and macOS version
+      description: The version is shown in Settings.
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy
+      options:
+        - label: This issue contains no personal data.
+          required: true

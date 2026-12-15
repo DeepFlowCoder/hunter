@@ -1,0 +1,29 @@
+name: Idea
+description: Suggest a change or a new feature.
+labels: ["needs triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ideas have to fit the Vision in STRATEGY.md: one person's private search, on their own data, and nothing goes out unless the person sends it. Do not paste personal data.
+  - type: textarea
+    id: need
+    attributes:
+      label: What you need and why
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you propose
+  - type: textarea
+    id: fit
+    attributes:
+      label: How it fits the Vision
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy
+      options:
+        - label: This issue contains no personal data.
+          required: true

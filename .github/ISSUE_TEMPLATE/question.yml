@@ -1,0 +1,18 @@
+name: Question
+description: Ask how something works.
+labels: ["needs triage"]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+      description: Do not paste personal data; use made-up examples.
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy
+      options:
+        - label: This issue contains no personal data.
+          required: true
