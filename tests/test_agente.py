@@ -502,7 +502,7 @@ def test_an_unexpected_error_releases_the_lookup_lock_once_and_keeps_its_own_mes
 
 
 def test_a_reply_the_program_never_received_leaves_no_receipt_label_or_proposal():
-    """Review round 15: the lookup, its labels and its proposals count only once the reply was written back."""
+    """Intent: the lookup, its labels and its proposals count only once the reply was written back."""
     tools = agente.Tools(FakeSource(), copiloto.Labels())
 
     def broken_pipe(text, error):
@@ -533,7 +533,7 @@ def test_a_lookup_labels_nothing_in_the_visit_while_it_is_still_being_read():
 
 
 def test_a_fragment_that_may_name_an_unknown_person_is_omitted_and_the_safe_facts_stay():
-    """Review round 15 (the maintainer chose to omit doubtful fragments): a name nobody saved cannot be found, so the
+    """Intent: omit doubtful fragments: a name nobody saved cannot be found, so the
     fragment around any unfamiliar capitalised word goes; companies, titles, technologies and acronyms stay."""
     text = ("Hablé con Roberta Quiñones sobre el puesto. Trabajarás con Python y SQL en Marfil SA. "
             "Te reporta Octavio.\nPagan en pesos. Usamos ONU y AWS.")

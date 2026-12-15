@@ -664,7 +664,7 @@ def test_apagar_from_ajustes_with_text_waiting_stops_every_byte_and_reactivating
 
 
 def test_the_copilot_stays_off_and_sends_nothing_until_the_person_confirms_extra_usage_is_off(running, program):
-    """Review round 15 (the maintainer chose to block sends whose cost is uncertain): Claude Code cannot report whether the
+    """Intent: block sends whose cost is uncertain: Claude Code cannot report whether the
     account has extra usage on, so only the person's confirmation unlocks a send."""
     b = running.browser
     page = b.get("/copiloto")[2]
