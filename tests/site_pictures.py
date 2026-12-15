@@ -8,8 +8,9 @@ removed at the end, and photographs Decidir, one opening and En curso in headles
 dense, in the light and in the dark theme. ffmpeg then joins each theme's three pictures into the page's
 10-second tour and its poster. Before each picture the fixture's placeholder names (`Synth Target 07`,
 `Person3 Synth3`, the number after each title) are rewritten in the drawn page as invented ones, because the
-page is public and shows no test jargon; the run stops if a placeholder is left on a screen. `--text` keeps
-what each photographed screen says, to read before publishing.
+page is public and shows no test jargon; the run stops if a placeholder is left on a screen, or if the tab
+shows anything but the screen meant. `--text` keeps what each photographed screen says, to read before
+publishing.
 
 Needs Google Chrome and ffmpeg. Never reads real data, the Keychain or the network (the isolation is
 tests/bench_screens.py's). Not collected by pytest (no test_ prefix).
@@ -94,10 +95,13 @@ class Tab:
                        f"location.pathname + location.search === {json.dumps(lands or path)}", timeout=60)
         self.page.eval("document.fonts.ready.then(() => true)", wait=True)
 
-    def photograph(self, path, theme, target):
+    def photograph(self, path, mark, theme, target):
         """The screen at `path` in that theme, saved as a PNG; returns what the screen says after the renaming."""
         self.send("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-color-scheme", "value": theme}]})
         self.go(path)
+        # An error document also answers at the address, loads whole and holds no fixture name.
+        if not self.page.eval(f"document.querySelector({json.dumps(mark)}) !== null"):
+            raise SystemExit(f"{path}: not the screen meant, it draws no {mark}")
         names = json.dumps([COMPANY_FIRST, COMPANY_LAST, PERSON_FIRST, PERSON_LAST, bench.TITLES, N_TARGETS])
         text = self.page.eval(RENAME % names)
         left = re.findall(PLACEHOLDER, text["drawn"])
@@ -107,10 +111,17 @@ class Tab:
         return text["said"]
 
 
-def screens(client):
-    """The three screens of the page, by the name of their file: Decidir, the opening it lists first, En curso."""
-    cases = re.findall(r'href="/decidir\?[^"#]*caso=([^"#&]+)[^"#]*#caso"', client.get("/decidir")[2])
-    return {"decidir": "/decidir", "vacante": "/vacante?k=" + cases[0], "en-curso": "/en-curso"}
+def screens(tab):
+    """The three screens of the page by the name of their file, each with its address and a mark that only the
+    screen itself draws there: Decidir, the opening its case links to, En curso."""
+    tab.go("/decidir")
+    opening = tab.page.eval("""(() => {
+        const link = document.querySelector('#caso a[href^="/vacante?k="]');
+        return link && link.pathname + link.search;
+    })()""")
+    if not opening:
+        raise SystemExit("/decidir: its case links to no opening")
+    return {"decidir": ("/decidir", "#caso"), "vacante": (opening, ".verdict"), "en-curso": ("/en-curso", ".rows")}
 
 
 def ffmpeg(*args):
@@ -153,16 +164,16 @@ def main(argv=None):
     out.mkdir(parents=True, exist_ok=True)
     home = Path(tempfile.mkdtemp(prefix="site-pictures-")).resolve()
     try:
-        app, client, keys, server = measure_ux.start(home)
+        app, _, _, server = measure_ux.start(home)
         chrome = chrome_pipe.Chrome(str(home / "chrome"))
         try:
             tab = Tab(chrome, f"http://127.0.0.1:{app.port}", app.mint_entry())
-            said = {}
+            said, shown = {}, screens(tab)
             for theme, suffix in THEMES.items():
                 stills = {}
-                for name, path in screens(client).items():
+                for name, (path, mark) in shown.items():
                     stills[name] = home / f"{name}{suffix}.png"
-                    said[name + suffix] = tab.photograph(path, theme, stills[name])
+                    said[name + suffix] = tab.photograph(path, mark, theme, stills[name])
                 for name in ("vacante", "en-curso") + (("decidir",) if theme == "light" else ()):
                     still(stills[name], out / stills[name].name)
                 tour(stills, out / f"recorrido{suffix}.mp4", out / f"recorrido{suffix}.jpg")
