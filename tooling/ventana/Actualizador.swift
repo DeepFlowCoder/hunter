@@ -26,7 +26,8 @@ final class Actualizador: NSObject, SPUUpdaterDelegate {
         }
     }
 
-    private var controlador: SPUStandardUpdaterController!
+    private var controlador: SPUStandardUpdaterController?
+    private var updater: SPUUpdater!
     /// What the person chose in Ajustes, read each time Sparkle asks (`servidor --canal`): empty when they have not chosen.
     private let canalElegido: () -> String
     /// Test hook: the version of the update Sparkle found for a probe, or nil when it found none.
@@ -39,26 +40,66 @@ final class Actualizador: NSObject, SPUUpdaterDelegate {
     /// Runs before the app quits to be replaced, so the first-Cmd+Q note does not stop the installer.
     private let antesDeReiniciar: () -> Void
 
-    init(canalElegido: @escaping () -> String, apagarServidor: @escaping (@escaping () -> Void) -> Void, antesDeReiniciar: @escaping () -> Void) {
+    /// `usuario` replaces Sparkle's own dialog with another user driver: the tests answer the dialog's choices through it.
+    init(canalElegido: @escaping () -> String, apagarServidor: @escaping (@escaping () -> Void) -> Void, antesDeReiniciar: @escaping () -> Void,
+         usuario: SPUUserDriver? = nil) {
         self.canalElegido = canalElegido
         self.apagarServidor = apagarServidor
         self.antesDeReiniciar = antesDeReiniciar
         super.init()
-        controlador = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: self, userDriverDelegate: nil)
+        if let usuario {
+            updater = SPUUpdater(hostBundle: .main, applicationBundle: .main, userDriver: usuario, delegate: self)
+            try? updater.start()
+        } else {
+            controlador = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: self, userDriverDelegate: nil)
+            updater = controlador?.updater
+        }
     }
 
-    func buscar() { controlador.checkForUpdates(nil) }
-
-    /// Asks the list without showing anything (the tests' way to see what each channel is offered).
-    func sondear() { controlador.updater.checkForUpdateInformation() }
+    /// Whichever way the check starts (the control, the menu, Ajustes' own button) comes here. A press while Sparkle's
+    /// dialog is already open only brings it forward: the session's findings must not be forgotten.
+    func buscar() {
+        if !updater.sessionInProgress { aviso?.empezarBusqueda() }
+        updater.checkForUpdates()
+    }
 
     func allowedChannels(for updater: SPUUpdater) -> Set<String> {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
         return Actualizador.canalesPermitidos(elegido: canalElegido(), version: version)
     }
 
-    func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) { alSondear?(item.versionString) }
-    func updaterDidNotFindUpdate(_ updater: SPUUpdater, error: Error) { alSondear?(nil) }
+    /// What the window's title-bar control says (nil in the probe, which has no window).
+    var aviso: AvisoDeVersion?
+
+    func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
+        aviso?.encontro(OfertaDeVersion(version: item.versionString, mostrada: item.displayVersionString, canal: item.channel ?? ""))
+        alSondear?(item.versionString)
+    }
+    func updaterDidNotFindUpdate(_ updater: SPUUpdater, error: Error) {
+        aviso?.sinNovedad()
+        alSondear?(nil)
+    }
+
+    func updater(_ updater: SPUUpdater, userDidMake choice: SPUUserUpdateChoice, forUpdate item: SUAppcastItem, state: SPUUserUpdateState) {
+        switch choice {
+        case .skip: aviso?.omitio()
+        case .dismiss: aviso?.descarto()
+        default: break  // installing: the session goes on and ends in extraction or the relaunch
+        }
+    }
+
+    /// «No update» also arrives here as an error; any other abort is a check that failed.
+    func updater(_ updater: SPUUpdater, didAbortWithError error: Error) {
+        let e = error as NSError
+        guard e.domain == SUSparkleErrorDomain else { aviso?.fallo(); return }
+        switch e.code {
+        case Int(SUError.noUpdateError.rawValue): break
+        case Int(SUError.installationCanceledError.rawValue): aviso?.descarto()
+        default: aviso?.fallo()
+        }
+    }
+
+    func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: Error?) { aviso?.terminoCiclo() }
 
     /// HUNTER_LISTA_URL only changes where the list is read from (tests); a list signed by another key is still refused.
     func feedURLString(for updater: SPUUpdater) -> String? {
@@ -66,7 +107,10 @@ final class Actualizador: NSObject, SPUUpdaterDelegate {
         return Actualizador.paginaDeListas + "lista-" + Actualizador.chip + ".xml"
     }
 
-    func updater(_ updater: SPUUpdater, didExtractUpdate item: SUAppcastItem) { esperaInstalarse = true }
+    func updater(_ updater: SPUUpdater, didExtractUpdate item: SUAppcastItem) {
+        esperaInstalarse = true
+        aviso?.extrajo(OfertaDeVersion(version: item.versionString, mostrada: item.displayVersionString, canal: item.channel ?? ""))
+    }
 
     /// The server runs code from inside the app that is about to be replaced: it is shut down first, and
     /// Sparkle waits for it before the app quits and the new one opens.

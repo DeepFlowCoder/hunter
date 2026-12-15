@@ -61,6 +61,14 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
     /// where «Buscar versión nueva» keeps asking the server as it always did.
     var buscarActualizacion: (() -> Void)?
     var ultimaBusqueda = ""
+    /// The title bar's update control and what it says; both nil where the bundle has no Sparkle (ControlDeVersion.swift).
+    var aviso: AvisoDeVersion?
+    var itemDeVersion: ItemDeVersion?
+    var itemDeTitulo: NSToolbarItem?
+    var botonDeVersion: BotonDeVersion?
+    var instaladaMostrada = ""
+    var firmaDeVersion = ""
+    var leerCanal: (() -> String)?
     var senales: [DispatchSourceSignal] = []
     var botonAtras: NSToolbarItem?
     var botonAdelante: NSToolbarItem?
@@ -208,6 +216,7 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
         intento += 1
         let este = intento
         inicio = nil
+        pintarControlDeVersion()
         fallado = false
         apagado = false
         cola = []
@@ -252,6 +261,7 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
     func mostrar(_ estado: Estado) {
         nuevaVista()
         mostrando = estado.nombre
+        pintarControlDeVersion()
         if primerPedido == nil { primerPedido = Date(); cpuAlPedir = Double(clock()) / Double(CLOCKS_PER_SEC) }
         web.loadHTMLString(Pantalla.html(estado), baseURL: nil)
     }
@@ -337,9 +347,9 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
         return " (⌘" + item.keyEquivalent.uppercased() + ")"
     }
     func toolbarDefaultItemIdentifiers(_ t: NSToolbar) -> [NSToolbarItem.Identifier] { [.init("atras"), .init("adelante")] }
-    func toolbarAllowedItemIdentifiers(_ t: NSToolbar) -> [NSToolbarItem.Identifier] { toolbarDefaultItemIdentifiers(t) }
+    func toolbarAllowedItemIdentifiers(_ t: NSToolbar) -> [NSToolbarItem.Identifier] { toolbarDefaultItemIdentifiers(t) + [.init(Ventana.identificadorDeTitulo), .init(Ventana.identificadorDeVersion)] }
     func toolbar(_ t: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier, willBeInsertedIntoToolbar: Bool) -> NSToolbarItem? {
-        id.rawValue == "atras" ? botonAtras : id.rawValue == "adelante" ? botonAdelante : nil
+        id.rawValue == "atras" ? botonAtras : id.rawValue == "adelante" ? botonAdelante : id.rawValue == Ventana.identificadorDeVersion ? itemDeVersion : id.rawValue == Ventana.identificadorDeTitulo ? itemDeTitulo : nil
     }
     @objc func atras() { web.goBack() }
     @objc func adelante() { web.goForward() }
@@ -382,6 +392,7 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
         // The entry link is single use and only this window may see it: it is never kept in `cola`.
         if inicio == nil, l.hasPrefix("http://127.0.0.1:"), l.contains("/entrar?t="), let u = URL(string: l) {
             inicio = u
+            pintarControlDeVersion()
             web.load(URLRequest(url: u))
             mostrando = nil
             return
@@ -445,6 +456,9 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
                              antesDeReiniciar: { [weak self] in self?.salidaAvisada = true })
         actualizador = a
         buscarActualizacion = { a.buscar() }
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        instalarControlDeVersion(instalada: version, canal: { [weak self] in self?.canalDeVersiones() ?? "" })
+        a.aviso = aviso
     }
     #else
     func activarActualizaciones() {}
@@ -487,7 +501,9 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
 
     func webView(_ w: WKWebView, didFinish n: WKNavigation!) {
         if mostrando != nil, primerPintado == nil { primerPintado = Date() }
+        pintarControlDeVersion()  // a page is on screen now, or a state page: the control follows the menu command
         guard mostrando == nil, let u = w.url, let base = inicio, Destino.para(u, inicio: base) == .dentro else { return }
+        if u.path == "/ajustes" { revisarCanalDeVersion() }
         if u.path == "/apagar" {
             // Apagar's page loaded: the server is going down; this window now says so and offers to start it again.
             apagado = true

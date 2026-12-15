@@ -129,7 +129,38 @@ NotificationCenter.default.addObserver(forName: NSApplication.didFinishLaunching
 @MainActor func rutaActual() -> String { v.web.url?.path ?? "" }
 @MainActor func cargada(_ titulo: String) async -> Bool { await esperar { await js("document.title") == titulo } }
 
+
+// The title bar's update control (ControlDeVersion.swift): the harness plays the part of Sparkle's delegate, so every
+// state is reached through the same AvisoDeVersion calls Actualizador makes, and the control is read as the window draws it.
+nonisolated(unsafe) var canalDeLaPersona = ""
+nonisolated(unsafe) var busquedas = 0
+@MainActor func leerControl() -> [String: Any] {
+    let b = v.botonDeVersion!, i = v.itemDeVersion!
+    return ["titulo": b.attributedTitle.string, "activo": b.isEnabled, "itemActivo": i.isEnabled, "ayuda": b.toolTip ?? "",
+            "voz": b.accessibilityLabel() ?? "", "suave": b.suave, "lleno": b.lleno, "flecha": b.image != nil,
+            "ancho": Int(b.fittingSize.width), "alto": Int(b.fittingSize.height)]
+}
+@MainActor func pulsarControl() { let b = v.botonDeVersion!; _ = NSApp.sendAction(b.action!, to: b.target, from: b) }
+@MainActor func fotoDeVentana(_ sufijo: String) async {
+    guard args.count > 5 else { return }
+    v.window.alphaValue = 1
+    v.window.makeKeyAndOrderFront(nil)
+    try? await Task.sleep(nanoseconds: 800_000_000)
+    let marco = v.window.contentView!.superview!
+    let rep = marco.bitmapImageRepForCachingDisplay(in: marco.bounds)!
+    marco.cacheDisplay(in: marco.bounds, to: rep)
+    try? rep.representation(using: .png, properties: [:])!.write(to: carpeta.appendingPathComponent(args[5] + "-" + sufijo + ".png"))
+}
+let ofertaEstable = OfertaDeVersion(version: "1.5", mostrada: "1.5", canal: "")
+let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-prueba.1", canal: "prueba")
+
 Task { @MainActor in
+    if escenario.hasPrefix("version") {
+        _ = await esperar(5) { v.window != nil }
+        // What Actualizador.buscar does with the control; its session guard is tested with the real Sparkle (tests/test_canal_sparkle.py).
+        v.buscarActualizacion = { busquedas += 1; anotar("busquedas", "si"); v.aviso!.empezarBusqueda() }
+        v.instalarControlDeVersion(instalada: ["version-anterior-guardado": "1.5", "version-igual-guardado": "1.6-prueba.1", "version-superada-guardado": "1.6"][escenario] ?? "1.4", canal: { canalDeLaPersona })
+    }
     switch escenario {
     case "enlaces":
         registro["cargo"] = await cargada("Inicio")
@@ -602,6 +633,108 @@ Task { @MainActor in
         _ = pulsarOrden("Buscar siguiente")
         registro["sinResultado"] = await esperar { !((registro["avisos"] as? [String]) ?? []).isEmpty }
         registro["pedidos"] = pedidos
+        imprimirYSalir()
+    case "version":
+        registro["cargo"] = await cargada("Inicio")
+        _ = await esperar { v.itemDeVersion?.isEnabled == true }
+        registro["enBarra"] = v.window.toolbar?.items.map { $0.itemIdentifier.rawValue } ?? []
+        registro["quieto"] = leerControl()
+        registro["menuActivo"] = v.validateMenuItem(orden("Buscar versión nueva…"))
+        await fotoDeVentana("quieto")
+        pulsarControl()
+        registro["busquedasTrasClic"] = busquedas
+        registro["buscando"] = leerControl()
+        v.aviso!.encontro(ofertaEstable); v.aviso!.descarto()
+        registro["oferta"] = leerControl()
+        registro["guardada"] = v.ajustes.dictionary(forKey: AvisoDeVersion.clave) as? [String: String] ?? [:]
+        await fotoDeVentana("oferta")
+        pulsarControl()
+        v.aviso!.encontro(ofertaDePrueba); v.aviso!.descarto()
+        registro["ofertaPrueba"] = leerControl()
+        await fotoDeVentana("oferta-prueba")
+        pulsarControl()
+        v.aviso!.fallo(); v.aviso!.terminoCiclo()
+        registro["fallo"] = leerControl()
+        await fotoDeVentana("fallo")
+        pulsarControl()
+        v.aviso!.encontro(ofertaDePrueba); v.aviso!.omitio(); v.aviso!.terminoCiclo()
+        registro["trasOmitir"] = leerControl()
+        registro["guardadaTrasOmitir"] = v.ajustes.dictionary(forKey: AvisoDeVersion.clave) != nil
+        pulsarControl()
+        v.aviso!.sinNovedad(); v.aviso!.terminoCiclo()
+        registro["sinNovedad"] = leerControl()
+        pulsarControl()
+        v.aviso!.encontro(ofertaEstable); v.aviso!.extrajo(ofertaEstable); v.aviso!.descarto(); v.aviso!.terminoCiclo()
+        registro["lista"] = leerControl()
+        await fotoDeVentana("lista")
+        pulsarControl()
+        registro["listaTrasClic"] = leerControl()
+        registro["busquedasAlFinal"] = busquedas
+        v.mostrar(.abriendo)
+        registro["menuEnEstado"] = v.validateMenuItem(orden("Buscar versión nueva…"))
+        registro["controlEnEstado"] = leerControl()["activo"] as! Bool
+        imprimirYSalir()
+    case "version-entradas":
+        // Every way to start a check ends in buscarActualizacion: the menu command, and the page's own button in Ajustes.
+        registro["cargo"] = await cargada("Inicio")
+        _ = await esperar { v.itemDeVersion?.isEnabled == true }
+        v.aviso!.encontro(ofertaEstable); v.aviso!.descarto()
+        registro["menu"] = pulsarOrden("Buscar versión nueva…")
+        registro["busquedasTrasMenu"] = busquedas
+        registro["trasMenu"] = leerControl()
+        v.aviso!.terminoCiclo(); v.aviso!.encontro(ofertaEstable); v.aviso!.descarto()
+        v.ir("/ajustes")
+        registro["enAjustes"] = await cargada("Ajustes")
+        _ = await js("document.querySelector('form[action=\"/ajustes/buscar-version\"] button').click()")
+        registro["botonDeAjustes"] = await esperar { busquedas == 2 }
+        registro["trasAjustes"] = leerControl()
+        registro["alServidor"] = ((registro["externos"] as? [String]) ?? []).count
+        imprimirYSalir()
+    case "version-estrecha":
+        registro["cargo"] = await cargada("Inicio")
+        v.window.setContentSize(Ventana.minimo)
+        v.aviso!.encontro(ofertaDePrueba); v.aviso!.descarto()
+        _ = await esperar { v.itemDeVersion?.isEnabled == true }
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        let b = v.botonDeVersion!
+        registro["contenido"] = "\(Int(v.window.contentRect(forFrameRect: v.window.frame).width))"
+        registro["enVentana"] = b.window != nil && !(b.superview?.isHidden ?? true)
+        let r = b.convert(b.bounds, to: nil)
+        registro["marco"] = "\(Int(r.minX))-\(Int(r.maxX))"
+        registro["anchoVentana"] = Int(v.window.frame.width)
+        registro["control"] = leerControl()
+        await fotoDeVentana("estrecha")
+        imprimirYSalir()
+    case "version-recordada":
+        registro["cargo"] = await cargada("Inicio")
+        v.aviso!.encontro(ofertaDePrueba); v.aviso!.descarto()
+        registro["estado"] = leerControl()
+        imprimirYSalir()
+    case "version-recordada-guardado", "version-anterior-guardado", "version-igual-guardado", "version-superada-guardado":
+        // A new launch with the defaults of the earlier run: no check was asked, no network is involved.
+        registro["cargo"] = await cargada("Inicio")
+        _ = await esperar { v.itemDeVersion?.isEnabled == true }
+        registro["estado"] = leerControl()
+        registro["guardada"] = v.ajustes.dictionary(forKey: AvisoDeVersion.clave) != nil
+        registro["busquedas"] = busquedas
+        imprimirYSalir()
+    case "version-canal":
+        registro["cargo"] = await cargada("Inicio")
+        canalDeLaPersona = "estable"
+        v.aviso!.encontro(ofertaDePrueba); v.aviso!.descarto()
+        _ = await esperar { v.itemDeVersion?.isEnabled == true }
+        v.ir("/ajustes")  // the channel is the same as when the offer was found: it stays
+        registro["enAjustes"] = await cargada("Ajustes")
+        try? await Task.sleep(nanoseconds: 1_200_000_000)
+        registro["igual"] = leerControl()["titulo"] as! String
+        canalDeLaPersona = "prueba"
+        v.ir("/segunda")
+        _ = await cargada("Segunda")
+        v.ir("/ajustes")
+        _ = await cargada("Ajustes")
+        registro["cambio"] = await esperar { v.aviso!.estado == .quieto }
+        registro["trasCambio"] = leerControl()["titulo"] as! String
+        registro["guardada"] = v.ajustes.dictionary(forKey: AvisoDeVersion.clave) != nil
         imprimirYSalir()
     default:
         imprimirYSalir(2)
