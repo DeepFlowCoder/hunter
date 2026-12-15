@@ -598,9 +598,13 @@ def test_leaving_the_window_with_a_send_still_arriving_records_every_decision_on
     assert entered.wait(10)
     page.eval("document.getElementById('deck').dataset.wait = 8000")
     drag(running, 0, -240)  # B: En 7 días, still waiting in the page
-    page.eval("location.href = '/'")  # the page is destroyed: only what the browser keeps alive reaches the server
-    page.wait("location.pathname === '/'", timeout=10)
-    release.set()
+    try:
+        # The page is destroyed for a document that needs no app lock, which A's held request owns: only what the
+        # browser keeps alive reaches the server.
+        page.eval("location.href = 'about:blank'")
+        page.wait("location.href === 'about:blank'", timeout=10)
+    finally:
+        release.set()
     assert settle(running, APPLY_ROLE, "Skipped") == "Skipped" and settle(running, CONSIDER_ROLE, "Hold") == "Hold"
     assert _db(running, "SELECT COUNT(*) FROM app_decisions")[0][0] == 2
 

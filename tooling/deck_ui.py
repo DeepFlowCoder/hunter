@@ -22,8 +22,8 @@ WAIT_MS = 8000
 
 
 def ref(key):
-    """A role's short name for the batch a closing page sends: keys can be long and keepalive requests share 64 KiB.
-    The server finds the role again by the same digest (`decidir_ui.disposicion`)."""
+    """A role's short name in each request: keys can be long and keepalive requests share 64 KiB.
+    The server finds the role again by the same digest (`decidir_ui._named`)."""
     return hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
 
 

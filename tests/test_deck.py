@@ -284,9 +284,9 @@ def test_a_request_names_its_role_by_the_card_ref_and_the_same_send_met_twice_is
         status, _, text = b.post("/disposicion", form, headers=JSON)
         assert status == 200
         return json.loads(text)
-    saved = send(deck_ui.ref(key), "r1")  # a closing page omits an empty reason
+    saved = send(deck_ui.ref(key), "r1")  # no reason field at all
     assert saved["ok"] is True and _status(running, key) == "Skipped"
-    # the same send arriving again as the form posts it, an empty reason included, is that send, not another decision
+    # the same send met again with the reason present but empty is that send, not another decision
     assert send(deck_ui.ref(key), "r1", razon="")["mensaje"] == saved["mensaje"]
     assert send("0" * 16, "r2")["ok"] is False  # a ref no role has decides nothing
 
