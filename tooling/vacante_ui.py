@@ -1,4 +1,4 @@
-"""Vacante, En curso, the application packet, outreach messages and stage changes. `Views` is built and routed in app.make_handler."""
+"""Vacante, the application packet, outreach messages and stage changes. `Views` is built and routed in app.make_handler."""
 import urllib.parse
 try:
     import linkedin_alerts
@@ -10,22 +10,19 @@ try:
     import referrals
     import fit_ui
     import role_fit
-    import interviews
-    import retro_watch
     import ui_text
     import grouping
-    import paging
     import app_core as core
-    from app_core import append_decision, db_rows
+    from app_core import append_decision
     from cards_html import SAME_CONFIRM, contacts_html, criteria_html, rules_details_html, same_company, second_html, verdict_html
-    from flow_html import PREPARING, _paste_box, apply_steps_html, closed_label, folded_html, interview_sort, outreach_html, packet_html, progress_row_html, stage_html
+    from flow_html import PREPARING, _paste_box, apply_steps_html, closed_label, outreach_html, packet_html, stage_html
     from ui_base import APPLIED, REC_ES, _e, _fmt, _hidden, _is_linkedin, _safe_href
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import linkedin_alerts, mail_replies, second_reader, workflow, applications, outreach, referrals, fit_ui, role_fit, interviews, retro_watch, ui_text, grouping, paging
+    from tooling import linkedin_alerts, mail_replies, second_reader, workflow, applications, outreach, referrals, fit_ui, role_fit, ui_text, grouping
     from tooling import app_core as core
-    from tooling.app_core import append_decision, db_rows
+    from tooling.app_core import append_decision
     from tooling.cards_html import SAME_CONFIRM, contacts_html, criteria_html, rules_details_html, same_company, second_html, verdict_html
-    from tooling.flow_html import PREPARING, _paste_box, apply_steps_html, closed_label, folded_html, interview_sort, outreach_html, packet_html, progress_row_html, stage_html
+    from tooling.flow_html import PREPARING, _paste_box, apply_steps_html, closed_label, outreach_html, packet_html, stage_html
     from tooling.ui_base import APPLIED, REC_ES, _e, _fmt, _hidden, _is_linkedin, _safe_href
 
 
@@ -174,65 +171,6 @@ class Views:
             href = "/fuentes?empresa=" + urllib.parse.quote(row.get("company") or "", safe="")
             follow = f'<p>Esta empresa no está en tu lista. <a href="{href}">¿Seguirla?</a></p>'
         return '<p><span class=chip>la mandaste tú</span></p>' + follow
-
-    def en_curso(self, h):
-        hist, today = workflow.history(), core._today()
-        rows, live = core.in_progress()
-        clocks = {r["key"]: workflow.clock(r, hist, today) for r in rows}
-        paused = [r for r in rows if r.get("status") == "Hold"]
-        closed = [r for r in rows if r.get("status") and r["status"] not in workflow.STAGES and r["status"] != "Hold"]
-        live.sort(key=lambda r: (clocks[r["key"]]["state"] != "stuck", r.get("company") or ""))
-        # The interview leads: booked rounds first, soonest first; then everything else that is alive.
-        talks = sorted((r for r in live if r.get("status") in interviews.STAGES),
-                       key=lambda r: (not clocks[r["key"]]["booking"], interview_sort(clocks[r["key"]]["booking"])))
-        live = [r for r in live if r not in talks]
-        body = ["<div class=head><div><p class=eyebrow>Proceso</p><h1>En curso</h1></div><div class=btnrow>"
-                "<p class=hint>Cada etapa tiene su reloj. Las postulaciones sin señal se cierran a los 30 días; "
-                "las ofertas se conservan.</p><a class=btn href=/por-enviar>Por enviar</a></div></div>",
-                self._retro_notice(h)]
-        n = paging.limit(h.q)
-        total = len(talks) + len(live)
-        h.counts = {"/en-curso": total}
-        shown_talks, used = paging.take(talks, n)
-        shown_live, used = paging.take(live, n - used) if n > used else ([], used)
-        saved = outreach.records()
-
-        def group(title, note, shown, start):
-            rows = "".join(paging.marker(i) + progress_row_html(r, hist, today, saved) for i, r in enumerate(shown, start))
-            head = f"<div class=group-head><h2>{title}</h2><span class=hint>{note}</span></div>" if title else ""
-            return f"{head}<div class=rows>{rows}</div>"
-        if shown_talks:
-            body.append(group("Próximas entrevistas", len(talks), shown_talks, 0))
-        if shown_live:
-            pushes = sum(1 for r in live if clocks[r["key"]]["state"] == "stuck")
-            note = f"{len(live)} · las que piden un empujón, primero" if pushes else len(live)
-            body.append(group("Lo demás" if talks else "", note, shown_live, len(shown_talks)))
-        if not live and not talks:
-            body.append("<div class=box>" + ("Nada en curso ahora." if rows else
-                                             "Cuando elijas Postular, aquí podrás seguir su avance.") + "</div>")
-        body.append(paging.footer("/en-curso", {}, len(shown_talks) + len(shown_live), total, n))
-        body.append(folded_html("En pausa", paused, lambda r: "vuelve " + (
-            ui_text.date(workflow.hold_return(r, hist).isoformat()) if workflow.hold_return(r, hist) else "en 7 días")))
-        body.append(folded_html("Cerradas", closed, lambda r: f"{closed_label(r.get('status') or '')} · "
-                                                          f"{ui_text.date(clocks[r['key']]['since'])}"))
-        h.page("/en-curso", "En curso", "".join(body))
-
-    def _retro_notice(self, h):
-        """Transcripts waiting for their evaluation: a notice in En curso, folded, only when there are some."""
-        scan = retro_watch.scan()
-        labels = {"ready": "Lista para evaluar", "short": "Muy corta; usa tu resumen", "undated": "Sin fecha; revisa el nombre"}
-        if not any(scan[x] for x in labels):
-            return ""
-        rows = db_rows("SELECT key, company, title FROM opportunities")
-        out = [f'<details class=box><summary>Retro pendiente · {scan["retro_lag"]}</summary>'
-               '<p class=hint>Las evaluadas ya no aparecen. Adjunta la transcripción a su vacante para revisarla y evaluarla localmente.</p>']
-        for bucket, label in labels.items():
-            for rec in scan[bucket]:
-                links = [f'<a href="/grabaciones?k={urllib.parse.quote(r["key"], safe="")}">{_e(r["title"])}</a>'
-                         for r in rows if retro_watch.norm(r["company"]) == retro_watch.norm(rec["company"])]
-                out.append(f'<p><b>{_e(rec["company"])}</b> · {_e(ui_text.date(rec.get("date")))} · {rec["words"]} palabras<br>'
-                           f'{label}<br>{" · ".join(links)}</p>')
-        return "".join(out) + "</details>"
 
     def archivo_postulacion(self, h):
         r = core.find_row(h.q.get("k", ""), self.app.targets_path)

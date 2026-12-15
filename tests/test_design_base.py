@@ -59,29 +59,30 @@ def test_every_rule_takes_its_type_size_gaps_and_corners_from_the_scale():
 def test_a_moments_views_hang_under_it_with_how_many_roles_wait_in_each(running):
     b = running.browser
     # The fixture leaves two roles to decide (one to apply, one to consider) and nothing under way.
-    for path in ("/embudo", "/en-curso", "/decidir", "/proceso"):
+    for path in ("/decidir", "/proceso"):
         page = b.get(path)[2]
         side = page.split("<nav class=side aria-label=Principal>")[1].split("</nav>")[0]
-        assert '">En curso<span class=n>0</span></a>' in side and '">Decidir<span class=n>2</span></a>' in side, path
-        assert 'href="/embudo">Tu semana</a>' in side, path  # a view that counts nothing shows no number
+        assert '">En marcha<span class=n>0</span></a>' in side and '">Decidir<span class=n>2</span></a>' in side, path
+    side = b.get("/embudo")[2].split("<nav class=side aria-label=Principal>")[1].split("</nav>")[0]
+    assert 'href="/embudo">Tu semana</a>' in side  # a view that counts nothing shows no number
     assert b.get("/decidir?vista=todas")[2].count(" data-row>") == 2  # the number beside Decidir is its list's rows
     token = b.csrf()
     assert b.post("/disposicion", {"csrf": token, "k": _key(running, "Senior Program Manager, Operations"), "d": "aplicar"})[0] == 303
     # a role you discard leaves Decidir too, but nothing about it is under way
     assert b.post("/disposicion", {"csrf": token, "k": _key(running, "Operations Manager"), "d": "descartar"})[0] == 303
-    page = b.get("/embudo")[2]
+    page = b.get("/proceso")[2]
     side = page.split("<nav class=side aria-label=Principal>")[1].split("</nav>")[0]
-    assert '">En curso<span class=n>1</span></a>' in side and '">Decidir<span class=n>0</span></a>' in side
+    assert '">En marcha<span class=n>1</span></a>' in side and '">Decidir<span class=n>0</span></a>' in side
     # the phone has no sidebar: the same views and counts are tabs on the screen
-    assert ('<nav class="tabs views" aria-label="Proceso"><a href="/en-curso">En curso <span class=n>1</span></a>'
-            '<a href="/decidir">Decidir <span class=n>0</span></a><a aria-current=page href="/embudo">Tu semana</a></nav>') in page
+    assert ('<nav class="tabs views" aria-label="Proceso"><a aria-current=page href="/proceso">En marcha <span class=n>1</span></a>'
+            '<a href="/decidir">Decidir <span class=n>0</span></a></nav>') in page
 
 
 def test_the_count_beside_decidir_follows_a_posting_and_a_profile_saved_again(running):
     b = running.browser
 
-    def beside_decidir():  # read on Tu semana, a screen that does not list the roles itself
-        side = b.get("/embudo")[2].split("<nav class=side aria-label=Principal>")[1].split("</nav>")[0]
+    def beside_decidir():  # read on Proceso, which counts Decidir for its strip
+        side = b.get("/proceso")[2].split("<nav class=side aria-label=Principal>")[1].split("</nav>")[0]
         return int(re.search(r'">Decidir<span class=n>(\d+)</span>', side).group(1))
 
     def listed():

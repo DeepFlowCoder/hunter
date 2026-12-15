@@ -121,7 +121,7 @@ def screens(tab):
     })()""")
     if not opening:
         raise SystemExit("/decidir: its case links to no opening")
-    return {"decidir": ("/decidir", "#caso"), "vacante": (opening, ".verdict"), "en-curso": ("/en-curso", ".rows")}
+    return {"decidir": ("/decidir", "#caso"), "vacante": (opening, ".verdict"), "en-curso": ("/proceso", ".rows")}
 
 
 def ffmpeg(*args):

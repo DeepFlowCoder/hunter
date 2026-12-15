@@ -65,7 +65,7 @@ def test_sin_descripcion_lists_25_at_a_time(running, monkeypatch):
     assert b.get("/decidir?vista=sin-descripcion&n=50")[2].count('class=ttl href="/vacante') == 40
 
 
-def test_en_curso_and_contactos_list_25_at_a_time(running, monkeypatch):
+def test_historial_and_contactos_list_25_at_a_time(running, monkeypatch):
     con = sqlite3.connect(running.db)
     for i in range(30):
         con.execute("INSERT INTO opportunities(key, company, title, status, date_added) VALUES(?,?,?,?,?)",
@@ -75,9 +75,9 @@ def test_en_curso_and_contactos_list_25_at_a_time(running, monkeypatch):
     con.commit()
     con.close()
     b = running.browser
-    page = b.get("/en-curso")[2]
-    assert page.count("<div class=fila>") == 25 and "25 de 30" in page and "Ver 5 más" in page
-    assert b.get("/en-curso?n=50")[2].count("<div class=fila>") == 30
+    page = b.get("/historial")[2]
+    assert page.count("<div class=paso-role>") == 25 and "25 de 30" in page and "Ver 5 más" in page
+    assert b.get("/historial?n=50")[2].count("<div class=paso-role>") == 30
     entries = [{"company": f"Co {i:02d}", "roles": [{"key": f"k{i}", "title": "Role", "score": 80, "asks": []}],
                 "suggested": None, "contacts": []} for i in range(40)]
     monkeypatch.setattr(referrals, "company_map", lambda *a, **k: entries)

@@ -68,7 +68,7 @@ class Views:
         return self.score(row) if row else None
 
     def active(self, row):
-        return '/en-curso' if row else '/documentos'
+        return '/proceso' if row else '/documentos'
 
     def show(self, h):
         try:

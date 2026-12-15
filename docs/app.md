@@ -19,26 +19,27 @@ Navigation follows the moments of the search, four of them: **Conversación ·
 Proceso · Historial · Biblioteca**. On the desktop they sit in a sidebar, each
 with a line icon, under Hunter's mark and **Mandar vacante** and above the Gmail
 state and **Ajustes**; the moment you are in lists its views under it, with how
-many roles wait in En curso and in Decidir. On the phone the moments are at the
+many roles are in motion and wait in Decidir. On the phone the moments are at the
 bottom, ＋ and ⚙︎ in the top bar, and the same views are slim underlined tabs at
 the top of the screen. ＋ opens a sheet with the Mandar vacante form (without
 JavaScript it opens its screen). Every screen lives inside a moment
-(`ui_base.SECTION`): En curso, Decidir (by company and map), Tu semana and Por
-enviar in Proceso (views En curso · Decidir · Tu semana, `ui_base.SUBVIEWS`),
+(`ui_base.SECTION`): En marcha, Decidir (by company and map) and Por enviar in
+Proceso (views En marcha · Decidir), Historial and Tu semana in Historial (views
+Historial · Tu semana, `ui_base.SUBVIEWS`),
 Mi banco, Documentos and Mis contactos in Biblioteca (Historias · Documentos ·
 Contactos), and Mi perfil, Fuentes and Mis datos para postular in Ajustes. The
-old routes (`/decidir`, `/en-curso`, `/embudo`) keep answering and are
-highlighted under Proceso. The look is warm paper and forest green, with a
+old routes (`/decidir`, `/embudo`) keep answering and are highlighted under their moment;
+`/en-curso` and `/entrevistas` redirect to `/proceso`. The look is warm paper and forest green, with a
 warm-ink dark theme, on one scale of type, spacing and corners:
 `docs/design-language.md`.
 
 | Pantalla | Qué hace |
 |---|---|
 | **Conversación** | `/` (`conversacion_ui.py`, rules in `conversacion.py`). Hunter says how the search is going in one sentence about your week (what you sent and who called, not counting what the app closed or returned on its own, `workflow.AUTOMATIC`); on Sunday the letter follows it. Then your last five choices as your own messages (`conversacion.messages`) and **up to three decision cards** with «Muéstrame más» (`?cartas=`): every decision Hunter asks for is a card here, see «Decision cards in the Conversación». The first card holds the screen's one filled button. No counters of pending items and no streaks (Vision: the home is not a to-do list). The **next interview** of the following seven days is the «Siguiente paso» card; the home draws its own interview block only when that card is not among the ones shown, and in the two days after an interview without its summary («¿Cómo te fue?»). The composer has four shortcuts above its field: «¿Cómo voy?» and «¿Qué sigue?» send their phrase, «Buscar una empresa» and «Abrir una vacante» start a line you finish. It understands by local rules «cómo voy», «qué sigue», «buscar» a company or role and «abrir» a view or a role (a line that names no view lists the roles it names); anything else offers «¿Pregunto al copiloto?», which leads to the review screen (`/copiloto/revisar`). After `POST /conversacion`, the new reply receives focus so you can read it without scrolling past earlier decisions. Nothing typed is stored. Beside the conversation sits one view (`?panel=proceso|historial|biblioteca`); Proceso shows how many applications reach a first call over eight dated weeks, each column with its count, then how many roles stand at each stage and the first-call rate by kind of role, as rows. Under 1000 px and on the phone, one column. |
-| **Proceso** | `/proceso`: etapas del embudo, primera llamada por tipo de puesto y entradas a En curso, Decidir por empresa, Mapa (si el encaje por puesto está activo) y Tu semana. |
-| **Historial** | `/historial`: timeline, newest first, of your decisions (`app_decisions`; a dated pause reads «Verla el 5 dic 2026»), stage changes (`status_history`, without the ones the app made on its own), interview summaries (`interview_debriefs`), company mails you marked as answered or closed, follow-ups you confirmed sending and, on the Mac, the import of your data; 40 at a time. |
+| **Proceso** | `/proceso` (`proceso_ui.py`), «En marcha»: what is in motion. A strip counts the roles by stage (Por decidir, Preparando, Postuladas, Entrevistas, Ofertas); each stage filters with `?etapa=` and «Por decidir» goes to Decidir. One line says «Llegan a entrevista: X de Y · Z %» (`funnel_metrics.summarize`) and links to Tu semana. By urgency (Ajustes → Cómo ver tu búsqueda, `vistas.proceso_orden`, the default): **Te toca** (an interview to prepare or debrief, a follow-up past its deadline, an application ready to confirm as sent, a CV to review; one button each, only the first filled), **Esperando respuesta** (since and deadline) and **En pausa** (its return day); three rows per group and «Ver N más» (`?ver=`). By stage: one column per stage on the Mac, one column on the phone. The stage clocks, next steps and the 30-day closing are the ones of `workflow.clock` and `flow_html.next_step` (below, «Etapas y relojes»); «Cerradas» and the retro notice stay folded at the end. `/en-curso` redirects here. |
+| **Historial** | `/historial` (`historial_ui.py`): what happened. On top, the last seven days: applications, calls, discards and roles left for later. By vacante (`vistas.historial_agrupar`, the default) with the filters Todo · Postulaciones · Descartes · Para después (`?filtro=`): one row per role with its dated path (Decidiste postular → Postulada → Primera llamada…) and where it stands now; the discards of the last 30 days as one row with a count per reason (`app_decisions.reason`) and their names one tap away; the paused roles as one row with their return days. By week: one block per week with its numbers and short sentences. Everything is read from `app_decisions`, `status_history` and `interview_debriefs`; the Conversación's own panel keeps the timeline. Its second view, **Tu semana** (`/embudo`), is the Sunday letter below. |
 | **Decidir** | Four tabs: **Nuevas** (arrived since yesterday, the default), **Todas**, **Mapa** and **Sin descripción** (see «Decidir por empresa y el mapa»). Nuevas and Todas go from the highest score down, with no daily limit; the roles you sent yourself that do not pass wait in their own group at the end. Each role is **one row**: its score, title, company, city, the reason it fits and the weakest point («Ojo»). The row opens **its case** (`?caso=`): on the desktop a pane beside the list, which shows the first row's case until you choose another; on the phone a sheet over the list (Esc or Cerrar go back). The case holds the score with its verdict and the ruler with your two thresholds, each criterion with its points out of its maximum, whether the score comes from rules or from a fit reading, who you know there, the three choices, and two folds: the posting, and «Referencias y seguimiento». Decisions are made in the case, never in a row, and choosing a row or setting a role aside keeps the list where it was. The list ends calmly: «Viste las N nuevas. Lo demás puede esperar.» *Postular* → `To Apply` and opens the role: only **¿La enviaste? → Sí, hoy** makes it `Applied`. A **CONSIDER** verdict requires a confirmed referral and a one-line reason to apply (see the referral exception below). *En 7 días* → `Hold`: it comes back within the week; a second pause is archived when it ends. *Descartar* → `Skipped`, with an optional reason. |
-| **En curso** | One row per application: the role, its stage as a chip with its state in words («Se mueve», «Espera a tiempo», «Toca un empujón», or the booked interview's day and hour), the stage's clock (the day it started and the day it is due, with how much of that time has gone; past due it reads «venció» in the caution colour; a role still to decide has no deadline and shows its day alone) and its next step: «Continuar postulación» while you prepare it, «Preparar entrevista» before an interview and «¿Cómo te fue?» after it, «Dar seguimiento» once per stage, else «Ver siguiente paso». The referral ask stays as a quiet link; every other move of a stage (Postulada → Primera llamada → Técnica → Final → Oferta → Cerrada, each recording its date without changing the discovery date) is on the role's page. An authenticated page view updates the clocks under the app's lock: 10 business days for an application, 5 calendar days per interview round and offer, 2 to prepare. An interview booked in Preparar (`prep.agenda`) for the current round restarts the clock at its date: before it and for the 5 days after, the role is never stuck, and on the role's page the main button is «Preparar entrevista» before the hour and «¿Cómo te fue?» after («Pasé a…» and Cerrar wait in a menu). After 30 calendar days in the same stage (or since the booked interview), applications and interviews become `Ghosted`; offers and drafts are never closed on their own. It does not detect replies by mail. The list shows only what is alive: «Próximas entrevistas» first (booked ones, soonest first), then the rest with the ones that need a push on top; «En pausa» and «Cerradas» are folded at the end, one line per role. Transcripts waiting for their evaluation appear at the top as a folded notice. |
+| **Etapas y relojes** | Each role in motion has a stage clock (the day it started and the day it is due; a role still to decide has no deadline) and a next step, shown in Proceso: «Continuar postulación» while you prepare it, «Preparar entrevista» before an interview and «¿Cómo te fue?» after it, «Dar seguimiento» once per stage, else «Ver siguiente paso». The referral ask stays as a quiet link; every other move of a stage (Postulada → Primera llamada → Técnica → Final → Oferta → Cerrada, each recording its date without changing the discovery date) is on the role's page. An authenticated page view updates the clocks under the app's lock: 10 business days for an application, 5 calendar days per interview round and offer, 2 to prepare. An interview booked in Preparar (`prep.agenda`) for the current round restarts the clock at its date: before it and for the 5 days after, the role is never stuck, and on the role's page the main button is «Preparar entrevista» before the hour and «¿Cómo te fue?» after («Pasé a…» and Cerrar wait in a menu). After 30 calendar days in the same stage (or since the booked interview), applications and interviews become `Ghosted`; offers and drafts are never closed on their own. It does not detect replies by mail. Proceso lists what is alive by urgency or by stage (see **Proceso**); «Cerradas» is folded at the end, one line per role, and transcripts waiting for their evaluation appear at the top as a folded notice. |
 | **Decidir · Sin descripción** | Vacantes sin descripción (`/por-completar` redirige aquí). *Abrir en LinkedIn ↗* la abre en **tu** navegador; pegas la descripción y se califica en ese momento. Caducan a los cinco días sin descripción al visitar la app. La app nunca abre LinkedIn por su cuenta. |
 | **Vacante** | Opens with the same verdict header as the role's case in Decidir (`cards_html.verdict_html`): the score, its verdict, the ruler with your two thresholds, each criterion's points out of its maximum and any adjustment on top of them. Once the application is sent the page opens with the stage's action instead and the score waits below: with a fit reading under «Cómo salió el puntaje», by rules in the table of «Reglas por palabras clave». Then the winning profile, the CV by profile and lane, and the log. The rules score, the second reader's adjustment (Claude) and its reasons, each with its quote from the posting, are shown apart (`docs/rubric.md`). *Postular* prepares a private folder with the variant and the note from a template. You download the files, complete the note and press *Abrir página oficial* to send it yourself. If the CV is missing, it says which one to add; preparing again keeps your edits. Details: `docs/cv-variants.md`. |
 | **Mis datos** | Desde Ajustes → Mis datos: nombre, contacto, enlaces, autorización de trabajo y preaviso, las preguntas que el prellenado te dejó y tus respuestas guardadas, la caja *En tus CV* (cada marcador como `[phone]` de `data/cv` y si tiene dato; Hunter lo cambia por tu dato al imprimir el PDF y el Word, sin tocar tus archivos; con dato vacío quita el marcador y su separador; un marcador desconocido como `[N]` se queda y se avisa con archivo y línea; al guardar se reimprimen solo los PDF cuyo dato cambió) y el emparejamiento de la extensión de Chrome que llena formularios de Greenhouse, Lever y Ashby sin pulsar Enviar (`docs/prellenado.md`). Tras **Sí, hoy**, la vacante ofrece guardar como copia enviada el PDF que subió. |
@@ -59,7 +60,7 @@ La vacante en preparación guía **Postular en 3 pasos**: CV listo → Abre y ll
 Every decision Hunter asks for is a card in the Conversación, and a card can do nothing its own screen refuses:
 `decision_cards.build` decides which cards exist (rules only, no model) and `decision_cards_html` draws each one
 with buttons that are forms or links to the route that screen already uses. Nothing is sent for you: Hunter copies,
-opens or records, and you send. Decidir, En curso and each role's screen keep working as before.
+opens or records, and you send. Decidir, Proceso and each role's screen keep working as before.
 
 | Card | When it appears | Buttons and the gate each one goes through |
 |---|---|---|
@@ -80,7 +81,7 @@ number of pending items is shown.
 
 - *A dated pause.* «Después» sends `vuelve` (a day from tomorrow to `workflow.HOLD_MAX_DAYS`, 27 days ahead);
   `workflow.decide` refuses any other date and keeps it as the pause's `due_on`. Without `vuelve`, as in Decidir's
-  «En 7 días», the pause lasts seven days. En curso and Historial show the day you chose.
+  «En 7 días», the pause lasts seven days. Proceso and Historial show the day you chose.
 - *Answering a mail.* `reply` is one more message kind of `/mensaje`, allowed only while a reply or an invitation of
   that role waits (`mail_replies.waiting`). It leaves no row in `outreach`: its receipt is the mail's handled mark.
 - *The handled mark.* `mail_replies.settle` adds `handled` (the day) and `how` (`answered` or `closed`) to the mail's
@@ -292,7 +293,7 @@ Para acordarse de a quién pediste sin guardar nombres, cada petición guarda un
 
 ### Por enviar
 
-`/por-enviar` (En curso → Por enviar, `por_enviar_ui.py`) lista las vacantes en etapas de
+`/por-enviar` (Proceso → Por enviar, `por_enviar_ui.py`) lista las vacantes en etapas de
 `prefill.PREPARING`, es decir, las que ya pasaron la compuerta o tienen una referencia confirmada.
 Cada fila dice el estado de los **Borradores** (sin borrador, redactando, por revisar con el número de
 afirmaciones sin respaldo, aprobado), del **Formulario** (el sistema y el último recibo de
@@ -329,7 +330,7 @@ Solo **¿Lo enviaste? → Sí, lo envié** registra la petición o el seguimient
 
 La petición tiene un plazo de cinco días naturales; al vencer aparece un
 recordatorio. **Sí, me refiere** confirma la referencia; enviar la petición
-o tener un contacto disponible no la confirma. **En curso** muestra los recibos
+o tener un contacto disponible no la confirma. La página de la vacante muestra los recibos
 y sus plazos. Cada seguimiento corresponde a la etapa y su fecha, tiene un
 plazo de revisión de cinco días y no reinicia el reloj de la postulación ni
 retrasa el cierre por silencio. Un formulario de una etapa anterior se rechaza.
@@ -358,7 +359,7 @@ avanzar pone un reloj nuevo. Un reenvío del formulario no duplica el resumen.
 
 La vacante conserva la lección de la ronda anterior y ofrece una plantilla de
 agradecimiento para copiar y abrir; solo se marca enviada cuando tú lo confirmas.
-**En curso → Retro pendiente** (aviso plegado) muestra `retro_watch`: transcripciones listas,
+**Proceso → Retro pendiente** (aviso plegado) muestra `retro_watch`: transcripciones listas,
 cortas o sin fecha, con enlaces a las vacantes de la misma empresa. Las ya
 evaluadas se omiten según las reglas del watcher. No ejecuta transcripciones,
 coaching ni evaluaciones; el resumen funciona aunque no hayas grabado.

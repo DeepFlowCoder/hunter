@@ -27,11 +27,11 @@ def panels_html(n, interview_when=None):
     """interview_when: «mañana, 10:00» of the interview that leads the home (flow_html.leading_interview), or None."""
     today = [_row("/decidir", "Encontró vacantes nuevas", n["new"])]
     if n["closed"]:
-        today.append(_row("/en-curso", "Cerró sin respuesta", n["closed"], "idle"))
-    course = [_row("/en-curso", "Toca un empujón", n["stuck"], "consider" if n["stuck"] else "apply"),
-              _row("/en-curso", "Esperan respuesta", n["waiting"])]
+        today.append(_row("/proceso", "Cerró sin respuesta", n["closed"], "idle"))
+    course = [_row("/proceso", "Toca un empujón", n["stuck"], "consider" if n["stuck"] else "apply"),
+              _row("/proceso", "Esperan respuesta", n["waiting"])]
     if interview_when:
-        course.append(_row("/en-curso", "Entrevista", interview_when))
+        course.append(_row("/proceso", "Entrevista", interview_when))
     return ('<aside class=panels aria-label="Hoy y en curso">'
             f'<section aria-labelledby=p-hoy><h2 id=p-hoy class=eyebrow>Hoy, Hunter</h2>{"".join(today)}</section>'
             f'<section aria-labelledby=p-curso><h2 id=p-curso class=eyebrow>En curso</h2>{"".join(course)}</section></aside>')

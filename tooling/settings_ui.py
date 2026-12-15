@@ -7,6 +7,7 @@ try:
     import providers
     import second_reader
     import grouping
+    import vistas
     import actualizaciones
     import canal
     import paquete
@@ -18,7 +19,7 @@ try:
     from targets_edit import read_targets
     from ui_base import CSS, _e, _hidden
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import phone, qrcode_min, providers, second_reader, grouping, actualizaciones, canal, paquete, cv_gen, cv_ui, datos_ui
+    from tooling import phone, qrcode_min, providers, second_reader, grouping, vistas, actualizaciones, canal, paquete, cv_gen, cv_ui, datos_ui
     from tooling.version import VERSION
     from tooling.cards_html import models_box_html, second_box_html
     from tooling.targets_edit import read_targets
@@ -51,6 +52,13 @@ class Views:
                 f'<label>Días que cuenta una postulación enviada<input name=dias value="{days}" inputmode=numeric '
                 f'aria-describedby=dias-h></label><span id=dias-h class=hint>Entre 0 y {grouping.MAX_WINDOW}; '
                 f'de inicio, {grouping.DEFAULT_WINDOW}.</span><div class=row><button>Guardar</button></div></form>')
+        def options(name, choices, current):
+            return "".join(f'<label><input type=radio name={name} value={value}{" checked" if value == current else ""}><span>{_e(label)}</span></label>'
+                           for value, label in choices)
+        view = (f'<form method=post action=/ajustes/vistas>{_hidden(h.sess["csrf"])}<h3>Cómo ver tu búsqueda</h3>'
+                f'<fieldset><legend>Proceso</legend><div class=choices>{options("orden", vistas.PROCESO_ORDEN, vistas.proceso_orden())}</div></fieldset>'
+                f'<fieldset><legend>Historial</legend><div class=choices>{options("agrupar", vistas.HISTORIAL_AGRUPAR, vistas.historial_agrupar())}</div></fieldset>'
+                '<div class=row><button>Guardar</button></div></form>')
         lab = (f'<details><summary>Opciones de prueba</summary>'
                '<p>Muestra el Laboratorio en Ajustes. Esto no cambia cómo se califican las vacantes.</p>'
                f'<form method=post action=/ajustes/laboratorio/mostrar>{_hidden(h.sess["csrf"], estado="off" if second_reader.laboratory() else "on")}'
@@ -68,7 +76,7 @@ class Views:
         h.page("/ajustes", "Ajustes", f"<h1>Ajustes</h1><p class=sub>{_e(h._schedule_status()[1])}</p>"
                                          f"<nav class=box aria-label=\"Secciones de Ajustes\">{rows}</nav>"
                                          f"<section class=box aria-labelledby=mas-opciones><h2 id=mas-opciones class=group>"
-                                         f"Más opciones</h2>{same}{lab}</section>{off}"
+                                         f"Más opciones</h2>{view}{same}{lab}</section>{off}"
                                          f"<p class=hint id=version>Hunter {_e(VERSION)}</p>"
                                          + self._buscar_version(h, resultado))
 
@@ -177,6 +185,14 @@ class Views:
         try:
             days = grouping.set_window_days(form.get("dias", ""))
             h._flash("ok", f"Guardado: cuentan las postulaciones enviadas en los últimos {days} días.")
+        except (ValueError, OSError) as error:
+            h._flash("err", str(error))
+        h._redirect("/ajustes")
+
+    def vistas(self, h, form):
+        try:
+            vistas.save(form.get("orden", ""), form.get("agrupar", ""))
+            h._flash("ok", "Guardado: Proceso e Historial se ordenan como elegiste.")
         except (ValueError, OSError) as error:
             h._flash("err", str(error))
         h._redirect("/ajustes")

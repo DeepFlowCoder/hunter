@@ -281,62 +281,20 @@ def _day(value, today):
     return text.rsplit(" ", 1)[0] if str(value)[:4] == str(today)[:4] else text
 
 
-def clock_html(c, today):
-    """A stage's clock: how much of the time from the day it started to its deadline has gone, with both days.
-
-    Past the deadline the bar is full, in the caution colour, and the second day reads «venció». A stage with no
-    deadline (a role still to decide) has no time to measure: its day alone, without an empty bar."""
-    if not c["since"]:
-        return "<div class=clock><p><span>sin fecha registrada</span></p></div>"
-    start = f"<span>desde {_e(_day(c['since'], today))}</span>"
-    if not c["due"]:
-        return f"<div class=clock><p>{start}</p></div>"
-    late = c["state"] == "stuck"
-    since, due, now = workflow.date(c["since"]), workflow.date(c["due"]), workflow.date(today)
-    span = (due - since).days
-    gone = 100 if late else max(0, min(100, round(100 * (now - since).days / span))) if span > 0 else 0
-    end = f"<span class=ojo>venció {_e(_day(c['due'], today))}</span>" if late else f"<span>plazo {_e(_day(c['due'], today))}</span>"
-    return (f"<div class=clock><div class=bar aria-hidden=true><i{' class=is-warn' if late else ''} "
-            f"style=\"width:{gone}%\"></i></div><p>{start}{end}</p></div>")
-
-
-def progress_row_html(row, hist, today, saved=None):
-    """One application in En curso: the role, its stage with its state in words, the stage's clock and its next step.
-
-    The row offers one step and, quietly, the referral ask; everything else a stage can do is on the role's page.
-    `saved` is outreach.records(), read once for the whole list."""
-    c = workflow.clock(row, hist, today)
+def next_step(row, c, hist, today, saved=None):
+    """(label, href) of the one step a role in motion offers: continue the application, prepare or debrief the
+    interview, follow up or open the role. `saved` is outreach.records(), read once for a whole list."""
     k = urllib.parse.quote(row["key"], safe="")
     status = row.get("status") or ""
     when, ahead = interview_when(c["booking"], today) if c["booking"] else ("", False)
-    tone = " is-warn" if c["state"] == "stuck" else " is-ok" if status in workflow.INTERVIEWS or status == "Offer" else ""
-    mail = max(mail_replies.events_for(row["key"]), key=lambda e: str(e.get("at") or ""), default=None)
-    note = (f"<span>✉ {_e(MAIL_ES.get(mail.get('kind'), mail.get('kind')))} · {_e(_day(mail.get('at'), today))}</span>"
-            if mail else "")
     if status in PREPARING:
-        step = f'<a class=btn href="/vacante?k={k}">Continuar postulación</a>'
-    elif status in workflow.INTERVIEWS:
-        step = (f'<a class="btn t" href="/resumen?k={k}">¿Cómo te fue?</a>' if when and not ahead else
-                f'<a class="btn t" href="/preparar?k={k}">Preparar entrevista</a>')
-    elif outreach.allowed(row, "followup", hist, today) and not outreach.receipt(row, "followup", hist, saved):
-        step = f'<a class=btn href="/mensaje?k={k}&amp;tipo=followup&amp;volver=/en-curso">Dar seguimiento</a>'
-    else:
-        step = f'<a class=btn href="/vacante?k={k}">Ver siguiente paso</a>'
-    ask = outreach.receipt(row, "referral", hist, saved)
-    quiet = ""
-    if ask and ask["state"] == "sent" and outreach.allowed(row, "referral_followup", hist, today) and not outreach.receipt(
-            row, "referral_followup", hist, saved):
-        quiet = f'<a href="/mensaje?k={k}&amp;tipo=referral_followup&amp;volver=/en-curso">Recordar la petición</a>'
-    elif ask:
-        quiet = ("<span class=hint>" + {"sent": "Petición enviada", "confirmed": "Referencia confirmada",
-                                        "declined": "No hubo referencia"}[ask["state"]] + "</span>")
-    elif outreach.allowed(row, "referral", hist, today):
-        quiet = f'<a href="/mensaje?k={k}&amp;tipo=referral&amp;volver=/en-curso">Pedir referencia</a>'
-    return (f'<div class=fila><a class=fila-role href="/vacante?k={k}"><b>{_e(row.get("title") or "(sin título)")}</b>'
-            f'<span>{_e(row.get("company"))}</span>{note}</a>'
-            f'<div class=fila-stage><span class="chip{tone}">{_e(c["label"])}</span>'
-            f'<span>{_e(when) if when else STATE_ES[c["state"]]}</span></div>'
-            f'{clock_html(c, today)}<div class=fila-acts>{quiet}{step}</div></div>')
+        return "Continuar postulación", f"/vacante?k={k}"
+    if status in workflow.INTERVIEWS:
+        return (("¿Cómo te fue?", f"/resumen?k={k}") if when and not ahead else
+                ("Preparar entrevista", f"/preparar?k={k}"))
+    if outreach.allowed(row, "followup", hist, today) and not outreach.receipt(row, "followup", hist, saved):
+        return "Dar seguimiento", f"/mensaje?k={k}&tipo=followup&volver=/proceso"
+    return "Ver siguiente paso", f"/vacante?k={k}"
 
 
 def stage_html(row, csrf, hist, today):
