@@ -154,9 +154,9 @@ def envelope(sit, question=""):
            f"Hoy: {sit['today']}",
            f"Por decidir sobre el umbral de postular: {len(sit['apply'])}"]
     out += [scored(c) for c in sit["apply"][:MAX_PER_SECTION]]
-    out.append(f"Undecided, with the confirmed referral they need to apply: {len(sit['referral'])}")
-    out += [scored(c, "related role in its profile" if ui_text.related_cap(c["result"])
-                   else "score below its profile's apply threshold", f"referencia confirmada de {labels.person(c)}")
+    out.append(f"Sin decidir, con la referencia confirmada que necesitan para postular: {len(sit['referral'])}")
+    out += [scored(c, "puesto afín de su perfil" if ui_text.related_cap(c["result"])
+                   else "debajo del umbral de postular de su perfil", f"referencia confirmada de {labels.person(c)}")
             for c in sit["referral"][:MAX_PER_SECTION]]
     out.append(f"Vacantes que pasaron el plazo de su etapa: {len(sit['stuck'])}")
     out += [line(r, f"etapa {c['label']}", f"{c['age']} días en la etapa", f"{over} días después de su plazo")

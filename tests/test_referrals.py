@@ -69,7 +69,7 @@ def test_next_step_tracks_the_open_roles_asks():
                                      [_ask("k1", "confirmed", "2026-11-28", confirmed_on="2026-12-01")],
                                      today="2026-12-01")
     # the company's line covers each of its roles, related ones too, so it makes no claim about the threshold
-    assert referrals.next_step(entry) == "Referral confirmed: you can apply with your one-line reason."
+    assert referrals.next_step(entry) == "Referencia confirmada: puedes postular con tu razón de una línea."
 
 
 def test_manual_contacts_merge_and_dedupe_by_fingerprint():

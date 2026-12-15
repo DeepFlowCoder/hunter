@@ -114,8 +114,8 @@ class Views:
                 disp = (f'<form method=post action=/disposicion class=row>{_hidden(csrf, k=r["key"], volver=vol)}'
                         '<button name=d value=despues>En 7 días</button>'
                         '<button name=d value=descartar>Descartar</button></form>'
-                        f'<p class=hint>{_e(ui_text.referral_requirement(res))} Request one under '
-                        '«Referencias y seguimiento». A referral never overrides a hard disqualifier.</p>')
+                        f'<p class=hint>{_e(ui_text.referral_requirement(res))} Pídela en '
+                        '«Referencias y seguimiento». Una referencia nunca anula los descalificadores duros.</p>')
         same = None if decided else same_company(r, core._today())
         if same and "value=aplicar" in disp:
             disp = (f"<p class=warn>{_e(grouping.warning(same))}</p>"
