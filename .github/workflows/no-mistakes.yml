@@ -1,0 +1,38 @@
+# Every pull request from an outside contributor must be raised through no-mistakes (see CONTRIBUTING.md). The check
+# only reads the pull request's own description: it never checks out or runs the contributor's code, so it is safe on
+# forks, and it needs no secrets. The job name is the one no-mistakes documents for this check; keep it exactly.
+name: Require no-mistakes
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+    branches: [main]
+
+permissions:
+  contents: read
+  # The action reads the live description and head commit of the pull request, so a rerun cannot revive an old verdict.
+  pull-requests: read
+
+concurrency:
+  group: no-mistakes-${{ github.event.pull_request.number }}-${{ (github.event.action == 'opened' || github.event.action == 'edited') && github.run_id || 'head-change' }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: PR must be raised via no-mistakes
+    runs-on: ubuntu-latest
+    # The maintainer and automation accounts are exempt. The condition stays on the job: a pull request opened with
+    # the workflow token never starts its runs, so an exemption inside the job would leave them waiting.
+    if: >-
+      github.event.pull_request.user.login != 'DeepFlowCoder' &&
+      github.event.pull_request.user.login != 'github-actions[bot]' &&
+      github.event.pull_request.user.login != 'dependabot[bot]'
+    steps:
+      # Pinned to the commit of release v1.80.1, never to a branch: a branch can be edited by the pull request it judges.
+      - name: Verify no-mistakes signature and pipeline attestation
+        uses: kunchenguid/no-mistakes/.github/actions/require-no-mistakes@f6441c96c352a18b9cadcaef6b6c7017e9ac3970 # v1.80.1
+        with:
+          exempt-authors: |
+            DeepFlowCoder
+            github-actions[bot]
+            dependabot[bot]
