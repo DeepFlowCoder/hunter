@@ -14,6 +14,17 @@ final class BotonDeVersion: NSButton {
     var lleno = false { didSet { pintar() } }
     var suave = false { didSet { pintar() } }
 
+    /// Hunter's own --apply and --on-apply (Estados.swift), the pair the app's filled buttons use: AA text on the fill.
+    static let relleno = NSColor(name: nil) { a in
+        a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 0x8f / 255, green: 0xd0 / 255, blue: 0xa8 / 255, alpha: 1)
+            : NSColor(srgbRed: 0x2f / 255, green: 0x6b / 255, blue: 0x4f / 255, alpha: 1)
+    }
+    static let sobreRelleno = NSColor(name: nil) { a in
+        a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 0x10 / 255, green: 0x13 / 255, blue: 0x0f / 255, alpha: 1) : .white
+    }
+
     lazy var anchoFijo: NSLayoutConstraint = widthAnchor.constraint(equalToConstant: 100)
     lazy var altoFijo: NSLayoutConstraint = heightAnchor.constraint(equalToConstant: 24)
 
@@ -31,7 +42,7 @@ final class BotonDeVersion: NSButton {
         wantsLayer = true
         effectiveAppearance.performAsCurrentDrawingAppearance {
             layer?.cornerRadius = 12
-            layer?.backgroundColor = (lleno ? NSColor.systemGreen : suave ? NSColor.systemGreen.withAlphaComponent(0.18) : .clear).cgColor
+            layer?.backgroundColor = (lleno ? BotonDeVersion.relleno : suave ? BotonDeVersion.relleno.withAlphaComponent(0.18) : .clear).cgColor
         }
     }
 }
@@ -40,7 +51,7 @@ extension Ventana {
     static let identificadorDeVersion = "actualizar"
     static let identificadorDeTitulo = "titulo"
 
-    /// Puts the control after the arrows and the title; the rest of the bar stays empty (inserting a flexible space here hangs AppKit).
+    /// Puts the control after the arrows and the title, then a flexible space so the rest of the bar stays empty.
     /// `instalada` is the running version as a person reads it (`1.4`, `1.4-prueba.1`); `canal` the Ajustes choice.
     func instalarControlDeVersion(instalada: String, canal: @escaping () -> String) {
         instaladaMostrada = instalada
@@ -127,7 +138,7 @@ extension Ventana {
         guard firma != firmaDeVersion else { return }
         firmaDeVersion = firma
         let fuente = NSFont.systemFont(ofSize: 12, weight: .medium)
-        let color: NSColor = boton.lleno ? .white : boton.suave ? .labelColor : .secondaryLabelColor
+        let color: NSColor = boton.lleno ? BotonDeVersion.sobreRelleno : boton.suave ? .labelColor : .secondaryLabelColor
         let titulo = NSMutableAttributedString(string: texto, attributes: [.font: fuente, .foregroundColor: color])
         if !etiqueta.isEmpty {
             titulo.append(NSAttributedString(string: "  " + etiqueta.uppercased(), attributes: [
@@ -138,7 +149,7 @@ extension Ventana {
             NSImage(systemSymbolName: $0, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 14, weight: .regular))
         }
         boton.imagePosition = simbolo == nil ? .noImage : .imageLeading
-        boton.contentTintColor = boton.lleno ? .white : .systemGreen
+        boton.contentTintColor = boton.lleno ? BotonDeVersion.sobreRelleno : BotonDeVersion.relleno
         boton.toolTip = ayuda
         boton.setAccessibilityLabel(voz)
         boton.isEnabled = activo

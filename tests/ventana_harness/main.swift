@@ -157,8 +157,9 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
 Task { @MainActor in
     if escenario.hasPrefix("version") {
         _ = await esperar(5) { v.window != nil }
-        v.buscarActualizacion = { busquedas += 1; anotar("busquedas", "si") }
-        v.instalarControlDeVersion(instalada: escenario == "version-alcanzada-guardado" ? "1.5" : "1.4", canal: { canalDeLaPersona })
+        // What Actualizador.buscar does with the control; its session guard is tested with the real Sparkle (tests/test_canal_sparkle.py).
+        v.buscarActualizacion = { busquedas += 1; anotar("busquedas", "si"); v.aviso!.empezarBusqueda() }
+        v.instalarControlDeVersion(instalada: ["version-anterior-guardado": "1.5", "version-igual-guardado": "1.6-prueba.1", "version-superada-guardado": "1.6"][escenario] ?? "1.4", canal: { canalDeLaPersona })
     }
     switch escenario {
     case "enlaces":
@@ -663,7 +664,7 @@ Task { @MainActor in
         v.aviso!.sinNovedad(); v.aviso!.terminoCiclo()
         registro["sinNovedad"] = leerControl()
         pulsarControl()
-        v.aviso!.encontro(ofertaEstable); v.aviso!.extrajo(); v.aviso!.descarto(); v.aviso!.terminoCiclo()
+        v.aviso!.encontro(ofertaEstable); v.aviso!.extrajo(ofertaEstable); v.aviso!.descarto(); v.aviso!.terminoCiclo()
         registro["lista"] = leerControl()
         await fotoDeVentana("lista")
         pulsarControl()
@@ -693,7 +694,7 @@ Task { @MainActor in
         v.aviso!.encontro(ofertaDePrueba); v.aviso!.descarto()
         registro["estado"] = leerControl()
         imprimirYSalir()
-    case "version-recordada-guardado", "version-alcanzada-guardado":
+    case "version-recordada-guardado", "version-anterior-guardado", "version-igual-guardado", "version-superada-guardado":
         // A new launch with the defaults of the earlier run: no check was asked, no network is involved.
         registro["cargo"] = await cargada("Inicio")
         _ = await esperar { v.itemDeVersion?.isEnabled == true }

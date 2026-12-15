@@ -26,7 +26,8 @@ final class Actualizador: NSObject, SPUUpdaterDelegate {
         }
     }
 
-    private var controlador: SPUStandardUpdaterController!
+    private var controlador: SPUStandardUpdaterController?
+    private var updater: SPUUpdater!
     /// What the person chose in Ajustes, read each time Sparkle asks (`servidor --canal`): empty when they have not chosen.
     private let canalElegido: () -> String
     /// Test hook: the version of the update Sparkle found for a probe, or nil when it found none.
@@ -39,18 +40,31 @@ final class Actualizador: NSObject, SPUUpdaterDelegate {
     /// Runs before the app quits to be replaced, so the first-Cmd+Q note does not stop the installer.
     private let antesDeReiniciar: () -> Void
 
-    init(canalElegido: @escaping () -> String, apagarServidor: @escaping (@escaping () -> Void) -> Void, antesDeReiniciar: @escaping () -> Void) {
+    /// `usuario` replaces Sparkle's own dialog with another user driver: the tests answer the dialog's choices through it.
+    init(canalElegido: @escaping () -> String, apagarServidor: @escaping (@escaping () -> Void) -> Void, antesDeReiniciar: @escaping () -> Void,
+         usuario: SPUUserDriver? = nil) {
         self.canalElegido = canalElegido
         self.apagarServidor = apagarServidor
         self.antesDeReiniciar = antesDeReiniciar
         super.init()
-        controlador = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: self, userDriverDelegate: nil)
+        if let usuario {
+            updater = SPUUpdater(hostBundle: .main, applicationBundle: .main, userDriver: usuario, delegate: self)
+            try? updater.start()
+        } else {
+            controlador = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: self, userDriverDelegate: nil)
+            updater = controlador?.updater
+        }
     }
 
-    func buscar() { controlador.checkForUpdates(nil) }
+    /// Whichever way the check starts (the control, the menu, Ajustes' own button) comes here. A press while Sparkle's
+    /// dialog is already open only brings it forward: the session's findings must not be forgotten.
+    func buscar() {
+        if !updater.sessionInProgress { aviso?.empezarBusqueda() }
+        updater.checkForUpdates()
+    }
 
     /// Asks the list without showing anything (the tests' way to see what each channel is offered).
-    func sondear() { controlador.updater.checkForUpdateInformation() }
+    func sondear() { updater.checkForUpdateInformation() }
 
     func allowedChannels(for updater: SPUUpdater) -> Set<String> {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
@@ -98,7 +112,7 @@ final class Actualizador: NSObject, SPUUpdaterDelegate {
 
     func updater(_ updater: SPUUpdater, didExtractUpdate item: SUAppcastItem) {
         esperaInstalarse = true
-        aviso?.extrajo()
+        aviso?.extrajo(OfertaDeVersion(version: item.versionString, mostrada: item.displayVersionString, canal: item.channel ?? ""))
     }
 
     /// The server runs code from inside the app that is about to be replaced: it is shut down first, and

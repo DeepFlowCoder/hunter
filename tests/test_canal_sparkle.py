@@ -80,7 +80,7 @@ def _publish(bench, name, versions):
         previa = out
 
 
-def _offered(bench, tmp_path, name, running, choice):
+def _offered(bench, tmp_path, name, running, choice, answer="dismiss"):
     """What the list `name` offers to Hunter `running` (e.g. 1.3-prueba.1) when the person chose `choice` (or None)."""
     datos = tmp_path / "datos"
     datos.mkdir(exist_ok=True)
@@ -96,7 +96,7 @@ def _offered(bench, tmp_path, name, running, choice):
              "SUPublicEDKey": bench["public"], "SURequireSignedFeed": True, "SUEnableAutomaticChecks": False,
              "SUVerifyUpdateBeforeExtraction": True, "SUSendProfileInfo": False}
     (bench["app"] / "Contents" / "Info.plist").write_bytes(plistlib.dumps(plist))
-    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "DATOS": str(datos), "SONDA_SERVIDOR": str(servidor),
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "DATOS": str(datos), "SONDA_SERVIDOR": str(servidor), "SONDA_ELECCION": answer,
            "HUNTER_LISTA_URL": f"http://127.0.0.1:{bench['port']}/{name}"}
     try:
         out = subprocess.run([str(bench["app"] / "Contents" / "MacOS" / "sonda")], env=env, capture_output=True, text=True, timeout=60)
@@ -105,7 +105,7 @@ def _offered(bench, tmp_path, name, running, choice):
     line = [l for l in out.stdout.splitlines() if l.startswith(("OFRECE:", "SIN RESPUESTA"))]
     assert line, out.stdout + out.stderr
     aviso = [l for l in out.stdout.splitlines() if l.startswith("AVISO:")]
-    _offered.aviso = aviso[0].removeprefix("AVISO:") if aviso else None  # what the window's control would show
+    _offered.aviso = aviso[0].removeprefix("AVISO:") if aviso else None  # what the window's control settles on
     return line[0].removeprefix("OFRECE:")
 
 
@@ -127,9 +127,9 @@ def test_sparkle_orders_the_versions_hunter_publishes(bench):
 def test_estable_is_not_offered_the_test_version_and_prueba_is(bench, tmp_path):
     _publish(bench, "uno.xml", ["1.2", "1.3-prueba.1"])
     assert _offered(bench, tmp_path, "uno.xml", "1.2", "estable") == "nada"
-    assert _offered.aviso == "nada"  # the window's control has nothing to offer
+    assert _offered.aviso == "quieto"  # the window's control has nothing to offer
     assert _offered(bench, tmp_path, "uno.xml", "1.2", "prueba") == "1.3.prueba.1"
-    assert _offered.aviso == "1.3-prueba.1|prueba"  # the item's own version and channel reach the control
+    assert _offered.aviso == "oferta:1.3-prueba.1|prueba"  # the item's own version and channel reach the control
 
 
 def test_a_choice_never_made_starts_in_estable_and_a_test_version_starts_in_prueba(bench, tmp_path):
@@ -147,5 +147,18 @@ def test_moving_to_estable_while_on_a_test_version_offers_nothing_older(bench, t
 def test_the_stable_version_that_follows_reaches_the_ones_on_a_test_version(bench, tmp_path):
     _publish(bench, "cuatro.xml", ["1.2", "1.3-prueba.2", "1.3"])
     assert _offered(bench, tmp_path, "cuatro.xml", "1.3-prueba.2", "estable") == "1.3"
-    assert _offered.aviso == "1.3|"  # a stable item carries no channel: no tag
+    assert _offered.aviso == "oferta:1.3|"  # a stable item carries no channel: no tag
     assert _offered(bench, tmp_path, "cuatro.xml", "1.3-prueba.2", "prueba") == "1.3"
+
+
+def test_the_control_follows_the_real_dialog_choices_and_a_failed_download(bench, tmp_path):
+    _publish(bench, "cinco.xml", ["1.2", "1.3"])
+    assert _offered(bench, tmp_path, "cinco.xml", "1.2", "estable", "skip") == "1.3" and _offered.aviso == "quieto"  # skipped: quiet again
+    assert _offered(bench, tmp_path, "cinco.xml", "1.2", "estable", "dismiss") == "1.3" and _offered.aviso == "oferta:1.3|"
+    # the image is not a real app: Sparkle fails to extract it, and the control says to look again, never «up to date»
+    assert _offered(bench, tmp_path, "cinco.xml", "1.2", "estable", "install") == "1.3" and _offered.aviso == "fallo"
+
+
+def test_pressing_search_while_the_dialog_is_open_keeps_what_it_found(bench, tmp_path):
+    _publish(bench, "seis.xml", ["1.2", "1.3"])
+    assert _offered(bench, tmp_path, "seis.xml", "1.2", "estable", "pausa") == "1.3" and _offered.aviso == "oferta:1.3|"

@@ -112,7 +112,6 @@ extension Ventana {
     @objc func acerca() { mostrarAcerca() }
 
     @objc func buscarVersion() {
-        aviso?.empezarBusqueda()
         if let buscar = buscarActualizacion { buscar() } else { enviarDesdeAjustes("/ajustes/buscar-version") }
     }
 

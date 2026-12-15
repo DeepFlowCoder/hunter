@@ -72,9 +72,10 @@ final class AvisoDeVersion {
         poner(.quieto)
     }
 
-    func extrajo() {
-        guard let o = candidata ?? leer() else { return }
-        poner(.lista(o))
+    /// The update Sparkle extracted is the one that installs on quit, whatever was remembered or found before.
+    func extrajo(_ oferta: OfertaDeVersion) {
+        candidata = oferta
+        poner(.lista(oferta))
     }
 
     func sinNovedad() {

@@ -79,8 +79,12 @@ def test_an_offer_is_remembered_with_no_network_and_dropped_when_the_installed_v
     again = _run(harness, site, "version-recordada-guardado")
     assert again["estado"]["titulo"].startswith("Actualizar a 1.6-prueba.1") and again["estado"]["activo"]
     assert again["busquedas"] == 0 and again["guardada"] is True  # shown without asking Sparkle anything
-    caught_up = _run(harness, site, "version-alcanzada-guardado")  # running 1.5, offer 1.6-prueba.1 is newer: still shown
-    assert caught_up["estado"]["titulo"].startswith("Actualizar a 1.6-prueba.1")
+    older = _run(harness, site, "version-anterior-guardado")  # running 1.5, the offer 1.6-prueba.1 is newer: still shown
+    assert older["estado"]["titulo"].startswith("Actualizar a 1.6-prueba.1") and older["guardada"] is True
+    for scenario in ("version-igual-guardado", "version-superada-guardado"):  # running the offered version, or the stable one after it
+        _run(harness, site, "version-recordada")
+        gone = _run(harness, site, scenario)
+        assert gone["estado"]["titulo"] == "Buscar versión nueva" and gone["guardada"] is False, scenario
     _forget(site)
 
 
