@@ -45,7 +45,7 @@ def load(env, wait_ms=400):
 
 
 def top_title(page):
-    return page.eval("(document.querySelector('.deck-card[data-depth=\"0\"] .deck-title') || {}).textContent")
+    return page.eval("(document.querySelector('.deck-card[data-depth=\"0\"]:not([data-leaving]) .deck-title') || {}).textContent")
 
 
 def drag(env, dx, dy, steps=8):
@@ -109,7 +109,7 @@ def test_deshacer_or_z_brings_the_newest_back_and_nothing_is_ever_sent_for_it(de
     assert page.eval("document.querySelector('.deck-why option:not([value=\"\"])') && "
                      "[...document.querySelectorAll('.deck-why option')].map(o => o.textContent).join()") == \
         "Sin indicar,sueldo,ubicación,nivel,sector,no me llama"
-    page.eval("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'z', bubbles: true}))")  # newest: the discard
+    page.eval("document.getElementById('deck').dispatchEvent(new KeyboardEvent('keydown', {key: 'z', bubbles: true}))")  # newest: the discard
     assert top_title(page) == CONSIDER_ROLE
     page.eval("document.querySelector('[data-undo]').click()")  # next newest: the apply
     assert top_title(page) == APPLY_ROLE
@@ -134,7 +134,7 @@ def test_arrow_keys_decide_and_a_sideways_trackpad_scroll_does_nothing(deck, run
     assert prevented and top_title(page) == APPLY_ROLE
     assert page.eval("document.querySelector('.deck-stage').dispatchEvent(new WheelEvent('wheel', "
                      "{deltaX: 2, deltaY: 40, bubbles: true, cancelable: true}))")  # a vertical scroll is left alone
-    page.eval("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowLeft', bubbles: true}))")
+    page.eval("document.getElementById('deck').dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowLeft', bubbles: true}))")
     time.sleep(0.35)
     assert top_title(page) == CONSIDER_ROLE and settle(running, APPLY_ROLE, "Skipped") == "Skipped"
 
@@ -215,3 +215,92 @@ def test_reduced_motion_cuts_instead_of_moving(deck, running):
     assert page.eval("getComputedStyle(document.querySelector('.deck-card')).transitionDuration") == "0s"
     drag(running, 260, 0)  # no flight to wait for: the next card is on top at once
     assert top_title(page) == CONSIDER_ROLE
+
+
+def log_posts(page):
+    page.eval("window.__posts = []; const f = window.fetch; window.fetch = (u, o) => { "
+              "if (String(u).includes('/disposicion')) window.__posts.push([Date.now(), String(o.body)]); return f(u, o); }")
+
+
+def test_one_key_press_is_one_decision_and_the_send_waits_the_real_eight_seconds(deck, running):
+    page = deck()
+    page.eval("document.getElementById('deck').dataset.wait = 8000")
+    log_posts(page)
+    t0 = time.monotonic()
+    page.eval("for (let i = 0; i < 3; i++) document.getElementById('deck').dispatchEvent("
+              "new KeyboardEvent('keydown', {key: 'ArrowLeft', bubbles: true, repeat: i > 0}))")
+    assert top_title(page) == CONSIDER_ROLE  # the repeats of a held key decided nothing
+    time.sleep(7)
+    assert page.eval("window.__posts.length") == 0 and status(running, APPLY_ROLE) is None
+    assert settle(running, APPLY_ROLE, "Skipped", timeout=4) == "Skipped"
+    assert time.monotonic() - t0 >= 8 and page.eval("window.__posts.length") == 1
+
+
+def test_a_second_decision_while_the_first_is_leaving_decides_the_next_card(deck, running):
+    page = deck()
+    page.eval("document.getElementById('deck').dataset.wait = 3000")
+    page.eval("const d = document.getElementById('deck'); d.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowLeft', bubbles: true}));"
+              " d.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowUp', bubbles: true}))")
+    assert top_title(page) is None
+    assert settle(running, APPLY_ROLE, "Skipped", timeout=6) == "Skipped" and settle(running, CONSIDER_ROLE, "Hold") == "Hold"
+
+
+def test_leaving_for_another_page_sends_what_waits_first_and_the_next_page_does_not_offer_it_again(deck, running):
+    page = deck()
+    page.eval("document.getElementById('deck').dataset.wait = 8000")
+    page.eval("document.getElementById('deck').dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowLeft', bubbles: true}))")
+    page.eval("document.querySelector('a[href=\"/\"]').click()")
+    page.wait("location.pathname === '/'")
+    assert status(running, APPLY_ROLE) == "Skipped"
+    load(running)
+    assert top_title(page) == CONSIDER_ROLE
+
+
+def test_the_frame_counts_follow_what_the_server_accepted(deck, running):
+    page = deck()
+    count = "Number(document.querySelector('a[href=\"/decidir?vista=nuevas\"] .n').textContent)"
+    before = page.eval(count)
+    drag(running, -260, 0)
+    assert settle(running, APPLY_ROLE, "Skipped") == "Skipped"
+    page.wait(f"{count} === {before - 1}")
+
+
+def test_the_keys_work_only_with_the_focus_in_the_deck(deck, running):
+    page = deck()
+    page.eval("document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowLeft', bubbles: true}))")
+    assert top_title(page) == APPLY_ROLE
+
+
+def test_cancelar_and_escape_close_the_question_and_the_card_stays(deck, running, monkeypatch):
+    _apply_elsewhere(running, "Example Co")
+    page = deck()
+    drag(running, -260, 0)
+    drag(running, 260, 0)
+    assert page.eval("!document.querySelector('.deck-gate').hidden")
+    page.eval("[...document.querySelectorAll('.deck-gate button')].find(b => b.textContent === 'Cancelar').click()")
+    assert page.eval("document.querySelector('.deck-gate').hidden") and top_title(page) == APPLY_ROLE
+    drag(running, 260, 0)
+    page.eval("document.querySelector('.deck-gate').dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))")
+    assert page.eval("document.querySelector('.deck-gate').hidden") and status(running, APPLY_ROLE) is None
+
+
+def touch(env, points):
+    page, chrome = env.page, env.chrome
+    for kind, pts in points:
+        chrome.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [{"x": x, "y": y, "id": i} for i, (x, y) in enumerate(pts)]},
+                    page.session)
+
+
+def test_a_touch_swipe_decides_and_a_second_finger_cancels_the_first(deck, running):
+    page = deck()
+    x, y = page.eval("(() => { const r = document.querySelector('.deck-card[data-depth=\"0\"] .deck-title').getBoundingClientRect();"
+                     " return [r.left + 20, r.top + 5]; })()")
+    touch(running, [("touchStart", [(x, y)]), ("touchMove", [(x - 60, y)]), ("touchMove", [(x - 260, y)]), ("touchEnd", [])])
+    time.sleep(0.35)
+    assert top_title(page) == CONSIDER_ROLE and settle(running, APPLY_ROLE, "Skipped") == "Skipped"
+    x, y = page.eval("(() => { const r = document.querySelector('.deck-card[data-depth=\"0\"] .deck-title').getBoundingClientRect();"
+                     " return [r.left + 20, r.top + 5]; })()")
+    touch(running, [("touchStart", [(x, y)]), ("touchStart", [(x, y), (x + 50, y)]), ("touchMove", [(x + 260, y), (x + 310, y)]),
+                    ("touchEnd", [])])
+    time.sleep(0.35)
+    assert top_title(page) == CONSIDER_ROLE and status(running, CONSIDER_ROLE) is None

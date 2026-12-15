@@ -73,6 +73,8 @@ class Views:
         fit_on = role_fit.enabled()
         # The map reads fit readings, so its tab and page exist only while fit by role is on.
         vista = h.q.get("vista") if h.q.get("vista") in ("todas", "sin-descripcion") + (("mapa",) if fit_on else ()) else "nuevas"
+        if vista == "nuevas" and any(r["key"] == h.q.get("caso") for r in today_rows):
+            vista = "todas"  # a link to one role's case (an earlier page, a card's «Abrir») keeps showing that role
         tabs = (("nuevas", "Nuevas", len(fresh)), ("todas", "Todas", len(today_rows)), ("mapa", "Mapa", None),
                 ("sin-descripcion", "Sin descripción", len(needs)))
         if not fit_on:
@@ -255,8 +257,18 @@ class Views:
                 if res is not None:
                     applications.prepare(r, res, core._today())
         except (OSError, ValueError) as e:
+            if r is not None and not r.get("status") and self._stored(r["key"]):
+                # The decision is saved: a later step (the decision log, the CV variant) failed. Saying it was not
+                # registered would offer the role again and the second try would be refused.
+                return self._answer(h, form, wants_json, True, f"Decisión guardada: {r.get('company')} — {r.get('title')}. "
+                                    f"Un paso posterior falló ({e}); ábrela para retomar la preparación.", r)
             return self._answer(h, form, wants_json, False, str(e), r)
         self._answer(h, form, wants_json, True, f"{label}: {r.get('company')} — {r.get('title')}", r)
+
+    def _stored(self, key):
+        with self.app.lock:
+            row = core.find_row(key, self.app.targets_path)
+        return bool(row and row.get("status"))
 
     @staticmethod
     def _answer(h, form, wants_json, ok, text, r=None):

@@ -8,6 +8,7 @@ answers the deck's fetch with one short JSON.
 import html
 import json
 import re
+import urllib.parse
 
 from tooling import app_core
 from tests.test_app import _confirm_referral, _db, _force_recommendation, _key, running  # noqa: F401 (fixture)
@@ -27,6 +28,12 @@ def _decide(env, key, **form):
     status, hdrs, text = b.post("/disposicion", {"csrf": b.csrf(), "k": key, **form}, headers=JSON)
     assert status == 200 and hdrs["Content-Type"] == "application/json; charset=utf-8"  # never a redirect
     return json.loads(text)
+
+
+def _card_form(env, title):
+    cards = env.browser.get("/decidir")[2].split("<article")[1:]
+    card = next(c for c in cards if f"<h2 class=deck-title>{title}</h2>" in c)
+    return card.split("<div class=deck-form>")[1].split("</article>")[0]
 
 
 def test_nuevas_deals_the_roles_as_cards_in_the_order_of_its_old_list(running):
@@ -91,10 +98,11 @@ def test_right_on_consider_waits_for_a_confirmed_referral_and_then_for_the_one_l
     key = _key(running, APPLY_ROLE)
     refused = _decide(running, key, d="aplicar", motivo="me la recomendó una colega")
     assert refused["ok"] is False and "confirmed referral" in refused["mensaje"] and _status(running, key) is None
-    page = running.browser.get("/decidir")[2]
-    assert 'data-rec=CONSIDER data-ref=""' in page and 'data-ask="/mensaje?k=' in page  # the card can offer Pedir referencia
+    form = _card_form(running, APPLY_ROLE)
+    assert "value=aplicar" not in form and "/mensaje?k=" in form  # the card has no Postular, and offers Pedir referencia
     _confirm_referral(running.browser, key)
-    assert 'data-ref="confirmed"' in running.browser.get("/decidir")[2]
+    form = _card_form(running, APPLY_ROLE)
+    assert "value=aplicar" in form and "name=motivo" in form  # Postular needs the one-line reason now
     missing = _decide(running, key, d="aplicar")
     assert missing["ok"] is False and "razón de una línea" in missing["mensaje"] and _status(running, key) is None
     assert _decide(running, key, d="aplicar", motivo="me la recomendó una colega")["ok"] is True
@@ -107,7 +115,7 @@ def test_a_company_already_applied_to_asks_before_postular(running):
     cards = html.unescape(running.browser.get("/decidir")[2]).split("<article")[1:]
     # the roles of a company already applied to wait behind the rest, as they did in the list
     assert [APPLY_ROLE in c for c in cards] == [False, True]
-    assert 'data-same="Ya postulaste a Earlier Role en Example Co' in cards[1]
+    assert "Ya postulaste a Earlier Role en Example Co" in cards[1] and "name=misma_empresa" in cards[1]
     refused = _decide(running, key, d="aplicar")
     assert refused["ok"] is False and "Marca «Sí, postular también a esta» para seguir." in refused["mensaje"]
     assert _status(running, key) is None
@@ -128,3 +136,42 @@ def test_a_long_deck_stops_at_sixty_cards_and_offers_the_rest_without_a_count(ru
     assert page.count("<article class=deck-card") == 60
     assert 'href="/decidir?vista=nuevas">Seguir con las siguientes</a>' in page
     assert "Viste las nuevas" not in page and not re.search(r"\d+ de \d+</p>", page)
+
+
+def test_a_decision_saved_before_a_later_step_failed_is_reported_as_saved(running, monkeypatch):
+    from tooling import decidir_ui
+
+    def broken(*args, **kwargs):
+        raise OSError("sin espacio")
+    monkeypatch.setattr(decidir_ui.applications, "prepare", broken)
+    key = _key(running, APPLY_ROLE)
+    answer = _decide(running, key, d="aplicar")
+    assert answer["ok"] is True and "sin espacio" in answer["mensaje"]
+    assert _status(running, key) == "To Apply"  # offering the role again would be refused as already decided
+
+
+def test_the_gate_sentence_names_the_cause_the_verdict_has(running, monkeypatch):
+    from tooling import cards_html
+    base = {"recommendation": "CONSIDER", "deltas": []}
+    row = {"result": base}
+    assert cards_html.gate_sentence(row).startswith("Bajo tu umbral: solo puedes postular con una referencia")
+    related = {"result": {**base, "deltas": [{"name": "adjacent_lane_cap", "points": 0.0}]}}
+    assert cards_html.gate_sentence(related).startswith("Este puesto es afín a tu perfil: solo puedes")
+    assert cards_html.gate_sentence({**related, "ref_state": "confirmed"}) == \
+        "Referencia confirmada: puedes postular a este puesto afín."
+
+
+def test_a_link_to_one_roles_case_opens_todas_where_the_case_lives(running):
+    key = _key(running, APPLY_ROLE)
+    page = running.browser.get(f"/decidir?caso={urllib.parse.quote(key, safe='')}")[2]
+    assert "id=deck" not in page and "id=caso-t" in page
+    assert "id=deck" in running.browser.get("/decidir")[2]
+
+
+def test_the_end_of_the_deck_shows_without_javascript_only_when_no_card_is_left(running):
+    page = running.browser.get("/decidir")[2]
+    assert "class=\"deck-end\"" in page and "deck-end on" not in page
+    for role in (APPLY_ROLE, CONSIDER_ROLE):
+        assert _decide(running, _key(running, role), d="despues")["ok"] is True
+    page = running.browser.get("/decidir")[2]
+    assert "deck-end on" in page and "Ver todas" in page
