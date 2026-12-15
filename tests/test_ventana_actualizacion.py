@@ -94,3 +94,14 @@ def test_a_remembered_offer_is_dropped_by_a_channel_change_in_ajustes(harness, s
     _forget(site)
     assert got["enAjustes"] and got["igual"].startswith("Actualizar a 1.6-prueba.1")  # same channel: kept
     assert got["cambio"] is True and got["trasCambio"] == "Buscar versión nueva" and got["guardada"] is False
+
+
+@NEEDS_SWIFT
+def test_the_menu_command_and_the_ajustes_button_both_start_one_check_and_the_control_says_so(harness, site):
+    got = _run(harness, site, "version-entradas")
+    _forget(site)
+    assert got["cargo"] and got["menu"] and got["busquedasTrasMenu"] == 1
+    assert got["trasMenu"]["titulo"] == "Buscando…" and not got["trasMenu"]["activo"]
+    assert got["enAjustes"] and got["botonDeAjustes"] is True  # the page's form never reaches the server: the window answers it
+    assert got["trasAjustes"]["titulo"] == "Buscando…" and not got["trasAjustes"]["activo"]
+    assert site.posts == []

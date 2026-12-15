@@ -674,6 +674,22 @@ Task { @MainActor in
         registro["menuEnEstado"] = v.validateMenuItem(orden("Buscar versión nueva…"))
         registro["controlEnEstado"] = leerControl()["activo"] as! Bool
         imprimirYSalir()
+    case "version-entradas":
+        // Every way to start a check ends in buscarActualizacion: the menu command, and the page's own button in Ajustes.
+        registro["cargo"] = await cargada("Inicio")
+        _ = await esperar { v.itemDeVersion?.isEnabled == true }
+        v.aviso!.encontro(ofertaEstable); v.aviso!.descarto()
+        registro["menu"] = pulsarOrden("Buscar versión nueva…")
+        registro["busquedasTrasMenu"] = busquedas
+        registro["trasMenu"] = leerControl()
+        v.aviso!.terminoCiclo(); v.aviso!.encontro(ofertaEstable); v.aviso!.descarto()
+        v.ir("/ajustes")
+        registro["enAjustes"] = await cargada("Ajustes")
+        _ = await js("document.querySelector('form[action=\"/ajustes/buscar-version\"] button').click()")
+        registro["botonDeAjustes"] = await esperar { busquedas == 2 }
+        registro["trasAjustes"] = leerControl()
+        registro["alServidor"] = ((registro["externos"] as? [String]) ?? []).count
+        imprimirYSalir()
     case "version-estrecha":
         registro["cargo"] = await cargada("Inicio")
         v.window.setContentSize(Ventana.minimo)
