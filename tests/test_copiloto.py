@@ -21,7 +21,7 @@ SECRET_NOTE = "mi sueldo actual es 61000 y mi jefa Marta Ibarra no sabe"
 def _scored(key, company, title, score, rec, ref=""):
     return {"key": key, "company": company, "title": title, "status": "", "notes_raw": SECRET_NOTE,
             "salary": "MXN 480000", "ref_state": ref,
-            "result": {"final_score": score, "recommendation": rec, "profile": "Analítica"}}
+            "result": {"final_score": score, "recommendation": rec, "profile": "Analítica", "deltas": []}}
 
 
 @pytest.fixture
@@ -75,8 +75,9 @@ def test_the_envelope_has_counts_stages_days_scores_titles_profiles_and_public_c
         "Por decidir sobre el umbral de postular: 2",
         "- vacante A · Marfil SA: «Analista de planeación» · perfil «Analítica» · puntaje 82 de 100",
         "- vacante B · Ónix Corp: «Gerente de datos» · perfil «Analítica» · puntaje 78 de 100",
-        "Debajo del umbral con referencia confirmada: 1",
-        "- vacante C · Jade Group: «Jefa de operaciones» · perfil «Analítica» · puntaje 66 de 100 · referencia confirmada de persona 1",
+        "Undecided, with the confirmed referral they need to apply: 1",
+        "- vacante C · Jade Group: «Jefa de operaciones» · perfil «Analítica» · puntaje 66 de 100 · "
+        "score below its profile's apply threshold · referencia confirmada de persona 1",
         "Vacantes que pasaron el plazo de su etapa: 1",
         "- vacante D · Cobre Norte: «Analista senior» · etapa Postulada · 36 días en la etapa · 22 días después de su plazo",
         "Entrevistas en los próximos 7 días: 1",

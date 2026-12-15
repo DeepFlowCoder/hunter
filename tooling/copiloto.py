@@ -20,9 +20,10 @@ try:
     import providers
     import recordings as rec
     import second_reader as sr
+    import ui_text
     import workflow
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import flow_html, interview_coach as coach, providers, recordings as rec, second_reader as sr, workflow
+    from tooling import flow_html, interview_coach as coach, providers, recordings as rec, second_reader as sr, ui_text, workflow
 
 USE = "asistente"
 MAX_QUESTION = 200
@@ -153,8 +154,10 @@ def envelope(sit, question=""):
            f"Hoy: {sit['today']}",
            f"Por decidir sobre el umbral de postular: {len(sit['apply'])}"]
     out += [scored(c) for c in sit["apply"][:MAX_PER_SECTION]]
-    out.append(f"Debajo del umbral con referencia confirmada: {len(sit['referral'])}")
-    out += [scored(c, f"referencia confirmada de {labels.person(c)}") for c in sit["referral"][:MAX_PER_SECTION]]
+    out.append(f"Undecided, with the confirmed referral they need to apply: {len(sit['referral'])}")
+    out += [scored(c, "related role in its profile" if ui_text.related_cap(c["result"])
+                   else "score below its profile's apply threshold", f"referencia confirmada de {labels.person(c)}")
+            for c in sit["referral"][:MAX_PER_SECTION]]
     out.append(f"Vacantes que pasaron el plazo de su etapa: {len(sit['stuck'])}")
     out += [line(r, f"etapa {c['label']}", f"{c['age']} días en la etapa", f"{over} días después de su plazo")
             for r, c, over in sit["stuck"][:MAX_PER_SECTION]]

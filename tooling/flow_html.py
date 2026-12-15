@@ -469,9 +469,11 @@ def sunday_html(summary):
     if s.get("referral_reasons"):
         items = "".join(f'<li>{_e(x["day"])} · <b>{_e(x["company"] or "—")}</b>: «{_e(x["reason"])}»</li>'
                         for x in s["referral_reasons"])
-        out.append('<div class=box><h3>Postuladas bajo el umbral con referencia</h3>'
-                   '<p class=hint>La razón de una línea que diste al postular entre 60 y 74 puntos con '
-                   'referencia confirmada.</p>'
+        # app_decisions keeps no verdict, so the hint names both rules that ask for a referral, never one per role.
+        out.append('<div class=box><h3>Applications that needed a confirmed referral</h3>'
+                   '<p class=hint>Each of these roles needed one to apply: its score was below the apply threshold '
+                   'in your profile, or your profile lists it as a related role. Next to each is the one-line '
+                   'reason you gave when you applied.</p>'
                    f'<ul>{items}</ul></div>')
     return "".join(out)
 

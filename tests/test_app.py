@@ -1,3 +1,4 @@
+import html
 import http.client
 import json
 import os
@@ -162,11 +163,12 @@ def _confirm_referral(b, key):
     b.post("/mensaje/confirmar", {**form, "accion": "confirmed"})
 
 
-@pytest.mark.parametrize("related,reason_for_referral", [
-    (False, "this score is below the apply threshold in your profile"),
-    (True, "your profile lists this as a related role"),
+@pytest.mark.parametrize("related,reason_for_referral,rule_for_copilot", [
+    (False, "this score is below the apply threshold in your profile", "score below its profile's apply threshold"),
+    (True, "your profile lists this as a related role", "related role in its profile"),
 ])
-def test_consider_applies_only_with_confirmed_referral_and_one_line_reason(running, monkeypatch, related, reason_for_referral):
+def test_consider_applies_only_with_confirmed_referral_and_one_line_reason(running, monkeypatch, related,
+                                                                           reason_for_referral, rule_for_copilot):
     # Both scores exceed the default apply threshold; only one verdict comes from the score.
     profile_path = running.profiles / "test.yaml"
     profile = yaml.safe_load(profile_path.read_text(encoding="utf-8"))
@@ -229,6 +231,12 @@ def test_consider_applies_only_with_confirmed_referral_and_one_line_reason(runni
     hint = re.search(r'<p class=hint>(.*?)</p>', card)[1]
     assert "referral is confirmed" in hint and reason_for_referral in hint
     never_below_threshold(hint)
+    # Bug: the copilot's envelope sent every such role under «Debajo del umbral con referencia confirmada».
+    review = b.post("/copiloto/revisar", {"csrf": b.csrf(), "pregunta": "¿Y hoy?"})[2]
+    envelope = html.unescape(re.search(r"<pre[^>]*>(.*?)</pre>", review, re.S)[1])
+    section = envelope.split("Undecided, with the confirmed referral they need to apply: 1\n", 1)[1].split("\n")[0]
+    assert "Senior Program Manager, Operations" in section and rule_for_copilot in section
+    never_below_threshold(section)
     reason = "Me refirió una persona del equipo de operaciones"
     assert b.post("/disposicion", {**form, "motivo": reason})[0] == 303
     assert _db(running, "SELECT status FROM opportunities WHERE key=?", (key,)) == [("To Apply",)]
@@ -237,7 +245,11 @@ def test_consider_applies_only_with_confirmed_referral_and_one_line_reason(runni
 
     monkeypatch.setattr(app_core, "_today", lambda: "2026-11-30")  # next Sunday's letter
     letter = b.get("/embudo")[2]
-    assert "Postuladas bajo el umbral con referencia" in letter and reason in letter
+    # Bug: the letter listed it under «Postuladas bajo el umbral con referencia», «entre 60 y 74 puntos», whatever
+    # the profile's threshold or the role's verdict. The decision keeps no verdict, so the box names both rules.
+    box = re.search(r"<h3>Applications that needed a confirmed referral</h3>(.*?)</div>", letter, re.S)[1]
+    assert reason in box and "60" not in box
+    assert "below the apply threshold in your profile" in box and "your profile lists it as a related role" in box
 
 
 def test_referral_never_skips_hard_disqualifiers(running, monkeypatch):
