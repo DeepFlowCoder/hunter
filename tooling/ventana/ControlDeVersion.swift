@@ -25,6 +25,13 @@ final class BotonDeVersion: NSButton {
             ? NSColor(srgbRed: 0x10 / 255, green: 0x13 / 255, blue: 0x0f / 255, alpha: 1) : .white
     }
 
+    /// Hunter's --consider-ink: the tone of a check that failed, so it never reads as the idle state.
+    static let aviso = NSColor(name: nil) { a in
+        a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 0xf4 / 255, green: 0xb2 / 255, blue: 0x72 / 255, alpha: 1)
+            : NSColor(srgbRed: 0x8c / 255, green: 0x4b / 255, blue: 0x0c / 255, alpha: 1)
+    }
+
     lazy var anchoFijo: NSLayoutConstraint = widthAnchor.constraint(equalToConstant: 100)
     lazy var altoFijo: NSLayoutConstraint = heightAnchor.constraint(equalToConstant: 24)
 
@@ -138,7 +145,7 @@ extension Ventana {
         guard firma != firmaDeVersion else { return }
         firmaDeVersion = firma
         let fuente = NSFont.systemFont(ofSize: 12, weight: .medium)
-        let color: NSColor = boton.lleno ? BotonDeVersion.sobreRelleno : boton.suave ? .labelColor : .secondaryLabelColor
+        let color: NSColor = boton.lleno ? BotonDeVersion.sobreRelleno : boton.suave ? .labelColor : a.estado == .fallo ? BotonDeVersion.aviso : .secondaryLabelColor
         let titulo = NSMutableAttributedString(string: texto, attributes: [.font: fuente, .foregroundColor: color])
         if !etiqueta.isEmpty {
             titulo.append(NSAttributedString(string: "  " + etiqueta.uppercased(), attributes: [

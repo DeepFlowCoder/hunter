@@ -63,9 +63,6 @@ final class Actualizador: NSObject, SPUUpdaterDelegate {
         updater.checkForUpdates()
     }
 
-    /// Asks the list without showing anything (the tests' way to see what each channel is offered).
-    func sondear() { updater.checkForUpdateInformation() }
-
     func allowedChannels(for updater: SPUUpdater) -> Set<String> {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
         return Actualizador.canalesPermitidos(elegido: canalElegido(), version: version)

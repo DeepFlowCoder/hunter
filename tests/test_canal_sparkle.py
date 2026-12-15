@@ -67,7 +67,7 @@ def _publish(bench, name, versions):
     work = bench["work"]
     previa = None
     for n, version in enumerate(versions):
-        dmg = work / "imagen.dmg"
+        dmg = work / f"Hunter-{version}.dmg"
         dmg.write_bytes(b"imagen " + version.encode())
         notes = work / "novedades" / f"{version}.md"
         notes.parent.mkdir(exist_ok=True)
@@ -75,7 +75,7 @@ def _publish(bench, name, versions):
         out = work / (name if n == len(versions) - 1 else f"{name}.{n}")
         assert lista_versiones.main(["--sign-update", str(Path(SPARKLE) / "bin" / "sign_update"), "--key-file", str(work / "llave"),
                                      "--version", version, "--dmg", str(dmg), "--notas", str(notes), "--salida", str(out),
-                                     "--url", f"https://example.invalid/Hunter-{version}.dmg"]
+                                     "--url", f"http://127.0.0.1:{bench['port']}/Hunter-{version}.dmg"]
                                     + (["--previa", str(previa)] if previa else [])) == 0
         previa = out
 
@@ -94,7 +94,7 @@ def _offered(bench, tmp_path, name, running, choice, answer="dismiss"):
     plist = {"CFBundleIdentifier": bundle_id, "CFBundleExecutable": "sonda", "CFBundlePackageType": "APPL",
              "CFBundleName": "Sonda", "CFBundleShortVersionString": running, "CFBundleVersion": sparkle_version(running),
              "SUPublicEDKey": bench["public"], "SURequireSignedFeed": True, "SUEnableAutomaticChecks": False,
-             "SUVerifyUpdateBeforeExtraction": True, "SUSendProfileInfo": False}
+             "SUVerifyUpdateBeforeExtraction": True, "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True}, "SUSendProfileInfo": False}
     (bench["app"] / "Contents" / "Info.plist").write_bytes(plistlib.dumps(plist))
     env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "DATOS": str(datos), "SONDA_SERVIDOR": str(servidor), "SONDA_ELECCION": answer,
            "HUNTER_LISTA_URL": f"http://127.0.0.1:{bench['port']}/{name}"}
@@ -151,11 +151,14 @@ def test_the_stable_version_that_follows_reaches_the_ones_on_a_test_version(benc
     assert _offered(bench, tmp_path, "cuatro.xml", "1.3-prueba.2", "prueba") == "1.3"
 
 
-def test_the_control_follows_the_real_dialog_choices_and_a_failed_download(bench, tmp_path):
+def test_the_control_follows_the_real_dialog_choices_an_extraction_and_a_failed_download(bench, tmp_path):
     _publish(bench, "cinco.xml", ["1.2", "1.3"])
     assert _offered(bench, tmp_path, "cinco.xml", "1.2", "estable", "skip") == "1.3" and _offered.aviso == "quieto"  # skipped: quiet again
     assert _offered(bench, tmp_path, "cinco.xml", "1.2", "estable", "dismiss") == "1.3" and _offered.aviso == "oferta:1.3|"
-    # the image is not a real app: Sparkle fails to extract it, and the control says to look again, never «up to date»
+    # the bench's image is served and Sparkle reports it extracted: the control says it is ready to install
+    assert _offered(bench, tmp_path, "cinco.xml", "1.2", "estable", "install") == "1.3" and _offered.aviso == "lista:1.3|"
+    # the image is gone from the loopback server: the download fails, and the control says to look again, never «up to date»
+    (bench["work"] / "Hunter-1.3.dmg").unlink()
     assert _offered(bench, tmp_path, "cinco.xml", "1.2", "estable", "install") == "1.3" and _offered.aviso == "fallo"
 
 
