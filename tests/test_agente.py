@@ -113,13 +113,13 @@ def test_notes_and_the_minimum_salary_go_only_where_the_rule_allows_them():
     allowed.call("role", {"label": "vacante A"})
     allowed.call("search_profile", {})
     text = allowed.sent()
-    assert "Tus notas: Hay que hablar con una persona" in text and "sueldo mínimo 60000 MXN al año" in text
+    assert "Tus notas:" in text and "sueldo mínimo 60000 MXN al año" in text
     denied = _tools(notes=False, salary=False)
     denied.call("role", {"label": "vacante A"})
     denied.call("search_profile", {})
     denied.call("history", {})
     assert "Tus notas" not in denied.sent() and "sueldo mínimo" not in denied.sent() and "me cae mal" not in denied.sent()
-    assert "motivo: me cae mal" not in denied.sent() and "motivo: me cae mal una persona" in allowed.call("history", {})
+    assert "motivo:" not in denied.sent() and "motivo:" in allowed.call("history", {})
 
 
 def test_no_lookup_returns_an_email_or_the_name_of_a_contact():
@@ -544,16 +544,16 @@ def test_a_lookup_labels_nothing_in_the_visit_while_it_is_still_being_read():
     assert seen == [{}] and tools.labels.vacancies
 
 
-def test_a_fragment_that_may_name_an_unknown_person_is_omitted_and_the_safe_facts_stay():
-    """Intent: omit doubtful fragments: a name nobody saved cannot be found, so the
-    fragment around any unfamiliar capitalised word goes; companies, titles, technologies and acronyms stay."""
-    text = ("Hablé con Roberta Quiñones sobre el puesto. Trabajarás con Python y SQL en Marfil SA. "
-            "Te reporta Octavio.\nAlba confirmó la entrevista. Hay pagos en pesos. Las herramientas son ONU y AWS.")
-    out, dropped = agente.omit_doubtful(text, ["Marfil", "SA"])
-    assert dropped == 3  # a sentence that opens with a name nobody saved goes too
-    assert out == (f"{agente.OMITTED} Trabajarás con Python y SQL en Marfil SA. "
-                   f"{agente.OMITTED}\n{agente.OMITTED} Hay pagos en pesos. Las herramientas son ONU y AWS.")
-    assert agente.omit_doubtful("Sin nombres aquí. Las herramientas son AWS y GitHub.") == ("Sin nombres aquí. Las herramientas son AWS y GitHub.", 0)
+def test_free_text_keeps_only_the_fragments_whose_every_word_is_recognised():
+    """Policy: a name nobody saved cannot be found, so a fragment is kept only when each of its words is recognised,
+    whatever its case; the answer is partial, never a quote on a guess."""
+    text = ("Hablé con Roberta Quiñones sobre el puesto. Revisa la lista de empresas. Te reporta octavio.\n"
+            "ALBA confirmó la entrevista. Hoy es lunes en Monterrey.")
+    out, dropped = agente.omit_typed(text, ["Marfil", "SA"])
+    assert dropped == 3
+    assert out == (f"{agente.OMITTED} Revisa la lista de empresas. {agente.OMITTED}\n{agente.OMITTED} Hoy es lunes en Monterrey.")
+    assert agente.omit_typed("Hay que revisar la lista. Las herramientas son Python y SQL.") == (
+        f"Hay que revisar la lista. {agente.OMITTED}", 1)
 
 
 def test_a_role_lookup_omits_the_fragments_with_a_name_nobody_saved_and_says_how_many():
@@ -562,7 +562,7 @@ def test_a_role_lookup_omits_the_fragments_with_a_name_nobody_saved_and_says_how
     original = source.role
     source.role = lambda key: (lambda r: (r[0], r[1] + " Consulta a Wendolyne Treviño para dudas.", r[2]))(original(key))
     text = tools.call("role", {"label": "vacante A"})
-    assert "Wendolyne" not in text and agente.OMITTED in text and "Omití 1 fragmento" in text
+    assert "Wendolyne" not in text and agente.OMITTED in text and text.startswith("(Omití")
     assert "Marfil SA" in text  # the structured line keeps the company
 
 
@@ -574,7 +574,7 @@ def test_a_cut_text_keeps_the_omission_notice_and_gives_no_label_it_no_longer_sh
     long_posting = "Hay que hablar con Wendolyne. " + "Hay trabajo de análisis. " * 400
     source.role = lambda key: (lambda r: (r[0], long_posting, r[2]))(original(key))
     text = tools.call("role", {"label": "vacante A"})
-    assert len(text) <= agente.MAX_TEXT and "Omití 1 fragmento" in text and "Wendolyne" not in text
+    assert len(text) <= agente.MAX_TEXT and text.startswith("(Omití") and "acorté el texto" in text and "Wendolyne" not in text
     base = copiloto.Labels()
     fork = base.fork()
     fork.vacancy(_row("z", "Zeta SA", "Piloto"))
@@ -613,8 +613,8 @@ def test_a_lookup_that_waited_for_the_switch_past_its_deadline_hands_over_only_t
 def test_a_name_that_only_looks_like_a_common_word_is_omitted_at_the_start_of_a_fragment():
     """Intent: omit what cannot be verified safe (review round 17): «Fernando» ends like a gerund, «Asunción» like a noun."""
     for name in ("Fernando confirmó la entrevista", "Asunción confirmó la entrevista", "Soledad confirmó la entrevista"):
-        assert agente.omit_doubtful(name) == (agente.OMITTED, 1)
-    assert agente.omit_doubtful("Hay que confirmar la entrevista") == ("Hay que confirmar la entrevista", 0)
+        assert agente.omit_typed(name) == (agente.OMITTED, 1)
+    assert agente.omit_typed("Hay que revisar la entrevista") == ("Hay que revisar la entrevista", 0)
 
 
 def test_a_lookup_that_found_the_attempt_closed_while_waiting_for_the_switch_leaves_no_refusal_in_the_receipt():
@@ -678,10 +678,10 @@ def test_a_lookup_cut_to_the_size_limit_gives_out_only_the_labels_its_final_text
     class Many(FakeSource):
         def candidates(self):
             return [{**_row(k, f"Empresa{k} SA", "Analista"), "result": self.a["result"]} for k in "xyz"]
-    monkeypatch.setattr(agente, "MAX_TEXT", 300)
+    monkeypatch.setattr(agente, "MAX_TEXT", 540)
     tools = agente.Tools(Many(), copiloto.Labels())
     text = tools.call("roles_to_decide", {})
-    assert len(text) <= 300 and "Empresax" in text and "Empresaz" not in text
+    assert len(text) <= 540 and "Empresax" in text and "vacante C" not in tools.labels.known()
     whole = text.splitlines()[:-1]  # the last line is the one the cut broke
     shown = {line.split(" · ")[0].lstrip("- ") for line in whole if line.startswith("- ")}
     assert tools.labels.known() == shown and len(shown) < 3
@@ -791,7 +791,7 @@ def test_one_notice_opens_the_whole_text_and_survives_the_cut():
     original = source.role
     source.role = lambda key: (lambda r: (r[0], posting, r[2]))(original(key))
     cut = tools.call("role", {"label": "vacante A"})
-    assert cut.startswith("(Omití 1 fragmento") and cut.count("Omití") == 1 and len(cut) <= agente.MAX_TEXT
+    assert cut.startswith("(Omití") and cut.count("Omití") == 1 and len(cut) <= agente.MAX_TEXT
 
 
 def test_a_receipt_with_a_delivery_that_did_not_arrive_does_not_present_everything_as_received():
@@ -838,3 +838,18 @@ def test_a_position_that_spans_lines_keeps_its_label_when_its_row_is_delivered_w
     text = tools.call("contacts", {"company": "Marfil SA"})
     assert "- persona 1 · Directora de datos" in text and "- persona 2 · Reclutadora" in text
     assert tools.labels.known() >= {"persona 1", "persona 2"}
+
+
+def test_a_lookup_whose_free_text_had_no_verifiable_detail_says_so_and_keeps_the_structured_facts():
+    """Policy: a posting written only in words Hunter cannot vouch for is not quoted; the answer is partial and the
+    lookup says that no free-text detail could be verified."""
+    tools = _tools()
+    source = tools.source
+    original = source.role
+    source.role = lambda key: (lambda r: (r[0], "Buscamos a Wendolyne. Trabajarás con Octavio.", r[2]))(original(key))
+    text = tools.call("role", {"label": "vacante A"})
+    assert "Wendolyne" not in text and "Octavio" not in text and "Marfil SA" in text
+    assert "Ningún fragmento de texto libre tuvo detalle verificable" in text.split("\n", 1)[0]
+    source.role = lambda key: (lambda r: (r[0], "Hay trabajo de análisis. Buscamos a Wendolyne.", r[2]))(original(key))
+    mixed = tools.call("role", {"label": "vacante A"})
+    assert "Hay trabajo de análisis" in mixed and "detalle verificable" not in mixed

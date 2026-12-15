@@ -29,7 +29,7 @@ MAX_TURNS = 6
 IDLE_SECONDS = 60 * 60
 DAILY_QUESTIONS = 50  # the plan has no dollar budget; this is the brake the tab shows under the field
 MAX_QUESTION = 400
-NOTICE_ROOM = 160  # characters kept free at the start of a lookup's text for its one omission notice
+NOTICE_ROOM = 260 # characters kept free at the start of a lookup's text for its one omission notice
 MAX_TEXT = 6000  # characters of one lookup's text, so one long posting cannot fill the context
 MAX_LIST = 12
 VIEWS = {"decidir": ("/decidir", "Decidir"), "en-curso": ("/en-curso", "En curso"), "semana": ("/embudo", "Tu semana"),
@@ -96,7 +96,7 @@ def name_pattern(names, own=()):
 
 def scrub(text, names=None):
     """Every text that leaves, typed or read: emails, links and phone numbers out, and every known name (contacts and
-    the person's own) replaced by «una persona». A name nobody saved cannot be found: free text goes through `omit_doubtful` too."""
+    the person's own) replaced by «una persona». A name nobody saved cannot be found: free text goes through `omit_typed` too."""
     text = _EMAIL.sub("[correo omitido]", text or "")
     text = _PHONE.sub("[teléfono omitido]", _URL.sub("[enlace omitido]", text))
     return names.sub("una persona", text) if names else text
@@ -111,66 +111,14 @@ SAFE_WORDS = frozenset(w.casefold() for w in (
     "Mayo Junio Julio Agosto Septiembre Octubre Noviembre Diciembre January February March April May June July August "
     "September October November December Monday Tuesday Wednesday Thursday Friday Saturday Sunday Lunes Martes Miércoles "
     "Jueves Viernes Sábado Domingo Remote Hybrid Senior Junior Lead Manager Director Engineer Analyst Developer").split())
-_CAP = re.compile(r"[A-ZÁÉÍÓÚÑ][a-záéíóúñü]+(?:['’-][A-Za-záéíóúñü]+)*$")
 _FRAGMENT = re.compile(r"(?<=[.!?;:])\s+|\n+")
 OMITTED = "[fragmento omitido]"
-
-
-COMMON_START = frozenset(w.casefold() for w in (
-    "Qué Cuál Cuáles Cómo Cuándo Dónde Quién Quiénes Por Para Con Sin Sobre Si Y O Pero Mi Mis Tu Tus Hoy Ayer Mañana El La "
-    "Los Las Un Una Hay Es Son Estoy Estás Puedo Puedes Dime Dame Ayúdame Cuéntame Muéstrame Revisa Prepara Resume Compara "
-    "Ordena Explica Hola Gracias Entonces Además Esta Este Esto Estos Estas Nuestro Nuestra Somos Estamos Serás Tendrás "
-    "Te Se Lo Le Me Ya No Sí Tienes Tiene Tengo Primero Después Luego También Empieza Sigue Postula Prioriza Primera Primer "
-    "Segunda Segundo Tercera Intento Pregunta Directora Director Gerente Reclutadora Reclutador Analista Ingeniero Ingeniera Líder Jefe Jefa Coordinador Coordinadora "
-    "Manager Engineer Analyst Developer Recruiter Designer "
-    "Experiencia Educación Resumen Habilidades Proyectos Idiomas Certificaciones Formación Perfil Requisitos Responsabilidades "
-    "Beneficios Ofrecemos Buscamos Funciones Descripción Importancia Referencia Presencia Competencia Diferencia "
-    "The A An We You Our Your This These Responsibilities Requirements Benefits Skills About Role Team").split())
-_PLAIN_ENDINGS = ("rás", "rá", "rán", "mento", "mentos", "tion", "ment", "ity", "ness", "able", "icios")
-
-
-def _plain_start(word):
-    return word.casefold() in COMMON_START or word.casefold().endswith(_PLAIN_ENDINGS)
-
-
-def _doubtful(fragment, safe):
-    """A fragment is kept only when every capitalised word in it is one Hunter can tell is safe: a company, title,
-    technology, place or date of the visit, an acronym, a camel-case product name, or, at the start of a sentence, a
-    common opening word or noun. Any other capitalised word, a sentence's first included, may be a person."""
-    words = [w.strip("()[]«»\"',.:;!?¿¡-•*·#") for w in fragment.split()]
-    words = [w for w in words if w]
-    for i, w in enumerate(words):
-        if not _CAP.match(w) or w.casefold() in safe or w.casefold() in SAFE_WORDS:
-            continue
-        if i == 0 and _plain_start(w):
-            continue
-        return True
-    return False
 
 
 def safe_words(labels, *rows):
     """The words of the company and title of every role this visit has shown: facts the person already sees."""
     return {w for r in [*rows, *(v["row"] for v in labels.vacancies.values())]
             for w in re.findall(r"\w+", f"{r.get('company') or ''} {r.get('title') or ''}")}
-
-
-def omit_doubtful(text, safe=()):
-    """-> (text, n): free text the person or a third party wrote with each fragment that could hold a name nobody saved
-    replaced by a placeholder, and how many went. Names in the contacts export are already replaced by `scrub`; this is
-    the safe reading of what it cannot know. `safe` are words of the visit's own roles."""
-    known = {w.casefold() for w in safe}
-    out, dropped, last = [], 0, 0
-    for found in _FRAGMENT.finditer(text or ""):
-        out.append((text[last:found.start()], found.group()))
-        last = found.end()
-    out.append((text[last:] if text else "", ""))
-    kept = []
-    for fragment, tail in out:
-        if fragment and _doubtful(fragment, known):
-            dropped += 1
-            fragment = OMITTED
-        kept.append(fragment + tail)
-    return "".join(kept), dropped
 
 
 def _recognised(fragment, known):
@@ -304,14 +252,17 @@ class Tools:
         self._used += 1  # reserved before any data is read, so a failing lookup still counts
         args = args if isinstance(args, dict) else {}
         self._view, self._fresh, self._rows = self._base.fork(), [], []
+        self._free_seen = self._free_kept = False
         try:
             text = scrub(getattr(self, "_" + name)(**{k: str(args.get(k, "")) for k in
                                                        next(t for t in TOOLS if t["name"] == name)["inputSchema"]["properties"]}),
                          self.names)
             if n := self._omitted_in(text):  # counted before the cut, so a long source cannot push the signal out
                 cut = len(text) > MAX_TEXT - NOTICE_ROOM
-                text = (f"(Omití {n} fragmento{'s' if n != 1 else ''} que podría{'n' if n != 1 else ''} nombrar a una "
-                        f"persona{' y acorté el texto por su longitud' if cut else ''}.)\n" + text[:MAX_TEXT - NOTICE_ROOM])
+                bare = " Ningún fragmento de texto libre tuvo detalle verificable: contesta solo con los datos que sí aparecen." \
+                    if self._free_seen and not self._free_kept else ""
+                text = (f"(Omití {n} fragmento{'s' if n != 1 else ''} que no puedo comprobar como seguro{'s' if n != 1 else ''}"
+                        f"{' y acorté el texto por su longitud' if cut else ''}.{bare})\n" + text[:MAX_TEXT - NOTICE_ROOM])
             else:
                 text = text[:MAX_TEXT]
             self._view.prune(self._shown(text), self._base)  # a label whose own row was not delivered whole is not given out
@@ -349,9 +300,13 @@ class Tools:
 
     # ---- helpers
     def _free(self, text, *rows):
-        """Free text with every fragment that could name someone omitted; the count joins the one notice that opens the
-        whole lookup, so cutting the end of the text never takes it away."""
-        text, _ = omit_doubtful(scrub(text, self.names), safe_words(self.labels, *rows))
+        """Free text kept only in the fragments whose every word Hunter recognises: a posting, a note or a story is
+        never quoted on a guess about what is not a name. The count joins the one notice that opens the whole lookup,
+        so cutting the end of the text never takes it away; `_free_seen` and `_free_kept` tell it when nothing survived."""
+        text, _ = omit_typed(scrub(text, self.names), safe_words(self.labels, *rows))
+        if text.strip():
+            self._free_seen = True
+            self._free_kept |= bool(re.search(r"[^\W\d_]", re.sub(r"\[fragmento omitido\]|\(valor omitido\)", "", text)))
         return text
 
     def _position(self, text):
@@ -367,11 +322,9 @@ class Tools:
 
     def _value(self, text, label=""):
         """Prose that Hunter's rules wrote about a role (why it scored as it did), whose parts may quote values the person
-        typed: each comma-separated part is kept only when Hunter can tell it is safe, else «(valor omitido)»."""
-        safe = safe_words(self.labels)
+        typed: each comma-separated part goes through `_item`."""
         items = [i.strip() for i in re.split(r",\s*", text or "") if i.strip()]
-        shown = [i if not omit_doubtful(scrub(i, self.names), safe)[1] and scrub(i, self.names) == i else "(valor omitido)" for i in items]
-        return f"{label} {', '.join(shown)}".strip()
+        return f"{label} {', '.join(self._item(i) for i in items)}".strip()
 
     def _omitted_in(self, text):
         return len(re.findall(r"\(valor omitido\)|\[fragmento omitido\]|puesto omitido|nombre omitido", text))
@@ -537,19 +490,16 @@ def needs_rewording(question, labels, names=None):
 
 def prompt(thread, question, today, names=None):
     """The text that goes in through stdin: today's date, the earlier turns of this visit and the question, each
-    through `scrub` and `omit_doubtful` like every free text a lookup returns; the person's own wording stays on
+    through `scrub` and `omit_typed` like every free text a lookup returns; the person's own wording stays on
     their screen and the receipt shows this effective text."""
     safe = safe_words(thread.labels)
-
-    def clean(text):
-        return omit_doubtful(scrub(text, names), safe)[0]
 
     def typed(text):
         return omit_typed(scrub(text, names), safe)[0]
     lines = [f"Hoy: {today}"]
     for turn in thread.turns:
         lines += [f"La persona preguntó: {typed(turn['question'])}",
-                  f"Tú contestaste: {clean(' '.join(turn['sentences']))}"]
+                  f"Tú contestaste: {typed(' '.join(turn['sentences']))}"]
     lines += ["PREGUNTA ACTUAL", typed(question)]
     return "\n".join(lines)
 
