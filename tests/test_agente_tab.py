@@ -16,6 +16,16 @@ from tests.test_app import running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
 
 
+FIRST_STEP = {"test_a_question_runs_the_lookups_inside_hunter_and_the_answer_arrives_whole_with_what_the_model_received",
+              "test_the_first_step_sends_only_hunters_sentences_and_gives_back_a_question_it_cannot_classify"}
+
+
+@pytest.fixture(autouse=True)
+def free_text(request, monkeypatch):
+    """Most tests here exercise the sending mechanics with free wording; the ones for the shipped step keep it off."""
+    monkeypatch.setattr(agente, "FREE_TEXT", request.node.name not in FIRST_STEP)
+
+
 @pytest.fixture
 def program(tmp_path, monkeypatch):
     path = claude_standin.install(tmp_path)
@@ -76,9 +86,10 @@ def test_a_question_runs_the_lookups_inside_hunter_and_the_answer_arrives_whole_
     assert "data-s=done data-rest" in page
     (launch,) = program.launches()
     assert launch["argv"][launch["argv"].index("--model") + 1] == "sonnet" and "--tools" in launch["argv"]
-    assert "¿Con cuál vacante empiezo hoy?" in launch["stdin"] and re.search(r"Hoy: \d{4}-\d\d-\d\d", launch["stdin"])
+    assert "La persona pregunta por las vacantes que tiene por decidir" in launch["stdin"]
+    assert "¿Con cuál vacante empiezo hoy?" not in launch["stdin"] and re.search(r"Hoy: \d{4}-\d\d-\d\d", launch["stdin"])
     assert agente.used_today() == 1 and "Hoy llevas 1 de 50 preguntas" in page
-    again = _ask(b, pregunta="¿Y la siguiente?")  # the second turn carries the first in its prompt
+    again = _ask(b, pregunta="¿Qué sigue en mis vacantes en curso?")  # the second turn carries the first in its prompt
     assert "Tú contestaste: Empieza por vacante A." in program.launches()[1]["stdin"] and again.count("class=turn") == 2
 
 
@@ -100,6 +111,19 @@ def test_a_program_that_fails_says_so_and_keeps_the_visit(running, program):
     assert "Claude Code no pudo contestar" in page and "Empieza por" in page and "name=pregunta" in page
     # the program was launched with the question and the first lookups: the exact text stays readable, worded as attempted, not as read
     assert "Lo que Hunter intentó entregar" in page and "PREGUNTA ACTUAL\nSegunda" in page and "no pudo confirmar" in page
+
+
+def test_the_first_step_sends_only_hunters_sentences_and_gives_back_a_question_it_cannot_classify(running, program):
+    """Policy: while free text is deferred, the model gets Hunter's own sentence for each topic, never the typed words,
+    so a name nobody saved cannot leave inside a question."""
+    b = running.browser
+    _on(b)
+    page = _ask(b, pregunta="¿Qué opinas de Ella Rust?")
+    assert program.launches() == [] and "No envié nada" in page
+    page = _ask(b, pregunta="¿Qué vacantes decido primero, Ella Rust?")
+    (launch,) = program.launches()
+    assert "Rust" not in launch["stdin"] and "La persona pregunta por las vacantes que tiene por decidir" in launch["stdin"]
+    assert "Rust" not in page.split("Ver lo que recibió el modelo", 1)[1]
 
 
 def test_the_tab_has_no_model_picker_and_names_the_provider_with_a_link_to_ajustes(running, program):

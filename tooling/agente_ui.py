@@ -188,7 +188,8 @@ class Source:
             self.rows = [core._enrich(r, fmap, sources, captured) for r in db_rows("SELECT * FROM opportunities")]
             self.hist = workflow.history()
             self.reasons = {(r["key"], r["day"]): r["reason"]
-                            for r in db_rows("SELECT key, day, reason FROM app_decisions WHERE COALESCE(reason, '') != ''")}
+                            for r in db_rows("SELECT key, day, reason FROM app_decisions WHERE COALESCE(reason, '') != ''")} \
+                if agente.FREE_TEXT else {}  # a written reason is read only for a lookup that may quote it
             self.today = core._today()
             self.sit = views.copilot.situation(h, self.candidates_, self.rows, self.hist)
             # The same inputs as the Conversación's cards (answered mail, messages already sent), so a proposal never
@@ -238,7 +239,7 @@ class Source:
         if not row:
             return None
         jd, res = "", row.get("result")
-        if self._own_jd(row):
+        if agente.FREE_TEXT and self._own_jd(row):
             try:
                 jd, scored = core.score_row(row, self.profiles_)
                 res = res or scored
@@ -363,7 +364,7 @@ class Source:
             return []
 
     def contacts(self, company):
-        return [c.get("position", "") for c in self.connections.for_role(company)]
+        return [c.get("position", "") if agente.FREE_TEXT else "" for c in self.connections.for_role(company)]
 
     @staticmethod
     def interview_stages():
@@ -493,8 +494,8 @@ class Views:
                 "<p>Un copiloto con quien hablas. Contesta tus preguntas consultando tus datos y te propone tarjetas; nunca "
                 "envía nada por ti.</p><p><b>Lo que puede leer</b>, solo cuando una pregunta lo necesita: tus vacantes (empresa, puesto, "
                 "ciudad), tu perfil de búsqueda con tu sueldo mínimo y su moneda, tus puntajes, etapas, fechas, conteos e "
-                "historial de etapas y tus contactos solo como «persona 1».</p><p><b>Lo que no lee por ahora:</b> el texto de "
-                "los anuncios, tus notas, los motivos del historial, tu CV ni tus historias de entrevista.</p><p><b>Lo que nunca sale:</b> correos, "
+                "historial de etapas y tus contactos solo como «persona 1».</p><p><b>Lo que no envía por ahora:</b> el texto de "
+                "los anuncios, tus notas, los motivos del historial, tu CV ni tus historias de entrevista; tus palabras tampoco: al modelo le llega una frase de Hunter por cada tema que nombras.</p><p><b>Lo que nunca sale:</b> correos, "
                 "nombres de personas y grabaciones de entrevistas reales. Hunter reconoce los nombres de tus contactos y los tuyos. "
                 f"De lo que escribes tú, y de tus preguntas anteriores, solo sale cada frase cuyas palabras Hunter reconoce; si ninguna lo es, te pide que la escribas de otra forma sin enviar nada.</p><p><b>Quién lo recibe:</b> {_e(who)}.</p>"
                 f"<p class=hint>{_e(provider['policy'])}</p>{extra}"

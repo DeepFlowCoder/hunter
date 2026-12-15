@@ -62,12 +62,12 @@ LOOKUPS = [
     _tool("roles_in_progress", "las vacantes en curso", "Roles with a stage (applied, interviews, offer): stage, days in it and next step."),
     _tool("search_roles", "una búsqueda de vacantes", "Roles whose company or title contains the words.", words="Words of a company or title."),
     _tool("counts", "los conteos", "Counts by stage and by week of applications and first calls, and the funnel by kind of role."),
-    _tool("history", "el historial reciente", "The latest stage changes with their date; the written reasons only when allowed."),
+    _tool("history", "el historial reciente", "The latest stage changes with their date."),
     _tool("search_profile", "tu perfil de búsqueda", "The search profiles: titles, places and thresholds; the minimum salary with its "
           "currency only when allowed."),
     _tool("master_cv", "tu CV", "The master CV without name or contact details."),
     _tool("interview_stories", "tus historias de entrevista", "The stories of the interview bank: title and text."),
-    _tool("contacts", "tus contactos", "People the person knows at a company, as labels («persona 1») with their position.",
+    _tool("contacts", "tus contactos", "People the person knows at a company, as labels («persona 1»).",
           company="The company's name."),
 ]
 PROPOSALS = [
@@ -160,8 +160,39 @@ LATE = "Se acabó el tiempo de la pregunta; no hay más consultas."
 UNCERTAIN = ("Entrega incierta: la escritura se interrumpió y no sé si Claude Code recibió esta respuesta; no la usé "
              "para comprobar cifras, etiquetas ni propuestas.")
 NOT_SENT = "No se envió: Claude Code no recibió ni un byte de esta respuesta; este texto no salió de tu Mac."
-REFORMULATE = ("Ninguna parte de tu pregunta usa solo palabras que reconozco; una palabra que no conozco podría ser el nombre de una persona. No envié "
+REFORMULATE = ("No reconozco qué quieres consultar y una palabra que no conozco podría ser el nombre de una persona. No envié "
                "nada: reformúlala sin nombres, por ejemplo con «esa vacante» o «mi próxima entrevista».")
+
+# The first step sends the request, never the person's words: what a question asks is read off these closed topics and
+# goes as Hunter's own sentence, so a name typed anywhere in it has no way out. Words listed here only select a sentence.
+TOPICS = (
+    ("decidir decision decisiones pendiente pendientes prioriza priorizar prioridad postular postulo aplicar vacante vacantes "
+     "puntaje puntajes roles rol recomiendas empezar empiezo empieza conviene mejor",
+     "La persona pregunta por las vacantes que tiene por decidir y cuál conviene priorizar."),
+    ("curso etapa etapas seguimiento siguiente paso pasos plazo plazos entrevista entrevistas oferta ofertas postulado postuladas "
+     "postulacion postulaciones enfriando enfriar fecha fechas cita citas",
+     "La persona pregunta por sus vacantes en curso, su etapa y su siguiente paso."),
+    ("conteos cifras numero cuantos cuantas funnel semana semanas mes meses resultados resultado",
+     "La persona pregunta por sus conteos de postulaciones y llamadas."),
+    ("perfil perfiles sueldo salario minimo umbral umbrales objetivo busqueda busquedas",
+     "La persona pregunta por su perfil de búsqueda."),
+    ("contacto contactos contactar referencia referencias conozco conoces",
+     "La persona pregunta por sus contactos en una empresa."),
+    ("historial historia cambios cambio reciente recientes",
+     "La persona pregunta por los últimos cambios de etapa de sus vacantes."),
+    ("preparar preparo prepara preparame repasar repaso repasa",
+     "La persona quiere preparar una entrevista."),
+)
+_TOPIC_WORDS = tuple((frozenset(w.split()), sentence) for w, sentence in TOPICS)
+
+
+def request_of(question, labels):
+    """What `question` asks as Hunter's own sentences: one per topic its words name, then the role and person labels it
+    uses that this visit gave out. Empty when it names nothing Hunter can tell: the question is then given back."""
+    words = {vocabulario.fold(w) for w in re.findall(r"[^\W\d_]+", _LABEL_TEXT.sub(" ", question or ""))}
+    lines = [sentence for known, sentence in _TOPIC_WORDS if words & known]
+    named = sorted(copiloto.labels_in(question or "") & labels.known())
+    return lines + ([f"Se refiere a: {', '.join(named)}."] if named and lines else [])
 OFF = "La persona apagó el copiloto; no hay más consultas."
 
 
@@ -284,7 +315,7 @@ class Tools:
                     + (["acorté el texto por su longitud"] if cut else [])
                 text = ("(" + (" y ".join(said).capitalize() + "." if said else "")
                         + (" Ningún fragmento de texto libre tuvo detalle verificable: contesta solo con los datos que sí aparecen." if bare else "")
-                        + ")\n" + text[:room])
+                        + ")\n" + _head(text, room))
             self._view.prune(self._shown(text), self._base)  # a label whose own row was not delivered whole is not given out
             return text, False, ("received", {"name": name, "label": LABEL_OF[name], "args": args, "text": text, "bare": bare}), \
                 (self._view, self._fresh)
@@ -512,10 +543,24 @@ SYSTEM = ("Eres el copiloto de una persona que busca trabajo, dentro de su app H
           f"nada por la persona. Haz a lo más {MAX_LOOKUPS} consultas y contesta en texto sencillo, sin tablas ni formato.")
 
 
+_LABEL_TEXT = re.compile(r"\b(?:vacante|persona)\s+(?:[A-Z]{1,2}|\d+)\b", re.I)
+
+
+def _head(text, room):
+    """The start of `text` that fits `room` and ends at a whole line, so a figure is never cut in two and read as another."""
+    if len(text) <= room:
+        return text
+    cut = text[:room]
+    i = cut.rfind("\n")
+    return cut[:i] if i > 0 else cut.rsplit(None, 1)[0] if " " in cut else cut
+
+
 def needs_rewording(question, labels, names=None):
     """True when no usable question remains: every fragment of it held a word Hunter cannot tell safe, the text was only
     a placeholder, or something was dropped and what survives is courtesy («Gracias por tu ayuda»). A question with a
     recognised request goes with the other fragments omitted and its receipt says so."""
+    if not FREE_TEXT:
+        return not request_of(question, labels)
     kept, dropped = omit_typed(scrub(question, names))
     dropped = dropped or bool(re.search(_PLACEHOLDER, kept))  # a saved name already masked by `scrub` is a dropped request too
     asks = False
@@ -531,11 +576,14 @@ def prompt(thread, question, today, names=None):
     their screen and the receipt shows this effective text."""
     def typed(text):
         return omit_typed(scrub(text, names))[0]
+
+    def asked(text):
+        return " ".join(request_of(text, thread.labels)) if not FREE_TEXT else typed(text)
     lines = [f"Hoy: {today}"]
     for turn in thread.turns:
-        lines += [f"La persona preguntó: {typed(turn['question'])}",
+        lines += [f"La persona preguntó: {asked(turn['question'])}",
                   f"Tú contestaste: {typed(' '.join(turn['sentences']))}"]
-    lines += ["PREGUNTA ACTUAL", typed(question)]
+    lines += ["PREGUNTA ACTUAL", asked(question)]
     return "\n".join(lines)
 
 

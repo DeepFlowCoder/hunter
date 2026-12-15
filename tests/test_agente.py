@@ -688,8 +688,7 @@ def test_a_lookup_cut_to_the_size_limit_gives_out_only_the_labels_its_final_text
     tools = agente.Tools(Many(), copiloto.Labels())
     text = tools.call("roles_to_decide", {})
     assert len(text) <= 540 and "Empresax" in text and "vacante C" not in tools.labels.known()
-    whole = text.splitlines()[:-1]  # the last line is the one the cut broke
-    shown = {line.split(" · ")[0].lstrip("- ") for line in whole if line.startswith("- ")}
+    shown = {line.split(" · ")[0].lstrip("- ") for line in text.splitlines() if line.startswith("- ")}
     assert tools.labels.known() == shown and len(shown) < 3
 
 
@@ -1079,3 +1078,60 @@ def test_a_greeting_and_a_connector_left_between_two_masked_saved_names_asks_for
     names = agente.name_pattern(["Marta Ibarra", "Ana Vidal"])
     assert agente.needs_rewording("Hola de nuevo. Marta Ibarra y Ana Vidal", labels, names)
     assert not agente.needs_rewording("Hola de nuevo. Revisa mis vacantes y Marta Ibarra", labels, names)
+
+
+def test_the_catalogue_offers_ten_tools_two_of_them_proposals_and_refuses_the_two_retired_names(monkeypatch):
+    """Policy: the first step offers eight lookups and two proposals; the two free-text lookups are not callable."""
+    monkeypatch.setattr(agente, "FREE_TEXT", False)
+    offered = [t["name"] for t in agente.active()]
+    assert len(offered) == 10 and sum(t["name"] in {p["name"] for p in agente.PROPOSALS} for t in agente.active()) == 2
+    tools = _tools()
+    for retired in ("master_cv", "interview_stories"):
+        assert retired not in offered
+        with pytest.raises(agente.Refusal, match="no existe"):
+            tools.call(retired, {})
+
+
+def test_the_real_source_leaves_posting_and_contact_positions_out_while_free_text_is_deferred(tmp_path, monkeypatch):
+    """Policy: the shipped step reads no posting and no contact position, at the boundary where they are read."""
+    from tooling import discover
+    monkeypatch.setattr(discover, "OPPS_DIR", str(tmp_path / "Opportunities"))
+    jd = tmp_path / "Opportunities" / "marfil" / "JD.md"
+    jd.parent.mkdir(parents=True)
+    jd.write_text("Texto del anuncio de Marfil.")
+    row = {"key": "a", "company": "Marfil SA", "title": "Analista", "jd_path": str(jd), "result": {"final_score": 82}}
+    contact = type("Book", (), {"for_role": staticmethod(lambda company: [{"position": "Directora de Marfil"}])})
+    src = _source(candidates_=[row], rows=[], profiles_=[], connections=contact)
+    monkeypatch.setattr(agente, "FREE_TEXT", False)
+    assert src.role("a") == (row, "", {"final_score": 82}) and src.contacts("Marfil SA") == [""]
+    monkeypatch.setattr(agente, "FREE_TEXT", True)
+    assert src.contacts("Marfil SA") == ["Directora de Marfil"]
+
+
+def test_a_question_reaches_the_prompt_only_as_hunters_sentences_and_a_name_stays_home(monkeypatch):
+    """Policy: with free text deferred the typed words never leave; a topic is a sentence Hunter wrote."""
+    monkeypatch.setattr(agente, "FREE_TEXT", False)
+    labels = copiloto.Labels()
+    assert agente.needs_rewording("¿Debo hablar con Ella Rust?", labels)
+    assert not any(agente.needs_rewording(q, labels) for q in copiloto.SUGGESTED)
+    thread = agente.Thread()
+    thread.labels = labels
+    text = agente.prompt(thread, "¿Qué vacantes decido primero, Ella Rust?", "2026-12-15")
+    assert text == ("Hoy: 2026-12-15\nPREGUNTA ACTUAL\n"
+                    "La persona pregunta por las vacantes que tiene por decidir y cuál conviene priorizar.")
+
+
+def test_a_label_the_visit_gave_out_is_named_beside_a_topic_and_never_alone(monkeypatch):
+    monkeypatch.setattr(agente, "FREE_TEXT", False)
+    labels = copiloto.Labels()
+    labels.vacancy(FakeSource().a)
+    assert agente.request_of("¿Qué sigue con vacante A en curso?", labels)[-1] == "Se refiere a: vacante A."
+    assert agente.request_of("¿Y vacante A?", labels) == []
+
+
+def test_a_lookup_longer_than_the_limit_is_cut_at_a_line_so_no_figure_is_split(monkeypatch):
+    """Intent: a figure cut in half could read as another figure (review round 24)."""
+    monkeypatch.setattr(agente, "MAX_TEXT", 400)
+    text = agente._head("\n".join(f"Semana del 2026-11-{d:02d}: {d * 111} postuladas" for d in range(1, 20)), 300)
+    assert len(text) <= 300 and text.endswith("postuladas")
+    assert all(line.startswith("Semana del") and line.endswith("postuladas") for line in text.splitlines())

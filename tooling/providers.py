@@ -148,9 +148,10 @@ USES = {
                 "correos, sueldo ni nombres de personas",
         "tokens": (900, 300),
         # Tu copiloto (the tab) sends what each lookup returns, not a fixed summary: see agente.py.
-        "data_plan": "tu pregunta y lo que devuelve cada consulta que el copiloto hace: tus vacantes con el texto de su "
-                     "anuncio, tu perfil con el sueldo mínimo y su moneda, puntajes, etapas, fechas, historial, tus notas, "
-                     "tu CV sin nombre ni contacto, tus historias de entrevista y tus contactos como «persona 1»; "
+        "data_plan": "lo que tu pregunta pide, dicho con frases de Hunter (tus palabras no salen), y lo que devuelve cada "
+                     "consulta: tus vacantes (empresa, puesto, ciudad), puntajes, etapas, fechas, conteos, el historial de "
+                     "etapas, tu perfil con el sueldo mínimo y su moneda y tus contactos como «persona 1»; por ahora no "
+                     "se envían el texto de los anuncios, tus notas, los motivos, tu CV ni tus historias de entrevista; "
                      "nunca correos, nombres de personas ni grabaciones",
     },
     "preparacion": {
