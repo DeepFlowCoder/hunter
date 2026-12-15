@@ -105,14 +105,14 @@ def test_right_on_consider_waits_for_a_confirmed_referral_and_then_for_the_one_l
     _force_recommendation(monkeypatch, "CONSIDER", 68.0)
     key = _key(running, APPLY_ROLE)
     refused = _decide(running, key, d="aplicar", motivo="me la recomendó una colega")
-    assert refused["ok"] is False and "confirmed referral" in refused["mensaje"] and _status(running, key) is None
+    assert refused["ok"] is False and "Necesitas una referencia confirmada" in refused["mensaje"] and _status(running, key) is None
     form = _card_form(running, APPLY_ROLE)
     assert "value=aplicar" not in form and "/mensaje?k=" in form  # the card has no Postular, and offers Pedir referencia
     _confirm_referral(running.browser, key)
     form = _card_form(running, APPLY_ROLE)
     assert "value=aplicar" in form and "name=motivo" in form  # Postular needs the one-line reason now
     missing = _decide(running, key, d="aplicar")
-    assert missing["ok"] is False and "one-line reason" in missing["mensaje"] and _status(running, key) is None
+    assert missing["ok"] is False and "razón de una línea" in missing["mensaje"] and _status(running, key) is None
     assert _decide(running, key, d="aplicar", motivo="me la recomendó una colega")["ok"] is True
     assert _status(running, key) == "To Apply"
 
@@ -162,10 +162,10 @@ def test_the_gate_sentence_names_the_cause_the_verdict_has(running, monkeypatch)
     from tooling import cards_html
     base = {"recommendation": "CONSIDER", "deltas": []}
     row = {"result": base}
-    assert "because this score is below the apply threshold" in cards_html.gate_sentence(row)
+    assert "porque este puntaje está por debajo del umbral" in cards_html.gate_sentence(row)
     related = {"result": {**base, "deltas": [{"name": "adjacent_lane_cap", "points": 0.0}]}}
-    assert "because your profile lists this as a related role" in cards_html.gate_sentence(related)
-    assert "below" not in cards_html.gate_sentence({**related, "ref_state": "confirmed"})
+    assert "porque tu perfil lo lista como puesto afín" in cards_html.gate_sentence(related)
+    assert "por debajo" not in cards_html.gate_sentence({**related, "ref_state": "confirmed"})
 
 
 def test_a_link_to_one_roles_case_opens_todas_where_the_case_lives(running):
@@ -197,9 +197,9 @@ def test_a_resend_gets_the_first_answer_and_another_tabs_decision_is_never_claim
 
 
 def _listed_card(env, key):
-    """The card Nuevas deals for a role now, as the deck re-reads it after a refusal; None when not listed."""
-    page = env.browser.get("/decidir?vista=nuevas")[2]
-    return next((c for c in page.split("<article")[1:] if f" data-k={key}" in c.split(">")[0] or f'data-k="{key}"' in c.split(">")[0]), None)
+    """The card Nuevas deals for a role now, as the deck re-reads it by key after a refusal; None when not listed."""
+    page = env.browser.get("/decidir?vista=nuevas&k=" + urllib.parse.quote(key, safe=""))[2]
+    return page.split("<article")[1].split("</article>")[0] if "<article" in page else None
 
 
 def test_a_refusal_is_a_short_answer_and_its_card_is_read_by_key_from_nuevas(running, monkeypatch):
@@ -260,6 +260,7 @@ def test_a_replayed_refusal_stores_no_card_so_the_role_is_read_again(running, mo
     assert first["ok"] is False and "name=d value=descartar" in _listed_card(running, key)
     assert _decide(running, key, d="descartar")["ok"] is True  # another screen decided it meanwhile
     again = _decide(running, key, d="aplicar", envio="x1")
+    assert set(again) == {"ok", "mensaje", "aviso", "en_curso"}  # the replay itself carries no stored card
     assert again["ok"] is False and again["mensaje"] == first["mensaje"] and _listed_card(running, key) is None
 
 
@@ -289,3 +290,25 @@ def test_a_lote_is_decided_in_the_order_chosen_so_the_first_of_a_company_is_the_
     assert answer["ok"] is False and answer["en_curso"] == len(app_core.in_progress()[1])
     status, _, _ = b.post("/disposicion", {"csrf": b.csrf(), "lote": "{}"}, headers=JSON)
     assert status == 400
+
+
+def test_a_card_is_asked_for_by_key_wherever_it_sits_in_the_deck(running, monkeypatch):
+    from tooling import deck_ui
+    monkeypatch.setattr(deck_ui, "MAX_CARDS", 1)
+    last = _key(running, CONSIDER_ROLE)
+    assert f"<h2 class=deck-title>{CONSIDER_ROLE}</h2>" not in running.browser.get("/decidir")[2]  # past the deck's length
+    page = running.browser.get("/decidir?vista=nuevas&k=" + urllib.parse.quote(last, safe=""))[2]
+    assert page.count("<article") == 1 and f"<h2 class=deck-title>{CONSIDER_ROLE}</h2>" in page
+    assert "<article" not in running.browser.get("/decidir?vista=nuevas&k=nope")[2]  # listed no more: an empty deck
+
+
+def test_a_lote_as_long_as_the_deck_is_accepted_and_a_longer_one_is_not(running):
+    from tooling import deck_ui
+    b = running.browser
+
+    def lote(n):
+        entries = [{"k": f"none-{i}", "d": "descartar", "envio": f"l{n}-{i}"} for i in range(n)]
+        return b.post("/disposicion", {"csrf": b.csrf(), "lote": json.dumps(entries)}, headers=JSON)
+    status, _, text = lote(deck_ui.MAX_CARDS)
+    assert status == 200 and len(json.loads(text)["resultados"]) == deck_ui.MAX_CARDS
+    assert lote(deck_ui.MAX_CARDS + 1)[0] == 400

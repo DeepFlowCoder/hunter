@@ -123,7 +123,10 @@ class Views:
             body.append(paging.footer("/decidir", {"vista": vista}, len(shown), len(needs), n))
             return h.page("/decidir", "Decidir", "".join(body))
         if vista == "nuevas":
-            body.append(deck_ui.deck_html(deck_ui.order(fresh), h.sess["csrf"], back, profiles, h.nonce))
+            # `k` asks for one role's card as Nuevas deals it now (the deck's re-read after a refusal), wherever it
+            # would sit in the order; an empty deck means that role is no longer listed.
+            roles = [r for r in fresh if r["key"] == h.q["k"]] if h.q.get("k") else deck_ui.order(fresh)
+            body.append(deck_ui.deck_html(roles, h.sess["csrf"], back, profiles, h.nonce))
             return h.page("/decidir", "Decidir", "".join(body))
         chosen = next((r for r in today_rows if r["key"] == h.q.get("caso")), None)
         rows = _Rows(today, back, chosen, new=True)
@@ -227,18 +230,23 @@ class Views:
         if wants_json and form.get("lote"):
             try:
                 items = json.loads(form["lote"])
-                if not isinstance(items, list) or len(items) > 50 or not all(isinstance(i, dict) for i in items):
+                if not isinstance(items, list) or len(items) > deck_ui.MAX_CARDS or not all(isinstance(i, dict) for i in items):
                     raise ValueError
             except ValueError:
                 return h._send(400, json.dumps({"ok": False, "mensaje": "Lote no válido."}), "application/json; charset=utf-8")
             out = []
-            for item in items:
-                self._decide(h, {k: str(v) for k, v in item.items()}, True, out)
-            with self.app.lock:
+            with self.app.lock:  # a receipt is read and written under the one lock, so a send met twice is decided once
+                for item in items:
+                    self._decide(h, {k: str(v) for k, v in item.items()}, True, out)
                 en_curso = len(core.in_progress()[1])
             return h._send(200, json.dumps({"ok": all(o["ok"] for o in out), "resultados": out, "en_curso": en_curso}),
                            "application/json; charset=utf-8")
-        return self._decide(h, form, wants_json)
+        if not wants_json:
+            return self._decide(h, form, False)
+        out = []
+        with self.app.lock:
+            self._decide(h, form, True, out)
+        return self._reply(h, out[0])
 
     def _decide(self, h, form, wants_json, out=None):
         # The deck sending again what it could not confirm gets the result the first send got; the same id for

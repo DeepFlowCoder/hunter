@@ -109,7 +109,7 @@ const why = deck.querySelector('.deck-why'), whySel = why.querySelector('select'
 const end = deck.querySelector('.deck-end'), bar = deck.querySelector('.deck-bar');
 const VERB = {aplicar: 'Postular', descartar: 'Descartar', despues: 'En 7 días'};
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-const waiting = [], inflight = new Set(), queued = new Set();
+const waiting = [], inflight = new Set(), queued = new Set(), onWire = new Set();
 let going = false, seq = 0;
 const newId = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
 // A card in flight is already decided: it is no longer the top one, whatever is left of its animation.
@@ -186,17 +186,18 @@ async function once(item) {
     headers: {Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded'}, body: p});
   return res.json();
 }
-// The role's card as Nuevas deals it now (verdict, gate, form), read by key from the Nuevas page itself: put back
-// on the stack, or false when that page no longer lists the role or cannot be read.
+// The role's card as Nuevas deals it now (verdict, gate, form), asked of the server by key: put back on the stack
+// (true), false when Nuevas no longer lists the role, null when the page could not be read.
 async function offer(k) {
   try {
-    const res = await fetch('/decidir?vista=nuevas', {credentials: 'same-origin', headers: {Accept: 'text/html'}});
+    const res = await fetch('/decidir?vista=nuevas&k=' + encodeURIComponent(k), {credentials: 'same-origin', headers: {Accept: 'text/html'}});
     const page = new DOMParser().parseFromString(await res.text(), 'text/html');
+    if (!res.ok || !page.getElementById('deck')) return null;
     const fresh = [...page.querySelectorAll('#deck .deck-card')].find(c => c.dataset.k === k);
     if (!fresh) return false;
     stage.insertBefore(document.importNode(fresh, true), stage.firstElementChild);
     return true;
-  } catch (e) { return false; }
+  } catch (e) { return null; }
 }
 // -> true when the server registered it. A lost answer is not a refusal: the same send (its `envio`) is answered
 // with what the server said the first time, so one resend settles it; still nothing, and the card stays out.
@@ -205,9 +206,11 @@ async function post(item) {
   let answer;
   queued.delete(item);
   if (item.fired) return true;  // the page went first and sent it itself
+  onWire.add(item);
   try { answer = await once(item); } catch (e) {
     try { answer = await once(item); } catch (e2) { answer = null; }
   }
+  onWire.delete(item);
   clearTimeout(item.flight);
   if (answer && answer.ok) {
     item.card.remove();
@@ -220,10 +223,11 @@ async function post(item) {
   item.card.remove();
   if (!answer) {
     warn = {text: 'No pude confirmar que Hunter registró la última decisión. Recarga la página para ver cómo quedó.', k: ''};
-  } else if (await offer(item.card.dataset.k)) {
-    note(top(), answer.mensaje);
   } else {
-    warn = {text: `${answer.mensaje} Esa vacante ya no aparece en Nuevas.`, k: ''};
+    const back = await offer(item.card.dataset.k);
+    if (back) note(top(), answer.mensaje);
+    else warn = {text: back === false ? `${answer.mensaje} Esa vacante ya no aparece en Nuevas.`
+      : `${answer.mensaje} No pude actualizar la tarjeta; recarga la página.`, k: ''};
   }
   layout();
   return false;
@@ -352,10 +356,11 @@ deck.addEventListener('keydown', e => {
 deck.addEventListener('wheel', e => { if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) e.preventDefault(); }, {passive: false});
 // The page is going: nothing can wait for an answer, so what waits goes out now, in the order it was chosen.
 addEventListener('pagehide', () => {
-  // What is not yet on its way (still waiting, or behind a send in flight in the queue) goes out now as ONE request
-  // in the order it was chosen, so the server applies each gate in that order (the first of two roles of a company
-  // is prepared first); `fired` leaves the queue's own turn nothing to send if the page comes back.
-  const items = [...waiting.splice(0), ...queued].sort((x, y) => x.seq - y.seq);
+  // What is not yet decided on the server goes out now as ONE request in the order it was chosen, so the server
+  // applies each gate in that order (the first of two roles of a company is prepared first): what waits, what is
+  // behind a send in flight, and what is on its way but unanswered, which may not have arrived yet; the server
+  // answers a send it already registered from its receipt (the same `envio`), so that one is never decided twice.
+  const items = [...waiting.splice(0), ...queued, ...onWire].sort((x, y) => x.seq - y.seq);
   items.forEach(item => { clearTimeout(item.timer); queued.delete(item); item.fired = true; });
   if (items.length === 1) once(items[0]).catch(() => {});
   else if (items.length) {
