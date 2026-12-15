@@ -26,14 +26,19 @@ their own gates; Hunter proposes and never sends.
 
 | Data rule | Where it is enforced |
 |---|---|
-| Notes and the minimum salary (with currency) are allowed | `agente.Rules` |
+| Notes and the minimum salary are allowed; the currency is the profile's own or the survey's when its amount is the profile's, else «la moneda no está confirmada» | `agente.Rules`, `agente_ui.Source.floor` |
 | A role is «vacante A», a contact «persona 1»; real names return only on screen | `copiloto.Labels` |
-| Emails and known contact names never leave | `agente.scrub`, `agente.name_pattern` |
+| Emails, links, phone numbers, contact names and the person's own name never leave: every lookup and the typed question with the earlier turns go through one scrub; a name nobody saved cannot be found, and the activation screen says so | `agente.scrub`, `agente.name_pattern`, `agente.prompt` |
+| The master CV leaves without its header block; a posting is read only from the role's own `JD.md` inside Opportunities | `Source.master`, `Source._own_jd` |
+| The cap of 8 is reserved before any data is read, under one lock, and a lookup after the switch is turned off reads nothing | `agente.Tools.call` |
+| A billing connection (API key, auth token, cloud provider flags) or an alias override in Claude Code's environment, or a session that is not the claude.ai plan, stops the send; the environment itself is never changed | `claude_code.blocked` |
+| The draft a line from the Conversación leaves in the tab waits in the session, never in an address | `Views.borrador` |
+| An idle visit is dropped after 60 minutes even if nobody comes back | `agente.expire_threads` |
 | Sentences with a figure, label or link absent from what was sent are dropped | `copiloto.verify_free` |
 | The thread lives in memory only: six turns, 60 idle minutes | `agente.Thread` |
 | 50 questions a day, no money budget | `agente.count_question` |
 
-The tab draws four-ring ripples (rest, listening, looking, done; still under reduced motion) naming each lookup, the
+The tab draws the approved ripples (a dot and four rings, 144 px, 200 px when empty; rest, listening, looking one pass per lookup, done; still under reduced motion, with the state also as text in a live region and a link to see whether the answer arrived when JavaScript is off) naming each lookup, the
 whole answer with its lookups and «Ver lo que recibió el modelo», three suggested questions, one line on what leaves and
 to whom, and today's use against the cap. Tests use a stand-in `claude` (`tests/claude_standin.py`); an autouse fixture
 keeps the real program from ever launching. The key-provider loop that would also serve this tab, and the removal of

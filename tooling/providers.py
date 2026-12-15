@@ -146,6 +146,11 @@ USES = {
                 "etapas, días, puntajes y perfiles; los contactos van como «persona 1»); nunca notas, CV, "
                 "correos, sueldo ni nombres de personas",
         "tokens": (900, 300),
+        # Tu copiloto (the tab) sends what each lookup returns, not a fixed summary: see agente.py.
+        "data_plan": "tu pregunta y lo que devuelve cada consulta que el copiloto hace: tus vacantes con el texto de su "
+                     "anuncio, tu perfil con el sueldo mínimo y su moneda, puntajes, etapas, fechas, historial, tus notas, "
+                     "tu CV sin nombre ni contacto, tus historias de entrevista y tus contactos como «persona 1»; "
+                     "nunca correos, nombres de personas ni grabaciones",
     },
     "preparacion": {
         "name": "Preparar entrevistas", "does": "Preguntas probables e historias.", "unit": "por preparación",

@@ -408,7 +408,7 @@ def second_box_html(csrf, budget=None):
                f"{_e(second_reader.error_message(last_error))}</p>" if last_error else "")
             + f"<form class=box method=post action=/perfil/presupuesto>{_hidden(csrf)}"
             f"<label for=usd>Presupuesto diario, en dólares (US$)</label><input id=usd type=number inputmode=decimal name=usd min=0 step=0.01 value=\"{budget['limit_usd']:.2f}\" required>"
-            "<button>Guardar presupuesto</button><p class=hint>Cero pausa nuevas lecturas, preparaciones y preguntas del copiloto. Borradores y revisión de entrevistas se cuentan en el gasto del mes, pero no consumen este presupuesto.</p></form>"
+            "<button>Guardar presupuesto</button><p class=hint>Cero pausa nuevas lecturas, preparaciones y preguntas del copiloto de la Conversación; Tu copiloto con tu suscripción tiene su propio tope de preguntas por día. Borradores y revisión de entrevistas se cuentan en el gasto del mes, pero no consumen este presupuesto.</p></form>"
             + f"<form method=post action=/perfil/segundo-lector class=row>{_hidden(csrf, estado='off' if on else 'on')}"
             f"<button>{'Apagar' if on else 'Encender'} el segundo lector</button>"
             "<span class=hint>Apagado: solo reglas, como antes.</span></form></div>")
@@ -489,7 +489,7 @@ def models_box_html(csrf, budget=None):
                "<div class=row><button>Apagar la voz de Hunter</button><span class=hint>Hunter sigue con las preguntas fijas y "
                "no envía nada; tu memoria no se toca.</span></div></form>" if use == "perfil" and voz.any_activated() else "")
             + f"<details class=msend><summary>Qué se envía</summary><p class=hint>Con lo que tienes guardado lo recibe <b>{_e(chosen['company'])}</b>: "
-            f"{_e(meta['data'])}. {_e(chosen['policy'])}</p></details></div></div>")
+            f"{_e(meta['data_plan'] if sel['provider'] == 'claude_plan' else meta['data'])}. {_e(chosen['policy'])}</p></details></div></div>")
     keys = []
     for p, info in providers.PROVIDERS.items():
         if not providers.uses_key(p):

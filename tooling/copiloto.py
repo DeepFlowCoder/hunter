@@ -49,7 +49,7 @@ SCHEMA = {"type": "object", "additionalProperties": False, "required": ["oracion
                          "vacantes": {"type": "array", "items": {"type": "string"}}}}
 
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
-_VACANCY_LABEL = re.compile(r"[Vv]acante [A-Z]\b")
+_VACANCY_LABEL = re.compile(r"[Vv]acante [A-Z]{1,2}\b")
 _PERSON_LABEL = re.compile(r"[Pp]ersona \d+")
 _LINK = re.compile(r"https?:|www\.|@|<|>")
 
@@ -115,6 +115,11 @@ def _role(row):
     return f"{row.get('company') or 'la empresa'} · {row.get('title') or 'sin título'}"
 
 
+def _letters(n):
+    """A, B … Z, AA, AB … ZZ: a visit can see 702 distinct roles, each with its own label."""
+    return LETTERS[n] if n < len(LETTERS) else LETTERS[n // len(LETTERS) - 1] + LETTERS[n % len(LETTERS)]
+
+
 class Labels:
     """«vacante A»… in order of first appearance; the only map back to the real names lives here, on screen."""
 
@@ -122,8 +127,8 @@ class Labels:
         self.vacancies, self.people, self.known_people = {}, {}, {}
 
     def vacancy(self, row):
-        if row["key"] not in self.vacancies and len(self.vacancies) < len(LETTERS):
-            self.vacancies[row["key"]] = {"label": f"vacante {LETTERS[len(self.vacancies)]}",
+        if row["key"] not in self.vacancies and len(self.vacancies) < len(LETTERS) * (len(LETTERS) + 1):
+            self.vacancies[row["key"]] = {"label": f"vacante {_letters(len(self.vacancies))}",
                                           "name": _role(row), "row": row}
         return self.vacancies.get(row["key"])
 

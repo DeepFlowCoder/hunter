@@ -25,6 +25,16 @@ class FakeSource:
     def names(self):
         return ["Marta Ibarra", "Pedro Salas"]
 
+    def own_names(self):
+        return ["Elena Prueba", "Elena", "Prueba"]
+
+    def floor(self, p):
+        return "sueldo mínimo 60000 MXN al año"
+
+    @staticmethod
+    def interview_stages():
+        return {"Phone Screen"}
+
     def candidates(self):
         return [self.a]
 
@@ -97,7 +107,7 @@ def test_notes_and_the_minimum_salary_go_only_where_the_rule_allows_them():
     allowed.call("role", {"label": "vacante A"})
     allowed.call("search_profile", {})
     text = allowed.sent()
-    assert "Tus notas: Hablar con una persona" in text and "sueldo mínimo 60000 MXN" in text
+    assert "Tus notas: Hablar con una persona" in text and "sueldo mínimo 60000 MXN al año" in text
     denied = _tools(notes=False, salary=False)
     denied.call("role", {"label": "vacante A"})
     denied.call("search_profile", {})
@@ -186,3 +196,150 @@ def test_the_daily_brake_counts_questions_per_day_and_the_switch_is_a_saved_sett
     assert agente.activated()
     agente.set_activated(False)
     assert not agente.activated()
+
+
+# ---- review round
+def test_two_lookups_at_the_same_time_cannot_pass_the_cap_or_share_a_label():
+    import threading
+    labels = copiloto.Labels()
+    tools = agente.Tools(FakeSource(), labels, cap=3)
+    results = []
+
+    def go():
+        try:
+            tools.call("roles_to_decide", {})
+            results.append("ok")
+        except ValueError:
+            results.append("refused")
+    threads = [threading.Thread(target=go) for _ in range(12)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert results.count("ok") == 3 and tools.count() == 3 and len(tools.received) == 3
+
+
+def test_a_lookup_that_fails_still_uses_up_one_of_the_eight():
+    tools = agente.Tools(FakeSource(), copiloto.Labels(), cap=2)
+    with pytest.raises(ValueError):
+        tools.call("role", {"label": "vacante Z"})
+    tools.call("counts", {})
+    with pytest.raises(ValueError, match="Ya hiciste 2"):
+        tools.call("counts", {})
+
+
+def test_after_the_copilot_is_switched_off_no_lookup_reads_anything():
+    on = [True]
+    tools = agente.Tools(FakeSource(), copiloto.Labels(), allowed=lambda: on[0])
+    tools.call("counts", {})
+    on[0] = False
+    with pytest.raises(ValueError, match="apagó"):
+        tools.call("counts", {})
+    assert tools.count() == 1
+
+
+def test_the_persons_own_name_links_and_phones_never_leave_even_with_no_contacts_export():
+    class Alone(FakeSource):
+        def names(self):
+            return []
+    tools = agente.Tools(Alone(), copiloto.Labels())
+    text = agente.scrub("Elena Prueba vive cerca; Elena escribe a x@y.mx, +52 55 1234 5678, www.ejemplo.mx/elena", tools.names)
+    assert text == "una persona vive cerca; una persona escribe a [correo omitido], [teléfono omitido], [enlace omitido]"
+    assert agente.scrub("Sueldo 70,000 MXN, rango 100000 - 120000") == "Sueldo 70,000 MXN, rango 100000 - 120000"
+
+
+def test_a_visit_can_label_more_than_twenty_six_roles_each_with_its_own_label():
+    labels = copiloto.Labels()
+    made = [labels.vacancy({"key": f"k{i}", "company": "C", "title": "T"})["label"] for i in range(60)]
+    assert len(set(made)) == 60 and made[0] == "vacante A" and made[25] == "vacante Z" and made[26] == "vacante AA"
+    assert copiloto._VACANCY_LABEL.fullmatch("vacante AB") and copiloto._VACANCY_LABEL.fullmatch("Vacante Z")
+
+
+def test_the_prompt_scrubs_the_question_and_the_earlier_turns():
+    thread = agente.Thread()
+    thread.turns.append({"question": "¿Y Marta Ibarra?", "sentences": ["Escribe a marta@x.mx."]})
+    names = agente.name_pattern(["Marta Ibarra"])
+    text = agente.prompt(thread, "Habla con Pedro Salas y marta@x.mx", "2026-12-15", agente.name_pattern(["Pedro Salas", "Marta Ibarra"]))
+    assert "Marta" not in text and "Pedro" not in text and "marta@x.mx" not in text and text.count("una persona") == 2
+    assert names is not None
+
+
+def _source(**attrs):
+    from tooling import agente_ui
+    src = object.__new__(agente_ui.Source)
+    src.__dict__.update(attrs)
+    return src
+
+
+def test_a_role_is_read_only_from_its_own_jd_file_inside_the_opportunities_folder(tmp_path, monkeypatch):
+    from tooling import agente_ui, discover
+    monkeypatch.setattr(discover, "OPPS_DIR", str(tmp_path / "Opportunities"))
+    own = tmp_path / "Opportunities" / "marfil" / "JD.md"
+    own.parent.mkdir(parents=True)
+    own.write_text("anuncio")
+    other = tmp_path / "notas-privadas.md"
+    other.write_text("otra cosa")
+    elsewhere = tmp_path / "Opportunities" / "marfil" / "CV.md"
+    elsewhere.write_text("cv")
+    link = tmp_path / "Opportunities" / "ónix" / "JD.md"
+    link.parent.mkdir()
+    link.symlink_to(other)
+    own_of = agente_ui.Source._own_jd
+    assert own_of({"jd_path": str(own)}) and not own_of({"jd_path": ""})
+    assert not own_of({"jd_path": str(other)}) and not own_of({"jd_path": str(elsewhere)}) and not own_of({"jd_path": str(link)})
+
+
+def test_the_minimum_salary_carries_the_currency_the_person_confirmed_and_never_a_guessed_one():
+    profile = {"comp": {"hard_floor": 60000}}
+    confirmed = _source(answers={"salary": 60000, "currency": "USD"})
+    assert confirmed.floor(profile) == "sueldo mínimo 60000 USD al año"
+    assert confirmed.floor({"comp": {"hard_floor": 60000, "currency": "mxn"}}) == "sueldo mínimo 60000 MXN al año"
+    assert "moneda no está confirmada" in _source(answers={"salary": 50000, "currency": "USD"}).floor(profile)
+    assert "moneda no está confirmada" in _source(answers={}).floor(profile)
+
+
+def test_the_profile_lists_the_titles_and_levels_the_person_edits_in_bienvenida():
+    facts = _source().profile_facts({"aim": {"primary_target": "analista", "title_points": {"Analista": 25, "Gerente": 15}},
+                                     "seniority": {"points": {"Senior": 10}}, "geography": {"tier1": ["CDMX"]}})
+    assert "títulos Analista, Gerente" in facts and "niveles Senior" in facts and "lugares CDMX" in facts
+
+
+def test_the_master_cv_leaves_without_its_header_block_even_with_no_mis_datos(tmp_path, monkeypatch):
+    from tooling import documents
+    (tmp_path / "maestro.md").write_text("# Elena Prueba\nelena@x.mx · +52 55 1234 5678 · CDMX\n\n## Experiencia\nAnalista en Marfil.\n")
+    monkeypatch.setattr(documents, "CV_ROOT", tmp_path)
+    cv = _source(mine={}).master()
+    assert cv == "## Experiencia\nAnalista en Marfil." and "Elena" not in cv and "1234" not in cv
+
+
+def test_an_interview_next_step_uses_the_booking_the_stage_and_never_says_to_wait_on_an_offer():
+    import datetime as dt
+    src = _source(today=dt.date(2026, 12, 15))
+    booking = {"date": "2026-12-17", "time": "10:00", "zone": "America/Mexico_City"}
+    row = {"status": "Phone Screen"}
+    assert "preparar la entrevista" in src.next_step(row, {"booking": booking, "due": "2026-12-24"})
+    assert "entrevista" in src.next_step(row, {"booking": {}, "due": ""}) and "sin fecha agendada" in src.next_step(row, {"booking": {}, "due": ""})
+    past = {"date": "2026-12-10", "time": "10:00", "zone": "America/Mexico_City"}
+    assert "contar cómo te fue" in src.next_step(row, {"booking": past, "due": ""})
+    assert "esperar" not in src.next_step({"status": "Offer"}, {"booking": {}, "due": "2026-12-20"})
+    assert "plazo normal de la etapa: 2026-12-20" in src.next_step({"status": "Applied"}, {"booking": {}, "due": "2026-12-20"})
+
+
+def test_a_score_from_the_verified_reading_is_explained_by_that_reading_not_by_the_rules_fractions():
+    res = {"final_score": 71, "fractions": {"title": 20}, "dim_max": {"title": 25},
+           "fit": {"status": "ok", "responsibilities": [], "new": 0.3, "ideal_new": 30, "filters": []}}
+    src = _source()
+    assert "de 25" not in src.criteria(res) and src.criteria(res).startswith("puntaje por encaje")
+    assert "de 25" in src.criteria({k: v for k, v in res.items() if k != "fit"})
+
+
+def test_a_proposal_to_prepare_an_interview_needs_a_role_in_an_interview_stage():
+    class Prep(FakeSource):
+        def __init__(self):
+            super().__init__()
+            self.b = _row("b", "Ónix Corp", "Gerente", status="Phone Screen")
+    tools = agente.Tools(Prep(), copiloto.Labels())
+    tools.labels.vacancy(tools.source.a)
+    tools.labels.vacancy(tools.source.b)
+    tools.call("propose_view", {"view": "preparar", "label": "vacante B"})
+    assert tools.proposals == [{"kind": "view", "view": "preparar", "href": "/preparar?k=b", "name": "Preparar entrevista (vacante B)"}]
+    with pytest.raises(ValueError, match="no está en una etapa de entrevista"):
+        tools.call("propose_view", {"view": "preparar", "label": "vacante A"})

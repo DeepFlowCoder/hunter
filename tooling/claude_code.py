@@ -26,6 +26,13 @@ SERVER = "hunter"
 TIMEOUT = 120  # seconds for one question, lookups included
 STATUS_TIMEOUT = 15
 # A Mac app launched from the Dock has a minimal PATH, so the usual install places are tried after it.
+# Claude Code bills `-p` to an API key or a cloud account whenever one is in its environment, even with a plan session,
+# and an alias override can route sonnet/opus/haiku to another model. Hunter leaves the environment alone and
+# abstains instead: the person chose their plan, so a send that could go elsewhere or cost money does not happen.
+BILLING_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK",
+               "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_OAUTH_TOKEN")
+ALIAS_ENV = ("ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL",
+             "ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_SMALL_FAST_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL")
 PLACES = ("~/.local/bin/claude", "~/.claude/local/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude")
 
 
@@ -44,20 +51,41 @@ def executable():
     return None
 
 
+def blocked(env=None, auth=None):
+    """Why this launch could be billed to something other than the person's plan or sent elsewhere, in the person's words
+    ('' when nothing says so). `auth` is the parsed `claude auth status`: a method other than claude.ai, or a provider
+    other than Anthropic's own, is as ambiguous as a key in the environment."""
+    env = os.environ if env is None else env
+    found = [n for n in BILLING_ENV if env.get(n)]
+    if found:
+        return (f"Claude Code encuentra {found[0]} en tu entorno y con eso cobraría a esa cuenta, no a tu suscripción. "
+                "No envío nada; quítala del entorno de Hunter o elige otro proveedor en Ajustes → Claude y gastos.")
+    found = [n for n in ALIAS_ENV if env.get(n)]
+    if found:
+        return (f"Tu entorno cambia el modelo que Claude Code usa para sonnet, opus o haiku ({found[0]}). No envío nada "
+                "porque no sé qué modelo recibiría tus datos; quita esa variable o elige otro proveedor.")
+    auth = auth if isinstance(auth, dict) else {}
+    if (auth.get("authMethod") not in (None, "claude.ai")) or (auth.get("apiProvider") not in (None, "firstParty")):
+        return ("Claude Code no inició sesión con tu suscripción de Claude (usa otra forma de acceso). No envío nada; "
+                "abre `claude` en Terminal e inicia sesión con tu suscripción.")
+    return ""
+
+
 def status():
-    """{"installed", "signed_in", "detail"}: `claude auth status`, which does not call the model."""
+    """{"installed", "signed_in", "detail", "blocked"}: `claude auth status`, which does not call the model."""
     exe = executable()
     if not exe:
-        return {"installed": False, "signed_in": False,
+        return {"installed": False, "signed_in": False, "blocked": "",
                 "detail": "No encuentro Claude Code en este Mac. Instálalo desde claude.com/claude-code."}
     try:
         done = subprocess.run([exe, "auth", "status", "--json"], capture_output=True, text=True,
                               timeout=STATUS_TIMEOUT, stdin=subprocess.DEVNULL)
-        signed = bool(json.loads(done.stdout).get("loggedIn"))
+        auth = json.loads(done.stdout)
+        signed = bool(auth.get("loggedIn"))
     except (OSError, subprocess.SubprocessError, ValueError, AttributeError):
-        return {"installed": True, "signed_in": False,
+        return {"installed": True, "signed_in": False, "blocked": "",
                 "detail": "No pude leer si Claude Code tiene sesión. Ábrelo una vez en Terminal con `claude`."}
-    return {"installed": True, "signed_in": signed,
+    return {"installed": True, "signed_in": signed, "blocked": blocked(auth=auth) if signed else "",
             "detail": "Claude Code está instalado y con sesión." if signed else
                       "Claude Code está instalado pero sin sesión. Ábrelo en Terminal con `claude` e inicia sesión."}
 
@@ -77,6 +105,8 @@ def run(prompt, system, model, url, secret, tool_names, timeout=TIMEOUT):
     exe = executable()
     if not exe:
         raise Failed(status()["detail"])
+    if blocked():
+        raise Failed(blocked())
     folder = tempfile.mkdtemp(prefix="hunter-claude-")
     try:
         os.chmod(folder, 0o700)

@@ -552,6 +552,8 @@ def make_handler(app):
             fn = routes.get(u.path)
             if fn is None:
                 return self._plain(404, "No existe esa pantalla.")
+            if u.path.startswith("/copiloto") or u.path == "/ajustes/claude":
+                agente_ui.warm_status()  # `claude auth status` is read here, before the app lock, never under it
             if method == "POST" and u.path in UPLOADS:
                 origin = self.headers.get("Origin")
                 if (not secrets.compare_digest(self.headers.get("X-CSRF-Token", ""), self.sess["csrf"])
@@ -758,7 +760,7 @@ def make_handler(app):
             "/conversacion/pendientes": conversation_views.pendientes,
             "/copiloto/revisar": copilot_views.revisar, "/copiloto/preguntar": copilot_views.preguntar,
             "/copiloto/activar": agent_views.activar, "/copiloto/enviar": agent_views.enviar, "/copiloto/nueva": agent_views.nueva,
-            "/copiloto/interruptor": agent_views.interruptor,
+            "/copiloto/interruptor": agent_views.interruptor, "/copiloto/borrador": agent_views.borrador,
             "/alerta": intake_views.alerta, "/fuentes/agregar": sources_views.fuentes_agregar,
             "/fuentes/revisar": sources_views.fuentes_revisar, "/fuentes/empresa": sources_views.fuentes_empresa_guardar,
             "/fuentes/horario": sources_views.fuentes_horario, "/fuentes/getonboard": sources_views.fuentes_getonboard,

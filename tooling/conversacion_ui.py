@@ -182,8 +182,9 @@ class Views:
                              "<button class=t>¿Pregunto al copiloto?</button> "
                              "<span class=hint>Antes de enviar ves el texto exacto.</span></form>")
                 else:  # the tab keeps the conversation: the line goes there already written, and nothing is sent
-                    reply = (local + f"<p><a class=\"btn t\" href=\"/copiloto?q={urllib.parse.quote(text)}\">Preguntarle a Tu copiloto</a> "
-                             "<span class=hint>La línea ya va escrita; tú decides si la envías.</span></p>")
+                    reply = (local + f"<form method=post action=/copiloto/borrador>{_hidden(h.sess['csrf'], q=text)}"
+                             "<button class=\"btn t\">Preguntarle a Tu copiloto</button> "
+                             "<span class=hint>La línea ya va escrita; tú decides si la envías.</span></form>")
         return f'{me}<div class=say-hunter><p class=who>Hunter</p><div class=reply tabindex=-1 autofocus>{reply}</div></div>'
 
     @staticmethod

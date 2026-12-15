@@ -9,8 +9,8 @@ modelo» and as the union `copiloto.verify_free` checks every figure and label o
 memory only: six turns, 60 idle minutes, never on disk. The plan's daily brake is the only thing this module writes.
 """
 import datetime as dt
-import json
 import re
+import threading
 import time
 import urllib.parse
 
@@ -30,8 +30,11 @@ MAX_TEXT = 6000  # characters of one lookup's text, so one long posting cannot f
 MAX_LIST = 12
 VIEWS = {"decidir": ("/decidir", "Decidir"), "en-curso": ("/en-curso", "En curso"), "semana": ("/embudo", "Tu semana"),
          "historial": ("/historial", "Historial"), "banco": ("/banco", "Historias"),
-         "contactos": ("/contactos", "Contactos")}
+         "contactos": ("/contactos", "Contactos"), "preparar": ("/preparar", "Preparar entrevista")}
+FOR_ROLE = {"preparar"}  # views that open on one role: `propose_view` needs its label too
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+_URL = re.compile(r"https?://\S+|(?:www\.|linkedin\.com/|github\.com/)\S+", re.I)
+_PHONE = re.compile(r"(?<![\w.,])\+?\d{1,3}[\s.-]?\(?\d{2,4}\)?[\s.-]?\d{3,4}[\s.-]?\d{3,4}(?!\w|[.,]\d)")
 
 
 class Rules:
@@ -41,11 +44,11 @@ class Rules:
         self.notes, self.salary = notes, salary
 
 
-def _tool(name, caption, description, **properties):
+def _tool(name, caption, description, optional=(), **properties):
     return {"name": name, "label": caption, "description": description,
             "inputSchema": {"type": "object", "properties": {k: {"type": "string", "description": v}
                                                               for k, v in properties.items()},
-                            "required": list(properties), "additionalProperties": False}}
+                            "required": [k for k in properties if k not in optional], "additionalProperties": False}}
 
 
 LOOKUPS = [
@@ -65,50 +68,66 @@ LOOKUPS = [
           company="The company's name."),
 ]
 PROPOSALS = [
-    _tool("propose_decision_card", "una tarjeta de decisión", "Offer the person the decision card the rules already allow for a role "
-          "(apply, mark sent, set aside); it keeps its own buttons. Only roles the rules allow.", label="The role's label."),
-    _tool("propose_view", "un botón a una vista", "Offer a button to a screen that exists: one of " + ", ".join(VIEWS) + ".",
-          view="One of: " + ", ".join(VIEWS) + "."),
+    _tool("propose_decision_card", "una tarjeta de decisión", "Offer the person the decision card the rules already draw for a role "
+          "(apply, prepare an interview, push a stuck application, mark sent); it keeps its own buttons and gates. Only roles "
+          "that have one now.", label="The role's label."),
+    _tool("propose_view", "un botón a una vista", "Offer a button to a screen that exists: one of " + ", ".join(VIEWS)
+          + ". «preparar» opens the preparation of one role's interview and needs its label.",
+          optional=("label",), view="One of: " + ", ".join(VIEWS) + ".", label="The role's label, only for «preparar»."),
 ]
 TOOLS = LOOKUPS + PROPOSALS
 LABEL_OF = {t["name"]: t["label"] for t in TOOLS}
 
 
-def name_pattern(names):
-    """One pattern for every known contact name (the contacts export can hold thousands), longest first."""
-    found = sorted({" ".join(n.split()) for n in names if n and len(n.split()) > 1}, key=len, reverse=True)
-    return re.compile("|".join(map(re.escape, found)), re.I) if found else None
+def name_pattern(names, own=()):
+    """One pattern for every known contact name (the contacts export can hold thousands), longest first.
+
+    `names` are full names of contacts (two words or more, so a common single word is never taken for a person);
+    `own` are the person's own names, which go whether one word or several."""
+    found = {" ".join(n.split()) for n in names if n and len(n.split()) > 1}
+    found |= {" ".join(n.split()) for n in own if n and len(n.strip()) >= 3}
+    found = sorted(found, key=len, reverse=True)
+    return re.compile(r"\b(?:" + "|".join(map(re.escape, found)) + r")\b", re.I) if found else None
 
 
 def scrub(text, names=None):
-    """Emails out and every known contact name replaced by «una persona»: people's names never go."""
+    """Every text that leaves, typed or read: emails, links and phone numbers out, and every known name (contacts and
+    the person's own) replaced by «una persona». A name nobody saved cannot be found; the screen says so."""
     text = _EMAIL.sub("[correo omitido]", text or "")
+    text = _PHONE.sub("[teléfono omitido]", _URL.sub("[enlace omitido]", text))
     return names.sub("una persona", text) if names else text
 
 
 class Tools:
     """The lookups of one question. `source` supplies the data (see agente_ui.Source); this class decides what leaves."""
 
-    def __init__(self, source, labels, rules=None, cap=MAX_LOOKUPS):
+    def __init__(self, source, labels, rules=None, cap=MAX_LOOKUPS, allowed=lambda: True):
         self.source, self.labels, self.rules, self.cap = source, labels, rules or Rules(), cap
         self.received = []  # [{"name", "label", "args", "text"}] in order
         self.proposals = []  # [{"kind": "card" | "view", ...}]
-        self.names = name_pattern(source.names())
+        self.names = name_pattern(source.names(), source.own_names())
+        self.allowed = allowed  # false once the person switched the copilot off: no lookup reads after that
+        self._used = 0
+        self._lock = threading.Lock()  # the MCP server answers on several threads; the cap and the label map are shared
 
     def count(self):
-        return len(self.received)
+        return self._used
 
     def call(self, name, args):
         if name not in LABEL_OF:
             raise ValueError("Esa consulta no existe. Usa solo las consultas de la lista.")
-        if self.count() >= self.cap:
-            raise ValueError(f"Ya hiciste {self.cap} consultas; contesta con lo que ya tienes.")
-        args = args if isinstance(args, dict) else {}
-        text = scrub(getattr(self, "_" + name)(**{k: str(args.get(k, "")) for k in
-                                                   next(t for t in TOOLS if t["name"] == name)["inputSchema"]["properties"]}),
-                     self.names)[:MAX_TEXT]
-        self.received.append({"name": name, "label": LABEL_OF[name], "args": args, "text": text})
-        return text
+        with self._lock:
+            if not self.allowed():
+                raise ValueError("La persona apagó el copiloto; no hay más consultas.")
+            if self._used >= self.cap:
+                raise ValueError(f"Ya hiciste {self.cap} consultas; contesta con lo que ya tienes.")
+            self._used += 1  # reserved before any data is read, so a failing lookup still counts
+            args = args if isinstance(args, dict) else {}
+            text = scrub(getattr(self, "_" + name)(**{k: str(args.get(k, "")) for k in
+                                                       next(t for t in TOOLS if t["name"] == name)["inputSchema"]["properties"]}),
+                         self.names)[:MAX_TEXT]
+            self.received.append({"name": name, "label": LABEL_OF[name], "args": args, "text": text})
+            return text
 
     def sent(self):
         return "\n\n".join(f"{r['name']}\n{r['text']}" for r in self.received)
@@ -187,7 +206,7 @@ class Tools:
             comp = p.get("comp") or {}
             line = f"Perfil «{name}»: " + "; ".join(self.source.profile_facts(p))
             if self.rules.salary and comp.get("hard_floor"):
-                line += f"; sueldo mínimo {comp['hard_floor']:g} {comp.get('currency') or ''}".rstrip()
+                line += "; " + self.source.floor(p)
             out.append(line)
         return "\n".join(out) or "Sin perfiles de búsqueda."
 
@@ -215,12 +234,18 @@ class Tools:
             self.proposals.append({"kind": "card", "key": row["key"], "card": card})
         return f"Le mostraré a la persona la tarjeta de {self._vacancy(row)}."
 
-    def _propose_view(self, view):
+    def _propose_view(self, view, label=""):
         if view not in VIEWS:
             raise ValueError("Esa vista no existe. Elige una de: " + ", ".join(VIEWS) + ".")
-        if not any(p.get("view") == view for p in self.proposals):
-            self.proposals.append({"kind": "view", "view": view, "href": VIEWS[view][0], "name": VIEWS[view][1]})
-        return f"Le mostraré a la persona un botón a {VIEWS[view][1]}."
+        href, name = VIEWS[view]
+        if view in FOR_ROLE:
+            row = self._row(label)
+            if (row.get("status") or "") not in self.source.interview_stages():
+                raise ValueError("Esa vacante no está en una etapa de entrevista.")
+            href, name = f"{href}?k={urllib.parse.quote(row['key'], safe='')}", f"{name} ({self._vacancy(row)})"
+        if not any(p.get("href") == href for p in self.proposals):
+            self.proposals.append({"kind": "view", "view": view, "href": href, "name": name})
+        return f"Le mostraré a la persona un botón a {name}."
 
 
 SYSTEM = ("Eres el copiloto de una persona que busca trabajo, dentro de su app Hunter. Contesta en español, claro y en pocas "
@@ -231,12 +256,14 @@ SYSTEM = ("Eres el copiloto de una persona que busca trabajo, dentro de su app H
           f"nada por la persona. Haz a lo más {MAX_LOOKUPS} consultas y contesta en texto sencillo, sin tablas ni formato.")
 
 
-def prompt(thread, question, today):
-    """The text that goes in through stdin: today's date, the earlier turns of this visit and the question."""
+def prompt(thread, question, today, names=None):
+    """The text that goes in through stdin: today's date, the earlier turns of this visit and the question, all
+    through `scrub` like every lookup, so what the person typed leaves under the same rules."""
     lines = [f"Hoy: {today}"]
     for turn in thread.turns:
-        lines += [f"La persona preguntó: {turn['question']}", f"Tú contestaste: {' '.join(turn['sentences'])}"]
-    lines += ["PREGUNTA ACTUAL", question]
+        lines += [f"La persona preguntó: {scrub(turn['question'], names)}",
+                  f"Tú contestaste: {scrub(' '.join(turn['sentences']), names)}"]
+    lines += ["PREGUNTA ACTUAL", scrub(question, names)]
     return "\n".join(lines)
 
 
@@ -250,6 +277,8 @@ class Thread:
         self.touched = now()
         self.live = []  # labels of the lookups of the question in progress, for the ripples
         self.running, self.error = False, ""
+        self.pending, self.last_sent = "", ""  # the question in progress; the exact text of the last launch
+        self.failed = None  # {"sent", "received"} of an attempt that reached the model and did not answer
 
     def expired(self):
         return self.now() - self.touched > IDLE_SECONDS
@@ -267,6 +296,15 @@ def thread_of(sess, now=time.time):
     if thread is None or thread.expired():
         thread = sess["copiloto_hilo"] = Thread(now)
     return thread
+
+
+def expire_threads(sessions, now=time.time):
+    """Drop every idle thread of every session, so an abandoned visit does not keep its answers and lookups until the
+    server stops. A thread whose question is still running stays until it ends."""
+    for sess in list(sessions.values()):
+        thread = sess.get("copiloto_hilo")
+        if thread is not None and thread.expired() and not thread.running:
+            sess.pop("copiloto_hilo", None)
 
 
 # ---- switch and daily brake (the only things written to disk)
@@ -303,7 +341,8 @@ def run(tools, thread, question, today, model, claude=None):
         text = tools.call(name, args)
         thread.live.append(LABEL_OF[name])
         return text
-    text = prompt(thread, question, today)
+    text = prompt(thread, question, today, tools.names)
+    thread.last_sent = text  # kept even if the program fails: the model already has this
     with claude.ToolServer([{k: v for k, v in t.items() if k != "label"} for t in TOOLS], call) as server:
         answer = claude.run(text, SYSTEM, model, server.url, server.secret, [t["name"] for t in TOOLS])
     sentences, dropped = copiloto.verify_free(answer, text + "\n" + tools.sent())
@@ -312,8 +351,3 @@ def run(tools, thread, question, today, model, claude=None):
 
 def href(key):
     return "/vacante?k=" + urllib.parse.quote(key, safe="")
-
-
-def report(tools):
-    """The exact text each lookup returned, for «Ver lo que recibió el modelo»."""
-    return json.dumps([{"name": r["name"], "text": r["text"]} for r in tools.received], ensure_ascii=False)

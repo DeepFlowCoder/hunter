@@ -52,12 +52,34 @@ def test_the_launch_turns_every_built_in_tool_off_and_names_only_hunters_lookups
     assert not os.path.exists(argv[argv.index("--mcp-config") + 1])  # and the file is gone after the answer
 
 
-def test_it_never_asks_for_a_key_or_limits_how_the_program_signs_in(program, monkeypatch):
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test-not-real")
+def test_it_launches_with_the_environment_untouched_and_never_asks_for_a_key(program, monkeypatch):
+    monkeypatch.setenv("HUNTER_TEST_MARKER", "kept")
     program.script(answer="Listo.")
     with claude_code.ToolServer([], lambda name, args: "") as server:
         claude_code.run("p", "s", "haiku", server.url, server.secret, [])
-    assert program.launches()[0]["env_has_key"]  # the environment goes through as it is: no key is added or removed
+    (launch,) = program.launches()
+    assert launch["env"]["HUNTER_TEST_MARKER"] == "kept" and not launch["env_has_key"]
+
+
+@pytest.mark.parametrize("name", ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK",
+                                  "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_MODEL"])
+def test_a_billable_connection_or_an_alias_override_in_the_environment_stops_the_launch(program, monkeypatch, name):
+    # Anthropic's documentation: `-p` uses an API key present in the environment even with a plan session.
+    monkeypatch.setenv(name, "x")
+    with claude_code.ToolServer([], lambda n, a: "") as server:
+        with pytest.raises(claude_code.Failed, match=name):
+            claude_code.run("p", "s", "sonnet", server.url, server.secret, [])
+    assert program.launches() == []
+    assert claude_code.blocked() and claude_code.status()["blocked"] == claude_code.blocked(auth={"loggedIn": True})
+
+
+def test_a_session_that_is_not_the_claude_ai_plan_is_not_used(program):
+    program.script(auth={"authMethod": "apiKey"})
+    assert "suscripción" in claude_code.status()["blocked"]
+    program.script(auth={"authMethod": "claude.ai", "apiProvider": "bedrock"})
+    assert claude_code.status()["blocked"]
+    program.script(auth={"authMethod": "claude.ai", "apiProvider": "firstParty"})
+    assert claude_code.status()["blocked"] == ""
 
 
 @pytest.mark.parametrize("model", ["fable", "claude-sonnet-5-5", "", "opus "])
@@ -91,7 +113,7 @@ def test_the_server_answers_only_with_the_secret_and_serves_the_lookups(program)
 
 
 def test_status_tells_installed_and_signed_in_without_calling_the_model(program, monkeypatch):
-    assert claude_code.status() == {"installed": True, "signed_in": True,
+    assert claude_code.status() == {"installed": True, "signed_in": True, "blocked": "",
                                     "detail": "Claude Code está instalado y con sesión."}
     program.script(signed_in=False)
     assert claude_code.status()["signed_in"] is False and "inicia sesión" in claude_code.status()["detail"]
@@ -109,3 +131,20 @@ def test_a_program_that_fails_or_hangs_says_what_to_do_and_leaves_nothing_behind
     program.script(sleep=5)
     with pytest.raises(claude_code.Failed, match="más de dos minutos"):
         claude_code.run("p", "s", "sonnet", "http://127.0.0.1:1/mcp", "x", [], timeout=1)
+
+
+def test_the_screen_exporters_isolation_puts_a_refusing_claude_first_on_the_path(tmp_path):
+    """tests/measure_ux.py opens Ajustes, which asks `claude auth status`: outside pytest only this stub keeps it from the
+    person's own session."""
+    import subprocess
+    import sys
+    code = ("import shutil, subprocess, sys; from tests import bench_screens as b; b.isolate(sys.argv[1]); "
+            "exe = shutil.which('claude'); "
+            "print(exe); print(subprocess.run([exe, 'auth', 'status', '--json'], capture_output=True).returncode)")
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    home = tmp_path / "exporter-home"
+    home.mkdir()
+    done = subprocess.run([sys.executable, "-c", code, str(home)], capture_output=True, text=True, cwd=root)
+    out = done.stdout.split()
+    assert len(out) == 2, done.stderr
+    assert out[0] == str(home / "stub-bin" / "claude") and out[1] == "44"

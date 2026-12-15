@@ -63,7 +63,7 @@ página no abre, empareja de nuevo desde Ajustes → Teléfono.
    acertado o no; si falla, pide otro.
 
 El teléfono queda emparejado con una sesión como la de tu navegador: mismas
-pantallas, mismos botones, cuatro pestañas abajo (sin Apagar: Hunter se apaga
+pantallas, mismos botones, cinco pestañas abajo (sin Apagar: Hunter se apaga
 solo desde la Mac). La app solo acepta el nombre
 exacto que configuraste; cualquier otro encabezado `Host` se rechaza igual que
 antes.

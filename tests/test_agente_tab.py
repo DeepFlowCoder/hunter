@@ -31,7 +31,7 @@ def _ask(b, **form):
     assert status == 303
     for _ in range(200):
         page = b.get("/copiloto")[2]
-        if "<div class=ripples data-state=looking" not in page:
+        if "data-s=looking data-rest" not in page:
             return page
         time.sleep(.05)
     raise AssertionError("the copilot never finished")
@@ -45,7 +45,7 @@ def test_the_first_visit_names_what_is_read_who_receives_it_and_the_provider_the
     b = running.browser
     first = b.get("/copiloto")[2]
     assert "Antes de encenderlo" in first and "tus notas" in first and "sueldo mínimo" in first
-    assert "correos, nombres de personas y grabaciones" in first and "Anthropic, con tu suscripción de Claude" in first
+    assert "correos, nombres de personas y grabaciones" in first and "Anthropic (EE. UU.), con tu suscripción de Claude" in first
     assert "name=pregunta" not in first  # nothing can be asked before it is turned on
     _on(b)
     assert sr.selection("asistente") == {"provider": "claude_plan", "model": "sonnet"}
@@ -60,7 +60,7 @@ def test_a_question_runs_the_lookups_inside_hunter_and_the_answer_arrives_whole_
     assert "Empieza por <a href=" in page and "Marketplace" not in page
     assert "Consultó las vacantes por decidir" in page and "Consultó una vacante" in page
     assert "Ver lo que recibió el modelo" in page and "TEXTO DE LA VACANTE" in page
-    assert "<div class=ripples data-state=done" in page
+    assert "data-s=done data-rest" in page
     (launch,) = program.launches()
     assert launch["argv"][launch["argv"].index("--model") + 1] == "sonnet" and "--tools" in launch["argv"]
     assert "¿Con cuál vacante empiezo hoy?" in launch["stdin"] and re.search(r"Hoy: \d{4}-\d\d-\d\d", launch["stdin"])
@@ -85,6 +85,8 @@ def test_a_program_that_fails_says_so_and_keeps_the_visit(running, program):
     program.script(exit=1)
     page = _ask(b, pregunta="Segunda")
     assert "Claude Code no pudo contestar" in page and "Empieza por" in page and "name=pregunta" in page
+    # the model had already received the question and the first lookups: the exact text stays readable
+    assert "Lo que alcanzó a salir" in page and "PREGUNTA ACTUAL\nSegunda" in page
 
 
 def test_the_tab_has_no_model_picker_and_names_the_provider_with_a_link_to_ajustes(running, program):
@@ -93,7 +95,7 @@ def test_the_tab_has_no_model_picker_and_names_the_provider_with_a_link_to_ajust
     page = b.get("/copiloto")[2]
     assert "<select" not in page and "Anthropic (tu plan) · Claude Sonnet" in page and 'href=/ajustes/claude' in page
     assert "lo recibe Anthropic (EE. UU.)" in page
-    assert page.count("<i></i>") == 4 and "<div class=ripples data-state=rest" in page and "prefers-reduced-motion:reduce" in page
+    assert page.count('class="o o') == 5 and "data-s=rest" in page and "prefers-reduced-motion:reduce" in page
 
 
 def test_only_the_assistant_offers_the_plan_and_it_is_chosen_in_ajustes(running, program):
@@ -142,6 +144,8 @@ def test_a_new_conversation_forgets_the_thread_and_the_switch_in_ajustes_turns_t
     assert "<b>Encendido.</b>" in b.get("/ajustes/claude")[2]
     b.post("/copiloto/interruptor", {"csrf": b.csrf(), "estado": "off"})
     assert "Antes de encenderlo" in b.get("/copiloto")[2] and not agente.activated()
+    off = b.get("/ajustes/claude")[2]
+    assert "Ver qué lee y encender" in off and "estado=on" not in off
     b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "Hola"})
     assert len(program.launches()) == 1
 
@@ -152,8 +156,12 @@ def test_the_conversation_sends_a_line_it_does_not_understand_to_the_tab_already
     agente.set_activated(True)
     typed = b.post("/conversacion", {"csrf": b.csrf(), "texto": "¿Qué piensas de mi semana?", "panel": "proceso"})[2]
     assert "Preguntarle a Tu copiloto" in typed and "action=/copiloto/revisar" not in typed
-    link = re.search(r'href="(/copiloto\?q=[^"]+)"', typed).group(1)
-    assert "name=pregunta" in b.get(link)[2] and "Qué piensas de mi semana" in b.get(link)[2]
+    assert "?q=" not in typed  # the draft never rides in an address: not in the log, not in the history
+    status, headers, _ = b.post("/copiloto/borrador", {"csrf": b.csrf(), "q": "¿Qué piensas de mi semana?"})
+    assert status == 303 and headers["Location"] == "/copiloto"
+    page = b.get("/copiloto")[2]
+    assert "name=pregunta" in page and "Qué piensas de mi semana" in page
+    assert "Qué piensas de mi semana" not in b.get("/copiloto")[2]  # shown once, then gone from the session
     assert program.launches() == []
 
 
@@ -165,3 +173,143 @@ def test_without_claude_code_or_a_session_the_tab_says_what_is_missing(running, 
     agente_ui.forget_status()
     page = b.get("/copiloto")[2]
     assert "No encuentro Claude Code en este Mac" in page and "name=pregunta" not in page
+
+
+# ---- review round: privacy of typed text, billing, activation, brakes, proposals, ripples
+def test_what_the_person_types_leaves_under_the_same_rules_as_every_lookup(running, program):
+    b = running.browser
+    _on(b)
+    _ask(b, pregunta="Escríbele a ana.perez@ejemplo.mx o llama al +52 55 1234 5678 sobre https://linkedin.com/in/ana")
+    (launch,) = program.launches()
+    assert "ana.perez@ejemplo.mx" not in launch["stdin"] and "1234 5678" not in launch["stdin"]
+    assert "linkedin.com" not in launch["stdin"]
+    assert "[correo omitido]" in launch["stdin"] and "[teléfono omitido]" in launch["stdin"]
+    page = b.get("/copiloto")[2]  # «Ver lo que recibió el modelo» shows the same scrubbed copy, not what was typed
+    assert "ana.perez@ejemplo.mx" not in page.split("Ver lo que recibió el modelo", 1)[1]
+
+
+def test_a_billable_connection_in_the_environment_stops_the_send_and_says_why(running, program, monkeypatch):
+    b = running.browser
+    _on(b)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test-not-real")
+    from tooling import agente_ui
+    agente_ui.forget_status()
+    assert "ANTHROPIC_API_KEY" in b.get("/copiloto")[2]
+    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "Hola"})
+    assert program.launches() == [] and agente.used_today() == 0
+
+
+def test_the_first_choice_is_the_plan_with_sonnet_when_claude_code_is_installed_and_anthropic_sonnet_when_it_is_not(
+        running, program, monkeypatch):
+    b = running.browser
+    from tooling import agente_ui
+    program.script(signed_in=False)  # installed but not signed in: still the plan, and the tab guides the sign-in
+    assert "Anthropic (EE. UU.), con tu suscripción" in b.get("/copiloto")[2]
+    _on(b)
+    assert sr.selection("asistente") == {"provider": "claude_plan", "model": "sonnet"}
+    assert "inicia sesión" in b.get("/copiloto")[2]
+    b.post("/copiloto/interruptor", {"csrf": b.csrf(), "estado": "off"})
+    sr._save_state(modelos={})
+    monkeypatch.setattr(claude_code, "executable", lambda: None)
+    agente_ui.forget_status()
+    assert "modelo Claude · detallada" in b.get("/copiloto")[2]
+    _on(b)
+    assert sr.selection("asistente") == {"provider": "anthropic", "model": "claude-sonnet-5-5"}
+
+
+def test_a_saved_provider_choice_is_never_replaced_by_turning_the_copilot_on(running, program):
+    b = running.browser
+    sr.set_selection("asistente", "claude_plan", "opus")
+    _on(b)
+    assert sr.selection("asistente") == {"provider": "claude_plan", "model": "opus"}
+
+
+def test_turning_it_on_from_ajustes_always_goes_through_the_informed_screen(running, program):
+    b = running.browser
+    status, headers, _ = b.post("/copiloto/interruptor", {"csrf": b.csrf(), "estado": "on"})
+    assert status == 303 and headers["Location"] == "/copiloto" and not agente.activated()
+    assert "Antes de encenderlo" in b.get("/copiloto")[2]
+
+
+def test_a_question_that_the_session_could_not_start_is_not_charged_to_the_daily_brake(running, program):
+    b = running.browser
+    _on(b)
+    program.script(sleep=1, answer="Hola.")
+    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "Primera"})
+    # another model job of this session is running: the second question is refused before it is counted
+    with running.app.lock:
+        sess = next(iter(running.app.sessions.values()))
+        sess["llm_job"] = {"running": True, "label": "x", "back": "/", "key": "x"}
+        sess["copiloto_hilo"].running = False
+    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "Segunda"})
+    for _ in range(100):
+        if agente.used_today() >= 1 and len(program.launches()) >= 1:
+            break
+        time.sleep(.05)
+    assert agente.used_today() == 1 and len(program.launches()) == 1
+
+
+def test_both_proposals_reach_the_page_with_the_cards_own_buttons_and_a_working_link(running, program):
+    b = running.browser
+    _on(b)
+    program.script(calls=[["roles_to_decide", {}], ["propose_decision_card", {"label": "vacante A"}],
+                          ["propose_view", {"view": "decidir"}]], answer="Mira la vacante A.")
+    page = _ask(b, pregunta="¿Qué hago?")
+    assert "action=/disposicion" in page and 'href="/decidir"' in page and "Ir a Decidir" in page
+    assert agente.used_today() == 1
+
+
+def test_the_ripples_name_each_lookup_and_the_state_is_text_without_javascript(running, program):
+    b = running.browser
+    first = b.get("/copiloto")[2]
+    assert ".mark" in first.split("<style>", 1)[1] and 'role=status aria-live=polite' in first  # the screen before turning on too
+    _on(b)
+    program.script(sleep=2, calls=[["roles_to_decide", {}]], answer="Listo.")
+    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "¿Cómo voy?"})
+    page = b.get("/copiloto")[2]
+    assert "data-s=looking data-rest" in page and "¿Cómo voy?" in page  # the pending question is on screen
+    assert 'href=/copiloto>Ver si ya contestó' in page and "Consultando tus datos" in page
+    assert 'style="--n:1"' in page  # one step for the first pass, one more per lookup made
+    for _ in range(200):
+        if "data-s=done data-rest" in b.get("/copiloto")[2]:
+            break
+        time.sleep(.05)
+
+
+def test_the_claude_status_is_read_outside_the_app_lock(running, program, monkeypatch):
+    b = running.browser
+    _on(b)
+    from tooling import agente_ui
+    seen = []
+
+    def probe():
+        got = []
+
+        def take():
+            with running.app.lock:
+                got.append(True)
+        t = __import__("threading").Thread(target=take)
+        t.start(); t.join(2)
+        seen.append(bool(got))
+        return {"installed": True, "signed_in": True, "blocked": "", "detail": "ok"}
+    monkeypatch.setattr(claude_code, "status", probe)
+    agente_ui.forget_status()
+    b.get("/copiloto")
+    assert seen == [True]  # another thread could take the lock while the program was being asked
+
+
+def test_an_idle_thread_of_a_session_that_never_returns_is_released():
+    class Clock:
+        now = 1000.0
+    sessions = {"a": {"copiloto_hilo": agente.Thread(lambda: Clock.now)}, "b": {}}
+    thread = sessions["a"]["copiloto_hilo"]
+    Clock.now += agente.IDLE_SECONDS - 1
+    agente.expire_threads(sessions)
+    assert "copiloto_hilo" in sessions["a"]
+    thread.running = True
+    Clock.now += 2
+    agente.expire_threads(sessions)
+    assert "copiloto_hilo" in sessions["a"]  # a question in progress keeps its visit until it ends
+    thread.running = False
+    agente.expire_threads(sessions)
+    assert "copiloto_hilo" not in sessions["a"]

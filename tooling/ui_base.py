@@ -524,7 +524,7 @@ HEAD_ICONS = (f'<link rel=icon type=image/png sizes=32x32 href={ICON_PATH}pestan
               f'<link rel=icon type=image/png sizes=16x16 href={ICON_PATH}pestana-16.png>'
               f'<link rel=apple-touch-icon href={ICON_PATH}telefono-180.png>'
               f'<link rel=manifest href=/manifest.webmanifest><meta name=theme-color content="{PHONE_COLORS["theme_color"]}">')
-# Four moments of the search; every other screen lives inside one of them (SECTION),
+# Four moments of the search plus Tu copiloto; every other screen lives inside one of them (SECTION),
 # behind ＋ (send a vacancy, a sheet) or behind ⚙︎ Ajustes. The home is the conversation; Proceso, Historial and
 # Biblioteca are views beside it.
 NAV = (("/", "Conversación"), ("/copiloto", "Tu copiloto"), ("/proceso", "Proceso"), ("/historial", "Historial"),
