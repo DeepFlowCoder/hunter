@@ -221,17 +221,16 @@ def _gate(r, csrf, back):
         hint = "<p class=warn>No pasa tu compuerta. Revisa el desglose o ajusta tu perfil.</p>"
         buttons, after = drop, "<a href=/perfil>Ajustar mi perfil</a>"
     elif rec == "CONSIDER" and r.get("ref_state") == "confirmed":
-        hint = "<p class=hint>Referencia confirmada: puedes postular bajo el umbral.</p>"
+        hint = f"<p class=hint>{_e(ui_text.referral_confirmed(res))}</p>"
         buttons = ("<label class=hint>Razón de una línea (obligatoria; sale en la carta del domingo)"
                    "<input name=motivo maxlength=140></label>"
                    "<button name=d value=aplicar class=p>Postular con referencia</button>" + later + drop)
         after = ""
     elif rec == "CONSIDER":
         waiting = r.get("ref_state") == "sent"
-        hint = ("<p class=hint>Pediste la referencia; esperas respuesta. Bajo tu umbral solo puedes postular con "
-                "una referencia confirmada.</p>" if waiting else
-                "<p class=hint>Bajo tu umbral: solo puedes postular con una referencia confirmada; "
-                "los descalificadores duros nunca se saltan.</p>")
+        need = _e(ui_text.referral_requirement(res))
+        hint = (f"<p class=hint>You asked for a referral and are waiting for an answer. {need}</p>" if waiting else
+                f"<p class=hint>{need} A referral never overrides a hard disqualifier.</p>")
         buttons, after = ("" if waiting else ask) + later + drop, ""
     else:
         hint = ""

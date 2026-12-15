@@ -104,7 +104,7 @@ class Views:
             ask = outreach.receipt(r, "referral", workflow.history())
             if ask and ask["state"] == "confirmed":
                 disp = (f'<form method=post action=/disposicion>{_hidden(csrf, k=r["key"], volver=vol)}'
-                        '<p class=hint>Referencia confirmada: puedes postular bajo el umbral.</p>'
+                        f'<p class=hint>{_e(ui_text.referral_confirmed(res))}</p>'
                         '<label class=hint>Razón de una línea (obligatoria; sale en la carta del domingo)'
                         '<input name=motivo maxlength=140></label><div class=row>'
                         '<button name=d value=aplicar class=p>Postular con referencia</button>'

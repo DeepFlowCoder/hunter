@@ -248,8 +248,8 @@ class Views:
                             raise ValueError(ui_text.referral_requirement(res) + " Request one from the job page.")
                         motivo = form.get("motivo", "")
                         if not motivo.strip():
-                            raise ValueError("Escribe la razón de una línea para postular bajo el umbral; "
-                                             "saldrá en la carta del domingo.")
+                            raise ValueError("Write a one-line reason to apply with your referral; "
+                                             "it goes in the Sunday letter.")
                 same = same_company(r, core._today()) if code == "aplicar" else None
                 if same and form.get("misma_empresa") != "1":
                     raise ValueError(grouping.warning(same) + " Marca «Sí, postular también a esta» para seguir.")
