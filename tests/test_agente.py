@@ -549,7 +549,7 @@ def test_free_text_keeps_only_the_fragments_whose_every_word_is_recognised():
     whatever its case; the answer is partial, never a quote on a guess."""
     text = ("Hablé con Roberta Quiñones sobre el puesto. Revisa la lista de empresas. Te reporta octavio.\n"
             "ALBA confirmó la entrevista. Hoy es lunes en Monterrey.")
-    out, dropped = agente.omit_typed(text, ["Marfil", "SA"])
+    out, dropped = agente.omit_typed(text)
     assert dropped == 3
     assert out == (f"{agente.OMITTED} Revisa la lista de empresas. {agente.OMITTED}\n{agente.OMITTED} Hoy es lunes en Monterrey.")
     assert agente.omit_typed("Hay que revisar la lista. Las herramientas son Python y SQL.") == (
@@ -711,10 +711,13 @@ def test_each_custom_profile_value_is_judged_alone_in_every_list_and_breakdown(m
     class Custom(FakeSource):
         def __init__(self):
             super().__init__()
-            self.a["result"] = {"final_score": 82, "profile": "Quiroz", "fit": {"status": "ok"}}
+            self.a["result"] = {"final_score": 82, "profile": "Quiroz", "fit": {"status": "ok", "new": 0.3, "ideal_new": 30, "responsibilities": [
+                {"weight": "central", "quote": "q1", "why": "w", "avoid": ["Quiroz", "Analista"], "strengths": []}]}}
 
         def why(self, res, item=str):
             return agente_ui.Source.why(self, res, item)
+
+        _caution = agente_ui.Source._caution
 
         def counts(self, shown=str):
             rows = [{"key": "k", "lane": "Quiroz", "status": "Applied", "score": 80, "title": "T", "company": "C"}]
@@ -724,12 +727,11 @@ def test_each_custom_profile_value_is_judged_alone_in_every_list_and_breakdown(m
             return [("Analítica", {"aim": {"title_points": {"Quiroz": 3, "Analista": 2}}})]
         profile_facts = agente_ui.Source.profile_facts
 
-    monkeypatch.setattr(agente_ui.cards_html, "why_parts", lambda res: ("Lectura del modelo", "Quiroz, Analista"))
     tools = agente.Tools(Custom(), copiloto.Labels(), agente.Rules(), cap=agente.MAX_LOOKUPS)
     listed, counted, profile = (tools.call(n, {}) for n in ("roles_to_decide", "counts", "search_profile"))
     assert "Quiroz" not in listed + counted + profile
     assert "perfil «nombre omitido»" in listed
-    assert "lectura del modelo; ojo: (valor omitido), Analista" in listed  # the fixed reason stays, the quoted list is judged per value
+    assert "lectura del modelo; ojo: toca lo que evitas ((valor omitido), Analista)" in listed  # each value of the list is judged before the wording is formed
     assert "Tipo de puesto «(valor omitido)»" in counted and "Quiroz" not in counted
     assert "títulos (valor omitido), Analista" in profile
 
@@ -857,15 +859,16 @@ def test_a_lookup_whose_free_text_had_no_verifiable_detail_says_so_and_keeps_the
     assert "Hay trabajo de análisis" in mixed and "detalle verificable" not in mixed
 
 
-def test_a_word_that_is_also_a_name_is_never_recognised_on_its_own_but_stays_inside_a_shown_role():
-    """Policy: «abril» may be the month or a person, so a fragment with it is omitted in any case; the company of a role
-    the visit shows keeps its own words."""
+def test_a_word_that_is_also_a_name_is_never_recognised_on_its_own_even_after_a_role_with_it_was_shown():
+    """Policy: «abril» or «Ruby» may be a month, a technology or a person, so a fragment with it is omitted in any case;
+    a role that shows it as a company or title does not make it quotable in a question or a note."""
     labels = copiloto.Labels()
+    labels.vacancy({"key": "k9", "company": "Abril Capital", "title": "Ruby Developer"})
     for question in ("¿Debo contactar a Abril?", "¿Debo contactar a abril?", "¿Debo contactar a Ruby?"):
         assert agente.needs_rewording(question, labels), question
     text, dropped = agente.omit_typed("Revisa la lista de empresas. Hay que llamar a abril.")
     assert (text, dropped) == (f"Revisa la lista de empresas. {agente.OMITTED}", 1)
-    assert agente.omit_typed("Abril Capital", {"Abril", "Capital"}) == ("Abril Capital", 0)
+    assert agente.omit_typed("¿Qué le digo a Ruby?") == (agente.OMITTED, 1)
 
 
 def test_a_courtesy_beside_an_omitted_request_asks_for_rewording_and_a_surviving_request_does_not():
@@ -967,3 +970,42 @@ def test_a_short_greeting_that_asks_nothing_does_not_count_as_a_request_once_the
     assert agente.needs_rewording("Hola de nuevo. ¿Qué le digo a florencia?", labels)
     assert not agente.needs_rewording("¿Qué sigue?", labels)
     assert not agente.needs_rewording("Hola de nuevo. ¿Qué vacantes tengo que revisar?", labels)
+
+
+def test_a_request_that_opens_with_a_courtesy_is_a_request_when_it_survives():
+    """Policy: «Por favor, revisa vacantes» asks for something; only a courtesy with nothing else in it is dropped with the rest."""
+    labels = copiloto.Labels()
+    assert not agente.needs_rewording("Por favor, revisa vacantes. ¿Y florencia?", labels)
+    assert agente.needs_rewording("Por favor. ¿Y florencia?", labels)
+
+
+def test_a_role_shown_with_a_name_like_word_does_not_make_that_word_quotable_in_the_question_or_the_turns():
+    """Policy: the company and title of a role are fields of its row, never a licence to quote the same word elsewhere."""
+    thread = agente.Thread()
+    thread.labels.vacancy({"key": "k9", "company": "Abril Capital", "title": "Ruby Developer"})
+    thread.turns.append({"question": "¿Qué le digo a Ruby? Revisa la lista.", "sentences": ["Habla con Ruby."]})
+    sent = agente.prompt(thread, "¿Debo contactar a Ruby? ¿Qué sigue?", "2026-12-15")
+    assert "Ruby" not in sent and "Abril" not in sent
+    assert "Revisa la lista." in sent and "¿Qué sigue?" in sent
+
+
+def test_a_history_row_keeps_its_label_when_its_reason_is_delivered_whole():
+    """Policy: only the labels of rows delivered whole are given out, and a row with a recognised reason is whole."""
+    tools = _tools(notes=True)
+    original = tools.source.history
+    tools.source.history = lambda: [({**h, "reason": "Revisa la lista de empresas."}, row) for h, row in original()]
+    text = tools.call("history", {})
+    assert "motivo: Revisa la lista de empresas." in text and "(Ónix Corp)" in text
+    assert "b" in tools.labels.vacancies
+
+
+def test_a_lookup_whose_only_free_text_was_a_known_name_says_it_had_no_verifiable_detail():
+    """Policy: a name replaced by «una persona» is no detail; the lookup says so even when no fragment was omitted."""
+    tools = _tools(notes=True)
+    tools.source.a["notes_raw"] = "Marta Ibarra"
+    original = tools.source.role
+    tools.source.role = lambda key: (lambda r: (r[0], "", r[2]))(original(key))
+    text = tools.call("role", {"label": "vacante A"})
+    assert "Marta" not in text
+    assert "Ningún fragmento de texto libre tuvo detalle verificable" in text.split("\n", 1)[0]
+    assert tools.received[-1]["bare"]

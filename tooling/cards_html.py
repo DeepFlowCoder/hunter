@@ -209,6 +209,16 @@ def why_parts(res):
     return f"Encaja por {best}", weak
 
 
+def caution_avoid(res):
+    """The person's own values behind the caution `why_parts` gives, one by one, when it is «toca lo que evitas»; else []."""
+    if (res.get("fit") or {}).get("status") not in ("ok", "filtered"):
+        return []
+    items = fit_ui.against(res)["items"]
+    first = items[0] if items else {}
+    return next((list(r["avoid"]) for r in (res["fit"].get("responsibilities") or [])
+                 if r.get("avoid") and r["quote"] == first.get("quote") and first.get("brief", "").startswith("toca lo que evitas")), [])
+
+
 def _gate(r, csrf, back):
     """A case's decision buttons behind their gates: the one filled button is Postular, or the step that unlocks it."""
     res, k = r["result"], urllib.parse.quote(r["key"], safe="")

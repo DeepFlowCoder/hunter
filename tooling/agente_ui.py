@@ -216,8 +216,14 @@ class Source:
         person's own lists, so it goes through `item` (the caller's check on a value the person typed)."""
         reason, caution = cards_html.why_parts(res)
         if caution and (res.get("fit") or {}).get("status") in ("ok", "filtered"):
-            caution = item(caution)
+            caution = self._caution(res, caution, item)
         return (reason[:1].lower() + reason[1:] if reason else "") + (f"; ojo: {caution}" if caution else "")
+
+    def _caution(self, res, caution, item):
+        """The fit reading's caution with each value of the person's own «avoid» list judged by `item` before the list is
+        formatted; every other caution is wording and numbers Hunter wrote."""
+        avoid = cards_html.caution_avoid(res)
+        return f"toca lo que evitas ({', '.join(item(a) for a in avoid)})" if avoid else caution
 
     def _find(self, key):
         return next((r for r in [*self.candidates_, *self.rows] if r.get("key") == key), None)
