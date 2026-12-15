@@ -443,6 +443,18 @@ def _call_over_http(tools, name="counts", args=None, after_read=None):
         return _post(server.url, server.secret, body)["result"]
 
 
+def test_what_a_reading_client_receives_over_http_is_exactly_the_text_of_the_receipt_cut_included():
+    """Intent: the receipt shows the text that reached the program, so an oversized reply read to the end by the client
+    equals the receipt's text and stays within the limit."""
+    from tooling import agente
+    tools = _delivered_tools()
+    tools.source.counts = lambda shown=str: "Postuladas: 3. " * 2000
+    result = _call_over_http(tools)
+    got = result["content"][0]["text"]
+    assert not result["isError"] and got == tools.received[0]["text"] and len(got) <= agente.MAX_TEXT
+    assert got.startswith("(Acorté el texto por su longitud")
+
+
 def test_a_delivered_result_is_recorded_once_it_was_written_back():
     tools = _delivered_tools()
     result = _call_over_http(tools)
