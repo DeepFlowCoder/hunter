@@ -66,7 +66,7 @@ class FakeSource:
     def find(self, words):
         return [self.a, self.b], 2
 
-    def counts(self):
+    def counts(self, shown=str):
         return "Postuladas: 3"
 
     def history(self):
@@ -75,8 +75,8 @@ class FakeSource:
     def profiles(self):
         return [("Analítica", {"comp": {"hard_floor": 60000, "currency": "MXN"}})]
 
-    def profile_facts(self, p):
-        return ["objetivo analista"]
+    def profile_facts(self, p, shown=str):
+        return [f"objetivo {shown('analista')}"]
 
     def master(self):
         return "Analista con 5 años. Contacto: [email]."
@@ -303,6 +303,8 @@ def test_the_minimum_salary_carries_only_the_currency_its_own_profile_holds_neve
     profile = {"comp": {"hard_floor": 60000}}
     assert _source().floor({"comp": {"hard_floor": 60000, "currency": "mxn"}}) == "sueldo mínimo 60000 MXN al año"
     assert _source().floor(profile) == "sueldo mínimo 60000 al año (la moneda no está confirmada)"
+    # three letters are not enough: only a currency Hunter knows is admitted
+    assert _source().floor({"comp": {"hard_floor": 60000, "currency": "zzz"}}) == "sueldo mínimo 60000 al año (la moneda no está confirmada)"
     assert not hasattr(_source(), "answers")  # the survey is no source of this lookup
 
 
@@ -575,7 +577,7 @@ def test_a_cut_text_keeps_the_omission_notice_and_gives_no_label_it_no_longer_sh
     fork = base.fork()
     fork.vacancy(_row("z", "Zeta SA", "Piloto"))
     fork.person_for("Zeta SA", 0)
-    fork.prune("sin etiquetas", base)
+    fork.prune((set(), set()), base)
     assert fork.vacancies == {} and fork.people == {} and fork.known_people == {}
 
 
@@ -636,14 +638,19 @@ def test_a_lookup_that_found_the_attempt_closed_while_waiting_for_the_switch_lea
     assert sent == [(agente.CLOSED, True)] and tools.refused == [] and tools.received == []
 
 
-def test_a_label_is_kept_only_when_the_final_text_names_it_as_a_whole_token():
-    """Intent: only delivered facts justify a label (review round 17): «vacante AB» never keeps «vacante A»."""
-    base = copiloto.Labels()
-    view = base.fork()
-    view.vacancy(FakeSource().a)
-    label = next(iter(view.vacancies.values()))["label"]
-    view.prune(label + "B se ve bien", base)
-    assert view.vacancies == {}
+def test_a_mention_of_a_label_in_free_text_never_gives_it_out_without_its_own_row():
+    """Intent: only delivered facts justify a label (review round 17): a note that says «vacante B» does not give out B."""
+    class Noted(FakeSource):
+        def candidates(self):
+            return [{**_row("a", "Marfil SA", "Analista, vecino de vacante B"), "result": self.a["result"]},
+                    {**_row("b", "Ónix Corp", "Gerente"), "result": self.a["result"]}]
+    tools = agente.Tools(Noted(), copiloto.Labels())
+    text = tools.call("roles_to_decide", {})
+    assert "- vacante B · Ónix Corp" in text and tools.labels.known() == {"vacante A", "vacante B"}
+    cut = agente.Tools(Noted(), copiloto.Labels())
+    cut.source.candidates = lambda: Noted().candidates()[:1]
+    text = cut.call("roles_to_decide", {})
+    assert "vecino de vacante B" in text and cut.labels.known() == {"vacante A"}
 
 
 def test_a_write_that_accepted_no_byte_is_kept_as_not_sent_and_any_other_break_as_uncertain():
@@ -669,11 +676,12 @@ def test_a_lookup_cut_to_the_size_limit_gives_out_only_the_labels_its_final_text
     class Many(FakeSource):
         def candidates(self):
             return [{**_row(k, f"Empresa{k} SA", "Analista"), "result": self.a["result"]} for k in "xyz"]
-    monkeypatch.setattr(agente, "MAX_TEXT", 150)
+    monkeypatch.setattr(agente, "MAX_TEXT", 300)
     tools = agente.Tools(Many(), copiloto.Labels())
     text = tools.call("roles_to_decide", {})
-    assert len(text) <= 150 and "Empresax" in text and "Empresaz" not in text
-    shown = {line.split(" · ")[0].lstrip("- ") for line in text.splitlines() if line.startswith("- ")}
+    assert len(text) <= 300 and "Empresax" in text and "Empresaz" not in text
+    whole = text.splitlines()[:-1]  # the last line is the one the cut broke
+    shown = {line.split(" · ")[0].lstrip("- ") for line in whole if line.startswith("- ")}
     assert tools.labels.known() == shown and len(shown) < 3
 
 
@@ -683,8 +691,8 @@ def test_a_custom_profile_name_and_title_are_omitted_from_the_send_while_thresho
         def profiles(self):
             return [("Fernanda Quiroz", {"comp": {"hard_floor": 60000, "currency": "MXN"}})]
 
-        def profile_facts(self, p):
-            return ["títulos Quiroz, Analista", "postular desde 70 de 100, considerar desde 40"]
+        def profile_facts(self, p, shown=str):
+            return [f"títulos {shown('Quiroz')}, {shown('Analista')}", "postular desde 70 de 100, considerar desde 40"]
 
     tools = agente.Tools(Custom(), copiloto.Labels(), agente.Rules(salary=True), cap=agente.MAX_LOOKUPS)
     text = tools.call("search_profile", {})
@@ -703,11 +711,11 @@ def test_each_custom_profile_value_is_judged_alone_in_every_list_and_breakdown()
         def why(self, res):
             return "encaja con Quiroz, Analista"
 
-        def counts(self):
-            return "Postuladas: 3\nTipo de puesto «Quiroz»: 2 postuladas, 1 con primera llamada"
+        def counts(self, shown=str):
+            return f"Postuladas: 3\nTipo de puesto «{shown('Quiroz')}»: 2 postuladas, 1 con primera llamada"
 
-        def profile_facts(self, p):
-            return ["títulos Quiroz, Analista"]
+        def profile_facts(self, p, shown=str):
+            return [f"títulos {shown('Quiroz')}, {shown('Analista')}"]
 
     tools = agente.Tools(Custom(), copiloto.Labels(), agente.Rules(), cap=agente.MAX_LOOKUPS)
     listed, counted, profile = (tools.call(n, {}) for n in ("roles_to_decide", "counts", "search_profile"))
@@ -732,14 +740,35 @@ def test_a_question_with_an_unrecognised_capitalised_word_must_be_reworded_befor
     assert not agente.needs_rewording("¿Qué sigue con esa vacante?", labels)
 
 
-def test_a_label_needs_its_own_row_not_a_mention_in_another_rows_title():
-    """Policy: a title that says «vacante B» does not give out B when row B is not in the text."""
-    base = copiloto.Labels()
-    fork = base.fork()
-    fork.vacancy(_row("a", "Marfil SA", "Analista"))
-    fork.vacancy(_row("b", "Ónix Corp", "Gerente"))
-    fork.prune("- vacante A · Marfil SA: «Analista, hermano de vacante B»", base)
-    assert [v["label"] for v in fork.vacancies.values()] == ["vacante A"]
+def test_a_lowercase_name_is_not_recognised_and_a_question_keeps_only_its_recognised_fragments():
+    """Policy: the question is built from recognised words, not from the absence of a name-like shape; it is asked
+    again only when nothing usable remains."""
+    labels = copiloto.Labels()
+    assert agente.needs_rewording("florencia", labels) and agente.needs_rewording("¿Preparo florencia?", labels)
+    assert not agente.needs_rewording("¿Preparo algo? Florencia opina.", labels)
+    thread = agente.Thread()
+    sent = agente.prompt(thread, "¿Cómo voy? Pregunta a florencia.", "2026-12-01")
+    assert "florencia" not in sent and "¿Cómo voy?" in sent and agente.OMITTED in sent
+    assert agente.needs_rewording("[correo omitido]", labels) and agente.needs_rewording("???", labels)
+
+
+def test_a_lowercase_profile_title_is_omitted_before_it_is_formatted():
+    """Policy: a profile value the person typed is shown only when recognised, in every list and breakdown."""
+    class Custom(FakeSource):
+        def profile_facts(self, p, shown=str):
+            return [f"títulos {shown('quiroz')}, {shown('analista de datos')}"]
+    text = agente.Tools(Custom(), copiloto.Labels()).call("search_profile", {})
+    assert "quiroz" not in text and "(valor omitido), analista de datos" in text
+    assert text.startswith("(Omití 2 fragmentos")  # the profile's own name is the second
+
+
+def test_the_notice_counts_values_dropped_by_the_profile_and_position_checks_not_only_free_text():
+    class Custom(FakeSource):
+        def profile_facts(self, p, shown=str):
+            return [f"títulos {shown('quiroz')}, {shown('zamora')}"]
+    tools = agente.Tools(Custom(), copiloto.Labels())
+    assert tools.call("search_profile", {}).startswith("(Omití 3 fragmentos")  # two titles and the profile name
+    assert agente.Tools(FakeSource(), copiloto.Labels()).call("search_profile", {}).startswith("(Omití 1 fragmento ")
 
 
 def test_one_notice_opens_the_whole_text_and_survives_the_cut():
@@ -750,3 +779,17 @@ def test_one_notice_opens_the_whole_text_and_survives_the_cut():
     source.role = lambda key: (lambda r: (r[0], posting, r[2]))(original(key))
     cut = tools.call("role", {"label": "vacante A"})
     assert cut.startswith("(Omití 1 fragmento") and cut.count("Omití") == 1 and len(cut) <= agente.MAX_TEXT
+
+
+def test_a_receipt_with_a_delivery_that_did_not_arrive_does_not_present_everything_as_received():
+    """Policy: the closed summary of a mixed receipt is neutral; an all-received one keeps its plain title."""
+    import types
+    from tooling import agente_ui
+    views = agente_ui.Views.__new__(agente_ui.Views)
+    h = types.SimpleNamespace(sess={"csrf": "t"}, _profiles=lambda: [])
+    turn = {"question": "¿Cómo voy?", "sentences": ["Bien."], "dropped": 0, "lookups": [], "sent": "pregunta", "received": [],
+            "refused": [], "uncertain": [], "proposals": [], "labels": copiloto.Labels()}
+    assert "<summary>Ver lo que recibió el modelo</summary>" in views._turn(h, turn, "2026-12-01")
+    turn["uncertain"] = [{"label": "los conteos", "text": "Postuladas: 3", "sent": False}]
+    mixed = views._turn(h, turn, "2026-12-01")
+    assert "<summary>Ver lo que preparó Hunter y su entrega</summary>" in mixed and "Ver lo que recibió el modelo" not in mixed

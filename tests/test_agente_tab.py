@@ -581,7 +581,7 @@ def test_six_kept_deliveries_stop_a_seventh_before_it_could_push_the_first_recei
     assert page.count("Lo que Hunter intentó entregar (intento fallido)") == agente.MAX_TURNS
     b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "séptimo"})
     page = b.get("/copiloto")[2]
-    assert "PREGUNTA ACTUAL\nIntento 0" in page and "Séptimo" not in page.split("Lo que Hunter intentó entregar", 1)[-1]
+    assert "PREGUNTA ACTUAL\nIntento 0" in page and "séptimo" not in page.split("Lo que Hunter intentó entregar", 1)[-1]
     assert len(program.launches()) == agente.MAX_TURNS and "seis vueltas o intentos" in page
 
 
@@ -720,11 +720,16 @@ def test_the_tab_shows_the_quota_block_from_the_first_visit_and_asks_for_nothing
     monkeypatch.setattr(claude_code, "QUOTA_BLOCK", REAL_BLOCK)
     monkeypatch.setattr(claude_code, "status", lambda: pytest.fail("the account must not be probed while the block stands"))
     agente_ui.forget_status()
+    keyed = b.get("/copiloto")[2]  # the default selection is a key: the tab says so, names it and points to Ajustes, never invites typing
+    assert "clave de API" in keyed and "Anthropic" in keyed and "/ajustes/claude" in keyed and "name=pregunta" not in keyed
+    assert "uso adicional" not in keyed and "pregunta revisada" in keyed
+    sr.set_selection("asistente", "claude_plan", "sonnet")
     page = b.get("/copiloto")[2]
-    assert "uso adicional" in page and "Antes de encenderlo" not in page and "name=pregunta" not in page
+    assert "uso adicional" in page and "Claude Sonnet" in page and "/ajustes/claude" in page
+    assert "pregunta revisada" not in page and "Antes de encenderlo" not in page and "name=pregunta" not in page
     assert "name=extra_off" not in page and "Encender Tu copiloto" not in page
     assert b.post("/copiloto/activar", {"csrf": b.csrf(), "extra_off": "1"})[0] == 303
-    assert not agente.activated() and sr.selection("asistente")["provider"] != "claude_plan"
+    assert not agente.activated()
     status, _, _ = b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "¿Qué hago hoy?"})
     assert status == 303 and "uso adicional" in b.get("/copiloto")[2]
     assert "Ver qué lee y encender" not in b.get("/ajustes/claude")[2]
@@ -740,3 +745,17 @@ def test_a_question_with_a_possible_name_is_refused_for_rewording_before_it_coun
     assert status == 303 and "reformúlala sin nombres" in b.get("/copiloto")[2]
     assert program.launches() == [] and agente.used_today() == before
     assert "Empieza por" in _ask(b, pregunta="¿Con cuál vacante empiezo?")
+
+
+def test_a_refused_question_reads_no_data_and_an_accepted_one_reads_it_once(running, program, monkeypatch):
+    """Policy: the cheap refusals come before any source is prepared, and the check and the answer share one source."""
+    from tooling import agente_ui
+    b = running.browser
+    _on(b)
+    built = []
+    real = agente_ui.Source.__init__
+    monkeypatch.setattr(agente_ui.Source, "__init__", lambda self, *a: (built.append(1), real(self, *a))[1])
+    _ask(b, pregunta="")
+    assert built == []
+    _ask(b, pregunta="¿Cómo voy?")
+    assert built == [1]

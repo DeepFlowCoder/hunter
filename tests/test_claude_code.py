@@ -557,3 +557,12 @@ def test_a_reply_that_fails_before_its_one_send_is_recorded_as_not_sent(monkeypa
         while not tools.uncertain and time.monotonic() < deadline:
             time.sleep(0.01)
     assert [u["sent"] for u in tools.uncertain] == [False]
+
+
+def test_the_blocked_launcher_refuses_before_resolving_the_program_or_asking_about_the_account(monkeypatch):
+    """Policy: the fixed block is returned before anything is run, the account query included."""
+    monkeypatch.setattr(claude_code, "QUOTA_BLOCK", REAL_BLOCK)
+    monkeypatch.setattr(claude_code, "executable", lambda: pytest.fail("the program must not be resolved"))
+    monkeypatch.setattr(claude_code, "_auth", lambda exe: pytest.fail("the account must not be asked"))
+    with pytest.raises(claude_code.Failed, match="no puede comprobar"):
+        claude_code.run("p", "s", "sonnet", "http://127.0.0.1:1/", "secret", [])

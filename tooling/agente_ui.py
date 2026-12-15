@@ -32,6 +32,7 @@ try:
     import providers
     import second_reader as sr
     import ui_text
+    import vocabulario
     import workflow
     from app_core import db_rows
     from conversacion import find_roles
@@ -39,7 +40,7 @@ try:
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import (agente, app_core as core, bank, cards_html, claude_code, copiloto, datos, decision_cards,
                          decision_cards_html, discover, documents, flow_html, funnel_metrics,
-                         linkedin_connections, mail_replies, outreach, pipeline_db, providers, second_reader as sr, ui_text, workflow)
+                         linkedin_connections, mail_replies, outreach, pipeline_db, providers, second_reader as sr, ui_text, vocabulario, workflow)
     from tooling.app_core import db_rows
     from tooling.conversacion import find_roles
     from tooling.ui_base import _e, _hidden
@@ -282,14 +283,14 @@ class Source:
     def find(self, words):
         return find_roles(self.rows, words)
 
-    def counts(self):
+    def counts(self, shown=str):
         m = funnel_metrics.summarize(self.rows, self.hist)
         weeks = funnel_metrics.screen_by_week(self.rows, self.hist, self.today)
         lines = [f"Vacantes descubiertas: {m['discovered']}", f"Postuladas: {m['submitted']}",
                  f"Llegaron a primera llamada: {m['screened']}",
                  "Etapas hoy: " + ", ".join(f"{k} {v}" for k, v in m["stages"].items())]
         lines += [f"Semana del {monday}: {sub} postuladas, {scr} con primera llamada" for monday, sub, scr in weeks]
-        lines += [f"Tipo de puesto «{lane}»: {n} postuladas, {s} con primera llamada" for lane, (n, s) in m["by_lane"].items()]
+        lines += [f"Tipo de puesto «{shown(lane)}»: {n} postuladas, {s} con primera llamada" for lane, (n, s) in m["by_lane"].items()]
         return "\n".join(lines)
 
     def history(self):
@@ -301,16 +302,19 @@ class Source:
     def profiles(self):
         return self.profiles_
 
-    def profile_facts(self, p):
+    def profile_facts(self, p, shown=str):
+        """The profile's facts, each value the person typed passed through `shown` before it becomes text."""
         aim = p.get("aim") or {}
         geo = p.get("geography") or {}
         apply_at, floor = _thresholds(p)
-        facts = [f"objetivo {aim.get('primary_target')}" if aim.get("primary_target") else "",
-                 f"nivel {', '.join(map(str, aim.get('level') or []))}" if aim.get("level") else "",
-                 f"lugares {', '.join(map(str, [*(geo.get('tier1') or []), *(geo.get('tier2') or [])]))}"
+        def many(items):
+            return ", ".join(shown(str(i)) for i in items)
+        facts = [f"objetivo {shown(str(aim['primary_target']))}" if aim.get("primary_target") else "",
+                 f"nivel {many(aim['level'])}" if aim.get("level") else "",
+                 f"lugares {many([*(geo.get('tier1') or []), *(geo.get('tier2') or [])])}"
                  if geo.get("tier1") or geo.get("tier2") else "",
-                 f"títulos {', '.join(map(str, titles))}" if (titles := (aim.get("title_points") or {})) else "",
-                 f"niveles {', '.join(map(str, levels))}" if (levels := ((p.get("seniority") or {}).get("points") or {})) else "",
+                 f"títulos {many(titles)}" if (titles := (aim.get("title_points") or {})) else "",
+                 f"niveles {many(levels)}" if (levels := ((p.get("seniority") or {}).get("points") or {})) else "",
                  f"postular desde {apply_at:g} de 100, considerar desde {floor:g}"]
         return [f for f in facts if f]
 
@@ -318,7 +322,7 @@ class Source:
         """The minimum salary with the currency the profile itself holds, never one matched by amount from another record."""
         amount = (p.get("comp") or {}).get("hard_floor")
         currency = str((p.get("comp") or {}).get("currency") or "").upper()
-        currency = currency if re.fullmatch(r"[A-Z]{3}", currency) else ""  # an ISO code, never free text
+        currency = currency if currency in vocabulario.CURRENCIES else ""  # a currency Hunter knows, never any three letters
         return (f"sueldo mínimo {amount:g} {currency} al año" if currency
                 else f"sueldo mínimo {amount:g} al año (la moneda no está confirmada)")
 
@@ -385,7 +389,7 @@ class Views:
         sel = sr.selection(agente.USE)
         provider = providers.PROVIDERS[sel["provider"]]
         if claude_code.QUOTA_BLOCK:  # from the first visit: nothing to turn on or sign in to for a chat that cannot answer
-            return _page(h, self.blocked(), empty=True)
+            return _page(h, self.blocked(sel), empty=True)
         if not agente.activated() or (not providers.uses_key(sel["provider"])
                                       and claude_status()["signed_in"]
                                       and agente.confirmed_account() != claude_status()["account"]):
@@ -435,11 +439,20 @@ class Views:
         return "anthropic", "claude-sonnet-5-5", False
 
     @staticmethod
-    def blocked():
+    def blocked(sel):
+        """The tab that cannot answer, told by the selection just read: no invitation to type, and the reviewed question of
+        the Conversación is mentioned only for a provider that has it (a key, never the subscription)."""
+        provider = providers.PROVIDERS[sel["provider"]]
+        uses = f"{provider['company']}, modelo {ui_model({'model': sel['model']})}"
+        if providers.uses_key(sel["provider"]):
+            why = ("Esta pestaña todavía no sirve con clave de API. Mientras tanto, la <a href=/>Conversación</a> te deja "
+                   "hacer una pregunta revisada: ves el texto exacto antes de enviarlo.")
+        else:
+            why = _e(claude_code.QUOTA_BLOCK)
         return ("<h1>Tu copiloto</h1>" + _ripples("rest") +
-                f"<div class=box><h2>Todavía no puede contestar</h2><p>{_e(claude_code.QUOTA_BLOCK)}</p>"
-                "<p>Mientras tanto, en la <a href=/>Conversación</a> puedes hacer una pregunta revisada: ves el texto exacto "
-                "antes de enviarlo.</p></div>")
+                f"<div class=box><h2>Todavía no puede contestar</h2><p>{why}</p>"
+                f"<p class=hint>Ahora tiene elegido: {_e(uses)}. Lo cambias en "
+                "<a href=/ajustes/claude>Ajustes → Claude y gastos</a>.</p></div>")
 
     def activation(self, h, sel):
         provider_id, model, _ = self.initial(sel)
@@ -471,7 +484,7 @@ class Views:
                 "solo como «persona 1».</p><p><b>Lo que nunca sale:</b> correos, nombres de personas y grabaciones de "
                 "entrevistas reales. Hunter reconoce los nombres de tus contactos y los tuyos; en tus notas, tu CV, tus "
                 f"historias y los anuncios omite además cada fragmento con una palabra con mayúscula que no conoce, y dice cuántos omitió. "
-                f"Lo que escribes tú, y tus preguntas anteriores, pasan por el mismo filtro, que puede dejar pasar un nombre que Hunter no conoce: no pongas nombres.</p><p><b>Quién lo recibe:</b> {_e(who)}.</p>"
+                f"De lo que escribes tú, y de tus preguntas anteriores, solo sale cada frase cuyas palabras Hunter reconoce; si ninguna lo es, te pide que la escribas de otra forma sin enviar nada.</p><p><b>Quién lo recibe:</b> {_e(who)}.</p>"
                 f"<p class=hint>{_e(provider['policy'])}</p>{extra}"
                 f"<p class=hint>Lo enciendes una vez; el texto exacto de cada envío queda a la vista y puedes apagarlo en "
                 f"Ajustes → Claude y gastos.</p>{confirm}</div>")
@@ -543,7 +556,7 @@ class Views:
             else:
                 proposals += f"<p><a class=\"btn t\" href=\"{_e(p['href'])}\">Ir a {_e(p['name'])}</a></p>"
         return (f"<div class=turn><p class=you>{_e(turn['question'])}</p><div class=said>{said}{dropped}</div>{used}{proposals}"
-                f"<details><summary>Ver lo que recibió el modelo</summary><p class=hint>Tu pregunta y estas consultas "
+                f"<details><summary>{'Ver lo que preparó Hunter y su entrega' if turn.get('uncertain') else 'Ver lo que recibió el modelo'}</summary><p class=hint>Tu pregunta y estas consultas "
                 f"como Hunter las preparó; cada bloque de abajo dice si se entregó, si no se envió o si no consta la entrega:</p>{self._receipt(turn['sent'], turn['received'], turn.get('refused', ()), turn.get('uncertain', ()))}</details></div>")
 
     # ---- what the person does
@@ -615,8 +628,6 @@ class Views:
             return h._redirect(ROUTE)
         status = None if uses_key else claude_status()
         problem = (("Escribe una pregunta." if not question else "") or
-                   (agente.REFORMULATE if agente.needs_rewording(question, thread.labels, agente.name_pattern(
-                       Source(self, h).names(), Source(self, h).own_names())) else "") or
                    ("Esta pestaña todavía no sirve con clave de API." if uses_key else "") or
                    (status["detail"] if not (status["installed"] and status["signed_in"]) else "") or
                    (status["blocked"] if status["blocked"] else "") or
@@ -624,10 +635,12 @@ class Views:
                    ("Ya hay una pregunta en camino." if thread.running else "") or
                    ("Esta conversación ya tiene seis vueltas o intentos; empieza una nueva." if thread.full() else "") or
                    (f"Llegaste al freno de {agente.DAILY_QUESTIONS} preguntas de hoy." if agente.used_today() >= agente.DAILY_QUESTIONS else ""))
+        source = None if problem else Source(self, h)  # built once, after the cheap refusals, for the check and the answer
+        if source and agente.needs_rewording(question, thread.labels, agente.name_pattern(source.names(), source.own_names())):
+            problem = agente.REFORMULATE
         if problem:
             h._flash("err", problem)
             return h._redirect(ROUTE)
-        source = Source(self, h)
         tools = agente.Tools(source, thread.labels, allowed=agente.permit())
         today = core._today()
         thread.running, thread.pending, thread.live = True, question, []

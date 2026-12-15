@@ -208,6 +208,8 @@ def run(prompt, system, model, url, secret, tool_names, timeout=TIMEOUT, gate=No
     waits on the program and never touches disk. `on_launch` is called once the program has started with it. `deadline`
     is the caller's own monotonic limit when the lookups it serves must end at the same moment. `account`, when given, is
     the identity the person confirmed: any other account (or one that cannot be identified) is refused before anything is sent."""
+    if QUOTA_BLOCK:  # fixed, so nothing is resolved or run, not even the account query, to learn it
+        raise Failed(QUOTA_BLOCK)
     deadline = deadline or time.monotonic() + timeout  # one deadline for the whole attempt, the account check included
     exe = executable()
     if not exe:

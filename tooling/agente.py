@@ -19,8 +19,9 @@ import urllib.parse
 try:
     import copiloto
     import second_reader as sr
+    import vocabulario
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import copiloto, second_reader as sr
+    from tooling import copiloto, second_reader as sr, vocabulario
 
 USE = copiloto.USE
 MAX_LOOKUPS = 8
@@ -28,6 +29,7 @@ MAX_TURNS = 6
 IDLE_SECONDS = 60 * 60
 DAILY_QUESTIONS = 50  # the plan has no dollar budget; this is the brake the tab shows under the field
 MAX_QUESTION = 400
+NOTICE_ROOM = 100  # characters kept free at the start of a lookup's text for its one omission notice
 MAX_TEXT = 6000  # characters of one lookup's text, so one long posting cannot fill the context
 MAX_LIST = 12
 VIEWS = {"decidir": ("/decidir", "Decidir"), "en-curso": ("/en-curso", "En curso"), "semana": ("/embudo", "Tu semana"),
@@ -171,13 +173,40 @@ def omit_doubtful(text, safe=()):
     return "".join(kept), dropped
 
 
+def _recognised(fragment, known):
+    return not vocabulario.unknown_words(fragment, known)
+
+
+def _known(safe):
+    return {vocabulario.fold(w) for w in (*safe, *SAFE_WORDS)}
+
+
+def omit_typed(text, safe=()):
+    """-> (text, n): what the person typed, kept fragment by fragment only when every word in it is recognised
+    (vocabulario) or belongs to a role of the visit; a fragment with any other word, whatever its case, becomes a
+    placeholder, so the output is built from recognised facts and never from the absence of a name-like shape."""
+    known = _known(safe)
+    out, dropped, last = [], 0, 0
+    for found in _FRAGMENT.finditer(text or ""):
+        out.append((text[last:found.start()], found.group()))
+        last = found.end()
+    out.append((text[last:] if text else "", ""))
+    kept = []
+    for fragment, tail in out:
+        if fragment.strip() and not _recognised(fragment, known):
+            dropped += 1
+            fragment = OMITTED
+        kept.append(fragment + tail)
+    return "".join(kept), dropped
+
+
 CLOSED = "La pregunta ya terminó; no hay más consultas."
 WAITED = "No pude comprobar el interruptor a tiempo; no entrego nada más."
 LATE = "Se acabó el tiempo de la pregunta; no hay más consultas."
 UNCERTAIN = ("Entrega incierta: la escritura se interrumpió y no sé si Claude Code recibió esta respuesta; no la usé "
              "para comprobar cifras, etiquetas ni propuestas.")
 NOT_SENT = "No se envió: Claude Code no recibió ni un byte de esta respuesta; este texto no salió de tu Mac."
-REFORMULATE = ("Tu pregunta tiene una palabra con mayúscula que no reconozco y podría ser el nombre de una persona. No envié "
+REFORMULATE = ("Ninguna parte de tu pregunta usa solo palabras que reconozco; una palabra que no conozco podría ser el nombre de una persona. No envié "
                "nada: reformúlala sin nombres, por ejemplo con «esa vacante» o «mi próxima entrevista».")
 OFF = "La persona apagó el copiloto; no hay más consultas."
 
@@ -274,17 +303,17 @@ class Tools:
             return self._refusal(name, f"Ya hiciste {self.cap} consultas; contesta con lo que ya tienes.")
         self._used += 1  # reserved before any data is read, so a failing lookup still counts
         args = args if isinstance(args, dict) else {}
-        self._view, self._fresh, self._omitted = self._base.fork(), [], 0
+        self._view, self._fresh, self._rows = self._base.fork(), [], []
         try:
             text = scrub(getattr(self, "_" + name)(**{k: str(args.get(k, "")) for k in
                                                        next(t for t in TOOLS if t["name"] == name)["inputSchema"]["properties"]}),
-                         self.names)
-            if self._omitted:
-                n = self._omitted
-                text = (f"(Omití {n} fragmento{'s' if n != 1 else ''} que podría{'n' if n != 1 else ''} nombrar a una persona.)\n"
-                        + text)
-            text = text[:MAX_TEXT]
-            self._view.prune(text, self._base)  # a label that fell outside the cut text was never given out
+                         self.names)[:MAX_TEXT]
+            if self._omitted_in(text):  # the notice counts what the delivered text holds, and takes its own room from it
+                text = text[:MAX_TEXT - NOTICE_ROOM]
+                if n := self._omitted_in(text):
+                    text = (f"(Omití {n} fragmento{'s' if n != 1 else ''} que podría{'n' if n != 1 else ''} nombrar a una "
+                            "persona.)\n" + text)
+            self._view.prune(self._shown(text), self._base)  # a label whose own row was not delivered whole is not given out
             return text, False, ("received", {"name": name, "label": LABEL_OF[name], "args": args, "text": text}), \
                 (self._view, self._fresh)
         except Refusal as exc:
@@ -321,22 +350,36 @@ class Tools:
     def _free(self, text, *rows):
         """Free text with every fragment that could name someone omitted; the count joins the one notice that opens the
         whole lookup, so cutting the end of the text never takes it away."""
-        text, dropped = omit_doubtful(scrub(text, self.names), safe_words(self.labels, *rows))
-        self._omitted += dropped
+        text, _ = omit_doubtful(scrub(text, self.names), safe_words(self.labels, *rows))
         return text
 
     def _position(self, text):
-        text, dropped = omit_doubtful(scrub(text, self.names), safe_words(self.labels))
+        text, dropped = omit_typed(scrub(text, self.names), safe_words(self.labels))
         return "puesto omitido" if dropped else text or "sin puesto"
 
+    def _item(self, text):
+        """One value the person typed into their own search (a profile name, a title, a place, a lane): shown only when
+        every word is recognised, otherwise «(valor omitido)»."""
+        text = (text or "").strip()
+        clean, dropped = omit_typed(scrub(text, self.names), safe_words(self.labels))
+        return clean if text and clean == text and not dropped else "(valor omitido)"
+
     def _value(self, text, label=""):
-        """A list of values the person typed into their own search (profile names, target titles, lanes) or a score
-        breakdown built from them: each item is kept only when Hunter can tell it is safe, otherwise it becomes
-        «valor omitido» alone, so one doubtful title never costs the recognised ones beside it."""
+        """Prose that Hunter's rules wrote about a role (why it scored as it did), whose parts may quote values the person
+        typed: each comma-separated part is kept only when Hunter can tell it is safe, else «(valor omitido)»."""
         safe = safe_words(self.labels)
         items = [i.strip() for i in re.split(r",\s*", text or "") if i.strip()]
         shown = [i if not omit_doubtful(scrub(i, self.names), safe)[1] and scrub(i, self.names) == i else "(valor omitido)" for i in items]
         return f"{label} {', '.join(shown)}".strip()
+
+    def _omitted_in(self, text):
+        return len(re.findall(r"\(valor omitido\)|\[fragmento omitido\]|puesto omitido|nombre omitido", text))
+
+    def _shown(self, text):
+        """The labels whose own row is in the delivered text as a whole line: -> ({vacancy keys}, {person labels})."""
+        lines = set(text.split("\n"))
+        done = [(kind, key) for kind, key, line in self._rows if scrub(line, self.names) in lines]
+        return ({k for kind, k in done if kind == "vacancy"}, {k for kind, k in done if kind == "person"})
 
     def _vacancy(self, row):
         v = self.labels.vacancy(row)
@@ -345,7 +388,10 @@ class Tools:
     def _line(self, row, *facts):
         head = (f"- {self._vacancy(row) or 'vacante sin etiqueta'} · {row.get('company') or 'empresa sin nombre'}: "
                 f"«{row.get('title') or 'sin título'}»")
-        return " · ".join([head, *[f for f in facts if f]])
+        line = " · ".join([head, *[f for f in facts if f]])
+        if self.labels.vacancy(row):
+            self._rows.append(("vacancy", row["key"], line))
+        return line
 
     def _row(self, label):
         label = " ".join(label.split()).strip("«» ").casefold()
@@ -395,28 +441,30 @@ class Tools:
         return "\n".join(out)
 
     def _counts(self):
-        """The lane of each count is a name the person typed in their targets: each goes through the same omission."""
-        lane = re.compile(r"^(Tipo de puesto «)(.*)(»: .*)$")
-        return "\n".join(m.group(1) + self._value(m.group(2)) + m.group(3) if (m := lane.match(line)) else line
-                         for line in self.source.counts().splitlines())
+        """The lane of each count is a name the person typed in their targets: the source builds each line from the
+        field itself, through the same recognition."""
+        return self.source.counts(self._item)
 
     def _profile_name(self, name):
-        shown = self._value(name or "")
+        shown = self._item(name or "")
         return "sin perfil" if not name else "nombre omitido" if "valor omitido" in shown else shown
 
     def _history(self):
         out = []
         for h, row in self.source.history()[:MAX_LIST * 2]:
             reason = f" · motivo: {self._free(h['reason'], row)}" if self.rules.notes and h.get("reason") else ""
-            out.append(f"{h.get('snapshot_date')}: {self._vacancy(row) or 'una vacante'} ({row.get('company')}) → "
-                       f"{self.source.stage(h)}{reason}")
+            line = (f"{h.get('snapshot_date')}: {self._vacancy(row) or 'una vacante'} ({row.get('company')}) → "
+                    f"{self.source.stage(h)}{reason}")
+            if self._vacancy(row):
+                self._rows.append(("vacancy", row["key"], line))
+            out.append(line)
         return "\n".join(out) or "Sin cambios de etapa todavía."
 
     def _search_profile(self):
         out = []
         for name, p in self.source.profiles():
             comp = p.get("comp") or {}
-            facts = [self._value(rest, label) for label, _, rest in (f.partition(" ") for f in self.source.profile_facts(p))]
+            facts = self.source.profile_facts(p, self._item)
             line = f"Perfil «{self._profile_name(name)}»: " + "; ".join(facts)
             if self.rules.salary and comp.get("hard_floor"):
                 line += "; " + self.source.floor(p)
@@ -438,7 +486,9 @@ class Tools:
         people = self.source.contacts(company)
         out = [f"Contactos en esa empresa: {len(people)}"]
         for n, position in enumerate(people[:MAX_LIST]):
-            out.append(f"- {self.labels.person_for(company, n)} · {self._position(position)}")
+            label = self.labels.person_for(company, n)
+            out.append(f"- {label} · {self._position(position)}")
+            self._rows.append(("person", label, out[-1]))
         return "\n".join(out)
 
     # ---- proposals (never sent by the model: the person presses the card's own buttons)
@@ -476,9 +526,11 @@ SYSTEM = ("Eres el copiloto de una persona que busca trabajo, dentro de su app H
 
 
 def needs_rewording(question, labels, names=None):
-    """True when part of the question cannot be told safe: it is never sent cut, the person words it again here."""
-    kept, dropped = omit_doubtful(scrub(question, names), safe_words(labels))
-    return bool(dropped) or not kept.strip()
+    """True when no usable question remains: every fragment of it held a word Hunter cannot tell safe (or the text was
+    only a placeholder). A question with some safe fragments goes with the others omitted and its receipt says so."""
+    kept, _ = omit_typed(scrub(question, names), safe_words(labels))
+    left = re.sub(r"\[[^\]]*omitido\]|\buna persona\b", " ", kept)
+    return not re.search(r"[^\W\d_]", left)
 
 
 def prompt(thread, question, today, names=None):
@@ -489,11 +541,14 @@ def prompt(thread, question, today, names=None):
 
     def clean(text):
         return omit_doubtful(scrub(text, names), safe)[0]
+
+    def typed(text):
+        return omit_typed(scrub(text, names), safe)[0]
     lines = [f"Hoy: {today}"]
     for turn in thread.turns:
-        lines += [f"La persona preguntó: {clean(turn['question'])}",
+        lines += [f"La persona preguntó: {typed(turn['question'])}",
                   f"Tú contestaste: {clean(' '.join(turn['sentences']))}"]
-    lines += ["PREGUNTA ACTUAL", clean(question)]
+    lines += ["PREGUNTA ACTUAL", typed(question)]
     return "\n".join(lines)
 
 
