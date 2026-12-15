@@ -499,3 +499,34 @@ def test_an_unexpected_error_releases_the_lookup_lock_once_and_keeps_its_own_mes
     with pytest.raises(KeyError, match="boom"):
         tools.call("counts", {})
     assert tools._lock.acquire(blocking=False)  # free again, not released twice
+
+
+def test_a_reply_the_program_never_received_leaves_no_receipt_label_or_proposal():
+    """Review round 15: the lookup, its labels and its proposals count only once the reply was written back."""
+    tools = agente.Tools(FakeSource(), copiloto.Labels())
+
+    def broken_pipe(text, error):
+        raise BrokenPipeError
+
+    with pytest.raises(BrokenPipeError):
+        tools.serve("roles_to_decide", {}, broken_pipe)
+    assert tools.labels.vacancies == {} and tools.received == [] and tools.refused == []
+    tools.serve("roles_to_decide", {}, lambda text, error: None)  # delivered: «vacante A» exists
+    kept = dict(tools.labels.vacancies)
+    assert kept and len(tools.received) == 1
+    with pytest.raises(BrokenPipeError):
+        tools.serve("propose_decision_card", {"label": "vacante A"}, broken_pipe)
+    assert tools.proposals == [] and tools.labels.vacancies == kept and len(tools.received) == 1
+    tools.serve("propose_decision_card", {"label": "vacante A"}, lambda text, error: None)
+    assert [p["kind"] for p in tools.proposals] == ["card"]
+
+
+def test_a_lookup_labels_nothing_in_the_visit_while_it_is_still_being_read():
+    tools = agente.Tools(FakeSource(), copiloto.Labels())
+    seen = []
+
+    def write(text, error):
+        seen.append(dict(tools.labels.vacancies))  # at the hand-over the visit's labels are still the earlier ones
+
+    tools.serve("roles_to_decide", {}, write)
+    assert seen == [{}] and tools.labels.vacancies

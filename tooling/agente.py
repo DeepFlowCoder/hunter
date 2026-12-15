@@ -101,6 +101,7 @@ def scrub(text, names=None):
 
 
 CLOSED = "La pregunta ya terminó; no hay más consultas."
+OFF = "La persona apagó el copiloto; no hay más consultas."
 
 
 class Refusal(ValueError):
@@ -111,7 +112,10 @@ class Tools:
     """The lookups of one question. `source` supplies the data (see agente_ui.Source); this class decides what leaves."""
 
     def __init__(self, source, labels, rules=None, cap=MAX_LOOKUPS, allowed=lambda: True):
-        self.source, self.labels, self.rules, self.cap = source, labels, rules or Rules(), cap
+        self.source, self.rules, self.cap = source, rules or Rules(), cap
+        self._base = labels  # the visit's labels: changed only when a result was written back to the program
+        self._view = None  # the working copy a lookup reads and labels through until its result is delivered
+        self._fresh = []  # the proposals that lookup made, published with it
         self.received = []  # [{"name", "label", "args", "text"}] in order
         self.refused = []  # [{"label", "text"}]: the errors returned to the model in place of a lookup
         self.proposals = []  # [{"kind": "card" | "view", ...}]
@@ -119,12 +123,14 @@ class Tools:
         self.allowed = allowed  # false once the person switched the copilot off: no lookup reads after that
         self._used = 0
         self.closed = False  # set when the attempt ends: a lookup still running cannot return data or touch the receipt
-        self.on_lookup = None  # called under the lock with each lookup's name, once its text is kept
-        self.defer = False  # set by `run`: results count only once `delivery()` accepted them
+        self.on_lookup = None  # called with each lookup's name once its text was written back
         self.deadline = None  # monotonic time after which no result is handed back
-        self._tls = threading.local()  # what the lookup in this thread staged for its delivery
         self._commit = threading.RLock()  # held only to keep or refuse a lookup's result; close() never waits for a read
-        self._lock = threading.Lock()  # the MCP server answers on several threads; the cap and the label map are shared
+        self._lock = threading.Lock()  # one lookup at a time, from its read to its delivery
+
+    @property
+    def labels(self):
+        return self._view or self._base
 
     def count(self):
         return self._used
@@ -135,117 +141,77 @@ class Tools:
             self.closed = True
 
     def call(self, name, args):
-        """One lookup. With `defer` (set by `run`) its text, receipt entry, labels and proposals stay staged and the
-        lookup lock stays held until `delivery()` decides: only a result written back to the program counts."""
-        self._tls.staged, self._tls.undo, self._tls.held = [], None, False
-        if self.closed:
-            raise Refusal(CLOSED)
-        self._lock.acquire()
-        self._tls.held = self.defer
-        try:
-            return self._lookup(name, args)
-        except Refusal:
-            raise
-        except BaseException:
-            if self.defer:  # inline, the `finally` below is the one release
-                self._tls.held = False
-                self._lock.release()
-            raise
-        finally:
-            if not self.defer:
-                self._lock.release()
+        """One lookup answered to the caller instead of the program; the same operation as `serve`."""
+        sent = []
+        self.serve(name, args, lambda text, error: sent.append((text, error)))
+        text, error = sent[0]
+        if error:
+            raise Refusal(text)
+        return text
 
-    def _lookup(self, name, args):
+    def serve(self, name, args, write):
+        """The one operation of a lookup: read it, hand the reply to `write(text, error)` while the attempt is open,
+        before its deadline and with the switch on, and only then record it. A reply that was not written leaves
+        no receipt, no label and no proposal."""
+        with self._lock:
+            reply = self._read(name, args)
+            with self._commit:
+                if self.closed or (self.deadline is not None and time.monotonic() >= self.deadline):
+                    return write(CLOSED, True)
+                if not _handoff.acquire(timeout=GATE_WAIT):
+                    return write("No pude comprobar el interruptor a tiempo; no entrego nada más.", True)
+                try:
+                    if not self.allowed():
+                        reply = self._refusal(name, OFF)
+                    write(reply[0], reply[1])
+                finally:
+                    _handoff.release()
+                self._publish(reply)
+
+    def _read(self, name, args):
         if self.closed:
-            raise Refusal(CLOSED)
+            return CLOSED, True, None, None
         if name not in LABEL_OF:
-            raise Refusal(self._refuse(name, "Esa consulta no existe. Usa solo las consultas de la lista."))
+            return self._refusal(name, "Esa consulta no existe. Usa solo las consultas de la lista.")
         if not self.allowed():
-            raise Refusal(self._refuse(name, "La persona apagó el copiloto; no hay más consultas."))
+            return self._refusal(name, OFF)
         if self._used >= self.cap:
-            raise Refusal(self._refuse(name, f"Ya hiciste {self.cap} consultas; contesta con lo que ya tienes."))
+            return self._refusal(name, f"Ya hiciste {self.cap} consultas; contesta con lo que ya tienes.")
         self._used += 1  # reserved before any data is read, so a failing lookup still counts
         args = args if isinstance(args, dict) else {}
-        undo = self.labels.snapshot(), len(self.proposals)  # labels and proposals stay local until accepted
+        self._view, self._fresh = self._base.fork(), []
         try:
             text = scrub(getattr(self, "_" + name)(**{k: str(args.get(k, "")) for k in
                                                        next(t for t in TOOLS if t["name"] == name)["inputSchema"]["properties"]}),
                          self.names)[:MAX_TEXT]
+            return text, False, ("received", {"name": name, "label": LABEL_OF[name], "args": args, "text": text}), \
+                (self._view, self._fresh)
         except Refusal as exc:
-            self._discard(undo)
-            raise Refusal(self._refuse(name, str(exc))) from None
+            return self._refusal(name, str(exc))
         except Exception:  # an internal error can quote a private value: only a fixed sentence goes to the model
-            self._discard(undo)
-            raise Refusal(self._refuse(name, "No pude leer esa consulta ahora; contesta con lo que ya tienes.")) from None
-        with self._commit:  # the read may have outlived the attempt or the switch
-            if self.closed:
-                self._discard(undo)
-                raise Refusal(CLOSED)
-            if not self.allowed():
-                self._discard(undo)
-                raise Refusal(self._refuse(name, "La persona apagó el copiloto; no hay más consultas."))
-            entry = {"name": name, "label": LABEL_OF[name], "args": args, "text": text}
-            if self.defer:
-                self._tls.staged.append(("received", entry))
-                self._tls.undo = undo
-            else:
-                self._keep("received", entry)
-        return text
-
-    def _discard(self, undo):
-        snap, kept = undo
-        self.labels.restore(snap)
-        del self.proposals[kept:]
-
-    def _keep(self, kind, item):
-        """Make a lookup's receipt entry final; the lock makes it all-or-nothing with `close()`."""
-        with self._commit:
-            if self.closed:
-                return
-            if kind == "received":
-                self.received.append(item)
-                if self.on_lookup:
-                    self.on_lookup(item["name"])
-            else:
-                self.refused.append(item)
-
-    @contextlib.contextmanager
-    def delivery(self):
-        """The one acceptance of a lookup: held while its result is written back to the program. Nothing is handed
-        over, recorded or labelled once the attempt ended, its deadline passed or the person switched the copilot
-        off; Apagar and this write take the same lock, so one comes entirely before the other."""
-        staged, undo, held = (getattr(self._tls, a, d) for a, d in (("staged", []), ("undo", None), ("held", False)))
-        self._tls.staged, self._tls.undo, self._tls.held = [], None, False
-        done = False
-        try:
-            with self._commit:
-                if self.closed or (self.deadline is not None and time.monotonic() >= self.deadline):
-                    raise Refusal(CLOSED)
-                if not _handoff.acquire(timeout=GATE_WAIT):
-                    raise Refusal("No pude comprobar el interruptor a tiempo; no entrego nada más.")
-                try:
-                    if not self.allowed():
-                        raise Refusal("La persona apagó el copiloto; no hay más consultas.")
-                    yield
-                finally:
-                    _handoff.release()
-                for kind, item in staged:
-                    self._keep(kind, item)
-                done = True
+            return self._refusal(name, "No pude leer esa consulta ahora; contesta con lo que ya tienes.")
         finally:
-            if not done and undo:
-                self._discard(undo)
-            if held:
-                self._lock.release()
+            self._view, self._fresh = None, []
 
-    def _refuse(self, name, message):
+    def _refusal(self, name, message):
         """An error the model is told instead of a lookup's text: it is part of what reached it, so the receipt keeps it."""
-        item = {"label": LABEL_OF.get(name, "una consulta que no existe"), "text": message}
-        if self.defer:
-            self._tls.staged.append(("refused", item))
+        return message, True, ("refused", {"label": LABEL_OF.get(name, "una consulta que no existe"), "text": message}), None
+
+    def _publish(self, reply):
+        _, _, receipt, made = reply
+        if receipt is None:
+            return
+        kind, item = receipt
+        if kind == "received":
+            self.received.append(item)
+            if self.on_lookup:
+                self.on_lookup(item["name"])
         else:
-            self._keep("refused", item)
-        return message
+            self.refused.append(item)
+        if made:
+            view, fresh = made
+            self._base.adopt(view)
+            self.proposals.extend(fresh)
 
     def sent(self):
         return "\n\n".join(f"{r['name']}\n{r['text']}" for r in self.received)
@@ -348,8 +314,8 @@ class Tools:
         card = self.source.card(row["key"])
         if not card:
             raise Refusal("Las reglas no permiten una tarjeta de decisión para esa vacante ahora.")
-        if not any(p.get("key") == row["key"] for p in self.proposals):
-            self.proposals.append({"kind": "card", "key": row["key"], "card": card})
+        if not any(p.get("key") == row["key"] for p in self.proposals + self._fresh):
+            self._fresh.append({"kind": "card", "key": row["key"], "card": card})
         return f"Le mostraré a la persona la tarjeta de {self._vacancy(row)}."
 
     def _propose_view(self, view, label=""):
@@ -363,8 +329,8 @@ class Tools:
             if (row.get("status") or "") not in self.source.interview_stages():
                 raise Refusal("Esa vacante no está en una etapa de entrevista.")
             href, name = f"{href}?k={urllib.parse.quote(row['key'], safe='')}", f"{name} ({self._vacancy(row)})"
-        if not any(p.get("href") == href for p in self.proposals):
-            self.proposals.append({"kind": "view", "view": view, "href": href, "name": name})
+        if not any(p.get("href") == href for p in self.proposals + self._fresh):
+            self._fresh.append({"kind": "view", "view": view, "href": href, "name": name})
         return f"Le mostraré a la persona un botón a {name}."
 
 
@@ -506,7 +472,7 @@ def run(tools, thread, question, today, model, claude=None):
         from tooling import claude_code
     claude = claude or claude_code
     thread.live = []
-    tools.defer, tools.deadline = True, time.monotonic() + claude.TIMEOUT
+    deadline = tools.deadline = time.monotonic() + claude.TIMEOUT
 
     tools.on_lookup = lambda name: thread.live.append(LABEL_OF[name])
     text = prompt(thread, question, today, tools.names)
@@ -519,10 +485,10 @@ def run(tools, thread, question, today, model, claude=None):
         thread.last_sent = text
         thread.launched += 1
 
-    with claude.ToolServer([{k: v for k, v in t.items() if k != "label"} for t in TOOLS], tools.call, deliver=tools.delivery) as server:
+    with claude.ToolServer([{k: v for k, v in t.items() if k != "label"} for t in TOOLS], tools.call, serve=tools.serve) as server:
         try:
             answer = claude.run(text, SYSTEM, model, server.url, server.secret, [t["name"] for t in TOOLS],
-                              gate=gate, on_launch=launched)
+                              gate=gate, on_launch=launched, deadline=deadline)
         finally:
             tools.close()
     sentences, dropped = copiloto.verify_free(answer, text + "\n" + tools.sent(), thread.labels.known())

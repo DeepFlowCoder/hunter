@@ -172,14 +172,15 @@ def _reap(proc, writer, stop):
         writer.join(timeout=2)
 
 
-def run(prompt, system, model, url, secret, tool_names, timeout=TIMEOUT, gate=None, on_launch=None):
+def run(prompt, system, model, url, secret, tool_names, timeout=TIMEOUT, gate=None, on_launch=None, deadline=None):
     """Ask the program once -> its answer text. The prompt goes in through stdin from memory, the secret through a private file.
 
     The mode is read again here, at launch, never taken from an earlier look: the person may have changed account since.
     `gate` is a context manager held while the program is started: it may refuse (raise Failed) right before anything is
     handed over. The prompt is written to the program's stdin by a thread started under the gate, so the hand-over never
-    waits on the program and never touches disk. `on_launch` is called once the program has started with it."""
-    deadline = time.monotonic() + timeout  # one deadline for the whole attempt, the account check included
+    waits on the program and never touches disk. `on_launch` is called once the program has started with it. `deadline`
+    is the caller's own monotonic limit when the lookups it serves must end at the same moment."""
+    deadline = deadline or time.monotonic() + timeout  # one deadline for the whole attempt, the account check included
     exe = executable()
     if not exe:
         raise Failed(status()["detail"])
@@ -249,8 +250,10 @@ def run(prompt, system, model, url, secret, tool_names, timeout=TIMEOUT, gate=No
 class ToolServer:
     """A minimal MCP server over HTTP (JSON-RPC) for one question: 127.0.0.1 only, one fresh secret."""
 
-    def __init__(self, tools, call, deliver=None):
-        """`tools`: [{"name", "description", "inputSchema"}]; `call(name, arguments)` -> text, may raise ValueError."""
+    def __init__(self, tools, call, serve=None):
+        """`tools`: [{"name", "description", "inputSchema"}]; `call(name, arguments)` -> text, may raise ValueError.
+        With `serve(name, arguments, write)` a lookup answers through `write(text, is_error)` itself, so it decides when
+        its reply leaves; it must call `write` once."""
         self.secret = secrets.token_urlsafe(24)
         outer = self
 
@@ -279,20 +282,29 @@ class ToolServer:
                     return self._send(400, {"error": "bad request"})
                 if not isinstance(message, dict):
                     return self._send(400, {"error": "bad request"})
+                if outer._serve and message.get("method") == "tools/call" and message.get("id") is not None:
+                    params = message.get("params") if isinstance(message.get("params"), dict) else {}
+                    sent = []
+
+                    def write(text, error):
+                        sent.append(1)
+                        self._send(200, {"jsonrpc": "2.0", "id": message["id"], "result": {
+                            "content": [{"type": "text", "text": text}], "isError": error}})
+                    try:
+                        outer._serve(str(params.get("name")), params.get("arguments") or {}, write)
+                    except OSError:  # the program stopped reading: nothing was handed over
+                        pass
+                    except Exception:
+                        if not sent:
+                            write("No pude leer esa consulta ahora; contesta con lo que ya tienes.", True)
+                    return
                 reply = outer.handle(message)
-                if reply is None or not outer._deliver or message.get("method") != "tools/call":
-                    return self._send(202 if reply is None else 200, reply)
-                try:
-                    with outer._deliver():  # the result leaves only while the attempt is open and the switch on
-                        self._send(200, reply)
-                except ValueError as exc:
-                    self._send(200, {"jsonrpc": "2.0", "id": message.get("id"), "result": {
-                        "content": [{"type": "text", "text": str(exc)}], "isError": True}})
+                self._send(202 if reply is None else 200, reply)
 
             def do_GET(self):
                 self._send(405, {"error": "post only"})
 
-        self._tools, self._call, self._deliver = tools, call, deliver
+        self._tools, self._call, self._serve = tools, call, serve
         self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}/mcp"
         self._thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)

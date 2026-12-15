@@ -424,20 +424,16 @@ def test_a_writer_that_cannot_start_leaves_no_private_folder_behind(program, mon
 def _delivered_tools():
     from tooling import agente, copiloto
     from tests.test_agente import FakeSource
-    tools = agente.Tools(FakeSource(), copiloto.Labels())
-    tools.defer = True
-    return tools
+    return agente.Tools(FakeSource(), copiloto.Labels())
 
 
 def _call_over_http(tools, name="counts", args=None, after_read=None):
     listed = [{"name": name, "description": "d", "inputSchema": {"type": "object"}}]
 
-    def call(n, a):
-        text = tools.call(n, a)
-        if after_read:
-            after_read()
-        return text
-    with claude_code.ToolServer(listed, call, deliver=tools.delivery) as server:
+    if after_read:  # the moment between the read and the hand-over
+        read = tools._read
+        tools._read = lambda *a: (lambda reply: (after_read(), reply)[1])(read(*a))
+    with claude_code.ToolServer(listed, tools.call, serve=tools.serve) as server:
         body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args or {}}}
         return _post(server.url, server.secret, body)["result"]
 

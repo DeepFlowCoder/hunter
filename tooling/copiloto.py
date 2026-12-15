@@ -133,15 +133,17 @@ class Labels:
                                           "name": _role(row), "row": row}
         return self.vacancies.get(row["key"])
 
-    def snapshot(self):
-        return set(self.vacancies), set(self.people), set(self.known_people)
+    def fork(self):
+        """A copy a lookup labels through until its result is delivered; `adopt` takes it over then."""
+        copy = Labels()
+        copy.vacancies, copy.people, copy.known_people = dict(self.vacancies), dict(self.people), dict(self.known_people)
+        return copy
 
-    def restore(self, snap):
-        """Forget only the labels given since `snap`: a lookup that never reached the model gives none of them out,
-        and every label handed out before it stays."""
-        for mine, before in zip((self.vacancies, self.people, self.known_people), snap):
-            for key in [k for k in mine if k not in before]:
-                del mine[key]
+    def adopt(self, other):
+        for mine, theirs in ((self.vacancies, other.vacancies), (self.people, other.people),
+                             (self.known_people, other.known_people)):
+            mine.clear()
+            mine.update(theirs)
 
     def known(self):
         """Every label this visit gave out: an answer may name only these, whatever the text sent says."""
