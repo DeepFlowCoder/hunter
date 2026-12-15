@@ -19,7 +19,9 @@ try:
     import mail_replies
     import outreach
     import pipeline_db
+    import providers
     import role_fit
+    import second_reader
     import survey
     import ui_text
     import workflow
@@ -30,7 +32,7 @@ try:
     from ui_base import LIBRARY, _e, _hidden, tabs_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import (app_core as core, conversacion, datos_zip, decision_cards, funnel_metrics, mail_replies, outreach,
-                         pipeline_db, role_fit, survey, ui_text, workflow)
+                         pipeline_db, providers, role_fit, second_reader, survey, ui_text, workflow)
     from tooling.app_core import db_rows
     from tooling.decision_cards_html import WEEKDAYS, card_html, title_of
     from tooling.flow_html import first_call_figure_html, interview_card_html, leading_interview, letter_html, week_sentence
@@ -173,11 +175,15 @@ class Views:
             if found:  # «abrir» something that is no view: the roles it names
                 reply = self._found(found, total)
             else:
-                reply = ("<p>Eso no lo entiendo con mis frases locales. Puedo contestar «cómo voy», «qué sigue», «buscar» una empresa "
-                         "o puesto, o «abrir» una vista o una vacante.</p>"
-                         f"<form method=post action=/copiloto/revisar>{_hidden(h.sess['csrf'], pregunta=text)}"
-                         "<button class=t>¿Pregunto al copiloto?</button> "
-                         "<span class=hint>Antes de enviar ves el texto exacto.</span></form>")
+                local = ("<p>Eso no lo entiendo con mis frases locales. Puedo contestar «cómo voy», «qué sigue», «buscar» una empresa "
+                         "o puesto, o «abrir» una vista o una vacante.</p>")
+                if providers.uses_key(second_reader.selection("asistente")["provider"]):
+                    reply = (local + f"<form method=post action=/copiloto/revisar>{_hidden(h.sess['csrf'], pregunta=text)}"
+                             "<button class=t>¿Pregunto al copiloto?</button> "
+                             "<span class=hint>Antes de enviar ves el texto exacto.</span></form>")
+                else:  # the tab keeps the conversation: the line goes there already written, and nothing is sent
+                    reply = (local + f"<p><a class=\"btn t\" href=\"/copiloto?q={urllib.parse.quote(text)}\">Preguntarle a Tu copiloto</a> "
+                             "<span class=hint>La línea ya va escrita; tú decides si la envías.</span></p>")
         return f'{me}<div class=say-hunter><p class=who>Hunter</p><div class=reply tabindex=-1 autofocus>{reply}</div></div>'
 
     @staticmethod

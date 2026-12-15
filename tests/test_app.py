@@ -682,22 +682,22 @@ def test_screen_by_week_cohorts():
     assert [(str(m), n, s) for m, n, s in weeks if n] == [("2026-11-16", 1, 1), ("2026-11-23", 1, 1)]
 
 
-def test_four_phone_tabs(running):
+def test_five_phone_tabs(running):
     page = running.browser.get("/")[2]
     assert "Buscar ahora" not in page
     nav = page.split('<nav class=mobile-tabs aria-label=Pestañas>')[1].split('</nav>')[0]
-    assert nav.count('<a ') == 4
+    assert nav.count('<a ') == 5
     assert all(x in nav for x in ("Conversación", "Proceso", "Historial", "Biblioteca"))
     assert "Buscar ahora" in running.browser.get("/fuentes")[2]
 
 
-def test_navigation_is_four_moments_a_sheet_and_ajustes(running):
+def test_navigation_is_four_moments_the_copilot_a_sheet_and_ajustes(running):
     b = running.browser
     page = b.get("/")[2]
     side = page.split("<nav class=side aria-label=Principal>")[1].split("</nav>")[0]
     top = page.split("<header class=topbar>")[1].split("</header>")[0]
-    # 6 links on each layout: the four tabs, ＋ and Ajustes; no utility bar, no Apagar in sight
-    assert side.count("<a ") == 6 and top.count("<a ") == 2
+    # 7 links on the sidebar: the five tabs, ＋ and Ajustes; no utility bar, no Apagar in sight
+    assert side.count("<a ") == 7 and top.count("<a ") == 2
     assert "class=utility" not in page and "/apagar" not in page
     assert 'href=/capturar data-sheet=mandar' in side and "href=/ajustes" in side
     assert "<dialog id=mandar class=sheet" in page and "name=texto required" in page.split("<dialog")[1]

@@ -73,6 +73,8 @@ def key_services():
     """Every Keychain entry Hunter itself writes: (label, service, account)."""
     out = [("Gmail: " + a, gmail_alerts.KEYCHAIN_SERVICE, a) for a in GMAIL_ACCOUNTS]
     for info in providers.PROVIDERS.values():
+        if info["keychain"] is None:
+            continue
         service, account = info["keychain"]
         out.append((f"Llave de {info['short']}", service, account))
     return out

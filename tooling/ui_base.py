@@ -432,10 +432,10 @@ border-bottom:1px solid var(--line);padding:2px var(--sp-2) 2px var(--sp-4)}.top
 .topbar .icon[aria-current]{background:var(--chip)}
 .tabs{column-gap:var(--sp-4)}.tabs.views{display:flex}
 dialog.sheet{margin:auto 0 0;width:100%;max-width:100%;border-radius:var(--r-3) var(--r-3) 0 0}
-.mobile-tabs{display:grid;position:fixed;bottom:0;left:0;right:0;z-index:10;grid-template-columns:repeat(4,minmax(0,1fr));
+.mobile-tabs{display:grid;position:fixed;bottom:0;left:0;right:0;z-index:10;grid-template-columns:1.25fr 1.1fr .9fr .95fr 1fr;
 padding:var(--sp-1) var(--sp-1) calc(var(--sp-1) + env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line)}
-.mobile-tabs a{display:flex;align-items:center;justify-content:center;min-height:48px;padding:0 2px;border-radius:var(--r-2);color:var(--fg);
-font-size:var(--t-xs);text-decoration:none;white-space:nowrap}
+.mobile-tabs a{display:flex;align-items:center;justify-content:center;min-height:48px;padding:0 1px;border-radius:var(--r-2);color:var(--fg);
+font-size:var(--t-xs);text-decoration:none;text-align:center;line-height:1.2}
 .mobile-tabs a[aria-current]{background:var(--chip);color:var(--bar);font-weight:500}
 .btns{flex-direction:row;flex-wrap:wrap}.btn,button{white-space:normal}
 .head .eyebrow{display:none}.voice{font-size:var(--t-lg)}.dcard{padding:var(--sp-3) var(--sp-4)}.dcard .ruler,.verdict+.ruler{margin-right:var(--sp-4)}
@@ -527,7 +527,8 @@ HEAD_ICONS = (f'<link rel=icon type=image/png sizes=32x32 href={ICON_PATH}pestan
 # Four moments of the search; every other screen lives inside one of them (SECTION),
 # behind ＋ (send a vacancy, a sheet) or behind ⚙︎ Ajustes. The home is the conversation; Proceso, Historial and
 # Biblioteca are views beside it.
-NAV = (("/", "Conversación"), ("/proceso", "Proceso"), ("/historial", "Historial"), ("/biblioteca", "Biblioteca"))
+NAV = (("/", "Conversación"), ("/copiloto", "Tu copiloto"), ("/proceso", "Proceso"), ("/historial", "Historial"),
+       ("/biblioteca", "Biblioteca"))
 LIBRARY = (("/banco", "Historias"), ("/documentos", "Documentos"), ("/contactos", "Contactos"))
 PROCESO = (("/proceso", "En marcha"), ("/decidir", "Decidir"))
 HISTORIAL = (("/historial", "Historial"), ("/embudo", "Tu semana"))
@@ -601,6 +602,7 @@ def _icon(paths):
 # The line icon the sidebar draws beside each moment.
 NAV_ICONS = {
     "/": _icon('<path d="M4 5h16v11H9l-5 4z"/>'),
+    "/copiloto": _icon('<circle cx=12 cy=12 r=2 /><circle cx=12 cy=12 r=5.5 /><circle cx=12 cy=12 r=9 />'),
     "/proceso": _icon('<path d="M4 6h9M4 12h16M4 18h6"/><circle cx=16 cy=6 r=1.6 /><circle cx=13 cy=18 r=1.6 />'),
     "/historial": _icon('<circle cx=12 cy=12 r=8 /><path d="M12 8v4l3 2"/>'),
     "/biblioteca": _icon('<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/>'),

@@ -1,0 +1,178 @@
+"""The person's own Claude plan, reached only through the unmodified Claude Code program on their Mac.
+
+Hunter launches `claude -p` with every built-in tool off and one MCP server, its own: `ToolServer` listens on
+127.0.0.1 for the length of one question and answers only with the closed lookups of agente.py, which therefore
+always run inside Hunter. Hunter never asks for, reads or stores a sign-in and never limits how the program signs
+in: the environment goes through as it is and the program uses whatever session its own `claude auth` holds.
+Models are Claude Code's aliases from `providers.PROVIDERS["claude_plan"]`, never Fable, which `-p` can bill as
+credits without asking.
+"""
+import hmac
+import http.server
+import json
+import os
+import secrets
+import shutil
+import subprocess
+import tempfile
+import threading
+
+try:
+    import providers
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import providers
+
+SERVER = "hunter"
+TIMEOUT = 120  # seconds for one question, lookups included
+STATUS_TIMEOUT = 15
+# A Mac app launched from the Dock has a minimal PATH, so the usual install places are tried after it.
+PLACES = ("~/.local/bin/claude", "~/.claude/local/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude")
+
+
+class Failed(ValueError):
+    """The program could not answer: the message says what to do, in the person's words."""
+
+
+def executable():
+    found = shutil.which("claude")
+    if found:
+        return found
+    for place in PLACES:
+        path = os.path.expanduser(place)
+        if os.path.isfile(path) and os.access(path, os.X_OK):
+            return path
+    return None
+
+
+def status():
+    """{"installed", "signed_in", "detail"}: `claude auth status`, which does not call the model."""
+    exe = executable()
+    if not exe:
+        return {"installed": False, "signed_in": False,
+                "detail": "No encuentro Claude Code en este Mac. Instálalo desde claude.com/claude-code."}
+    try:
+        done = subprocess.run([exe, "auth", "status", "--json"], capture_output=True, text=True,
+                              timeout=STATUS_TIMEOUT, stdin=subprocess.DEVNULL)
+        signed = bool(json.loads(done.stdout).get("loggedIn"))
+    except (OSError, subprocess.SubprocessError, ValueError, AttributeError):
+        return {"installed": True, "signed_in": False,
+                "detail": "No pude leer si Claude Code tiene sesión. Ábrelo una vez en Terminal con `claude`."}
+    return {"installed": True, "signed_in": signed,
+            "detail": "Claude Code está instalado y con sesión." if signed else
+                      "Claude Code está instalado pero sin sesión. Ábrelo en Terminal con `claude` e inicia sesión."}
+
+
+def command(exe, model, config_path, tool_names, system):
+    """The whole argument list, so a test can read exactly what Hunter asks the program to do."""
+    if model not in providers.PROVIDERS["claude_plan"]["models"]:
+        raise Failed("Ese modelo no se usa con tu plan; elige otro en Ajustes → Claude y gastos.")
+    return [exe, "-p", "--output-format", "json", "--model", model, "--tools", "", "--strict-mcp-config",
+            "--mcp-config", config_path, "--allowedTools", ",".join(f"mcp__{SERVER}__{n}" for n in tool_names),
+            "--setting-sources", "", "--no-session-persistence", "--disable-slash-commands",
+            "--system-prompt", system]
+
+
+def run(prompt, system, model, url, secret, tool_names, timeout=TIMEOUT):
+    """Ask the program once -> its answer text. The prompt goes in through stdin, the secret through a private file."""
+    exe = executable()
+    if not exe:
+        raise Failed(status()["detail"])
+    folder = tempfile.mkdtemp(prefix="hunter-claude-")
+    try:
+        os.chmod(folder, 0o700)
+        config = os.path.join(folder, "mcp.json")
+        fd = os.open(config, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump({"mcpServers": {SERVER: {"type": "http", "url": url,
+                                               "headers": {"Authorization": f"Bearer {secret}"}}}}, f)
+        try:
+            done = subprocess.run(command(exe, model, config, tool_names, system), input=prompt, text=True,
+                                  capture_output=True, timeout=timeout, cwd=folder)
+        except subprocess.TimeoutExpired:
+            raise Failed("Claude Code tardó más de dos minutos y lo detuve. Intenta una pregunta más corta.") from None
+        except OSError:
+            raise Failed("No pude lanzar Claude Code. Revisa que siga instalado.") from None
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    try:
+        reply = json.loads(done.stdout)
+        text, failed = str(reply["result"]), bool(reply.get("is_error"))
+    except (ValueError, KeyError, TypeError):
+        text, failed = "", True
+    if done.returncode or failed or not text.strip():
+        raise Failed("Claude Code no pudo contestar. Revisa que tenga sesión (en Terminal: `claude auth status`) "
+                     "y que tu plan tenga límite disponible.")
+    return text
+
+
+class ToolServer:
+    """A minimal MCP server over HTTP (JSON-RPC) for one question: 127.0.0.1 only, one fresh secret."""
+
+    def __init__(self, tools, call):
+        """`tools`: [{"name", "description", "inputSchema"}]; `call(name, arguments)` -> text, may raise ValueError."""
+        self.secret = secrets.token_urlsafe(24)
+        outer = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):  # the program's own log is the only one
+                pass
+
+            def _send(self, status, body=None):
+                data = json.dumps(body).encode() if body is not None else b""
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_POST(self):
+                given = self.headers.get("Authorization", "")
+                if not hmac.compare_digest(given.encode(), f"Bearer {outer.secret}".encode()):
+                    return self._send(401, {"error": "unauthorized"})
+                try:
+                    size = int(self.headers.get("Content-Length", "0"))
+                    message = json.loads(self.rfile.read(min(size, 1 << 20)))
+                except (ValueError, OSError):
+                    return self._send(400, {"error": "bad request"})
+                if not isinstance(message, dict):
+                    return self._send(400, {"error": "bad request"})
+                reply = outer.handle(message)
+                self._send(202 if reply is None else 200, reply)
+
+            def do_GET(self):
+                self._send(405, {"error": "post only"})
+
+        self._tools, self._call = tools, call
+        self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}/mcp"
+        self._thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+
+    def handle(self, message):
+        method, ident = message.get("method"), message.get("id")
+        if ident is None:  # a notification
+            return None
+        params = message.get("params") if isinstance(message.get("params"), dict) else {}
+        if method == "initialize":
+            result = {"protocolVersion": params.get("protocolVersion") or "2025-03-26",
+                      "capabilities": {"tools": {}}, "serverInfo": {"name": "hunter", "version": "1"}}
+        elif method == "tools/list":
+            result = {"tools": self._tools}
+        elif method == "tools/call":
+            try:
+                text, error = self._call(str(params.get("name")), params.get("arguments") or {}), False
+            except ValueError as exc:
+                text, error = str(exc), True
+            result = {"content": [{"type": "text", "text": text}], "isError": error}
+        elif method == "ping":
+            result = {}
+        else:
+            return {"jsonrpc": "2.0", "id": ident, "error": {"code": -32601, "message": "method not found"}}
+        return {"jsonrpc": "2.0", "id": ident, "result": result}
+
+    def __enter__(self):
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        self.httpd.shutdown()
+        self.httpd.server_close()

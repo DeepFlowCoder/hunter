@@ -206,7 +206,7 @@ def test_the_conversation_offers_the_copilot_only_for_what_local_rules_do_not_un
     typed = b.post("/conversacion", {"csrf": b.csrf(), "texto": "¿Qué piensas de mi semana?", "panel": "proceso"})[2]
     assert "¿Pregunto al copiloto?" in typed and "action=/copiloto/revisar" in typed
     assert "name=pregunta value=\"¿Qué piensas de mi semana?\"" in typed
-    assert [label for _, label in ui_base.NAV] == ["Conversación", "Proceso", "Historial", "Biblioteca"]
+    assert [label for _, label in ui_base.NAV] == ["Conversación", "Tu copiloto", "Proceso", "Historial", "Biblioteca"]
     status, _, review = b.post("/copiloto/revisar", {"csrf": b.csrf(), "pregunta": "¿Con cuál empiezo hoy?"})
     assert status == 200 and "Revisar antes de enviar" in review and "Anthropic (EE. UU.)" in review
     assert "Los nombres de las empresas de tus vacantes sí van" in review and "revisa que no lleve nombres de personas" in review

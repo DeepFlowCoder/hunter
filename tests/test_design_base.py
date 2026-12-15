@@ -11,7 +11,7 @@ from pathlib import Path
 
 import yaml
 
-from tooling import app_core, cards_html, icono, prep_ui, second_reader, ui_base
+from tooling import agente_ui, app_core, cards_html, icono, prep_ui, second_reader, ui_base
 from tests.test_app import _contrast, _key, running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
 from tests.test_triage import GOOD_JD, make_profile
@@ -20,7 +20,7 @@ from tests.test_ventana import _palettes
 POPUP = Path(__file__).resolve().parents[1] / "extension" / "popup.html"
 RULED_OUT = "Customer service representative needed."  # one of make_profile()'s disqualifiers
 
-SHEETS = {"ui_base.CSS": ui_base.CSS, "prep_ui.FOCUS_CSS": prep_ui.FOCUS_CSS}  # the map's sheet is part of ui_base.CSS
+SHEETS = {"ui_base.CSS": ui_base.CSS, "prep_ui.FOCUS_CSS": prep_ui.FOCUS_CSS, "agente_ui.CSS": agente_ui.CSS}  # the map's sheet is part of ui_base.CSS
 
 
 def _declared(css, *properties):

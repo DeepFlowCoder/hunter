@@ -417,7 +417,8 @@ def second_box_html(csrf, budget=None):
 # Staged setting modelos_anteriores: "plegados" keeps the older generation folded in the options, "visibles" opens it.
 OLDER_FOLDED = True
 # (group, title, warning chip, provider whose conditions the group shows): older models are all Anthropic's.
-GROUPS = (("anthropic", "Anthropic · EE. UU.", "", "anthropic"),
+GROUPS = (("claude_plan", "Tu suscripción de Claude", "", "claude_plan"),
+          ("anthropic", "Anthropic · EE. UU.", "", "anthropic"),
           ("deepseek", "DeepSeek · China", "Tus textos se guardan en China", "deepseek"),
           ("older", "Anteriores", "", "anthropic"))
 
@@ -433,19 +434,26 @@ def _chip(text, kind=""):
     return f"<span class='chip{' is-' + kind if kind else ''}'>{_e(text)}</span>"
 
 
+def _cost(use, provider, model):
+    return "sin cobro" if provider == "claude_plan" else ui_text.cents(providers.estimate(use, provider, model))
+
+
 def _option(use, provider, model, chosen):
     info = providers.CATALOG[model]
     factory = " " + _chip("De fábrica") if second_reader.factory_model(use) == model and provider == "anthropic" else ""
     return (f"<label class=opt><input type=radio name=opcion value=\"{_e(provider)}|{_e(model)}\""
             f"{' checked' if chosen else ''}><span class=opt-t><b>{_e(info['name'])}</b> · {_e(info['tag'])}{factory}</span>"
-            f"<span class=opt-c>{_e(ui_text.cents(providers.estimate(use, provider, model)))}</span>"
+            f"<span class=opt-c>{_e(_cost(use, provider, model))}</span>"
             f"<span class='opt-l hint'>{_e(info['line'])}</span></label>")
 
 
 def _options(use, sel):
     out = []
     for group, title, warn, owner in GROUPS:
-        models = [(p, m) for p, i in providers.PROVIDERS.items() for m in i["models"] if _group(m) == group]
+        models = [(p, m) for p, i in providers.PROVIDERS.items() if providers.accepts(p, use)
+                  for m in i["models"] if _group(m) == group]
+        if not models:
+            continue
         body = "".join(_option(use, p, m, (p, m) == (sel["provider"], sel["model"])) for p, m in models)
         head = f"<div class=og>{_e(title)}{' ' + _chip(warn, 'warn') if warn else ''}</div>"
         head += f"<p class=hint>{_e(providers.PROVIDERS[owner]['policy'])}</p>"
@@ -472,7 +480,7 @@ def models_box_html(csrf, budget=None):
         uses.append(
             f"<div class=mrow><div class=mhead><div class=mwho><b>{_e(meta['name'])}</b><span class=hint>{_e(meta['does'])}</span></div>"
             f"<div class=mnow><b>{_e(providers.model_name(sel['model']))}</b>{flag}<span class=hint>{_e(info.get('tag', ''))}</span></div>"
-            f"<div class=mcost>{_e(ui_text.cents(providers.estimate(use, sel['provider'], sel['model'])))}"
+            f"<div class=mcost>{_e(_cost(use, sel['provider'], sel['model']))}"
             f"<span class=hint>{_e(meta['unit'])}</span></div></div>{upgrade}"
             f"<div class=mfoot><details class=mchange><summary>Cambiar</summary><form method=post action=/perfil/modelo>{_hidden(csrf, uso=use)}"
             f"<div class=opts role=radiogroup aria-label=\"Modelo para {_e(meta['name'])}\">{_options(use, sel)}</div>"
@@ -484,6 +492,8 @@ def models_box_html(csrf, budget=None):
             f"{_e(meta['data'])}. {_e(chosen['policy'])}</p></details></div></div>")
     keys = []
     for p, info in providers.PROVIDERS.items():
+        if not providers.uses_key(p):
+            continue
         status, when = second_reader.key_status(p)
         saved = second_reader.key_saved_at(p)
         estado = [f"guardada desde la app el {_e(ui_text.date(saved))}"] if saved else []

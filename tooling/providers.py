@@ -45,6 +45,20 @@ PROVIDERS = {
         "models": ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-4-5",
                    "claude-sonnet-4-6"],
     },
+    # The person's own Claude plan, reached only through the unmodified Claude Code program on their Mac
+    # (claude_code.py): no key, no Keychain entry, no price per call. Models are Claude Code's aliases, never
+    # Fable, which `claude -p` can bill as credits without asking. `uses` lists the only uses that accept it.
+    "claude_plan": {
+        "label": "Anthropic · tu suscripción de Claude",
+        "short": "Anthropic (tu plan)",
+        "company": "Anthropic (EE. UU.)",
+        "policy": ("Anthropic, con tu plan, bajo sus términos de consumidor: no hay cobro por pregunta y gasta del "
+                   "límite de tu plan. Un ajuste de tu cuenta de Claude decide si lo enviado entrena modelos. "
+                   "Hunter solo lanza tu programa Claude Code, sin modificarlo; nunca pide, lee ni guarda tu sesión."),
+        "keychain": None,
+        "uses": ("asistente",),
+        "models": ["sonnet", "opus", "haiku"],
+    },
     "deepseek": {
         "label": "DeepSeek",
         "short": "DeepSeek",
@@ -71,6 +85,12 @@ CATALOG = {
                          "line": "Generación pasada; cuesta más que Haiku 5.5."},
     "claude-sonnet-4-6": {"name": "Sonnet 4.6", "tag": "Anterior", "successor": "claude-sonnet-5-5",
                           "line": "Generación pasada; cuesta más que Sonnet 5.5."},
+    "sonnet": {"name": "Sonnet", "tag": "Equilibrado",
+               "line": "Con tu suscripción: buen criterio y buena escritura sin cobro por pregunta."},
+    "opus": {"name": "Opus", "tag": "El más cuidadoso",
+             "line": "Con tu suscripción: el que más razona; gasta más de tu límite."},
+    "haiku": {"name": "Haiku", "tag": "Rápido",
+              "line": "Con tu suscripción: el más ligero para tu límite."},
     "deepseek-flash": {"name": "DeepSeek Flash", "tag": "Muy barato",
                        "line": "Tus textos se guardan en China y pueden entrenar sus modelos."},
     "deepseek-v4-pro": {"name": "DeepSeek V4 Pro", "tag": "Barato y capaz",
@@ -141,6 +161,15 @@ def credit(provider):
     return "Claude" if provider in (None, "", "anthropic") else PROVIDERS.get(provider, {}).get("short", "el modelo")
 
 
+def accepts(provider, use):
+    """Whether `provider` may serve `use`: a provider without a `uses` list serves every use."""
+    return provider in PROVIDERS and use in PROVIDERS[provider].get("uses", USES)
+
+
+def uses_key(provider):
+    return PROVIDERS[provider]["keychain"] is not None
+
+
 def known(provider, model):
     return provider in PROVIDERS and model in PROVIDERS[provider]["models"]
 
@@ -148,6 +177,8 @@ def known(provider, model):
 def estimate(use, provider, model):
     """Estimated US$ of one call of `use` with `model`, or None when unpriced."""
     price = PRICES.get(model)
+    if provider == "claude_plan":
+        return 0.0
     if price is None or use not in USES:
         return None
     input_tokens, output_tokens = USES[use]["tokens"]
@@ -167,6 +198,8 @@ def api_key(provider, keychain=None):
     """The person's own key for one provider, read only at the moment of an approved send."""
     if provider == "anthropic":
         return _coach().api_key(keychain)  # keeps the single Anthropic reader and its tests
+    if not uses_key(provider):
+        raise ValueError("Esta opción no usa clave de API.")
     service, account = PROVIDERS[provider]["keychain"]
     try:
         store = keychain or gmail_alerts.Keychain(service=service)
@@ -184,6 +217,8 @@ def save_key(provider, secret):
     """Store a key from the app's own form; the secret never touches a file."""
     if provider not in PROVIDERS:
         raise ValueError("Proveedor desconocido.")
+    if not uses_key(provider):
+        raise ValueError("Esta opción no usa clave de API.")
     service, account = PROVIDERS[provider]["keychain"]
     try:
         gmail_alerts.Keychain(service=service).set(account, (secret or "").strip())
@@ -194,6 +229,8 @@ def save_key(provider, secret):
 def delete_key(provider):
     if provider not in PROVIDERS:
         raise ValueError("Proveedor desconocido.")
+    if not uses_key(provider):
+        raise ValueError("Esta opción no usa clave de API.")
     service, account = PROVIDERS[provider]["keychain"]
     try:
         gmail_alerts.Keychain(service=service).delete(account)

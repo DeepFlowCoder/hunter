@@ -81,6 +81,7 @@ try:
     import home_ui
     import conversacion_ui
     import copiloto_ui
+    import agente_ui
     import decidir_ui
     import intake_ui
     import vacante_ui
@@ -103,7 +104,7 @@ try:
     from daily_schedule import Schedule
     from process_lock import ProcessLock
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, search_log, triage, workflow, referrals_ui, fit_ui, fit_review, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, llm_jobs, prefill, prefill_ui, paquete, ui_text, icono, uploads, home_ui, conversacion_ui, copiloto_ui, decidir_ui, intake_ui, vacante_ui, proceso_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources_ui, gmail_guide_ui, profile_ui, survey_ui, memoria_ui
+    from tooling import discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, search_log, triage, workflow, referrals_ui, fit_ui, fit_review, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, llm_jobs, prefill, prefill_ui, paquete, ui_text, icono, uploads, home_ui, conversacion_ui, copiloto_ui, agente_ui, decidir_ui, intake_ui, vacante_ui, proceso_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources_ui, gmail_guide_ui, profile_ui, survey_ui, memoria_ui
     from tooling import app_core as core
     from tooling.app_core import ENTRY_TTL, PAIR_TTL, _now_iso, _sources, capture_one, db_rows
     from tooling.cards_html import capture_form_html
@@ -388,6 +389,7 @@ def make_handler(app):
     prefill_views = prefill_ui.Views(app, lambda: db_rows("SELECT key, url, status, company, title FROM opportunities"),
                                      _sources, lambda key: core.find_row(key, app.targets_path), core._today, result)
     copilot_views = copiloto_ui.Views(app, prep_views)
+    agent_views = agente_ui.Views(app, copilot_views, jobs)
     home_views = home_ui.Views(app, prep_views)
     decidir_views = decidir_ui.Views(app)
     intake_views = intake_ui.Views(app, jobs)
@@ -715,7 +717,7 @@ def make_handler(app):
                     f"<a href=\"{link}\">Crea tu perfil</a> para que los puntajes sean tuyos.</p>")
 
 
-    GET = {"/claude": jobs.show, "/grabaciones": recording_views.show, "/grabaciones/audio": recording_views.audio, "/banco": bank_views.show, "/banco/revisar": bank_views.revisar, "/preparar": prep_views.show, "/borrador": draft_views.show, "/cv": cv_views.show, "/": conversation_views.inicio, "/proceso": proceso_views.proceso, "/historial": historial_views.historial, "/decidir": decidir_views.decidir, "/en-curso": lambda h: h._redirect("/proceso"), "/por-completar": lambda h: h._redirect("/decidir?vista=sin-descripcion"), "/vacante": vacante_views.vacante,
+    GET = {"/claude": jobs.show, "/grabaciones": recording_views.show, "/grabaciones/audio": recording_views.audio, "/banco": bank_views.show, "/banco/revisar": bank_views.revisar, "/preparar": prep_views.show, "/borrador": draft_views.show, "/cv": cv_views.show, "/": conversation_views.inicio, "/proceso": proceso_views.proceso, "/historial": historial_views.historial, "/decidir": decidir_views.decidir, "/en-curso": lambda h: h._redirect("/proceso"), "/por-completar": lambda h: h._redirect("/decidir?vista=sin-descripcion"), "/vacante": vacante_views.vacante, "/copiloto": agent_views.tab,
            "/contactos": referral_views.show, "/comparar": fit_views.show,
            "/capturar": intake_views.capturar,
            "/documentos": documents_views.documentos, "/documentos/archivo": documents_views.documento_archivo,
@@ -755,6 +757,8 @@ def make_handler(app):
             "/conversacion": conversation_views.escribir, "/conversacion/correo": conversation_views.correo,
             "/conversacion/pendientes": conversation_views.pendientes,
             "/copiloto/revisar": copilot_views.revisar, "/copiloto/preguntar": copilot_views.preguntar,
+            "/copiloto/activar": agent_views.activar, "/copiloto/enviar": agent_views.enviar, "/copiloto/nueva": agent_views.nueva,
+            "/copiloto/interruptor": agent_views.interruptor,
             "/alerta": intake_views.alerta, "/fuentes/agregar": sources_views.fuentes_agregar,
             "/fuentes/revisar": sources_views.fuentes_revisar, "/fuentes/empresa": sources_views.fuentes_empresa_guardar,
             "/fuentes/horario": sources_views.fuentes_horario, "/fuentes/getonboard": sources_views.fuentes_getonboard,

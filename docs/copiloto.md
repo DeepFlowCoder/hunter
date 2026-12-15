@@ -1,9 +1,43 @@
 # Tu copiloto
 
-It lives in the **Conversación** (`/`), with no tab of its own, and has two parts: the situation the decision
-cards are drawn from, which uses no model, and the composer: what the local rules do not understand offers
-«¿Pregunto al copiloto?», which opens the review below. The copilot **copies, opens or proposes; it never sends
+It has two homes. The **Conversación** (`/`) holds the situation the decision cards are drawn from, which uses no
+model, and, with a key provider chosen for the use «asistente», the composer: what the local rules do not understand
+offers «¿Pregunto al copiloto?», which opens the review below. The tab **Tu copiloto** (`/copiloto`, fifth navigation
+entry) is the chat with the person's own Claude plan, described in the next section. The copilot **copies, opens or proposes; it never sends
 anything for you**.
+
+## The tab «Tu copiloto» (Claude plan)
+
+`providers.PROVIDERS["claude_plan"]` is the person's own Claude subscription: no Keychain key, models `sonnet`, `opus`
+and `haiku` (never Fable, which `claude -p` can bill as credits), accepted only by uses listed in its `uses`, today
+`asistente`. It is chosen on Ajustes → Claude y gastos like any provider; the tab has no engine or model picker, it names
+the provider and model in use and links there. Activation happens once (`agente.activated`), on a screen naming what is
+read, who receives it and the provider, with a switch in Ajustes; the default is the plan with `sonnet` only when
+`claude auth status` shows a session.
+
+A question launches the person's unmodified `claude -p` (`claude_code.command`: `--tools ""`, `--strict-mcp-config`,
+`--setting-sources ""`, `--no-session-persistence`, `--disable-slash-commands`). Hunter never reads or limits the
+program's sign-in. Its only tools are Hunter's own: `claude_code.ToolServer` listens on 127.0.0.1 for the length of the
+question, behind a per-question secret that reaches the program through a private 0600 file, never argv. The tools
+(`agente.LOOKUPS`, `agente.PROPOSALS`) run inside Hunter's process, at most 8 lookups per question: ten lookups
+(roles to decide, one role, roles in progress, search, counts, history, search profile, master CV without name or
+contact details, interview stories, contacts) and two proposals (a decision card, a button to a screen), which keep
+their own gates; Hunter proposes and never sends.
+
+| Data rule | Where it is enforced |
+|---|---|
+| Notes and the minimum salary (with currency) are allowed | `agente.Rules` |
+| A role is «vacante A», a contact «persona 1»; real names return only on screen | `copiloto.Labels` |
+| Emails and known contact names never leave | `agente.scrub`, `agente.name_pattern` |
+| Sentences with a figure, label or link absent from what was sent are dropped | `copiloto.verify_free` |
+| The thread lives in memory only: six turns, 60 idle minutes | `agente.Thread` |
+| 50 questions a day, no money budget | `agente.count_question` |
+
+The tab draws four-ring ripples (rest, listening, looking, done; still under reduced motion) naming each lookup, the
+whole answer with its lookups and «Ver lo que recibió el modelo», three suggested questions, one line on what leaves and
+to whom, and today's use against the cap. Tests use a stand-in `claude` (`tests/claude_standin.py`); an autouse fixture
+keeps the real program from ever launching. The key-provider loop that would also serve this tab, and the removal of
+`/copiloto/revisar` and `/copiloto/preguntar`, belong to a later part.
 
 ## The situation behind the cards (no model)
 

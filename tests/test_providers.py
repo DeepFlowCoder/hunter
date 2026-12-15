@@ -53,6 +53,8 @@ def test_a_damaged_or_unknown_saved_choice_falls_back_to_the_default():
 
 def test_every_catalog_model_is_priced_so_the_budget_never_fails_open():
     for info in providers.PROVIDERS.values():
+        if info["keychain"] is None:  # the person's own plan: no price per call, no budget to fail open
+            continue
         for model in info["models"]:
             assert model in providers.PRICES and model in sr.PRICES
 
