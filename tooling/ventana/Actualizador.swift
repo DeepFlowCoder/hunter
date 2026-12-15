@@ -57,8 +57,38 @@ final class Actualizador: NSObject, SPUUpdaterDelegate {
         return Actualizador.canalesPermitidos(elegido: canalElegido(), version: version)
     }
 
-    func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) { alSondear?(item.versionString) }
-    func updaterDidNotFindUpdate(_ updater: SPUUpdater, error: Error) { alSondear?(nil) }
+    /// What the window's title-bar control says (nil in the probe, which has no window).
+    var aviso: AvisoDeVersion?
+
+    func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
+        aviso?.encontro(OfertaDeVersion(version: item.versionString, mostrada: item.displayVersionString, canal: item.channel ?? ""))
+        alSondear?(item.versionString)
+    }
+    func updaterDidNotFindUpdate(_ updater: SPUUpdater, error: Error) {
+        aviso?.sinNovedad()
+        alSondear?(nil)
+    }
+
+    func updater(_ updater: SPUUpdater, userDidMake choice: SPUUserUpdateChoice, forUpdate item: SUAppcastItem, state: SPUUserUpdateState) {
+        switch choice {
+        case .skip: aviso?.omitio()
+        case .dismiss: aviso?.descarto()
+        default: break  // installing: the session goes on and ends in extraction or the relaunch
+        }
+    }
+
+    /// «No update» also arrives here as an error; any other abort is a check that failed.
+    func updater(_ updater: SPUUpdater, didAbortWithError error: Error) {
+        let e = error as NSError
+        guard e.domain == SUSparkleErrorDomain else { aviso?.fallo(); return }
+        switch e.code {
+        case Int(SUError.noUpdateError.rawValue): break
+        case Int(SUError.installationCanceledError.rawValue): aviso?.descarto()
+        default: aviso?.fallo()
+        }
+    }
+
+    func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: Error?) { aviso?.terminoCiclo() }
 
     /// HUNTER_LISTA_URL only changes where the list is read from (tests); a list signed by another key is still refused.
     func feedURLString(for updater: SPUUpdater) -> String? {
@@ -66,7 +96,10 @@ final class Actualizador: NSObject, SPUUpdaterDelegate {
         return Actualizador.paginaDeListas + "lista-" + Actualizador.chip + ".xml"
     }
 
-    func updater(_ updater: SPUUpdater, didExtractUpdate item: SUAppcastItem) { esperaInstalarse = true }
+    func updater(_ updater: SPUUpdater, didExtractUpdate item: SUAppcastItem) {
+        esperaInstalarse = true
+        aviso?.extrajo()
+    }
 
     /// The server runs code from inside the app that is about to be replaced: it is shut down first, and
     /// Sparkle waits for it before the app quits and the new one opens.

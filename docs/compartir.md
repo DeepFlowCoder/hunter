@@ -47,6 +47,17 @@ pierde, ningún Hunter con esa clave pública vuelve a actualizarse). Al publica
 desplegar la página, que sirve esas listas en `actualizaciones/`. Desde la instalación del proyecto el botón sigue
 consultando a GitHub y enlaza la página de la versión; no descarga ni instala nada.
 
+**The update control in the title bar** (downloadable app only; `tooling/ventana/ControlDeVersion.swift`): one item
+right after the window title runs the same command as the menu's «Buscar versión nueva…» and is enabled exactly when
+that command is. It says what Sparkle last told the window (`AvisoDeVersion.swift`): quiet «Buscar versión nueva»,
+«Buscando…» while a check runs, a soft green «Actualizar a <versión>» (plus a «Prueba» tag for the test channel) after the
+person closed the dialog with «Recordármelo», a filled «<versión> lista para instalar» once the update is downloaded
+(it installs on Cmd+Q, and Hunter turns the server off first), «Volver a buscar» after a failed check, and quiet again
+after «No instalar esta versión». A click in any state only opens Sparkle's own dialog; nothing installs without its
+buttons. The last offer (version and channel) is kept in the window's defaults, so reopening Hunter shows it with no
+network; it is dropped when the running version reaches it, when the Ajustes channel changes or when it is skipped.
+Checks stay manual: no automatic or scheduled check runs.
+
 **Canales Estable y Prueba:** en la app descargable (no desde el teléfono), **Ajustes → Canal de versiones** deja
 elegir entre «Estable» (las versiones publicadas) y «Prueba» (también las anticipadas). Cambiar de canal nunca
 instala una versión anterior y no consulta nada por sí solo. La elección vive en la carpeta de datos de la persona

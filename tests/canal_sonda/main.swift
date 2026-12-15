@@ -21,10 +21,16 @@ func canal() -> String {
 }
 
 let actualizador = Actualizador(canalElegido: canal, apagarServidor: { $0() }, antesDeReiniciar: {})
+// The window's control, fed by the real delegate: the probe has no dialog, so it plays «Recordármelo» itself.
+let aviso = AvisoDeVersion(ajustes: UserDefaults(suiteName: "sonda-\(ProcessInfo.processInfo.processIdentifier)")!, instalada: "0", canalElegido: canal)
+actualizador.aviso = aviso
 actualizador.alSondear = { version in
+    aviso.descarto()
+    if case .oferta(let o) = aviso.estado { print("AVISO:\(o.mostrada)|\(o.canal)") } else { print("AVISO:nada") }
     print("OFRECE:\(version ?? "nada")")
     exit(0)
 }
+aviso.empezarBusqueda()
 actualizador.sondear()
 DispatchQueue.main.asyncAfter(deadline: .now() + 25) { print("SIN RESPUESTA"); exit(2) }
 app.run()

@@ -50,6 +50,7 @@ def bench(tmp_path_factory):
     built = subprocess.run(["swiftc", "-O", "-swift-version", "5", "-F", str(Path(SPARKLE)), "-framework", "Sparkle",
                             "-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks",
                             str(ROOT / "tooling" / "ventana" / "Actualizador.swift"),
+                            str(ROOT / "tooling" / "ventana" / "AvisoDeVersion.swift"),
                             str(ROOT / "tests" / "canal_sonda" / "main.swift"), "-o", str(app / "MacOS" / "sonda")],
                            capture_output=True, text=True)
     assert built.returncode == 0, built.stderr
@@ -103,6 +104,8 @@ def _offered(bench, tmp_path, name, running, choice):
         subprocess.run(["defaults", "delete", bundle_id], capture_output=True)
     line = [l for l in out.stdout.splitlines() if l.startswith(("OFRECE:", "SIN RESPUESTA"))]
     assert line, out.stdout + out.stderr
+    aviso = [l for l in out.stdout.splitlines() if l.startswith("AVISO:")]
+    _offered.aviso = aviso[0].removeprefix("AVISO:") if aviso else None  # what the window's control would show
     return line[0].removeprefix("OFRECE:")
 
 
@@ -124,7 +127,9 @@ def test_sparkle_orders_the_versions_hunter_publishes(bench):
 def test_estable_is_not_offered_the_test_version_and_prueba_is(bench, tmp_path):
     _publish(bench, "uno.xml", ["1.2", "1.3-prueba.1"])
     assert _offered(bench, tmp_path, "uno.xml", "1.2", "estable") == "nada"
+    assert _offered.aviso == "nada"  # the window's control has nothing to offer
     assert _offered(bench, tmp_path, "uno.xml", "1.2", "prueba") == "1.3.prueba.1"
+    assert _offered.aviso == "1.3-prueba.1|prueba"  # the item's own version and channel reach the control
 
 
 def test_a_choice_never_made_starts_in_estable_and_a_test_version_starts_in_prueba(bench, tmp_path):
@@ -142,4 +147,5 @@ def test_moving_to_estable_while_on_a_test_version_offers_nothing_older(bench, t
 def test_the_stable_version_that_follows_reaches_the_ones_on_a_test_version(bench, tmp_path):
     _publish(bench, "cuatro.xml", ["1.2", "1.3-prueba.2", "1.3"])
     assert _offered(bench, tmp_path, "cuatro.xml", "1.3-prueba.2", "estable") == "1.3"
+    assert _offered.aviso == "1.3|"  # a stable item carries no channel: no tag
     assert _offered(bench, tmp_path, "cuatro.xml", "1.3-prueba.2", "prueba") == "1.3"
