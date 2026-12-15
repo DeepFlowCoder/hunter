@@ -479,3 +479,10 @@ def test_a_refused_delivery_keeps_the_labels_and_proposals_of_earlier_lookups():
     result = _call_over_http(tools, "propose_decision_card", {"label": "vacante A"}, after_read=tools.close)
     assert result["isError"] and tools.proposals == [] and tools.labels.vacancies == kept
     assert len(tools.received) == 1
+
+
+def test_a_handler_that_meets_a_closed_attempt_answers_with_the_fixed_refusal():
+    tools = _delivered_tools()
+    tools.close()  # closed before the request: the handler thread never staged anything
+    result = _call_over_http(tools)
+    assert result["isError"] and "ya terminó" in result["content"][0]["text"] and tools.received == []

@@ -490,3 +490,12 @@ def test_a_lookup_that_hands_out_labels_gives_none_when_refused():
     with pytest.raises(agente.Refusal):
         tools.call("roles_to_decide", {})
     assert tools.labels.vacancies == {} and tools.received == []
+
+
+def test_an_unexpected_error_releases_the_lookup_lock_once_and_keeps_its_own_message():
+    def broken():
+        raise KeyError("boom")
+    tools = agente.Tools(FakeSource(), copiloto.Labels(), allowed=broken)
+    with pytest.raises(KeyError, match="boom"):
+        tools.call("counts", {})
+    assert tools._lock.acquire(blocking=False)  # free again, not released twice

@@ -137,17 +137,19 @@ class Tools:
     def call(self, name, args):
         """One lookup. With `defer` (set by `run`) its text, receipt entry, labels and proposals stay staged and the
         lookup lock stays held until `delivery()` decides: only a result written back to the program counts."""
+        self._tls.staged, self._tls.undo, self._tls.held = [], None, False
         if self.closed:
             raise Refusal(CLOSED)
         self._lock.acquire()
-        self._tls.staged, self._tls.undo, self._tls.held = [], None, self.defer
+        self._tls.held = self.defer
         try:
             return self._lookup(name, args)
         except Refusal:
             raise
         except BaseException:
-            self._tls.held = False
-            self._lock.release()
+            if self.defer:  # inline, the `finally` below is the one release
+                self._tls.held = False
+                self._lock.release()
             raise
         finally:
             if not self.defer:
@@ -212,7 +214,7 @@ class Tools:
         """The one acceptance of a lookup: held while its result is written back to the program. Nothing is handed
         over, recorded or labelled once the attempt ended, its deadline passed or the person switched the copilot
         off; Apagar and this write take the same lock, so one comes entirely before the other."""
-        staged, undo, held = self._tls.staged, self._tls.undo, self._tls.held
+        staged, undo, held = (getattr(self._tls, a, d) for a, d in (("staged", []), ("undo", None), ("held", False)))
         self._tls.staged, self._tls.undo, self._tls.held = [], None, False
         done = False
         try:
