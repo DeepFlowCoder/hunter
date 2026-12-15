@@ -1057,7 +1057,7 @@ def test_the_avoid_values_come_with_the_ranked_item_not_from_its_quote():
 
 
 def test_the_first_step_reads_no_free_text_and_does_not_offer_the_tools_that_only_hold_it(monkeypatch):
-    """Intent: the maintainer chose a smaller first step, with the free-text lookups deferred and every privacy guarantee kept."""
+    """Policy: the first step ships with the free-text lookups deferred and every privacy guarantee kept."""
     monkeypatch.setattr(agente, "FREE_TEXT", False)
     tools = _tools(notes=True, salary=True)
     offered = {t["name"] for t in agente.active()}

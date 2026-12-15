@@ -74,7 +74,7 @@ def test_avoid_tagged_responsibility_leads_with_its_quote():
     assert found["reading"] is True
     assert found["items"][0] == {
         "rank": 3, "quote": QUOTE, "text": "soporte: está en lo que evitas (support tickets)",
-        "brief": "toca lo que evitas (support tickets)"}
+        "brief": "toca lo que evitas (support tickets)", "avoid": ["support tickets"]}
     html = fit_ui.against_html(score(role_fit.Recorded(answer())))
     assert "Por qué no encaja del todo" in html and f"Cita de la vacante: «{QUOTE}»" in html
 
