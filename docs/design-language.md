@@ -146,6 +146,9 @@ too, so it never meets `.warn`, the note.
 **Quiet notes** (`.flash`, `.warn`, `.flash.err`): one sentence in the text colour on a soft fill, with the sign
 in the gutter: it went well, it asks for a look, it failed. The sign is drawn by the stylesheet; a note whose
 text starts with a typed sign wraps that sign in `.visually-hidden`, so it is read out but not drawn twice.
+A `.flash.err` right after a field says why that field was refused: it sits one step under it, and the field
+points at it with `aria-invalid` and `aria-describedby` (`survey_ui._mark`). A note holds no link, because a link
+in `main` is a 44 px target and would push the sentence off its sign.
 
 **The score square** (`cards_html.score_html`, `.score`): a role's score in a 44 px square on its verdict's soft
 fill, good or look, neutral when it does not pass; the verdict's word is in the square for a screen reader. It

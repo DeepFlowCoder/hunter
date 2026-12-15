@@ -63,8 +63,8 @@ def _refused(sent, questions):
     if not sent:
         return ""
     field = sent["field"]
-    what = (f"Corrige la pregunta «<a href=#{field}>{_e(questions[field])}</a>», marcada abajo."
-            if field in questions else _e(sent["error"]))
+    what = (f"Corrige la pregunta «{_e(questions[field])}», marcada abajo." if field in questions
+            else _e(sent["error"]))
     return f"<p class=\"flash err\">{what} No se guardó nada; lo que escribiste sigue aquí.</p>"
 
 
