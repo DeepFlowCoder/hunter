@@ -772,6 +772,7 @@ def test_a_refused_question_reads_no_data_and_an_accepted_one_reads_it_once(runn
     real = agente_ui.Source.__init__
     monkeypatch.setattr(agente_ui.Source, "__init__", lambda self, *a: (built.append(1), real(self, *a))[1])
     _ask(b, pregunta="")
+    _ask(b, pregunta="Hola, ¿me ayudas?")  # no topic: given back before any data is read
     assert built == []
     _ask(b, pregunta="¿Cómo voy?")
     assert built == [1]

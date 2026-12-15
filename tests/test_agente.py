@@ -102,14 +102,14 @@ def _everything(tools):
 
 
 def test_the_minimum_salary_goes_only_where_the_rule_allows_it_and_no_note_or_reason_goes_at_all():
-    allowed = _tools(notes=True, salary=True)
+    allowed = _tools(salary=True)
     allowed.call("role", {"label": "vacante A"})
     allowed.call("search_profile", {})
     allowed.call("history", {})
     text = allowed.sent()
     assert "sueldo mínimo 60000 MXN al año" in text
     assert "Tus notas" not in text and "motivo:" not in text and "me cae mal" not in text and "Hay que hablar" not in text
-    denied = _tools(notes=False, salary=False)
+    denied = _tools(salary=False)
     denied.call("search_profile", {})
     assert "sueldo mínimo" not in denied.sent()
 
@@ -772,7 +772,7 @@ def test_the_avoid_values_come_with_the_ranked_item_not_from_its_quote():
 
 def test_the_first_step_offers_no_lookup_for_free_text_and_returns_none_of_it():
     """Policy: the shipped step has no lookup for a posting, a note, a reason, the CV, a story or a contact's position."""
-    tools = _tools(notes=True, salary=True)
+    tools = _tools(salary=True)
     for name, args in (("role", {"label": "vacante A"}), ("history", {}), ("contacts", {"company": "Marfil SA"}),
                        ("search_profile", {}), ("roles_in_progress", {}), ("counts", {})):
         tools.call(name, args)
@@ -793,14 +793,12 @@ def test_the_catalogue_offers_ten_tools_two_of_them_proposals_and_refuses_the_tw
             tools.call(retired, {})
 
 
-def test_the_real_source_reads_no_posting_note_reason_or_contact_position(tmp_path, monkeypatch):
-    """Policy: the shipped step reads no free text, at the boundary where it would be read."""
+def test_source_opens_no_posting_for_a_role_and_has_no_reader_for_the_cv_or_stories(tmp_path, monkeypatch):
+    """Policy: the shipped step has no reader for the CV or the stories and `role` opens no posting."""
     row = {"key": "a", "company": "Marfil SA", "title": "Analista", "notes_raw": "Hay que hablar con Marta",
            "jd_path": str(tmp_path / "JD.md"), "result": {"final_score": 82}}
-    contact = type("Book", (), {"for_role": staticmethod(lambda company: [{"position": "Directora de Marfil"}])})
-    src = _source(candidates_=[row], rows=[row], profiles_=[], connections=contact)
+    src = _source(candidates_=[row], rows=[row], profiles_=[])
     assert src.role("a") == (row, {"final_score": 82})
-    assert src.contacts("Marfil SA") == [{"position": "Directora de Marfil"}]  # counted and labelled by the lookup, never read out
     assert not hasattr(src, "reasons") and not hasattr(agente_ui_module(), "master") and not hasattr(agente_ui_module(), "stories")
 
 

@@ -597,12 +597,11 @@ class Views:
                    ("Ya hay una pregunta en camino." if thread.running else "") or
                    ("Esta conversación ya tiene seis vueltas o intentos; empieza una nueva." if thread.full() else "") or
                    (f"Llegaste al freno de {agente.DAILY_QUESTIONS} preguntas de hoy." if agente.used_today() >= agente.DAILY_QUESTIONS else ""))
-        source = None if problem else Source(self, h)  # built once, after the cheap refusals, for the check and the answer
-        if source and agente.needs_rewording(question, thread.labels):
-            problem = agente.REFORMULATE
+        problem = problem or (agente.REFORMULATE if agente.needs_rewording(question, thread.labels) else "")
         if problem:
             h._flash("err", problem)
             return h._redirect(ROUTE)
+        source = Source(self, h)
         asked = " ".join(agente.request_of(question, thread.labels))
         tools = agente.Tools(source, thread.labels, allowed=agente.permit())
         today = core._today()

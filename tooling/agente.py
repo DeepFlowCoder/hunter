@@ -4,7 +4,7 @@ The model never sees the person's files. It asks for lookups by name (`LOOKUPS`)
 process through `Tools.call` and returns text; at most `MAX_LOOKUPS` per question. A role is «vacante A» and a contact
 «persona 1», one label map per visit; the real names come back only on the person's screen (`Labels`). Emails never go and
 the names in the contacts export are replaced by their label wherever they appear. The minimum salary goes only where
-`Rules` allows it, and no posting, note, reason, CV, story or contact position is read. Every text a lookup returned is kept in memory (`Tools.received`) for «Ver lo que recibió el
+`Rules` allows it, and no posting, note, reason, CV, story or contact position is sent. Every text a lookup returned is kept in memory (`Tools.received`) for «Ver lo que recibió el
 modelo» and as the union `copiloto.verify_free` checks every figure and label of the answer against. The thread lives in
 memory only: six turns, 60 idle minutes, never on disk. The plan's daily brake is the only thing this module writes.
 """
@@ -42,10 +42,10 @@ _PHONE = re.compile(r"(?<![\w.,])\+?\d{1,3}[\s.-]?\(?\d{2,4}\)?[\s.-]?\d{3,4}[\s
 
 
 class Rules:
-    """What the person lets the copilot read beyond the search itself (Ajustes); the Vision allows both."""
+    """What the person lets the copilot send beyond the search itself (Ajustes)."""
 
-    def __init__(self, notes=True, salary=True):
-        self.notes, self.salary = notes, salary
+    def __init__(self, salary=True):
+        self.salary = salary
 
 
 def _tool(name, caption, description, optional=(), **properties):
@@ -79,9 +79,6 @@ PROPOSALS = [
 TOOLS = LOOKUPS + PROPOSALS
 LABEL_OF = {t["name"]: t["label"] for t in TOOLS}
 
-# First shippable step: the lookups hand over structured facts only (counts, stages, scores, labels). Quoting free text
-# (a posting, notes, history reasons, the CV, interview stories, a contact's position) waits for a follow-up that can
-# vouch for it: no lookup for it exists here and no such field is read.
 def name_pattern(names, own=()):
     """One pattern for every known contact name (the contacts export can hold thousands), longest first.
 
