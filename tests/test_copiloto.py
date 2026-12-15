@@ -278,3 +278,16 @@ def test_an_answer_that_names_a_role_label_the_visit_never_had_is_dropped():
     sent = "- vacante A · Marfil SA: «Analista»"
     kept, dropped = copiloto.verify_free("Revisa la vacante A. Revisa la vacante AAA. Revisa la vacante Z.", sent)
     assert kept == ["Revisa la vacante A."] and dropped == 2
+
+
+def test_a_label_only_the_question_mentioned_is_not_one_the_visit_assigned():
+    sent = "PREGUNTA ACTUAL\n¿Existe la vacante AAA?\n- vacante A · Marfil SA: «Analista»"
+    answer = "Postúlate a la vacante AAA. Mira la vacante A."
+    assert copiloto.verify_free(answer, sent) == (["Postúlate a la vacante AAA. Mira la vacante A."], 0)  # the text alone allows it
+    assert copiloto.verify_free(answer, sent, {"vacante A"}) == (["Mira la vacante A."], 1)
+    kept, vacancies, dropped = copiloto.verify({"oraciones": ["Postúlate a la vacante AAA."], "vacantes": ["vacante AA"]}, sent, {"vacante A"})
+    assert (kept, vacancies, dropped) == ([], [], 1)
+    labels = copiloto.Labels()
+    labels.vacancy({"key": "k", "company": "c", "title": "t"})
+    labels.person_for("c", 0)
+    assert labels.known() == {"vacante A", "persona 1"}

@@ -113,8 +113,9 @@ def run(prompt, system, model, url, secret, tool_names, timeout=TIMEOUT, gate=No
     """Ask the program once -> its answer text. The prompt goes in through stdin, the secret through a private file.
 
     The mode is read again here, at launch, never taken from an earlier look: the person may have changed account since.
-    `gate` is a context manager held from the start of the program until the prompt is written: it may refuse (raise
-    Failed) right before anything is handed over. `on_launch` is called once the text is handed over."""
+    `gate` is a context manager held while the program is started: it may refuse (raise Failed) right before anything is
+    handed over. The prompt is a private file the program reads as its stdin, so the hand-over itself never waits on the
+    program. `on_launch` is called once the program has started with it."""
     exe = executable()
     if not exe:
         raise Failed(status()["detail"])
@@ -133,18 +134,15 @@ def run(prompt, system, model, url, secret, tool_names, timeout=TIMEOUT, gate=No
             json.dump({"mcpServers": {SERVER: {"type": "http", "url": url,
                                                "headers": {"Authorization": f"Bearer {secret}"}}}}, f)
         args = command(exe, model, config, tool_names, system)
-        with (gate() if gate else contextlib.nullcontext()):
+        stdin_path = os.path.join(folder, "pregunta.txt")
+        fd = os.open(stdin_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(prompt)
+        with (gate() if gate else contextlib.nullcontext()), open(stdin_path, encoding="utf-8") as stdin:
             try:
-                proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                        text=True, cwd=folder)
+                proc = subprocess.Popen(args, stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                        cwd=folder)
             except OSError:
-                raise Failed("No pude lanzar Claude Code. Revisa que siga instalado.") from None
-            try:
-                proc.stdin.write(prompt)
-                proc.stdin.flush()
-            except OSError:
-                proc.kill()
-                proc.communicate()
                 raise Failed("No pude lanzar Claude Code. Revisa que siga instalado.") from None
             if on_launch:
                 on_launch()

@@ -90,16 +90,16 @@ const note = document.querySelector('.ripple-note');
 const LINES = %s;
 function show(state) { mark.dataset.s = state; note.textContent = LINES[state]; }
 if (field && mark && mark.dataset.s !== 'looking') {
-  field.addEventListener('input', () => { mark.classList.remove('play'); show(field.value.trim() ? 'listening' : mark.dataset.rest); });
+  field.addEventListener('input', () => { mark.classList.remove('play'); show(field.value.trim() ? 'listening' : 'rest'); });
 }
 // Each lookup is played once, one pass and its name at a time, whatever the refreshes. The count already played belongs to
 // the question that made it (data-q); the answer waits for the passes still owed, and the mark then rests.
 if (mark) {
   const state = mark.dataset.s, q = mark.dataset.q;
-  if (state === 'looking' || state === 'done') {
+  {
     const names = JSON.parse(mark.dataset.names || '[]');
     const same = sessionStorage.getItem('copilotQ') === q;
-    let seen = same ? +(sessionStorage.getItem('copilotSeen') || 0) : (state === 'done' ? names.length : 0);
+    let seen = same ? +(sessionStorage.getItem('copilotSeen') || 0) : (state === 'looking' ? 0 : names.length);
     sessionStorage.setItem('copilotQ', q); sessionStorage.setItem('copilotSeen', seen);
     const queue = names.slice(seen);
     const quiet = () => mark.dataset.s === 'listening';  // typing wins over any pass or timer still running
@@ -115,8 +115,8 @@ if (mark) {
       }
       mark.classList.remove('play');
       if (state === 'looking') { setTimeout(() => location.reload(), 1000); return; }
-      show('done');
-      setTimeout(() => { if (!quiet()) { mark.dataset.rest = 'rest'; show('rest'); } }, 2500);
+      if (state === 'done') { show('done'); setTimeout(() => { if (!quiet()) show('rest'); }, 2500); }
+      else show('rest');
     };
     next();
   }
@@ -396,7 +396,8 @@ class Views:
                        "<p class=meta><a class=\"btn t\" href=/copiloto>Ver si ya contestó</a></p>")
         last = thread.attempt
         state = "looking" if working else "done" if last["ok"] and thread.turns else "rest"
-        looked, question = (thread.live, thread.serial) if working else (last["lookups"], last["serial"])
+        looked, question = ((thread.live, thread.serial) if working else (last["lookups"], last["serial"]))
+        question = f"{thread.id}-{question}"
         body = ["<h1>Tu copiloto</h1>", _ripples(state, looked, question), failure, turns, pending, lookups,
                 self._failed(thread)]
         if status is None:
@@ -408,7 +409,7 @@ class Views:
         elif status["blocked"]:
             body.append(f"<p class=warn>{_e(status['blocked'])}</p>")
         elif thread.full():
-            body.append("<p>Esta conversación ya tiene seis vueltas. Empieza una nueva para seguir.</p>")
+            body.append("<p>Esta conversación ya tiene seis vueltas o intentos. Empieza una nueva para seguir.</p>")
         elif agente.used_today() >= agente.DAILY_QUESTIONS:
             body.append(f"<p>Hoy llegaste a las {agente.DAILY_QUESTIONS} preguntas del freno diario; vuelve mañana.</p>")
         elif not working:
@@ -572,7 +573,7 @@ class Views:
                    (status["detail"] if not (status["installed"] and status["signed_in"]) else "") or
                    (status["blocked"] if status["blocked"] else "") or
                    ("Ya hay una pregunta en camino." if thread.running else "") or
-                   ("Esta conversación ya tiene seis vueltas; empieza una nueva." if thread.full() else "") or
+                   ("Esta conversación ya tiene seis vueltas o intentos; empieza una nueva." if thread.full() else "") or
                    (f"Llegaste al freno de {agente.DAILY_QUESTIONS} preguntas de hoy." if agente.used_today() >= agente.DAILY_QUESTIONS else ""))
         if problem:
             h._flash("err", problem)
@@ -580,7 +581,7 @@ class Views:
         source = Source(self, h)
         tools = agente.Tools(source, thread.labels, allowed=agente.permit())
         today = core._today()
-        thread.running, thread.pending = True, question
+        thread.running, thread.pending, thread.live = True, question, []
         thread.serial += 1
         serial = thread.serial
         thread.touch()
@@ -609,8 +610,8 @@ class Views:
                 thread.error = "No pude completar la pregunta. Intenta de nuevo."
             finally:
                 if thread.error and thread.launched > started:
-                    thread.failures = [*thread.failures, {"question": question, "sent": thread.last_sent,
-                                                          "received": list(tools.received), "refused": list(tools.refused)}][-agente.MAX_TURNS:]
+                    thread.failures.append({"question": question, "sent": thread.last_sent,
+                                            "received": list(tools.received), "refused": list(tools.refused)})
                 thread.attempt = {"serial": serial, "lookups": [r["label"] for r in tools.received], "ok": not thread.error}
                 thread.running = False
             return ROUTE

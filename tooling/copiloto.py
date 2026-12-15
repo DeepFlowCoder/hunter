@@ -133,6 +133,10 @@ class Labels:
                                           "name": _role(row), "row": row}
         return self.vacancies.get(row["key"])
 
+    def known(self):
+        """Every label this visit gave out: an answer may name only these, whatever the text sent says."""
+        return {v["label"] for v in self.vacancies.values()} | set(self.people)
+
     def person_for(self, company, n):
         """The same label for the n-th contact of a company every time it is looked up in a visit."""
         key = (company or "").casefold(), n
@@ -225,13 +229,21 @@ def _numbers(text):
     return {n.replace(",", ".") for n in _NUMBER.findall(text)}
 
 
-def verify(answer, sent):
+def _allowed_labels(sent, known):
+    """The labels the text sent names, and, when the visit's own map is given, only those it really assigned: a label
+    that only the person's question mentioned («¿existe la vacante AAA?») is not one."""
+    found = labels_in(sent)
+    return found if known is None else found & known
+
+
+def verify(answer, sent, known=None):
     """-> (sentences kept, vacancy labels kept, dropped count).
 
     A sentence stays only if every figure, «vacante X» and «persona N» in it appears in `sent`, the text that
-    left; one with a link or markup is dropped too. Nothing else is trusted from the model."""
+    left, and in `known` (the labels the visit assigned) when given; one with a link or markup is dropped too.
+    Nothing else is trusted from the model."""
     allowed_numbers = _numbers(sent)
-    allowed_labels = labels_in(sent)
+    allowed_labels = _allowed_labels(sent, known)
     kept, dropped = [], 0
     for sentence in answer["oraciones"]:
         sentence = " ".join(sentence.split())
@@ -249,13 +261,13 @@ _SENTENCE = re.compile(r"(?<=[.!?…])\s+")
 _LIST_MARK = re.compile(r"^\s*(?:[-•*]|\d+[.)])\s+")
 
 
-def verify_free(answer, sent):
+def verify_free(answer, sent, known=None):
     """-> (paragraphs kept, dropped count) for an answer in free text, as `verify` does for the fixed shape.
 
     A sentence stays only if every figure, «vacante X» and «persona N» in it appears in `sent` (the question, the
     earlier turns and every text a lookup returned); one with a link or markup is dropped too. A list number or
     bullet is not a figure of the answer. Markdown marks are removed, not trusted."""
-    allowed_numbers, allowed_labels = _numbers(sent), labels_in(sent)
+    allowed_numbers, allowed_labels = _numbers(sent), _allowed_labels(sent, known)
     paragraphs, dropped = [], 0
     for line in re.sub(r"[*#`_]{1,3}", "", answer or "").splitlines():
         line = _LIST_MARK.sub("", line).strip()
@@ -308,6 +320,6 @@ def ask(sit, snapshot, confirmed, *, keychain=None, api=None, lock=None):
                                    reservation=reservation)
     except coach.APIError as exc:
         raise Unavailable(str(exc)) from None
-    sentences, vacancies, dropped = verify(answer, text)
+    sentences, vacancies, dropped = verify(answer, text, labels.known())
     return {"sentences": sentences, "vacancies": vacancies, "dropped": dropped, "labels": labels,
             "company": company}

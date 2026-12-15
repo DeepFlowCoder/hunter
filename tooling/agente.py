@@ -11,6 +11,7 @@ memory only: six turns, 60 idle minutes, never on disk. The plan's daily brake i
 import contextlib
 import datetime as dt
 import re
+import secrets
 import threading
 import time
 import urllib.parse
@@ -298,6 +299,7 @@ class Thread:
         self.pending, self.last_sent = "", ""  # the question in progress; the exact text of the last launch
         self.failures = []  # {"question", "sent", "received", "refused"} of each launch that did not end in an answer
         self.launched = 0  # how many times the program was started in this visit
+        self.id = secrets.token_hex(4)  # the ripples' progress belongs to this conversation, not to a bare number
         self.serial = 0  # which question of the visit is current: the ripples follow it, not a bare count
         self.attempt = {"serial": 0, "lookups": [], "ok": False}  # the last finished attempt, for the ripples
 
@@ -305,7 +307,8 @@ class Thread:
         return self.now() - self.touched > IDLE_SECONDS
 
     def full(self):
-        return len(self.turns) >= MAX_TURNS
+        """Six answers or six kept deliveries: a new delivery would otherwise push an earlier receipt out."""
+        return len(self.turns) >= MAX_TURNS or len(self.failures) >= MAX_TURNS
 
     def touch(self):
         self.touched = self.now()
@@ -408,7 +411,7 @@ def run(tools, thread, question, today, model, claude=None):
     with claude.ToolServer([{k: v for k, v in t.items() if k != "label"} for t in TOOLS], call) as server:
         answer = claude.run(text, SYSTEM, model, server.url, server.secret, [t["name"] for t in TOOLS],
                           gate=gate, on_launch=launched)
-    sentences, dropped = copiloto.verify_free(answer, text + "\n" + tools.sent())
+    sentences, dropped = copiloto.verify_free(answer, text + "\n" + tools.sent(), thread.labels.known())
     return {"sentences": sentences, "dropped": dropped, "lookups": [r["label"] for r in tools.received], "sent": text}
 
 

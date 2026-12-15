@@ -211,3 +211,30 @@ def test_a_refusal_at_the_gate_starts_nothing_and_a_passed_gate_covers_the_hand_
                         on_launch=lambda: events.append("launched"))
     assert events == ["in", "launched", "out"]  # the launch is reported while the gate still holds the hand-over
     assert program.launches()[0]["stdin"] == "p"
+
+
+def test_a_long_prompt_is_handed_over_whole_and_never_holds_the_gate_while_the_program_works(program):
+    import contextlib
+    import time
+    prompt = "x" * 1_000_000  # far past a pipe's buffer: a pipe write would wait for the program to read it
+    held = []
+
+    @contextlib.contextmanager
+    def gate():
+        start = time.monotonic()
+        yield
+        held.append(time.monotonic() - start)
+    program.script(sleep=2, answer="ok")
+    with claude_code.ToolServer([], lambda n, a: "") as server:
+        assert claude_code.run(prompt, "s", "sonnet", server.url, server.secret, [], gate=gate) == "ok"
+    assert program.launches()[0]["stdin"] == prompt and held and held[0] < 1.0
+
+
+def test_a_slow_program_is_stopped_at_the_deadline_even_when_it_never_reads_its_prompt(program):
+    import time
+    program.script(sleep=30)
+    start = time.monotonic()
+    with claude_code.ToolServer([], lambda n, a: "") as server:
+        with pytest.raises(claude_code.Failed, match="más de dos minutos"):
+            claude_code.run("y" * 1_000_000, "s", "sonnet", server.url, server.secret, [], timeout=1)
+    assert time.monotonic() - start < 10

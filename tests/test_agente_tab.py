@@ -558,3 +558,57 @@ def test_typing_during_the_closing_passes_is_never_overwritten_by_the_page(runni
         assert tab.eval("document.querySelector('.ripple-note').textContent") == "Te escucho."
     finally:
         chrome.close()
+
+
+def test_six_kept_deliveries_stop_a_seventh_before_it_could_push_the_first_receipt_out(running, program):
+    b = running.browser
+    _on(b)
+    program.script(exit=1, calls=[["counts", {}]])
+    for n in range(agente.MAX_TURNS):
+        page = _ask(b, pregunta=f"Intento {n}")
+    assert page.count("Lo que Hunter entregó en un intento que falló") == agente.MAX_TURNS
+    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "Séptimo"})
+    page = b.get("/copiloto")[2]
+    assert "PREGUNTA ACTUAL\nIntento 0" in page and "Séptimo" not in page.split("Lo que Hunter entregó", 1)[-1]
+    assert len(program.launches()) == agente.MAX_TURNS and "seis vueltas o intentos" in page
+
+
+def test_a_new_conversation_gets_its_own_ripple_progress_even_at_the_same_question_number(running, program):
+    b = running.browser
+    _on(b)
+    first = re.search(r"data-q=(\S+)", _ask(b, pregunta="Una"))[1]
+    b.post("/copiloto/nueva", {"csrf": b.csrf()})
+    second = re.search(r"data-q=(\S+)", _ask(b, pregunta="Otra"))[1]
+    assert first.endswith("-1") and second.endswith("-1") and first != second
+
+
+@pytest.mark.skipif(not __import__("os").path.exists(__import__("tests.chrome_pipe", fromlist=["CHROME"]).CHROME), reason="needs Chrome")
+def test_after_a_failure_the_last_readings_still_play_and_the_mark_ends_at_rest(running, program, tmp_path):
+    chrome, tab = _chrome_page(running, program, tmp_path, "failed", exit=1, calls=[["counts", {}], ["history", {}]])
+    try:
+        q = tab.eval("document.querySelector('.mark').dataset.q")
+        assert tab.eval("document.querySelector('.mark').dataset.s") == "rest"
+        tab.eval(f"sessionStorage.setItem('copilotQ', '{q}'); sessionStorage.setItem('copilotSeen', '0')")
+        tab.eval("location.reload()")
+        tab.wait("document.readyState === 'complete'")
+        seen = []
+        for _ in range(40):
+            seen.append(tab.eval("document.querySelector('.ripple-note').textContent"))
+            time.sleep(.1)
+        order = [t for i, t in enumerate(seen) if i == 0 or t != seen[i - 1]]
+        assert order[:2] == ["Consulta los conteos…", "Consulta el historial reciente…"] and "Listo." not in order
+        assert order[-1] == "Pregúntame lo que quieras de tu búsqueda."
+    finally:
+        chrome.close()
+
+
+@pytest.mark.skipif(not __import__("os").path.exists(__import__("tests.chrome_pipe", fromlist=["CHROME"]).CHROME), reason="needs Chrome")
+def test_clearing_the_field_after_the_closing_timer_returns_to_rest_not_to_done(running, program, tmp_path):
+    chrome, tab = _chrome_page(running, program, tmp_path, "clear", calls=[["counts", {}]], answer="Listo.")
+    try:
+        tab.eval("(() => { const f = document.querySelector('[data-copilot-field]'); f.value = 'hola'; f.dispatchEvent(new Event('input')); })()")
+        time.sleep(3)  # past the timer that would have returned to rest
+        tab.eval("(() => { const f = document.querySelector('[data-copilot-field]'); f.value = ''; f.dispatchEvent(new Event('input')); })()")
+        assert tab.eval("document.querySelector('.ripple-note').textContent") == "Pregúntame lo que quieras de tu búsqueda."
+    finally:
+        chrome.close()
