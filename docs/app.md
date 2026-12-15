@@ -45,7 +45,7 @@ warm-ink dark theme, on one scale of type, spacing and corners:
 | **Mandar vacante** | Pegado de enlace/texto, marcador del navegador y correos de ti para ti con asunto «Vacante». Siempre visibles aparte con su chip; respetan la compuerta para postular. |
 | **Documentos** | Por vacante (solo las que tienen postulación preparada o PDFs enviados; las cerradas, plegadas aparte), variantes y maestro. Una línea por documento con **Abrir PDF** primero, luego el editable; marca PDFs desactualizados con **Regenerar PDF**. Previsualiza texto y abre Finder. Guarda copias de los PDFs enviados sin sobrescribir versiones; compara el editable con su variante. |
 | **Mis contactos** | El mapa de referidos: una fila por empresa con vacante abierta, quién conoces ahí (CSV más tu lista manual), a quién pedir la intro, en qué quedó cada petición y el botón *Pedir intro*. La memoria («ya le pediste hace N días», «te refirió antes») usa una huella irreversible del contacto; los nombres nunca se guardan. Sin metas ni contadores. Las cuentas viven en `tooling/referrals.py`. |
-| **Mi embudo** | Carta del domingo con tasas por carril y semana, con referencia confirmada al postular o sin ella, razones de descarte, las razones de las postulaciones bajo el umbral con referencia y una sugerencia. Permite elegir un domingo anterior. Debajo está el estado actual del embudo. Las cuentas viven en `tooling/funnel_metrics.py`. |
+| **Mi embudo** | The Sunday letter («Carta del domingo»): rates by lane and week, with or without a referral confirmed by the day of applying, discard reasons, the one-line reasons for applications that needed a confirmed referral, and one suggestion. An earlier Sunday can be chosen. The funnel's current state sits below. The counts live in `tooling/funnel_metrics.py`. |
 | **Lo que busco** | `/perfil`: una página corta con un solo Guardar. Títulos, habilidades, ubicaciones y sueldo; los demás criterios se despliegan en Afinar la calificación. Conserva una copia anterior al guardar. **Crea tu perfil de valor con IA**: una caja que abre la página con su estado (solo reglas, o encaje encendido con N lecturas) y una línea en Cómo va mientras el encaje esté apagado o ningún perfil tenga listas (`survey.value_state`). Tres pasos: 1 Encuesta (`/perfil/encuesta`), 2 Borrador (`/perfil/borrador`), 3 La IA lee tus vacantes (`/perfil/valor`, el mismo interruptor del encaje y «Revisar K vacantes» con su pantalla de permiso; releer tras cambiar listas siempre pregunta). «Escribir las listas yo» sigue en la caja y en el paso 3. Pasos 1 y 2: siete preguntas guardadas en `data/encuesta.json` (privado, solo en la Mac) y un borrador armado por código local (sin modelo ni red, salvo que la persona pida «Armar mis listas con IA»): las cuatro listas de encaje, el % de novedad y cambios propuestos a lugar, sueldo mínimo y nivel, cada uno con su casilla. En el paso 2, «Armar mis listas con IA» (junto a «Escribirlas yo») abre «Revisar antes de enviar» y, tras confirmar, un trabajo de `llm_jobs` propone las listas desde las respuestas 1 a 5 (`survey_ai.py`, uso `perfil` en Claude y gastos; ver `docs/llm-safety.md`); llenan el Borrador y no se guarda nada hasta *Guardar en mis perfiles*. *Guardar en mis perfiles* escribe solo en los perfiles marcados y conserva la copia anterior en `.backups/`. |
 | **Claude y gastos** | Ajustes → Claude y gastos: segundo lector, presupuesto diario en centavos de dólar, gasto estimado, opciones por uso y claves en el Llavero. Cada opción dice qué empresa recibe los datos. |
 | **Laboratorio** | Oculto por defecto; Opciones de prueba en Ajustes permite mostrarlo sin cambiar el interruptor de encaje. Solo enlaza a Comparar (el interruptor, las listas y «Revisar vacantes» están en Lo que busco › Encaje por rol). Comparar muestra 12 vacantes por página, con filas legibles en el teléfono; solo su botón de lectura consulta vacantes ya decididas. |
@@ -387,9 +387,12 @@ evidencia, se sugiere revisar una razón de descarte frecuente o mantener los
 criterios una semana más. Siempre hay una sola sugerencia y nunca cambia el
 perfil automáticamente.
 
-Al final, **Postuladas bajo el umbral con referencia** lista cada excepción de
-la semana con su fecha, empresa y la razón de una línea que diste al postular,
-para que la excepción quede a la vista cada domingo.
+At the end, **Applications that needed a confirmed referral** lists each
+exception of the week with its date, company and the one-line reason given
+when applying, so the exception stays in view every Sunday. A role needs the
+referral when its score is below the profile's apply threshold or the profile
+caps it as a related role. `app_decisions` keeps no verdict, so the letter names
+both rules instead of one per role.
 
 ## Seguridad
 

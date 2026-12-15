@@ -15,7 +15,7 @@ Conversación». The same situation fills the envelope of a question.
 | Part of the situation | Where it comes from |
 |---|---|
 | `apply` | Undecided roles with recommendation APPLY (`triage`, each profile's threshold). |
-| `referral` | Roles under the threshold (CONSIDER, never SKIP) with a confirmed referral (`outreach.referral_state`). |
+| `referral` | CONSIDER roles (never SKIP) with a confirmed referral (`outreach.referral_state`). Each line of the envelope names its rule: the score is below the profile's apply threshold, or the profile caps a related role (`ui_text.related_cap`). |
 | `stuck` | Roles whose stage passed its deadline (`workflow.clock`, state `stuck`; it can be Preparando, an interview or Oferta, not only an application), most overdue first. |
 | `interviews` | The ones booked in the next 7 days, with the stories `prep` chose for that round. |
 | `search` | The last finished search (the `AAAA-MM-DD-discovery.json` report `discover.py run` writes) and the daily schedule's state (`daily_schedule`). No network, no model. |

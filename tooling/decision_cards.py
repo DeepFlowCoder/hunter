@@ -32,9 +32,10 @@ def _setup(setup):
 
 
 def _apply(sit, rows, hist):
-    """One «¿Postulas…?» per role that may be applied to: over the threshold, then under it with a confirmed referral.
+    """One «¿Postulas…?» per role that may be applied to: APPLY roles, then CONSIDER roles with a confirmed referral.
 
-    A role under the threshold is in `sit["referral"]` only with a confirmed referral; without one it gets no card."""
+    A CONSIDER role (under the threshold, or a related role the profile caps) is in `sit["referral"]` only with a
+    confirmed referral; without one it gets no card."""
     earlier = grouping.applied([r for r in rows if r.get("status")], hist, sit["today"])
     cards = []
     for c, referral in [(c, False) for c in sit["apply"]] + [(c, True) for c in sit["referral"]]:
