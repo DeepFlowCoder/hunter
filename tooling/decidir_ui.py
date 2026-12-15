@@ -236,12 +236,8 @@ class Views:
                 return h._send(400, json.dumps({"ok": False, "mensaje": "Lote no válido."}), "application/json; charset=utf-8")
             out = []
             with self.app.lock:  # a receipt is read and written under the one lock, so a send met twice is decided once
-                keys = {deck_ui.ref(r["key"]): r["key"] for r in core.db_rows("SELECT key FROM opportunities")}
                 for item in items:
-                    one = {k: str(v) for k, v in item.items()}
-                    if "k" not in one:  # a closing page names the role by its short `data-ref`
-                        one["k"] = keys.get(one.pop("r", ""), "")
-                    self._decide(h, one, True, out)
+                    self._decide(h, self._named({k: str(v) for k, v in item.items()}), True, out)
                 en_curso = len(core.in_progress()[1])
             return h._send(200, json.dumps({"ok": all(o["ok"] for o in out), "resultados": out, "en_curso": en_curso}),
                            "application/json; charset=utf-8")
@@ -249,8 +245,17 @@ class Views:
             return self._decide(h, form, False)
         out = []
         with self.app.lock:
-            self._decide(h, form, True, out)
+            self._decide(h, self._named(form), True, out)
         return self._reply(h, out[0])
+
+    @staticmethod
+    def _named(form):
+        """The deck names a role by its short `data-ref` (`deck_ui.ref`) so no request carries a long key: this finds
+        the key again, or leaves it empty for a ref no role has."""
+        if "k" in form or "r" not in form:
+            return form
+        keys = {deck_ui.ref(r["key"]): r["key"] for r in core.db_rows("SELECT key FROM opportunities")}
+        return {**{k: v for k, v in form.items() if k != "r"}, "k": keys.get(form["r"], "")}
 
     def _decide(self, h, form, wants_json, out=None):
         # The deck sending again what it could not confirm gets the result the first send got; the same id for

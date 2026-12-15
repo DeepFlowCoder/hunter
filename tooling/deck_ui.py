@@ -175,11 +175,20 @@ function count(answer) {
 
 function body(item) {
   const p = new URLSearchParams(new FormData(formOf(item.card)));
+  p.delete('k'); p.set('r', item.card.dataset.ref);  // the role by its short ref: a request never carries a long key
   p.set('d', item.d);
   p.set('envio', item.id);
   Object.entries(item.extra).forEach(([k, v]) => { if (v) p.set(k, v); });
   return p;
 }
+// What a closing page sends: every decision not yet known to the server, each entry only what decides it. A
+// keepalive request shares 64 KiB with the others on their way, so `leave` takes no gesture that would not fit.
+const ENTRY = ['r', 'd', 'envio', 'razon', 'motivo', 'misma_empresa', 'vuelve'];
+function lote(items) {
+  const entries = items.map(i => { const f = body(i); return Object.fromEntries(ENTRY.filter(n => f.get(n)).map(n => [n, f.get(n)])); });
+  return new URLSearchParams({csrf: body(items[0]).get('csrf'), lote: JSON.stringify(entries)});
+}
+const room = () => 65536 - 4096 - [...onWire].reduce((n, i) => n + (i.size || 0), 0);
 function bring(card, text) {
   reset(card);
   delete card.dataset.leaving;
@@ -259,8 +268,13 @@ function send(item) {
 // card's flight is only how it looks.
 function leave(card, d, extra) {
   if (going || card !== top()) return;
+  const item = {card, d, extra, id: newId(), seq: seq, fired: false, timer: 0, flight: 0};
+  if (lote([...waiting, ...queued, ...onWire, item]).toString().length > room()) {
+    spring(card);  // what would wait could no longer all go out when the page closes: take it after the earlier ones are in
+    return note(card, 'Hay muchas decisiones esperando. Espera un momento y vuelve a intentarlo.');
+  }
+  seq++;
   card.dataset.leaving = d;
-  const item = {card, d, extra, id: newId(), seq: seq++, fired: false, timer: 0, flight: 0};
   item.timer = setTimeout(() => send(item), Number(deck.dataset.wait));
   waiting.push(item);
   const hadGate = !gate.hidden;
@@ -371,14 +385,8 @@ addEventListener('pagehide', () => {
   const items = [...waiting.splice(0), ...queued, ...onWire].sort((x, y) => x.seq - y.seq);
   items.forEach(item => { clearTimeout(item.timer); queued.delete(item); item.fired = true; });
   if (items.length) {
-    // Every entry names its role by `data-ref` and carries only what decides it, so all of them fit keepalive's
-    // 64 KiB with room for what is already on its way (those requests share the quota until answered).
-    const fields = ['d', 'envio', 'razon', 'motivo', 'misma_empresa', 'vuelve'];
-    const entries = items.map(i => { const f = body(i); return {r: i.card.dataset.ref, ...Object.fromEntries(fields.filter(n => f.get(n)).map(n => [n, f.get(n)]))}; });
-    const p = new URLSearchParams({csrf: body(items[0]).get('csrf'), lote: JSON.stringify(entries)});
-    const room = 65536 - 2048 - [...onWire].reduce((n, i) => n + (i.size || 0), 0);
-    fetch('/disposicion', {method: 'POST', keepalive: p.toString().length <= room, credentials: 'same-origin',
-      headers: {Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded'}, body: p}).catch(() => {});
+    fetch('/disposicion', {method: 'POST', keepalive: true, credentials: 'same-origin',
+      headers: {Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded'}, body: lote(items)}).catch(() => {});
   }
 });
 // A page kept by the browser's back button has a stale deck and a navigation flag left over: start from the server's.

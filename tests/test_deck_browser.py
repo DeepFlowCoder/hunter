@@ -244,7 +244,7 @@ def _db_write(env, sql):
 
 def log_posts(page):
     page.eval("(() => { window.__posts = []; const f = window.fetch; window.fetch = (u, o) => { "
-              "if (String(u).includes('/disposicion')) window.__posts.push([Date.now(), String(o.body)]); return f(u, o); }; })()")
+              "if (String(u).includes('/disposicion')) window.__posts.push([Date.now(), String(o.body), !!o.keepalive]); return f(u, o); }; })()")
 
 
 def test_one_key_press_is_one_decision_and_the_send_waits_the_real_eight_seconds(deck, running):
@@ -570,20 +570,47 @@ def test_closing_with_two_decisions_waiting_sends_one_request_in_the_order_chose
     assert len(sent) == 1 and [e["d"] for e in json.loads(sent[0])] == ["despues", "descartar"]
 
 
-def test_a_lote_names_roles_by_a_short_ref_so_long_keys_never_cost_a_decision(deck, running):
-    _db_write(running, "INSERT INTO captured_roles SELECT key, '2020-01-01', 'manual' FROM opportunities")
+LONG = "k" * 3000
+
+
+def _give_long_keys(env):
+    """Real roles whose keys are as long as a URL with a long query can be (the key is the role's database key)."""
+    _db_write(env, f"UPDATE opportunities SET key = key || '{LONG}'")
+    _db_write(env, "INSERT INTO captured_roles SELECT key, '2020-01-01', 'manual' FROM opportunities")
+
+
+def test_a_closing_deck_sends_every_decision_once_in_order_inside_the_shared_keepalive_budget(deck, running):
+    _give_long_keys(running)
+    page = deck()
+    hold_posts(page, 1, before=True)  # A's send is on its way (not yet arrived) when the page closes
+    log_posts(page)
+    page.eval("document.getElementById('deck').dataset.wait = 100")
+    drag(running, -260, 0)  # A: Descartar
+    page.wait("window.__posts.length === 1")
+    page.eval("document.getElementById('deck').dataset.wait = 8000")
+    drag(running, 0, -240)  # B: En 7 días, still waiting
+    page.eval("window.dispatchEvent(new Event('pagehide'))")
+    page.wait("window.__posts.length === 2")
+    first, closing = page.eval("window.__posts.map(p => [p[1].length, p[2]])")
+    assert first[1] and closing[1]  # both sent protected: they outlive the page
+    assert first[0] < 3000 and closing[0] < 3000  # nothing of the 3,000-character keys goes out, in either
+    assert sent(page) == ["descartar", ["descartar", "despues"]]  # A is in the batch, ahead of B
+    page.eval("window.__release(0)")
+    assert settle(running, APPLY_ROLE, "Skipped") == "Skipped" and settle(running, CONSIDER_ROLE, "Hold") == "Hold"
+    assert _db(running, "SELECT COUNT(*) FROM app_decisions")[0][0] == 2  # each decision once, A's two arrivals included
+
+
+def test_a_gesture_that_could_not_go_out_with_the_others_when_the_page_closes_is_not_taken(deck, running):
     page = deck()
     log_posts(page)
     page.eval("document.getElementById('deck').dataset.wait = 8000")
-    page.eval("document.querySelectorAll('.deck-card').forEach(c => { c.dataset.k = 'x'.repeat(35000); "
-              "c.querySelector('form').elements.k.value = 'x'.repeat(35000); })")
-    drag(running, -260, 0)  # A: Descartar
-    drag(running, 0, -240)  # B: En 7 días
+    page.eval("(() => { const f = document.querySelector('.deck-card form'); const i = document.createElement('input'); "
+              "i.type = 'hidden'; i.name = 'motivo'; i.value = '\\u00f1'.repeat(30000); f.append(i); })()")
+    drag(running, -260, 0)
+    assert top_title(page) == APPLY_ROLE and "Espera un momento" in page.eval("document.querySelector('.deck-msg').textContent")
     page.eval("window.dispatchEvent(new Event('pagehide'))")
-    page.wait("window.__posts.length === 1")
-    assert page.eval("window.__posts[0][1].length") < 2000  # nothing of the 35,000-character keys went out
-    assert sent(page) == [["descartar", "despues"]]  # both decisions, in the order chosen
-    assert settle(running, APPLY_ROLE, "Skipped") == "Skipped" and settle(running, CONSIDER_ROLE, "Hold") == "Hold"
+    time.sleep(0.3)
+    assert page.eval("window.__posts.length") == 0 and status(running, APPLY_ROLE) is None
 
 
 def test_a_card_dragged_while_a_navigation_waits_goes_back_and_decides_nothing(deck, running):
