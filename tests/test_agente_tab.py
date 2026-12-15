@@ -72,7 +72,7 @@ def test_a_question_runs_the_lookups_inside_hunter_and_the_answer_arrives_whole_
     page = _ask(b, sugerida="0")
     assert "Empieza por <a href=" in page and "Marketplace" not in page
     assert "Consultó las vacantes por decidir" in page and "Consultó una vacante" in page
-    assert "Ver lo que recibió el modelo" in page and "TEXTO DE LA VACANTE" in page
+    assert "Ver lo que recibió el modelo" in page and "Puntaje:" in page and "TEXTO DE LA VACANTE" not in page
     assert "data-s=done data-rest" in page
     (launch,) = program.launches()
     assert launch["argv"][launch["argv"].index("--model") + 1] == "sonnet" and "--tools" in launch["argv"]

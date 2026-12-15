@@ -93,6 +93,12 @@ class FakeSource:
         return {"kind": "apply", "row": self.a} if key == "a" else None
 
 
+@pytest.fixture(autouse=True)
+def free_text(monkeypatch):
+    """Most tests here exercise the deferred free-text lookups; the ones for the shipped step switch it off."""
+    monkeypatch.setattr(agente, "FREE_TEXT", True)
+
+
 def _tools(cap=agente.MAX_LOOKUPS, **rules):
     labels = copiloto.Labels()
     tools = agente.Tools(FakeSource(), labels, agente.Rules(**rules), cap=cap)
@@ -1048,3 +1054,28 @@ def test_the_avoid_values_come_with_the_ranked_item_not_from_its_quote():
     res = {"final_score": 70, "fit": fit}
     assert cards_html.caution_avoid(res) == ["Central"]
     assert cards_html.why_parts(res)[1] == "toca lo que evitas (Central)"
+
+
+def test_the_first_step_reads_no_free_text_and_does_not_offer_the_tools_that_only_hold_it(monkeypatch):
+    """Intent: the maintainer chose a smaller first step, with the free-text lookups deferred and every privacy guarantee kept."""
+    monkeypatch.setattr(agente, "FREE_TEXT", False)
+    tools = _tools(notes=True, salary=True)
+    offered = {t["name"] for t in agente.active()}
+    assert not offered & {"master_cv", "interview_stories"} and len(offered) == len(agente.TOOLS) - 2
+    for name, args in (("role", {"label": "vacante A"}), ("history", {}), ("contacts", {"company": "Marfil SA"}),
+                       ("search_profile", {}), ("roles_in_progress", {}), ("counts", {})):
+        tools.call(name, args)
+    text = tools.sent()
+    assert "Tus notas" not in text and "TEXTO DE LA VACANTE" not in text and "Buscamos analista" not in text
+    assert "Marta" not in text and "marta.ibarra" not in text and "Pedro" not in text
+    assert "Puntaje: 82 de 100" in text and "sueldo mínimo 60000 MXN al año" in text
+    with pytest.raises(agente.Refusal, match="no existe"):
+        tools.call("master_cv", {})
+
+
+def test_a_greeting_and_a_connector_left_between_two_masked_saved_names_asks_for_rewording():
+    """Intent: «reformular» when nothing usable is left; the connector that remains between two masked names is no request."""
+    labels = copiloto.Labels()
+    names = agente.name_pattern(["Marta Ibarra", "Ana Vidal"])
+    assert agente.needs_rewording("Hola de nuevo. Marta Ibarra y Ana Vidal", labels, names)
+    assert not agente.needs_rewording("Hola de nuevo. Revisa mis vacantes y Marta Ibarra", labels, names)

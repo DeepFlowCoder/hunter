@@ -22,7 +22,9 @@ again at each launch, and the environment holds no API key, cloud flag or model-
 question, behind a per-question secret that reaches the program through a private 0600 file, never argv. The tools
 (`agente.LOOKUPS`, `agente.PROPOSALS`) run inside Hunter's process, at most 8 lookups per question: ten lookups
 (roles to decide, one role, roles in progress, search, counts, history, search profile, master CV without name or
-contact details, interview stories, contacts) and two proposals (a decision card, a button to a screen), which keep
+contact details, interview stories, contacts). The first shipped step reads structured facts only: `agente.FREE_TEXT` is off,
+so the master CV and interview stories are not offered and postings, notes, history reasons and contact positions are never
+read; a follow-up turns them on and two proposals (a decision card, a button to a screen), which keep
 their own gates; Hunter proposes and never sends.
 
 | Data rule | Where it is enforced |
