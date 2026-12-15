@@ -9,8 +9,9 @@ look good. Nothing here blocks or sends anything:
   window (Ajustes, 90 days by default), from the pipeline rows and the stage
   history. Decidir moves those companies' other roles to their own group and
   the apply step asks to confirm, naming the earlier application.
-- `interleave` keeps «Nuevas» a stream that never shows two roles of the same
-  company in a row; what cannot be spread folds under one line.
+- `interleave` orders «Nuevas», the deck, so that no two roles of the same
+  company come in a row; what cannot be spread follows as the last cards
+  (`deck_ui.order` flattens it; only Todas folds a company).
 - `grouped` is Todas's one group-by control: company (default), profile,
   workplace and city, level, or source.
 

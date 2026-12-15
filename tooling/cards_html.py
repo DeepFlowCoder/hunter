@@ -245,10 +245,10 @@ def _gate(r, csrf, back):
     res, k = r["result"], urllib.parse.quote(r["key"], safe="")
     rec = res["recommendation"]
     ask = f'<a class="btn p" href="/mensaje?k={k}&amp;tipo=referral">Pedir referencia</a>'
-    later = "<button name=d value=despues>En 7 días</button>"
+    later = "<button name=d value=despues formnovalidate>En 7 días</button>"
     reason = ("<label class=hint>Razón (opcional)<select name=razon><option value=''>Sin indicar</option>"
               + "".join(f'<option>{_e(x)}</option>' for x in workflow.DISCARD_REASONS) + "</select></label>")
-    drop = "<button name=d value=descartar>Descartar</button>" + reason
+    drop = "<button name=d value=descartar formnovalidate>Descartar</button>" + reason
     sentence = _e(gate_sentence(r))
     if rec == "SKIP":
         hint = f"<p class=warn>{sentence}</p>"

@@ -1,4 +1,4 @@
-"""Decidir (a list of rows beside the chosen role's case) and the disposition POST (apply, hold, skip).
+"""Decidir (Nuevas as a swipeable deck, Todas as rows beside the chosen role's case) and the disposition POST.
 
 `Views` is built and routed in app.make_handler.
 """
@@ -230,6 +230,9 @@ class Views:
                 r = core.find_row(form.get("k", ""), self.app.targets_path)
                 if r is None:
                     raise ValueError("No encontré esa vacante.")
+                if wants_json and r.get("status") == DISPOSITIONS[code][0]:
+                    # The deck sending again what it could not confirm: the first send did arrive.
+                    return self._answer(h, form, True, True, f"{DISPOSITIONS[code][1]}: {r.get('company')} — {r.get('title')}", r)
                 res = None
                 motivo = ""
                 if code == "aplicar":
@@ -261,7 +264,7 @@ class Views:
                 # The decision is saved: a later step (the decision log, the CV variant) failed. Saying it was not
                 # registered would offer the role again and the second try would be refused.
                 return self._answer(h, form, wants_json, True, f"Decisión guardada: {r.get('company')} — {r.get('title')}. "
-                                    f"Un paso posterior falló ({e}); ábrela para retomar la preparación.", r)
+                                    f"Un paso posterior falló ({e}); ábrela para retomar la preparación.", r, aviso=True)
             return self._answer(h, form, wants_json, False, str(e), r)
         self._answer(h, form, wants_json, True, f"{label}: {r.get('company')} — {r.get('title')}", r)
 
@@ -270,10 +273,13 @@ class Views:
             row = core.find_row(key, self.app.targets_path)
         return bool(row and row.get("status"))
 
-    @staticmethod
-    def _answer(h, form, wants_json, ok, text, r=None):
+    def _answer(self, h, form, wants_json, ok, text, r=None, aviso=False):
         if wants_json:
-            return h._send(200, json.dumps({"ok": ok, "mensaje": text}), "application/json; charset=utf-8")
+            # `en_curso` is the frame's own count, so the deck never recomputes what En curso lists.
+            with self.app.lock:
+                en_curso = len(core.in_progress()[1])
+            return h._send(200, json.dumps({"ok": ok, "mensaje": text, "aviso": aviso, "en_curso": en_curso}),
+                           "application/json; charset=utf-8")
         h._flash("ok" if ok else "err", text)
         code, back = form.get("d"), h._back(form)
         if code == "aplicar" and r is not None and r.get("status") in (None, ""):

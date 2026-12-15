@@ -217,6 +217,14 @@ def test_reduced_motion_cuts_instead_of_moving(deck, running):
     assert top_title(page) == CONSIDER_ROLE
 
 
+def _db_write(env, sql):
+    import sqlite3
+    con = sqlite3.connect(env.db)
+    con.execute(sql)
+    con.commit()
+    con.close()
+
+
 def log_posts(page):
     page.eval("window.__posts = []; const f = window.fetch; window.fetch = (u, o) => { "
               "if (String(u).includes('/disposicion')) window.__posts.push([Date.now(), String(o.body)]); return f(u, o); }")
@@ -293,14 +301,111 @@ def touch(env, points):
 
 def test_a_touch_swipe_decides_and_a_second_finger_cancels_the_first(deck, running):
     page = deck()
+    log_posts(page)
     x, y = page.eval("(() => { const r = document.querySelector('.deck-card[data-depth=\"0\"] .deck-title').getBoundingClientRect();"
                      " return [r.left + 20, r.top + 5]; })()")
+    # Postular is allowed for the top card, so only the second finger can be why nothing was decided
+    touch(running, [("touchStart", [(x, y)]), ("touchStart", [(x, y), (x + 50, y)]), ("touchMove", [(x + 260, y), (x + 310, y)]),
+                    ("touchEnd", [])])
+    time.sleep(0.6)
+    assert top_title(page) == APPLY_ROLE and page.eval("window.__posts.length") == 0
+    assert page.eval("document.querySelector('.deck-gate').hidden") and page.eval("document.querySelector('.deck-say').textContent") == ""
     touch(running, [("touchStart", [(x, y)]), ("touchMove", [(x - 60, y)]), ("touchMove", [(x - 260, y)]), ("touchEnd", [])])
     time.sleep(0.35)
     assert top_title(page) == CONSIDER_ROLE and settle(running, APPLY_ROLE, "Skipped") == "Skipped"
-    x, y = page.eval("(() => { const r = document.querySelector('.deck-card[data-depth=\"0\"] .deck-title').getBoundingClientRect();"
-                     " return [r.left + 20, r.top + 5]; })()")
-    touch(running, [("touchStart", [(x, y)]), ("touchStart", [(x, y), (x + 50, y)]), ("touchMove", [(x + 260, y), (x + 310, y)]),
-                    ("touchEnd", [])])
-    time.sleep(0.35)
-    assert top_title(page) == CONSIDER_ROLE and status(running, CONSIDER_ROLE) is None
+
+
+def click(env, selector):
+    """A real mouse click in the middle of the element, by Chrome's own input events."""
+    page, chrome = env.page, env.chrome
+    x, y = page.eval(f"(() => {{ const r = document.querySelector({json.dumps(selector)}).getBoundingClientRect();"
+                     " return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+    for kind in ("mousePressed", "mouseReleased"):
+        chrome.send("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left", "buttons": 1, "clickCount": 1},
+                    page.session)
+
+
+def test_the_three_buttons_decide_like_the_gestures(deck, running):
+    page = deck()
+    for act, role, want in (("descartar", APPLY_ROLE, "Skipped"), ("despues", CONSIDER_ROLE, "Hold")):
+        assert top_title(page) == role
+        click(running, f".deck-bar [data-act={act}]")
+        assert settle(running, role, want) == want
+        time.sleep(0.3)
+    assert top_title(page) is None
+    page.eval("location.reload()")
+    page.wait("document.getElementById('deck') && document.getElementById('deck').classList.contains('live')")
+    assert top_title(page) is None  # nothing decided is dealt again
+
+
+def test_postular_by_button_and_the_notice_offers_to_open_it(deck, running):
+    page = deck()
+    click(running, ".deck-bar [data-act=aplicar]")
+    assert top_title(page) == CONSIDER_ROLE
+    assert page.eval("!document.querySelector('.deck-open').hidden")  # offered beside Deshacer while it waits
+    assert page.eval("document.querySelector('.deck-open').getAttribute('href')").startswith("/vacante?k=")
+    page.eval("document.querySelector('.deck-open').click()")
+    page.wait("location.pathname === '/vacante'")
+    assert status(running, APPLY_ROLE) == "To Apply"
+
+
+def test_a_role_that_is_skip_when_the_deck_opens_springs_back_from_postular(deck, running, monkeypatch):
+    real = app_core.score_row
+
+    def skip(row, profiles, caller=None, **memo):
+        jd, res = real(row, profiles, caller, **memo)
+        return jd, {**res, "recommendation": "SKIP"}
+    monkeypatch.setattr(app_core, "score_row", skip)
+    _db_write(running, "INSERT INTO captured_roles SELECT key, '2020-01-01', 'manual' FROM opportunities")  # the roles you sent yourself are listed whatever they score
+    page = deck()
+    log_posts(page)
+    role = top_title(page)
+    drag(running, 260, 0)
+    assert top_title(page) == role and not page.eval("document.querySelector('.deck-gate').hidden")
+    assert page.eval("document.querySelector('.deck-gate').textContent").startswith("No pasa tu compuerta")
+    assert page.eval("window.__posts.length") == 0 and status(running, role) is None
+
+
+def test_leaving_while_the_server_refuses_keeps_the_person_on_the_card_with_the_reason(deck, running, monkeypatch):
+    page = deck()
+    page.eval("document.getElementById('deck').dataset.wait = 8000")
+    real = app_core.score_row
+
+    def refuse(row, profiles, caller=None, **memo):
+        jd, res = real(row, profiles, caller, **memo)
+        return jd, {**res, "recommendation": "SKIP"}
+    monkeypatch.setattr(app_core, "score_row", refuse)
+    drag(running, 260, 0)
+    page.eval("document.querySelector('a[href=\"/\"]').click()")
+    page.wait("document.querySelector('.deck-say').textContent.includes('No pasa tu compuerta')", timeout=5)
+    time.sleep(0.5)
+    # the role no longer passes, so the fresh page does not deal it: it is not offered again, and nothing navigated
+    assert page.eval("location.pathname") == "/decidir" and status(running, APPLY_ROLE) is None
+    assert "ya no aparece en Nuevas" in page.eval("document.querySelector('.deck-say').textContent")
+
+
+def test_the_deck_does_not_take_the_keys_until_the_person_chooses_it(deck, running):
+    page = deck()
+    assert page.eval("document.activeElement === document.getElementById('deck')") is False
+    page.eval("document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowUp', bubbles: true}))")
+    assert top_title(page) == APPLY_ROLE
+    click(running, ".deck-title")
+    assert page.eval("document.activeElement === document.getElementById('deck')")
+
+
+def test_without_javascript_discard_submits_the_visible_form_past_the_same_company_box(deck, running):
+    _apply_elsewhere(running, "Example Co")
+    b = running.browser
+    b.post("/disposicion", {"csrf": b.csrf(), "k": _key(running, CONSIDER_ROLE), "d": "despues"})  # the same-company role is on top
+    deck()
+    running.chrome.send("Emulation.setScriptExecutionDisabled", {"value": True}, running.page.session)
+    running.chrome.send("Page.reload", {}, running.page.session)
+    time.sleep(1)
+    page = running.page
+    assert top_title_plain(page) == APPLY_ROLE and page.eval("document.querySelector('.deck-card input[name=misma_empresa]').required")
+    click(running, ".deck-card:first-child button[value=descartar]")
+    assert settle(running, APPLY_ROLE, "Skipped") == "Skipped"
+
+
+def top_title_plain(page):
+    return page.eval("document.querySelector('.deck-card .deck-title').textContent")

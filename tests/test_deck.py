@@ -87,8 +87,8 @@ def test_a_role_that_does_not_pass_the_gate_is_refused_with_hunters_sentence(run
     _force_recommendation(monkeypatch, "SKIP", 0.0, ["ubicación fuera de tu lista"])
     key = _key(running, APPLY_ROLE)
     answer = _decide(running, key, d="aplicar")
-    assert answer == {"ok": False, "mensaje": "No pasa tu compuerta; ajusta tu perfil antes de postular. "
-                                              "Una referencia confirmada no salta los descalificadores duros."}
+    assert (answer["ok"], answer["mensaje"]) == (False, "No pasa tu compuerta; ajusta tu perfil antes de postular. "
+                                                        "Una referencia confirmada no salta los descalificadores duros.")
     assert _status(running, key) is None
     assert _decide(running, key, d="descartar")["ok"] is True  # setting it aside stays open
 
@@ -124,7 +124,7 @@ def test_a_company_already_applied_to_asks_before_postular(running):
 
 
 def test_an_unknown_role_or_decision_is_a_json_refusal(running):
-    assert _decide(running, "nope", d="aplicar") == {"ok": False, "mensaje": "No encontré esa vacante."}
+    assert _decide(running, "nope", d="aplicar")["mensaje"] == "No encontré esa vacante."
     assert _decide(running, _key(running, APPLY_ROLE), d="borrar")["ok"] is False
 
 
@@ -146,7 +146,7 @@ def test_a_decision_saved_before_a_later_step_failed_is_reported_as_saved(runnin
     monkeypatch.setattr(decidir_ui.applications, "prepare", broken)
     key = _key(running, APPLY_ROLE)
     answer = _decide(running, key, d="aplicar")
-    assert answer["ok"] is True and "sin espacio" in answer["mensaje"]
+    assert answer["ok"] is True and answer["aviso"] is True and "sin espacio" in answer["mensaje"]
     assert _status(running, key) == "To Apply"  # offering the role again would be refused as already decided
 
 
@@ -175,3 +175,25 @@ def test_the_end_of_the_deck_shows_without_javascript_only_when_no_card_is_left(
         assert _decide(running, _key(running, role), d="despues")["ok"] is True
     page = running.browser.get("/decidir")[2]
     assert "deck-end on" in page and "Ver todas" in page
+
+
+def test_sending_a_decision_the_server_already_holds_is_answered_as_registered(running):
+    key = _key(running, APPLY_ROLE)
+    assert _decide(running, key, d="descartar")["ok"] is True
+    again = _decide(running, key, d="descartar")  # the answer was lost and the deck sent it once more
+    assert again["ok"] is True and _status(running, key) == "Skipped"
+    assert _decide(running, key, d="aplicar")["ok"] is False  # a different decision is still refused
+
+
+def test_the_answer_carries_the_frame_count_of_en_curso(running):
+    answer = _decide(running, _key(running, APPLY_ROLE), d="aplicar")
+    assert answer["en_curso"] == len(app_core.in_progress()[1]) and answer["aviso"] is False
+
+
+def test_without_javascript_discarding_does_not_wait_for_the_same_company_box(running):
+    _apply_elsewhere(running, "Example Co")
+    form = _card_form(running, APPLY_ROLE)
+    assert "name=misma_empresa" in form and "required" in form
+    for value in ("descartar", "despues"):
+        assert f"name=d value={value} formnovalidate" in form
+    assert "value=aplicar formnovalidate" not in form
