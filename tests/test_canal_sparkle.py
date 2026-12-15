@@ -11,10 +11,12 @@ The key is a throwaway one made here; nothing reads the Keychain.
 import http.server
 import os
 import plistlib
+import pwd
 import shutil
 import subprocess
 import sys
 import threading
+import uuid
 from pathlib import Path
 
 import pytest
@@ -27,6 +29,10 @@ SPARKLE = os.environ.get("HUNTER_SPARKLE_DIR")
 pytestmark = pytest.mark.skipif(not (sys.platform == "darwin" and shutil.which("swiftc") and SPARKLE
                                      and (Path(SPARKLE) / "Sparkle.framework").is_dir()),
                                 reason="needs macOS, swiftc and HUNTER_SPARKLE_DIR with the pinned Sparkle")
+# The probe runs under a scratch HOME, yet macOS keeps its defaults, URL cache and HTTP storage in the account's own
+# Library, named by bundle id; each probe's bundle id is removed from there after its run.
+LIBRARY = Path(pwd.getpwuid(os.getuid()).pw_dir) / "Library"
+PROBED = []
 
 KEYGEN = """import CryptoKit
 import Foundation
@@ -62,6 +68,27 @@ def bench(tmp_path_factory):
     server.shutdown()
 
 
+def _traces(bundle_id):
+    return [LIBRARY / "Preferences" / f"{bundle_id}.plist", LIBRARY / "Caches" / bundle_id, LIBRARY / "HTTPStorages" / bundle_id]
+
+
+def _forget(bundle_id):
+    subprocess.run(["defaults", "delete", bundle_id], capture_output=True)  # empties cfprefsd's copy but writes an empty plist
+    preferences, *folders = _traces(bundle_id)
+    preferences.unlink(missing_ok=True)
+    for folder in folders:
+        if folder.exists():
+            shutil.rmtree(folder)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _leaves_nothing_in_library():
+    """Bug guarded: every probe run left an empty plist, a Caches folder and an HTTPStorages folder in the account's Library."""
+    yield
+    left = [path for bundle_id in PROBED for path in _traces(bundle_id) if path.exists()]
+    assert not left, left
+
+
 def _publish(bench, name, versions):
     """Writes a signed list that carries `versions` in order, each release building on the one before, like the workflow."""
     work = bench["work"]
@@ -90,7 +117,8 @@ def _offered(bench, tmp_path, name, running, choice, answer="dismiss"):
     servidor = tmp_path / "servidor"
     servidor.write_text(f'#!/bin/sh\nexec sh "{ROOT}/tooling/ventana/servidor.sh" "$@"\n')
     servidor.chmod(0o755)
-    bundle_id = f"mx.hunter.sonda.{os.getpid()}.{abs(hash((name, running, choice))) % 10**8}"
+    bundle_id = f"mx.hunter.sonda.{uuid.uuid4().hex}"  # new each run, so no run starts from another's Sparkle state
+    PROBED.append(bundle_id)
     plist = {"CFBundleIdentifier": bundle_id, "CFBundleExecutable": "sonda", "CFBundlePackageType": "APPL",
              "CFBundleName": "Sonda", "CFBundleShortVersionString": running, "CFBundleVersion": sparkle_version(running),
              "SUPublicEDKey": bench["public"], "SURequireSignedFeed": True, "SUEnableAutomaticChecks": False,
@@ -101,7 +129,7 @@ def _offered(bench, tmp_path, name, running, choice, answer="dismiss"):
     try:
         out = subprocess.run([str(bench["app"] / "Contents" / "MacOS" / "sonda")], env=env, capture_output=True, text=True, timeout=60)
     finally:
-        subprocess.run(["defaults", "delete", bundle_id], capture_output=True)
+        _forget(bundle_id)
     line = [l for l in out.stdout.splitlines() if l.startswith(("OFRECE:", "SIN RESPUESTA"))]
     assert line, out.stdout + out.stderr
     aviso = [l for l in out.stdout.splitlines() if l.startswith("AVISO:")]
