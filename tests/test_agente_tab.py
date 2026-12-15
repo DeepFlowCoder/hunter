@@ -16,16 +16,6 @@ from tests.test_app import running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
 
 
-FIRST_STEP = {"test_a_question_runs_the_lookups_inside_hunter_and_the_answer_arrives_whole_with_what_the_model_received",
-              "test_the_first_step_sends_only_hunters_sentences_and_gives_back_a_question_it_cannot_classify"}
-
-
-@pytest.fixture(autouse=True)
-def free_text(request, monkeypatch):
-    """Most tests here exercise the sending mechanics with free wording; the ones for the shipped step keep it off."""
-    monkeypatch.setattr(agente, "FREE_TEXT", request.node.name not in FIRST_STEP)
-
-
 @pytest.fixture
 def program(tmp_path, monkeypatch):
     path = claude_standin.install(tmp_path)
@@ -105,12 +95,12 @@ def test_a_figure_the_lookups_never_returned_is_dropped_and_said(running, progra
 def test_a_program_that_fails_says_so_and_keeps_the_visit(running, program):
     b = running.browser
     _on(b)
-    _ask(b, pregunta="Primera")
+    _ask(b, pregunta="¿Cómo voy?")
     program.script(exit=1)
-    page = _ask(b, pregunta="Segunda")
+    page = _ask(b, pregunta="¿Qué vacantes tengo por decidir?")
     assert "Claude Code no pudo contestar" in page and "Empieza por" in page and "name=pregunta" in page
     # the program was launched with the question and the first lookups: the exact text stays readable, worded as attempted, not as read
-    assert "Lo que Hunter intentó entregar" in page and "PREGUNTA ACTUAL\nSegunda" in page and "no pudo confirmar" in page
+    assert "Lo que Hunter intentó entregar" in page and "PREGUNTA ACTUAL\nLa persona pregunta por las vacantes que tiene por decidir" in page and "no pudo confirmar" in page
 
 
 def test_the_first_step_sends_only_hunters_sentences_and_gives_back_a_question_it_cannot_classify(running, program):
@@ -118,8 +108,8 @@ def test_the_first_step_sends_only_hunters_sentences_and_gives_back_a_question_i
     so a name nobody saved cannot leave inside a question."""
     b = running.browser
     _on(b)
-    page = _ask(b, pregunta="¿Qué opinas de Ella Rust?")
-    assert program.launches() == [] and "No envié nada" in page
+    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "¿Qué opinas de Ella Rust?"})
+    assert program.launches() == [] and "no envié nada" in b.get("/copiloto")[2]
     page = _ask(b, pregunta="¿Qué vacantes decido primero, Ella Rust?")
     (launch,) = program.launches()
     assert "Rust" not in launch["stdin"] and "La persona pregunta por las vacantes que tiene por decidir" in launch["stdin"]
@@ -156,7 +146,7 @@ def test_with_a_key_provider_chosen_the_tab_says_the_key_loop_is_not_here_yet_an
     agente.set_activated(True, extra_off=True, account=claude_code.status()["account"])
     page = b.get("/copiloto")[2]
     assert "todavía no sirve con clave de API" in page and "name=pregunta" not in page
-    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "Hola"})
+    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "¿Cómo voy?"})
     assert program.launches() == []
 
 
@@ -167,7 +157,7 @@ def test_the_daily_brake_and_six_turns_stop_a_question_before_the_program_runs(r
         agente.count_question()
     page = b.get("/copiloto")[2]
     assert "freno diario" in page and "name=pregunta" not in page
-    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "Otra"})
+    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "¿Qué vacantes tengo por decidir?"})
     assert program.launches() == []
 
 
@@ -183,7 +173,7 @@ def test_a_new_conversation_forgets_the_thread_and_the_switch_in_ajustes_turns_t
     assert "Antes de encenderlo" in b.get("/copiloto")[2] and not agente.activated()
     off = b.get("/ajustes/claude")[2]
     assert "Ver qué lee y encender" in off and "estado=on" not in off
-    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "Hola"})
+    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "¿Cómo voy?"})
     assert len(program.launches()) == 1
 
 
@@ -213,16 +203,16 @@ def test_without_claude_code_or_a_session_the_tab_says_what_is_missing(running, 
 
 
 # ---- review round: privacy of typed text, billing, activation, brakes, proposals, ripples
-def test_what_the_person_types_leaves_under_the_same_rules_as_every_lookup(running, program):
+def test_what_the_person_types_never_leaves_only_hunters_sentence_for_its_topic_does(running, program):
     b = running.browser
     _on(b)
-    _ask(b, pregunta="Hay que escribir a ana.perez@ejemplo.mx o llamar al +52 55 1234 5678 sobre https://linkedin.com/in/ana")
+    _ask(b, pregunta="Hay que escribir a ana.perez@ejemplo.mx o llamar al +52 55 1234 5678 sobre https://linkedin.com/in/ana y mis vacantes")
     (launch,) = program.launches()
-    assert "ana.perez@ejemplo.mx" not in launch["stdin"] and "1234 5678" not in launch["stdin"]
-    assert "linkedin.com" not in launch["stdin"]
-    assert "[correo omitido]" in launch["stdin"] and "[teléfono omitido]" in launch["stdin"]
-    page = b.get("/copiloto")[2]  # «Ver lo que recibió el modelo» shows the same scrubbed copy, not what was typed
-    assert "ana.perez@ejemplo.mx" not in page.split("Ver lo que recibió el modelo", 1)[1]
+    for typed in ("ana.perez", "1234 5678", "linkedin.com", "Hay que escribir"):
+        assert typed not in launch["stdin"]
+    assert "La persona pregunta por las vacantes que tiene por decidir" in launch["stdin"]
+    page = b.get("/copiloto")[2]
+    assert "ana.perez" not in page.split("Ver lo que recibió el modelo", 1)[1]
 
 
 def test_a_billable_connection_in_the_environment_stops_the_send_and_says_why(running, program, monkeypatch):
@@ -232,7 +222,7 @@ def test_a_billable_connection_in_the_environment_stops_the_send_and_says_why(ru
     from tooling import agente_ui
     agente_ui.forget_status()
     assert "ANTHROPIC_API_KEY" in b.get("/copiloto")[2]
-    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "Hola"})
+    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "¿Cómo voy?"})
     assert program.launches() == [] and agente.used_today() == 0
 
 
@@ -280,13 +270,13 @@ def test_a_question_that_the_session_could_not_start_is_not_charged_to_the_daily
     b = running.browser
     _on(b)
     program.script(sleep=1, answer="Hola.")
-    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "Primera"})
+    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "¿Cómo voy?"})
     # another model job of this session is running: the second question is refused before it is counted
     with running.app.lock:
         sess = next(iter(running.app.sessions.values()))
         sess["llm_job"] = {"running": True, "label": "x", "back": "/", "key": "x"}
         sess["copiloto_hilo"].running = False
-    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "Segunda"})
+    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "¿Qué vacantes tengo por decidir?"})
     for _ in range(100):
         if agente.used_today() >= 1 and len(program.launches()) >= 1:
             break
@@ -299,7 +289,7 @@ def test_both_proposals_reach_the_page_with_the_cards_own_buttons_and_a_working_
     _on(b)
     program.script(calls=[["roles_to_decide", {}], ["propose_decision_card", {"label": "vacante A"}],
                           ["propose_view", {"view": "decidir"}]], answer="Mira la vacante A.")
-    page = _ask(b, pregunta="¿Qué hago?")
+    page = _ask(b, pregunta="¿Qué vacantes decido primero?")
     assert "action=/disposicion" in page and 'href="/decidir"' in page and "Ir a Decidir" in page
     assert agente.used_today() == 1
 
@@ -363,12 +353,12 @@ def test_a_refusal_before_the_program_starts_keeps_the_receipt_of_the_last_real_
     b = running.browser
     _on(b)
     program.script(exit=1, calls=[["roles_to_decide", {}]])
-    page = _ask(b, pregunta="Primera")
-    assert "Lo que Hunter intentó entregar" in page and "PREGUNTA ACTUAL\nPrimera" in page
+    page = _ask(b, pregunta="¿Cómo voy?")
+    assert "Lo que Hunter intentó entregar" in page and "PREGUNTA ACTUAL\nLa persona pregunta cómo va su búsqueda y qué sigue." in page
     program.script(auth={"authMethod": "apiKey"})  # the account changed after the tab last looked: refused at launch
-    page = _ask(b, pregunta="Segunda")
-    # nothing of "Segunda" was sent: the page still shows the delivery of "Primera", not a new one
-    assert "suscripción" in page and "PREGUNTA ACTUAL\nPrimera" in page and "PREGUNTA ACTUAL\nSegunda" not in page
+    page = _ask(b, pregunta="¿Qué vacantes tengo por decidir?")
+    # nothing of the second question was sent: the page still shows the delivery of the first, not a new one
+    assert "suscripción" in page and "PREGUNTA ACTUAL\nLa persona pregunta cómo va su búsqueda y qué sigue." in page and "PREGUNTA ACTUAL\nLa persona pregunta por las vacantes que tiene por decidir" not in page
     assert len(program.launches()) == 1
 
 
@@ -376,13 +366,13 @@ def test_a_question_the_session_refuses_keeps_the_receipt_of_the_earlier_failed_
     b = running.browser
     _on(b)
     program.script(exit=1, calls=[["roles_to_decide", {}]])
-    assert "Lo que Hunter intentó entregar" in _ask(b, pregunta="Primera")
+    assert "Lo que Hunter intentó entregar" in _ask(b, pregunta="¿Cómo voy?")
     with running.app.lock:
         sess = next(iter(running.app.sessions.values()))
         sess["llm_job"] = {"running": True, "label": "x", "back": "/", "key": "x"}
-    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "Segunda"})
+    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "¿Qué vacantes tengo por decidir?"})
     page = b.get("/copiloto")[2]
-    assert "Lo que Hunter intentó entregar" in page and "PREGUNTA ACTUAL\nPrimera" in page
+    assert "Lo que Hunter intentó entregar" in page and "PREGUNTA ACTUAL\nLa persona pregunta cómo va su búsqueda y qué sigue." in page
     assert len(program.launches()) == 1
 
 
@@ -390,7 +380,7 @@ def test_a_failure_after_lookups_also_shows_the_refusals_the_model_was_told(runn
     b = running.browser
     _on(b)
     program.script(exit=1, calls=[["roles_to_decide", {}], ["role", {"label": "vacante ZZ"}]])
-    page = _ask(b, pregunta="¿Y esa?")
+    page = _ask(b, pregunta="¿Y esa vacante?")
     assert "Respuestas de rechazo" in page and "No conozco esa etiqueta" in page
 
 
@@ -398,7 +388,7 @@ def test_the_proposed_decision_card_works_through_its_own_gate_to_the_recorded_d
     b = running.browser
     _on(b)
     program.script(calls=[["roles_to_decide", {}], ["propose_decision_card", {"label": "vacante A"}]], answer="Mira la vacante A.")
-    page = _ask(b, pregunta="¿Qué hago?")
+    page = _ask(b, pregunta="¿Qué vacantes decido primero?")
     form = re.search(r'<form method=post action=/disposicion>(.*?)</form>', page, re.S)[1]
     fields = dict(re.findall(r'name=(\w+) value="?([^">]*)"?', form))
     assert fields["d"] == "aplicar" and fields["k"].startswith("https://")
@@ -420,9 +410,9 @@ def test_seven_questions_stop_at_the_sixth_turn_and_the_seventh_never_launches(r
     b = running.browser
     _on(b)
     for n in range(agente.MAX_TURNS):
-        _ask(b, pregunta=f"Pregunta {n}")
+        _ask(b, pregunta="¿Cómo voy?")
     assert len(program.launches()) == agente.MAX_TURNS
-    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "Una más"})
+    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "¿Qué vacantes tengo por decidir?"})
     assert "seis vueltas" in b.get("/copiloto")[2] and len(program.launches()) == agente.MAX_TURNS
     assert agente.used_today() == agente.MAX_TURNS
 
@@ -530,10 +520,10 @@ def test_every_failed_delivery_of_the_visit_stays_readable_not_only_the_last(run
     b = running.browser
     _on(b)
     program.script(exit=1, calls=[["counts", {}]])
-    _ask(b, pregunta="Primera pregunta")
-    page = _ask(b, pregunta="Segunda pregunta")
+    _ask(b, pregunta="¿Cómo voy?")
+    page = _ask(b, pregunta="¿Qué vacantes tengo por decidir?")
     assert page.count("Lo que Hunter intentó entregar (intento fallido)") == 2
-    assert "PREGUNTA ACTUAL\nPrimera pregunta" in page and "PREGUNTA ACTUAL\nSegunda pregunta" in page
+    assert "PREGUNTA ACTUAL\nLa persona pregunta cómo va su búsqueda y qué sigue." in page and "PREGUNTA ACTUAL\nLa persona pregunta por las vacantes que tiene por decidir" in page
 
 
 def test_switching_off_and_on_again_during_the_check_does_not_authorise_the_job_already_running(running, program, monkeypatch):
@@ -601,11 +591,11 @@ def test_six_kept_deliveries_stop_a_seventh_before_it_could_push_the_first_recei
     _on(b)
     program.script(exit=1, calls=[["counts", {}]])
     for n in range(agente.MAX_TURNS):
-        page = _ask(b, pregunta=f"Intento {n}")
+        page = _ask(b, pregunta="¿Cómo voy?")
     assert page.count("Lo que Hunter intentó entregar (intento fallido)") == agente.MAX_TURNS
-    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "séptimo"})
+    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "¿Qué entrevistas tengo en curso?"})
     page = b.get("/copiloto")[2]
-    assert "PREGUNTA ACTUAL\nIntento 0" in page and "séptimo" not in page.split("Lo que Hunter intentó entregar", 1)[-1]
+    assert "PREGUNTA ACTUAL\nLa persona pregunta cómo va su búsqueda y qué sigue." in page and "su etapa y su siguiente paso" not in page.split("Lo que Hunter intentó entregar", 1)[-1]
     assert len(program.launches()) == agente.MAX_TURNS and "seis vueltas o intentos" in page
 
 
@@ -614,10 +604,10 @@ def test_five_answers_and_one_kept_failure_stop_a_seventh_delivery(running, prog
     _on(b)
     program.script(answer="Hay datos.", calls=[["counts", {}]])
     for n in range(5):
-        _ask(b, pregunta=f"respuesta {n}")
+        _ask(b, pregunta="¿Cómo voy?")
     program.script(exit=1, calls=[["counts", {}]])
-    _ask(b, pregunta="fallo")
-    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "séptimo"})
+    _ask(b, pregunta="¿Cómo voy?")
+    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "¿Qué entrevistas tengo en curso?"})
     page = b.get("/copiloto")[2]
     assert len(program.launches()) == agente.MAX_TURNS and "seis vueltas o intentos" in page
 
@@ -625,9 +615,9 @@ def test_five_answers_and_one_kept_failure_stop_a_seventh_delivery(running, prog
 def test_a_new_conversation_gets_its_own_ripple_progress_even_at_the_same_question_number(running, program):
     b = running.browser
     _on(b)
-    first = re.search(r"data-q=(\S+)", _ask(b, pregunta="Una"))[1]
+    first = re.search(r"data-q=(\S+)", _ask(b, pregunta="¿Cómo voy?"))[1]
     b.post("/copiloto/nueva", {"csrf": b.csrf()})
-    second = re.search(r"data-q=(\S+)", _ask(b, pregunta="otra"))[1]
+    second = re.search(r"data-q=(\S+)", _ask(b, pregunta="¿Qué vacantes tengo por decidir?"))[1]
     assert first.endswith("-1") and second.endswith("-1") and first != second
 
 
@@ -676,7 +666,7 @@ def test_apagar_from_ajustes_with_text_waiting_stops_every_byte_and_reactivating
         return n
     monkeypatch.setattr(claude_code.os, "write", counted)
     program.script(read_delay=4, answer="ok")  # the program reads nothing until the switch has been used
-    assert b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "Hola"})[0] == 303
+    assert b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "¿Cómo voy?"})[0] == 303
     steady = -1
     for _ in range(100):  # the writer is pending once nothing more fits and the count stops moving
         time.sleep(.1)
@@ -707,15 +697,15 @@ def test_the_copilot_stays_off_and_sends_nothing_until_the_person_confirms_extra
     assert "uso adicional" in page and "name=extra_off" in page and "required" in page
     assert b.post("/copiloto/activar", {"csrf": b.csrf()})[0] == 303  # the checkbox was not ticked
     assert not agente.activated() and "Antes de encenderlo" in b.get("/copiloto")[2]
-    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "Hola"})
+    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "¿Cómo voy?"})
     assert program.launches() == []
     agente.set_activated(True)  # an activation made before this confirmation existed
     assert not agente.activated()
-    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "Hola"})
+    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "¿Cómo voy?"})
     assert program.launches() == []
     _on(b)
     assert agente.activated()
-    _ask(b, pregunta="Hola")
+    _ask(b, pregunta="¿Cómo voy?")
     assert len(program.launches()) == 1
 
 
@@ -731,7 +721,7 @@ def test_a_confirmation_given_for_one_account_is_asked_again_and_refused_at_laun
     page = b.get("/copiloto")[2]
     assert "Antes de encenderlo" in page and "name=extra_off" in page and "name=pregunta" not in page
     before = len(program.launches())
-    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "Hola"})
+    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "¿Cómo voy?"})
     assert len(program.launches()) == before  # the form is not even offered, and a posted question sends nothing
     _on(b)
     page = b.get("/copiloto")[2]
@@ -756,7 +746,7 @@ def test_the_tab_shows_the_quota_block_from_the_first_visit_and_asks_for_nothing
     assert "name=extra_off" not in page and "Encender Tu copiloto" not in page
     assert b.post("/copiloto/activar", {"csrf": b.csrf(), "extra_off": "1"})[0] == 303
     assert not agente.activated()
-    status, _, _ = b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "¿Qué hago hoy?"})
+    status, _, _ = b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "¿Qué vacantes decido hoy?"})
     assert status == 303 and "uso adicional" in b.get("/copiloto")[2]
     assert "Ver qué lee y encender" not in b.get("/ajustes/claude")[2]
     assert program.launches() == []
@@ -768,7 +758,7 @@ def test_a_question_with_a_possible_name_is_refused_for_rewording_before_it_coun
     _on(b)
     before = agente.used_today()
     status, _, _ = b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "¿Qué le digo a Fernando?"})
-    assert status == 303 and "reformúlala sin nombres" in b.get("/copiloto")[2]
+    assert status == 303 and "No sé qué quieres consultar" in b.get("/copiloto")[2]
     assert program.launches() == [] and agente.used_today() == before
     assert "Empieza por" in _ask(b, pregunta="¿Con cuál vacante empiezo?")
 
@@ -785,3 +775,20 @@ def test_a_refused_question_reads_no_data_and_an_accepted_one_reads_it_once(runn
     assert built == []
     _ask(b, pregunta="¿Cómo voy?")
     assert built == [1]
+
+
+def test_the_activation_does_not_say_the_typed_words_both_leave_and_stay_home(running, program):
+    """Intent: the consent screen tells one story about what a question sends in the first step."""
+    page = running.browser.get("/copiloto")[2]
+    assert "tus palabras tampoco" in page and "solo sale cada frase" not in page
+
+
+def test_the_answer_shows_the_sentence_hunter_asked_beside_the_question_the_person_typed(running, program):
+    """Intent: the model answers Hunter's sentence, so the page says which one without opening the receipt."""
+    b = running.browser
+    _on(b)
+    page = _ask(b, pregunta="¿Qué vacantes tengo de Globant por decidir?")
+    asked = "Hunter preguntó: La persona pregunta por las vacantes que tiene por decidir y cuál conviene priorizar."
+    assert asked in page.split("<details", 1)[0] and "Globant" not in page.split("Hunter preguntó", 1)[1]
+    page = _ask(b, pregunta="¿Cómo voy?")  # the Conversación's own shortcut is a question the tab answers
+    assert "Hunter preguntó: La persona pregunta cómo va su búsqueda y qué sigue." in page

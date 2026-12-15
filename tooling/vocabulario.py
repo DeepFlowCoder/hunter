@@ -60,8 +60,6 @@ def fold(word):
     return "".join(c for c in unicodedata.normalize("NFD", word.casefold()) if unicodedata.category(c) != "Mn")
 
 
-COURTESY = frozenset({"hola", "gracias", "favor", "por", "buen", "buenos", "buenas", "dias", "tardes", "noches"})  # greetings carry no request
-FILLER = frozenset({"tu", "tus", "mi", "mis", "ayuda", "de", "la", "el", "a", "un", "una", "me", "te", "mucho", "muchas", "nuevo", "vez", "otra", "y", "e", "o", "u", "ni"})  # words that only decorate a courtesy
 # Words that are also somebody's name, in any case: never recognised on their own, because a sentence cannot tell
 # «abril» the month from «Abril» the person.
 NAMESAKES = frozenset(fold(w) for w in ("abril mayo marzo junio julio agosto domingo ruby swift april may march june july august "

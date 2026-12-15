@@ -6,7 +6,6 @@ are chosen per use in Ajustes → Claude y gastos, never here: the tab names the
 proposed card is the one its own screen already has; the copilot sends nothing.
 """
 import json
-import os
 import re
 import threading
 import time
@@ -14,15 +13,12 @@ import time
 try:
     import agente
     import app_core as core
-    import bank
     import cards_html
     import claude_code
     import copiloto
     import datos
-    import discover
     import decision_cards
     import decision_cards_html
-    import documents
     import flow_html
     import funnel_metrics
     import linkedin_connections
@@ -38,8 +34,8 @@ try:
     from conversacion import find_roles
     from ui_base import _e, _hidden
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import (agente, app_core as core, bank, cards_html, claude_code, copiloto, datos, decision_cards,
-                         decision_cards_html, discover, documents, flow_html, funnel_metrics,
+    from tooling import (agente, app_core as core, cards_html, claude_code, copiloto, datos, decision_cards,
+                         decision_cards_html, flow_html, funnel_metrics,
                          linkedin_connections, mail_replies, outreach, pipeline_db, providers, second_reader as sr, ui_text, vocabulario, workflow)
     from tooling.app_core import db_rows
     from tooling.conversacion import find_roles
@@ -187,14 +183,12 @@ class Source:
             # Enriched like every screen's rows: `jd_path` is only ever the role's own JD.md, never a raw column.
             self.rows = [core._enrich(r, fmap, sources, captured) for r in db_rows("SELECT * FROM opportunities")]
             self.hist = workflow.history()
-            self.reasons = {(r["key"], r["day"]): r["reason"]
-                            for r in db_rows("SELECT key, day, reason FROM app_decisions WHERE COALESCE(reason, '') != ''")} \
-                if agente.FREE_TEXT else {}  # a written reason is read only for a lookup that may quote it
             self.today = core._today()
             self.sit = views.copilot.situation(h, self.candidates_, self.rows, self.hist)
             # The same inputs as the Conversación's cards (answered mail, messages already sent), so a proposal never
             # offers a step the rules have already settled.
-            self.cards = decision_cards.build(self.sit, self.rows, self.hist, mail_replies.load_events(), outreach.records())
+            self.saved = outreach.records()
+            self.cards = decision_cards.build(self.sit, self.rows, self.hist, mail_replies.load_events(), self.saved)
         self.connections = linkedin_connections.load(targets_path=self.targets_path)
         try:
             self.mine = datos.current()
@@ -236,24 +230,7 @@ class Source:
 
     def role(self, key):
         row = self._find(key)
-        if not row:
-            return None
-        jd, res = "", row.get("result")
-        if agente.FREE_TEXT and self._own_jd(row):
-            try:
-                jd, scored = core.score_row(row, self.profiles_)
-                res = res or scored
-            except (OSError, ValueError, KeyError):
-                jd = ""
-        return row, jd.split("\n---\n", 1)[-1].strip() if jd else "", res
-
-    @staticmethod
-    def _own_jd(row):
-        """True only for the JD.md inside the Opportunities folder the role's slug maps to."""
-        path = row.get("jd_path") or ""
-        root = os.path.realpath(discover.OPPS_DIR)
-        real = os.path.realpath(path) if path else ""
-        return bool(real) and os.path.basename(real) == "JD.md" and real.startswith(root + os.sep)
+        return (row, row.get("result")) if row else None
 
     def stage(self, row):
         status = row.get("status") or ""
@@ -278,21 +255,15 @@ class Source:
         return out
 
     def next_step(self, row, clock):
-        """What En curso offers for this stage, in the same order: the booked interview first, then the stage's own step.
-        The deadline is Hunter's normal pace for the stage, never a date the company gave."""
-        status = row.get("status") or ""
+        """The step Proceso offers for this stage (`flow_html.next_step`), with the booked interview's day and the stage's
+        normal pace, which is Hunter's own and never a date the company gave."""
+        label, _ = flow_html.next_step(row, clock, self.hist, self.today, self.saved)
+        booked = ""
+        if clock.get("booking") and (row.get("status") or "") in workflow.INTERVIEWS:
+            when, ahead = flow_html.interview_when(clock["booking"], self.today)
+            booked = f" (entrevista {when})" if ahead else f" (la entrevista fue {when})"
         pace = f" (plazo normal de la etapa: {clock['due']})" if clock.get("due") else ""
-        if status in flow_html.PREPARING:
-            return "continuar la postulación" + pace
-        if status in workflow.INTERVIEWS:
-            if clock.get("booking"):
-                when, ahead = flow_html.interview_when(clock["booking"], self.today)
-                return (f"entrevista {when}: preparar la entrevista" if ahead else
-                        f"la entrevista fue {when}: contar cómo te fue")
-            return "preparar la entrevista, todavía sin fecha agendada" + pace
-        if status == "Offer":
-            return "revisar la oferta" + pace
-        return "ver el siguiente paso de la etapa en la vacante" + pace
+        return f"{label}{booked}{pace}"
 
     def find(self, words):
         return find_roles(self.rows, words)
@@ -310,8 +281,7 @@ class Source:
     def history(self):
         by_key = {r["key"]: r for r in self.rows}
         recent = [h for h in self.hist if h.get("key") in by_key and h.get("op") not in workflow.AUTOMATIC][-24:]
-        return [({**h, "reason": self.reasons.get((h["key"], h.get("snapshot_date")))}, by_key[h["key"]])
-                for h in reversed(recent)]
+        return [(h, by_key[h["key"]]) for h in reversed(recent)]
 
     def profiles(self):
         return self.profiles_
@@ -340,31 +310,9 @@ class Source:
         return (f"sueldo mínimo {amount:g} {currency} al año" if currency
                 else f"sueldo mínimo {amount:g} al año (la moneda no está confirmada)")
 
-    def master(self):
-        """The master CV without its header block (name and contact lines), then Mis datos masked and every known name
-        scrubbed by the lookup. A CV laid out some other way keeps its first lines out too: they are the likeliest to hold both."""
-        path = documents.CV_ROOT / "maestro.md"
-        if not path.is_file():
-            return ""
-        lines = datos.mask(path.read_text(encoding="utf-8"), self.mine or {}).splitlines()
-        i = 0
-        while i < len(lines) and not lines[i].strip():
-            i += 1
-        if i < len(lines) and lines[i].startswith("# "):
-            i += 1
-            while i < len(lines) and lines[i].strip() and not lines[i].startswith("#") and i < 8:
-                i += 1
-        return "\n".join(lines[i:]).strip()
-
-    def stories(self):
-        try:
-            return [{"title": s.get("title", ""), "body": s.get("body", "")} for s in bank.library()
-                    if s.get("kind") == "story"]
-        except (OSError, ValueError, TypeError):
-            return []
-
     def contacts(self, company):
-        return [c.get("position", "") if agente.FREE_TEXT else "" for c in self.connections.for_role(company)]
+        """The people the person knows at a company, only to count and label them: no position or name is read out."""
+        return self.connections.for_role(company)
 
     @staticmethod
     def interview_stages():
@@ -497,7 +445,7 @@ class Views:
                 "historial de etapas y tus contactos solo como «persona 1».</p><p><b>Lo que no envía por ahora:</b> el texto de "
                 "los anuncios, tus notas, los motivos del historial, tu CV ni tus historias de entrevista; tus palabras tampoco: al modelo le llega una frase de Hunter por cada tema que nombras.</p><p><b>Lo que nunca sale:</b> correos, "
                 "nombres de personas y grabaciones de entrevistas reales. Hunter reconoce los nombres de tus contactos y los tuyos. "
-                f"De lo que escribes tú, y de tus preguntas anteriores, solo sale cada frase cuyas palabras Hunter reconoce; si ninguna lo es, te pide que la escribas de otra forma sin enviar nada.</p><p><b>Quién lo recibe:</b> {_e(who)}.</p>"
+                f"Si tu pregunta no nombra un tema que Hunter conozca, te pide que la escribas de otra forma sin enviar nada.</p><p><b>Quién lo recibe:</b> {_e(who)}.</p>"
                 f"<p class=hint>{_e(provider['policy'])}</p>{extra}"
                 f"<p class=hint>Lo enciendes una vez; el texto exacto de cada envío queda a la vista y puedes apagarlo en "
                 f"Ajustes → Claude y gastos.</p>{confirm}</div>")
@@ -562,15 +510,14 @@ class Views:
         dropped = (f"<p class=hint>Descarté {turn['dropped']} {'oración' if turn['dropped'] == 1 else 'oraciones'} con una "
                    "cifra o una etiqueta que no estaba en lo que consulté.</p>" if turn["dropped"] else "")
         used = ("<ul class=lookups>" + "".join(f"<li>Consultó {_e(n)}</li>" for n in turn["lookups"]) + "</ul>") if turn["lookups"] else ""
-        partial = "".join(f"<p class=hint>De «{_e(r['label'])}» no pude comprobar ningún texto libre (anuncio, notas, CV o historias): "
-                          "la respuesta usa solo los datos que sí aparecen.</p>" for r in turn["received"] if r.get("bare"))
+        asked = (f"<p class=hint>Hunter preguntó: {_e(turn['asked'])}</p>" if turn.get("asked") else "")
         proposals = ""
         for n, p in enumerate(turn["proposals"], 1):
             if p["kind"] == "card":
                 proposals += decision_cards_html.card_html(p["card"], h.sess["csrf"], today, f"p{n}", h._profiles())
             else:
                 proposals += f"<p><a class=\"btn t\" href=\"{_e(p['href'])}\">Ir a {_e(p['name'])}</a></p>"
-        return (f"<div class=turn><p class=you>{_e(turn['question'])}</p><div class=said>{said}{dropped}{partial}</div>{used}{proposals}"
+        return (f"<div class=turn><p class=you>{_e(turn['question'])}</p><div class=said>{said}{dropped}</div>{asked}{used}{proposals}"
                 f"<details><summary>{'Ver lo que preparó Hunter y su entrega' if turn.get('uncertain') else 'Ver lo que recibió el modelo'}</summary><p class=hint>Tu pregunta y estas consultas "
                 f"como Hunter las preparó; cada bloque de abajo dice si se entregó, si no se envió o si no consta la entrega:</p>{self._receipt(turn['sent'], turn['received'], turn.get('refused', ()), turn.get('uncertain', ()))}</details></div>")
 
@@ -651,11 +598,12 @@ class Views:
                    ("Esta conversación ya tiene seis vueltas o intentos; empieza una nueva." if thread.full() else "") or
                    (f"Llegaste al freno de {agente.DAILY_QUESTIONS} preguntas de hoy." if agente.used_today() >= agente.DAILY_QUESTIONS else ""))
         source = None if problem else Source(self, h)  # built once, after the cheap refusals, for the check and the answer
-        if source and agente.needs_rewording(question, thread.labels, agente.name_pattern(source.names(), source.own_names())):
+        if source and agente.needs_rewording(question, thread.labels):
             problem = agente.REFORMULATE
         if problem:
             h._flash("err", problem)
             return h._redirect(ROUTE)
+        asked = " ".join(agente.request_of(question, thread.labels))
         tools = agente.Tools(source, thread.labels, allowed=agente.permit())
         today = core._today()
         thread.running, thread.pending, thread.live = True, question, []
@@ -677,7 +625,7 @@ class Views:
                 result = agente.run(tools, thread, question, today, sel["model"])
                 with self.app.lock:
                     thread.turns.append({"question": question, "sentences": result["sentences"], "dropped": result["dropped"],
-                                         "lookups": result["lookups"], "sent": result["sent"], "received": list(tools.received),
+                                         "lookups": result["lookups"], "sent": result["sent"], "asked": asked, "received": list(tools.received),
                                          "refused": list(tools.refused),
                                          "uncertain": list(tools.uncertain), "proposals": list(tools.proposals), "labels": thread.labels})
                     thread.touch()
