@@ -13,19 +13,14 @@ try:
     import memoria
     import perfil_publico as pub
     import providers
+    from por_enviar_ui import COPY_SCRIPT
     import voz
     from ui_base import _e, _hidden
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import app_core as core, datos, memoria, perfil_publico as pub, providers, voz
+    from tooling.por_enviar_ui import COPY_SCRIPT
     from tooling.ui_base import _e, _hidden
 
-COPY_SCRIPT = """
-document.querySelectorAll('[data-copy-from]').forEach(button => button.addEventListener('click', async () => {
-  const text = document.getElementById(button.dataset.copyFrom);
-  try { await navigator.clipboard.writeText(text.value); button.textContent = 'Copiado'; }
-  catch (error) { text.focus(); text.select(); button.textContent = 'Copia el texto seleccionado'; }
-}));
-"""
 BACK = "/perfil/publico"
 
 
@@ -141,7 +136,7 @@ class Views:
                 self._draft_text(h, action)
             elif action == "incluir":
                 with self.app.lock:
-                    pub.include(pub.load(), {s for s in pub.SECTIONS if form.get(f"s_{s}") == "si"})
+                    pub.include(pub.load(), {s for s in pub.SECTIONS if form.get(f"s_{s}") == "si"}, datos.current())
             elif action == "aprobar":
                 mem, master, data = _material(self.app)
                 with self.app.lock:
@@ -160,7 +155,7 @@ class Views:
         if action == "armar":
             sections, via, model, sent = pub.from_notes(mem), "notas", "", None
         else:
-            made = pub.draft_with_model(mem, master, lock=self.app.lock)
+            made = pub.draft_with_model(mem, master, data, lock=self.app.lock)
             sections, via, model = made["sections"], "ia", made["model"]
             sent = {"text": made["sent"], "company": made["company"], "short": made["short"], "model": made["model"]}
         with self.app.lock:

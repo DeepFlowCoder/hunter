@@ -14,7 +14,6 @@ import contextlib
 import hashlib
 import html
 import json
-import os
 import re
 
 try:
@@ -45,8 +44,9 @@ FILENAMES = {"html": "perfil-publico.html", "md": "perfil-publico.md"}
 
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 PHONE = re.compile(r"(?<!\d)(?:\+\d{1,3}[\s.-]?)?(?:\(\d{2,3}\)\s*|\d{2,3}[\s.-]?)\d{3,4}[\s.-]?\d{4}(?!\d)")
-SALARY = re.compile(r"\b(?:sueldo|salario|salary|mxn|usd|d[oó]lares|pesos|ganar|cobrar|cobro|compensaci[oó]n)\b|\$"
+SALARY = re.compile(r"\b(?:sueldo|salario|salary|mxn|usd|d[oó]lares|pesos|compensaci[oó]n)\b|\$"
                     r"|\d\s*(?:mil|k)\b", re.I)
+PAY_VERB = re.compile(r"\b(?:ganar|gano|cobrar|cobro|cobrando)\b", re.I)  # ordinary words unless a figure is beside them
 PER_PERIOD = re.compile(r"\bal\s+(?:mes|año)\b", re.I)
 FULL_NAME = re.compile(r"\b[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+(?:\s+[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+)+\b")
 PERSON_CUE = re.compile(r"\b(?:jefe|jefa|mentor|mentora|colega|amigo|amiga|compañero|compañera|socio|socia)\s+"
@@ -67,7 +67,7 @@ SCHEMA = {"type": "object", "additionalProperties": False, "required": list(SECT
 
 def path():
     """Beside the memory, so a test or a packaged app that moves one moves both."""
-    return os.path.join(os.path.dirname(memoria.PATH), "perfil_publico.json")
+    return memoria.public_path()
 
 
 # ---------- the private record: the draft and the approval ----------
@@ -169,7 +169,8 @@ def unsafe(text, master, data):
         return "correo"
     if PHONE.search(text):
         return "teléfono"
-    if SALARY.search(text) or (PER_PERIOD.search(text) and re.search(r"\d", text)):
+    figure = re.search(r"\d", text)
+    if SALARY.search(text) or (figure and (PER_PERIOD.search(text) or PAY_VERB.search(text))):
         return "sueldo"
     if person_name(text, master, data):
         return "nombre"
@@ -201,10 +202,21 @@ def verify(sections, mem, master, data):
 
 
 # ---------- one reviewed call ----------
-def envelope(mem, master):
-    """The exact text the model receives. Name and city are never in it; the CV goes masked and whole or not at all."""
-    notes = [f"- {memoria.TOPIC_ES[t]}: {text}" for t, texts in public_notes(mem).items() for text in texts]
-    cv = master if len(master) <= voz.MAX_CV else ""
+def hide(text, data):
+    """`text` as the model may see it: contact values and the city become markers (datos.mask leaves the city, which
+    also names where the person worked, so it is hidden here)."""
+    text = datos.mask(text, data)
+    city = own(data)[1]
+    return text.replace(city, "[city]") if len(city) >= 3 else text
+
+
+def envelope(mem, master, data):
+    """The exact text the model receives: notes and CV with name, city and contact values as markers, and no note
+    sentence that carries an email, phone or salary; the CV goes whole or not at all."""
+    notes = [f"- {memoria.TOPIC_ES[t]}: {hide(sentence, data)}" for t, texts in public_notes(mem).items()
+             for text in texts for sentence in claims.sentences(text) if unsafe(sentence, master, data) in ("", "nombre")]
+    cv = hide(master, data)
+    cv = cv if len(cv) <= voz.MAX_CV else ""
     return "\n\n".join(["NOTAS DE HUNTER (las que la persona confirmó)", "\n".join(notes) or "(todavía ninguna)",
                         "CV MAESTRO (los datos de contacto van como [phone], [email]…)",
                         cv or "(no hay CV maestro que mandar)"])
@@ -220,14 +232,14 @@ def _validate(raw):
     return out
 
 
-def draft_with_model(mem, master, *, keychain=None, api=None, lock=None, today=None):
+def draft_with_model(mem, master, data, *, keychain=None, api=None, lock=None, today=None):
     """One reviewed send -> {"sections": raw model sections, "sent", "company", "short", "model"}.
 
     The key is read only after `voz.check` has confirmed the activation, a price and the day's room; the network runs
     outside `lock`, which `logged_call` takes only to write the spend line."""
     lock = lock if lock is not None else contextlib.nullcontext()
     sel = voz.check(today)
-    text = envelope(mem, master)
+    text = envelope(mem, master, data)
     try:
         key = providers.api_key(sel["provider"], keychain)
     except coach.NoKey:
@@ -249,16 +261,25 @@ def build(state, mem, master, data, sections, *, via, model="", today):
     kept, dropped = verify(sections, mem, master, data)
     state["draft"] = {"sections": kept, "include": {s: bool(kept[s]) for s in SECTIONS}, "via": via, "model": model,
                       "at": today, "memory": memory_hash(mem, master), "dropped": dropped}
+    _void_if_changed(state, data)
     save(state)
     return dropped
 
 
-def include(state, wanted):
+def _void_if_changed(state, data):
+    """An approval belongs to one exact text: once the text on screen differs from it, the approval is gone."""
+    approved = state["approved"]
+    if approved is not None and sha(text(state, data)) != approved["hash"]:
+        state["approved"] = None
+
+
+def include(state, wanted, data):
     """Which sections show, as `wanted` (a set). A section with nothing in it never shows."""
     draft = state["draft"]
     if draft is None:
         raise ValueError("Todavía no hay un texto: pide que Hunter lo arme.")
     draft["include"] = {s: s in wanted and bool(draft["sections"][s]) for s in SECTIONS}
+    _void_if_changed(state, data)
     save(state)
 
 

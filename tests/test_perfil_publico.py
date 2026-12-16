@@ -7,12 +7,15 @@ person's notes as written; approving records the time and hash of the exact text
 the memory voids it; only an approved text leaves (copy, web page, Markdown). Transports are stand-ins and the Keychain
 is the suite's stub; every note, CV and contact value is synthetic.
 """
+import hashlib
+import html
 import json
+import os
 import re
 
 import pytest
 
-from tooling import interview_coach as coach, memoria, perfil_publico as pub, prefill, providers, second_reader as sr, survey, voz
+from tooling import interview_coach as coach, memoria, perfil_publico as pub, prefill, providers, second_reader as sr, survey
 from tests.test_app import running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
 from tests.test_providers import KEY
@@ -20,7 +23,7 @@ from tests.test_providers import KEY
 TODAY = "2026-12-15"
 CV = """# Ana Prueba
 
-Analista de datos
+Analista de datos · Monterrey · ana@ejemplo.test · 5512345678
 
 ## Experiencia
 - Dirigí un equipo de 5 analistas en Banco Azul entre 2018 y 2022.
@@ -125,7 +128,7 @@ def test_a_model_sentence_traced_to_the_cv_but_not_to_the_notes_stays(running, m
 
 @pytest.mark.parametrize("sentence", [
     "Mi correo es ana@ejemplo.test.", "Llámame al 55 1234 5678.", "Escríbeme al +52 (81) 1234 5678.",
-    "Quiero ganar 60 mil al mes.", "Busco un sueldo de 900000 MXN.", "Cobro 50 dólares la hora.",
+    "Quiero ganar 60 mil al mes.", "Gano 50 al día.", "Busco un sueldo de 900000 MXN.", "Cobro 50 dólares la hora.",
     "Trabajé con Juan Pérez en Banco Azul.", "Aprendí de la jefa Marta cada día.",
 ])
 def test_salary_contact_and_other_peoples_names_are_never_public_text(sentence):
@@ -134,6 +137,7 @@ def test_salary_contact_and_other_peoples_names_are_never_public_text(sentence):
 
 @pytest.mark.parametrize("sentence", ["Dirigí un equipo de 5 analistas en Banco Azul entre 2018 y 2022.",
                                        "Construí tableros de ventas con SQL y Python.",
+                                       "Quiero ganar experiencia en producto.", "Gestioné el cobro a clientes.",
                                        "Soy Ana Prueba y explico datos."])
 def test_ordinary_career_text_is_not_mistaken_for_contact_salary_or_a_name(sentence):
     assert pub.unsafe(sentence, CV, {"first_name": "Ana", "last_name": "Prueba"}) == ""
@@ -175,16 +179,20 @@ def test_approval_records_time_and_hash_and_any_change_to_text_or_memory_voids_i
     post(b, accion="armar")
     assert pub.status(state(), memoria.load(), pub.master_text(), prefill.load_data()) == "none"
     approve(b)
-    shown = pub.text(state(), prefill.load_data())
-    assert state()["approved"]["hash"] == pub.sha(shown) and re.match(r"\d{4}-\d\d-\d\dT", state()["approved"]["at"])
+    on_screen = html.unescape(re.search(r"<pre class=said[^>]*>(.*?)</pre>", b.get("/perfil/publico")[2], re.S).group(1))
+    assert on_screen.startswith("# Ana Prueba\nSoy analista de datos")
+    assert state()["approved"]["hash"] == hashlib.sha256(on_screen.encode()).hexdigest()
+    assert re.match(r"\d{4}-\d\d-\d\dT", state()["approved"]["at"])
     check = lambda: pub.status(state(), memoria.load(), pub.master_text(), prefill.load_data())  # noqa: E731
     assert check() == "valid" and b.get("/perfil/publico/md")[0] == 200
     post(b, accion="incluir", s_titular="si", s_acerca="si", s_busco="si")  # the text changes: two sections leave
-    assert check() == "void" and b.get("/perfil/publico/md")[0] == 303
+    assert check() == "none" and b.get("/perfil/publico/md")[0] == 303  # the approval went with the old text
     post(b, accion="incluir", **{f"s_{s}": "si" for s in pub.SECTIONS})
-    assert check() == "valid"  # the same exact text is the approved one again
+    assert check() == "none"  # an approval is lost when the text changes; the same words again need a new yes
+    approve(b)
+    assert check() == "valid"
     add_note("learn", "Quiero aprender Go")
-    assert check() == "void" and b.get("/perfil/publico/pagina")[0] == 303
+    assert check() == "void" and b.get("/perfil/publico/pagina")[0] == 303  # the notes changed under the approved text
     assert "Tus notas o tu CV cambiaron" in b.get("/perfil/publico")[2]
 
 
@@ -254,14 +262,15 @@ def test_the_screen_shows_the_exact_text_one_checkbox_per_section_and_what_never
 
 def test_the_model_call_sends_notes_and_cv_but_never_name_city_contact_or_salary(running, model):
     b = running.browser
-    remember()
+    remember(public="Soy Ana Prueba y explico datos. Escríbeme a ana@ejemplo.test o al 55 1234 5678. "
+                    "Vivo en Monterrey. Quiero ganar 60 mil al mes. Me importa que los números se entiendan.")
     activate(b)
     post(b, accion="redactar")
     sent = model.calls[0]
-    assert "tableros de ventas" in sent and "Dirigí un equipo" in sent
-    for secret in ("Ana Prueba", "Monterrey", "ana@ejemplo.test", "5512345678", "45 mil"):
+    assert "Me importa que los números se entiendan" in sent and "tableros de ventas" in sent and "Dirigí un equipo" in sent
+    for secret in ("Ana Prueba", "Monterrey", "ana@ejemplo.test", "5512345678", "55 1234 5678", "60 mil", "45 mil"):
         assert secret not in sent
-    assert "Ver lo que recibió Anthropic" in b.get("/perfil/publico")[2]
+    assert "[city]" in sent and "Ver lo que recibió Anthropic" in b.get("/perfil/publico")[2]
 
 
 def test_a_model_failure_changes_nothing_and_says_why(running, model, monkeypatch):
@@ -302,5 +311,4 @@ def test_a_profile_without_notes_sends_the_person_to_the_conversation(running, m
 def test_the_private_file_is_readable_only_by_the_person(running, model):
     remember()
     post(running.browser, accion="armar")
-    assert oct(__import__("os").stat(pub.path()).st_mode & 0o777) == "0o600"
-    assert voz.USE == "perfil"
+    assert oct(os.stat(pub.path()).st_mode & 0o777) == "0o600"
