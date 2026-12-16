@@ -4,31 +4,38 @@ import urllib.parse
 try:
     import cv_profile
     import datos_ui
+    import fit_ui
     import geography
     import triage
     import uploads
     from targets_edit import read_location, write_location
     from profile_edit import apply_profile_form, create_profile, private_profiles, profile_form, profile_label, save_profile, strip_placeholders, wizard_bases
-    from ui_base import _e, _hidden
+    from ui_base import _e, _hidden, field_mark, refused_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import cv_profile, datos_ui, geography, triage, uploads
+    from tooling import cv_profile, datos_ui, fit_ui, geography, triage, uploads
     from tooling.targets_edit import read_location, write_location
     from tooling.profile_edit import apply_profile_form, create_profile, private_profiles, profile_form, profile_label, save_profile, strip_placeholders, wizard_bases
-    from tooling.ui_base import _e, _hidden
+    from tooling.ui_base import _e, _hidden, field_mark, refused_html
 
 
 CV_TYPES = {".pdf", ".docx", ".md", ".txt"}
 TITLES_HINT = "un puesto por línea y, tras dos puntos, qué tanto te importa de 1 a 25: «analista de datos: 25»"
+# Each field a save can refuse, by its name on screen, for the note that opens the page after the refusal.
+QUESTIONS = {"titles": "Puestos que buscas", "skills": "Tus habilidades", "band_min": "Rango que buscas: desde",
+             "band_max": "Rango que buscas: hasta", "hard_floor": "Sueldo mínimo que aceptas", "seniority": "Nivel",
+             "sector": "Sector", "apply": "Califica APLICAR desde", "consider": "Califica CONSIDERAR desde",
+             **fit_ui.NUMBER_LABEL}
+FINE_TUNE = ("tier1", "tier2", "relocation", "seniority", "sector", "brands", "apply", "consider")
 
 
 def _plain_fields(area, num, skills_hint, note=True):
     """What both screens ask in everyday words; the form fields keep the names the profile files use.
 
     `note` is the salary explanation: the three-step Bienvenida drops it to keep step 3 within one screen."""
-    return (f"{area('titles', 'Puestos que buscas', TITLES_HINT)}"
-            f"{area('skills', 'Tus habilidades', skills_hint)}"
-            f"<div class=grid3>{num('band_min', 'Rango que buscas: desde')}{num('band_max', 'hasta')}"
-            f"{num('hard_floor', 'Sueldo mínimo que aceptas')}</div>"
+    return (f"{area('titles', QUESTIONS['titles'], TITLES_HINT)}"
+            f"{area('skills', QUESTIONS['skills'], skills_hint)}"
+            f"<div class=grid3>{num('band_min', QUESTIONS['band_min'])}{num('band_max', 'hasta')}"
+            f"{num('hard_floor', QUESTIONS['hard_floor'])}</div>"
             + ("<p class=hint>Sueldo anual, en tu moneda. Con 0 y 0 Hunter no juzga el sueldo. "
                "Debajo de tu mínimo, la vacante no suma puntos.</p>" if note else "")
             + f"{area('disqualifiers', 'Palabras que descartan una vacante', 'una por línea; si aparece en la vacante, no te la propongo')}")
@@ -59,41 +66,49 @@ class Views:
         sel = h.q.get("p") if h.q.get("p") in names else names[0]
         path = files[names.index(sel)]
         prof = triage.load_profile(path)
-        f = profile_form(prof)
+        sent = h.sess.pop("perfil_sent", None)
+        if sent and sent["p"] != sel:
+            sent = None
+        f = {**profile_form(prof), **(sent["form"] if sent else {})}
         tabs = "".join(f'<a class=btn{' aria-current=page' if n == sel else ''} href="/perfil?p={_e(urllib.parse.quote(n))}">'
                        f'{_e(profile_label(triage.load_profile(p), i))}</a>' for i, (n, p) in enumerate(zip(names, files))) + '<a class=btn href=/bienvenida>Agregar perfil</a>'
 
         def area(name, label, hint="", cls=""):
+            attrs, note = field_mark(sent, name)
             return (f"<label>{_e(label)} <span class=hint>{_e(hint)}</span></label>"
-                    f"<textarea name={name} class=\"{cls}\">{_e(f[name])}</textarea>")
+                    f"<textarea name={name} class=\"{cls}\"{attrs}>{_e(f[name])}</textarea>{note}")
 
         def num(name, label):
-            return f"<div><label>{_e(label)}</label><input name={name} value=\"{_e(f[name])}\" inputmode=decimal></div>"
+            attrs, note = field_mark(sent, name)
+            return (f"<div><label>{_e(label)}</label><input name={name} value=\"{_e(f[name])}\" inputmode=decimal{attrs}>"
+                    f"{note}</div>")
 
         skills_hint = ("una línea por grupo: «grupo: palabra, palabra»" if f["skills_grouped"]
                        else "una palabra clave por línea")
         found = self.fit_views.scan_if_on()
-        body = (f"<h1>Lo que busco</h1><p class=sub>Lo que buscas, en tus palabras. Cada vacante se califica "
+        body = (f"{refused_html(sent, QUESTIONS)}<h1>Lo que busco</h1><p class=sub>Lo que buscas, en tus palabras. Cada vacante se califica "
                 f"con todos tus perfiles y gana el que mejor encaja.</p>{self.fit_views.box(sel, found)}<div class=btnrow>{tabs}</div>"
                 f"<form method=post action=/perfil/ubicacion class=box>{_hidden(h.sess['csrf'], p=sel)}"
                 f"<h3>Dónde buscas</h3>{_where_fields(read_location(self.app.targets_path))}"
                 f"<div class=row><button>Guardar dónde busco</button></div></form>"
                 f"<form method=post action=/perfil class=box>{_hidden(h.sess['csrf'], p=sel)}"
                 f"<h3>Lo que buscas</h3>{_plain_fields(area, num, skills_hint)}"
-                f"<details><summary>Afinar la calificación</summary>"
+                f"<details{' open' if sent and sent['field'] in FINE_TUNE else ''}><summary>Afinar la calificación</summary>"
                 f"<p class=hint>Pesos finos de la calificación; los valores de arriba bastan para empezar.</p>"
                 f"{area('tier1', 'Lugares con más peso', 'una por línea')}"
-                f"{area('tier2', 'Otras ubicaciones')}{area('relocation', 'Me puedo mudar a')}<div class=two><div>{area('seniority', 'Nivel', 'frase: puntos (máx. 10)')}</div>"
-                f"<div>{area('sector', 'Sector', 'frase: puntos (máx. 15)')}</div></div>"
+                f"{area('tier2', 'Otras ubicaciones')}{area('relocation', 'Me puedo mudar a')}<div class=two><div>{area('seniority', QUESTIONS['seniority'], 'frase: puntos (máx. 10)')}</div>"
+                f"<div>{area('sector', QUESTIONS['sector'], 'frase: puntos (máx. 15)')}</div></div>"
                 f"{area('brands', 'Empresas que suman puntos', 'una por línea')}"
-                f"<div class=grid3>{num('apply', 'Califica APLICAR desde')}{num('consider', 'Califica CONSIDERAR desde')}</div>"
+                f"<div class=grid3>{num('apply', QUESTIONS['apply'])}{num('consider', QUESTIONS['consider'])}</div>"
                 f"</details><div class=row><button class=p>Guardar</button>"
                 f"<span class=hint>Se conserva una copia de la versión anterior.</span></div></form>")
         body += self.fit_views.section(h, prof, sel, f, area, num, found)
         h.page("/perfil", "Lo que busco", body)
 
-    def bienvenida(self, h, values=None):
-        """Three short steps: your CV or an example, where you search, and the proposal to review."""
+    def bienvenida(self, h, values=None, sent=None):
+        """Three short steps: your CV or an example, where you search, and the proposal to review.
+
+        `values` and `sent` ({"error", "field"}) redraw step 3 as a refused «Crear perfil y buscar» sent it."""
         bases = wizard_bases()
         values = values or {}
         base = values.get("base") or h.q.get("base")
@@ -159,13 +174,15 @@ class Views:
                        else "una palabra clave por línea")
 
         def area(nm, label, hint=""):
+            attrs, note = field_mark(sent, nm)
             return (f"<label>{_e(label)} <span class=hint>{_e(hint)}</span></label>"
-                    f"<textarea name={nm}>{_e(f[nm])}</textarea>")
+                    f"<textarea name={nm}{attrs}>{_e(f[nm])}</textarea>{note}")
 
         def num(nm, label):
-            return f"<div><label>{_e(label)}</label><input name={nm} value=\"{_e(f[nm])}\" inputmode=decimal></div>"
+            attrs, note = field_mark(sent, nm)
+            return f"<div><label>{_e(label)}</label><input name={nm} value=\"{_e(f[nm])}\" inputmode=decimal{attrs}>{note}</div>"
 
-        body = ("<h1>Revisa la propuesta</h1>"
+        body = (f"{refused_html(sent, QUESTIONS)}<h1>Revisa la propuesta</h1>"
                 + f"<form method=post action=/bienvenida class=box>{_hidden(csrf, base=sel, pais=home.get('country', ''), ciudades=chr(10).join(home.get('cities') or []))}"
                   f"<label>Nombre del perfil <span class=hint>por ejemplo «operaciones» o «datos»</span></label>"
                   f"<input name=name required value=\"{_e(name)}\">"
@@ -194,8 +211,9 @@ class Views:
             with self.app.lock:
                 create_profile(form, self.app.targets_path)
         except ValueError as e:
-            h._flash("err", str(e)[:1].upper() + str(e)[1:] + ".")
-            return self.bienvenida(h, {**form, "paso": "3"})
+            field = getattr(e, "field", None)
+            error = str(e) if field else str(e)[:1].upper() + str(e)[1:] + "."
+            return self.bienvenida(h, {**form, "paso": "3"}, {"error": error, "field": field})
         h.sess.pop("cv_draft", None)
         started = self.app.search.start()
         h._flash("ok", "Perfil creado. Estoy haciendo tu primera búsqueda; tus empresas y Gmail están en Fuentes."
@@ -219,11 +237,11 @@ class Views:
             h._flash("err", "No encontré ese perfil.")
             return h._redirect("/perfil")
         path = files[names.index(sel)]
+        typed = {k: v for k, v in form.items() if k not in ("csrf", "p") and not k.startswith("fit_")}
         try:
             with self.app.lock:
-                saved = apply_profile_form(triage.load_profile(path), {k: v for k, v in form.items() if not k.startswith("fit_")})
-                save_profile(path, saved)
+                save_profile(path, apply_profile_form(triage.load_profile(path), typed))
             h._flash("ok", "Perfil guardado. Hoy ya califica con él.")
-        except ValueError as e:
-            h._flash("err", str(e))
+        except (ValueError, OSError) as e:
+            h.sess["perfil_sent"] = {"p": sel, "form": typed, "error": str(e), "field": getattr(e, "field", None)}
         h._redirect("/perfil?p=" + urllib.parse.quote(sel))

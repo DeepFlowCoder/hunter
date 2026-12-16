@@ -9,7 +9,7 @@ import html.parser
 import yaml
 import pytest
 
-from tooling import role_fit, survey
+from tooling import fit_ui, role_fit, survey
 from tests.test_app import running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
 from tests.test_fit_review import _review, _setup
@@ -50,7 +50,7 @@ def test_clean_refuses_an_empty_survey():
                                         ({"q_do": "x", "q_new": "la mitad"}, "q_new")])
 def test_clean_names_the_field_an_invalid_answer_belongs_to(form, field):
     # The screen marks that field and puts the reason beside it.
-    with pytest.raises(survey.AnswerError) as refused:
+    with pytest.raises(fit_ui.FieldError) as refused:
         survey.clean(form)
     assert refused.value.field == field
 

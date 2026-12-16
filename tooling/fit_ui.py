@@ -48,6 +48,8 @@ STATUS_ES = {
 OUTCOME_ES = {"applied": "Postulaste", "skipped": "Descartaste", "hold": "En pausa", "other": "Otra"}
 REC_ES = {"APPLY": "APLICAR", "CONSIDER": "CONSIDERAR", "SKIP": "NO PASA"}
 FIELDS = tuple(f"fit_{name}" for name in role_fit.LISTS)
+NUMBER_LABEL = {"fit_w_role": "Peso del rol", "fit_w_strengths": "Peso de fortalezas",
+                "fit_w_learning": "Peso del aprendizaje", "fit_ideal": "Punto ideal de novedad (%)"}
 
 
 def e(value):
@@ -72,13 +74,21 @@ def form_fields(prof):
     return out
 
 
-def _number(text, what, low, high):
+class FieldError(ValueError):
+    """A refused value and the form field it was typed in, so the screen can say why beside that field."""
+
+    def __init__(self, field, message):
+        super().__init__(message)
+        self.field = field
+
+
+def _number(text, field, low, high):
     try:
         value = float((text or "").replace(",", ".").strip())
     except ValueError:
-        raise ValueError(f"{what}: escribe un número") from None
-    if not low <= value <= high:
-        raise ValueError(f"{what}: entre {low:g} y {high:g}")
+        value = None
+    if value is None or not low <= value <= high:
+        raise FieldError(field, f"Escribe un número entre {low:g} y {high:g}.")
     return int(value) if value.is_integer() else value
 
 
@@ -90,13 +100,11 @@ def apply_form(prof, form):
              for name in role_fit.LISTS}
     if not any(lists.values()) and "fit" not in prof:
         return prof
-    weights = {part: _number(form.get(f"fit_w_{part}"), f"Peso de {PART_ES[part].lower()}", 0, 100)
-               for part in role_fit.PARTS}
+    weights = {part: _number(form.get(f"fit_w_{part}"), f"fit_w_{part}", 0, 100) for part in role_fit.PARTS}
     if not sum(weights.values()):
-        raise ValueError("Los pesos del encaje no pueden ser todos cero")
+        raise ValueError("Los pesos del encaje no pueden ser todos cero.")
     p = copy.deepcopy(prof)
-    p["fit"] = {**lists, "weights": weights,
-                "ideal_new": _number(form.get("fit_ideal"), "Punto ideal de novedad", 5, 95)}
+    p["fit"] = {**lists, "weights": weights, "ideal_new": _number(form.get("fit_ideal"), "fit_ideal", 5, 95)}
     return p
 
 
@@ -116,13 +124,14 @@ def form_html(prof, f, area, num):
             f"<div>{area('fit_avoid', LIST_LABEL['avoid'])}</div></div>"
             f"<div class=two><div>{area('fit_strengths', LIST_LABEL['strengths'])}</div>"
             f"<div>{area('fit_learn', LIST_LABEL['learn'])}</div></div>"
-            f"<div class=grid3>{num('fit_w_role', 'Peso del rol')}{num('fit_w_strengths', 'Peso de fortalezas')}"
-            f"{num('fit_w_learning', 'Peso del aprendizaje')}</div>"
-            f"<div class=grid3>{num('fit_ideal', 'Punto ideal de novedad (%)')}</div>"
+            f"<div class=grid3>{num('fit_w_role', NUMBER_LABEL['fit_w_role'])}"
+            f"{num('fit_w_strengths', NUMBER_LABEL['fit_w_strengths'])}"
+            f"{num('fit_w_learning', NUMBER_LABEL['fit_w_learning'])}</div>"
+            f"<div class=grid3>{num('fit_ideal', NUMBER_LABEL['fit_ideal'])}</div>"
             "<p class=hint>Aprendizaje puntúa más cuanto más cerca esté lo nuevo de la vacante de tu punto ideal, y "
             "menos hacia 0% o 100% nuevo. Pesos y punto ideal se recalculan sin volver a consultar.</p>"
-            "<label><input type=checkbox name=fit_todos value=1 style=\"width:auto\"> Usar estas listas, pesos y "
-            "punto ideal en todos mis perfiles</label>")
+            f"<label><input type=checkbox name=fit_todos value=1{' checked' if f.get('fit_todos') else ''} "
+            "style=\"width:auto\"> Usar estas listas, pesos y punto ideal en todos mis perfiles</label>")
 
 
 # ---------- a scored role ----------

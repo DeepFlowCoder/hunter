@@ -312,8 +312,8 @@ def test_perfil_edits_the_lists_and_can_copy_them_to_every_profile(running):
                                 "weights": {"role": 5, "strengths": 4, "learning": 3}, "ideal_new": 50}
     role_fit.set_enabled(True)  # the lists form shows only while the fit is on
     assert "* lead programs" in b.get("/perfil?p=test.yaml")[2]
-    b.post("/perfil/encaje/listas", {**form, "fit_ideal": "120"})
-    assert "entre 5 y 95" in b.get("/perfil")[2]
+    _, hdrs, _ = b.post("/perfil/encaje/listas", {**form, "fit_ideal": "120"})
+    assert "entre 5 y 95" in b.get(hdrs["Location"])[2]
 
 
 def test_switch_vacante_breakdown_and_fallback(running, stub_credential_store, monkeypatch):

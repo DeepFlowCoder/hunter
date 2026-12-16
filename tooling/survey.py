@@ -37,21 +37,13 @@ def _lines(text):
     return out
 
 
-class AnswerError(ValueError):
-    """A refused answer and the form field it belongs to, so the screen can say it beside that field."""
-
-    def __init__(self, field, message):
-        super().__init__(message)
-        self.field = field
-
-
 def _salary(text):
     try:
         value = float(str(text or "0").replace(",", "").replace("$", "").strip() or 0)
     except ValueError:
-        raise AnswerError("q_salary", "Escribe un número, por ejemplo 480000.") from None
+        raise fit_ui.FieldError("q_salary", "Escribe un número, por ejemplo 480000.") from None
     if value < 0:
-        raise AnswerError("q_salary", "No puede ser negativo.")
+        raise fit_ui.FieldError("q_salary", "No puede ser negativo.")
     return int(value) if value.is_integer() else value
 
 
@@ -62,13 +54,13 @@ def _percent(text, field):
     except ValueError:
         value = None
     if value is None or not 5 <= value <= 95:
-        raise AnswerError(field, "Escribe un porcentaje entre 5 y 95.")
+        raise fit_ui.FieldError(field, "Escribe un porcentaje entre 5 y 95.")
     return int(value) if value.is_integer() else value
 
 
 def clean(form):
     """The seven answers from a submitted form, validated. Raises ValueError with a message for the person,
-    an AnswerError when one answer is at fault."""
+    a fit_ui.FieldError when one answer is at fault."""
     out = {name: "\n".join(_lines(form.get(f"q_{name}"))) for name in TEXT_FIELDS}
     new = (form.get("q_new") or "").strip()
     out["new"] = _percent(new, "q_new") if new else None

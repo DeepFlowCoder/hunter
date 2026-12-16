@@ -28,7 +28,7 @@ def _points_lines(d):
     return "\n".join(f"{k}: {_fmt(v)}" for k, v in (d or {}).items())
 
 
-def _parse_points(text, what):
+def _parse_points(text, field):
     out = {}
     for n, line in enumerate((text or "").splitlines(), 1):
         if not line.strip():
@@ -39,7 +39,7 @@ def _parse_points(text, what):
         except ValueError:
             v = None
         if not sep or not phrase.strip() or v is None:
-            raise ValueError(f"{what}, línea {n}: escribe «frase: puntos» (por ejemplo «program manager: 25»)")
+            raise fit_ui.FieldError(field, f"Línea {n}: escribe «frase: puntos», por ejemplo «program manager: 25».")
         out[phrase.strip()] = int(v) if v.is_integer() else v
     return out
 
@@ -48,11 +48,11 @@ def _lines(text):
     return [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
 
 
-def _number(text, what):
+def _number(text, field):
     try:
         v = float((text or "0").replace(",", "").strip() or 0)
     except ValueError as e:
-        raise ValueError(f"{what}: escribe un número") from e
+        raise fit_ui.FieldError(field, "Escribe solo el número, sin letras ni signos.") from e
     return int(v) if v.is_integer() else v
 
 
@@ -89,33 +89,32 @@ def profile_form(prof):
 def apply_profile_form(prof, form):
     """A new profile dict with the form's fields; every other key is kept as is."""
     p = copy.deepcopy(prof)
-    p.setdefault("aim", {})["title_points"] = _parse_points(form.get("titles"), "Títulos")
-    p.setdefault("seniority", {})["points"] = _parse_points(form.get("seniority"), "Nivel")
+    p.setdefault("aim", {})["title_points"] = _parse_points(form.get("titles"), "titles")
+    p.setdefault("seniority", {})["points"] = _parse_points(form.get("seniority"), "seniority")
     g = p.setdefault("geography", {})
     g["tier1"], g["tier2"], g["relocation_ok"] = (_lines(form.get("tier1")), _lines(form.get("tier2")),
                                                   _lines(form.get("relocation")))
     c = p.setdefault("comp", {})
-    for k, label in (("band_min", "Banda mínima"), ("band_max", "Banda máxima"), ("hard_floor", "Piso")):
-        c[k] = _number(form.get(k), label)
+    for k in ("band_min", "band_max", "hard_floor"):
+        c[k] = _number(form.get(k), k)
     sk = p.setdefault("skills", {})
     if (prof.get("skills") or {}).get("groups"):
         groups = {}
         for n, line in enumerate(_lines(form.get("skills")), 1):
             name, sep, kws = line.partition(":")
             if not sep or not name.strip():
-                raise ValueError(f"Habilidades, línea {n}: escribe «grupo: palabra, palabra»")
+                raise fit_ui.FieldError("skills", f"Línea {n}: escribe «grupo: palabra, palabra».")
             groups[name.strip()] = _csv(kws)
         sk["groups"] = groups
     else:
         sk["keywords"] = _lines(form.get("skills"))
-    p.setdefault("sector", {})["points"] = _parse_points(form.get("sector"), "Sector")
+    p.setdefault("sector", {})["points"] = _parse_points(form.get("sector"), "sector")
     p["disqualifiers"] = _lines(form.get("disqualifiers"))
     p.setdefault("deltas", {})["brands"] = _lines(form.get("brands"))
     th = p.setdefault("rubric", {}).setdefault("thresholds", {})
-    th["apply"], th["consider_floor"] = _number(form.get("apply"), "Umbral APLICAR"), \
-        _number(form.get("consider"), "Umbral CONSIDERAR")
+    th["apply"], th["consider_floor"] = _number(form.get("apply"), "apply"), _number(form.get("consider"), "consider")
     if th["consider_floor"] > th["apply"]:
-        raise ValueError("el umbral de CONSIDERAR no puede ser mayor que el de APLICAR")
+        raise fit_ui.FieldError("consider", "No puede ser mayor que el umbral de APLICAR.")
     return fit_ui.apply_form(p, form)
 
 
@@ -159,7 +158,7 @@ def create_profile(form, targets_path):
     path = os.path.join(triage.PROFILES_DIR, f"{name}.yaml")
     if os.path.exists(path):
         raise ValueError(f"ya existe un perfil llamado {name}")
-    if not _parse_points(form.get("titles"), "Títulos"):
+    if not _parse_points(form.get("titles"), "titles"):
         raise ValueError("escribe al menos un título que buscas")
     home = geography.parse_location(form.get("pais"), form.get("ciudades"))
     form = {**form, "tier1": form.get("tier1") if (form.get("tier1") or "").strip() else "\n".join(geography.home_geos(home))}
