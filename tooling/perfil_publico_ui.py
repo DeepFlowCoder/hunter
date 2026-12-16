@@ -74,7 +74,7 @@ class Views:
             buttons += (f"<form method=post action={BACK} class=row>{_hidden(csrf, accion='redactar')}"
                         f"<button class=\"btn p\">{'Redactarlo otra vez' if again else 'Redactarlo'} con Hunter ({_e(sel['short'])})</button>"
                         f"<span class=hint>Envía a {_e(sel['company'])} tus notas y tu CV maestro sin datos de contacto; "
-                        f"nunca tu nombre, tu ciudad, tu correo ni tu teléfono.{cost}</span></form>")
+                        f"nunca tu nombre completo, tu ciudad, tu correo ni tu teléfono.{cost}</span></form>")
         else:
             buttons += ("<p class=hint>Para que Hunter lo redacte con IA, actívalo antes en "
                         "<a href=/perfil/encuesta>la conversación</a>.</p>")

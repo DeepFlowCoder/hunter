@@ -126,8 +126,20 @@ def test_a_model_sentence_traced_to_the_cv_but_not_to_the_notes_stays(running, m
     assert state()["draft"]["sections"]["acerca"] == ["Dirigí un equipo de 5 analistas en Banco Azul entre 2018 y 2022."]
 
 
+def test_a_model_item_that_echoes_a_marker_never_reaches_the_text(running, model):
+    b = running.browser
+    remember()
+    activate(b)
+    model.next = {**MODEL, "titular": "Soy [name], analista de datos en [city].", "acerca": ["Escríbeme a [email]."]}
+    post(b, accion="redactar")
+    page = b.get("/perfil/publico")[2]
+    shown = re.search(r"<pre class=said[^>]*>(.*?)</pre>", page, re.S).group(1)  # the sent-text details also hold markers
+    assert "[" not in shown and "Descarté 2 frases" in page
+
+
 @pytest.mark.parametrize("sentence", [
     "Mi correo es ana@ejemplo.test.", "Llámame al 55 1234 5678.", "Escríbeme al +52 (81) 1234 5678.",
+    "Soy [name], analista de datos en [city].", "Escríbeme a [email].",
     "Quiero ganar 60 mil al mes.", "Gano 50 al día.", "Busco un sueldo de 900000 MXN.", "Cobro 50 dólares la hora.",
     "Trabajé con Juan Pérez en Banco Azul.", "Aprendí de la jefa Marta cada día.",
 ])

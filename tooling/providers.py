@@ -139,7 +139,7 @@ USES = {
                 "sin tu nombre completo ni tus datos de contacto (van como [phone], [email]…) y los últimos turnos "
                 "de esta visita; nunca tu correo ni tu teléfono. «Armar mis listas» usa la misma elección con solo "
                 "tus respuestas 1 a 5. Tu perfil público envía tus notas sobre cómo te presentas, qué buscas, tu nivel, tus fortalezas y lo que quieres aprender, y tu CV maestro "
-                "sin datos de contacto; nunca tu nombre, ciudad, sueldo, correo ni teléfono",
+                "sin datos de contacto; nunca tu nombre completo, ciudad, sueldo, correo ni teléfono",
         "tokens": (4500, 500),
     },
     "asistente": {

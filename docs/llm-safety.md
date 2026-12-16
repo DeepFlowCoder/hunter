@@ -198,8 +198,9 @@ model the sections are built from the person's notes as written, at no cost.
 
 - **What leaves** (`perfil_publico.envelope`): the fixed prompt (`perfil_publico.SYSTEM`), the confirmed notes of the topics
   that may be public (how to present yourself, what you want to do, level, strengths, what you want to learn; never the
-  salary, places or what you avoid) and the master CV through `datos.mask`. Name and city come from Mis datos and are added by
-  code after the reply: they are never sent. The page keeps «Ver lo que recibió <empresa>» with this exact text for the visit.
+  salary, places or what you avoid) and the master CV, both through `perfil_publico.hide` (full name, contact values and city
+  become markers; a first name alone is not masked) and with any note sentence `unsafe` flags as email, phone or salary left
+  out. Name and city come from Mis datos and are added by code after the reply. A reply item that echoes a marker is dropped. The page keeps «Ver lo que recibió <empresa>» with this exact text for the visit.
 - **The reply is never trusted** (`perfil_publico.verify`): each item must pass `claims.check(strict)` against the confirmed
   notes plus the master CV, and must carry no email, phone, salary words or amounts, full name or cued person name the CV does
   not hold (`perfil_publico.unsafe`, deliberately narrow: the person reads every word before approving). A failing item is
