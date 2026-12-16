@@ -17,7 +17,7 @@ SCREENS = {
     "documents_ui", "drafting_ui",
     "fit_review_ui", "fit_ui", "flow_html", "gmail_guide_ui", "home_ui", "intake_ui", "memoria_ui",
     "historial_ui", "panels_html", "por_enviar_ui", "prefill_ui", "prep_ui", "proceso_ui", "profile_ui", "recordings_ui",
-    "referrals_ui", "settings_ui", "sources_ui", "survey_ui", "ui_base", "vacante_ui",
+    "referrals_ui", "settings_ui", "sources_ui", "survey_ui", "ui_base", "vacante_ui", "voz_ui",
 }
 
 # Logic modules that still import a screen, written (importer, screen). Only shrinks.

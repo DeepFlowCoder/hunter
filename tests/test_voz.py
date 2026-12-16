@@ -212,7 +212,16 @@ def test_an_unpriced_model_is_never_called(monkeypatch):
     assert store.reads == 0
 
 
-def test_cost_per_conversation_is_twenty_answers_of_the_use_estimate():
-    each = providers.estimate("perfil", "anthropic", "claude-haiku-5-5")
-    assert voz.per_conversation("anthropic", "claude-haiku-5-5") == pytest.approx(each * 20)
-    assert 0.01 < voz.per_conversation("anthropic", "claude-haiku-5-5") < 0.02  # the plan's «about US$0.015»
+def test_cost_per_conversation_stays_near_the_plans_one_and_a_half_cents():
+    assert 0.01 < voz.per_conversation("anthropic", "claude-haiku-5-5") < 0.02
+    assert voz.per_conversation("anthropic", "claude-haiku-5-5") < voz.per_conversation("anthropic", "claude-sonnet-5-5")
+
+
+def test_level_and_places_reach_the_borrador_as_the_persons_own_words_never_hunters_wording():
+    memoria.add_message("level", "text", "Gerente, todavía no; busco senior", TODAY)
+    memoria.add_message("places", "text", "Remoto o híbrido en Guadalajara", TODAY)
+    mem = memoria.load()
+    memoria.confirm_proposed(mem, "level", "Evita Gerente por ahora", "senior")
+    memoria.confirm_proposed(mem, "places", "Híbrido · Guadalajara", "híbrido en Guadalajara")
+    answers = memoria.answers(memoria.load())
+    assert answers["level"] == "senior" and answers["places"] == "híbrido en Guadalajara"

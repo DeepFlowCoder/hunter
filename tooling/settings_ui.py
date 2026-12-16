@@ -6,6 +6,7 @@ try:
     import qrcode_min
     import providers
     import second_reader
+    import voz
     import grouping
     import vistas
     import actualizaciones
@@ -19,7 +20,7 @@ try:
     from targets_edit import read_targets
     from ui_base import CSS, _e, _hidden
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import phone, qrcode_min, providers, second_reader, grouping, vistas, actualizaciones, canal, paquete, cv_gen, cv_ui, datos_ui
+    from tooling import phone, qrcode_min, providers, second_reader, grouping, vistas, actualizaciones, canal, paquete, cv_gen, cv_ui, datos_ui, voz
     from tooling.version import VERSION
     from tooling.cards_html import models_box_html, second_box_html
     from tooling.targets_edit import read_targets
@@ -281,6 +282,11 @@ class Views:
     def modelo(self, h, form):
         provider, _, model = (form.get("opcion") or "").partition("|")
         try:
+            if form.get("apagar_voz"):
+                with self.app.lock:
+                    voz.deactivate()
+                h._flash("ok", "Hunter ya no envía nada a ninguna IA. Tu memoria sigue en tu Mac.")
+                return h._redirect("/ajustes/claude")
             with self.app.lock:
                 second_reader.set_selection(form.get("uso", ""), provider, model)
             h._flash("ok", "Modelo guardado. El próximo uso ya va con tu elección.")

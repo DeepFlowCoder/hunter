@@ -73,10 +73,10 @@ def reply_html(h, topic, message_id, say):
             f"<pre style=\"white-space:pre-wrap\">{_e(reply['sent'])}</pre>"
             f"<p class=hint>Esto salió a {_e(reply['company'])} ({_e(providers.model_name(reply['model']))}) con tu clave, "
             "junto con las instrucciones fijas de Hunter. Nada más.</p></details>")
-    out = say(*[_e(s) for s in reply["reflexion"]], extra=seen) if reply["reflexion"] else ""
+    out = say(*[_e(s) for s in reply["reflexion"]], extra=seen)  # always: the person can read what left
     if reply["dropped"]:
         out += (f"<p class=hint>Descarté {reply['dropped']} {'cosa' if reply['dropped'] == 1 else 'cosas'} de lo que "
-                "contestó el modelo: una nota que no sale de tus palabras o una cifra que no te mandé.</p>")
+                "contestó el modelo: una nota que no sale de tus palabras, o una cifra o un enlace que no estaba en lo que se envió.</p>")
     if reply["notas"]:
         rows = "".join(f"<label class=row><input type=checkbox name=n{i} value=si checked style=\"width:auto\"> "
                        f"<span><b>{_e(n['text'])}</b><br><span class=hint>Tus palabras: «{_e(n['quote'])}»</span></span></label>"
@@ -113,6 +113,11 @@ def activate(h, app, form, today):
         voz.activate(sel["provider"], sel["model"], today)
 
 
+def deactivate(app):
+    with app.lock:
+        voz.deactivate()
+
+
 def panel_html(h):
     """The status line when Hunter answers with a model, else the activation: what each answer sends and costs."""
     sel = voz.selection()
@@ -130,7 +135,9 @@ def panel_html(h):
         return (f"<p class=hint>Hunter te contesta con IA: {_e(provider['short'])} · {_e(name)}. "
                 f"Hoy {answers} de {voz.DAILY_CAP} respuestas · {_usd(spent)}. "
                 "<a href=/ajustes/claude>Cambiar en Ajustes → Claude y gastos</a></p>"
-                + switched)
+                + switched
+                + f"<form method=post action=/perfil/encuesta>{_hidden(h.sess['csrf'], accion='desactivar')}"
+                  "<button class=btn>Sin IA: que Hunter pregunte sin enviar nada</button></form>")
     cost = ("el app no tiene precio para este modelo y no lo usa" if each is None else
             f"cada respuesta cuesta {_cents(each)} y una conversación entera ({voz.CONVERSATION_ANSWERS} respuestas) {_cents(whole)}")
     return (f"<details class=box><summary>Que Hunter te conteste con IA</summary>"

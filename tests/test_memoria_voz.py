@@ -196,3 +196,51 @@ def test_a_forged_proposal_saves_nothing(running, models):
     assert memoria.load()["topics"]["do"]["notes"] == [] and memoria.load()["topics"]["avoid"]["notes"] == []
     with pytest.raises(ValueError):
         memoria.confirm_proposed(memoria.load(), "do", "Dirigir cohetes", "dirigir cohetes")
+
+
+def test_without_ia_drops_every_activation_from_the_conversation_and_ajustes_keeps_the_memory_and_stops_sending(running, models):
+    b = running.browser
+    go(b)
+    say(b)
+    _post(b, {"accion": "anotar_ia", "tema": "do", "n0": "si"})
+    assert "Apagar la voz de Hunter" in b.get("/ajustes/claude")[2]
+    assert "Sin IA: que Hunter pregunte sin enviar nada" in b.get("/perfil/encuesta")[2]
+    _post(b, {"accion": "desactivar"})
+    assert not voz.activated("anthropic", "claude-haiku-5-5")
+    assert "Apagar la voz de Hunter" not in b.get("/ajustes/claude")[2]
+    sent = len(models.calls)
+    page = say(b, "Guardias nocturnas.", topic="avoid")
+    assert len(models.calls) == sent and "Que Hunter te conteste con IA" in page
+    assert memoria.load()["topics"]["do"]["notes"][0]["text"] == NOTE["text"]
+
+
+def test_ajustes_can_switch_the_voice_off_too(running, models):
+    b = running.browser
+    go(b)
+    b.post("/perfil/modelo", {"csrf": b.csrf("/ajustes/claude"), "uso": "perfil", "apagar_voz": "1"})
+    assert not voz.activated("anthropic", "claude-haiku-5-5")
+
+
+def test_words_the_person_erases_or_corrects_are_not_sent_with_the_next_answer(running, models):
+    b = running.browser
+    go(b)
+    say(b, "Odio las guardias nocturnas.", topic="avoid")
+    mid = memoria.load()["topics"]["avoid"]["messages"][0]["id"]
+    b.post("/perfil/memoria", {"csrf": b.csrf("/perfil"), "accion": "borrar_mensaje", "tema": "avoid", "mensaje": mid})
+    say(b)
+    assert "guardias nocturnas" not in models.calls[-1][1]
+
+
+def test_the_disclosure_shows_even_when_every_sentence_of_the_reply_was_dropped(running, models):
+    b = running.browser
+    go(b)
+    models.next = reply(reflexion=["Cobrarás 90000."], seguimiento="", notas=[])
+    page = say(b)
+    assert "Cobrarás" not in page and "Ver lo que recibió Anthropic" in page and "Descarté 1 cosa" in page
+
+
+def test_the_screen_keeps_one_filled_button_when_notes_are_proposed(running, models):
+    b = running.browser
+    go(b)
+    page = say(b)
+    assert "Sí, anótalo" in page and page.count('class="btn p"') == 1

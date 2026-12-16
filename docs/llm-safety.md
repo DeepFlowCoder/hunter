@@ -173,9 +173,9 @@ listas con IA» (`survey_ai`) shares the same use and choice.
   person confirmed), the master CV through `datos.mask` (name, phone and email become markers; left out when over 20,000
   characters), the last six turns of this visit (held only in the session) and the current topic's messages. Never email or
   phone. Each Hunter line shows «Ver lo que recibió <empresa>» with this exact text.
-- **Activation**: one per provider and model, kept in `segundo_lector/estado.json` (this Mac only, not in «Tus datos»). The
+- **Activation**: one per provider and model, kept in `segundo_lector/estado.json` with the model choices (it travels with «Tus datos» like them, so check the activation after moving to another Mac). The
   box names the company, model, data, cost per answer and per conversation (20 answers); the Keychain key is read only after
-  it and in each answer. An unactivated model is never called. Switching provider keeps the memory (it is Hunter's, in
+  it and in each answer. An unactivated model is never called. «Sin IA» (in the conversation and in Ajustes → Claude y gastos) drops every activation and the memory stays. Switching provider keeps the memory (it is Hunter's, in
   `data/memoria/perfil.json`) and the page says so.
 - **The reply is never trusted** (`voz.verify`): a note stays only if its `source` is a run of whole words from what the
   person wrote for that topic (`survey_ai._traced`) and keeps the person's own spelling as its quote; its digits are removed;

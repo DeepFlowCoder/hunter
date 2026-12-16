@@ -3,6 +3,7 @@ import urllib.parse
 try:
     import providers
     import second_reader
+    import voz
     import triage
     import workflow
     import applications
@@ -13,7 +14,7 @@ try:
     from app_core import db_rows
     from ui_base import DIM_ES, NEW_CHIP, REC_ES, SECOND_ES, _e, _fmt, _hidden, is_new, ruler_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import providers, second_reader, triage, workflow, applications, fit_ui, role_fit, ui_text, grouping
+    from tooling import providers, second_reader, triage, workflow, applications, fit_ui, role_fit, ui_text, grouping, voz
     from tooling.app_core import db_rows
     from tooling.ui_base import DIM_ES, NEW_CHIP, REC_ES, SECOND_ES, _e, _fmt, _hidden, is_new, ruler_html
 
@@ -476,7 +477,10 @@ def models_box_html(csrf, budget=None):
             f"<div class=mfoot><details class=mchange><summary>Cambiar</summary><form method=post action=/perfil/modelo>{_hidden(csrf, uso=use)}"
             f"<div class=opts role=radiogroup aria-label=\"Modelo para {_e(meta['name'])}\">{_options(use, sel)}</div>"
             f"<div class=row><button class=t>Guardar</button></div></form></details>"
-            f"<details class=msend><summary>Qué se envía</summary><p class=hint>Con lo que tienes guardado lo recibe <b>{_e(chosen['company'])}</b>: "
+            + (f"<form method=post action=/perfil/modelo>{_hidden(csrf, uso=use, apagar_voz=1)}"
+               "<div class=row><button>Apagar la voz de Hunter</button><span class=hint>Hunter sigue con las preguntas fijas y "
+               "no envía nada; tu memoria no se toca.</span></div></form>" if use == "perfil" and voz.any_activated() else "")
+            + f"<details class=msend><summary>Qué se envía</summary><p class=hint>Con lo que tienes guardado lo recibe <b>{_e(chosen['company'])}</b>: "
             f"{_e(meta['data'])}. {_e(chosen['policy'])}</p></details></div></div>")
     keys = []
     for p, info in providers.PROVIDERS.items():

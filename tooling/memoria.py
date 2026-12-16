@@ -327,7 +327,9 @@ def answers(mem):
         return None
     out = {}
     for name in survey.TEXT_FIELDS:
-        texts = [n["text"] for n in mem["topics"][name]["notes"] if n["kind"] == "text"]
+        # Level and places are split on commas into titles and cities: the person's own words, never Hunter's wording.
+        field = "quote" if name in ("level", "places") else "text"
+        texts = [n.get(field) or n["text"] for n in mem["topics"][name]["notes"] if n["kind"] == "text"]
         out[name] = "\n".join(i for t in texts for i in _items(t, name in ("level", "places")))
     values = [n["value"] or {} for t, n in notes(mem)]
     out["new"] = next((v["new"] for v in reversed(values) if "new" in v), None)
