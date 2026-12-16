@@ -1,9 +1,11 @@
-"""Decidir (a list of rows beside the chosen role's case) and the disposition POST (apply, hold, skip).
+"""Decidir (Nuevas as a swipeable deck, Todas as rows beside the chosen role's case) and the disposition POST.
 
 `Views` is built and routed in app.make_handler.
 """
+import json
 import urllib.parse
 try:
+    import deck_ui
     import workflow
     import applications
     import outreach
@@ -18,7 +20,7 @@ try:
     from flow_html import _n, _paste_box, outreach_html
     from ui_base import DISPOSITIONS, NEW_CHIP, _e, is_new, tabs_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import workflow, applications, outreach, grouping, quadrant, paging, role_fit, ui_text
+    from tooling import deck_ui, workflow, applications, outreach, grouping, quadrant, paging, role_fit, ui_text
     from tooling import app_core as core
     from tooling.app_core import set_disposition
     from tooling.cards_html import _signals, applied_companies, case_html, row_html, same_company
@@ -61,6 +63,7 @@ class _Rows:
 class Views:
     def __init__(self, app):
         self.app = app
+        self.sent = {}  # (session, `envio`) of each deck send answered -> ((role, decision), answer), the last 200
 
     def decidir(self, h):
         profiles = h._profiles()
@@ -71,6 +74,8 @@ class Views:
         fit_on = role_fit.enabled()
         # The map reads fit readings, so its tab and page exist only while fit by role is on.
         vista = h.q.get("vista") if h.q.get("vista") in ("todas", "sin-descripcion") + (("mapa",) if fit_on else ()) else "nuevas"
+        if vista == "nuevas" and any(r["key"] == h.q.get("caso") for r in today_rows):
+            vista = "todas"  # a link to one role's case (an earlier page, a card's «Abrir») keeps showing that role
         tabs = (("nuevas", "Nuevas", len(fresh)), ("todas", "Todas", len(today_rows)), ("mapa", "Mapa", None),
                 ("sin-descripcion", "Sin descripción", len(needs)))
         if not fit_on:
@@ -89,7 +94,7 @@ class Views:
                     else f"Búsqueda de las {st['finished']}")
             status = f"<div class=box><b>{_e(head)}</b><ul>{items}</ul></div>"
         say = {"nuevas": "Llegaron desde ayer, de mayor a menor puntaje, sin dos de la misma empresa seguidas. "
-                         "Toca una fila para ver su caso.",
+                         "Desliza la tarjeta o usa los botones.",
                "todas": "Todas las que pasan tu compuerta, de mayor a menor puntaje. Toca una fila para ver su caso.",
                "sin-descripcion": "Llegaron sin descripción (casi siempre de tus alertas de LinkedIn). "
                                   "La app nunca abre LinkedIn por su cuenta."}.get(vista, "")
@@ -117,12 +122,18 @@ class Views:
                             f"{_paste_box(r, h.sess['csrf'], back, primary=False)}</div>")
             body.append(paging.footer("/decidir", {"vista": vista}, len(shown), len(needs), n))
             return h.page("/decidir", "Decidir", "".join(body))
+        if vista == "nuevas":
+            # `k` asks for one role's card as Nuevas deals it now (the deck's re-read after a refusal), wherever it
+            # would sit in the order; an empty deck means that role is no longer listed.
+            roles = [r for r in fresh if r["key"] == h.q["k"]] if h.q.get("k") else deck_ui.order(fresh)
+            body.append(deck_ui.deck_html(roles, h.sess["csrf"], back, profiles, h.nonce))
+            return h.page("/decidir", "Decidir", "".join(body))
         chosen = next((r for r in today_rows if r["key"] == h.q.get("caso")), None)
-        rows = _Rows(today, back, chosen, new=vista != "nuevas")
+        rows = _Rows(today, back, chosen, new=True)
         if vista == "mapa":
             cards = [quadrant.html_map(today_rows, done, grouping.company_key, quadrant.case_link("mapa"))]
         else:
-            cards = self._decidir_list(fresh if vista == "nuevas" else today_rows, vista, by, n, rows)
+            cards = self._decidir_list(today_rows, by, n, rows)
         # Without a choice the first row in sight shows its case, so the pane beside the list is never empty.
         shown = chosen or rows.first
         case = ""
@@ -136,8 +147,8 @@ class Views:
         body.append(f"<div class=\"decide{state}\"><div class=list>{''.join(cards)}</div>{case}</div>")
         h.page("/decidir", chosen.get("title") if chosen else "Decidir", "".join(body))
 
-    def _decidir_list(self, shown, vista, by, n, rows):
-        """Nuevas: a stream with no company twice in a row. Todas: grouped by one attribute, company first.
+    def _decidir_list(self, shown, by, n, rows):
+        """Todas: grouped by one attribute, company first.
 
         Companies where the person already applied (grouping.applied) wait in
         their own folded group; roles that you sent and fail the gate stay last.
@@ -146,29 +157,21 @@ class Views:
         main = [r for r in passing if not r.get("same")]
         same = [r for r in passing if r.get("same")]
         own = [r for r in shown if r not in passing]
-        cards = []
-        total, used = len(main), 0
-        if vista == "nuevas":
-            items, used = paging.take(grouping.interleave(main), n,
-                                      lambda item: 1 if item[0] == "card" else len(item[2]),
-                                      lambda item, room: (item[0], item[1], item[2][:room]))
-            cards += self._stream(items, rows)
-        else:
-            cards.append('<nav class=groupby aria-label="Agrupar por"><span class=hint>Agrupar por</span>' + "".join(
-                f'<a class={"on" if k == by else "x"}{" aria-current=true" if k == by else ""} '
-                f'href="/decidir?vista=todas&amp;agrupar={k}">{_e(label)}</a>' for k, label in grouping.BY)
-                + "</nav>")
-            groups, used = paging.take(grouping.grouped(main, by), n, lambda g: len(g[1]),
-                                       lambda g, room: (g[0], g[1][:room]))
-            seen = 0
-            for label, group in groups:
-                cards.append(paging.marker(seen, len(group)))
-                if by == "empresa":
-                    cards.append(self._company(label, group, rows))
-                else:
-                    cards.append(f"<h2 class=cohead>{_e(label)} · {len(group)}</h2>")
-                    cards += self._stream(grouping.interleave(group), rows, seen, markers=False)
-                seen += len(group)
+        cards = ['<nav class=groupby aria-label="Agrupar por"><span class=hint>Agrupar por</span>' + "".join(
+            f'<a class={"on" if k == by else "x"}{" aria-current=true" if k == by else ""} '
+            f'href="/decidir?vista=todas&amp;agrupar={k}">{_e(label)}</a>' for k, label in grouping.BY)
+            + "</nav>"]
+        groups, used = paging.take(grouping.grouped(main, by), n, lambda g: len(g[1]),
+                                   lambda g, room: (g[0], g[1][:room]))
+        seen = 0
+        for label, group in groups:
+            cards.append(paging.marker(seen, len(group)))
+            if by == "empresa":
+                cards.append(self._company(label, group, rows))
+            else:
+                cards.append(f"<h2 class=cohead>{_e(label)} · {len(group)}</h2>")
+                cards += self._stream(grouping.interleave(group), rows, seen, markers=False)
+            seen += len(group)
         # The count is the tab's: after the main list come the folded same-company roles, then the ones you sent.
         same, own = same[:max(n - used, 0)], own[:max(n - used - len(same), 0)]
         used += len(same) + len(own)
@@ -183,16 +186,12 @@ class Views:
         if own:
             cards.append("<h2 class=cohead>Las mandaste tú y no pasan</h2>")
             cards += [rows.html(r) for r in own]
-        params = {"vista": vista, **({"agrupar": by} if vista == "todas" else {})}
-        cards.append(paging.footer("/decidir", params, used, total, n))
+        cards.append(paging.footer("/decidir", {"vista": "todas", "agrupar": by},
+                                   used, total, n))
         if used < total:
             return cards
-        if vista == "nuevas":
-            end = (f"Viste {'la nueva' if len(shown) == 1 else f'las {len(shown)} nuevas'}. Lo demás puede esperar."
-                   if shown else "No hay nuevas desde ayer. Lo demás puede esperar.")
-        else:
-            end = ("Llegaste al final. Por hoy, deja que avance." if shown else
-                   "No hay vacantes pendientes que pasen la compuerta.")
+        end = ("Llegaste al final. Por hoy, deja que avance." if shown else
+               "No hay vacantes pendientes que pasen la compuerta.")
         cards.append(f"<p class=done><span aria-hidden=true>✓</span> {end}</p>")
         return cards
 
@@ -223,10 +222,41 @@ class Views:
         return f"<section class=company>{head}{rows.html(group[0], folded)}{rest}</section>"
 
     def disposicion(self, h, form):
+        """Sets a role aside, in the queue or as applied. The deck's fetch (Accept: application/json) gets one short
+        JSON answer, `ok` and a sentence, and is never redirected; everything else keeps the flash and redirect.
+        A deck request names its role by the card's short `r` (`deck_ui.ref`) instead of the key."""
+        wants_json = "application/json" in h.headers.get("Accept", "")
+        if not wants_json:
+            return self._decide(h, form, False)
+        out = []
+        with self.app.lock:
+            self._decide(h, self._named(form), True, out)
+        return self._reply(h, out[0])
+
+    @staticmethod
+    def _ref_keys():
+        return {deck_ui.ref(r["key"]): r["key"] for r in core.db_rows("SELECT key FROM opportunities")}
+
+    def _named(self, form):
+        """The deck names a role by its short `data-ref` (`deck_ui.ref`) so no request carries a long key: this finds
+        the key again, or leaves it empty for a ref no role has."""
+        if "k" in form or "r" not in form:
+            return form
+        keys = self._ref_keys()
+        return {**{k: v for k, v in form.items() if k != "r"}, "k": keys.get(form["r"], "")}
+
+    def _decide(self, h, form, wants_json, out=None):
+        # The deck sending again what it could not confirm gets the result the first send got; the same id for
+        # another session or for a different decision is not that send.
+        sent = (h.sess["csrf"], form.get("envio", "")) if wants_json and form.get("envio") else None
+        if sent and sent in self.sent:
+            signature, short = self.sent[sent]
+            if signature == self._signature(form):
+                return self._deliver(h, short, out)
+            return self._deliver(h, {"ok": False, "mensaje": "Ese envío ya se usó para otra decisión.", "aviso": False}, out)
         code = form.get("d")
         if code not in DISPOSITIONS:
-            h._flash("err", "No encontré esa vacante.")
-            return h._redirect(h._back(form))
+            return self._answer(h, form, wants_json, False, "No encontré esa vacante.", out=out)
         r = None
         try:
             with self.app.lock:
@@ -259,10 +289,45 @@ class Views:
                     label = f"Vuelve el {ui_text.date(back_on)}"
                 if res is not None:
                     applications.prepare(r, res, core._today())
-            h._flash("ok", f"{label}: {r.get('company')} — {r.get('title')}")
         except (OSError, ValueError) as e:
-            h._flash("err", str(e))
-        back = h._back(form)
+            if r is not None and not r.get("status") and self._stored(r["key"]):
+                # The decision is saved: a later step (the decision log, the CV variant) failed. Saying it was not
+                # registered would offer the role again and the second try would be refused.
+                return self._answer(h, form, wants_json, True, f"Decisión guardada: {r.get('company')} — {r.get('title')}. "
+                                    f"Un paso posterior falló ({e}); ábrela para retomar la preparación.", r, aviso=True, out=out)
+            return self._answer(h, form, wants_json, False, str(e), r, out=out)
+        self._answer(h, form, wants_json, True, f"{label}: {r.get('company')} — {r.get('title')}", r, out=out)
+
+    def _stored(self, key):
+        with self.app.lock:
+            row = core.find_row(key, self.app.targets_path)
+        return bool(row and row.get("status"))
+
+    @staticmethod
+    def _signature(form):
+        """What makes two sends the same decision: the role, the choice and each field that is saved with it."""
+        return tuple(form.get(x) or "" for x in ("k", "d", "razon", "motivo", "misma_empresa", "vuelve"))
+
+    def _reply(self, h, short):
+        """The short JSON answer. `en_marcha` is the frame's own count as it is now, also for a replayed answer, so the
+        deck never recomputes what En marcha lists; a refused role's card is read by key from the Nuevas page."""
+        with self.app.lock:
+            en_marcha = core.en_marcha_count()
+        return h._send(200, json.dumps({**short, "en_marcha": en_marcha}), "application/json; charset=utf-8")
+
+    def _deliver(self, h, short, out):
+        return out.append(short) if out is not None else self._reply(h, short)
+
+    def _answer(self, h, form, wants_json, ok, text, r=None, aviso=False, out=None):
+        if wants_json:
+            short = {"ok": ok, "mensaje": text, "aviso": aviso}
+            if form.get("envio"):
+                self.sent[(h.sess["csrf"], form["envio"])] = (self._signature(form), short)
+                while len(self.sent) > 200:
+                    del self.sent[next(iter(self.sent))]
+            return self._deliver(h, short, out)
+        h._flash("ok" if ok else "err", text)
+        code, back = form.get("d"), h._back(form)
         if code == "aplicar" and r is not None and r.get("status") in (None, ""):
             return h._redirect("/vacante?k=" + urllib.parse.quote(r["key"], safe=""))
         if back.startswith("/vacante") and code != "despues":

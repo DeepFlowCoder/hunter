@@ -1,0 +1,316 @@
+"""Nuevas as a deck of swipeable cards.
+
+Intent source: the request to see job opportunities as swipeable cards, and the approved plan of the deck (Nuevas as
+the deck): the Nuevas tab draws the deck in the order it always
+listed, Todas keeps the list, and every decision is the existing /disposicion route, which keeps every gate and
+answers the deck's fetch with one short JSON.
+"""
+import html
+import json
+import re
+import urllib.parse
+
+from tooling import app_core, outreach
+from tests.test_app import _confirm_referral, _db, _force_recommendation, _key, running  # noqa: F401 (fixture)
+from tests.test_discover import TODAY, env  # noqa: F401 (fixture)
+from tests.test_grouping import _apply_elsewhere
+
+APPLY_ROLE, CONSIDER_ROLE = "Senior Program Manager, Operations", "Operations Manager"
+JSON = {"Accept": "application/json"}
+
+
+def _status(env, key):
+    return _db(env, "SELECT status FROM opportunities WHERE key=?", (key,))[0][0] or None
+
+
+def _db_write(env, sql):
+    import sqlite3
+    con = sqlite3.connect(env.db)
+    con.execute(sql)
+    con.commit()
+    con.close()
+
+
+def _decide(env, key, **form):
+    b = env.browser
+    status, hdrs, text = b.post("/disposicion", {"csrf": b.csrf(), "k": key, **form}, headers=JSON)
+    assert status == 200 and hdrs["Content-Type"] == "application/json; charset=utf-8"  # never a redirect
+    return json.loads(text)
+
+
+def _card_form(env, title):
+    cards = env.browser.get("/decidir")[2].split("<article")[1:]
+    card = next(c for c in cards if f"<h2 class=deck-title>{title}</h2>" in c)
+    return card.split("<div class=deck-form>")[1].split("</article>")[0]
+
+
+def test_nuevas_deals_the_roles_as_cards_in_the_order_of_its_old_list(running):
+    page = running.browser.get("/decidir")[2]
+    deck = page.split("<div class=deck ")[1].split("<script")[0]
+    # the higher score first, as the list had it; each card is one role with its own gate form
+    assert re.findall(r"<h2 class=deck-title>([^<]+)</h2>", deck) == [APPLY_ROLE, CONSIDER_ROLE]
+    assert deck.count("<form class=btns method=post action=/disposicion>") == 2
+    first = deck.split("<article")[1]
+    for part in ("Ver por qué", "<p class=verdict-num>", "class=ruler", "<div class=criteria>", "Encaja por"):
+        assert part in first, part
+    assert "data-row>" not in page and "racha" not in page.lower()
+    assert 'aria-current=page href="/decidir?vista=nuevas">Nuevas' in page
+    assert "<div class=deck id=deck data-wait=8000>" in page  # each decision waits 8 s before it is sent
+
+
+def test_todas_keeps_the_list_with_its_case(running):
+    page = running.browser.get("/decidir?vista=todas")[2]
+    assert "data-row>" in page and "class=deck" not in page and '<div class="decide has-case">' in page
+
+
+def test_an_empty_nuevas_ends_calmly(running, monkeypatch):
+    monkeypatch.setattr(app_core, "_today", lambda: "2026-12-30")  # a month later nothing is new
+    page = running.browser.get("/decidir")[2]
+    assert "No hay nuevas desde ayer. Lo demás puede esperar." in page and "<article" not in page
+
+
+def test_the_deck_fetch_gets_json_and_postular_never_redirects_to_the_vacancy(running):
+    key = _key(running, APPLY_ROLE)
+    answer = _decide(running, key, d="aplicar")
+    assert answer["ok"] is True and APPLY_ROLE in answer["mensaje"]
+    assert _status(running, key) == "To Apply"
+
+
+def test_a_deck_decision_without_the_json_header_still_redirects_as_before(running):
+    b = running.browser
+    status, hdrs, _ = b.post("/disposicion", {"csrf": b.csrf(), "k": _key(running, CONSIDER_ROLE), "d": "descartar",
+                                              "volver": "/decidir"})
+    assert status == 303 and hdrs["Location"] == "/decidir"
+
+
+def test_left_and_up_are_descartar_with_its_reason_and_en_7_dias(running):
+    discard, later = _key(running, APPLY_ROLE), _key(running, CONSIDER_ROLE)
+    assert _decide(running, discard, d="descartar", razon="sueldo")["ok"] is True
+    assert _decide(running, later, d="despues")["ok"] is True
+    assert (_status(running, discard), _status(running, later)) == ("Skipped", "Hold")
+    assert _db(running, "SELECT reason FROM app_decisions WHERE key=?", (discard,))[0][0] == "sueldo"
+
+
+def test_a_role_that_does_not_pass_the_gate_is_refused_with_hunters_sentence(running, monkeypatch):
+    _force_recommendation(monkeypatch, "SKIP", 0.0, ["ubicación fuera de tu lista"])
+    key = _key(running, APPLY_ROLE)
+    answer = _decide(running, key, d="aplicar")
+    assert (answer["ok"], answer["mensaje"]) == (False, "No pasa tu compuerta; ajusta tu perfil antes de postular. "
+                                                        "Una referencia confirmada no salta los descalificadores duros.")
+    assert _status(running, key) is None
+    assert _decide(running, key, d="descartar")["ok"] is True  # setting it aside stays open
+
+
+def test_right_on_consider_waits_for_a_confirmed_referral_and_then_for_the_one_line_reason(running, monkeypatch):
+    _force_recommendation(monkeypatch, "CONSIDER", 68.0)
+    key = _key(running, APPLY_ROLE)
+    refused = _decide(running, key, d="aplicar", motivo="me la recomendó una colega")
+    assert refused["ok"] is False and "Necesitas una referencia confirmada" in refused["mensaje"] and _status(running, key) is None
+    form = _card_form(running, APPLY_ROLE)
+    assert "value=aplicar" not in form and "/mensaje?k=" in form  # the card has no Postular, and offers Pedir referencia
+    _confirm_referral(running.browser, key)
+    form = _card_form(running, APPLY_ROLE)
+    assert "value=aplicar" in form and "name=motivo" in form  # Postular needs the one-line reason now
+    missing = _decide(running, key, d="aplicar")
+    assert missing["ok"] is False and "razón de una línea" in missing["mensaje"] and _status(running, key) is None
+    assert _decide(running, key, d="aplicar", motivo="me la recomendó una colega")["ok"] is True
+    assert _status(running, key) == "To Apply"
+
+
+def test_a_company_already_applied_to_asks_before_postular(running):
+    _apply_elsewhere(running, "Example Co")
+    key = _key(running, APPLY_ROLE)
+    cards = html.unescape(running.browser.get("/decidir")[2]).split("<article")[1:]
+    # the roles of a company already applied to wait behind the rest, as they did in the list
+    assert [APPLY_ROLE in c for c in cards] == [False, True]
+    assert "Ya postulaste a Earlier Role en Example Co" in cards[1] and "name=misma_empresa" in cards[1]
+    refused = _decide(running, key, d="aplicar")
+    assert refused["ok"] is False and "Marca «Sí, postular también a esta» para seguir." in refused["mensaje"]
+    assert _status(running, key) is None
+    assert _decide(running, key, d="aplicar", misma_empresa="1")["ok"] is True
+    assert _status(running, key) == "To Apply"
+
+
+def test_an_unknown_role_or_decision_is_a_json_refusal(running):
+    assert _decide(running, "nope", d="aplicar")["mensaje"] == "No encontré esa vacante."
+    assert _decide(running, _key(running, APPLY_ROLE), d="borrar")["ok"] is False
+
+
+def test_a_long_deck_stops_at_sixty_cards_and_offers_the_rest_without_a_count(running, monkeypatch):
+    from tests.test_pulido_pantallas import _rows
+    rows = _rows(70)
+    monkeypatch.setattr(app_core, "queues", lambda *a, **k: ([dict(r) for r in rows], []))
+    page = running.browser.get("/decidir")[2]
+    assert page.count("<article class=deck-card") == 60
+    assert 'href="/decidir?vista=nuevas">Seguir con las siguientes</a>' in page
+    assert "Viste las nuevas" not in page and not re.search(r"\d+ de \d+</p>", page)
+
+
+def test_a_decision_saved_before_a_later_step_failed_is_reported_as_saved(running, monkeypatch):
+    from tooling import decidir_ui
+
+    def broken(*args, **kwargs):
+        raise OSError("sin espacio")
+    monkeypatch.setattr(decidir_ui.applications, "prepare", broken)
+    key = _key(running, APPLY_ROLE)
+    answer = _decide(running, key, d="aplicar")
+    assert answer["ok"] is True and answer["aviso"] is True and "sin espacio" in answer["mensaje"]
+    assert _status(running, key) == "To Apply"  # offering the role again would be refused as already decided
+
+
+def test_the_gate_sentence_names_the_cause_the_verdict_has(running, monkeypatch):
+    from tooling import cards_html
+    base = {"recommendation": "CONSIDER", "deltas": []}
+    row = {"result": base}
+    assert "porque este puntaje está por debajo del umbral" in cards_html.gate_sentence(row)
+    related = {"result": {**base, "deltas": [{"name": "adjacent_lane_cap", "points": 0.0}]}}
+    assert "porque tu perfil lo lista como puesto afín" in cards_html.gate_sentence(related)
+    assert "por debajo" not in cards_html.gate_sentence({**related, "ref_state": "confirmed"})
+
+
+def test_a_link_to_one_roles_case_opens_todas_where_the_case_lives(running):
+    key = _key(running, APPLY_ROLE)
+    page = running.browser.get(f"/decidir?caso={urllib.parse.quote(key, safe='')}")[2]
+    assert "id=deck" not in page and "id=caso-t" in page
+    assert "id=deck" in running.browser.get("/decidir")[2]
+
+
+def test_the_end_of_the_deck_shows_without_javascript_only_when_no_card_is_left(running):
+    page = running.browser.get("/decidir")[2]
+    assert "class=\"deck-end\"" in page and "deck-end on" not in page
+    for role in (APPLY_ROLE, CONSIDER_ROLE):
+        assert _decide(running, _key(running, role), d="despues")["ok"] is True
+    page = running.browser.get("/decidir")[2]
+    assert "deck-end on" in page and "Ver todas" in page
+
+
+def test_a_resend_gets_the_first_answer_and_another_tabs_decision_is_never_claimed(running, monkeypatch):
+    from tooling import decidir_ui
+    monkeypatch.setattr(decidir_ui.applications, "prepare", lambda *a, **k: (_ for _ in ()).throw(OSError("x")))
+    key = _key(running, APPLY_ROLE)
+    first = _decide(running, key, d="aplicar", envio="abc")
+    assert first["aviso"] is True
+    assert _decide(running, key, d="aplicar", envio="abc") == first  # the answer was lost; the warning is not
+    other = _decide(running, key, d="descartar", envio="other-tab", razon="sueldo")
+    assert other["ok"] is False and "ya tiene una decisión" in other["mensaje"]  # a different send is not «registered»
+    assert _status(running, key) == "To Apply"
+
+
+def _listed_card(env, key):
+    """The card Nuevas deals for a role now, as the deck re-reads it by key after a refusal; None when not listed."""
+    page = env.browser.get("/decidir?vista=nuevas&k=" + urllib.parse.quote(key, safe=""))[2]
+    return page.split("<article")[1].split("</article>")[0] if "<article" in page else None
+
+
+def test_a_refusal_is_a_short_answer_and_its_card_is_read_by_key_from_nuevas(running, monkeypatch):
+    _force_recommendation(monkeypatch, "SKIP", 0.0, ["ubicación fuera de tu lista"])
+    key = _key(running, APPLY_ROLE)
+    assert _listed_card(running, key) is None  # not listed: nothing to offer again
+    _db_write(running, "INSERT INTO captured_roles SELECT key, '2020-01-01', 'manual' FROM opportunities")
+    answer = _decide(running, key, d="aplicar")
+    assert set(answer) == {"ok", "mensaje", "aviso", "en_marcha"} and answer["ok"] is False
+    card = _listed_card(running, key)
+    assert f"<h2 class=deck-title>{APPLY_ROLE}</h2>" in card and "No pasa tu compuerta" in card and "value=aplicar" not in card
+
+
+def _frame_en_marcha(env):
+    """The number the frame draws beside «En marcha» on the page the person sees."""
+    page = env.browser.get("/decidir?vista=nuevas")[2]
+    return int(re.search(r'<a[^>]* href="/proceso">[^<]*<span class=n>(\d+)</span>', page).group(1))
+
+
+def _message_without_stage(env):
+    """A role with a message of yours and no stage: `in_progress` holds it, the number beside En marcha does not count it."""
+    outreach.confirm(_key(env, CONSIDER_ROLE), "referral", "", "", today="2026-11-15")
+    assert len(app_core.in_progress()[1]) == app_core.en_marcha_count() + 1
+
+
+def test_the_answer_carries_the_number_the_frame_draws_beside_en_marcha(running):
+    _message_without_stage(running)
+    before = _frame_en_marcha(running)
+    answer = _decide(running, _key(running, APPLY_ROLE), d="aplicar")
+    assert answer["en_marcha"] == before + 1 == _frame_en_marcha(running) and answer["aviso"] is False
+
+
+def test_without_javascript_discarding_does_not_wait_for_the_same_company_box(running):
+    _apply_elsewhere(running, "Example Co")
+    form = _card_form(running, APPLY_ROLE)
+    assert "name=misma_empresa" in form and "required" in form
+    for value in ("descartar", "despues"):
+        assert f"name=d value={value} formnovalidate" in form
+    assert "value=aplicar formnovalidate" not in form
+
+
+def test_an_envio_identifies_only_the_send_that_used_it(running):
+    key = _key(running, APPLY_ROLE)
+    first = _decide(running, key, d="aplicar", envio="r1")
+    assert first["ok"] is True
+    reused = _decide(running, key, d="descartar", envio="r1")  # same id, another decision: not a resend
+    assert (reused["ok"], reused["mensaje"]) == (False, "Ese envío ya se usó para otra decisión.")
+    assert _status(running, key) == "To Apply"
+
+
+def test_a_refusal_for_the_same_company_leaves_a_card_that_can_confirm(running):
+    _apply_elsewhere(running, "Example Co")
+    answer = _decide(running, _key(running, APPLY_ROLE), d="aplicar")
+    card = _listed_card(running, _key(running, APPLY_ROLE))
+    assert answer["ok"] is False and "name=misma_empresa" in card
+    assert "Ya postulaste a Earlier Role" in html.unescape(card)
+
+
+def test_the_same_id_with_another_reason_is_not_the_send_that_was_saved(running):
+    key = _key(running, APPLY_ROLE)
+    assert _decide(running, key, d="descartar", envio="m1", razon="sueldo")["ok"] is True
+    other = _decide(running, key, d="descartar", envio="m1", razon="nivel")
+    assert other["ok"] is False  # «nivel» was never saved
+    assert _db(running, "SELECT reason FROM app_decisions WHERE key=?", (key,))[0][0] == "sueldo"
+
+
+def test_a_replayed_refusal_stores_no_card_so_the_role_is_read_again(running, monkeypatch):
+    _force_recommendation(monkeypatch, "SKIP", 0.0)
+    _db_write(running, "INSERT INTO captured_roles SELECT key, '2020-01-01', 'manual' FROM opportunities")
+    key = _key(running, APPLY_ROLE)
+    first = _decide(running, key, d="aplicar", envio="x1")
+    assert first["ok"] is False and "name=d value=descartar" in _listed_card(running, key)
+    assert _decide(running, key, d="descartar")["ok"] is True  # another screen decided it meanwhile
+    again = _decide(running, key, d="aplicar", envio="x1")
+    assert set(again) == {"ok", "mensaje", "aviso", "en_marcha"}  # the replay itself carries no stored card
+    assert again["ok"] is False and again["mensaje"] == first["mensaje"] and _listed_card(running, key) is None
+
+
+def test_a_replayed_answer_counts_en_marcha_now_not_as_it_was(running):
+    _message_without_stage(running)
+    key = _key(running, APPLY_ROLE)
+    first = _decide(running, key, d="aplicar", envio="c1")
+    _apply_elsewhere(running, "DemoOrg")  # another screen puts one more role in En marcha meanwhile
+    now = _frame_en_marcha(running)
+    assert now == first["en_marcha"] + 1
+    assert _decide(running, key, d="aplicar", envio="c1")["en_marcha"] == now
+
+
+def test_a_request_names_its_role_by_the_card_ref_and_the_same_send_met_twice_is_decided_once(running):
+    from tooling import deck_ui
+    key = _key(running, APPLY_ROLE)
+    b = running.browser
+    assert f'data-ref="{deck_ui.ref(key)}"' in b.get("/decidir")[2]
+
+    def send(ref, envio, **extra):
+        form = {"csrf": b.csrf(), "r": ref, "d": "descartar", "envio": envio, **extra}
+        status, _, text = b.post("/disposicion", form, headers=JSON)
+        assert status == 200
+        return json.loads(text)
+    saved = send(deck_ui.ref(key), "r1")  # no reason field at all
+    assert saved["ok"] is True and _status(running, key) == "Skipped"
+    # the same send met again with the reason present but empty is that send, not another decision
+    assert send(deck_ui.ref(key), "r1", razon="")["mensaje"] == saved["mensaje"]
+    assert send("0" * 16, "r2")["ok"] is False  # a ref no role has decides nothing
+
+
+def test_a_card_is_asked_for_by_key_wherever_it_sits_in_the_deck(running, monkeypatch):
+    from tooling import deck_ui
+    monkeypatch.setattr(deck_ui, "MAX_CARDS", 1)
+    last = _key(running, CONSIDER_ROLE)
+    assert f"<h2 class=deck-title>{CONSIDER_ROLE}</h2>" not in running.browser.get("/decidir")[2]  # past the deck's length
+    page = running.browser.get("/decidir?vista=nuevas&k=" + urllib.parse.quote(last, safe=""))[2]
+    assert page.count("<article") == 1 and f"<h2 class=deck-title>{CONSIDER_ROLE}</h2>" in page
+    assert "<article" not in running.browser.get("/decidir?vista=nuevas&k=nope")[2]  # listed no more: an empty deck

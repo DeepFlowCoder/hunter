@@ -139,6 +139,16 @@ def _listed(row, res) -> bool:
     return bool(row["captured"]) or res["recommendation"] in ("APPLY", "CONSIDER")
 
 
+def queue_row(r, profiles, receipts, memo=None, profiles_key=None) -> dict[str, Any] | None:
+    """The role as Decidir lists it (score, referral state, salary ratio), or None when it is not listed."""
+    jd, res = score_row(r, profiles, memo=memo, profiles_key=profiles_key)
+    if not _listed(r, res):
+        return None
+    prof = next((p for name, p in profiles if name == res.get("profile")), None)
+    return {**r, "result": res, "ref_state": outreach.referral_state(receipts, r["key"]),
+            "salary_ratio": quadrant.salary_ratio(jd, prof)}
+
+
 def queues(profiles, targets_path=None, memo=None, rows=None) -> tuple[list[Any], list[Any]]:
     """(today: scored APPLY/CONSIDER rows best first, then your own that fail the gate; needs_jd: rows without a JD).
 
@@ -151,11 +161,9 @@ def queues(profiles, targets_path=None, memo=None, rows=None) -> tuple[list[Any]
         if not r["jd_path"]:
             needs.append(r)
             continue
-        jd, res = score_row(r, profiles, memo=memo, profiles_key=profiles_key)
-        if _listed(r, res):
-            prof = next((p for name, p in profiles if name == res.get("profile")), None)
-            today.append({**r, "result": res, "ref_state": outreach.referral_state(receipts, r["key"]),
-                          "salary_ratio": quadrant.salary_ratio(jd, prof)})
+        listed = queue_row(r, profiles, receipts, memo, profiles_key)
+        if listed:
+            today.append(listed)
     today.sort(key=lambda r: (-r["result"]["final_score"], r.get("company") or "", r.get("title") or ""))
     # The ones you sent always appear; those that fail the gate wait in their own group at the end.
     passing = [r for r in today if r["result"]["recommendation"] in ("APPLY", "CONSIDER")]
@@ -187,10 +195,16 @@ def decide_count(profiles, rows, memo, seen) -> int:
 
 def in_progress() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """(rows, live): every role with a stage or a message of yours, and those among them still moving.
-    En curso lists `live` and the frame counts it, so both read one definition."""
+    `live` adds to the staged roles those that only have a message; its one reader is `en_marcha_count`,
+    which keeps the staged ones."""
     tracked = {x["key"] for x in outreach.records()}
     rows = [r for r in db_rows("SELECT * FROM opportunities") if r.get("status") or r["key"] in tracked]
     return rows, [r for r in rows if (r.get("status") or "") in workflow.STAGES or not r.get("status")]
+
+
+def en_marcha_count() -> int:
+    """The number the frame draws beside «En marcha»: roles at a stage, the one definition for the page and the deck's answer."""
+    return sum((r.get("status") or "") in workflow.STAGES for r in in_progress()[1])
 
 
 def find_row(key, targets_path=None) -> dict[str, Any] | None:

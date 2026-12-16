@@ -683,7 +683,7 @@ def make_handler(app):
                 # The pipeline's readers are serialized by this lock; a GET already holds it and it is reentrant.
                 with app.lock:
                     if "/proceso" not in counts:
-                        counts["/proceso"] = sum((r.get("status") or "") in workflow.STAGES for r in core.in_progress()[1])
+                        counts["/proceso"] = core.en_marcha_count()
                     if "/decidir" not in counts:
                         rows = getattr(self, "pending", None)
                         counts["/decidir"] = core.decide_count(

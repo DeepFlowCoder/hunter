@@ -125,16 +125,22 @@ def adjustments_html(res):
     return f"<p class=hint>Ajustes: {' · '.join(named)}</p>" if named else ""
 
 
-def verdict_html(res, profiles=()):
-    """The verdict header a case and a role's page share: the score, its verdict as a state, where it came from,
-    the ruler with the thresholds, the criteria with their points and the adjustments on top of them."""
+def verdict_head_html(res, profiles=()):
+    """The top of the verdict: the score, its verdict as a state, where it came from and the ruler with the
+    thresholds. A deck card draws it above its criteria, which wait behind «Ver por qué»."""
     rec = res["recommendation"]
     # The verdict is a state: postular reads as bien, considerar as ojo; one that does not pass stays neutral.
     state = {"APPLY": "chip is-ok", "CONSIDER": "chip is-warn"}.get(rec, "chip")
     return (f"<div class=verdict><p class=verdict-num>{_e(_fmt(round(res['final_score'])))}</p>"
             f"<span class=\"{state}\">{_e(REC_ES.get(rec, rec))}</span>"
             f"<span class=hint>de 100 · {_e(fit_ui.source_short(res))}</span></div>"
-            f"{score_ruler_html(res, profiles)}{criteria_html(res)}{adjustments_html(res)}")
+            f"{score_ruler_html(res, profiles)}")
+
+
+def verdict_html(res, profiles=()):
+    """The verdict header a case and a role's page share: the score, its verdict as a state, where it came from,
+    the ruler with the thresholds, the criteria with their points and the adjustments on top of them."""
+    return verdict_head_html(res, profiles) + criteria_html(res) + adjustments_html(res)
 
 
 def _signals(li):
@@ -217,30 +223,45 @@ def caution_avoid(res):
     return list(items[0].get("avoid") or []) if items else []
 
 
+def gate_sentence(r):
+    """What stands between a role and Postular, in a sentence; empty when nothing does. The gate's own hint and the
+    deck's spring-back say the same words, with the cause `ui_text` gives: a related role or the threshold."""
+    res = r["result"]
+    rec = res["recommendation"]
+    if rec == "SKIP":
+        return "No pasa tu compuerta. Revisa el desglose o ajusta tu perfil."
+    if rec != "CONSIDER":
+        return ""
+    if r.get("ref_state") == "confirmed":
+        return ui_text.referral_confirmed(res)
+    need = ui_text.referral_requirement(res)
+    if r.get("ref_state") == "sent":
+        return f"Pediste una referencia y estás esperando respuesta. {need}"
+    return f"{need} Una referencia nunca anula los descalificadores duros."
+
+
 def _gate(r, csrf, back):
     """A case's decision buttons behind their gates: the one filled button is Postular, or the step that unlocks it."""
     res, k = r["result"], urllib.parse.quote(r["key"], safe="")
     rec = res["recommendation"]
     ask = f'<a class="btn p" href="/mensaje?k={k}&amp;tipo=referral">Pedir referencia</a>'
-    later = "<button name=d value=despues>En 7 días</button>"
+    later = "<button name=d value=despues formnovalidate>En 7 días</button>"
     reason = ("<label class=hint>Razón (opcional)<select name=razon><option value=''>Sin indicar</option>"
               + "".join(f'<option>{_e(x)}</option>' for x in workflow.DISCARD_REASONS) + "</select></label>")
-    drop = "<button name=d value=descartar>Descartar</button>" + reason
+    drop = "<button name=d value=descartar formnovalidate>Descartar</button>" + reason
+    sentence = _e(gate_sentence(r))
     if rec == "SKIP":
-        hint = "<p class=warn>No pasa tu compuerta. Revisa el desglose o ajusta tu perfil.</p>"
+        hint = f"<p class=warn>{sentence}</p>"
         buttons, after = drop, "<a href=/perfil>Ajustar mi perfil</a>"
     elif rec == "CONSIDER" and r.get("ref_state") == "confirmed":
-        hint = f"<p class=hint>{_e(ui_text.referral_confirmed(res))}</p>"
+        hint = f"<p class=hint>{sentence}</p>"
         buttons = ("<label class=hint>Razón de una línea (obligatoria; sale en la carta del domingo)"
                    "<input name=motivo maxlength=140></label>"
                    "<button name=d value=aplicar class=p>Postular con referencia</button>" + later + drop)
         after = ""
     elif rec == "CONSIDER":
-        waiting = r.get("ref_state") == "sent"
-        need = _e(ui_text.referral_requirement(res))
-        hint = (f"<p class=hint>Pediste una referencia y estás esperando respuesta. {need}</p>" if waiting else
-                f"<p class=hint>{need} Una referencia nunca anula los descalificadores duros.</p>")
-        buttons, after = ("" if waiting else ask) + later + drop, ""
+        hint = f"<p class=hint>{sentence}</p>"
+        buttons, after = ("" if r.get("ref_state") == "sent" else ask) + later + drop, ""
     else:
         hint = ""
         buttons, after = "<button name=d value=aplicar class=p>Postular</button>" + later + drop, ""

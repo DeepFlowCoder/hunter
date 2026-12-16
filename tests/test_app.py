@@ -576,12 +576,12 @@ def test_decidir_lists_rows_and_decides_in_the_case_beside_them(running, monkeyp
     assert "value=aplicar" not in case and "Necesitas una referencia confirmada para postular" in case
 
 
-def test_decidir_shows_new_first_and_ends_calmly(running, monkeypatch):
+def test_decidir_deals_new_roles_as_cards_and_todas_ends_calmly(running, monkeypatch):
     b = running.browser
-    page = b.get("/decidir")[2]  # Nuevas by default
+    page = b.get("/decidir")[2]  # Nuevas by default: the deck (tests/test_deck.py)
     n = int(re.search(r"Nuevas <span class=n>(\d+)</span></a>", page).group(1))
     assert n > 0 and 'aria-current=page href="/decidir?vista=nuevas">Nuevas' in page
-    assert f"Viste las {n} nuevas. Lo demás puede esperar." in page and "NUEVA</span>" not in page
+    assert page.count("<article class=deck-card") == n and "NUEVA</span>" not in page
     monkeypatch.setattr(app_core, "_today", lambda: "2026-12-30")  # a month later nothing is new
     page = b.get("/decidir")[2]
     assert "Nuevas <span class=n>0</span></a>" in page and "No hay nuevas desde ayer. Lo demás puede esperar." in page
@@ -597,7 +597,7 @@ def test_a_consider_case_asks_for_a_referral(running, monkeypatch):
     k = urllib.parse.quote(key, safe="")
 
     def case():
-        return b.get(f"/decidir?caso={k}")[2].split("<section class=case id=caso")[1].split("</main>")[0]
+        return b.get(f"/decidir?vista=todas&caso={k}")[2].split("<section class=case id=caso")[1].split("</main>")[0]
     asking = case()
     assert f'<a class="btn p" href="/mensaje?k={k}&amp;tipo=referral">Pedir referencia</a>' in asking
     # the gate's button is the one ask; the fold under it does not repeat it
@@ -783,12 +783,12 @@ def test_base_accessibility_contrast_type_and_landmarks(running):
         assert not re.search(r"(?<![\w-])color:var\(--faint\)", css)  # the third ink draws marks, never words
     sizes = [float(x) for x in re.findall(r"font(?:-size)?:[^;{}]*?([\d.]+)rem", ui_base.CSS)]
     assert min(sizes) >= 0.8125  # 13 px at the default 16 px root
-    page = running.browser.get("/decidir")[2]
+    page = running.browser.get("/decidir?vista=todas")[2]
     body = page.split("<body>", 1)[1]
     assert body.startswith("<a class=skip href=#contenido>Saltar al contenido</a>") and "<main id=contenido" in body
     assert page.count('aria-current=page href="/proceso"') == 2  # the sidebar and the phone tabs
     names = re.findall(r'<nav[^>]*aria-label=("[^"]+"|\w+)', page)
-    assert len(names) == len(set(names)) == 4  # Principal, Proceso, Vistas de Decidir, Pestañas
+    assert len(names) == len(set(names)) == 5  # Principal, Proceso, Vistas de Decidir, Agrupar por, Pestañas
     assert page.count(" data-row>") == page.count("<span class=item-t>") > 0 and page.count("<h2 id=caso-t>") == 1
 
 
@@ -831,7 +831,7 @@ def test_connections_on_hoy_and_vacante_including_missing_jd(running):
     k = _key(running, "Senior Program Manager, Operations")
     page = b.get("/decidir")[2]  # the short card names who you know; the case has the suggested ask
     assert "Conoces a 1 · Fictional Alpha (Senior Program Manager)" in page
-    page = b.get("/decidir?caso=" + urllib.parse.quote(k, safe=""))[2]
+    page = b.get("/decidir?vista=todas&caso=" + urllib.parse.quote(k, safe=""))[2]
     assert "Fictional Alpha" in page and "Senior Program Manager</li>" in page
     assert "referir o poner en contacto" in page
     page = b.get("/vacante?k=" + urllib.parse.quote(k, safe=""))[2]

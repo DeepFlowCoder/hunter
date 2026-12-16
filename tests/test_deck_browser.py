@@ -1,0 +1,637 @@
+"""The deck in a real browser: drags, keys, undo, the waits and the gates, against the running app.
+
+Intent source: the approved plan of the deck, whose gestures are right = Postular, left = Descartar, up = En 7 días by
+pointer drag, three buttons and arrow keys, a trackpad that decides nothing, 8 s before a decision is sent with
+Deshacer in that time, pagehide sending what waits, and a plain form without JavaScript. Skips without Chrome.
+"""
+import json
+import threading
+import time
+import urllib.parse
+from pathlib import Path
+
+import pytest
+
+from tests.chrome_pipe import CHROME, Chrome
+from tests.test_app import _confirm_referral, _db, _key, running  # noqa: F401 (fixture)
+from tests.test_discover import env  # noqa: F401 (fixture)
+from tests.test_grouping import _apply_elsewhere
+from tooling import app_core
+
+pytestmark = pytest.mark.skipif(not Path(CHROME).is_file(), reason="needs Chrome")
+APPLY_ROLE, CONSIDER_ROLE = "Senior Program Manager, Operations", "Operations Manager"
+
+
+@pytest.fixture
+def deck(running, tmp_path):
+    """(page, chrome) on Nuevas at 1280x800, the deck waiting 0.4 s instead of 8 s before it sends."""
+    chrome = Chrome(tmp_path / "profile")
+    page = chrome.open("about:blank")
+    chrome.send("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 800, "deviceScaleFactor": 1, "mobile": False},
+                page.session)
+    chrome.send("Page.navigate", {"url": f"http://127.0.0.1:{running.app.port}/entrar?t={running.app.mint_entry()}"},
+                page.session)
+    page.wait("document.readyState === 'complete'")
+    running.chrome, running.page = chrome, page
+    yield lambda: load(running)
+    chrome.close()
+
+
+def load(env, wait_ms=400):
+    page = env.page
+    page.eval("location.href = '/decidir'")
+    page.wait("document.readyState === 'complete' && document.getElementById('deck') && "
+              "document.getElementById('deck').classList.contains('live')")
+    page.eval(f"document.getElementById('deck').dataset.wait = {wait_ms}")
+    return page
+
+
+def top_title(page):
+    return page.eval("(document.querySelector('.deck-card[data-depth=\"0\"]:not([data-leaving]) .deck-title') || {}).textContent")
+
+
+def drag(env, dx, dy, steps=8):
+    """A real pointer drag from the middle of the top card, by Chrome's own input events."""
+    page, chrome = env.page, env.chrome
+    r = page.eval("(() => { const r = document.querySelector('.deck-card[data-depth=\"0\"] .deck-title').getBoundingClientRect();"
+                  " return [r.left + 20, r.top + 5]; })()")
+    x, y = r
+
+    def mouse(kind, px, py):
+        chrome.send("Input.dispatchMouseEvent", {"type": kind, "x": px, "y": py, "button": "left", "buttons": 1,
+                                                 "clickCount": 1}, page.session)
+    mouse("mouseMoved", x, y)
+    mouse("mousePressed", x, y)
+    for i in range(1, steps + 1):
+        mouse("mouseMoved", x + dx * i / steps, y + dy * i / steps)
+    mouse("mouseReleased", x + dx, y + dy)
+    time.sleep(0.35)  # the card's flight is 0.2 s
+
+
+def status(env, title):
+    return _db(env, "SELECT status FROM opportunities WHERE title=?", (title,))[0][0] or None
+
+
+def settle(env, title, want, timeout=5):
+    deadline = time.monotonic() + timeout
+    while status(env, title) != want and time.monotonic() < deadline:
+        time.sleep(0.1)
+    return status(env, title)
+
+
+def test_three_drags_decide_and_the_requests_wait_before_they_go(deck, running):
+    page = deck()
+    assert page.eval("document.getElementById('deck').dataset.wait") == "400"
+    assert top_title(page) == APPLY_ROLE
+    drag(running, 260, 0)  # right: Postular, and the person stays in the deck
+    assert top_title(page) == CONSIDER_ROLE and page.eval("location.pathname") == "/decidir"
+    assert settle(running, APPLY_ROLE, "To Apply") == "To Apply"
+    drag(running, 0, -240)  # up: En 7 días
+    assert settle(running, CONSIDER_ROLE, "Hold") == "Hold"
+    assert page.eval("location.pathname") == "/decidir" and top_title(page) is None
+    assert "Viste las nuevas" in page.eval("document.querySelector('.deck-end').textContent")
+
+
+def test_left_discards_and_a_short_drag_springs_back(deck, running):
+    page = deck()
+    drag(running, 40, 10)
+    assert top_title(page) == APPLY_ROLE and page.eval("document.querySelector('.deck-card').style.transform") == ""
+    drag(running, -260, 0)  # left: Descartar
+    assert top_title(page) == CONSIDER_ROLE and settle(running, APPLY_ROLE, "Skipped") == "Skipped"
+    assert status(running, CONSIDER_ROLE) is None
+
+
+def test_deshacer_or_z_brings_the_newest_back_and_nothing_is_ever_sent_for_it(deck, running):
+    page = deck()
+    page.eval("document.getElementById('deck').dataset.wait = 3000")
+    assert page.eval("document.querySelector('.deck-keys').textContent").count("8 segundos") == 1
+    drag(running, 260, 0)
+    drag(running, -260, 0)
+    assert page.eval("document.querySelector('.deck-say').textContent").startswith("Descartar: ")
+    assert page.eval("document.querySelector('.deck-why option:not([value=\"\"])') && "
+                     "[...document.querySelectorAll('.deck-why option')].map(o => o.textContent).join()") == \
+        "Sin indicar,sueldo,ubicación,nivel,sector,no me llama"
+    page.eval("document.getElementById('deck').dispatchEvent(new KeyboardEvent('keydown', {key: 'z', bubbles: true}))")  # newest: the discard
+    assert top_title(page) == CONSIDER_ROLE
+    page.eval("document.querySelector('[data-undo]').click()")  # next newest: the apply
+    assert top_title(page) == APPLY_ROLE
+    time.sleep(3.5)  # past the wait: a decision whose timer was not cancelled would have gone by now
+    assert (status(running, APPLY_ROLE), status(running, CONSIDER_ROLE)) == (None, None)
+
+
+def test_pagehide_sends_what_waits_with_the_reason_chosen(deck, running):
+    page = deck()
+    page.eval("document.getElementById('deck').dataset.wait = 8000")
+    drag(running, -260, 0)
+    page.eval("const s = document.querySelector('.deck-why select'); s.value = 'sueldo'; s.dispatchEvent(new Event('change'))")
+    page.eval("location.href = '/decidir?vista=todas'")
+    assert settle(running, APPLY_ROLE, "Skipped") == "Skipped"
+    assert _db(running, "SELECT reason FROM app_decisions WHERE key=?", (_key(running, APPLY_ROLE),))[0][0] == "sueldo"
+
+
+def test_arrow_keys_decide_and_a_sideways_trackpad_scroll_does_nothing(deck, running):
+    page = deck()
+    prevented = page.eval("!document.querySelector('.deck-stage').dispatchEvent(new WheelEvent('wheel', "
+                          "{deltaX: 80, deltaY: 3, bubbles: true, cancelable: true}))")
+    assert prevented and top_title(page) == APPLY_ROLE
+    assert page.eval("document.querySelector('.deck-stage').dispatchEvent(new WheelEvent('wheel', "
+                     "{deltaX: 2, deltaY: 40, bubbles: true, cancelable: true}))")  # a vertical scroll is left alone
+    page.eval("document.getElementById('deck').dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowLeft', bubbles: true}))")
+    time.sleep(0.35)
+    assert top_title(page) == CONSIDER_ROLE and settle(running, APPLY_ROLE, "Skipped") == "Skipped"
+
+
+def test_right_on_consider_springs_back_with_the_gate_and_then_asks_for_the_reason(deck, running, monkeypatch):
+    real = app_core.score_row
+
+    def consider(row, profiles, caller=None, **memo):
+        jd, res = real(row, profiles, caller, **memo)
+        return jd, {**res, "recommendation": "CONSIDER", "final_score": 68.0}
+    monkeypatch.setattr(app_core, "score_row", consider)
+    page = deck()
+    role = top_title(page)  # forcing every role to CONSIDER reorders the deck; whichever is on top is the one
+    drag(running, 260, 0)
+    assert top_title(page) == role and status(running, role) is None
+    assert "Necesitas una referencia confirmada para postular" in page.eval("document.querySelector('.deck-gate').textContent")
+    assert page.eval("document.querySelector('.deck-gate a.btn').textContent") == "Pedir referencia"
+    _confirm_referral(running.browser, _key(running, role))
+    page = load(running)
+    drag(running, 260, 0)
+    assert top_title(page) == role and page.eval("document.querySelector('.deck-gate input').maxLength") == 140
+    page.eval("document.querySelector('.deck-gate button.t').click()")  # without the reason nothing leaves
+    assert "razón de una línea" in page.eval("document.querySelector('.deck-gate').textContent")
+    assert top_title(page) == role
+    page.eval("const i = document.querySelector('.deck-gate input'); i.value = 'me la recomendó una colega'")
+    page.eval("document.querySelector('.deck-gate button.t').click()")
+    assert settle(running, role, "To Apply") == "To Apply"
+    assert top_title(page) != role
+
+
+def test_a_company_already_applied_to_asks_to_confirm_and_skip_springs_back(deck, running, monkeypatch):
+    _apply_elsewhere(running, "Example Co")
+    page = deck()
+    assert top_title(page) == CONSIDER_ROLE  # the same-company role waits behind the rest
+    drag(running, -260, 0)
+    assert top_title(page) == APPLY_ROLE
+    drag(running, 260, 0)
+    assert top_title(page) == APPLY_ROLE and "Ya postulaste a Earlier Role" in page.eval("document.querySelector('.deck-gate').textContent")
+    page.eval("document.querySelector('.deck-gate button.t').click()")
+    assert status(running, APPLY_ROLE) is None and "Marca" in page.eval("document.querySelector('.deck-gate').textContent")
+    page.eval("document.querySelector('.deck-gate input[type=checkbox]').checked = true")
+    page.eval("document.querySelector('.deck-gate button.t').click()")
+    assert settle(running, APPLY_ROLE, "To Apply") == "To Apply"
+
+
+def refuse_apply_of(monkeypatch, title=None):
+    """The server now finds the role under the gate (the person's profile changed under the open page)."""
+    real = app_core.score_row
+
+    def refuse(row, profiles, caller=None, **memo):
+        jd, res = real(row, profiles, caller, **memo)
+        return jd, ({**res, "recommendation": "SKIP"} if title in (None, row.get("title")) else res)
+    monkeypatch.setattr(app_core, "score_row", refuse)
+
+
+def test_a_refused_card_comes_back_as_the_server_deals_it_now(deck, running, monkeypatch):
+    _db_write(running, "INSERT INTO captured_roles SELECT key, '2020-01-01', 'manual' FROM opportunities")  # listed whatever it scores
+    page = deck()
+    page.eval("document.getElementById('deck').dataset.wait = 100")
+    refuse_apply_of(monkeypatch)
+    drag(running, 260, 0)
+    page.wait("document.querySelector('.deck-msg')", timeout=5)
+    assert top_title(page) == APPLY_ROLE and "No pasa tu compuerta" in page.eval("document.querySelector('.deck-msg').textContent")
+    # the card is the server's new one: its verdict and form changed with the gate, so there is no Postular to retry
+    assert "No pasa tu compuerta" in page.eval("document.querySelector('.deck-card .deck-form').textContent")
+    assert page.eval("document.querySelector('.deck-card .deck-form button[value=aplicar]')") is None
+    assert status(running, APPLY_ROLE) is None
+
+
+def test_a_refused_role_the_list_no_longer_deals_is_not_offered_again(deck, running, monkeypatch):
+    page = deck()
+    page.eval("document.getElementById('deck').dataset.wait = 100")
+    refuse_apply_of(monkeypatch)
+    drag(running, 260, 0)
+    page.wait("document.querySelector('.deck-say').textContent.includes('ya no aparece en Nuevas')", timeout=5)
+    assert top_title(page) != APPLY_ROLE and status(running, APPLY_ROLE) is None
+
+
+def test_without_javascript_the_top_card_is_a_plain_form(deck, running):
+    deck()
+    running.chrome.send("Emulation.setScriptExecutionDisabled", {"value": True}, running.page.session)
+    running.chrome.send("Page.reload", {}, running.page.session)
+    time.sleep(1)
+    visible = json.loads(running.chrome.send("Runtime.evaluate", {"expression": """JSON.stringify(
+        [...document.querySelectorAll('.deck-card')].map(c => [c.querySelector('.deck-title').textContent,
+        c.offsetParent !== null, c.querySelector('form button[name=d][value=aplicar]') !== null &&
+        c.querySelector('form').offsetParent !== null]))""", "returnByValue": True}, running.page.session)["result"]["value"])
+    assert visible == [[APPLY_ROLE, True, True], [CONSIDER_ROLE, False, False]]
+
+
+def test_reduced_motion_cuts_instead_of_moving(deck, running):
+    page = deck()
+    running.chrome.send("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion", "value": "reduce"}]},
+                        running.page.session)
+    assert page.eval("getComputedStyle(document.querySelector('.deck-card')).transitionDuration") == "0s"
+    drag(running, 260, 0)  # no flight to wait for: the next card is on top at once
+    assert top_title(page) == CONSIDER_ROLE
+
+
+def _db_write(env, sql):
+    import sqlite3
+    con = sqlite3.connect(env.db)
+    con.execute(sql)
+    con.commit()
+    con.close()
+
+
+def log_posts(page):
+    page.eval("(() => { window.__posts = []; const f = window.fetch; window.fetch = (u, o) => { "
+              "if (String(u).includes('/disposicion')) window.__posts.push([Date.now(), String(o.body), !!o.keepalive]); return f(u, o); }; })()")
+
+
+def test_one_key_press_is_one_decision_and_the_send_waits_the_real_eight_seconds(deck, running):
+    page = deck()
+    page.eval("document.getElementById('deck').dataset.wait = 8000")
+    log_posts(page)
+    t0 = time.monotonic()
+    page.eval("for (let i = 0; i < 3; i++) document.getElementById('deck').dispatchEvent("
+              "new KeyboardEvent('keydown', {key: 'ArrowLeft', bubbles: true, repeat: i > 0}))")
+    assert top_title(page) == CONSIDER_ROLE  # the repeats of a held key decided nothing
+    time.sleep(7)
+    assert page.eval("window.__posts.length") == 0 and status(running, APPLY_ROLE) is None
+    assert settle(running, APPLY_ROLE, "Skipped", timeout=4) == "Skipped"
+    assert time.monotonic() - t0 >= 8 and page.eval("window.__posts.length") == 1
+
+
+def test_a_second_decision_while_the_first_is_leaving_decides_the_next_card(deck, running):
+    page = deck()
+    page.eval("document.getElementById('deck').dataset.wait = 3000")
+    page.eval("const d = document.getElementById('deck'); d.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowLeft', bubbles: true}));"
+              " d.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowUp', bubbles: true}))")
+    assert top_title(page) is None
+    assert settle(running, APPLY_ROLE, "Skipped", timeout=6) == "Skipped" and settle(running, CONSIDER_ROLE, "Hold") == "Hold"
+
+
+def test_leaving_for_another_page_sends_what_waits_first_and_the_next_page_does_not_offer_it_again(deck, running):
+    page = deck()
+    page.eval("document.getElementById('deck').dataset.wait = 8000")
+    page.eval("document.getElementById('deck').dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowLeft', bubbles: true}))")
+    page.eval("document.querySelector('a[href=\"/\"]').click()")
+    page.wait("location.pathname === '/'")
+    assert status(running, APPLY_ROLE) == "Skipped"
+    load(running)
+    assert top_title(page) == CONSIDER_ROLE
+
+
+def test_the_frame_counts_follow_what_the_server_accepted(deck, running):
+    page = deck()
+    count = "Number(document.querySelector('a[href=\"/decidir?vista=nuevas\"] .n').textContent)"
+    before = page.eval(count)
+    drag(running, -260, 0)
+    assert settle(running, APPLY_ROLE, "Skipped") == "Skipped"
+    page.wait(f"{count} === {before - 1}")
+
+
+def test_postular_moves_the_en_marcha_number_to_the_one_a_reload_draws(deck, running):
+    page = deck()
+    marcha = "Number(document.querySelector('a[href=\"/proceso\"] .n').textContent)"
+    before = page.eval(marcha)
+    drag(running, 260, 0)  # Postular
+    assert settle(running, APPLY_ROLE, "To Apply") == "To Apply"
+    page.wait(f"{marcha} === {before + 1}")
+    page.eval("location.reload()")
+    page.wait("document.readyState === 'complete'")
+    assert page.eval(marcha) == before + 1
+
+
+def test_the_keys_work_only_with_the_focus_in_the_deck(deck, running):
+    page = deck()
+    page.eval("document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowLeft', bubbles: true}))")
+    assert top_title(page) == APPLY_ROLE
+
+
+def test_cancelar_and_escape_close_the_question_and_the_card_stays(deck, running, monkeypatch):
+    _apply_elsewhere(running, "Example Co")
+    page = deck()
+    drag(running, -260, 0)
+    drag(running, 260, 0)
+    assert page.eval("!document.querySelector('.deck-gate').hidden")
+    page.eval("[...document.querySelectorAll('.deck-gate button')].find(b => b.textContent === 'Cancelar').click()")
+    assert page.eval("document.querySelector('.deck-gate').hidden") and top_title(page) == APPLY_ROLE
+    drag(running, 260, 0)
+    page.eval("document.querySelector('.deck-gate').dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))")
+    assert page.eval("document.querySelector('.deck-gate').hidden") and status(running, APPLY_ROLE) is None
+
+
+def touch(env, points):
+    page, chrome = env.page, env.chrome
+    for kind, pts in points:
+        chrome.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [{"x": x, "y": y, "id": i} for i, (x, y) in enumerate(pts)]},
+                    page.session)
+
+
+def test_a_touch_swipe_decides_and_a_second_finger_cancels_the_first(deck, running):
+    page = deck()
+    log_posts(page)
+    x, y = page.eval("(() => { const r = document.querySelector('.deck-card[data-depth=\"0\"] .deck-title').getBoundingClientRect();"
+                     " return [r.left + 20, r.top + 5]; })()")
+    # Postular is allowed for the top card, so only the second finger can be why nothing was decided
+    touch(running, [("touchStart", [(x, y)]), ("touchStart", [(x, y), (x + 50, y)]), ("touchMove", [(x + 260, y), (x + 310, y)]),
+                    ("touchEnd", [])])
+    time.sleep(0.6)
+    assert top_title(page) == APPLY_ROLE and page.eval("window.__posts.length") == 0
+    assert page.eval("document.querySelector('.deck-gate').hidden") and page.eval("document.querySelector('.deck-say').textContent") == ""
+    touch(running, [("touchStart", [(x, y)]), ("touchMove", [(x - 60, y)]), ("touchMove", [(x - 260, y)]), ("touchEnd", [])])
+    time.sleep(0.35)
+    assert top_title(page) == CONSIDER_ROLE and settle(running, APPLY_ROLE, "Skipped") == "Skipped"
+
+
+def click(env, selector):
+    """A real mouse click in the middle of the element, by Chrome's own input events."""
+    page, chrome = env.page, env.chrome
+    x, y = page.eval(f"(() => {{ const r = document.querySelector({json.dumps(selector)}).getBoundingClientRect();"
+                     " return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+    for kind in ("mousePressed", "mouseReleased"):
+        chrome.send("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left", "buttons": 1, "clickCount": 1},
+                    page.session)
+
+
+def test_the_three_buttons_decide_like_the_gestures(deck, running):
+    page = deck()
+    for act, role, want in (("descartar", APPLY_ROLE, "Skipped"), ("despues", CONSIDER_ROLE, "Hold")):
+        assert top_title(page) == role
+        click(running, f".deck-bar [data-act={act}]")
+        assert settle(running, role, want) == want
+        time.sleep(0.3)
+    assert top_title(page) is None
+    page.eval("location.reload()")
+    page.wait("document.getElementById('deck') && document.getElementById('deck').classList.contains('live')")
+    assert top_title(page) is None  # nothing decided is dealt again
+
+
+def test_postular_by_button_and_the_notice_offers_to_open_it(deck, running):
+    page = deck()
+    click(running, ".deck-bar [data-act=aplicar]")
+    assert top_title(page) == CONSIDER_ROLE
+    assert page.eval("!document.querySelector('.deck-open').hidden")  # offered beside Deshacer while it waits
+    assert page.eval("document.querySelector('.deck-open').getAttribute('href')").startswith("/vacante?k=")
+    page.eval("document.querySelector('.deck-open').click()")
+    page.wait("location.pathname === '/vacante'")
+    assert status(running, APPLY_ROLE) == "To Apply"
+
+
+def test_a_role_that_is_skip_when_the_deck_opens_springs_back_from_postular(deck, running, monkeypatch):
+    real = app_core.score_row
+
+    def skip(row, profiles, caller=None, **memo):
+        jd, res = real(row, profiles, caller, **memo)
+        return jd, {**res, "recommendation": "SKIP"}
+    monkeypatch.setattr(app_core, "score_row", skip)
+    _db_write(running, "INSERT INTO captured_roles SELECT key, '2020-01-01', 'manual' FROM opportunities")  # the roles you sent yourself are listed whatever they score
+    page = deck()
+    log_posts(page)
+    role = top_title(page)
+    drag(running, 260, 0)
+    assert top_title(page) == role and not page.eval("document.querySelector('.deck-gate').hidden")
+    assert page.eval("document.querySelector('.deck-gate').textContent").startswith("No pasa tu compuerta")
+    assert page.eval("window.__posts.length") == 0 and status(running, role) is None
+
+
+def test_a_refusal_while_the_link_waits_for_another_decision_keeps_the_person_on_the_card(deck, running, monkeypatch):
+    _db_write(running, "INSERT INTO captured_roles SELECT key, '2020-01-01', 'manual' FROM opportunities")
+    page = deck()
+    page.eval("document.getElementById('deck').dataset.wait = 8000")
+    refuse_apply_of(monkeypatch, APPLY_ROLE)  # A is refused, B is accepted: B's result must not hide A's
+    drag(running, 260, 0)
+    drag(running, 0, -240)
+    page.eval("document.querySelector('a[href=\"/\"]').click()")
+    page.wait("document.querySelector('.deck-msg')", timeout=8)
+    time.sleep(0.8)
+    assert page.eval("location.pathname") == "/decidir" and top_title(page) == APPLY_ROLE
+    assert status(running, CONSIDER_ROLE) == "Hold" and status(running, APPLY_ROLE) is None
+
+
+def test_the_link_to_the_next_batch_is_a_reload_and_sends_first(deck, running):
+    page = deck()
+    page.eval("document.getElementById('deck').dataset.wait = 8000")
+    page.eval("window.__same = 1")
+    drag(running, -260, 0)
+    page.eval("const a = document.createElement('a'); a.href = location.href; a.id = 'again'; a.textContent = 'x'; "
+              "document.getElementById('deck').append(a); a.click()")
+    page.wait("window.__same === undefined", timeout=8)  # the page reloaded, after the send
+    assert status(running, APPLY_ROLE) == "Skipped" and top_title(page) == CONSIDER_ROLE
+
+
+def test_the_destination_page_no_longer_offers_the_decided_role(deck, running):
+    page = deck()
+    key = _key(running, APPLY_ROLE)
+    assert page.eval(f"document.querySelector('input[name=k][value={json.dumps(key)}]') !== null")
+    page.eval("document.getElementById('deck').dataset.wait = 8000")
+    drag(running, -260, 0)
+    page.eval("document.querySelector('a[href=\"/\"]').click()")
+    page.wait("location.pathname === '/'", timeout=8)
+    page.wait("document.readyState === 'complete'")
+    assert page.eval(f"document.querySelector('input[name=k][value={json.dumps(key)}]')") is None
+    assert APPLY_ROLE not in page.eval("document.body.textContent")
+
+
+def test_the_deck_does_not_take_the_keys_until_the_person_chooses_it(deck, running):
+    page = deck()
+    assert page.eval("document.activeElement === document.getElementById('deck')") is False
+    page.eval("document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowUp', bubbles: true}))")
+    assert top_title(page) == APPLY_ROLE
+    click(running, ".deck-title")
+    assert page.eval("document.activeElement === document.getElementById('deck')")
+
+
+def test_without_javascript_discard_submits_the_visible_form_past_the_same_company_box(deck, running):
+    _apply_elsewhere(running, "Example Co")
+    b = running.browser
+    b.post("/disposicion", {"csrf": b.csrf(), "k": _key(running, CONSIDER_ROLE), "d": "despues"})  # the same-company role is on top
+    deck()
+    running.chrome.send("Emulation.setScriptExecutionDisabled", {"value": True}, running.page.session)
+    running.chrome.send("Page.reload", {}, running.page.session)
+    time.sleep(1)
+    page = running.page
+    assert top_title_plain(page) == APPLY_ROLE and page.eval("document.querySelector('.deck-card input[name=misma_empresa]').required")
+    click(running, ".deck-card:first-child button[value=descartar]")
+    assert settle(running, APPLY_ROLE, "Skipped") == "Skipped"
+
+
+def top_title_plain(page):
+    return page.eval("document.querySelector('.deck-card .deck-title').textContent")
+
+
+def hold_posts(page, count, before=False):
+    """The first `count` /disposicion sends are held until `window.__release(i)`: their answer (the send has reached
+    the server) or, with `before`, their arrival (the send has not), so one stays in flight as long as the scenario
+    needs, with no clock to beat."""
+    page.eval(f"(() => {{ const f = window.fetch; let n = 0; window.__gates = []; window.__release = i => window.__gates[i](); "
+              f"window.fetch = async (u, o) => {{ const mine = String(u).includes('/disposicion') && n++ < {count} ? n - 1 : -1; "
+              f"const gate = () => new Promise(ok => {{ window.__gates[mine] = ok; }}); "
+              f"if (mine >= 0 && {'true' if before else 'false'}) await gate(); const r = await f(u, o); "
+              f"if (mine >= 0 && {'false' if before else 'true'}) await gate(); return r; }}; }})()")
+
+
+def sent(page):
+    """The decision of each logged send, in the order the page started them."""
+    return [urllib.parse.parse_qs(b)["d"][0] for b in page.eval("window.__posts.map(p => p[1])")]
+
+
+def test_a_refusal_keeps_the_person_here_whatever_the_clicks_before_and_after_it(deck, running, monkeypatch):
+    _db_write(running, "INSERT INTO captured_roles SELECT key, '2020-01-01', 'manual' FROM opportunities")
+    page = deck()
+    hold_posts(page, 2)
+    log_posts(page)
+    refuse_apply_of(monkeypatch, APPLY_ROLE)
+    page.eval("document.getElementById('deck').dataset.wait = 100")
+    drag(running, 260, 0)  # A: sent after 0.1 s, its refusal is held
+    page.wait("window.__posts.length === 1")
+    drag(running, 0, -240)  # B's wait ends behind A in the queue
+    page.eval("document.querySelector('a[href=\"/\"]').click()")  # the one navigation: it waits for A and B
+    assert page.eval("location.pathname") == "/decidir" and sent(page) == ["aplicar"]
+    page.eval("window.__release(0)")  # A's refusal arrives; B's send begins and is held in its turn
+    page.wait("document.querySelector('.deck-msg') && window.__posts.length === 2", timeout=10)
+    page.eval("document.querySelector('a[href=\"/\"]').click()")  # a second click while only B is left to answer
+    page.eval("window.__release(1)")  # B is accepted
+    time.sleep(1.5)
+    assert page.eval("location.pathname") == "/decidir" and top_title(page) == APPLY_ROLE
+    assert page.eval("!!document.querySelector('.deck-card .deck-msg')")
+    assert status(running, CONSIDER_ROLE) == "Hold" and sent(page) == ["aplicar", "despues"]
+
+
+def test_closing_before_a_send_arrives_sends_it_again_and_decides_each_role_once(deck, running):
+    page = deck()
+    hold_posts(page, 1, before=True)
+    log_posts(page)
+    page.eval("document.getElementById('deck').dataset.wait = 100")
+    drag(running, -260, 0)  # A leaves for the server but has not arrived
+    page.wait("window.__posts.length === 1")
+    drag(running, 0, -240)  # B is due behind A
+    page.eval("window.dispatchEvent(new Event('pagehide'))")
+    assert settle(running, CONSIDER_ROLE, "Hold") == "Hold" and settle(running, APPLY_ROLE, "Skipped") == "Skipped"
+    page.eval("window.__release(0)")  # A's own request finally arrives: the server answers it from its receipt
+    time.sleep(1)
+    assert sent(page) == ["descartar", "descartar", "despues"]  # A again, then B, as chosen
+    for title in (APPLY_ROLE, CONSIDER_ROLE):
+        assert _db(running, "SELECT count(*) FROM app_decisions WHERE key=?", (_key(running, title),))[0][0] == 1
+
+
+def test_closing_with_an_answer_held_delivers_each_decision_once(deck, running):
+    page = deck()
+    hold_posts(page, 1)
+    log_posts(page)
+    page.eval("document.getElementById('deck').dataset.wait = 100")
+    drag(running, -260, 0)
+    page.wait("window.__posts.length === 1")
+    drag(running, 0, -240)
+    page.eval("window.dispatchEvent(new Event('pagehide'))")
+    assert settle(running, CONSIDER_ROLE, "Hold") == "Hold"
+    page.eval("window.__release(0)")
+    time.sleep(1)
+    for title in (APPLY_ROLE, CONSIDER_ROLE):
+        assert _db(running, "SELECT count(*) FROM app_decisions WHERE key=?", (_key(running, title),))[0][0] == 1
+
+
+def test_coming_back_to_the_deck_shows_what_is_left_and_decides_it(deck, running):
+    _db_write(running, "INSERT INTO captured_roles SELECT key, '2020-01-01', 'manual' FROM opportunities")
+    page = deck()
+    page.eval("document.getElementById('deck').dataset.wait = 100")
+    drag(running, -260, 0)  # A is decided, then the person goes to Conversación and comes back
+    page.eval("document.querySelector('a[href=\"/\"]').click()")
+    page.wait("location.pathname === '/'", timeout=10)
+    assert status(running, APPLY_ROLE) == "Skipped"
+    page.eval("history.back()")
+    page.wait("location.pathname === '/decidir' && document.getElementById('deck') && document.getElementById('deck').classList.contains('live')")
+    left = top_title(page)
+    assert left and left != APPLY_ROLE  # never offered again
+    page.eval("document.getElementById('deck').dataset.wait = 100")
+    drag(running, -260, 0)
+    assert settle(running, left, "Skipped") == "Skipped"
+    page.eval("window.__alive = true; window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}))")
+    page.wait("window.__alive === undefined && document.getElementById('deck') && document.getElementById('deck').classList.contains('live')")
+
+
+def test_a_second_role_of_the_company_just_applied_to_can_be_confirmed_without_reloading(deck, running, monkeypatch):
+    from tests.test_app import _force_recommendation
+    _force_recommendation(monkeypatch, "APPLY", 90.0)
+    _db_write(running, "UPDATE opportunities SET company = 'Example Co'")  # every role is of one company
+    page = deck()
+    page.eval("document.getElementById('deck').dataset.wait = 100")
+    first, second = top_title(page), None
+    drag(running, 260, 0)
+    assert settle(running, first, "To Apply") == "To Apply"
+    second = top_title(page)
+    drag(running, 260, 0)  # the card was dealt before the first application: the server asks for the box
+    page.wait("document.querySelector('.deck-msg')", timeout=8)
+    drag(running, 260, 0)  # now its own card asks, and it can be confirmed
+    assert not page.eval("document.querySelector('.deck-gate').hidden")
+    page.eval("document.querySelector('.deck-gate input[type=checkbox]').checked = true")
+    page.eval("document.querySelector('.deck-gate button.t').click()")
+    assert settle(running, second, "To Apply") == "To Apply"
+
+
+def test_closing_with_two_decisions_waiting_sends_each_as_its_own_request_in_the_order_chosen(deck, running):
+    page = deck()
+    log_posts(page)
+    page.eval("document.getElementById('deck').dataset.wait = 8000")
+    drag(running, 0, -240)  # first chosen: En 7 días for the role on top
+    drag(running, -260, 0)  # second chosen: Descartar
+    page.eval("window.dispatchEvent(new Event('pagehide'))")
+    assert settle(running, CONSIDER_ROLE, "Skipped") == "Skipped" and settle(running, APPLY_ROLE, "Hold") == "Hold"
+    assert sent(page) == ["despues", "descartar"]
+    assert all(keepalive for _, _, keepalive in page.eval("window.__posts"))
+
+
+LONG = "k" * 3000
+
+
+def _give_long_keys(env):
+    """Real roles whose keys are as long as a URL with a long query can be (the key is the role's database key)."""
+    _db_write(env, f"UPDATE opportunities SET key = key || '{LONG}'")
+    _db_write(env, "INSERT INTO captured_roles SELECT key, '2020-01-01', 'manual' FROM opportunities")
+
+
+def test_leaving_the_window_with_a_send_still_arriving_records_every_decision_once(deck, running, monkeypatch):
+    """A's request has reached the server and waits there; B still waits in the page, which really goes away."""
+    _give_long_keys(running)
+    entered, release, real = threading.Event(), threading.Event(), app_core.workflow.decide
+
+    def slow_first(*args, **kwargs):
+        if not entered.is_set():
+            entered.set()
+            assert release.wait(30)
+        return real(*args, **kwargs)
+    monkeypatch.setattr(app_core.workflow, "decide", slow_first)
+    page = deck()
+    log_posts(page)
+    page.eval("document.getElementById('deck').dataset.wait = 100")
+    drag(running, -260, 0)  # A: Descartar, at the server and held there
+    assert entered.wait(10)
+    page.eval("document.getElementById('deck').dataset.wait = 8000")
+    drag(running, 0, -240)  # B: En 7 días, still waiting in the page
+    try:
+        # The page is destroyed for a document that needs no app lock, which A's held request owns: only what the
+        # browser keeps alive reaches the server.
+        page.eval("location.href = 'about:blank'")
+        page.wait("location.href === 'about:blank'", timeout=10)
+    finally:
+        release.set()
+    assert settle(running, APPLY_ROLE, "Skipped") == "Skipped" and settle(running, CONSIDER_ROLE, "Hold") == "Hold"
+    assert _db(running, "SELECT COUNT(*) FROM app_decisions")[0][0] == 2
+
+
+def test_a_card_dragged_while_a_navigation_waits_goes_back_and_decides_nothing(deck, running):
+    page = deck()
+    hold_posts(page, 1)
+    log_posts(page)
+    page.eval("document.getElementById('deck').dataset.wait = 100")
+    drag(running, -260, 0)
+    page.wait("window.__posts.length === 1")
+    page.eval("document.querySelector('a[href=\"/\"]').click()")  # the navigation waits for A's answer
+    drag(running, 0, -240)  # the person drags the next card meanwhile
+    assert page.eval("document.querySelector('.deck-card:not([data-leaving])').style.transform") == ""
+    assert top_title(page) == CONSIDER_ROLE and len(sent(page)) == 1
+    page.eval("window.__release(0)")
+    page.wait("location.pathname === '/'", timeout=10)
+    assert status(running, CONSIDER_ROLE) is None

@@ -41,7 +41,7 @@ def test_decidir_lists_show_25_then_25_more_in_the_same_order(running, monkeypat
     monkeypatch.setattr(app_core, "queues", lambda *a, **k: ([dict(r) for r in rows], []))
     monkeypatch.setattr(app_core, "_today", lambda: TODAY)
     b = running.browser
-    for vista in ("nuevas", "todas"):
+    for vista in ("todas",):  # Nuevas is a deck, which tests/test_deck.py covers
         first = b.get(f"/decidir?vista={vista}")[2]
         assert _order(first) == [f"r{i:03d}" for i in range(25)], vista
         assert "<p class=count role=status>25 de 60</p>" in first and "Ver 25 más" in first
@@ -53,7 +53,7 @@ def test_decidir_lists_show_25_then_25_more_in_the_same_order(running, monkeypat
         assert 'id=desde-25' in second
         last = b.get(f"/decidir?vista={vista}&n=75")[2]
         assert len(_order(last)) == 60 and "60 de 60" in last and "Ver " not in last.split("60 de 60")[1][:80]
-        assert ("Viste las 60 nuevas" if vista == "nuevas" else "Llegaste al final") in last
+        assert "Llegaste al final" in last
 
 
 def test_sin_descripcion_lists_25_at_a_time(running, monkeypatch):
@@ -136,7 +136,9 @@ def test_the_count_is_the_tabs_even_when_some_roles_wait_in_their_own_group(runn
     monkeypatch.setattr(app_core, "queues", lambda *a, **k: ([dict(r) for r in rows], []))
     monkeypatch.setattr(app_core, "_today", lambda: TODAY)
     b = running.browser
-    first = b.get("/decidir")[2]
-    assert "Nuevas <span class=n>35</span>" in first and "25 de 35" in first and "Las mandaste tú y no pasan" not in first
-    last = b.get("/decidir?n=50")[2]
-    assert "35 de 35" in last and "Las mandaste tú y no pasan" in last and "Viste las 35 nuevas" in last
+    deck = b.get("/decidir")[2]
+    assert "Nuevas <span class=n>35</span>" in deck and deck.count("<article class=deck-card") == 35
+    first = b.get("/decidir?vista=todas")[2]
+    assert "Todas <span class=n>35</span>" in first and "25 de 35" in first and "Las mandaste tú y no pasan" not in first
+    last = b.get("/decidir?vista=todas&n=50")[2]
+    assert "35 de 35" in last and "Las mandaste tú y no pasan" in last and "Llegaste al final" in last
