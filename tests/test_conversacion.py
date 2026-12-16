@@ -174,14 +174,15 @@ def test_the_composer_has_four_shortcuts_and_a_short_placeholder(running):
     assert "<p>Encontré estas:</p>" in reply and ">Example Co · Senior Program Manager, Operations</a>" in reply
     assert reply.count("<li>") == 1 and "copiloto" not in reply
     miss = b.post("/conversacion", {"csrf": b.csrf(), "texto": "abrir la nevera", "panel": "proceso"})[2]
-    assert "«abrir» una vista o una vacante" in miss and "¿Pregunto al copiloto?" in miss
+    assert "«abrir» una vista o una vacante" in miss and "Preguntarle a Tu copiloto" in miss
 
 
-def test_what_local_rules_do_not_read_offers_the_copilot_review_and_sends_nothing(running, monkeypatch):
+def test_what_local_rules_do_not_read_offers_the_tab_with_the_line_written_and_sends_nothing(running, monkeypatch):
     monkeypatch.setattr(providers, "call", lambda *a, **kw: pytest.fail("typing must not call a model"))
+    monkeypatch.setattr(providers, "call_tools", lambda *a, **kw: pytest.fail("typing must not call a model"))
     b = running.browser
     page = b.post("/conversacion", {"csrf": b.csrf(), "texto": "¿Qué piensas de mi semana?", "panel": "proceso"})[2]
-    assert "¿Pregunto al copiloto?" in page and "action=/copiloto/revisar" in page
+    assert "Preguntarle a Tu copiloto" in page and "action=/copiloto/borrador" in page and "/copiloto/revisar" not in page
 
 
 def test_proceso_and_historial_each_hold_their_views_and_old_routes_live_inside_them(running):

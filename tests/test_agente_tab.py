@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from tooling import agente, claude_code, second_reader as sr
+from tooling import agente, claude_code, interview_coach as coach, providers, second_reader as sr
 from tests import claude_standin
 
 REAL_BLOCK = claude_code.QUOTA_BLOCK
@@ -141,13 +141,122 @@ def test_only_the_assistant_offers_the_plan_and_it_is_chosen_in_ajustes(running,
     assert "Anthropic (tu plan) · Opus" in b.get("/copiloto")[2]
 
 
-def test_with_a_key_provider_chosen_the_tab_says_the_key_loop_is_not_here_yet_and_sends_nothing(running, program):
+class Model:
+    """A scripted provider: one reply per call, whatever Hunter sends is kept, tokens are reported as a real one would."""
+
+    def __init__(self, monkeypatch, *replies):
+        self.replies, self.calls, self.keys = list(replies), [], []
+        monkeypatch.setattr(providers, "api_key", lambda provider, keychain=None: self.keys.append(provider) or "sk-test")
+        monkeypatch.setattr(providers, "call_tools", self)
+
+    def __call__(self, history, tools, key, opener=None, *, usage=None, **kw):
+        self.calls.append({"history": json.loads(json.dumps(history)), "tools": [t["name"] for t in tools], "key": key, **kw})
+        usage.update({"input_tokens": 1000, "output_tokens": 200})
+        reply = self.replies[min(len(self.calls), len(self.replies)) - 1]
+        return {"text": reply.get("text", ""), "calls": [{"id": f"t{len(self.calls)}-{i}", "name": n, "args": a}
+                                                         for i, (n, a) in enumerate(reply.get("calls", []))],
+                "raw": {"turn": len(self.calls)}}
+
+
+def _key_on(b, provider="anthropic", model="claude-sonnet-5-5"):
+    sr.set_selection("asistente", provider, model)
+    assert b.post("/copiloto/activar", {"csrf": b.csrf()})[0] == 303
+
+
+def test_with_a_key_the_tab_names_who_receives_what_and_turns_on_once_for_that_company_without_launching_claude_code(running, program, monkeypatch):
     b = running.browser
-    agente.set_activated(True, extra_off=True, account=claude_code.status()["account"])
-    page = b.get("/copiloto")[2]
-    assert "todavía no sirve con clave de API" in page and "name=pregunta" not in page
-    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "¿Cómo voy?"})
+    sr.set_selection("asistente", "anthropic", "claude-sonnet-5-5")
+    first = b.get("/copiloto")[2]
+    assert "Antes de encenderlo" in first and "con tu clave de API" in first and "Anthropic (EE. UU.)" in first
+    assert "name=extra_off" not in first and "name=pregunta" not in first and "Encender Tu copiloto con Anthropic" in first
+    assert "Antes de encenderlo" not in (b.post("/copiloto/activar", {"csrf": b.csrf()}) and b.get("/copiloto")[2])
+    assert agente.key_consent("anthropic") and not agente.key_consent("deepseek") and not agente.activated()
+    sr.set_selection("asistente", "deepseek", "deepseek-v4-pro")  # another company is another yes
+    other = b.get("/copiloto")[2]
+    assert "Antes de encenderlo" in other and "China" in other and "name=pregunta" not in other
     assert program.launches() == []
+
+
+def test_a_question_with_a_key_runs_the_lookups_inside_hunter_reserves_the_budget_and_logs_tokens_never_text(running, program, monkeypatch):
+    b = running.browser
+    model = Model(monkeypatch, {"calls": [["roles_to_decide", {}], ["borrar_todo", {}]]},
+                  {"text": "Empieza por vacante A. Tiene 98 de 100 puntos."})
+    _key_on(b)
+    page = _ask(b, sugerida="0")
+    assert [c["provider"] for c in model.calls] == ["anthropic", "anthropic"] and model.keys == ["anthropic"]
+    assert model.calls[0]["tools"][:2] == ["roles_to_decide", "role"] and model.calls[0]["key"] == "sk-test"
+    assert model.calls[0]["model"] == "claude-sonnet-5-5" and model.calls[0]["max_tokens"] == 2000
+    results = model.calls[1]["history"][-1]["results"]  # what the model got back, an unknown lookup included
+    assert results[0]["error"] is False and "vacante A" in results[0]["text"]
+    assert results[1] == {"id": "t1-1", "text": "Esa consulta no existe. Usa solo las consultas de la lista.", "error": True}
+    assert "Empieza por <a href=" in page and "98 de 100" not in page and "Descarté 1 oración" in page
+    assert "Consultó las vacantes por decidir" in page and "Ver lo que recibió el modelo" in page
+    assert "La persona pregunta por las vacantes que tiene por decidir" in page and "¿Con cuál vacante empiezo hoy?" not in model.calls[0]["history"][0]["text"]
+    usage = sr.daily_usage()
+    assert usage["calls"] == 2 and usage["reserved_usd"] == 0 and usage["usd"] == pytest.approx(2 * (1000 * 2 + 200 * 10) / 1e6)
+    log = (sr.DIR / "uso.jsonl").read_text()
+    assert '"via": "asistente"' in log and '"provider": "anthropic"' in log and "vacante" not in log and "sk-test" not in log
+    assert program.launches() == [] and agente.used_today() == 0
+    assert "de tu presupuesto diario" in page and "Hoy llevas 0 de 50" not in page
+
+
+def test_the_loop_ends_in_text_after_six_calls_with_tools_off_on_the_last(running, program, monkeypatch):
+    b = running.browser
+    model = Model(monkeypatch, *([{"calls": [["counts", {}]]}] * 5 + [{"text": "Con lo que consulté, vas bien."}]))
+    _key_on(b)
+    page = _ask(b, pregunta="¿Cómo voy con mis conteos?")
+    assert len(model.calls) == agente_key_calls() == 6
+    assert [c["last"] for c in model.calls] == [False] * 5 + [True]
+    assert "Con lo que consulté, vas bien." in page and page.count("Consultó los conteos") == 5
+
+
+def agente_key_calls():
+    from tooling import agente_key
+    return agente_key.MAX_CALLS
+
+
+def test_a_budget_that_cannot_cover_the_worst_case_stops_the_question_before_the_key_is_read(running, program, monkeypatch):
+    b = running.browser
+    model = Model(monkeypatch, {"text": "Hola."})
+    _key_on(b)
+    sr.set_daily_budget(0.05)
+    page = _ask(b, pregunta="¿Cómo voy con mis conteos?")
+    assert "El presupuesto diario no alcanza" in page and model.calls == [] and model.keys == []
+    assert sr.daily_usage()["reserved_usd"] == 0
+
+
+def test_a_provider_failure_says_why_keeps_the_visit_and_releases_the_reservation(running, program, monkeypatch):
+    b = running.browser
+    Model(monkeypatch, {"text": "Vas bien."})
+    _key_on(b)
+    _ask(b, pregunta="¿Cómo voy con mis conteos?")
+
+    def broken(*args, usage=None, **kw):
+        raise coach.APIError("http", "x", status=429)
+    monkeypatch.setattr(providers, "call_tools", broken)
+    page = _ask(b, pregunta="¿Qué vacantes tengo por decidir?")
+    assert "limitó las consultas" in page and "Vas bien." in page
+    assert sr.daily_usage()["reserved_usd"] == 0 and '"ok": false' in (sr.DIR / "uso.jsonl").read_text()
+
+
+def test_the_switch_in_ajustes_turns_off_every_company_and_a_job_started_before_it_cannot_send_again(running, program, monkeypatch):
+    b = running.browser
+    Model(monkeypatch, {"text": "Hola."})
+    _key_on(b)
+    assert "<b>Encendido.</b>" in b.get("/ajustes/claude")[2] and "clave de Anthropic" in b.get("/ajustes/claude")[2]
+    started = agente.permit("anthropic")
+    assert started()
+    b.post("/copiloto/interruptor", {"csrf": b.csrf(), "estado": "off"})
+    assert not agente.any_on() and not started()
+    assert "Antes de encenderlo" in b.get("/copiloto")[2]
+    b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "¿Cómo voy con mis conteos?"})
+    assert agente.used_today() == 0 and sr.daily_usage()["calls"] == 0
+
+
+def test_the_two_old_review_screens_are_gone(running):
+    b = running.browser
+    assert b.post("/copiloto/revisar", {"csrf": b.csrf(), "pregunta": "¿Y hoy?"})[0] == 404
+    assert b.post("/copiloto/preguntar", {"csrf": b.csrf()})[0] == 404
 
 
 def test_the_daily_brake_and_six_turns_stop_a_question_before_the_program_runs(running, program):
@@ -247,9 +356,9 @@ def test_the_first_choice_is_the_plan_with_sonnet_when_claude_code_is_installed_
     agente_ui.forget_status()
     assert "modelo Sonnet 5.5" in b.get("/copiloto")[2]
     page = b.get("/copiloto")[2]
-    assert "name=extra_off" not in page and "Elígela en Ajustes" in page  # nothing to confirm for a key
+    assert "name=extra_off" not in page and "con tu clave de API" in page  # nothing to confirm about a plan for a key
     _on(b)
-    assert not agente.activated()
+    assert not agente.activated() and agente.key_consent("anthropic")
 
 
 def test_a_saved_provider_choice_is_never_replaced_by_turning_the_copilot_on(running, program):
@@ -736,12 +845,12 @@ def test_the_tab_shows_the_quota_block_from_the_first_visit_and_asks_for_nothing
     monkeypatch.setattr(claude_code, "status", lambda: pytest.fail("the account must not be probed while the block stands"))
     agente_ui.forget_status()
     keyed = b.get("/copiloto")[2]  # the default selection is a key: the tab says so, names it and points to Ajustes, never invites typing
-    assert "clave de API" in keyed and "Anthropic" in keyed and "/ajustes/claude" in keyed and "name=pregunta" not in keyed
-    assert "uso adicional" not in keyed and "pregunta revisada" in keyed
+    assert "con tu clave de API" in keyed and "Anthropic" in keyed and "Encender Tu copiloto con Anthropic" in keyed
+    assert "uso adicional" not in keyed and "name=pregunta" not in keyed  # the block is about the plan, not about a key
     sr.set_selection("asistente", "claude_plan", "sonnet")
     page = b.get("/copiloto")[2]
     assert "uso adicional" in page and "Sonnet" in page and "/ajustes/claude" in page
-    assert "pregunta revisada" not in page and "Antes de encenderlo" not in page and "name=pregunta" not in page
+    assert "Antes de encenderlo" not in page and "name=pregunta" not in page
     assert "Pregúntame" not in page and "Ahora no puedo responder" in page  # the ripples' own line, in the HTML and the script
     assert "name=extra_off" not in page and "Encender Tu copiloto" not in page
     assert b.post("/copiloto/activar", {"csrf": b.csrf(), "extra_off": "1"})[0] == 303

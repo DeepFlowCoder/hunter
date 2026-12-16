@@ -1,4 +1,3 @@
-import html
 import http.client
 import json
 import os
@@ -163,12 +162,12 @@ def _confirm_referral(b, key):
     b.post("/mensaje/confirmar", {**form, "accion": "confirmed"})
 
 
-@pytest.mark.parametrize("related,reason_for_referral,rule_for_copilot", [
-    (False, "este puntaje está por debajo del umbral de postular de tu perfil", "debajo del umbral de postular de su perfil"),
-    (True, "tu perfil lo lista como puesto afín", "puesto afín de su perfil"),
+@pytest.mark.parametrize("related,reason_for_referral", [
+    (False, "este puntaje está por debajo del umbral de postular de tu perfil"),
+    (True, "tu perfil lo lista como puesto afín"),
 ])
 def test_consider_applies_only_with_confirmed_referral_and_one_line_reason(running, monkeypatch, related,
-                                                                           reason_for_referral, rule_for_copilot):
+                                                                           reason_for_referral):
     # Both scores exceed the default apply threshold; only one verdict comes from the score.
     profile_path = running.profiles / "test.yaml"
     profile = yaml.safe_load(profile_path.read_text(encoding="utf-8"))
@@ -231,12 +230,6 @@ def test_consider_applies_only_with_confirmed_referral_and_one_line_reason(runni
     hint = re.search(r'<p class=hint>(.*?)</p>', card)[1]
     assert "Tu referencia está confirmada" in hint and reason_for_referral in hint
     never_below_threshold(hint)
-    # Bug: the copilot's envelope sent every such role under «Debajo del umbral con referencia confirmada».
-    review = b.post("/copiloto/revisar", {"csrf": b.csrf(), "pregunta": "¿Y hoy?"})[2]
-    envelope = html.unescape(re.search(r"<pre[^>]*>(.*?)</pre>", review, re.S)[1])
-    section = envelope.split("Sin decidir, con la referencia confirmada que necesitan para postular: 1\n", 1)[1].split("\n")[0]
-    assert "Senior Program Manager, Operations" in section and rule_for_copilot in section
-    never_below_threshold(section)
     reason = "Me refirió una persona del equipo de operaciones"
     assert b.post("/disposicion", {**form, "motivo": reason})[0] == 303
     assert _db(running, "SELECT status FROM opportunities WHERE key=?", (key,)) == [("To Apply",)]

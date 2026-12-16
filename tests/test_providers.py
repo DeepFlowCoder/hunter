@@ -276,7 +276,7 @@ def test_each_use_says_what_it_sends_and_to_whom(running):
     for name, text in [("Calificar vacantes", "la descripción de la vacante y tus perfiles"),
                        ("Borradores", "tu CV maestro y tus historias del banco"),
                        ("Conversación de perfil con Hunter", "lo que escribes en la conversación"),
-                       ("Tu copiloto", "tu pregunta tal como la escribes"),
+                       ("Tu copiloto", "lo que tu pregunta pide, dicho con frases de Hunter"),
                        ("Preparar entrevistas", "tu banco completo (historias, preguntas y casos)")]:
         sent = _sent(_row(page, name))
         assert text in sent and "lo recibe <b>Anthropic (EE. UU.)</b>" in sent and "no usa lo que envías para entrenar" in sent

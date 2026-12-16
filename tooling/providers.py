@@ -143,17 +143,14 @@ USES = {
         "tokens": (4500, 500),
     },
     "asistente": {
-        "name": "Tu copiloto", "does": "Preguntas en la Conversación.", "unit": "por pregunta",
-        "data": "tu pregunta tal como la escribes y un resumen de tu búsqueda (empresa y título de cada vacante, "
-                "etapas, días, puntajes y perfiles; los contactos van como «persona 1»); nunca notas, CV, "
-                "correos, sueldo ni nombres de personas",
-        "tokens": (900, 300),
-        # Tu copiloto (the tab) sends what each lookup returns, not a fixed summary: see agente.py.
-        "data_plan": "lo que tu pregunta pide, dicho con frases de Hunter (tus palabras no salen), y lo que devuelve cada "
-                     "consulta: tus vacantes (empresa, puesto, ciudad), puntajes, etapas, fechas, conteos, el historial de "
-                     "etapas, tu perfil con el sueldo mínimo y su moneda y tus contactos como «persona 1»; por ahora no "
-                     "se envían el texto de los anuncios, tus notas, los motivos, tu CV ni tus historias de entrevista; "
-                     "nunca correos, nombres de personas ni grabaciones",
+        "name": "Tu copiloto", "does": "Preguntas en la pestaña Tu copiloto.", "unit": "por pregunta",
+        "data": "lo que tu pregunta pide, dicho con frases de Hunter (tus palabras no salen), y lo que devuelve cada "
+                "consulta: tus vacantes (empresa, puesto, ciudad), puntajes, etapas, fechas, conteos, el historial de "
+                "etapas, tu perfil con el sueldo mínimo y su moneda y tus contactos como «persona 1»; por ahora no "
+                "se envían el texto de los anuncios, tus notas, los motivos, tu CV ni tus historias de entrevista; "
+                "nunca correos, nombres de personas ni grabaciones",
+        # A typical question is three calls (15,000 tokens in, 2,000 out, reasoning included); see agente_key.py.
+        "tokens": (15000, 2000),
     },
     "preparacion": {
         "name": "Preparar entrevistas", "does": "Preguntas probables e historias.", "unit": "por preparación",
@@ -244,6 +241,137 @@ def delete_key(provider):
         gmail_alerts.Keychain(service=service).delete(account)
     except gmail_alerts.GmailError:
         raise ValueError("No pude borrar la clave del Llavero.") from None
+
+
+ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
+
+
+def _exchange(request, text, key, opener, timeout, company, service):
+    """One bounded JSON round trip with the hardening of the single-shot transports: no redirects, a 256 KB read,
+    error fields stripped of the key and of every word of `text`, and the same APIError type for every failure."""
+    coach = _coach()
+    try:
+        open_request = opener or urllib.request.build_opener(coach.NoRedirect()).open
+        with open_request(request, timeout=timeout) as response:
+            content = json.loads(response.read(256000))
+        if not isinstance(content, dict):
+            raise ValueError
+        return content
+    except urllib.error.HTTPError as error:
+        try:
+            with error:
+                body = json.loads(error.read(16000))
+            fields = body.get("error", {}) if isinstance(body, dict) else {}
+            if not isinstance(fields, dict):
+                fields = {}
+        except (ValueError, OSError):
+            fields = {}
+        message = coach._safe_error_field(fields.get("message") or fields.get("type"), text, key) \
+            or "Respuesta HTTP sin detalle legible."
+        failure = coach.APIError("http", message, status=error.code,
+                                 error_type=coach._safe_error_field(fields.get("type") or fields.get("code"), text, key),
+                                 company=company, service=service)
+        try:
+            seconds = float(error.headers.get("Retry-After")) if error.headers else 0
+        except (ValueError, TypeError):
+            seconds = 0
+        if seconds > 0:
+            failure.details["retry_after"] = min(seconds, 86400)
+        raise failure from None
+    except (TimeoutError, urllib.error.URLError, OSError) as error:
+        timed_out = isinstance(getattr(error, "reason", error), TimeoutError)
+        raise coach.APIError("timeout" if timed_out else "network",
+                             "Se agotó el tiempo de espera." if timed_out else
+                             f"No se pudo conectar con {service} (red, DNS o TLS).",
+                             company=company, service=service) from None
+    except (ValueError, KeyError, TypeError, AttributeError, IndexError):
+        raise coach.APIError("invalid_response", f"{service} devolvió una respuesta que no pude leer.",
+                             company=company, service=service) from None
+
+
+def call_tools(history, tools, key, opener=None, *, provider, model, system, max_tokens, timeout=60,
+               usage=None, last=False):
+    """One step of a tool loop on either wire format -> {"text", "calls": [{"id", "name", "args"}], "raw"}.
+
+    `history` is neutral: {"role": "user", "text"}, {"role": "assistant", "raw"} (what this function returned, sent
+    back untouched so a model's own reasoning blocks stay valid) and {"role": "tool", "results": [{"id", "text",
+    "error"}]}. `tools` are {"name", "description", "inputSchema"}. `last` forbids more tool calls, so the loop's final
+    step always ends in text. No reasoning or temperature setting is sent: Sonnet 5.5 and Opus 5.5 reject a forced
+    tool choice and cannot switch reasoning off."""
+    coach = _coach()
+    question = next((m["text"] for m in history if m["role"] == "user"), "")
+    if provider == "anthropic":
+        messages = []
+        for m in history:
+            if m["role"] == "user":
+                messages.append({"role": "user", "content": m["text"]})
+            elif m["role"] == "assistant":
+                messages.append({"role": "assistant", "content": m["raw"]})
+            else:
+                messages.append({"role": "user", "content": [
+                    {"type": "tool_result", "tool_use_id": r["id"], "content": r["text"], "is_error": bool(r["error"])}
+                    for r in m["results"]]})
+        payload = {"model": model, "max_tokens": max_tokens, "system": system, "messages": messages,
+                   "tools": [{"name": t["name"], "description": t["description"], "input_schema": t["inputSchema"]}
+                             for t in tools]}
+        if last:
+            payload["tool_choice"] = {"type": "none"}
+        request = urllib.request.Request(ANTHROPIC_URL, data=json.dumps(payload).encode(), method="POST",
+                                         headers={"Content-Type": "application/json", "x-api-key": key,
+                                                  "anthropic-version": "2023-06-01"})
+        company, service = "Anthropic", "Claude"
+    elif provider == "deepseek":
+        messages = [{"role": "system", "content": system}]
+        for m in history:
+            if m["role"] == "user":
+                messages.append({"role": "user", "content": m["text"]})
+            elif m["role"] == "assistant":
+                messages.append(m["raw"])
+            else:
+                messages += [{"role": "tool", "tool_call_id": r["id"], "content": r["text"]} for r in m["results"]]
+        payload = {"model": model, "max_tokens": max_tokens, "messages": messages,
+                   "tools": [{"type": "function", "function": {"name": t["name"], "description": t["description"],
+                                                               "parameters": t["inputSchema"]}} for t in tools]}
+        if last:
+            payload["tool_choice"] = "none"
+        request = urllib.request.Request(DEEPSEEK_URL, data=json.dumps(payload).encode(), method="POST",
+                                         headers={"Content-Type": "application/json", "Authorization": "Bearer " + key})
+        company, service = "DeepSeek", "DeepSeek"
+    else:
+        raise ValueError("Proveedor desconocido.")
+    content = _exchange(request, question, key, opener, timeout, company, service)
+    try:
+        if provider == "anthropic":
+            if isinstance(content.get("usage"), dict) and usage is not None:
+                usage.update({"input_tokens": content["usage"].get("input_tokens"),
+                              "output_tokens": content["usage"].get("output_tokens")})
+            if content.get("stop_reason") in {"max_tokens", "refusal"}:
+                raise ValueError("incomplete")
+            blocks = content["content"]
+            text = "\n".join(b["text"] for b in blocks if b.get("type") == "text")
+            calls = [{"id": b["id"], "name": b["name"], "args": b.get("input") if isinstance(b.get("input"), dict) else {}}
+                     for b in blocks if b.get("type") == "tool_use"]
+            raw = blocks
+        else:
+            if isinstance(content.get("usage"), dict) and usage is not None:
+                usage.update({"input_tokens": content["usage"].get("prompt_tokens"),
+                              "output_tokens": content["usage"].get("completion_tokens")})
+            choice = content["choices"][0]
+            if choice.get("finish_reason") in {"length", "content_filter"}:
+                raise ValueError("incomplete")
+            raw = choice["message"]
+            text = (raw.get("content") or "").strip()
+            calls = []
+            for c in raw.get("tool_calls") or []:
+                try:
+                    args = json.loads(c["function"].get("arguments") or "{}")
+                except ValueError:
+                    args = {}
+                calls.append({"id": c["id"], "name": c["function"]["name"], "args": args if isinstance(args, dict) else {}})
+    except (ValueError, KeyError, TypeError, AttributeError, IndexError):
+        raise coach.APIError("invalid_response", f"{service} devolvió una respuesta incompleta o que no pude leer.",
+                             company=company, service=service) from None
+    return {"text": text.strip(), "calls": calls, "raw": raw}
 
 
 def call(text, key, opener=None, *, provider="anthropic", **kwargs):
