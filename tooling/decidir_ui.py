@@ -309,11 +309,11 @@ class Views:
         return tuple(form.get(x) or "" for x in ("k", "d", "razon", "motivo", "misma_empresa", "vuelve"))
 
     def _reply(self, h, short):
-        """The short JSON answer. `en_curso` is the frame's own count as it is now, also for a replayed answer, so the
-        deck never recomputes what En curso lists; a refused role's card is read by key from the Nuevas page."""
+        """The short JSON answer. `en_marcha` is the frame's own count as it is now, also for a replayed answer, so the
+        deck never recomputes what En marcha lists; a refused role's card is read by key from the Nuevas page."""
         with self.app.lock:
-            en_curso = len(core.in_progress()[1])
-        return h._send(200, json.dumps({**short, "en_curso": en_curso}), "application/json; charset=utf-8")
+            en_marcha = core.en_marcha_count()
+        return h._send(200, json.dumps({**short, "en_marcha": en_marcha}), "application/json; charset=utf-8")
 
     def _deliver(self, h, short, out):
         return out.append(short) if out is not None else self._reply(h, short)

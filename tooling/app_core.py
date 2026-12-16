@@ -195,10 +195,15 @@ def decide_count(profiles, rows, memo, seen) -> int:
 
 def in_progress() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """(rows, live): every role with a stage or a message of yours, and those among them still moving.
-    En curso lists `live` and the frame counts it, so both read one definition."""
+    `live` is what the stage-less callers read; the frame beside «En marcha» counts `en_marcha_count`."""
     tracked = {x["key"] for x in outreach.records()}
     rows = [r for r in db_rows("SELECT * FROM opportunities") if r.get("status") or r["key"] in tracked]
     return rows, [r for r in rows if (r.get("status") or "") in workflow.STAGES or not r.get("status")]
+
+
+def en_marcha_count() -> int:
+    """The number the frame draws beside «En marcha»: roles at a stage, the one definition for the page and the deck's answer."""
+    return sum((r.get("status") or "") in workflow.STAGES for r in in_progress()[1])
 
 
 def find_row(key, targets_path=None) -> dict[str, Any] | None:

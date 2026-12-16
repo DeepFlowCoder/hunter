@@ -292,6 +292,18 @@ def test_the_frame_counts_follow_what_the_server_accepted(deck, running):
     page.wait(f"{count} === {before - 1}")
 
 
+def test_postular_moves_the_en_marcha_number_to_the_one_a_reload_draws(deck, running):
+    page = deck()
+    marcha = "Number(document.querySelector('a[href=\"/proceso\"] .n').textContent)"
+    before = page.eval(marcha)
+    drag(running, 260, 0)  # Postular
+    assert settle(running, APPLY_ROLE, "To Apply") == "To Apply"
+    page.wait(f"{marcha} === {before + 1}")
+    page.eval("location.reload()")
+    page.wait("document.readyState === 'complete'")
+    assert page.eval(marcha) == before + 1
+
+
 def test_the_keys_work_only_with_the_focus_in_the_deck(deck, running):
     page = deck()
     page.eval("document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowLeft', bubbles: true}))")

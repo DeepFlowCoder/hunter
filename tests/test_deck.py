@@ -208,14 +208,21 @@ def test_a_refusal_is_a_short_answer_and_its_card_is_read_by_key_from_nuevas(run
     assert _listed_card(running, key) is None  # not listed: nothing to offer again
     _db_write(running, "INSERT INTO captured_roles SELECT key, '2020-01-01', 'manual' FROM opportunities")
     answer = _decide(running, key, d="aplicar")
-    assert set(answer) == {"ok", "mensaje", "aviso", "en_curso"} and answer["ok"] is False
+    assert set(answer) == {"ok", "mensaje", "aviso", "en_marcha"} and answer["ok"] is False
     card = _listed_card(running, key)
     assert f"<h2 class=deck-title>{APPLY_ROLE}</h2>" in card and "No pasa tu compuerta" in card and "value=aplicar" not in card
 
 
-def test_the_answer_carries_the_frame_count_of_en_curso(running):
+def _frame_en_marcha(env):
+    """The number the frame draws beside «En marcha» on the page the person sees."""
+    page = env.browser.get("/decidir?vista=nuevas")[2]
+    return int(re.search(r'<a[^>]* href="/proceso">[^<]*<span class=n>(\d+)</span>', page).group(1))
+
+
+def test_the_answer_carries_the_number_the_frame_draws_beside_en_marcha(running):
+    before = _frame_en_marcha(running)
     answer = _decide(running, _key(running, APPLY_ROLE), d="aplicar")
-    assert answer["en_curso"] == len(app_core.in_progress()[1]) and answer["aviso"] is False
+    assert answer["en_marcha"] == before + 1 == _frame_en_marcha(running) and answer["aviso"] is False
 
 
 def test_without_javascript_discarding_does_not_wait_for_the_same_company_box(running):
@@ -260,17 +267,17 @@ def test_a_replayed_refusal_stores_no_card_so_the_role_is_read_again(running, mo
     assert first["ok"] is False and "name=d value=descartar" in _listed_card(running, key)
     assert _decide(running, key, d="descartar")["ok"] is True  # another screen decided it meanwhile
     again = _decide(running, key, d="aplicar", envio="x1")
-    assert set(again) == {"ok", "mensaje", "aviso", "en_curso"}  # the replay itself carries no stored card
+    assert set(again) == {"ok", "mensaje", "aviso", "en_marcha"}  # the replay itself carries no stored card
     assert again["ok"] is False and again["mensaje"] == first["mensaje"] and _listed_card(running, key) is None
 
 
-def test_a_replayed_answer_counts_en_curso_now_not_as_it_was(running):
+def test_a_replayed_answer_counts_en_marcha_now_not_as_it_was(running):
     key = _key(running, APPLY_ROLE)
     first = _decide(running, key, d="aplicar", envio="c1")
     _apply_elsewhere(running, "DemoOrg")  # another screen puts one more role in En curso meanwhile
-    now = len(app_core.in_progress()[1])
-    assert now == first["en_curso"] + 1
-    assert _decide(running, key, d="aplicar", envio="c1")["en_curso"] == now
+    now = _frame_en_marcha(running)
+    assert now == first["en_marcha"] + 1
+    assert _decide(running, key, d="aplicar", envio="c1")["en_marcha"] == now
 
 
 def test_a_request_names_its_role_by_the_card_ref_and_the_same_send_met_twice_is_decided_once(running):

@@ -170,7 +170,7 @@ function bump(href, delta) {
 }
 function count(answer) {
   ['/decidir?vista=nuevas', '/decidir?vista=todas', '/decidir'].forEach(h => bump(h, -1));
-  document.querySelectorAll('a[href="/en-curso"] .n').forEach(n => { n.textContent = String(answer.en_curso); });
+  document.querySelectorAll('a[href="/proceso"] .n').forEach(n => { n.textContent = String(answer.en_marcha); });
 }
 
 function body(item) {
