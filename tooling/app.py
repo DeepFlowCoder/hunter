@@ -568,9 +568,10 @@ def make_handler(app):
                         or (origin and origin not in phone.allowed_origins(app.phone_cfg(), app.port))):
                     return self._plain(403, "Formulario vencido: recarga la página e inténtalo de nuevo.")
                 # These own their short write scopes; an outer lock here would keep every page waiting
-                # during an intake page fetch or the copilot's model call (copiloto.ask locks only to
-                # review, reserve and log). The other model reads run in the background (llm_jobs).
-                if u.path in {"/capturar", "/pegar", "/fuentes/revisar", "/copiloto/preguntar"}:
+                # during an intake page fetch or a model call (copiloto.ask and voz.answer lock only to
+                # review, reserve and log; the profile conversation locks its own memory writes). The other
+                # model reads run in the background (llm_jobs).
+                if u.path in {"/capturar", "/pegar", "/fuentes/revisar", "/copiloto/preguntar", "/perfil/encuesta"}:
                     return fn(self, form)
                 with app.lock:
                     return fn(self, form)

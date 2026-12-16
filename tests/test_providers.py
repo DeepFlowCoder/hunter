@@ -272,7 +272,7 @@ def test_each_use_says_what_it_sends_and_to_whom(running):
     page = running.browser.get("/ajustes/claude")[2]
     for name, text in [("Calificar vacantes", "la descripción de la vacante y tus perfiles"),
                        ("Borradores", "tu CV maestro y tus historias del banco"),
-                       ("Armar mis listas", "tus respuestas 1 a 5"),
+                       ("Conversación de perfil con Hunter", "lo que escribes en la conversación"),
                        ("Tu copiloto", "tu pregunta tal como la escribes"),
                        ("Preparar entrevistas", "tu banco completo (historias, preguntas y casos)")]:
         sent = _sent(_row(page, name))
