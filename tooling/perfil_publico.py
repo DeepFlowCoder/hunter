@@ -42,8 +42,6 @@ MAX_ITEM = 240
 MAX_OUTPUT_TOKENS = 1200
 FILENAMES = {"html": "perfil-publico.html", "md": "perfil-publico.md"}
 
-EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
-PHONE = re.compile(r"(?<!\d)(?:\+\d{1,3}[\s.-]?)?(?:\(\d{2,3}\)\s*|\d{2,3}[\s.-]?)\d{3,4}[\s.-]?\d{4}(?!\d)")
 SALARY = re.compile(r"\b(?:sueldo|salario|salary|mxn|usd|d[oó]lares|pesos|compensaci[oó]n)\b|\$"
                     r"|\d\s*(?:mil|k)\b", re.I)
 PAY_VERB = re.compile(r"\b(?:ganar|gano|cobrar|cobro|cobrando)\b", re.I)  # ordinary words unless a figure is beside them
@@ -163,9 +161,9 @@ def unsafe(text, master):
     """The reason a text may not be public, or ""."""
     if any(datos.NAMES.get(datos.norm(m.group(1))) for m in datos.MARKER.finditer(text)):
         return "marcador"  # [name], [city], [email]…: what the model saw in place of Mis datos, never public text
-    if EMAIL.search(text):
+    if datos.EMAIL.search(text):
         return "correo"
-    if PHONE.search(text):
+    if datos.PHONE.search(text):
         return "teléfono"
     figure = re.search(r"\d", text)
     if SALARY.search(text) or (figure and (PER_PERIOD.search(text) or PAY_VERB.search(text))):
