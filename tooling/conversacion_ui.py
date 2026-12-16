@@ -178,11 +178,8 @@ class Views:
             else:
                 local = ("<p>Eso no lo entiendo con mis frases locales. Puedo contestar «cómo voy», «qué sigue», «buscar» una empresa "
                          "o puesto, o «abrir» una vista o una vacante.</p>")
-                if providers.uses_key(second_reader.selection("asistente")["provider"]):
-                    reply = (local + f"<form method=post action=/copiloto/revisar>{_hidden(h.sess['csrf'], pregunta=text)}"
-                             "<button class=t>¿Pregunto al copiloto?</button> "
-                             "<span class=hint>Antes de enviar ves el texto exacto.</span></form>")
-                elif claude_code.QUOTA_BLOCK:  # the tab cannot send with the subscription yet: no button to a dead end
+                plan = not providers.uses_key(second_reader.selection("asistente")["provider"])
+                if plan and claude_code.QUOTA_BLOCK:  # the tab cannot send with the subscription yet: no button to a dead end
                     reply = local
                 else:  # the tab keeps the conversation: the line goes there already written, and nothing is sent
                     reply = (local + f"<form method=post action=/copiloto/borrador>{_hidden(h.sess['csrf'], q=text)}"

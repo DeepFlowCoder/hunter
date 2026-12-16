@@ -1,12 +1,12 @@
 # Tu copiloto
 
 It has two homes. The **Conversación** (`/`) holds the situation the decision cards are drawn from, which uses no
-model, and, with a key provider chosen for the use «asistente», the composer: what the local rules do not understand
-offers «¿Pregunto al copiloto?», which opens the review below. The tab **Tu copiloto** (`/copiloto`, fifth navigation
-entry) is the chat with the person's own Claude plan, described in the next section. The copilot **copies, opens or proposes; it never sends
-anything for you**.
+model; what its local rules do not understand offers «Preguntarle a Tu copiloto», which opens the tab with the line
+already written and sends nothing. The tab **Tu copiloto** (`/copiloto`, second navigation entry) is the chat, with the
+person's own Claude plan or with a key (Anthropic or DeepSeek), as the engine chosen for the use `asistente` in Ajustes →
+Claude y gastos. The copilot **copies, opens or proposes; it never sends anything for you**.
 
-## The tab «Tu copiloto» (Claude plan)
+## The tab «Tu copiloto»
 
 `providers.PROVIDERS["claude_plan"]` is the person's own Claude subscription: no Keychain key, models `sonnet`, `opus`
 and `haiku` (never Fable, which `claude -p` can bill as credits), accepted only by uses listed in its `uses`, today
@@ -45,55 +45,51 @@ their own gates; Hunter proposes and never sends.
 The tab draws the approved ripples (a dot and four rings, 144 px, 200 px when empty; rest, listening, looking one pass per lookup, done; still under reduced motion, with the state also as text in a live region and a link to see whether the answer arrived when JavaScript is off) naming each lookup, the
 whole answer with its lookups and «Ver lo que recibió el modelo», three suggested questions, one line on what leaves and
 to whom, and today's use against the cap. Tests use a stand-in `claude` (`tests/claude_standin.py`); an autouse fixture
-keeps the real program from ever launching. The key-provider loop that would also serve this tab, and the removal of
-`/copiloto/revisar` and `/copiloto/preguntar`, belong to a later part.
+keeps the real program from ever launching.
 
 ## The situation behind the cards (no model)
 
 `copiloto.situation` gathers what the app's own rules already know; `decision_cards.build` turns it, with the mail
 states and this Mac's import record, into the cards of the Conversación, and `decision_cards_html` draws them. The
 cards, their buttons and the gate each button goes through are in `docs/app.md`, «Decision cards in the
-Conversación». The same situation fills the envelope of a question.
+Conversación». 
 
 | Part of the situation | Where it comes from |
 |---|---|
 | `apply` | Undecided roles with recommendation APPLY (`triage`, each profile's threshold). |
-| `referral` | CONSIDER roles (never SKIP) with a confirmed referral (`outreach.referral_state`). Each line of the envelope names its rule: the score is below the profile's apply threshold, or the profile caps a related role (`ui_text.related_cap`). |
+| `referral` | CONSIDER roles (never SKIP) with a confirmed referral (`outreach.referral_state`). Its rule is named in the card: the score is below the profile's apply threshold, or the profile caps a related role (`ui_text.related_cap`). |
 | `stuck` | Roles whose stage passed its deadline (`workflow.clock`, state `stuck`; it can be Preparando, an interview or Oferta, not only an application), most overdue first. |
 | `interviews` | The ones booked in the next 7 days, with the stories `prep` chose for that round. |
 | `search` | The last finished search (the `AAAA-MM-DD-discovery.json` report `discover.py run` writes) and the daily schedule's state (`daily_schedule`). No network, no model. |
 
-## Preguntar (séptimo envío de la visión)
+## With a key (Anthropic or DeepSeek)
 
-1. La persona escribe una pregunta o toca una sugerida. **Nada sale todavía**: `/copiloto/revisar` muestra el texto
-   exacto, la empresa que lo recibe y el costo máximo.
-2. Al confirmar (`/copiloto/preguntar`) se lee la clave del Llavero, se reserva el presupuesto diario y se llama a
-   `providers.call` con el uso **`asistente`** (Ajustes → Claude y gastos; Anthropic por omisión con
-   `claude-haiku-5-5`, DeepSeek elegible).
-3. La respuesta se dibuja una vez y no se guarda. La bitácora (`uso.jsonl`, `via: "asistente"`) guarda uso y costo, nunca
-   contenido.
+`agente_key.py` drives the same lookups (`agente.Tools`, the same eight lookups cap, the same labels and receipt) with a
+small loop over `providers.call_tools`, which speaks Anthropic's tool format and the OpenAI-compatible one DeepSeek uses
+(a reply is handed back untouched on the next step, so a model's reasoning blocks stay valid; no reasoning, sampling or
+forced tool choice is sent, because Sonnet 5.5 and Opus 5.5 reject them).
 
-**El sobre** (`copiloto.envelope`) lleva conteos, etapas, días, puntajes, perfiles y, de cada vacante, su título y el
-nombre de su empresa, que es público y ya sale en la calificación, los borradores y la preparación. Cada vacante lleva
-además una etiqueta («vacante A», «vacante B»…) que sirve para los enlaces y para revisar las cifras, y cada contacto es
-«persona 1»…; nunca van nombres de personas, notas, CV, correos ni sueldo. **La pregunta sale como la escribes**, sin
-reemplazos: la pantalla de revisión pide que no lleve nombres de personas. Las historias van como conteo, no por título.
+1. The person turns the tab on **once per company** (`agente.key_consent`, kept in `segundo_lector/estado.json`): the
+   activation screen names the company, the model and what is read. The plan's yes never covers a key, nor Anthropic's
+   DeepSeek. The one off switch in Ajustes turns every company off.
+2. A question reserves the loop's worst case against the daily budget (`agente_key.reserve`: six calls, the first with
+   only the prompt, each later one carrying every lookup text at its ceiling, 2,000 output tokens each). Only after that
+   is the key read from the Keychain (`providers.api_key`). With Opus the bound can exceed the default US$1.00 and the
+   person raises the budget; a model without a price blocks.
+3. Up to six calls (`agente_key.MAX_CALLS`), the last one with tools off so a question always ends in text, and the
+   whole question ends at `claude_code.TIMEOUT` (120 s). A lookup is answered inside Hunter; an unknown or capped one
+   is answered with its error. Each call logs its real tokens to `uso.jsonl` (`via: "asistente"`, counted in the daily
+   budget, never any text) and the reservation is released at the end.
+4. The answer goes through `copiloto.verify_free` against the prompt and every lookup text, exactly as with the plan.
 
-**La respuesta** tiene un esquema fijo (`oraciones` y `vacantes`). `copiloto.verify` descarta cada oración que traiga una
-cifra, una «vacante X» o una «persona N» que no esté en lo que se envió, y las que traigan enlaces o marcas HTML; cuenta
-las descartadas y lo dice. Al dibujar la pantalla, cada etiqueta se cambia por la empresa y el título (`copiloto_ui.Views.answer`).
-El código no puede saber si una oración inventa un hecho sin cifra ni etiqueta: por eso las tarjetas son la parte fiable
-y la respuesta es una ayuda para leerlas.
-
-## Sin clave, sin presupuesto o sin precio
-
-Las tarjetas siguen igual. La pregunta vuelve a la Conversación con el motivo (falta la clave, el presupuesto del día no alcanza,
-el modelo no tiene precio) y no sale ningún texto.
+A failure (no key, no budget, a provider error) is shown in the tab with its reason and keeps the visit.
+`/copiloto/revisar` and `/copiloto/preguntar`, the old one-shot reviewed question of the Conversación, no longer exist.
 
 ## Pruebas
 
-`tests/test_copiloto.py` usa una búsqueda sintética, transportes falsos y el Llavero de prueba; ninguna prueba abre
-los datos privados ni el CV.
+`tests/test_copiloto.py` uses a synthetic search; `tests/test_agente_key.py` checks both wire formats with fake openers and
+`tests/test_agente_tab.py` drives the key loop through the HTTP routes with a scripted provider. No test opens the private
+data or the CV, and none reaches the network.
 
 Quota block and profile values: Claude Code shows no «extra usage» setting, so `claude_code.blocked()` ends in `QUOTA_BLOCK`. The tab stays visible and explains it, `/copiloto/enviar` launches nothing and `claude_code.run` refuses; the account confirmation above stays for the day the setting can be read. A profile's own values (its name, target titles, levels, places) cross as «valor omitido» unless Hunter can tell they hold no person's name (`Tools._value`); thresholds, the validated currency and recognised fields stay.
 

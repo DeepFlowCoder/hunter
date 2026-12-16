@@ -12,6 +12,7 @@ import time
 
 try:
     import agente
+    import agente_key
     import app_core as core
     import cards_html
     import claude_code
@@ -33,7 +34,7 @@ try:
     from conversacion import find_roles
     from ui_base import _e, _hidden
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import (agente, app_core as core, cards_html, claude_code, copiloto, datos, decision_cards,
+    from tooling import (agente, agente_key, app_core as core, cards_html, claude_code, copiloto, datos, decision_cards,
                          decision_cards_html, flow_html, funnel_metrics,
                          linkedin_connections, mail_replies, outreach, pipeline_db, providers, second_reader as sr, vocabulario, workflow)
     from tooling.app_core import db_rows
@@ -349,14 +350,14 @@ class Views:
         csrf = h.sess["csrf"]
         sel = sr.selection(agente.USE)
         provider = providers.PROVIDERS[sel["provider"]]
-        if claude_code.QUOTA_BLOCK:  # from the first visit: nothing to turn on or sign in to for a chat that cannot answer
+        uses_key = providers.uses_key(sel["provider"])
+        if claude_code.QUOTA_BLOCK and not uses_key:  # from the first visit: nothing to turn on or sign in to for a chat that cannot answer
             return _page(h, self.blocked(sel), empty=True, lines=BLOCKED_LINES)
-        if not agente.activated() or (not providers.uses_key(sel["provider"])
-                                      and claude_status()["signed_in"]
-                                      and agente.confirmed_account() != claude_status()["account"]):
+        if not agente.on(sel["provider"]) or (not uses_key and claude_status()["signed_in"]
+                                              and agente.confirmed_account() != claude_status()["account"]):
             return _page(h, self.activation(h, sel), empty=True)
         thread = agente.thread_of(h.sess)
-        status = None if providers.uses_key(sel["provider"]) else claude_status()
+        status = None if uses_key else claude_status()
         working = thread.running
         today = core._today()
         turns = "".join(self._turn(h, t, today) for t in thread.turns)
@@ -373,17 +374,13 @@ class Views:
         question = f"{thread.id}-{question}"
         body = ["<h1>Tu copiloto</h1>", _ripples(state, looked, question), failure, turns, pending, lookups,
                 self._failed(thread)]
-        if status is None:
-            body.append("<p class=warn>Tu copiloto todavía no sirve con clave de API; por ahora la Conversación te deja "
-                        "hacer una pregunta revisada. Para usar esta pestaña elige tu suscripción de Claude en "
-                        "<a href=/ajustes/claude>Ajustes → Claude y gastos</a>.</p>")
-        elif not (status["installed"] and status["signed_in"]):
+        if status is not None and not (status["installed"] and status["signed_in"]):
             body.append(f"<p class=warn>{_e(status['detail'])}</p>")
-        elif status["blocked"]:
+        elif status is not None and status["blocked"]:
             body.append(f"<p class=warn>{_e(status['blocked'])}</p>")
         elif thread.full():
             body.append("<p>Esta conversación ya tiene seis vueltas o intentos. Empieza una nueva para seguir.</p>")
-        elif agente.used_today() >= agente.DAILY_QUESTIONS:
+        elif status is not None and agente.used_today() >= agente.DAILY_QUESTIONS:
             body.append(f"<p>Hoy llegaste a las {agente.DAILY_QUESTIONS} preguntas del freno diario; vuelve mañana.</p>")
         elif not working:
             body.append(self._form(csrf, thread, agente.take_draft(h.sess)))
@@ -395,39 +392,37 @@ class Views:
         installed (the tab then guides the sign-in if it is missing) and Anthropic with sonnet where it is not."""
         if (sr._state().get("modelos") or {}).get(agente.USE):
             return sel["provider"], sel["model"], True
-        if claude_status()["installed"]:
+        status = claude_status()  # None while the quota block stands: the program is not asked anything then
+        if status and status["installed"]:
             return "claude_plan", "sonnet", False
         return "anthropic", "claude-sonnet-5-5", False
 
     @staticmethod
     def blocked(sel):
-        """The tab that cannot answer, told by the selection just read: no invitation to type, and the reviewed question of
-        the Conversación is mentioned only for a provider that has it (a key, never the subscription)."""
+        """The tab that cannot answer with the plan, told by the selection just read: no invitation to type."""
         provider = providers.PROVIDERS[sel["provider"]]
         uses = f"{provider['company']}, modelo {ui_model({'model': sel['model']})}"
-        if providers.uses_key(sel["provider"]):
-            why = ("Esta pestaña todavía no sirve con clave de API. Mientras tanto, la <a href=/>Conversación</a> te deja "
-                   "hacer una pregunta revisada: ves el texto exacto antes de enviarlo.")
-        else:
-            why = _e(claude_code.QUOTA_BLOCK)
         return ("<h1>Tu copiloto</h1>" + _ripples("rest", lines=BLOCKED_LINES) +
-                f"<div class=box><h2>Todavía no puede contestar</h2><p>{why}</p>"
+                f"<div class=box><h2>Todavía no puede contestar</h2><p>{_e(claude_code.QUOTA_BLOCK)}</p>"
                 f"<p class=hint>Ahora tiene elegido: {_e(uses)}. Lo cambias en "
-                "<a href=/ajustes/claude>Ajustes → Claude y gastos</a>.</p></div>")
+                "<a href=/ajustes/claude>Ajustes → Claude y gastos</a>; con una clave de API sí contesta.</p></div>")
 
     def activation(self, h, sel):
         provider_id, model, _ = self.initial(sel)
         provider = providers.PROVIDERS[provider_id]
+        plan = provider_id == "claude_plan"
         who = (f"{provider['company']}, con tu suscripción de Claude y el modelo {ui_model({'model': model})}, por medio de "
-               "tu programa Claude Code" if provider_id == "claude_plan" else
-               f"{provider['company']} ({provider['short']}), modelo {ui_model({'model': model})}")
-        extra = "" if provider_id == "claude_plan" else (
-            "<p class=warn>Ahora el copiloto de esta pestaña solo sirve con tu suscripción de Claude. "
-            "<a href=/ajustes/claude>Elígela en Ajustes</a> y vuelve aquí.</p>")
-        status = claude_status()
-        blocked = "" if provider_id != "claude_plan" or (status["signed_in"] and status["account"]) else (
+               "tu programa Claude Code" if plan else
+               f"{provider['company']} ({provider['short']}), modelo {ui_model({'model': model})}, con tu clave de API")
+        extra = "" if plan else (
+            "<p class=hint>Tu clave se lee del Llavero solo cuando envías una pregunta. Cada pregunta gasta de tu presupuesto "
+            "diario (el mismo de los demás usos de Hunter) y Hunter reserva su peor caso antes de enviar.</p>")
+        status = claude_status() if plan else None
+        blocked = "" if not plan or (status["signed_in"] and status["account"]) else (
             f"<p class=warn>{_e(status['detail'] if not status['signed_in'] else 'No pude identificar la cuenta de Claude Code con sesión; no puedes encenderlo hasta que pueda.')}</p>")
-        confirm = blocked if provider_id != "claude_plan" or blocked else (
+        key_form = (f"<form method=post action=/copiloto/activar>{_hidden(h.sess['csrf'])}"
+                    f"<button class=\"btn p\">Encender Tu copiloto con {_e(provider['short'])}</button></form>")
+        confirm = key_form if not plan else blocked or (
             f"<form method=post action=/copiloto/activar>{_hidden(h.sess['csrf'])}"
             "<p class=warn>Tu suscripción incluye un límite de uso. Si en tu cuenta de Claude está encendido el «uso "
             "adicional», Claude Code puede cobrarte créditos cuando ese límite se acaba, y Hunter no puede leer ese ajuste. "
@@ -485,8 +480,11 @@ class Views:
     def _footer(self, csrf, sel, provider, thread):
         model = ui_model(sel)
         used = agente.used_today()
-        usage = (f"Hoy llevas {used} de {agente.DAILY_QUESTIONS} preguntas." if not providers.uses_key(sel["provider"])
-                 else "")
+        if providers.uses_key(sel["provider"]):
+            budget = sr.daily_usage()
+            usage = f"Hoy llevas ≈ US${budget['usd']:.2f} de US${budget['limit_usd']:.2f} de tu presupuesto diario."
+        else:
+            usage = f"Hoy llevas {used} de {agente.DAILY_QUESTIONS} preguntas."
         new = (f"<form method=post action=/copiloto/nueva>{_hidden(csrf)}<button class=\"btn t\">Nueva conversación</button></form>"
                if thread.turns or thread.failures else "")
         return (f"<p class=meta>Sale de tu Mac la frase que Hunter arma por cada tema que nombras, las respuestas anteriores de esta "
@@ -522,6 +520,13 @@ class Views:
 
     # ---- what the person does
     def activar(self, h, form):
+        with self.app.lock:
+            provider, model, saved = self.initial(sr.selection(agente.USE))
+            if providers.uses_key(provider):  # one yes for this company, after the screen that named what it receives
+                if not saved:
+                    sr.set_selection(agente.USE, provider, model)
+                agente.set_key_consent(provider, True)
+                return h._redirect(ROUTE)
         if claude_code.QUOTA_BLOCK:  # no consent is saved and no provider changes for a chat that stays blocked
             h._flash("err", claude_code.QUOTA_BLOCK)
             return h._redirect(ROUTE)
@@ -531,7 +536,7 @@ class Views:
         with self.app.lock:
             provider, model, saved = self.initial(sr.selection(agente.USE))
             if provider != "claude_plan":
-                h._flash("err", "Elige tu suscripción de Claude en Ajustes → Claude y gastos para encender Tu copiloto.")
+                h._flash("err", "La elección de proveedor cambió; vuelve a abrir Tu copiloto.")
                 return h._redirect(ROUTE)
             account = claude_status()["account"]
             if not account:
@@ -576,33 +581,33 @@ class Views:
                 agente.expire_threads(self.app.sessions)
 
     def enviar(self, h, form):
-        if not agente.activated():
-            return h._redirect(ROUTE)
         sel = sr.selection(agente.USE)
+        if not agente.on(sel["provider"]):
+            return h._redirect(ROUTE)
         thread = agente.thread_of(h.sess)
         suggested = form.get("sugerida", "")
         question = " ".join((copiloto.SUGGESTED[int(suggested)] if suggested.isdigit() and int(suggested) < len(copiloto.SUGGESTED)
                              else form.get("pregunta", "")).split())[:agente.MAX_QUESTION]
         uses_key = providers.uses_key(sel["provider"])
-        if claude_code.QUOTA_BLOCK:  # refused before the program is asked anything about the account
+        if claude_code.QUOTA_BLOCK and not uses_key:  # refused before the program is asked anything about the account
             h._flash("err", claude_code.QUOTA_BLOCK)
             return h._redirect(ROUTE)
         status = None if uses_key else claude_status()
         problem = (("Escribe una pregunta." if not question else "") or
-                   ("Esta pestaña todavía no sirve con clave de API." if uses_key else "") or
-                   (status["detail"] if not (status["installed"] and status["signed_in"]) else "") or
-                   (status["blocked"] if status["blocked"] else "") or
-                   (claude_code.ACCOUNT_CHANGED if agente.confirmed_account() != status["account"] else "") or
+                   ((status["detail"] if not (status["installed"] and status["signed_in"]) else "") if status else "") or
+                   ((status["blocked"] or "") if status else "") or
+                   ((claude_code.ACCOUNT_CHANGED if agente.confirmed_account() != status["account"] else "") if status else "") or
                    ("Ya hay una pregunta en camino." if thread.running else "") or
                    ("Esta conversación ya tiene seis vueltas o intentos; empieza una nueva." if thread.full() else "") or
-                   (f"Llegaste al freno de {agente.DAILY_QUESTIONS} preguntas de hoy." if agente.used_today() >= agente.DAILY_QUESTIONS else ""))
+                   (f"Llegaste al freno de {agente.DAILY_QUESTIONS} preguntas de hoy."
+                    if not uses_key and agente.used_today() >= agente.DAILY_QUESTIONS else ""))
         problem = problem or (agente.REFORMULATE if agente.needs_rewording(question, thread.labels) else "")
         if problem:
             h._flash("err", problem)
             return h._redirect(ROUTE)
         source = Source(self, h)
         asked = " ".join(agente.request_of(question, thread.labels))
-        tools = agente.Tools(source, thread.labels, allowed=agente.permit())
+        tools = agente.Tools(source, thread.labels, allowed=agente.permit(sel["provider"]))
         today = core._today()
         thread.running, thread.pending, thread.live = True, question, []
         thread.serial += 1
@@ -615,12 +620,16 @@ class Views:
             started = thread.launched  # the earlier receipt stays until a new delivery replaces it
             try:
                 with self.app.lock:  # the brake is checked and spent in one step, so two questions cannot both pass it
-                    if agente.used_today() >= agente.DAILY_QUESTIONS:
+                    if not uses_key and agente.used_today() >= agente.DAILY_QUESTIONS:
                         raise claude_code.Failed(f"Llegaste al freno de {agente.DAILY_QUESTIONS} preguntas de hoy.")
                     if not tools.allowed():
                         raise claude_code.Failed("Tu copiloto está apagado.")
-                    agente.count_question()
-                result = agente.run(tools, thread, question, today, sel["model"])
+                    if not uses_key:
+                        agente.count_question()
+                if uses_key:  # the budget reservation and the key read happen inside; the network runs outside the app lock
+                    result = agente_key.run(tools, thread, question, today, sel, self.app.lock)
+                else:
+                    result = agente.run(tools, thread, question, today, sel["model"])
                 with self.app.lock:
                     thread.turns.append({"question": question, "sentences": result["sentences"], "dropped": result["dropped"],
                                          "lookups": result["lookups"], "sent": result["sent"], "asked": asked, "received": list(tools.received),
@@ -654,20 +663,26 @@ def ui_model(sel):
 
 
 def switch_html(csrf):
-    """Ajustes → Claude y gastos: the one switch of Tu copiloto and whether Claude Code is ready for it.
+    """Ajustes → Claude y gastos: the one switch of Tu copiloto and whether the chosen engine is ready for it.
 
-    Off is one click; on opens the activation screen, so the person always sees what is read and who receives it."""
-    on = agente.activated()
-    if claude_code.QUOTA_BLOCK:
+    Off is one click and turns off every provider; on opens the activation screen, so the person always sees what is
+    read and who receives it."""
+    on = agente.any_on()
+    sel = sr.selection(agente.USE)
+    off = (f"<form method=post action=/copiloto/interruptor class=row>{_hidden(csrf, estado='off')}"
+           "<button>Apagar Tu copiloto</button></form>")
+    if providers.uses_key(sel["provider"]):
+        company = providers.PROVIDERS[sel["provider"]]["company"]
+        ready = f"Usa tu clave de {company}, que se lee del Llavero solo al enviar una pregunta."
+    elif claude_code.QUOTA_BLOCK:
         return ("<div class=box><h3>Tu copiloto</h3>"
                 f"<p><b>{'Encendido' if on else 'Apagado'}.</b> {_e(claude_code.QUOTA_BLOCK)}</p>"
-                + (f"<form method=post action=/copiloto/interruptor class=row>{_hidden(csrf, estado='off')}"
-                   "<button>Apagar Tu copiloto</button></form>" if on else "") + "</div>")
-    status = claude_status()
-    ready = ("Claude Code está instalado y con sesión." if status["installed"] and status["signed_in"] else status["detail"])
-    action = (f"<form method=post action=/copiloto/interruptor class=row>{_hidden(csrf, estado='off')}"
-              "<button>Apagar Tu copiloto</button></form>" if on else
-              "<p><a class=\"btn t\" href=/copiloto>Ver qué lee y encender Tu copiloto</a></p>")
+                + (off if on else "") + "</div>")
+    else:
+        status = claude_status()
+        ready = ("Claude Code está instalado y con sesión." if status["installed"] and status["signed_in"]
+                 else status["detail"])
+    action = off if on else "<p><a class=\"btn t\" href=/copiloto>Ver qué lee y encender Tu copiloto</a></p>"
     return ("<div class=box><h3>Tu copiloto</h3>"
             f"<p><b>{'Encendido' if on else 'Apagado'}.</b> Una pestaña para hablar con un copiloto que consulta tus datos y "
             f"te propone tarjetas. {_e(ready)}</p>{action}</div>")

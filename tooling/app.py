@@ -574,10 +574,10 @@ def make_handler(app):
                         or (origin and origin not in phone.allowed_origins(app.phone_cfg(), app.port))):
                     return self._plain(403, "Formulario vencido: recarga la página e inténtalo de nuevo.")
                 # These own their short write scopes; an outer lock here would keep every page waiting
-                # during an intake page fetch or a model call (copiloto.ask and voz.answer lock only to
+                # during an intake page fetch or a model call (voz.answer locks only to
                 # review, reserve and log; the profile conversation locks its own memory writes). The other
                 # model reads run in the background (llm_jobs).
-                if u.path in {"/capturar", "/pegar", "/fuentes/revisar", "/copiloto/preguntar", "/perfil/encuesta", "/perfil/publico"}:
+                if u.path in {"/capturar", "/pegar", "/fuentes/revisar", "/perfil/encuesta", "/perfil/publico"}:
                     return fn(self, form)
                 with app.lock:
                     return fn(self, form)
@@ -761,7 +761,6 @@ def make_handler(app):
             "/resumen": home_views.guardar_resumen,
             "/conversacion": conversation_views.escribir, "/conversacion/correo": conversation_views.correo,
             "/conversacion/pendientes": conversation_views.pendientes,
-            "/copiloto/revisar": copilot_views.revisar, "/copiloto/preguntar": copilot_views.preguntar,
             "/copiloto/activar": agent_views.activar, "/copiloto/enviar": agent_views.enviar, "/copiloto/nueva": agent_views.nueva,
             "/copiloto/interruptor": agent_views.interruptor, "/copiloto/borrador": agent_views.borrador,
             "/alerta": intake_views.alerta, "/fuentes/agregar": sources_views.fuentes_agregar,

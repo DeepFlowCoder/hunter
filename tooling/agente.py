@@ -17,10 +17,11 @@ import urllib.parse
 
 try:
     import copiloto
+    import providers
     import second_reader as sr
     import vocabulario
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import copiloto, second_reader as sr, vocabulario
+    from tooling import copiloto, providers, second_reader as sr, vocabulario
 
 USE = copiloto.USE
 MAX_LOOKUPS = 8
@@ -564,6 +565,21 @@ def activated():
     return bool(state.get("on") and state.get("extra_off"))
 
 
+def key_consent(provider):
+    """Whether the person turned Tu copiloto on for this key provider after reading who receives what. One yes per
+    company: the plan's yes, or Anthropic's, never covers DeepSeek."""
+    return bool(((sr._state().get("copiloto") or {}).get("keys") or {}).get(provider))
+
+
+def on(provider):
+    """Whether a send to `provider` is allowed by the person's own switch."""
+    return key_consent(provider) if providers.uses_key(provider) else activated()
+
+
+def any_on():
+    return activated() or any(((sr._state().get("copiloto") or {}).get("keys") or {}).values())
+
+
 GATE_WAIT = 1  # seconds a step waits for the hand-over lock before giving up
 _handoff = threading.Lock()  # a hand-over of text and a switch-off never interleave
 _epoch = 0  # raised by every change of the switch: a job started before it can never be authorised again
@@ -574,13 +590,28 @@ def confirmed_account():
     return (sr._state().get("copiloto") or {}).get("account", "")
 
 
+def _write(**changes):
+    saved = dict(sr._state().get("copiloto") or {})
+    saved.update(changes, at=dt.datetime.now().isoformat(timespec="seconds"))
+    sr._save_state(copiloto=saved)
+
+
 def set_activated(on, extra_off=False, account=""):
+    """The plan's switch. Turning off also turns off every key provider: the one off button of Ajustes."""
     global _epoch
     with _handoff:
         _epoch += 1
-        sr._save_state(copiloto={"on": bool(on), "extra_off": bool(on and extra_off),
-                                 "account": account if on and extra_off else "",
-                                 "at": dt.datetime.now().isoformat(timespec="seconds")})
+        _write(on=bool(on), extra_off=bool(on and extra_off), account=account if on and extra_off else "",
+               **({} if on else {"keys": {}}))
+
+
+def set_key_consent(provider, yes):
+    global _epoch
+    with _handoff:
+        _epoch += 1
+        keys = dict((sr._state().get("copiloto") or {}).get("keys") or {})
+        keys[provider] = bool(yes)
+        _write(keys=keys)
 
 
 def switch_gate(allowed, failed):
@@ -599,11 +630,11 @@ def switch_gate(allowed, failed):
     return gate
 
 
-def permit():
-    """-> a check for one job: true only while the switch is on and has not been touched since the job started, so
-    switching off and on again does not authorise the job that was already running."""
+def permit(provider="claude_plan"):
+    """-> a check for one job: true only while the switch for `provider` is on and has not been touched since the job
+    started, so switching off and on again does not authorise the job that was already running."""
     mine = _epoch
-    return lambda: activated() and _epoch == mine
+    return lambda: on(provider) and _epoch == mine
 
 
 def used_today(today=None):
