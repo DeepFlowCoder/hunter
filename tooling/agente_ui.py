@@ -27,7 +27,6 @@ try:
     import pipeline_db
     import providers
     import second_reader as sr
-    import ui_text
     import vocabulario
     import workflow
     from app_core import db_rows
@@ -36,7 +35,7 @@ try:
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import (agente, app_core as core, cards_html, claude_code, copiloto, datos, decision_cards,
                          decision_cards_html, flow_html, funnel_metrics,
-                         linkedin_connections, mail_replies, outreach, pipeline_db, providers, second_reader as sr, ui_text, vocabulario, workflow)
+                         linkedin_connections, mail_replies, outreach, pipeline_db, providers, second_reader as sr, vocabulario, workflow)
     from tooling.app_core import db_rows
     from tooling.conversacion import find_roles
     from tooling.ui_base import _e, _hidden
