@@ -490,8 +490,8 @@ class Views:
                  else "")
         new = (f"<form method=post action=/copiloto/nueva>{_hidden(csrf)}<button class=\"btn t\">Nueva conversación</button></form>"
                if thread.turns or thread.failures else "")
-        return (f"<p class=meta>Sale de tu Mac tu pregunta, lo hablado antes en esta conversación (hasta "
-                f"{agente.MAX_TURNS} vueltas) y lo que devuelve cada consulta, sin correos ni los nombres que Hunter conoce; "
+        return (f"<p class=meta>Sale de tu Mac la frase que Hunter arma por cada tema que nombras, las respuestas anteriores de esta "
+                f"conversación (hasta {agente.MAX_TURNS} vueltas) y lo que devuelve cada consulta, sin correos ni los nombres que Hunter conoce; "
                 f"lo recibe {_e(provider['company'])}. Usa {_e(provider['short'])} · {_e(model)}. "
                 f"<a href=/ajustes/claude>Cambiarlo en Ajustes</a>. {_e(usage)}</p>{new}")
 
