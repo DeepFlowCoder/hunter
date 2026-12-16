@@ -26,6 +26,9 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
 CV_SHOWN = 20000
 STEP_BAR = "<p class=hint><b>Paso %d de 3</b> · %s · Crea tu perfil de valor con IA</p>"
 MODE_ES = {"remoto": "Remoto", "hibrido": "Híbrido", "presencial": "Presencial"}
+NEW_QUESTION = "¿Cuánto de la vacante debe ser nuevo para ti?"
+SALARY_QUESTION = "6. Sueldo mínimo anual"
+IDEAL_QUESTION = "Cuánto debe ser nuevo (%)"
 
 
 def _master_cv():
@@ -41,6 +44,38 @@ def _profiles():
             for i, p in enumerate(private_profiles())]
 
 
+def _saved_answers(a):
+    """The saved survey as the text its form fields hold."""
+    out = {f"q_{name}": a.get(name) or "" for name in survey.TEXT_FIELDS}
+    out["q_new"] = "" if a.get("new") is None else str(a["new"])
+    out["q_salary"] = str(a.get("salary") or "")
+    out["q_currency"], out["q_mode"] = a.get("currency") or survey.CURRENCIES[0], a.get("mode") or ""
+    return out
+
+
+def _kept(form, prefixes):
+    """What a refused send typed, to draw again in place of the saved values (never the CSRF token)."""
+    return {k: v for k, v in form.items() if k.startswith(prefixes)}
+
+
+def _refused(sent, questions):
+    """The note that opens a screen whose last send was refused: what to fix, and that nothing typed was lost."""
+    if not sent:
+        return ""
+    field = sent["field"]
+    what = (f"Corrige la pregunta «{_e(questions[field])}», marcada abajo." if field in questions
+            else _e(sent["error"]))
+    return f"<p class=\"flash err\">{what} No se guardó nada; lo que escribiste sigue aquí.</p>"
+
+
+def _mark(sent, field):
+    """(attributes, note) that tie the refused field to the reason beside it; empty for every other field."""
+    if not sent or sent["field"] != field:
+        return "", ""
+    return (f" aria-invalid=true aria-describedby={field}-error",
+            f"<p class=\"flash err\" id={field}-error>{_e(sent['error'])}</p>")
+
+
 def _show(change, value):
     if change == "places":
         return ", ".join(value) or "(vacío)"
@@ -54,21 +89,25 @@ class Views:
         self.app, self.jobs = app, jobs
 
     def encuesta(self, h):
-        a = survey.load()
+        sent = h.sess.pop("survey_sent", None)
+        a = sent["form"] if sent else _saved_answers(survey.load())
         cv = _master_cv()
+        new_attrs, new_note = _mark(sent, "q_new")
+        salary_attrs, salary_note = _mark(sent, "q_salary")
 
         def area(name, label, hint):
             return (f"<label for=q_{name}>{_e(label)} <span class=hint>{_e(hint)}</span></label>"
-                    f"<textarea id=q_{name} name=q_{name}>{_e(a.get(name) or '')}</textarea>")
+                    f"<textarea id=q_{name} name=q_{name}>{_e(a.get(f'q_{name}', ''))}</textarea>")
 
-        modes = "".join(f"<option value={m}{' selected' if a.get('mode') == m else ''}>{_e(t)}</option>"
+        modes = "".join(f"<option value={m}{' selected' if a.get('q_mode') == m else ''}>{_e(t)}</option>"
                         for m, t in MODE_ES.items())
-        money = "".join(f"<option{' selected' if (a.get('currency') or 'MXN') == c else ''}>{c}</option>"
+        money = "".join(f"<option{' selected' if a.get('q_currency') == c else ''}>{c}</option>"
                         for c in survey.CURRENCIES)
         cv_box = (f"<details open><summary>Tu CV maestro, para que lo tengas a un lado</summary>"
                   f"<pre style=\"white-space:pre-wrap;max-height:28rem;overflow:auto\">{_e(cv)}</pre></details>"
                   if cv else "<p class=hint>No encontré data/cv/maestro.md; puedes responder sin él.</p>")
-        body = (f"{STEP_BAR % (1, 'Preguntas')}<h1>Encuesta</h1><p class=sub>Siete preguntas para armar tus listas. Se guardan en tu "
+        body = (f"{_refused(sent, {'q_new': NEW_QUESTION, 'q_salary': SALARY_QUESTION})}"
+                f"{STEP_BAR % (1, 'Preguntas')}<h1>Encuesta</h1><p class=sub>Siete preguntas para armar tus listas. Se guardan en tu "
                 f"carpeta privada, en tu Mac y no salen de ella: solo si en el paso 2 pides «Armar mis listas con IA» "
                 f"y confirmas lo que sale, un modelo lee tus respuestas 1 a 5 (nunca sueldo, lugares ni tu CV). "
                 f"Si escribes tú las listas, cuesta US$0.</p>"
@@ -78,13 +117,14 @@ class Views:
                 f"{area('strengths', '3. ¿En qué eres fuerte?', 'por ejemplo «Soy fuerte en SQL, Python y coordinar equipos»; mira tu CV abajo')}"
                 f"{cv_box}"
                 f"{area('learn', '4. ¿Qué quieres aprender?', 'por ejemplo «Aprendizaje automático aplicado y producto»')}"
-                f"<label for=q_new>¿Cuánto de la vacante debe ser nuevo para ti? "
+                f"<label for=q_new>{NEW_QUESTION} "
                 f"<span class=hint>% entre 5 y 95; vacío = sin cambiar</span></label>"
-                f"<input id=q_new name=q_new inputmode=decimal value=\"{_e(a.get('new') if a.get('new') is not None else '')}\">"
+                f"<input id=q_new name=q_new inputmode=decimal value=\"{_e(a.get('q_new', ''))}\"{new_attrs}>{new_note}"
                 f"{area('level', '5. ¿Qué nivel y títulos aceptarías?', 'uno por línea, por ejemplo «senior», «lead»: alimenta tu filtro de nivel')}"
-                f"<div class=two><div><label for=q_salary>6. Sueldo mínimo anual "
+                f"<div class=two><div><label for=q_salary>{SALARY_QUESTION} "
                 f"<span class=hint>0 = no juzgar</span></label>"
-                f"<input id=q_salary name=q_salary inputmode=decimal value=\"{_e(a.get('salary') or '')}\"></div>"
+                f"<input id=q_salary name=q_salary inputmode=decimal value=\"{_e(a.get('q_salary', ''))}\"{salary_attrs}>"
+                f"{salary_note}</div>"
                 f"<div><label for=q_currency>Moneda</label><select id=q_currency name=q_currency>{money}</select></div></div>"
                 f"<div class=two><div><label for=q_mode>7. Modalidad</label><select id=q_mode name=q_mode>"
                 f"<option value=\"\">Sin elegir</option>{modes}</select></div>"
@@ -98,12 +138,13 @@ class Views:
             with self.app.lock:
                 survey.save_answers(survey.clean(form))
         except (ValueError, OSError) as e:
-            h._flash("err", str(e))
+            h.sess["survey_sent"] = {"form": _kept(form, "q_"), "error": str(e), "field": getattr(e, "field", None)}
             return h._redirect("/perfil/encuesta")
         h._flash("ok", "Encuesta guardada en tu Mac.")
         h._redirect("/perfil/borrador")
 
     def borrador(self, h):
+        sent = h.sess.pop("draft_sent", None)
         a = survey.load()
         profiles = _profiles()
         if not a:
@@ -117,13 +158,21 @@ class Views:
         if proposal:
             lists = {**lists, **{name: text for name, text in proposal["lists"].items() if text}}
         ideal = a.get("new") if a.get("new") is not None else survey.ideal_default(profiles[0][2])
+        ideal = f"{float(ideal):g}"
+        if sent:
+            lists = {name: sent["form"].get(f"fit_{name}", "") for name in lists}
+            ideal = sent["form"].get("fit_ideal", "")
+
+        def checked(name):
+            return " checked" if not sent or sent["form"].get(name) else ""
+        ideal_attrs, ideal_note = _mark(sent, "fit_ideal")
         rows = []
         for change in survey.CHANGES:
             per = {label: survey.proposals(a, prof).get(change) for _, label, prof in profiles}
             per = {label: v for label, v in per.items() if v}
             if not per:
                 continue
-            rows.append(f"<li><label style=\"display:flex;align-items:center;gap:8px;font-weight:600\"><input type=checkbox name=cambio_{change} value=1 checked style=\"width:auto\"> "
+            rows.append(f"<li><label style=\"display:flex;align-items:center;gap:8px;font-weight:600\"><input type=checkbox name=cambio_{change} value=1{checked(f'cambio_{change}')} style=\"width:auto\"> "
                         f"<b>{_e(survey.CHANGE_ES[change])}</b></label><ul>"
                         + "".join(f"<li>{_e(label)}: {_e(_show(change, cur))} → <mark>{_e(_show(change, new))}</mark></li>"
                                   for label, (cur, new) in per.items()) + "</ul></li>")
@@ -136,7 +185,7 @@ class Views:
             return (f"<label for=fit_{name}>{_e(LIST_LABEL[name])}</label>"
                     f"<textarea id=fit_{name} name=fit_{name}>{_e(lists[name])}</textarea>")
 
-        boxes = "".join(f"<label style=\"display:flex;align-items:center;gap:8px;font-weight:600\"><input type=checkbox name=perfil_{_e(n)} value=1 checked style=\"width:auto\"> "
+        boxes = "".join(f"<label style=\"display:flex;align-items:center;gap:8px;font-weight:600\"><input type=checkbox name=perfil_{_e(n)} value=1{checked(f'perfil_{n}')} style=\"width:auto\"> "
                         f"{_e(label)}</label>" for n, label, _ in profiles)
         origin = (f"Armado con tus respuestas y {_e(providers.PROVIDERS[proposal['provider']]['short'])}; "
                   f"la app quitó {proposal['dropped']} elemento{'' if proposal['dropped'] == 1 else 's'} que no salían de tus respuestas. "
@@ -147,15 +196,15 @@ class Views:
                   f"antes de enviar ves exactamente qué sale, a qué empresa y cuánto cuesta.</p>"
                   f"<div class=row><button>Armar mis listas con IA</button>"
                   f"<a class=btn href=#fit_do>Escribirlas yo</a></div></form>")
-        body = (f"{STEP_BAR % (2, 'Tus listas')}<h1>Borrador</h1><p class=sub>{origin} Escribe y "
+        body = (f"{_refused(sent, {'fit_ideal': IDEAL_QUESTION})}{STEP_BAR % (2, 'Tus listas')}<h1>Borrador</h1><p class=sub>{origin} Escribe y "
                 f"ajusta las cuatro listas: una cosa por línea y <b>*</b> al inicio para tus principales. "
                 f"Nada se guarda hasta «Guardar en mis perfiles».</p>{ai_box}"
                 f"<form method=post action=/perfil/borrador class=box>{_hidden(h.sess['csrf'])}"
                 f"<div class=two><div>{area('do')}</div><div>{area('avoid')}</div></div>"
                 f"<div class=two><div>{area('strengths')}</div><div>{area('learn')}</div></div>"
-                f"<label for=fit_ideal>Cuánto debe ser nuevo (%) "
+                f"<label for=fit_ideal>{IDEAL_QUESTION} "
                 f"<span class=hint>entre 5 y 95</span></label>"
-                f"<input id=fit_ideal name=fit_ideal inputmode=decimal value=\"{_e(f'{float(ideal):g}')}\">"
+                f"<input id=fit_ideal name=fit_ideal inputmode=decimal value=\"{_e(ideal)}\"{ideal_attrs}>{ideal_note}"
                 f"{changes}<h3 style=\"margin-top:20px\">Guardar en</h3>{boxes}"
                 f"<div class=row><button class=p>Guardar en mis perfiles</button>"
                 f"<a class=btn href=/perfil/encuesta>Volver a la encuesta</a>"
@@ -172,7 +221,8 @@ class Views:
                     {name: form.get(f"fit_{name}") or "" for name in role_fit.LISTS},
                     form.get("fit_ideal"), a, {c for c in survey.CHANGES if form.get(f"cambio_{c}")})
         except (ValueError, OSError) as e:
-            h._flash("err", str(e))
+            h.sess["draft_sent"] = {"form": _kept(form, ("fit_", "cambio_", "perfil_")), "error": str(e),
+                                    "field": getattr(e, "field", None)}
             return h._redirect("/perfil/borrador")
         h._flash("ok", f"Listas guardadas en {len(names)} perfil{'es' if len(names) != 1 else ''}. "
                        "Queda la copia anterior de cada uno. Falta el paso 3.")

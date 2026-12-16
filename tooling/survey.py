@@ -37,30 +37,41 @@ def _lines(text):
     return out
 
 
+class AnswerError(ValueError):
+    """A refused answer and the form field it belongs to, so the screen can say it beside that field."""
+
+    def __init__(self, field, message):
+        super().__init__(message)
+        self.field = field
+
+
 def _salary(text):
     try:
         value = float(str(text or "0").replace(",", "").replace("$", "").strip() or 0)
     except ValueError:
-        raise ValueError("Sueldo mínimo: escribe un número, por ejemplo 480000") from None
+        raise AnswerError("q_salary", "Escribe un número, por ejemplo 480000.") from None
     if value < 0:
-        raise ValueError("Sueldo mínimo: no puede ser negativo")
+        raise AnswerError("q_salary", "No puede ser negativo.")
+    return int(value) if value.is_integer() else value
+
+
+def _percent(text, field):
+    """How much of a role should be new, 5 to 95 as role_fit reads it; the survey and the draft share the rule."""
+    try:
+        value = float(text.replace(",", ".").strip())
+    except ValueError:
+        value = None
+    if value is None or not 5 <= value <= 95:
+        raise AnswerError(field, "Escribe un porcentaje entre 5 y 95.")
     return int(value) if value.is_integer() else value
 
 
 def clean(form):
-    """The seven answers from a submitted form, validated. Raises ValueError with a message for the person."""
+    """The seven answers from a submitted form, validated. Raises ValueError with a message for the person,
+    an AnswerError when one answer is at fault."""
     out = {name: "\n".join(_lines(form.get(f"q_{name}"))) for name in TEXT_FIELDS}
     new = (form.get("q_new") or "").strip()
-    if new:
-        try:
-            out["new"] = float(new.replace(",", "."))
-        except ValueError:
-            raise ValueError("Qué tan nuevo: escribe un porcentaje entre 5 y 95") from None
-        if not 5 <= out["new"] <= 95:
-            raise ValueError("Qué tan nuevo: escribe un porcentaje entre 5 y 95")
-        out["new"] = int(out["new"]) if out["new"].is_integer() else out["new"]
-    else:
-        out["new"] = None
+    out["new"] = _percent(new, "q_new") if new else None
     out["salary"] = _salary(form.get("q_salary"))
     out["currency"] = form.get("q_currency") if form.get("q_currency") in CURRENCIES else CURRENCIES[0]
     out["mode"] = form.get("q_mode") if form.get("q_mode") in MODES else ""
@@ -128,6 +139,8 @@ def save(paths_by_name, picked_profiles, lists, ideal, answers, picked_changes):
     names = [n for n in paths_by_name if n in picked_profiles]
     if not names:
         raise ValueError("Marca al menos un perfil donde guardar.")
+    if ideal:
+        _percent(ideal, "fit_ideal")
     built = {}
     for name in names:
         prof = triage.load_profile(paths_by_name[name])

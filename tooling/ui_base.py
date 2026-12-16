@@ -225,6 +225,8 @@ background:var(--bar);-webkit-mask:var(--sign-ok) center/contain no-repeat;mask:
 .warn{background:var(--consider-soft)}.warn::before{background:var(--consider-ink);-webkit-mask-image:var(--sign-warn);mask-image:var(--sign-warn)}
 .flash.err{background:var(--err-soft)}.flash.err::before{background:var(--err-ink);-webkit-mask-image:var(--sign-bad);mask-image:var(--sign-bad)}
 .warn>p{margin:0 0 var(--sp-2)}
+/* A note right under a field says why that field was refused, so it keeps a gap from the field's edge. */
+input+.flash,textarea+.flash,select+.flash{margin-top:var(--sp-2)}
 .ojo{color:var(--consider)}
 /* The ruler: a track, the stretch filled so far, named marks and, optionally, a marker where the value stands. */
 .ruler{position:relative;padding:var(--sp-5) 0}
