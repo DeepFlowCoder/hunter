@@ -13,7 +13,8 @@ import json
 
 import pytest
 
-from tooling import interview_coach as coach, memoria, providers, second_reader as sr, survey, voz
+from tests import claude_standin
+from tooling import claude_code, interview_coach as coach, memoria, providers, second_reader as sr, survey, voz
 from tests.test_providers import KEY, Store as _Store
 
 TODAY = "2026-12-15"
@@ -241,3 +242,65 @@ def test_level_and_places_reach_the_borrador_as_the_persons_own_words_never_hunt
     memoria.confirm_proposed(mem, "places", "Híbrido · Guadalajara", "híbrido en Guadalajara")
     answers = memoria.answers(memoria.load())
     assert answers["level"] == "senior" and answers["places"] == "híbrido en Guadalajara"
+
+
+# ---------- the person's own Claude plan ----------
+@pytest.fixture
+def plan(tmp_path, monkeypatch):
+    path = claude_standin.install(tmp_path)
+    log = tmp_path / "launches.jsonl"
+    monkeypatch.setattr(claude_code, "executable", lambda: path)
+    monkeypatch.setenv("STANDIN_LOG", str(log))
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setenv("STANDIN_SCRIPT", json.dumps({"answer": json.dumps(reply())}))
+    return lambda: claude_standin.read_log(log)
+
+
+def test_the_plan_accepts_the_profile_voice_and_its_activation_is_its_own():
+    assert providers.accepts("claude_plan", "perfil") and not providers.accepts("claude_plan", "cv")
+    activate()
+    sr.set_selection("perfil", "claude_plan", "sonnet")
+    assert not voz.activated("claude_plan", "sonnet") and voz.activated("anthropic", "claude-haiku-5-5")
+    voz.activate("claude_plan", "sonnet", TODAY)
+    assert voz.activated("claude_plan", "sonnet")
+    assert voz.per_answer("claude_plan", "sonnet") == 0.0
+
+
+def test_while_the_quota_cannot_be_shown_nothing_is_launched_and_the_failure_is_logged(plan):
+    sr.set_selection("perfil", "claude_plan", "sonnet")
+    voz.activate("claude_plan", "sonnet", TODAY)
+    with pytest.raises(voz.Unavailable, match="no puede comprobar"):
+        voz.answer(memory(), "do", "text", [])
+    assert plan() == []
+    line = json.loads((sr.DIR / "uso.jsonl").read_text().splitlines()[-1])
+    assert line["via"] == "perfil" and line["provider"] == "claude_plan" and line["ok"] is False
+
+
+def test_with_the_plan_the_same_envelope_goes_without_lookups_and_the_reply_is_verified(plan, monkeypatch):
+    monkeypatch.setattr(claude_code, "QUOTA_BLOCK", "")
+    sr.set_selection("perfil", "claude_plan", "sonnet")
+    voz.activate("claude_plan", "sonnet", TODAY)
+    sr._save_state(copiloto={"on": True, "extra_off": True, "account": claude_code.status()["account"]})
+    out = voz.answer(memory(), "do", "text", [])
+    (launch,) = plan()
+    argv = launch["argv"]
+    assert launch["stdin"] == out["sent"] and "marta@example.org" not in launch["stdin"]
+    assert argv[argv.index("--allowedTools") + 1] == "" and argv[argv.index("--tools") + 1] == ""
+    assert out["notas"] == [{"text": "Analizar datos para decidir mejor", "quote": "analizar datos para decidir mejor"}]
+    assert out["short"] == providers.PROVIDERS["claude_plan"]["short"]
+    line = json.loads((sr.DIR / "uso.jsonl").read_text().splitlines()[-1])
+    assert line["via"] == "perfil" and line["provider"] == "claude_plan" and line["ok"] is True
+    assert voz.today_usage(line["at"][:10]) == (1, 0.0)
+
+
+def test_an_unconfirmed_account_or_a_malformed_reply_sends_nothing_usable(plan, monkeypatch):
+    monkeypatch.setattr(claude_code, "QUOTA_BLOCK", "")
+    sr.set_selection("perfil", "claude_plan", "sonnet")
+    voz.activate("claude_plan", "sonnet", TODAY)
+    with pytest.raises(voz.Unavailable, match="cuenta de Claude Code"):
+        voz.answer(memory(), "do", "text", [])  # the tab's confirmation is missing
+    assert plan() == []
+    sr._save_state(copiloto={"on": True, "extra_off": True, "account": claude_code.status()["account"]})
+    monkeypatch.setenv("STANDIN_SCRIPT", json.dumps({"answer": "no es json"}))
+    with pytest.raises(voz.Unavailable, match="respuesta inválida"):
+        voz.answer(memory(), "do", "text", [])

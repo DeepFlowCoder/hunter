@@ -21,13 +21,13 @@ try:
     import copiloto
     import datos
     import documents
-    import interview_coach as coach
+    import llm_send
     import memoria
     import providers
     import second_reader as sr
     import survey_ai
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import bank, copiloto, datos, documents, interview_coach as coach, memoria, providers, second_reader as sr, survey_ai
+    from tooling import bank, copiloto, datos, documents, llm_send, memoria, providers, second_reader as sr, survey_ai
 
 USE = "perfil"
 TURNS = 6  # turns of this visit that go with each answer
@@ -62,8 +62,8 @@ SCHEMA = {"type": "object", "additionalProperties": False, "required": ["reflexi
                              "properties": {"text": {"type": "string"}, "source": {"type": "string"}}}}}}
 
 
-class Unavailable(ValueError):
-    """Hunter's voice cannot answer this time: the message says why and the fixed question carries on."""
+Unavailable = llm_send.Unavailable
+send = llm_send.send
 
 
 def selection():
@@ -248,16 +248,9 @@ def answer(mem, topic, step, turns, *, keychain=None, api=None, lock=None, today
     sel = check(today)
     text = envelope(mem, topic, step, turns)
     try:
-        key = providers.api_key(sel["provider"], keychain)
-    except coach.NoKey:
-        raise Unavailable(f"Falta tu clave de {sel['company']} en el Llavero; guárdala en Ajustes → Claude y gastos.") from None
-    except ValueError:
-        raise Unavailable(f"No pude leer tu clave de {sel['company']} del Llavero. No se envió texto.") from None
-    try:
-        reply = coach.logged_call(text, key, via=USE, lock=lock, api=api, system=SYSTEM,
-                                  max_tokens=MAX_OUTPUT_TOKENS, schema=SCHEMA, timeout=60,
-                                  provider=sel["provider"], model=sel["model"], validate=_validate)
-    except coach.APIError as exc:
+        reply = send(text, sel, system=SYSTEM, schema=SCHEMA, validate=_validate, max_tokens=MAX_OUTPUT_TOKENS,
+                     timeout=60, lock=lock, api=api, keychain=keychain)
+    except Unavailable as exc:
         # APIError ends «No se guardó nada.», true of a draft but not of this answer, which is already in the memory.
         raise Unavailable(str(exc).removesuffix(" No se guardó nada.")) from None
     verified = verify(reply, text, [m["text"] for m in mem["topics"][topic]["messages"]])

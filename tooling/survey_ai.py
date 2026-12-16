@@ -13,14 +13,14 @@ import json
 try:
     import bank
     import claims
-    import interview_coach as coach
+    import llm_send
     import providers
     import recordings as rec
     import role_fit
     import second_reader
     import survey
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import bank, claims, interview_coach as coach, providers, recordings as rec, role_fit, second_reader, survey
+    from tooling import bank, claims, llm_send, providers, recordings as rec, role_fit, second_reader, survey
 
 USE = "perfil"
 ANSWERS = ("do", "avoid", "strengths", "learn", "level")  # questions 1 to 5, the only fields that may leave
@@ -135,10 +135,12 @@ def propose(answers, snapshot, confirmed, *, keychain=None, api=None, lock=None)
     with lock:
         validate_preview(answers, snapshot, confirmed)
     sel = second_reader.selection(USE)
-    key = providers.api_key(sel["provider"], keychain)
-    proposed = coach.logged_call(snapshot["text"], key, via="perfil", lock=lock, api=api, system=SYSTEM,
-                                 max_tokens=3000, schema=SCHEMA, timeout=120, provider=sel["provider"],
-                                 model=sel["model"], validate=_validate)
+    sel = {**sel, "company": providers.PROVIDERS[sel["provider"]]["company"]}
+    try:
+        proposed = llm_send.send(snapshot["text"], sel, system=SYSTEM, schema=SCHEMA, validate=_validate, max_tokens=3000,
+                            timeout=120, lock=lock, api=api, keychain=keychain)
+    except llm_send.Unavailable as exc:
+        raise ValueError(str(exc)) from None
     lists, dropped = verify(proposed, answers)
     if not any(lists.values()):
         raise ValueError("La IA no propuso ningún elemento que salga de tus respuestas. Escribe tus listas tú.")
