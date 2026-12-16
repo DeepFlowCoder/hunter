@@ -202,7 +202,7 @@ model the sections are built from the person's notes as written, at no cost.
   become markers; a first name alone is not masked) and with any note sentence `unsafe` flags as email, phone or salary left
   out. Name and city come from Mis datos and are added by code after the reply. A reply item that echoes a marker is dropped. The page keeps «Ver lo que recibió <empresa>» with this exact text for the visit.
 - **The reply is never trusted** (`perfil_publico.verify`): each item must pass `claims.check(strict)` against the confirmed
-  notes plus the master CV, and must carry no email, phone, salary words or amounts, full name or cued person name the CV does
+  notes plus the master CV, and must carry no email, phone, salary words or amounts or a person named after a cue word («jefa Marta», «colega Juan») the CV does
   not hold (`perfil_publico.unsafe`, deliberately narrow: the person reads every word before approving). A failing item is
   dropped and counted on the page.
 - **Approval**: «Aprobar este texto» saves the time and the SHA-256 of the exact Markdown text, plus a hash of the public

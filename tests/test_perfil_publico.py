@@ -141,7 +141,7 @@ def test_a_model_item_that_echoes_a_marker_never_reaches_the_text(running, model
     "Mi correo es ana@ejemplo.test.", "Llámame al 55 1234 5678.", "Escríbeme al +52 (81) 1234 5678.",
     "Soy [name], analista de datos en [city].", "Escríbeme a [email].",
     "Quiero ganar 60 mil al mes.", "Gano 50 al día.", "Busco un sueldo de 900000 MXN.", "Cobro 50 dólares la hora.",
-    "Trabajé con Juan Pérez en Banco Azul.", "Aprendí de la jefa Marta cada día.",
+    "Aprendí mucho de mi colega Marta Ríos.", "Aprendí de la jefa Marta cada día.",
 ])
 def test_salary_contact_and_other_peoples_names_are_never_public_text(sentence):
     assert pub.unsafe(sentence, CV, {"first_name": "Ana", "last_name": "Prueba"})
@@ -149,7 +149,8 @@ def test_salary_contact_and_other_peoples_names_are_never_public_text(sentence):
 
 @pytest.mark.parametrize("sentence", ["Dirigí un equipo de 5 analistas en Banco Azul entre 2018 y 2022.",
                                        "Construí tableros de ventas con SQL y Python.",
-                                       "Quiero ganar experiencia en producto.", "Gestioné el cobro a clientes.",
+                                       "Quiero ganar experiencia en producto.", "Manejo Power BI y Excel.", "Soy Ana, analista de datos.",
+                                       "Quiero aprender Machine Learning.", "Domino Python [avanzado].", "Gestioné el cobro a clientes.",
                                        "Soy Ana Prueba y explico datos."])
 def test_ordinary_career_text_is_not_mistaken_for_contact_salary_or_a_name(sentence):
     assert pub.unsafe(sentence, CV, {"first_name": "Ana", "last_name": "Prueba"}) == ""
@@ -158,12 +159,12 @@ def test_ordinary_career_text_is_not_mistaken_for_contact_salary_or_a_name(sente
 def test_notes_with_salary_contact_or_a_name_never_reach_the_screen_or_the_files(running, model):
     b = running.browser
     remember(public="Soy analista de datos con gusto por explicar. Mi correo es ana@ejemplo.test. Llámame al 55 1234 5678.",
-             do="Quiero construir tableros de ventas con SQL y Python. Quiero ganar 60 mil al mes. Trabajé con Juan Pérez.")
+             do="Quiero construir tableros de ventas con SQL y Python. Quiero ganar 60 mil al mes. Aprendí mucho de mi colega Marta Ríos.")
     post(b, accion="armar")
     approve(b)
     seen = b.get("/perfil/publico")[2]
     files = b.get("/perfil/publico/pagina")[2] + b.get("/perfil/publico/md")[2]
-    for leak in ("ana@ejemplo.test", "5512345678", "55 1234 5678", "60 mil", "Juan", "45 mil"):
+    for leak in ("ana@ejemplo.test", "5512345678", "55 1234 5678", "60 mil", "Marta", "45 mil"):
         assert leak not in seen.replace("Ana Prueba", "") and leak not in files
     assert "No van: tu sueldo mínimo, tu correo ni tu teléfono" in seen
     assert state()["draft"]["dropped"] == 4  # email, phone, salary and the colleague

@@ -48,7 +48,6 @@ SALARY = re.compile(r"\b(?:sueldo|salario|salary|mxn|usd|d[oó]lares|pesos|compe
                     r"|\d\s*(?:mil|k)\b", re.I)
 PAY_VERB = re.compile(r"\b(?:ganar|gano|cobrar|cobro|cobrando)\b", re.I)  # ordinary words unless a figure is beside them
 PER_PERIOD = re.compile(r"\bal\s+(?:mes|año)\b", re.I)
-FULL_NAME = re.compile(r"\b[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+(?:\s+[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+)+\b")
 PERSON_CUE = re.compile(r"\b(?:jefe|jefa|mentor|mentora|colega|amigo|amiga|compañero|compañera|socio|socia)\s+"
                         r"([A-ZÁÉÍÓÚÑ][\wáéíóúñ]+)")
 
@@ -151,22 +150,18 @@ def _own_words(data):
     return set(claims.words(own(data)[0]))
 
 
-def person_name(text, master, data):
-    """True when `text` seems to name someone else: a full name or a cued single name the CV does not hold.
+def person_name(text, master):
+    """True when `text` names a person through a cue word («jefa Marta», «colega Juan») the CV does not hold.
 
-    Deterministic and deliberately narrow; the person reads and approves the whole text anyway."""
-    name = own(data)[0]
-    if name:
-        text = re.sub(re.escape(name), " ", text, flags=re.I)  # the person's own name is theirs to publish
+    Deliberately narrow, as the person chose: a full name typed without a cue is not caught here, and the person reads
+    and approves the whole text anyway."""
     known = bank.norm(master)
-    if any(bank.norm(run) not in known for run in FULL_NAME.findall(text)):
-        return True
     return any(bank.norm(name) not in known for name in PERSON_CUE.findall(text))
 
 
 def unsafe(text, master, data):
     """The reason a text may not be public, or ""."""
-    if datos.MARKER.search(text):
+    if any(datos.NAMES.get(datos.norm(m.group(1))) for m in datos.MARKER.finditer(text)):
         return "marcador"  # [name], [city], [email]…: what the model saw in place of Mis datos, never public text
     if EMAIL.search(text):
         return "correo"
@@ -175,7 +170,7 @@ def unsafe(text, master, data):
     figure = re.search(r"\d", text)
     if SALARY.search(text) or (figure and (PER_PERIOD.search(text) or PAY_VERB.search(text))):
         return "sueldo"
-    if person_name(text, master, data):
+    if person_name(text, master):
         return "nombre"
     return ""
 
