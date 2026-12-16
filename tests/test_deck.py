@@ -10,7 +10,7 @@ import json
 import re
 import urllib.parse
 
-from tooling import app_core
+from tooling import app_core, outreach
 from tests.test_app import _confirm_referral, _db, _force_recommendation, _key, running  # noqa: F401 (fixture)
 from tests.test_discover import TODAY, env  # noqa: F401 (fixture)
 from tests.test_grouping import _apply_elsewhere
@@ -219,7 +219,14 @@ def _frame_en_marcha(env):
     return int(re.search(r'<a[^>]* href="/proceso">[^<]*<span class=n>(\d+)</span>', page).group(1))
 
 
+def _message_without_stage(env):
+    """A role with a message of yours and no stage: En marcha's list holds it, its number does not count it."""
+    outreach.confirm(_key(env, CONSIDER_ROLE), "referral", "", "", today="2026-11-15")
+    assert len(app_core.in_progress()[1]) == app_core.en_marcha_count() + 1
+
+
 def test_the_answer_carries_the_number_the_frame_draws_beside_en_marcha(running):
+    _message_without_stage(running)
     before = _frame_en_marcha(running)
     answer = _decide(running, _key(running, APPLY_ROLE), d="aplicar")
     assert answer["en_marcha"] == before + 1 == _frame_en_marcha(running) and answer["aviso"] is False
@@ -272,9 +279,10 @@ def test_a_replayed_refusal_stores_no_card_so_the_role_is_read_again(running, mo
 
 
 def test_a_replayed_answer_counts_en_marcha_now_not_as_it_was(running):
+    _message_without_stage(running)
     key = _key(running, APPLY_ROLE)
     first = _decide(running, key, d="aplicar", envio="c1")
-    _apply_elsewhere(running, "DemoOrg")  # another screen puts one more role in En curso meanwhile
+    _apply_elsewhere(running, "DemoOrg")  # another screen puts one more role in En marcha meanwhile
     now = _frame_en_marcha(running)
     assert now == first["en_marcha"] + 1
     assert _decide(running, key, d="aplicar", envio="c1")["en_marcha"] == now

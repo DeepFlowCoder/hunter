@@ -195,7 +195,7 @@ def decide_count(profiles, rows, memo, seen) -> int:
 
 def in_progress() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """(rows, live): every role with a stage or a message of yours, and those among them still moving.
-    `live` is what the stage-less callers read; the frame beside «En marcha» counts `en_marcha_count`."""
+    `live` is what «En marcha» lists, stage-less roles included; the frame's number is `en_marcha_count`, which keeps only the staged ones."""
     tracked = {x["key"] for x in outreach.records()}
     rows = [r for r in db_rows("SELECT * FROM opportunities") if r.get("status") or r["key"] in tracked]
     return rows, [r for r in rows if (r.get("status") or "") in workflow.STAGES or not r.get("status")]
