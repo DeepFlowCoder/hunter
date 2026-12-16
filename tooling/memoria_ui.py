@@ -8,9 +8,10 @@ try:
     import app_core as core
     import memoria
     import survey
+    import voz_ui
     from ui_base import _e, _hidden
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import app_core as core, memoria, survey
+    from tooling import app_core as core, memoria, survey, voz_ui
     from tooling.ui_base import _e, _hidden
 
 CSS = """
@@ -45,9 +46,9 @@ def _reading(kind, value):
     return ""
 
 
-def _say(*paragraphs):
+def _say(*paragraphs, extra=""):
     return ("<div class=say-hunter><p class=who>Hunter</p><div class=reply tabindex=-1 autofocus>"
-            + "".join(f"<p>{p}</p>" for p in paragraphs) + "</div></div>")
+            + "".join(f"<p>{p}</p>" for p in paragraphs) + extra + "</div></div>")
 
 
 class Views:
@@ -97,6 +98,7 @@ class Views:
             lines.append(self._ask(h, mem, *cur))
         bar = ("<header class=tbar><a href=/perfil>Volver a Lo que busco</a><b>Hunter</b>"
                "<a href=/perfil/memoria>Lo que Hunter sabe de ti</a></header>")
+        lines.append(voz_ui.panel_html(h))
         body = (f"<h1 class=visually-hidden>Conversación con Hunter</h1><div class=talk><div class=line>{''.join(lines)}</div>{self._panel(mem, csrf, cur is None)}</div>")
         h.focus("Conversación con Hunter", bar, body, css=CSS)
 
@@ -113,7 +115,14 @@ class Views:
                 return (_say(_e(question), _e(str(rule)), "No perdí nada: lo que escribiste sigue en el campo.")
                         + self._form(csrf, topic, step, message["text"]) + skip)
             reading = _reading(step, value)
-            return (_say("Lo anoto tal cual:") + f"<p class=said>{_e(message['text'])}</p>"
+            heard = voz_ui.reply_html(h, topic, message["id"], _say)
+            if heard:
+                return (f"<p class=said>{_e(message['text'])}</p>" + heard
+                        + f"<form method=post action=/perfil/encuesta class=row>{_hidden(csrf, accion='anotar', tema=topic, mensaje=message['id'])}"
+                          "<button class=\"btn\">Anotar mis palabras tal cual</button>"
+                          "<a class=btn href=\"/perfil/encuesta?corregir=1\">Corregir</a></form>"
+                        + self._form(csrf, topic, step, "") + skip)
+            return (voz_ui.fallback_html(h, message["id"], _say) + _say("Lo anoto tal cual:") + f"<p class=said>{_e(message['text'])}</p>"
                     + (_say(_e(reading)) if reading else "")
                     + f"<form method=post action=/perfil/encuesta class=row>{_hidden(csrf, accion='anotar', tema=topic, mensaje=message['id'])}"
                       "<button class=\"btn p\">Sí, anótalo</button>"
@@ -136,10 +145,17 @@ class Views:
                     h._flash("err", "Escríbeme algo, aunque sea corto.")
                     return h._redirect(back)
                 with self.app.lock:
-                    memoria.add_message(topic, form.get("paso") or "", text, _today())
+                    mid = memoria.add_message(topic, form.get("paso") or "", text, _today())
+                voz_ui.take_turn(h, self.app, topic, form.get("paso") or "", mid, _today())
             elif action == "anotar":
                 with self.app.lock:
                     memoria.confirm(memoria.load(), topic, form.get("mensaje"))
+                h._flash("ok", "Anotado.")
+            elif action == "activar":
+                voz_ui.activate(h, self.app, form, _today())
+                h._flash("ok", "Hunter te contestará con IA. Puedes cambiar de modelo cuando quieras; mi memoria sigue en tu Mac.")
+            elif action == "anotar_ia":
+                voz_ui.accept(h, self.app, form)
                 h._flash("ok", "Anotado.")
             elif action == "saltar":
                 h.sess["memoria_saltados"] = [*(h.sess.get("memoria_saltados") or []), topic]

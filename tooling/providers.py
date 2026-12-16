@@ -112,10 +112,13 @@ USES = {
         "tokens": (45000, 1800),
     },
     "perfil": {
-        "name": "Armar mis listas", "does": "Tus respuestas de la encuesta.", "unit": "por armado",
-        "data": "solo el texto de tus respuestas 1 a 5 de la encuesta (hacer, evitar, fortalezas, aprender y nivel); "
-                "nunca sueldo, moneda, modalidad, lugares ni tu CV",
-        "tokens": (1500, 800),
+        "name": "Conversación de perfil con Hunter", "does": "Hunter te contesta con su voz y anota lo que confirmes.",
+        "unit": "por respuesta",
+        "data": "lo que escribes en la conversación, la memoria de Hunter (las notas que confirmaste), tu CV maestro "
+                "sin tu nombre completo ni tus datos de contacto (van como [phone], [email]…) y los últimos turnos "
+                "de esta visita; nunca tu correo ni tu teléfono. «Armar mis listas» usa la misma elección con solo "
+                "tus respuestas 1 a 5",
+        "tokens": (4500, 500),
     },
     "asistente": {
         "name": "Tu copiloto", "does": "Preguntas en la Conversación.", "unit": "por pregunta",

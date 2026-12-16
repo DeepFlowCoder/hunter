@@ -1,0 +1,218 @@
+"""Hunter's voice in the profile conversation (tooling/voz.py): what leaves, what is kept of the reply, both transports,
+the activation gate, the daily cap and the spend log.
+
+Intent sources: the request that Hunter keep the profile's memory whatever provider answers, and the approved voz-ia
+part: a fixed persona prompt, the memory plus the masked CV and the last six turns, notes dropped unless their source is in
+the person's words, digits stripped from notes, reply sentences with an unsent figure dropped, activation before any key
+read, spend as via «perfil» outside the daily budget, at most 40 answers a day. Every text here is synthetic; transports
+are stand-ins and the Keychain is the stub, so no network or real credential is touched.
+"""
+import io
+import json
+
+import pytest
+
+from tooling import interview_coach as coach, memoria, providers, second_reader as sr, survey, voz
+from tests.test_providers import KEY, Store as _Store
+
+TODAY = "2026-12-15"
+SAID = "Quiero analizar datos para decidir mejor y mejorar procesos de operación en 2 años."
+
+
+class Store(_Store):
+    def __init__(self, key=KEY):
+        super().__init__(key)
+        self.reads = 0
+
+    def get(self, account):
+        self.reads += 1
+        return super().get(account)
+
+
+@pytest.fixture(autouse=True)
+def private(tmp_path, monkeypatch):
+    monkeypatch.setattr(survey, "PATH", str(tmp_path / "private" / "encuesta.json"))
+    monkeypatch.setattr(memoria, "PATH", str(tmp_path / "private" / "memoria" / "perfil.json"))
+    monkeypatch.setattr(voz.documents, "CV_ROOT", tmp_path / "cv")
+    monkeypatch.setattr(voz.datos, "current", lambda: {"first_name": "Marta", "last_name": "Ruiz",
+                                                       "email": "marta@example.org", "phone": "555-0100-77"})
+
+
+def memory(said=SAID, topic="do"):
+    memoria.add_message(topic, "text", said, TODAY)
+    return memoria.load()
+
+
+def reply(**over):
+    return {"reflexion": ["Quieres decidir con datos."], "seguimiento": "¿Qué tipo de procesos?",
+            "notas": [{"text": "Analizar datos para decidir mejor", "source": "analizar datos para decidir mejor"}],
+            **over}
+
+
+def api(calls, raw=None):
+    def call(text, key, **kw):
+        calls.append((text, key, kw))
+        kw["usage"].update({"input_tokens": 3000, "output_tokens": 400})
+        return json.dumps(reply() if raw is None else raw)
+    return call
+
+
+def activate(provider="anthropic", model="claude-haiku-5-5"):
+    sr.set_selection("perfil", provider, model)
+    voz.activate(provider, model, TODAY)
+
+
+# ---------- what leaves ----------
+def test_the_envelope_holds_the_memory_the_masked_cv_the_topic_and_the_last_six_turns_and_no_contact_data(tmp_path):
+    (tmp_path / "cv").mkdir()
+    (tmp_path / "cv" / "maestro.md").write_text("Marta Ruiz · marta@example.org · 555-0100-77\nAnalista de datos en Acme.\n")
+    memoria.add_message("avoid", "text", "Guardias nocturnas", TODAY)
+    memoria.confirm(memoria.load(), "avoid", memoria.load()["topics"]["avoid"]["messages"][0]["id"])
+    turns = [{"topic": "avoid", "person": f"mensaje {i}", "hunter": f"respuesta {i}"} for i in range(8)]
+    text = voz.envelope(memory(), "do", "text", turns)
+    assert "Lo que quieres evitar: Guardias nocturnas" in text
+    assert "Analista de datos en Acme." in text and "[name]" in text and "[email]" in text and "[phone]" in text
+    for private_value in ("Marta", "marta@example.org", "555-0100-77"):
+        assert private_value not in text
+    assert "mensaje 1" not in text and all(f"mensaje {i}" in text for i in range(2, 8))  # the last six, not eight
+    assert "1. " + SAID in text
+
+
+def test_a_note_already_confirmed_for_the_current_step_is_not_sent_back_as_memory():
+    mem = memory()
+    memoria.confirm(mem, "do", mem["topics"]["do"]["messages"][0]["id"])
+    assert "Lo que quieres hacer:" not in voz.envelope(memoria.load(), "do", "text", [])
+
+
+# ---------- the reply is never trusted ----------
+def test_a_note_whose_source_is_not_in_the_persons_words_is_dropped_and_counted():
+    raw = reply(notas=[{"text": "Dirigir una startup de cohetes", "source": "dirigir una startup de cohetes"},
+                       {"text": "Analizar datos", "source": "analizar datos"}])
+    out = voz.verify(voz._validate(json.dumps(raw)), "texto enviado", [SAID])
+    assert [n["text"] for n in out["notas"]] == ["Analizar datos"] and out["dropped"] == 1
+
+
+def test_a_source_from_another_topic_does_not_back_a_note_for_this_one():
+    raw = reply(notas=[{"text": "Guardias nocturnas", "source": "guardias nocturnas"}])
+    out = voz.verify(voz._validate(json.dumps(raw)), "x", [SAID])
+    assert out["notas"] == [] and out["dropped"] == 1
+
+
+def test_digits_are_stripped_from_notes_and_the_quote_is_the_persons_own_spelling():
+    raw = reply(notas=[{"text": "Decidir mejor en 2 años con 80%", "source": "DECIDIR MEJOR Y MEJORAR PROCESOS"}])
+    out = voz.verify(voz._validate(json.dumps(raw)), "x", [SAID])
+    assert out["notas"] == [{"text": "Decidir mejor en años con", "quote": "decidir mejor y mejorar procesos"}]
+
+
+def test_a_reply_sentence_with_a_figure_that_was_not_sent_is_dropped_and_one_with_a_sent_figure_stays():
+    sent = "…dijiste 2 años…"
+    raw = reply(reflexion=["Hablas de 2 años.", "Suena a un sueldo de 90000.", "Y de 35 puestos."],
+                seguimiento="¿Son 50 % o 2 años?")
+    out = voz.verify(voz._validate(json.dumps(raw)), sent, [SAID])
+    assert out["reflexion"] == ["Hablas de 2 años."] and out["seguimiento"] == "" and out["dropped"] == 3
+
+
+def test_a_link_in_a_sentence_is_dropped():
+    out = voz.verify(voz._validate(json.dumps(reply(reflexion=["Mira https://example.org"]))), "x", [SAID])
+    assert out["reflexion"] == [] and out["dropped"] == 1
+
+
+@pytest.mark.parametrize("step", ["salary", "new"])
+def test_numbers_never_take_proposed_notes(step):
+    assert not voz.proposes_notes("salary" if step == "salary" else "learn", step)
+
+
+# ---------- both transports ----------
+def anthropic_opener(sent):
+    def opener(request, timeout):
+        sent.append(json.loads(request.data))
+        return io.BytesIO(json.dumps({"stop_reason": "end_turn", "usage": {"input_tokens": 3000, "output_tokens": 400},
+                                      "content": [{"type": "text", "text": json.dumps(reply())}]}).encode())
+    return opener
+
+
+def deepseek_opener(sent):
+    def opener(request, timeout):
+        sent.append(json.loads(request.data))
+        return io.BytesIO(json.dumps({"choices": [{"finish_reason": "stop", "message": {"content": json.dumps(reply())}}],
+                                      "usage": {"prompt_tokens": 3000, "completion_tokens": 400}}).encode())
+    return opener
+
+
+@pytest.mark.parametrize("provider,model,make,key_of", [
+    ("anthropic", "claude-haiku-5-5", anthropic_opener, lambda body: body["messages"][-1]["content"]),
+    ("deepseek", "deepseek-flash", deepseek_opener, lambda body: body["messages"][-1]["content"])])
+def test_each_provider_gets_the_same_envelope_through_its_own_transport_and_its_reply_is_verified(provider, model, make, key_of):
+    activate(provider, model)
+    sent = []
+    opener = make(sent)
+
+    def transport(text, key, provider="anthropic", **kw):
+        return providers.call(text, key, opener, provider=provider, **kw)
+    mem = memory()
+    out = voz.answer(mem, "do", "text", [], keychain=Store(), api=transport)
+    assert key_of(sent[0]) == out["sent"] == voz.envelope(mem, "do", "text", [])
+    assert voz.SYSTEM.split(".")[0] in json.dumps(sent[0], ensure_ascii=False)
+    assert out["notas"] == [{"text": "Analizar datos para decidir mejor", "quote": "analizar datos para decidir mejor"}]
+    assert out["company"] == providers.PROVIDERS[provider]["company"] and out["model"] == model
+
+
+# ---------- activation, cap and spend ----------
+def test_nothing_is_read_or_sent_before_the_provider_and_model_are_activated():
+    store, calls = Store(), []
+    with pytest.raises(voz.Unavailable, match="Todavía no activas"):
+        voz.answer(memory(), "do", "text", [], keychain=store, api=api(calls))
+    assert store.reads == 0 and calls == []
+    activate()
+    sr.set_selection("perfil", "anthropic", "claude-sonnet-5-5")  # another model needs its own activation
+    with pytest.raises(voz.Unavailable, match="Todavía no activas"):
+        voz.answer(memory(), "do", "text", [], keychain=store, api=api(calls))
+    assert store.reads == 0 and calls == []
+
+
+def test_the_spend_is_logged_as_perfil_outside_the_daily_reading_budget_and_counted():
+    activate()
+    voz.answer(memory(), "do", "text", [], keychain=Store(), api=api([]))
+    line = json.loads((sr.DIR / "uso.jsonl").read_text().splitlines()[-1])
+    assert line["via"] == "perfil" and line["provider"] == "anthropic" and line["ok"] is True
+    assert "perfil" not in sr.BUDGET_VIAS and sr.daily_usage()["calls"] == 0
+    count, spent = voz.today_usage(line["at"][:10])
+    assert count == 1 and spent == pytest.approx((3000 * 0.10 + 400 * 0.50) / 1e6)
+
+
+def test_the_forty_first_answer_of_the_day_is_refused_before_any_key_is_read():
+    activate()
+    for _ in range(voz.DAILY_CAP):
+        sr._log_usage({"input_tokens": 1, "output_tokens": 1}, "claude-haiku-5-5", True, via="perfil")
+    store, calls = Store(), []
+    with pytest.raises(voz.Unavailable, match="tope diario"):
+        voz.answer(memory(), "do", "text", [], keychain=store, api=api(calls))
+    assert store.reads == 0 and calls == []
+
+
+def test_no_key_and_a_failed_call_become_a_reason_and_the_failed_call_is_still_logged():
+    activate()
+    with pytest.raises(voz.Unavailable, match="Falta tu clave de Anthropic"):
+        voz.answer(memory(), "do", "text", [], keychain=Store(key=None), api=api([]))
+
+    def failing(text, key, **kw):
+        raise coach.APIError("network", "No se pudo conectar con Anthropic (red, DNS o TLS).")
+    with pytest.raises(voz.Unavailable, match="No pude conectar con Claude") as exc:
+        voz.answer(memory(), "do", "text", [], keychain=Store(), api=failing)
+    assert "No se guardó nada" not in str(exc.value)
+    assert json.loads((sr.DIR / "uso.jsonl").read_text().splitlines()[-1])["ok"] is False
+
+
+def test_an_unpriced_model_is_never_called(monkeypatch):
+    activate()
+    monkeypatch.delitem(providers.PRICES, "claude-haiku-5-5")
+    store = Store()
+    with pytest.raises(voz.Unavailable, match="no tiene precio"):
+        voz.answer(memory(), "do", "text", [], keychain=store, api=api([]))
+    assert store.reads == 0
+
+
+def test_cost_per_conversation_is_twenty_answers_of_the_use_estimate():
+    each = providers.estimate("perfil", "anthropic", "claude-haiku-5-5")
+    assert voz.per_conversation("anthropic", "claude-haiku-5-5") == pytest.approx(each * 20)
+    assert 0.01 < voz.per_conversation("anthropic", "claude-haiku-5-5") < 0.02  # the plan's «about US$0.015»

@@ -224,6 +224,21 @@ def confirm(mem, topic, message_id):
     save(mem)
 
 
+def confirm_proposed(mem, topic, text, quote):
+    """Save a note Hunter proposed through a model: `text` is his short wording and `quote` the person's own words.
+
+    The quote must be a piece of something the person wrote for this topic, exactly as written; a note whose quote is
+    not there is refused, so the memory never holds words nobody said. Only free-text steps take proposed notes."""
+    message = next((m for m in reversed(mem["topics"].get(topic, {"messages": []})["messages"])
+                    if quote and quote in m["text"] and m.get("step") == "text"), None)
+    clean = " ".join(str(text).split())
+    if message is None or not clean or any(n["text"] == clean for n in mem["topics"][topic]["notes"]):
+        raise ValueError("No encuentro esas palabras en lo que dijiste; no anoté nada.")
+    mem["topics"][topic]["notes"].append({"id": _new_id(mem, "n"), "kind": "text", "from": message["id"],
+                                          "at": message["at"], "text": clean, "quote": quote, "value": None})
+    save(mem)
+
+
 def is_done(mem, topic):
     return all(_note_of(mem, topic, s) for s in steps(topic))
 

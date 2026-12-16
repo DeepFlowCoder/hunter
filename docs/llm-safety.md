@@ -61,7 +61,7 @@ tabla `second_reader.PRICES`, también para respuestas fallidas con tokens. Las
 llamadas se imputan al día local en que empieza cada intento (`budget_day`),
 incluso si terminan después de medianoche. Las
 entradas antiguas sin `via` se interpretan como segundo lector. Los borradores y
-el coaching se suman al mes, pero no a este presupuesto; tampoco «Armar mis listas con IA» (`via: "perfil"`). Las preguntas del copiloto (`via: "asistente"`, `docs/copiloto.md`) sí consumen este presupuesto. Revisar `PRICES` cada
+el coaching se suman al mes, pero no a este presupuesto; tampoco «Armar mis listas con IA» ni la voz de Hunter en la conversación de perfil (`via: "perfil"`). Las preguntas del copiloto (`via: "asistente"`, `docs/copiloto.md`) sí consumen este presupuesto. Revisar `PRICES` cada
 vez que se cambie de modelo; un modelo sin precio conocido impide nuevas
 lecturas automáticas hasta conocer su coste, sin adivinar un precio.
 
@@ -160,6 +160,35 @@ quitó y conserva el `*` solo donde la persona lo puso; el modelo no da números
 «Guardar en mis perfiles», con respaldo. Uso `perfil`, por defecto Anthropic con `claude-haiku-5-5`; el gasto va a
 `uso.jsonl` con `via: "perfil"`, fuera de `BUDGET_VIAS`. Sin clave, sin precio o con falla, lo dice y deja «Escribirlas yo».
 Pruebas: `tests/test_survey_ai.py`.
+
+## Hunter's voice in the profile conversation (`voz.py`, `voz_ui.py`)
+
+The profile conversation (`/perfil/encuesta`, `memoria_ui.py`) can answer through any provider. The person's message is
+written to the private memory first, so a refusal or a failure loses nothing; only free-text steps call a model (a number
+is read by code, `memoria.parse_salary` and `parse_new`). Use `perfil` (label «Conversación de perfil con Hunter»),
+chosen per use in Ajustes → Claude y gastos, Anthropic `claude-haiku-5-5` by default and DeepSeek eligible; «Armar mis
+listas con IA» (`survey_ai`) shares the same use and choice.
+
+- **What leaves** (`voz.envelope`): a fixed persona prompt in code (`voz.SYSTEM`, never editable), the memory (the notes the
+  person confirmed), the master CV through `datos.mask` (name, phone and email become markers; left out when over 20,000
+  characters), the last six turns of this visit (held only in the session) and the current topic's messages. Never email or
+  phone. Each Hunter line shows «Ver lo que recibió <empresa>» with this exact text.
+- **Activation**: one per provider and model, kept in `segundo_lector/estado.json` (this Mac only, not in «Tus datos»). The
+  box names the company, model, data, cost per answer and per conversation (20 answers); the Keychain key is read only after
+  it and in each answer. An unactivated model is never called. Switching provider keeps the memory (it is Hunter's, in
+  `data/memoria/perfil.json`) and the page says so.
+- **The reply is never trusted** (`voz.verify`): a note stays only if its `source` is a run of whole words from what the
+  person wrote for that topic (`survey_ai._traced`) and keeps the person's own spelling as its quote; its digits are removed;
+  a reply sentence with a figure not in the text that left (`copiloto._numbers`) or a link is dropped; the count of dropped
+  items is shown. The schema allows at most one follow-up, and the session lets one through per topic. Notes save only on
+  «Sí, anótalo», through `memoria.confirm_proposed`, which refuses a quote the person did not write.
+- **Spend**: `uso.jsonl` with `via: "perfil"`, outside `BUDGET_VIAS`, capped at 40 answers a day (counted from the log, so an
+  «Armar mis listas» call counts too); the page shows the day's count and US$. No key, no price, failure or cap: Hunter says
+  why and goes on with the fixed question, and «Sí, anótalo» notes the words as written.
+- **Locking**: `POST /perfil/encuesta` runs outside the app lock (it is listed in `make_handler`); `voz.answer` locks only
+  to write the spend line and `memoria_ui` locks each memory write.
+
+Tests: `tests/test_voz.py`, `tests/test_memoria_voz.py`.
 
 ## CV completo (`cv_gen.py`)
 
