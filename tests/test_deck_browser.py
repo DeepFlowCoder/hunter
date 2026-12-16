@@ -2,9 +2,12 @@
 
 Intent source: the approved plan of the deck, whose gestures are right = Postular, left = Descartar, up = En 7 días by
 pointer drag, three buttons and arrow keys, a trackpad that decides nothing, 8 s before a decision is sent with
-Deshacer in that time, pagehide sending what waits, and a plain form without JavaScript. Skips without Chrome.
+Deshacer in that time, pagehide sending what waits, and a plain form without JavaScript. What waits when the page
+closes reaches the server in the order chosen, each decision once, in one request inside keepalive's 64 KiB (the
+ordered close the deck first left out). Skips without Chrome.
 """
 import json
+import sqlite3
 import threading
 import time
 import urllib.parse
@@ -16,7 +19,7 @@ from tests.chrome_pipe import CHROME, Chrome
 from tests.test_app import _confirm_referral, _db, _key, running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
 from tests.test_grouping import _apply_elsewhere
-from tooling import app_core
+from tooling import app_core, decidir_ui, deck_ui
 
 pytestmark = pytest.mark.skipif(not Path(CHROME).is_file(), reason="needs Chrome")
 APPLY_ROLE, CONSIDER_ROLE = "Senior Program Manager, Operations", "Operations Manager"
@@ -473,9 +476,14 @@ def hold_posts(page, count, before=False):
               f"if (mine >= 0 && {'false' if before else 'true'}) await gate(); return r; }}; }})()")
 
 
+def lotes(page):
+    """The decisions of each logged request, in the order the page started them: each a list in the order chosen."""
+    return [json.loads(urllib.parse.parse_qs(b)["lote"][0]) for b in page.eval("window.__posts.map(p => p[1])")]
+
+
 def sent(page):
     """The decision of each logged send, in the order the page started them."""
-    return [urllib.parse.parse_qs(b)["d"][0] for b in page.eval("window.__posts.map(p => p[1])")]
+    return [entry["d"] for lote in lotes(page) for entry in lote]
 
 
 def test_a_refusal_keeps_the_person_here_whatever_the_clicks_before_and_after_it(deck, running, monkeypatch):
@@ -512,7 +520,8 @@ def test_closing_before_a_send_arrives_sends_it_again_and_decides_each_role_once
     assert settle(running, CONSIDER_ROLE, "Hold") == "Hold" and settle(running, APPLY_ROLE, "Skipped") == "Skipped"
     page.eval("window.__release(0)")  # A's own request finally arrives: the server answers it from its receipt
     time.sleep(1)
-    assert sent(page) == ["descartar", "descartar", "despues"]  # A again, then B, as chosen
+    assert sent(page) == ["descartar", "descartar", "despues"]  # A alone, then the close: A again and B, as chosen
+    assert [len(lote) for lote in lotes(page)] == [1, 2] and page.eval("window.__posts.map(p => p[2])") == [False, True]
     for title in (APPLY_ROLE, CONSIDER_ROLE):
         assert _db(running, "SELECT count(*) FROM app_decisions WHERE key=?", (_key(running, title),))[0][0] == 1
 
@@ -571,16 +580,89 @@ def test_a_second_role_of_the_company_just_applied_to_can_be_confirmed_without_r
     assert settle(running, second, "To Apply") == "To Apply"
 
 
-def test_closing_with_two_decisions_waiting_sends_each_as_its_own_request_in_the_order_chosen(deck, running):
+def test_closing_with_postular_on_two_roles_of_one_company_prepares_the_first_chosen(deck, running, monkeypatch):
+    from tests.test_app import _force_recommendation
+    _force_recommendation(monkeypatch, "APPLY", 90.0)
+    _db_write(running, "UPDATE opportunities SET company = 'Example Co'")  # neither card was dealt with the box
     page = deck()
     log_posts(page)
     page.eval("document.getElementById('deck').dataset.wait = 8000")
-    drag(running, 0, -240)  # first chosen: En 7 días for the role on top
-    drag(running, -260, 0)  # second chosen: Descartar
+    first = top_title(page)
+    drag(running, 260, 0)  # Postular, chosen first
+    second = top_title(page)
+    drag(running, 260, 0)  # Postular on the other role of the same company
     page.eval("window.dispatchEvent(new Event('pagehide'))")
-    assert settle(running, CONSIDER_ROLE, "Skipped") == "Skipped" and settle(running, APPLY_ROLE, "Hold") == "Hold"
-    assert sent(page) == ["despues", "descartar"]
-    assert all(keepalive for _, _, keepalive in page.eval("window.__posts"))
+    assert settle(running, first, "To Apply") == "To Apply"
+    time.sleep(0.5)
+    assert status(running, second) is None  # the second now meets the same-company box, as it would have by hand
+    assert sent(page) == ["aplicar", "aplicar"] and page.eval("window.__posts.map(p => p[2])") == [True]  # one request
+    assert [e["r"] for e in lotes(page)[0]] == [deck_ui.ref(_key(running, t)) for t in (first, second)]
+
+
+def test_a_reason_with_what_a_form_reads_as_syntax_arrives_as_typed(deck, running, monkeypatch):
+    """The list goes raw past escaping % & + ;, so those, quotes, a backslash and accents all arrive as typed."""
+    from tests.test_app import _force_recommendation
+    _force_recommendation(monkeypatch, "CONSIDER", 68.0)
+    role = top_title(deck())
+    _confirm_referral(running.browser, _key(running, role))
+    page = load(running, wait_ms=100)
+    typed = 'Ana dijo "sí" al 100% & + ; café ☕ \\ fin'
+    click(running, ".deck-bar [data-act=aplicar]")
+    page.eval(f"document.querySelector('.deck-gate input').value = {json.dumps(typed)}")
+    page.eval("document.querySelector('.deck-gate button.t').click()")
+    assert settle(running, role, "To Apply") == "To Apply"
+    assert _db(running, "SELECT reason FROM app_decisions WHERE key=?", (_key(running, role),))[0][0] == typed
+
+
+def _sixty_roles_that_ask_for_everything(env, monkeypatch):
+    """Copies of the test search's roles, so the deck is full: each is of a company already applied to and has a
+    confirmed referral, so each card asks for the one-line reason and for «Sí, postular también a esta»."""
+    from tests.test_app import _force_recommendation
+    _force_recommendation(monkeypatch, "CONSIDER", 68.0)
+    _apply_elsewhere(env, "Example Co")
+    con = sqlite3.connect(env.db)
+    try:
+        cols = [c[1] for c in con.execute("PRAGMA table_info(opportunities)")]
+        pick = ", ".join("? || key" if c == "key" else "title || ?" if c == "title" else c for c in cols)
+        for i in range(1, deck_ui.MAX_CARDS // 2):
+            con.execute(f"INSERT INTO opportunities({', '.join(cols)}) SELECT {pick} FROM opportunities WHERE title IN (?, ?)",
+                        (f"copy-{i}-", f" {i}", APPLY_ROLE, CONSIDER_ROLE))
+        con.execute("UPDATE opportunities SET company = 'Example Co'")
+        con.execute("INSERT INTO outreach(key, kind, stage, since, state, sent_on, confirmed_on) "
+                    "SELECT key, 'referral', '', '', 'confirmed', '2026-11-15', '2026-11-16' FROM opportunities")
+        con.commit()
+    finally:
+        con.close()
+
+
+def test_closing_with_sixty_decisions_and_the_longest_reasons_fits_one_keepalive_request(deck, running, monkeypatch):
+    _sixty_roles_that_ask_for_everything(running, monkeypatch)
+    prepared = []
+    monkeypatch.setattr(decidir_ui.applications, "prepare", lambda row, *a: prepared.append(row["key"]))
+    page = deck()
+    page.eval("document.getElementById('deck').dataset.wait = 60000")
+    chosen = page.eval("[...document.querySelectorAll('.deck-card')].map(c => c.dataset.k)")
+    assert len(chosen) == deck_ui.MAX_CARDS
+    # The longest reason the gate takes (140 units) in the characters JSON escapes the widest (six bytes each).
+    page.eval("""(() => { for (let i = 0; i < 60; i++) {
+        document.querySelector('.deck-bar [data-act=aplicar]').click();
+        const gate = document.querySelector('.deck-gate');
+        gate.querySelector('input:not([type=checkbox])').value = '\\u0001'.repeat(140);
+        gate.querySelector('input[type=checkbox]').checked = true;
+        gate.querySelector('button.t').click();
+      }
+      const f = window.fetch;
+      window.fetch = (u, o) => { if (o && o.keepalive) localStorage.setItem('closing', String(new Blob([o.body]).size)); return f(u, o); };
+    })()""")
+    assert top_title(page) is None and status(running, APPLY_ROLE) is None
+    page.eval("location.href = '/proceso'")  # the page really goes, with all sixty still waiting
+    page.wait("location.pathname === '/proceso' && document.readyState === 'complete'", timeout=60)
+    deadline = time.monotonic() + 60
+    while len(prepared) < len(chosen) and time.monotonic() < deadline:
+        time.sleep(0.2)
+    assert 50_000 < int(page.eval("localStorage.getItem('closing')")) <= 64 * 1024
+    assert prepared == chosen  # every one, once, in the order chosen
+    assert _db(running, "SELECT count(*), count(DISTINCT key) FROM app_decisions")[0] == (60, 60)
 
 
 LONG = "k" * 3000

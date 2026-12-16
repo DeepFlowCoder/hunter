@@ -3,14 +3,15 @@
 Intent source: the request to see job opportunities as swipeable cards, and the approved plan of the deck (Nuevas as
 the deck): the Nuevas tab draws the deck in the order it always
 listed, Todas keeps the list, and every decision is the existing /disposicion route, which keeps every gate and
-answers the deck's fetch with one short JSON.
+answers the deck with one short JSON. The deck's decisions travel as one ordered list (`lote`), so those still waiting
+when the page closes are decided in the order chosen, each once (the ordered close the deck first left out).
 """
 import html
 import json
 import re
 import urllib.parse
 
-from tooling import app_core, outreach
+from tooling import app_core, deck_ui, outreach
 from tests.test_app import _confirm_referral, _db, _force_recommendation, _key, running  # noqa: F401 (fixture)
 from tests.test_discover import TODAY, env  # noqa: F401 (fixture)
 from tests.test_grouping import _apply_elsewhere
@@ -31,11 +32,18 @@ def _db_write(env, sql):
     con.close()
 
 
-def _decide(env, key, **form):
+def _send(env, *entries):
+    """The deck's request: its decisions in the order chosen, each naming its role by the card's short ref."""
     b = env.browser
-    status, hdrs, text = b.post("/disposicion", {"csrf": b.csrf(), "k": key, **form}, headers=JSON)
+    status, hdrs, text = b.post("/disposicion", {"csrf": b.csrf(), "lote": json.dumps(entries)}, headers=JSON)
     assert status == 200 and hdrs["Content-Type"] == "application/json; charset=utf-8"  # never a redirect
     return json.loads(text)
+
+
+def _decide(env, key, **form):
+    """One decision sent as the deck sends it, its result beside the frame's En marcha count."""
+    answer = _send(env, {"r": deck_ui.ref(key), **form})
+    return {**answer["resultados"][0], "en_marcha": answer["en_marcha"]}
 
 
 def _card_form(env, title):
@@ -207,8 +215,9 @@ def test_a_refusal_is_a_short_answer_and_its_card_is_read_by_key_from_nuevas(run
     key = _key(running, APPLY_ROLE)
     assert _listed_card(running, key) is None  # not listed: nothing to offer again
     _db_write(running, "INSERT INTO captured_roles SELECT key, '2020-01-01', 'manual' FROM opportunities")
-    answer = _decide(running, key, d="aplicar")
-    assert set(answer) == {"ok", "mensaje", "aviso", "en_marcha"} and answer["ok"] is False
+    answer = _send(running, {"r": deck_ui.ref(key), "d": "aplicar"})
+    assert set(answer) == {"resultados", "en_marcha"} and set(answer["resultados"][0]) == {"ok", "mensaje", "aviso"}
+    assert answer["resultados"][0]["ok"] is False
     card = _listed_card(running, key)
     assert f"<h2 class=deck-title>{APPLY_ROLE}</h2>" in card and "No pasa tu compuerta" in card and "value=aplicar" not in card
 
@@ -273,8 +282,8 @@ def test_a_replayed_refusal_stores_no_card_so_the_role_is_read_again(running, mo
     first = _decide(running, key, d="aplicar", envio="x1")
     assert first["ok"] is False and "name=d value=descartar" in _listed_card(running, key)
     assert _decide(running, key, d="descartar")["ok"] is True  # another screen decided it meanwhile
-    again = _decide(running, key, d="aplicar", envio="x1")
-    assert set(again) == {"ok", "mensaje", "aviso", "en_marcha"}  # the replay itself carries no stored card
+    again = _send(running, {"r": deck_ui.ref(key), "d": "aplicar", "envio": "x1"})["resultados"][0]
+    assert set(again) == {"ok", "mensaje", "aviso"}  # the replay itself carries no stored card
     assert again["ok"] is False and again["mensaje"] == first["mensaje"] and _listed_card(running, key) is None
 
 
@@ -289,16 +298,11 @@ def test_a_replayed_answer_counts_en_marcha_now_not_as_it_was(running):
 
 
 def test_a_request_names_its_role_by_the_card_ref_and_the_same_send_met_twice_is_decided_once(running):
-    from tooling import deck_ui
     key = _key(running, APPLY_ROLE)
-    b = running.browser
-    assert f'data-ref="{deck_ui.ref(key)}"' in b.get("/decidir")[2]
+    assert f'data-ref="{deck_ui.ref(key)}"' in running.browser.get("/decidir")[2]
 
     def send(ref, envio, **extra):
-        form = {"csrf": b.csrf(), "r": ref, "d": "descartar", "envio": envio, **extra}
-        status, _, text = b.post("/disposicion", form, headers=JSON)
-        assert status == 200
-        return json.loads(text)
+        return _send(running, {"r": ref, "d": "descartar", "envio": envio, **extra})["resultados"][0]
     saved = send(deck_ui.ref(key), "r1")  # no reason field at all
     assert saved["ok"] is True and _status(running, key) == "Skipped"
     # the same send met again with the reason present but empty is that send, not another decision
@@ -307,10 +311,52 @@ def test_a_request_names_its_role_by_the_card_ref_and_the_same_send_met_twice_is
 
 
 def test_a_card_is_asked_for_by_key_wherever_it_sits_in_the_deck(running, monkeypatch):
-    from tooling import deck_ui
     monkeypatch.setattr(deck_ui, "MAX_CARDS", 1)
     last = _key(running, CONSIDER_ROLE)
     assert f"<h2 class=deck-title>{CONSIDER_ROLE}</h2>" not in running.browser.get("/decidir")[2]  # past the deck's length
     page = running.browser.get("/decidir?vista=nuevas&k=" + urllib.parse.quote(last, safe=""))[2]
     assert page.count("<article") == 1 and f"<h2 class=deck-title>{CONSIDER_ROLE}</h2>" in page
     assert "<article" not in running.browser.get("/decidir?vista=nuevas&k=nope")[2]  # listed no more: an empty deck
+
+
+def _one_company(env, monkeypatch):
+    """Both roles pass and belong to one company where nothing was applied yet, so each card was dealt without the
+    same-company box: whichever is decided second meets it."""
+    from tests.test_app import _force_recommendation
+    _force_recommendation(monkeypatch, "APPLY", 90.0)
+    _db_write(env, "UPDATE opportunities SET company = 'Example Co'")
+    return _key(env, APPLY_ROLE), _key(env, CONSIDER_ROLE)
+
+
+def test_a_lote_is_decided_in_the_order_chosen_so_the_first_role_of_a_company_is_the_one_prepared(running, monkeypatch):
+    higher, lower = _one_company(running, monkeypatch)
+    # Postular on both, the lower-scored one chosen first: the list's order wins, not the deck's or the score's
+    applied, asked = _send(running, {"r": deck_ui.ref(lower), "d": "aplicar", "envio": "a"},
+                           {"r": deck_ui.ref(higher), "d": "aplicar", "envio": "b"})["resultados"]
+    assert applied["ok"] is True and CONSIDER_ROLE in applied["mensaje"] and _status(running, lower) == "To Apply"
+    assert asked["ok"] is False and "Marca «Sí, postular también a esta»" in asked["mensaje"]
+    assert _status(running, higher) is None
+
+
+def test_a_lote_carrying_a_send_already_decided_answers_it_from_its_receipt_and_decides_the_rest(running, monkeypatch):
+    first, second = _one_company(running, monkeypatch)
+    alone = _send(running, {"r": deck_ui.ref(first), "d": "aplicar", "envio": "a"})["resultados"][0]
+    # the page closed while that send was on its way, so its last request carries it again, then the next one
+    again, then = _send(running, {"r": deck_ui.ref(first), "d": "aplicar", "envio": "a"},
+                        {"r": deck_ui.ref(second), "d": "descartar", "envio": "b"})["resultados"]
+    assert again == alone and alone["ok"] is True and then["ok"] is True
+    assert (_status(running, first), _status(running, second)) == ("To Apply", "Skipped")
+    for key in (first, second):
+        assert _db(running, "SELECT count(*) FROM app_decisions WHERE key=?", (key,))[0][0] == 1
+
+
+def test_anything_but_a_lote_of_the_decks_fields_is_refused_and_decides_nothing(running):
+    b, key = running.browser, _key(running, APPLY_ROLE)
+    entry = {"r": deck_ui.ref(key), "d": "descartar"}
+    for lote in ("", "nope", "{}", "[]", json.dumps([entry] * (deck_ui.MAX_CARDS + 1)), json.dumps([{**entry, "k": key}]),
+                 json.dumps([{**entry, "razon": 1}]), json.dumps(["descartar"])):
+        status, _, _ = b.post("/disposicion", {"csrf": b.csrf(), "lote": lote}, headers=JSON)
+        assert status == 400, lote[:40]
+    assert _status(running, key) is None
+    assert len(_send(running, *[entry] * deck_ui.MAX_CARDS)["resultados"]) == deck_ui.MAX_CARDS  # as long as a deck
+    assert _status(running, key) == "Skipped"

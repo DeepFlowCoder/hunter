@@ -571,9 +571,13 @@ A role's case in Decidir and its own page say where the score came from (`fit_ui
 Nuevas shows the same roles, in the same order, as a stack of cards (`tooling/deck_ui.py`): score, verdict, ruler,
 title, company, city, why it fits with its caution, who you know, and «Ver por qué» with the six criteria. Drag a card
 right to Postular, left to Descartar, up for En 7 días; the three buttons and the arrow keys (with the focus in the
-deck) do the same, and a trackpad's sideways scroll decides nothing. Every decision is the existing `/disposicion`
-form of that card; the page answers the deck's fetch (`Accept: application/json`) with `{ok, mensaje}` and the server
-keeps every gate: a role under the threshold springs back until it has a confirmed referral and a one-line reason, a
-second role of a company already applied to asks «Sí, postular también a esta», and a role that does not pass is
-refused. A decision waits 8 seconds: Deshacer (or Z) brings back the newest waiting one, the notice offers the five
-discard reasons, and leaving the page sends what waits. Without JavaScript the top card is a plain form.
+deck) do the same, and a trackpad's sideways scroll decides nothing. Every decision goes to the existing
+`/disposicion` route; the deck sends its decisions as one ordered list (`lote`, `Accept: application/json`), the
+server decides them one after the other and answers with one short result per decision, and it keeps every gate: a
+role under the threshold springs back until it has a confirmed referral and a one-line reason, a second role of a
+company already applied to asks «Sí, postular también a esta», and a role that does not pass is refused. A decision
+waits 8 seconds: Deshacer (or Z) brings back the newest waiting one, the notice offers the five discard reasons, and
+leaving the page sends what waits. A link to another page waits until every decision is registered and stays on a
+refused one. Closing the page sends every decision not yet answered as one request, in the order chosen: of two roles
+of one company, the first chosen is the one prepared, and none is decided twice. Without JavaScript the top card is a
+plain form.
