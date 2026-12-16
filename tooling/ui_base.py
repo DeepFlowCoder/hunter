@@ -466,7 +466,7 @@ html:has(.deck.live){overscroll-behavior-x:none}
 background:var(--card);font:700 var(--t-md)/1.2 var(--font-ui);opacity:0;pointer-events:none;z-index:4}
 .deck-stamp.go{right:var(--sp-4);color:var(--bar)}.deck-stamp.no{left:var(--sp-4);color:var(--err-ink)}
 .deck-stamp.up{left:50%;translate:-50% 0;color:var(--consider-ink)}
-.deck-bar{display:flex;gap:var(--sp-3)}.deck-bar button{flex:1;min-height:48px}
+.deck-bar{display:flex;gap:var(--sp-3)}.deck-bar button{flex:1}
 .deck-gate{margin:0 0 var(--sp-3);padding:var(--sp-3) var(--sp-4);background:var(--card);border:1px solid var(--line);border-radius:var(--r-2)}
 .deck-gate>*{margin:var(--sp-1) 0}.deck-gate input:not([type=checkbox]){width:100%}
 .deck-notice{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2) var(--sp-3);min-height:44px;margin-top:var(--sp-3)}
