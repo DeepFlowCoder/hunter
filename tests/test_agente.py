@@ -2,16 +2,20 @@
 eight per question, notes and minimum salary allowed, never emails or the names of people, the thread in memory only).
 A synthetic search with planted names, emails and notes: no real data, no model."""
 import os
+import re
 import threading
 
 import types
 
 import pytest
 
-from tooling import agente, copiloto, second_reader as sr
+from tooling import agente, copiloto, facts, second_reader as sr, vocabulario
 
 NOTE = "Hay que hablar con Marta Ibarra (marta.ibarra@ejemplo.mx) antes del viernes"
 POSTING = "Buscamos analista. Hay contacto en reclutamiento@marfil.example o con Pedro Salas. Hay sueldo de 70000 MXN."
+CV = "# Renata Prueba\nrenata@ejemplo.mx\n\nAnalista de datos (2020 - 2026)\n- Tableros en SQL con Marta Ibarra.\n"
+STORIES = [{"kind": "story", "title": "Cuando Pedro Salas dudó del tablero", "body": "Marta Ibarra me pidió…",
+            "themes": ["datos", "conflicto"], "uses": [{"company": "Ónix Corp"}]}]
 
 
 def _row(key, company, title, **extra):
@@ -81,7 +85,22 @@ class FakeSource:
         return [f"objetivo {shown('analista')}"]
 
     def contacts(self, company):
-        return ["Directora de datos", "Reclutadora"]
+        return [{"name": "Marta Ibarra", "position": "Directora de datos"}, {"name": "Pedro Salas", "position": "Reclutadora"}]
+
+    def posting(self, row):
+        return POSTING if row["key"] == "a" else ""
+
+    def notes(self, row):
+        return row.get("notes_raw") or ""
+
+    def reason(self, key, day, choice):
+        return {("b", "Applied"): "me cae mal Pedro Salas"}.get((key, choice), "")
+
+    def master_cv(self):
+        return CV
+
+    def bank(self):
+        return STORIES
 
     def card(self, key):
         return {"kind": "apply", "row": self.a} if key == "a" else None
@@ -96,31 +115,35 @@ def _tools(cap=agente.MAX_LOOKUPS):
 
 def _everything(tools):
     for name, args in (("role", {"label": "vacante A"}), ("role", {"label": "vacante A"}), ("roles_in_progress", {}),
-                       ("search_roles", {"words": "ónix"}), ("history", {}), ("search_profile", {}), ("contacts", {"company": "Marfil SA"})):
+                       ("search_roles", {"words": "ónix"}), ("history", {}), ("search_profile", {}), ("contacts", {"company": "Marfil SA"}),
+                       ("master_cv", {}), ("master_cv", {"label": "vacante A"}), ("interview_stories", {}),
+                       ("interview_stories", {"label": "vacante A"})):
         tools.call(name, args)
     return "\n".join(r["text"] for r in tools.received)
 
 
-def test_the_minimum_salary_goes_with_its_profile_and_no_note_or_reason_goes_at_all():
+def test_the_minimum_salary_goes_with_its_profile_and_a_note_or_reason_only_as_catalog_facts():
     allowed = _tools()
     allowed.call("role", {"label": "vacante A"})
     allowed.call("search_profile", {})
     allowed.call("history", {})
     text = allowed.sent()
     assert "sueldo mínimo 60000 MXN al año" in text
-    assert "Tus notas" not in text and "motivo:" not in text and "me cae mal" not in text and "Hay que hablar" not in text
+    assert "Tus notas no tocan ninguno de los temas que Hunter reconoce (el texto no se envía)." in text
+    assert "me cae mal" not in text and "Hay que hablar" not in text and "viernes" not in text
 
 
 def test_no_lookup_returns_an_email_or_the_name_of_a_contact():
     text = _everything(_tools(cap=99))  # past the cap so one pass can read every lookup
-    for leaked in ("marta.ibarra@ejemplo.mx", "reclutamiento@marfil.example", "Marta Ibarra", "Pedro Salas", "Directora de datos"):
+    for leaked in ("marta.ibarra@ejemplo.mx", "reclutamiento@marfil.example", "renata@ejemplo.mx", "Marta", "Ibarra", "Pedro",
+                   "Salas", "Renata", "Directora de datos", "Reclutadora", "tablero"):
         assert leaked not in text
 
 
-def test_contacts_come_as_labels_without_their_position_and_a_visit_keeps_the_same_label():
+def test_contacts_come_as_labels_with_the_kind_of_their_position_and_a_visit_keeps_the_same_label():
     tools = _tools()
     first = tools.call("contacts", {"company": "Marfil SA"})
-    assert first == "Contactos en esa empresa: 2\n- persona 1\n- persona 2"
+    assert first == "Contactos en esa empresa: 2\n- persona 1 · puesto: dirección, datos\n- persona 2 · puesto: reclutamiento"
     assert tools.call("contacts", {"company": "Marfil SA"}) == first
     assert tools.labels.people["persona 1"] == "tu contacto en Marfil SA"
 
@@ -767,41 +790,111 @@ def test_the_avoid_values_come_with_the_ranked_item_not_from_its_quote():
     assert cards_html.why_parts(res)[1] == "toca lo que evitas (Central)"
 
 
-def test_the_first_step_offers_no_lookup_for_free_text_and_returns_none_of_it():
-    """Policy: the shipped step has no lookup for a posting, a note, a reason, the CV, a story or a contact's position."""
-    tools = _tools()
+def test_free_text_reaches_the_model_only_as_catalog_facts_whatever_name_it_holds():
+    """Policy: of a posting, a note, a reason, the CV, a story and a contact's position only `facts` leave, so every word
+    those lines hold is in the closed vocabulary and no name planted in them gets out."""
+    planted = {"Zor" + "bina", "Quil" + "mar", "Ber" + "tilde", "Ocam" + "pio"}
+    text = (f"Zor{'bina'} Ocam{'pio'} leads the data team; Quil{'mar'} says SQL, Python and dashboards, 5+ years of experience, "
+            f"remote, USD 90,000 per year. Ask Ber{'tilde'} about the interview and the salary.")
+
+    class Planted(FakeSource):
+        def posting(self, row):
+            return text
+
+        def notes(self, row):
+            return text
+
+        def reason(self, key, day, choice):
+            return text
+
+        def master_cv(self):
+            return text
+
+        def bank(self):
+            return [{"kind": "story", "title": text, "body": text, "themes": ["datos", text], "uses": [{"company": text}]}]
+
+        def contacts(self, company):
+            return [{"name": "Marta Ibarra", "position": text}]
+
+    tools = agente.Tools(Planted(), copiloto.Labels(), cap=99)
+    tools.call("roles_to_decide", {})
     for name, args in (("role", {"label": "vacante A"}), ("history", {}), ("contacts", {"company": "Marfil SA"}),
-                       ("search_profile", {}), ("roles_in_progress", {}), ("counts", {})):
+                       ("master_cv", {}), ("master_cv", {"label": "vacante A"}), ("interview_stories", {}),
+                       ("interview_stories", {"label": "vacante A"})):
         tools.call(name, args)
-    text = tools.sent()
-    assert "Tus notas" not in text and "Buscamos analista" not in text and "Directora de datos" not in text
-    assert "Marta" not in text and "marta.ibarra" not in text and "Pedro" not in text
-    assert "Puntaje: 82 de 100" in text and "sueldo mínimo 60000 MXN al año" in text
+    sent = tools.sent()
+    assert not any(word.casefold() in sent.casefold() for word in planted)
+    assert "leads" not in sent and "Ask" not in sent
+    hunter = [line for r in tools.received[1:] for line in r["text"].split("\n")
+              if not line.startswith(("- vacante", "Puntaje", "Contactos en esa empresa", "2026-"))]
+    for line in hunter:
+        words = re.findall(r"[^\W\d_]+", line.split(" · ")[-1])
+        assert all(vocabulario.fold(w) in facts.VOCABULARY for w in words), line
+    assert "habilidades: SQL, Python, visualización de datos" in sent and "sueldo publicado: 90000 USD al año" in sent
+    assert "- persona 1 · puesto: datos" in sent
 
 
-def test_the_catalogue_offers_ten_tools_two_of_them_proposals_and_refuses_the_two_retired_names():
-    """Policy: the first step offers eight lookups and two proposals; the two free-text lookups do not exist."""
+def test_a_discard_reason_of_the_closed_list_goes_with_the_decision_and_any_other_reason_stays_home():
+    class Decided(FakeSource):
+        def history(self):
+            return [({"snapshot_date": "2026-12-02", "status": "Skipped"}, self.a),
+                    ({"snapshot_date": "2026-12-01", "status": "To Apply"}, self.b)]
+
+        def reason(self, key, day, choice):
+            return {("a", "Skipped"): "sueldo", ("b", "To Apply"): "Me lo recomendó Pedro Salas"}[(key, choice)]
+
+    tools = agente.Tools(Decided(), copiloto.Labels())
+    tools.call("roles_to_decide", {})
+    lines = tools.call("history", {}).split("\n")
+    assert lines[0].endswith("· motivo: sueldo")
+    assert lines[1].endswith("· con referencia confirmada (su motivo escrito no se envía)")
+    assert "Pedro" not in tools.sent()
+
+
+def test_the_catalogue_offers_twelve_tools_two_of_them_proposals():
+    """Policy: ten lookups, among them the master CV and the interview bank as catalog facts, and two proposals."""
     offered = [t["name"] for t in agente.TOOLS]
-    assert len(offered) == 10 and len(agente.PROPOSALS) == 2
+    assert len(offered) == 12 and len(agente.PROPOSALS) == 2
+    assert {"master_cv", "interview_stories"} <= set(offered)
+    with pytest.raises(agente.Refusal, match="no existe"):
+        _tools().call("read_posting", {})
+
+
+def test_the_cv_and_the_bank_against_a_role_need_a_label_the_visit_gave_out():
     tools = _tools()
-    for retired in ("master_cv", "interview_stories"):
-        assert retired not in offered
-        with pytest.raises(agente.Refusal, match="no existe"):
-            tools.call(retired, {})
+    with pytest.raises(agente.Refusal, match="etiqueta"):
+        tools.call("master_cv", {"label": "vacante Z"})
+    text = tools.call("interview_stories", {"label": "vacante A"})
+    assert text.startswith("- vacante A · Marfil SA: «Analista de planeación»\nTu banco: historias 1,")
+    assert "temas que pide la vacante: planeación con datos; historias que cubren alguno: 1." in text
 
 
-def test_source_opens_no_posting_for_a_role_and_has_no_reader_for_the_cv_or_stories(tmp_path, monkeypatch):
-    """Policy: the shipped step has no reader for the CV or the stories and `role` opens no posting."""
-    row = {"key": "a", "company": "Marfil SA", "title": "Analista", "notes_raw": "Hay que hablar con Marta",
-           "jd_path": str(tmp_path / "JD.md"), "result": {"final_score": 82}}
-    src = _source(candidates_=[row], rows=[row], profiles_=[])
-    assert src.role("a") == (row, {"final_score": 82})
-    assert not hasattr(agente_ui_module(), "master") and not hasattr(agente_ui_module(), "stories")
-
-
-def agente_ui_module():
-    from tooling import agente_ui
-    return agente_ui.Source
+def test_source_reads_only_the_roles_own_posting_inside_opportunities_and_only_the_master_cv(tmp_path, monkeypatch):
+    """Policy: a posting comes from the enriched row of the same key, only inside Opportunities and without its header;
+    the CV is only `maestro.md`; a reason is the one saved with that decision."""
+    from tooling import discover, documents
+    opps, cv = tmp_path / "Opportunities", tmp_path / "cv"
+    (opps / "Marfil").mkdir(parents=True)
+    cv.mkdir()
+    (opps / "Marfil" / "JD.md").write_text("Fuente: Pedro Salas\n---\nBuscamos analista con SQL.", encoding="utf-8")
+    (tmp_path / "JD.md").write_text("Fuera de Opportunities", encoding="utf-8")
+    (cv / "maestro.md").write_text("Analista con SQL", encoding="utf-8")
+    (cv / "variante.md").write_text("Otra", encoding="utf-8")
+    monkeypatch.setattr(discover, "OPPS_DIR", str(opps))
+    monkeypatch.setattr(documents, "CV_ROOT", cv)
+    rows = [{"key": "a", "jd_path": str(opps / "Marfil" / "JD.md"), "notes_raw": "nota"},
+            {"key": "b", "jd_path": str(tmp_path / "JD.md")}]
+    decisions = [{"key": "a", "day": "2026-12-01", "choice": "Skipped", "reason": "nivel"},
+                 {"key": "a", "day": "2026-12-03", "choice": "Skipped", "reason": "sueldo"}]
+    src = _source(rows=rows, decisions=decisions)
+    assert src.posting({"key": "a", "jd_path": str(tmp_path / "JD.md")}) == "Buscamos analista con SQL."
+    assert src.posting({"key": "b"}) == "" and src.posting({"key": "z", "jd_path": str(tmp_path / "JD.md")}) == ""
+    assert src.notes({"key": "a"}) == "nota"
+    assert src.reason("a", "", "Skipped") == "sueldo" and src.reason("a", "2026-12-01", "Skipped") == "nivel"
+    assert src.reason("a", "", "To Apply") == ""
+    assert src.master_cv() == "Analista con SQL"
+    (cv / "maestro.md").unlink()
+    assert src.master_cv() == ""
 
 
 def test_a_question_reaches_the_prompt_only_as_hunters_sentences_and_a_name_stays_home(monkeypatch):
@@ -861,3 +954,19 @@ def test_words_that_name_no_topic_are_given_back_whatever_else_they_say():
     for question in ("Hola", "Gracias por tu ayuda", "¿Y florencia?", "[correo omitido]", "???"):
         assert agente.needs_rewording(question, labels), question
     assert not agente.needs_rewording("Hola, ¿qué vacantes tengo por decidir?", labels)
+
+
+def test_questions_about_postings_the_cv_notes_reasons_and_stories_are_understood_as_hunters_sentences():
+    """Intent: the free-text topics now have lookups, so a question about them is sent as Hunter's sentence, never refused."""
+    labels = copiloto.Labels()
+    labels.vacancy(FakeSource().a)
+    assert agente.request_of("¿Qué pide vacante A y lo cubre mi CV?", labels) == [
+        "La persona pregunta qué pide una vacante según su anuncio y si su CV lo cubre.", "Se refiere a: vacante A."]
+    assert agente.request_of("¿Qué dicen mis notas?", labels) == [
+        "La persona pregunta qué temas tocan sus notas de una vacante."]
+    assert agente.request_of("¿Mis motivos de descarte?", labels) == ["La persona pregunta por los motivos de sus decisiones."]
+    assert agente.request_of("¿Tengo una anécdota de liderazgo?", labels) == [
+        "La persona pregunta por sus historias de entrevista y qué temas cubren."]
+    assert agente.request_of("¿Cuál es la historia de vacante A?", labels) == [
+        "La persona pregunta por los últimos cambios de etapa de sus vacantes.",
+        "La persona pregunta por sus historias de entrevista y qué temas cubren.", "Se refiere a: vacante A."]

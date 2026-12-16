@@ -146,9 +146,10 @@ USES = {
         "name": "Tu copiloto", "does": "Preguntas en la pestaña Tu copiloto.", "unit": "por pregunta",
         "data": "lo que tu pregunta pide, dicho con frases de Hunter (tus palabras no salen), y lo que devuelve cada "
                 "consulta: tus vacantes (empresa, puesto, ciudad), puntajes, etapas, fechas, conteos, el historial de "
-                "etapas, tu perfil con el sueldo mínimo y su moneda y tus contactos como «persona 1»; por ahora no "
-                "se envían el texto de los anuncios, tus notas, los motivos, tu CV ni tus historias de entrevista; "
-                "nunca correos, nombres de personas ni grabaciones",
+                "etapas, tu perfil con el sueldo mínimo y su moneda y tus contactos como «persona 1» con su tipo de "
+                "puesto; de los anuncios, tus notas, los motivos, tu CV y tus historias de entrevista solo hechos "
+                "de la lista de Hunter (habilidades, temas, idiomas, años, sueldo publicado, historias por tema), "
+                "nunca su texto; nunca correos, nombres de personas ni grabaciones",
         # A typical question is three calls (15,000 tokens in, 2,000 out, reasoning included); see agente_key.py.
         "tokens": (15000, 2000),
     },

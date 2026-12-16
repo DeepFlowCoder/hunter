@@ -20,12 +20,20 @@ A question launches the person's unmodified `claude -p` (`claude_code.command`: 
 program's sign-in, but it sends only when `claude auth status` positively says `claude.ai` and Anthropic's own provider, read
 again at each launch, and the environment holds no API key, cloud flag or model-alias override. Its only tools are Hunter's own: `claude_code.ToolServer` listens on 127.0.0.1 for the length of the
 question, behind a per-question secret that reaches the program through a private 0600 file, never argv. The tools
-(`agente.LOOKUPS`, `agente.PROPOSALS`) run inside Hunter's process, at most 8 lookups per question: eight lookups
-(roles to decide, one role, roles in progress, search, counts, history, search profile, contacts as labels). The
-first shipped step sends structured facts only: there is no lookup for the master CV or the interview stories and no
-posting, note, history reason or contact position is sent (the code that quoted them waits in its own follow-up),
-and two proposals (a decision card, a button to a screen), which keep
-their own gates; Hunter proposes and never sends.
+(`agente.LOOKUPS`, `agente.PROPOSALS`) run inside Hunter's process, at most 8 lookups per question: ten lookups
+(roles to decide, one role, roles in progress, search, counts, history, search profile, contacts as labels, the master
+CV, the interview bank) and two proposals (a decision card, a button to a screen), which keep their own gates; Hunter
+proposes and never sends.
+
+Free text never leaves as text. A posting, the notes on a role, a decision's reason, the master CV, the interview bank
+and a contact's position are read by fixed rules (`tooling/facts.py`, no model) into facts made only of Hunter's own
+catalogs: skills, themes of the interview bank, languages, modality, studies, kinds of position, topics of a note,
+the discard reason of the closed list (`workflow.DISCARD_REASONS`), whole numbers (years of experience, a published
+salary with a known currency code, counts of stories by theme) and the module's own wording. Every word such a fact can
+hold is known before any text is read (`facts.VOCABULARY`) and none is also somebody's name (`vocabulario.NAMESAKES`),
+so a name in the text has no way out; the worst it can do is match a term and add that term's label. The written line
+of a referral exception (`app_decisions.reason` for «Postular») leaves only as «con referencia confirmada». A role's
+posting is read from its own `JD.md` inside Opportunities, the CV only from `maestro.md`.
 
 | Data rule | Where it is enforced |
 |---|---|
@@ -33,7 +41,7 @@ their own gates; Hunter proposes and never sends.
 | A role is «vacante A», a contact «persona 1»; real names return only on screen | `copiloto.Labels` |
 | The typed question never leaves: Hunter sends one of its own sentences for each topic the words name, plus the visit's labels the question uses; a question that names no topic is given back unsent | `agente.request_of`, `agente.needs_rewording` |
 | Emails, links, phone numbers, contact names and the person's own name never leave: every lookup and the earlier answers go through one scrub, and a value the person typed into their search (a profile name, a title, a place, a lane) crosses only when every word in it is recognised (`agente.omit_typed`, the closed list of `vocabulario`), else as «valor omitido» with one notice of how many went | `agente.scrub`, `agente.name_pattern`, `agente.prompt`, `Tools._item` |
-| No posting, note, history reason, CV, story or contact position is sent; a contact is a label and a count | `Source.role`, `Source.contacts`, `Source.history` |
+| No word of a posting, note, decision reason, CV, story or contact position is sent: only catalog labels, whole numbers and Hunter's own wording, checked against the closed vocabulary with planted names in `tests/test_facts.py`; a contact is a label, a count and the kind of their position | `facts`, `Tools._role`, `Tools._history`, `Tools._contacts`, `Tools._master_cv`, `Tools._interview_stories` |
 | The cap of 8 is reserved before any data is read, under one lock, and a lookup after the switch is turned off reads nothing | `agente.Tools.call` |
 | A billing connection (API key, auth token, cloud provider flags) or an alias override in Claude Code's environment, or a session that is not the claude.ai plan, stops the send; the environment itself is never changed | `claude_code.blocked` |
 | The draft a line from the Conversación leaves in the tab waits in the session, never in an address | `Views.borrador` |
