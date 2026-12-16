@@ -27,6 +27,9 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling.flow_html import _n, _paste_box, outreach_html
     from tooling.ui_base import DISPOSITIONS, NEW_CHIP, _e, is_new, tabs_html
 
+# What one decision of the deck's `lote` may hold: the role's short ref, the choice, the send's id and what is saved.
+LOTE_FIELDS = {"r", "d", "envio", "razon", "motivo", "misma_empresa"}
+
 
 def _posting(row):
     """The role's saved description, without its header. The row was scored from this file a moment ago; if it is
@@ -63,7 +66,7 @@ class _Rows:
 class Views:
     def __init__(self, app):
         self.app = app
-        self.sent = {}  # (session, `envio`) of each deck send answered -> ((role, decision), answer), the last 200
+        self.sent = {}  # (session, `envio`) of each deck decision answered -> (its `_signature`, answer), the last 200
 
     def decidir(self, h):
         profiles = h._profiles()
@@ -222,41 +225,66 @@ class Views:
         return f"<section class=company>{head}{rows.html(group[0], folded)}{rest}</section>"
 
     def disposicion(self, h, form):
-        """Sets a role aside, in the queue or as applied. The deck's fetch (Accept: application/json) gets one short
-        JSON answer, `ok` and a sentence, and is never redirected; everything else keeps the flash and redirect.
-        A deck request names its role by the card's short `r` (`deck_ui.ref`) instead of the key."""
-        wants_json = "application/json" in h.headers.get("Accept", "")
-        if not wants_json:
-            return self._decide(h, form, False)
-        out = []
+        """Sets a role aside, in the queue or as applied. A plain form gets the flash and redirect.
+
+        The deck (Accept: application/json) sends a `lote`: its decisions in the order they were chosen, each naming
+        its role by the card's short ref (`deck_ui.ref`). They are decided one after the other under the app lock, so
+        the first chosen meets the gates first (of two roles of one company, the first is the one prepared), and the
+        answer is one short result per decision plus the frame's En marcha count, never a redirect."""
+        if "application/json" not in h.headers.get("Accept", ""):
+            ok, text, r, _ = self._decide(h, form)
+            return self._redirect(h, form, ok, text, r)
+        entries = self._lote(form.get("lote", ""))
+        if entries is None:
+            return h._plain(400, "No entendí esas decisiones; recarga la página.")
         with self.app.lock:
-            self._decide(h, self._named(form), True, out)
-        return self._reply(h, out[0])
+            keys = self._ref_keys()
+            results = [self._once(h, {**e, "k": keys.get(e.get("r", ""), "")}) for e in entries]
+            en_marcha = core.en_marcha_count()
+        return h._send(200, json.dumps({"resultados": results, "en_marcha": en_marcha}), "application/json; charset=utf-8")
+
+    @staticmethod
+    def _lote(text):
+        """The deck's decisions, or None for anything else: a JSON list of at most one per card a deck holds, each
+        made only of the fields the deck sends, all text."""
+        try:
+            entries = json.loads(text)
+        except (ValueError, RecursionError):
+            return None
+        if not isinstance(entries, list) or not 0 < len(entries) <= deck_ui.MAX_CARDS:
+            return None
+        if all(isinstance(e, dict) and set(e) <= LOTE_FIELDS and all(isinstance(v, str) for v in e.values())
+               for e in entries):
+            return entries
+        return None
 
     @staticmethod
     def _ref_keys():
         return {deck_ui.ref(r["key"]): r["key"] for r in core.db_rows("SELECT key FROM opportunities")}
 
-    def _named(self, form):
-        """The deck names a role by its short `data-ref` (`deck_ui.ref`) so no request carries a long key: this finds
-        the key again, or leaves it empty for a ref no role has."""
-        if "k" in form or "r" not in form:
-            return form
-        keys = self._ref_keys()
-        return {**{k: v for k, v in form.items() if k != "r"}, "k": keys.get(form["r"], "")}
-
-    def _decide(self, h, form, wants_json, out=None):
-        # The deck sending again what it could not confirm gets the result the first send got; the same id for
-        # another session or for a different decision is not that send.
-        sent = (h.sess["csrf"], form.get("envio", "")) if wants_json and form.get("envio") else None
-        if sent and sent in self.sent:
+    def _once(self, h, form):
+        """One of the deck's decisions, decided at most once. A send met again (its `envio`: the page sent it again
+        after a lost answer, or at close while it was still on its way) gets the answer the first one got; the same
+        id for another session or for a different decision is not that send."""
+        sent = (h.sess["csrf"], form.get("envio", ""))
+        if form.get("envio") and sent in self.sent:
             signature, short = self.sent[sent]
             if signature == self._signature(form):
-                return self._deliver(h, short, out)
-            return self._deliver(h, {"ok": False, "mensaje": "Ese envío ya se usó para otra decisión.", "aviso": False}, out)
+                return short
+            return {"ok": False, "mensaje": "Ese envío ya se usó para otra decisión.", "aviso": False}
+        ok, text, _, aviso = self._decide(h, form)
+        short = {"ok": ok, "mensaje": text, "aviso": aviso}
+        if form.get("envio"):
+            self.sent[sent] = (self._signature(form), short)
+            while len(self.sent) > 200:
+                del self.sent[next(iter(self.sent))]
+        return short
+
+    def _decide(self, h, form):
+        """Every gate of a decision, for both doors: (ok, the sentence, the role or None, aviso)."""
         code = form.get("d")
         if code not in DISPOSITIONS:
-            return self._answer(h, form, wants_json, False, "No encontré esa vacante.", out=out)
+            return False, "No encontré esa vacante.", None, False
         r = None
         try:
             with self.app.lock:
@@ -293,10 +321,10 @@ class Views:
             if r is not None and not r.get("status") and self._stored(r["key"]):
                 # The decision is saved: a later step (the decision log, the CV variant) failed. Saying it was not
                 # registered would offer the role again and the second try would be refused.
-                return self._answer(h, form, wants_json, True, f"Decisión guardada: {r.get('company')} — {r.get('title')}. "
-                                    f"Un paso posterior falló ({e}); ábrela para retomar la preparación.", r, aviso=True, out=out)
-            return self._answer(h, form, wants_json, False, str(e), r, out=out)
-        self._answer(h, form, wants_json, True, f"{label}: {r.get('company')} — {r.get('title')}", r, out=out)
+                return (True, f"Decisión guardada: {r.get('company')} — {r.get('title')}. "
+                        f"Un paso posterior falló ({e}); ábrela para retomar la preparación.", r, True)
+            return False, str(e), r, False
+        return True, f"{label}: {r.get('company')} — {r.get('title')}", r, False
 
     def _stored(self, key):
         with self.app.lock:
@@ -308,24 +336,7 @@ class Views:
         """What makes two sends the same decision: the role, the choice and each field that is saved with it."""
         return tuple(form.get(x) or "" for x in ("k", "d", "razon", "motivo", "misma_empresa", "vuelve"))
 
-    def _reply(self, h, short):
-        """The short JSON answer. `en_marcha` is the frame's own count as it is now, also for a replayed answer, so the
-        deck never recomputes what En marcha lists; a refused role's card is read by key from the Nuevas page."""
-        with self.app.lock:
-            en_marcha = core.en_marcha_count()
-        return h._send(200, json.dumps({**short, "en_marcha": en_marcha}), "application/json; charset=utf-8")
-
-    def _deliver(self, h, short, out):
-        return out.append(short) if out is not None else self._reply(h, short)
-
-    def _answer(self, h, form, wants_json, ok, text, r=None, aviso=False, out=None):
-        if wants_json:
-            short = {"ok": ok, "mensaje": text, "aviso": aviso}
-            if form.get("envio"):
-                self.sent[(h.sess["csrf"], form["envio"])] = (self._signature(form), short)
-                while len(self.sent) > 200:
-                    del self.sent[next(iter(self.sent))]
-            return self._deliver(h, short, out)
+    def _redirect(self, h, form, ok, text, r):
         h._flash("ok" if ok else "err", text)
         code, back = form.get("d"), h._back(form)
         if code == "aplicar" and r is not None and r.get("status") in (None, ""):

@@ -1,8 +1,8 @@
 """Nuevas as a deck: one role at a time, right to apply, left to set aside, up to see it again in 7 days.
 
-Every decision is the existing /disposicion form (`cards_html._gate` is each card's own form, which a page without
-JavaScript shows for the top card); the script reads its fields, sends it as a fetch and the server keeps every gate.
-`Views` in decidir_ui draws this inside Decidir.
+Every decision goes to the existing /disposicion route (`cards_html._gate` is each card's own form, which a page
+without JavaScript shows for the top card); the script sends the decisions as one list in the order chosen (`lote`),
+which the server decides in that order with every gate. `Views` in decidir_ui draws this inside Decidir.
 """
 import hashlib
 import urllib.parse
@@ -22,8 +22,8 @@ WAIT_MS = 8000
 
 
 def ref(key):
-    """A role's short name in each request: keys can be long and keepalive requests share 64 KiB.
-    The server finds the role again by the same digest (`decidir_ui._named`)."""
+    """A role's short name in each request: keys can be long and a closing page's request must fit 64 KiB.
+    The server finds the role again by the same digest (`decidir_ui.Views._ref_keys`)."""
     return hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
 
 
@@ -116,12 +116,18 @@ const why = deck.querySelector('.deck-why'), whySel = why.querySelector('select'
 const end = deck.querySelector('.deck-end'), bar = deck.querySelector('.deck-bar');
 const VERB = {aplicar: 'Postular', descartar: 'Descartar', despues: 'En 7 días'};
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-const waiting = [], inflight = new Set(), queued = new Set(), onWire = new Set();
-let going = false, seq = 0;
+// Every decision the server has not answered yet, in the order chosen. Once its 8 s are over a decision is `due`;
+// each request takes the due ones from the front, up to the first still waiting, so the order chosen is the order sent
+// and nothing goes out twice from here. `wire` is that one request on its way; `going` is a link that waits for all of
+// them; `closed` is a page that has gone, after its last request.
+const pending = [];
+let wire = null, going = null, closed = false;
 const newId = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
 // A card in flight is already decided: it is no longer the top one, whatever is left of its animation.
 const top = () => stage.querySelector('.deck-card:not([data-leaving])');
 const formOf = card => card.querySelector('.deck-form form');
+// The newest decision, while it still waits for its 8 s: the one Deshacer brings back.
+const last = () => { const item = pending[pending.length - 1]; return item && !item.due ? item : null; };
 
 function layout() {
   [...stage.querySelectorAll('.deck-card:not([data-leaving])')].forEach((card, i) => { card.dataset.depth = i < 3 ? i : 'far'; });
@@ -146,19 +152,19 @@ function reset(card) {
 // confirm it) stays with its own link until another warning replaces it; `info` is the last accepted decision.
 let info = null, warn = null;
 function refreshNotice() {
-  const last = waiting[waiting.length - 1];
+  const newest = last();
   const parts = [];
   if (warn) parts.push(warn.text);
-  if (last) parts.push(`${VERB[last.d]}: ${last.card.dataset.name}.`);
-  else if (inflight.size) parts.push('Registrando…');
+  if (newest) parts.push(`${VERB[newest.d]}: ${newest.card.dataset.name}.`);
+  else if (pending.length) parts.push('Registrando…');
   else if (info) parts.push(info.text);
   say.textContent = parts.join(' ') + ' ';
-  undoBtn.hidden = !last;
-  gate.querySelectorAll('[data-gate-undo]').forEach(b => { b.hidden = !last; });
-  why.hidden = !last || last.d !== 'descartar';
-  if (last) whySel.value = last.extra.razon || '';
+  undoBtn.hidden = !newest;
+  gate.querySelectorAll('[data-gate-undo]').forEach(b => { b.hidden = !newest; });
+  why.hidden = !newest || newest.d !== 'descartar';
+  if (newest) whySel.value = newest.extra.razon || '';
   // «Abrir ahora» is the Postular that waits; «Retomar la preparación» is the role of the warning, never another.
-  const k = last ? (last.d === 'aplicar' ? last.card.dataset.k : '') : (info && info.k) || '';
+  const k = newest ? (newest.d === 'aplicar' ? newest.card.dataset.k : '') : (info && info.k) || '';
   openLink.hidden = !k || !!(warn && warn.k === k);
   if (k) openLink.href = '/vacante?k=' + encodeURIComponent(k);
   recover.hidden = !(warn && warn.k);
@@ -168,19 +174,11 @@ function refreshNotice() {
 function bump(href, delta) {
   document.querySelectorAll(`a[href="${href}"] .n`).forEach(n => { n.textContent = String(Math.max(0, Number(n.textContent) + delta)); });
 }
-function count(answer) {
-  ['/decidir?vista=nuevas', '/decidir?vista=todas', '/decidir'].forEach(h => bump(h, -1));
+function count(answer, accepted) {
+  ['/decidir?vista=nuevas', '/decidir?vista=todas', '/decidir'].forEach(h => bump(h, -accepted));
   document.querySelectorAll('a[href="/proceso"] .n').forEach(n => { n.textContent = String(answer.en_marcha); });
 }
 
-function body(item) {
-  const p = new URLSearchParams(new FormData(formOf(item.card)));
-  p.delete('k'); p.set('r', item.card.dataset.ref);  // the role by its short ref: a request never carries a long key
-  p.set('d', item.d);
-  p.set('envio', item.id);
-  Object.entries(item.extra).forEach(([k, v]) => { if (v) p.set(k, v); });
-  return p;
-}
 function bring(card, text) {
   reset(card);
   delete card.dataset.leaving;
@@ -188,11 +186,27 @@ function bring(card, text) {
   note(card, text);
   layout();
 }
-async function once(item) {
-  const p = body(item);
-  const res = await fetch('/disposicion', {method: 'POST', keepalive: true, credentials: 'same-origin',
-    headers: {Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded'}, body: p});
-  return res.json();
+// Decisions as one form: each names its role by the card's short ref, so no request grows with a long key, and the
+// list keeps the order chosen, which is the order the server decides them in. Past JSON only % & + ; are escaped (a
+// form parser reads them as syntax); the rest stays raw UTF-8, which the parser reads as it is. Percent-encoding it
+// would triple a reason's bytes: this way sixty decisions with the longest reason the gate takes (140 units, at most
+// 6 bytes each once JSON-escaped) stay inside the 64 KiB a page may have on its way as it closes.
+function request(items, keepalive) {
+  const lote = JSON.stringify(items.map(item => {
+    const entry = {r: item.card.dataset.ref, d: item.d, envio: item.id};
+    Object.entries(item.extra).forEach(([k, v]) => { if (v) entry[k] = v; });
+    return entry;
+  })).replace(/[%&+;]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+  return fetch('/disposicion', {method: 'POST', keepalive, credentials: 'same-origin',
+    headers: {Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8'},
+    body: 'csrf=' + encodeURIComponent(formOf(items[0].card).elements.csrf.value) + '&lote=' + lote});
+}
+// The server's answer, one result per decision, or null when it was lost.
+async function ask(items) {
+  try {
+    const answer = await (await request(items, false)).json();
+    return Array.isArray(answer.resultados) && answer.resultados.length === items.length ? answer : null;
+  } catch (e) { return null; }
 }
 // The role's card as Nuevas deals it now (verdict, gate, form), asked of the server by key: put back on the stack
 // (true), false when Nuevas no longer lists the role, null when the page could not be read.
@@ -207,62 +221,59 @@ async function offer(k) {
     return true;
   } catch (e) { return null; }
 }
-// -> true when the server registered it. A lost answer is not a refusal: the same send (its `envio`) is answered
-// with what the server said the first time, so one resend settles it; still nothing, and the card stays out.
-// A refusal brings the card back only as the server now deals it (verdict, gate, form), or not at all.
-async function post(item) {
-  let answer;
-  queued.delete(item);
-  if (item.fired) return true;  // the page went first and sent it itself
-  onWire.add(item);
-  try { answer = await once(item); } catch (e) {
-    try { answer = await once(item); } catch (e2) { answer = null; }
-  }
-  onWire.delete(item);
-  clearTimeout(item.flight);
-  if (answer && answer.ok) {
-    item.card.remove();
-    layout();
-    count(answer);
-    info = {text: answer.mensaje, k: item.d === 'aplicar' ? item.card.dataset.k : ''};
-    if (answer.aviso) warn = {text: answer.mensaje, k: item.card.dataset.k};
-    return true;
-  }
-  item.card.remove();
+// A lost answer is not a refusal: the same sends (their `envio`) are answered with what the server said the first
+// time, so one resend settles them; still nothing, and their cards stay out. A refusal brings the card back only as
+// the server now deals it (verdict, gate, form), or not at all; either keeps a waiting link from leaving.
+async function deliver(items) {
+  const answer = await ask(items) || await ask(items);
+  items.forEach(item => { pending.splice(pending.indexOf(item), 1); clearTimeout(item.flight); item.card.remove(); });
+  let accepted = 0, refused = !answer;
   if (!answer) {
-    warn = {text: 'No pude confirmar que Hunter registró la última decisión. Recarga la página para ver cómo quedó.', k: ''};
+    warn = {text: items.length > 1 ? 'No pude confirmar que Hunter registró tus últimas decisiones. Recarga la página para ver cómo quedaron.'
+      : 'No pude confirmar que Hunter registró la última decisión. Recarga la página para ver cómo quedó.', k: ''};
   } else {
-    const back = await offer(item.card.dataset.k);
-    if (back) note(top(), answer.mensaje);
-    else warn = {text: back === false ? `${answer.mensaje} Esa vacante ya no aparece en Nuevas.`
-      : `${answer.mensaje} No pude actualizar la tarjeta; recarga la página.`, k: ''};
+    for (const [i, item] of items.entries()) {
+      const said = answer.resultados[i];
+      if (said.ok) {
+        accepted++;
+        info = {text: said.mensaje, k: item.d === 'aplicar' ? item.card.dataset.k : ''};
+        if (said.aviso) warn = {text: said.mensaje, k: item.card.dataset.k};
+        continue;
+      }
+      refused = true;
+      const back = await offer(item.card.dataset.k);
+      if (back) note(top(), said.mensaje);
+      else warn = {text: back === false ? `${said.mensaje} Esa vacante ya no aparece en Nuevas.`
+        : `${said.mensaje} No pude actualizar la tarjeta; recarga la página.`, k: ''};
+    }
+    count(answer, accepted);
   }
+  if (refused && going) going.ok = false;
   layout();
-  return false;
 }
-// One queue for every send, the 8 s timers and the links alike, so the server meets decisions in the order chosen
-// and a result is never lost between them.
-let tail = Promise.resolve();
-function send(item) {
-  clearTimeout(item.timer);
-  const at = waiting.indexOf(item);
-  if (at < 0) return Promise.resolve(true);
-  waiting.splice(at, 1);
-  queued.add(item);
-  const job = tail = tail.then(() => post(item)).catch(() => false).finally(() => { inflight.delete(job); refreshNotice(); });
-  inflight.add(job);
-  refreshNotice();
-  return job;
+// Sends the due decisions when no request is on its way, and lets a waiting link go once all are answered yes.
+function pump() {
+  if (wire || closed) return;
+  const due = [];
+  for (const item of pending) { if (!item.due) break; due.push(item); }
+  if (due.length) {
+    wire = due;
+    refreshNotice();
+    deliver(due).finally(() => { wire = null; refreshNotice(); pump(); });
+  } else if (going && !pending.length) {
+    if (going.ok) location.href = going.href;
+    else going = null;
+  }
 }
 
 // The decision exists from the gesture on: it waits for its 8 s and the pagehide send from this line, and the
 // card's flight is only how it looks.
 function leave(card, d, extra) {
-  if (going || card !== top()) return;
+  if (going || closed || card !== top()) return;
   card.dataset.leaving = d;
-  const item = {card, d, extra, id: newId(), seq: seq++, fired: false, timer: 0, flight: 0};
-  item.timer = setTimeout(() => send(item), Number(deck.dataset.wait));
-  waiting.push(item);
+  const item = {card, d, extra, id: newId(), due: false, timer: 0, flight: 0};
+  item.timer = setTimeout(() => { item.due = true; refreshNotice(); pump(); }, Number(deck.dataset.wait));
+  pending.push(item);
   const hadGate = !gate.hidden;
   closeGate(); clearNote(card);
   if (hadGate) deck.focus({preventScroll: true});
@@ -321,7 +332,7 @@ function askBefore(card) {
     actions.append(post);
   }
   actions.append(cancel);
-  if (waiting.length) {
+  if (last()) {
     const undo = document.createElement('button'); undo.type = 'button'; undo.textContent = 'Deshacer';
     undo.dataset.gateUndo = ''; undo.addEventListener('click', undoLast); actions.append(undo);
   }
@@ -339,18 +350,19 @@ function decide(d) {
   leave(card, d, {});
 }
 function undoLast() {
-  const item = waiting.pop();
+  const item = last();
   if (!item) return;
+  pending.pop();
   clearTimeout(item.timer); clearTimeout(item.flight);
   bring(item.card, '');
   clearNote(item.card);
-  info = waiting.length ? info : {text: 'Deshecho.', k: ''};
+  info = last() ? info : {text: 'Deshecho.', k: ''};
   refreshNotice();
 }
 
 deck.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => decide(b.dataset.act)));
 undoBtn.addEventListener('click', undoLast);
-whySel.addEventListener('change', () => { const last = waiting[waiting.length - 1]; if (last) last.extra.razon = whySel.value; });
+whySel.addEventListener('change', () => { const newest = last(); if (newest) newest.extra.razon = whySel.value; });
 // The keys work while the deck has the focus, never from the menu or a field, and one press is one decision.
 deck.addEventListener('keydown', e => {
   if (e.defaultPrevented || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
@@ -362,14 +374,14 @@ deck.addEventListener('keydown', e => {
 });
 // A trackpad's sideways scroll is how WebKit goes back a page: here it decides nothing and goes nowhere.
 deck.addEventListener('wheel', e => { if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) e.preventDefault(); }, {passive: false});
-// The page is going: nothing can wait for an answer, so what waits goes out now, in the order it was chosen.
+// The page is going and can wait for no answer: every decision not yet answered, the ones on their way included, goes
+// out now as one keepalive request in the order chosen, which the server decides in that order. One on its way that
+// arrives as well, before or after, is answered from its receipt (the same `envio`), so none is decided twice.
 addEventListener('pagehide', () => {
-  // What waits, what is behind a send in flight and what is on its way unanswered (it may not have arrived) go out
-  // now, each as its own keepalive request started in the order chosen. The server may meet them in another order;
-  // one it already registered is answered from its receipt (the same `envio`), so a decision is never made twice.
-  // A request names its role by `data-ref` and carries only the form's fields, so none grows with a long key.
-  const items = [...waiting.splice(0), ...queued, ...onWire].sort((x, y) => x.seq - y.seq);
-  items.forEach(item => { clearTimeout(item.timer); queued.delete(item); item.fired = true; once(item).catch(() => {}); });
+  if (closed) return;
+  closed = true;
+  pending.forEach(item => clearTimeout(item.timer));
+  if (pending.length) request(pending, true).catch(() => {});
 });
 // A page kept by the browser's back button has a stale deck and a navigation flag left over: start from the server's.
 addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
@@ -378,18 +390,18 @@ addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
 document.addEventListener('click', e => {
   const a = e.target.closest && e.target.closest('a[href]');
   if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || a.target
-      || a.origin !== location.origin || !(waiting.length || inflight.size)) return;
+      || a.origin !== location.origin || !pending.length) return;
   // Only a jump to a place in this same page keeps the page; a link to its own address is a reload.
   if (a.hash && a.pathname + a.search === location.pathname + location.search) return;
   e.preventDefault();
   if (going) return;  // one navigation at a time: a second click waits for the first to settle, never races it
   // The place clicked is read now, and no decision is taken while the answers are awaited: the page that follows
   // must be the one the person asked for, after exactly what was shown.
-  const href = a.href;
-  going = true;
+  going = {href: a.href, ok: true};
   cancelDrag();  // a card being dragged goes back where it was: nothing is decided while the answers are awaited
-  const jobs = [...inflight, ...waiting.slice().map(send)];
-  Promise.all(jobs).then(done => { if (done.every(Boolean)) location.href = href; else going = false; });
+  pending.forEach(item => { clearTimeout(item.timer); item.due = true; });
+  refreshNotice();
+  pump();
 });
 
 let drag = null;
