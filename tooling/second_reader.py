@@ -46,7 +46,8 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling.process_lock import ProcessLock
 
 DIR = Path(os.environ.get("SECOND_READER_DIR") or os.path.join(discover.ROOT, "data", "segundo_lector"))
-MODEL = os.environ.get("SECOND_READER_MODEL", "claude-haiku-5-5")
+FACTORY_MODEL = "claude-haiku-5-5"  # what ships; the environment variable only overrides it locally
+MODEL = os.environ.get("SECOND_READER_MODEL", FACTORY_MODEL)
 MAX_ADJUST = 25
 MAX_REASONS = 6
 MAX_JD = 20_000
@@ -149,11 +150,22 @@ def key_saved_at(provider):
 
 
 # ---------- model selection per use (Mi perfil) ----------
+_FIXED = {"perfil": "claude-haiku-5-5", "asistente": "claude-haiku-5-5", "cv": "claude-opus-5-5"}
+
+
+def default_model(use):
+    """The Anthropic model a use runs with until the person picks another (the environment override included)."""
+    return _FIXED.get(use) or (MODEL if use == "calificacion" else coach.rec.MODEL)
+
+
+def factory_model(use):
+    """The model Hunter ships for a use, ignoring any environment override; the picker marks this one «De fábrica»."""
+    return _FIXED.get(use) or (FACTORY_MODEL if use == "calificacion" else coach.rec.FACTORY_MODEL)
+
+
 def selection(use):
     """Effective {"provider", "model"} for one use: the Mi perfil choice, else the env/default model."""
-    default = {"calificacion": MODEL, "perfil": "claude-haiku-5-5", "asistente": "claude-haiku-5-5",
-               "cv": "claude-opus-5-5"}.get(use, coach.rec.MODEL)
-    fallback = {"provider": "anthropic", "model": default}
+    fallback = {"provider": "anthropic", "model": default_model(use)}
     saved = (_state().get("modelos") or {}).get(use) or {}
     if providers.known(saved.get("provider"), saved.get("model")):
         return {"provider": saved["provider"], "model": saved["model"]}

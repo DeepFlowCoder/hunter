@@ -103,11 +103,13 @@ profiles and propose an **adjustment** on top of the rules:
   score.
 - **Provider per use (Ajustes → Claude y gastos).** Anthropic is the default provider
   everywhere (`job-search-as-a-process.anthropic` / `api-key` in the Keychain).
-  Ajustes → Claude y gastos → **Modelos y proveedores** can switch each use — calificación,
+  Ajustes → Claude y gastos → **Modelos de IA** can switch each use — calificación,
   borradores, coaching — to another provider (today DeepSeek, OpenAI-compatible,
   key in `job-search-as-a-process.deepseek` / `api-key`, saved from the app
-  itself and never to a file). Next to every option the screen shows the
-  estimated cost of one call and **which company receives which data**;
+  itself and never to a file). Each row shows the chosen model, its tradeoff
+  tag and the estimated cost of one call in cents; **which data
+  leaves, and the company that receives it today**, is under the row's folded «Qué se envía»,
+  while each option group's heading states that company's conditions;
   DeepSeek processes and stores inputs in China and its privacy policy allows
   training on them unless you opt out, so the choice is explicit per use.
   `tooling/providers.py` owns the catalog, the prices (`PRICES`, verified

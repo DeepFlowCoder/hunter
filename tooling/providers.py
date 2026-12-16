@@ -57,46 +57,75 @@ PROVIDERS = {
     },
 }
 
+
+# One owner for how each model shows up in Ajustes: its real name, a tradeoff tag and one line. `successor` marks a
+# model from an older generation and the newer one that replaces it; models without it are current.
+CATALOG = {
+    "claude-haiku-5-5": {"name": "Haiku 5.5", "tag": "Rápido y barato",
+                         "line": "Lee mucho por poco; escribe con menos matiz."},
+    "claude-sonnet-5-5": {"name": "Sonnet 5.5", "tag": "Equilibrado",
+                          "line": "Buen criterio y buena escritura a precio medio."},
+    "claude-opus-5-5": {"name": "Opus 5.5", "tag": "El más cuidadoso",
+                        "line": "Para lo que más pesa; el más lento y caro."},
+    "claude-haiku-4-5": {"name": "Haiku 4.5", "tag": "Anterior", "successor": "claude-haiku-5-5",
+                         "line": "Generación pasada; cuesta más que Haiku 5.5."},
+    "claude-sonnet-4-6": {"name": "Sonnet 4.6", "tag": "Anterior", "successor": "claude-sonnet-5-5",
+                          "line": "Generación pasada; cuesta más que Sonnet 5.5."},
+    "deepseek-flash": {"name": "DeepSeek Flash", "tag": "Muy barato",
+                       "line": "Tus textos se guardan en China y pueden entrenar sus modelos."},
+    "deepseek-v4-pro": {"name": "DeepSeek V4 Pro", "tag": "Barato y capaz",
+                        "line": "Tus textos se guardan en China y pueden entrenar sus modelos."},
+}
+
+
+def model_name(model):
+    return CATALOG.get(model, {}).get("name", model)
+
+
+def successor(model):
+    """The newer model that replaces an older one, or None."""
+    return CATALOG.get(model, {}).get("successor")
+
 # What each use sends and a typical token size, only to show an estimated cost
 # per use next to each option. Real billing is computed from uso.jsonl tokens.
 USES = {
     "calificacion": {
-        "label": "Calificación de vacantes (segundo lector)",
+        "name": "Calificar vacantes", "does": "Lee cada vacante contra tus perfiles.", "unit": "por vacante",
         "data": "la descripción de la vacante y tus perfiles de búsqueda; al leer un enlace sin datos estructurados, también el texto público de esa página; nunca tu CV, contactos, notas ni grabaciones",
         "tokens": (6000, 800),
     },
     "borradores": {
-        "label": "Borradores (CV ajustado, nota y mensajes)",
+        "name": "Borradores", "does": "CV ajustado, nota y mensajes.", "unit": "por borrador",
         "data": "la vacante, tu CV maestro y tus historias del banco, sin tu nombre completo ni tus datos de contacto (van como [phone], [email]…)",
         "tokens": (12000, 4000),
     },
     "cv": {
-        "label": "Generador de CV (CV completo)",
+        "name": "CV completo", "does": "Tu CV desde el maestro.", "unit": "por CV",
         "data": "tu CV maestro con números de línea, la variante como guía de énfasis y, si lo pides desde una vacante, "
                 "su descripción; sin tu nombre completo ni tus datos de contacto (van como [phone], [email]…); "
                 "nunca historias del banco, contactos, notas ni rutas",
         "tokens": (8000, 3000),
     },
     "coaching": {
-        "label": "Revisión de entrevistas",
+        "name": "Revisar entrevistas", "does": "Tu transcripción, sin nombres.", "unit": "por entrevista",
         "data": "la transcripción sin nombres que revisaste, el resumen, los comentarios locales y tus historias",
         "tokens": (45000, 1800),
     },
     "perfil": {
-        "label": "Perfil de valor (armar mis listas con IA)",
+        "name": "Armar mis listas", "does": "Tus respuestas de la encuesta.", "unit": "por armado",
         "data": "solo el texto de tus respuestas 1 a 5 de la encuesta (hacer, evitar, fortalezas, aprender y nivel); "
                 "nunca sueldo, moneda, modalidad, lugares ni tu CV",
         "tokens": (1500, 800),
     },
     "asistente": {
-        "label": "Tu copiloto (preguntas en la Conversación)",
+        "name": "Tu copiloto", "does": "Preguntas en la Conversación.", "unit": "por pregunta",
         "data": "tu pregunta tal como la escribes y un resumen de tu búsqueda (empresa y título de cada vacante, "
                 "etapas, días, puntajes y perfiles; los contactos van como «persona 1»); nunca notas, CV, "
                 "correos, sueldo ni nombres de personas",
         "tokens": (900, 300),
     },
     "preparacion": {
-        "label": "Preparación de entrevistas (preguntas probables e historias)",
+        "name": "Preparar entrevistas", "does": "Preguntas probables e historias.", "unit": "por preparación",
         "data": "la descripción de la vacante y tu banco completo (historias, preguntas y casos); nunca tu CV, "
                 "contactos, notas, resúmenes ni grabaciones",
         "tokens": (20000, 2500),

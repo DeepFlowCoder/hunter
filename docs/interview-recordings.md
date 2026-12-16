@@ -91,20 +91,20 @@ Los recibos antiguos conservan su compatibilidad.
 
 Usa exclusivamente tu propia clave del Llavero de macOS. La pantalla y el
 inicio de la app **no consultan el Llavero**. La lectura ocurre al pulsar
-**Enviar este texto y evaluar**, después de revisar el texto. Guarda la clave
-desde **Mi perfil → Modelos y proveedores** (nunca queda en un archivo), o
-configura la contraseña genérica mediante **Acceso a Llaveros**, sin poner la
-clave en un comando, archivo, variable de entorno o mensaje:
+**Enviar este texto y evaluar**, después de revisar el texto. Save the key
+from **Ajustes → Claude y gastos → Claves de Anthropic y DeepSeek** (it never goes to a file), or
+set the generic password through **Acceso a Llaveros**, without putting the
+key in a command, file, environment variable or message:
 
 - Nombre del ítem/servicio: `job-search-as-a-process.anthropic`
 - Cuenta: `api-key`
 - Contraseña: tu propia clave Anthropic.
 
-Por defecto el coaching usa Anthropic (`INTERVIEW_COACH_MODEL`). En **Mi
-perfil → Modelos y proveedores** puedes elegir otro proveedor o modelo solo
-para el coaching (hoy también DeepSeek, clave en
-`job-search-as-a-process.deepseek` / `api-key`); la pantalla de revisión
-siempre dice qué empresa recibe el texto.
+Coaching uses Anthropic by default (`INTERVIEW_COACH_MODEL`). In
+**Ajustes → Claude y gastos → Modelos de IA** (row «Revisar entrevistas») you can pick another provider or model
+for coaching only (today also DeepSeek, key in
+`job-search-as-a-process.deepseek` / `api-key`); the review screen always names
+the company that receives the text.
 
 La detección local usa Swift y NaturalLanguage de macOS (no servicio remoto).
 Si faltan las herramientas de desarrollo, el coaching se deshabilita y el

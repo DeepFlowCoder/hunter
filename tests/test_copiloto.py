@@ -195,7 +195,7 @@ def test_html_in_a_sentence_is_dropped_and_anything_left_is_escaped(search):
 
 
 def test_the_assistant_is_a_use_with_a_price_a_budgeted_via_and_the_company_named(search):
-    assert providers.USES["asistente"]["label"] and "asistente" in sr.BUDGET_VIAS
+    assert providers.USES["asistente"]["name"] and "asistente" in sr.BUDGET_VIAS
     assert providers.estimate("asistente", "anthropic", "claude-haiku-5-5") == pytest.approx((900 * 0.10 + 300 * 0.50) / 1e6)
     assert "nunca notas, CV, correos, sueldo ni nombres de personas" in providers.USES["asistente"]["data"]
 
@@ -229,7 +229,7 @@ def test_confirming_without_a_saved_key_goes_back_home_with_the_reason_and_sends
 
 def test_settings_lists_the_assistant_next_to_the_other_uses_with_its_company_and_data(running):
     page = running.browser.get("/ajustes/claude")[2]
-    assert "Tu copiloto (preguntas en la Conversación)" in page and "tu pregunta tal como la escribes" in page
+    assert "Tu copiloto" in page and "Preguntas en la Conversación." in page and "tu pregunta tal como la escribes" in page
 
 
 def test_labels_are_checked_in_any_capitalization_and_the_envelope_header_is_not_a_label(search):

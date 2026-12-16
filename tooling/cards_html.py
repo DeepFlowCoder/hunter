@@ -374,11 +374,11 @@ def _pending_sentence(pending):
             "o a que aumentes el presupuesto.")
 
 
-def second_box_html(csrf):
+def second_box_html(csrf, budget=None):
     """Lo que busco: the on/off switch, what leaves the Mac, this month's spend and the key status."""
     on = second_reader.enabled()
     use = second_reader.month_usage()
-    budget = second_reader.daily_usage()
+    budget = budget or second_reader.daily_usage()
     sel = second_reader.selection("calificacion")
     company = providers.PROVIDERS[sel["provider"]]["company"]
     key, when = second_reader.key_status(sel["provider"])
@@ -413,27 +413,71 @@ def second_box_html(csrf):
             "<span class=hint>Apagado: solo reglas, como antes.</span></form></div>")
 
 
-def _costo_estimado(amount):
-    if amount is None:
-        return "precio no disponible"
-    return ui_text.money(amount)
+# Staged setting modelos_anteriores: "plegados" keeps the older generation folded in the options, "visibles" opens it.
+OLDER_FOLDED = True
+# (group, title, warning chip, provider whose conditions the group shows): older models are all Anthropic's.
+GROUPS = (("anthropic", "Anthropic · EE. UU.", "", "anthropic"),
+          ("deepseek", "DeepSeek · China", "Tus textos se guardan en China", "deepseek"),
+          ("older", "Anteriores", "", "anthropic"))
 
 
-def models_box_html(csrf):
-    """Lo que busco: per-use provider/model picker with estimated cost, data recipient and key forms."""
+def _group(model):
+    """The option group of a model; a model outside the catalog (an environment override) belongs to none."""
+    if providers.successor(model):
+        return "older"
+    return next((p for p, i in providers.PROVIDERS.items() if model in i["models"]), None)
+
+
+def _chip(text, kind=""):
+    return f"<span class='chip{' is-' + kind if kind else ''}'>{_e(text)}</span>"
+
+
+def _option(use, provider, model, chosen):
+    info = providers.CATALOG[model]
+    factory = " " + _chip("De fábrica") if second_reader.factory_model(use) == model and provider == "anthropic" else ""
+    return (f"<label class=opt><input type=radio name=opcion value=\"{_e(provider)}|{_e(model)}\""
+            f"{' checked' if chosen else ''}><span class=opt-t><b>{_e(info['name'])}</b> · {_e(info['tag'])}{factory}</span>"
+            f"<span class=opt-c>{_e(ui_text.cents(providers.estimate(use, provider, model)))}</span>"
+            f"<span class='opt-l hint'>{_e(info['line'])}</span></label>")
+
+
+def _options(use, sel):
+    out = []
+    for group, title, warn, owner in GROUPS:
+        models = [(p, m) for p, i in providers.PROVIDERS.items() for m in i["models"] if _group(m) == group]
+        body = "".join(_option(use, p, m, (p, m) == (sel["provider"], sel["model"])) for p, m in models)
+        head = f"<div class=og>{_e(title)}{' ' + _chip(warn, 'warn') if warn else ''}</div>"
+        head += f"<p class=hint>{_e(providers.PROVIDERS[owner]['policy'])}</p>"
+        if group == "older":
+            opened = not OLDER_FOLDED or _group(sel["model"]) == "older"
+            out.append(f"<details class=older{' open' if opened else ''}><summary>"
+                       f"{_e(ui_text.n(len(models), 'modelo anterior', 'modelos anteriores'))}</summary>{head}{body}</details>")
+        else:
+            out.append(head + body)
+    return "".join(out)
+
+
+def models_box_html(csrf, budget=None):
+    """Claude y gastos: one row per use with its model, tradeoff and cost; «Cambiar» opens the grouped options."""
     uses = []
     for use, meta in providers.USES.items():
         sel = second_reader.selection(use)
-        opts = "".join(
-            f'<option value="{_e(p)}|{_e(m)}"{" selected" if p == sel["provider"] and m == sel["model"] else ""}>'
-            f"{_e(ui_text.MODELS.get(m, 'Otra opción'))} ({_e(_costo_estimado(providers.estimate(use, p, m)))})</option>"
-            for p, info in providers.PROVIDERS.items() for m in info["models"])
+        info = providers.CATALOG.get(sel["model"], {})  # empty for a model set only through the environment
         chosen = providers.PROVIDERS[sel["provider"]]
-        uses.append(f"<form method=post action=/perfil/modelo>{_hidden(csrf, uso=use)}"
-                    f"<label>{_e(meta['label'])}</label>"
-                    f"<div class=row><select name=opcion>{opts}</select><button>Guardar</button></div>"
-                    f"<p class=hint>Recibe <b>{_e(chosen['company'])}</b>: {_e(meta['data'])}. "
-                    f"{_e(chosen['policy'])}</p></form>")
+        flag = " " + _chip("China", "warn") if sel["provider"] == "deepseek" else ""
+        newer = providers.successor(sel["model"])
+        upgrade = (f"<p class=hint>{_e(providers.model_name(newer))}, más nuevo, cuesta "
+                   f"{_e(ui_text.cents(providers.estimate(use, 'anthropic', newer)))} {_e(meta['unit'])}.</p>" if newer else "")
+        uses.append(
+            f"<div class=mrow><div class=mhead><div class=mwho><b>{_e(meta['name'])}</b><span class=hint>{_e(meta['does'])}</span></div>"
+            f"<div class=mnow><b>{_e(providers.model_name(sel['model']))}</b>{flag}<span class=hint>{_e(info.get('tag', ''))}</span></div>"
+            f"<div class=mcost>{_e(ui_text.cents(providers.estimate(use, sel['provider'], sel['model'])))}"
+            f"<span class=hint>{_e(meta['unit'])}</span></div></div>{upgrade}"
+            f"<div class=mfoot><details class=mchange><summary>Cambiar</summary><form method=post action=/perfil/modelo>{_hidden(csrf, uso=use)}"
+            f"<div class=opts role=radiogroup aria-label=\"Modelo para {_e(meta['name'])}\">{_options(use, sel)}</div>"
+            f"<div class=row><button class=t>Guardar</button></div></form></details>"
+            f"<details class=msend><summary>Qué se envía</summary><p class=hint>Con lo que tienes guardado lo recibe <b>{_e(chosen['company'])}</b>: "
+            f"{_e(meta['data'])}. {_e(chosen['policy'])}</p></details></div></div>")
     keys = []
     for p, info in providers.PROVIDERS.items():
         status, when = second_reader.key_status(p)
@@ -450,11 +494,10 @@ def models_box_html(csrf):
                     f"<input type=password name=clave autocomplete=off>"
                     f"<div class=row><button>Guardar clave</button><button name=borrar value=1>Borrar</button>"
                     f"<span class=hint>Queda en tu Llavero; nunca en un archivo.</span></div></form>")
-    deepseek = providers.PROVIDERS["deepseek"]
-    return ("<div class=box><h3>Modelos y proveedores</h3>"
-            "<p>Por defecto todo sigue con Anthropic y los modelos de siempre. Aquí eliges por uso qué modelo "
-            "consultar y qué empresa recibe esos datos; el costo junto a cada opción es una estimación por "
-            "consulta (el gasto real se cuenta por uso, arriba).</p>"
-            + "".join(uses)
-            + f"<p class=warn>{_e(deepseek['company'])}: {_e(deepseek['policy'])}</p>"
-            + "".join(keys) + "</div>")
+    budget = budget or second_reader.daily_usage()
+    return ("<div class='box models'><h3>Modelos de IA</h3>"
+            f"<p>Hoy llevas <b>{_usd_exact(budget['usd'])}</b> de tu tope de {_usd_exact(budget['limit_usd'])}.</p>"
+            "<p class=hint>¢ = centavos de dólar, estimados por cada vez. "
+            "Por defecto todo sigue con Anthropic; cada uso puede ir con otra empresa.</p>"
+            + "".join(uses) + "</div>"
+            + "<details class=box><summary>Claves de Anthropic y DeepSeek</summary>" + "".join(keys) + "</details>")

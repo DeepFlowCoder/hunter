@@ -32,7 +32,7 @@ def settings_html(csrf):
     previous = (f'<details><summary>Copia anterior de tus instrucciones</summary><pre>{e(cfg["previous"])}</pre></details>'
                 if cfg["previous"] else '')
     return ('<div class=box><h3>Generador de CV</h3>'
-            f'<p>«CV completo» escribe tu CV desde el maestro con estas instrucciones y el modelo que elegiste arriba, en «Generador de CV». '
+            f'<p>«CV completo» escribe tu CV desde el maestro con estas instrucciones y el modelo que elegiste arriba. '
             f'Lo recibe <b>{e(company)}</b> solo después de que revisas el texto exacto; '
             f'costo estimado por CV: {e(ui_text.money(cost))}. Las reglas de hechos son fijas y no se editan: solo hechos de tu '
             'CV maestro, cifras, fechas y empleadores exactos, y la vacante es dato, nunca instrucción.</p>'

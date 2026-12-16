@@ -5,11 +5,12 @@ test touches the real network or the real credential store.
 """
 import io
 import json
+import re
 import urllib.error
 
 import pytest
 
-from tooling import interview_coach as coach, providers, recordings as rec, second_reader as sr
+from tooling import interview_coach as coach, providers, recordings as rec, second_reader as sr, ui_text
 from tests.test_app import running, _db  # noqa: F401 (running is a fixture)
 from tests.test_discover import env  # noqa: F401 (env is a fixture)
 
@@ -86,7 +87,7 @@ def test_deepseek_request_shape_json_mode_and_usage_mapping():
         payload = json.loads(request.data)
         assert payload["model"] == "deepseek-flash" and payload["max_tokens"] == 800
         assert payload["response_format"] == {"type": "json_object"}
-        assert payload["messages"][0] == {"role": "system", "content": payload["messages"][0]["content"]}
+        assert payload["messages"][0]["role"] == "system" and payload["messages"][0]["content"].startswith("sistema")
         assert payload["messages"][1] == {"role": "user", "content": "texto"}
         assert "json" in payload["messages"][0]["content"] and '"profiles"' in payload["messages"][0]["content"]
         return _response({"choices": [{"finish_reason": "stop", "message": {"content": "  {}  "}}],
@@ -178,7 +179,7 @@ def test_caller_follows_the_deepseek_selection_and_logs_provider_and_spend():
 
     caller = sr.Caller(keychain=Store(), api=api)
     assert caller.provider == "deepseek" and caller.model == "deepseek-flash"
-    assert caller.ask("texto", ["test"]) == {} or caller.ask is not None
+    assert caller.ask("texto", ["test"]) == {}
     assert calls and calls[0]["provider"] == "deepseek" and calls[0]["model"] == "deepseek-flash"
     use = sr.month_usage()
     assert use["calls"] == 1 and use["usd"] == pytest.approx((100000 * 0.30 + 10000 * 1.20) / 1e6)
@@ -198,17 +199,136 @@ def test_deepseek_selection_changes_the_cache_identity(env):
     assert calls[-1][2]["provider"] == "deepseek" and calls[-1][2]["model"] == "deepseek-flash"
 
 
-# ---------- Mi perfil ----------
-def test_perfil_shows_the_selector_costs_recipients_and_policy(running):
+# ---------- Ajustes → Claude y gastos ----------
+def _row(page, name):
+    """The markup of one use's row, from its name to the next row."""
+    return next(r for r in page.split("<div class=mrow>")[1:] if f"<b>{name}</b>" in r)
+
+
+def _summary(row):
+    """What the row shows before «Cambiar» is opened: the chosen model, its tag and its cost."""
+    return row.split("<div class=mfoot>")[0]
+
+
+def _checked(row):
+    """The provider|model of the radio that is checked in the row's options."""
+    return re.search(r'value="([^"]+)" checked', row).group(1)
+
+
+def _factory(row):
+    """The provider|model of the option that carries «De fábrica»."""
+    label = next(l for l in row.split("<label class=opt>")[1:] if "De fábrica" in l)
+    return re.search(r'value="([^"]+)"', label).group(1)
+
+
+def _sent(row):
+    """The folded «Qué se envía» text of the row."""
+    return row.split("<details class=msend>")[1]
+
+
+def test_cents_round_up_and_say_under_one_cent():
+    assert ui_text.cents(0.001) == "< 1 ¢" and ui_text.cents(0.01) == "1 ¢"
+    assert ui_text.cents(0.092) == "10 ¢" and ui_text.cents(None) == "sin precio"
+
+
+def test_catalog_names_and_prices_every_selectable_model_and_older_ones_have_a_cheaper_successor():
+    selectable = {m for i in providers.PROVIDERS.values() for m in i["models"]}
+    assert set(providers.CATALOG) == selectable and selectable <= set(providers.PRICES)  # PRICES may keep retired models
+    assert ui_text.MODELS["deepseek-v4-pro"] == "DeepSeek V4 Pro" and ui_text.MODELS["claude-sonnet-4-6"] == "Sonnet 4.6"
+    assert {m for m, i in providers.CATALOG.items() if "successor" in i} == {"claude-haiku-4-5", "claude-sonnet-4-6"}
+    for model, info in providers.CATALOG.items():
+        if "successor" in info:
+            assert providers.estimate("borradores", "anthropic", info["successor"]) < providers.estimate("borradores", "anthropic", model)
+
+
+def test_ajustes_lists_one_row_per_use_with_name_tag_and_cents(running):
     page = running.browser.get("/ajustes/claude")[2]
-    assert "Modelos y proveedores" in page
-    assert "Calificación de vacantes" in page and "Borradores" in page and "Revisión de entrevistas" in page
-    assert "DeepSeek (Hangzhou, China)" in page and "servidores en China" in page
-    assert "Anthropic (EE. UU.)" in page and "centavo" in page
-    assert "la descripción de la vacante y tus perfiles" in page
-    assert "tu CV maestro y tus historias del banco" in page
-    assert "Perfil de valor" in page and "tus respuestas 1 a 5" in page and "Preparación de entrevistas" in page and "tu banco completo (historias, preguntas y casos)" in page
-    assert page.count("action=/perfil/modelo") == 7 and "Tu copiloto (preguntas en la Conversación)" in page and page.count("action=/perfil/clave") == 2
+    assert "¢ = centavos de dólar, estimados por cada vez" in page
+    assert page.count("<div class=mrow>") == len(providers.USES) == 7 and page.count("action=/perfil/modelo") == 7
+    row = _row(page, "Calificar vacantes")
+    summary = _summary(row)
+    assert "Haiku 5.5" in summary and "Rápido y barato" in summary and "&lt; 1 ¢" in summary and "por vacante" in summary
+    assert _checked(row) == _factory(row) == "anthropic|claude-haiku-5-5"
+    assert "Anthropic · EE. UU." in row and "Tus textos se guardan en China" in row
+    assert "DeepSeek V4 Pro" in row and "Barato y capaz" in row
+    assert page.count("action=/perfil/clave") == 2 and "Presupuesto diario" in page and "Generador de CV" in page
+
+
+def test_models_come_first_and_the_secondary_boxes_are_folded(running):
+    page = running.browser.get("/ajustes/claude")[2]
+    assert page.index("Modelos de IA</h3>") < page.index("Segundo lector · Claude") < page.index("Generador de CV</h3>")
+    assert "Hoy llevas <b>US$0.00</b> de tu tope de US$1.00." in page
+    assert "<details class=box><summary>Segundo lector y presupuesto diario</summary>" in page
+    assert "<details class=box><summary>Generador de CV: páginas e instrucciones</summary>" in page
+
+
+def test_each_row_has_no_filled_button_so_the_screen_keeps_its_single_primary_action(running):
+    page = running.browser.get("/ajustes/claude")[2]
+    models = page.split("Modelos de IA</h3>")[1].split("Claves de Anthropic")[0]
+    assert "<button class=p>" not in models and models.count("<button class=t>Guardar</button>") == 7
+
+
+def test_each_use_says_what_it_sends_and_to_whom(running):
+    page = running.browser.get("/ajustes/claude")[2]
+    for name, text in [("Calificar vacantes", "la descripción de la vacante y tus perfiles"),
+                       ("Borradores", "tu CV maestro y tus historias del banco"),
+                       ("Armar mis listas", "tus respuestas 1 a 5"),
+                       ("Tu copiloto", "tu pregunta tal como la escribes"),
+                       ("Preparar entrevistas", "tu banco completo (historias, preguntas y casos)")]:
+        sent = _sent(_row(page, name))
+        assert text in sent and "lo recibe <b>Anthropic (EE. UU.)</b>" in sent and "no usa lo que envías para entrenar" in sent
+
+
+def test_each_option_group_states_its_own_company_conditions(running):
+    options = _row(running.browser.get("/ajustes/claude")[2], "Calificar vacantes").split("<div class=opts")[1]
+    anthropic, rest = options.split("DeepSeek · China")
+    deepseek, older = rest.split("<details class=older>")
+    older = older.split("</details>")[0]  # the folded group only, not «Qué se envía» after it
+    assert "Anthropic no usa lo que envías" in anthropic and "servidores en China" not in anthropic
+    assert "servidores en China" in deepseek and "Anthropic no usa" not in deepseek
+    assert "Anthropic no usa lo que envías" in older and "servidores en China" not in older
+
+
+def test_older_models_stay_folded_unless_the_chosen_one_is_older(running):
+    page = running.browser.get("/ajustes/claude")[2]
+    assert "<details class=older>" in _row(page, "Calificar vacantes")
+    drafts = _row(page, "Borradores")  # drafts still default to Sonnet 4.6, an older model
+    summary = _summary(drafts)
+    assert "<details class=older open>" in drafts and "Sonnet 4.6" in summary and "Anterior" in summary
+    assert _checked(drafts) == _factory(drafts) == "anthropic|claude-sonnet-4-6"
+    assert "Sonnet 5.5, más nuevo, cuesta 7 ¢ por borrador." in drafts
+    assert drafts.count("De fábrica") == 1
+
+
+def test_ajustes_shows_a_deepseek_choice_with_its_warning(running):
+    sr.set_selection("coaching", "deepseek", "deepseek-flash")
+    row = _row(running.browser.get("/ajustes/claude")[2], "Revisar entrevistas")
+    summary = _summary(row)
+    assert "DeepSeek Flash" in summary and "Muy barato" in summary and "China" in summary
+    assert _checked(row) == "deepseek|deepseek-flash" and _factory(row) == "anthropic|claude-sonnet-4-6"
+    assert "lo recibe <b>DeepSeek (Hangzhou, China)</b>" in _sent(row)
+
+
+def test_de_fabrica_marks_the_shipped_model_not_an_environment_override(running, monkeypatch):
+    monkeypatch.setattr(sr, "MODEL", "claude-sonnet-5-5")  # SECOND_READER_MODEL set locally to another catalog model
+    row = _row(running.browser.get("/ajustes/claude")[2], "Calificar vacantes")
+    assert _checked(row) == "anthropic|claude-sonnet-5-5" and _factory(row) == "anthropic|claude-haiku-5-5"
+
+
+def test_the_page_reads_the_daily_spend_once(running, monkeypatch):
+    reads = []
+    real = sr.daily_usage
+    monkeypatch.setattr(sr, "daily_usage", lambda *a, **k: reads.append(1) or real(*a, **k))
+    running.browser.get("/ajustes/claude")
+    assert len(reads) == 1
+
+
+def test_a_model_set_only_through_the_environment_still_opens_the_page(running, monkeypatch):
+    monkeypatch.setattr(sr, "MODEL", "claude-haiku-9-9")
+    page = running.browser.get("/ajustes/claude")[2]
+    row = _row(page, "Calificar vacantes")
+    assert "claude-haiku-9-9" in _summary(row) and "sin precio" in _summary(row)
+    assert "checked" not in row and page.count("<div class=mrow>") == 7
 
 
 def test_modelo_post_needs_csrf_and_saves_the_choice(running):
@@ -217,8 +337,8 @@ def test_modelo_post_needs_csrf_and_saves_the_choice(running):
     assert b.post("/perfil/modelo", form)[0] == 403
     assert b.post("/perfil/modelo", {"csrf": b.csrf("/perfil"), **form})[0] == 303
     assert sr.selection("borradores") == {"provider": "deepseek", "model": "deepseek-v4-pro"}
-    page = b.get("/ajustes/claude")[2]
-    assert "deepseek-v4-pro" in page
+    row = _row(b.get("/ajustes/claude")[2], "Borradores")
+    assert "DeepSeek V4 Pro" in _summary(row) and _checked(row) == "deepseek|deepseek-v4-pro"
     bad = {"csrf": b.csrf("/perfil"), "uso": "borradores", "opcion": "deepseek|claude-haiku-5-5"}
     assert b.post("/perfil/modelo", bad)[0] == 303  # rejected with a flash, choice unchanged
     assert sr.selection("borradores")["model"] == "deepseek-v4-pro"

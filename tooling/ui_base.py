@@ -206,6 +206,17 @@ button,a,input,select,textarea{touch-action:manipulation}button:focus-visible,a:
 /* State chips: a word on a soft fill and, for bien (.is-ok), ojo (.is-warn) and mal (.is-bad), a sign too, so a
    state never rests on colour alone. Without a state the chip is neutral and carries the word only. The is-
    prefix keeps a state apart from .warn, the note. */
+details.box>.box{border:0;padding:0;margin:0}
+.mrow{padding:var(--sp-3) 0;border-top:1px solid var(--line)}.models>h3+.hint+.mrow{border-top:0}
+.mhead{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr) 9rem;gap:var(--sp-3);align-items:start}
+.mwho,.mnow,.mcost{display:flex;flex-direction:column;gap:var(--sp-1)}.mcost{text-align:right;font:500 var(--t-md) var(--font-mono);font-variant-numeric:tabular-nums}
+.mnow b .chip,.mnow>b{display:inline}.mnow .chip{align-self:flex-start}
+details.mchange,details.msend{margin-top:0}.mfoot{display:flex;flex-wrap:wrap;column-gap:var(--sp-5)}.mfoot details[open]{flex-basis:100%}details.mchange>summary,details.msend>summary,details.older>summary{color:var(--bar);font-weight:600;font-size:var(--t-sm);min-height:44px;display:flex;align-items:center}
+.og{margin:var(--sp-3) 0 var(--sp-1);font-weight:600;font-size:var(--t-sm)}
+label.opt{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:var(--sp-1) var(--sp-3);align-items:center;min-height:44px;margin:0;padding:var(--sp-2) 0;font-weight:400;font-size:var(--t-md);cursor:pointer}
+label.opt input{grid-row:1/3;width:1.375rem;height:1.375rem;min-width:0;min-height:0;margin:0;padding:0;accent-color:var(--bar)}
+.opt-c{font:500 var(--t-sm) var(--font-mono);font-variant-numeric:tabular-nums}.opt-l{grid-column:2/4}
+@media(max-width:640px){.mhead{grid-template-columns:minmax(0,1fr) 8rem}.mnow{grid-column:1/3;grid-row:2}}
 .chips{margin-top:var(--sp-1);display:flex;gap:var(--sp-1);flex-wrap:wrap}
 .chip{display:inline-flex;align-items:center;gap:var(--sp-1);min-height:1.625rem;padding:2px var(--sp-2);border-radius:var(--r-1);
 background:var(--sunken);color:var(--fg);font:500 var(--t-xs)/1.3 var(--font-ui)}
