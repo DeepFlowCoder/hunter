@@ -1,7 +1,8 @@
 """«Mis datos» in the CVs: [phone]-style markers filled only when printing.
 
 One table of markers serves three jobs: `fill` (PDF and Word printing),
-`mask` (what drafting sends to Claude) and `scan` (the «En tus CV» box).
+`mask` (what drafting sends to Claude; `scrub` adds any other email or
+phone) and `scan` (the «En tus CV» box).
 Source .md/.docx files and sent copies are never rewritten. The values come
 from data/postular.yaml through prefill.load_data (imported lazily: prefill
 imports documents, which imports this module).
@@ -26,6 +27,9 @@ LABELS = {"name": "nombre", "phone": "teléfono", "email": "email", "city": "ciu
 # Never masked: the city also names where the person worked, and Claude's
 # changes anchor to those experience lines.
 MASKED = ("name", "phone", "email", "linkedin", "github", "portfolio")
+# Any email address or phone number, whoever's: `scrub` turns them into markers and perfil_publico.unsafe refuses them.
+EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
+PHONE = re.compile(r"(?<!\d)(?:\+\d{1,3}[\s.-]?)?(?:\(\d{2,3}\)\s*|\d{2,3}[\s.-]?)\d{3,4}[\s.-]?\d{4}(?!\d)")
 
 
 def current():
@@ -100,6 +104,13 @@ def mask(text, data):
     for value, key in pairs:
         text = text.replace(value, f"[{key}]")
     return text
+
+
+def scrub(text, data):
+    """`mask`, then every other email address or phone number as [email] or [phone]. For the person's own words, where
+    an address or a number need not be the one in Mis datos, or not written the same way («81 1234 5678» for
+    «+52 81 1234 5678»). Email goes first: an address can hold a run of digits."""
+    return PHONE.sub("[phone]", EMAIL.sub("[email]", mask(text, data)))
 
 
 # ---------- which PDF printed which values ----------

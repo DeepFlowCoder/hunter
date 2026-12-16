@@ -1,8 +1,9 @@
 """Hunter's voice in the profile conversation: one reviewed model call per answer, through any provider.
 
 The person's answer is already in the private memory (memoria) before anything here runs. Each turn sends a fixed
-persona prompt (code, never editable), the memory (confirmed notes), the master CV through `datos.mask`, the
-current topic's messages and the last `TURNS` turns of this visit (held in the session only). The reply has a
+persona prompt (code, never editable), the memory (confirmed notes), the master CV, the current topic's messages and
+the last `TURNS` turns of this visit (held in the session only), all through `datos.scrub`: Mis datos values and any
+other email address or phone number leave as markers. The reply has a
 fixed schema and is never trusted: a note stays only if its source is in the person's own words for that topic
 (`survey_ai._traced`) and loses its digits, and a reply sentence with a figure that was not sent is dropped
 (`copiloto._numbers`). Numbers stay code-parsed (memoria). One activation per provider and model names the company,
@@ -138,16 +139,18 @@ def today_usage(today=None):
 
 # ---------- what leaves ----------
 def _cv():
+    """The master CV as written, or "" when there is none or it is too long; `envelope` masks it with the rest."""
     path = documents.CV_ROOT / "maestro.md"
     try:
         text = path.read_text(encoding="utf-8")
     except OSError:
         return ""
-    return datos.mask(text, datos.current()) if len(text) <= MAX_CV else ""
+    return text if len(text) <= MAX_CV else ""
 
 
 def envelope(mem, topic, step, turns):
-    """The exact text one answer sends. Nothing is read from the person's contact data: the CV goes masked."""
+    """The exact text one answer sends. It goes through `datos.scrub` whole, so no email address or phone number
+    leaves, whether it is in the CV, a confirmed note, a message or a turn of this visit."""
     remembered = [f"- {memoria.TOPIC_ES[t]}: {n['text']}" for t in memoria.TOPICS
                   for n in mem["topics"][t]["notes"] if t != topic or n["kind"] != step]
     said = [m["text"] for m in mem["topics"][topic]["messages"]]
@@ -161,7 +164,7 @@ def envelope(mem, topic, step, turns):
     parts += [f"TEMA ACTUAL: {memoria.TOPIC_ES[topic]}\nPregunta fija de Hunter: {memoria.QUESTIONS[(topic, step)]}",
               "LO QUE LA PERSONA HA DICHO SOBRE ESTE TEMA (en orden; el último es el nuevo)",
               "\n".join(f"{i}. {t}" for i, t in enumerate(said, 1)) or "(nada)"]
-    return "\n\n".join(parts)
+    return datos.scrub("\n\n".join(parts), datos.current())
 
 
 def proposes_notes(topic, step):

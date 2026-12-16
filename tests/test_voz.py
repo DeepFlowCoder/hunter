@@ -4,8 +4,9 @@ the activation gate, the daily cap and the spend log.
 Intent sources: the request that Hunter keep the profile's memory whatever provider answers, and the approved voz-ia
 part: a fixed persona prompt, the memory plus the masked CV and the last six turns, notes dropped unless their source is in
 the person's words, digits stripped from notes, reply sentences with an unsent figure dropped, activation before any key
-read, spend as via «perfil» outside the daily budget, at most 40 answers a day. Every text here is synthetic; transports
-are stand-ins and the Keychain is the stub, so no network or real credential is touched.
+read, spend as via «perfil» outside the daily budget, at most 40 answers a day; and the project's promise that the voice
+sends no email or phone (AGENTS.md, docs/llm-safety.md). Every text here is synthetic; transports are stand-ins and the
+Keychain is the stub, so no network or real credential is touched.
 """
 import io
 import json
@@ -76,6 +77,21 @@ def test_the_envelope_holds_the_memory_the_masked_cv_the_topic_and_the_last_six_
         assert private_value not in text
     assert "mensaje 1" not in text and all(f"mensaje {i}" in text for i in range(2, 8))  # the last six, not eight
     assert "1. " + SAID in text
+
+
+def test_an_email_or_phone_the_person_typed_leaves_as_a_marker_from_notes_messages_and_turns():
+    # Bug: the person's notes, messages and turns went out as typed, so an address or number written there reached the
+    # model; only the CV was masked. Mis datos holds marta@example.org and 555-0100-77 (the `private` fixture).
+    memoria.add_message("public", "text", "Que me escriban a marta@example.org", TODAY)
+    memoria.confirm(memoria.load(), "public", memoria.load()["topics"]["public"]["messages"][0]["id"])
+    turns = [{"topic": "avoid", "person": "Nada de llamadas al 555-0100-77 de noche", "hunter": "Entendido."}]
+    said = "Quiero analizar datos. Mi otro correo es m.ruiz+empleo@correo.example.com y mi celular +52 81 1234 5678."
+    text = voz.envelope(memory(said), "do", "text", turns)
+    assert "- Cómo presentarte: Que me escriban a [email]" in text
+    assert "Persona (Lo que quieres evitar): Nada de llamadas al [phone] de noche" in text
+    assert "1. Quiero analizar datos. Mi otro correo es [email] y mi celular [phone]." in text
+    for typed in ("marta@example.org", "m.ruiz+empleo@correo.example.com", "555-0100-77", "81 1234 5678", "+52"):
+        assert typed not in text
 
 
 def test_a_note_already_confirmed_for_the_current_step_is_not_sent_back_as_memory():

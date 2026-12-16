@@ -170,8 +170,9 @@ chosen per use in Ajustes → Claude y gastos, Anthropic `claude-haiku-5-5` by d
 listas con IA» (`survey_ai`) shares the same use and choice.
 
 - **What leaves** (`voz.envelope`): a fixed persona prompt in code (`voz.SYSTEM`, never editable), the memory (the notes the
-  person confirmed), the master CV through `datos.mask` (name, phone and email become markers; left out when over 20,000
-  characters), the last six turns of this visit (held only in the session) and the current topic's messages. Never email or
+  person confirmed), the master CV (left out when over 20,000 characters), the last six turns of this visit (held only in
+  the session) and the current topic's messages, all through `datos.scrub`: the full name, phone, email and profile links
+  of Mis datos become markers, and so does any other email address or phone number the person typed. Never email or
   phone. Each Hunter line shows «Ver lo que recibió <empresa>» with this exact text.
 - **Activation**: one per provider and model, kept in `segundo_lector/estado.json` with the model choices (it travels with «Tus datos» like them, so check the activation after moving to another Mac). The
   box names the company, model, data, cost per answer and per conversation (20 answers); the Keychain key is read only after
