@@ -97,13 +97,13 @@ committing it.
 
 `Handler.page()` in `tooling/app.py` draws it; a screen only passes its path.
 
-- **On the Mac**, a sidebar on the sunken surface: Hunter's mark, **Mandar vacante**, the four moments
-  (`ui_base.NAV`) each with a line icon (`ui_base.NAV_ICONS`), and at the foot the last search, the Gmail state
+- **On the Mac**, a sidebar on the sunken surface: Hunter's mark, **Mandar vacante**, the five entries
+  (`ui_base.NAV`: the four moments and Tu copiloto) each with a line icon (`ui_base.NAV_ICONS`), and at the foot the last search, the Gmail state
   and Ajustes. The moment you are in lists its views (`ui_base.SUBVIEWS`) under it, each with how many roles wait
   there when the view counts something (`Handler._view_counts`). A count is drawn on every screen of the moment,
   so it must cost next to nothing there: Decidir's goes through `app_core.decide_count`.
-- **On the phone** (760 px and under) there is no sidebar: a top bar with the name, ＋ and ⚙︎, the moments at the
-  bottom, and the views of the moment as slim tabs at the top of the screen, with the same counts.
+- **On the phone** (760 px and under) there is no sidebar: a top bar with the name, ＋ and ⚙︎, the five entries at the
+  bottom (weighted columns, so «Conversación» fits at 360 px), and the views of the moment as slim tabs at the top of the screen, with the same counts.
 
 A new screen maps its path to a moment in `ui_base.SECTION`; it never adds a moment.
 

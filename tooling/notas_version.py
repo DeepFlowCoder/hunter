@@ -48,6 +48,8 @@ def price_problems(today, prices=None, catalog=None, dates=None, max_age=MAX_AGE
             out.append(f"Los precios de {vendor} se verificaron el {day} (hace {(today - day).days} días; "
                        f"el límite son {max_age}). Revísalos en la página del proveedor y actualiza la fecha en providers.py.")
     for key, info in catalog.items():
+        if info["keychain"] is None:  # the person's plan has no price per call
+            continue
         for model in info["models"]:
             if model not in prices:
                 out.append(f"Falta el precio de {model} ({info['short']}).")

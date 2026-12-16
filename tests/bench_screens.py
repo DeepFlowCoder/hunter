@@ -49,7 +49,7 @@ def isolate(tmp):
     """Point every private path at tmp; must run before importing tooling."""
     bindir = os.path.join(tmp, "stub-bin")
     os.makedirs(bindir)
-    for name in ("security", "op"):
+    for name in ("security", "op", "claude"):  # `claude` too: Ajustes asks it for its sign-in state, which is the person's own
         p = os.path.join(bindir, name)
         with open(p, "w") as f:
             f.write("#!/bin/sh\necho \"bench stub: refused $*\" >&2\nexit 44\n")

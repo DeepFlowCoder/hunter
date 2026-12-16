@@ -209,6 +209,14 @@ def why_parts(res):
     return f"Encaja por {best}", weak
 
 
+def caution_avoid(res):
+    """The person's own values behind the caution `why_parts` gives, one by one, when it is «toca lo que evitas»; else []."""
+    if (res.get("fit") or {}).get("status") not in ("ok", "filtered"):
+        return []
+    items = fit_ui.against(res)["items"]
+    return list(items[0].get("avoid") or []) if items else []
+
+
 def _gate(r, csrf, back):
     """A case's decision buttons behind their gates: the one filled button is Postular, or the step that unlocks it."""
     res, k = r["result"], urllib.parse.quote(r["key"], safe="")
@@ -408,7 +416,7 @@ def second_box_html(csrf, budget=None):
                f"{_e(second_reader.error_message(last_error))}</p>" if last_error else "")
             + f"<form class=box method=post action=/perfil/presupuesto>{_hidden(csrf)}"
             f"<label for=usd>Presupuesto diario, en dólares (US$)</label><input id=usd type=number inputmode=decimal name=usd min=0 step=0.01 value=\"{budget['limit_usd']:.2f}\" required>"
-            "<button>Guardar presupuesto</button><p class=hint>Cero pausa nuevas lecturas, preparaciones y preguntas del copiloto. Borradores y revisión de entrevistas se cuentan en el gasto del mes, pero no consumen este presupuesto.</p></form>"
+            "<button>Guardar presupuesto</button><p class=hint>Cero pausa nuevas lecturas, preparaciones y preguntas del copiloto de la Conversación; Tu copiloto con tu suscripción tiene su propio tope de preguntas por día. Borradores y revisión de entrevistas se cuentan en el gasto del mes, pero no consumen este presupuesto.</p></form>"
             + f"<form method=post action=/perfil/segundo-lector class=row>{_hidden(csrf, estado='off' if on else 'on')}"
             f"<button>{'Apagar' if on else 'Encender'} el segundo lector</button>"
             "<span class=hint>Apagado: solo reglas, como antes.</span></form></div>")
@@ -417,7 +425,8 @@ def second_box_html(csrf, budget=None):
 # Staged setting modelos_anteriores: "plegados" keeps the older generation folded in the options, "visibles" opens it.
 OLDER_FOLDED = True
 # (group, title, warning chip, provider whose conditions the group shows): older models are all Anthropic's.
-GROUPS = (("anthropic", "Anthropic · EE. UU.", "", "anthropic"),
+GROUPS = (("claude_plan", "Tu suscripción de Claude", "", "claude_plan"),
+          ("anthropic", "Anthropic · EE. UU.", "", "anthropic"),
           ("deepseek", "DeepSeek · China", "Tus textos se guardan en China", "deepseek"),
           ("older", "Anteriores", "", "anthropic"))
 
@@ -433,19 +442,26 @@ def _chip(text, kind=""):
     return f"<span class='chip{' is-' + kind if kind else ''}'>{_e(text)}</span>"
 
 
+def _cost(use, provider, model):
+    return "en tu plan" if provider == "claude_plan" else ui_text.cents(providers.estimate(use, provider, model))
+
+
 def _option(use, provider, model, chosen):
     info = providers.CATALOG[model]
     factory = " " + _chip("De fábrica") if second_reader.factory_model(use) == model and provider == "anthropic" else ""
     return (f"<label class=opt><input type=radio name=opcion value=\"{_e(provider)}|{_e(model)}\""
             f"{' checked' if chosen else ''}><span class=opt-t><b>{_e(info['name'])}</b> · {_e(info['tag'])}{factory}</span>"
-            f"<span class=opt-c>{_e(ui_text.cents(providers.estimate(use, provider, model)))}</span>"
+            f"<span class=opt-c>{_e(_cost(use, provider, model))}</span>"
             f"<span class='opt-l hint'>{_e(info['line'])}</span></label>")
 
 
 def _options(use, sel):
     out = []
     for group, title, warn, owner in GROUPS:
-        models = [(p, m) for p, i in providers.PROVIDERS.items() for m in i["models"] if _group(m) == group]
+        models = [(p, m) for p, i in providers.PROVIDERS.items() if providers.accepts(p, use)
+                  for m in i["models"] if _group(m) == group]
+        if not models:
+            continue
         body = "".join(_option(use, p, m, (p, m) == (sel["provider"], sel["model"])) for p, m in models)
         head = f"<div class=og>{_e(title)}{' ' + _chip(warn, 'warn') if warn else ''}</div>"
         head += f"<p class=hint>{_e(providers.PROVIDERS[owner]['policy'])}</p>"
@@ -472,7 +488,7 @@ def models_box_html(csrf, budget=None):
         uses.append(
             f"<div class=mrow><div class=mhead><div class=mwho><b>{_e(meta['name'])}</b><span class=hint>{_e(meta['does'])}</span></div>"
             f"<div class=mnow><b>{_e(providers.model_name(sel['model']))}</b>{flag}<span class=hint>{_e(info.get('tag', ''))}</span></div>"
-            f"<div class=mcost>{_e(ui_text.cents(providers.estimate(use, sel['provider'], sel['model'])))}"
+            f"<div class=mcost>{_e(_cost(use, sel['provider'], sel['model']))}"
             f"<span class=hint>{_e(meta['unit'])}</span></div></div>{upgrade}"
             f"<div class=mfoot><details class=mchange><summary>Cambiar</summary><form method=post action=/perfil/modelo>{_hidden(csrf, uso=use)}"
             f"<div class=opts role=radiogroup aria-label=\"Modelo para {_e(meta['name'])}\">{_options(use, sel)}</div>"
@@ -481,9 +497,11 @@ def models_box_html(csrf, budget=None):
                "<div class=row><button>Apagar la voz de Hunter</button><span class=hint>Hunter sigue con las preguntas fijas y "
                "no envía nada; tu memoria no se toca.</span></div></form>" if use == "perfil" and voz.any_activated() else "")
             + f"<details class=msend><summary>Qué se envía</summary><p class=hint>Con lo que tienes guardado lo recibe <b>{_e(chosen['company'])}</b>: "
-            f"{_e(meta['data'])}. {_e(chosen['policy'])}</p></details></div></div>")
+            f"{_e(meta['data_plan'] if sel['provider'] == 'claude_plan' else meta['data'])}. {_e(chosen['policy'])}</p></details></div></div>")
     keys = []
     for p, info in providers.PROVIDERS.items():
+        if not providers.uses_key(p):
+            continue
         status, when = second_reader.key_status(p)
         saved = second_reader.key_saved_at(p)
         estado = [f"guardada desde la app el {_e(ui_text.date(saved))}"] if saved else []

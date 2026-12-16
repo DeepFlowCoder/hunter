@@ -62,9 +62,8 @@ página no abre, empareja de nuevo desde Ajustes → Teléfono.
    al código. El enlace vence a los cinco minutos y se gasta al primer uso,
    acertado o no; si falla, pide otro.
 
-El teléfono queda emparejado con una sesión como la de tu navegador: mismas
-pantallas, mismos botones, cuatro pestañas abajo (sin Apagar: Hunter se apaga
-solo desde la Mac). La app solo acepta el nombre
+The phone is paired with a session like your browser's: same screens, same
+buttons, five tabs at the bottom (no Apagar: Hunter shuts down only from the Mac). La app solo acepta el nombre
 exacto que configuraste; cualquier otro encabezado `Host` se rechaza igual que
 antes.
 

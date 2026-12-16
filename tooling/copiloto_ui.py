@@ -24,7 +24,7 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling.app_core import db_rows
     from tooling.ui_base import _e, _hidden
 
-_LABEL = re.compile(r"[Vv]acante [A-Z]\b|[Pp]ersona \d+")
+_LABEL = re.compile(r"[Vv]acante [A-Z]{1,2}\b|[Pp]ersona \d+")
 
 
 class Views:

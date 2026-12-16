@@ -14,13 +14,14 @@ try:
     import paquete
     import cv_gen
     import cv_ui
+    import agente_ui
     import datos_ui
     from version import VERSION
     from cards_html import models_box_html, second_box_html
     from targets_edit import read_targets
     from ui_base import CSS, _e, _hidden
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import phone, qrcode_min, providers, second_reader, grouping, vistas, actualizaciones, canal, paquete, cv_gen, cv_ui, datos_ui, voz
+    from tooling import phone, qrcode_min, providers, second_reader, grouping, vistas, actualizaciones, canal, paquete, cv_gen, cv_ui, datos_ui, voz, agente_ui
     from tooling.version import VERSION
     from tooling.cards_html import models_box_html, second_box_html
     from tooling.targets_edit import read_targets
@@ -183,6 +184,7 @@ class Views:
         budget = second_reader.daily_usage()  # one read of uso.jsonl for both boxes
         h.page("/ajustes/claude", "Claude y gastos", '<h1>Claude y gastos</h1><p class=sub>Elige quién recibe tus datos y cuánto gastar.</p>'
                   + models_box_html(csrf, budget)
+                  + agente_ui.switch_html(csrf)
                   + "<details class=box><summary>Segundo lector y presupuesto diario</summary>" + second_box_html(csrf, budget) + "</details>"
                   + "<details class=box><summary>Generador de CV: páginas e instrucciones</summary>" + cv_ui.settings_html(csrf) + "</details>")
 

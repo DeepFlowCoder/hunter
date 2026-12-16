@@ -259,7 +259,7 @@ def _reading_items(fit):
         if r["avoid"]:
             out.append({"rank": 4 if central else 3, "quote": r["quote"],
                         "text": f"{r['why']}: está en lo que evitas ({', '.join(r['avoid'])})",
-                        "brief": f"toca lo que evitas ({', '.join(r['avoid'])})"})
+                        "brief": f"toca lo que evitas ({', '.join(r['avoid'])})", "avoid": list(r["avoid"])})
         elif central and not r["strengths"]:
             out.append({"rank": 2, "quote": r["quote"],
                         "text": f"{r['why']}: es central y no usa ninguna de tus fortalezas",

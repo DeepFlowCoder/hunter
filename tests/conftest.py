@@ -152,6 +152,20 @@ def stub_credential_store(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_real_claude_code(monkeypatch):
+    """The person's real `claude` is never launched: it may read its own session from the Keychain and spends the plan.
+
+    A test that needs a program writes a stand-in executable and points `executable` at it."""
+    from tooling import agente_ui, claude_code
+    monkeypatch.setattr(claude_code, "executable", lambda: None)
+    for name in (*claude_code.BILLING_ENV, *claude_code.ALIAS_ENV):  # a developer's own shell must not decide a test
+        monkeypatch.delenv(name, raising=False)
+    agente_ui.forget_status()
+    yield
+    agente_ui.forget_status()
+
+
+@pytest.fixture(autouse=True)
 def private_state_in_tmp(tmp_path, monkeypatch):
     """No test may write the repo's real data/: default state paths go to tmp."""
     from tooling import gmail_alerts

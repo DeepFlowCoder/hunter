@@ -206,7 +206,7 @@ def test_the_conversation_offers_the_copilot_only_for_what_local_rules_do_not_un
     typed = b.post("/conversacion", {"csrf": b.csrf(), "texto": "¿Qué piensas de mi semana?", "panel": "proceso"})[2]
     assert "¿Pregunto al copiloto?" in typed and "action=/copiloto/revisar" in typed
     assert "name=pregunta value=\"¿Qué piensas de mi semana?\"" in typed
-    assert [label for _, label in ui_base.NAV] == ["Conversación", "Proceso", "Historial", "Biblioteca"]
+    assert [label for _, label in ui_base.NAV] == ["Conversación", "Tu copiloto", "Proceso", "Historial", "Biblioteca"]
     status, _, review = b.post("/copiloto/revisar", {"csrf": b.csrf(), "pregunta": "¿Con cuál empiezo hoy?"})
     assert status == 200 and "Revisar antes de enviar" in review and "Anthropic (EE. UU.)" in review
     assert "Los nombres de las empresas de tus vacantes sí van" in review and "revisa que no lleve nombres de personas" in review
@@ -272,3 +272,22 @@ def test_last_search_reads_the_newest_report_name(tmp_path):
         (tmp_path / name).write_text("{}")
     assert copiloto.last_search(str(tmp_path)) == "2026-12-05"
     assert copiloto.last_search(str(tmp_path / "missing")) is None
+
+
+def test_an_answer_that_names_a_role_label_the_visit_never_had_is_dropped():
+    sent = "- vacante A · Marfil SA: «Analista»"
+    kept, dropped = copiloto.verify_free("Revisa la vacante A. Revisa la vacante AAA. Revisa la vacante Z.", sent)
+    assert kept == ["Revisa la vacante A."] and dropped == 2
+
+
+def test_a_label_only_the_question_mentioned_is_not_one_the_visit_assigned():
+    sent = "PREGUNTA ACTUAL\n¿Existe la vacante AAA?\n- vacante A · Marfil SA: «Analista»"
+    answer = "Postúlate a la vacante AAA. Mira la vacante A."
+    assert copiloto.verify_free(answer, sent) == (["Postúlate a la vacante AAA. Mira la vacante A."], 0)  # the text alone allows it
+    assert copiloto.verify_free(answer, sent, {"vacante A"}) == (["Mira la vacante A."], 1)
+    kept, vacancies, dropped = copiloto.verify({"oraciones": ["Postúlate a la vacante AAA."], "vacantes": ["vacante AA"]}, sent, {"vacante A"})
+    assert (kept, vacancies, dropped) == ([], [], 1)
+    labels = copiloto.Labels()
+    labels.vacancy({"key": "k", "company": "c", "title": "t"})
+    labels.person_for("c", 0)
+    assert labels.known() == {"vacante A", "persona 1"}

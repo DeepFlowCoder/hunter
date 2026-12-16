@@ -49,7 +49,8 @@ SCHEMA = {"type": "object", "additionalProperties": False, "required": ["oracion
                          "vacantes": {"type": "array", "items": {"type": "string"}}}}
 
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
-_VACANCY_LABEL = re.compile(r"[Vv]acante [A-Z]\b")
+_VACANCY_LABEL = re.compile(r"[Vv]acante [A-Z]{1,2}\b")  # the labels the assigner can produce (A … ZZ)
+_VACANCY_REF = re.compile(r"[Vv]acante [A-Z]+\b")  # anything the text names as one, so an invented «vacante AAA» is caught
 _PERSON_LABEL = re.compile(r"[Pp]ersona \d+")
 _LINK = re.compile(r"https?:|www\.|@|<|>")
 
@@ -115,17 +116,56 @@ def _role(row):
     return f"{row.get('company') or 'la empresa'} · {row.get('title') or 'sin título'}"
 
 
+def _letters(n):
+    """A, B … Z, AA, AB … ZZ: a visit can see 702 distinct roles, each with its own label."""
+    return LETTERS[n] if n < len(LETTERS) else LETTERS[n // len(LETTERS) - 1] + LETTERS[n % len(LETTERS)]
+
+
 class Labels:
     """«vacante A»… in order of first appearance; the only map back to the real names lives here, on screen."""
 
     def __init__(self):
-        self.vacancies, self.people = {}, {}
+        self.vacancies, self.people, self.known_people = {}, {}, {}
 
     def vacancy(self, row):
-        if row["key"] not in self.vacancies and len(self.vacancies) < len(LETTERS):
-            self.vacancies[row["key"]] = {"label": f"vacante {LETTERS[len(self.vacancies)]}",
+        if row["key"] not in self.vacancies and len(self.vacancies) < len(LETTERS) * (len(LETTERS) + 1):
+            self.vacancies[row["key"]] = {"label": f"vacante {_letters(len(self.vacancies))}",
                                           "name": _role(row), "row": row}
         return self.vacancies.get(row["key"])
+
+    def fork(self):
+        """A copy a lookup labels through until its result is delivered; `adopt` takes it over then."""
+        copy = Labels()
+        copy.vacancies, copy.people, copy.known_people = dict(self.vacancies), dict(self.people), dict(self.known_people)
+        return copy
+
+    def prune(self, shown, base):
+        """Forget the labels given since `base` whose own row was not delivered whole. `shown` is ({vacancy keys},
+        {person labels}): what a quoted title or a note says about «vacante B» proves nothing about row B."""
+        vacancies, people = shown
+        for mine, before, keep in ((self.vacancies, base.vacancies, vacancies), (self.people, base.people, people)):
+            for key in [k for k in mine if k not in before and k not in keep]:
+                del mine[key]
+        self.known_people = {k: v for k, v in self.known_people.items() if v in self.people or v in base.people}
+
+    def adopt(self, other):
+        for mine, theirs in ((self.vacancies, other.vacancies), (self.people, other.people),
+                             (self.known_people, other.known_people)):
+            mine.clear()
+            mine.update(theirs)
+
+    def known(self):
+        """Every label this visit gave out: an answer may name only these, whatever the text sent says."""
+        return {v["label"] for v in self.vacancies.values()} | set(self.people)
+
+    def person_for(self, company, n):
+        """The same label for the n-th contact of a company every time it is looked up in a visit."""
+        key = (company or "").casefold(), n
+        if key not in self.known_people:
+            label = f"persona {len(self.people) + 1}"
+            self.people[label] = f"tu contacto en {company or 'la empresa'}"
+            self.known_people[key] = label
+        return self.known_people[key]
 
     def person(self, row):
         label = f"persona {len(self.people) + 1}"
@@ -174,6 +214,8 @@ def preview(sit, question):
     """The frozen review: the exact text, its hash, the receiving company and the worst-case cost."""
     text, _ = envelope(sit, question)
     sel = sr.selection(USE)
+    if not providers.uses_key(sel["provider"]):
+        raise Unavailable("Con tu suscripción de Claude se pregunta en la pestaña Tu copiloto.")
     estimate = sr.reservation_estimate(text, sel["model"], system=SYSTEM, schema=SCHEMA, max_output=MAX_OUTPUT_TOKENS)
     if estimate is None:
         raise Unavailable("La app no tiene precio para el modelo elegido y no gasta en él. "
@@ -201,20 +243,28 @@ def _validate(raw):
 
 def labels_in(text):
     """The «vacante X» and «persona N» labels in `text`, capital first letter folded so «Vacante Z» is one too."""
-    return {m[0].lower() + m[1:] for m in _VACANCY_LABEL.findall(text) + _PERSON_LABEL.findall(text)}
+    return {m[0].lower() + m[1:] for m in _VACANCY_REF.findall(text) + _PERSON_LABEL.findall(text)}
 
 
 def _numbers(text):
     return {n.replace(",", ".") for n in _NUMBER.findall(text)}
 
 
-def verify(answer, sent):
+def _allowed_labels(sent, known):
+    """The labels the text sent names, and, when the visit's own map is given, only those it really assigned: a label
+    that only the person's question mentioned («¿existe la vacante AAA?») is not one."""
+    found = labels_in(sent)
+    return found if known is None else found & known
+
+
+def verify(answer, sent, known=None):
     """-> (sentences kept, vacancy labels kept, dropped count).
 
     A sentence stays only if every figure, «vacante X» and «persona N» in it appears in `sent`, the text that
-    left; one with a link or markup is dropped too. Nothing else is trusted from the model."""
+    left, and in `known` (the labels the visit assigned) when given; one with a link or markup is dropped too.
+    Nothing else is trusted from the model."""
     allowed_numbers = _numbers(sent)
-    allowed_labels = labels_in(sent)
+    allowed_labels = _allowed_labels(sent, known)
     kept, dropped = [], 0
     for sentence in answer["oraciones"]:
         sentence = " ".join(sentence.split())
@@ -228,6 +278,35 @@ def verify(answer, sent):
     return kept, vacancies, dropped
 
 
+_SENTENCE = re.compile(r"(?<=[.!?…])\s+")
+_LIST_MARK = re.compile(r"^\s*(?:[-•*]|\d+[.)])\s+")
+
+
+def verify_free(answer, sent, known=None):
+    """-> (paragraphs kept, dropped count) for an answer in free text, as `verify` does for the fixed shape.
+
+    A sentence stays only if every figure, «vacante X» and «persona N» in it appears in `sent` (the question, the
+    earlier turns and every text a lookup returned); one with a link or markup is dropped too. A list number or
+    bullet is not a figure of the answer. Markdown marks are removed, not trusted."""
+    allowed_numbers, allowed_labels = _numbers(sent), _allowed_labels(sent, known)
+    paragraphs, dropped = [], 0
+    for line in re.sub(r"[*#`_]{1,3}", "", answer or "").splitlines():
+        line = _LIST_MARK.sub("", line).strip()
+        kept = []
+        for sentence in _SENTENCE.split(line):
+            sentence = " ".join(sentence.split())
+            if not sentence:
+                continue
+            if (_LINK.search(sentence) or not _numbers(sentence) <= allowed_numbers
+                    or not labels_in(sentence) <= allowed_labels):
+                dropped += 1
+            else:
+                kept.append(sentence)
+        if kept:
+            paragraphs.append(" ".join(kept))
+    return paragraphs, dropped
+
+
 def ask(sit, snapshot, confirmed, *, keychain=None, api=None, lock=None):
     """One budgeted, reviewed send -> {"sentences", "vacancies", "dropped", "labels", "company"}.
 
@@ -237,6 +316,8 @@ def ask(sit, snapshot, confirmed, *, keychain=None, api=None, lock=None):
         validate_preview(sit, snapshot, confirmed)
         text, labels = envelope(sit, snapshot["question"])
         sel = sr.selection(USE)
+        if not providers.uses_key(sel["provider"]):
+            raise Unavailable("Con tu suscripción de Claude se pregunta en la pestaña Tu copiloto.")
         reservation, reason = sr._reserve_call(text, sel["model"], system=SYSTEM, schema=SCHEMA,
                                                max_output=MAX_OUTPUT_TOKENS)
     company = providers.PROVIDERS[sel["provider"]]["company"]
@@ -260,6 +341,6 @@ def ask(sit, snapshot, confirmed, *, keychain=None, api=None, lock=None):
                                    reservation=reservation)
     except coach.APIError as exc:
         raise Unavailable(str(exc)) from None
-    sentences, vacancies, dropped = verify(answer, text)
+    sentences, vacancies, dropped = verify(answer, text, labels.known())
     return {"sentences": sentences, "vacancies": vacancies, "dropped": dropped, "labels": labels,
             "company": company}

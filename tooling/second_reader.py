@@ -167,7 +167,7 @@ def selection(use):
     """Effective {"provider", "model"} for one use: the Mi perfil choice, else the env/default model."""
     fallback = {"provider": "anthropic", "model": default_model(use)}
     saved = (_state().get("modelos") or {}).get(use) or {}
-    if providers.known(saved.get("provider"), saved.get("model")):
+    if providers.known(saved.get("provider"), saved.get("model")) and providers.accepts(saved["provider"], use):
         return {"provider": saved["provider"], "model": saved["model"]}
     return fallback
 
@@ -187,6 +187,8 @@ def set_selection(use, provider, model):
         raise ValueError("Ese uso no tiene selector de modelo.")
     if not providers.known(provider, model):
         raise ValueError("Ese modelo no está en el catálogo; elige uno de la lista.")
+    if not providers.accepts(provider, use):
+        raise ValueError("Esa opción todavía no sirve para este uso; elige otra.")
     modelos = dict(_state().get("modelos") or {})
     modelos[use] = {"provider": provider, "model": model}
     _save_state(modelos=modelos)
