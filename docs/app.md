@@ -579,5 +579,7 @@ company already applied to asks «Sí, postular también a esta», and a role th
 waits 8 seconds: Deshacer (or Z) brings back the newest waiting one, the notice offers the five discard reasons, and
 leaving the page sends what waits. A link to another page waits until every decision is registered and stays on a
 refused one. Closing the page sends every decision not yet answered as one request, in the order chosen: of two roles
-of one company, the first chosen is the one prepared, and none is decided twice. Without JavaScript the top card is a
-plain form.
+of one company, the first chosen is the one prepared, and none is decided twice. Quitting Hunter's own window (Cmd+Q,
+with the window open or closed, a stop signal, or «Instalar y reiniciar») closes no page, so the window asks the deck to
+send them the same way and quits, or stops the server for the update, once the server has answered, after 5 seconds at
+most. Without JavaScript the top card is a plain form.

@@ -717,3 +717,24 @@ def test_a_card_dragged_while_a_navigation_waits_goes_back_and_decides_nothing(d
     page.eval("window.__release(0)")
     page.wait("location.pathname === '/'", timeout=10)
     assert status(running, CONSIDER_ROLE) is None
+
+
+def test_the_windows_quit_hook_sends_what_waits_and_settles_once_the_server_has_answered(deck, running):
+    """Hunter's own window calls `hunterBeforeQuit` before it quits (tests/test_ventana_deck.py): every decision not yet
+    answered, the one on its way included, goes as one request in the order chosen, and it settles once the server has
+    decided them, each once."""
+    page = deck()
+    hold_posts(page, 1)
+    log_posts(page)
+    page.eval("document.getElementById('deck').dataset.wait = 100")
+    drag(running, -260, 0)  # A: at the server, its answer held
+    page.wait("window.__posts.length === 1")
+    page.eval("document.getElementById('deck').dataset.wait = 8000")
+    drag(running, 0, -240)  # B: still waiting in the page
+    page.eval("window.__quit = 'waiting'; window.hunterBeforeQuit().then(() => { window.__quit = 'settled'; })")
+    page.wait("window.__quit === 'settled'", timeout=10)
+    assert (status(running, APPLY_ROLE), status(running, CONSIDER_ROLE)) == ("Skipped", "Hold")
+    assert sent(page) == ["descartar", "descartar", "despues"] and page.eval("window.__posts.map(p => p[2])") == [False, False]
+    page.eval("window.__release(0)")  # A's own answer arrives last: the server answers it from its receipt
+    time.sleep(1)
+    assert len(sent(page)) == 3 and _db(running, "SELECT COUNT(*) FROM app_decisions")[0][0] == 2

@@ -383,6 +383,17 @@ addEventListener('pagehide', () => {
   pending.forEach(item => clearTimeout(item.timer));
   if (pending.length) request(pending, true).catch(() => {});
 });
+// Hunter's own window takes no page away when it quits, so pagehide never runs, and whatever the app still has on its
+// way ends with it. Before it quits, or stops the server for an update, it calls this and waits for the server's
+// answer: as at pagehide, every decision not yet answered goes now as one request in the order chosen, the ones on
+// their way included, and the deck takes no decision after it.
+window.hunterBeforeQuit = async () => {
+  if (closed) return;
+  closed = true;
+  cancelDrag();
+  pending.forEach(item => clearTimeout(item.timer));
+  if (pending.length) await request(pending, false).catch(() => {});
+};
 // A page kept by the browser's back button has a stale deck and a navigation flag left over: start from the server's.
 addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
 // Going to another page of Hunter first lets what waits (and what is on its way) reach the server, so the next

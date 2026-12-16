@@ -421,6 +421,7 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
     /// A signal (a stop request from outside) quits without it. The one exception to «Cmd+Q never turns Hunter off»:
     /// an update already extracted will be installed by Sparkle on quit, and the app it replaces must not have a
     /// server running from it, so the server is shut down first and the quit waits for that.
+    /// Every quit from a Hunter page first waits for the decisions the page still holds (`deliverWaitingDecisions`).
     func applicationShouldTerminate(_ s: NSApplication) -> NSApplication.TerminateReply {
         #if canImport(Sparkle)
         if actualizador?.esperaInstalarse == true {
@@ -433,7 +434,26 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
             ajustes.set(true, forKey: "avisoDeSalida")
             notaDeSalida(Ventana.textoDeSalida)
         }
-        return .terminateNow
+        guard showsHunterPage else { return .terminateNow }
+        deliverWaitingDecisions { NSApp.reply(toApplicationShouldTerminate: true) }
+        return .terminateLater
+    }
+
+    var showsHunterPage: Bool { mostrando == nil && inicio != nil && !apagado }
+    /// How long a quit waits for the server's answer: a page or server that does not answer delays it this much at most.
+    static let deliveryDeadline: TimeInterval = 5
+
+    /// Nuevas (deck_ui.py) holds each decision 8 s before it sends it, and sends what waits as its page goes away. A quit
+    /// takes no page away, and what the app still has on its way ends with it, so before the app quits or stops the
+    /// server the page is asked to send them now (`hunterBeforeQuit`), and `done` runs once the server has answered.
+    /// Any other page has nothing waiting; without a Hunter page `done` runs at once.
+    func deliverWaitingDecisions(_ done: @escaping () -> Void) {
+        guard showsHunterPage else { done(); return }
+        var waiting = true
+        let finish = { if waiting { waiting = false; done() } }
+        web.callAsyncJavaScript("await window.hunterBeforeQuit?.()", arguments: [:], in: nil, in: .page) { _ in finish() }
+        // A run-loop timer, never `DispatchQueue.main`, for the reason given in `apagarElServidor`.
+        RunLoop.main.add(Timer(timeInterval: Ventana.deliveryDeadline, repeats: false) { _ in finish() }, forMode: .common)
     }
 
     func applicationWillTerminate(_ n: Notification) {
@@ -481,20 +501,23 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
     /// `servidor --apagar` is `app.sh cerrar`, the terminal's way to stop the server (the page's Apagar ends in the
     /// server's own shutdown_soon instead). Whatever the answer, the
     /// update goes on only after it returns, because the replaced app must not have a server running from it.
+    /// The decisions the page still holds reach the server first: once it is stopped nothing can record them.
     func apagarElServidor(_ listo: @escaping () -> Void) {
-        let p = Process()
-        p.executableURL = servidor
-        p.arguments = ["--apagar"]
-        p.standardOutput = FileHandle.nullDevice
-        p.standardError = FileHandle.nullDevice
-        // A quit asked from inside a main-queue block (the SIGTERM/SIGINT source on `.main`) waits in `.terminateLater`
-        // in a nested loop that cannot drain the main queue again until that block returns, so a plain
-        // `DispatchQueue.main.async` reply would never run and the app would never quit; a run-loop block does run.
-        p.terminationHandler = { _ in
-            RunLoop.main.perform(inModes: [.default, .modalPanel, .eventTracking]) { listo() }
-            CFRunLoopWakeUp(CFRunLoopGetMain())
+        deliverWaitingDecisions { [self] in
+            let p = Process()
+            p.executableURL = servidor
+            p.arguments = ["--apagar"]
+            p.standardOutput = FileHandle.nullDevice
+            p.standardError = FileHandle.nullDevice
+            // A quit asked from inside a main-queue block (the SIGTERM/SIGINT source on `.main`) waits in `.terminateLater`
+            // in a nested loop that cannot drain the main queue again until that block returns, so a plain
+            // `DispatchQueue.main.async` reply would never run and the app would never quit; a run-loop block does run.
+            p.terminationHandler = { _ in
+                RunLoop.main.perform(inModes: [.default, .modalPanel, .eventTracking]) { listo() }
+                CFRunLoopWakeUp(CFRunLoopGetMain())
+            }
+            do { try p.run() } catch { listo() }
         }
-        do { try p.run() } catch { listo() }
     }
 
     // MARK: navegación propia
