@@ -2,7 +2,7 @@
 
 Intent sources: the maker's request that the personal profile ends up public, and the approved plan of that work. Every
 sentence passes claims.check(strict) against the confirmed notes plus the master CV, and a flagged one is dropped and
-counted; no sentence carries salary, email, phone or another person's name; without a model the sections are the
+counted; no sentence carries salary, email, phone or a person named after a cue word such as «jefa Marta»; without a model the sections are the
 person's notes as written; approving records the time and hash of the exact text and any later change to the text or
 the memory voids it; only an approved text leaves (copy, web page, Markdown). Transports are stand-ins and the Keychain
 is the suite's stub; every note, CV and contact value is synthetic.
@@ -144,7 +144,7 @@ def test_a_model_item_that_echoes_a_marker_never_reaches_the_text(running, model
     "Aprendí mucho de mi colega Marta Ríos.", "Aprendí de la jefa Marta cada día.",
 ])
 def test_salary_contact_and_other_peoples_names_are_never_public_text(sentence):
-    assert pub.unsafe(sentence, CV, {"first_name": "Ana", "last_name": "Prueba"})
+    assert pub.unsafe(sentence, CV)
 
 
 @pytest.mark.parametrize("sentence", ["Dirigí un equipo de 5 analistas en Banco Azul entre 2018 y 2022.",
@@ -153,7 +153,7 @@ def test_salary_contact_and_other_peoples_names_are_never_public_text(sentence):
                                        "Quiero aprender Machine Learning.", "Domino Python [avanzado].", "Gestioné el cobro a clientes.",
                                        "Soy Ana Prueba y explico datos."])
 def test_ordinary_career_text_is_not_mistaken_for_contact_salary_or_a_name(sentence):
-    assert pub.unsafe(sentence, CV, {"first_name": "Ana", "last_name": "Prueba"}) == ""
+    assert pub.unsafe(sentence, CV) == ""
 
 
 def test_notes_with_salary_contact_or_a_name_never_reach_the_screen_or_the_files(running, model):

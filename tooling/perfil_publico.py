@@ -4,7 +4,7 @@ The sections are Titular, Acerca de, Qué busco, Fortalezas and Quiero aprender;
 are added by code, never sent. The draft is built from the person's confirmed notes as written, or through one reviewed
 model call of use «perfil» (`draft_with_model`). Nothing the model says is trusted: each sentence must pass
 `claims.check(strict)` against the confirmed notes plus the master CV, and no sentence may carry salary, an email, a phone
-number or another person's name; a sentence that fails is dropped and counted. The private file
+number or a person named after a cue word («jefa Marta»); a sentence that fails is dropped and counted. The private file
 `data/memoria/perfil_publico.json` keeps the draft and the approval: the time, the hash of the exact text and a hash of
 the notes and CV it came from. Any later change to either hash voids the approval, and `approved_text` is the only way
 a text leaves (copy, web page, Markdown). Hunter never opens linkedin.com: the person publishes the text themself.
@@ -159,7 +159,7 @@ def person_name(text, master):
     return any(bank.norm(name) not in known for name in PERSON_CUE.findall(text))
 
 
-def unsafe(text, master, data):
+def unsafe(text, master):
     """The reason a text may not be public, or ""."""
     if any(datos.NAMES.get(datos.norm(m.group(1))) for m in datos.MARKER.finditer(text)):
         return "marcador"  # [name], [city], [email]…: what the model saw in place of Mis datos, never public text
@@ -192,7 +192,7 @@ def verify(sections, mem, master, data):
             if not item:
                 continue
             checked = claims.check(item, found, allowed=allowed, strict=True)
-            if unsafe(item, master, data) or not checked or any(c["status"] == "flag" for c in checked):
+            if unsafe(item, master) or not checked or any(c["status"] == "flag" for c in checked):
                 dropped += 1
             elif len(kept[section]) < MAX_ITEMS[section] and item not in kept[section]:
                 kept[section].append(item)
@@ -212,7 +212,7 @@ def envelope(mem, master, data):
     """The exact text the model receives: notes and CV with name, city and contact values as markers, and no note
     sentence that carries an email, phone or salary; the CV goes whole or not at all."""
     notes = [f"- {memoria.TOPIC_ES[t]}: {hide(sentence, data)}" for t, texts in public_notes(mem).items()
-             for text in texts for sentence in claims.sentences(text) if unsafe(sentence, master, data) in ("", "nombre")]
+             for text in texts for sentence in claims.sentences(text) if unsafe(sentence, master) in ("", "nombre")]
     cv = hide(master, data)
     cv = cv if len(cv) <= voz.MAX_CV else ""
     return "\n\n".join(["NOTAS DE HUNTER (las que la persona confirmó)", "\n".join(notes) or "(todavía ninguna)",
