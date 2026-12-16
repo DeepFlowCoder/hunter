@@ -14,12 +14,16 @@ try:
     import agente
     import agente_key
     import app_core as core
+    import applications
+    import bank
     import cards_html
     import claude_code
     import copiloto
     import datos
     import decision_cards
     import decision_cards_html
+    import discover
+    import documents
     import flow_html
     import funnel_metrics
     import linkedin_connections
@@ -34,8 +38,8 @@ try:
     from conversacion import find_roles
     from ui_base import _e, _hidden
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import (agente, agente_key, app_core as core, cards_html, claude_code, copiloto, datos, decision_cards,
-                         decision_cards_html, flow_html, funnel_metrics,
+    from tooling import (agente, agente_key, app_core as core, applications, bank, cards_html, claude_code, copiloto,
+                         datos, decision_cards, decision_cards_html, discover, documents, flow_html, funnel_metrics,
                          linkedin_connections, mail_replies, outreach, pipeline_db, providers, second_reader as sr, vocabulario, workflow)
     from tooling.app_core import db_rows
     from tooling.conversacion import find_roles
@@ -189,6 +193,7 @@ class Source:
             # offers a step the rules have already settled.
             self.saved = outreach.records()
             self.cards = decision_cards.build(self.sit, self.rows, self.hist, mail_replies.load_events(), self.saved)
+            self.decisions = db_rows("SELECT key, day, choice, reason FROM app_decisions ORDER BY id")
         self.connections = linkedin_connections.load(targets_path=self.targets_path)
         try:
             self.mine = datos.current()
@@ -311,8 +316,44 @@ class Source:
                 else f"sueldo mínimo {amount:g} al año (la moneda no está confirmada)")
 
     def contacts(self, company):
-        """The people the person knows at a company, only to count and label them: no position or name is read out."""
+        """The people the person knows at a company: agente counts and labels them and reads each position only through
+        `facts.position`; no name or position is read out."""
         return self.connections.for_role(company)
+
+    # ---- free text, handed only to `facts`, which sends catalog facts and never a word of it
+    def posting(self, row):
+        """The role's own JD.md inside Opportunities, without its header; '' when it has none. The path comes from the
+        enriched row of the same key, never from a raw column."""
+        mine = next((r for r in self.rows if r.get("key") == row.get("key")), None) or {}
+        if not mine.get("jd_path"):
+            return ""
+        try:
+            text = applications._inside(mine["jd_path"], discover.OPPS_DIR).read_text(encoding="utf-8")
+        except (OSError, ValueError):
+            return ""
+        return text.split("\n---\n", 1)[-1]
+
+    def notes(self, row):
+        mine = next((r for r in self.rows if r.get("key") == row.get("key")), None) or row
+        return mine.get("notes_raw") or ""
+
+    def reason(self, key, day, choice):
+        """The reason saved with the person's decision on `key` (`choice` on `day`; the latest when no day is given)."""
+        mine = [d for d in self.decisions if d["key"] == key and d["choice"] == choice and (not day or d["day"] == day)]
+        return (mine[-1]["reason"] or "") if mine else ""
+
+    def master_cv(self):
+        try:
+            return applications._inside(documents.CV_ROOT / "maestro.md", documents.CV_ROOT).read_text(encoding="utf-8")
+        except (OSError, ValueError):
+            return ""
+
+    @staticmethod
+    def bank():
+        try:
+            return bank.library()
+        except (OSError, ValueError):
+            return []
 
     @staticmethod
     def interview_stages():
@@ -436,8 +477,12 @@ class Views:
                 "<p>Un copiloto con quien hablas. Contesta tus preguntas consultando tus datos y te propone tarjetas; nunca "
                 "envía nada por ti.</p><p><b>Lo que puede leer</b>, solo cuando una pregunta lo necesita: tus vacantes (empresa, puesto, "
                 "ciudad), tu perfil de búsqueda con tu sueldo mínimo y su moneda, tus puntajes, etapas, fechas, conteos e "
-                "historial de etapas y tus contactos solo como «persona 1».</p><p><b>Lo que no envía por ahora:</b> el texto de "
-                "los anuncios, tus notas, los motivos del historial, tu CV ni tus historias de entrevista; tus palabras tampoco: al modelo le llega una frase de Hunter por cada tema que nombras.</p><p><b>Lo que nunca sale:</b> correos, "
+                "historial de etapas y tus contactos solo como «persona 1».</p><p><b>De tus textos solo salen hechos de "
+                "catálogo:</b> de los anuncios, tus notas, los motivos de tus decisiones, tu CV maestro, tus historias de "
+                "entrevista y los puestos de tus contactos, Hunter saca con reglas fijas habilidades, temas, idiomas, "
+                "modalidad, años de experiencia, sueldo publicado, motivo de descarte, tipo de puesto y cuántas historias "
+                "cubren cada tema, con palabras de su propia lista, y nunca envía una palabra de esos textos; tus "
+                "palabras tampoco: al modelo le llega una frase de Hunter por cada tema que nombras.</p><p><b>Lo que nunca sale:</b> correos, "
                 "nombres de personas y grabaciones de entrevistas reales. Hunter reconoce los nombres de tus contactos y los tuyos. "
                 f"Si tu pregunta no nombra un tema que Hunter conozca, te pide que la escribas de otra forma sin enviar nada.</p><p><b>Quién lo recibe:</b> {_e(who)}.</p>"
                 f"<p class=hint>{_e(provider['policy'])}</p>{extra}"
