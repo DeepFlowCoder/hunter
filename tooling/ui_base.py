@@ -42,6 +42,25 @@ def _hidden(csrf, **kw):
         f"<input type=hidden name={_e(k)} value=\"{_e(v)}\">" for k, v in kw.items())
 
 
+def refused_html(sent, names, fix="Corrige «{}», marcado abajo."):
+    """The note that opens a screen whose last send was refused: what to fix, and that nothing typed was lost.
+
+    `sent` is {"error", "field"} or None; `names` gives each field's name on screen for `fix`."""
+    if not sent:
+        return ""
+    field = sent["field"]
+    what = fix.format(_e(names[field])) if field in names else _e(sent["error"])
+    return f"<p class=\"flash err\">{what} No se guardó nada; lo que escribiste sigue aquí.</p>"
+
+
+def field_mark(sent, field):
+    """(attributes, note) that tie the refused field to the reason beside it; empty for every other field."""
+    if not sent or sent["field"] != field:
+        return "", ""
+    return (f" aria-invalid=true aria-describedby={field}-error",
+            f"<p class=\"flash err\" id={field}-error>{_e(sent['error'])}</p>")
+
+
 def _safe_href(url):
     return report._safe_href(url)
 

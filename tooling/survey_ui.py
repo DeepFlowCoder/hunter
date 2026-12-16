@@ -15,15 +15,16 @@ try:
     import triage
     from fit_ui import LIST_LABEL
     from profile_edit import private_profiles, profile_label
-    from ui_base import _e, _hidden
+    from ui_base import _e, _hidden, field_mark, refused_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import providers, role_fit, survey, survey_ai, triage
     from tooling.fit_ui import LIST_LABEL
     from tooling.profile_edit import private_profiles, profile_label
-    from tooling.ui_base import _e, _hidden
+    from tooling.ui_base import _e, _hidden, field_mark, refused_html
 
 STEP_BAR = "<p class=hint><b>Paso %d de 3</b> · %s · Crea tu perfil de valor con IA</p>"
 IDEAL_QUESTION = "Cuánto debe ser nuevo (%)"
+FIX = "Corrige la pregunta «{}», marcada abajo."
 
 
 def _profiles():
@@ -35,24 +36,6 @@ def _profiles():
 def _kept(form, prefixes):
     """What a refused send typed, to draw again in place of the saved values (never the CSRF token)."""
     return {k: v for k, v in form.items() if k.startswith(prefixes)}
-
-
-def _refused(sent, questions):
-    """The note that opens a screen whose last send was refused: what to fix, and that nothing typed was lost."""
-    if not sent:
-        return ""
-    field = sent["field"]
-    what = (f"Corrige la pregunta «{_e(questions[field])}», marcada abajo." if field in questions
-            else _e(sent["error"]))
-    return f"<p class=\"flash err\">{what} No se guardó nada; lo que escribiste sigue aquí.</p>"
-
-
-def _mark(sent, field):
-    """(attributes, note) that tie the refused field to the reason beside it; empty for every other field."""
-    if not sent or sent["field"] != field:
-        return "", ""
-    return (f" aria-invalid=true aria-describedby={field}-error",
-            f"<p class=\"flash err\" id={field}-error>{_e(sent['error'])}</p>")
 
 
 def _show(change, value):
@@ -89,7 +72,7 @@ class Views:
 
         def checked(name):
             return " checked" if not sent or sent["form"].get(name) else ""
-        ideal_attrs, ideal_note = _mark(sent, "fit_ideal")
+        ideal_attrs, ideal_note = field_mark(sent, "fit_ideal")
         rows = []
         for change in survey.CHANGES:
             per = {label: survey.proposals(a, prof).get(change) for _, label, prof in profiles}
@@ -120,7 +103,7 @@ class Views:
                   f"antes de enviar ves exactamente qué sale, a qué empresa y cuánto cuesta.</p>"
                   f"<div class=row><button>Armar mis listas con IA</button>"
                   f"<a class=btn href=#fit_do>Escribirlas yo</a></div></form>")
-        body = (f"{_refused(sent, {'fit_ideal': IDEAL_QUESTION})}{STEP_BAR % (2, 'Tus listas')}<h1>Borrador</h1><p class=sub>{origin} Escribe y "
+        body = (f"{refused_html(sent, {'fit_ideal': IDEAL_QUESTION}, FIX)}{STEP_BAR % (2, 'Tus listas')}<h1>Borrador</h1><p class=sub>{origin} Escribe y "
                 f"ajusta las cuatro listas: una cosa por línea y <b>*</b> al inicio para tus principales. "
                 f"Nada se guarda hasta «Guardar en mis perfiles».</p>{ai_box}"
                 f"<form method=post action=/perfil/borrador class=box>{_hidden(h.sess['csrf'])}"

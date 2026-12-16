@@ -188,10 +188,11 @@ class Views:
     def lists(self, h, form):
         paths = {os.path.basename(p): p for p in profile_edit.private_profiles()}
         sel = form.get("p", "")
+        path = paths.get(sel)
+        if path is None:
+            h._flash("err", "No encontré ese perfil.")
+            return h._redirect(_back(sel))
         try:
-            path = paths.get(sel)
-            if path is None:
-                raise ValueError("No encontré ese perfil.")
             with self.app.lock:
                 saved = fit_ui.apply_form(triage.load_profile(path), form)
                 profile_edit.save_profile(path, saved)
@@ -199,6 +200,12 @@ class Views:
                     for other in paths.values():
                         if other != path:
                             profile_edit.save_profile(other, {**triage.load_profile(other), "fit": saved["fit"]})
+        except (ValueError, OSError) as error:
+            # profile_ui.perfil draws the page again from what was sent, with the refused field marked.
+            h.sess["perfil_sent"] = {"p": sel, "form": {k: v for k, v in form.items() if k.startswith("fit_")},
+                                     "error": str(error), "field": getattr(error, "field", None)}
+            return h._redirect(_back(sel))
+        try:
             found = self._scan()
             each = fit_review.each_usd(second_reader.selection("calificacion"))
             note = (f" {ui_text.n(found['stale'], 'lectura quedó vieja', 'lecturas quedaron viejas')}; renovarlas cuesta "

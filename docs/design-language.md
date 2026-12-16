@@ -147,7 +147,9 @@ too, so it never meets `.warn`, the note.
 in the gutter: it went well, it asks for a look, it failed. The sign is drawn by the stylesheet; a note whose
 text starts with a typed sign wraps that sign in `.visually-hidden`, so it is read out but not drawn twice.
 A `.flash.err` right after a field says why that field was refused: it sits one step under it, and the field
-points at it with `aria-invalid` and `aria-describedby` (`survey_ui._mark`). A note holds no link, because a link
+points at it with `aria-invalid` and `aria-describedby` (`ui_base.field_mark`). A refused form comes back with
+everything as it was sent, under one note at the top that names the field and says nothing was saved
+(`ui_base.refused_html`); a closed `<details>` holding that field opens. A note holds no link, because a link
 in `main` is a 44 px target and would push the sentence off its sign.
 
 **The score square** (`cards_html.score_html`, `.score`): a role's score in a 44 px square on its verdict's soft
