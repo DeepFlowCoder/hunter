@@ -235,7 +235,8 @@ def test_cents_round_up_and_say_under_one_cent():
 
 def test_catalog_names_and_prices_every_selectable_model_and_older_ones_have_a_cheaper_successor():
     selectable = {m for i in providers.PROVIDERS.values() for m in i["models"]}
-    assert set(providers.CATALOG) == selectable and selectable <= set(providers.PRICES)  # PRICES may keep retired models
+    priced = {m for p, i in providers.PROVIDERS.items() if providers.uses_key(p) for m in i["models"]}  # the plan has no price
+    assert set(providers.CATALOG) == selectable and priced <= set(providers.PRICES)  # PRICES may keep retired models
     assert ui_text.MODELS["deepseek-v4-pro"] == "DeepSeek V4 Pro" and ui_text.MODELS["claude-sonnet-4-6"] == "Sonnet 4.6"
     assert {m for m, i in providers.CATALOG.items() if "successor" in i} == {"claude-haiku-4-5", "claude-sonnet-4-6"}
     for model, info in providers.CATALOG.items():

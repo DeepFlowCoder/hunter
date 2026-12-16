@@ -130,7 +130,7 @@ def test_only_the_assistant_offers_the_plan_and_it_is_chosen_in_ajustes(running,
     settings = b.get("/ajustes/claude")[2]
     options = re.findall(r'<form method=post action=/perfil/modelo>.*?</form>', settings, re.S)
     plan = [o for o in options if "claude_plan|" in o]
-    assert len(plan) == 1 and 'value=uso' not in plan[0] and "asistente" in plan[0] and "incluido en tu suscripción, con su límite" in plan[0]
+    assert len(plan) == 1 and 'name=uso value="asistente"' in plan[0] and "incluido, con el límite de tu plan" in plan[0]
     assert "Clave de Anthropic (EE. UU.)" in settings and settings.count("Clave de ") == 2  # the plan has no key form
     assert b.post("/perfil/modelo", {"csrf": b.csrf(), "uso": "calificacion", "opcion": "claude_plan|opus"})[0] == 303
     assert sr.selection("calificacion")["provider"] == "anthropic"
@@ -245,7 +245,7 @@ def test_the_first_choice_is_the_plan_with_sonnet_when_claude_code_is_installed_
     sr._save_state(modelos={})
     monkeypatch.setattr(claude_code, "executable", lambda: None)
     agente_ui.forget_status()
-    assert "modelo Claude · detallada" in b.get("/copiloto")[2]
+    assert "modelo Sonnet 5.5" in b.get("/copiloto")[2]
     page = b.get("/copiloto")[2]
     assert "name=extra_off" not in page and "Elígela en Ajustes" in page  # nothing to confirm for a key
     _on(b)
