@@ -22,12 +22,23 @@ func ventanasEnPantalla() -> Int {
     NSApp.windows.filter { ventana in ventana.isVisible && NSScreen.screens.contains { $0.frame.intersects(ventana.frame) } }.count
 }
 func imprimirYSalir(_ code: Int32 = 0) -> Never {
+    printRecord()
+    exit(code)
+}
+func printRecord() {
     registro["escenario"] = escenario
     registro["enPantalla"] = ventanasEnPantalla()
     registro["pidioFoco"] = pedidosDeFoco
     let d = try! JSONSerialization.data(withJSONObject: registro, options: [.sortedKeys])
     FileHandle.standardOutput.write(d + Data("\n".utf8))
-    exit(code)
+}
+// A scenario that quits prints its record first, then these wall-clock lines: when the quit was asked for, and when the
+// app ended (willTerminate). The test compares them with what happened meanwhile, on the server's clock too.
+func markQuit() {
+    NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in
+        FileHandle.standardOutput.write(Data("{\"ended\": \(Date().timeIntervalSince1970)}\n".utf8))
+    }
+    FileHandle.standardOutput.write(Data("{\"asked\": \(Date().timeIntervalSince1970)}\n".utf8))
 }
 func anotar(_ k: String, _ v: String) { registro[k, default: [String]()] = ((registro[k] as? [String]) ?? []) + [v] }
 
@@ -601,14 +612,24 @@ Task { @MainActor in
         registro["alAbrir"] = Double(v.web.pageZoom)
         imprimirYSalir()
     case "salir":
+        // From a Hunter page the quit goes ahead once the page's waiting decisions are delivered (terminateLater).
         registro["cargo"] = await cargada("Inicio")
-        registro["primera"] = v.applicationShouldTerminate(NSApp) == .terminateNow
-        registro["segunda"] = v.applicationShouldTerminate(NSApp) == .terminateNow
+        registro["primera"] = v.applicationShouldTerminate(NSApp) != .terminateCancel
+        registro["segunda"] = v.applicationShouldTerminate(NSApp) != .terminateCancel
         imprimirYSalir()
     case "salir-guardado":
         registro["cargo"] = await cargada("Inicio")
-        registro["otraVez"] = v.applicationShouldTerminate(NSApp) == .terminateNow
+        registro["otraVez"] = v.applicationShouldTerminate(NSApp) != .terminateCancel
         imprimirYSalir()
+    case "quit-no-answer", "quit-no-answer-signal":
+        // A page whose hook never answers: Cmd+Q, or a stop signal, still ends the app, after the window's deadline.
+        registro["cargo"] = await cargada("Inicio")
+        _ = await js("window.hunterBeforeQuit = () => new Promise(() => {}); 1")
+        printRecord()
+        markQuit()
+        if escenario == "quit-no-answer-signal" { kill(getpid(), SIGTERM) } else { _ = tecla("q", 12) }
+        try? await Task.sleep(nanoseconds: 30_000_000_000)
+        exit(9)  // the quit never ended the app
     case "salir-sin-servidor":
         // Nothing was started: there is no running Hunter to say it stays on.
         _ = await esperar(15) { !((registro["fallos"] as? [String]) ?? []).isEmpty }
@@ -736,6 +757,45 @@ Task { @MainActor in
         registro["trasCambio"] = leerControl()["titulo"] as! String
         registro["guardada"] = v.ajustes.dictionary(forKey: AvisoDeVersion.clave) != nil
         imprimirYSalir()
+    case "deck-quit", "deck-close-quit", "deck-signal", "deck-update":
+        // Against the real server: Decidir → Nuevas, Postular then Descartar with the deck's own buttons, and a second
+        // later, inside their 8 s wait, the way out the name says. The record is printed before it, since the app may
+        // end at any point after; what reached the server, and when, is read on the server's side.
+        registro["home"] = await esperar(30) { await js("location.pathname + ' ' + document.readyState") == "/ complete" }
+        v.ir("/decidir?vista=nuevas")
+        registro["deckLive"] = await esperar(30) {
+            await js("String(document.readyState === 'complete' && !!document.querySelector('#deck.live'))") == "true"
+        }
+        var chosen: [String] = []
+        for act in ["aplicar", "descartar"] {
+            chosen.append(await js("(document.querySelector('.deck-card:not([data-leaving]) .deck-title') || {}).textContent || ''"))
+            _ = await js("document.querySelector('#deck [data-act=\(act)]').click()")
+        }
+        registro["chosen"] = chosen
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
+        if escenario == "deck-close-quit" {
+            v.window.performClose(nil)  // only hides it: the page and its waiting decisions stay
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            registro["visibleAfterClose"] = v.window.isVisible
+        }
+        registro["waiting"] = await js("document.querySelector('.deck-say').textContent")
+        printRecord()
+        markQuit()
+        switch escenario {
+        case "deck-signal":
+            kill(getpid(), SIGTERM)  // a stop request from outside, as `kill` or a logout sends it
+        case "deck-update":
+            // What «Instalar y reiniciar» and a quit with an update waiting do before the app is replaced.
+            v.apagarElServidor {
+                FileHandle.standardOutput.write(Data("{\"ended\": \(Date().timeIntervalSince1970)}\n".utf8))
+                exit(0)
+            }
+        default:
+            // Cmd+Q through the real menu; a closed window is not shown again for it.
+            _ = tecla("q", 12)
+        }
+        try? await Task.sleep(nanoseconds: 30_000_000_000)
+        exit(9)  // the way out did not end the app
     default:
         imprimirYSalir(2)
     }

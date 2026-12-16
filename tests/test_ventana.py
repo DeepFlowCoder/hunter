@@ -744,6 +744,21 @@ def test_the_first_quit_says_hunter_stays_on_and_later_ones_do_not(harness, site
 
 
 @NEEDS_SWIFT
+@pytest.mark.parametrize("scenario", ["quit-no-answer", "quit-no-answer-signal"])
+def test_a_page_that_never_answers_delays_the_quit_only_until_the_deadline(harness, site, scenario):
+    """Before quitting, the window waits for the decisions a page still holds (tests/test_ventana_deck.py); a page or
+    server that does not answer must not keep Hunter from quitting, by Cmd+Q or by a stop signal."""
+    got, run = run_harness(harness, scenario, site.servidor(STAYS_ALIVE), site.tmp)
+    marks = {}
+    for line in run.stdout.splitlines():
+        if line.startswith(('{"asked"', '{"ended"')):
+            marks.update(json.loads(line))
+    assert got["cargo"] and run.returncode == 0, run.stderr[-2000:]
+    assert 4.5 <= marks["ended"] - marks["asked"] < 10, marks  # the deadline is 5 s
+    assert run.left, "quitting the window must leave the server running"
+
+
+@NEEDS_SWIFT
 def test_quitting_when_no_server_was_started_gives_no_stays_on_note(harness, site):
     got, _ = run_harness(harness, "salir-sin-servidor", site.servidor("exit 1\n"), site.tmp)
     assert got["sale"] and got.get("notasDeSalida", []) == []
