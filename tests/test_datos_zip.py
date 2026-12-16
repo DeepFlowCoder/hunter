@@ -26,6 +26,7 @@ def make_search(root, rows=("Analista A", "Analista B"), extra=True):
         "data/profiles/datos.yaml": "titles: {analista: 20}\n",
         "data/profiles/ops.yaml": "titles: {operaciones: 20}\n",
         "data/cv/maestro.md": "# CV sintético\n",
+        "data/memoria/perfil.json": json.dumps({"version": 1, "topics": {}}),
         "data/banco/historias/h1.md": "---\nid: h1\n---\nUna historia.\n",
         "data/banco/historias/h2.md": "---\nid: h2\n---\nOtra historia.\n",
         "Opportunities/acme/cv.md": "cv para acme\n",
@@ -106,7 +107,7 @@ def test_export_lists_every_file_with_its_hash_and_leaves_out_what_stays_on_this
     for left_out in ("respaldos", "models", "transcription-env", ".lock", ".log", "/tmp/", "__pycache__",
                      "gmail_state", "phone.json", "navegador", "import_record", "Extensión", "antes-de-importar"):
         assert not any(left_out in n for n in names), left_out
-    assert {"data/pipeline.sqlite", "data/profiles/datos.yaml", "Opportunities/acme/cv.md", "recordings/r1.m4a",
+    assert {"data/pipeline.sqlite", "data/memoria/perfil.json", "data/profiles/datos.yaml", "Opportunities/acme/cv.md", "recordings/r1.m4a",
             "canal-versiones", "hunter-datos.json"} <= names
     assert "persona@example.com" not in b"".join(zipfile.ZipFile(out).read(n) for n in names).decode("utf-8", "ignore")
 

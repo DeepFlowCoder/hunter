@@ -1,14 +1,13 @@
-"""Lo que busco, encuesta y borrador screens. `Views` is built and routed in app.make_handler.
+"""Lo que busco, borrador and «Armar mis listas con IA» screens (the questions are memoria_ui's conversation). `Views` is built and routed in app.make_handler.
 
-The survey is saved in the private folder and nothing leaves the Mac unless the person confirms «Armar mis
-listas con IA» on its review screen (survey_ai); the draft writes into the private profiles only when
+What the person told Hunter stays in the private folder and nothing leaves the Mac unless the person confirms
+«Armar mis listas con IA» on its review screen (survey_ai); the draft writes into the private profiles only when
 «Guardar en mis perfiles» is pressed.
 """
 import os
 import secrets
 import urllib.parse
 try:
-    import documents
     import providers
     import role_fit
     import survey
@@ -18,39 +17,19 @@ try:
     from profile_edit import private_profiles, profile_label
     from ui_base import _e, _hidden
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import documents, providers, role_fit, survey, survey_ai, triage
+    from tooling import providers, role_fit, survey, survey_ai, triage
     from tooling.fit_ui import LIST_LABEL
     from tooling.profile_edit import private_profiles, profile_label
     from tooling.ui_base import _e, _hidden
 
-CV_SHOWN = 20000
 STEP_BAR = "<p class=hint><b>Paso %d de 3</b> · %s · Crea tu perfil de valor con IA</p>"
-MODE_ES = {"remoto": "Remoto", "hibrido": "Híbrido", "presencial": "Presencial"}
-NEW_QUESTION = "¿Cuánto de la vacante debe ser nuevo para ti?"
-SALARY_QUESTION = "6. Sueldo mínimo anual"
 IDEAL_QUESTION = "Cuánto debe ser nuevo (%)"
-
-
-def _master_cv():
-    try:
-        return (documents.CV_ROOT / "maestro.md").read_text(encoding="utf-8")[:CV_SHOWN]
-    except OSError:
-        return ""
 
 
 def _profiles():
     """[(file name, label, profile)] in scoring order."""
     return [(os.path.basename(p), profile_label(triage.load_profile(p), i), triage.load_profile(p))
             for i, p in enumerate(private_profiles())]
-
-
-def _saved_answers(a):
-    """The saved survey as the text its form fields hold."""
-    out = {f"q_{name}": a.get(name) or "" for name in survey.TEXT_FIELDS}
-    out["q_new"] = "" if a.get("new") is None else str(a["new"])
-    out["q_salary"] = str(a.get("salary") or "")
-    out["q_currency"], out["q_mode"] = a.get("currency") or survey.CURRENCIES[0], a.get("mode") or ""
-    return out
 
 
 def _kept(form, prefixes):
@@ -88,67 +67,12 @@ class Views:
     def __init__(self, app, jobs):
         self.app, self.jobs = app, jobs
 
-    def encuesta(self, h):
-        sent = h.sess.pop("survey_sent", None)
-        a = sent["form"] if sent else _saved_answers(survey.load())
-        cv = _master_cv()
-        new_attrs, new_note = _mark(sent, "q_new")
-        salary_attrs, salary_note = _mark(sent, "q_salary")
-
-        def area(name, label, hint):
-            return (f"<label for=q_{name}>{_e(label)} <span class=hint>{_e(hint)}</span></label>"
-                    f"<textarea id=q_{name} name=q_{name}>{_e(a.get(f'q_{name}', ''))}</textarea>")
-
-        modes = "".join(f"<option value={m}{' selected' if a.get('q_mode') == m else ''}>{_e(t)}</option>"
-                        for m, t in MODE_ES.items())
-        money = "".join(f"<option{' selected' if a.get('q_currency') == c else ''}>{c}</option>"
-                        for c in survey.CURRENCIES)
-        cv_box = (f"<details open><summary>Tu CV maestro, para que lo tengas a un lado</summary>"
-                  f"<pre style=\"white-space:pre-wrap;max-height:28rem;overflow:auto\">{_e(cv)}</pre></details>"
-                  if cv else "<p class=hint>No encontré data/cv/maestro.md; puedes responder sin él.</p>")
-        body = (f"{_refused(sent, {'q_new': NEW_QUESTION, 'q_salary': SALARY_QUESTION})}"
-                f"{STEP_BAR % (1, 'Preguntas')}<h1>Encuesta</h1><p class=sub>Siete preguntas para armar tus listas. Se guardan en tu "
-                f"carpeta privada, en tu Mac y no salen de ella: solo si en el paso 2 pides «Armar mis listas con IA» "
-                f"y confirmas lo que sale, un modelo lee tus respuestas 1 a 5 (nunca sueldo, lugares ni tu CV). "
-                f"Si escribes tú las listas, cuesta US$0.</p>"
-                f"<form method=post action=/perfil/encuesta class=box>{_hidden(h.sess['csrf'])}"
-                f"{area('do', '1. ¿Qué quieres hacer?', 'escríbelo con tus palabras, por ejemplo «Quiero analizar datos para decidir mejor y mejorar procesos de operación»')}"
-                f"{area('avoid', '2. ¿Qué quieres evitar?', 'por ejemplo «Ventas en frío y trabajo sin autonomía»')}"
-                f"{area('strengths', '3. ¿En qué eres fuerte?', 'por ejemplo «Soy fuerte en SQL, Python y coordinar equipos»; mira tu CV abajo')}"
-                f"{cv_box}"
-                f"{area('learn', '4. ¿Qué quieres aprender?', 'por ejemplo «Aprendizaje automático aplicado y producto»')}"
-                f"<label for=q_new>{NEW_QUESTION} "
-                f"<span class=hint>% entre 5 y 95; vacío = sin cambiar</span></label>"
-                f"<input id=q_new name=q_new inputmode=decimal value=\"{_e(a.get('q_new', ''))}\"{new_attrs}>{new_note}"
-                f"{area('level', '5. ¿Qué nivel y títulos aceptarías?', 'uno por línea, por ejemplo «senior», «lead»: alimenta tu filtro de nivel')}"
-                f"<div class=two><div><label for=q_salary>{SALARY_QUESTION} "
-                f"<span class=hint>0 = no juzgar</span></label>"
-                f"<input id=q_salary name=q_salary inputmode=decimal value=\"{_e(a.get('q_salary', ''))}\"{salary_attrs}>"
-                f"{salary_note}</div>"
-                f"<div><label for=q_currency>Moneda</label><select id=q_currency name=q_currency>{money}</select></div></div>"
-                f"<div class=two><div><label for=q_mode>7. Modalidad</label><select id=q_mode name=q_mode>"
-                f"<option value=\"\">Sin elegir</option>{modes}</select></div>"
-                f"<div>{area('places', 'Dónde', 'una por línea, como aparece en las vacantes')}</div></div>"
-                f"<div class=row><button class=p>Guardar y armar el borrador</button>"
-                f"<span class=hint>Después revisas todo antes de tocar tus perfiles.</span></div></form>")
-        h.page("/perfil", "Encuesta", body)
-
-    def guardar_encuesta(self, h, form):
-        try:
-            with self.app.lock:
-                survey.save_answers(survey.clean(form))
-        except (ValueError, OSError) as e:
-            h.sess["survey_sent"] = {"form": _kept(form, "q_"), "error": str(e), "field": getattr(e, "field", None)}
-            return h._redirect("/perfil/encuesta")
-        h._flash("ok", "Encuesta guardada en tu Mac.")
-        h._redirect("/perfil/borrador")
-
     def borrador(self, h):
         sent = h.sess.pop("draft_sent", None)
         a = survey.load()
         profiles = _profiles()
         if not a:
-            h._flash("err", "Primero responde la encuesta.")
+            h._flash("err", "Primero cuéntale a Hunter lo que buscas.")
             return h._redirect("/perfil/encuesta")
         if not profiles:
             h._flash("err", "Todavía no tienes un perfil propio: créalo primero.")
@@ -207,7 +131,7 @@ class Views:
                 f"<input id=fit_ideal name=fit_ideal inputmode=decimal value=\"{_e(ideal)}\"{ideal_attrs}>{ideal_note}"
                 f"{changes}<h3 style=\"margin-top:20px\">Guardar en</h3>{boxes}"
                 f"<div class=row><button class=p>Guardar en mis perfiles</button>"
-                f"<a class=btn href=/perfil/encuesta>Volver a la encuesta</a>"
+                f"<a class=btn href=/perfil/encuesta>Volver con Hunter</a>"
                 f"<span class=hint>Se conserva una copia de la versión anterior de cada perfil.</span></div></form>")
         h.page("/perfil", "Borrador", body)
 
@@ -231,7 +155,7 @@ class Views:
     def ia_revisar(self, h, form):
         a = survey.load()
         if not a:
-            h._flash("err", "Primero responde la encuesta.")
+            h._flash("err", "Primero cuéntale a Hunter lo que buscas.")
             return h._redirect("/perfil/encuesta")
         try:
             snapshot = survey_ai.preview(a)

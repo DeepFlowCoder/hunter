@@ -181,7 +181,7 @@ guarda nada dentro de `Hunter.app`**: el CV (`data/cv`), el banco de historias
 van a esa carpeta, así que reemplazar o borrar la app no toca lo que ya está ahí. Los archivos
 compilados de Python también van ahí (`pycache`), y el paquete no se escribe
 nunca. Cada ruta tiene su variable de entorno (`CV_DIR`, `BANK_DIR`,
-`SURVEY_PATH`, `CONTACTOS_PATH`, `INTERVIEW_DATA_DIR`…): las pone la cabecera
+`SURVEY_PATH`, `MEMORIA_PATH`, `CONTACTOS_PATH`, `INTERVIEW_DATA_DIR`…): las pone la cabecera
 de `servidor` en `tooling/empaquetar.sh`; `daily_schedule.DATA_ENV` lleva las rutas
 (y `BUNDLE_ENV` las bibliotecas del paquete) al agente de la búsqueda diaria.
 

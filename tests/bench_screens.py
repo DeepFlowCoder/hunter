@@ -84,7 +84,7 @@ def isolate(tmp):
     # place under tmp or to none; HUNTER_DATOS is dropped rather than bound because the app runs as the packaged
     # one whenever it is set.
     for name in ("HUNTER_DATOS", "PIPELINE_BACKUP_DIR", "PIPELINE_SNAPSHOT_DIR", "BOARD_DISCOVERY_CACHE",
-                 "PREFILL_DATA", "PREFILL_DIR", "CV_DIR", "BANK_DIR", "SURVEY_PATH", "TARGETING_PROFILE",
+                 "PREFILL_DATA", "PREFILL_DIR", "CV_DIR", "BANK_DIR", "SURVEY_PATH", "MEMORIA_PATH", "TARGETING_PROFILE",
                  "INTERVIEW_DATA_DIR", "BUSQUEDA_VENTANA"):
         os.environ.pop(name, None)
     os.environ.update(env)
