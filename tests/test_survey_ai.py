@@ -171,7 +171,7 @@ def test_prose_answers_are_split_into_traced_items():
 
 def test_a_list_the_ai_left_empty_does_not_wipe_the_persons_own_lines(running, monkeypatch):
     b = running.browser
-    _post(b, "/perfil/encuesta", FORM)
+    survey.save_answers(survey.clean(FORM))
     survey_ai.survey.write_private(survey_ai.path(), {
         "answers_hash": survey_ai.fingerprint(survey.load()), "dropped": 1, "provider": "anthropic",
         "model": "claude-haiku-5-5", "lists": {"do": "Lo que propuso la IA", "avoid": "", "strengths": "", "learn": ""}})
@@ -191,13 +191,10 @@ def test_http_flow_review_then_job_fills_the_draft_and_saves_nothing(running, mo
     prof = running.profiles / "test.yaml"
     prof.write_text(yaml.safe_dump(profile()), encoding="utf-8")
     before = prof.read_bytes()
-    _post(b, "/perfil/encuesta", FORM)
+    survey.save_answers(survey.clean(FORM))
     sr.coach.providers.save_key("anthropic", KEY)
     calls = []
     monkeypatch.setattr(sr.coach, "call_api", api(calls))
-    form_page = b.get("/perfil/encuesta")[2]
-    assert "no se envían a ningún modelo" not in form_page and "Armar mis listas con IA" in form_page
-    assert "por ejemplo «Soy fuerte en SQL" in form_page  # open question with an example, not one item per line
     draft = b.get("/perfil/borrador")[2]
     assert "Armar mis listas con IA" in draft and "Escribirlas yo" in draft
 

@@ -19,7 +19,7 @@ DATA_ENV = ("PIPELINE_DB", "PIPELINE_XLSX", "PIPELINE_JS", "PIPELINE_SQL", "PIPE
             "GMAIL_STATE", "LINKEDIN_INBOX", "LINKEDIN_CONNECTIONS", "BOARD_DISCOVERY_CACHE", "PROFILES_DIR",
             "CV_VARIANTS_DIR", "CV_LEGACY_VARIANTS_DIR", "RECORDINGS_DIR", "EVALUATIONS_DIR",
             "PHONE_STATE", "MAIL_EVENTS", "DAILY_NOTICE_STATE", "SECOND_READER_DIR",
-            "PREFILL_DATA", "PREFILL_DIR", "SAME_COMPANY_STATE", "CV_DIR", "BANK_DIR", "SURVEY_PATH",
+            "PREFILL_DATA", "PREFILL_DIR", "SAME_COMPANY_STATE", "CV_DIR", "BANK_DIR", "SURVEY_PATH", "MEMORIA_PATH",
             "CONTACTOS_PATH", "TARGETING_PROFILE", "INTERVIEW_DATA_DIR",
             "BUSQUEDA_VENTANA")  # not data: the window program that posts the daily notice as Hunter
 # Carried only for a bundle: its own libraries and compiled-file folder. The scheduled run does not

@@ -219,8 +219,8 @@ class Views:
             running += (f"<p class=hint>Revisando vacantes con el modelo… {fr['done']} de {fr['total']}. "
                         "<a href=/perfil>Ver en Lo que busco</a></p>")
         if not fresh and not all(survey.value_state(h._profiles())):
-            running += ("<p class=hint><a href=/perfil/encuesta><b>Crea tu perfil de valor con IA</b></a> · Responde siete "
-                        "preguntas, revisa tus listas y deja que el modelo lea tus vacantes con ellas.</p>")
+            running += ("<p class=hint><a href=/perfil/encuesta><b>Crea tu perfil de valor con IA</b></a> · Habla con Hunter, "
+                        "revisa tus listas y deja que el modelo lea tus vacantes con ellas.</p>")
         # One filled button on the screen: the leading interview's, else the first card's.
         chat = ("<section class=chat aria-label=Conversación><h1 class=visually-hidden>Conversación</h1>"
                 f"{self._opening(rows, hist, today, hero, fresh)}{running}{self._past(rows, hist, records)}"

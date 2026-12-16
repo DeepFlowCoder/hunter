@@ -309,7 +309,7 @@ def test_the_release_check_passes_a_good_bundle_and_names_each_thing_that_is_wro
     assert any("firma" in p for p in found)  # adding a file also breaks the seal
 
 
-ARMED_KEYS = ("HUNTER_DATOS", "CV_DIR", "BANK_DIR", "SURVEY_PATH", "CONTACTOS_PATH", "TARGETING_PROFILE",
+ARMED_KEYS = ("HUNTER_DATOS", "CV_DIR", "BANK_DIR", "SURVEY_PATH", "MEMORIA_PATH", "CONTACTOS_PATH", "TARGETING_PROFILE",
               "INTERVIEW_DATA_DIR", "PYTHONPYCACHEPREFIX", "PYTHONPATH", "PYTHON")
 
 

@@ -127,9 +127,9 @@ class Views:
             readings = (found or self._scan())["current"]
             state = (f"Encaje encendido con {ui_text.n(readings, 'lectura', 'lecturas')}." if ready
                      else "Encaje encendido, pero ningún perfil tiene todavía sus listas.")
-        return (f"<div class=box><h3>Crea tu perfil de valor con IA</h3><p><b>{_e(state)}</b> Responde siete preguntas, "
+        return (f"<div class=box><h3>Crea tu perfil de valor con IA</h3><p><b>{_e(state)}</b> Habla con Hunter, "
                 "revisa tus listas y deja que el modelo lea tus vacantes con ellas.</p>"
-                f"<div class=row><a class=\"btn t\" href=/perfil/encuesta>Responder las preguntas</a>"
+                f"<div class=row><a class=\"btn t\" href=/perfil/encuesta>Hablar con Hunter</a><a class=btn href=/perfil/memoria>Lo que Hunter sabe de ti</a>"
                 f"<a class=btn href=\"/perfil?p={_e(urllib.parse.quote(sel))}#encaje\">Escribir las listas yo</a></div></div>")
 
     def valor(self, h):

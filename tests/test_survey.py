@@ -65,14 +65,18 @@ def _post(b, path, form):
     return b.post(path, {"csrf": b.csrf("/perfil"), **form})
 
 
+def _answered():
+    """The saved survey the Borrador reads, as «Pasar a mis perfiles» leaves it."""
+    survey.save_answers(survey.clean(FORM))
+
+
 def test_survey_then_draft_saves_only_picked_profiles_and_changes(running):
     b, calls = running.browser, len(running.calls)
     other = running.profiles / "otro.yaml"
     other.write_text(yaml.safe_dump({"aim": {"title_points": {"analyst": 25}}}), encoding="utf-8")
     before_other = other.read_bytes()
 
-    assert "Paso 1 de 3" in b.get("/perfil/encuesta")[2]
-    assert _post(b, "/perfil/encuesta", FORM)[:2][0] == 303
+    _answered()
     assert survey.load()["salary"] == 480000
     page = b.get("/perfil/borrador")[2]
     assert "Paso 2 de 3" in page
@@ -98,7 +102,7 @@ def test_survey_then_draft_saves_only_picked_profiles_and_changes(running):
 def test_a_bad_list_value_writes_no_profile(running):
     b = running.browser
     before = (running.profiles / "test.yaml").read_bytes()
-    _post(b, "/perfil/encuesta", FORM)
+    _answered()
     status, hdrs, _ = _post(b, "/perfil/borrador", {"fit_do": "x", "fit_ideal": "200", "perfil_test.yaml": "1"})
     assert (status, hdrs["Location"]) == (303, "/perfil/borrador")
     assert (running.profiles / "test.yaml").read_bytes() == before
@@ -107,7 +111,7 @@ def test_a_bad_list_value_writes_no_profile(running):
 
 def test_saving_with_no_profile_checked_is_refused(running):
     b = running.browser
-    _post(b, "/perfil/encuesta", FORM)
+    _answered()
     before = (running.profiles / "test.yaml").read_bytes()
     sent = {"fit_do": "Diseñar tableros para dirección", "fit_avoid": "", "fit_strengths": "", "fit_learn": "",
             "fit_ideal": "40"}
@@ -179,32 +183,10 @@ class _Form(html.parser.HTMLParser):
             self.notes[self.note] += data
 
 
-def test_a_refused_survey_comes_back_with_every_answer_and_the_reason_beside_its_field(running):
-    # Intent: a person sent the survey with «¿Cuánto de la vacante debe ser nuevo para ti?» outside 5-95; it was
-    # refused and everything they had written was gone, so it felt lost.
-    b = running.browser
-    sent = {**FORM, "q_new": "100", "q_currency": "USD"}
-    status, hdrs, _ = _post(b, "/perfil/encuesta", sent)
-    assert (status, hdrs["Location"]) == (303, "/perfil/encuesta")
-    assert survey.load() == {}
-    page = _Form.read(b.get("/perfil/encuesta")[2], "/perfil/encuesta")
-    assert page.sends == sent
-    assert [name for name, a in page.attrs.items() if a.get("aria-invalid") == "true"] == ["q_new"]
-    note = page.attrs["q_new"]["aria-describedby"]
-    assert page.order[page.order.index("q_new") + 1] == note
-    assert page.notes[note] == "Escribe un porcentaje entre 5 y 95."
-    assert ("Corrige la pregunta «¿Cuánto de la vacante debe ser nuevo para ti?», marcada abajo. "
-            "No se guardó nada; lo que escribiste sigue aquí.") in page.text
-
-    status, hdrs, _ = _post(b, "/perfil/encuesta", {**page.sends, "q_new": "40"})
-    assert (status, hdrs["Location"]) == (303, "/perfil/borrador")
-    assert survey.load() == {**survey.clean(FORM), "currency": "USD"}
-
-
 def test_a_refused_draft_comes_back_with_its_lists_ideal_and_ticks(running):
     # Intent: as above, on step 2's «Cuánto debe ser nuevo (%)», where the four lists are typed by hand.
     b = running.browser
-    _post(b, "/perfil/encuesta", FORM)
+    _answered()
     before = (running.profiles / "test.yaml").read_bytes()
     drawn = _Form.read(b.get("/perfil/borrador")[2], "/perfil/borrador").sends
     assert {"cambio_places", "cambio_salary", "cambio_level", "perfil_test.yaml"} <= set(drawn)  # ticked at first
