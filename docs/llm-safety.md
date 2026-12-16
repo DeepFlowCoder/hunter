@@ -190,6 +190,30 @@ listas con IA» (`survey_ai`) shares the same use and choice.
 
 Tests: `tests/test_voz.py`, `tests/test_memoria_voz.py`.
 
+### Public profile (`perfil_publico.py`, `perfil_publico_ui.py`)
+
+At the end of the conversation Hunter drafts the person's public profile (Titular, Acerca de, Qué busco, Fortalezas, Quiero
+aprender) at `/perfil/publico`, with the same `perfil` use, activation, cap and key handling as above; without an activated
+model the sections are built from the person's notes as written, at no cost.
+
+- **What leaves** (`perfil_publico.envelope`): the fixed prompt (`perfil_publico.SYSTEM`), the confirmed notes of the topics
+  that may be public (how to present yourself, what you want to do, level, strengths, what you want to learn; never the
+  salary, places or what you avoid) and the master CV through `datos.mask`. Name and city come from Mis datos and are added by
+  code after the reply: they are never sent. The page keeps «Ver lo que recibió <empresa>» with this exact text for the visit.
+- **The reply is never trusted** (`perfil_publico.verify`): each item must pass `claims.check(strict)` against the confirmed
+  notes plus the master CV, and must carry no email, phone, salary words or amounts, full name or cued person name the CV does
+  not hold (`perfil_publico.unsafe`, deliberately narrow: the person reads every word before approving). A failing item is
+  dropped and counted on the page.
+- **Approval**: «Aprobar este texto» saves the time and the SHA-256 of the exact Markdown text, plus a hash of the public
+  notes and the master CV, in private `data/memoria/perfil_publico.json`. A change to the text (sections, name or city in
+  Mis datos, a new draft) or to those notes or the CV voids it. Only `perfil_publico.approved_text` hands text to
+  «Copiar texto», `perfil-publico.html` (inline print style, no script, font or link) and `perfil-publico.md`; the draft
+  never leaves. «Borrar todo» in «Lo que Hunter sabe de ti» deletes this file too. Hunter never opens linkedin.com.
+- **Locking**: `POST /perfil/publico` runs outside the app lock (listed in `make_handler`); the model call is outside it and
+  every write to the private file is inside it.
+
+Tests: `tests/test_perfil_publico.py`.
+
 ## CV completo (`cv_gen.py`)
 
 Una llamada revisada escribe el CV entero. Sale el maestro con números de línea y marcadores en lugar de nombre y

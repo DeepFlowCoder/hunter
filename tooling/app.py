@@ -96,6 +96,7 @@ try:
     import profile_ui
     import survey_ui
     import memoria_ui
+    import perfil_publico_ui
     import app_core as core
     from app_core import ENTRY_TTL, PAIR_TTL, _now_iso, _sources, capture_one, db_rows
     from cards_html import capture_form_html
@@ -104,7 +105,7 @@ try:
     from daily_schedule import Schedule
     from process_lock import ProcessLock
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, search_log, triage, workflow, referrals_ui, fit_ui, fit_review, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, llm_jobs, prefill, prefill_ui, paquete, ui_text, icono, uploads, home_ui, conversacion_ui, copiloto_ui, agente_ui, decidir_ui, intake_ui, vacante_ui, proceso_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources_ui, gmail_guide_ui, profile_ui, survey_ui, memoria_ui
+    from tooling import discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, search_log, triage, workflow, referrals_ui, fit_ui, fit_review, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, llm_jobs, prefill, prefill_ui, paquete, ui_text, icono, uploads, home_ui, conversacion_ui, copiloto_ui, agente_ui, decidir_ui, intake_ui, vacante_ui, proceso_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources_ui, gmail_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui
     from tooling import app_core as core
     from tooling.app_core import ENTRY_TTL, PAIR_TTL, _now_iso, _sources, capture_one, db_rows
     from tooling.cards_html import capture_form_html
@@ -406,6 +407,7 @@ def make_handler(app):
     profile_views = profile_ui.Views(app, fit_review_views)
     survey_views = survey_ui.Views(app, jobs)
     memoria_views = memoria_ui.Views(app)
+    publico_views = perfil_publico_ui.Views(app)
 
     class Handler(http.server.BaseHTTPRequestHandler):
         server_version = "busqueda"
@@ -575,7 +577,7 @@ def make_handler(app):
                 # during an intake page fetch or a model call (copiloto.ask and voz.answer lock only to
                 # review, reserve and log; the profile conversation locks its own memory writes). The other
                 # model reads run in the background (llm_jobs).
-                if u.path in {"/capturar", "/pegar", "/fuentes/revisar", "/copiloto/preguntar", "/perfil/encuesta"}:
+                if u.path in {"/capturar", "/pegar", "/fuentes/revisar", "/copiloto/preguntar", "/perfil/encuesta", "/perfil/publico"}:
                     return fn(self, form)
                 with app.lock:
                     return fn(self, form)
@@ -729,7 +731,8 @@ def make_handler(app):
            "/biblioteca": home_views.biblioteca, "/ajustes": settings_views.ajustes, "/ajustes/importar/vista": datos_views.vista,
            "/ajustes/claude": settings_views.claude_ajustes, "/ajustes/laboratorio": settings_views.laboratorio,
            "/ajustes/telefono": sources_views.telefono_ajustes,
-           "/embudo": home_views.embudo, "/perfil": profile_views.perfil, "/perfil/encuesta": memoria_views.conversacion, "/perfil/memoria": memoria_views.saber, "/perfil/valor": fit_review_views.valor,
+           "/embudo": home_views.embudo, "/perfil": profile_views.perfil, "/perfil/encuesta": memoria_views.conversacion, "/perfil/memoria": memoria_views.saber, "/perfil/publico": publico_views.vista,
+           "/perfil/publico/pagina": publico_views.pagina_html, "/perfil/publico/md": publico_views.markdown, "/perfil/valor": fit_review_views.valor,
            "/perfil/borrador": survey_views.borrador, "/fuentes": sources_views.fuentes,
            "/fuentes/nueva": sources_views.fuentes_nueva, "/fuentes/empresa": sources_views.fuentes_empresa,
            "/gmail/conectar": sources_views.gmail_conectar, "/gmail/guia": gmail_guide_views.guia, "/bienvenida": profile_views.bienvenida,
@@ -765,7 +768,7 @@ def make_handler(app):
             "/fuentes/revisar": sources_views.fuentes_revisar, "/fuentes/empresa": sources_views.fuentes_empresa_guardar,
             "/fuentes/horario": sources_views.fuentes_horario, "/fuentes/getonboard": sources_views.fuentes_getonboard,
             "/fuentes/quitar": sources_views.fuentes_quitar, "/perfil": profile_views.guardar_perfil,
-            "/perfil/encuesta": memoria_views.responder, "/perfil/memoria": memoria_views.guardar_saber, "/perfil/borrador": survey_views.guardar_borrador,
+            "/perfil/encuesta": memoria_views.responder, "/perfil/memoria": memoria_views.guardar_saber, "/perfil/publico": publico_views.responder, "/perfil/borrador": survey_views.guardar_borrador,
             "/perfil/borrador/ia": survey_views.ia_revisar, "/perfil/borrador/ia-armar": survey_views.ia_armar,
             "/perfil/presupuesto": settings_views.presupuesto_lector, "/perfil/segundo-lector": settings_views.segundo_lector,
             "/perfil/modelo": settings_views.modelo, "/perfil/clave": settings_views.clave,

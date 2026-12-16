@@ -73,7 +73,8 @@ class Views:
                      "<p class=hint>Abre el borrador con lo que anoté. Nada cambia en tus perfiles hasta «Guardar en mis perfiles».</p></form>")
         return (f"<aside class=recuerda aria-label=\"Lo que Hunter recuerda\"><h2>Lo que Hunter recuerda</h2>"
                 f"<p class=hint>{memoria.covered(mem)} de {total} temas</p><ul>{''.join(rows)}</ul>{pasar}"
-                f"<p><a href=/perfil/memoria>Lo que Hunter sabe de ti</a></p></aside>")
+                f"<p><a href=/perfil/memoria>Lo que Hunter sabe de ti</a></p>"
+                f"<p><a href=/perfil/publico>Tu perfil público</a></p></aside>")
 
     def conversacion(self, h):
         today = _today()
@@ -211,8 +212,9 @@ class Views:
                 "Son tus palabras, tal como las escribiste. Aquí las lees, las corriges o las borras.</p>"
                 + (("<h2>Notas</h2>" + "".join(blocks)) if blocks else "<p>Hunter todavía no tiene notas tuyas.</p>")
                 + (("<h2>Dicho y sin anotar</h2>" + "".join(loose)) if loose else "")
-                + "<p><a class=\"btn t\" href=/perfil/encuesta>Seguir la conversación</a></p>"
-                + (f"<details class=box><summary>Borrar todo</summary><p>Borra las notas, lo que dijiste y la encuesta anterior "
+                + "<p class=row><a class=\"btn t\" href=/perfil/encuesta>Seguir la conversación</a>"
+                "<a class=\"btn\" href=/perfil/publico>Tu perfil público</a></p>"
+                + (f"<details class=box><summary>Borrar todo</summary><p>Borra las notas, lo que dijiste, tu perfil público y la encuesta anterior "
                    f"(data/encuesta.json). No se puede deshacer.</p>"
                    f"<form method=post action=/perfil/memoria>{_hidden(csrf, accion='borrar_todo')}"
                    "<label><input type=checkbox name=confirmo value=si required style=\"width:auto\"> Quiero que Hunter olvide todo.</label>"
