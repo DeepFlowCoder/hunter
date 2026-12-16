@@ -130,7 +130,7 @@ def test_only_the_assistant_offers_the_plan_and_it_is_chosen_in_ajustes(running,
     settings = b.get("/ajustes/claude")[2]
     options = re.findall(r'<form method=post action=/perfil/modelo>.*?</form>', settings, re.S)
     plan = [o for o in options if "claude_plan|" in o]
-    assert len(plan) == 1 and 'name=uso value="asistente"' in plan[0] and "incluido, con el límite de tu plan" in plan[0]
+    assert len(plan) == 1 and 'name=uso value="asistente"' in plan[0] and "en tu plan" in plan[0]
     assert "Clave de Anthropic (EE. UU.)" in settings and settings.count("Clave de ") == 2  # the plan has no key form
     assert b.post("/perfil/modelo", {"csrf": b.csrf(), "uso": "calificacion", "opcion": "claude_plan|opus"})[0] == 303
     assert sr.selection("calificacion")["provider"] == "anthropic"

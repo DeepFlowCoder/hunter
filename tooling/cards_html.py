@@ -443,7 +443,7 @@ def _chip(text, kind=""):
 
 
 def _cost(use, provider, model):
-    return "incluido, con el límite de tu plan" if provider == "claude_plan" else ui_text.cents(providers.estimate(use, provider, model))
+    return "en tu plan" if provider == "claude_plan" else ui_text.cents(providers.estimate(use, provider, model))
 
 
 def _option(use, provider, model, chosen):
