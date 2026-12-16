@@ -220,7 +220,7 @@ def _frame_en_marcha(env):
 
 
 def _message_without_stage(env):
-    """A role with a message of yours and no stage: En marcha's list holds it, its number does not count it."""
+    """A role with a message of yours and no stage: `in_progress` holds it, the number beside En marcha does not count it."""
     outreach.confirm(_key(env, CONSIDER_ROLE), "referral", "", "", today="2026-11-15")
     assert len(app_core.in_progress()[1]) == app_core.en_marcha_count() + 1
 
