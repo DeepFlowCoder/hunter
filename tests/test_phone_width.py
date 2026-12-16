@@ -27,19 +27,30 @@ CUT_TABS = """JSON.stringify([...document.querySelectorAll('.tabs a')].filter(a 
   const tab = a.getBoundingClientRect(), strip = a.parentElement.getBoundingClientRect();
   return tab.left < strip.left - .5 || tab.right > strip.right + .5;
 }).map(a => a.textContent.trim()))"""
-# Each button drawn on the screen (one in a closed <details> is not): its label, its height, how many lines its words take, and whether a touch on its
-# top and bottom edges and 22 px above and below its middle lands on it (a touch only lands where it is in view).
-BUTTONS = """JSON.stringify([...document.querySelectorAll('.btn, button, .acts summary, .groupby a')].filter(b => b.checkVisibility()).map(b => {
-  b.scrollIntoView({block: 'center', inline: 'center'});
-  const r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
-  const lands = dy => { const hit = document.elementFromPoint(x, y + dy); return !!hit && b.contains(hit); };
-  const words = document.createRange();
-  words.selectNodeContents(b);
-  const reach = Math.max(22, r.height / 2) - .5;
-  return {label: b.textContent.trim(), height: r.height,
-          lines: new Set([...words.getClientRects()].filter(q => q.width).map(q => Math.round(q.top))).size,
-          touch: [-reach, -r.height / 2 + .5, r.height / 2 - .5, reach].every(lands)};
-}))"""
+# Each button a finger can reach: its label, its height, how many lines its words take, and how far above and below its
+# middle a touch still lands on it, read in quarter pixels (a touch only lands where it is in view). One in a closed
+# <details> is out of reach, and so is everything outside Decidir's case while the case is open on a phone, under its dim
+# layer. Scrollbars are hidden first: a phone's take no touch, but headless Chrome's overlay scrollbar takes the bottom
+# 4 px of a strip that scrolls sideways.
+BUTTONS = """(() => {
+  document.head.append(Object.assign(document.createElement('style'), {textContent: '*{scrollbar-width:none}'}));
+  const sheet = document.querySelector('.decide.open .case');
+  return JSON.stringify([...document.querySelectorAll('.btn, button, .acts summary, .groupby a')]
+    .filter(b => b.checkVisibility() && (!sheet || sheet.contains(b))).map(b => {
+      b.scrollIntoView({block: 'center', inline: 'center'});
+      const r = b.getBoundingClientRect(), x = r.left + r.width / 2, mid = r.top + r.height / 2;
+      const reach = dir => {
+        let d = 0;
+        while (d < 60 && b.contains(document.elementFromPoint(x, mid + dir * (d + .25)))) d += .25;
+        return d;
+      };
+      const words = document.createRange();
+      words.selectNodeContents(b);
+      return {label: b.textContent.trim(), height: r.height,
+              lines: new Set([...words.getClientRects()].filter(q => q.width).map(q => Math.round(q.top))).size,
+              above: reach(-1), below: reach(1)};
+    }));
+})()"""
 
 
 @pytest.fixture(scope="module")
@@ -99,5 +110,11 @@ def test_a_button_is_slim_to_the_eye_and_44_px_to_a_finger(phone):
     thick = {name: sorted({b["label"] for b in seen["buttons"] if b["lines"] == 1 and b["height"] > 32.5})
              for name, seen in phone.items()}
     assert not any(thick.values()), f"one-line buttons drawn taller than 32px: {thick}"
-    missed = {name: sorted({b["label"] for b in seen["buttons"] if not b["touch"]}) for name, seen in phone.items()}
-    assert not any(missed.values()), f"buttons a 44px touch misses: {missed}"
+    # Chrome puts a touch area's edges up to a pixel from where the stylesheet does (the slim button's reaches 7 px
+    # above it and 5 px below, where the next row's begins), so the band is read to within a pixel, and each side
+    # must still reach the button's drawn edge.
+    missed = {name: sorted({f'{b["label"]} ({b["above"]:g} above, {b["below"]:g} below)' for b in seen["buttons"]
+                            if b["above"] + b["below"] < max(44, b["height"]) - 1
+                            or min(b["above"], b["below"]) < b["height"] / 2 - 1})
+              for name, seen in phone.items()}
+    assert not any(missed.values()), f"buttons a finger reaches over less than 44px: {missed}"
