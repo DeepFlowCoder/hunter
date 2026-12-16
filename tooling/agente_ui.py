@@ -651,8 +651,7 @@ class Views:
 
 
 def ui_model(sel):
-    from_ui = {"sonnet": "Claude Sonnet", "opus": "Claude Opus", "haiku": "Claude Haiku"}
-    return from_ui.get(sel["model"]) or ui_text.MODELS.get(sel["model"], "otro modelo")
+    return providers.model_name(sel["model"])
 
 
 def switch_html(csrf):

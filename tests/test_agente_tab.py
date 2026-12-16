@@ -120,7 +120,7 @@ def test_the_tab_has_no_model_picker_and_names_the_provider_with_a_link_to_ajust
     b = running.browser
     _on(b)
     page = b.get("/copiloto")[2]
-    assert "<select" not in page and "Anthropic (tu plan) · Claude Sonnet" in page and 'href=/ajustes/claude' in page
+    assert "<select" not in page and "Anthropic (tu plan) · Sonnet" in page and 'href=/ajustes/claude' in page
     assert "lo recibe Anthropic (EE. UU.)" in page
     assert page.count('class="o o') == 5 and "data-s=rest" in page and "prefers-reduced-motion:reduce" in page
 
@@ -138,7 +138,7 @@ def test_only_the_assistant_offers_the_plan_and_it_is_chosen_in_ajustes(running,
         sr.set_selection("calificacion", "claude_plan", "opus")
     sr.set_selection("asistente", "claude_plan", "opus")
     agente.set_activated(True, extra_off=True, account=claude_code.status()["account"])
-    assert "Anthropic (tu plan) · Claude Opus" in b.get("/copiloto")[2]
+    assert "Anthropic (tu plan) · Opus" in b.get("/copiloto")[2]
 
 
 def test_with_a_key_provider_chosen_the_tab_says_the_key_loop_is_not_here_yet_and_sends_nothing(running, program):
@@ -740,7 +740,7 @@ def test_the_tab_shows_the_quota_block_from_the_first_visit_and_asks_for_nothing
     assert "uso adicional" not in keyed and "pregunta revisada" in keyed
     sr.set_selection("asistente", "claude_plan", "sonnet")
     page = b.get("/copiloto")[2]
-    assert "uso adicional" in page and "Claude Sonnet" in page and "/ajustes/claude" in page
+    assert "uso adicional" in page and "Sonnet" in page and "/ajustes/claude" in page
     assert "pregunta revisada" not in page and "Antes de encenderlo" not in page and "name=pregunta" not in page
     assert "Pregúntame" not in page and "Ahora no puedo responder" in page  # the ripples' own line, in the HTML and the script
     assert "name=extra_off" not in page and "Encender Tu copiloto" not in page

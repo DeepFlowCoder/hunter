@@ -87,7 +87,7 @@ CATALOG = {
     "claude-sonnet-4-6": {"name": "Sonnet 4.6", "tag": "Anterior", "successor": "claude-sonnet-5-5",
                           "line": "Generación pasada; cuesta más que Sonnet 5.5."},
     "sonnet": {"name": "Sonnet", "tag": "Equilibrado",
-               "line": "Con tu suscripción: buen criterio y buena escritura sin cobro por pregunta."},
+               "line": "Con tu suscripción: buen criterio y buena escritura, dentro del límite de tu plan."},
     "opus": {"name": "Opus", "tag": "El más cuidadoso",
              "line": "Con tu suscripción: el que más razona; gasta más de tu límite."},
     "haiku": {"name": "Haiku", "tag": "Rápido",
