@@ -21,14 +21,12 @@ try:
     import claims
     import datos
     import documents
-    import interview_coach as coach
     import memoria
-    import providers
     import second_reader as sr
     import survey
     import voz
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import bank, claims, datos, documents, interview_coach as coach, memoria, providers, second_reader as sr, survey, voz
+    from tooling import bank, claims, datos, documents, memoria, second_reader as sr, survey, voz
 
 SECTIONS = ("titular", "acerca", "busco", "fortalezas", "aprender")
 TITLES = {"titular": "Titular", "acerca": "Acerca de", "busco": "Qué busco", "fortalezas": "Fortalezas",
@@ -237,16 +235,9 @@ def draft_with_model(mem, master, data, *, keychain=None, api=None, lock=None, t
     sel = voz.check(today)
     text = envelope(mem, master, data)
     try:
-        key = providers.api_key(sel["provider"], keychain)
-    except coach.NoKey:
-        raise voz.Unavailable(f"Falta tu clave de {sel['company']} en el Llavero; guárdala en Ajustes → Claude y gastos.") from None
-    except ValueError:
-        raise voz.Unavailable(f"No pude leer tu clave de {sel['company']} del Llavero. No se envió texto.") from None
-    try:
-        sections = coach.logged_call(text, key, via=voz.USE, lock=lock, api=api, system=SYSTEM,
-                                     max_tokens=MAX_OUTPUT_TOKENS, schema=SCHEMA, timeout=90,
-                                     provider=sel["provider"], model=sel["model"], validate=_validate)
-    except coach.APIError as exc:
+        sections = voz.send(text, sel, system=SYSTEM, schema=SCHEMA, validate=_validate, max_tokens=MAX_OUTPUT_TOKENS,
+                            timeout=90, lock=lock, api=api, keychain=keychain)
+    except voz.Unavailable as exc:
         raise voz.Unavailable(str(exc).removesuffix(" No se guardó nada.")) from None
     return {"sections": sections, "sent": text, "company": sel["company"], "short": sel["short"], "model": sel["model"]}
 

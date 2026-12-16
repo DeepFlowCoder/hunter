@@ -57,7 +57,7 @@ PROVIDERS = {
                    "acabarse, algo que Hunter no puede leer, así que, mientras no pueda comprobarlo, no envía preguntas. Un ajuste de tu cuenta de Claude decide si lo enviado entrena modelos. "
                    "Hunter solo lanza tu programa Claude Code, sin modificarlo; nunca pide, lee ni guarda tu sesión."),
         "keychain": None,
-        "uses": ("asistente",),
+        "uses": ("asistente", "perfil"),
         "models": ["sonnet", "opus", "haiku"],
     },
     "deepseek": {
@@ -141,6 +141,9 @@ USES = {
                 "tus respuestas 1 a 5. Tu perfil público envía tus notas sobre cómo te presentas, qué buscas, tu nivel, tus fortalezas y lo que quieres aprender, y tu CV maestro "
                 "sin datos de contacto; nunca tu nombre completo, ciudad, sueldo, correo ni teléfono",
         "tokens": (4500, 500),
+        "data_plan": "lo mismo que con una clave, enviado por tu programa Claude Code: lo que escribes en la conversación, "
+                     "las notas que confirmaste, tu CV maestro sin datos de contacto y los últimos turnos de esta visita; "
+                     "nunca tu correo ni tu teléfono. Va sin consultas: el programa no puede pedir nada más a Hunter",
     },
     "asistente": {
         "name": "Tu copiloto", "does": "Preguntas en la pestaña Tu copiloto.", "unit": "por pregunta",
