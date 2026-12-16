@@ -222,7 +222,7 @@ input[type=file]{padding:var(--sp-1);color:var(--fg)}
 input[type=file]::file-selector-button{margin-right:var(--sp-3);min-height:32px;padding:var(--sp-1) var(--sp-4);border:1px solid var(--bar);
 border-radius:var(--r-2);background:var(--chip);color:var(--bar);font:600 var(--t-sm) var(--font-ui);cursor:pointer}
 .drop{border:2px dashed var(--field);border-radius:var(--r-2);padding:var(--sp-4);display:flex;flex-wrap:wrap;gap:var(--sp-3);align-items:center;margin-bottom:var(--sp-3)}
-.drop.over,.drop:focus-within{border-color:var(--bar);background:var(--chip)}.pick{cursor:pointer;display:inline-flex;align-items:center;min-height:44px}
+.drop.over,.drop:focus-within{border-color:var(--bar);background:var(--chip)}
 .drop p{flex-basis:100%;margin:0}
 button,a,input,select,textarea{touch-action:manipulation}button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--bar);outline-offset:3px}
 
