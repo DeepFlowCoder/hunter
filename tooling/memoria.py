@@ -300,9 +300,14 @@ def erase_message(mem, topic, message_id):
     save(mem)
 
 
+def public_path():
+    """The public profile's private file, beside the memory so one move or erase covers both."""
+    return os.path.join(os.path.dirname(PATH), "perfil_publico.json")
+
+
 def erase_all():
-    """Delete the memory and the old survey it brought in, so nothing the person said stays behind."""
-    for path in (PATH, survey.PATH):
+    """Delete the memory, the public profile drafted from it and the old survey it brought in, so nothing the person said stays behind."""
+    for path in (PATH, public_path(), survey.PATH):
         try:
             os.remove(path)
         except FileNotFoundError:
