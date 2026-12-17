@@ -15,8 +15,7 @@ except ImportError:
 def run(root=None, runner=None):
     root = root or pipeline_db.ROOT
     runner = runner or subprocess.run
-    # The lock also covers opportunity files and their folder map. A separate
-    # TMPDIR keeps pipeline_db.WORK out of other checkouts' shared temp file.
+    # The lock also covers opportunity files and their folder map.
     lock = ProcessLock(pipeline_db.DB + ".app.lock")
     with tempfile.TemporaryDirectory(prefix="job-search-daily-") as tmp:
         env = {**os.environ, "TMPDIR": tmp, "DAILY_DEFER_TRIAGE": "1"}
