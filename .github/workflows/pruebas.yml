@@ -1,5 +1,6 @@
-# Corre ruff, pyright y la suite entera en Linux en cada pull request, en cada push a main y a mano. Las pruebas que solo
-# corren en Mac se saltan aquí y siguen corriendo en la Mac y en el armado de la versión (version.yml).
+# Runs ruff, pyright and the whole test suite on Linux for every pull request, every push to main and on demand.
+# Tests that need macOS skip here (-rs prints each skip with its reason) and run on a Mac. The release workflow
+# (version.yml) also runs pytest on Linux only.
 name: pruebas
 
 on:
@@ -27,4 +28,9 @@ jobs:
       - run: python -m pip install -r requirements-dev.txt -r requirements-lint.txt
       - run: ruff check
       - run: pyright
-      - run: python -m pytest -q
+      - name: Tests
+        env:
+          PREFILL_TEST_CHROME: /usr/bin/google-chrome
+        run: |
+          which google-chrome
+          python -m pytest -q -rs --durations=25
