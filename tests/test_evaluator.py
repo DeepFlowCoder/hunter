@@ -239,6 +239,8 @@ def test_switched_off_nothing_is_asked_and_the_rules_alone_count(stub_credential
     assert calls == [] and res["fit"]["status"] == "off" and res["final_score"] == triage.score_jd(
         JD, company="Fictional Co", title="Program Manager", location="Remote US", profile=profile())["final_score"]
     assert fit_ui.source_text(res).endswith("la evaluación está apagada")
+    screen = fit_ui.breakdown_html(res)
+    assert "apagada" in screen and "Sin lectura" not in screen and "Filtros" not in screen
 
 
 def test_a_person_who_had_only_the_fit_switch_on_keeps_the_evaluation_on():

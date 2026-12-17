@@ -48,6 +48,7 @@ STATUS_ES = {
     "too_long": "La descripción es demasiado larga y no se envía cortada: cuenta el sistema actual de reglas.",
     "no_evidence": "Ningún criterio de la lectura citó la vacante tal cual: cuenta el sistema actual de reglas.",
     "unreachable": "Ningún perfil pasa los filtros de lugar y sueldo: no hay nada que leer.",
+    "off": "La evaluación está apagada (Ajustes → Claude y gastos): cuentan las reglas por palabras clave.",
 }
 OUTCOME_ES = {"applied": "Postulaste", "skipped": "Descartaste", "hold": "En pausa", "other": "Otra"}
 REC_ES = {"APPLY": "APLICAR", "CONSIDER": "CONSIDERAR", "SKIP": "NO PASA"}
@@ -411,6 +412,8 @@ def breakdown_html(res, *, key_missing=False):
     status = fit.get("status")
     if not status:
         return None
+    if status == "off":
+        return f"<p class=warn>{e(STATUS_ES['off'])}</p>"
     head = "<p style=\"margin:8px 0 0\"><b>Filtros</b></p>" + _filters_html(fit)
     if status == "filtered":
         return (head + "".join(f"<p class=warn>No pasa el filtro de {e(FILTER_ES[c['name']])}: puntaje 0, "
