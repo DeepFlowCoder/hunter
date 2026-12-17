@@ -355,7 +355,8 @@ class ToolServer:
         self._tools, self._call, self._serve = tools, call, serve
         self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}/mcp"
-        self._thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        # serve_forever polls every 0.5 s by default and shutdown() waits for that poll, so each answer paid up to half a second.
+        self._thread = threading.Thread(target=self.httpd.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
 
     def handle(self, message):
         method, ident = message.get("method"), message.get("id")

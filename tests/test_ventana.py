@@ -232,7 +232,7 @@ def site(tmp_path):
             self.wfile.write(body.encode())
 
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
     port = server.server_address[1]
     (tmp_path / "importar.csv").write_text("a,b\n")
 

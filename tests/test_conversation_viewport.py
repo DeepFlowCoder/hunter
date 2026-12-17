@@ -1,15 +1,14 @@
 """A submitted question must land on its answer, even after a long thread of decisions."""
-from pathlib import Path
 
 import pytest
 
-from tests.chrome_pipe import CHROME, Chrome
+from tests.chrome_pipe import Chrome, needs_chrome
 from tests.test_app import _db, running  # noqa: F401 (fixture)
 from tests.test_discover import TODAY, env  # noqa: F401 (fixture)
 from tooling import workflow
 
 
-@pytest.mark.skipif(not Path(CHROME).is_file(), reason="needs Chrome")
+@needs_chrome
 @pytest.mark.parametrize("width,height", [(1280, 800), (390, 844)])
 def test_answer_is_visible_without_scrolling_after_submit(running, tmp_path, width, height):
     for key, in _db(running, "SELECT key FROM opportunities ORDER BY key LIMIT 5"):

@@ -1,15 +1,54 @@
 import os
 import sys
+import time
 from types import SimpleNamespace
 
 import pytest
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+from tests.chrome_pipe import NO_CHROME_REASON
+
+ROOT =os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 
 TOOLING = os.path.join(ROOT, "tooling")
+
+# The pull-request gate's budget for the pytest step, in seconds; AGENTS.md states the same number.
+PR_BUDGET_SECONDS = 300
+# Tests skipped on the Linux CI runner. Shrink-only: a run that skips more fails; lower it when fewer are skipped.
+LINUX_SKIP_BASELINE = 97
+_STARTED = time.monotonic()
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "browser: drives real Chrome; a pull-request run deselects these (-m 'not browser')")
+
+
+def pytest_collection_modifyitems(items):
+    """Every test that needs Chrome, or launches the real one, is a browser test."""
+    for item in items:
+        needs_chrome = any(m.kwargs.get("reason") == NO_CHROME_REASON for m in item.iter_markers("skipif"))
+        if needs_chrome or "real_chrome" in item.fixturenames:
+            item.add_marker(pytest.mark.browser)
+
+
+def pytest_sessionfinish(session, exitstatus):
+    """Fails the CI run that passes the pull-request budget or skips more Linux tests than the baseline."""
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        return
+    reporter = session.config.pluginmanager.getplugin("terminalreporter")
+    problems = []
+    elapsed = time.monotonic() - _STARTED
+    if os.environ.get("GITHUB_EVENT_NAME") == "pull_request" and elapsed > PR_BUDGET_SECONDS:
+        problems.append(f"the pull-request run took {elapsed:.0f} s, over its {PR_BUDGET_SECONDS} s budget")
+    skipped = len(reporter.stats.get("skipped", []))
+    if sys.platform.startswith("linux") and skipped > LINUX_SKIP_BASELINE:
+        problems.append(f"{skipped} tests skipped on Linux, over the baseline of {LINUX_SKIP_BASELINE}")
+    if problems and session.exitstatus == 0:
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
+        for problem in problems:
+            reporter.write_line(f"CI gate: {problem}", red=True)
 
 
 def leaked_tooling(modules_before, path_before, modules_now, path_now):

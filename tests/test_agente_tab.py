@@ -10,6 +10,7 @@ import pytest
 
 from tooling import agente, claude_code, interview_coach as coach, providers, second_reader as sr
 from tests import claude_standin
+from tests.chrome_pipe import needs_chrome
 
 REAL_BLOCK = claude_code.QUOTA_BLOCK
 from tests.test_app import running  # noqa: F401 (fixture)
@@ -597,7 +598,7 @@ def test_a_role_that_left_the_search_is_no_longer_offered_for_preparation(runnin
     assert "ya no está en tu búsqueda" in page and "/preparar?k=" not in page
 
 
-@pytest.mark.skipif(not __import__("os").path.exists(__import__("tests.chrome_pipe", fromlist=["CHROME"]).CHROME), reason="needs Chrome")
+@needs_chrome
 def test_the_page_plays_every_lookup_once_in_order_then_the_mark_rests(running, program, tmp_path):
     """The page's own script, in headless Chrome: three lookups arrive between two refreshes."""
     from tests.chrome_pipe import Chrome
@@ -667,7 +668,7 @@ def _chrome_page(running, program, tmp_path, name, **script):
     return chrome, chrome.open(f"file://{file}")
 
 
-@pytest.mark.skipif(not __import__("os").path.exists(__import__("tests.chrome_pipe", fromlist=["CHROME"]).CHROME), reason="needs Chrome")
+@needs_chrome
 def test_an_answer_opened_with_no_progress_still_says_done_and_then_rests(running, program, tmp_path):
     chrome, tab = _chrome_page(running, program, tmp_path, "direct", calls=[["counts", {}]], answer="Listo.")
     try:
@@ -681,7 +682,7 @@ def test_an_answer_opened_with_no_progress_still_says_done_and_then_rests(runnin
         chrome.close()
 
 
-@pytest.mark.skipif(not __import__("os").path.exists(__import__("tests.chrome_pipe", fromlist=["CHROME"]).CHROME), reason="needs Chrome")
+@needs_chrome
 def test_typing_during_the_closing_passes_is_never_overwritten_by_the_page(running, program, tmp_path):
     chrome, tab = _chrome_page(running, program, tmp_path, "typing", calls=[["counts", {}], ["history", {}]], answer="Listo.")
     try:
@@ -731,7 +732,7 @@ def test_a_new_conversation_gets_its_own_ripple_progress_even_at_the_same_questi
     assert first.endswith("-1") and second.endswith("-1") and first != second
 
 
-@pytest.mark.skipif(not __import__("os").path.exists(__import__("tests.chrome_pipe", fromlist=["CHROME"]).CHROME), reason="needs Chrome")
+@needs_chrome
 def test_after_a_failure_the_last_readings_still_play_and_the_mark_ends_at_rest(running, program, tmp_path):
     chrome, tab = _chrome_page(running, program, tmp_path, "failed", exit=1, calls=[["counts", {}], ["history", {}]])
     try:
@@ -751,7 +752,7 @@ def test_after_a_failure_the_last_readings_still_play_and_the_mark_ends_at_rest(
         chrome.close()
 
 
-@pytest.mark.skipif(not __import__("os").path.exists(__import__("tests.chrome_pipe", fromlist=["CHROME"]).CHROME), reason="needs Chrome")
+@needs_chrome
 def test_clearing_the_field_after_the_closing_timer_returns_to_rest_not_to_done(running, program, tmp_path):
     chrome, tab = _chrome_page(running, program, tmp_path, "clear", calls=[["counts", {}]], answer="Listo.")
     try:

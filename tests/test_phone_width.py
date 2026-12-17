@@ -15,11 +15,11 @@ from pathlib import Path
 
 import pytest
 
-from tests.chrome_pipe import CHROME, Chrome
+from tests.chrome_pipe import Chrome, needs_chrome
 
 ROOT = Path(__file__).resolve().parents[1]
 WIDTH = 390
-pytestmark = pytest.mark.skipif(not Path(CHROME).exists(), reason="needs Chrome")
+pytestmark = needs_chrome
 
 # The labels of the tabs that reach past either end of their strip.
 CUT_TABS = """JSON.stringify([...document.querySelectorAll('.tabs a')].filter(a => {
