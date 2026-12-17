@@ -53,6 +53,18 @@ reaches 6 px past its top and bottom, which makes up the 44 px a finger needs. S
 overlapping, a row that wraps buttons (`.row`, `.btnrow`, `.btns`, `.acts`, `.sug`, `.groupby`) keeps 12 px between
 its lines, and a strip that scrolls sideways keeps 8 px above and below them, or it would clip their touch.
 `tests/test_phone_width.py` measures both on every screen at a phone's width.
+A link inside a sentence (`p`, `.hint`, `.sub`, `.why`) stays a word on its line, never a box: on a touch screen its
+`::after` reaches the same 44 px without moving the line, and `tests/test_phone_width.py` measures it too.
+
+## Answering a press
+
+`ui_base.INTERACTION_CSS` and the shared script answer every press, flat and from the tokens above, never with a
+shadow. A button, tab, pill or row fills on hover (only where there is a pointer) and scales to .97 while pressed; a
+form is sent once, its button keeps its label and shows a ring after 150 ms; a saved form keeps the scroll place and
+shows its note beside the form (on the Conversación, where the answered card was); a page change cross-fades while the
+sidebar, top bar and bottom bar keep their own layer; the sheet, the case and notices enter with a short move. All
+motion stands behind `prefers-reduced-motion: no-preference`. Focus is the `--bar` green ring everywhere, fields
+included (`tests/test_app.py` measures its pair at 3:1). `tests/test_interaction.py` drives these in Chrome.
 
 ## Colour roles
 
