@@ -39,13 +39,21 @@ def deck(running, tmp_path):
         chrome.close()
 
 
+def settle_page(page):
+    """Wait out a page change's crossfade: while it runs a pointer lands on the root, not on the card.
+
+    The transition starts with the first paint, so checking animations right after the new document turns live can
+    pass before it begins; two animation frames past the new document let it start.
+    """
+    page.eval("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))", wait=True)
+    page.wait("document.getAnimations({subtree: true}).every(a => a.playState !== 'running')")
+
+
 def load(env, wait_ms=400):
     page = env.page
     page.navigate(f"http://127.0.0.1:{env.app.port}/decidir")
     page.wait("document.getElementById('deck') && document.getElementById('deck').classList.contains('live')")
-    # While the page-change transition runs, a pointer lands on the root, not on the card; it starts with the first paint.
-    page.eval("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))", wait=True)
-    page.wait("document.getAnimations({subtree: true}).every(a => a.playState !== 'running')")
+    settle_page(page)
     page.eval(f"document.getElementById('deck').dataset.wait = {wait_ms}")
     return page
 
@@ -550,7 +558,7 @@ def test_coming_back_to_the_deck_shows_what_is_left_and_decides_it(deck, running
     # the browser's Back button
     page.goes(lambda: running.chrome.send("Page.navigateToHistoryEntry", {"entryId": previous}, page.session))
     page.wait("location.pathname === '/decidir' && document.getElementById('deck') && document.getElementById('deck').classList.contains('live')")
-    page.wait("document.getAnimations({subtree: true}).every(a => a.playState !== 'running')")  # the transition back
+    settle_page(page)  # the transition back
     left = top_title(page)
     assert left and left != APPLY_ROLE  # never offered again
     page.eval("document.getElementById('deck').dataset.wait = 100")
