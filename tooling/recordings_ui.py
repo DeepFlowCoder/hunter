@@ -13,12 +13,13 @@ except ImportError:
 
 try:
     import bank_ui as ui
+    import failures
     import interview_coach as coach
     import providers
     import recordings as rec
     import second_reader
 except ImportError:
-    from tooling import bank_ui as ui, interview_coach as coach, providers, recordings as rec, second_reader
+    from tooling import bank_ui as ui, failures, interview_coach as coach, providers, recordings as rec, second_reader
 
 e, hidden = ui.e, ui.hidden
 SCRIPT = r'''
@@ -246,7 +247,8 @@ class Views:
                     if not rec.transcript(row,session):
                         rec.save_segments(row,session,segments)
                     self.jobs[identity] = 'Transcripción lista. Confirma tu voz y revisa el texto.' + (' ' + problem if problem else '')
-            except Exception:
+            except Exception as exc:
+                failures.record('POST /grabaciones/transcribir', exc)
                 with self.app.lock:
                     self.jobs[identity] = 'No pude transcribir. El audio sigue local; revisa la instalación o pega una transcripción.'
         threading.Thread(target=work,daemon=True).start()

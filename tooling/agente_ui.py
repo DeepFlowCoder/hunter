@@ -24,6 +24,7 @@ try:
     import decision_cards_html
     import discover
     import documents
+    import failures
     import flow_html
     import funnel_metrics
     import linkedin_connections
@@ -39,7 +40,7 @@ try:
     from ui_base import _e, _hidden
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import (agente, agente_key, app_core as core, applications, bank, cards_html, claude_code, copiloto,
-                         datos, decision_cards, decision_cards_html, discover, documents, flow_html, funnel_metrics,
+                         datos, decision_cards, decision_cards_html, discover, documents, failures, flow_html, funnel_metrics,
                          linkedin_connections, mail_replies, outreach, pipeline_db, providers, second_reader as sr, vocabulario, workflow)
     from tooling.app_core import db_rows
     from tooling.conversacion import find_roles
@@ -660,6 +661,8 @@ class Views:
         thread.touch()
         self._start_cleanup()
 
+        source_route = failures.route(h)  # taken now: the worker outlives the request
+
         def work():
             thread.error = ""
             started = thread.launched  # the earlier receipt stays until a new delivery replaces it
@@ -683,7 +686,8 @@ class Views:
                     thread.touch()
             except claude_code.Failed as exc:
                 thread.error = str(exc)
-            except Exception:
+            except Exception as exc:
+                failures.record(source_route, exc)
                 thread.error = "No pude completar la pregunta. Intenta de nuevo."
             finally:
                 if thread.error and thread.launched > started:

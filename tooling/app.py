@@ -57,7 +57,7 @@ try:
     import mail_replies
     import phone
     import second_reader
-    import search_log
+    import failures
     import triage
     import workflow
     import referrals_ui
@@ -107,7 +107,7 @@ try:
     from daily_schedule import Schedule
     from process_lock import ProcessLock
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, search_log, triage, workflow, referrals_ui, fit_ui, fit_review, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, llm_jobs, prefill, prefill_ui, paquete, ui_text, icono, uploads, home_ui, conversacion_ui, copiloto_ui, agente_ui, decidir_ui, intake_ui, vacante_ui, proceso_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources_ui, gmail_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui
+    from tooling import discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, llm_jobs, prefill, prefill_ui, paquete, ui_text, icono, uploads, home_ui, conversacion_ui, copiloto_ui, agente_ui, decidir_ui, intake_ui, vacante_ui, proceso_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources_ui, gmail_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui
     from tooling import app_core as core
     from tooling.app_core import ENTRY_TTL, PAIR_TTL, _now_iso, _sources, capture_one, db_rows
     from tooling.cards_html import capture_form_html
@@ -122,7 +122,13 @@ UPLOADS = {"/grabaciones/subir", "/bienvenida/cv/subir", "/banco/subir", "/fuent
            "/ajustes/importar/zip", "/ajustes/importar/empezar", "/ajustes/importar/archivo", "/ajustes/importar/listo"}
 MAX_BODY = 1_000_000     # bytes per POST
 ERROR_TITLES = {400: "No se pudo completar", 403: "Sin permiso", 404: "No lo encuentro",
-                413: "Demasiado texto"}
+                413: "Demasiado texto", 500: "Algo falló"}
+FAILURE_TEXT = "Algo falló al abrir esta pantalla. Hunter lo guardó en su registro privado; vuelve a intentarlo."
+
+
+def tokens_match(a, b):
+    """Constant-time token comparison; both sides encoded so a non-ASCII value is a mismatch, not a TypeError."""
+    return secrets.compare_digest(a.encode("utf-8", "surrogatepass"), b.encode("utf-8", "surrogatepass"))
 
 
 # ---------- "Buscar ahora" ----------
@@ -149,11 +155,7 @@ class Search:
 
     def _error(self, label, error, text=None):
         self._line(label, text or f"{type(error).__name__}: {error}", False)
-        try:
-            with self.app.lock:
-                search_log.write(os.path.join(os.path.dirname(pipeline_db.DB), "search-errors.log"),
-                                 label, error)
-        except OSError:
+        if not failures.record(label, error):
             self._line("Diagnóstico", "No pude guardar la traza privada de la búsqueda", False)
 
     @contextlib.contextmanager
@@ -255,6 +257,7 @@ class App:
         self.client_factory = client_factory or discover.PoliteClient
         self.capture_client_factory = client_factory or capture.client
         self.lock = ProcessLock(pipeline_db.DB + ".app.lock")
+        failures.bind(self.lock)
         self.data_root = os.path.abspath(paquete.data_folder() or discover.ROOT)  # where data/, Opportunities/ and recordings/ live
         self.schedule = schedule or Schedule(discover.ROOT)
         self.entry_lock = threading.RLock()  # reentrant: SIGUSR2 mints from the main thread
@@ -314,7 +317,7 @@ class App:
             now = datetime.datetime.now().timestamp()
             for links in (self.browser_entries, self.entries):
                 for t in list(links):
-                    if secrets.compare_digest(t.encode(), token.encode()):
+                    if tokens_match(t, token):
                         return links.pop(t) > now and self._forget_entry_file(t, links is self.entries)
             return False
 
@@ -346,7 +349,7 @@ class App:
     def take_pairing(self, token):
         """Single use: any attempt spends the current pairing link."""
         cur, self.pairing = self.pairing, None
-        return bool(cur and token and secrets.compare_digest(cur[0], token)
+        return bool(cur and token and tokens_match(cur[0], token)
                     and datetime.datetime.now().timestamp() < cur[1])
 
     def live_pairing(self):
@@ -366,6 +369,7 @@ class App:
         self.server = _Server(("127.0.0.1", self.port), make_handler(self))
         self.port = self.server.server_address[1]
         self.cookie = f"busqueda_{self.port}"
+        failures.install_thread_hook()
         return self.server
 
     def shutdown_soon(self):
@@ -432,6 +436,7 @@ def make_handler(app):
         # ---- plumbing ----
         def _send(self, status, body="", ctype="text/html; charset=utf-8", headers=()):
             data = body.encode("utf-8") if isinstance(body, str) else body
+            self.responded = True
             size = os.fstat(data.fileno()).st_size if hasattr(data, "fileno") else len(data)  # an open file is streamed
             self.send_response(status)
             self.send_header("Content-Type", ctype)
@@ -519,6 +524,24 @@ def make_handler(app):
 
         def _dispatch(self, method):
             self.nonce = secrets.token_urlsafe(16)
+            self.responded = False
+            try:
+                return self._route(method)
+            except (Exception, SystemExit) as error:  # SystemExit too: library code may call sys.exit
+                self.close_connection = True
+                if isinstance(error, ConnectionError):  # the other side left; nothing to record or answer
+                    return None
+                failures.record(failures.route(self), error)
+                if self.responded:
+                    return None
+                try:
+                    self._plain(500, FAILURE_TEXT)
+                except (Exception, SystemExit) as again:
+                    if not self.responded:
+                        failures.record(failures.route(self), again)
+                        self._send(500, f"<!doctype html><meta charset=utf-8><title>Algo falló — Hunter</title><p>{_e(FAILURE_TEXT)}</p>")
+
+        def _route(self, method):
             if not self._host_ok():
                 return self._plain(403, "Esta app solo responde en 127.0.0.1.")
             u = urllib.parse.urlsplit(self.path)
@@ -570,7 +593,7 @@ def make_handler(app):
                 agente_ui.warm_status()  # `claude auth status` is read here, before the app lock, never under it
             if method == "POST" and u.path in UPLOADS:
                 origin = self.headers.get("Origin")
-                if (not secrets.compare_digest(self.headers.get("X-CSRF-Token", ""), self.sess["csrf"])
+                if (not tokens_match(self.headers.get("X-CSRF-Token", ""), self.sess["csrf"])
                         or (origin and origin not in phone.allowed_origins(app.phone_cfg(), app.port))):
                     self.close_connection = True
                     return self._plain(403, "Formulario vencido; recarga antes de subir audio.")
@@ -582,7 +605,7 @@ def make_handler(app):
                 except ValueError as e:
                     return self._plain(413, str(e))
                 origin = self.headers.get("Origin")
-                if (not secrets.compare_digest(form.get("csrf", ""), self.sess["csrf"])
+                if (not tokens_match(form.get("csrf", ""), self.sess["csrf"])
                         or (origin and origin not in phone.allowed_origins(app.phone_cfg(), app.port))):
                     return self._plain(403, "Formulario vencido: recarga la página e inténtalo de nuevo.")
                 # These own their short write scopes; an outer lock here would keep every page waiting
@@ -672,7 +695,7 @@ def make_handler(app):
             if views and (active != section or section == views[1][0][0]):
                 library = tabs_html(views[0], [(to, name, counts.get(to)) for to, name in views[1]], active, "tabs views")
             # With scripts on, the Conversación follows a running search itself (conversacion_ui.SEARCH_SCRIPT).
-            refresh = "<noscript><meta http-equiv=refresh content=5></noscript>" if st["running"] and active == "/" else ""
+            refresh = "<noscript><meta http-equiv=refresh content=5></noscript>" if st["running"] and active == "/" and status == 200 else ""
             job = self.sess.get('llm_job')
             claude_link = ('<p><a href=/claude>' + _e(job['label'] if job['running'] else 'Ver resultado de Claude') + '</a></p>') if job and not getattr(self, 'quiet_claude_link', False) else ''
             self._send(status, f"<!doctype html><html lang=es><head><meta charset=utf-8>"

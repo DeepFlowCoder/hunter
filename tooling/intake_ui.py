@@ -4,6 +4,7 @@ import urllib.parse
 try:
     import capture
     import discover
+    import failures
     import linkedin_alerts
     import app_core as core
     from app_core import capture_one, paste_jd
@@ -11,7 +12,7 @@ try:
     import ui_text
     from ui_base import REC_ES, _e, _hidden
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import capture, discover, linkedin_alerts, ui_text
+    from tooling import capture, discover, failures, linkedin_alerts, ui_text
     from tooling import app_core as core
     from tooling.app_core import capture_one, paste_jd
     from tooling.cards_html import capture_form_html
@@ -137,6 +138,7 @@ class Views:
             s = linkedin_alerts.run([text], targets_path=self.app.targets_path, client=self.app.client_factory(),
                                     lock=self.app.lock)
         except Exception as e:
+            failures.record(failures.route(h), e)
             h._flash("err", f"No pude leer la alerta: {e}")
             return h._redirect("/fuentes")
         if not s["cards"]:

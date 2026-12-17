@@ -1,11 +1,14 @@
-"""Bounded, private search diagnostics; traceback frames never capture locals."""
+"""Bounded, private failure log (searches, screens, jobs and threads); traceback frames never capture locals."""
 import datetime
 import os
+import re
 from pathlib import Path
 import tempfile
 import traceback
 
 MAX_BYTES = 256 * 1024
+# A library's message can echo a request header or a key; these shapes never reach the file.
+SECRET = re.compile(r"sk-[A-Za-z0-9_-]{12,}|(?i:bearer)\s+[A-Za-z0-9._~+/=-]{12,}|(?i:x-api-key[\"']?\s*[:=]\s*)[\"']?[A-Za-z0-9._-]{12,}")
 
 
 def write(path, source, error):
@@ -17,6 +20,7 @@ def write(path, source, error):
     """
     path = Path(path)
     trace = "".join(traceback.format_exception(type(error), error, error.__traceback__))
+    trace = SECRET.sub("[secret removed]", trace)
     entry = (f"\n{datetime.datetime.now().isoformat(timespec='seconds')} [{source}]\n" + trace).encode("utf-8")
     if len(entry) > MAX_BYTES:
         marker = b"[oversized traceback clipped]\n"
