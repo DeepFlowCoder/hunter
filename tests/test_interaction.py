@@ -253,3 +253,52 @@ def test_a_save_from_the_interview_menu_leaves_the_dropdown_closed_with_its_note
     time.sleep(0.3)
     assert page.eval("[document.querySelector('.flash').classList.contains('err'), document.querySelector('details.menu').open, "
                      "Boolean(document.querySelector('.flash').closest('details')), scrollY]") == [False, False, False, 0]
+
+
+def test_a_form_that_answers_with_a_file_lets_go_after_4_seconds(chrome_page):
+    chrome, page = chrome_page
+    chrome.send("Browser.setDownloadBehavior", {"behavior": "deny"})
+    go(page, "/ajustes")
+    form = "form[action='/ajustes/exportar']"
+    show(page, form + " button")
+    x, y = centre(page, form + " button")
+    mouse(chrome, page, "mouseMoved", x, y)
+    mouse(chrome, page, "mousePressed", x, y)
+    mouse(chrome, page, "mouseReleased", x, y)
+    time.sleep(0.5)
+    assert page.eval(f"[location.pathname, document.querySelector({form!r}).dataset.sending]") == ["/ajustes", "1"]
+    time.sleep(4)
+    assert page.eval(f"[document.querySelector({form!r}).dataset.sending, document.querySelector({form!r} + ' button').hasAttribute('aria-busy')]") == [None, False]
+
+
+def test_a_page_restored_from_the_back_forward_cache_shows_its_buttons_as_they_were(chrome_page):
+    chrome, page = chrome_page
+    go(page, "/ajustes")
+    assert page.eval("""(() => {
+      const form = document.querySelector("form[action='/ajustes/vistas']"), button = form.querySelector('button');
+      form.dataset.sending = '1'; button.setAttribute('aria-busy', 'true'); button.classList.add('working');
+      dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}));
+      return [form.dataset.sending, button.hasAttribute('aria-busy'), button.classList.contains('working')];
+    })()""") == [None, False, False]
+
+
+def test_a_stage_move_on_the_role_page_leaves_the_menu_of_next_steps_closed_with_its_note_after_it(running, chrome_page):
+    chrome, page = chrome_page
+    b = running.browser
+    key = _key(running, APPLY_ROLE)
+    b.post("/disposicion", {"csrf": b.csrf(), "k": key, "d": "aplicar"})
+    b.post("/etapa", {"csrf": b.csrf(), "k": key, "etapa": "Applied", "actual": "To Apply"})
+    b.post("/etapa", {"csrf": b.csrf(), "k": key, "etapa": "Phone Screen", "actual": "Applied"})
+    go(page, "/vacante?k=" + key.replace(" ", "%20").replace(",", "%2C"))
+    button = "details.stage-menu form button"
+    page.eval("document.querySelector('details.stage-menu').open = true")
+    show(page, button)
+    x, y = centre(page, button)
+    mouse(chrome, page, "mouseMoved", x, y)
+    mouse(chrome, page, "mousePressed", x, y)
+    mouse(chrome, page, "mouseReleased", x, y)
+    page.wait("document.querySelector('.flash')")
+    time.sleep(0.3)
+    assert page.eval("[document.querySelector('.flash').classList.contains('err'), document.querySelector('details.stage-menu').open, "
+                     "document.querySelector('details.stage-menu').nextElementSibling === document.querySelector('.flash')]") \
+        == [False, False, True]
