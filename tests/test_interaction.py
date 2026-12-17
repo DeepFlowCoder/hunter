@@ -193,9 +193,11 @@ def test_a_press_on_a_tab_is_answered_with_a_flat_fill_even_under_reduced_motion
     mouse(chrome, page, "mouseMoved", x - 5, y)
     mouse(chrome, page, "mouseMoved", x, y)
     mouse(chrome, page, "mousePressed", x, y)
+    mouse(chrome, page, "mouseMoved", 700, 400)  # off the tab but still held: it is pressed, no longer hovered
+    time.sleep(0.2)
+    assert page.eval(f"document.querySelector({link!r}).matches(':active:not(:hover)')")
     assert page.eval(f"getComputedStyle(document.querySelector({link!r})).backgroundColor") != "rgba(0, 0, 0, 0)"
-    mouse(chrome, page, "mouseMoved", 700, 400)  # let go elsewhere: no click
-    mouse(chrome, page, "mouseReleased", 700, 400)
+    mouse(chrome, page, "mouseReleased", 700, 400)  # let go elsewhere: no click
 
 
 @pytest.mark.parametrize("path", ["/perfil/encuesta", "/bienvenida?paso=3&base=ops"])
@@ -233,3 +235,23 @@ def test_the_note_of_the_last_answered_card_stays_in_view(running, chrome_page):
         time.sleep(0.5)
     assert page.eval("(() => { const r = document.querySelector('.flash').getBoundingClientRect(); "
                      "return r.top >= 0 && r.bottom <= innerHeight; })()")
+
+
+def test_a_note_that_cannot_go_beside_its_form_stays_at_the_top_in_view(running, chrome_page, monkeypatch):
+    chrome, page = chrome_page
+    monkeypatch.setattr(settings_ui.vistas, "save", lambda order, group: None)
+    go(page, "/ajustes")
+    button = "form[action='/ajustes/vistas'] button"
+    show(page, button)
+    # the form is not there after the save (its place record names another action)
+    page.eval("""addEventListener('submit', () => {
+      const kept = JSON.parse(sessionStorage.getItem('lugar')); kept.action = '/otra'; sessionStorage.setItem('lugar', JSON.stringify(kept));
+    })""")
+    x, y = centre(page, button)
+    mouse(chrome, page, "mouseMoved", x, y)
+    mouse(chrome, page, "mousePressed", x, y)
+    mouse(chrome, page, "mouseReleased", x, y)
+    page.wait("document.querySelector('main > .flash')")
+    time.sleep(0.4)
+    assert page.eval("scrollY") == 0
+    assert page.eval("(() => { const r = document.querySelector('.flash').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })()")
