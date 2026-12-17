@@ -5,6 +5,11 @@ with the profile's own weights (role_fit.score). Y is its learning part. Both
 are 0-100. Only roles with a verified fit reading (fit status "ok") have those
 numbers; every other role stays off the map and the page says how many.
 
+The map holds the roles still to decide (Decidir's list) and the ones the
+person already decided, so it keeps its shape once the list is empty. A role
+to decide is a circle and opens its case in Decidir; a decided one is a square
+and opens the role's own page, since its case has left Decidir.
+
 The quadrant lines sit at the middle of each scale (50), not at the medians:
 a fixed line means a role keeps its quadrant from one day to the next, while
 medians would move whenever roles arrive or leave. 50 on X means half the
@@ -14,24 +19,28 @@ ideal share of new work).
 
 Point size is the published salary's midpoint over the winning profile's
 minimum (comp.hard_floor), when both are known, compared as written, like the
-salary filter does. Color is the recommendation; companies where the person
-already applied are grey. A ring marks a contact who could refer.
+salary filter does. A circle's color is the recommendation, grey at companies
+where the person already applied; a square's is the decision. A ring marks a
+contact who could refer.
 """
 import html
 import urllib.parse
 
 try:
+    import pipeline_db
     import role_fit
     import triage
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import role_fit, triage
+    from tooling import pipeline_db, role_fit, triage
 
 LINE = 50
 QUADRANTS = (("tr", "Ve por ella", "Encaja con el rol y te hace crecer."),
              ("br", "Buena, sin crecer", "Encaja con el rol, aprendes poco."),
              ("tl", "Apuesta de aprendizaje", "Creces mucho, encaja menos con el rol."),
              ("bl", "Déjala pasar", "Encaja poco y aprendes poco."))
-STATUS_ES = {"a": "Aplicar", "c": "Considerar", "s": "No pasa, la mandaste tú", "g": "Ya postulaste en esa empresa"}
+STATUS_ES = {"a": "Aplicar", "c": "Considerar", "s": "No pasa, la mandaste tú", "g": "Ya postulaste en esa empresa",
+             "y": "Decidiste postular", "p": "En pausa", "x": "Descartada"}
+DECIDED = ("y", "p", "x")
 LABELS = 3  # direct labels: only the best few, so the cloud stays readable at 360 px
 
 
@@ -61,24 +70,42 @@ def axes(res):
     return round(clamp(x), 1), round(clamp(parts.get("learning", 0)), 1)
 
 
+def decision(status):
+    """The person's decision about a role, from its status now: "y" they chose to apply (every later stage, closed
+    ones too), "p" paused, "x" discarded. None when no decision of theirs stands: still to decide, or closed by the
+    app before one (Expired)."""
+    status = status or ""
+    if status == "Skipped":
+        return "x"
+    if status in pipeline_db.PARKED:
+        return "p"
+    if status in pipeline_db.ACTIVE or status in ("Withdrawn", "Ghosted") or status.startswith("Rejected"):
+        return "y"
+    return None
+
+
 def quadrant(x, y):
     return ("t" if y >= LINE else "b") + ("r" if x >= LINE else "l")
 
 
-def points(rows, applied, company_key):
-    """-> (points best first, rows left off the map)."""
-    out, missing = [], []
-    for r in rows:
+def points(rows, applied, company_key, decided=()):
+    """-> (points, roles to decide left off the map, decided roles left off the map).
+
+    `rows` are the roles still to decide, `decided` the ones with a decision (each with its `status`)."""
+    out, missing, missing_decided = [], [], []
+    marked = [(r, "g" if company_key(r.get("company")) in applied else
+               {"APPLY": "a", "CONSIDER": "c"}.get(r["result"]["recommendation"], "s"), missing) for r in rows]
+    marked += [(r, decision(r.get("status")), missing_decided) for r in decided]
+    for r, status, left in marked:
         xy = axes(r["result"])
         if xy is None:
-            missing.append(r)
+            left.append(r)
             continue
-        rec = r["result"]["recommendation"]
-        status = "g" if company_key(r.get("company")) in applied else {"APPLY": "a", "CONSIDER": "c"}.get(rec, "s")
         out.append({"row": r, "x": xy[0], "y": xy[1], "q": quadrant(*xy), "status": status,
+                    "decided": status in DECIDED,
                     "ring": bool(r.get("contacts")) or r.get("ref_state") in ("sent", "confirmed"),
                     "salary": r.get("salary_ratio")})
-    return out, missing
+    return out, missing, missing_decided
 
 
 def _size(ratio):
@@ -88,9 +115,11 @@ def _size(ratio):
     return round(12 * max(0.6, min(3.0, ratio)) ** 0.5)
 
 
-def html_map(rows, applied, company_key, case_href, fit_on=None):
-    """The figure, its legend and the same roles as a list by quadrant (the text alternative)."""
-    pts, missing = points(rows, applied, company_key)
+def html_map(rows, applied, company_key, case_href, fit_on=None, decided=()):
+    """The figure, its legend and the same roles as a list by quadrant (the text alternative).
+
+    `rows` are the roles still to decide, `decided` the ones already decided (core.decided)."""
+    pts, missing, missing_decided = points(rows, applied, company_key, decided)
     if not pts:
         fit_on = role_fit.enabled() if fit_on is None else fit_on
         why = ("Todavía no hay lecturas de encaje para las vacantes de esta lista."
@@ -98,53 +127,85 @@ def html_map(rows, applied, company_key, case_href, fit_on=None):
                "Se activa en Ajustes → Opciones de prueba → Laboratorio.")
         return (f"<div class=box><p><b>El mapa usa el encaje por rol: rol y fortalezas contra aprendizaje.</b></p>"
                 f"<p>{why}</p><p><a href=\"/decidir?vista=todas\">Ver la lista completa</a></p></div>")
+    todo = [p for p in pts if not p["decided"]]
+    done = [p for p in pts if p["decided"]]
     by_q = {q: [p for p in pts if p["q"] == q] for q, _, _ in QUADRANTS}
-    top = len(by_q["tr"])
-    head = (f"{top} de {len(pts)} vacantes caen en «Ve por ella»" if top else
-            f"Ninguna de {len(pts)} vacantes cae en «Ve por ella»")
-    labelled = {id(p) for p in sorted(pts, key=lambda p: -p["row"]["result"]["final_score"])[:LABELS]}
+    top = sum(p["q"] == "tr" for p in todo)
+    head = ("Ya no te queda ninguna vacante por decidir" if not todo else
+            f"Tu única vacante por decidir {'cae' if top else 'no cae'} en «Ve por ella»" if len(todo) == 1 else
+            f"{top} de {len(todo)} vacantes por decidir caen en «Ve por ella»" if top else
+            f"Ninguna de {len(todo)} vacantes por decidir cae en «Ve por ella»")
+    yours = "la que ya decidiste" if len(done) == 1 else f"las {len(done)} que ya decidiste"
+    shapes = ("" if not done else f"Los círculos están por decidir; los cuadros son {yours}. " if todo else
+              f"Los cuadros son {yours}. ")
+    score = lambda p: p["row"]["result"]["final_score"]  # noqa: E731
+    # The names go to the best roles still to decide; once none is left, to the best decided ones.
+    labelled = {id(p) for p in sorted(todo or done, key=lambda p: -score(p))[:LABELS]}
     marks = []
-    for p in sorted(pts, key=lambda p: p["row"]["result"]["final_score"]):  # the best drawn last, on top
+    # Decided squares first, so the circles still to decide lie on top of them; within each, the best drawn last.
+    for p in sorted(pts, key=lambda p: (not p["decided"], score(p))):
         r = p["row"]
         qname = next(name for q, name, _ in QUADRANTS if q == p["q"])
         salary = (f"sueldo {p['salary']:.1f} veces tu mínimo" if p["salary"] is not None else "sin sueldo publicado")
+        state = ("ya decidida: " if p["decided"] else "") + STATUS_ES[p["status"]].lower()
         aria = (f"{r.get('company') or ''} · {r.get('title') or ''}: encaje con el rol {p['x']:.0f}, "
-                f"aprendizaje {p['y']:.0f}, {qname}, {STATUS_ES[p['status']].lower()}, {salary}"
+                f"aprendizaje {p['y']:.0f}, {qname}, {state}, {salary}"
                 + (", conoces a alguien que puede referirte" if p["ring"] else ""))
         side = " izq" if p["x"] > 60 else ""
         lbl = f"<span class=\"lbl{side}\" aria-hidden=true>{e(r.get('company'))}</span>" if id(p) in labelled else ""
-        top = " top" if id(p) in labelled else ""
-        marks.append(f"<a class=\"pt {p['status']}{' ring' if p['ring'] else ''}{top}\" href=\"{case_href(r)}\" "
+        cls = p["status"] + (" decided" if p["decided"] else "") + (" ring" if p["ring"] else "") \
+            + (" top" if id(p) in labelled else "")
+        marks.append(f"<a class=\"pt {cls}\" href=\"{_href(p, case_href)}\" "
                      f"style=\"left:{p['x']:.1f}%;bottom:{p['y']:.1f}%;--d:{_size(p['salary'])}px\" "
                      f"aria-label=\"{e(aria)}\">{lbl}</a>")
     quads = "".join(f"<span class=\"qq {q}\">{e(name)}</span>" for q, name, _ in QUADRANTS)
     ticks = ("<span class=\"tk x0\">0</span><span class=\"tk x5\">50</span><span class=\"tk x1\">100</span>"
              "<span class=\"tk y5\">50</span><span class=\"tk y1\">100</span>")
-    legend = ("<p class=qkey><span><i class=\"sw a\"></i>Aplicar</span><span><i class=\"sw c\"></i>Considerar</span>"
-              "<span><i class=\"sw g\"></i>Ya postulaste en esa empresa</span>"
-              "<span><i class=\"sw ring\"></i>Conoces a alguien que puede referirte</span></p>"
-              "<p class=hint>Punto más grande: sueldo publicado más alto frente a tu mínimo; "
-              "punto chico: sin sueldo publicado.</p>")
+    keys = []
+    if todo:
+        keys.append("<span class=qkh>Por decidir</span><span><i class=\"sw a\"></i>Aplicar</span>"
+                    "<span><i class=\"sw c\"></i>Considerar</span><span><i class=\"sw g\"></i>Ya postulaste en esa empresa</span>")
+    if done:
+        keys.append("<span class=qkh>Ya decididas</span>" + "".join(
+            f"<span><i class=\"sw sq {k}\"></i>{e(STATUS_ES[k])}</span>" for k in DECIDED))
+    keys[-1] += "<span><i class=\"sw ring\"></i>Conoces a alguien que puede referirte</span>"
+    legend = ("".join(f"<p class=qkey>{k}</p>" for k in keys) + "<p class=hint>Punto más grande: sueldo publicado "
+              "más alto frente a tu mínimo; punto chico: sin sueldo publicado.</p>")
     lists = []
     for q, name, gloss in QUADRANTS:
+        mine = sorted(by_q[q], key=lambda p: (p["decided"], -score(p)))
         items = "".join(
-            f"<li><a href=\"{case_href(p['row'])}\">{e(p['row'].get('company'))} · {e(p['row'].get('title'))}</a> "
+            f"<li><a href=\"{_href(p, case_href)}\">{e(p['row'].get('company'))} · {e(p['row'].get('title'))}</a> "
             f"<span class=hint>rol {p['x']:.0f} · aprendizaje {p['y']:.0f}"
-            f"{' · ' + e(STATUS_ES['g'].lower()) if p['status'] == 'g' else ''}</span></li>"
-            for p in sorted(by_q[q], key=lambda p: -p["row"]["result"]["final_score"]))
-        lists.append(f"<details class=box{' open' if q == 'tr' else ''}><summary>{e(name)} · {len(by_q[q])}"
+            f"{' · ' + e(STATUS_ES[p['status']].lower()) if p['status'] == 'g' or p['decided'] else ''}</span></li>"
+            for p in mine)
+        n_done = sum(p["decided"] for p in mine)
+        count = " · ".join(([f"{len(mine) - n_done}" + (" por decidir" if done else "")] if todo else [])
+                           + ([f"{n_done} {'decidida' if n_done == 1 else 'decididas'}"] if done else []))
+        lists.append(f"<details class=box{' open' if q == 'tr' else ''}><summary>{e(name)} · {count}"
                      f" <span class=hint>{e(gloss)}</span></summary>{'<ul>' + items + '</ul>' if items else ''}</details>")
     off = (f"<p class=hint>{len(missing)} {'vacante no aparece' if len(missing) == 1 else 'vacantes no aparecen'}: "
            "les falta la lectura de encaje por rol. Están en <a href=\"/decidir?vista=todas\">Todas</a>.</p>"
            if missing else "")
+    n = len(missing_decided)
+    off += ("<p class=hint>1 vacante que ya decidiste no aparece: le falta la lectura de encaje por rol.</p>" if n == 1
+            else f"<p class=hint>{n} vacantes que ya decidiste no aparecen: les falta la lectura de encaje por rol.</p>"
+            if n else "")
     return (f"<figure class=qmap aria-labelledby=qmap-t><figcaption><h2 id=qmap-t>{e(head)}</h2>"
             f"<p class=hint>Encaje con el rol (rol y fortalezas, según tus pesos) contra aprendizaje, de 0 a 100. "
-            f"Las líneas están a la mitad de cada escala, en {LINE}. Toca un punto para ver el caso.</p></figcaption>"
+            f"Las líneas están a la mitad de cada escala, en {LINE}. {shapes}Toca un punto para ver el caso.</p></figcaption>"
             f"<div class=qplot><span class=qy aria-hidden=true>↑ Aprendizaje</span>"
             f"<div class=qarea>{quads}<span class=\"ql v\"></span><span class=\"ql h\"></span>{''.join(marks)}</div>"
             f"<div class=qticks aria-hidden=true>{ticks}</div>"
             f"<span class=qx aria-hidden=true>Encaje con el rol →</span></div>{legend}</figure>{off}"
             f"<h2 class=group>Las mismas, por cuadrante</h2>{''.join(lists)}")
+
+
+def _href(p, case_href):
+    """A role still to decide opens its case in Decidir; a decided one is no longer there, so it opens its own page."""
+    if p["decided"]:
+        return f"/vacante?k={urllib.parse.quote(p['row']['key'], safe='')}"
+    return case_href(p["row"])
 
 
 def case_link(view):
@@ -168,6 +229,8 @@ text-shadow:0 0 3px var(--card),0 0 3px var(--card),0 0 3px var(--card)}.qq.tr{t
 border-radius:50%;background:var(--apply);opacity:.9;box-shadow:0 0 0 1px var(--card)}
 .pt.c::before{background:var(--consider)}.pt.g::before{background:var(--field)}
 .pt.s::before{background:var(--card);border:2px solid var(--muted)}
+.pt.decided::before{border-radius:0}.pt.y::before{background:var(--fg)}
+.pt.p::before{background:var(--card);border:2px solid var(--fg)}.pt.x::before{background:var(--field)}
 .pt.ring::before{box-shadow:0 0 0 1px var(--card),0 0 0 2.5px var(--bar)}
 .pt.top{z-index:3}
 .pt:hover::before{opacity:1}.pt:focus-visible{outline:2px solid var(--bar);outline-offset:0;z-index:2}
@@ -185,4 +248,6 @@ color:var(--muted);font-variant-numeric:tabular-nums}
 .qkey{display:flex;flex-wrap:wrap;gap:var(--sp-1) var(--sp-4);margin:var(--sp-2) 0 0;font-size:var(--t-sm)}.qkey span{display:inline-flex;align-items:center;gap:var(--sp-2)}
 .sw{display:inline-block;width:12px;height:12px;border-radius:50%;background:var(--apply)}.sw.c{background:var(--consider)}
 .sw.g{background:var(--field)}.sw.ring{background:var(--card);box-shadow:0 0 0 2px var(--bar)}
+.sw.sq{border-radius:0}.sw.y{background:var(--fg)}.sw.p{background:var(--card);box-shadow:inset 0 0 0 2px var(--fg)}
+.sw.x{background:var(--field)}.qkh{font-weight:600;color:var(--muted)}
 """

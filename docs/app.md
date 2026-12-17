@@ -130,19 +130,21 @@ presenta la lista; ningún puntaje ni compuerta cambia.
   Companies are compared by normalized name (case, accents, punctuation and legal suffixes
   such as Inc. or S.A. de C.V.), never by resemblance: «Amazon Web Services» and «Amazon»
   are two companies.
-- **Mapa.** Las mismas vacantes de Todas en cuatro cuadrantes. X = encaje con el
-  rol: las partes rol y fortalezas del encaje por rol, combinadas con los pesos del
-  perfil. Y = la parte de aprendizaje. Ambas de 0 a 100, y **solo** de una lectura
-  de encaje verificada: las demás no aparecen y la página dice cuántas faltan (con
-  el encaje por rol apagado, el mapa lo explica y manda a la lista). Las líneas van
-  en **50**, la mitad de cada escala, no en las medianas, para que una vacante no
-  cambie de cuadrante cuando llegan o se van otras. Cuadrantes: «Ve por ella»
-  (arriba derecha), «Buena, sin crecer», «Apuesta de aprendizaje», «Déjala pasar».
-  Tamaño = sueldo publicado (punto medio) entre el mínimo del perfil ganador, como
-  lo compara el filtro de sueldo; punto chico si falta. Color = recomendación;
-  gris si ya postulaste en esa empresa. Anillo = conoces a alguien ahí o pediste
-  referencia. Cada punto es un enlace de 44 px al caso; debajo, la misma lista por
-  cuadrante es la alternativa en texto. Solo las tres mejores llevan nombre.
+- **Mapa.** The roles of Todas still to decide and the ones you already decided, in four quadrants, so the
+  map stays once nothing is left to decide. X = role fit: the role and strengths parts of fit by role,
+  combined with the profile's weights. Y = the learning part. Both from 0 to 100, and **only** from a
+  verified fit reading: the rest stay off and the page says how many are missing (with fit by role off,
+  the map says so and points to the list). The lines sit at **50**, the middle of each scale, not at the
+  medians, so a role does not change quadrant when others arrive or leave. Quadrants: «Ve por ella» (top
+  right), «Buena, sin crecer», «Apuesta de aprendizaje», «Déjala pasar». A role still to decide is a
+  **circle** coloured by its recommendation (grey if you already applied at that company) and opens its
+  case. A decided one is a **square** coloured by your decision («Decidiste postular» for every stage from
+  Postular on, closed ones included; «En pausa»; «Descartada») and opens the role's own page; a role the app
+  closed before you decided (Caducada) is not on the map (`quadrant.decision`). Size = published salary
+  (midpoint) over the winning profile's minimum, as the salary filter compares it; a small dot without
+  one. Ring = you know someone there or asked for a referral. Each point is a 44 px link; below, the same
+  roles by quadrant, each decided one with its decision, are the text alternative. Only the three best
+  still to decide carry a name, or the three best decided once none is left.
 
 ## Mandar una vacante que encontraste tú
 

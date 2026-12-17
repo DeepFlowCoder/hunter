@@ -134,7 +134,9 @@ class Views:
         chosen = next((r for r in today_rows if r["key"] == h.q.get("caso")), None)
         rows = _Rows(today, back, chosen, new=True)
         if vista == "mapa":
-            cards = [quadrant.html_map(today_rows, done, grouping.company_key, quadrant.case_link("mapa"))]
+            decided = core.decided(profiles, self.app.targets_path, self.app.scores)
+            cards = [quadrant.html_map(today_rows, done, grouping.company_key, quadrant.case_link("mapa"),
+                                       decided=decided)]
         else:
             cards = self._decidir_list(today_rows, by, n, rows)
         # Without a choice the first row in sight shows its case, so the pane beside the list is never empty.

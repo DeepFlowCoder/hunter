@@ -95,13 +95,18 @@ def _enrich(row, fmap, sources, captured=None):
             "li": li, "source": src, "source_es": SOURCE_ES.get(src, "Manual" if not src else src)}
 
 
-def undispositioned(targets_path=None) -> list[dict[str, Any]]:
+def _roles(rows, targets_path=None) -> list[dict[str, Any]]:
+    """Pipeline rows with their folder, posting, source and the people you know at each company."""
     fmap, sources, captured = pipeline_db.load_fmap(), _sources(), _captured_keys()
     connections = linkedin_connections.load(targets_path=targets_path)
-    rows = db_rows("""SELECT * FROM opportunities WHERE (status IS NULL OR status='') ORDER BY rowid""")
     return [{**_enrich(r, fmap, sources, captured),
              "contacts": connections.for_role(r.get("company"), r.get("title") or "")}
             for r in rows]
+
+
+def undispositioned(targets_path=None) -> list[dict[str, Any]]:
+    return _roles(db_rows("""SELECT * FROM opportunities WHERE (status IS NULL OR status='') ORDER BY rowid"""),
+                  targets_path)
 
 
 SCORE_MEMO_MAX = 4096  # entries; a full memo is simply cleared
@@ -139,14 +144,18 @@ def _listed(row, res) -> bool:
     return bool(row["captured"]) or res["recommendation"] in ("APPLY", "CONSIDER")
 
 
-def queue_row(r, profiles, receipts, memo=None, profiles_key=None) -> dict[str, Any] | None:
-    """The role as Decidir lists it (score, referral state, salary ratio), or None when it is not listed."""
+def scored_row(r, profiles, receipts, memo=None, profiles_key=None) -> dict[str, Any]:
+    """The role as Decidir draws it: score, referral state and salary ratio."""
     jd, res = score_row(r, profiles, memo=memo, profiles_key=profiles_key)
-    if not _listed(r, res):
-        return None
     prof = next((p for name, p in profiles if name == res.get("profile")), None)
     return {**r, "result": res, "ref_state": outreach.referral_state(receipts, r["key"]),
             "salary_ratio": quadrant.salary_ratio(jd, prof)}
+
+
+def queue_row(r, profiles, receipts, memo=None, profiles_key=None) -> dict[str, Any] | None:
+    """The role as Decidir lists it, or None when it is not listed."""
+    row = scored_row(r, profiles, receipts, memo, profiles_key)
+    return row if _listed(r, row["result"]) else None
 
 
 def queues(profiles, targets_path=None, memo=None, rows=None) -> tuple[list[Any], list[Any]]:
@@ -168,6 +177,17 @@ def queues(profiles, targets_path=None, memo=None, rows=None) -> tuple[list[Any]
     # The ones you sent always appear; those that fail the gate wait in their own group at the end.
     passing = [r for r in today if r["result"]["recommendation"] in ("APPLY", "CONSIDER")]
     return passing + [r for r in today if r not in passing], needs
+
+
+def decided(profiles, targets_path=None, memo=None) -> list[dict[str, Any]]:
+    """Every role you decided that has a posting, scored as Decidir scores the rest, whatever it scores now: Decidir's
+    map keeps them in sight once they leave the list. A role the app closed before any decision of yours is left out
+    (quadrant.decision)."""
+    receipts = outreach.records()
+    profiles_key = second_reader.profiles_hash(profiles)
+    rows = [r for r in db_rows("SELECT * FROM opportunities WHERE status IS NOT NULL AND status != '' ORDER BY rowid")
+            if quadrant.decision(r["status"])]
+    return [scored_row(r, profiles, receipts, memo, profiles_key) for r in _roles(rows, targets_path) if r["jd_path"]]
 
 
 def decide_count(profiles, rows, memo, seen) -> int:
