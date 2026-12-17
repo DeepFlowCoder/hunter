@@ -44,6 +44,8 @@ e, hidden = ui.e, ui.hidden
 CODE_TTL = 300               # seconds a pairing code stays valid
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAX_JSON = 300_000           # bytes per extension request
+MAX_DRAIN = 1_000_000        # bytes of a refused request body read before closing the connection
+DRAIN_TIMEOUT = 5.0          # seconds to wait for the rest of a refused body while the client is still sending
 SENT = prefill.SENT
 LINKEDIN_HOST = re.compile(r"(?:[a-z0-9-]+\.)*linkedin\.com")
 READERS = []                 # background model readings started by /llenar/capturar
@@ -100,6 +102,27 @@ class Views:
     def _json(self, h, status, **data):
         h._send(status, json.dumps(data, ensure_ascii=False), "application/json; charset=utf-8")
 
+    @staticmethod
+    def _drain(h, size):
+        # Closing a socket with unread request bytes still queued resets the connection, which the client can meet
+        # while still sending its body; reading that body first lets the client finish and then read the answer.
+        left = min(size, MAX_DRAIN)
+        previous = h.connection.gettimeout()
+        h.connection.settimeout(DRAIN_TIMEOUT)
+        try:
+            while left > 0:
+                chunk = h.rfile.read(min(left, 64_000))
+                if not chunk:
+                    break
+                left -= len(chunk)
+        except OSError:
+            pass
+        finally:
+            try:
+                h.connection.settimeout(previous)
+            except OSError:
+                pass
+
     def api(self, h, path):
         if h.command != "POST":
             return self._json(h, 405, error="Usa la extensión de Hunter.")
@@ -114,7 +137,9 @@ class Views:
             size = int(h.headers.get("Content-Length") or 0)
             if size > MAX_JSON:
                 h.close_connection = True
-                return self._json(h, 413, error="El formulario es demasiado grande.")
+                self._json(h, 413, error="El formulario es demasiado grande.")
+                self._drain(h, size)
+                return
             body = json.loads(h.rfile.read(size) or b"{}")
             if not isinstance(body, dict):
                 raise ValueError

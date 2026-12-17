@@ -5,6 +5,7 @@ door, without Hunter or the extension ever reading linkedin.com.
 """
 import json
 import shutil
+import socket
 import subprocess
 
 import pytest
@@ -13,7 +14,7 @@ from tooling import prefill, prefill_ui, second_reader
 from tooling import app_core
 from tests.test_app import running, _db  # noqa: F401
 from tests.test_discover import env  # noqa: F401
-from tests.test_prefill import EXTENSION, ext, pair
+from tests.test_prefill import EXTENSION, ORIGIN, ext, pair
 
 JD = ("We are hiring a backend engineer to design services, own their reliability and work with product. "
       "You will write Python, review code and talk to customers about what they need next quarter.")
@@ -139,6 +140,31 @@ def test_the_gate_is_the_extensions_own_door(running):
     assert send(running, token, big)[0] == 413
     assert send(running, token, {**SEND, "company": ""})[0] == 422  # Hunter needs the company's name
     assert rows(running) == before
+
+
+def test_an_oversized_request_reads_the_413_while_its_body_is_still_being_sent(running):
+    token = pair(running)
+    payload = json.dumps({**SEND, "texto": "x" * (prefill_ui.MAX_JSON + 1)}).encode()
+    s = socket.socket()
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)  # too small to hold the body: the send waits on the server
+    s.settimeout(10)
+    try:
+        s.connect(("127.0.0.1", running.app.port))
+        head = (f"POST /llenar/capturar HTTP/1.1\r\nHost: 127.0.0.1:{running.app.port}\r\n"
+                f"Content-Type: application/json\r\nContent-Length: {len(payload)}\r\nOrigin: {ORIGIN}\r\n"
+                f"X-Prellenado-Token: {token}\r\nX-Prellenado-Version: {prefill.extension_version()}\r\n\r\n").encode()
+        s.sendall(head + payload)
+        raw = b""
+        while True:
+            chunk = s.recv(65536)
+            if not chunk:
+                break
+            raw += chunk
+        status, _, rest = raw.partition(b"\r\n")
+        assert b" 413 " in status
+        assert json.loads(rest.split(b"\r\n\r\n", 1)[1])["error"] == "El formulario es demasiado grande."
+    finally:
+        s.close()
 
 
 def test_the_capture_does_not_hold_the_app_lock_while_it_works(running, monkeypatch):
