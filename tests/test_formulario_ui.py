@@ -122,7 +122,6 @@ def test_the_door_answers_only_the_window_with_its_credential(running, role, stu
 
 
 def test_an_oversized_form_request_reads_the_413_while_its_body_is_still_being_sent(running):
-    """An oversized form request reads the true 413 answer while its body is still being sent."""
     cred = credential(running)
     payload = json.dumps({"key": "k", "load": "l", "fields": {"texto": "x" * (formulario_ui.MAX_JSON + 1)}}).encode()
     s = socket.socket()
