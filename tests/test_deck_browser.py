@@ -31,9 +31,7 @@ def deck(running, tmp_path):
     page = chrome.open("about:blank")
     chrome.send("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 800, "deviceScaleFactor": 1, "mobile": False},
                 page.session)
-    chrome.send("Page.navigate", {"url": f"http://127.0.0.1:{running.app.port}/entrar?t={running.app.mint_entry()}"},
-                page.session)
-    page.wait("document.readyState === 'complete'")
+    page.navigate(f"http://127.0.0.1:{running.app.port}/entrar?t={running.app.mint_entry()}")
     running.chrome, running.page = chrome, page
     yield lambda: load(running)
     chrome.close()
@@ -41,9 +39,8 @@ def deck(running, tmp_path):
 
 def load(env, wait_ms=400):
     page = env.page
-    page.eval("location.href = '/decidir'")
-    page.wait("document.readyState === 'complete' && document.getElementById('deck') && "
-              "document.getElementById('deck').classList.contains('live')")
+    page.navigate(f"http://127.0.0.1:{env.app.port}/decidir")
+    page.wait("document.getElementById('deck') && document.getElementById('deck').classList.contains('live')")
     page.eval(f"document.getElementById('deck').dataset.wait = {wait_ms}")
     return page
 
@@ -220,8 +217,7 @@ def test_a_refused_role_the_list_no_longer_deals_is_not_offered_again(deck, runn
 def test_without_javascript_the_top_card_is_a_plain_form(deck, running):
     deck()
     running.chrome.send("Emulation.setScriptExecutionDisabled", {"value": True}, running.page.session)
-    running.chrome.send("Page.reload", {}, running.page.session)
-    time.sleep(1)
+    running.page.goes(lambda: running.chrome.send("Page.reload", {}, running.page.session))
     visible = json.loads(running.chrome.send("Runtime.evaluate", {"expression": """JSON.stringify(
         [...document.querySelectorAll('.deck-card')].map(c => [c.querySelector('.deck-title').textContent,
         c.offsetParent !== null, c.querySelector('form button[name=d][value=aplicar]') !== null &&
@@ -278,9 +274,8 @@ def test_leaving_for_another_page_sends_what_waits_first_and_the_next_page_does_
     page = deck()
     page.eval("document.getElementById('deck').dataset.wait = 8000")
     page.eval("document.getElementById('deck').dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowLeft', bubbles: true}))")
-    page.eval("document.querySelector('a[href=\"/\"]').click()")
-    page.wait("location.pathname === '/'")
-    assert status(running, APPLY_ROLE) == "Skipped"
+    page.goes(lambda: page.eval("document.querySelector('a[href=\"/\"]').click()"))
+    assert page.eval("location.pathname") == "/" and status(running, APPLY_ROLE) == "Skipped"
     load(running)
     assert top_title(page) == CONSIDER_ROLE
 
@@ -301,8 +296,7 @@ def test_postular_moves_the_en_marcha_number_to_the_one_a_reload_draws(deck, run
     drag(running, 260, 0)  # Postular
     assert settle(running, APPLY_ROLE, "To Apply") == "To Apply"
     page.wait(f"{marcha} === {before + 1}")
-    page.eval("location.reload()")
-    page.wait("document.readyState === 'complete'")
+    page.goes(lambda: page.eval("location.reload()"))
     assert page.eval(marcha) == before + 1
 
 
@@ -366,7 +360,7 @@ def test_the_three_buttons_decide_like_the_gestures(deck, running):
         assert settle(running, role, want) == want
         time.sleep(0.3)
     assert top_title(page) is None
-    page.eval("location.reload()")
+    page.goes(lambda: page.eval("location.reload()"))
     page.wait("document.getElementById('deck') && document.getElementById('deck').classList.contains('live')")
     assert top_title(page) is None  # nothing decided is dealt again
 
@@ -377,8 +371,8 @@ def test_postular_by_button_and_the_notice_offers_to_open_it(deck, running):
     assert top_title(page) == CONSIDER_ROLE
     assert page.eval("!document.querySelector('.deck-open').hidden")  # offered beside Deshacer while it waits
     assert page.eval("document.querySelector('.deck-open').getAttribute('href')").startswith("/vacante?k=")
-    page.eval("document.querySelector('.deck-open').click()")
-    page.wait("location.pathname === '/vacante'")
+    page.goes(lambda: page.eval("document.querySelector('.deck-open').click()"))
+    assert page.eval("location.pathname") == "/vacante"
     assert status(running, APPLY_ROLE) == "To Apply"
 
 
@@ -416,11 +410,9 @@ def test_a_refusal_while_the_link_waits_for_another_decision_keeps_the_person_on
 def test_the_link_to_the_next_batch_is_a_reload_and_sends_first(deck, running):
     page = deck()
     page.eval("document.getElementById('deck').dataset.wait = 8000")
-    page.eval("window.__same = 1")
     drag(running, -260, 0)
-    page.eval("const a = document.createElement('a'); a.href = location.href; a.id = 'again'; a.textContent = 'x'; "
-              "document.getElementById('deck').append(a); a.click()")
-    page.wait("window.__same === undefined", timeout=8)  # the page reloaded, after the send
+    page.goes(lambda: page.eval("const a = document.createElement('a'); a.href = location.href; a.id = 'again'; "
+                                "a.textContent = 'x'; document.getElementById('deck').append(a); a.click()"))
     assert status(running, APPLY_ROLE) == "Skipped" and top_title(page) == CONSIDER_ROLE
 
 
@@ -430,9 +422,8 @@ def test_the_destination_page_no_longer_offers_the_decided_role(deck, running):
     assert page.eval(f"document.querySelector('input[name=k][value={json.dumps(key)}]') !== null")
     page.eval("document.getElementById('deck').dataset.wait = 8000")
     drag(running, -260, 0)
-    page.eval("document.querySelector('a[href=\"/\"]').click()")
-    page.wait("location.pathname === '/'", timeout=8)
-    page.wait("document.readyState === 'complete'")
+    page.goes(lambda: page.eval("document.querySelector('a[href=\"/\"]').click()"))
+    assert page.eval("location.pathname") == "/"
     assert page.eval(f"document.querySelector('input[name=k][value={json.dumps(key)}]')") is None
     assert APPLY_ROLE not in page.eval("document.body.textContent")
 
@@ -452,9 +443,8 @@ def test_without_javascript_discard_submits_the_visible_form_past_the_same_compa
     b.post("/disposicion", {"csrf": b.csrf(), "k": _key(running, CONSIDER_ROLE), "d": "despues"})  # the same-company role is on top
     deck()
     running.chrome.send("Emulation.setScriptExecutionDisabled", {"value": True}, running.page.session)
-    running.chrome.send("Page.reload", {}, running.page.session)
-    time.sleep(1)
     page = running.page
+    page.goes(lambda: running.chrome.send("Page.reload", {}, page.session))
     assert top_title_plain(page) == APPLY_ROLE and page.eval("document.querySelector('.deck-card input[name=misma_empresa]').required")
     click(running, ".deck-card:first-child button[value=descartar]")
     assert settle(running, APPLY_ROLE, "Skipped") == "Skipped"
@@ -546,18 +536,20 @@ def test_coming_back_to_the_deck_shows_what_is_left_and_decides_it(deck, running
     page = deck()
     page.eval("document.getElementById('deck').dataset.wait = 100")
     drag(running, -260, 0)  # A is decided, then the person goes to Conversación and comes back
-    page.eval("document.querySelector('a[href=\"/\"]').click()")
-    page.wait("location.pathname === '/'", timeout=10)
-    assert status(running, APPLY_ROLE) == "Skipped"
-    page.eval("history.back()")
+    page.goes(lambda: page.eval("document.querySelector('a[href=\"/\"]').click()"))
+    assert page.eval("location.pathname") == "/" and status(running, APPLY_ROLE) == "Skipped"
+    history = running.chrome.send("Page.getNavigationHistory", session=page.session)
+    previous = history["entries"][history["currentIndex"] - 1]["id"]
+    # the browser's Back button
+    page.goes(lambda: running.chrome.send("Page.navigateToHistoryEntry", {"entryId": previous}, page.session))
     page.wait("location.pathname === '/decidir' && document.getElementById('deck') && document.getElementById('deck').classList.contains('live')")
     left = top_title(page)
     assert left and left != APPLY_ROLE  # never offered again
     page.eval("document.getElementById('deck').dataset.wait = 100")
     drag(running, -260, 0)
     assert settle(running, left, "Skipped") == "Skipped"
-    page.eval("window.__alive = true; window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}))")
-    page.wait("window.__alive === undefined && document.getElementById('deck') && document.getElementById('deck').classList.contains('live')")
+    page.goes(lambda: page.eval("window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}))"))
+    page.wait("document.getElementById('deck') && document.getElementById('deck').classList.contains('live')")
 
 
 def test_a_second_role_of_the_company_just_applied_to_can_be_confirmed_without_reloading(deck, running, monkeypatch):
@@ -654,8 +646,7 @@ def test_closing_with_sixty_decisions_and_the_longest_reasons_fits_one_keepalive
       window.fetch = (u, o) => { if (o && o.keepalive) localStorage.setItem('closing', String(new Blob([o.body]).size)); return f(u, o); };
     })()""")
     assert top_title(page) is None and status(running, APPLY_ROLE) is None
-    page.eval("location.href = '/proceso'")  # the page really goes, with all sixty still waiting
-    page.wait("location.pathname === '/proceso' && document.readyState === 'complete'", timeout=60)
+    page.navigate(f"http://127.0.0.1:{running.app.port}/proceso", timeout=60)  # the page goes, all sixty waiting
     deadline = time.monotonic() + 60
     while len(prepared) < len(chosen) and time.monotonic() < deadline:
         time.sleep(0.2)
@@ -694,8 +685,7 @@ def test_leaving_the_window_with_a_send_still_arriving_records_every_decision_on
     try:
         # The page is destroyed for a document that needs no app lock, which A's held request owns: only what the
         # browser keeps alive reaches the server.
-        page.eval("location.href = 'about:blank'")
-        page.wait("location.href === 'about:blank'", timeout=10)
+        page.navigate("about:blank")
     finally:
         release.set()
     assert settle(running, APPLY_ROLE, "Skipped") == "Skipped" and settle(running, CONSIDER_ROLE, "Hold") == "Hold"
@@ -713,9 +703,8 @@ def test_a_card_dragged_while_a_navigation_waits_goes_back_and_decides_nothing(d
     drag(running, 0, -240)  # the person drags the next card meanwhile
     assert page.eval("document.querySelector('.deck-card:not([data-leaving])').style.transform") == ""
     assert top_title(page) == CONSIDER_ROLE and len(sent(page)) == 1
-    page.eval("window.__release(0)")
-    page.wait("location.pathname === '/'", timeout=10)
-    assert status(running, CONSIDER_ROLE) is None
+    page.goes(lambda: page.eval("window.__release(0)"))
+    assert page.eval("location.pathname") == "/" and status(running, CONSIDER_ROLE) is None
 
 
 def test_the_windows_quit_hook_sends_what_waits_and_settles_once_the_server_has_answered(deck, running):

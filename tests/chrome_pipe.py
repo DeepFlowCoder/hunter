@@ -46,7 +46,20 @@ class Chrome:
         self.pid = os.posix_spawn(CHROME, args, dict(os.environ), file_actions=actions)
         for fd in (to_r, from_w, *high):
             os.close(fd)
-        self.write, self.read, self.buffer, self.next = to_w, from_r, b"", 0
+        self.write, self.read, self.buffer, self.next, self.events = to_w, from_r, b"", 0, []
+
+    def receive(self, deadline, missing):
+        """Chrome's next message, an answer or an event; TimeoutError(missing) if none comes by the deadline."""
+        while b"\0" not in self.buffer:
+            left = deadline - time.monotonic()
+            if left <= 0 or not select.select([self.read], [], [], left)[0]:
+                raise TimeoutError(missing)
+            chunk = os.read(self.read, 1 << 20)
+            if not chunk:
+                raise RuntimeError("Chrome closed the pipe")
+            self.buffer += chunk
+        raw, self.buffer = self.buffer.split(b"\0", 1)
+        return json.loads(raw)
 
     def send(self, method, params=None, session=None, timeout=20):
         self.next += 1
@@ -56,20 +69,25 @@ class Chrome:
         os.write(self.write, json.dumps(message).encode() + b"\0")
         deadline = time.monotonic() + timeout
         while True:
-            while b"\0" not in self.buffer:
-                left = deadline - time.monotonic()
-                if left <= 0 or not select.select([self.read], [], [], left)[0]:
-                    raise TimeoutError(f"Chrome did not answer {method}")
-                chunk = os.read(self.read, 1 << 20)
-                if not chunk:
-                    raise RuntimeError("Chrome closed the pipe")
-                self.buffer += chunk
-            raw, self.buffer = self.buffer.split(b"\0", 1)
-            answer = json.loads(raw)
-            if answer.get("id") == self.next:
+            answer = self.receive(deadline, f"Chrome did not answer {method}")
+            if "method" in answer:
+                self.events.append(answer)
+            elif answer.get("id") == self.next:
                 if "error" in answer:
                     raise RuntimeError(f"{method}: {answer['error']}")
                 return answer.get("result", {})
+
+    def event(self, session, match, deadline, missing):
+        """The params of the session's first event, kept or still to come, that match(method, params) accepts. The
+        session's events before it are dropped: each wait starts after the last one's event."""
+        while True:
+            for i, event in enumerate(self.events):
+                if event.get("sessionId") == session and match(event["method"], event["params"]):
+                    self.events = [e for e in self.events[:i] if e.get("sessionId") != session] + self.events[i + 1:]
+                    return event["params"]
+            message = self.receive(deadline, missing)
+            if "method" in message:
+                self.events.append(message)
 
     def open(self, url):
         target = self.send("Target.createTarget", {"url": url})["targetId"]
@@ -97,7 +115,44 @@ class Chrome:
 
 class Page:
     def __init__(self, chrome, target, session):
-        self.chrome, self.target, self.session = chrome, target, session
+        self.chrome, self.target, self.session, self.watched = chrome, target, session, False
+
+    def navigate(self, url, timeout=10):
+        """Page.navigate, returning once the document it ends on, past any redirect, has loaded."""
+        deadline = time.monotonic() + timeout
+        self.watch()
+        result = self.chrome.send("Page.navigate", {"url": url}, self.session)
+        if result.get("errorText"):
+            raise RuntimeError(f"Page.navigate: {result['errorText']}")
+        self.loaded(result["loaderId"], deadline)
+
+    def goes(self, start, timeout=10):
+        """Runs start(), which sends the page to another document, and returns once that document has loaded.
+
+        Nothing is asked of the page in between: Chrome answers «Inspected target navigated or closed» to a question
+        the document being left has not answered when the next one commits, and a poll that is answered can be
+        answered by the document being left. The next document's own events say when it has committed and loaded.
+        A page restored from the back-forward cache commits as BackForwardCacheRestore and fires no load: it is not
+        the document awaited, so only a page that then loads again (the deck reloads such a page) ends the wait."""
+        deadline = time.monotonic() + timeout
+        self.watch()
+        before = self.chrome.send("Page.getFrameTree", session=self.session)["frameTree"]["frame"]["loaderId"]
+        start()
+        loader = self.chrome.event(
+            self.session, lambda method, p: method == "Page.frameNavigated" and p["type"] == "Navigation"
+            and "parentId" not in p["frame"] and p["frame"]["loaderId"] != before,
+            deadline, "the page did not go to another document")["frame"]["loaderId"]
+        self.loaded(loader, deadline)
+
+    def watch(self):
+        if not self.watched:
+            self.chrome.send("Page.enable", session=self.session)
+            self.chrome.send("Page.setLifecycleEventsEnabled", {"enabled": True}, self.session)
+            self.watched = True
+
+    def loaded(self, loader, deadline):
+        self.chrome.event(self.session, lambda method, p: method == "Page.lifecycleEvent" and p["name"] == "load"
+                          and p["loaderId"] == loader, deadline, "the page's next document did not load")
 
     def eval(self, expression, context=None, wait=False, gesture=False):
         params = {"expression": expression, "returnByValue": True, "awaitPromise": wait, "userGesture": gesture}
