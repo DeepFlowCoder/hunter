@@ -19,7 +19,7 @@ _ANNUAL_RE = re.compile(r"(?i)(per\s*(year|annum)|/\s*(yr|year)|a\s+year|al\s+a[
 _MONTHLY_RE = re.compile(r"(?i)(per\s*month|/\s*mo(?:nth)?\b|monthly|al\s+mes|por\s+mes|mensual)")
 
 
-READ_CURRENCIES = ("USD", "EUR", "MXN")  # read by `_comp_currency` and Bienvenida's salary hint; `_comp_amounts` still spells its own tokens
+READ_CURRENCIES = ("USD", "EUR", "MXN")  # read by `_comp_currency`, `minimum_currency` and both salary hints; `_comp_amounts` still spells its own tokens
 
 
 @functools.lru_cache(maxsize=64)
@@ -55,6 +55,13 @@ def _comp_amounts(t):
     return tuple(uniq)
 
 
+def minimum_currency(profile):
+    """The profile's currency when it is one a posting's salary is read in, else None: a lone minimum is compared only
+    in it."""
+    code = str(((profile or {}).get("comp") or {}).get("currency") or "").upper()
+    return code if code in READ_CURRENCIES else None
+
+
 def comparable_amounts(profile, jd_text):
     """The posted amounts to compare with the profile's salary figures, or None when they are not comparable.
 
@@ -66,8 +73,8 @@ def comparable_amounts(profile, jd_text):
     c = (profile or {}).get("comp") or {}
     if not amounts or float(c.get("band_min", 0) or 0) or float(c.get("band_max", 0) or 0):
         return amounts
-    profile_currency = str(c.get("currency") or "").upper()
-    if not profile_currency or _comp_currency(jd_text) != profile_currency or _MONTHLY_RE.search(jd_text):
+    currency = minimum_currency(profile)
+    if currency is None or _comp_currency(jd_text) != currency or _MONTHLY_RE.search(jd_text):
         return None
     if not (_HOURLY_RE.search(jd_text) or _ANNUAL_RE.search(jd_text)):
         return None
