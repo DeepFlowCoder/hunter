@@ -404,3 +404,10 @@ def test_an_undecided_role_is_known_on_its_page_opened_with_a_tracking_parameter
     known = ext(running.app, "/llenar/pestana", {"url": PAGE + "&utm_source=linkedin"}, token=token)[1]["known"]
     assert known and known["key"] == sent["key"]
     assert ext(running.app, "/llenar/pestana", {"url": PAGE.replace("=77", "=78")}, token=token)[1]["known"] is None
+
+
+@pytest.mark.parametrize("url", ["http://careers.fictional.example/jobs/1", "https://127.0.0.1/jobs/1", "", "chrome://extensions"])
+def test_an_address_that_is_no_page_is_the_page_of_no_role(url):
+    """Two addresses that are both no page must not count as the same page (a LinkedIn or empty role address)."""
+    assert prefill.same_page(url, "") is False and prefill.same_page(url, LINKEDIN) is False
+    assert prefill.match_page(PAGE, [{"key": "k", "status": "To Apply", "url": LINKEDIN}]) is None

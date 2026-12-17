@@ -384,7 +384,8 @@ def same_page(url, address):
     carry with different values (?gh_jid=77 against ?gh_jid=78) is another posting of the same careers page, while a
     tracking parameter only one carries is not."""
     asked = _query(url)
-    return _page_key(address or "") == _page_key(url) and all(asked[k] == v for k, v in _query(address).items() if k in asked)
+    page = _page_key(url)
+    return page is not None and _page_key(address or "") == page and all(asked[k] == v for k, v in _query(address).items() if k in asked)
 
 
 def match_page(url, rows):
