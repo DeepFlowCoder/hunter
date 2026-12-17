@@ -1,7 +1,11 @@
 # Runs ruff, pyright and the test suite on Linux for every pull request, every push to main and on demand. A pull
-# request skips the browser tests (-m "not browser") to stay in its budget; a push to main runs them all. Tests that
-# need macOS skip here (-rs prints each skip with its reason) and run on a Mac. The release workflow (version.yml)
-# runs the suite on Linux and, on its macOS lists job, the Sparkle tests that skip here.
+# Runs ruff, pyright and the test suite on Linux for every pull request, every push to main and on demand. A pull
+# request skips the browser tests (-m "not browser") to stay in its budget; a push to main runs them all. The
+# pruebas-mac job runs the whole suite on a hosted macOS runner, on a push to main and on demand, never on a pull
+# request. It is informational (continue-on-error) until its remaining failures are fixed. Tests that need macOS
+# skip on Linux (-rs prints each skip with its reason). The repository is public, so GitHub does not bill these
+# runners. The release workflow (version.yml) runs the suite on Linux and, on its macOS lists job, the Sparkle tests
+# that skip here.
 name: pruebas
 
 on:
@@ -37,3 +41,20 @@ jobs:
         run: |
           which google-chrome
           python -m pytest -q -rs --durations=25 -m "$MARKER"
+
+  pruebas-mac:
+    # Not on pull requests: the Linux job alone checks them. A manual run lets a branch be checked before it merges.
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    timeout-minutes: 40
+    env:
+      # The packager builds without the updater, so nothing fetches Sparkle or needs signing material.
+      BUSQUEDA_SIN_ACTUALIZADOR: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r requirements-dev.txt
+      - name: Tests
+        run: python -m pytest -q -rs --durations=25
