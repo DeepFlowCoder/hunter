@@ -28,7 +28,7 @@ try:
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import bank, claims, role_fit, second_reader
 
-VERSION = "eval-4"  # part of the cache id: bump when the prompt or schema changes
+VERSION = "eval-5"  # part of the cache id: bump when the prompt or schema changes
 VIA = "evaluador"
 SUB = "evaluacion"  # cache folder under SECOND_READER_DIR
 # (criterion, points): they add up to 100. A profile's own weights (Lo que busco) move points among the first,
@@ -49,7 +49,7 @@ TASK = f"""TAREA
 Para cada perfil de PERFILES devuelve:
 - "criteria": un elemento por criterio, con "criterion" (role, strengths, level, learning, sector), "points" (de 0 a su máximo), "quote" y "why".
   Cada PERFIL trae sus PUNTOS MÁXIMOS POR CRITERIO.
-  role: cuánto de lo que la vacante describe es lo que la persona quiere hacer (HACER) y no lo que quiere evitar (EVITAR); lo marcado «principal» pesa más. Si HACER está vacío, usa los PUESTOS QUE BUSCA.
+  role: cuánto de lo que la vacante describe es lo que la persona quiere hacer (HACER) y no lo que quiere evitar (EVITAR); lo marcado «principal» pesa más. Si HACER está vacío, usa los PUESTOS QUE BUSCA: compara el trabajo del día a día que describe la vacante con el de esos puestos, no las palabras del título.
   strengths: cuánto de ese trabajo usa sus FORTALEZAS. Si FORTALEZAS está vacío, usa sus HABILIDADES.
   level: qué tan bien coincide el nivel que pide la vacante con los NIVELES del perfil.
   learning: cuánto del trabajo la haría crecer en lo que quiere APRENDER (si está vacío, en lo nuevo para sus HABILIDADES y SECTORES); el PUNTO IDEAL DE TRABAJO NUEVO dice cuánto de él quiere que sea nuevo: da más puntos cerca de ese porcentaje, menos si es casi todo conocido o casi todo nuevo.

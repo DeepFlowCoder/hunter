@@ -112,6 +112,9 @@ as history; only the second reader's ±25 reading is still run, by `/comparar` a
   The profile's places and pay are never in the request. Only titles, levels, skills, sectors, the four fit lists (an item
   the person marked with «*» goes as «principal»), the ideal share of new work (Punto ideal de novedad, which Claude uses
   to grade learning), the criteria's maxima and the disqualifiers are.
+  When a profile's lists are empty, Claude grades role against the titles the profile seeks (the work the posting describes
+  against the work of those titles, not their words), strengths against its skills, and learning against what is new
+  to its skills and sectors; the card says so.
 - **Without a verified reading** (no key, no budget, a failed or unverifiable answer, the switch off) the keyword rules
   stand in and the role says «Reglas · sin lectura · motivo».
 - **Model:** the person picks it for «Calificar vacantes»: Anthropic with their key (Haiku 5.5 by default) or their own

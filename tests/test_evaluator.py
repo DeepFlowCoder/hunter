@@ -371,7 +371,7 @@ def test_a_profile_without_lists_is_graded_against_its_titles_skills_and_sectors
 
     text = calls[0][0]
     assert "HABILIDADES:\n- lean\n- roadmap\n- sql\n" in text and "HACER (lo que quiere hacer; «principal» pesa más):\n- (vacío)" in text
-    assert "Si HACER está vacío, usa los PUESTOS QUE BUSCA" in text and "Si FORTALEZAS está vacío, usa sus HABILIDADES" in text
+    assert "Si HACER está vacío, usa los PUESTOS QUE BUSCA: compara el trabajo del día a día" in text and "Si FORTALEZAS está vacío, usa sus HABILIDADES" in text
 
 
 def test_the_form_default_weights_give_the_plans_maxima_so_saving_untouched_changes_nothing():
