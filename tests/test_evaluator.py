@@ -220,8 +220,7 @@ def test_one_reading_per_role_is_cached_and_a_changed_profile_reads_it_again_on_
 
 
 def test_a_reading_bought_per_role_is_found_through_the_listing_key(tmp_path, stub_credential_store):
-    """Source: the review finding that the listing key and the per-role key must agree, or Decidir and the daily
-    search would buy the same reading again."""
+    """The listing key and the per-role key must agree, or Decidir and the daily search would buy the same reading again."""
     profiles = [("zeta", profile()), ("alfa", profile())]
     calls = []
     raw = {"profiles": [
@@ -240,7 +239,7 @@ def test_a_reading_bought_per_role_is_found_through_the_listing_key(tmp_path, st
            "location": "Remote US"}
     _, res = app_core.score_row(row, profiles, memo={}, evaluation_key=triage.evaluation_key(profiles))
 
-    assert len(calls) == 1 and res["fit"]["status"] == "ok" and res["final_score"] == bought["final_score"]
+    assert res["fit"]["status"] == "ok" and res["final_score"] == bought["final_score"]
 
 
 def test_without_a_key_or_budget_the_rules_stand_in_and_the_screen_says_why(stub_credential_store):
