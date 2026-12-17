@@ -313,6 +313,25 @@ def test_the_lookup_shows_the_score_and_postular_of_a_role_hunter_already_has(ru
     assert rows(running) == before  # looking never saves or decides anything
 
 
+def test_the_lookup_names_claude_as_the_source_of_a_score_it_read(running, monkeypatch):
+    """The popup used to call every score a rules score; a role Claude read says so."""
+    a = running.app
+    token = pair(running)
+    best = _key(running, "Senior Program Manager, Operations")
+    serve(running, {})
+    ext(a, "/llenar/capturar", {"url": LINKEDIN, "title": "Senior Program Manager, Operations", "company": "Zeta Co",
+                                 "texto": jd_of(running, best)}, token=token)
+    assert ext(a, "/llenar/pestana", {"url": LINKEDIN}, token=token)[1]["known"]["source"] == "por reglas"
+    real = app_core.score_row
+
+    def read_by_claude(row, profiles, *args, **kw):
+        out = real(row, profiles, *args, **kw)
+        return out[0], {**out[1], "fit": {"status": "ok"}, "fit_reading": {"provider": "anthropic"}}
+
+    monkeypatch.setattr(app_core, "score_row", read_by_claude)
+    assert ext(a, "/llenar/pestana", {"url": LINKEDIN}, token=token)[1]["known"]["source"] == "leída por Claude"
+
+
 def test_a_public_page_hunter_already_holds_is_known_by_its_own_address(running):
     token = pair(running)
     serve(running, {PAGE: posting()})

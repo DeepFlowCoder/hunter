@@ -30,6 +30,7 @@ try:
     import datos
     import decision
     import documents
+    import fit_ui
     import grouping
     import linkedin_alerts as li
     import paquete
@@ -38,7 +39,7 @@ try:
     import triage
     import uploads
 except ImportError:
-    from tooling import app_core as core, applications, bank_ui as ui, capture, datos, decision, documents, grouping
+    from tooling import app_core as core, applications, bank_ui as ui, capture, datos, decision, documents, fit_ui, grouping
     from tooling import linkedin_alerts as li, paquete, prefill, second_reader, triage, uploads
 
 e, hidden = ui.e, ui.hidden
@@ -239,12 +240,12 @@ class Views:
         status = "already-known" if had is None else "saved" if key not in had else "description-added" if has and not had[key] else "already-known"
         out = {"outcome": status, "key": key, "company": row.get("company") or "", "title": row.get("title") or "",
                "has_description": has, "score": None, "verdict": "", "ruler": {"consider": 60, "apply": 75},
-               "reading": False, "postular": False, "same_company": "",
+               "reading": False, "postular": False, "same_company": "", "source": "",
                "stage": core.workflow.stage_label(row.get("status") or "")}
         if result:
             best = next((prof for name, prof in profiles if name == result.get("profile")), None)
             apply_at, consider = triage._thresholds(best)
-            out.update(score=round(result["final_score"]), verdict=result["recommendation"],
+            out.update(score=round(result["final_score"]), verdict=result["recommendation"], source=fit_ui.source_short(result),
                        ruler={"consider": round(consider), "apply": round(apply_at)})
             # Postular is offered only where Decidir would let it through without a referral or a reason.
             out["postular"] = result["recommendation"] == "APPLY" and not row.get("status")
