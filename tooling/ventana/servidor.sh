@@ -30,9 +30,9 @@ if [ ! -x "$PYTHON" ]; then echo "$SIN_PYTHON"; exit 1; fi
 export BUSQUEDA_ABRIR="${BUSQUEDA_ABRIR:-/bin/echo}"
 # BUSQUEDA_LOG solo cambia en las pruebas.
 LOG="${BUSQUEDA_LOG:-$LOG_PREDETERMINADO}"
-# El log conserva los arranques anteriores (ahí queda la causa de una falla); solo se recorta a sus últimos 256 KiB.
+# The log keeps earlier launches (where a failure's cause stays); only its last 256 KiB are kept.
 if [ -f "$LOG" ] && [ "$(wc -c < "$LOG")" -gt 262144 ]; then
-  # El mismo archivo, no uno nuevo: un servidor que sigue encendido conserva el suyo abierto.
+  # Rewrite the same file, not a new one: a server still running keeps its open file.
   tail -c 262144 "$LOG" > "$LOG.recorte" && cat "$LOG.recorte" > "$LOG"
   rm -f "$LOG.recorte"
 fi
