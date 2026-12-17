@@ -1600,3 +1600,16 @@ def test_each_launcher_link_lives_until_its_own_redemption(running):
     assert not os.path.exists(running.app.entry_path)
     assert Browser(running.app.port).get(f"/entrar?t={second}")[0] == 403
     assert Browser(running.app.port).get("/entrar?t=wrong")[0] == 403
+
+
+def test_serving_never_asks_the_resolver_for_the_host_name(tmp_path, monkeypatch):
+    # The bind used to call socket.getfqdn, which stalls about 35 s on a hosted macOS runner before the app listens.
+    def resolver_asked(*_):
+        raise AssertionError("the server asked the resolver for the host name")
+    monkeypatch.setattr("socket.getfqdn", resolver_asked)
+    a = appmod.App(0, str(tmp_path / "entrada"))
+    server = a.serve()
+    try:
+        assert server.server_address[0] == "127.0.0.1" and server.server_name == "127.0.0.1"
+    finally:
+        server.server_close()
