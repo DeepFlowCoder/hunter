@@ -129,9 +129,11 @@ class Page:
     def goes(self, start, timeout=10):
         """Runs start(), which sends the page to another document, and returns once that document has loaded.
 
-        Nothing is asked of the page in between: Chrome answers «Inspected target navigated or closed» to a question
-        the document being left has not answered when the next one commits, and a poll that is answered can be
-        answered by the document being left. The next document's own events say when it has committed and loaded.
+        Nothing is asked of the page in between. Chrome holds what is sent once the browser has started the move and
+        gives it to the next document, but answers «Inspected target navigated or closed» to a question the document
+        being left had received and not answered when the next one commits, and a question that reaches the page
+        before the move starts is answered by the document being left. The next document's own events say when it
+        has committed and loaded.
         A page restored from the back-forward cache commits as BackForwardCacheRestore and fires no load: it is not
         the document awaited, so only a page that then loads again (the deck reloads such a page) ends the wait."""
         deadline = time.monotonic() + timeout
