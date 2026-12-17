@@ -253,8 +253,8 @@ def test_the_evaluated_role_shows_its_source_criteria_and_quotes(stub_credential
 
     assert fit_ui.source_text(res).startswith("Leída por Claude")
     rows = cards_html.criteria_html(res)
-    for label, text in (("Rol", "30 de 30"), ("Fortalezas", "12 de 25"), ("Nivel", "15 de 15"),
-                        ("Aprendizaje", "0 de 15"), ("Sector", "8 de 15")):
+    for label, text in (("Rol", "30 de 30"), ("Fortalezas", "12.5 de 25"), ("Nivel", "15 de 15"),
+                        ("Aprendizaje", "0 de 15"), ("Sector", "7.5 de 15")):
         assert label in rows and text in rows
     page = fit_ui.evaluation_html(res)
     assert "«lead continuous improvement programs across operations»" in page and "alto" in page
@@ -353,7 +353,7 @@ def test_points_above_the_profiles_maximum_count_at_the_maximum(stub_credential_
     res = score(sr.Caller(keychain=Store(), api=fake_api([])), profiles=[("test", weights)])
 
     assert res["fit"]["criteria"]["role"]["points"] == 29.2  # the model gave 30 against a maximum of 29.2
-    assert res["fit"]["maxima"]["role"] == 29.2 and "29 de 29" in cards_html.criteria_html(res)
+    assert res["fit"]["maxima"]["role"] == 29.2 and "29.2 de 29.2" in cards_html.criteria_html(res)
 
 
 def test_a_profile_without_lists_is_told_so_on_the_card_and_the_case(stub_credential_store):
