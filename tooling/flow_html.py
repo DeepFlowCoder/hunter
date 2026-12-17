@@ -12,12 +12,13 @@ try:
     import documents
     import bank_ui
     import prep
+    import prefill
     import prefill_ui
     import ui_text
-    from ui_base import _e, _hidden, _is_linkedin, _safe_href
+    from ui_base import _e, _hidden, _is_linkedin, _safe_href, fill_here_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import funnel_metrics, mail_replies, workflow, applications, outreach, interviews, documents, bank_ui, prep, prefill_ui, ui_text
-    from tooling.ui_base import _e, _hidden, _is_linkedin, _safe_href
+    from tooling import funnel_metrics, mail_replies, workflow, applications, outreach, interviews, documents, bank_ui, prep, prefill, prefill_ui, ui_text
+    from tooling.ui_base import _e, _hidden, _is_linkedin, _safe_href, fill_here_html
 
 
 def packet_html(row, res, csrf):
@@ -77,7 +78,7 @@ def _reprepare_html(row, csrf, saved):
             '<p class=hint>Se conservan tus cambios en los documentos ya preparados.</p></form>')
 
 
-def apply_steps_html(row, res, csrf, step="1"):
+def apply_steps_html(row, res, csrf, step="1", nonce=None):
     """Three explicit steps. Only the person can confirm the external submission."""
     step = step if step in {"1", "2", "3"} else "1"
     k = urllib.parse.quote(row["key"], safe="")
@@ -93,6 +94,8 @@ def apply_steps_html(row, res, csrf, step="1"):
     elif step == "2":
         out.append('<h3>2. Abre y llena</h3>')
         href = applications.official_url(row)
+        if nonce is not None and prefill.apply_url(row):  # nonce is None where the Mac window cannot be (the phone)
+            out.append(fill_here_html(row["key"], nonce))
         if href:
             out.append(f'<p><a class="btn p" href="{_e(href)}" target=_blank rel="noopener noreferrer">Abrir página oficial ↗</a></p>'
                        '<p>En la página de la empresa, el icono Hunter de Chrome puede llenar tus datos y tu CV. '

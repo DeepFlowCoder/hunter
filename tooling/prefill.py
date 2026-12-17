@@ -18,6 +18,8 @@ from pathlib import Path
 import re
 import secrets
 import tempfile
+import threading
+import time
 import urllib.parse
 
 import yaml
@@ -49,6 +51,7 @@ APPLY_TAIL = {"apply", "applymanually", "autofillwithresume", "usemylastapplicat
 SYSTEMS = "Greenhouse, Lever, Ashby, Workable, Workday, Teamtailor, BambooHR o Eightfold"
 ORIGIN_RX = re.compile(r"chrome-extension://[a-p]{32}")
 MAX_PDF = 5_000_000
+PASS_TTL = 1800     # seconds a window fill pass stays valid
 MAX_FIELDS = 300
 MAX_PENDING = 200
 FIELDS = (("first_name", "Nombre(s) legal(es)", 100), ("last_name", "Apellido(s)", 100),
@@ -322,6 +325,97 @@ def identities(row, source=None, deep=False):
         except ValueError:
             continue
     return found
+
+
+def apply_url(row):
+    """The https page where the form of a role shows, else None.
+
+    A known system gets its own form page (Lever /apply, Ashby /application, Workable /apply, Teamtailor
+    /applications/new, Eightfold /apply; Greenhouse, Workday and BambooHR show the form from the posting itself).
+    Any other role gets its official page when that is an ordinary https page. Query strings and fragments are
+    dropped (except Greenhouse's embedded form, which needs its own): they carry tracking, never the role.
+    """
+    addresses = []
+    for url in (row.get("url") or "", _official(row)):
+        if url and url not in addresses:
+            addresses.append(url)
+    for url in addresses:
+        try:
+            system = route(url)[0]
+        except ValueError:
+            continue
+        parts = urllib.parse.urlsplit(url)
+        segments = [x for x in parts.path.split("/") if x]
+        path = parts.path
+        if system == "lever":
+            path = "/" + "/".join(segments[:2] + ["apply"])
+        elif system == "ashby":
+            path = "/" + "/".join(segments[:2] + ["application"])
+        elif system == "workable":
+            path = "/" + "/".join(segments[:3] + ["apply"]) + "/"
+        elif system == "teamtailor":
+            path = "/" + "/".join(segments[:2] + ["applications", "new"])
+        elif system == "eightfold":
+            path = "/" + "/".join(segments[:3] + ["apply"])
+        query = parts.query if "/embed/" in parts.path else ""
+        return urllib.parse.urlunsplit(("https", parts.hostname, path, query, ""))
+    for url in addresses:
+        try:
+            return any_page(url)
+        except ValueError:
+            continue
+    return None
+
+
+def _official(row):
+    try:
+        return a.official_url(row) or ""
+    except (OSError, ValueError):
+        return ""
+
+
+class Passes:
+    """Permission for the form window to fill a role once per page load, valid PASS_TTL seconds.
+
+    `grant` is the person pressing «Llenar en Hunter»; `take` spends it for one page load (a reload needs a new
+    grant); `again` lets only that same load fill later steps (Workday). In memory: a restart ends every pass.
+    """
+
+    def __init__(self, clock=time.time):
+        self.clock, self.lock, self.pending, self.active = clock, threading.Lock(), {}, {}
+
+    def grant(self, key):
+        with self.lock:
+            self.pending[key] = self.clock() + PASS_TTL
+            self.active.pop(key, None)
+
+    def revoke(self, key):
+        with self.lock:
+            self.pending.pop(key, None)
+            self.active.pop(key, None)
+
+    def expires(self, key):
+        """Seconds-since-epoch the unspent pass ends, else None; does not spend it."""
+        with self.lock:
+            end = self.pending.get(key)
+            if end is not None and self.clock() >= end:
+                del self.pending[key]
+                end = None
+            return end
+
+    def take(self, key, load):
+        """True once per grant: the pass is gone whether or not it had expired."""
+        with self.lock:
+            end = self.pending.pop(key, None)
+            if end is None or self.clock() >= end:
+                return False
+            self.active[key] = (str(load), end)
+            return True
+
+    def again(self, key, load):
+        with self.lock:
+            held = self.active.get(key)
+            return bool(held and held[0] == str(load) and self.clock() < held[1])
 
 
 def match(url, rows, sources):

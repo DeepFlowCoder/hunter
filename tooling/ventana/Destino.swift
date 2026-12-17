@@ -40,3 +40,15 @@ enum Destino {
         return c.hasPrefix("attachment")
     }
 }
+
+/// Where the form window may go. Pure on purpose, like `Destino`.
+enum DestinoFormulario {
+    /// https only, a real host, no sign-in in the address, and never linkedin.com or a subdomain of it: the window
+    /// opens an employer's own page, not LinkedIn. Any other scheme (http, mailto, file, javascript) opens nothing.
+    static func permite(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "https", url.user == nil, url.password == nil,
+              let host = url.host?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".")), !host.isEmpty
+        else { return false }
+        return host != "linkedin.com" && !host.hasSuffix(".linkedin.com")
+    }
+}

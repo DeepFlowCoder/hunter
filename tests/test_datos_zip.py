@@ -112,6 +112,25 @@ def test_export_lists_every_file_with_its_hash_and_leaves_out_what_stays_on_this
     assert "persona@example.com" not in b"".join(zipfile.ZipFile(out).read(n) for n in names).decode("utf-8", "ignore")
 
 
+def test_the_company_sign_ins_of_the_form_window_stay_in_webkits_own_store_and_out_of_the_export(tmp_path):
+    """Intent (the form window's plan, item 6): «Llenar en Hunter» keeps the person's company sign-ins in WebKit's
+    persistent store on this Mac only (~/Library/WebKit/<app>, beside the data folder, never in it), so an export of the
+    search carries none. Here the store sits next to a synthetic search, as it does for the app."""
+    home = tmp_path / "home"
+    store = home / "Library" / "WebKit" / "es.hunter.busqueda" / "WebsiteData" / "Default"
+    store.mkdir(parents=True)
+    (store / "cookies.db").write_text("session=SECRETO-DE-LA-EMPRESA")
+    root = home / "Library" / "Application Support" / "Mi búsqueda"
+    root.mkdir(parents=True)
+    db = make_search(str(root))
+    out = tmp_path / "Hunter-datos.zip"
+    datos_zip.export(str(root), str(out), db=db, now=NOW)
+    with zipfile.ZipFile(out) as z:
+        names = z.namelist()
+        blob = b"".join(z.read(n) for n in names)
+    assert not any("WebKit" in n or "cookies" in n for n in names) and b"SECRETO-DE-LA-EMPRESA" not in blob
+
+
 def test_the_database_travels_as_sqlite_backup_taken_under_the_lock(tmp_path):
     root = tmp_path / "r"
     root.mkdir()

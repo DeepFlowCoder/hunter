@@ -42,6 +42,9 @@ ABRIR="${BUSQUEDA_ABRIR:-open}"
 DIR_ENTRADA="${TMPDIR:-/tmp}"
 DIR_ENTRADA="${DIR_ENTRADA%/}/busqueda-app-$(id -u)-$PUERTO"
 ENTRADA="$DIR_ENTRADA/entrada"
+# La credencial de la ventana de formularios (formulario_ui.py): la app la deja junto a la entrada y solo la ventana de
+# Hunter, que exporta BUSQUEDA_VENTANA, la recibe, como `&v=` del mismo enlace; un navegador nunca la ve.
+CLAVE_VENTANA="$DIR_ENTRADA/entrada-ventana"
 POLL_PID=""
 
 # Prefijo para lanzar python: "arch -arm64" en Apple Silicon si ese python arranca así; si no, nada.
@@ -110,7 +113,7 @@ cerrar() {
     done
     [ -z "$vivos" ] || kill -KILL $vivos 2>/dev/null || true
   fi
-  rm -f "${DIR_ENTRADA%-*}-$puerto/entrada"
+  rm -f "${DIR_ENTRADA%-*}-$puerto/entrada" "${DIR_ENTRADA%-*}-$puerto/entrada-ventana"
   if [ -n "$(quien "$puerto")" ]; then
     echo "NO SE APAGÓ: el puerto $puerto sigue ocupado (PID $(quien "$puerto"))." >&2
     return 1
@@ -139,7 +142,10 @@ esperarYEntrar() {
     if [ -s "$ENTRADA" ]; then
       t="$(cat "$ENTRADA")"
       rm -f "$ENTRADA"
-      "$ABRIR" "http://127.0.0.1:$PUERTO/entrar?t=$t"
+      v=""
+      if [ -n "${BUSQUEDA_VENTANA:-}" ] && [ -s "$CLAVE_VENTANA" ]; then v="&v=$(cat "$CLAVE_VENTANA")"; fi
+      rm -f "$CLAVE_VENTANA"
+      "$ABRIR" "http://127.0.0.1:$PUERTO/entrar?t=$t$v"
       return $?
     fi
     sleep 0.1
@@ -157,7 +163,7 @@ case "${1:-}" in
     mudar || exit 1
     if [ -n "$(quien)" ]; then
       if esNuestro; then
-        rm -f "$ENTRADA"
+        rm -f "$ENTRADA" "$CLAVE_VENTANA"
         kill -USR2 $(quien)
         echo "ya estaba encendida (PID $(quien)). Entro de nuevo."
         esperarYEntrar
@@ -171,7 +177,7 @@ case "${1:-}" in
     NATIVO="$(nativo)"
     $NATIVO "$PY" -c 'import yaml' 2>/dev/null || {
       echo "a $PY le falta PyYAML: $PY -m pip install -r requirements.txt" >&2; exit 1; }
-    rm -f "$ENTRADA"
+    rm -f "$ENTRADA" "$CLAVE_VENTANA"
     trap limpiar EXIT INT TERM
     esperarYEntrar &
     POLL_PID=$!

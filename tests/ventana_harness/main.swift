@@ -162,6 +162,17 @@ nonisolated(unsafe) var busquedas = 0
     marco.cacheDisplay(in: marco.bounds, to: rep)
     try? rep.representation(using: .png, properties: [:])!.write(to: carpeta.appendingPathComponent(args[5] + "-" + sufijo + ".png"))
 }
+
+/// The form window opened by «Llenar en Hunter»: its page world (or `mundo`), evaluated as a string.
+@MainActor func jsF(_ s: String, mundo: WKContentWorld = .page) async -> String {
+    guard let f = v.formularios.last else { return "sin-ventana" }
+    return await withCheckedContinuation { c in
+        f.web.evaluateJavaScript(s, in: nil, in: mundo) { r in
+            if case .success(let valor) = r { c.resume(returning: "\(valor)") } else { c.resume(returning: "error") }
+        }
+    }
+}
+let valoresDelFormulario = "JSON.stringify(Object.fromEntries([...document.querySelectorAll('input:not([type=file]):not([type=radio]):not([type=checkbox]), textarea')].map(e => [e.name || e.id, e.value])))"
 let ofertaEstable = OfertaDeVersion(version: "1.5", mostrada: "1.5", canal: "")
 let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-prueba.1", canal: "prueba")
 
@@ -796,6 +807,72 @@ Task { @MainActor in
         }
         try? await Task.sleep(nanoseconds: 30_000_000_000)
         exit(9)  // the way out did not end the app
+    case "formulario-llena", "formulario-sin-pase", "formulario-recarga", "formulario-mundos", "formulario-enlaces":
+        // «Llenar en Hunter» against the real server: the fixture page stands in for the employer's address (loopback, http),
+        // so the window's address rule lets loopback through and reports the employer address the server knows the role by.
+        let entorno = ProcessInfo.processInfo.environment
+        let base = URL(string: entorno["HUNTER_FORM_BASE"]!)!
+        let pagina = entorno["HUNTER_FORM_PAGE"] ?? "greenhouse.html"
+        let logica = URL(string: entorno["HUNTER_FORM_LOGICAL"]!)!
+        _ = await esperar(20) { v.web?.url?.path == "/" && v.servidorDeFormularios != nil }
+        registro["credencial"] = v.servidorDeFormularios != nil
+        v.almacenDeFormularios = .nonPersistent()
+        v.colocarFormulario = { $0.setFrameOrigin(fueraDePantalla) }
+        v.urlDelFormulario = { _ in base.appendingPathComponent(escenario == "formulario-enlaces" ? "enlaces.html" : pagina) }
+        v.configurarFormulario = { f in
+            f.permitir = { $0.host == "127.0.0.1" || DestinoFormulario.permite($0) }
+            f.direccionAlServidor = { $0.host == "127.0.0.1" && $0.path.hasSuffix(pagina) ? logica : $0 }
+        }
+        v.abrirFormulario(clave: entorno["HUNTER_FORM_KEY"]!)
+        let abierta = await esperar(15) { v.formularios.last != nil }
+        registro["abierta"] = abierta
+        guard abierta, let f = v.formularios.last else { imprimirYSalir() }
+        _ = await esperar(15) { !f.web.isLoading && f.web.url != nil }
+        registro["titulo"] = f.window.title
+        func panel() async -> Bool { await jsF("!!document.getElementById('mi-busqueda-panel')") == "1" }
+        func mirar(_ clave: String) async {
+            registro[clave] = [await jsF(valoresDelFormulario), await jsF("[window.submitted, window.clicked, JSON.stringify(window.clickLog), window.uploads.length].join('|')")]
+            registro[clave + "Panel"] = await panel()
+        }
+        switch escenario {
+        case "formulario-llena", "formulario-recarga", "formulario-mundos":
+            registro["lleno"] = await esperar(15) { await panel() }
+            await mirar("alCargar")
+            if escenario == "formulario-recarga" {
+                let antes = f.carga
+                f.web.reload()
+                _ = await esperar(10) { f.carga != antes }
+                _ = await esperar(15) { !f.web.isLoading }
+                try? await Task.sleep(nanoseconds: 2_500_000_000)  // time enough for a bridge that were going to ask again
+                registro["cargaNueva"] = f.carga != antes
+                await mirar("trasRecargar")
+            }
+            if escenario == "formulario-mundos" {
+                let pagina = "[typeof webkit, typeof (window.webkit && webkit.messageHandlers && webkit.messageHandlers.hunter), typeof MiBusquedaForm, typeof HunterPuente].join('|')"
+                registro["mundoDeLaPagina"] = await jsF(pagina)
+                registro["mundoPropio"] = await jsF("[typeof MiBusquedaForm, typeof HunterPuente, typeof webkit.messageHandlers.hunter].join('|')", mundo: VentanaFormulario.mundo)
+                registro["intentoDeLaPagina"] = await jsF("(() => { try { webkit.messageHandlers.hunter.postMessage({type: 'fill', fields: []}); return 'enviado'; } catch (e) { return 'sin-puente'; } })()")
+                registro["avisoDeLaPagina"] = await jsF("typeof window.webkit")
+            }
+        case "formulario-sin-pase":
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            await mirar("alCargar")
+        default:  // formulario-enlaces
+            func ir(_ id: String) async -> [String] {
+                let antes = f.web.url?.absoluteString ?? ""
+                _ = await jsF("document.getElementById('\(id)').click()")
+                try? await Task.sleep(nanoseconds: 1_200_000_000)
+                let ahora = f.web.url?.absoluteString ?? ""
+                return [id, ahora == antes ? "igual" : ahora, await jsF("document.title")]
+            }
+            var vistos: [[String]] = []
+            for id in ["linkedin", "http", "mailto", "archivo", "descarga", "salto", "otraVentana"] { vistos.append(await ir(id)) }
+            registro["tras"] = vistos
+            registro["ventanas"] = v.formularios.count
+            registro["controlPositivo"] = await ir("bien")
+            f.abrirEnChrome()  // the page the window shows now, handed to the default browser
+        }
+        imprimirYSalir()
     default:
         imprimirYSalir(2)
     }
