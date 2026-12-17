@@ -87,18 +87,19 @@ def _sign(paths):
 INTERACTION_CSS = """
 html{-webkit-tap-highlight-color:transparent}
 :root{accent-color:var(--bar)}
-::selection{background:var(--chip);color:var(--fg)}
+::selection{background:color-mix(in srgb,var(--bar) 30%,var(--card));color:var(--fg)}
 /* Focus is Hunter's green everywhere, fields included. A script-focused region (tabindex -1) takes it without a ring:
    the engine's blue would be the only blue in the product. */
-input:focus-visible,textarea:focus-visible,select:focus-visible{outline:0;border-color:var(--bar);
+input:not([type=checkbox]):not([type=radio]):focus-visible,textarea:focus-visible,select:focus-visible{outline:0;border-color:var(--bar);
 box-shadow:0 0 0 3px color-mix(in srgb,var(--bar) 28%,transparent)}
+input[type=checkbox]:focus-visible,input[type=radio]:focus-visible{outline:2px solid var(--bar);outline-offset:2px}
 [tabindex="-1"]:focus,[tabindex="-1"]:focus-visible{outline:none}
 .groupby a:focus-visible,nav.side a:focus-visible,.mobile-tabs a:focus-visible,.item:focus-visible,.paso a:focus-visible{outline:2px solid var(--bar);outline-offset:2px}
 /* Hover, only where there is a pointer to hover with; a press on any control. */
 @media (hover:hover){
 .btn:not(.p):not(.t):hover,button:not(.p):not(.t):not(.link):hover,.acts summary:hover{background:color-mix(in srgb,var(--fg) 6%,transparent)}
 .btn.p:hover,button.p:hover{background:color-mix(in srgb,var(--apply) 88%,var(--fg))}
-.btn.t:hover,button.t:hover{background:color-mix(in srgb,var(--chip) 80%,var(--bar))}
+.btn.t:hover,button.t:hover{background:color-mix(in srgb,var(--chip) 90%,var(--bar))}
 button.link:hover{color:var(--fg)}
 nav.side a:not([aria-current]):hover,.mobile-tabs a:not([aria-current]):hover,.topbar .icon:not([aria-current]):hover{background:var(--chip)}
 .tabs a:not([aria-current]):hover{color:var(--fg);border-bottom-color:var(--field)}
@@ -108,6 +109,12 @@ nav.side a:not([aria-current]):hover,.mobile-tabs a:not([aria-current]):hover,.t
 .btn[aria-busy=true],button[aria-busy=true]{cursor:progress;opacity:.7;pointer-events:none}
 .btn.working::before,button.working::before{content:"";flex:none;width:12px;height:12px;margin-right:var(--sp-2);
 border:2px solid currentColor;border-right-color:transparent;border-radius:50%}
+/* A press is answered in a flat fill even where there is no hover and with reduced motion; the scale below is motion. */
+.btn:not(.p):not(.t):active,button:not(.p):not(.t):not(.link):active,.acts summary:active{background:color-mix(in srgb,var(--fg) 10%,transparent)}
+.btn.p:active,button.p:active{background:color-mix(in srgb,var(--apply) 80%,var(--fg))}
+.btn.t:active,button.t:active{background:color-mix(in srgb,var(--chip) 90%,var(--bar))}
+nav.side a:active,.mobile-tabs a:active,.topbar .icon:active,.tabs a:active,.groupby a:active,.item:active,.paso:active,.prow:active{background:var(--chip)}
+main :is(p,.hint,.sub,.why) a:not(.btn):active{color:var(--fg)}
 /* A row is one target: its title link stretches over it, and its own buttons stay above. */
 .paso{position:relative}.paso-role>a::after{content:"";position:absolute;inset:0}.paso>.btn,.paso>.chip{z-index:1}
 /* A link inside a sentence stays on its line. Its 44 px touch area is an invisible extension, like a button's. A link
@@ -676,11 +683,8 @@ SECTION = {"/embudo": "/historial", "/decidir": "/proceso", "/en-curso": "/proce
            "/fuentes/empresa": "/ajustes", "/prellenado": "/ajustes",
            "/comparar": "/ajustes", "/ajustes/claude": "/ajustes",
            "/ajustes/laboratorio": "/ajustes", "/ajustes/telefono": "/ajustes"}
-SHEET_SCRIPT = """
-document.querySelectorAll('[data-sheet]').forEach(link => link.addEventListener('click', event => {
-  const sheet = document.getElementById(link.dataset.sheet);
-  if (sheet && sheet.showModal) { event.preventDefault(); sheet.showModal(); }
-}));
+GUARD_SCRIPT = """
+(() => {
 // Every form answers its press and cannot be sent twice. The button that sent it is marked busy (never disabled: a
 // disabled button's name and value would not travel with the form) and shows a ring after 150 ms, so a quick save
 // does not flash one. A form that answers with a file leaves the page where it is, so it lets go after a moment, and
@@ -691,7 +695,7 @@ const release = form => {
   form.querySelectorAll('[aria-busy]').forEach(b => { b.removeAttribute('aria-busy'); b.classList.remove('working'); });
 };
 // A saved form keeps the person's place and says its result beside the button they pressed: the page after the
-// redirect is the same path, so the scroll comes back, the <details> that held the form reopen and the note moves
+// redirect is the same path, so the scroll comes back, the <details> that held the form reopen (a menu of next steps stays closed) and the note moves
 // next to the form, or, on the Conversación, to where the answered card was. An error stays at the top, where it is
 // read first. Decidir keeps its own place below.
 const PLACE = 'lugar';
@@ -715,26 +719,36 @@ document.addEventListener('submit', event => {
 addEventListener('pageshow', event => {
   if (event.persisted) document.querySelectorAll('form[data-sending]').forEach(release);
 });
-{
   const kept = JSON.parse(sessionStorage.getItem(PLACE) || 'null');
   sessionStorage.removeItem(PLACE);
   const note = document.querySelector('main > .flash:not(.err)');
   if (kept && kept.path === location.pathname && !document.querySelector('.flash.err')) {
     const form = document.forms[kept.form];
     const cards = slots();
+    let moved = false;
     if (note && kept.slot >= 0 && cards.length) {
-      note.setAttribute('role', 'status');
       if (cards[kept.slot]) cards[kept.slot].before(note); else cards[cards.length - 1].after(note);
-    } else if (note && form && form.getAttribute('action') === kept.action) {
-      for (let d = form.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;
-      note.setAttribute('role', 'status');
-      form.insertAdjacentElement('afterend', note);
+      moved = true;
+    } else if (note && kept.slot < 0 && form && form.getAttribute('action') === kept.action) {
+      // A menu of next steps stays closed, or the step just taken would sit under the finger again.
+      let anchor = form;
+      for (let d = form.closest('details'); d; d = d.parentElement.closest('details')) {
+        if (d.matches('.stage-menu, .acts details')) anchor = d; else d.open = true;
+      }
+      anchor.insertAdjacentElement('afterend', note);
+      moved = true;
     }
-    // The note has left the top of the page, so the place is restored after it moved.
-    scrollTo(0, kept.y);
-    if (note && note.getAttribute('role')) note.scrollIntoView({block: 'nearest'});
+    // The place comes back only when the note went to it; otherwise the page opens at the top, where the note is.
+    if (moved || !note) scrollTo(0, kept.y);
+    if (moved) { note.setAttribute('role', 'status'); note.scrollIntoView({block: 'nearest'}); }
   }
-}
+})();
+"""
+SHEET_SCRIPT = """
+document.querySelectorAll('[data-sheet]').forEach(link => link.addEventListener('click', event => {
+  const sheet = document.getElementById(link.dataset.sheet);
+  if (sheet && sheet.showModal) { event.preventDefault(); sheet.showModal(); }
+}));
 // Decidir keeps its place. Choosing a row, closing its case or setting a role aside loads the page again, which
 // would send a long list back to its top. A row's link ends in #caso for a page without scripts; here it is
 // followed without it, because the case stays in view on its own and the jump to it would move the list. Applying

@@ -103,7 +103,7 @@ try:
     from app_core import ENTRY_TTL, PAIR_TTL, _now_iso, _sources, capture_one, db_rows
     from cards_html import capture_form_html
     from profile_edit import private_profiles
-    from ui_base import BRAND_MARK, COPY_SCRIPT, CSS, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, NAV, NAV_ICONS, PHONE_COLORS, SECTION, SUBVIEWS, SHEET_SCRIPT, _e, _hidden, tabs_html
+    from ui_base import BRAND_MARK, COPY_SCRIPT, CSS, GUARD_SCRIPT, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, NAV, NAV_ICONS, PHONE_COLORS, SECTION, SUBVIEWS, SHEET_SCRIPT, _e, _hidden, tabs_html
     from daily_schedule import Schedule
     from process_lock import ProcessLock
 except ImportError:  # pragma: no cover - exercised when imported as a package
@@ -112,7 +112,7 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling.app_core import ENTRY_TTL, PAIR_TTL, _now_iso, _sources, capture_one, db_rows
     from tooling.cards_html import capture_form_html
     from tooling.profile_edit import private_profiles
-    from tooling.ui_base import BRAND_MARK, COPY_SCRIPT, CSS, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, NAV, NAV_ICONS, PHONE_COLORS, SECTION, SUBVIEWS, SHEET_SCRIPT, _e, _hidden, tabs_html
+    from tooling.ui_base import BRAND_MARK, COPY_SCRIPT, CSS, GUARD_SCRIPT, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, NAV, NAV_ICONS, PHONE_COLORS, SECTION, SUBVIEWS, SHEET_SCRIPT, _e, _hidden, tabs_html
     from tooling.daily_schedule import Schedule
     from tooling.process_lock import ProcessLock
 
@@ -508,7 +508,7 @@ def make_handler(app):
             self._send(200, f"<!doctype html><html lang=es><head><meta charset=utf-8>"
                             f"<meta name=viewport content=\"width=device-width,initial-scale=1\">"
                             f"<title>{_e(title)} — Hunter</title>{HEAD_ICONS}<style>{CSS}{css}</style></head><body class=focus>"
-                            f"<main>{bar}{flash}{body}</main><script nonce=\"{self.nonce}\">{script}</script></body></html>")
+                            f"<main>{bar}{flash}{body}</main><script nonce=\"{self.nonce}\">{GUARD_SCRIPT + script}</script></body></html>")
 
         def _host_ok(self):
             return self.headers.get("Host", "") in phone.allowed_hosts(app.phone_cfg(), app.port)
@@ -770,7 +770,7 @@ def make_handler(app):
                             f"<main id=contenido tabindex=-1>{library}{flash}{claude_link}{body}</main></div>"
                             f"<nav class=mobile-tabs aria-label=Pestañas>"
                             + "".join(f'<a{current(href, section)} href="{href}">{label}</a>' for href, label in NAV)
-                            + f"</nav>{sheet}<script nonce=\"{self.nonce}\">{COPY_SCRIPT + SHEET_SCRIPT + recordings_ui.SCRIPT + uploads.SCRIPT + uploads.CARPETA_SCRIPT + script}</script></body></html>")
+                            + f"</nav>{sheet}<script nonce=\"{self.nonce}\">{COPY_SCRIPT + GUARD_SCRIPT + SHEET_SCRIPT + recordings_ui.SCRIPT + uploads.SCRIPT + uploads.CARPETA_SCRIPT + script}</script></body></html>")
 
         def _view_counts(self, section):
             """How many roles wait in each view of Proceso, by route: what the frame draws beside its name.

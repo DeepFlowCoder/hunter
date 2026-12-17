@@ -166,3 +166,70 @@ def test_an_answered_conversacion_card_says_its_result_in_its_own_words_where_th
     # the note stands in the cards' own column, beside the next card, not above everything
     assert page.eval("(() => { const n = document.querySelector('.flash'); "
                      "return [n.previousElementSibling, n.nextElementSibling].some(e => e && e.classList.contains('dcard')); })()")
+
+
+def test_a_checkbox_and_a_radio_draw_the_green_ring_when_focused_by_keyboard(chrome_page):
+    chrome, page = chrome_page
+    go(page, "/ajustes")
+    bar = page.eval("(() => { const d = document.createElement('i'); d.style.color = getComputedStyle(document.documentElement)"
+                    ".getPropertyValue('--bar'); document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c; })()")
+    page.eval("document.body.insertAdjacentHTML('beforeend', '<input type=checkbox id=c1><input type=radio id=r1>')")
+    chrome.send("Input.dispatchKeyEvent", {"type": "keyDown", "key": "Tab", "code": "Tab", "windowsVirtualKeyCode": 9}, page.session)
+    for field in ("c1", "r1"):
+        page.eval(f"document.getElementById({field!r}).focus()")
+        style = page.eval(f"(() => {{ const s = getComputedStyle(document.getElementById({field!r})); "
+                          "return [s.outlineStyle, s.outlineColor, s.outlineWidth]; })()")
+        assert style == ["solid", bar, "2px"], field
+    chrome.send("Input.dispatchKeyEvent", {"type": "keyUp", "key": "Tab", "code": "Tab", "windowsVirtualKeyCode": 9}, page.session)
+
+
+def test_a_press_on_a_tab_is_answered_with_a_flat_fill_even_under_reduced_motion(chrome_page):
+    chrome, page = chrome_page
+    chrome.send("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion", "value": "reduce"}]}, page.session)
+    go(page, "/ajustes")
+    link = "nav.side a:not([aria-current]):not(.add)"
+    x, y = centre(page, link)
+    assert page.eval(f"getComputedStyle(document.querySelector({link!r})).backgroundColor") == "rgba(0, 0, 0, 0)"
+    mouse(chrome, page, "mouseMoved", x - 5, y)
+    mouse(chrome, page, "mouseMoved", x, y)
+    mouse(chrome, page, "mousePressed", x, y)
+    assert page.eval(f"getComputedStyle(document.querySelector({link!r})).backgroundColor") != "rgba(0, 0, 0, 0)"
+    mouse(chrome, page, "mouseMoved", 700, 400)  # let go elsewhere: no click
+    mouse(chrome, page, "mouseReleased", 700, 400)
+
+
+@pytest.mark.parametrize("path", ["/perfil/encuesta", "/bienvenida?paso=3&base=ops"])
+def test_a_full_screen_page_refuses_a_second_send_of_its_form(chrome_page, path):
+    chrome, page = chrome_page
+    go(page, path)
+    assert page.eval("document.body.classList.contains('focus')"), path
+    seen = page.eval("""(() => {
+      const form = [...document.forms].find(f => f.method === 'post' && f.querySelector('button:not([type=button]), input[type=submit]') && !f.querySelector('input[type=file]'));
+      form.querySelectorAll('[required]').forEach(f => { if (!f.value) f.value = f.tagName === 'SELECT' ? f.options[1].value : 'x'; });
+      const log = [];
+      window.addEventListener('submit', e => { log.push(e.defaultPrevented); e.preventDefault(); });
+      form.requestSubmit(); form.requestSubmit();
+      return log;
+    })()""")
+    assert seen == [False, True]  # the first goes (held back here by the probe), the second is refused
+
+
+def test_the_note_of_the_last_answered_card_stays_in_view(running, chrome_page):
+    chrome, page = chrome_page
+    b = running.browser
+    assert b.post("/disposicion", {"csrf": b.csrf(), "k": _key(running, APPLY_ROLE), "d": "aplicar"})[0] == 303
+    go(page, "/")
+    cards = page.eval("document.querySelectorAll('.dcard').length")
+    for _ in range(cards):
+        form = "article.dcard form[action='/etapa'] button"
+        if not page.eval(f"Boolean(document.querySelector({form!r}))"):
+            break
+        show(page, form)
+        x, y = centre(page, form)
+        mouse(chrome, page, "mouseMoved", x, y)
+        mouse(chrome, page, "mousePressed", x, y)
+        mouse(chrome, page, "mouseReleased", x, y)
+        page.wait("document.querySelector('.flash')")
+        time.sleep(0.5)
+    assert page.eval("(() => { const r = document.querySelector('.flash').getBoundingClientRect(); "
+                     "return r.top >= 0 && r.bottom <= innerHeight; })()")

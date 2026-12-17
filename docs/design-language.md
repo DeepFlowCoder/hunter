@@ -63,8 +63,12 @@ shadow. A button, tab, pill or row fills on hover (only where there is a pointer
 form is sent once, its button keeps its label and shows a ring after 150 ms; a saved form keeps the scroll place and
 shows its note beside the form (on the Conversación, where the answered card was); a page change cross-fades while the
 sidebar, top bar and bottom bar keep their own layer; the sheet, the case and notices enter with a short move. All
-motion stands behind `prefers-reduced-motion: no-preference`. Focus is the `--bar` green ring everywhere, fields
-included (`tests/test_app.py` measures its pair at 3:1). `tests/test_interaction.py` drives these in Chrome.
+motion stands behind `prefers-reduced-motion: no-preference`; the flat fill of a press stays. The guard
+(`ui_base.GUARD_SCRIPT`) loads on every screen, full-screen ones included. A POST form that answers with a file must
+carry `data-download`, or its button stays busy for 30 s instead of 4. Focus is the `--bar` green: a 2 px ring on
+buttons, links, checkboxes and radios, a green border with a soft halo on text fields (`tests/test_app.py` measures the
+pair at 3:1); a region the script focuses (`tabindex="-1"`) draws none. `tests/test_interaction.py` drives these in
+Chrome.
 
 ## Colour roles
 

@@ -772,6 +772,11 @@ def _contrast(a, b):
     return (hi + 0.05) / (lo + 0.05)
 
 
+def _mix(a, b, share):
+    """sRGB mix of two #rrggbb colours, `share` of the first (what color-mix(in srgb, a share, b) draws)."""
+    return "#" + "".join(f"{round(int(a[i:i + 2], 16) * share + int(b[i:i + 2], 16) * (1 - share)):02x}" for i in (1, 3, 5))
+
+
 def _tokens(css):
     return {k: v if len(v) == 7 else "#" + "".join(c * 2 for c in v[1:])
             for k, v in re.findall(r"--([\w-]+):(#[0-9a-f]{6}|#[0-9a-f]{3})\b", css)}
@@ -791,9 +796,17 @@ def test_base_accessibility_contrast_type_and_landmarks(running):
                        ("err-ink", "err-soft"), ("fg", "err-soft")):
             assert _contrast(t[fg], t[bg]) >= 4.5, (fg, bg)
         assert _contrast(t["field"], t["card"]) >= 3 and _contrast(t["field"], t["bg"]) >= 3
-        # the focus ring is the green --bar (WCAG 2.4.11, 3:1) on each surface a control sits on
+        # the focus ring is the green --bar (WCAG 1.4.11, 3:1) on each surface a control sits on
         for bg in ("card", "bg", "sunken", "chip"):
             assert _contrast(t["bar"], t[bg]) >= 3, ("focus ring", bg)
+        # a press fills a control flat; its label keeps 4.5:1 on the hover and pressed fill (the mixes of INTERACTION_CSS)
+        fills = {"tinted": (_mix(t["chip"], t["bar"], .90), t["bar"]), "filled hover": (_mix(t["apply"], t["fg"], .88), t["on-apply"]),
+                 "filled pressed": (_mix(t["apply"], t["fg"], .80), t["on-apply"]),
+                 "outlined": (_mix(t["card"], t["fg"], .94), t["fg"]), "outlined on page": (_mix(t["bg"], t["fg"], .94), t["fg"])}
+        for name, (fill, ink) in fills.items():
+            assert _contrast(ink, fill) >= 4.5, name
+        # selected text: the page's ink on the selection
+        assert _contrast(t["fg"], _mix(t["card"], t["bar"], .70)) >= 4.5
     for css in (ui_base.CSS, prep_ui.FOCUS_CSS):  # interview mode adds its own sheet
         assert not re.search(r"font[^;{}]*\b\d+px", css) and "color:#fff" not in css
         assert not re.search(r"(?<![\w-])color:var\(--faint\)", css)  # the third ink draws marks, never words
