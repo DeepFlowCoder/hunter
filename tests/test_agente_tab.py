@@ -31,15 +31,28 @@ def program(tmp_path, monkeypatch):
     return type("Program", (), {"script": staticmethod(script), "launches": staticmethod(lambda: claude_standin.read_log(log))})
 
 
-def _ask(b, **form):
+def _session(running):
+    return running.app.sessions[running.browser.cookie.split("=", 1)[1]]
+
+
+def _settled(running, job=None):
+    """Waits for the app's own signal that the session's model job ended (llm_jobs sets `done`), however slow the
+    machine. The app gives a question claude_code.TIMEOUT seconds, so only one past that limit fails here."""
+    if job is None:
+        with running.app.lock:
+            job = _session(running).get("llm_job")
+    if job is not None:
+        assert job["done"].wait(claude_code.TIMEOUT), "the question outlived the app's own limit"
+
+
+def _ask(running, **form):
+    b = running.browser
     status, _, _ = b.post("/copiloto/enviar", {"csrf": b.csrf(), **form})
     assert status == 303
-    for _ in range(200):
-        page = b.get("/copiloto")[2]
-        if "data-s=looking data-rest" not in page:
-            return page
-        time.sleep(.05)
-    raise AssertionError("the copilot never finished")
+    _settled(running)
+    page = b.get("/copiloto")[2]
+    assert "data-s=looking data-rest" not in page, "the job ended but the tab still shows the question in progress"
+    return page
 
 
 def _db_rows(running, key):
@@ -70,7 +83,7 @@ def test_the_first_visit_names_what_is_read_who_receives_it_and_the_provider_the
 def test_a_question_runs_the_lookups_inside_hunter_and_the_answer_arrives_whole_with_what_the_model_received(running, program):
     b = running.browser
     _on(b)
-    page = _ask(b, sugerida="0")
+    page = _ask(running, sugerida="0")
     assert "Empieza por <a href=" in page and "Marketplace" not in page
     assert "Consultó las vacantes por decidir" in page and "Consultó una vacante" in page
     assert "Ver lo que recibió el modelo" in page and "Puntaje:" in page and "TEXTO DE LA VACANTE" not in page
@@ -80,7 +93,7 @@ def test_a_question_runs_the_lookups_inside_hunter_and_the_answer_arrives_whole_
     assert "La persona pregunta por las vacantes que tiene por decidir" in launch["stdin"]
     assert "¿Con cuál vacante empiezo hoy?" not in launch["stdin"] and re.search(r"Hoy: \d{4}-\d\d-\d\d", launch["stdin"])
     assert agente.used_today() == 1 and "Hoy llevas 1 de 50 preguntas" in page
-    again = _ask(b, pregunta="¿Qué sigue en mis vacantes en curso?")  # the second turn carries the first in its prompt
+    again = _ask(running, pregunta="¿Qué sigue en mis vacantes en curso?")  # the second turn carries the first in its prompt
     assert "Tú contestaste: Empieza por vacante A." in program.launches()[1]["stdin"] and again.count("class=turn") == 2
 
 
@@ -88,7 +101,7 @@ def test_a_figure_the_lookups_never_returned_is_dropped_and_said(running, progra
     b = running.browser
     _on(b)
     program.script(calls=[["roles_to_decide", {}]], answer="Tiene 98 de 100 puntos. Revisa la vacante Z.")
-    page = _ask(b, pregunta="¿Cómo voy?")
+    page = _ask(running, pregunta="¿Cómo voy?")
     assert "98 de 100" not in page and "vacante Z" not in page.lower().replace("<b>", "")
     assert "Descarté 2 oraciones" in page and "no alcanza para responder" in page
 
@@ -96,9 +109,9 @@ def test_a_figure_the_lookups_never_returned_is_dropped_and_said(running, progra
 def test_a_program_that_fails_says_so_and_keeps_the_visit(running, program):
     b = running.browser
     _on(b)
-    _ask(b, pregunta="¿Cómo voy?")
+    _ask(running, pregunta="¿Cómo voy?")
     program.script(exit=1)
-    page = _ask(b, pregunta="¿Qué vacantes tengo por decidir?")
+    page = _ask(running, pregunta="¿Qué vacantes tengo por decidir?")
     assert "Claude Code no pudo contestar" in page and "Empieza por" in page and "name=pregunta" in page
     # the program was launched with the question and the first lookups: the exact text stays readable, worded as attempted, not as read
     assert "Lo que Hunter intentó entregar" in page and "PREGUNTA ACTUAL\nLa persona pregunta por las vacantes que tiene por decidir" in page and "no pudo confirmar" in page
@@ -111,7 +124,7 @@ def test_the_first_step_sends_only_hunters_sentences_and_gives_back_a_question_i
     _on(b)
     b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "¿Qué opinas de Ella Rust?"})
     assert program.launches() == [] and "no envié nada" in b.get("/copiloto")[2]
-    page = _ask(b, pregunta="¿Qué vacantes decido primero, Ella Rust?")
+    page = _ask(running, pregunta="¿Qué vacantes decido primero, Ella Rust?")
     (launch,) = program.launches()
     assert "Rust" not in launch["stdin"] and "La persona pregunta por las vacantes que tiene por decidir" in launch["stdin"]
     assert "Rust" not in page.split("Ver lo que recibió el modelo", 1)[1]
@@ -184,7 +197,7 @@ def test_a_question_with_a_key_runs_the_lookups_inside_hunter_reserves_the_budge
     model = Model(monkeypatch, {"calls": [["roles_to_decide", {}], ["borrar_todo", {}]]},
                   {"text": "Empieza por vacante A. Tiene 98 de 100 puntos."})
     _key_on(b)
-    page = _ask(b, sugerida="0")
+    page = _ask(running, sugerida="0")
     assert [c["provider"] for c in model.calls] == ["anthropic", "anthropic"] and model.keys == ["anthropic"]
     assert model.calls[0]["tools"][:2] == ["roles_to_decide", "role"] and model.calls[0]["key"] == "sk-test"
     assert model.calls[0]["model"] == "claude-sonnet-5-5" and model.calls[0]["max_tokens"] == 2000
@@ -206,7 +219,7 @@ def test_the_loop_ends_in_text_after_six_calls_with_tools_off_on_the_last(runnin
     b = running.browser
     model = Model(monkeypatch, *([{"calls": [["counts", {}]]}] * 5 + [{"text": "Con lo que consulté, vas bien."}]))
     _key_on(b)
-    page = _ask(b, pregunta="¿Cómo voy con mis conteos?")
+    page = _ask(running, pregunta="¿Cómo voy con mis conteos?")
     assert len(model.calls) == agente_key_calls() == 6
     assert [c["last"] for c in model.calls] == [False] * 5 + [True]
     assert "Con lo que consulté, vas bien." in page and page.count("Consultó los conteos") == 5
@@ -222,7 +235,7 @@ def test_a_budget_that_cannot_cover_the_worst_case_stops_the_question_before_the
     model = Model(monkeypatch, {"text": "Hola."})
     _key_on(b)
     sr.set_daily_budget(0.05)
-    page = _ask(b, pregunta="¿Cómo voy con mis conteos?")
+    page = _ask(running, pregunta="¿Cómo voy con mis conteos?")
     assert "El presupuesto diario no alcanza" in page and model.calls == [] and model.keys == []
     assert sr.daily_usage()["reserved_usd"] == 0
 
@@ -231,12 +244,12 @@ def test_a_provider_failure_says_why_keeps_the_visit_and_releases_the_reservatio
     b = running.browser
     Model(monkeypatch, {"text": "Vas bien."})
     _key_on(b)
-    _ask(b, pregunta="¿Cómo voy con mis conteos?")
+    _ask(running, pregunta="¿Cómo voy con mis conteos?")
 
     def broken(*args, usage=None, **kw):
         raise coach.APIError("http", "x", status=429)
     monkeypatch.setattr(providers, "call_tools", broken)
-    page = _ask(b, pregunta="¿Qué vacantes tengo por decidir?")
+    page = _ask(running, pregunta="¿Qué vacantes tengo por decidir?")
     assert "limitó las consultas" in page and "Vas bien." in page
     assert sr.daily_usage()["reserved_usd"] == 0 and '"ok": false' in (sr.DIR / "uso.jsonl").read_text()
 
@@ -275,7 +288,7 @@ def test_the_daily_brake_and_six_turns_stop_a_question_before_the_program_runs(r
 def test_a_new_conversation_forgets_the_thread_and_the_switch_in_ajustes_turns_the_copilot_off(running, program):
     b = running.browser
     _on(b)
-    _ask(b, sugerida="1")
+    _ask(running, sugerida="1")
     assert "Nueva conversación" in b.get("/copiloto")[2]
     b.post("/copiloto/nueva", {"csrf": b.csrf()})
     assert "class=turn" not in b.get("/copiloto")[2]
@@ -317,7 +330,7 @@ def test_without_claude_code_or_a_session_the_tab_says_what_is_missing(running, 
 def test_what_the_person_types_never_leaves_only_hunters_sentence_for_its_topic_does(running, program):
     b = running.browser
     _on(b)
-    _ask(b, pregunta="Hay que escribir a ana.perez@ejemplo.mx o llamar al +52 55 1234 5678 sobre https://linkedin.com/in/ana y mis vacantes")
+    _ask(running, pregunta="Hay que escribir a ana.perez@ejemplo.mx o llamar al +52 55 1234 5678 sobre https://linkedin.com/in/ana y mis vacantes")
     (launch,) = program.launches()
     for typed in ("ana.perez", "1234 5678", "linkedin.com", "Hay que escribir"):
         assert typed not in launch["stdin"]
@@ -384,14 +397,12 @@ def test_a_question_that_the_session_could_not_start_is_not_charged_to_the_daily
     b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "¿Cómo voy?"})
     # another model job of this session is running: the second question is refused before it is counted
     with running.app.lock:
-        sess = next(iter(running.app.sessions.values()))
+        sess = _session(running)
+        first = sess["llm_job"]
         sess["llm_job"] = {"running": True, "label": "x", "back": "/", "key": "x"}
         sess["copiloto_hilo"].running = False
     b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "¿Qué vacantes tengo por decidir?"})
-    for _ in range(100):
-        if agente.used_today() >= 1 and len(program.launches()) >= 1:
-            break
-        time.sleep(.05)
+    _settled(running, first)
     assert agente.used_today() == 1 and len(program.launches()) == 1
 
 
@@ -400,7 +411,7 @@ def test_both_proposals_reach_the_page_with_the_cards_own_buttons_and_a_working_
     _on(b)
     program.script(calls=[["roles_to_decide", {}], ["propose_decision_card", {"label": "vacante A"}],
                           ["propose_view", {"view": "decidir"}]], answer="Mira la vacante A.")
-    page = _ask(b, pregunta="¿Qué vacantes decido primero?")
+    page = _ask(running, pregunta="¿Qué vacantes decido primero?")
     assert "action=/disposicion" in page and 'href="/decidir"' in page and "Ir a Decidir" in page
     assert agente.used_today() == 1
 
@@ -415,10 +426,8 @@ def test_the_ripples_name_each_lookup_and_the_state_is_text_without_javascript(r
     page = b.get("/copiloto")[2]
     assert "data-s=looking data-rest" in page and "¿Cómo voy?" in page  # the pending question is on screen
     assert 'href=/copiloto>Ver si ya contestó' in page and "Consultando tus datos" in page
-    for _ in range(200):
-        if "data-s=done data-rest" in b.get("/copiloto")[2]:
-            break
-        time.sleep(.05)
+    _settled(running)
+    assert "data-s=done data-rest" in b.get("/copiloto")[2]
 
 
 def test_the_claude_status_is_read_outside_the_app_lock(running, program, monkeypatch):
@@ -464,10 +473,10 @@ def test_a_refusal_before_the_program_starts_keeps_the_receipt_of_the_last_real_
     b = running.browser
     _on(b)
     program.script(exit=1, calls=[["roles_to_decide", {}]])
-    page = _ask(b, pregunta="¿Cómo voy?")
+    page = _ask(running, pregunta="¿Cómo voy?")
     assert "Lo que Hunter intentó entregar" in page and "PREGUNTA ACTUAL\nLa persona pregunta cómo va su búsqueda y qué sigue." in page
     program.script(auth={"authMethod": "apiKey"})  # the account changed after the tab last looked: refused at launch
-    page = _ask(b, pregunta="¿Qué vacantes tengo por decidir?")
+    page = _ask(running, pregunta="¿Qué vacantes tengo por decidir?")
     # nothing of the second question was sent: the page still shows the delivery of the first, not a new one
     assert "suscripción" in page and "PREGUNTA ACTUAL\nLa persona pregunta cómo va su búsqueda y qué sigue." in page and "PREGUNTA ACTUAL\nLa persona pregunta por las vacantes que tiene por decidir" not in page
     assert len(program.launches()) == 1
@@ -477,7 +486,7 @@ def test_a_question_the_session_refuses_keeps_the_receipt_of_the_earlier_failed_
     b = running.browser
     _on(b)
     program.script(exit=1, calls=[["roles_to_decide", {}]])
-    assert "Lo que Hunter intentó entregar" in _ask(b, pregunta="¿Cómo voy?")
+    assert "Lo que Hunter intentó entregar" in _ask(running, pregunta="¿Cómo voy?")
     with running.app.lock:
         sess = next(iter(running.app.sessions.values()))
         sess["llm_job"] = {"running": True, "label": "x", "back": "/", "key": "x"}
@@ -491,7 +500,7 @@ def test_a_failure_after_lookups_also_shows_the_refusals_the_model_was_told(runn
     b = running.browser
     _on(b)
     program.script(exit=1, calls=[["roles_to_decide", {}], ["role", {"label": "vacante ZZ"}]])
-    page = _ask(b, pregunta="¿Y esa vacante?")
+    page = _ask(running, pregunta="¿Y esa vacante?")
     assert "Respuestas de rechazo" in page and "No conozco esa etiqueta" in page
 
 
@@ -499,7 +508,7 @@ def test_the_proposed_decision_card_works_through_its_own_gate_to_the_recorded_d
     b = running.browser
     _on(b)
     program.script(calls=[["roles_to_decide", {}], ["propose_decision_card", {"label": "vacante A"}]], answer="Mira la vacante A.")
-    page = _ask(b, pregunta="¿Qué vacantes decido primero?")
+    page = _ask(running, pregunta="¿Qué vacantes decido primero?")
     form = re.search(r'<form method=post action=/disposicion>(.*?)</form>', page, re.S)[1]
     fields = dict(re.findall(r'name=(\w+) value="?([^">]*)"?', form))
     assert fields["d"] == "aplicar" and fields["k"].startswith("https://")
@@ -521,7 +530,7 @@ def test_seven_questions_stop_at_the_sixth_turn_and_the_seventh_never_launches(r
     b = running.browser
     _on(b)
     for n in range(agente.MAX_TURNS):
-        _ask(b, pregunta="¿Cómo voy?")
+        _ask(running, pregunta="¿Cómo voy?")
     assert len(program.launches()) == agente.MAX_TURNS
     b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "¿Qué vacantes tengo por decidir?"})
     assert "seis vueltas" in b.get("/copiloto")[2] and len(program.launches()) == agente.MAX_TURNS
@@ -532,7 +541,7 @@ def test_the_ripples_carry_each_lookup_by_name_for_the_page_to_play_once(running
     b = running.browser
     _on(b)
     program.script(calls=[["roles_to_decide", {}], ["counts", {}]], answer="Listo.")
-    page = _ask(b, pregunta="¿Cómo voy?")
+    page = _ask(running, pregunta="¿Cómo voy?")
     names = re.search(r'data-names="([^"]*)"', page)[1]
     assert json.loads(names.replace("&quot;", '"')) == ["las vacantes por decidir", "los conteos"]
 
@@ -544,7 +553,7 @@ def test_an_internal_error_in_a_lookup_never_reaches_the_model_or_the_receipt(ru
     b = running.browser
     _on(b)
     program.script(exit=1, calls=[["counts", {}]])
-    page = _ask(b, pregunta="¿Cómo voy?")
+    page = _ask(running, pregunta="¿Cómo voy?")
     assert secret not in page and "No pude leer esa consulta ahora" in page
 
 
@@ -559,16 +568,8 @@ def test_switching_it_off_while_the_account_is_confirmed_stops_the_text_before_i
         return auth
     monkeypatch.setattr(claude_code, "_auth", confirm_then_off)
     b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "¿Cómo voy?"})
-    for _ in range(100):
-        if not agente.activated() and not _running(running):
-            break
-        time.sleep(.05)
+    _settled(running)
     assert program.launches() == [] and not agente.activated()
-
-
-def _running(running):
-    with running.app.lock:
-        return any(getattr(s.get("copiloto_hilo"), "running", False) for s in running.app.sessions.values())
 
 
 def test_a_first_draft_nobody_sends_expires_by_the_cleanup_alone(running, program, monkeypatch):
@@ -594,7 +595,7 @@ def test_a_role_that_left_the_search_is_no_longer_offered_for_preparation(runnin
     b = running.browser
     _on(b)
     program.script(exit=1, calls=[["roles_to_decide", {}], ["propose_view", {"view": "preparar", "label": "vacante A"}]])
-    page = _ask(b, pregunta="¿Prepara algo?")
+    page = _ask(running, pregunta="¿Prepara algo?")
     assert "ya no está en tu búsqueda" in page and "/preparar?k=" not in page
 
 
@@ -605,7 +606,7 @@ def test_the_page_plays_every_lookup_once_in_order_then_the_mark_rests(running, 
     b = running.browser
     _on(b)
     program.script(calls=[["roles_to_decide", {}], ["counts", {}], ["history", {}]], answer="Listo.")
-    page = _ask(b, pregunta="¿Cómo voy?")
+    page = _ask(running, pregunta="¿Cómo voy?")
     html = re.sub(r"<script nonce=\"[^\"]*\">", "<script>", page)
     file = tmp_path / "done.html"
     file.write_text(html.replace('data-s=done data-rest=done', 'data-s=done data-rest=done'), encoding="utf-8")
@@ -631,8 +632,8 @@ def test_every_failed_delivery_of_the_visit_stays_readable_not_only_the_last(run
     b = running.browser
     _on(b)
     program.script(exit=1, calls=[["counts", {}]])
-    _ask(b, pregunta="¿Cómo voy?")
-    page = _ask(b, pregunta="¿Qué vacantes tengo por decidir?")
+    _ask(running, pregunta="¿Cómo voy?")
+    page = _ask(running, pregunta="¿Qué vacantes tengo por decidir?")
     assert page.count("Lo que Hunter intentó entregar (intento fallido)") == 2
     assert "PREGUNTA ACTUAL\nLa persona pregunta cómo va su búsqueda y qué sigue." in page and "PREGUNTA ACTUAL\nLa persona pregunta por las vacantes que tiene por decidir" in page
 
@@ -649,10 +650,7 @@ def test_switching_off_and_on_again_during_the_check_does_not_authorise_the_job_
         return auth
     monkeypatch.setattr(claude_code, "_auth", off_then_on)
     b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "¿Cómo voy?"})
-    for _ in range(100):
-        if not _running(running):
-            break
-        time.sleep(.05)
+    _settled(running)
     assert agente.activated() and program.launches() == []
 
 
@@ -661,7 +659,7 @@ def _chrome_page(running, program, tmp_path, name, **script):
     b = running.browser
     _on(b)
     program.script(**script)
-    page = _ask(b, pregunta="¿Cómo voy?")
+    page = _ask(running, pregunta="¿Cómo voy?")
     file = tmp_path / f"{name}.html"
     file.write_text(re.sub(r"<script nonce=\"[^\"]*\">", "<script>", page), encoding="utf-8")
     chrome = Chrome(tmp_path / f"profile-{name}")
@@ -702,7 +700,7 @@ def test_six_kept_deliveries_stop_a_seventh_before_it_could_push_the_first_recei
     _on(b)
     program.script(exit=1, calls=[["counts", {}]])
     for n in range(agente.MAX_TURNS):
-        page = _ask(b, pregunta="¿Cómo voy?")
+        page = _ask(running, pregunta="¿Cómo voy?")
     assert page.count("Lo que Hunter intentó entregar (intento fallido)") == agente.MAX_TURNS
     b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "¿Qué entrevistas tengo en curso?"})
     page = b.get("/copiloto")[2]
@@ -715,9 +713,9 @@ def test_five_answers_and_one_kept_failure_stop_a_seventh_delivery(running, prog
     _on(b)
     program.script(answer="Hay datos.", calls=[["counts", {}]])
     for n in range(5):
-        _ask(b, pregunta="¿Cómo voy?")
+        _ask(running, pregunta="¿Cómo voy?")
     program.script(exit=1, calls=[["counts", {}]])
-    _ask(b, pregunta="¿Cómo voy?")
+    _ask(running, pregunta="¿Cómo voy?")
     b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "¿Qué entrevistas tengo en curso?"})
     page = b.get("/copiloto")[2]
     assert len(program.launches()) == agente.MAX_TURNS and "seis vueltas o intentos" in page
@@ -726,9 +724,9 @@ def test_five_answers_and_one_kept_failure_stop_a_seventh_delivery(running, prog
 def test_a_new_conversation_gets_its_own_ripple_progress_even_at_the_same_question_number(running, program):
     b = running.browser
     _on(b)
-    first = re.search(r"data-q=(\S+)", _ask(b, pregunta="¿Cómo voy?"))[1]
+    first = re.search(r"data-q=(\S+)", _ask(running, pregunta="¿Cómo voy?"))[1]
     b.post("/copiloto/nueva", {"csrf": b.csrf()})
-    second = re.search(r"data-q=(\S+)", _ask(b, pregunta="¿Qué vacantes tengo por decidir?"))[1]
+    second = re.search(r"data-q=(\S+)", _ask(running, pregunta="¿Qué vacantes tengo por decidir?"))[1]
     assert first.endswith("-1") and second.endswith("-1") and first != second
 
 
@@ -791,11 +789,7 @@ def test_apagar_from_ajustes_with_text_waiting_stops_every_byte_and_reactivating
     assert b.post("/copiloto/interruptor", {"csrf": token, "estado": "off"})[0] == 303
     answered, at_off = time.monotonic() - start, written[0]
     _on(b)  # switching on again must not authorise the attempt that was running
-    for _ in range(200):
-        if program.launches():
-            break
-        time.sleep(.1)
-    time.sleep(.5)
+    _settled(running)
     assert answered < 0.5 and at_off == written[0]
     assert len(program.launches()[0]["stdin"]) == at_off  # exactly what had left before Apagar, nothing after
 
@@ -816,7 +810,7 @@ def test_the_copilot_stays_off_and_sends_nothing_until_the_person_confirms_extra
     assert program.launches() == []
     _on(b)
     assert agente.activated()
-    _ask(b, pregunta="¿Cómo voy?")
+    _ask(running, pregunta="¿Cómo voy?")
     assert len(program.launches()) == 1
 
 
@@ -871,7 +865,7 @@ def test_a_question_with_a_possible_name_is_refused_for_rewording_before_it_coun
     status, _, _ = b.post("/copiloto/enviar", {"csrf": b.csrf(), "pregunta": "¿Qué le digo a Fernando?"})
     assert status == 303 and "No sé qué quieres consultar" in b.get("/copiloto")[2]
     assert program.launches() == [] and agente.used_today() == before
-    assert "Empieza por" in _ask(b, pregunta="¿Con cuál vacante empiezo?")
+    assert "Empieza por" in _ask(running, pregunta="¿Con cuál vacante empiezo?")
 
 
 def test_a_refused_question_reads_no_data_and_an_accepted_one_reads_it_once(running, program, monkeypatch):
@@ -882,10 +876,10 @@ def test_a_refused_question_reads_no_data_and_an_accepted_one_reads_it_once(runn
     built = []
     real = agente_ui.Source.__init__
     monkeypatch.setattr(agente_ui.Source, "__init__", lambda self, *a: (built.append(1), real(self, *a))[1])
-    _ask(b, pregunta="")
-    _ask(b, pregunta="Hola, ¿me ayudas?")  # no topic: given back before any data is read
+    _ask(running, pregunta="")
+    _ask(running, pregunta="Hola, ¿me ayudas?")  # no topic: given back before any data is read
     assert built == []
-    _ask(b, pregunta="¿Cómo voy?")
+    _ask(running, pregunta="¿Cómo voy?")
     assert built == [1]
 
 
@@ -899,8 +893,8 @@ def test_the_answer_shows_the_sentence_hunter_asked_beside_the_question_the_pers
     """Intent: the model answers Hunter's sentence, so the page says which one without opening the receipt."""
     b = running.browser
     _on(b)
-    page = _ask(b, pregunta="¿Qué vacantes tengo de Globant por decidir?")
+    page = _ask(running, pregunta="¿Qué vacantes tengo de Globant por decidir?")
     asked = "Hunter preguntó: La persona pregunta por las vacantes que tiene por decidir y cuál conviene priorizar."
     assert asked in page.split("<details", 1)[0] and "Globant" not in page.split("Hunter preguntó", 1)[1]
-    page = _ask(b, pregunta="¿Cómo voy?")  # the Conversación's own shortcut is a question the tab answers
+    page = _ask(running, pregunta="¿Cómo voy?")  # the Conversación's own shortcut is a question the tab answers
     assert "Hunter preguntó: La persona pregunta cómo va su búsqueda y qué sigue." in page
