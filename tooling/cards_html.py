@@ -35,18 +35,14 @@ DELTA_ES = {"warm_path_bonus": "Contacto en la empresa", "brand_gate": "Empresa 
             "adjacent_lane_cap": "Puesto afín: requiere una referencia", "second_reader": "Segunda lectura"}
 
 
-def _plain(x):
-    return f"{x:g}"
-
-
 def criteria_html(res):
     """Each criterion's points out of its maximum, as rows: the evaluation's five, or the six of the rules without
     a verified reading. A criterion under half of its maximum takes the caution tone."""
     fit = res.get("fit") or {}
     quotes = ""
-    shown = round  # the rules' points are whole; the model's keep their decimals, as /vacante shows them
+    shown = round  # the rules' points show rounded; the model's keep their decimals, as /vacante shows them
     if fit.get("status") == "ok":
-        shown = _plain
+        shown = _fmt
         got = fit["criteria"]
         top = fit.get("maxima") or evaluator.POINTS
         rows = [(evaluator.CRITERION_ES[name] + (f" · {got[name]['level']}" if name in got else ""),
