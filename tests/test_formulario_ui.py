@@ -8,11 +8,12 @@ extension nor the phone can ask. Nothing here submits a form.
 import base64
 import http.client
 import json
+import socket
 from pathlib import Path
 
 import pytest
 
-from tooling import app_core, applications, prefill
+from tooling import app_core, applications, formulario_ui, prefill
 from tests.test_app import running, _db  # noqa: F401
 from tests.test_discover import env  # noqa: F401
 from tests.test_prefill import ANA, FIXTURES, FORM_URL, ext, pair, postular
@@ -118,6 +119,32 @@ def test_the_door_answers_only_the_window_with_its_credential(running, role, stu
     assert ext(a, "/llenar/ventana/abrir", body, token=token)[0] == 401  # the extension has a token and an Origin, never the credential
     assert a.passes.expires(role) is None and _db(running, "SELECT key, status FROM opportunities ORDER BY key") == before
     assert stub_credential_store.calls() == [] and running.calls == []
+
+
+def test_an_oversized_form_request_reads_the_413_while_its_body_is_still_being_sent(running):
+    """An oversized form request reads the true 413 answer while its body is still being sent."""
+    cred = credential(running)
+    payload = json.dumps({"key": "k", "load": "l", "fields": {"texto": "x" * (formulario_ui.MAX_JSON + 1)}}).encode()
+    s = socket.socket()
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)  # too small to hold the body: the send waits on the server
+    s.settimeout(10)
+    try:
+        s.connect(("127.0.0.1", running.app.port))
+        head = (f"POST /llenar/ventana/llenar HTTP/1.1\r\nHost: 127.0.0.1:{running.app.port}\r\n"
+                f"Content-Type: application/json\r\nContent-Length: {len(payload)}\r\n"
+                f"X-Ventana-Clave: {cred}\r\n\r\n").encode()
+        s.sendall(head + payload)
+        raw = b""
+        while True:
+            chunk = s.recv(65536)
+            if not chunk:
+                break
+            raw += chunk
+        status, _, rest = raw.partition(b"\r\n")
+        assert b" 413 " in status
+        assert json.loads(rest.split(b"\r\n\r\n", 1)[1])["error"] == "El formulario es demasiado grande."
+    finally:
+        s.close()
 
 
 def test_the_credential_rides_beside_the_entry_link_and_each_mint_adds_one(running):

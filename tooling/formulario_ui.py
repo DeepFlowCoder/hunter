@@ -40,7 +40,9 @@ class Views:
             size = int(h.headers.get("Content-Length") or 0)
             if size > MAX_JSON:
                 h.close_connection = True
-                return self._json(h, 413, error="El formulario es demasiado grande.")
+                self._json(h, 413, error="El formulario es demasiado grande.")
+                self.prefill._drain(h, size)
+                return
             body = json.loads(h.rfile.read(size) or b"{}")
             if not isinstance(body, dict):
                 raise ValueError
