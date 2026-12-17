@@ -119,6 +119,62 @@ def test_comp_dimension(jd, expected):
     assert r["fractions"]["comp"] == expected
 
 
+def test_a_lone_minimum_scores_a_salary_without_a_range():
+    p = make_profile()
+    p["comp"].update(band_min=0, band_max=0, hard_floor=60000, currency="MXN")
+
+    below = triage.score_jd("Salary: MXN 50,000 per year", profile=p)
+    met = triage.score_jd("Salary: MXN 60,000 per year", profile=p)
+    undisclosed = triage.score_jd("The employer does not publish compensation.", profile=p)
+
+    assert below["fractions"]["comp"] == 0.0
+    assert met["fractions"]["comp"] == 15.0
+    assert undisclosed["fractions"]["comp"] == 10.0
+    assert "below_floor" in below["evidence"]["comp"][0]
+    assert "at_or_above_floor" in met["evidence"]["comp"][0]
+
+
+def test_a_lone_minimum_does_not_compare_different_currencies():
+    p = make_profile()
+    p["comp"].update(band_min=0, band_max=0, hard_floor=600000, currency="MXN")
+
+    foreign = triage.score_jd("Salary: USD 50,000 per year", profile=p)
+    p["comp"].update(hard_floor=60000, currency="USD")
+    same = triage.score_jd("Salary: USD 50,000 per year", profile=p)
+
+    assert foreign["fractions"]["comp"] == 10.0
+    assert "not comparable with the minimum" in foreign["evidence"]["comp"][0]
+    assert same["fractions"]["comp"] == 0.0
+
+
+@pytest.mark.parametrize("jd,floor,currency,expected", [
+    ("Salary: $120,000 - $150,000 per year", 200000, "USD", 10.0),  # bare $: currency unstated
+    ("Salary: MXN 45,000 per month", 600000, "MXN", 10.0),          # monthly: not annual, not converted
+    ("Salary: USD 50 per hour", 100000, "USD", 15.0),               # 50 x 2080 = 104,000 per year
+    ("Salary: USD 50 per hour", 110000, "USD", 0.0),
+    ("Salary: USD 120,000 per year", 100000, "USD", 15.0),          # explicit currency and period
+    ("Salary: MXN 45,000 per month plus annual bonus", 600000, "MXN", 10.0),  # monthly wins over «annual»
+])
+def test_a_lone_minimum_compares_only_explicit_annual_or_hourly_amounts(jd, floor, currency, expected):
+    p = make_profile()
+    p["comp"].update(band_min=0, band_max=0, hard_floor=floor, currency=currency)
+
+    assert triage.score_jd(jd, profile=p)["fractions"]["comp"] == expected
+
+
+def test_fit_filter_does_not_fail_a_role_paid_in_another_currency_or_monthly():
+    p = make_profile()
+    p["comp"].update(band_min=0, band_max=0, hard_floor=600000, currency="MXN")
+
+    def salary(jd):
+        return next(c for c in triage.filters(p, jd_text=jd) if c["name"] == "salary")["state"]
+
+    assert salary("Salary: USD 120,000 per year") == "unknown"
+    assert salary("Salary: MXN 45,000 per month") == "unknown"
+    assert salary("Salary: MXN 900,000 per year") == "pass"
+    assert salary("Salary: MXN 500,000 per year") == "fail"
+
+
 def test_skills_dimension_is_proportional_coverage():
     p = make_profile()
     full = triage.score_jd("SQL, Python, Lean, Six Sigma, stakeholder management", profile=p)

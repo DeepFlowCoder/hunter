@@ -9,7 +9,7 @@ import html.parser
 import yaml
 import pytest
 
-from tooling import fit_ui, role_fit, survey
+from tooling import fit_ui, profile_edit, role_fit, survey, triage
 from tests.test_app import running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
 from tests.test_fit_review import _review, _setup
@@ -44,6 +44,20 @@ def test_clean_keeps_the_seven_answers_and_drops_repeated_lines():
 def test_clean_refuses_an_empty_survey():
     with pytest.raises(ValueError, match="al menos una pregunta"):
         survey.clean({})
+
+
+def test_accepting_a_survey_salary_saves_its_currency_with_the_minimum(tmp_path):
+    prof = profile()
+    prof["comp"].update(band_min=0, band_max=0, hard_floor=600000, currency="MXN")
+    path = str(tmp_path / "perfil.yaml")
+    profile_edit.save_profile(path, prof)
+
+    answers = survey.clean({"q_do": "análisis de datos", "q_salary": "80000", "q_currency": "USD"})
+    survey.save({"Perfil": path}, ["Perfil"], {}, "", answers, {"salary"})
+
+    saved = triage.load_profile(path)
+    assert (saved["comp"]["hard_floor"], saved["comp"]["currency"]) == (80000, "USD")
+    assert triage.score_jd("Salary: USD 90,000 per year", profile=saved)["fractions"]["comp"] == 15.0
 
 
 @pytest.mark.parametrize("form,field", [({"q_salary": "mucho"}, "q_salary"), ({"q_do": "x", "q_new": "100"}, "q_new"),

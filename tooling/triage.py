@@ -57,7 +57,6 @@ import sys
 import argparse
 import contextlib
 import datetime
-import functools
 import urllib.request
 
 # Resolve the pipeline_db module the same way it is reachable both as a script
@@ -66,10 +65,11 @@ try:
     import pipeline_db
     import linkedin_connections
     import role_fit
+    import salary_text
     import second_reader
     import yaml_cache
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import pipeline_db, linkedin_connections, role_fit, second_reader, yaml_cache
+    from tooling import pipeline_db, linkedin_connections, role_fit, salary_text, second_reader, yaml_cache
 
 ROOT = os.environ.get("PIPELINE_ROOT") or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 OPPS_DIR = os.environ.get("OPPORTUNITIES_DIR") or os.path.join(ROOT, "Opportunities")
@@ -274,39 +274,8 @@ def _score_geography(profile, location, jd_text):
     return 0.0, []
 
 
-def _extract_comp(text):
-    """Extract numeric salary amounts (annualized) from free text, or None.
-
-    Rule-based only: currency-prefixed and currency-suffixed numbers, 'k'
-    thousands, comma thousands, and a rough hourly -> annual (x2080) rule for
-    small amounts. Currency is not converted; the band is assumed to be in the
-    operator's own currency (documented limitation, not a silent guess).
-    """
-    return list(_comp_amounts(text or "")) or None
-
-
-@functools.lru_cache(maxsize=64)
-def _comp_amounts(t):
-    """_extract_comp's work, once per JD text (each profile asks again); a tuple, so shared safely."""
-    folded = t.casefold()  # (?i) matching implies a casefolded currency token is present
-    if not any(c in folded for c in ("$", "\u20ac", "usd", "eur", "mxn")):
-        return ()
-    amounts = []
-    for m in re.finditer(r"(?i)(\$|\u20ac|USD|EUR|MXN)\s*"
-                         r"(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*([kK]?)\b", t):
-        num = m.group(2).replace(",", "")
-        amounts.append(float(num) * (1000 if m.group(3) else 1))
-    for m in re.finditer(r"(?i)(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*"
-                         r"([kK]?)\s*(USD|EUR|MXN)\b", t):
-        num = m.group(1).replace(",", "")
-        amounts.append(float(num) * (1000 if m.group(2) else 1))
-    if re.search(r"(?i)(per\s*hour|/hr|hourly)", t):
-        amounts = [a * 2080 if a < 2000 else a for a in amounts]
-    uniq = []
-    for a in amounts:
-        if a not in uniq:
-            uniq.append(a)
-    return tuple(uniq)
+_extract_comp = salary_text.extract_comp
+_comparable_amounts = salary_text.comparable_amounts
 
 
 def _score_comp(profile, jd_text):
@@ -319,11 +288,19 @@ def _score_comp(profile, jd_text):
     amounts = _extract_comp(jd_text)
     if not amounts:
         return not_disclosed, [f"no salary disclosed (+{not_disclosed:g})"]
-    if band_min == 0 and band_max == 0:
-        # Band not configured: can't judge comp, so score it as not disclosed.
-        return not_disclosed, [f"salary {amounts} disclosed but band unconfigured "
-                               f"-> not_disclosed (+{not_disclosed:g})"]
     rep = (min(amounts) + max(amounts)) / 2.0
+    if band_min == 0 and band_max == 0:
+        if hard_floor == 0:
+            return not_disclosed, [f"salary {amounts} disclosed but band unconfigured "
+                                   f"-> not_disclosed (+{not_disclosed:g})"]
+        if _comparable_amounts(profile, jd_text) is None:
+            return not_disclosed, [f"salary {amounts} not comparable with the minimum "
+                                   f"-> not_disclosed (+{not_disclosed:g})"]
+        if rep < hard_floor:
+            pts = float(points.get("below_floor", 0))
+            return pts, [f"salary {amounts} (mid {rep:g}) -> below_floor (+{pts:g})"]
+        pts = float(points.get("in_band", 15))
+        return pts, [f"salary {amounts} (mid {rep:g}) -> at_or_above_floor (+{pts:g})"]
     if rep < hard_floor:
         pts, label = float(points.get("below_floor", 0)), "below_floor"
     elif rep < band_min:
@@ -478,6 +455,9 @@ def _salary_filter(profile, jd_text):
     amounts = _extract_comp(jd_text)
     if not amounts:
         return _check("salary", "unknown", "no salary published")
+    amounts = _comparable_amounts(profile, jd_text)
+    if amounts is None:
+        return _check("salary", "unknown", "salary not comparable with the minimum (currency or period not explicit)")
     mid = (min(amounts) + max(amounts)) / 2.0
     if mid < floor:
         return _check("salary", "fail", f"salary {amounts} (mid {mid:g}) below the minimum {floor:g}")

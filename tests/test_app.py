@@ -1524,6 +1524,17 @@ def test_bienvenida_saves_the_persons_country_and_cities_where_the_search_reads_
     assert 'value="CO" selected' in b.get("/bienvenida?paso=2")[2]
 
 
+def test_bienvenida_saves_the_minimum_salary_currency_for_scoring(running):
+    b = running.browser
+    status, _, _ = b.post("/bienvenida", _wizard_form(b, pais="MX", ciudades="CDMX", hard_floor="600000"))
+
+    assert status == 303
+    saved = yaml.safe_load((running.profiles / "datos.yaml").read_text(encoding="utf-8"))
+    assert saved["comp"]["currency"] == "MXN"
+    assert triage.score_jd("Salary: USD 50,000 per year", profile=saved)["fractions"]["comp"] == 10.0
+    assert triage.score_jd("Salary: MXN 500,000 per year", profile=saved)["fractions"]["comp"] == 0.0
+
+
 def test_bienvenida_refuses_a_profile_without_a_country(running):
     b = running.browser
     status, _, page = b.post("/bienvenida", _wizard_form(b, pais="", ciudades="Quito"))

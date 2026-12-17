@@ -51,7 +51,7 @@ def e(value):
 def salary_ratio(jd_text, profile):
     """Published salary midpoint over the profile's minimum, or None when either is unknown."""
     floor = float(((profile or {}).get("comp") or {}).get("hard_floor", 0) or 0)
-    amounts = triage._extract_comp(jd_text or "")
+    amounts = triage._comparable_amounts(profile, jd_text or "")
     if not floor or not amounts:
         return None
     return (min(amounts) + max(amounts)) / 2.0 / floor

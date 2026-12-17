@@ -15,6 +15,22 @@ Tune the values to your own profile — the structure is the reusable part.
 | 5 | Skills | 20 | Does it match your skill keywords? |
 | 6 | Sector | 15 | Is the company's sector one where you thrive? |
 
+### Compensation without a range
+
+A profile may set only `comp.hard_floor`. When both band endpoints are zero and
+the minimum is nonzero, a published salary below that minimum earns the
+`below_floor` points; one at or above it earns the `in_band` points. A posting
+with no salary always earns the neutral `not_disclosed` points.
+
+Hunter has no exchange-rate source. Bienvenida saves the salary currency implied
+by the person's country, and the survey saves its currency with the minimum it
+changes. A lone-minimum comparison happens only when the posting explicitly
+names the profile's currency (USD, EUR or MXN, or €) and states an annual or
+hourly period, and no monthly one; otherwise it earns `not_disclosed`. The
+fit-by-role salary filter and the map's salary ratio follow the same rule.
+Monthly pay is not converted.
+A configured salary band keeps its existing scoring behavior.
+
 ## Thresholds
 
 These are the default thresholds before the adjacent-lane cap. A profile can

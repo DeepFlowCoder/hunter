@@ -127,7 +127,8 @@ def _apply_changes(prof, answers, picked):
     if "places" in picked and "places" in wanted:
         p.setdefault("geography", {})["tier1"] = wanted["places"][1]
     if "salary" in picked and "salary" in wanted:
-        p.setdefault("comp", {})["hard_floor"] = wanted["salary"][1]
+        comp = p.setdefault("comp", {})
+        comp["hard_floor"], comp["currency"] = wanted["salary"][1], answers.get("currency") or CURRENCIES[0]
     if "level" in picked and "level" in wanted:
         p.setdefault("seniority", {})["points"] = wanted["level"][1]
     return p

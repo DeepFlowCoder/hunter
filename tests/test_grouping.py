@@ -108,10 +108,17 @@ def test_axes_use_only_a_verified_fit_reading_with_the_profile_weights():
 
 
 def test_salary_ratio_needs_both_a_published_salary_and_a_minimum():
-    prof = {"comp": {"hard_floor": 100000}}
-    assert quadrant.salary_ratio("Salary: $150,000 - $250,000 per year", prof) == 2.0
+    prof = {"comp": {"hard_floor": 100000, "currency": "USD"}}
+    assert quadrant.salary_ratio("Salary: USD 150,000 - USD 250,000 per year", prof) == 2.0
     assert quadrant.salary_ratio("No salary here", prof) is None
     assert quadrant.salary_ratio("Salary: $150,000 - $250,000", {"comp": {}}) is None
+
+
+def test_salary_ratio_is_none_for_a_lone_minimum_paid_in_another_currency_or_monthly():
+    prof = {"comp": {"hard_floor": 600000, "currency": "MXN"}}
+    assert quadrant.salary_ratio("Salary: MXN 900,000 per year", prof) == 1.5
+    assert quadrant.salary_ratio("Salary: USD 120,000 per year", prof) is None
+    assert quadrant.salary_ratio("Salary: MXN 45,000 per month", prof) is None
 
 
 def test_map_places_real_scores_greys_applied_companies_rings_contacts_and_counts_the_missing():

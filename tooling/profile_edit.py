@@ -163,6 +163,9 @@ def create_profile(form, targets_path):
     home = geography.parse_location(form.get("pais"), form.get("ciudades"))
     form = {**form, "tier1": form.get("tier1") if (form.get("tier1") or "").strip() else "\n".join(geography.home_geos(home))}
     new = apply_profile_form(prof, {**profile_form(prof), **form})
+    currency = geography.CURRENCY.get(home.get("country", ""))
+    if currency:
+        new.setdefault("comp", {})["currency"] = currency
     new = {"name": name, **{k: v for k, v in new.items() if k != "name"}}
     os.makedirs(triage.PROFILES_DIR, exist_ok=True)
     save_profile(path, new)
