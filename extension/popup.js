@@ -83,6 +83,7 @@ async function offerLinkedin(tab) {
 // A role Hunter already has: its score and Postular without sending it again (which would mark it «la mandaste tú»).
 function showKnown(known) {
   showResult(known);
+  say("");
   const decided = known.stage && known.stage !== "Por decidir";  // a role with a stage is no longer for Decidir
   $("result-line").textContent = decided ? `Hunter ya la tiene · ${known.stage}.` : "Hunter ya la tiene.";
   if (decided) $("result-note").textContent = $("result-note").textContent.replace(" Esta se decide en Hunter (Decidir).", "");
@@ -160,7 +161,9 @@ async function start() {
   const found = onLinkedin ? { ok: false, error: NO_FORM } : await toForm({ type: "probe" });
   if (!found.ok) {
     await offerPage(found.error);
-    return offerSend(tab);
+    // On a page Hunter can read, «no form here» is no error to show: the send (or the known role) is the answer.
+    if (await offerSend(tab) && $("status").textContent === NO_FORM) say("");
+    return;
   }
   $("job-title").textContent = `${found.company} · ${found.title}`;
   $("job").hidden = false;
@@ -170,10 +173,11 @@ async function start() {
 // Any public https page whose address is no role of yours: Hunter can read it as ＋ does.
 async function offerSend(tab) {
   const fit = tab ? await chrome.runtime.sendMessage({ type: "tab-fit", tabId: tab.id }) : null;
-  if (!fit || !fit.ok || !fit.can_send || fit.match) return;
+  if (!fit || !fit.ok || !fit.can_send || fit.match) return false;
   if (fit.known) return showKnown(fit.known);
   sendPage = tab.id;
   $("send-page").hidden = false;
+  return true;
 }
 
 // A tab with no known form: only look up the roles. Nothing enters the page until Llenar is pressed.

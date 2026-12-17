@@ -155,6 +155,7 @@ def test_a_public_page_offers_send_then_the_paste_box_then_postular_with_the_sam
                         {"name": "confirmed", "set": {"same-ok": {"checked": True}}, "click": "postular"}])
     opened, asked, edited, unconfirmed, confirmed = out["log"][0], out["log"][1], out["log"][2], out["log"][3], out["log"][4]
     assert opened["hidden"]["send-page"] is False and opened["hidden"]["linkedin"] is True and opened["hidden"]["page"] is True
+    assert opened["status"] == "" and opened["statusClass"] == ""  # no «no form here» error beside an offered send
     assert asked["hidden"]["linkedin"] is False and asked["hidden"]["send-page"] is True  # the paste box opens, nothing was sent as a result
     first, second = [m for m in out["sent"] if m["type"] == "page-send"]
     assert first == {"type": "page-send", "tabId": 8, "title": "", "company": "", "location": "", "texto": ""}
@@ -276,6 +277,7 @@ def test_a_role_hunter_already_has_shows_its_score_and_postular_without_sending_
                                 "tab-fit": {"ok": True, "kind": "linkedin", "can_send": True, "match": None, "easy": None, "roles": [], "known": known}})
     opened = out["log"][0]
     assert opened["hidden"]["result"] is False and opened["hidden"]["postular-box"] is False and opened["hidden"]["linkedin"] is True
+    assert opened["status"] == ""
     assert out["fields"]["result"] == "Hunter ya la tiene." and not any(m["type"] in {"linkedin-send", "page-send"} for m in out["sent"])
     assert out["toTab"] == []
 
