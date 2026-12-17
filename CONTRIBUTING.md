@@ -22,13 +22,18 @@ here protect the people who use it.
 - At most **3 open pull requests per account** at a time. Finish or close one before opening another.
 - **Stale rule, 14 + 14 days.** When a pull request or issue waits on you and nothing happens for 14 days, it gets a
   reminder. With no reply for another 14 days it is closed. Reopen it whenever you are ready; nothing is lost.
+- The maintainer applies both limits by hand. No workflow or GitHub setting enforces them.
+
+`main` is protected by the ruleset in [`.github/rulesets/main.json`](.github/rulesets/main.json): a change reaches it
+only through a pull request, the `pruebas` check must pass, and force pushes and deletion are refused.
 
 ## How to raise a pull request
 
 Pull requests must be raised through [no-mistakes](https://github.com/kunchenguid/no-mistakes), which reviews, tests and
 documents the change before it is pushed and writes its signature and attestation into the pull request description.
 A check named `PR must be raised via no-mistakes` fails without them. If you edit the description afterwards, keep the
-generated `## Pipeline` section.
+generated `## Pipeline` section. The check exempts the maintainer's and automation accounts, so pull requests from those
+accounts carry no no-mistakes attestation.
 
 1. Fork the repository and clone it (or point `origin` at this repository and pass your fork with `--fork-url`).
 2. Create a branch and make the change.
