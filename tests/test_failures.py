@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tooling import drafting, failures, fit_compare, fit_review, fit_ui, llm_jobs, por_enviar_ui, recordings, role_fit, second_reader
+from tooling import drafting, failures, fit_compare, fit_ui, llm_jobs, por_enviar_ui, recordings, second_reader
 from tests.test_app import Browser, running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
 
@@ -181,11 +181,6 @@ def test_a_later_batch_draft_records_the_batches_own_route(running, monkeypatch)
 def test_the_sibling_workers_leave_their_cause(running, monkeypatch):
     def fail(*args, **kwargs):
         raise RuntimeError("sibling failed")
-    monkeypatch.setattr(role_fit, "read", fail)
-    review = fit_review.Run()
-    review._run([{"key": "k", "company": "c", "title": "t", "location": "l", "jd": "j", "candidates": []}],
-                None, SimpleNamespace(spent=0.0, limit=1.0))
-    assert review.status["reason"] == "error: RuntimeError"
     monkeypatch.setattr(fit_compare, "score_role", fail)
     comparison = fit_ui.Run()
     comparison._run([object()], [], SimpleNamespace(summary=lambda: ""))
@@ -194,6 +189,6 @@ def test_the_sibling_workers_leave_their_cause(running, monkeypatch):
     monkeypatch.setattr(recordings, "local_diarize", fail)
     assert recordings.with_voices("audio.m4a", [])[1].startswith("No pude proponer")
     log = _log(running)
-    for source in ("worker fit review", "worker fit comparison", "worker voice proposal"):
+    for source in ("worker fit comparison", "worker voice proposal"):
         assert f"[{source}]" in log
-    assert log.count("RuntimeError: sibling failed") == 3
+    assert log.count("RuntimeError: sibling failed") == 2
