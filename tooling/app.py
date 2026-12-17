@@ -315,7 +315,7 @@ class App:
 
     def window_credential_ok(self, token):
         with self.entry_lock:
-            return any(secrets.compare_digest(c.encode(), str(token).encode()) for c in self.window_credentials)
+            return any(tokens_match(c, str(token)) for c in self.window_credentials)
 
     def mint_browser_entry(self):
         """A link a Mac session asks for to sign the person's own browser in. Kept apart from the
