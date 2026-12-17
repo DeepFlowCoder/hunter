@@ -279,10 +279,19 @@ def _extract_comp(text):
 
     Rule-based only: currency-prefixed and currency-suffixed numbers, 'k'
     thousands, comma thousands, and a rough hourly -> annual (x2080) rule for
-    small amounts. Currency is not converted; the band is assumed to be in the
-    operator's own currency (documented limitation, not a silent guess).
+    small amounts. Amounts stay in their published currency; `_score_comp`
+    avoids comparing a lone minimum with an explicitly different currency.
     """
     return list(_comp_amounts(text or "")) or None
+
+
+@functools.lru_cache(maxsize=64)
+def _comp_currency(t):
+    """The posting's one explicit ISO currency, or None when absent or ambiguous."""
+    found = {code.upper() for code in re.findall(r"(?i)(?<![A-Z])(USD|EUR|MXN)(?![A-Z])", t)}
+    if "\u20ac" in t:
+        found.add("EUR")
+    return found.pop() if len(found) == 1 else None
 
 
 @functools.lru_cache(maxsize=64)
@@ -319,11 +328,23 @@ def _score_comp(profile, jd_text):
     amounts = _extract_comp(jd_text)
     if not amounts:
         return not_disclosed, [f"no salary disclosed (+{not_disclosed:g})"]
-    if band_min == 0 and band_max == 0:
-        # Band not configured: can't judge comp, so score it as not disclosed.
-        return not_disclosed, [f"salary {amounts} disclosed but band unconfigured "
-                               f"-> not_disclosed (+{not_disclosed:g})"]
     rep = (min(amounts) + max(amounts)) / 2.0
+    if band_min == 0 and band_max == 0:
+        if hard_floor == 0:
+            return not_disclosed, [f"salary {amounts} disclosed but band unconfigured "
+                                   f"-> not_disclosed (+{not_disclosed:g})"]
+        posted_currency = _comp_currency(jd_text)
+        profile_currency = str(c.get("currency") or "").upper()
+        # Without an exchange-rate source, different explicit currencies cannot
+        # support a below-floor verdict, so they keep the neutral score.
+        if posted_currency and profile_currency and posted_currency != profile_currency:
+            return not_disclosed, [f"salary currency {posted_currency} differs from profile currency "
+                                   f"{profile_currency} -> not_disclosed (+{not_disclosed:g})"]
+        if rep < hard_floor:
+            pts = float(points.get("below_floor", 0))
+            return pts, [f"salary {amounts} (mid {rep:g}) -> below_floor (+{pts:g})"]
+        pts = float(points.get("in_band", 15))
+        return pts, [f"salary {amounts} (mid {rep:g}) -> at_or_above_floor (+{pts:g})"]
     if rep < hard_floor:
         pts, label = float(points.get("below_floor", 0)), "below_floor"
     elif rep < band_min:

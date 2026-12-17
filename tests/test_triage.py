@@ -119,6 +119,34 @@ def test_comp_dimension(jd, expected):
     assert r["fractions"]["comp"] == expected
 
 
+def test_a_lone_minimum_scores_a_salary_without_a_range():
+    p = make_profile()
+    p["comp"].update(band_min=0, band_max=0, hard_floor=60000, currency="MXN")
+
+    below = triage.score_jd("Salary: MXN 50,000 per year", profile=p)
+    met = triage.score_jd("Salary: MXN 60,000 per year", profile=p)
+    undisclosed = triage.score_jd("The employer does not publish compensation.", profile=p)
+
+    assert below["fractions"]["comp"] == 0.0
+    assert met["fractions"]["comp"] == 15.0
+    assert undisclosed["fractions"]["comp"] == 10.0
+    assert "below_floor" in below["evidence"]["comp"][0]
+    assert "at_or_above_floor" in met["evidence"]["comp"][0]
+
+
+def test_a_lone_minimum_does_not_compare_different_currencies():
+    p = make_profile()
+    p["comp"].update(band_min=0, band_max=0, hard_floor=600000, currency="MXN")
+
+    foreign = triage.score_jd("Salary: USD 50,000 per year", profile=p)
+    p["comp"].update(hard_floor=60000, currency="USD")
+    same = triage.score_jd("Salary: USD 50,000 per year", profile=p)
+
+    assert foreign["fractions"]["comp"] == 10.0
+    assert "currency USD differs from profile currency MXN" in foreign["evidence"]["comp"][0]
+    assert same["fractions"]["comp"] == 0.0
+
+
 def test_skills_dimension_is_proportional_coverage():
     p = make_profile()
     full = triage.score_jd("SQL, Python, Lean, Six Sigma, stakeholder management", profile=p)

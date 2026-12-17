@@ -25,6 +25,10 @@ COUNTRY_NAMES_ES = {
     "GB": "Reino Unido", "GT": "Guatemala", "IT": "Italia", "MX": "México", "NL": "Países Bajos",
     "PA": "Panamá", "PE": "Perú", "PT": "Portugal", "PY": "Paraguay", "US": "Estados Unidos", "UY": "Uruguay",
 }
+# The money a country's salaries are quoted in; Bienvenida saves it with the minimum salary.
+CURRENCY = {"AR": "ARS", "BR": "BRL", "CA": "CAD", "CL": "CLP", "CO": "COP", "CR": "CRC", "DE": "EUR", "DO": "DOP",
+            "EC": "USD", "ES": "EUR", "FR": "EUR", "GB": "GBP", "GT": "GTQ", "IT": "EUR", "MX": "MXN", "NL": "EUR",
+            "PA": "USD", "PE": "PEN", "PT": "EUR", "PY": "PYG", "US": "USD", "UY": "UYU"}
 _EXTRA_WORDS = {
     "ES": ("es", "esp", "espana"), "MX": ("mx", "mex"), "BR": ("brasil",), "DE": ("alemania",),
     "DO": ("republica dominicana",), "FR": ("francia",), "GB": ("uk", "reino unido", "gran bretana"),
