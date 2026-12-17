@@ -22,9 +22,9 @@ from tooling import lista_versiones, sonda_publicacion
 
 ROOT = Path(__file__).resolve().parent.parent
 SPARKLE = os.environ.get("HUNTER_SPARKLE_DIR")
-pytestmark = pytest.mark.skipif(not (sys.platform == "darwin" and shutil.which("swiftc") and SPARKLE
-                                     and (Path(SPARKLE) / "Sparkle.framework").is_dir()),
-                                reason="needs macOS, swiftc and HUNTER_SPARKLE_DIR with the pinned Sparkle")
+if not (sys.platform == "darwin" and shutil.which("swiftc") and SPARKLE and (Path(SPARKLE) / "Sparkle.framework").is_dir()):
+    # One skip for the module, not one per test: it keeps the Linux skip count (tests/conftest.py) at its baseline.
+    pytest.skip("needs macOS, swiftc and HUNTER_SPARKLE_DIR with the pinned Sparkle", allow_module_level=True)
 KEYGEN = """import CryptoKit
 import Foundation
 let k = Curve25519.Signing.PrivateKey()
