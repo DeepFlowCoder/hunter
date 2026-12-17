@@ -18,11 +18,14 @@ FIXTURES = Path(__file__).parent / "fixtures" / "prellenado"
 EXTENSION = Path(__file__).parent.parent / "extension"
 
 
+NO_CHROME_REASON = "needs Google Chrome"
+
+
 def has_chrome():
     return os.access(CHROME, os.X_OK)
 
 
-needs_chrome = pytest.mark.skipif(not has_chrome(), reason="needs Google Chrome")
+needs_chrome = pytest.mark.skipif(not has_chrome(), reason=NO_CHROME_REASON)
 
 
 class Chrome:

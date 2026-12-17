@@ -1,6 +1,7 @@
-# Runs ruff, pyright and the whole test suite on Linux for every pull request, every push to main and on demand.
-# Tests that need macOS skip here (-rs prints each skip with its reason) and run on a Mac. The release workflow
-# (version.yml) also runs pytest on Linux only.
+# Runs ruff, pyright and the test suite on Linux for every pull request, every push to main and on demand. A pull
+# request skips the browser tests (-m "not browser") to stay in its budget; a push to main runs them all. Tests that
+# need macOS skip here (-rs prints each skip with its reason) and run on a Mac. The release workflow (version.yml)
+# also runs pytest on Linux only.
 name: pruebas
 
 on:
@@ -31,6 +32,8 @@ jobs:
       - name: Tests
         env:
           PREFILL_TEST_CHROME: /usr/bin/google-chrome
+          # Pull requests skip the browser tests to stay in the 300 s budget; the push to main runs them all.
+          MARKER: ${{ github.event_name == 'pull_request' && 'not browser' || '' }}
         run: |
           which google-chrome
-          python -m pytest -q -rs --durations=25
+          python -m pytest -q -rs --durations=25 -m "$MARKER"

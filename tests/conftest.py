@@ -5,7 +5,9 @@ from types import SimpleNamespace
 
 import pytest
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+from tests.chrome_pipe import NO_CHROME_REASON
+
+ROOT =os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
@@ -17,6 +19,18 @@ PR_BUDGET_SECONDS = 300
 # Tests skipped on the Linux CI runner. Shrink-only: a run that skips more fails; lower it when fewer are skipped.
 LINUX_SKIP_BASELINE = 97
 _STARTED = time.monotonic()
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "browser: drives real Chrome; a pull-request run deselects these (-m 'not browser')")
+
+
+def pytest_collection_modifyitems(items):
+    """Every test that needs Chrome, or launches the real one, is a browser test."""
+    for item in items:
+        needs_chrome = any(m.kwargs.get("reason") == NO_CHROME_REASON for m in item.iter_markers("skipif"))
+        if needs_chrome or "real_chrome" in item.fixturenames:
+            item.add_marker(pytest.mark.browser)
 
 
 def pytest_sessionfinish(session, exitstatus):
