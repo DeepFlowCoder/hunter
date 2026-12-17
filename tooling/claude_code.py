@@ -22,8 +22,10 @@ import threading
 import time
 
 try:
+    import loopback
     import providers
 except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import loopback
     from tooling import providers
 
 SERVER = "hunter"
@@ -353,7 +355,7 @@ class ToolServer:
                 self._send(405, {"error": "post only"})
 
         self._tools, self._call, self._serve = tools, call, serve
-        self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.httpd = loopback.Server(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}/mcp"
         # serve_forever polls every 0.5 s by default and shutdown() waits for that poll, so each answer paid up to half a second.
         self._thread = threading.Thread(target=self.httpd.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
