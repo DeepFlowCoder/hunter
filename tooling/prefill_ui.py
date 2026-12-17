@@ -214,7 +214,7 @@ class Views:
         out = {"outcome": status, "key": key, "company": row.get("company") or "", "title": row.get("title") or "",
                "has_description": has, "score": None, "verdict": "", "ruler": {"consider": 60, "apply": 75},
                "reading": False, "postular": False, "same_company": "",
-               "stage": self._stage(row.get("status") or "")}
+               "stage": core.workflow.stage_label(row.get("status") or "")}
         if result:
             best = next((prof for name, prof in profiles if name == result.get("profile")), None)
             apply_at, consider = triage._thresholds(best)
@@ -233,20 +233,6 @@ class Views:
             return None
         out = self._outcome(rows[0]["key"], triage.load_profiles())
         return out if out["has_description"] else None
-
-    @staticmethod
-    def _stage(status):
-        """The label workflow.clock gives the status, without its dates."""
-        wf = core.workflow
-        return (wf.STAGES.get(status) or ("Cerrada" if status in wf.CLOSED or status.startswith("Rejected") else
-                "En pausa" if status == "Hold" else status or "Por decidir"))
-
-    @staticmethod
-    def _official(row):
-        try:
-            return prefill.a.official_url(row)
-        except (OSError, ValueError):
-            return ""
 
     @staticmethod
     def _with_query(url):
@@ -316,9 +302,10 @@ class Views:
 
     def _roles(self, body):
         """The page's own role by address, else None; rows are enriched only where a role can come from."""
-        url = prefill.any_page(str(body.get("url") or ""))
+        raw = str(body.get("url") or "")
+        url = prefill.any_page(raw)
         rows = self._enriched()
-        return url, prefill.match_page(url, rows), rows
+        return url, prefill.match_page(raw, rows), rows
 
     # ---- what fits the tab (read-only) ----
     @staticmethod
@@ -387,7 +374,7 @@ class Views:
         if copy:
             raise ValueError("Solo copio desde una vacante de LinkedIn de tu lista.")
         try:
-            page = prefill.any_page(url)
+            prefill.any_page(url)
         except ValueError:
             return {"kind": "none", "can_send": False, "match": None, "easy": None, "roles": [], "known": None}
         rows = self._enriched()
@@ -398,9 +385,7 @@ class Views:
             except LookupError:
                 role = None
         except ValueError:
-            system, role = None, prefill.match_page(page, rows)
-            if role and self._with_query(url) not in {self._with_query(role.get("url")), self._with_query(self._official(role))}:
-                role = None  # same path, another posting: this page is no role of yours
+            system, role = None, prefill.match_page(url, rows)
         held = None if role else self._held(lambda r: r.get("url") and self._with_query(r["url"]) == self._with_query(url))
         return {"kind": "form" if system else "page", "can_send": True, "match": self._summary(role) if role else None,
                 "easy": None, "roles": [] if role else prefill.preparing_roles(rows),

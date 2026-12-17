@@ -360,6 +360,12 @@ def test_two_postings_of_one_careers_page_are_told_apart_by_their_query(running)
     assert ext(running.app, "/llenar/pestana", {"url": PAGE}, token=token)[1]["match"]["key"] == sent["key"]
     shared = ext(running.app, "/llenar/pestana", {"url": other}, token=token)[1]
     assert shared["match"] is None and shared["can_send"] is True  # a preparing role of the same path hides nothing of this posting
+    # Both lookups of a page (the send and Llenar) answer the same: a tracking variant is the role, a sibling posting is none.
+    tracked = PAGE + "&utm_source=linkedin"
+    for url, role in ((PAGE, sent["key"]), (tracked, sent["key"]), (other, None)):
+        status, answer = ext(running.app, "/llenar/roles", {"url": url}, token=token)
+        assert status == 200 and (answer["match"] or {}).get("key") == role, url
+        assert (ext(running.app, "/llenar/pestana", {"url": url}, token=token)[1]["match"] or {}).get("key") == role, url
 
 
 def test_a_held_role_reports_its_stage(running):

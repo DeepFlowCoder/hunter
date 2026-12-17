@@ -290,8 +290,8 @@ def test_a_linkedin_tab_that_is_no_job_is_sent_no_message(tmp_path):
 
 @needs_node
 def test_a_held_role_in_interviews_shows_its_stage_and_never_sends_the_person_to_decidir(tmp_path):
-    held = {**SAVED, "outcome": "already-known", "postular": False, "stage": "Phone Screen"}
+    held = {**SAVED, "outcome": "already-known", "postular": False, "stage": "Primera llamada"}
     out = popup_states(tmp_path, tabId=7, url="https://www.linkedin.com/jobs/view/7700000001/",
                        answers={"status": {"paired": True}, "linkedin-tab": LINKEDIN_TAB,
                                 "tab-fit": {"ok": True, "kind": "linkedin", "can_send": True, "match": None, "easy": None, "roles": [], "known": held}})
-    assert out["fields"]["result"] == "Hunter ya la tiene · Phone Screen." and "Decidir" not in out["fields"]["resultNote"]
+    assert out["fields"]["result"] == "Hunter ya la tiene · Primera llamada." and "Decidir" not in out["fields"]["resultNote"]

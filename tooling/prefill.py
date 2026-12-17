@@ -372,9 +372,19 @@ def _page_key(url):
         return None
 
 
+def _query(url):
+    try:
+        return dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(url or "").query))
+    except ValueError:
+        return {}
+
+
 def match_page(url, rows):
-    """The one preparing (or already sent) role whose own address is this page, else None."""
+    """The one preparing (or already sent) role whose own address is this page, else None. The path decides; a
+    query parameter both addresses carry with different values (?gh_jid=77 against ?gh_jid=78) is another posting
+    of the same careers page, while a tracking parameter only one carries is not."""
     wanted = any_page(url)
+    asked = _query(url)
     found = []
     for row in rows:
         if row.get("status") not in PREPARING | SENT:
@@ -383,7 +393,7 @@ def match_page(url, rows):
             urls = {_page_key(row.get("url") or ""), _page_key(a.official_url(row))}
         except (OSError, ValueError):
             urls = {_page_key(row.get("url") or "")}
-        if wanted in urls:
+        if wanted in urls and all(asked[k] == v for k, v in _query(row.get("url")).items() if k in asked):
             found.append(row)
     preparing = [r for r in found if r.get("status") in PREPARING]
     if len(preparing) == 1 or (not preparing and len(found) == 1):
