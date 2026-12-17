@@ -9,7 +9,6 @@ reaches the internet, the person's Chrome profile or a real credential.
 import base64
 import http.server
 import json
-import os
 from pathlib import Path
 import re
 import shutil
@@ -23,12 +22,12 @@ import pytest
 
 from tooling import applications, prefill
 from tooling import app_core
-from tests.chrome_pipe import CHROME, EXTENSION, FIXTURES, Chrome
+from tests.chrome_pipe import EXTENSION, FIXTURES, Chrome, needs_chrome
 from tests.test_app import running, _key  # noqa: F401
 from tests.test_discover import env  # noqa: F401
 from tests.test_prefill import ANA, FORM_URL, fields
 
-pytestmark = pytest.mark.skipif(not os.access(CHROME, os.X_OK), reason="needs Google Chrome")
+pytestmark = needs_chrome
 FORM_JS = (EXTENSION / "form.js").read_text(encoding="utf-8")
 PDF = b"%PDF-1.4 synthetic cv for tests\n"
 FILE = {"name": "CV_Ana_Ficticia.pdf", "data": base64.b64encode(PDF).decode()}
@@ -366,7 +365,7 @@ def _https_server(tmp_path):
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(cert, key)
     server.socket = context.wrap_socket(server.socket, server_side=True)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
     return server
 
 

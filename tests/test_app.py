@@ -88,7 +88,7 @@ def running(env, tmp_path, monkeypatch, stub_credential_store):
                    schedule=Schedule(tmp_path / "scheduled-repo", tmp_path / "LaunchAgents", FakeLaunchd()))
     a.data_root = str(tmp_path / "mi-busqueda")  # never the checkout's own data/
     server = a.serve()
-    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
     t.start()
     token = a.mint_entry()
     b = Browser(a.port)

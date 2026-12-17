@@ -10,6 +10,7 @@ from tooling import applications as a, documents as d, drafting, prefill, prep
 from tooling import app_core
 from tests.test_discover import env, TODAY  # noqa: F401
 from tests.test_documents import prepared  # noqa: F401
+from tests.chrome_pipe import CHROME, needs_chrome
 from tests.test_drafting import drafted, Store, fake_api, OUTPUT  # noqa: F401
 from tests.test_app import running, _key  # noqa: F401
 from tests.test_applications import row as make_row, saved_row
@@ -244,13 +245,10 @@ def test_a_cut_off_pdf_from_a_failing_chrome_keeps_the_previous_one(chrome, tmp_
     assert target.read_bytes() == b"%PDF-previous"
 
 
-CHROME_APP = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-
-
-@pytest.mark.skipif(not Path(CHROME_APP).is_file(), reason="Google Chrome is not installed")
+@needs_chrome
 def test_real_chrome_prints_selectable_text_without_browser_header(tmp_path):
     target = tmp_path / "CV_Synthetic.pdf"
-    d.render_pdf("# Ana Ficticia\n\n## Experiencia\n\n- Built **synthetic** evaluation tools.\n", target, chrome=CHROME_APP)
+    d.render_pdf("# Ana Ficticia\n\n## Experiencia\n\n- Built **synthetic** evaluation tools.\n", target, chrome=CHROME)
     data = target.read_bytes()
     assert data.startswith(b"%PDF-") and b"/Font" in data and b"/ToUnicode" in data  # text, not a picture
     assert b"file://" not in data  # no URL footer

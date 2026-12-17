@@ -13,9 +13,9 @@ from tests.cv_synthetic import synthetic_cv, words
 from tests.test_discover import env, TODAY  # noqa: F401
 from tests.test_documents import prepared  # noqa: F401
 from tests.test_app import running  # noqa: F401
+from tests.chrome_pipe import CHROME, has_chrome
 
 FIXTURES = Path(__file__).parent / "fixtures" / "cv"
-REAL_CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 
 # Stands in for Chrome with a CV of FAKE_MM_AT_10PT millimetres of text at 10 pt, growing in
 # proportion to the body size: it writes a page tree whose count is that height over the printable
@@ -48,9 +48,9 @@ def fake(tmp_path, monkeypatch):
 
 @pytest.fixture
 def real_chrome(monkeypatch):
-    if not os.path.isfile(REAL_CHROME):
-        pytest.skip("Google Chrome is not installed")
-    monkeypatch.setattr(d, "CHROMES", (REAL_CHROME,))
+    if not has_chrome():
+        pytest.skip("needs Google Chrome")
+    monkeypatch.setattr(d, "CHROMES", (CHROME,))
 
 
 # --- page counting: read offline from committed real-Chrome PDFs ---

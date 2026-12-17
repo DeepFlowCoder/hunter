@@ -11,17 +11,16 @@ import sqlite3
 import threading
 import time
 import urllib.parse
-from pathlib import Path
 
 import pytest
 
-from tests.chrome_pipe import CHROME, Chrome
+from tests.chrome_pipe import Chrome, needs_chrome
 from tests.test_app import _confirm_referral, _db, _key, running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
 from tests.test_grouping import _apply_elsewhere
 from tooling import app_core, applications, deck_ui
 
-pytestmark = pytest.mark.skipif(not Path(CHROME).is_file(), reason="needs Chrome")
+pytestmark = needs_chrome
 APPLY_ROLE, CONSIDER_ROLE = "Senior Program Manager, Operations", "Operations Manager"
 
 

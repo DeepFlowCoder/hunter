@@ -10,9 +10,19 @@ import select
 import signal
 import time
 
+import pytest
+
+# CI sets PREFILL_TEST_CHROME to the runner's Chrome; on a Mac the app bundle is the default.
 CHROME = os.environ.get("PREFILL_TEST_CHROME") or "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 FIXTURES = Path(__file__).parent / "fixtures" / "prellenado"
 EXTENSION = Path(__file__).parent.parent / "extension"
+
+
+def has_chrome():
+    return os.access(CHROME, os.X_OK)
+
+
+needs_chrome = pytest.mark.skipif(not has_chrome(), reason="needs Google Chrome")
 
 
 class Chrome:
