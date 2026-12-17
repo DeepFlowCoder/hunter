@@ -23,8 +23,13 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
 def packet_html(row, res, csrf):
     try:
         return _packet_html(row, res, csrf)
-    except (OSError, ValueError, KeyError):
-        return '<p class=warn>No pude leer la carpeta preparada. Revisa sus archivos antes de continuar.</p>'
+    except (OSError, ValueError, KeyError) as error:
+        reason = str(error) if isinstance(error, ValueError) else error.__class__.__name__
+        out = ['<p class=warn>No pude leer la carpeta preparada. Revisa sus archivos antes de continuar. '
+               f'Motivo: {_e(reason)}</p>']
+        if row.get("status") in PREPARING:
+            out.append(_reprepare_html(row, csrf, True))
+        return "".join(out)
 
 
 PREPARING = {"To Apply", "Ready to Apply", "Staged"}
@@ -62,10 +67,14 @@ def _packet_html(row, res, csrf):
     out.append(f'<p><a href="/documentos?k={k}">Revisar documentos y copias enviadas</a></p>'
                f'<p><a href="/borrador?k={k}">Ajustar CV y nota con el modelo</a></p>')
     if row.get("status") in PREPARING:
-        out.append(f'<form method=post action=/postulacion>{_hidden(csrf, k=row["key"])}'
-                   f'<button>{"Volver a preparar" if saved else "Preparar carpeta y CV"}</button>'
-                   '<p class=hint>Se conservan tus cambios en los documentos ya preparados.</p></form>')
+        out.append(_reprepare_html(row, csrf, bool(saved)))
     return "".join(out)
+
+
+def _reprepare_html(row, csrf, saved):
+    return (f'<form method=post action=/postulacion>{_hidden(csrf, k=row["key"])}'
+            f'<button>{"Volver a preparar" if saved else "Preparar carpeta y CV"}</button>'
+            '<p class=hint>Se conservan tus cambios en los documentos ya preparados.</p></form>')
 
 
 def apply_steps_html(row, res, csrf, step="1"):

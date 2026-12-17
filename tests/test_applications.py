@@ -123,3 +123,31 @@ def test_daily_scoring_records_the_winner_and_preserves_manual_override(env):
     triage.run_daily(make_two_profiles())
     with sqlite3.connect(env.db) as con:
         assert con.execute("SELECT cv_variant FROM opportunities").fetchone() == ("AI-Change",)
+
+
+def test_packet_prepared_before_the_data_moved_opens_from_the_current_opportunities(env, tmp_path, monkeypatch):
+    """Reported bug: application_path keeps the old checkout's absolute path after the data moves to «Mi búsqueda»."""
+    monkeypatch.setattr(a, "VARIANTS_DIR", tmp_path / "absent")
+    r = row(env)
+    a.prepare(r, {"cv_variant": "AI-Builder"}, "2026-12-01")
+    r = saved_row(env, r)
+    current = Path(r["application_path"])
+    old_root = tmp_path / "old-checkout" / "Opportunities"
+    r["application_path"] = str(old_root / current.relative_to(env.opps))
+    folder, manifest = a.packet(r)
+    assert folder == current.resolve() and manifest["key"] == r["key"]
+    assert a.attachment(r, "nota").is_file()
+
+
+def test_unreadable_packet_warning_gives_the_reason_and_keeps_reprepare(env, tmp_path, monkeypatch):
+    from tooling import flow_html
+    monkeypatch.setattr(a, "VARIANTS_DIR", tmp_path / "absent")
+    r = row(env)
+    a.prepare(r, {"cv_variant": "AI-Builder"}, "2026-12-01")
+    r = saved_row(env, r)
+    r["status"] = "To Apply"
+    r["application_path"] = str(tmp_path)
+    html = flow_html.packet_html(r, {"recommendation": "APPLY"}, "tok")
+    assert "No pude leer la carpeta preparada" in html
+    assert "dentro de Opportunities" in html
+    assert "Volver a preparar" in html

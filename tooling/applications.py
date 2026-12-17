@@ -31,6 +31,18 @@ def _inside(path, root):
     return path
 
 
+def _rebased(stored):
+    """A packet prepared before the data moved keeps the old absolute path; its tail after
+    «Opportunities» is the same relative folder under the current one."""
+    root = Path(discover.OPPS_DIR)
+    stored = Path(stored)
+    if stored.resolve().is_relative_to(root.resolve()) or root.name not in stored.parts:
+        return stored
+    parts = stored.parts
+    tail = parts[len(parts) - parts[::-1].index(root.name):]
+    return root.joinpath(*tail)
+
+
 def variant(row, result):
     chosen = row.get("cv_variant") if row.get("cv_variant_manual") else result.get("cv_variant")
     chosen = chosen or db.classify_variant(row.get("title"), result.get("lane"))
@@ -130,7 +142,7 @@ def prepare(row, result, today):
 def packet(row):
     if not row.get("application_path"):
         return None
-    folder = _inside(row["application_path"], discover.OPPS_DIR)
+    folder = _inside(_rebased(row["application_path"]), discover.OPPS_DIR)
     manifest = json.loads(_inside(folder / "packet.json", folder).read_text(encoding="utf-8"))
     if manifest.get("key") != row["key"]:
         raise ValueError("La carpeta guardada corresponde a otra postulación.")
