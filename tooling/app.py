@@ -57,7 +57,6 @@ try:
     import mail_replies
     import phone
     import second_reader
-    import search_log
     import failures
     import triage
     import workflow
@@ -108,7 +107,7 @@ try:
     from daily_schedule import Schedule
     from process_lock import ProcessLock
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, search_log, failures, triage, workflow, referrals_ui, fit_ui, fit_review, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, llm_jobs, prefill, prefill_ui, paquete, ui_text, icono, uploads, home_ui, conversacion_ui, copiloto_ui, agente_ui, decidir_ui, intake_ui, vacante_ui, proceso_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources_ui, gmail_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui
+    from tooling import discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, llm_jobs, prefill, prefill_ui, paquete, ui_text, icono, uploads, home_ui, conversacion_ui, copiloto_ui, agente_ui, decidir_ui, intake_ui, vacante_ui, proceso_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources_ui, gmail_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui
     from tooling import app_core as core
     from tooling.app_core import ENTRY_TTL, PAIR_TTL, _now_iso, _sources, capture_one, db_rows
     from tooling.cards_html import capture_form_html
@@ -156,11 +155,7 @@ class Search:
 
     def _error(self, label, error, text=None):
         self._line(label, text or f"{type(error).__name__}: {error}", False)
-        try:
-            with self.app.lock:
-                search_log.write(os.path.join(os.path.dirname(pipeline_db.DB), "search-errors.log"),
-                                 label, error)
-        except OSError:
+        if not failures.record(label, error):
             self._line("Diagnóstico", "No pude guardar la traza privada de la búsqueda", False)
 
     @contextlib.contextmanager

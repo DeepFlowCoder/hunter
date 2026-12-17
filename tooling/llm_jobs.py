@@ -18,7 +18,7 @@ class Jobs:
     def __init__(self, lock):
         self.lock = lock
 
-    def start(self, h, action, *, label, back, key=None, after=None):
+    def start(self, h, action, *, label, back, key=None, after=None, source=None):
         # Called by an authenticated, CSRF-checked POST under the app lock.
         # `after()` runs once the action succeeded, in the same locked step that ends the job, so it can
         # start the session's next job without a page ever seeing the slot empty.
@@ -28,7 +28,7 @@ class Jobs:
         job = {'running': True, 'label': label, 'back': back, 'key': key, 'done': threading.Event()}
         h.sess['llm_job'] = job
 
-        source = failures.route(h)  # taken now: the worker outlives the request
+        source = source or failures.route(h)  # taken now when not given: the worker outlives the request
 
         def work():
             try:

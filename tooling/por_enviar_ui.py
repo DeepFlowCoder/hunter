@@ -260,7 +260,7 @@ class Views:
             sel = second_reader.selection('borradores')
             secret = providers.api_key(sel['provider'])
             lote = {'order': list(plan['snapshots']), 'results': {}, 'running': True, 'key': secret, 'each': plan['each'],
-                    'cap': second_reader.RunCap(plan['total']), 'model': sel['model']}
+                    'cap': second_reader.RunCap(plan['total']), 'model': sel['model'], 'source': failures.route(h)}
             self.start_one(h, lote, plan['snapshots'], 0, today, hist)
             h.sess['lote'] = lote
             h.sess.pop('lote_preview', None)
@@ -274,7 +274,7 @@ class Views:
         key, kind = snapshots[jid]['key'], snapshots[jid]['kind']
         last = index == len(lote['order']) - 1
         row = self.find_row(key)
-        source = failures.route(h)  # taken now: the worker outlives the request
+        source = lote['source']  # the batch's own POST: later drafts start from a finished worker, not a request
 
         def work():
             cap, each, model = lote['cap'], lote['each'], lote['model']
@@ -308,7 +308,7 @@ class Views:
 
         label = f'Redactando {index + 1} de {len(lote["order"])} · {row.get("company") if row else key}…'
         after = None if last else (lambda: self.start_one(h, lote, snapshots, index + 1, today, hist))
-        self.jobs.start(h, work, label=label, back='/por-enviar', after=after)
+        self.jobs.start(h, work, label=label, back='/por-enviar', after=after, source=source)
 
     def next_role(self, h):
         """The next role (after ?k) whose draft still needs a human, else back to the list."""
