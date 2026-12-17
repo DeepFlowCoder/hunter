@@ -83,7 +83,7 @@ def test_failed_save_still_removes_the_work_file_and_keeps_the_old_database(shar
 
 
 def test_connect_refuses_the_default_database_under_pytest(shared_tmp, monkeypatch):
-    monkeypatch.setattr(pipeline_db, "DB", pipeline_db.DEFAULT_DB)
+    monkeypatch.setattr(pipeline_db, "DB", os.path.join(pipeline_db.ROOT, "data", "pipeline.sqlite"))
     with pytest.raises(RuntimeError):
         pipeline_db.connect()
     assert _leftovers(shared_tmp) == []
