@@ -39,17 +39,23 @@ LINKS = """<!doctype html><meta charset=utf-8><title>Enlaces</title>
 UNLISTED = "https://careers.fictional.example/jobs/program-lead"
 FIELDS = ('<label for=first_name>First Name</label><input id=first_name type=text>'
           '<label for=email>Email</label><input id=email type=email>')
-# An employer page outside the known systems: its own form, then (after two seconds) a third party's chat widget and the
-# role's own Greenhouse form, framed in.
-FRAMES = ("<!doctype html><meta charset=utf-8><title>Careers</title><h1>Program Lead</h1>" + FIELDS +
-          "<script>setTimeout(() => { for (const s of ['/widget.html', '/greenhouse.html']) {"
-          " const f = document.createElement('iframe'); f.src = s; document.body.append(f); } }, 2000)</script>")
+
+
+def frames_page(own_form):
+    """An employer page outside the known systems: its own form (or none), then after two seconds a third party's chat
+    widget and the role's own Greenhouse form, framed in."""
+    return ("<!doctype html><meta charset=utf-8><title>Careers</title><h1>Program Lead</h1>" + (FIELDS if own_form else "") +
+            "<script>setTimeout(() => { for (const s of ['/widget.html', '/greenhouse.html']) {"
+            " const f = document.createElement('iframe'); f.src = s; document.body.append(f); } }, 2000)</script>")
+
+
+
 WIDGET = "<!doctype html><meta charset=utf-8><title>Chat</title>" + FIELDS.replace("First Name", "Your name")
 # A page that never stops changing, whose form appears 2.5 seconds after load.
 LATE = ("<!doctype html><meta charset=utf-8><title>Late</title><h1>Senior Program Manager</h1><span id=tick>0</span>"
         "<script>let n = 0; setInterval(() => { document.getElementById('tick').textContent = ++n; }, 100);"
         " setTimeout(() => { document.body.insertAdjacentHTML('beforeend', '" + FIELDS + "'); }, 2500);</script>")
-PAGES = {"/enlaces.html": LINKS, "/marcos.html": FRAMES, "/widget.html": WIDGET, "/tarde.html": LATE}
+PAGES = {"/enlaces.html": LINKS, "/marcos.html": frames_page(True), "/marcos-vacia.html": frames_page(False), "/widget.html": WIDGET, "/tarde.html": LATE}
 
 
 @pytest.fixture
@@ -161,11 +167,19 @@ def test_without_a_pass_the_page_stays_empty_and_nothing_is_recorded(harness, ru
 
 
 def test_a_frame_of_someone_else_gets_nothing_and_the_roles_own_framed_form_fills_after_the_page(harness, running, role, employer, tmp_path, monkeypatch):
-    """Review findings third-party-frame-fill and embedded-form-loses-pass, through the real window and its frames."""
+    """On an employer page outside the known systems the page's own form fills from the top frame, a widget framed from
+    another host gets nothing, and the role's own Greenhouse form framed in still fills once after the page."""
     got, calls = window(harness, running, role, employer, tmp_path, monkeypatch, "formulario-marcos", "marcos.html", UNLISTED)
     assert got["lleno"] and got["marcos"] == "2", got
     # The page's own form fills (top frame); the widget's frame is refused before planning; the role's Greenhouse form fills through the second fill.
     assert calls == [(role, prefill.ANY_SYSTEM, UNLISTED), (role, "greenhouse", FORM_URL)]
+
+
+def test_a_widget_frame_never_takes_the_pass_even_when_the_page_has_no_form_of_its_own(harness, running, role, employer, tmp_path, monkeypatch):
+    """Without a form in the top frame nothing else spends the pass first: a widget marked as the main frame would take it."""
+    got, calls = window(harness, running, role, employer, tmp_path, monkeypatch, "formulario-marcos", "marcos-vacia.html", UNLISTED)
+    assert got["marcos"] == "2", got
+    assert calls == [(role, "greenhouse", FORM_URL)]
 
 
 def test_a_form_that_appears_late_on_a_page_that_keeps_changing_still_fills(harness, running, role, employer, tmp_path, monkeypatch):
