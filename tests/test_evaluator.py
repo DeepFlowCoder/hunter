@@ -348,6 +348,19 @@ def test_the_profiles_weights_share_the_points_of_role_strengths_and_learning():
         evaluator.profile_text("test", weights)
 
 
+def test_a_criterion_the_person_weighted_to_zero_scores_zero_without_dividing_by_zero():
+    """Weights role 0, strengths 50, learning 50 share the 70 points: strengths 35, learning 35, role 0. The model is
+    told `role 0`; its 30 role points count nothing, and the total is the strengths, level and sector points (35)."""
+    weights = profile(fit={**LISTS, "weights": {"role": 0, "strengths": 50, "learning": 50}})
+    entry = evaluator._validate(json.dumps(answer()), {"test"})["test"]
+    verified = evaluator.verify(entry, JD, weights)
+    scored = evaluator.score(verified)
+
+    assert verified["maxima"] == {"role": 0.0, "strengths": 35.0, "level": 15, "learning": 35.0, "sector": 15}
+    assert verified["criteria"]["role"]["level"] == "sin peso" and verified["criteria"]["role"]["points"] == 0.0
+    assert scored["score"] == 35.0 and scored["parts"]["role"] == 0.0 and scored["parts"]["strengths"] == round(12.5 / 35, 3)
+
+
 def test_points_above_the_profiles_maximum_count_at_the_maximum(stub_credential_store):
     weights = profile(fit={**LISTS, "weights": {"role": 5, "strengths": 4, "learning": 3}})
     res = score(sr.Caller(keychain=Store(), api=fake_api([])), profiles=[("test", weights)])

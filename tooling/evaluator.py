@@ -200,7 +200,7 @@ def verify(entry, vacancy_text, profile):
         if claim is None:
             continue
         given, quote = min(claim["points"], most), claim["quote"]
-        level = "alto" if given >= most * 2 / 3 else "medio" if given >= most / 3 else "bajo"
+        level = "sin peso" if not most else "alto" if given >= most * 2 / 3 else "medio" if given >= most / 3 else "bajo"
         counted = given == 0 or _quoted(quote, vacancy_text)
         if not counted:
             problem = "cita demasiado corta" if len(bank.norm(quote).split()) < second_reader.MIN_QUOTE_WORDS \
@@ -228,7 +228,8 @@ def score(verified):
     """-> {"score": 0..100, "parts": {criterion: 0..1}}, or None when too few criteria were graded to be a reading."""
     if verified["returned"] < MIN_CRITERIA:
         return None
-    parts = {name: (verified["criteria"][name]["points"] / verified["maxima"][name] if name in verified["criteria"] else 0.0)
+    parts = {name: (verified["criteria"][name]["points"] / verified["maxima"][name]
+                    if name in verified["criteria"] and verified["maxima"][name] else 0.0)
              for name in POINTS}
     total = sum(verified["criteria"][name]["points"] for name in verified["criteria"])
     return {"score": round(total, 1), "parts": {k: round(v, 3) for k, v in parts.items()}}
