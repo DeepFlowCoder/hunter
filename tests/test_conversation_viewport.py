@@ -27,6 +27,8 @@ def test_answer_is_visible_without_scrolling_after_submit(running, tmp_path, wid
         # Document load can finish before Chrome paints the new page and applies autofocus.
         page.eval("document.fonts.ready.then(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))",
                   wait=True)
+        # While the page-change transition runs, hit-testing answers the root, not the text.
+        page.wait("document.getAnimations({subtree: true}).every(a => a.playState !== 'running')")
         # Geometry alone misses text covered by the sticky header or composer.
         assert page.eval("""(() => {
             const p = document.querySelector('.reply p'), r = p.getBoundingClientRect();
