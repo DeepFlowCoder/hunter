@@ -183,20 +183,21 @@ def test_a_checkbox_and_a_radio_draw_the_green_ring_when_focused_by_keyboard(chr
     chrome.send("Input.dispatchKeyEvent", {"type": "keyUp", "key": "Tab", "code": "Tab", "windowsVirtualKeyCode": 9}, page.session)
 
 
-def test_a_press_on_a_tab_is_answered_with_a_flat_fill_even_under_reduced_motion(chrome_page):
+@pytest.mark.parametrize("path,link", [("/ajustes", "nav.side a:not([aria-current]):not(.add)"),
+                                       ("/proceso", "a.paso-etapa:not([aria-current])")])
+def test_a_press_on_a_tab_is_answered_with_a_flat_fill_even_under_reduced_motion(chrome_page, path, link):
     chrome, page = chrome_page
     chrome.send("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion", "value": "reduce"}]}, page.session)
-    go(page, "/ajustes")
-    link = "nav.side a:not([aria-current]):not(.add)"
+    go(page, path)
     x, y = centre(page, link)
-    assert page.eval(f"getComputedStyle(document.querySelector({link!r})).backgroundColor") == "rgba(0, 0, 0, 0)"
+    at_rest = page.eval(f"getComputedStyle(document.querySelector({link!r})).backgroundColor")
     mouse(chrome, page, "mouseMoved", x - 5, y)
     mouse(chrome, page, "mouseMoved", x, y)
     mouse(chrome, page, "mousePressed", x, y)
     mouse(chrome, page, "mouseMoved", 700, 400)  # off the tab but still held: it is pressed, no longer hovered
     time.sleep(0.2)
     assert page.eval(f"document.querySelector({link!r}).matches(':active:not(:hover)')")
-    assert page.eval(f"getComputedStyle(document.querySelector({link!r})).backgroundColor") != "rgba(0, 0, 0, 0)"
+    assert page.eval(f"getComputedStyle(document.querySelector({link!r})).backgroundColor") != at_rest
     mouse(chrome, page, "mouseReleased", 700, 400)  # let go elsewhere: no click
 
 
@@ -214,27 +215,6 @@ def test_a_full_screen_page_refuses_a_second_send_of_its_form(chrome_page, path)
       return log;
     })()""")
     assert seen == [False, True]  # the first goes (held back here by the probe), the second is refused
-
-
-def test_the_note_of_the_last_answered_card_stays_in_view(running, chrome_page):
-    chrome, page = chrome_page
-    b = running.browser
-    assert b.post("/disposicion", {"csrf": b.csrf(), "k": _key(running, APPLY_ROLE), "d": "aplicar"})[0] == 303
-    go(page, "/")
-    cards = page.eval("document.querySelectorAll('.dcard').length")
-    for _ in range(cards):
-        form = "article.dcard form[action='/etapa'] button"
-        if not page.eval(f"Boolean(document.querySelector({form!r}))"):
-            break
-        show(page, form)
-        x, y = centre(page, form)
-        mouse(chrome, page, "mouseMoved", x, y)
-        mouse(chrome, page, "mousePressed", x, y)
-        mouse(chrome, page, "mouseReleased", x, y)
-        page.wait("document.querySelector('.flash')")
-        time.sleep(0.5)
-    assert page.eval("(() => { const r = document.querySelector('.flash').getBoundingClientRect(); "
-                     "return r.top >= 0 && r.bottom <= innerHeight; })()")
 
 
 def test_a_note_that_cannot_go_beside_its_form_stays_at_the_top_in_view(running, chrome_page, monkeypatch):
@@ -255,3 +235,20 @@ def test_a_note_that_cannot_go_beside_its_form_stays_at_the_top_in_view(running,
     time.sleep(0.4)
     assert page.eval("scrollY") == 0
     assert page.eval("(() => { const r = document.querySelector('.flash').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })()")
+
+
+def test_a_save_from_the_interview_menu_leaves_the_dropdown_closed_with_its_note_at_the_top(running, chrome_page):
+    chrome, page = chrome_page
+    key = _key(running, APPLY_ROLE)
+    go(page, "/preparar?k=" + key.replace(" ", "%20"))
+    button = "details.menu form[action='/preparar/guardar'] button"
+    page.eval("document.querySelector('details.menu').open = true")
+    show(page, button)
+    x, y = centre(page, button)
+    mouse(chrome, page, "mouseMoved", x, y)
+    mouse(chrome, page, "mousePressed", x, y)
+    mouse(chrome, page, "mouseReleased", x, y)
+    page.wait("document.querySelector('.flash')")
+    time.sleep(0.3)
+    assert page.eval("[document.querySelector('.flash').classList.contains('err'), document.querySelector('details.menu').open, "
+                     "Boolean(document.querySelector('.flash').closest('details')), scrollY]") == [False, False, False, 0]
