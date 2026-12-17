@@ -1558,7 +1558,8 @@ def test_bienvenida_saves_the_minimum_salary_currency_for_scoring(running):
 @pytest.mark.parametrize("pais, ciudades, encaje, note", [
     ("MX", "CDMX", False, "Sueldo anual, en MXN. Debajo de tu mínimo, la vacante no suma puntos. Con el rango en 0 y 0, Hunter "
                           "compara tu mínimo solo con vacantes que publican un sueldo anual o por hora en MXN. Con todo en 0, no juzga el sueldo."),
-    ("MX", "CDMX", True, "Sueldo anual, en MXN. Debajo de tu mínimo, la vacante queda fuera. Con el rango en 0 y 0, Hunter "
+    ("MX", "CDMX", True, "Sueldo anual, en MXN. Debajo de tu mínimo, la vacante queda fuera si la lectura de Claude cita un "
+                         "sueldo anual menor; mientras no hay lectura, las reglas solo le quitan puntos. Con el rango en 0 y 0, Hunter "
                          "compara tu mínimo solo con vacantes que publican un sueldo anual o por hora en MXN. Con todo en 0, no juzga el sueldo."),
     ("CO", "Bogotá", False, "Sueldo anual, en tu moneda. Debajo de tu mínimo, la vacante no suma puntos. "
                             "Con el rango en 0 y 0, Hunter no juzga el sueldo."),
