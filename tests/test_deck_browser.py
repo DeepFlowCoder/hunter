@@ -43,7 +43,8 @@ def load(env, wait_ms=400):
     page = env.page
     page.navigate(f"http://127.0.0.1:{env.app.port}/decidir")
     page.wait("document.getElementById('deck') && document.getElementById('deck').classList.contains('live')")
-    # While the page-change transition runs, a pointer lands on the root, not on the card.
+    # While the page-change transition runs, a pointer lands on the root, not on the card; it starts with the first paint.
+    page.eval("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))", wait=True)
     page.wait("document.getAnimations({subtree: true}).every(a => a.playState !== 'running')")
     page.eval(f"document.getElementById('deck').dataset.wait = {wait_ms}")
     return page
@@ -160,7 +161,6 @@ def test_right_on_consider_springs_back_with_the_gate_and_then_asks_for_the_reas
     _confirm_referral(running.browser, _key(running, role))
     page = load(running)
     drag(running, 260, 0)
-    page.wait("document.querySelector('.deck-gate input')")  # the server's answer draws the gate
     assert top_title(page) == role and page.eval("document.querySelector('.deck-gate input').maxLength") == 140
     page.eval("document.querySelector('.deck-gate button.t').click()")  # without the reason nothing leaves
     assert "razón de una línea" in page.eval("document.querySelector('.deck-gate').textContent")
