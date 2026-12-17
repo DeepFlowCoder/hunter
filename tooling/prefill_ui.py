@@ -213,7 +213,8 @@ class Views:
         status = "already-known" if had is None else "saved" if key not in had else "description-added" if has and not had[key] else "already-known"
         out = {"outcome": status, "key": key, "company": row.get("company") or "", "title": row.get("title") or "",
                "has_description": has, "score": None, "verdict": "", "ruler": {"consider": 60, "apply": 75},
-               "reading": False, "postular": False, "same_company": ""}
+               "reading": False, "postular": False, "same_company": "",
+               "stage": self._stage(row.get("status") or "")}
         if result:
             best = next((prof for name, prof in profiles if name == result.get("profile")), None)
             apply_at, consider = triage._thresholds(best)
@@ -225,9 +226,36 @@ class Views:
         return out
 
     def _held(self, same):
-        """The one role Hunter already has, neither preparing nor sent, whose address `same` accepts, else None."""
+        """What the popup shows for the one role Hunter already has (neither preparing nor sent) whose address `same`
+        accepts. A role without a description gets none: the popup keeps its send form, where pasting the text completes it."""
         rows = [r for r in self.rows() if r.get("status") not in prefill.PREPARING | prefill.SENT and same(r)]
-        return rows[0] if len(rows) == 1 else None
+        if len(rows) != 1:
+            return None
+        out = self._outcome(rows[0]["key"], triage.load_profiles())
+        return out if out["has_description"] else None
+
+    @staticmethod
+    def _stage(status):
+        """The label workflow.clock gives the status, without its dates."""
+        wf = core.workflow
+        return (wf.STAGES.get(status) or ("Cerrada" if status in wf.CLOSED or status.startswith("Rejected") else
+                "En pausa" if status == "Hold" else status or "Por decidir"))
+
+    @staticmethod
+    def _official(row):
+        try:
+            return prefill.a.official_url(row)
+        except (OSError, ValueError):
+            return ""
+
+    @staticmethod
+    def _with_query(url):
+        """An https address with its query, which tells postings of one careers page apart, and without its fragment."""
+        try:
+            parts = urllib.parse.urlsplit(str(url or ""))
+            return (parts.scheme, (parts.hostname or "").lower().rstrip("."), parts.path.rstrip("/") or "/", parts.query)
+        except ValueError:
+            return None
 
     def postular(self, body):
         """Postular from the popup: the same gate as Decidir (decision.decide), for an APPLY role with a description
@@ -355,7 +383,7 @@ class Views:
             held = None if role else self._held(lambda r: r["key"] == link or li.job_id_from_url(r.get("url") or "") == job)
             return {"kind": "linkedin", "can_send": True, "match": self._summary(role) if role else None,
                     "easy": self._easy_apply(role, copy) if role else None, "roles": [],
-                    "known": self._outcome(held["key"], triage.load_profiles()) if held else None}
+                    "known": held}
         if copy:
             raise ValueError("Solo copio desde una vacante de LinkedIn de tu lista.")
         try:
@@ -371,10 +399,12 @@ class Views:
                 role = None
         except ValueError:
             system, role = None, prefill.match_page(page, rows)
-        held = None if role else self._held(lambda r: r.get("url") and prefill._page_key(r["url"]) == page)
+            if role and self._with_query(url) not in {self._with_query(role.get("url")), self._with_query(self._official(role))}:
+                role = None  # same path, another posting: this page is no role of yours
+        held = None if role else self._held(lambda r: r.get("url") and self._with_query(r["url"]) == self._with_query(url))
         return {"kind": "form" if system else "page", "can_send": True, "match": self._summary(role) if role else None,
                 "easy": None, "roles": [] if role else prefill.preparing_roles(rows),
-                "known": self._outcome(held["key"], triage.load_profiles()) if held else None}
+                "known": held}
 
     def answer(self, path, body, version):
         if path == "/llenar/pestana":

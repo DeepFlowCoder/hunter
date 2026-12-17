@@ -120,9 +120,9 @@ vm.runInNewContext(fs.readFileSync(process.argv[2], "utf8"), sandbox);
     snap(step.name);
   }
   const text = (id) => el(id).textContent;
-  console.log(JSON.stringify({log, sent, toTab, downloads, clipboard, fields: {kind: text("send-kind"), note: text("send-note"),
+  console.log(JSON.stringify({log, sent, toTab, downloads, clipboard, fields: {count: text("send-count"), kind: text("send-kind"), note: text("send-note"),
     noteHidden: el("send-note").hidden, title: el("send-title").value, company: el("send-company").value, city: el("send-city").value,
-    text: el("send-text").value, hint: text("page-hint"), easyJob: text("easy-job"), sameText: text("same-text"), result: text("result-line")}}));
+    text: el("send-text").value, hint: text("page-hint"), easyJob: text("easy-job"), sameText: text("same-text"), result: text("result-line"), resultNote: text("result-note")}}));
 })();
 """
 
@@ -257,7 +257,7 @@ def test_a_paste_box_sent_again_with_too_little_keeps_the_box_and_never_says_rec
     again = out["log"][2]
     assert again["hidden"]["linkedin"] is False and again["hidden"]["result"] is True  # still the box, no result
     assert again["status"] == "Falta el texto de la vacante." and again["statusClass"] == "err"
-    assert out["fields"]["result"] != "Hunter la recibió." and "sin texto, mando solo el enlace" not in out["fields"].get("count", "")
+    assert out["fields"]["result"] != "Hunter la recibió." and out["fields"]["count"] == "0 palabras · pega aquí el texto de la vacante"
 
 
 @needs_node
@@ -286,3 +286,12 @@ def test_a_linkedin_tab_that_is_no_job_is_sent_no_message(tmp_path):
                        answers={"status": {"paired": True}, "linkedin-tab": {"ok": False}, "page-roles": {"ok": False, "refused": True},
                                 "tab-fit": {"ok": True, "kind": "none", "can_send": False}}, form={"probe": {"ok": True, "company": "x", "title": "y"}})
     assert out["toTab"] == [] and out["log"][0]["hidden"]["job"] is True
+
+
+@needs_node
+def test_a_held_role_in_interviews_shows_its_stage_and_never_sends_the_person_to_decidir(tmp_path):
+    held = {**SAVED, "outcome": "already-known", "postular": False, "stage": "Phone Screen"}
+    out = popup_states(tmp_path, tabId=7, url="https://www.linkedin.com/jobs/view/7700000001/",
+                       answers={"status": {"paired": True}, "linkedin-tab": LINKEDIN_TAB,
+                                "tab-fit": {"ok": True, "kind": "linkedin", "can_send": True, "match": None, "easy": None, "roles": [], "known": held}})
+    assert out["fields"]["result"] == "Hunter ya la tiene · Phone Screen." and "Decidir" not in out["fields"]["resultNote"]

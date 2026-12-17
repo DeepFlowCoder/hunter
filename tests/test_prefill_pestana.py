@@ -6,6 +6,7 @@ extension ever touching linkedin.com; Postular is the same gate as Decidir; ever
 """
 import base64
 import json
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -320,12 +321,53 @@ def test_a_public_page_hunter_already_holds_is_known_by_its_own_address(running)
 
 # ---- addresses that are not public postings ----
 
-def test_a_linkedin_short_link_is_never_requested_by_the_send_or_the_lookup(running):
+def test_a_linkedin_short_link_is_refused_by_the_send_and_not_offered_by_the_lookup(running):
     url = "https://lnkd.in/abc123"
     token = pair(running)
     calls = serve(running, {})
     before = rows(running)
     status, answer = ext(running.app, "/llenar/capturar", {"url": url}, token=token)
-    assert status in (200, 422) and answer.get("outcome") in (None, "needs-more") and rows(running) == before
-    assert ext(running.app, "/llenar/pestana", {"url": url}, token=token)[0] == 200
-    assert calls == []
+    assert status == 422 and "vacantes de LinkedIn o páginas https" in answer["error"]
+    status, fit = ext(running.app, "/llenar/pestana", {"url": url}, token=token)
+    assert status == 200 and fit["kind"] == "none" and fit["can_send"] is False and fit["known"] is None
+    assert rows(running) == before and calls == []
+
+
+def test_a_held_role_without_its_description_keeps_the_send_form(running):
+    token = pair(running)
+    serve(running, {})
+    status, sent = ext(running.app, "/llenar/capturar", {"url": LINKEDIN, "title": "Program Lead", "company": "Zeta Co"}, token=token)
+    assert sent["has_description"] is False
+    status, panel = ext(running.app, "/llenar/pestana", {"url": LINKEDIN}, token=token)
+    assert status == 200 and panel["known"] is None and panel["can_send"] is True  # pasting the text completes it
+
+
+def test_two_postings_of_one_careers_page_are_told_apart_by_their_query(running):
+    token = pair(running)
+    other = "https://careers.fictional.example/jobs/program-lead?gh_jid=78"
+    serve(running, {PAGE: posting()})
+    status, sent = ext(running.app, "/llenar/capturar", {"url": PAGE}, token=token)
+    here = ext(running.app, "/llenar/pestana", {"url": PAGE}, token=token)[1]
+    assert here["known"]["key"] == sent["key"]
+    elsewhere = ext(running.app, "/llenar/pestana", {"url": other}, token=token)[1]
+    assert elsewhere["known"] is None and elsewhere["can_send"] is True and elsewhere["match"] is None  # the send is offered
+    con = sqlite3.connect(running.db)
+    con.execute("UPDATE opportunities SET status='To Apply' WHERE key=?", (sent["key"],))
+    con.commit()
+    con.close()
+    assert ext(running.app, "/llenar/pestana", {"url": PAGE}, token=token)[1]["match"]["key"] == sent["key"]
+    shared = ext(running.app, "/llenar/pestana", {"url": other}, token=token)[1]
+    assert shared["match"] is None and shared["can_send"] is True  # a preparing role of the same path hides nothing of this posting
+
+
+def test_a_held_role_reports_its_stage(running):
+    token = pair(running)
+    serve(running, {PAGE: posting()})
+    status, sent = ext(running.app, "/llenar/capturar", {"url": PAGE}, token=token)
+    assert ext(running.app, "/llenar/pestana", {"url": PAGE}, token=token)[1]["known"]["stage"] == "Por decidir"
+    con = sqlite3.connect(running.db)
+    con.execute("UPDATE opportunities SET status='Skipped' WHERE key=?", (sent["key"],))
+    con.commit()
+    con.close()
+    known = ext(running.app, "/llenar/pestana", {"url": PAGE}, token=token)[1]["known"]
+    assert known["stage"] == "Cerrada" and known["postular"] is False

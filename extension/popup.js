@@ -83,7 +83,9 @@ async function offerLinkedin(tab) {
 // A role Hunter already has: its score and Postular without sending it again (which would mark it «la mandaste tú»).
 function showKnown(known) {
   showResult(known);
-  $("result-line").textContent = "Hunter ya la tiene.";
+  const decided = known.stage && known.stage !== "Por decidir";  // a role with a stage is no longer for Decidir
+  $("result-line").textContent = decided ? `Hunter ya la tiene · ${known.stage}.` : "Hunter ya la tiene.";
+  if (decided) $("result-note").textContent = $("result-note").textContent.replace(" Esta se decide en Hunter (Decidir).", "");
   return true;
 }
 
