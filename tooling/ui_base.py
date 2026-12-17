@@ -153,7 +153,7 @@ border-bottom:2px solid transparent;color:var(--muted);font:500 var(--t-sm)/1.2 
 main{padding:var(--sp-5) var(--sp-6);max-width:1200px;min-width:0;width:100%;overflow-wrap:anywhere}
 h1{font:500 var(--t-xl)/1.2 var(--font-ui);letter-spacing:-.02em;margin:0 0 2px}
 main h2{font:500 var(--t-lg)/1.3 var(--font-ui);margin:var(--sp-5) 0 var(--sp-3)}.box h2{margin-top:0}
-h3{font:600 var(--t-md)/1.4 var(--font-ui);margin:0 0 var(--sp-2)}
+h3{font:600 var(--t-md)/1.4 var(--font-ui);margin:0 0 var(--sp-2)}h3.sec{margin-top:var(--sp-4)}
 .sub{color:var(--muted);margin:0 0 var(--sp-4)}small,code{font-size:var(--t-sm)}
 .eyebrow{margin:0;font:500 var(--t-xs)/1.3 var(--font-mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
 .hint{color:var(--muted);font-size:var(--t-sm);font-weight:400}
@@ -213,11 +213,14 @@ label.confirm{display:flex;align-items:center;gap:var(--sp-1);font-weight:600;ma
 label:has(>input[type=checkbox]){display:flex;align-items:center;gap:var(--sp-3);min-height:44px;margin:var(--sp-3) 0;font-weight:400;cursor:pointer}
 label:has(>input[type=checkbox]) input{flex:none;width:1.375rem;height:1.375rem;min-width:0;min-height:0;margin:0;padding:0;accent-color:var(--bar)}
 fieldset{min-width:0;border:0;padding:0;margin:var(--sp-4) 0}legend{font-weight:600;margin-bottom:var(--sp-2)}
-.choices{display:flex;flex-wrap:wrap;gap:var(--sp-2)}.choices label{position:relative;margin:0;cursor:pointer}
+.choices{display:flex;flex-wrap:wrap;gap:var(--sp-2)}input:not([type=hidden])+.choices{margin-top:var(--sp-2)}.choices label{position:relative;margin:0;cursor:pointer}
 .choices input{position:absolute;inset:0;opacity:0;width:100%;height:100%;min-height:0;margin:0;cursor:pointer}
 .choices span{display:flex;align-items:center;min-height:44px;padding:var(--sp-2) var(--sp-3);border:1px solid var(--field);border-radius:999px;font-weight:400}
 .choices input:checked+span{border-color:var(--bar);background:var(--chip);color:var(--bar)}
 .choices input:focus-visible+span{outline:2px solid var(--bar);outline-offset:2px}
+.choices label:has(>input[type=checkbox]){display:block;min-height:0;margin:0}
+.choices label:has(>input[type=checkbox]) input{position:absolute;inset:0;opacity:0;width:100%;height:100%;min-height:0}
+.choices input[type=checkbox]:checked+span::before{content:"\\2713\\00a0"}
 input[type=file]{padding:var(--sp-1);color:var(--fg)}
 input[type=file]::file-selector-button{margin-right:var(--sp-3);min-height:32px;padding:var(--sp-1) var(--sp-4);border:1px solid var(--bar);
 border-radius:var(--r-2);background:var(--chip);color:var(--bar);font:600 var(--t-sm) var(--font-ui);cursor:pointer}
@@ -398,6 +401,7 @@ details.stage-menu{margin-top:var(--sp-2)}details.stage-menu summary{color:var(-
 /* Conversación: Hunter's voice and the decisions it asks for, the person's own lines on the right, and a view of
    the search beside them when there is room. */
 .conv{display:grid;grid-template-columns:minmax(0,1fr) 22.5rem;gap:var(--sp-6);align-items:start;max-width:76rem}
+.conv.alone{grid-template-columns:minmax(0,1fr);max-width:44rem}
 .chat{display:flex;flex-direction:column;gap:var(--sp-4);min-width:0}
 .voice{margin:2px 0 0;font:500 var(--t-xl)/1.3 var(--font-ui);letter-spacing:-.01em}
 .say-hunter{max-width:88%}.say-hunter .who{margin:0 0 2px;font-size:var(--t-xs);color:var(--muted)}

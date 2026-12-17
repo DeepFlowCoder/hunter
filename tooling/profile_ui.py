@@ -3,18 +3,22 @@ import os
 import urllib.parse
 try:
     import cv_profile
+    import role_fit
+    import salary_text
     import datos_ui
     import fit_ui
     import geography
     import triage
     import uploads
     from targets_edit import read_location, write_location
-    from profile_edit import apply_profile_form, create_profile, private_profiles, profile_form, profile_label, save_profile, strip_placeholders, wizard_bases
+    from profile_edit import (WEIGHTS, apply_profile_form, create_profile, from_plain, private_profiles, profile_form, profile_label,
+                              save_profile, skill_groups, strip_placeholders, title_rows, wizard_bases)
     from ui_base import _e, _hidden, field_mark, refused_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import cv_profile, datos_ui, fit_ui, geography, triage, uploads
+    from tooling import cv_profile, datos_ui, fit_ui, geography, role_fit, salary_text, triage, uploads
     from tooling.targets_edit import read_location, write_location
-    from tooling.profile_edit import apply_profile_form, create_profile, private_profiles, profile_form, profile_label, save_profile, strip_placeholders, wizard_bases
+    from tooling.profile_edit import (WEIGHTS, apply_profile_form, create_profile, from_plain, private_profiles, profile_form,
+                                      profile_label, save_profile, skill_groups, strip_placeholders, title_rows, wizard_bases)
     from tooling.ui_base import _e, _hidden, field_mark, refused_html
 
 
@@ -25,6 +29,23 @@ QUESTIONS = {"titles": "Puestos que buscas", "skills": "Tus habilidades", "band_
              "band_max": "Rango que buscas: hasta", "hard_floor": "Sueldo mínimo que aceptas", "seniority": "Nivel",
              "sector": "Sector", "apply": "Califica APLICAR desde", "consider": "Califica CONSIDERAR desde",
              **fit_ui.NUMBER_LABEL}
+# What the minimum does, by «Encaje por rol» and by whether Hunter reads the profile's currency
+# (salary_text.comparable_amounts: with no range written, a posting counts only if it names that currency with a
+# yearly or hourly salary). On, triage.filters leaves out a role that publishes less; off, triage._score_comp
+# takes its pay points away. Many postings, in Mexico most, publish no salary and are never judged.
+SALARY_HINT = {
+    (True, True): "Hunter deja fuera las vacantes que publican un sueldo anual menor a este número en {c}. Las que no publican sueldo no se juzgan.",
+    (False, True): "Hunter les quita puntos a las vacantes que publican un sueldo anual menor a este número en {c}. Las que no publican sueldo no se juzgan.",
+    (True, False): "Hunter solo lee sueldos en {read}; con tu moneda no deja fuera ninguna vacante por sueldo a menos que escribas el rango que buscas, en «Afinar».",
+    (False, False): "Hunter guarda este número. Solo entra en la calificación cuando también escribes el rango que buscas, en «Afinar».",
+}
+
+
+def salary_hint(currency):
+    return SALARY_HINT[(role_fit.enabled(), currency in salary_text.READ_CURRENCIES)].format(c=currency, read=", ".join(salary_text.READ_CURRENCIES[:-1]) + " o " + salary_text.READ_CURRENCIES[-1])
+
+
+AFINAR = ("titles", "skills", "band_min", "band_max")  # the fields of step 3 that live under «Afinar»
 FINE_TUNE = ("tier1", "tier2", "relocation", "seniority", "sector", "brands", "apply", "consider")
 
 
@@ -39,6 +60,60 @@ def _plain_fields(area, num, skills_hint, note=True):
             + ("<p class=hint>Sueldo anual, en tu moneda. Con 0 y 0 Hunter no juzga el sueldo. "
                "Debajo de tu mínimo, la vacante no suma puntos.</p>" if note else "")
             + f"{area('disqualifiers', 'Palabras que descartan una vacante', 'una por línea; si aparece en la vacante, no te la propongo')}")
+
+
+def _choice(name, current):
+    """The three everyday weights of a title as pills; the one `current` names is picked."""
+    return "".join(f'<label><input type=radio name={name} value={key}{" checked" if key == current else ""}>'
+                   f"<span>{_e(text)}</span></label>" for key, text, _ in WEIGHTS)
+
+
+def _plain_titles(rows):
+    """One row per title with its three choices, then a field for one more title."""
+    out = [f"<h3 class=sec>Puestos que buscas</h3><p class=hint>Elige cuánto te importa cada uno.</p>"
+           f"<input type=hidden name=n_puestos value={len(rows)}>"]
+    for i, (phrase, pick) in enumerate(rows):
+        out.append(f"<fieldset class=trow><legend>{_e(phrase)}</legend><input type=hidden name=puesto_{i} value=\"{_e(phrase)}\">"
+                   f"<div class=choices>{_choice(f'peso_{i}', pick)}</div></fieldset>")
+    out.append("<label for=nuevo_puesto>Otro puesto <span class=hint>opcional</span></label>"
+               "<input id=nuevo_puesto name=nuevo_puesto autocomplete=off>"
+               f"<div class=choices>{_choice('nuevo_peso', 'tambien')}</div>")
+    return "".join(out)
+
+
+def _plain_skills(groups):
+    """Each skill is a pill the person keeps or drops; the group names are shown as words, never as file keys."""
+    out = ["<h3 class=sec>Tus habilidades</h3><p class=hint>Quita las que no te describen. Están en inglés porque así "
+           f"aparecen en las vacantes.</p><input type=hidden name=n_grupos value={len(groups)}>"]
+    for g, (name, kws) in enumerate(groups):
+        out.append(f"<fieldset><legend>{_e(name.replace('_', ' ').capitalize() or 'Habilidades')}</legend>"
+                   f"<input type=hidden name=grupo_{g} value=\"{_e(name)}\"><input type=hidden name=n_hab_{g} value={len(kws)}>"
+                   "<div class=choices>" + "".join(
+                       f'<label><input type=checkbox name=hab_{g}_{j} value="{_e(kw)}" checked><span>{_e(kw)}</span></label>'
+                       for j, kw in enumerate(kws)) + "</div></fieldset>")
+    out.append("<label for=nueva_habilidad>Otra habilidad <span class=hint>separa varias con comas</span></label>"
+               "<input id=nueva_habilidad name=nueva_habilidad autocomplete=off>")
+    return "".join(out)
+
+
+def _step3_fields(f, area, num, currency, sent):
+    """Bienvenida's step 3 in everyday words. The text form of the profile file stays under «Afinar»; if the person
+    edits it there, their text wins over the rows and pills (`profile_edit.from_plain`)."""
+    groups = skill_groups(f["skills"], f["skills_grouped"])
+    # A refused send comes back with the bases it was drawn from, so text edited under «Afinar» still wins on the next send.
+    edited = f["titles"] != f.get("titles_base", f["titles"]) or f["skills"] != f.get("skills_base", f["skills"])
+    return (f"<input type=hidden name=plain value=1><input type=hidden name=titles_base value=\"{_e(f.get('titles_base', f['titles']))}\">"
+            f"<input type=hidden name=skills_base value=\"{_e(f.get('skills_base', f['skills']))}\">"
+            + _plain_titles(title_rows(f["titles"])) + _plain_skills(groups)
+            + "<h3 class=sec>Sueldo</h3>"
+            + num("hard_floor", f"Sueldo mínimo al año{f' ({currency})' if currency else ''}")
+            + f"<p class=hint>{_e(salary_hint(currency))}</p>"
+            + area("disqualifiers", "Palabras que descartan una vacante", "una por línea; si aparece en la vacante, no te la propongo")
+            + f"<details{' open' if edited or (sent and sent['field'] in AFINAR) else ''}><summary>Afinar</summary><p class=hint>El mismo perfil como texto, para quien prefiere escribirlo. "
+              "Si cambias algo aquí, vale este texto en lugar de las opciones de arriba.</p>"
+            + area("titles", QUESTIONS["titles"], TITLES_HINT)
+            + area("skills", QUESTIONS["skills"], "una línea por grupo: «grupo: palabra, palabra»" if f["skills_grouped"] else "una palabra clave por línea")
+            + f"<div class=two>{num('band_min', QUESTIONS['band_min'])}{num('band_max', 'hasta')}</div></details>")
 
 
 def _where_fields(home):
@@ -132,7 +207,7 @@ class Views:
                + ("" if first else " · <a href=/perfil>Cancelar</a>") + "</p>")
         if step == "1":
             examples = "".join(f'<a class=btn href="/bienvenida?paso=2&base={_e(b)}&limpiar=1">'
-                               f'{_e(profile_label(triage.load_profile(path), i))}</a>'
+                               f'{_e("Plantilla en blanco" if b == "targeting_profile" else profile_label(triage.load_profile(path), i))}</a>'
                                for i, (b, path) in enumerate(bases.items()))
             body = (f"<h1>{title}</h1><p class=sub>{'Antes de empezar: dime qué buscas. ' if first else ''}"
                     f"Todo queda en tu Mac, en tu carpeta privada.</p>"
@@ -170,8 +245,11 @@ class Views:
         f.update({k: v for k, v in draft.items() if k in ("titles", "skills") and v})
         f.update({k: v for k, v in values.items() if k in f and isinstance(v, str)})
         name = values.get("name") if "name" in values else draft.get("name") or ""
-        skills_hint = ("una línea por grupo: «grupo: palabra, palabra»" if f["skills_grouped"]
-                       else "una palabra clave por línea")
+        if values.get("plain"):  # a refused send: draw again what its rows and pills stood for
+            f.update({k: v for k, v in values.items() if k in ("titles_base", "skills_base")})
+            rebuilt = from_plain(values, f["skills_grouped"])  # only what the person did not edit under «Afinar»
+            f.update(rebuilt)
+            f.update({f"{k}_base": v for k, v in rebuilt.items()})
 
         def area(nm, label, hint=""):
             attrs, note = field_mark(sent, nm)
@@ -186,7 +264,7 @@ class Views:
                 + f"<form method=post action=/bienvenida class=box>{_hidden(csrf, base=sel, pais=home.get('country', ''), ciudades=chr(10).join(home.get('cities') or []))}"
                   f"<label>Nombre del perfil <span class=hint>por ejemplo «operaciones» o «datos»</span></label>"
                   f"<input name=name required value=\"{_e(name)}\">"
-                  f"{_plain_fields(area, num, skills_hint, note=False)}"
+                  f"{_step3_fields(f, area, num, geography.CURRENCY.get(home.get('country', ''), ''), sent)}"
                 + ('<input type=hidden name=ejemplo_empresas value=1>' if (values.get("ejemplo_empresas") or h.q.get("ejemplo_empresas")) else "")
                 + f"<div class=row><button class=p>Crear perfil y buscar</button>"
                   f"<a class=btn href=\"/bienvenida?paso=2&base={_e(sel)}\">Atrás</a>"
@@ -207,6 +285,7 @@ class Views:
         uploads.answer(h, work)
 
     def crear_perfil(self, h, form):
+        first = not private_profiles()  # adding a second profile is not a first search
         try:
             with self.app.lock:
                 create_profile(form, self.app.targets_path)
@@ -215,7 +294,7 @@ class Views:
             error = str(e) if field else str(e)[:1].upper() + str(e)[1:] + "."
             return self.bienvenida(h, {**form, "paso": "3"}, {"error": error, "field": field})
         h.sess.pop("cv_draft", None)
-        started = self.app.search.start()
+        started = self.app.search.start(first=first)
         h._flash("ok", "Perfil creado. Estoy haciendo tu primera búsqueda; tus empresas y Gmail están en Fuentes."
                        if started else "Perfil creado. Ya hay una búsqueda en curso; tus empresas y Gmail están en Fuentes.")
         h._redirect("/")

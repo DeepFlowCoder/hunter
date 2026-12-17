@@ -19,10 +19,13 @@ _ANNUAL_RE = re.compile(r"(?i)(per\s*(year|annum)|/\s*(yr|year)|a\s+year|al\s+a[
 _MONTHLY_RE = re.compile(r"(?i)(per\s*month|/\s*mo(?:nth)?\b|monthly|al\s+mes|por\s+mes|mensual)")
 
 
+READ_CURRENCIES = ("USD", "EUR", "MXN")  # read by `_comp_currency` and Bienvenida's salary hint; `_comp_amounts` still spells its own tokens
+
+
 @functools.lru_cache(maxsize=64)
 def _comp_currency(t):
     """The posting's one explicit ISO currency, or None when absent or ambiguous."""
-    found = {code.upper() for code in re.findall(r"(?i)(?<![A-Z])(USD|EUR|MXN)(?![A-Z])", t)}
+    found = {code.upper() for code in re.findall(r"(?i)(?<![A-Z])(" + "|".join(READ_CURRENCIES) + r")(?![A-Z])", t)}
     if "\u20ac" in t:
         found.add("EUR")
     return found.pop() if len(found) == 1 else None

@@ -1,5 +1,5 @@
 """Tus datos: «Exportar mis datos» and «Importar una carpeta o un .zip» (Ajustes, Bienvenida and the Conversación's
-«Trae tus datos» card, only on this Mac).
+«Empecemos» card, only on this Mac).
 
 `Views` is built and routed in app.make_handler. The package itself is `datos_zip`; this module is the screens and the
 one staged import the app holds at a time (a private folder that Cancelar, a new pick or Importar removes).
@@ -31,7 +31,7 @@ def section(csrf):
 
 
 def section_import(csrf):
-    """The two pickers; Bienvenida («¿Ya usabas Hunter?») and the Conversación's «Trae tus datos» card reuse them."""
+    """The two pickers; Bienvenida («¿Ya usabas Hunter?») and the Conversación's «Empecemos» card (in its fold «¿Ya usabas Hunter? Trae tus datos») reuse them."""
     return (f'{uploads.zone(csrf, BASE + "/zip", "Elegir un .zip…", "o arrástralo aquí. Hasta 2 GB.", ".zip", max_bytes=datos_zip.MAX_BYTES)}'
             f'{uploads.carpeta_zone(csrf, BASE, "Elegir una carpeta…", "Un .zip de Hunter, la carpeta de datos de otra Hunter o la carpeta del proyecto. Nada cambia hasta que confirmes.")}')
 

@@ -438,23 +438,24 @@ def test_every_card_button_posts_to_its_own_screens_route_and_no_card_reaches_ou
     assert len(running.calls) == requests  # drawing the cards asked nothing of the network
 
 
-# ---- «Trae tus datos» ----
+# ---- «Empecemos» (first start) ----
 
-def test_a_first_start_lands_on_the_conversation_with_trae_tus_datos_on_the_mac_only(running):
+def test_a_first_start_lands_on_the_conversation_with_empecemos_and_crear_mi_perfil_on_the_mac_only(running):
     (running.profiles / "test.yaml").unlink()  # no profile of the person's yet
     a = running.app
     mac = Browser(a.port)
     status, hdrs, _ = mac.get(f"/entrar?t={a.mint_entry()}")
     assert (status, hdrs["Location"]) == (303, "/")
     c = cards_of(mac.get("/")[2])[0]
-    assert c["title"] == "Trae tus datos" and "search" not in {x["kind"] for x in cards_of(mac.get("/?cartas=30")[2])}
+    assert c["title"] == "Empecemos" and "search" not in {x["kind"] for x in cards_of(mac.get("/?cartas=30")[2])}
     assert [f["upload"] for f in c["forms"]] == ["/ajustes/importar/zip", "/ajustes/importar"]  # the import flow's own two pickers
-    assert link(c, "Empezar de cero")["href"] == "/bienvenida" and mac.get("/bienvenida")[0] == 200
+    assert link(c, "Crear mi perfil")["href"] == "/bienvenida" and mac.get("/bienvenida")[0] == 200
+    assert "¿Ya usabas Hunter? Trae tus datos" in mac.get("/")[2]
     pocket = Browser(a.port)
     pocket.cookie = f"{a.cookie}={a.new_session(via='phone')}"
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(phone, "allowed_hosts", lambda cfg, port: {f"127.0.0.1:{port}"})
-        assert "Trae tus datos" not in pocket.get("/")[2]
+        assert "Empecemos" not in pocket.get("/")[2]
         assert pocket.post("/conversacion/pendientes", {"csrf": a.sessions[pocket.cookie.split("=")[1]]["csrf"]})[0] == 403
 
 
