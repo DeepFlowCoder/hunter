@@ -112,7 +112,7 @@ def undispositioned(targets_path=None) -> list[dict[str, Any]]:
 SCORE_MEMO_MAX = 4096  # entries; a full memo is simply cleared
 
 
-def score_row(row, profiles, caller=None, memo=None, profiles_key=None) -> tuple[str, dict[str, Any]]:
+def score_row(row, profiles, caller=None, memo=None, profiles_key=None, evaluation_key=None) -> tuple[str, dict[str, Any]]:
     """Rules plus the cached second reading; only with a caller may a reading be bought now.
 
     Without a caller the result is a pure function of the JD text, the row
@@ -121,7 +121,8 @@ def score_row(row, profiles, caller=None, memo=None, profiles_key=None) -> tuple
     exactly those inputs: a new JD, profile edit, model choice or fresh
     reading is a new key, never a stale hit. Each caller gets its own copy.
     `profiles_key` is second_reader.profiles_hash(profiles), when a listing
-    already computed it once for all its rows.
+    already computed it once for all its rows; `evaluation_key` is
+    triage.evaluation_key(profiles), computed the same way.
     """
     with open(row["jd_path"], encoding="utf-8", errors="replace") as f:
         jd = f.read()
@@ -129,13 +130,15 @@ def score_row(row, profiles, caller=None, memo=None, profiles_key=None) -> tuple
                 location=row.get("location") or "",
                 warm=triage._detect_warm(row.get("notes_raw")) or bool(row.get("contacts")))
     if caller is not None or memo is None:
-        return jd, triage.score_jd_multi(jd, **args, profiles=profiles, role_key=row.get("key"), caller=caller)
+        return jd, triage.score_jd_multi(jd, **args, profiles=profiles, role_key=row.get("key"), caller=caller,
+                                         evaluation_key=evaluation_key)
     key = (row.get("key"), jd, tuple(args.values()), profiles_key or second_reader.profiles_hash(profiles),
            second_reader.cache_state(row.get("key")))
     if key not in memo:
         if len(memo) >= SCORE_MEMO_MAX:
             memo.clear()
-        memo[key] = pickle.dumps(triage.score_jd_multi(jd, **args, profiles=profiles, role_key=row.get("key")))
+        memo[key] = pickle.dumps(triage.score_jd_multi(jd, **args, profiles=profiles, role_key=row.get("key"),
+                                                       evaluation_key=evaluation_key))
     return jd, pickle.loads(memo[key])  # a fresh copy, far cheaper than deepcopy
 
 
@@ -144,17 +147,17 @@ def _listed(row, res) -> bool:
     return bool(row["captured"]) or res["recommendation"] in ("APPLY", "CONSIDER")
 
 
-def scored_row(r, profiles, receipts, memo=None, profiles_key=None) -> dict[str, Any]:
+def scored_row(r, profiles, receipts, memo=None, profiles_key=None, evaluation_key=None) -> dict[str, Any]:
     """The role as Decidir draws it: score, referral state and salary ratio."""
-    jd, res = score_row(r, profiles, memo=memo, profiles_key=profiles_key)
+    jd, res = score_row(r, profiles, memo=memo, profiles_key=profiles_key, evaluation_key=evaluation_key)
     prof = next((p for name, p in profiles if name == res.get("profile")), None)
     return {**r, "result": res, "ref_state": outreach.referral_state(receipts, r["key"]),
             "salary_ratio": quadrant.salary_ratio(jd, prof)}
 
 
-def queue_row(r, profiles, receipts, memo=None, profiles_key=None) -> dict[str, Any] | None:
+def queue_row(r, profiles, receipts, memo=None, profiles_key=None, evaluation_key=None) -> dict[str, Any] | None:
     """The role as Decidir lists it, or None when it is not listed."""
-    row = scored_row(r, profiles, receipts, memo, profiles_key)
+    row = scored_row(r, profiles, receipts, memo, profiles_key, evaluation_key)
     return row if _listed(r, row["result"]) else None
 
 
@@ -166,11 +169,12 @@ def queues(profiles, targets_path=None, memo=None, rows=None) -> tuple[list[Any]
     today, needs = [], []
     receipts = outreach.records()
     profiles_key = second_reader.profiles_hash(profiles)
+    evaluation_key = triage.evaluation_key(profiles)
     for r in undispositioned(targets_path) if rows is None else rows:
         if not r["jd_path"]:
             needs.append(r)
             continue
-        listed = queue_row(r, profiles, receipts, memo, profiles_key)
+        listed = queue_row(r, profiles, receipts, memo, profiles_key, evaluation_key)
         if listed:
             today.append(listed)
     today.sort(key=lambda r: (-r["result"]["final_score"], r.get("company") or "", r.get("title") or ""))
@@ -185,9 +189,11 @@ def decided(profiles, targets_path=None, memo=None) -> list[dict[str, Any]]:
     (quadrant.decision)."""
     receipts = outreach.records()
     profiles_key = second_reader.profiles_hash(profiles)
+    evaluation_key = triage.evaluation_key(profiles)
     rows = [r for r in db_rows("SELECT * FROM opportunities WHERE status IS NOT NULL AND status != '' ORDER BY rowid")
             if quadrant.decision(r["status"])]
-    return [scored_row(r, profiles, receipts, memo, profiles_key) for r in _roles(rows, targets_path) if r["jd_path"]]
+    return [scored_row(r, profiles, receipts, memo, profiles_key, evaluation_key)
+            for r in _roles(rows, targets_path) if r["jd_path"]]
 
 
 def decide_count(profiles, rows, memo, seen) -> int:
@@ -199,6 +205,7 @@ def decide_count(profiles, rows, memo, seen) -> int:
     roles whose inputs were saved again since the last one.
     """
     world = (second_reader.profiles_hash(profiles), second_reader.state_stamp())
+    evaluation_key = triage.evaluation_key(profiles)
     verdicts = seen.get("verdicts", {}) if seen.get("world") == world else {}
     kept = {}
     for r in rows:
@@ -207,7 +214,8 @@ def decide_count(profiles, rows, memo, seen) -> int:
         key = (r["key"], r["captured"], r.get("company"), r.get("title"), r.get("location"), r.get("notes_raw"),
                bool(r.get("contacts")), r["jd_path"], second_reader.saved(r["jd_path"]))
         if key not in verdicts:
-            verdicts[key] = _listed(r, score_row(r, profiles, memo=memo, profiles_key=world[0])[1])
+            verdicts[key] = _listed(r, score_row(r, profiles, memo=memo, profiles_key=world[0],
+                                                    evaluation_key=evaluation_key)[1])
         kept[key] = verdicts[key]
     seen.update(world=world, verdicts=kept)
     return sum(kept.values())

@@ -60,11 +60,12 @@ def decided(db_path, opps_dir, fmap):
     return rows
 
 
-def score_role(row, profiles, caller=None):
+def score_role(row, profiles, caller=None, evaluation_key=None):
     """Both systems on one decided role: the current one (rules plus the earlier ±25 reading) and the evaluation, the
     latter only from `caller` (Recorded or Caller) or the cache."""
     kw = dict(company=row["company"] or "", title=row["title"] or "", location=row["location"] or "",
-              warm=triage._detect_warm(row["notes_raw"]), profiles=profiles, role_key=row["key"])
+              warm=triage._detect_warm(row["notes_raw"]), profiles=profiles, role_key=row["key"],
+              evaluation_key=evaluation_key)
     current = triage.score_jd_multi(row["jd"], fit_mode=False, **kw)
     new = triage.score_jd_multi(row["jd"], caller=caller, **kw)
     fit = new.get("fit") or {"status": "no_lists"}
@@ -130,7 +131,8 @@ def evaluate(rows, profiles, *, caller_for=None, source="cache"):
     """The comparison report. `caller_for(key)` gives each role's caller (None: cache only)."""
     caller_for = caller_for or (lambda key: None)
     with_jd = [r for r in rows if r["jd"] is not None]
-    roles = [score_role(r, profiles, caller_for(r["key"])) for r in with_jd]
+    evaluation_key = triage.evaluation_key(profiles)
+    roles = [score_role(r, profiles, caller_for(r["key"]), evaluation_key) for r in with_jd]
     common = [r for r in roles if r["new"] is not None]
     report = {"decisions": len(rows), "roles_with_jd": len(roles), "without_jd": len(rows) - len(with_jd),
               "no_verdict": sum(1 for r in roles if r["new"] is None),

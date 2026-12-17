@@ -118,9 +118,9 @@ def set_laboratory(on):
     _save_state(laboratory=bool(on))
 
 
-def enabled():
+def enabled(state=None):
     """On unless the person turned it off in Mi perfil; calling still needs a key."""
-    state = _state()
+    state = _state() if state is None else state
     # «Encaje por rol» was a second switch: someone who had it on keeps the evaluation on after the update
     return state.get("enabled") is not False or state.get("encaje") is True
 
@@ -168,10 +168,10 @@ def factory_model(use):
     return _FIXED.get(use) or (FACTORY_MODEL if use == "calificacion" else coach.rec.FACTORY_MODEL)
 
 
-def selection(use):
+def selection(use, state=None):
     """Effective {"provider", "model"} for one use: the Mi perfil choice, else the env/default model."""
     fallback = {"provider": "anthropic", "model": default_model(use)}
-    saved = (_state().get("modelos") or {}).get(use) or {}
+    saved = ((_state() if state is None else state).get("modelos") or {}).get(use) or {}
     if providers.known(saved.get("provider"), saved.get("model")) and providers.accepts(saved["provider"], use):
         return {"provider": saved["provider"], "model": saved["model"]}
     return fallback

@@ -271,28 +271,32 @@ def apply(result, checks, verified, *, status, thresholds, rule_deltas):
 
 
 # ---------- one role's reading ----------
-def enabled():
+def enabled(state=None):
     """The one switch of the reading: the former «Segundo lector» setting, now the evaluator's. On by default."""
-    return second_reader.enabled()
+    return second_reader.enabled(state=state)
 
 
-def read(key, *, company, title, location, jd_text, candidates, caller=None):
+def read(key, *, company, title, location, jd_text, candidates, caller=None, profiles_key=None):
     """One role's evaluation: cached, freshly asked (only with a caller), or why there is none.
 
     `candidates` are (name, profile) for the profiles that passed the filters.
+    `profiles_key` is this module's `profiles_hash` for the profiles, computed once by a listing.
     -> {"status": off|unreachable|too_long|pending|ok, "model", "provider", "profiles": {name: verify()}}
     """
-    sel = second_reader.selection("calificacion")
+    state = second_reader._state()
+    sel = second_reader.selection("calificacion", state=state)
     provider, model = sel["provider"], sel["model"]
     out = {"status": "off", "model": model, "provider": provider, "profiles": {}}
-    if not enabled():
+    if not enabled(state=state):
         return out
     if not candidates:
         return {**out, "status": "unreachable"}
     text = second_reader.vacancy(company, title, location, jd_text)
     if len(text) > second_reader.MAX_JD:
         return {**out, "status": "too_long"}
-    cache_id = f"{VERSION}:{second_reader.digest(text)}:{profiles_hash(candidates)}:{provider}:{model}"
+    if profiles_key is None:
+        profiles_key = profiles_hash(candidates)
+    cache_id = f"{VERSION}:{second_reader.digest(text)}:{profiles_key}:{provider}:{model}"
     entry = next((e for e in second_reader._entries(key, SUB) if e.get("id") == cache_id), None)
     if entry is None and caller is not None:
         names = [name for name, _ in candidates]

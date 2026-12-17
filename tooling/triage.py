@@ -586,10 +586,15 @@ def _quoted_checks(profile, verified, location="", jd_text=""):
             _check("disqualifiers", "pass" if profile.get("disqualifiers") else "inactive", "")]
 
 
-def _evaluation(results, profiles, role_key, jd_text, company, title, location, warm, caller):
+def evaluation_key(profiles):
+    """The evaluator's profiles hash, computed once for a listing's set of profiles."""
+    return evaluator.profiles_hash([(_label(name), prof) for name, prof in _as_profiles(profiles)])
+
+
+def _evaluation(results, profiles, role_key, jd_text, company, title, location, warm, caller, profiles_key=None):
     reading = evaluator.read(role_key, company=company, title=title, location=location, jd_text=jd_text,
                              candidates=[(_label(r["profile"]), prof) for r, (_, prof) in zip(results, profiles)],
-                             caller=caller)
+                             caller=caller, profiles_key=profiles_key)
     out = []
     for r, (_, prof) in zip(results, profiles):
         verified = reading["profiles"].get(_label(r["profile"]))
@@ -600,7 +605,7 @@ def _evaluation(results, profiles, role_key, jd_text, company, title, location, 
 
 
 def score_jd_multi(jd_text, *, company="", title="", location="", warm=False, profiles,
-                   role_key=None, caller=None, fit_mode=None):
+                   role_key=None, caller=None, fit_mode=None, evaluation_key=None):
     """Score one JD against every profile; the best final score wins (ties go to the earlier profile).
 
     `profiles` is a list of (name, profile) pairs in deterministic order. Returns the winner's score_jd result with
@@ -619,7 +624,8 @@ def score_jd_multi(jd_text, *, company="", title="", location="", warm=False, pr
         results.append(r)
     reading = fit_reading = None
     if role_key and fit_mode is None:
-        results, fit_reading = _evaluation(results, profiles, role_key, jd_text, company, title, location, warm, caller)
+        results, fit_reading = _evaluation(results, profiles, role_key, jd_text, company, title, location, warm, caller,
+                                           profiles_key=evaluation_key)
     elif role_key and fit_mode is not None:
         reading = _second_reading(results, profiles, role_key, jd_text, company, title, location, caller)
         results = [apply_second_reading(r, prof, reading["profiles"][_label(r["profile"])], reading.get("provider"))
@@ -705,6 +711,7 @@ def run_daily(profiles, n=10, targets_path=None, caller=None, lock=None):
                               WHERE (status IS NULL OR status='') ORDER BY rowid DESC""").fetchall()
         pipeline_db.commit_back(con)
     scored, needs_jd = [], []
+    eval_key = evaluation_key(prof_list)
     for (key,) in rows:
         with lock:
             snapshot = _daily_row(key)
@@ -715,14 +722,14 @@ def run_daily(profiles, n=10, targets_path=None, caller=None, lock=None):
             needs_jd.append({k: row[k] for k in ("key", "url", "company", "title")})
             continue
         # Only this step may call the LLM. It owns no app lock or DB connection.
-        _daily_score(row, jd, prof_list, connections, caller)
+        _daily_score(row, jd, prof_list, connections, caller, eval_key)
         with lock:
             current = _daily_row(key)
             if current is None or current[2] is None:
                 continue
             row, jd_path, jd = current
             # Cache only, with the CURRENT JD, notes, decision and metadata.
-            result = _daily_score(row, jd, prof_list, connections)
+            result = _daily_score(row, jd, prof_list, connections, evaluation_key=eval_key)
             con = pipeline_db.connect()
             _insert_score(con, result, row["url"], row["company"], row["title"])
             if not (row["rec"] or "").lower().endswith(("overridden", "overridden)")):
@@ -762,11 +769,12 @@ def _daily_row(key):
     return row, path, _read_text(path) if path and os.path.isfile(path) else None
 
 
-def _daily_score(row, jd, profiles, connections, caller=None):
+def _daily_score(row, jd, profiles, connections, caller=None, evaluation_key=None):
     return score_jd_multi(jd, company=row["company"] or "", title=row["title"] or "",
                           location=row["location"] or "",
                           warm=_detect_warm(row["notes_raw"]) or bool(connections.for_role(row["company"], row["title"])),
-                          profiles=profiles, role_key=row["key"], caller=caller)
+                          profiles=profiles, role_key=row["key"], caller=caller,
+                          evaluation_key=evaluation_key)
 
 
 # ---------- CLI ----------
