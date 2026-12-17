@@ -1,4 +1,4 @@
-// puente.js: the form window's side of the fill. It runs in the window's own content world, after form.js, and asks
+// puente_ventana.js: the form window's side of the fill. It runs in the window's own content world, after form.js, and asks
 // Hunter's window program (never the page, never the network) for what the plan allows; form.js fills, marks and lists
 // what is left for you. It fills once per page load and never presses Enviar or anything outside a labelled question.
 (() => {
@@ -39,8 +39,13 @@
     return true;
   }
   if (!start()) {
-    const observer = new MutationObserver(() => { if (start()) observer.disconnect(); });
+    // Watch for as long as the pass lasts (30 minutes, server side), debounced like form.js's watchSteps.
+    let timer = null;
+    const observer = new MutationObserver(() => {
+      clearTimeout(timer);
+      timer = setTimeout(() => { if (start()) observer.disconnect(); }, 600);
+    });
     observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true });
-    setTimeout(() => observer.disconnect(), 120000);
+    setTimeout(() => { clearTimeout(timer); observer.disconnect(); }, 30 * 60 * 1000);
   }
 })();

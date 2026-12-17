@@ -100,7 +100,7 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
         alCerrar?(self)
     }
 
-    // MARK: barra
+    // MARK: toolbar
 
     func toolbarDefaultItemIdentifiers(_ t: NSToolbar) -> [NSToolbarItem.Identifier] { [.init("atras"), .init("adelante"), .flexibleSpace, .init("chrome")] }
     func toolbarAllowedItemIdentifiers(_ t: NSToolbar) -> [NSToolbarItem.Identifier] { toolbarDefaultItemIdentifiers(t) }
@@ -128,7 +128,7 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
         abrirExterno(u)
     }
 
-    // MARK: navegación: https only, never LinkedIn, no downloads
+    // MARK: navigation: https only, never LinkedIn, no downloads
 
     func webView(_ w: WKWebView, didCommit n: WKNavigation!) { carga = UUID().uuidString }
 
@@ -159,7 +159,7 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
         completionHandler(a.runModal() == .alertFirstButtonReturn)
     }
 
-    // MARK: lo que pide el puente
+    // MARK: what the bridge asks
 
     /// Only the bridge of this world asks, and only about the frame it runs in. The reply is what Hunter answered.
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
@@ -167,7 +167,7 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
               let campos = cuerpo["fields"] as? [Any], let marco = m.frameInfo.request.url ?? web.url, permitir(marco)
         else { replyHandler(nil, "Petición no válida."); return }
         let direccion = direccionAlServidor(m.frameInfo.isMainFrame ? (web.url ?? marco) : marco)
-        let pedido: [String: Any] = ["key": clave, "load": carga, "url": sinFragmento(direccion), "fields": campos]
+        let pedido: [String: Any] = ["key": clave, "load": carga, "url": sinFragmento(direccion), "main": m.frameInfo.isMainFrame, "fields": campos]
         servidor.pedir("/llenar/ventana/llenar", pedido) { estado, json in
             // 403 is «no pass for this load»: the page was opened without Llenar en Hunter, or already filled.
             if estado == 403 { replyHandler(["ok": false, "quiet": true], nil); return }

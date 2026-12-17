@@ -547,7 +547,7 @@ if (pdfForm) {
 def fill_here_html(key, nonce):
     """«Llenar en Hunter»: hidden until Hunter's own window answers (it alone has the `llenar` message handler), so a
     browser or the phone never shows it. The window's only input is the role's key; the server picks the address."""
-    return (f'<div data-llenar-hunter hidden><button type=button class="btn p" data-llenar-clave="{_e(key)}">Llenar en Hunter</button> '
+    return (f'<div data-llenar-hunter hidden><button type=button class="btn t" data-llenar-clave="{_e(key)}">Llenar en Hunter</button> '
             '<span class=hint>Abre la página de la empresa en una ventana de Hunter y llena tus datos al cargar. '
             'Tú resuelves el captcha y pulsas Enviar.</span></div>'
             f'<script nonce="{_e(nonce)}">{FILL_SCRIPT}</script>')

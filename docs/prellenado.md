@@ -284,7 +284,7 @@ Enviar, and no model reads the page.
 
 - **Which page opens.** `prefill.apply_url`: Lever `/apply`, Ashby `/application`, Workable `/apply`, Teamtailor
   `/applications/new`, Eightfold `/apply`; Greenhouse, Workday and BambooHR show the form from the posting itself. Any other
-  role opens its official https page and gets the restricted fill of `prefill.restrict`. The window opens https only:
+  role opens its own page (query kept, fragment dropped) and gets the restricted fill of `prefill.restrict`. The window opens https only:
   linkedin.com (and its subdomains), http, mailto, file and any other scheme open nothing, a download is cancelled and a
   link that leaves for LinkedIn does nothing.
 - **The pass.** Pressing the button asks `POST /llenar/ventana/abrir` (`tooling/formulario_ui.py`): the role must still be
@@ -293,7 +293,11 @@ Enviar, and no model reads the page.
   **page load** (the window numbers each load), then runs the same `prefill_ui.fill_plan` as `/llenar/valores`
   (`prefill.plan` unchanged, `prefill.restrict` on an unknown page). A reload, or any later load, needs a new press. The only
   repeat is Workday: its next steps fill, empty controls only, inside the load that took the pass (`watchSteps`).
-  A page that belongs to another of your roles is refused before the pass is spent.
+  A page that belongs to another of your roles is refused before the pass is spent. A page outside the known systems fills
+  only from the window's top frame (never a chat widget's or an alert form's frame), and when such a page took the pass, the
+  role's own known-system form in the same load (an embedded Greenhouse form) still fills once (`Passes.second`).
+  The bridge keeps watching for a form until the pass's 30 minutes end.
+- **Closing.** Closing the window shows the role's «¿La enviaste?» step in the main window; it changes no stage.
 - **Credentials.** The window's own credential is minted by the server with each entry link and written beside it
   (`entrada-ventana`); `app.sh` adds it to the link as `&v=` only when the Hunter window launched it (`BUSQUEDA_VENTANA`), so a
   browser never gets it. The window keeps it in native code and sends it as `X-Ventana-Clave` from `URLSession`; the door
@@ -305,7 +309,7 @@ Enviar, and no model reads the page.
 - **After the fill.** The receipt `.prellenado.json`, the offer to keep the uploaded PDF as the sent copy and «¿La enviaste?»
   are as for the extension: nothing is inferred from the page, and the stage changes only when you say you sent it.
 - **Sign-ins.** The window uses WebKit's persistent store (`~/Library/WebKit/<app>`), so company sign-ins last on this Mac.
-  That folder is not Hunter's data folder: **Tus datos never exports it** (`tests/test_datos_zip.py`). There is no «forget
+  That folder is not Hunter's data folder, so **Tus datos never exports it**. There is no «forget
   sign-ins» button yet. Chrome's sign-ins are separate; **Abrir en Chrome** is for a page that needs them.
 
 Tests: `tests/test_formulario_ui.py` (door, pass, receipt, Workday), `tests/test_formulario_ventana.py` (the real window,

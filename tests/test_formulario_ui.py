@@ -54,8 +54,8 @@ def role(running):
     return key
 
 
-def fill(running, key, load="load-1", url=FORM_URL, cred=None):
-    return win(running.app, "/llenar/ventana/llenar", {"key": key, "load": load, "url": url, "fields": RAW},
+def fill(running, key, load="load-1", url=FORM_URL, cred=None, main=True):
+    return win(running.app, "/llenar/ventana/llenar", {"key": key, "load": load, "url": url, "main": main, "fields": RAW},
                cred=cred or credential(running))
 
 
@@ -77,8 +77,8 @@ def test_apply_url_is_each_systems_own_form_page():
     for posting, tail in ((teamtailor, "/jobs/4521-engineer/applications/new"), (eightfold, "/careers/job/9988/apply")):
         if posting is not None:  # these hosts are known only through career_sites' own tables
             assert posting.endswith(tail)
-    assert prefill.apply_url(row("https://careers.fictional.example/jobs/program-lead?gh_jid=77&utm=x")) == \
-        "https://careers.fictional.example/jobs/program-lead"
+    assert prefill.apply_url(row("https://careers.fictional.example/jobs/program-lead?gh_jid=77&utm=x#apply")) == \
+        "https://careers.fictional.example/jobs/program-lead?gh_jid=77&utm=x"
     assert prefill.apply_url(row("https://www.linkedin.com/jobs/view/7700000001/")) is None
     assert prefill.apply_url(row("http://jobs.lever.co/samplecorp/abc")) is None
 
@@ -196,6 +196,28 @@ def test_a_page_outside_the_known_systems_gets_only_identity_links_and_the_cv(ru
     assert got["Email*"]["action"] == "fill"
     assert all(d["action"] in {"leave", "fill", "file"} for d in answer["fields"])
     assert not any(d["action"] == "fill" and d.get("reason") in {"autorizacion", "preaviso"} for d in answer["fields"])
+
+
+def test_the_roles_own_known_form_fills_once_in_a_load_an_unlisted_page_took_first(running, role):
+    """a search box above an embedded form must not leave it empty."""
+    a = running.app
+    win(a, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))
+    assert fill(running, role, url="https://careers.fictional.example/jobs/program-lead")[0] == 200
+    assert fill(running, role, url="https://careers.fictional.example/jobs/program-lead")[0] == 403  # an unlisted page fills once
+    assert fill(running, role, url=FORM_URL)[0] == 200
+    assert fill(running, role, url=FORM_URL)[0] == 403  # and the known form once
+    assert fill(running, role, url=FORM_URL, load="load-2")[0] == 403  # another load has no pass
+
+
+def test_a_frame_of_someone_else_never_takes_the_pass_of_a_page_nobody_listed(running, role):
+    """Review finding third-party-frame-fill: a chat widget's frame on an employer page must not get the person's data."""
+    a = running.app
+    win(a, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))
+    other = "https://careers.fictional.example/jobs/program-lead"
+    assert fill(running, role, url="https://widget.fictional.example/chat", main=False)[0] == 403
+    assert fill(running, role, url=other, main=False)[0] == 403
+    assert a.passes.expires(role) is not None  # the refusal left the pass unspent
+    assert fill(running, role, url=other, main=True)[0] == 200
 
 
 def test_workday_steps_refill_only_inside_the_load_that_took_the_pass(running, role, monkeypatch):

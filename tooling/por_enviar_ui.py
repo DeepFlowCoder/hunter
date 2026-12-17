@@ -124,7 +124,13 @@ class Views:
             systems = sorted({found[0] for found in prefill.identities(row, deep=True)})
         except (ValueError, OSError):
             systems = []
+        end = self.app.passes.expires(row['key'])
         if not systems:
+            if end is not None:
+                return (f'Abierto en Hunter: se llenan solo tu identidad, enlaces y CV (pase hasta las '
+                        f'{datetime.datetime.fromtimestamp(end):%H:%M}). Lo demás y el envío, tú.')
+            if prefill.apply_url(row):
+                return 'Sistema no compatible: Hunter llena solo tu identidad, enlaces y CV; lo demás lo llenas tú.'
             return 'Sistema no compatible: lo llenas tú.'
         name = SYSTEMS.get(systems[0], systems[0])
         try:
@@ -135,7 +141,6 @@ class Views:
             left = len(last.get('left') or [])
             return (f'{name} · lleno {len(last.get("filled") or [])} campos'
                     + (f', te faltan {left}' if left else ', nada pendiente') + '. Lo envías tú.')
-        end = self.app.passes.expires(row['key'])
         if end is not None:
             return (f'{name} · abierto en Hunter: se llena solo al cargar (pase hasta las '
                     f'{datetime.datetime.fromtimestamp(end):%H:%M}). Lo envías tú.')

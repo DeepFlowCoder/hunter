@@ -332,8 +332,8 @@ def apply_url(row):
 
     A known system gets its own form page (Lever /apply, Ashby /application, Workable /apply, Teamtailor
     /applications/new, Eightfold /apply; Greenhouse, Workday and BambooHR show the form from the posting itself).
-    Any other role gets its official page when that is an ordinary https page. Query strings and fragments are
-    dropped (except Greenhouse's embedded form, which needs its own): they carry tracking, never the role.
+    Any other role gets its own address once `any_page` accepts it, query kept (an employer page may name the posting
+    by `?gh_jid=`) and fragment dropped. Known systems drop the query, except Greenhouse's embedded form.
     """
     addresses = []
     for url in (row.get("url") or "", _official(row)):
@@ -361,9 +361,11 @@ def apply_url(row):
         return urllib.parse.urlunsplit(("https", parts.hostname, path, query, ""))
     for url in addresses:
         try:
-            return any_page(url)
+            any_page(url)
         except ValueError:
             continue
+        parts = urllib.parse.urlsplit(url)
+        return urllib.parse.urlunsplit(("https", parts.hostname, parts.path or "/", parts.query, ""))
     return None
 
 
@@ -403,13 +405,24 @@ class Passes:
                 end = None
             return end
 
-    def take(self, key, load):
-        """True once per grant: the pass is gone whether or not it had expired."""
+    def take(self, key, load, unlisted=False):
+        """True once per grant: the pass is gone whether or not it had expired. `unlisted` says a page outside the
+        known systems spent it, which leaves `second` for the role's own known-system form in the same load."""
         with self.lock:
             end = self.pending.pop(key, None)
             if end is None or self.clock() >= end:
                 return False
-            self.active[key] = (str(load), end)
+            self.active[key] = (str(load), end, unlisted)
+            return True
+
+    def second(self, key, load):
+        """One more fill, for the role's known-system form, in a load whose pass an unlisted page took first (an
+        employer page with its own search box above an embedded Greenhouse form)."""
+        with self.lock:
+            held = self.active.get(key)
+            if not (held and held[0] == str(load) and held[2] and self.clock() < held[1]):
+                return False
+            self.active[key] = (held[0], held[1], False)
             return True
 
     def again(self, key, load):

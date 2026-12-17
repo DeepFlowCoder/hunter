@@ -76,12 +76,16 @@ class Views:
         return {"key": row["key"], "company": row.get("company") or "", "title": row.get("title") or "", "url": url,
                 "scripts": scripts}
 
-    def _system(self, url, row):
-        """The system of the page this load shows, or ANY_SYSTEM for a page nobody listed (https, never LinkedIn)."""
+    def _system(self, url, row, main):
+        """The system of the page this load shows, or ANY_SYSTEM for a page nobody listed (https, never LinkedIn).
+        Only the window's top frame may stand for such a page: a frame of someone else (a chat widget, an alert form)
+        never takes the pass."""
         try:
             system = prefill.route(url)[0]
         except ValueError:
             prefill.any_page(url)
+            if not main:
+                raise PermissionError("Una página que no conozco solo se llena desde su marco principal.") from None
             return prefill.ANY_SYSTEM
         try:
             found = self.prefill._row(url)
@@ -96,10 +100,13 @@ class Views:
         one the page gave; a page that is not the role's own form is refused before the pass is spent."""
         row = self._preparing(body.get("key"))
         url, load = str(body.get("url") or ""), str(body.get("load") or "")
-        system = self._system(url, row)
+        system = self._system(url, row, body.get("main") is True)
         if not load:
             raise ValueError("Petición no válida.")
-        passed = self.app.passes.take(row["key"], load) or (system == "workday" and self.app.passes.again(row["key"], load))
+        unlisted = system == prefill.ANY_SYSTEM
+        passes = self.app.passes
+        passed = (passes.take(row["key"], load, unlisted) or (system == "workday" and passes.again(row["key"], load))
+                  or (not unlisted and passes.second(row["key"], load)))
         if not passed:
             raise PermissionError("No hay un pase de Hunter para llenar esta página: pulsa «Llenar en Hunter» en la vacante.")
         return self.prefill.fill_plan("/llenar/valores", row, system, url, {"fields": body.get("fields")}, None)

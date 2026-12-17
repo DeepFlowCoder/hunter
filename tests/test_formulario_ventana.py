@@ -140,7 +140,7 @@ def test_without_a_pass_the_page_stays_empty_and_nothing_is_recorded(harness, ru
     values, (submitted, clicked, _, uploads) = page_state(got, "alCargar")
     assert not got["alCargarPanel"] and all(v == "" for v in values.values()), got
     assert (submitted, clicked, uploads) == ("0", "0", "0")
-    assert calls == [(role, "greenhouse", FORM_URL)] or calls == []  # the bridge asked, and the server refused before planning
+    assert calls == []  # the bridge asked, and the server refused before planning
     assert not prefill.receipts(app_core.find_row(role, running.targets))
 
 

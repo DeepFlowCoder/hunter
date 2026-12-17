@@ -279,7 +279,7 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
 
     // MARK: lo que dicen las pantallas de estado
 
-    /// Only the state pages talk to the window: a Hunter page (http) never reaches these actions.
+    /// Only the state pages talk to the window; a Hunter page (http) reaches `llenar` and nothing else.
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
         if m.name == "llenar" { llenarEnHunter(m); return }
         guard mostrando != nil, m.frameInfo.isMainFrame, m.frameInfo.request.url?.scheme == "about" || m.frameInfo.request.url == nil,
@@ -318,11 +318,22 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
                                       scripts: scripts, almacen: almacenDeFormularios)
             f.abrirExterno = abrirExterno
             f.avisar = { [weak self] in self?.avisar($0) }
-            f.alCerrar = { [weak self] cerrada in self?.formularios.removeAll { $0 === cerrada } }
+            f.alCerrar = { [weak self] cerrada in
+                self?.formularios.removeAll { $0 === cerrada }
+                self?.preguntarSiLaEnviaste(clave)
+            }
             configurarFormulario(f)
             formularios.append(f)
             f.abrir(urlDelFormulario(url), colocar: colocarFormulario, traerAlFrente: traerAlFrente)
         }
+    }
+
+    /// Closing a form window shows the role's «¿La enviaste?» step; it changes no stage, the person answers there.
+    func preguntarSiLaEnviaste(_ clave: String) {
+        guard mostrando == nil, let base = inicio, var partes = URLComponents(url: base, resolvingAgainstBaseURL: false) else { return }
+        partes.path = "/vacante"
+        partes.queryItems = [URLQueryItem(name: "k", value: clave), URLQueryItem(name: "paso", value: "3")]
+        if let url = partes.url { web.load(URLRequest(url: url)) }
     }
 
     /// The launcher prints the log's path when it fails; otherwise it is asked for it (`servidor --log`).

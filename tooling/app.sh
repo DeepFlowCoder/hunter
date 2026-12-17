@@ -42,8 +42,8 @@ ABRIR="${BUSQUEDA_ABRIR:-open}"
 DIR_ENTRADA="${TMPDIR:-/tmp}"
 DIR_ENTRADA="${DIR_ENTRADA%/}/busqueda-app-$(id -u)-$PUERTO"
 ENTRADA="$DIR_ENTRADA/entrada"
-# La credencial de la ventana de formularios (formulario_ui.py): la app la deja junto a la entrada y solo la ventana de
-# Hunter, que exporta BUSQUEDA_VENTANA, la recibe, como `&v=` del mismo enlace; un navegador nunca la ve.
+# The form window's credential (formulario_ui.py): the app leaves it beside the entry file and only Hunter's window, which
+# exports BUSQUEDA_VENTANA, receives it, as `&v=` on the same link; a browser never sees it.
 CLAVE_VENTANA="$DIR_ENTRADA/entrada-ventana"
 POLL_PID=""
 
