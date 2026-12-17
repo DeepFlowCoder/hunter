@@ -70,7 +70,7 @@ def title_of(card, today):
     if kind == "stuck":
         c = card["clock"]
         return f"Siguiente paso: {row.get('company') or 'la empresa'} lleva {_n(c['age'] or 0, 'día', 'días')} en {c['label']}"
-    return {"bring": "Trae tus datos", "setup": "Lo que falta", "search": "Buscar vacantes nuevas"}[kind]
+    return {"bring": "Empecemos", "setup": "Lo que falta", "search": "Buscar vacantes nuevas"}[kind]
 
 
 def _stage_form(csrf, row, to, label, tone=""):
@@ -163,12 +163,14 @@ def _stuck(card, csrf, today, main):
 
 
 def _bring(card, csrf, today, main):
-    # Three ways in of the same weight: none of them takes the filled button.
-    return ("<p>¿Ya usabas Hunter? Si exportaste tus datos, o tienes la carpeta de datos de otra Hunter, tráelos y sigue donde "
+    # A first start asks one thing: create the profile. Importing is for the few who already used Hunter, so it
+    # sits in a fold of the same card, with both pickers and every import rule as they were.
+    return ("<p>Tres pasos: tu CV o un ejemplo, dónde buscas y qué buscas. Después hago tu primera búsqueda.</p>"
+            f"<div class=acts><a class=\"btn {main}\" href=/bienvenida>Crear mi perfil</a></div>"
+            "<details><summary>¿Ya usabas Hunter? Trae tus datos</summary>"
+            "<p class=hint>Si exportaste tus datos, o tienes la carpeta de datos de otra Hunter, tráelos y sigue donde "
             "te quedaste. Hunter te muestra qué trae antes de cambiar nada.</p>"
-            f"{datos_ui.section_import(csrf)}"
-            "<p>¿Es tu primera vez con Hunter? Crea tu perfil en tres pasos.</p>"
-            "<div class=acts><a class=\"btn t\" href=/bienvenida>Empezar de cero</a></div>")
+            f"{datos_ui.section_import(csrf)}</details>")
 
 
 def _setup(card, csrf, today, main):

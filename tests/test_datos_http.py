@@ -163,9 +163,9 @@ def test_an_import_offered_by_the_conversation_card_comes_back_to_it_when_cancel
     env = two_macs
     b = env.browser
     zipped = export_bytes(env)
-    (env.profiles / "test.yaml").unlink()  # a first start: the home offers «Trae tus datos»
+    (env.profiles / "test.yaml").unlink()  # a first start: the home offers «Empecemos» with the import folded
     home = b.get("/")[2]
-    assert cards_of(home)[0]["title"] == "Trae tus datos"
+    assert cards_of(home)[0]["title"] == "Empecemos"
     csrf = b.csrf("/")
     assert raw_upload(b, "/ajustes/importar/zip", zipped, csrf)[0] == 200
     status, hdrs, _ = b.req("POST", "/ajustes/importar/cancelar", form={"csrf": csrf})

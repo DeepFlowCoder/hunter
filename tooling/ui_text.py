@@ -71,8 +71,22 @@ def lane(value):
     return LANES.get(value, 'Otros puestos')
 
 
+def own_label(prof, name=''):
+    """What the person called a profile: the words they typed in Bienvenida (`label`), else its file name made readable."""
+    typed = str((prof or {}).get('label') or '').strip()
+    return typed or str(name or '').strip().replace('-', ' ').replace('_', ' ').capitalize()
+
+
 def profile(value):
-    return LANES.get(value, 'Tu búsqueda')
+    """A result's profile name as a person reads it: a shipped example's Spanish name, else the name they gave it."""
+    if value in LANES:
+        return LANES[value]
+    try:
+        import triage
+    except ImportError:  # pragma: no cover - exercised when imported as a package
+        from tooling import triage
+    mine = next((own_label(prof, n) for n, prof in triage.load_profiles() if n == value and n), '')
+    return mine or 'Tu búsqueda'
 
 
 def money(value):

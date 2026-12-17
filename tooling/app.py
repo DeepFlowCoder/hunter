@@ -36,6 +36,7 @@ import os
 import json
 import re
 import sys
+import time
 import io
 import contextlib
 import shutil
@@ -130,13 +131,14 @@ class Search:
 
     def __init__(self, app):
         self.app, self.thread = app, None
-        self.status = {"running": False, "started": "", "finished": "", "lines": []}
+        self.status = {"running": False, "started": "", "finished": "", "lines": [], "first": False, "ended": None}
 
-    def start(self):
+    def start(self, first=False):
+        """`first`: the search «Crear perfil y buscar» starts; the Conversación shows its progress as a card."""
         if self.thread and self.thread.is_alive():
             return False
         self.status = {"running": True, "started": datetime.datetime.now().strftime("%H:%M"),
-                       "finished": "", "lines": []}
+                       "finished": "", "lines": [], "first": first, "ended": None}
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
         return True
@@ -227,6 +229,7 @@ class Search:
         finally:
             self.status["running"] = False
             self.status["finished"] = datetime.datetime.now().strftime("%H:%M")
+            self.status["ended"] = time.monotonic()
 
 
 # ---------- the app ----------
@@ -618,7 +621,7 @@ def make_handler(app):
             self._redirect("/", headers=[("Set-Cookie", cookie)])
 
         # ---- layout ----
-        def page(self, active, title, body, status=200):
+        def page(self, active, title, body, status=200, script=""):
             flash = ""
             if self.sess and self.sess.get("flash"):
                 kind, text = self.sess["flash"]
@@ -659,7 +662,8 @@ def make_handler(app):
             library = ""
             if views and (active != section or section == views[1][0][0]):
                 library = tabs_html(views[0], [(to, name, counts.get(to)) for to, name in views[1]], active, "tabs views")
-            refresh = "<meta http-equiv=refresh content=5>" if st["running"] and active == "/" else ""
+            # With scripts on, the Conversación follows a running search itself (conversacion_ui.SEARCH_SCRIPT).
+            refresh = "<noscript><meta http-equiv=refresh content=5></noscript>" if st["running"] and active == "/" else ""
             job = self.sess.get('llm_job')
             claude_link = ('<p><a href=/claude>' + _e(job['label'] if job['running'] else 'Ver resultado de Claude') + '</a></p>') if job and not getattr(self, 'quiet_claude_link', False) else ''
             self._send(status, f"<!doctype html><html lang=es><head><meta charset=utf-8>"
@@ -673,7 +677,7 @@ def make_handler(app):
                             f"<main id=contenido tabindex=-1>{library}{flash}{claude_link}{body}</main></div>"
                             f"<nav class=mobile-tabs aria-label=Pestañas>"
                             + "".join(f'<a{current(href, section)} href="{href}">{label}</a>' for href, label in NAV)
-                            + f"</nav>{sheet}<script nonce=\"{self.nonce}\">{COPY_SCRIPT + SHEET_SCRIPT + recordings_ui.SCRIPT + uploads.SCRIPT + uploads.CARPETA_SCRIPT}</script></body></html>")
+                            + f"</nav>{sheet}<script nonce=\"{self.nonce}\">{COPY_SCRIPT + SHEET_SCRIPT + recordings_ui.SCRIPT + uploads.SCRIPT + uploads.CARPETA_SCRIPT + script}</script></body></html>")
 
         def _view_counts(self, section):
             """How many roles wait in each view of Proceso, by route: what the frame draws beside its name.
@@ -721,7 +725,7 @@ def make_handler(app):
                     f"<a href=\"{link}\">Crea tu perfil</a> para que los puntajes sean tuyos.</p>")
 
 
-    GET = {"/claude": jobs.show, "/grabaciones": recording_views.show, "/grabaciones/audio": recording_views.audio, "/banco": bank_views.show, "/banco/revisar": bank_views.revisar, "/preparar": prep_views.show, "/borrador": draft_views.show, "/cv": cv_views.show, "/": conversation_views.inicio, "/proceso": proceso_views.proceso, "/historial": historial_views.historial, "/decidir": decidir_views.decidir, "/en-curso": lambda h: h._redirect("/proceso"), "/por-completar": lambda h: h._redirect("/decidir?vista=sin-descripcion"), "/vacante": vacante_views.vacante, "/copiloto": agent_views.tab,
+    GET = {"/claude": jobs.show, "/grabaciones": recording_views.show, "/grabaciones/audio": recording_views.audio, "/banco": bank_views.show, "/banco/revisar": bank_views.revisar, "/preparar": prep_views.show, "/borrador": draft_views.show, "/cv": cv_views.show, "/": conversation_views.inicio, "/busqueda/estado": conversation_views.busqueda, "/proceso": proceso_views.proceso, "/historial": historial_views.historial, "/decidir": decidir_views.decidir, "/en-curso": lambda h: h._redirect("/proceso"), "/por-completar": lambda h: h._redirect("/decidir?vista=sin-descripcion"), "/vacante": vacante_views.vacante, "/copiloto": agent_views.tab,
            "/contactos": referral_views.show, "/comparar": fit_views.show,
            "/capturar": intake_views.capturar,
            "/documentos": documents_views.documentos, "/documentos/archivo": documents_views.documento_archivo,

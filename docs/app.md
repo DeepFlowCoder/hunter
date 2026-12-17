@@ -69,7 +69,7 @@ opens or records, and you send. Decidir, Proceso and each role's screen keep wor
 | **\<empresa\> respondió \<día\>** | A mail `mail_replies` classified for a role in your pipeline (reply, invitation or rejection) in the last 14 days that you have not dealt with; one card per role, its newest mail. Only the company, the kind and the day: Hunter never stores the mail's text. | **Escribir respuesta** → `/mensaje?tipo=reply`: the review screen of every message, with a template or a draft that passed the claims gate, to copy and paste in Gmail; «Sí, lo envié» marks the mail as answered. **Abrir Gmail** opens that mail in your own Gmail (the inbox when its id is not a Gmail one); Hunter never requests it. **Ya respondí** → `POST /conversacion/correo`. An invitation adds **Preparar entrevista** (`/preparar`). A rejection offers **Cerrar** (the same route) and Abrir Gmail. |
 | **Siguiente paso: entrevista con …** | An interview booked in the next seven days. | **Preparar entrevista** → `/preparar`; **Practicar** → `/preparar?vista=practicar`. |
 | **Siguiente paso: \<empresa\> lleva N días en \<etapa\>** | A role past its stage's deadline (`workflow.clock`), unless a mail of that role waits or a follow-up was sent less than five days ago. | **Dar seguimiento** → `/mensaje?tipo=followup` (once per stage; after it, «Abrir la vacante»); **Cerrar** → `POST /etapa` to `Withdrawn`. |
-| **Trae tus datos** | First start on a Mac: no profile of your own yet. | The two pickers of the import («Elegir un .zip…», «Elegir una carpeta…») and **Empezar de cero** → `/bienvenida`. |
+| **Empecemos** | First start on a Mac: no profile of your own yet. | **Crear mi perfil** (the screen's filled button) → `/bienvenida`; the fold «¿Ya usabas Hunter? Trae tus datos» holds the import's two pickers («Elegir un .zip…», «Elegir una carpeta…»). |
 | **Lo que falta** | After an import, until you say it is in place. | Links to each thing a Mac sets up for itself (AI key, Gmail, extension, daily search, phone) and **Ya quedó** → `POST /conversacion/pendientes`. |
 | **Buscar vacantes nuevas** | The last finished search is more than two days old or the daily search is off, once you have a profile. Always after the cards about a role. | **Ir a Fuentes y conexiones**. |
 
@@ -90,8 +90,14 @@ number of pending items is shown.
   rejection; closing a rejection whose role is still open withdraws it through the role screen's own stage change,
   so a stale card is refused like a stale form there.
 - *The first start.* The entry link always lands on the Conversación. Without a profile the Mac shows a welcome line
-  and «Trae tus datos»; the phone never shows it (the import is Mac only). An import you cancel from that card
+  and «Empecemos»; the phone never shows it (the import is Mac only). Until a search has brought roles the
+  panel beside the chat and the composer's shortcuts stay hidden (they would show only zeros). An import you cancel from that card
   comes back to the Conversación.
+- *The first search.* «Crear perfil y buscar» starts the search with `Search.start(first=True)`; while it runs, and for
+  30 minutes after, the Conversación shows the card «Tu primera búsqueda»: one line per finished source from
+  `Search.status["lines"]`, then «Encontré N vacantes; M pasan tu filtro» with «Ver las que pasan». The page's script
+  asks `GET /busqueda/estado` ({running, html}) every two seconds and swaps the card in place; the page's
+  `<meta http-equiv=refresh>` stays inside `<noscript>` as the fallback.
 - *After an import.* The importer writes `data/import_record.json` (`datos_zip.record_import`: the day it happened),
   which belongs to this Mac: it is left out of an export and kept in place by an import. «Ya quedó» writes its
   `done_on` (`datos_zip.finish_setup`) and the card leaves; a phone session gets 403.
@@ -168,7 +174,7 @@ extracción envía al modelo el texto visible de esa página pública y gasta de
 **Bienvenida en tres pasos.** 1) Tu CV o un ejemplo: «Elegir mi CV…» abre el selector de archivos
 de la Mac (también se arrastra); el archivo (PDF, DOCX, Markdown o TXT, hasta 8 MB) viaja solo a
 Hunter en `127.0.0.1`, se lee y se borra. 2) Dónde buscas. 3) Revisa la propuesta y «Crear perfil y
-buscar», que corre la primera búsqueda y lleva a la Conversación. Hunter propone puestos, habilidades y
+buscar», que corre la primera búsqueda y lleva a la Conversación. El paso 3 pregunta con palabras de todos los días (`profile_ui._step3_fields`): una fila por puesto con «Lo que más busco» / «También me sirve» / «Solo si encaja muy bien» (se guardan como 25, 18 y 10, `profile_edit.WEIGHTS`), las habilidades como fichas, un «Sueldo mínimo al año» con su moneda (`geography.CURRENCY`) y el texto del perfil en «Afinar»; si la persona edita ese texto, vale en lugar de las filas (`profile_edit.from_plain`), y el archivo del perfil no cambia de formato salvo `label`, las palabras que escribió como nombre (el `name` sigue siendo el nombre del archivo). Hunter propone puestos, habilidades y
 país/ciudad con reglas fijas y sin ninguna IA; no se guarda nada hasta «Crear perfil» y tu CV
 maestro (`data/cv/maestro.md`) no se toca. Un PDF se lee con `pdftotext` si está, y si no con el
 lector de la propia Mac. Durante la Bienvenida no se ven las cuatro secciones de navegación.

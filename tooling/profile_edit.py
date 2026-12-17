@@ -8,10 +8,11 @@ try:
     import geography
     import triage
     import fit_ui
+    import ui_text
     from targets_edit import _backup, _csv, _dump_yaml, write_location
     from ui_base import _fmt
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, geography, triage, fit_ui
+    from tooling import discover, geography, triage, fit_ui, ui_text
     from tooling.targets_edit import _backup, _csv, _dump_yaml, write_location
     from tooling.ui_base import _fmt
 
@@ -56,11 +57,81 @@ def _number(text, field):
     return int(v) if v.is_integer() else v
 
 
+# Step 3 of Bienvenida asks how much each title matters in three everyday choices; they are stored as the points the
+# profile file already uses (a title is worth at most 25), so the file's format does not change.
+WEIGHTS = (("mas", "Lo que más busco", 25), ("tambien", "También me sirve", 18), ("solo", "Solo si encaja muy bien", 10))
+WEIGHT_POINTS = {key: points for key, _, points in WEIGHTS}
+
+
+def weight_of(points):
+    """The choice nearest to a title's points: what the row shows as picked."""
+    return min(WEIGHTS, key=lambda w: abs(w[2] - float(points)))[0]
+
+
+def title_rows(text):
+    """[(phrase, choice)] for the «phrase: points» lines of a titles text."""
+    rows = []
+    for line in _lines(text):
+        try:
+            ((phrase, points),) = _parse_points(line, "titles").items()
+        except ValueError:  # a refused text comes back to be drawn: its bad lines wait under «Afinar»
+            continue
+        rows.append((phrase, weight_of(points)))
+    return rows
+
+
+def skill_groups(text, grouped):
+    """[(group, [keyword])] from a skills text: «group: word, word» lines, or one group of plain lines."""
+    if not grouped:
+        return [("", _lines(text))]
+    return [(name.strip(), _csv(kws)) for name, _, kws in (ln.partition(":") for ln in _lines(text)) if name.strip()]
+
+
+def _same(a, b):
+    return (a or "").replace("\r\n", "\n").strip() == (b or "").replace("\r\n", "\n").strip()
+
+
+def from_plain(form, grouped):
+    """The `titles` and `skills` texts that a plain step 3 stands for.
+
+    The rows and chips are the answer unless the person edited the same text under «Afinar» (`titles` differs from
+    `titles_base`, the text it was drawn with): then their text wins, as it always did."""
+    out = {}
+    if _same(form.get("titles"), form.get("titles_base")):
+        lines = []
+        for i in range(int(form.get("n_puestos") or 0)):
+            phrase, pick = " ".join((form.get(f"puesto_{i}") or "").split()), form.get(f"peso_{i}")
+            if phrase and pick in WEIGHT_POINTS:
+                lines.append(f"{phrase}: {WEIGHT_POINTS[pick]}")
+        extra = " ".join((form.get("nuevo_puesto") or "").replace(":", " ").split())
+        if extra:
+            lines.append(f"{extra}: {WEIGHT_POINTS.get(form.get('nuevo_peso'), WEIGHT_POINTS['tambien'])}")
+        out["titles"] = "\n".join(lines)
+    if _same(form.get("skills"), form.get("skills_base")):
+        groups = []
+        for g in range(int(form.get("n_grupos") or 0)):
+            # A chip is a checkbox of its own: a form keeps one value per name, and an unticked one is not sent.
+            kept = [kw for j in range(int(form.get(f"n_hab_{g}") or 0)) if (kw := (form.get(f"hab_{g}_{j}") or "").strip())]
+            groups.append([(form.get(f"grupo_{g}") or "").strip(), kept])
+        extra = _csv((form.get("nueva_habilidad") or "").replace("\n", ","))
+        if extra and groups:
+            groups[0][1] += [kw for kw in extra if kw not in groups[0][1]]
+        elif extra:
+            groups.append(["", extra])
+        out["skills"] = ("\n".join(f"{name}: {', '.join(kws)}" for name, kws in groups if name and kws) if grouped
+                         else "\n".join(kw for _, kws in groups for kw in kws))
+    return out
+
+
 def profile_label(prof, index=0):
+    """A profile's name on screen: the words the person typed, else a shipped example's Spanish name or its file name."""
     lane = (prof.get("lane") or prof.get("name") or "")
+    if prof.get("label"):
+        return ui_text.own_label(prof)
     return {"program-ops": "Gestión de programas", "ai-adjacent": "Tecnología aplicada",
             "strategy-ops": "Estrategia y operaciones", "ai-fde": "Inteligencia artificial aplicada",
-            "program-strategy-ops": "Programas y operaciones"}.get(lane, f"Tipo de puesto {index + 1}")
+            "program-strategy-ops": "Programas y operaciones"}.get(
+                lane, ui_text.own_label(prof, prof.get("name")) or f"Tipo de puesto {index + 1}")
 
 
 def profile_form(prof):
@@ -162,11 +233,14 @@ def create_profile(form, targets_path):
         raise ValueError("escribe al menos un título que buscas")
     home = geography.parse_location(form.get("pais"), form.get("ciudades"))
     form = {**form, "tier1": form.get("tier1") if (form.get("tier1") or "").strip() else "\n".join(geography.home_geos(home))}
+    if form.get("plain"):  # step 3 asked in rows and pills; the file still gets the text it has always read
+        form = {**form, **from_plain(form, bool((prof.get("skills") or {}).get("groups")))}
     new = apply_profile_form(prof, {**profile_form(prof), **form})
     currency = geography.CURRENCY.get(home.get("country", ""))
     if currency:
         new.setdefault("comp", {})["currency"] = currency
-    new = {"name": name, **{k: v for k, v in new.items() if k != "name"}}
+    typed = " ".join((form.get("name") or "").split())[:60]
+    new = {"name": name, "label": typed, **{k: v for k, v in new.items() if k not in ("name", "label")}}
     os.makedirs(triage.PROFILES_DIR, exist_ok=True)
     save_profile(path, new)
     if form.get("ejemplo_empresas") and not os.path.isfile(targets_path):

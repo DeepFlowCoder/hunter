@@ -7,7 +7,9 @@ screen uses; the two routes here only mark a mail or the set-up list as dealt wi
 few phrases by local rules (`conversacion.interpret`); anything else offers the reviewed copilot question. No
 view calls a model and nothing typed is saved: a typed line is answered by rendering the page, never by storing it.
 """
+import json
 import os
+import time
 import urllib.parse
 
 try:
@@ -45,6 +47,16 @@ PAST_MESSAGES = 5
 PANELS = {"proceso": "Proceso", "historial": "Historial", "biblioteca": "Biblioteca"}
 HISTORY_PAGE = 40
 PANEL_HISTORY = 6
+FIRST_SEARCH_MINUTES = 30  # the card that closes the first search stays this long, then the cards carry on alone
+# While a search runs the page asks for the first-search card every two seconds and swaps it in place, so what the
+# person typed stays. Without that card (another search) the page reloads every five seconds as it always did.
+SEARCH_SCRIPT = """(function(){var box=document.getElementById('primera-busqueda');
+if(!box){setTimeout(function(){location.reload()},5000);return}
+var failed=0;function tick(){fetch('/busqueda/estado',{credentials:'same-origin',headers:{Accept:'application/json'}})
+.then(function(r){if(!r.ok)throw 0;return r.json()})
+.then(function(d){failed=0;box.innerHTML=d.html;if(d.running)setTimeout(tick,2000)})
+.catch(function(){if(++failed<5)setTimeout(tick,5000)})}
+setTimeout(tick,2000)})();"""
 WELCOME = "Hola, soy Hunter. Te ayudo a decidir a qué vacantes postular y a no perder el hilo de ninguna."
 
 
@@ -123,16 +135,52 @@ class Views:
                 if len(cards) > shown else "")
         return "".join(out) + more
 
-    def _composer(self, h, panel):
+    def _first_search(self, found, passing):
+        """The card of the first search, inside the box the page's script keeps current: one line per source the
+        search has finished with (`Search.status["lines"]`), and when it ends what it found and a way to the roles.
+        `found`: roles in the pipeline; `passing`: those Decidir offers because they pass the person's filter."""
+        st = self.app.search.status
+        lines = "".join(f"<li>{_e(label)}: {_e(text)}{'' if ok else ' · con aviso'}</li>" for label, text, ok in st["lines"])
+        if st["running"]:
+            return ("<h2>Tu primera búsqueda</h2><p>Busco en tus fuentes. Puedes seguir aquí; te aviso cuando termine.</p>"
+                    f"<ul>{lines}<li class=hint>Sigo buscando…</li></ul>")
+        names = f"{found} {'vacante' if found == 1 else 'vacantes'}"
+        done = (f"<h2>Encontré {names}; {passing} {'pasa' if passing == 1 else 'pasan'} tu filtro</h2>"
+                + ("<div class=acts><a class=\"btn p\" href=/decidir>Ver las que pasan</a></div>" if passing else
+                   "<p>Ninguna pasa tu filtro todavía. Puedes ajustar lo que buscas.</p>"
+                   "<div class=acts><a class=\"btn t\" href=/perfil>Lo que busco</a></div>"))
+        return done + (f"<details><summary>Qué hice en cada fuente</summary><ul>{lines}</ul></details>" if lines else "")
+
+    def _showing_first_search(self):
+        st = self.app.search.status
+        return bool(st.get("first")) and (st["running"] or (st.get("ended") is not None
+                                                            and time.monotonic() - st["ended"] < FIRST_SEARCH_MINUTES * 60))
+
+    @staticmethod
+    def _passing(candidates):
+        """How many of Decidir's roles pass the person's filter: the ones scored APPLY or CONSIDER."""
+        return sum(c["result"]["recommendation"] in ("APPLY", "CONSIDER") for c in candidates)
+
+    def busqueda(self, h):
+        """The first search's card as the page's script asks for it: {running, html}, nothing else of the search."""
+        running = bool(self.app.search.status["running"])
+        html = ""
+        if self._showing_first_search():
+            candidates, _ = core.queues(h._profiles(), self.app.targets_path, self.app.scores, getattr(h, "pending", None))
+            html = self._first_search(len(self._rows()), self._passing(candidates))
+        h._send(200, json.dumps({"running": running, "html": html}), ctype="application/json; charset=utf-8")
+
+    def _composer(self, h, panel, shortcuts=True):
         """The field and its four shortcuts. Two send their phrase as it is; the other two start a line the person
-        finishes. They are a form of their own, so Enter in the field never sends a shortcut."""
+        finishes. They are a form of their own, so Enter in the field never sends a shortcut. `shortcuts` is off
+        until a search has brought roles: «¿Cómo voy?» and «Buscar una empresa» have nothing to answer before."""
         hidden = _hidden(h.sess["csrf"], panel=panel)
-        return ("<div class=composer>"
-                f"<form class=sug method=post action=/conversacion aria-label=Atajos>{hidden}"
-                "<button name=texto value=\"¿Cómo voy?\">¿Cómo voy?</button>"
-                "<button name=texto value=\"¿Qué sigue?\">¿Qué sigue?</button>"
-                "<button type=button data-fill=\"buscar \">Buscar una empresa</button>"
-                "<button type=button data-fill=\"abrir \">Abrir una vacante</button></form>"
+        sug = (f"<form class=sug method=post action=/conversacion aria-label=Atajos>{hidden}"
+               "<button name=texto value=\"¿Cómo voy?\">¿Cómo voy?</button>"
+               "<button name=texto value=\"¿Qué sigue?\">¿Qué sigue?</button>"
+               "<button type=button data-fill=\"buscar \">Buscar una empresa</button>"
+               "<button type=button data-fill=\"abrir \">Abrir una vacante</button></form>") if shortcuts else ""
+        return ("<div class=composer>" + sug +
                 f"<form method=post action=/conversacion>{hidden}"
                 "<label for=escribe class=visually-hidden>Escríbele a Hunter</label>"
                 f"<div class=row><input id=escribe name=texto maxlength={conversacion.MAX_TYPED} autocomplete=off "
@@ -218,7 +266,11 @@ class Views:
         extra = exchange(rows, hist, today, cards) if callable(exchange) else exchange
         st = self.app.search.status
         running = ""
-        if st["running"] or st["finished"]:
+        card = ""
+        if self._showing_first_search():
+            card = ("<article class=\"box dcard\" id=primera-busqueda aria-live=polite>"
+                    f"{self._first_search(len(rows), self._passing(candidates))}</article>")
+        elif st["running"] or st["finished"]:
             running = (f"<p class=hint>{'Buscando…' if st['running'] else 'Búsqueda de las ' + st['finished']}. "
                        "<a href=/fuentes>Ver fuentes</a></p>")
         fr = self.app.fit_review.status
@@ -230,12 +282,15 @@ class Views:
                         "revisa tus listas y deja que el modelo lea tus vacantes con ellas.</p>")
         # One filled button on the screen: the leading interview's, else the first card's.
         chat = ("<section class=chat aria-label=Conversación><h1 class=visually-hidden>Conversación</h1>"
-                f"{self._opening(rows, hist, today, hero, fresh)}{running}{self._past(rows, hist, records)}"
-                f"{self._cards(h, cards, shown, today, filled=hero is None)}{extra}{self._composer(h, name)}</section>")
+                f"{self._opening(rows, hist, today, hero, fresh)}{card}{running}{self._past(rows, hist, records)}"
+                f"{self._cards(h, cards, shown, today, filled=hero is None and not (card and not st['running']))}{extra}{self._composer(h, name, shortcuts=bool(rows))}</section>")
         # On a first start the «Trae tus datos» card already offers the profile; the example warning waits for real roles.
         warning = "" if fresh and any(c["kind"] == "bring" for c in cards) else h._example_warning()
+        # Until a search has brought roles the panel would show only zeros: the chat takes the page alone.
+        panel_html = self._panel(h, name, rows, hist, today, summary, records) if rows else ""
         h.page("/", "Conversación", h._gmail_reconnect() + warning
-               + f"<div class=conv>{chat}{self._panel(h, name, rows, hist, today, summary, records)}</div>")
+               + f"<div class=\"conv{'' if rows else ' alone'}\">{chat}{panel_html}</div>",
+               script=SEARCH_SCRIPT if st["running"] else "")
 
     def inicio(self, h):
         self._page(h, panel=h.q.get("panel"))
