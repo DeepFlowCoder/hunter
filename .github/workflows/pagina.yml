@@ -1,27 +1,32 @@
 # Publica sitio/ en GitHub Pages cada vez que cambia en main. Requiere Settings → Pages → Source: GitHub Actions.
+# Two jobs: «construir» builds and uploads one `github-pages` artifact; «desplegar» only publishes it. If the deploy
+# fails, re-run only that job and it reuses the artifact (re-running everything uploads a second artifact with the same
+# name and deploy-pages refuses). version.yml dispatches this on main and waits for it: the github-pages environment
+# only accepts deploys from main, so it cannot run on the tag.
 name: pagina
+run-name: ${{ inputs.etiqueta && format('pagina {0}', inputs.etiqueta) || 'pagina' }}
 
 on:
   push:
     branches: [main]
     paths: ["sitio/**", ".github/workflows/pagina.yml", "tooling/pagina_datos.py"]
   workflow_dispatch:
+    inputs:
+      etiqueta:
+        description: "The release tag that asked for it (version.yml finds this run by it)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
   cancel-in-progress: true
 
 jobs:
-  publicar:
+  construir:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.despliegue.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - name: Listas de versiones de la última versión, estable o de prueba (las que lee «Buscar versión nueva»)
@@ -61,5 +66,16 @@ jobs:
         with:
           # The copy with the release data, only when it was written whole; otherwise the site as committed.
           path: ${{ steps.datos.outputs.sitio || 'sitio' }}
+
+  desplegar:
+    needs: construir
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.despliegue.outputs.page_url }}
+    steps:
       - id: despliegue
         uses: actions/deploy-pages@v4

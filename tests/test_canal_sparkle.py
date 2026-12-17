@@ -10,30 +10,21 @@ The key is a throwaway one made here; nothing reads the Keychain.
 """
 import http.server
 import os
-import plistlib
-import pwd
 import shutil
 import subprocess
 import sys
 import threading
-import uuid
 from pathlib import Path
 
 import pytest
 
-from tooling import lista_versiones
-from tooling.version import sparkle_version
+from tooling import lista_versiones, sonda_publicacion
 
 ROOT = Path(__file__).resolve().parent.parent
 SPARKLE = os.environ.get("HUNTER_SPARKLE_DIR")
-pytestmark = pytest.mark.skipif(not (sys.platform == "darwin" and shutil.which("swiftc") and SPARKLE
-                                     and (Path(SPARKLE) / "Sparkle.framework").is_dir()),
-                                reason="needs macOS, swiftc and HUNTER_SPARKLE_DIR with the pinned Sparkle")
-# The probe runs under a scratch HOME, yet macOS keeps its defaults, URL cache and HTTP storage in the account's own
-# Library, named by bundle id; each probe's bundle id is removed from there after its run.
-LIBRARY = Path(pwd.getpwuid(os.getuid()).pw_dir) / "Library"
-PROBED = []
-
+if not (sys.platform == "darwin" and shutil.which("swiftc") and SPARKLE and (Path(SPARKLE) / "Sparkle.framework").is_dir()):
+    # One skip for the module, not one per test: it keeps the Linux skip count (tests/conftest.py) at its baseline.
+    pytest.skip("needs macOS, swiftc and HUNTER_SPARKLE_DIR with the pinned Sparkle", allow_module_level=True)
 KEYGEN = """import CryptoKit
 import Foundation
 let k = Curve25519.Signing.PrivateKey()
@@ -49,43 +40,20 @@ def bench(tmp_path_factory):
     subprocess.run(["swiftc", str(work / "k.swift"), "-o", str(work / "k")], check=True, capture_output=True)
     seed, public = subprocess.run([str(work / "k")], capture_output=True, text=True, check=True).stdout.split()
     (work / "llave").write_text(seed)
-    app = work / "Sonda.app" / "Contents"
-    (app / "MacOS").mkdir(parents=True)
-    (app / "Frameworks").mkdir()
-    shutil.copytree(Path(SPARKLE) / "Sparkle.framework", app / "Frameworks" / "Sparkle.framework", symlinks=True)
-    built = subprocess.run(["swiftc", "-O", "-swift-version", "5", "-F", str(Path(SPARKLE)), "-framework", "Sparkle",
-                            "-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks",
-                            str(ROOT / "tooling" / "ventana" / "Actualizador.swift"),
-                            str(ROOT / "tooling" / "ventana" / "AvisoDeVersion.swift"),
-                            str(ROOT / "tests" / "canal_sonda" / "main.swift"), "-o", str(app / "MacOS" / "sonda")],
-                           capture_output=True, text=True)
-    assert built.returncode == 0, built.stderr
+    app = sonda_publicacion.compile_sonda(SPARKLE, work)
     handler = type("H", (http.server.SimpleHTTPRequestHandler,),
                    {"log_message": lambda *a: None, "__init__": lambda s, *a, **k: http.server.SimpleHTTPRequestHandler.__init__(s, *a, directory=str(work), **k)})
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
-    yield {"work": work, "public": public, "port": server.server_address[1], "app": work / "Sonda.app"}
+    yield {"work": work, "public": public, "port": server.server_address[1], "app": app}
     server.shutdown()
-
-
-def _traces(bundle_id):
-    return [LIBRARY / "Preferences" / f"{bundle_id}.plist", LIBRARY / "Caches" / bundle_id, LIBRARY / "HTTPStorages" / bundle_id]
-
-
-def _forget(bundle_id):
-    subprocess.run(["defaults", "delete", bundle_id], capture_output=True)  # empties cfprefsd's copy but writes an empty plist
-    preferences, *folders = _traces(bundle_id)
-    preferences.unlink(missing_ok=True)
-    for folder in folders:
-        if folder.exists():
-            shutil.rmtree(folder)
 
 
 @pytest.fixture(scope="module", autouse=True)
 def _leaves_nothing_in_library():
     """Bug guarded: every probe run left an empty plist, a Caches folder and an HTTPStorages folder in the account's Library."""
     yield
-    left = [path for bundle_id in PROBED for path in _traces(bundle_id) if path.exists()]
+    left = [path for bundle_id in sonda_publicacion.USED for path in sonda_publicacion.traces(bundle_id) if path.exists()]
     assert not left, left
 
 
@@ -109,32 +77,9 @@ def _publish(bench, name, versions):
 
 def _offered(bench, tmp_path, name, running, choice, answer="dismiss"):
     """What the list `name` offers to Hunter `running` (e.g. 1.3-prueba.1) when the person chose `choice` (or None)."""
-    datos = tmp_path / "datos"
-    datos.mkdir(exist_ok=True)
-    (datos / "canal-versiones").unlink(missing_ok=True)
-    if choice:
-        (datos / "canal-versiones").write_text(choice + "\n")
-    servidor = tmp_path / "servidor"
-    servidor.write_text(f'#!/bin/sh\nexec sh "{ROOT}/tooling/ventana/servidor.sh" "$@"\n')
-    servidor.chmod(0o755)
-    bundle_id = f"mx.hunter.sonda.{uuid.uuid4().hex}"  # new each run, so no run starts from another's Sparkle state
-    PROBED.append(bundle_id)
-    plist = {"CFBundleIdentifier": bundle_id, "CFBundleExecutable": "sonda", "CFBundlePackageType": "APPL",
-             "CFBundleName": "Sonda", "CFBundleShortVersionString": running, "CFBundleVersion": sparkle_version(running),
-             "SUPublicEDKey": bench["public"], "SURequireSignedFeed": True, "SUEnableAutomaticChecks": False,
-             "SUVerifyUpdateBeforeExtraction": True, "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True}, "SUSendProfileInfo": False}
-    (bench["app"] / "Contents" / "Info.plist").write_bytes(plistlib.dumps(plist))
-    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "DATOS": str(datos), "SONDA_SERVIDOR": str(servidor), "SONDA_ELECCION": answer,
-           "HUNTER_LISTA_URL": f"http://127.0.0.1:{bench['port']}/{name}"}
-    try:
-        out = subprocess.run([str(bench["app"] / "Contents" / "MacOS" / "sonda")], env=env, capture_output=True, text=True, timeout=60)
-    finally:
-        _forget(bundle_id)
-    line = [l for l in out.stdout.splitlines() if l.startswith(("OFRECE:", "SIN RESPUESTA"))]
-    assert line, out.stdout + out.stderr
-    aviso = [l for l in out.stdout.splitlines() if l.startswith("AVISO:")]
-    _offered.aviso = aviso[0].removeprefix("AVISO:") if aviso else None  # what the window's control settles on
-    return line[0].removeprefix("OFRECE:")
+    got, _offered.aviso = sonda_publicacion.offered(bench["app"], tmp_path, running=running, canal=choice, answer=answer, loopback=True,
+                                                    public_key=bench["public"], url=f"http://127.0.0.1:{bench['port']}/{name}")
+    return got  # _offered.aviso: what the window's control settles on
 
 
 def test_sparkle_orders_the_versions_hunter_publishes(bench):
@@ -193,3 +138,46 @@ def test_the_control_follows_the_real_dialog_choices_an_extraction_and_a_failed_
 def test_pressing_search_while_the_dialog_is_open_keeps_what_it_found(bench, tmp_path):
     _publish(bench, "seis.xml", ["1.2", "1.3"])
     assert _offered(bench, tmp_path, "seis.xml", "1.2", "estable", "pausa") == "1.3" and _offered.aviso == "oferta:1.3|"
+
+
+def _probe(bench, name, running, canal, expect, capsys):
+    """The release workflow's check, against the list `name` the bench serves, as its own command line runs it."""
+    code = sonda_publicacion.main(["--sparkle-dir", SPARKLE, "--running", running, "--canal", canal, "--expect", expect,
+                                   "--url", f"http://127.0.0.1:{bench['port']}/{name}", "--public-key", bench["public"],
+                                   "--loopback"])
+    return code, capsys.readouterr()
+
+
+def test_the_release_check_passes_when_the_previous_version_is_offered_the_new_one(bench, capsys):
+    """Intent: «a release counts as published only when an installed copy can see it» (task goal, part 3)."""
+    _publish(bench, "siete.xml", ["1.6", "1.7"])
+    code, out = _probe(bench, "siete.xml", "1.6", "estable", "1.7", capsys)
+    assert code == 0 and "is offered 1.7" in out.out
+
+
+def test_the_release_check_fails_while_the_list_still_serves_the_old_version(bench, capsys):
+    """The 5 h 25 min incident: the list kept saying 1.4 after 1.5 was released and nothing noticed."""
+    _publish(bench, "ocho.xml", ["1.6"])
+    code, out = _probe(bench, "ocho.xml", "1.6", "estable", "1.7", capsys)
+    assert code == 1 and "is offered nada, not 1.7" in out.err
+
+
+def test_the_release_check_reads_the_test_version_only_on_the_prueba_channel(bench, capsys):
+    _publish(bench, "nueve.xml", ["1.6", "1.7-prueba.1"])
+    assert _probe(bench, "nueve.xml", "1.6", "prueba", "1.7-prueba.1", capsys)[0] == 0
+    assert _probe(bench, "nueve.xml", "1.6", "estable", "1.7-prueba.1", capsys)[0] == 1
+
+
+def test_the_release_check_refuses_a_list_signed_with_another_key(bench, capsys):
+    """A list the built-in key does not verify must fail here as it would on a person's Mac."""
+    _publish(bench, "diez.xml", ["1.6", "1.7"])
+    code = sonda_publicacion.main(["--sparkle-dir", SPARKLE, "--running", "1.6", "--canal", "estable", "--expect", "1.7",
+                                   "--url", f"http://127.0.0.1:{bench['port']}/diez.xml", "--loopback"])  # default key: the real one
+    assert code == 1
+
+
+def test_the_release_check_reads_the_lists_the_app_reads_when_given_no_url():
+    """Bug guarded: a check against a made-up address would pass while every installed Hunter read another list."""
+    urls = sonda_publicacion.list_urls()
+    assert urls == ["https://deepflowcoder.github.io/hunter/actualizaciones/lista-apple-silicon.xml",
+                    "https://deepflowcoder.github.io/hunter/actualizaciones/lista-intel.xml"]

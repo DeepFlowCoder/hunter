@@ -16,20 +16,48 @@ para los dos empaquetadores.
 
 ## Versiones descargables (GitHub)
 
-Quien mantiene el repositorio publica una versión subiendo una etiqueta que coincide con
-`tooling/version.py` (por ejemplo `v1.1` para `VERSION = "1.1"`):
+Whoever maintains the repository publishes a version by pushing a tag that matches `tooling/version.py` (for example
+`v1.1` for `VERSION = "1.1"`):
 
 ```sh
 git tag v1.1 && git push origin v1.1
 ```
 
-GitHub Actions (`.github/workflows/version.yml`) corre las pruebas, revisa la tabla de precios de IA
-(`tooling/notas_version.py`: se niega a publicar si los precios de `providers.py` se verificaron hace más de
-45 días o falta el de un modelo), arma `Hunter.app` en un runner Apple Silicon y en uno Intel, y publica
-`Hunter-apple-silicon.dmg`, `Hunter-intel.dmg` (cada una con la app y un acceso a Aplicaciones, armada con
-`tooling/imagen.sh`), `SHA256SUMS` y notas en español. Antes de publicar, el flujo arranca el paquete armado
-en cada chip y pide su portada (`tooling/probar_paquete.py`). Cada persona descarga la imagen de su Mac; la
-página pública ofrece un botón por chip y destaca Apple Silicon.
+**Choosing the number.** Any `feat` since the last tag takes the next minor (1.6 → 1.7); only fixes take the next patch
+(1.6 → 1.6.1); 2.0 stays reserved for the person to call. A test version is `<X.Y>-prueba.<N>` (see Canales below).
+
+**One release pull request.** It carries both `docs/novedades/<V>.md` and the `tooling/version.py` bump, so the tag is
+pushed from a main that already has both. Before proposing the version, write the notes and run `python3 tooling/notas_version.py --version <V> --salida /dev/null`:
+it fails while the AI price table in `providers.py` is older than 45 days (the table expires and then no version can be
+published), so an expiring table shows before anyone says yes, not after the tag.
+
+`.github/workflows/version.yml` then runs the tests, checks the AI price table (`tooling/notas_version.py`: it refuses
+to publish when the prices in `providers.py` were verified more than 45 days ago or one model has none), builds
+`Hunter.app` on an Apple Silicon and an Intel runner, and publishes `Hunter-apple-silicon.dmg`, `Hunter-intel.dmg` (each
+with the app and a shortcut to Applications, built by `tooling/imagen.sh`), `SHA256SUMS` and notes in Spanish. Before
+publishing, it starts the built package on each chip and asks for its cover (`tooling/probar_paquete.py`). People
+download the image for their Mac; the public page offers one button per chip and highlights Apple Silicon.
+
+**A version counts as published only when an installed copy can see it.** The release run:
+
+1. Before signing the lists, runs `tests/test_canal_sparkle.py` with `HUNTER_SPARKLE_DIR` on the macOS runner (Linux CI
+   skips it: it needs macOS, `swiftc` and the pinned Sparkle, which `tooling/sparkle/descargar.sh` unpacks); a skipped
+   run fails the job.
+2. Publishes the release (job `publicar`); then job `pagina` dispatches `pagina.yml` on main and waits for that run,
+   found by its title (`pagina <tag>`), failing if it fails. The `github-pages` environment only accepts deploys from
+   main, so the deploy never runs on the tag. `pagina.yml` is a build job (lists from the newest release,
+   download-page data, one `github-pages` artifact) and a deploy job; if only the deploy fails, re-run that job alone
+   in the page's own run and it reuses the artifact (re-running everything uploads a second artifact and
+   `deploy-pages` refuses).
+3. Its last job, `comprobar` (macOS), compiles `tests/canal_sonda` with the pinned Sparkle and the real `CLAVE_PUBLICA`
+   (`tooling/sonda_publicacion.py`) and runs it as the previous published release against each chip's live list URL
+   with a cache-busting query, retrying while Pages' CDN catches up. For a stable version the previous release is the
+   newest earlier stable one, on Estable; for a test version it is the newest earlier release of any kind, on Prueba.
+   It fails unless that copy is offered the new version.
+
+If the release run is red after the release exists, the version is not published as far as people are concerned: fix
+the cause (re-run the failed jobs of the release run: the release already exists, so only `pagina` and `comprobar` run again)
+before announcing it.
 
 **Notas «Qué hay de nuevo»:** cada versión lleva sus notas, en español y para personas, en
 `docs/novedades/<versión>.md` (una sección `## Qué hay de nuevo` con viñetas). Sin ese archivo el flujo falla
@@ -43,8 +71,8 @@ actualización ya descargada, Sparkle la instala al salir de Hunter (Cmd+Q); es 
 huella en `tooling/sparkle/SHA256SUMS`. Cada versión publica `lista-apple-silicon.xml` y `lista-intel.xml`, firmadas con
 la llave de actualizaciones de Hunter: su parte pública está en `tooling/actualizaciones.py`; la privada es el secreto
 `HUNTER_LLAVE_ACTUALIZACIONES` del repositorio público, nunca vive en el código y debe tener un respaldo propio (si se
-pierde, ningún Hunter con esa clave pública vuelve a actualizarse). Al publicar la versión, el flujo vuelve a
-desplegar la página, que sirve esas listas en `actualizaciones/`. Desde la instalación del proyecto el botón sigue
+pierde, ningún Hunter con esa clave pública vuelve a actualizarse). When a version is published, the workflow redeploys the page, which serves those lists under
+`actualizaciones/`, and waits for that deploy (see the section above). Desde la instalación del proyecto el botón sigue
 consultando a GitHub y enlaza la página de la versión; no descarga ni instala nada.
 
 **The update control in the title bar** (downloadable app only; `tooling/ventana/ControlDeVersion.swift`): one item

@@ -289,7 +289,7 @@ def _workflow():
 
 
 def _steps():
-    return _workflow()["jobs"]["publicar"]["steps"]
+    return _workflow()["jobs"]["construir"]["steps"]
 
 
 def _data_step():

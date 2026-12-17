@@ -2,6 +2,8 @@
 # arma Hunter.app para Apple Silicon y para Intel, la prueba (peso, firma, portada) y publica una imagen de
 # disco por chip con su SHA256 y las notas «Qué hay de nuevo» en español; sin esas notas, no publica.
 # Una versión de prueba se publica como prerelease: el botón «Descargar» y la consulta del proyecto siguen dando la estable.
+# A version counts as published only when an installed copy sees it: the run waits for the page deploy (job pagina) and
+# its last job (comprobar) reads each chip's live list as the previous release. If either fails, the run fails.
 name: version
 
 on:
@@ -76,17 +78,12 @@ jobs:
           path: salida
           merge-multiple: true
       - name: Sparkle fijado por versión y huella
-        run: |
-          read -r SUMA ARCHIVO < tooling/sparkle/SHA256SUMS
-          VER="${ARCHIVO#Sparkle-}"; VER="${VER%.tar.xz}"
-          curl -fsSL --retry 3 -o sparkle.tar.xz "https://github.com/sparkle-project/Sparkle/releases/download/$VER/$ARCHIVO"
-          echo "$SUMA  sparkle.tar.xz" | shasum -a 256 -c -
-          mkdir sparkle && tar -xJf sparkle.tar.xz -C sparkle bin/sign_update
-      - name: Dependencias del proyecto (lista_versiones las importa)
+        run: sh tooling/sparkle/descargar.sh sparkle
+      - name: Project dependencies (lista_versiones imports them) and pytest
         # El Python del runner es el de Homebrew y rechaza pip fuera de un entorno propio (PEP 668).
         run: |
           python3 -m venv "$RUNNER_TEMP/venv"
-          "$RUNNER_TEMP/venv/bin/pip" install -r requirements.txt
+          "$RUNNER_TEMP/venv/bin/pip" install -r requirements-dev.txt
       - name: Listas de la versión publicada antes
         env:
           GH_TOKEN: ${{ github.token }}
@@ -99,6 +96,15 @@ jobs:
           if printf '%s\n' "$NOMBRES" | grep -q '^lista-.*\.xml$'; then
             gh release download "$ANTERIOR" --repo "$GITHUB_REPOSITORY" --pattern 'lista-*.xml' --dir previa
           fi
+      - name: Real Sparkle with the Estable and Prueba channels
+        # Linux CI skips these (they need macOS, swiftc and Sparkle): here they run with Sparkle before anything is signed.
+        shell: bash  # pipefail, so a pytest failure is not lost behind tee
+        env:
+          HUNTER_SPARKLE_DIR: ${{ github.workspace }}/sparkle
+        run: |
+          "$RUNNER_TEMP/venv/bin/python" -m pytest -q -rs tests/test_canal_sparkle.py | tee "$RUNNER_TEMP/sparkle.txt"
+          # Skipping everything silently is not passing: without the tests run, the lists are not signed.
+          if grep -qi skipped "$RUNNER_TEMP/sparkle.txt"; then echo "the Sparkle tests were skipped" >&2; exit 1; fi
       - name: Listas firmadas
         env:
           LLAVE: ${{ secrets.HUNTER_LLAVE_ACTUALIZACIONES }}
@@ -127,7 +133,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      actions: write
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -145,5 +150,58 @@ jobs:
           case "$GITHUB_REF_NAME" in *-prueba.*) MARCA="--prerelease" ;; esac
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "Hunter ${GITHUB_REF_NAME#v}" $MARCA \
             --notes-file notas.md Hunter-*.dmg SHA256SUMS lista-*.xml
-          # La página sirve las listas de esta versión: la publicación de la página las toma de la última versión.
-          gh workflow run pagina.yml --repo "$GITHUB_REPOSITORY"
+
+  pagina:
+    # The page serves this version's lists: pagina.yml takes them from the newest release. It is dispatched on main
+    # (the github-pages environment only accepts deploys from main) and this job waits for that run, found by its
+    # title, which carries the tag. A job of its own, so re-running the failed jobs of a release whose page deploy
+    # failed dispatches the page again (the release already exists, so publicar is not re-run) and then probes.
+    needs: publicar
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Deploy the page and wait for it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          INICIO="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          gh workflow run pagina.yml --repo "$GITHUB_REPOSITORY" --ref main -f etiqueta="$GITHUB_REF_NAME"
+          ID=""
+          for _ in $(seq 1 30); do
+            ID="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow pagina.yml --event workflow_dispatch --json databaseId,displayTitle,createdAt \
+              --jq "[.[] | select(.displayTitle == \"pagina $GITHUB_REF_NAME\" and .createdAt >= \"$INICIO\")] | max_by(.createdAt) | .databaseId // empty")"
+            [ -z "$ID" ] || break
+            sleep 10
+          done
+          [ -n "$ID" ] || { echo "cannot find the page run that was just dispatched" >&2; exit 1; }
+          echo "Waiting for page run $ID"
+          gh run watch "$ID" --repo "$GITHUB_REPOSITORY" --exit-status --interval 15
+
+  comprobar:
+    # A version counts as published only if an installed copy sees it: the previous release (on Estable for a stable
+    # version, on Prueba for a test one) reads each chip's live list, with a cache-busting query, using the pinned
+    # Sparkle and the real CLAVE_PUBLICA, and the run fails unless it is offered this version.
+    needs: pagina
+    runs-on: macos-15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pinned Sparkle (version and hash)
+        run: sh tooling/sparkle/descargar.sh sparkle
+      - name: The previous release sees this version on the live lists
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NUEVA="${GITHUB_REF_NAME#v}"
+          CANAL=estable
+          case "$GITHUB_REF_NAME" in *-prueba.*) CANAL=prueba ;; esac
+          # Estable never offers an older stable below a newer test version, so a stable release is probed as the newest
+          # earlier stable one; a test release as the newest earlier release of any kind.
+          ANTERIOR="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 20 --json tagName,isPrerelease \
+            --jq "[.[] | select(.tagName != \"$GITHUB_REF_NAME\") | select(\"$CANAL\" == \"prueba\" or (.isPrerelease | not)) | .tagName][0] // empty")"
+          [ -n "$ANTERIOR" ] || { echo "First published version: no earlier copy to see it."; exit 0; }
+          # Pages' CDN can lag a little after the deploy: a few attempts before the version counts as unseen.
+          python3 tooling/sonda_publicacion.py --sparkle-dir sparkle --running "${ANTERIOR#v}" --canal "$CANAL" --expect "$NUEVA" \
+            --attempts 8 --pause 30

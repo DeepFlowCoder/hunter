@@ -1,9 +1,10 @@
 // Runs the real Sparkle through Hunter's own Actualizador, with a user driver that answers the dialog by itself (the
 // choice is SONDA_ELECCION: dismiss, skip, install, or pausa = a second press while the dialog is open, then dismiss),
 // and prints two lines once the window's control would settle: «OFRECE:<versión>» or «OFRECE:nada» for what the list
-// offered, and «AVISO:<estado>» for what AvisoDeVersion then says. Runs inside a throwaway app bundle
-// (tests/test_canal_sparkle.py) that has the test key and the version the case needs; HUNTER_LISTA_URL says where the
-// list is and SONDA_SERVIDOR is a `servidor` stand-in that answers `--canal` from the test's own data folder.
+// offered, and «AVISO:<estado>» for what AvisoDeVersion then says. Runs inside a throwaway app bundle that
+// tooling/sonda_publicacion.py builds with the key and the version the case needs (tests/test_canal_sparkle.py: a test
+// key; the release check: the real CLAVE_PUBLICA); HUNTER_LISTA_URL says where the list is and SONDA_SERVIDOR is a
+// `servidor` stand-in that answers `--canal` from the case's own data folder.
 import AppKit
 import Sparkle
 

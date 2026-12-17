@@ -1,7 +1,7 @@
 # Runs ruff, pyright and the test suite on Linux for every pull request, every push to main and on demand. A pull
 # request skips the browser tests (-m "not browser") to stay in its budget; a push to main runs them all. Tests that
 # need macOS skip here (-rs prints each skip with its reason) and run on a Mac. The release workflow (version.yml)
-# also runs pytest on Linux only.
+# runs the suite on Linux and, on its macOS lists job, the Sparkle tests that skip here.
 name: pruebas
 
 on:
