@@ -115,7 +115,7 @@ border:2px solid currentColor;border-right-color:transparent;border-radius:50%}
 .btn.t:active,button.t:active{background:color-mix(in srgb,var(--chip) 90%,var(--bar))}
 nav.side a:active,.mobile-tabs a:active,.topbar .icon:active,.tabs a:active,.groupby a:active,.item:active,.paso:active,.prow:active{background:var(--chip)}
 main :is(p,.hint,.sub,.why) a:not(.btn):active{color:var(--fg)}
-.paso-etapa:active,.mini:active,.apply-steps a:active,main li>a:active,main h3>a:active{background:var(--chip)}
+main a:not(.btn):not(.case-dim):active{background:var(--chip)}
 /* A row is one target: its title link stretches over it, and its own buttons stay above. */
 .paso{position:relative}.paso-role>a::after{content:"";position:absolute;inset:0}.paso>.btn,.paso>.chip{z-index:1}
 /* A link inside a sentence stays on its line. Its 44 px touch area is an invisible extension, like a button's. A link

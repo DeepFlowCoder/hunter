@@ -59,7 +59,8 @@ A link inside a sentence (`p`, `.hint`, `.sub`, `.why`) stays a word on its line
 ## Answering a press
 
 `ui_base.INTERACTION_CSS` and the shared script answer every press, flat and from the tokens above, never with a
-shadow. A button, tab, pill or row fills on hover (only where there is a pointer) and scales to .97 while pressed; a
+shadow. A button, tab, pill or row fills on hover (only where there is a pointer); tabs, rows and every link in `main` fill
+flat while pressed, which also answers a tap, and a button or pill scales to .97 while pressed; a
 form is sent once, its button keeps its label and shows a ring after 150 ms; a saved form keeps the scroll place and
 shows its note beside the form (on the Conversación, where the answered card was); a page change cross-fades while the
 sidebar, top bar and bottom bar keep their own layer; the sheet, the case and notices enter with a short move. All

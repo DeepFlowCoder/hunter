@@ -779,7 +779,8 @@ def _mix(a, b, share):
 
 def _fill(selector):
     """(first token, its share, second token or None for transparent) of the color-mix in INTERACTION_CSS's rule."""
-    rule = ui_base.INTERACTION_CSS[ui_base.INTERACTION_CSS.index(selector):]
+    start = ui_base.INTERACTION_CSS.index(selector)
+    rule = ui_base.INTERACTION_CSS[start:ui_base.INTERACTION_CSS.index("}", start)]  # this rule only, never the next one's mix
     m = re.search(r"color-mix\(in srgb,var\(--([\w-]+)\) (\d+)%,(?:var\(--([\w-]+)\)|transparent)\)", rule)
     return m.group(1), int(m.group(2)) / 100, m.group(3)
 

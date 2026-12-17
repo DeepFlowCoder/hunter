@@ -184,7 +184,8 @@ def test_a_checkbox_and_a_radio_draw_the_green_ring_when_focused_by_keyboard(chr
 
 
 @pytest.mark.parametrize("path,link", [("/ajustes", "nav.side a:not([aria-current]):not(.add)"),
-                                       ("/proceso", "a.paso-etapa:not([aria-current])")])
+                                       ("/proceso", "a.paso-etapa:not([aria-current])"),
+                                       ("/", "a.row-link")])
 def test_a_press_on_a_tab_is_answered_with_a_flat_fill_even_under_reduced_motion(chrome_page, path, link):
     chrome, page = chrome_page
     chrome.send("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion", "value": "reduce"}]}, page.session)
