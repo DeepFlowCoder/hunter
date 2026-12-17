@@ -92,7 +92,7 @@ def _step3_fields(f, area, num, currency, sent):
     return (f"<input type=hidden name=plain value=1><input type=hidden name=titles_base value=\"{_e(f.get('titles_base', f['titles']))}\">"
             f"<input type=hidden name=skills_base value=\"{_e(f.get('skills_base', f['skills']))}\">"
             + _plain_titles(title_rows(f["titles"])) + _plain_skills(groups)
-            + "<h3>Sueldo</h3>"
+            + "<h3 class=sec>Sueldo</h3>"
             + num("hard_floor", f"Sueldo mínimo al año{f' ({currency})' if currency else ''}")
             + f"<p class=hint>{_e(SALARY_HINT[role_fit.enabled()])}</p>"
             + area("disqualifiers", "Palabras que descartan una vacante", "una por línea; si aparece en la vacante, no te la propongo")
