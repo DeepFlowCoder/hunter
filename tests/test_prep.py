@@ -177,12 +177,13 @@ def test_interview_mode_is_full_screen_with_plan_practice_and_review(running, mo
     assert page.index("Lo que van a evaluar") < page.index("selección por temas fijos")  # provenance at the foot
     assert page.count(f"<b>{told['title']}</b>") == 0 and page.count(f"→ {told['title']}") >= 1
 
-    form = dict(k=key, ronda="Technical", fecha="2026-12-17", hora="16:00", zona="Europe/Madrid")
+    # A date well ahead: a date near today falls inside the review window (REVIEW_MINUTES) and the page changes with the clock.
+    form = dict(k=key, ronda="Technical", fecha="2030-06-20", hora="16:00", zona="Europe/Madrid")
     assert b.post("/preparar/agenda", form)[0] == 403
     form["csrf"] = b.csrf()
     assert b.post("/preparar/agenda", form)[0] == 303
     page = b.get(url)[2]
-    assert "jue 17 dic, 16:00 Madrid" in page and "Fecha guardada." in page
+    assert "jue 20 jun, 16:00 Madrid" in page and "Fecha guardada." in page
     assert page.index("<h1 class=when>") < page.index("Lo que van a evaluar")
     assert "Cambiar fecha" in page[page.index("<details class=menu>"):]
 
@@ -197,7 +198,7 @@ def test_interview_mode_is_full_screen_with_plan_practice_and_review(running, mo
     assert "Cifras por verificar" in story_screen
 
     assert b.post("/preparar/guardar", dict(csrf=form["csrf"], k=key, ronda="Technical"))[0] == 303
-    assert (documents.role_root(row) / "Prep" / "2026-12-17_tecnica.md").is_file()
+    assert (documents.role_root(row) / "Prep" / "2030-06-20_tecnica.md").is_file()
     b.post("/preparar/guardar", dict(csrf=form["csrf"], k=key, ronda="Technical"))
     assert "se conservó tu versión" in b.get(url)[2]
     assert b.get("/preparar?k=missing")[0] == 404
