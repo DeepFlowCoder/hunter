@@ -57,7 +57,6 @@ import sys
 import argparse
 import contextlib
 import datetime
-import functools
 import urllib.request
 
 # Resolve the pipeline_db module the same way it is reachable both as a script
@@ -66,10 +65,11 @@ try:
     import pipeline_db
     import linkedin_connections
     import role_fit
+    import salary_text
     import second_reader
     import yaml_cache
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import pipeline_db, linkedin_connections, role_fit, second_reader, yaml_cache
+    from tooling import pipeline_db, linkedin_connections, role_fit, salary_text, second_reader, yaml_cache
 
 ROOT = os.environ.get("PIPELINE_ROOT") or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 OPPS_DIR = os.environ.get("OPPORTUNITIES_DIR") or os.path.join(ROOT, "Opportunities")
@@ -274,72 +274,8 @@ def _score_geography(profile, location, jd_text):
     return 0.0, []
 
 
-def _extract_comp(text):
-    """Extract numeric salary amounts (annualized) from free text, or None.
-
-    Rule-based only: currency-prefixed and currency-suffixed numbers, 'k'
-    thousands, comma thousands, and a rough hourly -> annual (x2080) rule for
-    small amounts. Amounts stay in their published currency; `_score_comp`
-    compares a lone minimum only when the posting names the profile's currency.
-    """
-    return list(_comp_amounts(text or "")) or None
-
-
-_HOURLY_RE = re.compile(r"(?i)(per\s*hour|/hr|hourly)")
-_ANNUAL_RE = re.compile(r"(?i)(per\s*(year|annum)|/\s*(yr|year)|a\s+year|al\s+a[\u00f1n]o|por\s+a[\u00f1n]o)")
-_MONTHLY_RE = re.compile(r"(?i)(per\s*month|/\s*mo(?:nth)?\b|monthly|al\s+mes|por\s+mes|mensual)")
-
-
-@functools.lru_cache(maxsize=64)
-def _comp_currency(t):
-    """The posting's one explicit ISO currency, or None when absent or ambiguous."""
-    found = {code.upper() for code in re.findall(r"(?i)(?<![A-Z])(USD|EUR|MXN)(?![A-Z])", t)}
-    if "\u20ac" in t:
-        found.add("EUR")
-    return found.pop() if len(found) == 1 else None
-
-
-@functools.lru_cache(maxsize=64)
-def _comp_amounts(t):
-    """_extract_comp's work, once per JD text (each profile asks again); a tuple, so shared safely."""
-    folded = t.casefold()  # (?i) matching implies a casefolded currency token is present
-    if not any(c in folded for c in ("$", "\u20ac", "usd", "eur", "mxn")):
-        return ()
-    amounts = []
-    for m in re.finditer(r"(?i)(\$|\u20ac|USD|EUR|MXN)\s*"
-                         r"(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*([kK]?)\b", t):
-        num = m.group(2).replace(",", "")
-        amounts.append(float(num) * (1000 if m.group(3) else 1))
-    for m in re.finditer(r"(?i)(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*"
-                         r"([kK]?)\s*(USD|EUR|MXN)\b", t):
-        num = m.group(1).replace(",", "")
-        amounts.append(float(num) * (1000 if m.group(2) else 1))
-    if _HOURLY_RE.search(t):
-        amounts = [a * 2080 if a < 2000 else a for a in amounts]
-    uniq = []
-    for a in amounts:
-        if a not in uniq:
-            uniq.append(a)
-    return tuple(uniq)
-
-
-def _comparable_amounts(profile, jd_text):
-    """The posted amounts to compare with the profile's salary figures, or None when they are not comparable.
-
-    Hunter has no exchange-rate source, so a lone minimum (no configured band) is compared only with a posting
-    that names the profile's currency and states an annual or hourly rate, never a monthly one. A configured band
-    keeps the amounts as published.
-    """
-    amounts = _extract_comp(jd_text)
-    c = (profile or {}).get("comp") or {}
-    if not amounts or float(c.get("band_min", 0) or 0) or float(c.get("band_max", 0) or 0):
-        return amounts
-    profile_currency = str(c.get("currency") or "").upper()
-    if not profile_currency or _comp_currency(jd_text) != profile_currency or _MONTHLY_RE.search(jd_text):
-        return None
-    if not (_HOURLY_RE.search(jd_text) or _ANNUAL_RE.search(jd_text)):
-        return None
-    return amounts
+_extract_comp = salary_text.extract_comp
+_comparable_amounts = salary_text.comparable_amounts
 
 
 def _score_comp(profile, jd_text):
