@@ -1554,6 +1554,26 @@ def test_lo_que_busco_salary_note_says_what_a_lone_minimum_does(running, pais, c
     assert f"<p class=hint>{note}</p>" in b.get("/perfil?p=datos.yaml")[2]
 
 
+@pytest.mark.parametrize("pais, ciudades, salary", [
+    ("MX", "CDMX", {"band_min": "0", "band_max": "0", "hard_floor": "1000000"}),
+    ("CO", "Bogotá", {"band_min": "50000000", "band_max": "80000000", "hard_floor": "60000000"}),
+    ("MX", "Monterrey", {"band_min": "0", "band_max": "0", "hard_floor": "1083624"}),  # 90,302 a month for 12 months
+], ids=["mexico", "colombia", "seven-digits"])
+def test_lo_que_busco_shows_a_salary_of_a_million_or_more_in_plain_digits(running, pais, ciudades, salary):
+    """Bug: the salary fields showed a saved MXN 1,000,000 as 1e+06 and COP 60,000,000 as 6e+07, with six significant
+    digits at most, so sending the form back untouched also saved a minimum of 1083624 as 1083620."""
+    from tests.test_survey import _Form  # test_survey imports this file
+    b = running.browser
+    assert b.post("/bienvenida", _wizard_form(b, pais=pais, ciudades=ciudades, **salary))[0] == 303
+
+    drawn = _Form.read(b.get("/perfil?p=datos.yaml")[2], "/perfil").sends
+    assert {k: drawn[k] for k in salary} == salary
+
+    assert b.post("/perfil", {"csrf": b.csrf("/perfil"), "p": "datos.yaml", **drawn})[0] == 303
+    saved = yaml.safe_load((running.profiles / "datos.yaml").read_text(encoding="utf-8"))["comp"]
+    assert {k: saved[k] for k in salary} == {k: int(v) for k, v in salary.items()}
+
+
 def test_bienvenida_refuses_a_profile_without_a_country(running):
     b = running.browser
     status, _, page = b.post("/bienvenida", _wizard_form(b, pais="", ciudades="Quito"))

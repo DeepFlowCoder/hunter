@@ -57,6 +57,13 @@ def _number(text, field):
     return int(v) if v.is_integer() else v
 
 
+def _amount(x):
+    """A saved salary as its field shows it: every digit and no exponent (1000000, never _fmt's 1e+06, which also
+    keeps only six digits), so a form sent back untouched saves the same number."""
+    v = float(x)
+    return str(int(v)) if v.is_integer() else repr(v)
+
+
 # Step 3 of Bienvenida asks how much each title matters in three everyday choices; they are stored as the points the
 # profile file already uses (a title is worth at most 25), so the file's format does not change.
 WEIGHTS = (("mas", "Lo que más busco", 25), ("tambien", "También me sirve", 18), ("solo", "Solo si encaja muy bien", 10))
@@ -144,8 +151,8 @@ def profile_form(prof):
         "seniority": _points_lines((prof.get("seniority") or {}).get("points")),
         "tier1": "\n".join(g.get("tier1") or []), "tier2": "\n".join(g.get("tier2") or []),
         "relocation": "\n".join(g.get("relocation_ok") or []),
-        "band_min": _fmt(c.get("band_min") or 0), "band_max": _fmt(c.get("band_max") or 0),
-        "hard_floor": _fmt(c.get("hard_floor") or 0),
+        "band_min": _amount(c.get("band_min") or 0), "band_max": _amount(c.get("band_max") or 0),
+        "hard_floor": _amount(c.get("hard_floor") or 0),
         "skills": ("\n".join(f"{k}: {', '.join(v or [])}" for k, v in groups.items()) if groups
                    else "\n".join(sk.get("keywords") or [])),
         "skills_grouped": bool(groups),
