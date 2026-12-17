@@ -103,15 +103,23 @@ def test_text_edited_under_afinar_keeps_its_exact_points_after_a_refused_send(ru
     assert _profile(running, "datos-y-analitica")["aim"]["title_points"] == {"analista de datos": 21}
 
 
-def test_the_salary_hint_does_not_promise_what_the_scoring_does_not_do(running):
-    page = running.browser.get("/bienvenida?paso=3&base=ai-fde&pais=MX")[2]
-    assert "Solo entra en la calificación cuando también escribes el rango" in page
-    assert "no suma puntos" not in page
+def test_the_salary_hint_says_what_the_minimum_does_for_the_currency_and_the_switch(running):
     from tooling import role_fit
+    b = running.browser
+    here = lambda pais: b.get(f"/bienvenida?paso=3&base=ai-fde&pais={pais}")[2]
+    off_read = "Hunter les quita puntos a las vacantes que publican un sueldo anual menor a este número en MXN."
+    on_read = "Hunter deja fuera las vacantes que publican un sueldo anual menor a este número en MXN."
+    off_unread = "Solo entra en la calificación cuando también escribes el rango"
+    on_unread = "Hunter solo lee sueldos en USD, EUR o MXN"
+    page = here("MX")
+    assert off_read in page and on_read not in page and off_unread not in page
+    page = here("CO")
+    assert off_unread in page and on_unread not in page and "quita puntos" not in page
     role_fit.set_enabled(True)
-    page = running.browser.get("/bienvenida?paso=3&base=ai-fde&pais=MX")[2]
-    assert "Hunter deja fuera las vacantes que publican un sueldo menor a este número." in page
-    assert "Solo entra en la calificación" not in page
+    page = here("MX")
+    assert on_read in page and off_read not in page
+    page = here("CO")
+    assert on_unread in page and "deja fuera las vacantes que publican" not in page
 
 
 @needs_chrome

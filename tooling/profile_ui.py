@@ -4,6 +4,7 @@ import urllib.parse
 try:
     import cv_profile
     import role_fit
+    import salary_text
     import datos_ui
     import fit_ui
     import geography
@@ -14,7 +15,7 @@ try:
                               save_profile, skill_groups, strip_placeholders, title_rows, wizard_bases)
     from ui_base import _e, _hidden, field_mark, refused_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import cv_profile, datos_ui, fit_ui, geography, role_fit, triage, uploads
+    from tooling import cv_profile, datos_ui, fit_ui, geography, role_fit, salary_text, triage, uploads
     from tooling.targets_edit import read_location, write_location
     from tooling.profile_edit import (WEIGHTS, apply_profile_form, create_profile, from_plain, private_profiles, profile_form,
                                       profile_label, save_profile, skill_groups, strip_placeholders, title_rows, wizard_bases)
@@ -28,10 +29,22 @@ QUESTIONS = {"titles": "Puestos que buscas", "skills": "Tus habilidades", "band_
              "band_max": "Rango que buscas: hasta", "hard_floor": "Sueldo mínimo que aceptas", "seniority": "Nivel",
              "sector": "Sector", "apply": "Califica APLICAR desde", "consider": "Califica CONSIDERAR desde",
              **fit_ui.NUMBER_LABEL}
-# With «Encaje por rol» on, a role that publishes less than the minimum is left out (triage.filters); otherwise the number
-# only scores once a range is written too (triage._score_comp).
-SALARY_HINT = {True: "Hunter deja fuera las vacantes que publican un sueldo menor a este número.",
-               False: "Hunter guarda este número. Solo entra en la calificación cuando también escribes el rango que buscas, en «Afinar»."}
+# What the minimum does, by «Encaje por rol» and by whether Hunter reads the profile's currency
+# (salary_text.comparable_amounts: with no range written, a posting counts only if it names that currency with a
+# yearly or hourly salary). On, triage.filters leaves out a role that publishes less; off, triage._score_comp
+# takes its pay points away. Many postings, in Mexico most, publish no salary and are never judged.
+SALARY_HINT = {
+    (True, True): "Hunter deja fuera las vacantes que publican un sueldo anual menor a este número en {c}. Las que no publican sueldo no se juzgan.",
+    (False, True): "Hunter les quita puntos a las vacantes que publican un sueldo anual menor a este número en {c}. Las que no publican sueldo no se juzgan.",
+    (True, False): "Hunter solo lee sueldos en USD, EUR o MXN; con tu moneda no deja fuera ninguna vacante por sueldo a menos que escribas el rango que buscas, en «Afinar».",
+    (False, False): "Hunter guarda este número. Solo entra en la calificación cuando también escribes el rango que buscas, en «Afinar».",
+}
+
+
+def salary_hint(currency):
+    return SALARY_HINT[(role_fit.enabled(), currency in salary_text.READ_CURRENCIES)].format(c=currency)
+
+
 AFINAR = ("titles", "skills", "band_min", "band_max")  # the fields of step 3 that live under «Afinar»
 FINE_TUNE = ("tier1", "tier2", "relocation", "seniority", "sector", "brands", "apply", "consider")
 
@@ -94,7 +107,7 @@ def _step3_fields(f, area, num, currency, sent):
             + _plain_titles(title_rows(f["titles"])) + _plain_skills(groups)
             + "<h3 class=sec>Sueldo</h3>"
             + num("hard_floor", f"Sueldo mínimo al año{f' ({currency})' if currency else ''}")
-            + f"<p class=hint>{_e(SALARY_HINT[role_fit.enabled()])}</p>"
+            + f"<p class=hint>{_e(salary_hint(currency))}</p>"
             + area("disqualifiers", "Palabras que descartan una vacante", "una por línea; si aparece en la vacante, no te la propongo")
             + f"<details{' open' if edited or (sent and sent['field'] in AFINAR) else ''}><summary>Afinar</summary><p class=hint>El mismo perfil como texto, para quien prefiere escribirlo. "
               "Si cambias algo aquí, vale este texto en lugar de las opciones de arriba.</p>"
