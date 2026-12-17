@@ -1,4 +1,5 @@
-"""Each pipeline connection works on its own temp copy (audit finding data-1)."""
+"""Each pipeline connection works on its own temp copy and removes it."""
+import gc
 import glob
 import os
 import sqlite3
@@ -52,18 +53,21 @@ def test_two_databases_in_one_temp_folder_keep_their_own_rows(shared_tmp, monkey
     assert _leftovers(shared_tmp) == []
 
 
-def test_work_file_is_removed_on_close_and_after_an_exception(shared_tmp, monkeypatch):
+def test_work_file_is_removed_on_close_and_when_a_caller_drops_it(shared_tmp, monkeypatch):
     _use(monkeypatch, shared_tmp / "a.sqlite")
     con = pipeline_db.connect()
     assert len(_leftovers(shared_tmp)) == 1
     con.close()
     assert _leftovers(shared_tmp) == []
-    with pytest.raises(ZeroDivisionError):
+
+    def drop_connection():
         con = pipeline_db.connect()
-        try:
-            1 / 0
-        finally:
-            con.close()
+        assert con.execute("SELECT 1").fetchone() == (1,)
+        raise ZeroDivisionError
+
+    with pytest.raises(ZeroDivisionError):
+        drop_connection()
+    gc.collect()
     assert _leftovers(shared_tmp) == []
 
 

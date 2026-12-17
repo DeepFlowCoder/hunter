@@ -38,7 +38,7 @@ Disposition loop (pull-based WIP limits):
   python3 tooling/pipeline_db.py batch [--n 10]          # surface top-N undispositioned for today's decision queue
   python3 tooling/pipeline_db.py hold-expire [--days 28] # auto-Skip Hold rows older than N days (no silent slow-Skip)
 """
-import os, re, json, sqlite3, datetime, sys, shutil, tempfile, argparse
+import os, re, json, sqlite3, datetime, sys, shutil, tempfile, argparse, weakref
 from typing import Any
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 DEFAULT_DB = os.path.join(ROOT, "data", "pipeline.sqlite")
@@ -129,11 +129,16 @@ def parse_notes(notes) -> dict[str, str]:
 
 # ---------- connection (copy-through-tmp) ----------
 class _WorkConnection(sqlite3.Connection):
-    """A connection to its own private copy of the pipeline; close() removes that copy."""
+    """A connection to its own private copy of the pipeline, removed on close or collection."""
     work_path = ""
+    _cleanup: weakref.finalize | None = None
     def close(self) -> None:
         try: super().close()
-        finally: _remove_work(self.work_path)
+        finally:
+            if self._cleanup is not None:
+                self._cleanup()
+            else:
+                _remove_work(self.work_path)
 
 def _remove_work(path: str) -> None:
     for p in (path, path + "-journal"):
@@ -161,11 +166,16 @@ def connect(seed_if_missing=True) -> sqlite3.Connection:
             shutil.copyfile(DB, path)
         con = sqlite3.connect(path, factory=_WorkConnection)
         con.work_path = path
+        # sqlite3's C dealloc never calls a Python close(), so an exception that drops a
+        # connection must still remove its private copy; close() and commit_back fire this too.
+        con._cleanup = weakref.finalize(con, _remove_work, path)
         ensure_schema(con)
     except BaseException:
         if con is not None:
-            sqlite3.Connection.close(con)  # bypass _WorkConnection.close; _remove_work also drops -journal
-        _remove_work(path); raise
+            con.close()
+        else:
+            _remove_work(path)
+        raise
     return con
 BACKUP_KEEP = 14
 BACKUP_DIR = os.environ.get("PIPELINE_BACKUP_DIR") or os.path.join(os.path.dirname(DB), "respaldos")
@@ -213,7 +223,11 @@ def commit_back(con) -> None:
             if os.path.exists(tmp): os.remove(tmp)
             raise
     finally:
-        _remove_work(path)
+        cleanup = getattr(con, "_cleanup", None)
+        if cleanup is not None:
+            cleanup()
+        else:
+            _remove_work(path)
 def ensure_schema(con) -> None:
     con.executescript("""
     CREATE TABLE IF NOT EXISTS opportunities(
