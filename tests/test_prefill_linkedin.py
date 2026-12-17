@@ -31,7 +31,7 @@ def rows(running):
 
 
 def test_the_job_on_screen_is_saved_with_its_text_score_verdict_and_ruler(running, monkeypatch):
-    monkeypatch.setattr(second_reader, "enabled", lambda: False)
+    monkeypatch.setattr(second_reader, "enabled", lambda **_kw: False)
     token = pair(running)
     status, answer = send(running, token, SEND)
     assert status == 200 and answer["outcome"] == "saved" and answer["has_description"] is True
@@ -46,7 +46,7 @@ def test_the_job_on_screen_is_saved_with_its_text_score_verdict_and_ruler(runnin
 
 
 def test_a_link_alone_is_saved_and_a_repeat_with_text_fills_the_same_row(running, monkeypatch):
-    monkeypatch.setattr(second_reader, "enabled", lambda: False)
+    monkeypatch.setattr(second_reader, "enabled", lambda **_kw: False)
     token = pair(running)
     before = len(rows(running))
     status, first = send(running, token, {**SEND, "texto": ""})
@@ -61,7 +61,7 @@ def test_a_link_alone_is_saved_and_a_repeat_with_text_fills_the_same_row(running
 
 
 def test_a_job_already_known_from_an_alert_takes_the_description_instead_of_a_duplicate(running, monkeypatch):
-    monkeypatch.setattr(second_reader, "enabled", lambda: False)
+    monkeypatch.setattr(second_reader, "enabled", lambda **_kw: False)
     token = pair(running)
     key = "https://www.linkedin.com/jobs/view/4100000004/"
     (company, title), = _db(running, "SELECT company, title FROM opportunities WHERE key=?", (key,))
@@ -77,9 +77,9 @@ def test_the_model_reading_starts_in_the_background_only_when_it_is_on(running, 
     started = []
     monkeypatch.setattr(app_core, "_read_captured", lambda key, profiles, **kw: started.append(key))
     token = pair(running)
-    monkeypatch.setattr(second_reader, "enabled", lambda: False)
+    monkeypatch.setattr(second_reader, "enabled", lambda **_kw: False)
     assert send(running, token, SEND)[1]["reading"] is False and started == []
-    monkeypatch.setattr(second_reader, "enabled", lambda: True)
+    monkeypatch.setattr(second_reader, "enabled", lambda **_kw: True)
     status, answer = send(running, token, {**SEND, "url": "https://www.linkedin.com/jobs/view/7700000002/", "title": "Data Engineer"})
     for thread in prefill_ui.READERS:
         thread.join(10)
@@ -87,7 +87,7 @@ def test_the_model_reading_starts_in_the_background_only_when_it_is_on(running, 
 
 
 def test_a_known_alert_row_sent_with_only_its_link_stays_without_a_description(running, monkeypatch):
-    monkeypatch.setattr(second_reader, "enabled", lambda: False)
+    monkeypatch.setattr(second_reader, "enabled", lambda **_kw: False)
     token = pair(running)
     key = "https://www.linkedin.com/jobs/view/4100000004/"
     (company, title), = _db(running, "SELECT company, title FROM opportunities WHERE key=?", (key,))
@@ -100,7 +100,7 @@ def test_a_known_alert_row_sent_with_only_its_link_stays_without_a_description(r
 def test_a_repost_landing_on_a_known_row_gets_the_pasted_description_and_the_reading(running, monkeypatch):
     started = []
     monkeypatch.setattr(app_core, "_read_captured", lambda key, profiles, **kw: started.append(key))
-    monkeypatch.setattr(second_reader, "enabled", lambda: True)
+    monkeypatch.setattr(second_reader, "enabled", lambda **_kw: True)
     token = pair(running)
     first = send(running, token, {**SEND, "texto": ""})[1]
     repost = {**SEND, "url": "https://www.linkedin.com/jobs/view/7700000002/"}  # same company and title, another id
@@ -176,7 +176,7 @@ def test_the_capture_does_not_hold_the_app_lock_while_it_works(running, monkeypa
         seen.append(lock.depth)  # the handler's thread holds it only if the route wrapped the call
         return real(*args, **kw)
     monkeypatch.setattr(app_core, "capture_one", probing)
-    monkeypatch.setattr(second_reader, "enabled", lambda: False)
+    monkeypatch.setattr(second_reader, "enabled", lambda **_kw: False)
     assert send(running, pair(running), SEND)[0] == 200 and seen == [0]
 
 

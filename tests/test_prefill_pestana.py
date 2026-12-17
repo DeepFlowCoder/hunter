@@ -23,7 +23,7 @@ PAGE = "https://careers.fictional.example/jobs/program-lead?gh_jid=77"
 
 @pytest.fixture(autouse=True)
 def no_model(monkeypatch):
-    monkeypatch.setattr(second_reader, "enabled", lambda: False)
+    monkeypatch.setattr(second_reader, "enabled", lambda **_kw: False)
 
 
 DESCRIPTION = ("Lead regulated program operations across teams: own the roadmap, manage vendors and report on delivery "
