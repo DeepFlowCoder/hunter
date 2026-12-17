@@ -379,3 +379,28 @@ def test_a_held_role_reports_its_stage(running):
     con.close()
     known = ext(running.app, "/llenar/pestana", {"url": PAGE}, token=token)[1]["known"]
     assert known["stage"] == "Cerrada" and known["postular"] is False
+
+
+def test_a_role_kept_by_its_linkedin_job_matches_pages_by_its_official_address_with_the_same_rule(running, monkeypatch):
+    token = pair(running)
+    serve(running, {})
+    status, sent = ext(running.app, "/llenar/capturar", {"url": LINKEDIN, "title": "Program Lead", "company": "Zeta Co", "texto": DESCRIPTION}, token=token)
+    con = sqlite3.connect(running.db)
+    con.execute("UPDATE opportunities SET status='To Apply' WHERE key=?", (sent["key"],))
+    con.commit()
+    con.close()
+    official = "https://careers.fictional.example/jobs/program-lead?gh_jid=77"
+    monkeypatch.setattr(prefill.a, "official_url", lambda row: official)
+    sibling = "https://careers.fictional.example/jobs/program-lead?gh_jid=78"
+    for url, role in ((official, sent["key"]), (official + "&utm_source=x", sent["key"]), (sibling, None)):
+        assert (ext(running.app, "/llenar/roles", {"url": url}, token=token)[1]["match"] or {}).get("key") == role, url
+        assert (ext(running.app, "/llenar/pestana", {"url": url}, token=token)[1]["match"] or {}).get("key") == role, url
+
+
+def test_an_undecided_role_is_known_on_its_page_opened_with_a_tracking_parameter(running):
+    token = pair(running)
+    serve(running, {PAGE: posting()})
+    status, sent = ext(running.app, "/llenar/capturar", {"url": PAGE}, token=token)
+    known = ext(running.app, "/llenar/pestana", {"url": PAGE + "&utm_source=linkedin"}, token=token)[1]["known"]
+    assert known and known["key"] == sent["key"]
+    assert ext(running.app, "/llenar/pestana", {"url": PAGE.replace("=77", "=78")}, token=token)[1]["known"] is None

@@ -234,15 +234,6 @@ class Views:
         out = self._outcome(rows[0]["key"], triage.load_profiles())
         return out if out["has_description"] else None
 
-    @staticmethod
-    def _with_query(url):
-        """An https address with its query, which tells postings of one careers page apart, and without its fragment."""
-        try:
-            parts = urllib.parse.urlsplit(str(url or ""))
-            return (parts.scheme, (parts.hostname or "").lower().rstrip("."), parts.path.rstrip("/") or "/", parts.query)
-        except ValueError:
-            return None
-
     def postular(self, body):
         """Postular from the popup: the same gate as Decidir (decision.decide), for an APPLY role with a description
         only. A role that needs a referral and a reason, or that does not pass, stays in Hunter."""
@@ -386,7 +377,7 @@ class Views:
                 role = None
         except ValueError:
             system, role = None, prefill.match_page(url, rows)
-        held = None if role else self._held(lambda r: r.get("url") and self._with_query(r["url"]) == self._with_query(url))
+        held = None if role else self._held(lambda r: r.get("url") and prefill.same_page(url, r["url"]))
         return {"kind": "form" if system else "page", "can_send": True, "match": self._summary(role) if role else None,
                 "easy": None, "roles": [] if role else prefill.preparing_roles(rows),
                 "known": held}
