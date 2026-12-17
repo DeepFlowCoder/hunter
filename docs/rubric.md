@@ -23,10 +23,11 @@ the minimum is nonzero, a published salary below that minimum earns the
 with no salary always earns the neutral `not_disclosed` points.
 
 Hunter has no exchange-rate source. Bienvenida saves the salary currency implied
-by the person's country. If the profile and posting explicitly name different
-currencies, a lone-minimum comparison also earns `not_disclosed` rather than
-treating the two numbers as the same currency. A configured salary band keeps
-its existing scoring behavior.
+by the person's country, and the survey saves its currency with the minimum it
+changes. A lone-minimum comparison happens only when the posting explicitly
+names the profile's currency (USD, EUR or MXN, or €) and states an annual or
+hourly period; otherwise it earns `not_disclosed`. Monthly pay is not converted.
+A configured salary band keeps its existing scoring behavior.
 
 ## Thresholds
 

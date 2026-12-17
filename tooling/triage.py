@@ -280,9 +280,13 @@ def _extract_comp(text):
     Rule-based only: currency-prefixed and currency-suffixed numbers, 'k'
     thousands, comma thousands, and a rough hourly -> annual (x2080) rule for
     small amounts. Amounts stay in their published currency; `_score_comp`
-    avoids comparing a lone minimum with an explicitly different currency.
+    compares a lone minimum only when the posting names the profile's currency.
     """
     return list(_comp_amounts(text or "")) or None
+
+
+_HOURLY_RE = re.compile(r"(?i)(per\s*hour|/hr|hourly)")
+_ANNUAL_RE = re.compile(r"(?i)(per\s*(year|annum)|/\s*(yr|year)|a\s+year|annual|al\s+a[\u00f1n]o|por\s+a[\u00f1n]o)")
 
 
 @functools.lru_cache(maxsize=64)
@@ -309,7 +313,7 @@ def _comp_amounts(t):
                          r"([kK]?)\s*(USD|EUR|MXN)\b", t):
         num = m.group(1).replace(",", "")
         amounts.append(float(num) * (1000 if m.group(2) else 1))
-    if re.search(r"(?i)(per\s*hour|/hr|hourly)", t):
+    if _HOURLY_RE.search(t):
         amounts = [a * 2080 if a < 2000 else a for a in amounts]
     uniq = []
     for a in amounts:
@@ -335,11 +339,11 @@ def _score_comp(profile, jd_text):
                                    f"-> not_disclosed (+{not_disclosed:g})"]
         posted_currency = _comp_currency(jd_text)
         profile_currency = str(c.get("currency") or "").upper()
-        # Without an exchange-rate source, different explicit currencies cannot
-        # support a below-floor verdict, so they keep the neutral score.
-        if posted_currency and profile_currency and posted_currency != profile_currency:
-            return not_disclosed, [f"salary currency {posted_currency} differs from profile currency "
-                                   f"{profile_currency} -> not_disclosed (+{not_disclosed:g})"]
+        # Without an exchange-rate source, a lone minimum is compared only with a posting that names the
+        # profile's currency and an annual or hourly period; anything else keeps the neutral score.
+        if posted_currency != profile_currency or not (_HOURLY_RE.search(jd_text) or _ANNUAL_RE.search(jd_text)):
+            return not_disclosed, [f"salary {amounts} not comparable (currency {posted_currency or 'unstated'}, "
+                                   f"profile {profile_currency or 'unset'}) -> not_disclosed (+{not_disclosed:g})"]
         if rep < hard_floor:
             pts = float(points.get("below_floor", 0))
             return pts, [f"salary {amounts} (mid {rep:g}) -> below_floor (+{pts:g})"]

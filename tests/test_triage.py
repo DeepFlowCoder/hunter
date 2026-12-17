@@ -143,8 +143,22 @@ def test_a_lone_minimum_does_not_compare_different_currencies():
     same = triage.score_jd("Salary: USD 50,000 per year", profile=p)
 
     assert foreign["fractions"]["comp"] == 10.0
-    assert "currency USD differs from profile currency MXN" in foreign["evidence"]["comp"][0]
+    assert "not comparable (currency USD, profile MXN)" in foreign["evidence"]["comp"][0]
     assert same["fractions"]["comp"] == 0.0
+
+
+@pytest.mark.parametrize("jd,floor,currency,expected", [
+    ("Salary: $120,000 - $150,000 per year", 200000, "USD", 10.0),  # bare $: currency unstated
+    ("Salary: MXN 45,000 per month", 600000, "MXN", 10.0),          # monthly: not annual, not converted
+    ("Salary: USD 50 per hour", 100000, "USD", 15.0),               # 50 x 2080 = 104,000 per year
+    ("Salary: USD 50 per hour", 110000, "USD", 0.0),
+    ("Salary: USD 120,000 per year", 100000, "USD", 15.0),          # explicit currency and period
+])
+def test_a_lone_minimum_compares_only_explicit_annual_or_hourly_amounts(jd, floor, currency, expected):
+    p = make_profile()
+    p["comp"].update(band_min=0, band_max=0, hard_floor=floor, currency=currency)
+
+    assert triage.score_jd(jd, profile=p)["fractions"]["comp"] == expected
 
 
 def test_skills_dimension_is_proportional_coverage():
