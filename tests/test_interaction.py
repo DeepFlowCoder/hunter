@@ -1,0 +1,172 @@
+"""Hunter answers every press (part respuesta-al-toque of the UX audit): a press has a hover and a pressed state, a form
+is sent once and shows it is working, a saved form keeps the person's place and says its result where they pressed, the
+focus ring is Hunter's green, and page changes cross-fade. All of it off under prefers-reduced-motion.
+
+Intent source: the goal of the part (hover, pressed and busy states; a form cannot be sent twice; view
+transitions and short entries, off under reduced motion; green focus; the result where the person pressed). Runs the
+real app and a headless Chrome over the synthetic search; skips without Chrome.
+"""
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+from tests.chrome_pipe import CHROME, Chrome
+from tests.test_app import _db, _key, running  # noqa: F401 (fixture)
+from tests.test_discover import env  # noqa: F401 (fixture)
+from tooling import settings_ui
+
+pytestmark = pytest.mark.skipif(not Path(CHROME).is_file(), reason="needs Chrome")
+APPLY_ROLE = "Senior Program Manager, Operations"
+
+
+@pytest.fixture
+def chrome_page(running, tmp_path):
+    chrome = Chrome(tmp_path / "profile")
+    page = chrome.open("about:blank")
+    chrome.send("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 700, "deviceScaleFactor": 1, "mobile": False},
+                page.session)
+    chrome.send("Page.navigate", {"url": f"http://127.0.0.1:{running.app.port}/entrar?t={running.app.mint_entry()}"},
+                page.session)
+    page.wait("document.readyState === 'complete'")
+    yield chrome, page
+    chrome.close()
+
+
+def go(page, path):
+    page.eval("window.stale = true")
+    page.eval(f"location.href = {path!r}")
+    page.wait("!window.stale && document.readyState === 'complete'")
+
+
+def mouse(chrome, page, kind, x, y):
+    chrome.send("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left", "buttons": 1 if kind != "mouseMoved" else 0,
+                                             "clickCount": 1}, page.session)
+
+
+def show(page, selector):
+    """Scroll an element to the middle of the window and let the scroll settle, so its coordinates hold."""
+    page.eval(f"document.querySelector({selector!r}).scrollIntoView({{block: 'center'}})")
+    time.sleep(0.4)
+
+
+def centre(page, selector):
+    return page.eval(f"(() => {{ const r = document.querySelector({selector!r}).getBoundingClientRect(); "
+                     "return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+
+
+def test_a_press_has_a_hover_fill_and_a_pressed_scale_and_stays_still_under_reduced_motion(chrome_page):
+    chrome, page = chrome_page
+    go(page, "/ajustes")
+    button = "form[action='/ajustes/vistas'] button"
+    show(page, button)
+    at_rest = page.eval(f"getComputedStyle(document.querySelector({button!r})).backgroundColor")
+    x, y = centre(page, button)
+    mouse(chrome, page, "mouseMoved", x - 20, y)  # headless Chrome needs a move into the button before :hover holds
+    mouse(chrome, page, "mouseMoved", x, y)
+    time.sleep(0.4)
+    hovered = page.eval(f"getComputedStyle(document.querySelector({button!r})).backgroundColor")
+    assert hovered != at_rest  # a flat fill, no shadow
+    assert page.eval(f"getComputedStyle(document.querySelector({button!r})).boxShadow") == "none"
+    mouse(chrome, page, "mousePressed", x, y)
+    time.sleep(0.4)
+    assert page.eval(f"getComputedStyle(document.querySelector({button!r})).transform") == "matrix(0.97, 0, 0, 0.97, 0, 0)"
+    mouse(chrome, page, "mouseMoved", 5, 5)  # let go elsewhere: no click, no send
+    mouse(chrome, page, "mouseReleased", 5, 5)
+    chrome.send("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion", "value": "reduce"}]}, page.session)
+    mouse(chrome, page, "mouseMoved", x, y)
+    mouse(chrome, page, "mousePressed", x, y)
+    time.sleep(0.4)
+    assert page.eval(f"getComputedStyle(document.querySelector({button!r})).transform") == "none"
+    assert page.eval(f"getComputedStyle(document.querySelector({button!r})).transitionDuration") == "0s"
+    mouse(chrome, page, "mouseMoved", 5, 5)
+    mouse(chrome, page, "mouseReleased", 5, 5)
+
+
+def test_the_frame_keeps_its_layer_in_a_page_change_and_the_cross_fade_stops_under_reduced_motion(chrome_page):
+    chrome, page = chrome_page
+    go(page, "/proceso")
+    names = "[...document.querySelectorAll('nav.side, .topbar, .mobile-tabs')].map(e => getComputedStyle(e).viewTransitionName)"
+    assert page.eval(names) == ["frame-side", "frame-top", "frame-tabs"]
+    walk = ("(function walk(rules) { return [...rules].some(r => r.cssText.startsWith('@view-transition') || "
+            "(r.cssRules && walk(r.cssRules))); })([...document.styleSheets].flatMap(s => [...s.cssRules]))")
+    assert page.eval(walk)  # the opt-in for cross-document navigations is in the sheet
+    chrome.send("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion", "value": "reduce"}]}, page.session)
+    assert page.eval(names) == ["none", "none", "none"]  # no layers, so the browser has nothing to move
+
+
+def test_focus_is_hunters_green_on_a_field_and_a_moved_focus_draws_no_ring(chrome_page):
+    chrome, page = chrome_page
+    go(page, "/ajustes")
+    bar = page.eval("getComputedStyle(document.documentElement).getPropertyValue('--bar')")
+    rgb = page.eval(f"(() => {{ const d = document.createElement('i'); d.style.color = {bar!r}; document.body.append(d); "
+                    "const c = getComputedStyle(d).color; d.remove(); return c; })()")
+    page.eval("document.body.insertAdjacentHTML('beforeend', '<input id=probe>')")
+    chrome.send("Input.dispatchKeyEvent", {"type": "keyDown", "key": "Tab", "code": "Tab", "windowsVirtualKeyCode": 9}, page.session)
+    page.eval("document.getElementById('probe').focus()")
+    chrome.send("Input.dispatchKeyEvent", {"type": "keyUp", "key": "Tab", "code": "Tab", "windowsVirtualKeyCode": 9}, page.session)
+    time.sleep(0.4)  # the ring fades in over 120 ms
+    style = page.eval("(() => { const s = getComputedStyle(document.getElementById('probe')); "
+                      "return [s.borderTopColor, s.outlineStyle, s.boxShadow]; })()")
+    assert style[0] == rgb and style[1] == "none" and style[2] != "none"
+    assert page.eval("(() => { const m = document.querySelector('main'); m.focus(); "
+                     "return getComputedStyle(m).outlineStyle; })()") == "none"
+
+
+def test_a_form_goes_once_shows_it_is_working_and_comes_back_where_it_was_with_its_note_beside_it(running, chrome_page, monkeypatch):
+    chrome, page = chrome_page
+    sent, release = [], threading.Event()
+
+    def save(order, group):
+        sent.append((order, group))
+        release.wait(5)
+
+    monkeypatch.setattr(settings_ui.vistas, "save", save)
+    go(page, "/ajustes")
+    button = "form[action='/ajustes/vistas'] button"
+    show(page, button)
+    before = page.eval("scrollY")
+    assert before > 0
+    x, y = centre(page, button)
+    # The page is blocked from the first press until the server answers, so what it shows meanwhile is written to the
+    # session where the next page can read it.
+    page.eval(f"""document.addEventListener('submit', () => setTimeout(() => {{
+      const b = document.querySelector({button!r});
+      sessionStorage.setItem('probe', JSON.stringify([b.getAttribute('aria-busy'), b.classList.contains('working'), b.textContent]));
+    }}, 400))""")
+    for _ in range(2):  # a real double click: two presses before the server answers
+        mouse(chrome, page, "mouseMoved", x, y)
+        mouse(chrome, page, "mousePressed", x, y)
+        mouse(chrome, page, "mouseReleased", x, y)
+    time.sleep(1)
+    release.set()
+    page.wait("document.querySelector('form[action=\"/ajustes/vistas\"] + .flash')")
+    assert page.eval("sessionStorage.getItem('probe')") == '["true",true,"Guardar"]'  # busy, with its ring and its label
+    assert len(sent) == 1
+    assert abs(page.eval("scrollY") - before) < 40
+    assert page.eval("document.querySelector('form[action=\"/ajustes/vistas\"] + .flash').getAttribute('role')") == "status"
+    assert page.eval("document.querySelector('main > .flash')") is None  # the note is no longer at the top
+
+
+def test_an_answered_conversacion_card_says_its_result_in_its_own_words_where_the_card_was(running, chrome_page):
+    chrome, page = chrome_page
+    b = running.browser
+    key = _key(running, APPLY_ROLE)
+    assert b.post("/disposicion", {"csrf": b.csrf(), "k": key, "d": "aplicar"})[0] == 303
+    go(page, "/")
+    card = "article[data-card=sent]"
+    assert page.eval(f"Boolean(document.querySelector({card!r}))")
+    show(page, card)
+    x, y = centre(page, f"{card} form[action='/etapa'] button")
+    mouse(chrome, page, "mouseMoved", x, y)
+    mouse(chrome, page, "mousePressed", x, y)
+    mouse(chrome, page, "mouseReleased", x, y)
+    page.wait("document.querySelector('main > .flash, .dcard ~ .flash, .flash + .dcard')")
+    note = page.eval("(() => { const n = document.querySelector('.flash'); return [n.textContent, n.getAttribute('role'), "
+                     "n.parentElement.tagName]; })()")
+    company = _db(running, "SELECT company FROM opportunities WHERE title=?", (APPLY_ROLE,))[0][0]
+    assert note[0] == f"Anotado: la enviaste a {company}." and note[1] == "status"
+    # the note stands in the cards' own column, beside the next card, not above everything
+    assert page.eval("(() => { const n = document.querySelector('.flash'); "
+                     "return [n.previousElementSibling, n.nextElementSibling].some(e => e && e.classList.contains('dcard')); })()")

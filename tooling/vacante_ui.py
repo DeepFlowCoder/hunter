@@ -271,10 +271,17 @@ class Views:
                 append_decision(r["folder"], f"{core._today()} — {r['status']} — etapa en la app")
         return changed
 
+    def _stage_note(self, form):
+        """What the Conversación's card said it would do, in its own words; any other form keeps the general line."""
+        role = core.find_row(form.get("k", ""), self.app.targets_path) if form.get("volver") == "/" else None
+        company = (role or {}).get("company")
+        return {"Applied": f"Anotado: la enviaste a {company}.",
+                "Withdrawn": f"Anotado: ya no postulas a {company}."}.get(form.get("etapa", ""), "Etapa guardada.") if company else "Etapa guardada."
+
     def etapa(self, h, form):
         try:
             changed = self.move_stage(form.get("k", ""), form.get("etapa", ""), form.get("actual", ""))
-            h._flash("ok", "Etapa guardada." if changed else "La etapa ya estaba guardada.")
+            h._flash("ok", self._stage_note(form) if changed else "La etapa ya estaba guardada.")
         except ValueError as e:
             h._flash("err", str(e))
         h._redirect(h._back(form, "/vacante?k=" + urllib.parse.quote(form.get("k", ""), safe="")))

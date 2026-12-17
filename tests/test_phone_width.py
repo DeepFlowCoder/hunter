@@ -1,7 +1,8 @@
 """No screen is wider than a phone (plan de pulido de pantallas, criterio 11), a phone shows every tab of a
 strip whole (the design base, docs/design-language.md: tabs stand for the views of one place), and every button is
 slim to the eye yet a full 44 px to a finger (the ask for a more compact look with buttons less thick, kept to the
-design base's 44 px touch).
+design base's 44 px touch). A link inside a sentence stays on its line and still reaches 44 px to a finger (the UX
+audit's part respuesta-al-toque: its touch area is an invisible extension that moves no layout).
 
 Exports every synthetic screen of tests/measure_ux.py and opens each in headless Chrome emulating a 390 px
 phone. Skipped without Chrome. Fonts are the app's own files.
@@ -33,6 +34,7 @@ CUT_TABS = """JSON.stringify([...document.querySelectorAll('.tabs a')].filter(a 
 # layer. Scrollbars are hidden first: a phone's take no touch, but headless Chrome's overlay scrollbar takes the bottom
 # 4 px of a strip that scrolls sideways.
 BUTTONS = """(() => {
+  document.getAnimations().forEach(a => a.finish());
   document.head.append(Object.assign(document.createElement('style'), {textContent: '*{scrollbar-width:none}'}));
   const sheet = document.querySelector('.decide.open .case');
   return JSON.stringify([...document.querySelectorAll('.btn, button, .acts summary, .groupby a')]
@@ -50,6 +52,32 @@ BUTTONS = """(() => {
               lines: new Set([...words.getClientRects()].filter(q => q.width).map(q => Math.round(q.top))).size,
               above: reach(-1), below: reach(1)};
     }));
+})()"""
+
+
+# Each link inside a sentence: how it sits (inline, so its line is untouched) and how far above and below its middle a
+# touch still lands on it, in quarter pixels.
+INLINE_LINKS = """(() => {
+  document.getAnimations().forEach(a => a.finish());
+  const sheet = document.querySelector('.decide.open .case');
+  return JSON.stringify([...document.querySelectorAll('main :is(p, .hint, .sub, .why) a:not(.btn)')]
+  .filter(a => a.checkVisibility() && a.getClientRects().length && (!sheet || sheet.contains(a))).map(a => {
+    a.scrollIntoView({block: 'center', inline: 'center'});
+    const r = a.getClientRects()[0], x = r.left + r.width / 2, mid = r.top + r.height / 2;
+    // The reach stops where another control begins (its own touch area): that touch is its.
+    const reach = dir => {
+      let d = 0;
+      for (; d < 60; d += .25) {
+        const hit = document.elementFromPoint(x, mid + dir * (d + .25));
+        if (a.contains(hit)) continue;
+        const other = hit && hit.closest('a, button, summary, input, select, textarea, label');
+        return other ? 60 : d;
+      }
+      return d;
+    };
+    return {label: a.textContent.trim().slice(0, 40), display: getComputedStyle(a).display, height: r.height,
+            above: reach(-1), below: reach(1)};
+  }));
 })()"""
 
 
@@ -77,6 +105,7 @@ def phone(tmp_path_factory):
             page = chrome.open("about:blank")
             chrome.send("Emulation.setDeviceMetricsOverride", {"width": WIDTH, "height": 844, "deviceScaleFactor": 1,
                                                                "mobile": True}, page.session)
+            chrome.send("Emulation.setTouchEmulationEnabled", {"enabled": True}, page.session)  # a finger: (pointer: coarse)
             for name in names:
                 url = (pages / f"{name}.html").as_uri()
                 chrome.send("Page.navigate", {"url": url}, page.session)
@@ -84,7 +113,9 @@ def phone(tmp_path_factory):
                 seen[name] = {"width": page.eval("Math.max(document.documentElement.scrollWidth, document.body.scrollWidth)"),
                               "tabs": page.eval("document.querySelectorAll('.tabs a').length"),
                               "cut": json.loads(page.eval(CUT_TABS)),
-                              "buttons": json.loads(page.eval(BUTTONS))}
+                              "buttons": json.loads(page.eval(BUTTONS)),
+                              "links": json.loads(page.eval(INLINE_LINKS)),
+                              "coarse": page.eval("matchMedia('(pointer: coarse)').matches")}
         finally:
             chrome.close()
         return seen
@@ -119,3 +150,16 @@ def test_a_button_is_slim_to_the_eye_and_44_px_to_a_finger(phone):
                             or min(b["above"], b["below"]) < b["height"] / 2 - 1})
               for name, seen in phone.items()}
     assert not any(missed.values()), f"buttons a finger reaches over less than 44px: {missed}"
+
+
+def test_a_link_inside_a_sentence_sits_on_its_line_and_is_44_px_to_a_finger(phone):
+    assert all(seen["coarse"] for seen in phone.values())
+    links = [link for seen in phone.values() for link in seen["links"]]
+    assert len(links) > 20
+    off_line = {name: sorted({link["label"] for link in seen["links"] if link["display"] != "inline"})
+                for name, seen in phone.items()}
+    assert not any(off_line.values()), f"links in a sentence that are boxes, not words on the line: {off_line}"
+    missed = {name: sorted({f'{link["label"]} ({link["above"]:g} above, {link["below"]:g} below)' for link in seen["links"]
+                            if link["above"] + link["below"] < 43 or min(link["above"], link["below"]) < link["height"] / 2 - 1})
+              for name, seen in phone.items()}
+    assert not any(missed.values()), f"links in a sentence a finger reaches over less than 44px: {missed}"

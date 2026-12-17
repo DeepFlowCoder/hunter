@@ -791,6 +791,9 @@ def test_base_accessibility_contrast_type_and_landmarks(running):
                        ("err-ink", "err-soft"), ("fg", "err-soft")):
             assert _contrast(t[fg], t[bg]) >= 4.5, (fg, bg)
         assert _contrast(t["field"], t["card"]) >= 3 and _contrast(t["field"], t["bg"]) >= 3
+        # the focus ring is the green --bar (WCAG 2.4.11, 3:1) on each surface a control sits on
+        for bg in ("card", "bg", "sunken", "chip"):
+            assert _contrast(t["bar"], t[bg]) >= 3, ("focus ring", bg)
     for css in (ui_base.CSS, prep_ui.FOCUS_CSS):  # interview mode adds its own sheet
         assert not re.search(r"font[^;{}]*\b\d+px", css) and "color:#fff" not in css
         assert not re.search(r"(?<![\w-])color:var\(--faint\)", css)  # the third ink draws marks, never words
