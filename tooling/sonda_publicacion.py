@@ -39,6 +39,8 @@ USED = []
 def list_urls():
     """Where each chip's installed Hunter reads its list: the page Actualizador.swift names plus lista-<chip>.xml."""
     page = re.search(r'paginaDeListas = "([^"]+)"', (ROOT / "tooling" / "ventana" / "Actualizador.swift").read_text(encoding="utf-8"))
+    if page is None:
+        raise RuntimeError("Actualizador.swift no longer names paginaDeListas")
     return [f"{page.group(1)}lista-{chip}.xml" for chip in ("apple-silicon", "intel")]
 
 
@@ -109,7 +111,7 @@ def offered(app, scratch, *, running, canal, url, public_key=CLAVE_PUBLICA, answ
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     ap.add_argument("--sparkle-dir", required=True)
     ap.add_argument("--running", required=True, help="the previous published version, e.g. 1.6")
     ap.add_argument("--canal", required=True, choices=["estable", "prueba"])
