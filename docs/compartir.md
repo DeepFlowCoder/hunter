@@ -43,18 +43,21 @@ download the image for their Mac; the public page offers one button per chip and
 1. Before signing the lists, runs `tests/test_canal_sparkle.py` with `HUNTER_SPARKLE_DIR` on the macOS runner (Linux CI
    skips it: it needs macOS, `swiftc` and the pinned Sparkle, which `tooling/sparkle/descargar.sh` unpacks); a skipped
    run fails the job.
-2. Publishes the release, dispatches `pagina.yml` on main and waits for that run, found by its title (`pagina <tag>`),
-   failing if it fails. The `github-pages` environment only accepts deploys from main, so the deploy never runs on the
-   tag. `pagina.yml` is a build job (lists from the newest release, download-page data, one `github-pages` artifact) and a
-   deploy job; if only the deploy fails, re-run that job alone and it reuses the artifact (re-running everything uploads a
-   second artifact and `deploy-pages` refuses).
+2. Publishes the release (job `publicar`); then job `pagina` dispatches `pagina.yml` on main and waits for that run,
+   found by its title (`pagina <tag>`), failing if it fails. The `github-pages` environment only accepts deploys from
+   main, so the deploy never runs on the tag. `pagina.yml` is a build job (lists from the newest release,
+   download-page data, one `github-pages` artifact) and a deploy job; if only the deploy fails, re-run that job alone
+   in the page's own run and it reuses the artifact (re-running everything uploads a second artifact and
+   `deploy-pages` refuses).
 3. Its last job, `comprobar` (macOS), compiles `tests/canal_sonda` with the pinned Sparkle and the real `CLAVE_PUBLICA`
-   (`tooling/sonda_publicacion.py`) and runs it as the previous published release (Estable for a stable version,
-   Prueba for a test one) against each chip's live list URL with a cache-busting query, retrying while Pages' CDN
-   catches up. It fails unless that copy is offered the new version.
+   (`tooling/sonda_publicacion.py`) and runs it as the previous published release against each chip's live list URL
+   with a cache-busting query, retrying while Pages' CDN catches up. For a stable version the previous release is the
+   newest earlier stable one, on Estable; for a test version it is the newest earlier release of any kind, on Prueba.
+   It fails unless that copy is offered the new version.
 
 If the release run is red after the release exists, the version is not published as far as people are concerned: fix
-the cause (usually re-running the failed job) before announcing it.
+the cause (re-run the failed jobs of the release run: the release already exists, so only `pagina` and `comprobar` run again)
+before announcing it.
 
 **Notas «Qué hay de nuevo»:** cada versión lleva sus notas, en español y para personas, en
 `docs/novedades/<versión>.md` (una sección `## Qué hay de nuevo` con viñetas). Sin ese archivo el flujo falla

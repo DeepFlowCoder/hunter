@@ -1,8 +1,8 @@
 # Publica sitio/ en GitHub Pages cada vez que cambia en main. Requiere Settings → Pages → Source: GitHub Actions.
-# Dos trabajos: «construir» arma y sube un solo artefacto `github-pages`; «desplegar» solo lo publica. Si el despliegue
-# falla, se vuelve a correr solo ese trabajo con el mismo artefacto (volver a correr todo sube un segundo artefacto con
-# el mismo nombre y deploy-pages se niega). La versión (version.yml) lo despacha en main y espera su resultado: el
-# entorno github-pages solo acepta despliegues desde main, así que no puede correr con la etiqueta.
+# Two jobs: «construir» builds and uploads one `github-pages` artifact; «desplegar» only publishes it. If the deploy
+# fails, re-run only that job and it reuses the artifact (re-running everything uploads a second artifact with the same
+# name and deploy-pages refuses). version.yml dispatches this on main and waits for it: the github-pages environment
+# only accepts deploys from main, so it cannot run on the tag.
 name: pagina
 run-name: ${{ inputs.etiqueta && format('pagina {0}', inputs.etiqueta) || 'pagina' }}
 
@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       etiqueta:
-        description: "La etiqueta de la versión que lo pidió (version.yml la usa para encontrar esta corrida)"
+        description: "The release tag that asked for it (version.yml finds this run by it)"
         required: false
         default: ""
 
