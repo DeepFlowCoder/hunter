@@ -111,6 +111,7 @@ def test_the_salary_hint_says_what_the_minimum_does_for_the_currency_and_the_swi
     on_read = "Hunter deja fuera las vacantes que publican un sueldo anual menor a este número en MXN."
     off_unread = "Solo entra en la calificación cuando también escribes el rango"
     on_unread = "Hunter solo lee sueldos en USD, EUR o MXN"
+    role_fit.set_enabled(False)
     page = here("MX")
     assert off_read in page and on_read not in page and off_unread not in page
     page = here("CO")
