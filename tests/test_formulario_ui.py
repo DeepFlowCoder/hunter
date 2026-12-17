@@ -199,7 +199,7 @@ def test_a_page_outside_the_known_systems_gets_only_identity_links_and_the_cv(ru
 
 
 def test_the_roles_own_known_form_fills_once_in_a_load_an_unlisted_page_took_first(running, role):
-    """a search box above an embedded form must not leave it empty."""
+    """A search box above an embedded form must not leave it empty."""
     a = running.app
     win(a, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))
     assert fill(running, role, url="https://careers.fictional.example/jobs/program-lead")[0] == 200
