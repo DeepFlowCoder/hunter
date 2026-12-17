@@ -14,7 +14,7 @@ from tooling import app as appmod
 import datetime
 from tooling import applications, capture_mail, funnel_metrics, linkedin_connections, outreach, phone, prep_ui, referrals, retro_watch, search_log, second_reader, ui_text, workflow
 from tooling.daily_schedule import Schedule
-from tooling import app_core, targets_edit, ui_base
+from tooling import app_core, role_fit, targets_edit, ui_base
 from tooling import discover
 from tooling import gmail_alerts as gm
 from tooling import linkedin_alerts as li
@@ -1533,6 +1533,25 @@ def test_bienvenida_saves_the_minimum_salary_currency_for_scoring(running):
     assert saved["comp"]["currency"] == "MXN"
     assert triage.score_jd("Salary: USD 50,000 per year", profile=saved)["fractions"]["comp"] == 10.0
     assert triage.score_jd("Salary: MXN 500,000 per year", profile=saved)["fractions"]["comp"] == 0.0
+
+
+@pytest.mark.parametrize("pais, ciudades, encaje, note", [
+    ("MX", "CDMX", False, "Sueldo anual, en MXN. Debajo de tu mínimo, la vacante no suma puntos. Con el rango en 0 y 0, Hunter "
+                          "compara tu mínimo solo con vacantes que publican un sueldo anual o por hora en MXN. Con todo en 0, no juzga el sueldo."),
+    ("MX", "CDMX", True, "Sueldo anual, en MXN. Debajo de tu mínimo, la vacante queda fuera. Con el rango en 0 y 0, Hunter "
+                         "compara tu mínimo solo con vacantes que publican un sueldo anual o por hora en MXN. Con todo en 0, no juzga el sueldo."),
+    ("CO", "Bogotá", False, "Sueldo anual, en tu moneda. Debajo de tu mínimo, la vacante no suma puntos. "
+                            "Con el rango en 0 y 0, Hunter no juzga el sueldo."),
+], ids=["mexico", "mexico-encaje", "colombia"])
+def test_lo_que_busco_salary_note_says_what_a_lone_minimum_does(running, pais, ciudades, encaje, note):
+    """Bug: the note told every profile «Con 0 y 0 Hunter no juzga el sueldo», though a lone minimum is compared in the
+    profile's currency (test_bienvenida_saves_the_minimum_salary_currency_for_scoring). Hunter reads no Colombian
+    pesos, so there the salary is still not judged."""
+    b = running.browser
+    assert b.post("/bienvenida", _wizard_form(b, pais=pais, ciudades=ciudades, hard_floor="600000"))[0] == 303
+    role_fit.set_enabled(encaje)
+
+    assert f"<p class=hint>{note}</p>" in b.get("/perfil?p=datos.yaml")[2]
 
 
 def test_bienvenida_refuses_a_profile_without_a_country(running):

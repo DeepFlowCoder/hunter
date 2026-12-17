@@ -49,16 +49,25 @@ AFINAR = ("titles", "skills", "band_min", "band_max")  # the fields of step 3 th
 FINE_TUNE = ("tier1", "tier2", "relocation", "seniority", "sector", "brands", "apply", "consider")
 
 
-def _plain_fields(area, num, skills_hint, note=True):
-    """What both screens ask in everyday words; the form fields keep the names the profile files use.
+def _salary_note(prof, fit_on):
+    """What Lo que busco's range and minimum do for this profile: triage._score_comp scores them and, with «Encaje por
+    rol» on, triage.filters leaves out a role below the minimum. Both compare a lone minimum only in
+    salary_text.minimum_currency."""
+    currency = salary_text.minimum_currency(prof)
+    below = "queda fuera" if fit_on else "no suma puntos"
+    lone = (f"Con el rango en 0 y 0, Hunter compara tu mínimo solo con vacantes que publican un sueldo anual o por hora "
+            f"en {currency}. Con todo en 0, no juzga el sueldo." if currency else "Con el rango en 0 y 0, Hunter no juzga el sueldo.")
+    return f"Sueldo anual, en {currency or 'tu moneda'}. Debajo de tu mínimo, la vacante {below}. {lone}"
 
-    `note` is the salary explanation: the three-step Bienvenida drops it to keep step 3 within one screen."""
+
+def _plain_fields(area, num, skills_hint, note):
+    """Lo que busco's questions in everyday words; the form fields keep the names the profile files use. `note` is
+    the salary explanation (`_salary_note`)."""
     return (f"{area('titles', QUESTIONS['titles'], TITLES_HINT)}"
             f"{area('skills', QUESTIONS['skills'], skills_hint)}"
             f"<div class=grid3>{num('band_min', QUESTIONS['band_min'])}{num('band_max', 'hasta')}"
             f"{num('hard_floor', QUESTIONS['hard_floor'])}</div>"
-            + ("<p class=hint>Sueldo anual, en tu moneda. Con 0 y 0 Hunter no juzga el sueldo. "
-               "Debajo de tu mínimo, la vacante no suma puntos.</p>" if note else "")
+            f"<p class=hint>{_e(note)}</p>"
             + f"{area('disqualifiers', 'Palabras que descartan una vacante', 'una por línea; si aparece en la vacante, no te la propongo')}")
 
 
@@ -167,7 +176,7 @@ class Views:
                 f"<h3>Dónde buscas</h3>{_where_fields(read_location(self.app.targets_path))}"
                 f"<div class=row><button>Guardar dónde busco</button></div></form>"
                 f"<form method=post action=/perfil class=box>{_hidden(h.sess['csrf'], p=sel)}"
-                f"<h3>Lo que buscas</h3>{_plain_fields(area, num, skills_hint)}"
+                f"<h3>Lo que buscas</h3>{_plain_fields(area, num, skills_hint, _salary_note(prof, role_fit.enabled()))}"
                 f"<details{' open' if sent and sent['field'] in FINE_TUNE else ''}><summary>Afinar la calificación</summary>"
                 f"<p class=hint>Pesos finos de la calificación; los valores de arriba bastan para empezar.</p>"
                 f"{area('tier1', 'Lugares con más peso', 'una por línea')}"
