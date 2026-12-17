@@ -6,26 +6,23 @@ import json
 import urllib.parse
 try:
     import deck_ui
+    from decision import applied_companies, decide
     import workflow
-    import applications
-    import outreach
     import grouping
     import quadrant
     import paging
     import role_fit
-    import ui_text
     import app_core as core
-    from app_core import set_disposition
-    from cards_html import _signals, applied_companies, case_html, row_html, same_company
+    from cards_html import _signals, case_html, row_html
     from flow_html import _n, _paste_box, outreach_html
-    from ui_base import DISPOSITIONS, NEW_CHIP, _e, is_new, tabs_html
+    from ui_base import NEW_CHIP, _e, is_new, tabs_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import deck_ui, workflow, applications, outreach, grouping, quadrant, paging, role_fit, ui_text
+    from tooling.decision import applied_companies, decide
+    from tooling import deck_ui, workflow, grouping, quadrant, paging, role_fit
     from tooling import app_core as core
-    from tooling.app_core import set_disposition
-    from tooling.cards_html import _signals, applied_companies, case_html, row_html, same_company
+    from tooling.cards_html import _signals, case_html, row_html
     from tooling.flow_html import _n, _paste_box, outreach_html
-    from tooling.ui_base import DISPOSITIONS, NEW_CHIP, _e, is_new, tabs_html
+    from tooling.ui_base import NEW_CHIP, _e, is_new, tabs_html
 
 # What one decision of the deck's `lote` may hold: the role's short ref, the choice, the send's id and what is saved.
 LOTE_FIELDS = {"r", "d", "envio", "razon", "motivo", "misma_empresa"}
@@ -283,55 +280,7 @@ class Views:
         return short
 
     def _decide(self, h, form):
-        """Every gate of a decision, for both doors: (ok, the sentence, the role or None, aviso)."""
-        code = form.get("d")
-        if code not in DISPOSITIONS:
-            return False, "No encontré esa vacante.", None, False
-        r = None
-        try:
-            with self.app.lock:
-                r = core.find_row(form.get("k", ""), self.app.targets_path)
-                if r is None:
-                    raise ValueError("No encontré esa vacante.")
-                res = None
-                motivo = ""
-                if code == "aplicar":
-                    if not r.get("jd_path"):
-                        raise ValueError("Pega la descripción antes de preparar la postulación.")
-                    _, res = core.score_row(r, h._profiles())
-                    if res["recommendation"] == "SKIP":
-                        raise ValueError("No pasa tu compuerta; ajusta tu perfil antes de postular. "
-                                         "Una referencia confirmada no salta los descalificadores duros.")
-                    if res["recommendation"] == "CONSIDER":
-                        ask = outreach.receipt(r, "referral", workflow.history())
-                        if not ask or ask["state"] != "confirmed":
-                            raise ValueError(ui_text.referral_requirement(res) + " Pídela desde la página de la vacante.")
-                        motivo = form.get("motivo", "")
-                        if not motivo.strip():
-                            raise ValueError("Escribe una razón de una línea para postular con tu referencia; "
-                                             "sale en la carta del domingo.")
-                same = same_company(r, core._today()) if code == "aplicar" else None
-                if same and form.get("misma_empresa") != "1":
-                    raise ValueError(grouping.warning(same) + " Marca «Sí, postular también a esta» para seguir.")
-                back_on = form.get("vuelve", "") if code == "despues" else ""
-                label = set_disposition(r, code, reason=form.get("razon", ""), referral_reason=motivo, return_on=back_on)
-                if back_on:
-                    label = f"Vuelve el {ui_text.date(back_on)}"
-                if res is not None:
-                    applications.prepare(r, res, core._today())
-        except (OSError, ValueError) as e:
-            if r is not None and not r.get("status") and self._stored(r["key"]):
-                # The decision is saved: a later step (the decision log, the CV variant) failed. Saying it was not
-                # registered would offer the role again and the second try would be refused.
-                return (True, f"Decisión guardada: {r.get('company')} — {r.get('title')}. "
-                        f"Un paso posterior falló ({e}); ábrela para retomar la preparación.", r, True)
-            return False, str(e), r, False
-        return True, f"{label}: {r.get('company')} — {r.get('title')}", r, False
-
-    def _stored(self, key):
-        with self.app.lock:
-            row = core.find_row(key, self.app.targets_path)
-        return bool(row and row.get("status"))
+        return decide(self.app, h._profiles(), form)
 
     @staticmethod
     def _signature(form):

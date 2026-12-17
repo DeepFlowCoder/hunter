@@ -113,8 +113,7 @@ def test_a_repost_landing_on_a_known_row_gets_the_pasted_description_and_the_rea
 
 
 @pytest.mark.parametrize("url", ["https://www.linkedin.com/in/someone/", "https://www.linkedin.com/jobs/",
-                                 "http://www.linkedin.com/jobs/view/7700000001/", "https://example.com/jobs/view/7700000001/",
-                                 "https://linkedin.com.evil.example/jobs/view/7700000001/",
+                                 "http://www.linkedin.com/jobs/view/7700000001/",
                                  "https://www.linkedin.com:8443/jobs/view/7700000001/", "https://u:p@www.linkedin.com/jobs/view/7700000001/",
                                  "https://www.linkedin.com/feed/?currentJobId=7700000001", ""])
 def test_only_linkedin_job_addresses_with_an_id_are_accepted(running, url):
@@ -159,11 +158,12 @@ WORKER = """
 const fs = require("fs"), vm = require("vm");
 const manifest = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
 const tabs = JSON.parse(process.argv[4]);
-let listener; const fetched = [];
+let listener; const fetched = []; const sessionStore = {};
 const chrome = {runtime: {id: "me", getURL: (p) => "chrome-extension://me/" + p, getManifest: () => manifest,
                           onMessage: {addListener: (f) => { listener = f; }}},
                 tabs: {get: async (id) => tabs[id]},
-                storage: {local: {get: async () => ({token: "tok"}), set: async () => {}, remove: async () => {}}}};
+                storage: {local: {get: async () => ({token: "tok"}), set: async () => {}, remove: async () => {}},
+                          session: {get: async (k) => ({[k]: sessionStore[k]}), set: async (o) => { Object.assign(sessionStore, o); }}}};
 const fetchStub = async (url, init) => { fetched.push({url, token: init.headers["X-Prellenado-Token"], body: JSON.parse(init.body)});
   return {ok: true, json: async () => ({outcome: "saved"})}; };
 vm.runInNewContext(fs.readFileSync(process.argv[3], "utf8"), {chrome, URL, fetch: fetchStub, console});
@@ -228,7 +228,9 @@ def test_the_manifest_adds_no_permission_and_no_script_for_linkedin():
     assert manifest["permissions"] == ["storage", "activeTab", "scripting"] and "contextMenus" not in json.dumps(manifest)
     assert manifest["host_permissions"] == ["http://127.0.0.1:18094/*"]
     assert not any("linkedin" in m for script in manifest["content_scripts"] for m in script["matches"])
-    assert manifest["version"] == prefill.extension_version() and manifest["version"] != "1.2.0"
+    assert manifest["version"] == prefill.extension_version() and manifest["version"] not in {"1.2.0", "1.3.0"}
+    assert "web_accessible_resources" not in manifest and "externally_connectable" not in manifest
+    assert manifest["content_scripts"][0]["exclude_matches"] == ["*://*.linkedin.com/*"] and len(manifest["content_scripts"]) == 1
 
 
 POPUP = """

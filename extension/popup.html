@@ -55,7 +55,8 @@ a{color:var(--apply);display:inline-flex;align-items:center;min-height:44px}
 </section>
 <section id="linkedin" hidden>
 <form id="send-form">
-<p class="eyebrow">Vacante de LinkedIn <b id="job-id"></b></p>
+<p class="eyebrow"><span id="send-kind">Vacante de LinkedIn</span> <b id="job-id"></b></p>
+<p class="hint" id="send-note" hidden></p>
 <label for="send-title">Puesto</label><input id="send-title" maxlength="300" autocomplete="off">
 <label for="send-company">Empresa</label><input id="send-company" maxlength="300" autocomplete="off">
 <label for="send-city">Ciudad <small>(opcional)</small></label><input id="send-city" maxlength="300" autocomplete="off">
@@ -64,7 +65,20 @@ a{color:var(--apply);display:inline-flex;align-items:center;min-height:44px}
 <p class="count" id="send-count" aria-live="polite">0 palabras · sin texto, mando solo el enlace</p>
 <button class="p" id="send">Mandar a Hunter</button>
 </form>
-<p class="hint">Selecciona la vacante en LinkedIn y copia con ⌘C; yo no leo la página. Hunter califica y la pone en Decidir.</p>
+<p class="hint" id="send-hint">Selecciona la vacante en LinkedIn y copia con ⌘C; yo no leo la página. Hunter califica y la pone en Decidir.</p>
+</section>
+<section id="easy" hidden>
+<p class="eyebrow">Tu vacante en preparación</p>
+<p class="job" id="easy-job"></p>
+<button class="p" id="easy-cv">Descargar mi CV en PDF</button>
+<button id="easy-note">Copiar la nota aprobada</button>
+<button id="easy-datos">Copiar Mis datos</button>
+<button id="easy-answers">Copiar mis respuestas guardadas</button>
+<p class="hint" id="easy-hint">No lleno ni pulso nada en LinkedIn: descargas y copias aquí, y pegas tú en la solicitud.</p>
+</section>
+<section id="send-page" hidden>
+<p class="hint">Esta vacante no está en Hunter. Hunter lee la página pública; si no puede, te pide pegar la descripción.</p>
+<button class="p" id="send-public">Mandar a Hunter</button>
 </section>
 <section id="result" hidden>
 <div class="result">
@@ -76,6 +90,10 @@ a{color:var(--apply);display:inline-flex;align-items:center;min-height:44px}
 <div class="ruler" id="ruler" role="img"><i id="mark-consider"><span id="mark-consider-n"></span></i><i id="mark-apply"><span id="mark-apply-n"></span></i><b id="mark-score"></b></div>
 </div>
 <p class="hint" id="result-note"></p>
+<div id="postular-box" hidden>
+<label class="confirm" id="same-company" hidden><input type="checkbox" id="same-ok" style="display:inline-block;width:auto;min-height:0;margin-right:8px"><span id="same-text"></span> Sí, postular también a esta.</label>
+<button class="p" id="postular">Postular</button>
+</div>
 </div>
 </section>
 <section id="job" hidden>

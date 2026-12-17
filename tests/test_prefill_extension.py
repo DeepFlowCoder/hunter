@@ -480,3 +480,50 @@ def test_a_company_page_gets_the_script_only_when_llenar_is_pressed_on_it(runnin
         browser.close()
         server.shutdown()
     assert stub_credential_store.calls() == [] and running.calls == []
+
+
+def _popup_on(popup, url):
+    """Run the popup's own start() as if the tab at `url` were the active one (here the popup is itself a tab)."""
+    popup.eval("(async (url) => { window.allTabs = window.allTabs || chrome.tabs.query.bind(chrome.tabs);"
+               " const tab = (await window.allTabs({})).find((t) => (t.url || '').startsWith(url));"
+               " chrome.tabs.query = async () => [tab]; await start(); })(" + json.dumps(url) + ")", wait=True)
+
+
+def test_the_real_popup_offers_send_on_a_public_page_and_the_picker_on_a_known_form(running, tmp_path, stub_credential_store):
+    page = "https://careers.fictional.example/jobs/program-lead"
+    form_url = "https://job-boards.greenhouse.io/othercorp/jobs/9009009"
+    key, code, copy, server, browser = _paired_chrome(
+        running, tmp_path, ["careers.fictional.example", "job-boards.greenhouse.io"],
+        # The shipped extension reads the pressed tab's address through activeTab; this copy lists the stand-in hosts instead.
+        ("https://careers.fictional.example/*", "https://job-boards.greenhouse.io/*"))
+    try:
+        extension = browser.send("Extensions.loadUnpacked", {"path": str(copy)})["id"]
+        browser.open(page)
+        form = browser.open(form_url)
+        form.wait("window.reactState !== undefined")
+        popup = _pair(browser, extension, code)
+        visible = lambda *ids: popup.eval("[" + ",".join(f"!document.getElementById('{i}').hidden" for i in ids) + "]")  # noqa: E731
+        # A public page that is no role: «Mandar a Hunter» is offered; Hunter cannot read this stand-in, so the paste box opens.
+        _popup_on(popup, page)
+        assert visible("send-page", "linkedin", "easy", "result") == [True, False, False, False]
+        popup.eval("document.getElementById('send-public').click()")
+        popup.wait("!document.getElementById('linkedin').hidden")
+        assert popup.eval("document.getElementById('send-kind').textContent") == "Vacante de esta página"
+        assert popup.eval("document.getElementById('send-note').textContent") and visible("send-page") == [False]
+        assert running.calls and all("linkedin" not in c for c in running.calls)
+        # A known system's form that matches no role: the picker lists the prepared role and the fill uses that system.
+        _popup_on(popup, form_url)
+        assert visible("page", "send-page") == [True, True]
+        assert "no coincide con ninguna vacante" in popup.eval("document.getElementById('page-hint').textContent")
+        popup.eval(f"document.getElementById('page-role').value = {json.dumps(key)}; document.getElementById('fill-page').click()")
+        form.wait("window.uploads.length === 1")
+        assert form.eval("window.reactState.email") == ANA["email"] and form.eval("window.submitted + window.clicked") == 0
+        receipt, = prefill.receipts(app_core.find_row(key, running.targets))
+        assert receipt["system"] == "greenhouse" and receipt["url"] == form_url
+        # The copy panel writes the clipboard on a press with no clipboardWrite permission: Chrome allows it from the popup's own click.
+        assert json.loads((copy / "manifest.json").read_text())["permissions"] == ["storage", "activeTab", "scripting"]
+        assert popup.eval("navigator.clipboard.writeText('Email: ana@example.com').then(() => 'written')", wait=True, gesture=True) == "written"
+    finally:
+        browser.close()
+        server.shutdown()
+    assert stub_credential_store.calls() == []

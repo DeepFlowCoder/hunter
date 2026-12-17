@@ -155,11 +155,11 @@ def test_a_long_deck_stops_at_sixty_cards_and_offers_the_rest_without_a_count(ru
 
 
 def test_a_decision_saved_before_a_later_step_failed_is_reported_as_saved(running, monkeypatch):
-    from tooling import decidir_ui
+    from tooling import applications
 
     def broken(*args, **kwargs):
         raise OSError("sin espacio")
-    monkeypatch.setattr(decidir_ui.applications, "prepare", broken)
+    monkeypatch.setattr(applications, "prepare", broken)
     key = _key(running, APPLY_ROLE)
     answer = _decide(running, key, d="aplicar")
     assert answer["ok"] is True and answer["aviso"] is True and "sin espacio" in answer["mensaje"]
@@ -193,8 +193,8 @@ def test_the_end_of_the_deck_shows_without_javascript_only_when_no_card_is_left(
 
 
 def test_a_resend_gets_the_first_answer_and_another_tabs_decision_is_never_claimed(running, monkeypatch):
-    from tooling import decidir_ui
-    monkeypatch.setattr(decidir_ui.applications, "prepare", lambda *a, **k: (_ for _ in ()).throw(OSError("x")))
+    from tooling import applications
+    monkeypatch.setattr(applications, "prepare", lambda *a, **k: (_ for _ in ()).throw(OSError("x")))
     key = _key(running, APPLY_ROLE)
     first = _decide(running, key, d="aplicar", envio="abc")
     assert first["aviso"] is True

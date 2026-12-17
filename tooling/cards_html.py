@@ -11,11 +11,9 @@ try:
     import role_fit
     import ui_text
     import grouping
-    from app_core import db_rows
     from ui_base import DIM_ES, NEW_CHIP, REC_ES, SECOND_ES, _e, _fmt, _hidden, is_new, ruler_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import providers, second_reader, triage, workflow, applications, fit_ui, role_fit, ui_text, grouping, voz
-    from tooling.app_core import db_rows
     from tooling.ui_base import DIM_ES, NEW_CHIP, REC_ES, SECOND_ES, _e, _fmt, _hidden, is_new, ruler_html
 
 
@@ -276,17 +274,6 @@ def _gate(r, csrf, back):
 
 SAME_CONFIRM = ("<label class=confirm><input type=checkbox name=misma_empresa value=1 required> "
                 "Sí, postular también a esta</label>")
-
-
-def applied_companies(today):
-    """grouping.applied over the whole pipeline: the companies where the person already applied, or chose to."""
-    return grouping.applied(db_rows("SELECT key, company, title, status, date_added FROM opportunities "
-                                    "WHERE status IS NOT NULL AND status != ''"), workflow.history(), today)
-
-
-def same_company(row, today):
-    entry = applied_companies(today).get(grouping.company_key(row.get("company")))
-    return entry if entry and entry["key"] != row["key"] else None
 
 
 def same_badge(r):
