@@ -259,6 +259,7 @@ def apply(result, checks, verified, *, status, thresholds, rule_deltas):
         return {**out, "fit": {"status": "no_evidence" if verified is not None or status == "ok" else status,
                                "source": "evaluator",
                                "filters": checks, **(verified or {})}}
+    assert verified is not None  # a score exists only for a verified reading
     deltas, total = rule_deltas(scored["score"])
     total = max(0.0, min(100.0, round(total, 2)))
     apply_at, consider_floor = thresholds
