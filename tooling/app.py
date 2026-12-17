@@ -47,6 +47,7 @@ import threading
 import urllib.parse
 import http.server
 import http.cookies
+import socketserver
 try:
     import discover
     import gmail_alerts
@@ -230,6 +231,14 @@ class Search:
 
 
 # ---------- the app ----------
+class _Server(http.server.ThreadingHTTPServer):
+    def server_bind(self):
+        # http.server's server_bind asks the resolver for this host's full name, which stalls about 35 s on a
+        # hosted macOS runner before the app listens (and so before app.sh gets its entry); nothing reads server_name.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[0], self.server_address[1]
+
+
 class App:
     def __init__(self, port=PORT, entry_path=None, *, targets_path=None, gmail_state=None, inbox_dir=None,
                  keychain=None, gmail_http=None, client_factory=None, schedule=None, phone_state=None):
@@ -351,7 +360,7 @@ class App:
         return f"http://127.0.0.1:{self.port}/"
 
     def serve(self):
-        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", self.port), make_handler(self))
+        self.server = _Server(("127.0.0.1", self.port), make_handler(self))
         self.port = self.server.server_address[1]
         self.cookie = f"busqueda_{self.port}"
         return self.server

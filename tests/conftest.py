@@ -18,6 +18,7 @@ TOOLING = os.path.join(ROOT, "tooling")
 PR_BUDGET_SECONDS = 300
 # Tests skipped on the Linux CI runner. Shrink-only: a run that skips more fails; lower it when fewer are skipped.
 LINUX_SKIP_BASELINE = 91
+MACOS_SKIP_BASELINE = 52
 _STARTED = time.monotonic()
 
 
@@ -34,7 +35,7 @@ def pytest_collection_modifyitems(items):
 
 
 def pytest_sessionfinish(session, exitstatus):
-    """Fails the CI run that passes the pull-request budget or skips more Linux tests than the baseline."""
+    """Fails the CI run that passes the pull-request budget or skips more tests than its runner's baseline."""
     if os.environ.get("GITHUB_ACTIONS") != "true":
         return
     reporter = session.config.pluginmanager.getplugin("terminalreporter")
@@ -45,6 +46,8 @@ def pytest_sessionfinish(session, exitstatus):
     skipped = len(reporter.stats.get("skipped", []))
     if sys.platform.startswith("linux") and skipped > LINUX_SKIP_BASELINE:
         problems.append(f"{skipped} tests skipped on Linux, over the baseline of {LINUX_SKIP_BASELINE}")
+    if sys.platform == "darwin" and skipped > MACOS_SKIP_BASELINE:
+        problems.append(f"{skipped} tests skipped on macOS, over the baseline of {MACOS_SKIP_BASELINE}")
     if problems and session.exitstatus == 0:
         session.exitstatus = pytest.ExitCode.TESTS_FAILED
         for problem in problems:
