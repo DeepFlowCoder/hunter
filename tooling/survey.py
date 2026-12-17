@@ -100,6 +100,17 @@ def lists_text(answers):
     return {name: answers.get(name) or "" for name in ("do", "avoid", "strengths", "learn")}
 
 
+def profile_lists(profiles):
+    """{list: textarea text} for each fit list some profile fills: the draft starts from it when the answers bring
+    that list empty. None where two profiles fill it differently, since showing one would write it over the other."""
+    out = {}
+    for name in role_fit.LISTS:
+        texts = {fit_ui.form_fields(prof)[f"fit_{name}"] for prof in profiles} - {""}
+        if texts:
+            out[name] = texts.pop() if len(texts) == 1 else None
+    return out
+
+
 def proposals(answers, prof):
     """{change: (current, proposed) as display text} for each filter the answers would change in `prof`."""
     g, c = prof.get("geography") or {}, prof.get("comp") or {}
@@ -122,11 +133,12 @@ def _apply_changes(prof, answers, picked):
     return p
 
 
-def save(paths_by_name, picked_profiles, lists, ideal, answers, picked_changes):
+def save(paths_by_name, picked_profiles, lists, ideal, answers, picked_changes, cleared=frozenset()):
     """Write the draft into each picked profile, keeping the previous file in `.backups`.
 
-    Every profile is built and validated before the first write, so a bad list leaves all of them untouched.
-    -> the names saved.
+    An empty list keeps each profile's own, unless it is in `cleared`: the person emptied a list that showed the
+    profile's own. Every profile is built and validated before the first write, so a bad list leaves all of them
+    untouched. -> the names saved.
     """
     names = [n for n in paths_by_name if n in picked_profiles]
     if not names:
@@ -136,7 +148,8 @@ def save(paths_by_name, picked_profiles, lists, ideal, answers, picked_changes):
     built = {}
     for name in names:
         prof = triage.load_profile(paths_by_name[name])
-        form = {**fit_ui.form_fields(prof), **{f"fit_{k}": v for k, v in lists.items()}}
+        form = {**fit_ui.form_fields(prof),
+                **{f"fit_{k}": v for k, v in lists.items() if (v or "").strip() or k in cleared}}
         if ideal:
             form["fit_ideal"] = ideal
         built[name] = _apply_changes(fit_ui.apply_form(prof, form), answers, picked_changes)

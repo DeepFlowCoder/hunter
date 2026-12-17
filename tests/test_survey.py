@@ -123,13 +123,14 @@ def test_saving_with_no_profile_checked_is_refused(running):
 
 
 class _Form(html.parser.HTMLParser):
-    """A screen as the person meets it: what the form posting to `action` would send if pressed now (`sends`),
-    each of its fields' attributes, the order of fields and notes, and the words of each note with an id."""
+    """A screen as the person meets it: what the form posting to `action` would send if pressed now (`sends`, plus
+    its hidden fields but the token in `hidden`), each of its fields' attributes, the order of fields and notes, and
+    the words of each note with an id."""
 
     def __init__(self, action):
         super().__init__()
         self.action, self.inside = action, False
-        self.sends, self.attrs, self.notes, self.order, self.text = {}, {}, {}, [], ""
+        self.sends, self.hidden, self.attrs, self.notes, self.order, self.text = {}, {}, {}, {}, [], ""
         self.textarea = self.select = self.note = None
         self.options = []
 
@@ -144,7 +145,10 @@ class _Form(html.parser.HTMLParser):
         name = a.get("name")
         if tag == "form":
             self.inside = a.get("action") == self.action
-        elif tag in ("input", "textarea", "select") and name and self.inside and a.get("type") != "hidden":
+        elif tag == "input" and name and self.inside and a.get("type") == "hidden":
+            if name != "csrf":
+                self.hidden[name] = a.get("value", "")
+        elif tag in ("input", "textarea", "select") and name and self.inside:
             self.attrs[name] = a
             self.order.append(name)
             if tag == "textarea":
@@ -203,6 +207,98 @@ def test_a_refused_draft_comes_back_with_its_lists_ideal_and_ticks(running):
     assert page.order[page.order.index("fit_ideal") + 1] == note
     assert page.notes[note] == "Escribe un porcentaje entre 5 y 95."
     assert "Corrige la pregunta «Cuánto debe ser nuevo (%)», marcada abajo. No se guardó nada" in page.text
+
+
+# Saving the Borrador never erases a profile's fit lists, also after a conversation whose notes hold no list.
+def _profile_with_lists(running, name="test.yaml", **fit):
+    path = running.profiles / name
+    path.write_text(yaml.safe_dump(profile(**fit)), encoding="utf-8")
+    return path
+
+
+def _lists():
+    """The fit lists `_profile_with_lists` writes."""
+    return {name: list(items) for name, items in profile()["fit"].items()}
+
+
+def _fit(path):
+    return {name: yaml.safe_load(path.read_text(encoding="utf-8"))["fit"][name] for name in role_fit.LISTS}
+
+
+def _conversation_without_lists():
+    """What «Pasar a mis perfiles» writes when the confirmed notes are only how new and the salary."""
+    survey.save_answers(survey.clean({"q_new": "30", "q_salary": "480000"}))
+
+
+def _drawn(b):
+    """The Borrador as drawn and what pressing «Guardar en mis perfiles» on it would send."""
+    html = b.get("/perfil/borrador")[2]
+    page = _Form.read(html, "/perfil/borrador")
+    return html, page, {**page.sends, **page.hidden}
+
+
+def test_after_a_conversation_without_lists_the_draft_shows_the_profiles_and_saving_keeps_them(running):
+    path = _profile_with_lists(running)
+    _conversation_without_lists()
+    html, page, pressed = _drawn(running.browser)
+    assert page.sends["fit_do"] == "lead programs\nimprove processes" and page.sends["fit_learn"] == "python"
+    assert html.count("<span class=hint>de tu perfil</span>") == 4
+    _post(running.browser, "/perfil/borrador", pressed)
+    assert _fit(path) == _lists()
+    assert role_fit.ready(role_fit.prefs(yaml.safe_load(path.read_text(encoding="utf-8"))))
+
+
+def test_an_older_form_posting_empty_lists_keeps_the_profiles(running):
+    # A Borrador left open from an older version posts the four lists empty, without the marks of the profile's own.
+    path = _profile_with_lists(running)
+    _conversation_without_lists()
+    _post(running.browser, "/perfil/borrador", {"fit_do": "", "fit_avoid": "", "fit_strengths": "", "fit_learn": "",
+                                                "fit_ideal": "30", "perfil_test.yaml": "1"})
+    assert _fit(path) == _lists()
+    assert len(list((running.profiles / ".backups").glob("test.yaml.*.bak"))) == 1  # it was saved, lists kept
+
+
+def test_emptying_a_list_that_showed_the_profiles_own_empties_it_even_after_a_refusal(running):
+    b = running.browser
+    path = _profile_with_lists(running)
+    _conversation_without_lists()
+    pressed = {**_drawn(b)[2], "fit_avoid": ""}
+    _post(b, "/perfil/borrador", {**pressed, "fit_ideal": "200"})
+    _, page, again = _drawn(b)
+    assert page.sends["fit_avoid"] == "" and page.hidden["fit_avoid_perfil"] == "1"
+    _post(b, "/perfil/borrador", {**again, "fit_ideal": "30"})
+    assert _fit(path) == {**_lists(), "avoid": []}
+
+
+def test_the_conversations_list_replaces_the_profiles_and_clearing_it_keeps_the_profiles(running):
+    b = running.browser
+    path = _profile_with_lists(running)
+    survey.save_answers(survey.clean({"q_do": "* coordinar lanzamientos", "q_new": "30"}))
+    _, page, pressed = _drawn(b)
+    assert page.sends["fit_do"] == "* coordinar lanzamientos" and "fit_do_perfil" not in page.hidden
+    assert page.sends["fit_avoid"] == "support tickets" and "fit_avoid_perfil" in page.hidden
+    _post(b, "/perfil/borrador", pressed)
+    assert _fit(path) == {**_lists(), "do": ["* coordinar lanzamientos"]}
+    # That textarea never showed the profile's own list, so leaving it empty is no reason to erase it.
+    _post(b, "/perfil/borrador", {**pressed, "fit_do": ""})
+    assert _fit(path) == {**_lists(), "do": ["* coordinar lanzamientos"]}
+
+
+def test_a_list_two_profiles_hold_differently_starts_empty_and_each_keeps_its_own(running):
+    b = running.browser
+    test = _profile_with_lists(running)
+    other = _profile_with_lists(running, "otro.yaml", learn=["rust"])
+    _conversation_without_lists()
+    html, page, pressed = _drawn(b)
+    assert page.sends["fit_learn"] == "" and "fit_learn_perfil" not in page.hidden
+    assert "<span class=hint>distinta en cada perfil</span>" in html
+    assert "aria-describedby=fit_learn_nota" in html and "Si la dejas vacía, cada perfil conserva la suya." in html
+    assert html.count("<span class=hint>de tus perfiles</span>") == 3
+    assert {"perfil_test.yaml", "perfil_otro.yaml"} <= set(pressed)
+    _post(b, "/perfil/borrador", pressed)
+    assert (_fit(test)["learn"], _fit(other)["learn"]) == (["python"], ["rust"])
+    _post(b, "/perfil/borrador", {**pressed, "fit_learn": "pronósticos"})  # a list typed there goes to each ticked
+    assert (_fit(test), _fit(other)) == ({**_lists(), "learn": ["pronósticos"]},) * 2
 
 
 # The visible path «Crea tu perfil de valor con IA» (approved plan, part «camino visible»).

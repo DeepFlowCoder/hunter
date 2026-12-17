@@ -64,10 +64,14 @@ class Views:
         proposal = survey_ai.current(a)
         if proposal:
             lists = {**lists, **{name: text for name, text in proposal["lists"].items() if text}}
+        shared = survey.profile_lists([prof for _, _, prof in profiles])
+        own = {name for name, text in lists.items() if not text.strip() and shared.get(name)}
+        lists.update({name: shared[name] for name in own})
         ideal = a.get("new") if a.get("new") is not None else survey.ideal_default(profiles[0][2])
         ideal = f"{float(ideal):g}"
         if sent:
             lists = {name: sent["form"].get(f"fit_{name}", "") for name in lists}
+            own = {name for name in lists if sent["form"].get(f"fit_{name}_perfil")}
             ideal = sent["form"].get("fit_ideal", "")
 
         def checked(name):
@@ -88,9 +92,21 @@ class Views:
                    f"<ul style=\"list-style:none;padding:0\">{''.join(rows)}</ul>" if rows else
                    "<p class=hint>Tus filtros de lugar, sueldo y nivel ya coinciden con tus respuestas.</p>")
 
+        whose = "de tus perfiles" if len(profiles) > 1 else "de tu perfil"
+
         def area(name):
-            return (f"<label for=fit_{name}>{_e(LIST_LABEL[name])}</label>"
-                    f"<textarea id=fit_{name} name=fit_{name}>{_e(lists[name])}</textarea>")
+            # The hidden field tells «Guardar en mis perfiles» that this list showed the profile's own, so emptying
+            # it is on purpose.
+            note, mark, described, below = "", "", "", ""
+            if name in own:
+                note, mark = f" <span class=hint>{whose}</span>", f"<input type=hidden name=fit_{name}_perfil value=1>"
+            elif shared.get(name, "") is None and not lists[name].strip():
+                # The sentence goes under the box: in the label it wraps and drops this box below its neighbour's.
+                note = " <span class=hint>distinta en cada perfil</span>"
+                described = f" aria-describedby=fit_{name}_nota"
+                below = f"<p class=hint id=fit_{name}_nota>Si la dejas vacía, cada perfil conserva la suya.</p>"
+            return (f"<label for=fit_{name}>{_e(LIST_LABEL[name])}{note}</label>{mark}"
+                    f"<textarea id=fit_{name} name=fit_{name}{described}>{_e(lists[name])}</textarea>{below}")
 
         boxes = "".join(f"<label style=\"display:flex;align-items:center;gap:8px;font-weight:600\"><input type=checkbox name=perfil_{_e(n)} value=1{checked(f'perfil_{n}')} style=\"width:auto\"> "
                         f"{_e(label)}</label>" for n, label, _ in profiles)
@@ -121,12 +137,13 @@ class Views:
     def guardar_borrador(self, h, form):
         a = survey.load()
         paths = {os.path.basename(p): p for p in private_profiles()}
+        lists = {name: form.get(f"fit_{name}") or "" for name in role_fit.LISTS}
+        cleared = {name for name, text in lists.items() if form.get(f"fit_{name}_perfil") and not text.strip()}
         try:
             with self.app.lock:
                 names = survey.save(
-                    paths, {n for n in paths if form.get(f"perfil_{n}")},
-                    {name: form.get(f"fit_{name}") or "" for name in role_fit.LISTS},
-                    form.get("fit_ideal"), a, {c for c in survey.CHANGES if form.get(f"cambio_{c}")})
+                    paths, {n for n in paths if form.get(f"perfil_{n}")}, lists,
+                    form.get("fit_ideal"), a, {c for c in survey.CHANGES if form.get(f"cambio_{c}")}, cleared)
         except (ValueError, OSError) as e:
             h.sess["draft_sent"] = {"form": _kept(form, ("fit_", "cambio_", "perfil_")), "error": str(e),
                                     "field": getattr(e, "field", None)}
