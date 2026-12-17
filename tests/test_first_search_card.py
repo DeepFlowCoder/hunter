@@ -4,11 +4,9 @@ reloads the page or drops what the person typed; the meta refresh stays only as 
 import json
 import re
 import time
-from pathlib import Path
 
-import pytest
 
-from tests.chrome_pipe import CHROME, Chrome
+from tests.chrome_pipe import Chrome, needs_chrome
 from tests.test_app import Browser, _db, running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
 
@@ -68,7 +66,7 @@ def test_the_closing_card_names_what_was_found_and_leads_to_the_roles_for_half_a
     assert "id=primera-busqueda" not in _open(running).get("/")[2]
 
 
-@pytest.mark.skipif(not Path(CHROME).is_file(), reason="needs Chrome")
+@needs_chrome
 def test_the_page_updates_the_card_in_place_and_keeps_what_was_typed(running, tmp_path):
     _searching(running)
     chrome = Chrome(tmp_path / "profile")

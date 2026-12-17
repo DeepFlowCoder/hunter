@@ -5,11 +5,9 @@ name every screen shows for the profile."""
 import os
 import re
 
-import pytest
 import yaml
-from pathlib import Path
 
-from tests.chrome_pipe import CHROME, Chrome
+from tests.chrome_pipe import Chrome, needs_chrome
 
 from tests.test_app import _wizard_form, running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
@@ -116,7 +114,7 @@ def test_the_salary_hint_does_not_promise_what_the_scoring_does_not_do(running):
     assert "Solo entra en la calificación" not in page
 
 
-@pytest.mark.skipif(not Path(CHROME).is_file(), reason="needs Chrome")
+@needs_chrome
 def test_a_ticked_skill_pill_shows_a_check_mark_in_the_browser(running, tmp_path):
     chrome = Chrome(tmp_path / "profile")
     try:

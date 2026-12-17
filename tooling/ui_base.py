@@ -213,7 +213,7 @@ label.confirm{display:flex;align-items:center;gap:var(--sp-1);font-weight:600;ma
 label:has(>input[type=checkbox]){display:flex;align-items:center;gap:var(--sp-3);min-height:44px;margin:var(--sp-3) 0;font-weight:400;cursor:pointer}
 label:has(>input[type=checkbox]) input{flex:none;width:1.375rem;height:1.375rem;min-width:0;min-height:0;margin:0;padding:0;accent-color:var(--bar)}
 fieldset{min-width:0;border:0;padding:0;margin:var(--sp-4) 0}legend{font-weight:600;margin-bottom:var(--sp-2)}
-.choices{display:flex;flex-wrap:wrap;gap:var(--sp-2)}input+.choices{margin-top:var(--sp-2)}.choices label{position:relative;margin:0;cursor:pointer}
+.choices{display:flex;flex-wrap:wrap;gap:var(--sp-2)}input:not([type=hidden])+.choices{margin-top:var(--sp-2)}.choices label{position:relative;margin:0;cursor:pointer}
 .choices input{position:absolute;inset:0;opacity:0;width:100%;height:100%;min-height:0;margin:0;cursor:pointer}
 .choices span{display:flex;align-items:center;min-height:44px;padding:var(--sp-2) var(--sp-3);border:1px solid var(--field);border-radius:999px;font-weight:400}
 .choices input:checked+span{border-color:var(--bar);background:var(--chip);color:var(--bar)}
