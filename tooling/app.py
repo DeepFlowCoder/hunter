@@ -48,7 +48,6 @@ import threading
 import urllib.parse
 import http.server
 import http.cookies
-import socketserver
 try:
     import discover
     import gmail_alerts
@@ -74,6 +73,7 @@ try:
     import cv_ui
     import por_enviar_ui
     import llm_jobs
+    import loopback
     import prefill
     import prefill_ui
     import paquete
@@ -107,7 +107,7 @@ try:
     from daily_schedule import Schedule
     from process_lock import ProcessLock
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, llm_jobs, prefill, prefill_ui, paquete, ui_text, icono, uploads, home_ui, conversacion_ui, copiloto_ui, agente_ui, decidir_ui, intake_ui, vacante_ui, proceso_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources_ui, gmail_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui
+    from tooling import discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, llm_jobs, loopback, prefill, prefill_ui, paquete, ui_text, icono, uploads, home_ui, conversacion_ui, copiloto_ui, agente_ui, decidir_ui, intake_ui, vacante_ui, proceso_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources_ui, gmail_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui
     from tooling import app_core as core
     from tooling.app_core import ENTRY_TTL, PAIR_TTL, _now_iso, _sources, capture_one, db_rows
     from tooling.cards_html import capture_form_html
@@ -236,14 +236,6 @@ class Search:
 
 
 # ---------- the app ----------
-class _Server(http.server.ThreadingHTTPServer):
-    def server_bind(self):
-        # http.server's server_bind asks the resolver for this host's full name, which stalls about 35 s on a
-        # hosted macOS runner before the app listens (and so before app.sh gets its entry); nothing reads server_name.
-        socketserver.TCPServer.server_bind(self)
-        self.server_name, self.server_port = self.server_address[0], self.server_address[1]
-
-
 class App:
     def __init__(self, port=PORT, entry_path=None, *, targets_path=None, gmail_state=None, inbox_dir=None,
                  keychain=None, gmail_http=None, client_factory=None, schedule=None, phone_state=None):
@@ -366,7 +358,7 @@ class App:
         return f"http://127.0.0.1:{self.port}/"
 
     def serve(self):
-        self.server = _Server(("127.0.0.1", self.port), make_handler(self))
+        self.server = loopback.Server(("127.0.0.1", self.port), make_handler(self))
         self.port = self.server.server_address[1]
         self.cookie = f"busqueda_{self.port}"
         failures.install_thread_hook()
