@@ -36,13 +36,13 @@ QUESTIONS = {"titles": "Puestos que buscas", "skills": "Tus habilidades", "band_
 SALARY_HINT = {
     (True, True): "Hunter deja fuera las vacantes que publican un sueldo anual menor a este número en {c}. Las que no publican sueldo no se juzgan.",
     (False, True): "Hunter les quita puntos a las vacantes que publican un sueldo anual menor a este número en {c}. Las que no publican sueldo no se juzgan.",
-    (True, False): "Hunter solo lee sueldos en USD, EUR o MXN; con tu moneda no deja fuera ninguna vacante por sueldo a menos que escribas el rango que buscas, en «Afinar».",
+    (True, False): "Hunter solo lee sueldos en {read}; con tu moneda no deja fuera ninguna vacante por sueldo a menos que escribas el rango que buscas, en «Afinar».",
     (False, False): "Hunter guarda este número. Solo entra en la calificación cuando también escribes el rango que buscas, en «Afinar».",
 }
 
 
 def salary_hint(currency):
-    return SALARY_HINT[(role_fit.enabled(), currency in salary_text.READ_CURRENCIES)].format(c=currency)
+    return SALARY_HINT[(role_fit.enabled(), currency in salary_text.READ_CURRENCIES)].format(c=currency, read=", ".join(salary_text.READ_CURRENCIES[:-1]) + " o " + salary_text.READ_CURRENCIES[-1])
 
 
 AFINAR = ("titles", "skills", "band_min", "band_max")  # the fields of step 3 that live under «Afinar»
