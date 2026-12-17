@@ -129,7 +129,8 @@ UPLOAD_LIMITS = {"/grabaciones/subir": recordings_ui.rec.MAX_AUDIO, "/bienvenida
                  "/ajustes/importar/zip": datos_zip.MAX_BYTES, "/ajustes/importar/archivo": datos_zip.MAX_BYTES,
                  "/ajustes/importar/empezar": MAX_BODY, "/ajustes/importar/listo": MAX_BODY}
 UPLOAD_EMPTY = {"/ajustes/importar/empezar", "/ajustes/importar/archivo", "/ajustes/importar/listo"}
-SOCKET_TIMEOUT = 30      # seconds per socket read: a stalled request ends by itself instead of holding a thread forever
+SOCKET_TIMEOUT = 30      # bounds request reads: a stalled request ends by itself instead of holding a thread
+                         # forever; _send lifts it while streaming a file, so a paused reader never cuts a download
 ERROR_TITLES = {400: "No se pudo completar", 403: "Sin permiso", 404: "No lo encuentro",
                 413: "Demasiado texto", 500: "Algo falló"}
 FAILURE_TEXT = "Algo falló al abrir esta pantalla. Hunter lo guardó en su registro privado; vuelve a intentarlo."
@@ -460,6 +461,9 @@ def make_handler(app):
             self.end_headers()
             if self.command != "HEAD":
                 if hasattr(data, "fileno"):
+                    # A file answer can stream for longer than SOCKET_TIMEOUT while the reader pauses
+                    # (the save panel stays open): the timeout bounds request reads, not this write.
+                    self.connection.settimeout(None)
                     shutil.copyfileobj(data, self.wfile)
                 else:
                     self.wfile.write(data)
@@ -614,9 +618,14 @@ def make_handler(app):
                 except ValueError as e:
                     self.close_connection = True
                     return self._send(400, json.dumps({"error": str(e)}, ensure_ascii=False), "application/json")
-                except (TimeoutError, ConnectionError, OSError):
+                except (TimeoutError, ConnectionError):
                     self.close_connection = True  # a stalled or cut upload: no answer is possible
                     return None
+                except OSError as e:  # the scratch file itself failed: record it and say so
+                    self.close_connection = True
+                    failures.record(failures.route(self), e)
+                    return self._send(400, json.dumps({"error": "No se pudo leer el archivo; inténtalo de nuevo."},
+                                                      ensure_ascii=False), "application/json")
                 real_rfile = self.rfile
                 self.rfile = body
                 try:

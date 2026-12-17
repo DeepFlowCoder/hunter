@@ -65,21 +65,22 @@ el coaching se suman al mes, pero no a este presupuesto; tampoco «Armar mis lis
 vez que se cambie de modelo; un modelo sin precio conocido impide nuevas
 lecturas automáticas hasta conocer su coste, sin adivinar un precio.
 
-Antes de cada intento se reserva una estimación conservadora
-(`second_reader.reservation_estimate`): bytes UTF-8 del texto, system prompt y
-esquema, más margen de formato, como cota de tokens de entrada; y el máximo de
-salida de esa llamada (8000 tokens en el segundo lector, 4000 en la preparación).
-La pantalla de revisión de la preparación muestra esa cota y lo gastado hoy. Esta reserva puede posponer una lectura
-que al terminar habría sido más barata: es deliberado para no exceder el tope
-por asumir una respuesta corta. Al terminar se anota el uso real comunicado y
-se libera la reserva bajo el mismo candado (`interview_coach.logged_call` con
-`reservation=` hace lo mismo para la preparación). Cada reintento necesita una reserva
-nueva. Se serializan reservas entre hilos y procesos con `cupo.lock`; nunca se
-retiene ese candado durante red, Llavero o espera. El candado de la app tampoco
-se retiene al leer el Llavero: `second_reader.Caller.ask` reserva bajo el
-candado, lee la clave fuera de él y lo retoma solo para soltar la reserva, y
-las llamadas a `security` llevan un límite de tiempo (`KEYCHAIN_TIMEOUT`) para
-que un Llavero bloqueado no congele las pantallas.
+Before each attempt a conservative estimate is reserved
+(`second_reader.reservation_estimate`): the UTF-8 bytes of the text, the system
+prompt and the schema, plus a framing allowance, as the input-token bound; and
+the call's output ceiling (8000 tokens for the second reader, 4000 for prep).
+The prep review screen shows that bound and today's spend. This reservation can
+postpone a reading that would have ended up cheaper: deliberate, so the cap is
+never exceeded by assuming a short answer. When the call ends, the reported
+usage is logged and the reservation is released under the same lock
+(`interview_coach.logged_call` with `reservation=` does the same for prep).
+Each retry needs a new reservation. Reservations are serialized across threads
+and processes with `cupo.lock`; that lock is never held across network, the
+Keychain or a wait. The app lock is not held while reading the Keychain either:
+`second_reader.Caller.ask` reserves under the lock, reads the key outside it
+and re-takes the lock to record the key state and release the reservation, and
+the `security` calls carry a timeout (`KEYCHAIN_TIMEOUT`) so a locked Keychain
+cannot freeze the screens.
 
 El importe, las reservas y los identificadores hash de vacantes pendientes se
 guardan privadamente en `SECOND_READER_DIR/cupo.json`. Si el proceso muere con

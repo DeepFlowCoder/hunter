@@ -89,19 +89,23 @@ def running(env, tmp_path, monkeypatch, stub_credential_store):
                    schedule=Schedule(tmp_path / "scheduled-repo", tmp_path / "LaunchAgents", FakeLaunchd()))
     a.data_root = str(tmp_path / "mi-busqueda")  # never the checkout's own data/
     # The mechanical F11 rule: a fetch made while the calling thread owns app.lock fails its test.
+    # Violations are collected, not raised: a handler's own except would swallow an AssertionError.
+    lock_violations = []
+
     def checking_factory():
         client = fake_client(calls)
         opener = client.opener
 
         def guarded(url, timeout, **kw):
-            assert a.lock.depth == 0 or a.lock.owner != threading.get_ident(), \
-                f"fetch under the app lock: {url}"
+            if a.lock.depth > 0 and a.lock.owner == threading.get_ident():
+                lock_violations.append(url)
             return opener(url, timeout, **kw)
 
         client.opener = guarded
         return client
 
     a.client_factory = checking_factory
+    a.capture_client_factory = checking_factory
     server = a.serve()
     t = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
     t.start()
@@ -116,6 +120,7 @@ def running(env, tmp_path, monkeypatch, stub_credential_store):
     server.shutdown()
     server.server_close()
     a.agent_views.close()  # the tab's cleanup thread must not outlive its server
+    assert not lock_violations, f"fetches under the app lock: {lock_violations}"
 
 
 def wait_reading(b):
@@ -1702,7 +1707,7 @@ def _raw_request(port, request, timeout=30):
 def test_a_stalled_upload_neither_freezes_pages_nor_lives_forever(running):
     # data-2: the body is spooled before the app lock and the socket has a timeout.
     a, b = running.app, running.browser
-    a.server.RequestHandlerClass.timeout = 10  # the test shortens the 30 s of SOCKET_TIMEOUT
+    a.server.RequestHandlerClass.timeout = 3  # the test shortens the 30 s of SOCKET_TIMEOUT
     csrf = b.csrf("/banco")
     s = socket.create_connection(("127.0.0.1", b.port), timeout=30)
     s.sendall((f"POST /banco/subir?nombre=a.md HTTP/1.1\r\nHost: 127.0.0.1:{b.port}\r\n"
@@ -1718,10 +1723,10 @@ def test_a_stalled_upload_neither_freezes_pages_nor_lives_forever(running):
         except BlockingIOError:
             pass  # nothing arrived yet: still open, as it should be
         s.setblocking(True)
-        s.settimeout(60)
+        s.settimeout(30)
         while s.recv(4096):
             pass
-        assert time.monotonic() - started < 60, "the stalled connection outlived the socket timeout"
+        assert time.monotonic() - started < 30, "the stalled connection outlived the socket timeout"
     finally:
         s.close()
 
@@ -1737,7 +1742,7 @@ def test_a_fetch_inside_alerta_does_not_stop_other_pages(running):
 
         def blocking(url, timeout, **kw):
             entered.set()
-            release.wait(10)
+            release.wait(60)  # well past the client's 10 s timeout: on the old shape the GET cannot answer
             return opener(url, timeout, **kw)
 
         client.opener = blocking

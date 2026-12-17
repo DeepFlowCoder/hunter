@@ -289,8 +289,13 @@ class Views:
                     cap.settle(each, usage, model)
                     settled.append(True)
             try:
-                if lote['key'] is None:  # the batch reads the Keychain once, here in the worker
-                    lote['key'] = providers.api_key(lote['provider'])
+                if lote['key'] is None and 'key_error' not in lote:  # one read per batch, also when it fails
+                    try:
+                        lote['key'] = providers.api_key(lote['provider'])
+                    except Exception as exc:
+                        lote['key_error'] = exc
+                if 'key_error' in lote:
+                    raise lote['key_error']
                 if not cap.reserve(each):
                     raise ValueError('Se alcanzó el tope de gasto de este lote; esta vacante quedó sin redactar.')
                 reserved.append(True)

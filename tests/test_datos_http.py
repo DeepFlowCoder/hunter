@@ -12,6 +12,7 @@ import os
 import re
 import sqlite3
 import tempfile
+import time
 import urllib.parse
 import zipfile
 
@@ -292,3 +293,33 @@ def test_bienvenida_step_one_offers_to_bring_your_data_and_ajustes_has_both_acti
     welcome = b.get("/bienvenida")[2]
     assert "¿Ya usabas Hunter? Trae tus datos" in welcome and "data-subida=\"/ajustes/importar/zip\"" in welcome
     assert "data-carpeta=\"/ajustes/importar\"" in welcome and "webkitdirectory" in welcome
+
+
+def test_the_export_survives_a_reader_that_pauses(running, tmp_path):
+    # The socket timeout bounds request reads, never a streamed download: a reader that pauses
+    # past it (the save panel stays open) still gets the whole .zip.
+    import socket as sock
+    a, b = running.app, running.browser
+    a.server.RequestHandlerClass.timeout = 1
+    root = tmp_path / "mi-busqueda"
+    (root / "data").mkdir(parents=True, exist_ok=True)
+    (root / "data" / "big.bin").write_bytes(os.urandom(4 * 1024 * 1024))
+    s = sock.create_connection(("127.0.0.1", b.port), timeout=30)
+    try:
+        body = urllib.parse.urlencode({"csrf": b.csrf("/ajustes")})
+        s.sendall((f"POST /ajustes/exportar HTTP/1.1\r\nHost: 127.0.0.1:{b.port}\r\nCookie: {b.cookie}\r\n"
+                   f"Content-Type: application/x-www-form-urlencoded\r\nContent-Length: {len(body)}\r\n\r\n").encode() + body.encode())
+        received = b""
+        while b"\r\n\r\n" not in received:
+            received += s.recv(65536)
+        head, data = received.split(b"\r\n\r\n", 1)
+        assert b" 200 " in head.split(b"\r\n", 1)[0]
+        total = int(re.search(rb"[Cc]ontent-[Ll]ength: (\d+)", head).group(1))
+        time.sleep(2)  # longer than the handler's socket timeout: the writer must not be cut
+        while len(data) < total:
+            chunk = s.recv(65536)
+            assert chunk, "the export stopped when the reader paused"
+            data += chunk
+    finally:
+        s.close()
+    assert "data/big.bin" in zipfile.ZipFile(io.BytesIO(data)).namelist()

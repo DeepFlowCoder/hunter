@@ -209,3 +209,21 @@ def test_the_key_is_read_in_the_worker_not_the_request_thread(batch, monkeypatch
     monkeypatch.setattr(drafting.coach, "call_api", FakeApi())
     confirm(env, token)
     assert depths == [0], "the key was read under the app lock, in the request thread"
+
+
+def test_a_missing_key_is_one_read_for_the_whole_batch(batch, monkeypatch):
+    # A missing or locked Keychain must not mean one read (one dialog, one wait) per role.
+    env, keys = batch
+    b = env.browser
+    _, token = review(b)
+    calls = []
+
+    def no_key(provider, keychain=None):
+        calls.append(provider)
+        raise drafting.coach.NoKey("Falta tu clave de Anthropic en el Llavero; guárdala desde Mi perfil.")
+
+    monkeypatch.setattr(providers, "api_key", no_key)
+    monkeypatch.setattr(drafting.coach, "call_api", FakeApi())
+    lote = confirm(env, token)
+    assert len(calls) == 1, "each role read the Keychain again"
+    assert len(lote["results"]) == 3 and all("Llavero" in r.get("error", "") for r in lote["results"].values())
