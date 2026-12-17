@@ -145,7 +145,7 @@ NO_FORM = {"ok": False, "error": "No veo un formulario"}
 def test_a_public_page_offers_send_then_the_paste_box_then_postular_with_the_same_company_confirmation(tmp_path):
     found = {"title": "Program Lead", "company": "Fictional Co", "location": "Remote", "jd": "Partial description read from the page."}
     out = popup_states(
-        tmp_path, tabId=8, answers={"status": {"paired": True}, "tab-fit": PAGE_FIT, "page-roles": {"ok": False, "refused": True},
+        tmp_path, tabId=8, answers={"status": {"paired": True}, "tab-fit": PAGE_FIT, "page-roles": {"ok": True, "match": None, "roles": []},
                                     "page-send": [{"ok": True, "outcome": "needs-more", "message": "Completa lo que falta.", "found": found},
                                                   {**SAVED, "same_company": "Ya postulaste a Fictional Co."}],
                                     "postular": {"ok": True, "message": "Postular: Fictional Co — Program Lead"}},
@@ -154,7 +154,8 @@ def test_a_public_page_offers_send_then_the_paste_box_then_postular_with_the_sam
                         {"name": "unconfirmed", "click": "postular"},
                         {"name": "confirmed", "set": {"same-ok": {"checked": True}}, "click": "postular"}])
     opened, asked, edited, unconfirmed, confirmed = out["log"][0], out["log"][1], out["log"][2], out["log"][3], out["log"][4]
-    assert opened["hidden"]["send-page"] is False and opened["hidden"]["linkedin"] is True and opened["hidden"]["page"] is True
+    assert opened["hidden"]["send-page"] is False and opened["hidden"]["linkedin"] is True and opened["hidden"]["page"] is False
+    assert "No tienes vacantes en preparación" in out["fields"]["hint"]  # the Llenar section the real worker's answer opens beside the send
     assert opened["status"] == "" and opened["statusClass"] == ""  # no «no form here» error beside an offered send
     assert asked["hidden"]["linkedin"] is False and asked["hidden"]["send-page"] is True  # the paste box opens, nothing was sent as a result
     first, second = [m for m in out["sent"] if m["type"] == "page-send"]
@@ -173,7 +174,7 @@ def test_a_public_page_offers_send_then_the_paste_box_then_postular_with_the_sam
 @needs_node
 def test_a_postular_for_a_consider_role_is_never_offered_and_points_to_decidir(tmp_path):
     consider = {**SAVED, "verdict": "CONSIDER", "score": 68, "postular": False}
-    out = popup_states(tmp_path, tabId=8, answers={"status": {"paired": True}, "tab-fit": PAGE_FIT, "page-roles": {"ok": False, "refused": True},
+    out = popup_states(tmp_path, tabId=8, answers={"status": {"paired": True}, "tab-fit": PAGE_FIT, "page-roles": {"ok": True, "match": None, "roles": []},
                                                     "page-send": consider}, steps=[{"name": "sent", "click": "send-public"}])
     sent = out["log"][1]
     assert sent["hidden"]["result"] is False and sent["hidden"]["postular-box"] is True
@@ -183,7 +184,7 @@ def test_a_postular_for_a_consider_role_is_never_offered_and_points_to_decidir(t
 @needs_node
 def test_a_page_that_is_already_a_role_offers_no_send(tmp_path):
     fit = {**PAGE_FIT, "match": {"key": "k1", "company": "Fictional Co", "title": "Program Lead", "sent": False}}
-    out = popup_states(tmp_path, tabId=8, answers={"status": {"paired": True}, "tab-fit": fit, "page-roles": {"ok": False, "refused": True}})
+    out = popup_states(tmp_path, tabId=8, answers={"status": {"paired": True}, "tab-fit": fit, "page-roles": {"ok": True, "match": None, "roles": []}})
     assert out["log"][0]["hidden"]["send-page"] is True
 
 
@@ -252,7 +253,7 @@ def test_a_linkedin_job_without_a_prepared_role_keeps_the_send_form_and_no_panel
 def test_a_paste_box_sent_again_with_too_little_keeps_the_box_and_never_says_received(tmp_path):
     found = {"title": "Program Lead", "company": "Fictional Co", "location": "", "jd": ""}
     more = {"ok": True, "outcome": "needs-more", "message": "Falta el texto de la vacante.", "found": found}
-    out = popup_states(tmp_path, tabId=8, answers={"status": {"paired": True}, "tab-fit": PAGE_FIT, "page-roles": {"ok": False, "refused": True},
+    out = popup_states(tmp_path, tabId=8, answers={"status": {"paired": True}, "tab-fit": PAGE_FIT, "page-roles": {"ok": True, "match": None, "roles": []},
                                                     "page-send": [more, more]},
                        steps=[{"name": "open", "click": "send-public"}, {"name": "again", "submit": "send-form"}])
     again = out["log"][2]
@@ -263,7 +264,7 @@ def test_a_paste_box_sent_again_with_too_little_keeps_the_box_and_never_says_rec
 
 @needs_node
 def test_a_dropped_worker_reply_frees_the_button_and_says_it_may_already_be_saved(tmp_path):
-    out = popup_states(tmp_path, tabId=8, answers={"status": {"paired": True}, "tab-fit": PAGE_FIT, "page-roles": {"ok": False, "refused": True},
+    out = popup_states(tmp_path, tabId=8, answers={"status": {"paired": True}, "tab-fit": PAGE_FIT, "page-roles": {"ok": True, "match": None, "roles": []},
                                                     "page-send": {"__drop": True}}, steps=[{"name": "send", "click": "send-public"}])
     sent = out["log"][1]
     assert sent["disabled"]["send-public"] is False and sent["statusClass"] == "err" and "Decidir" in sent["status"]

@@ -161,9 +161,7 @@ async function start() {
   const found = onLinkedin ? { ok: false, error: NO_FORM } : await toForm({ type: "probe" });
   if (!found.ok) {
     await offerPage(found.error);
-    // On a page Hunter can read, «no form here» is no error to show: the send (or the known role) is the answer.
-    if (await offerSend(tab) && $("status").textContent === NO_FORM) say("");
-    return;
+    return offerSend(tab);
   }
   $("job-title").textContent = `${found.company} · ${found.title}`;
   $("job").hidden = false;
@@ -173,18 +171,17 @@ async function start() {
 // Any public https page whose address is no role of yours: Hunter can read it as ＋ does.
 async function offerSend(tab) {
   const fit = tab ? await chrome.runtime.sendMessage({ type: "tab-fit", tabId: tab.id }) : null;
-  if (!fit || !fit.ok || !fit.can_send || fit.match) return false;
+  if (!fit || !fit.ok || !fit.can_send || fit.match) return;
   if (fit.known) return showKnown(fit.known);
   sendPage = tab.id;
   $("send-page").hidden = false;
-  return true;
 }
 
 // A tab with no known form: only look up the roles. Nothing enters the page until Llenar is pressed.
 async function offerPage(noForm) {
   const tab = await activeTab();
   const roles = tab ? await chrome.runtime.sendMessage({ type: "page-roles", tabId: tab.id }) : null;
-  // refused: the worker will not treat this tab as a page to fill (a known system, not https, LinkedIn), so the probe's own reason stands.
+  // refused: the worker will not treat this tab as a page to fill (not https, LinkedIn, a port or an IP address), so the probe's own reason stands.
   if (!roles || roles.refused) return say(noForm, true);
   if (!roles.ok) return say(roles.error, true);
   pageTab = tab.id;
