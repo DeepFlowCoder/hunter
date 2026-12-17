@@ -4,12 +4,13 @@ Every number below is typed from the synthetic fixtures, never read back from th
 """
 import json
 import re
+import threading
 import time
 import urllib.parse
 
 import pytest
 
-from tooling import app_core, drafting, linkedin_connections, outreach, recordings as rec, referrals
+from tooling import app_core, drafting, linkedin_connections, outreach, providers, recordings as rec, referrals
 from tests.test_app import running, _db, _key, _force_recommendation  # noqa: F401 (fixture)
 from tests.test_discover import env, TODAY  # noqa: F401 (fixture)
 from tests.test_drafting import OUTPUT, VARIANT, setup_material
@@ -189,3 +190,22 @@ def test_per_person_receipt_survives_a_prior_first_ask(env):
     assert outreach.confirm("k", "referral", "", "", "sent", TODAY, fp="a" * 24) is False
     assert outreach.confirm("k", "referral", "", "", "sent", TODAY, fp="b" * 24) is True
     assert sorted(outreach.asked_contacts("k")) == ["a" * 24, "b" * 24]
+
+
+def test_the_key_is_read_in_the_worker_not_the_request_thread(batch, monkeypatch):
+    # llm-2: the POST runs under the app lock and the Keychain can wait on a dialog, so the read moved to the worker.
+    env, keys = batch
+    b = env.browser
+    _, token = review(b)
+    depths = []
+    real = providers.api_key
+
+    def watching(provider, keychain=None):
+        lock = env.app.lock
+        depths.append(lock.depth if lock.owner == threading.get_ident() else 0)
+        return real(provider, keychain)
+
+    monkeypatch.setattr(providers, "api_key", watching)
+    monkeypatch.setattr(drafting.coach, "call_api", FakeApi())
+    confirm(env, token)
+    assert depths == [0], "the key was read under the app lock, in the request thread"

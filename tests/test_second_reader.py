@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from tooling import interview_coach as coach, recordings as rec, second_reader as sr, triage
+from tooling import gmail_alerts as gm, interview_coach as coach, recordings as rec, second_reader as sr, triage
 from tooling import capture
 from tooling import app_core, cards_html
 from tests.test_app import running, wait_reading, _db  # noqa: F401 (running is a fixture)
@@ -493,3 +493,39 @@ def test_vacante_and_perfil_show_rules_adjustment_quotes_spend_and_switch(runnin
     assert "<b>Apagado.</b>" in b.get("/ajustes/claude")[2] and not sr.enabled()
     page = b.get("/vacante?k=" + urllib.parse.quote(k, safe=""))[2]
     assert "Apagado en Claude y gastos" in page and f"<p class=verdict-num>{rules:g}</p>" in page
+
+
+def test_the_key_is_read_outside_the_lock(env, tmp_path):
+    # llm-2: a locked Keychain can wait on a dialog; the read never happens under the app lock.
+    from tooling.process_lock import ProcessLock
+    _daily_env(env)
+    lock = ProcessLock(str(tmp_path / "app.lock"))
+
+    class GuardedStore(Store):
+        def get(self, account):
+            assert lock.depth == 0 or lock.owner != threading.get_ident(), "the key was read under the app lock"
+            return super().get(account)
+
+    calls = []
+    caller = sr.Caller(keychain=GuardedStore(), api=fake_api(VALID, calls), lock=lock)
+    assert caller.ask(JD, ["test"]) == {"test": VALID}
+    assert calls, "the model was never asked"
+
+
+def test_a_keychain_timeout_releases_the_reservation(env, tmp_path):
+    # llm-2: a timed-out read becomes the could-not-read-the-key error and frees the budget reservation.
+    from tooling.process_lock import ProcessLock
+    _daily_env(env)
+    lock = ProcessLock(str(tmp_path / "app.lock"))
+    depths = []
+
+    class StalledStore(Store):
+        def get(self, account):
+            depths.append(lock.depth if lock.owner == threading.get_ident() else 0)
+            raise gm.GmailError("Keychain timed out (a locked Keychain?)")
+
+    caller = sr.Caller(keychain=StalledStore(), api=fake_api(VALID, []), lock=lock)
+    assert caller.ask(JD, ["test"]) is None
+    assert depths == [0], "the key was read under the app lock"
+    assert caller.summary()["key"] == "error"
+    assert sr.daily_usage()["reserved_usd"] == 0, "the reservation outlived the failed key read"

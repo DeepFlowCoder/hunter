@@ -258,8 +258,10 @@ class Views:
                     raise ValueError('Una vacante ya no existe; revisa de nuevo.')
                 drafting.validate_preview(row, self.score(row), snapshot['kind'], snapshot, True)
             sel = second_reader.selection('borradores')
-            secret = providers.api_key(sel['provider'])
-            lote = {'order': list(plan['snapshots']), 'results': {}, 'running': True, 'key': secret, 'each': plan['each'],
+            # The key is read in the first worker, never in this request thread: the Keychain can
+            # wait on a system dialog and this POST runs under the app lock.
+            lote = {'order': list(plan['snapshots']), 'results': {}, 'running': True, 'key': None,
+                    'provider': sel['provider'], 'each': plan['each'],
                     'cap': second_reader.RunCap(plan['total']), 'model': sel['model'], 'source': failures.route(h)}
             self.start_one(h, lote, plan['snapshots'], 0, today, hist)
             h.sess['lote'] = lote
@@ -287,6 +289,8 @@ class Views:
                     cap.settle(each, usage, model)
                     settled.append(True)
             try:
+                if lote['key'] is None:  # the batch reads the Keychain once, here in the worker
+                    lote['key'] = providers.api_key(lote['provider'])
                 if not cap.reserve(each):
                     raise ValueError('Se alcanzó el tope de gasto de este lote; esta vacante quedó sin redactar.')
                 reserved.append(True)

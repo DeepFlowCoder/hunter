@@ -18,8 +18,9 @@ try:
     import providers
     import recordings as rec
     import second_reader
+    import uploads
 except ImportError:
-    from tooling import bank_ui as ui, failures, interview_coach as coach, providers, recordings as rec, second_reader
+    from tooling import bank_ui as ui, failures, interview_coach as coach, providers, recordings as rec, second_reader, uploads
 
 e, hidden = ui.e, ui.hidden
 SCRIPT = r'''
@@ -193,7 +194,7 @@ class Views:
     def upload(self, h):
         try:
             row = self.row(h)
-            n = int(h.headers.get('Content-Length', '0'))
+            n = uploads.read_length(h, rec.MAX_AUDIO)
             session = rec.receive(row, h.rfile, n, h.q.get('extension',''), h.q.get('fecha',''), h.q.get('ronda',''), self.today())
             h._send(200, json.dumps({'url':self.url(row,session)}), 'application/json')
         except (ValueError, OSError) as exc:

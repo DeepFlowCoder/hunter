@@ -121,6 +121,15 @@ PORT = 18094     # el 8094 es de finco; tooling/app.sh y extension/manifest.json
 UPLOADS = {"/grabaciones/subir", "/bienvenida/cv/subir", "/banco/subir", "/fuentes/conexiones",
            "/ajustes/importar/zip", "/ajustes/importar/empezar", "/ajustes/importar/archivo", "/ajustes/importar/listo"}
 MAX_BODY = 1_000_000     # bytes per POST
+# Per-route spool ceilings, captured once: the handlers re-validate the length with their own
+# (test-patchable) constants, so these stay the product's real ceilings. Empty bodies are legal
+# for the folder import's empty files and its begin/finish calls.
+UPLOAD_LIMITS = {"/grabaciones/subir": recordings_ui.rec.MAX_AUDIO, "/bienvenida/cv/subir": uploads.MAX_UPLOAD,
+                 "/banco/subir": uploads.MAX_UPLOAD, "/fuentes/conexiones": uploads.MAX_UPLOAD,
+                 "/ajustes/importar/zip": datos_zip.MAX_BYTES, "/ajustes/importar/archivo": datos_zip.MAX_BYTES,
+                 "/ajustes/importar/empezar": MAX_BODY, "/ajustes/importar/listo": MAX_BODY}
+UPLOAD_EMPTY = {"/ajustes/importar/empezar", "/ajustes/importar/archivo", "/ajustes/importar/listo"}
+SOCKET_TIMEOUT = 30      # seconds per socket read: a stalled request ends by itself instead of holding a thread forever
 ERROR_TITLES = {400: "No se pudo completar", 403: "Sin permiso", 404: "No lo encuentro",
                 413: "Demasiado texto", 500: "Algo falló"}
 FAILURE_TEXT = "Algo falló al abrir esta pantalla. Hunter lo guardó en su registro privado; vuelve a intentarlo."
@@ -420,6 +429,7 @@ def make_handler(app):
     class Handler(http.server.BaseHTTPRequestHandler):
         server_version = "busqueda"
         sys_version = ""
+        timeout = SOCKET_TIMEOUT  # applied to the socket in setup: per read, so a slow but moving upload is not cut
 
         def log_message(self, fmt, *args):
             # The request line of /entrar and /emparejar carries a one-time token: never log it.
@@ -492,10 +502,15 @@ def make_handler(app):
             sid = c[app.cookie].value if app.cookie in c else ""
             return (sid, app.sessions[sid]) if sid in app.sessions else (None, None)
 
+        def send_error(self, code, message=None, explain=None):
+            # The standard library's own 400/501 pages: answer them through _plain so they carry
+            # the same security headers as every other response.
+            self.close_connection = True
+            self._plain(code, "Esa petición no la entiendo; recarga la página e inténtalo de nuevo.")
+
         def _form(self):
-            n = int(self.headers.get("Content-Length") or 0)
-            if n > MAX_BODY:
-                raise ValueError("demasiado texto")
+            n = uploads.read_length(self, MAX_BODY, name="El formulario", allow_empty=True,
+                                    too_big="El formulario es demasiado grande; quita texto e inténtalo de nuevo.")
             raw = self.rfile.read(n).decode("utf-8", errors="replace")
             return {k: v[0] for k, v in urllib.parse.parse_qs(raw, keep_blank_values=True).items()}
 
@@ -589,13 +604,34 @@ def make_handler(app):
                         or (origin and origin not in phone.allowed_origins(app.phone_cfg(), app.port))):
                     self.close_connection = True
                     return self._plain(403, "Formulario vencido; recarga antes de subir audio.")
-                with app.lock:
-                    return fn(self)
+                # The body is spooled to a scratch file BEFORE the lock, so a stalled upload never
+                # freezes every screen; the handler reads that file unchanged and it is deleted after.
+                try:
+                    body = uploads.spool(self, UPLOAD_LIMITS[u.path], allow_empty=u.path in UPLOAD_EMPTY)
+                except uploads.TooBig as e:
+                    self.close_connection = True
+                    return self._send(413, json.dumps({"error": str(e)}, ensure_ascii=False), "application/json")
+                except ValueError as e:
+                    self.close_connection = True
+                    return self._send(400, json.dumps({"error": str(e)}, ensure_ascii=False), "application/json")
+                except (TimeoutError, ConnectionError, OSError):
+                    self.close_connection = True  # a stalled or cut upload: no answer is possible
+                    return None
+                real_rfile = self.rfile
+                self.rfile = body
+                try:
+                    with app.lock:
+                        return fn(self)
+                finally:
+                    self.rfile = real_rfile
+                    body.close()
             if method == "POST":
                 try:
                     form = self._form()
-                except ValueError as e:
+                except uploads.TooBig as e:
                     return self._plain(413, str(e))
+                except ValueError as e:
+                    return self._plain(400, str(e))
                 origin = self.headers.get("Origin")
                 if (not tokens_match(form.get("csrf", ""), self.sess["csrf"])
                         or (origin and origin not in phone.allowed_origins(app.phone_cfg(), app.port))):
@@ -604,7 +640,8 @@ def make_handler(app):
                 # during an intake page fetch or a model call (voz.answer locks only to
                 # review, reserve and log; the profile conversation locks its own memory writes). The other
                 # model reads run in the background (llm_jobs).
-                if u.path in {"/capturar", "/pegar", "/fuentes/revisar", "/perfil/encuesta", "/perfil/publico"}:
+                if u.path in {"/capturar", "/pegar", "/fuentes/revisar", "/perfil/encuesta", "/perfil/publico",
+                              "/alerta", "/ajustes/buscar-version"}:
                     return fn(self, form)
                 with app.lock:
                     return fn(self, form)

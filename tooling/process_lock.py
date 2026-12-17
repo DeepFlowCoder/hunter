@@ -9,6 +9,7 @@ class ProcessLock:
         self.path = path
         self.thread = threading.RLock()
         self.depth = 0
+        self.owner = None  # ident of the thread holding the lock, so a test can tell whose fetch is under it
         self.fd = None
 
     def __enter__(self):
@@ -23,6 +24,7 @@ class ProcessLock:
                     os.close(self.fd)
                     self.fd = None
                     raise
+                self.owner = threading.get_ident()
             self.depth += 1
             return self
         except BaseException:
@@ -33,6 +35,7 @@ class ProcessLock:
         try:
             self.depth -= 1
             if self.depth == 0:
+                self.owner = None
                 os.close(self.fd)  # close releases flock even when the operation failed
                 self.fd = None
         finally:

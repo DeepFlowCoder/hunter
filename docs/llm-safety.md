@@ -75,7 +75,11 @@ por asumir una respuesta corta. Al terminar se anota el uso real comunicado y
 se libera la reserva bajo el mismo candado (`interview_coach.logged_call` con
 `reservation=` hace lo mismo para la preparación). Cada reintento necesita una reserva
 nueva. Se serializan reservas entre hilos y procesos con `cupo.lock`; nunca se
-retiene ese candado durante red, Llavero o espera.
+retiene ese candado durante red, Llavero o espera. El candado de la app tampoco
+se retiene al leer el Llavero: `second_reader.Caller.ask` reserva bajo el
+candado, lee la clave fuera de él y lo retoma solo para soltar la reserva, y
+las llamadas a `security` llevan un límite de tiempo (`KEYCHAIN_TIMEOUT`) para
+que un Llavero bloqueado no congele las pantallas.
 
 El importe, las reservas y los identificadores hash de vacantes pendientes se
 guardan privadamente en `SECOND_READER_DIR/cupo.json`. Si el proceso muere con
