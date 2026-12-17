@@ -3,7 +3,7 @@
 A test version is `<X.Y>-prueba.<N>` (1.3-prueba.1); a stable one is `<X.Y>` or `<X.Y.Z>` (1.2.1)."""
 import re
 
-VERSION = "1.5"
+VERSION = "1.6"
 # Where releases are published; «Buscar versión nueva» asks only this repository.
 REPO = "DeepFlowCoder/hunter"
 
