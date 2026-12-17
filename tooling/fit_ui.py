@@ -222,7 +222,8 @@ def chip(res, key=None):
 def source_short(res):
     """The score's source in a few words, for the line under a verdict: «por reglas», «reglas y ajuste de Claude»
     or «leída por Claude»."""
-    if _fit(res).get("status") == "ok":
+    fit = _fit(res)
+    if fit.get("status") == "ok" or (fit.get("status") == "filtered" and fit.get("source") == "evaluator"):
         reading = res.get("fit_reading") or {}
         return "leída " + WHO.get(reading.get("provider"), f"por {reading.get('provider') or 'el modelo'}")
     adjusted = adjustment(res)

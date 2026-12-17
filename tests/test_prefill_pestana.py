@@ -331,6 +331,13 @@ def test_the_lookup_names_claude_as_the_source_of_a_score_it_read(running, monke
     monkeypatch.setattr(app_core, "score_row", read_by_claude)
     assert ext(a, "/llenar/pestana", {"url": LINKEDIN}, token=token)[1]["known"]["source"] == "leída por Claude"
 
+    def zeroed_by_claude(row, profiles, *args, **kw):
+        out = read_by_claude(row, profiles, *args, **kw)
+        return out[0], {**out[1], "fit": {"status": "filtered", "source": "evaluator"}}
+
+    monkeypatch.setattr(app_core, "score_row", zeroed_by_claude)
+    assert ext(a, "/llenar/pestana", {"url": LINKEDIN}, token=token)[1]["known"]["source"] == "leída por Claude"
+
 
 def test_a_public_page_hunter_already_holds_is_known_by_its_own_address(running):
     token = pair(running)
