@@ -5,10 +5,12 @@ import urllib.parse
 try:
     import app_core as core
     import bank_ui as ui
+    import failures
     import second_reader
 except ImportError:
     from tooling import app_core as core
     from tooling import bank_ui as ui
+    from tooling import failures
     from tooling import second_reader
 
 
@@ -26,6 +28,8 @@ class Jobs:
         job = {'running': True, 'label': label, 'back': back, 'key': key, 'done': threading.Event()}
         h.sess['llm_job'] = job
 
+        source = failures.route(h)  # taken now: the worker outlives the request
+
         def work():
             try:
                 url = action()
@@ -34,7 +38,8 @@ class Jobs:
             except (ValueError, OSError) as exc:
                 with self.lock:
                     job['error'] = str(exc)
-            except Exception:
+            except Exception as exc:
+                failures.record(source, exc)
                 with self.lock:
                     job['error'] = 'No pude completar el trabajo del modelo. Intenta de nuevo.'
             finally:
@@ -44,7 +49,8 @@ class Jobs:
                     if after and 'error' not in job:
                         try:
                             after()
-                        except Exception:
+                        except Exception as exc:
+                            failures.record(source, exc)
                             job['error'] = 'No pude iniciar la lectura. Abre la vacante y pide «Leer con el modelo».'
 
         try:

@@ -30,14 +30,18 @@ if [ ! -x "$PYTHON" ]; then echo "$SIN_PYTHON"; exit 1; fi
 export BUSQUEDA_ABRIR="${BUSQUEDA_ABRIR:-/bin/echo}"
 # BUSQUEDA_LOG solo cambia en las pruebas.
 LOG="${BUSQUEDA_LOG:-$LOG_PREDETERMINADO}"
-: > "$LOG"
+# El log conserva los arranques anteriores (ahí queda la causa de una falla); solo se recorta a sus últimos 256 KiB.
+if [ -f "$LOG" ] && [ "$(wc -c < "$LOG")" -gt 262144 ]; then
+  tail -c 262144 "$LOG" > "$LOG.recorte" && mv "$LOG.recorte" "$LOG"
+fi
+ANTES=$(wc -c < "$LOG" 2>/dev/null || echo 0)
 # El servidor sobrevive a la ventana: sin hangup si la ventana (o su sesión) termina.
 trap '' HUP
 # Sin `exec`: al terminar con error, este guion añade las últimas líneas del log para el aviso de la ventana.
 sh "$RAIZ/tooling/app.sh" abrir 2>>"$LOG"
 SALIDA=$?
 if [ "$SALIDA" -ne 0 ]; then
-  tail -n 8 "$LOG" | sed -E 's/([?&]t=)[A-Za-z0-9_-]+/\1…/g'
+  tail -c +"$((ANTES + 1))" "$LOG" | tail -n 8 | sed -E 's/([?&]t=)[A-Za-z0-9_-]+/\1…/g'
   echo "El detalle está en: $LOG"
 fi
 exit "$SALIDA"

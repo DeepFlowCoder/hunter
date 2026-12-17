@@ -18,6 +18,7 @@ try:
     import datos
     import drafting
     import drafting_ui
+    import failures
     import linkedin_connections
     import outreach
     import prefill
@@ -25,7 +26,7 @@ try:
     import referrals
     import second_reader
 except ImportError:
-    from tooling import (bank_ui as ui, datos, drafting, drafting_ui,
+    from tooling import (bank_ui as ui, datos, drafting, drafting_ui, failures,
                          linkedin_connections, outreach, prefill, providers, referrals, second_reader)
 
 e, hidden = ui.e, ui.hidden
@@ -273,6 +274,7 @@ class Views:
         key, kind = snapshots[jid]['key'], snapshots[jid]['kind']
         last = index == len(lote['order']) - 1
         row = self.find_row(key)
+        source = failures.route(h)  # taken now: the worker outlives the request
 
         def work():
             cap, each, model = lote['cap'], lote['each'], lote['model']
@@ -294,7 +296,8 @@ class Views:
                 lote['results'][jid] = {'ok': True}
             except (ValueError, OSError) as exc:
                 lote['results'][jid] = {'error': str(exc)}
-            except Exception:
+            except Exception as exc:
+                failures.record(source, exc)
                 lote['results'][jid] = {'error': 'No pude completar este borrador. Intenta de nuevo.'}
             finally:
                 if reserved and not settled:  # failed before the model was called: free the reservation
