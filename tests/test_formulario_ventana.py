@@ -42,12 +42,11 @@ FIELDS = ('<label for=first_name>First Name</label><input id=first_name type=tex
 
 
 def frames_page(own_form):
-    """An employer page outside the known systems: its own form (or none), then after two seconds a third party's chat
-    widget and the role's own Greenhouse form, framed in."""
+    """An employer page outside the known systems: its own form (or none), then a third party's chat widget after two
+    seconds and the role's own Greenhouse form after four, so the widget always asks first."""
     return ("<!doctype html><meta charset=utf-8><title>Careers</title><h1>Program Lead</h1>" + (FIELDS if own_form else "") +
-            "<script>setTimeout(() => { for (const s of ['/widget.html', '/greenhouse.html']) {"
-            " const f = document.createElement('iframe'); f.src = s; document.body.append(f); } }, 2000)</script>")
-
+            "<script>for (const [s, ms] of [['/widget.html', 2000], ['/greenhouse.html', 4000]]) setTimeout(() => {"
+            " const f = document.createElement('iframe'); f.src = s; document.body.append(f); }, ms)</script>")
 
 
 WIDGET = "<!doctype html><meta charset=utf-8><title>Chat</title>" + FIELDS.replace("First Name", "Your name")
