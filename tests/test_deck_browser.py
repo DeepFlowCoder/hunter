@@ -160,6 +160,7 @@ def test_right_on_consider_springs_back_with_the_gate_and_then_asks_for_the_reas
     _confirm_referral(running.browser, _key(running, role))
     page = load(running)
     drag(running, 260, 0)
+    page.wait("document.querySelector('.deck-gate input')")  # the server's answer draws the gate
     assert top_title(page) == role and page.eval("document.querySelector('.deck-gate input').maxLength") == 140
     page.eval("document.querySelector('.deck-gate button.t').click()")  # without the reason nothing leaves
     assert "razón de una línea" in page.eval("document.querySelector('.deck-gate').textContent")
