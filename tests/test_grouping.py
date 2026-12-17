@@ -6,9 +6,11 @@ import urllib.parse
 import pytest
 
 from tooling import app_core
-from tooling import grouping, quadrant, role_fit
+from tooling import grouping, quadrant, role_fit, second_reader
 from tests.test_app import _db, _key, running  # noqa: F401 (running is a fixture)
 from tests.test_discover import env  # noqa: F401 (env is a fixture)
+from tests.test_fit_review import _review, _setup as _fit_setup, _token
+from tests.test_role_fit import RESPS, answer, fake_api
 
 TODAY = "2026-12-02"
 
@@ -122,7 +124,7 @@ def test_map_places_real_scores_greys_applied_companies_rings_contacts_and_count
     rows[0]["salary_ratio"] = 1.5
     applied = {"gamma": {"key": "x"}}
     page = quadrant.html_map(rows, applied, grouping.company_key, quadrant.case_link("mapa"), fit_on=True)
-    assert "1 de 3 vacantes caen en «Ve por ella»" in page
+    assert "1 de 3 vacantes por decidir caen en «Ve por ella»" in page
     for name in ("Ve por ella", "Buena, sin crecer", "Apuesta de aprendizaje", "Déjala pasar"):
         assert name in page
     assert '<a class="pt a ring top" href="/decidir?vista=mapa&amp;caso=go#caso"' in page
@@ -142,6 +144,54 @@ def test_map_without_any_reading_says_why_and_points_to_the_list():
     assert "El encaje por rol está apagado" in off and "/decidir?vista=todas" in off and "class=\"pt" not in off
     on = quadrant.html_map(rows, {}, grouping.company_key, quadrant.case_link("mapa"), fit_on=True)
     assert "Todavía no hay lecturas de encaje" in on
+
+
+# The ask behind the next three tests: the map shows the roles still to decide and the ones already decided,
+# told apart, and stays in sight once none is left to decide.
+def test_decision_reads_the_persons_own_decision_from_the_status():
+    for status in ("To Apply", "Applied", "Phone Screen", "Offer", "Rejected", "Ghosted", "Withdrawn"):
+        assert quadrant.decision(status) == "y", status
+    assert quadrant.decision("Hold") == "p" and quadrant.decision("Skipped") == "x"
+    for status in ("", None, "Expired"):  # still to decide, or closed by the app before any decision
+        assert quadrant.decision(status) is None, status
+
+
+def test_map_draws_decided_roles_as_squares_that_open_their_own_page():
+    todo = [_row("todo", "Alpha", 90)]
+    todo[0]["result"]["fit"] = _fit(0.9, 0.8, 0.7)
+    decided = [_row("went", "Beta", 95, status="Applied"), _row("later", "Gamma", 80, status="Hold"),
+               _row("no", "Delta", 60, status="Skipped"), _row("unread", "Epsilon", 99, status="Skipped")]
+    for r, parts in zip(decided, ((0.8, 0.9, 0.9), (0.2, 0.2, 0.8), (0.1, 0.2, 0.1))):
+        r["result"]["fit"] = _fit(*parts)
+    page = quadrant.html_map(todo, {}, grouping.company_key, quadrant.case_link("mapa"), fit_on=True, decided=decided)
+    assert "Tu única vacante por decidir cae en «Ve por ella»" in page
+    assert "Los círculos están por decidir; los cuadros son las 3 que ya decidiste." in page
+    # the role to decide keeps its circle, its name and its case in Decidir
+    assert '<a class="pt a top" href="/decidir?vista=mapa&amp;caso=todo#caso"' in page
+    # each decided role is a square in its decision's colour, unnamed, opening the role's own page
+    assert '<a class="pt y decided" href="/vacante?k=went"' in page
+    assert '<a class="pt p decided" href="/vacante?k=later"' in page
+    assert '<a class="pt x decided" href="/vacante?k=no"' in page
+    assert "Gamma · Role later: encaje con el rol 20, aprendizaje 80, Apuesta de aprendizaje, ya decidida: en pausa" in page
+    assert "<p class=qkey><span class=qkh>Por decidir</span>" in page
+    assert ("<p class=qkey><span class=qkh>Ya decididas</span><span><i class=\"sw sq y\"></i>Decidiste postular</span>"
+            "<span><i class=\"sw sq p\"></i>En pausa</span><span><i class=\"sw sq x\"></i>Descartada</span>") in page
+    # the text alternative names each decision and counts both kinds
+    assert "<details class=box open><summary>Ve por ella · 1 por decidir · 1 decidida" in page
+    assert '<a href="/vacante?k=no">Delta · Role no</a> <span class=hint>rol 14 · aprendizaje 10 · descartada</span>' in page
+    assert "1 vacante que ya decidiste no aparece: le falta la lectura de encaje por rol." in page
+    assert "caso=unread" not in page and "k=unread" not in page
+
+
+def test_map_stays_once_every_role_is_decided_and_names_the_best_decided():
+    decided = [_row(f"d{n}", f"Company {n}", 90 - n, status="Skipped") for n in range(5)]
+    for n, r in enumerate(decided):
+        r["result"]["fit"] = _fit(0.1 * n, 0.5, 0.2 * n)
+    page = quadrant.html_map([], {}, grouping.company_key, quadrant.case_link("mapa"), fit_on=True, decided=decided)
+    assert "Ya no te queda ninguna vacante por decidir" in page and "Todavía no hay lecturas" not in page
+    assert "Los cuadros son las 5 que ya decidiste." in page and "Por decidir</span>" not in page
+    assert [m for m in re.findall(r'class="pt x decided( top)?"', page)] == ["", "", " top", " top", " top"]
+    assert "<summary>Déjala pasar · 3 decididas" in page
 
 
 # ---------- in the app ----------
@@ -224,3 +274,40 @@ def test_decidir_groups_by_company_and_offers_one_group_by_control(running, monk
     role_fit.set_enabled(True)
     mapa = b.get("/decidir?vista=mapa")[2]
     assert 'aria-current=page href="/decidir?vista=mapa">Mapa</a>' in mapa and "Todavía no hay lecturas de encaje" in mapa
+
+
+def test_the_map_keeps_every_role_you_decide_in_sight(running, stub_credential_store, monkeypatch):
+    """The ask: the map shows the roles still to decide and the ones already decided, and once none is left to
+    decide it still shows the map. Real fit readings, bought through «Revisar vacantes»; decisions through Decidir."""
+    b, calls = _fit_setup(running, stub_credential_store, monkeypatch)
+    # Without the «support tickets» responsibility the three pasted roles pass the gate, so Decidir lists them.
+    monkeypatch.setattr(second_reader.coach, "call_api", fake_api(calls, raw=answer(RESPS[:2])))
+    b.post("/perfil/encaje/leer", {"csrf": b.csrf("/perfil"), "p": "test.yaml", "revision": _token(_review(b)),
+                                   "confirmo": "si"})
+    running.app.fit_review.thread.join(10)
+    keys = sorted(re.findall(r'caso=([^"#]+)#caso" style', b.get("/decidir?vista=mapa")[2]))
+    assert len(keys) == 3
+    first, second, last = (urllib.parse.unquote(k) for k in keys)
+
+    def decide(key, choice):
+        status, _, _ = b.post("/disposicion", {"csrf": b.csrf("/decidir"), "k": key, "d": choice,
+                                                "volver": "/decidir?vista=mapa"})
+        assert status == 303
+
+    decide(first, "descartar")
+    decide(second, "despues")
+    mixed = b.get("/decidir?vista=mapa")[2]
+    assert "Tu única vacante por decidir" in mixed
+    assert sorted(re.findall(r'<a class="pt (\w)[^"]*" href="([^"]+)"', mixed)) == [
+        ("c", f"/decidir?vista=mapa&amp;caso={keys[2]}#caso"), ("p", "/vacante?k=" + keys[1]), ("x", "/vacante?k=" + keys[0])]
+
+    decide(last, "descartar")
+    done = b.get("/decidir?vista=mapa")[2]
+    assert 'aria-current=page href="/decidir?vista=mapa">Mapa</a>' in done
+    assert "Ya no te queda ninguna vacante por decidir" in done and "Todavía no hay lecturas" not in done
+    squares = re.findall(r'<a class="pt (\w) decided top" href="(/vacante\?k=[^"]+)"[^>]* aria-label="[^:]* · ([^:]+):', done)
+    assert sorted(sq[:2] for sq in squares) == [
+        ("p", "/vacante?k=" + keys[1]), ("x", "/vacante?k=" + keys[0]), ("x", "/vacante?k=" + keys[2])]
+    _, href, title = squares[0]
+    status, _, page = b.get(href)
+    assert status == 200 and f"<h1>{title}</h1>" in page  # a square opens its role, whose case has left Decidir
