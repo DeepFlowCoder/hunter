@@ -457,12 +457,14 @@ def top_title_plain(page):
 def hold_posts(page, count, before=False):
     """The first `count` /disposicion sends are held until `window.__release(i)`: their answer (the send has reached
     the server) or, with `before`, their arrival (the send has not), so one stays in flight as long as the scenario
-    needs, with no clock to beat."""
-    page.eval(f"(() => {{ const f = window.fetch; let n = 0; window.__gates = []; window.__release = i => window.__gates[i](); "
+    needs, with no clock to beat. Every gate exists from the start, so a release that comes before the server has
+    answered (or before the send has begun) lets it through when it gets there."""
+    page.eval(f"(() => {{ const f = window.fetch; let n = 0; const gates = Array.from({{length: {count}}}, () => {{ "
+              f"let open; const shut = new Promise(ok => {{ open = ok; }}); return {{shut, open}}; }}); "
+              f"window.__release = i => gates[i].open(); "
               f"window.fetch = async (u, o) => {{ const mine = String(u).includes('/disposicion') && n++ < {count} ? n - 1 : -1; "
-              f"const gate = () => new Promise(ok => {{ window.__gates[mine] = ok; }}); "
-              f"if (mine >= 0 && {'true' if before else 'false'}) await gate(); const r = await f(u, o); "
-              f"if (mine >= 0 && {'false' if before else 'true'}) await gate(); return r; }}; }})()")
+              f"if (mine >= 0 && {'true' if before else 'false'}) await gates[mine].shut; const r = await f(u, o); "
+              f"if (mine >= 0 && {'false' if before else 'true'}) await gates[mine].shut; return r; }}; }})()")
 
 
 def lotes(page):
