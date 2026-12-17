@@ -14,7 +14,7 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
 
 LISTS = ("do", "avoid", "strengths", "learn")
 PARTS = ("role", "strengths", "learning")
-DEFAULT_WEIGHTS = {"role": 5, "strengths": 4, "learning": 3}
+DEFAULT_WEIGHTS = {"role": 30, "strengths": 25, "learning": 15}  # the evaluator's own maxima (evaluator.POINTS)
 DEFAULT_IDEAL = 50  # percent of the work that is new
 
 

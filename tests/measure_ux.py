@@ -166,7 +166,7 @@ def export(phase):
                 jd, res = real(row, profiles, **kw)
                 pick = random.Random(row['key'])
                 if pick.random() < .8:
-                    res['fit'] = {'status': 'ok', 'weights': {'role': 5, 'strengths': 4, 'learning': 3},
+                    res['fit'] = {'status': 'ok', 'maxima': {'role': 30, 'strengths': 25, 'learning': 15},
                                   'parts': {k: round(pick.random(), 3) for k in ('role', 'strengths', 'learning')}}
                 return jd, res
             app_core.score_row = with_fit

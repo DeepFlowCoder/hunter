@@ -95,12 +95,12 @@ def test_window_setting_defaults_to_90_and_validates(tmp_path):
 
 
 # ---------- the map ----------
-def _fit(role, strengths, learning, weights=None):
+def _fit(role, strengths, learning, maxima=None):
     return {"status": "ok", "parts": {"role": role, "strengths": strengths, "learning": learning},
-            "weights": weights or {"role": 5, "strengths": 4, "learning": 3}}
+            "maxima": maxima or {"role": 30, "strengths": 25, "learning": 15}}
 
 
-def test_axes_use_only_a_verified_fit_reading_with_the_profile_weights():
+def test_axes_use_only_a_verified_fit_reading_with_the_profile_maxima():
     assert quadrant.axes({"fit": _fit(1.0, 0.0, 0.4, {"role": 3, "strengths": 1, "learning": 1})}) == (75.0, 40.0)
     assert quadrant.axes({"fit": {"status": "pending"}}) is None
     assert quadrant.axes({}) is None

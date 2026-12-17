@@ -38,7 +38,6 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
 PART_ES = {"role": "Rol", "strengths": "Fortalezas", "learning": "Aprendizaje"}
 LIST_LABEL = {"do": "Lo que quiero hacer", "avoid": "Lo que quiero evitar", "strengths": "Lo que ya domino",
               "learn": "Lo que quiero aprender"}
-LIST_SHORT = {"do": "hacer", "avoid": "evitar", "strengths": "fortalezas", "learn": "aprender"}
 FILTER_ES = {"geography": "Ubicación", "salary": "Sueldo mínimo", "disqualifiers": "Descalificadores"}
 STATE_ES = {"pass": "pasa", "fail": "no pasa", "unknown": "sin confirmar", "inactive": "sin configurar"}
 STATUS_ES = {
@@ -59,10 +58,6 @@ NUMBER_LABEL = {"fit_w_role": "Peso del rol", "fit_w_strengths": "Peso de fortal
 
 def e(value):
     return html.escape(str(value if value is not None else ""), quote=True)
-
-
-def _pct(x):
-    return f"{100 * float(x):.0f}%"
 
 
 def _num(x):
@@ -116,6 +111,7 @@ def apply_form(prof, form):
 def form_html(prof, f, area, num):
     """The fit section inside Claude y gastos's profile form; `area`/`num` are the page's own field helpers."""
     p = role_fit.prefs(prof)
+    top = evaluator.maxima(prof)
     wide = [LIST_LABEL[name].lower() for name in ("do", "strengths")
             if len(p[name]) > 6 and not any(top for _, top in p[name])]
     nudge = (f"<p class=warn>Marcaste casi todo en {e(' y '.join(wide))} y nada con *: "
@@ -123,7 +119,7 @@ def form_html(prof, f, area, num):
              "tus tres principales.</p>" if wide else "")
     return ("<h3 style=\"margin:16px 0 0\">Tus listas y pesos</h3>"
             "<p class=hint>Una por línea. Se envían tal cual a Claude, que las usa para calificar Rol, Fortalezas y "
-            "Aprendizaje en cada vacante. Marca con * tus principales.</p>" + nudge +
+            "Aprendizaje en cada vacante; lo que marques con * se envía como «principal» y pesa más.</p>" + nudge +
             f"<div class=two><div>{area('fit_do', LIST_LABEL['do'])}</div>"
             f"<div>{area('fit_avoid', LIST_LABEL['avoid'])}</div></div>"
             f"<div class=two><div>{area('fit_strengths', LIST_LABEL['strengths'])}</div>"
@@ -132,9 +128,10 @@ def form_html(prof, f, area, num):
             f"{num('fit_w_strengths', NUMBER_LABEL['fit_w_strengths'])}"
             f"{num('fit_w_learning', NUMBER_LABEL['fit_w_learning'])}</div>"
             f"<div class=grid3>{num('fit_ideal', NUMBER_LABEL['fit_ideal'])}</div>"
-            "<p class=hint>Los pesos reparten los 70 puntos de Rol, Fortalezas y Aprendizaje (30, 25 y 15 si los dejas "
-            "iguales); Nivel y Sector valen 15 cada uno. Cambiarlos hace que la siguiente búsqueda relea las "
-            "vacantes. El punto ideal solo lo usa la comparación con el cálculo anterior.</p>"
+            "<p class=hint>Los pesos reparten los 70 puntos de Rol, Fortalezas y Aprendizaje; Nivel y Sector valen 15 "
+            f"cada uno. Con los pesos que guardaste, el máximo de Rol es {top['role']:g}, el de Fortalezas "
+            f"{top['strengths']:g} y el de Aprendizaje {top['learning']:g}. Cambiarlos hace que la siguiente búsqueda "
+            "relea las vacantes. El punto ideal es el porcentaje de trabajo nuevo que quieres: Claude lo usa para calificar Aprendizaje.</p>"
             f"<label><input type=checkbox name=fit_todos value=1{' checked' if f.get('fit_todos') else ''} "
             "style=\"width:auto\"> Usar estas listas, pesos y punto ideal en todos mis perfiles</label>")
 
@@ -286,14 +283,16 @@ def _criterion_items(fit):
         if c["counted"] and c["level"] == "bajo":
             rank = 3 if name == "role" else 2
             out.append({"rank": rank, "quote": c["quote"], "text": f"{evaluator.CRITERION_ES[name]} bajo: {c['why']}",
-                        "brief": f"{evaluator.CRITERION_ES[name].lower()} bajo: {c['why'].rstrip('.')}"})
+                        "brief": f"{evaluator.CRITERION_ES[name].lower()} bajo: {c['why'].rstrip('.')}",
+                        "label": f"{evaluator.CRITERION_ES[name].lower()} bajo"})
     for d in fit.get("dropped") or []:
         out.append({"rank": 1, "quote": "", "text": f"{evaluator.CRITERION_ES[d['criterion']]}: el modelo la calificó "
                                                     f"{d['level']} pero {d['problem']}; cuenta 0",
-                    "brief": f"{evaluator.CRITERION_ES[d['criterion']].lower()} sin cita verificada"})
+                    "brief": f"{evaluator.CRITERION_ES[d['criterion']].lower()} sin cita verificada",
+                    "label": f"{evaluator.CRITERION_ES[d['criterion']].lower()} sin cita verificada"})
     if fit.get("confidence") == "baja":
         out.append({"rank": 1, "quote": "", "text": "El modelo dijo que la vacante era poco clara; revisa la descripción",
-                    "brief": "lectura poco segura"})
+                    "brief": "lectura poco segura", "label": "lectura poco segura"})
     return out
 
 
@@ -390,6 +389,12 @@ def evaluation_html(res):
             f"<li>{e(evaluator.CRITERION_ES[d['criterion']])} {e(d['level'])} · «{e(d['quote'])}» · {e(d['problem'])}</li>"
             for d in fit["dropped"]) + "</ul>")
     return "".join(out)
+
+
+def quotes(res):
+    """The posting lines a verified reading counted, to mark in the description."""
+    fit = _fit(res)
+    return [c["quote"] for c in fit["criteria"].values() if c["counted"] and c["quote"]] if fit.get("status") == "ok" else []
 
 
 def _filters_html(fit):

@@ -6,7 +6,9 @@ from tooling import discover
 from tooling import report
 from tooling import triage
 from tests.test_discover import TODAY, env, fake_client  # noqa: F401 (env is a fixture)
+from tests.test_role_fit import EVAL, JD, profile as fit_profile
 from tests.test_triage import make_profile
+from tooling import role_fit
 
 
 def _daily(env):
@@ -137,3 +139,24 @@ def test_example_warning_only_when_every_profile_is_an_example():
     mixed = report.render_terminal(summary, date=TODAY, dim_max=dim_max,
                                    profile_path=[triage.EXAMPLE_PROFILE, "data/profiles/mine.yaml"])
     assert "WARNING" not in mixed
+
+
+def test_report_renders_an_evaluator_reading_with_its_points_and_the_rules_score_beside_it():
+    """Review round 3: `daily --report` runs after scoring and must not fail on the evaluator's fit, which has no
+    novelty share and no `current` verdict."""
+    strong = {"profiles": [{**EVAL["profiles"][0], "criteria": [
+        {**c, "points": 25.0} if c["criterion"] == "strengths" else c for c in EVAL["profiles"][0]["criteria"]]}]}
+    res = triage.score_jd_multi(JD, company="Fictional Co", title="Program Manager", location="Remote US",
+                                profiles=[("test", fit_profile())], role_key="role-1", caller=role_fit.Recorded(strong))
+    row = {"key": "k", "url": "", "company": "Fictional Co", "title": "Program Manager", "location": "Remote US",
+           "date_added": TODAY, "folder": "", "score": res["final_score"], "rec": res["recommendation"],
+           "lane": res["lane"], "profile": res["profile"], "result": res}
+    summary = {"scored": [row], "needs_jd": []}
+
+    page = report.render_html(summary, date=TODAY, dim_max=triage._dim_maxes({}), profile_path="p")
+
+    assert res["final_score"] == 70.0 and res["recommendation"] == "CONSIDER"
+    assert ("<b>Evaluation:</b> 70 (role 30/30 · strengths 25/25 · level 15/15 · learning 0/15 · sector 0/15), "
+            f"replacing the rules score {report._fmt(res['rules_score'])} below.") in page
+    unread = dict(res, fit={"status": "pending", "source": "evaluator", "filters": []})
+    assert "unavailable (pending); the rules score" in report.fit_html(unread)

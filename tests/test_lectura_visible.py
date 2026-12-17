@@ -75,6 +75,37 @@ def test_filtered_role_says_which_reason():
                                                       "el lugar de la vacante no está entre los tuyos")
 
 
+# ---- «Por qué no encaja del todo» for an evaluation: built by code from the verified criteria ----
+
+def _graded(**points):
+    """EVAL with other points per criterion (zero keeps its empty quote)."""
+    return {"profiles": [{**EVAL["profiles"][0], "criteria": [
+        {**c, "points": points.get(c["criterion"], c["points"])} for c in EVAL["profiles"][0]["criteria"]]}]}
+
+
+def test_an_evaluation_with_every_criterion_at_or_above_a_third_says_nothing_is_against_it():
+    """Review round 3: the behavior of the retired tests for «nada en contra», now on an evaluator reading."""
+    strong = _graded(learning=10, sector=10)
+    for c in strong["profiles"][0]["criteria"]:
+        c["quote"] = c["quote"] or "lead continuous improvement programs across operations"  # the answer quotes each
+    res = evaluated(role_fit.Recorded(strong), prof={**profile(), "comp": {"hard_floor": 0}})
+
+    assert fit_ui.against(res) == {"reading": True, "adjusted": False, "items": []}
+    assert "La lectura no encontró nada en contra" in fit_ui.against_html(res)
+    assert "La lectura no encontró nada en contra" in cards_html.short_why(res)
+
+
+def test_the_card_line_carries_the_weakest_criterion_with_its_reason():
+    res = evaluated(prof={**profile(), "comp": {"hard_floor": 0}})  # EVAL grades learning and sector 0
+
+    found = fit_ui.against(res)
+
+    assert [i["brief"] for i in found["items"]] == ["aprendizaje bajo: nada nuevo", "sector bajo: sin sector"]
+    assert cards_html.short_why(res) == ("<p class=why>Puntaje de la lectura del modelo. "
+                                         "En contra: aprendizaje bajo: nada nuevo.</p>")
+    assert "Por qué no encaja del todo" in fit_ui.against_html(res)
+
+
 def test_the_verdict_header_names_the_adjustments_so_its_rows_add_up_to_the_score():
     """Intent (approved redesign: the score stands above its criteria's points): a contact's bonus and a preferred
     company's must not move the score while the rows under it add up to less."""

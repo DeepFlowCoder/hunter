@@ -73,7 +73,7 @@ def score_role(row, profiles, caller=None):
             "current": {"score": current["final_score"], "rec": current["recommendation"],
                         "profile": current.get("profile")},
             "new": ({"score": new["final_score"], "rec": new["recommendation"], "profile": new.get("profile"),
-                     "parts": fit.get("parts"), "new": fit.get("new"), "wanted": fit.get("wanted")}
+                     "parts": fit.get("parts")}
                     if fit["status"] in READ else None),
             "status": fit["status"],
             "failed": [f"{c['name']}: {c['detail']}" for c in fit.get("filters") or [] if c["state"] == "fail"]}

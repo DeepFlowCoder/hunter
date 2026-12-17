@@ -328,7 +328,7 @@ def test_an_interview_next_step_is_the_one_proceso_offers_with_the_booking_and_n
 
 def test_a_score_from_the_verified_reading_is_explained_by_that_reading_not_by_the_rules_fractions():
     res = {"final_score": 71, "fractions": {"title": 20}, "dim_max": {"title": 25},
-           "fit": {"status": "ok", "responsibilities": [], "new": 0.3, "ideal_new": 30, "filters": []}}
+           "fit": {"status": "ok", "criteria": {}, "dropped": [], "filters": []}}
     src = _source()
     assert "de 25" not in src.criteria(res) and src.criteria(res).startswith("puntaje por encaje")
     assert "de 25" in src.criteria({k: v for k, v in res.items() if k != "fit"})
@@ -668,13 +668,11 @@ def test_each_custom_profile_value_is_judged_alone_in_every_list_and_breakdown(m
     class Custom(FakeSource):
         def __init__(self):
             super().__init__()
-            self.a["result"] = {"final_score": 82, "profile": "Quiroz", "fit": {"status": "ok", "new": 0.3, "ideal_new": 30, "responsibilities": [
-                {"weight": "central", "quote": "q1", "why": "w", "avoid": ["Quiroz", "Analista"], "strengths": []}]}}
+            self.a["result"] = {"final_score": 82, "profile": "Quiroz", "fit": {"status": "ok", "filters": [], "dropped": [], "criteria": {"role": {"counted": True, "level": "bajo", "quote": "q1", "why": "Quiroz decide todo", "points": 3}}}}
 
         def why(self, res, item=str):
             return agente_ui.Source.why(self, res, item)
 
-        _caution = agente_ui.Source._caution
 
         def counts(self, shown=str):
             rows = [{"key": "k", "lane": "Quiroz", "status": "Applied", "score": 80, "title": "T", "company": "C"}]
@@ -688,7 +686,7 @@ def test_each_custom_profile_value_is_judged_alone_in_every_list_and_breakdown(m
     listed, counted, profile = (tools.call(n, {}) for n in ("roles_to_decide", "counts", "search_profile"))
     assert "Quiroz" not in listed + counted + profile
     assert "perfil «nombre omitido»" in listed
-    assert "lectura del modelo; ojo: toca lo que evitas ((valor omitido), Analista)" in listed  # each value of the list is judged before the wording is formed
+    assert "lectura del modelo; ojo: rol bajo" in listed  # the model's reason (which names Quiroz) stays on the Mac
     assert "Tipo de puesto «(valor omitido)»" in counted and "Quiroz" not in counted
     assert "títulos (valor omitido), Analista" in profile
 
@@ -779,15 +777,16 @@ def test_a_request_that_opens_with_a_courtesy_is_a_request_when_it_survives():
     assert agente.needs_rewording("Por favor. ¿Y florencia?", labels)
 
 
-def test_the_avoid_values_come_with_the_ranked_item_not_from_its_quote():
-    """Policy: two responsibilities may share a quote; the caution names the values of the one that ranks first."""
+def test_a_caution_for_the_agent_names_the_criterion_never_the_models_reason():
+    """Policy: the model's reason and quote are a posting's words; the agent gets Hunter's own wording for the weakest item."""
     from tooling import cards_html
-    fit = {"status": "ok", "new": 0.3, "ideal_new": 30, "responsibilities": [
-        {"weight": "secondary", "quote": "q", "why": "w", "avoid": ["Secundario"], "strengths": ["x"]},
-        {"weight": "central", "quote": "q", "why": "w", "avoid": ["Central"], "strengths": []}]}
+    fit = {"status": "ok", "filters": [], "dropped": [], "criteria": {
+        "role": {"counted": True, "level": "bajo", "quote": "lead programs", "why": "Zorbina decide todo", "points": 3},
+        "strengths": {"counted": True, "level": "medio", "quote": "sql", "why": "w", "points": 12}}}
     res = {"final_score": 70, "fit": fit}
-    assert cards_html.caution_avoid(res) == ["Central"]
-    assert cards_html.why_parts(res)[1] == "toca lo que evitas (Central)"
+    assert cards_html.caution_label(res) == "rol bajo"
+    assert cards_html.why_parts(res)[1] == "rol bajo: Zorbina decide todo"  # the card on the Mac keeps the reason
+    assert cards_html.caution_label({"final_score": 70}) == ""
 
 
 def test_free_text_reaches_the_model_only_as_catalog_facts_whatever_name_it_holds():

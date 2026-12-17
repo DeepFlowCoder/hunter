@@ -152,7 +152,7 @@ class Views:
                    f"{'' if decided in PREPARING else packet_html(r, res, csrf)}"
                    f"<div class=row>{' · '.join(links)}</div><ul>{log or '<li>Sin movimientos todavía.</li>'}</ul></details>")
         headline = "" if decided in APPLIED else verdict_html(res, h._profiles())
-        quotes = [x["quote"] for x in res["fit"]["responsibilities"]] if read_ok else []
+        quotes = fit_ui.quotes(res)
         why = (f"<p><span class=chip>{_e(fit_ui.chip(res, r['key']))}</span></p>"
                f"{self._reading_status(h, r, res, key_missing)}{reading}{against}")
         # An applied or interviewing role keeps its stage action first, as before the reading was shown.

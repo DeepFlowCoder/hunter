@@ -109,8 +109,9 @@ as history; only the second reader's ±25 reading is still run, by `/comparar` a
 - **Place and pay** are compared by code on the Mac, from the place and pay fragments Claude quoted that are in the
   posting (`triage._quoted_checks`: geography, minimum salary); a quoted place or pay outside the profile is a SKIP at
   0. No keyword or number pattern decides a role by itself, and a fragment Claude did not quote counts as unknown.
-  The profile's places and pay are never in the request. Only titles, levels, skills, sectors, the four fit lists, the
-  criteria's maxima and the disqualifiers are.
+  The profile's places and pay are never in the request. Only titles, levels, skills, sectors, the four fit lists (an item
+  the person marked with «*» goes as «principal»), the ideal share of new work (Punto ideal de novedad, which Claude uses
+  to grade learning), the criteria's maxima and the disqualifiers are.
 - **Without a verified reading** (no key, no budget, a failed or unverifiable answer, the switch off) the keyword rules
   stand in and the role says «Reglas · sin lectura · motivo».
 - **Model:** the person picks it for «Calificar vacantes»: Anthropic with their key (Haiku 5.5 by default) or their own

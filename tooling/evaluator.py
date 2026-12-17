@@ -23,9 +23,10 @@ import yaml
 try:
     import bank
     import claims
+    import role_fit
     import second_reader
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import bank, claims, second_reader
+    from tooling import bank, claims, role_fit, second_reader
 
 VERSION = "eval-3"  # part of the cache id: bump when the prompt or schema changes
 VIA = "evaluador"
@@ -48,10 +49,10 @@ TASK = f"""TAREA
 Para cada perfil de PERFILES devuelve:
 - "criteria": un elemento por criterio, con "criterion" (role, strengths, level, learning, sector), "points" (de 0 a su máximo), "quote" y "why".
   Cada PERFIL trae sus PUNTOS MÁXIMOS POR CRITERIO.
-  role: cuánto de lo que la vacante describe es lo que la persona quiere hacer (HACER) y no lo que quiere evitar (EVITAR).
+  role: cuánto de lo que la vacante describe es lo que la persona quiere hacer (HACER) y no lo que quiere evitar (EVITAR); lo marcado «principal» pesa más.
   strengths: cuánto de ese trabajo usa sus FORTALEZAS.
   level: qué tan bien coincide el nivel que pide la vacante con los NIVELES del perfil.
-  learning: cuánto del trabajo la haría crecer en lo que quiere APRENDER, sin ser todo nuevo para ella.
+  learning: cuánto del trabajo la haría crecer en lo que quiere APRENDER; el PUNTO IDEAL DE TRABAJO NUEVO dice cuánto de él quiere que sea nuevo: da más puntos cerca de ese porcentaje, menos si es casi todo conocido o casi todo nuevo.
   sector: qué tan bien encaja el sector de la empresa con los SECTORES del perfil.
   "quote": copia exacta, palabra por palabra, del fragmento de la VACANTE que justifica los puntos (al menos {second_reader.MIN_QUOTE_WORDS} palabras). Con 0 puntos puede ir sin cita si la vacante no dice nada al respecto.
   "why": una frase en español.
@@ -101,26 +102,32 @@ def _names(value):
     return [str(x).strip() for x in value or [] if str(x).strip()]
 
 
+def _marked(entries):
+    """A list's items with the person's «*» kept as the word «principal»; the star itself is a typing habit."""
+    return [f"{text} (principal)" if top else text for text, top in entries]
+
+
 def profile_text(name, profile):
     """One profile as the model sees it: titles, levels, skills, sectors, the four lists and the disqualifiers, in
     the person's own words. Places and pay are not here: code compares them on the Mac."""
     profile = profile or {}
-    fit = profile.get("fit") or {}
+    prefs = role_fit.prefs(profile)
     sections = [
         ("PUESTOS QUE BUSCA", _names((profile.get("aim") or {}).get("title_points"))),
         ("NIVELES", _names((profile.get("seniority") or {}).get("points"))),
         ("HABILIDADES", _names((profile.get("skills") or {}).get("keywords"))),
         ("SECTORES", _names((profile.get("sector") or {}).get("points"))),
-        ("HACER (lo que quiere hacer)", _names(fit.get("do"))),
-        ("EVITAR (lo que quiere evitar)", _names(fit.get("avoid"))),
-        ("FORTALEZAS (lo que ya domina)", _names(fit.get("strengths"))),
-        ("APRENDER (en lo que quiere crecer)", _names(fit.get("learn"))),
+        ("HACER (lo que quiere hacer; «principal» pesa más)", _marked(prefs["do"])),
+        ("EVITAR (lo que quiere evitar)", _marked(prefs["avoid"])),
+        ("FORTALEZAS (lo que ya domina; «principal» pesa más)", _marked(prefs["strengths"])),
+        ("APRENDER (en lo que quiere crecer)", _marked(prefs["learn"])),
         ("DESCALIFICADORES", _names(profile.get("disqualifiers"))),
     ]
     lines = [f"PERFIL {name}"]
     for title, items in sections:
         lines.append(title + ":")
-        lines += [f"- {item.lstrip('*').strip()}" for item in items] or ["- (vacío)"]
+        lines += [f"- {item}" for item in items] or ["- (vacío)"]
+    lines.append(f"PUNTO IDEAL DE TRABAJO NUEVO: {prefs['ideal_new']:g}% de lo que hace en el día a día")
     lines.append("PUNTOS MÁXIMOS POR CRITERIO: " + ", ".join(f"{k} {v:g}" for k, v in maxima(profile).items()))
     return "\n".join(lines)
 
@@ -172,7 +179,7 @@ def _quoted(quote, vacancy_text):
 def verify(entry, vacancy_text, profile):
     """Deterministic, on every read: what the reading says, with each quote checked against the posting.
 
-    -> {"confidence", "returned": graded criteria, "criteria": {name: {level, quote, why, points, max, counted}},
+    -> {"confidence", "returned": graded criteria that count, "criteria": {name: {level, quote, why, points, max, counted}},
     "dropped": [claims that do not count, with the problem], "disqualified": [met disqualifiers, quoted],
     "place", "pay": the quoted fragment that is in the posting, else ""}.
     Points count only with a quote that is in the posting; otherwise the criterion counts 0 and is listed. `level` is
@@ -204,7 +211,7 @@ def verify(entry, vacancy_text, profile):
             disqualified.append({"name": found, "quote": d["quote"], "why": d["why"]})
     quoted = {k: entry[k] if claims.quoted(entry[k], vacancy_text) else "" for k in ("place", "pay")}
     lists = any(_names(((profile or {}).get("fit") or {}).get(k)) for k in ("do", "avoid", "strengths", "learn"))
-    return {"confidence": entry["confidence"], "returned": len(criteria), "criteria": criteria, "maxima": top,
+    return {"confidence": entry["confidence"], "returned": sum(c["counted"] for c in criteria.values()), "criteria": criteria, "maxima": top,
             "dropped": dropped, "disqualified": disqualified, "no_lists": not lists, **quoted}
 
 
@@ -246,10 +253,8 @@ def apply(result, checks, verified, *, status, thresholds, rule_deltas):
     total = max(0.0, min(100.0, round(total, 2)))
     apply_at, consider_floor = thresholds
     rec = "APPLY" if total >= apply_at else "CONSIDER" if total >= consider_floor else "SKIP"
-    quotes = [{"quote": c["quote"], "why": c["why"], "weight": "central", "do": [], "avoid": [], "strengths": [],
-               "learn": []} for c in verified["criteria"].values() if c["counted"] and c["quote"] and c["points"]]
     return {**out, "final_score": total, "recommendation": rec, "deltas": deltas,
-            "fit": {"status": "ok", "source": "evaluator", **scored, "filters": checks, "responsibilities": quotes,
+            "fit": {"status": "ok", "source": "evaluator", **scored, "filters": checks,
                     "criteria": verified["criteria"], "dropped": verified["dropped"], "maxima": verified["maxima"],
                     "no_lists": verified["no_lists"], "confidence": verified["confidence"]}}
 

@@ -213,18 +213,11 @@ class Source:
         return self.candidates_
 
     def why(self, res, item=str):
-        """The reason a role scored as it did. The rules' reason is fixed wording; the fit reading's caution quotes the
-        person's own lists, so it goes through `item` (the caller's check on a value the person typed)."""
+        """The reason a role scored as it did, in wording Hunter wrote: the model's own reason and quotes stay on the Mac."""
         reason, caution = cards_html.why_parts(res)
-        if caution and (res.get("fit") or {}).get("status") in ("ok", "filtered"):
-            caution = self._caution(res, caution, item)
+        if (res.get("fit") or {}).get("status") in ("ok", "filtered"):
+            caution = cards_html.caution_label(res)
         return (reason[:1].lower() + reason[1:] if reason else "") + (f"; ojo: {caution}" if caution else "")
-
-    def _caution(self, res, caution, item):
-        """The fit reading's caution with each value of the person's own «avoid» list judged by `item` before the list is
-        formatted; every other caution is wording and numbers Hunter wrote."""
-        avoid = cards_html.caution_avoid(res)
-        return f"toca lo que evitas ({', '.join(item(a) for a in avoid)})" if avoid else caution
 
     def _find(self, key):
         return next((r for r in [*self.candidates_, *self.rows] if r.get("key") == key), None)

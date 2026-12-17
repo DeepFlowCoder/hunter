@@ -384,11 +384,11 @@ def test_daily_network_releases_lock_and_preserves_concurrent_edits(env, tmp_pat
     for row in result["scored"]:  # a reading bought for the old text never counts on the edited posting
         res = row["result"]
         states.append(res["fit"]["status"])
-        if res["fit"]["status"] == "pending":  # the first role was read before the edit: its answer is for other text
-            assert res["final_score"] == res["rules_score"]
-        else:  # the later roles were read after it: every quote of the answer is checked against the new text and dropped
-            assert res["fit"]["status"] == "ok" and res["final_score"] == 0
-            assert [c["counted"] for c in res["fit"]["criteria"].values() if c["points"]] == [] and res["fit"]["dropped"]
+        assert res["final_score"] == res["rules_score"]  # the rules stand in; nobody is zeroed by a reading
+        if res["fit"]["status"] == "no_evidence":  # read after the edit: every quote is checked against the new text and fails
+            assert res["fit"]["dropped"]
+        else:  # the first role was read before the edit: its answer is for other text
+            assert res["fit"]["status"] == "pending"
     assert "pending" in states
     with lock:
         con = pipeline_db.connect()

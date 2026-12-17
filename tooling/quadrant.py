@@ -62,7 +62,7 @@ def axes(res):
     fit = (res or {}).get("fit") or {}
     if fit.get("status") != "ok" or not isinstance(fit.get("parts"), dict):
         return None
-    parts, w = fit["parts"], fit.get("weights") or role_fit.DEFAULT_WEIGHTS
+    parts, w = fit["parts"], fit.get("maxima") or role_fit.DEFAULT_WEIGHTS
     total = (w.get("role") or 0) + (w.get("strengths") or 0)
     x = ((w.get("role") or 0) * parts.get("role", 0) + (w.get("strengths") or 0) * parts.get("strengths", 0)) / total \
         if total else (parts.get("role", 0) + parts.get("strengths", 0)) / 2

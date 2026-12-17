@@ -73,7 +73,7 @@ def test_a_quote_that_is_not_in_the_posting_is_dropped_and_its_criterion_counts_
     assert res["final_score"] == 12.5 + 15 + 0 + 7.5 == 35.0 and res["recommendation"] == "SKIP"
     assert [(d["criterion"], d["problem"]) for d in fit["dropped"]] == [("role", "la cita no aparece en la vacante")]
     assert fit["criteria"]["role"]["points"] == 0 and fit["criteria"]["role"]["counted"] is False
-    assert "fully remote" not in json.dumps(fit["responsibilities"])  # an unverified quote is never shown as evidence
+    assert "fully remote" not in json.dumps(fit["criteria"]) and "fully remote" not in " ".join(fit_ui.quotes(res))  # an unverified quote is never shown as evidence
 
 
 def test_a_quote_of_two_words_is_too_short_to_count(stub_credential_store):
@@ -90,6 +90,17 @@ def test_an_answer_that_grades_too_few_criteria_is_no_reading_and_the_rules_stan
 
     assert res["fit"]["status"] == "no_evidence"
     assert res["final_score"] == rules["final_score"] == res["rules_score"]
+    assert fit_ui.source_text(res).startswith("Reglas · sin lectura · ninguna cita se verificó")
+
+
+def test_an_answer_whose_quotes_are_all_invented_is_no_reading_not_a_zero(stub_credential_store):
+    """Review round 3: docs/app.md lists «no verified quote» as a reason for «Reglas · sin lectura»; only a quoted no zeroes a role."""
+    invented = [{**g, "quote": "a sentence the posting never says"} for g in GOOD[:3]] + GOOD[3:]
+    rules = score(None)
+    res = score(sr.Caller(keychain=Store(), api=fake_api([], answer(invented))))
+
+    assert res["fit"]["status"] == "no_evidence" and len(res["fit"]["dropped"]) == 3
+    assert res["final_score"] == rules["final_score"] > 0
     assert fit_ui.source_text(res).startswith("Reglas · sin lectura · ninguna cita se verificó")
 
 
@@ -165,10 +176,32 @@ def test_the_request_carries_the_posting_and_the_profile_words_but_never_places_
 
     text = calls[0][0]
     head = text.split("TAREA")[0]
-    assert "VACANTE" in head and "HACER (lo que quiere hacer)" in head and "- lead programs" in head
+    assert "VACANTE" in head and "HACER (lo que quiere hacer; «principal» pesa más)" in head and "- lead programs" in head
     assert "- staffing agency" in head and "- program manager" in head
     for private in ("mexico", "latin america", "spain", "80000", "60000", "140000"):
         assert private not in head.lower().replace("remote us.", "")  # the profile's places and pay stay on the Mac
+
+
+def test_the_request_carries_the_persons_main_items_and_their_ideal_share_of_new_work(stub_credential_store):
+    """Source: the person chose to send the «*» marks and the novelty point."""
+    calls = []
+    prof = profile(fit={**LISTS, "do": ["*lead programs", "mentor analysts"], "ideal_new": 30})
+    score(sr.Caller(keychain=Store(), api=fake_api(calls)), profiles=[("test", prof)])
+
+    head = calls[0][0].split("TAREA")[0]
+    assert "- lead programs (principal)" in head and "- mentor analysts\n" in head
+    assert "*" not in head and "PUNTO IDEAL DE TRABAJO NUEVO: 30%" in head
+
+
+def test_a_profile_without_an_ideal_share_sends_the_default_and_a_new_ideal_is_a_new_reading(stub_credential_store):
+    calls = []
+    score(sr.Caller(keychain=Store(), api=fake_api(calls)))
+    assert "PUNTO IDEAL DE TRABAJO NUEVO: 50%" in calls[0][0]
+
+    caller = sr.Caller(keychain=Store(), api=fake_api(calls))
+    caller.automatic = True
+    score(caller, profiles=[("test", profile(fit={**LISTS, "ideal_new": 20}))])
+    assert len(calls) == 2
 
 
 def test_one_reading_per_role_is_cached_and_a_changed_profile_reads_it_again_on_its_own(stub_credential_store):
@@ -327,3 +360,17 @@ def test_a_profile_without_lists_is_told_so_on_the_card_and_the_case(stub_creden
 
     assert res["fit"]["no_lists"] is True
     assert "no tiene listas" in cards_html.criteria_html(res) and "no tiene listas" in fit_ui.evaluation_html(res)
+
+
+def test_the_form_default_weights_give_the_plans_maxima_so_saving_untouched_changes_nothing():
+    """Review round 3: «Pesos por omisión: rol 30, fortalezas 25, nivel 15, aprendizaje 15, sector 15» (the approved plan)."""
+    from tooling import role_fit
+    saved_untouched = {"fit": {"weights": role_fit.prefs({})["weights"]}}
+
+    assert evaluator.maxima({}) == evaluator.maxima(saved_untouched) == {
+        "role": 30, "strengths": 25, "level": 15, "learning": 15, "sector": 15}
+    page = fit_ui.form_html(saved_untouched, {}, lambda n, label: "", lambda n, label: "")
+    assert "el máximo de Rol es 30, el de Fortalezas 25 y el de Aprendizaje 15" in page
+    old = {"fit": {"weights": {"role": 5, "strengths": 4, "learning": 3}}}
+    assert "el máximo de Rol es 29.2, el de Fortalezas 23.3 y el de Aprendizaje 17.5" in fit_ui.form_html(
+        old, {}, lambda n, label: "", lambda n, label: "")

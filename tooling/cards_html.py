@@ -10,12 +10,11 @@ try:
     import workflow
     import applications
     import fit_ui
-    import role_fit
     import ui_text
     import grouping
     from ui_base import DIM_ES, NEW_CHIP, REC_ES, SECOND_ES, _e, _fmt, _hidden, is_new, ruler_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import claude_code, evaluator, providers, second_reader, triage, workflow, applications, fit_ui, role_fit, ui_text, grouping, voz
+    from tooling import claude_code, evaluator, providers, second_reader, triage, workflow, applications, fit_ui, ui_text, grouping, voz
     from tooling.ui_base import DIM_ES, NEW_CHIP, REC_ES, SECOND_ES, _e, _fmt, _hidden, is_new, ruler_html
 
 
@@ -37,12 +36,11 @@ DELTA_ES = {"warm_path_bonus": "Contacto en la empresa", "brand_gate": "Empresa 
 
 
 def criteria_html(res):
-    """Each criterion's points out of its maximum, as rows. With a verified fit reading the criteria are its three
-    parts, each worth its weight's share of 100; otherwise the six of the rules. A criterion under half of its
-    maximum takes the caution tone."""
+    """Each criterion's points out of its maximum, as rows: the evaluation's five, or the six of the rules without
+    a verified reading. A criterion under half of its maximum takes the caution tone."""
     fit = res.get("fit") or {}
     quotes = ""
-    if fit.get("status") == "ok" and fit.get("source") == "evaluator":
+    if fit.get("status") == "ok":
         got = fit["criteria"]
         top = fit.get("maxima") or evaluator.POINTS
         rows = [(evaluator.CRITERION_ES[name] + (f" · {got[name]['level']}" if name in got else ""),
@@ -52,11 +50,6 @@ def criteria_html(res):
         quotes = f"<ul class=hint>{''.join(cited)}</ul>" if cited else ""
         if fit.get("no_lists"):
             quotes += "<p class=hint>Tu perfil no tiene listas: Rol, Fortalezas y Aprendizaje se calificaron sin ellas.</p>"
-        title = "Encaje según la lectura"
-    elif fit.get("status") == "ok":
-        total = sum(fit["weights"].values()) or 1.0
-        rows = [(fit_ui.PART_ES[p], 100.0 * fit["weights"][p] / total * fit["parts"][p], 100.0 * fit["weights"][p] / total)
-                for p in role_fit.PARTS]
         title = "Encaje según la lectura"
     else:
         fr, dm = res.get("fractions") or {}, res.get("dim_max") or triage.DIM_MAX
@@ -227,12 +220,13 @@ def why_parts(res):
     return f"Encaja por {best}", weak
 
 
-def caution_avoid(res):
-    """The person's own values behind the caution `why_parts` gives, one by one, when it is «toca lo que evitas»; else []."""
+def caution_label(res):
+    """The first caution of a model reading in Hunter's own words (a criterion's name and level), never the model's reason
+    or a quote; empty without a reading or an item."""
     if (res.get("fit") or {}).get("status") not in ("ok", "filtered"):
-        return []
+        return ""
     items = fit_ui.against(res)["items"]
-    return list(items[0].get("avoid") or []) if items else []
+    return items[0].get("label") or items[0]["brief"] if items else ""
 
 
 def gate_sentence(r):
@@ -326,7 +320,7 @@ def case_html(r, csrf, today, back, *, profiles=(), jd="", follow="", close=True
     except ValueError as exc:
         variant = f"<p class=warn>{_e(exc)}</p>"
     closer = f"<a class=btn href=\"{_e(back)}\" data-close-case>Cerrar</a>" if close else ""
-    quotes = [x["quote"] for x in res["fit"]["responsibilities"]] if (res.get("fit") or {}).get("status") == "ok" else []
+    quotes = fit_ui.quotes(res)
     posting = (f"<details class=fold><summary>Descripción del puesto{', con las citas marcadas' if quotes else ''}</summary>"
                f"<pre>{fit_ui.mark_quotes(jd, quotes)}</pre></details>" if jd else "")
     people = contacts_html(r) + _signals(r.get("li") or {}) + follow
