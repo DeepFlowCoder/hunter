@@ -8,9 +8,7 @@ Enviar**: revisas, resuelves el captcha y envías tú. Al volver, la app te
 pregunta lo de siempre: **¿La enviaste? → Sí, hoy**.
 
 Solo responde para vacantes que ya pasaron tu compuerta y pulsaste *Postular*
-(etapa «Preparando»). En un sistema conocido, una vacante que no está en tu lista
-dice «Esta vacante no está en tu lista para postular» y no llena nada; en otra
-página, tú eliges la vacante (ver «Cualquier otra página»). Si la vacante ya está en *Postulada*,
+(etapa «Preparando»). (On a known system's form whose address matches no role, the popup offers a picker of your preparing roles and fills that system in full with the one you pick; on any other page you pick the role too, see «Cualquier otra página».) Si la vacante ya está en *Postulada*,
 el icono y el panel avisan **«Parece que ya enviaste esta postulación»**; no te
 lo impide (tú decides), solo te pide revisar que no sea un duplicado.
 
@@ -250,6 +248,7 @@ address from `chrome.tabs`, and shows what fits that tab. Nothing is requested, 
 | A LinkedIn job | **Mandar a Hunter** (as above), or, when the job is a role you are preparing or already sent, the **copy panel** |
 | Any public `https` page outside LinkedIn that is no role of yours | **Mandar a Hunter**: Hunter reads the posting as ＋ does (`capture.resolve` through `app_core.capture_one(read=False)`, outside the app lock). If it cannot, the paste box opens with the message and the fields it did read (`outcome: needs-more`) |
 | A known system's form of one of your roles | **Llenar** (unchanged) |
+| A LinkedIn job or public page Hunter already holds without a decision | its score, verdict and **Postular** (`known` in the `/llenar/pestana` answer), with no new send, so it is not marked «la mandaste tú» |
 | A known system's form whose address matches no role | the picker of your preparing roles; the pick travels with the fill (`role`), and the fill is that system's full one, not the restricted page one |
 | Any other page | the picker and **Llenar esta página** (unchanged) |
 

@@ -91,7 +91,8 @@ def test_the_lookup_names_what_fits_each_tab_and_changes_nothing(running):
         status, answer = ext(a, "/llenar/pestana", {"url": url}, token=token)
         assert status == 200, answer
         return answer
-    assert fit(LINKEDIN) == {"kind": "linkedin", "can_send": True, "match": None, "easy": None, "roles": []}
+    assert fit(LINKEDIN) == {"kind": "linkedin", "can_send": True, "match": None, "easy": None, "roles": [],
+                               "known": None}
     assert fit("https://www.linkedin.com/feed/")["kind"] == "none" and fit("https://www.linkedin.com/feed/")["can_send"] is False
     for url in ("http://careers.fictional.example/jobs/1", "https://127.0.0.1/jobs/1", "https://careers.example:8443/jobs/1",
                 "chrome://extensions", ""):
@@ -206,7 +207,8 @@ def test_postular_refuses_what_decidir_refuses_and_what_needs_hunter(running):
     assert sent["postular"] is True and sent["same_company"]
     ok, text = refusal(running, {"k": sent["key"], "d": "aplicar"})
     status, answer = ext(a, "/llenar/postular", {"key": sent["key"]}, token=token)
-    assert not ok and status == 422 and answer["error"] == text and sent["same_company"] in text
+    assert not ok and status == 422 and answer["error"] == text
+    assert "Marca «Sí, postular también a esta» para seguir." in answer["error"] and "Example Co" in answer["error"]
     status, done = ext(a, "/llenar/postular", {"key": sent["key"], "misma_empresa": True}, token=token)
     assert status == 200 and dict(rows(running))[sent["key"]] == "To Apply"
 
@@ -284,5 +286,46 @@ def test_a_linkedin_job_of_no_prepared_role_gets_no_panel_and_no_copy(running):
     assert status == 200 and answer["easy"] is None and answer["match"] is None  # a copy needs a role: it answers the plain lookup
 
 
-def test_the_public_page_shape_is_the_same_rule_the_worker_checks(running):
+def test_the_public_page_address_loses_its_fragment_and_keeps_its_query(running):
     assert prefill_ui.Views.public_page("https://careers.fictional.example/jobs/1?gh_jid=3#x") == "https://careers.fictional.example/jobs/1?gh_jid=3"
+
+
+# ---- a role Hunter already has but has not decided ----
+
+def test_the_lookup_shows_the_score_and_postular_of_a_role_hunter_already_has(running):
+    a = running.app
+    token = pair(running)
+    best = _key(running, "Senior Program Manager, Operations")
+    serve(running, {})
+    status, sent = ext(a, "/llenar/capturar", {"url": LINKEDIN, "title": "Senior Program Manager, Operations", "company": "Zeta Co",
+                                                "texto": jd_of(running, best)}, token=token)
+    before = rows(running)
+    for url in (LINKEDIN, LINKEDIN.split("?")[0]):
+        status, panel = ext(a, "/llenar/pestana", {"url": url}, token=token)
+        known = panel["known"]
+        assert status == 200 and panel["match"] is None and panel["easy"] is None
+        assert (known["key"], known["outcome"], known["verdict"], known["postular"]) == (sent["key"], "already-known", "APPLY", True)
+        assert known["score"] == sent["score"] and known["ruler"] == sent["ruler"]
+    assert ext(a, "/llenar/pestana", {"url": "https://www.linkedin.com/jobs/view/7700000009/"}, token=token)[1]["known"] is None
+    assert rows(running) == before  # looking never saves or decides anything
+
+
+def test_a_public_page_hunter_already_holds_is_known_by_its_own_address(running):
+    token = pair(running)
+    serve(running, {PAGE: posting()})
+    status, sent = ext(running.app, "/llenar/capturar", {"url": PAGE}, token=token)
+    status, panel = ext(running.app, "/llenar/pestana", {"url": PAGE + "#apply"}, token=token)
+    assert panel["kind"] == "page" and panel["known"]["key"] == sent["key"] and panel["known"]["has_description"] is True
+
+
+# ---- addresses that are not public postings ----
+
+def test_a_linkedin_short_link_is_never_requested_by_the_send_or_the_lookup(running):
+    url = "https://lnkd.in/abc123"
+    token = pair(running)
+    calls = serve(running, {})
+    before = rows(running)
+    status, answer = ext(running.app, "/llenar/capturar", {"url": url}, token=token)
+    assert status in (200, 422) and answer.get("outcome") in (None, "needs-more") and rows(running) == before
+    assert ext(running.app, "/llenar/pestana", {"url": url}, token=token)[0] == 200
+    assert calls == []

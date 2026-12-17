@@ -96,13 +96,13 @@ const answer = (m) => {
   if (Array.isArray(given)) { seen[m.type] = (seen[m.type] || 0) + 1; return given[Math.min(seen[m.type], given.length) - 1]; }
   return given === undefined ? {ok: false} : given;
 };
-const chrome = {runtime: {sendMessage: async (m) => { sent.push(m); return answer(m); }},
-  tabs: {query: async () => [{id: scenario.tabId || 9}],
+const chrome = {runtime: {sendMessage: async (m) => { sent.push(m); const a = answer(m); if (a && a.__drop) throw new Error("worker stopped"); return a; }},
+  tabs: {query: async () => [{id: scenario.tabId || 9, url: scenario.url}],
          sendMessage: async (id, m) => { toTab.push(m); return (scenario.form || {})[m.type] || null; }}};
 const document = {getElementById: el, createElement: (tag) => (tag === "a" ? {click() { downloads.push({href: this.href, download: this.download}); }} : {})};
 const sandbox = {chrome, document, Option: function (text, value) { this.text = text; this.value = value; },
   navigator: {clipboard: {writeText: async (t) => { if (scenario.clipboardFails) throw new Error("denied"); clipboard.push(t); }}},
-  URL: {createObjectURL: () => "blob:x"}, Blob: function (parts, o) { this.type = o.type; this.size = parts[0].length; }, atob, Uint8Array};
+  URL: Object.assign(function (u) { return new URL(u); }, {createObjectURL: () => "blob:x"}), Blob: function (parts, o) { this.type = o.type; this.size = parts[0].length; }, atob, Uint8Array};
 vm.runInNewContext(fs.readFileSync(process.argv[2], "utf8"), sandbox);
 (async () => {
   const settle = () => new Promise((r) => setTimeout(r, 20));
@@ -110,7 +110,7 @@ vm.runInNewContext(fs.readFileSync(process.argv[2], "utf8"), sandbox);
   const log = [];
   const snap = (name) => log.push({name, hidden: Object.fromEntries(["linkedin", "easy", "send-page", "result", "page", "job", "postular-box", "same-company"]
     .map((id) => [id, el(id).hidden])), status: el("status").textContent, statusClass: el("status").className,
-    disabled: Object.fromEntries(["easy-cv", "easy-note", "easy-datos", "easy-answers", "postular"].map((id) => [id, el(id).disabled]))});
+    disabled: Object.fromEntries(["easy-cv", "easy-note", "easy-datos", "easy-answers", "postular", "send", "send-public"].map((id) => [id, el(id).disabled]))});
   snap("opened");
   for (const step of scenario.steps || []) {
     for (const [id, value] of Object.entries(step.set || {})) { Object.assign(el(id), typeof value === "object" ? value : {value}); }
@@ -218,7 +218,8 @@ def test_a_prepared_linkedin_role_shows_the_copy_panel_whose_buttons_write_only_
         steps=[{"name": "cv", "click": "easy-cv"}, {"name": "datos", "click": "easy-datos"}])
     opened = out["log"][0]
     assert opened["hidden"]["easy"] is False and opened["hidden"]["linkedin"] is True and opened["hidden"]["result"] is True
-    assert opened["disabled"] == {"easy-cv": False, "easy-note": True, "easy-datos": False, "easy-answers": True, "postular": False}
+    assert opened["disabled"] == {"easy-cv": False, "easy-note": True, "easy-datos": False, "easy-answers": True, "postular": False,
+                                 "send": False, "send-public": False}
     assert [m["type"] for m in out["sent"][:3]] == ["status", "linkedin-tab", "tab-fit"]  # opening only looks up: no copy was asked for
     cv, datos = out["log"][1], out["log"][2]
     assert [d["download"] for d in out["downloads"]] == ["CV_Ana_Ficticia.pdf"] and "Súbelo tú" in cv["status"]
@@ -244,3 +245,44 @@ def test_a_linkedin_job_without_a_prepared_role_keeps_the_send_form_and_no_panel
     out = popup_states(tmp_path, tabId=7, answers={"status": {"paired": True}, "linkedin-tab": LINKEDIN_TAB,
                                                     "tab-fit": {"ok": True, "kind": "linkedin", "can_send": True, "match": None, "easy": None, "roles": []}})
     assert out["log"][0]["hidden"]["linkedin"] is False and out["log"][0]["hidden"]["easy"] is True
+
+
+@needs_node
+def test_a_paste_box_sent_again_with_too_little_keeps_the_box_and_never_says_received(tmp_path):
+    found = {"title": "Program Lead", "company": "Fictional Co", "location": "", "jd": ""}
+    more = {"ok": True, "outcome": "needs-more", "message": "Falta el texto de la vacante.", "found": found}
+    out = popup_states(tmp_path, tabId=8, answers={"status": {"paired": True}, "tab-fit": PAGE_FIT, "page-roles": {"ok": False, "refused": True},
+                                                    "page-send": [more, more]},
+                       steps=[{"name": "open", "click": "send-public"}, {"name": "again", "submit": "send-form"}])
+    again = out["log"][2]
+    assert again["hidden"]["linkedin"] is False and again["hidden"]["result"] is True  # still the box, no result
+    assert again["status"] == "Falta el texto de la vacante." and again["statusClass"] == "err"
+    assert out["fields"]["result"] != "Hunter la recibió." and "sin texto, mando solo el enlace" not in out["fields"].get("count", "")
+
+
+@needs_node
+def test_a_dropped_worker_reply_frees_the_button_and_says_it_may_already_be_saved(tmp_path):
+    out = popup_states(tmp_path, tabId=8, answers={"status": {"paired": True}, "tab-fit": PAGE_FIT, "page-roles": {"ok": False, "refused": True},
+                                                    "page-send": {"__drop": True}}, steps=[{"name": "send", "click": "send-public"}])
+    sent = out["log"][1]
+    assert sent["disabled"]["send-public"] is False and sent["statusClass"] == "err" and "Decidir" in sent["status"]
+
+
+@needs_node
+def test_a_role_hunter_already_has_shows_its_score_and_postular_without_sending_it_again(tmp_path):
+    known = {**SAVED, "outcome": "already-known"}
+    out = popup_states(tmp_path, tabId=7, url="https://www.linkedin.com/jobs/view/7700000001/",
+                       answers={"status": {"paired": True}, "linkedin-tab": LINKEDIN_TAB,
+                                "tab-fit": {"ok": True, "kind": "linkedin", "can_send": True, "match": None, "easy": None, "roles": [], "known": known}})
+    opened = out["log"][0]
+    assert opened["hidden"]["result"] is False and opened["hidden"]["postular-box"] is False and opened["hidden"]["linkedin"] is True
+    assert out["fields"]["result"] == "Hunter ya la tiene." and not any(m["type"] in {"linkedin-send", "page-send"} for m in out["sent"])
+    assert out["toTab"] == []
+
+
+@needs_node
+def test_a_linkedin_tab_that_is_no_job_is_sent_no_message(tmp_path):
+    out = popup_states(tmp_path, tabId=7, url="https://www.linkedin.com/feed/",
+                       answers={"status": {"paired": True}, "linkedin-tab": {"ok": False}, "page-roles": {"ok": False, "refused": True},
+                                "tab-fit": {"ok": True, "kind": "none", "can_send": False}}, form={"probe": {"ok": True, "company": "x", "title": "y"}})
+    assert out["toTab"] == [] and out["log"][0]["hidden"]["job"] is True

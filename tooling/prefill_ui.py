@@ -3,8 +3,9 @@
 Authenticated pages go through app dispatch with the session and CSRF token.
 /llenar/* is the one door for the Chrome extension: POST JSON on 127.0.0.1
 only, an exact chrome-extension:// Origin and the paired token. Nothing here
-submits a form. /llenar/capturar can cause two requests: capture's lookup on a company's official board and,
-when the model reading is on, the description sent to the chosen AI provider.
+submits a form. /llenar/capturar can request the public page the person sent (as ＋ does) and a company's
+official board and, when the model reading is on, send the description to the chosen AI provider;
+/llenar/postular saves a decision through the one gate Decidir uses (decision.decide).
 """
 import base64
 import datetime
@@ -194,6 +195,14 @@ class Views:
             found = {name: str(exc.found.get(name) or "")[:limit] for name, limit in
                      (("title", MAX_FIELD), ("company", MAX_FIELD), ("location", MAX_FIELD), ("jd", MAX_TEXT))}
             return {"outcome": "needs-more", "message": str(exc), "found": found}
+        out = self._outcome(key, profiles, had)
+        if out["outcome"] != "already-known" and out["score"] is not None and second_reader.enabled():
+            out["reading"] = self._read_later(key, profiles)
+        return out
+
+    def _outcome(self, key, profiles, had=None):
+        """What the popup shows for a role Hunter holds: score, verdict, ruler and whether Postular fits. `had` is the
+        snapshot of every row's JD.md taken before a send; without it the role was already there."""
         with self.app.lock:
             row = self.find_row(key)
             has = bool(row and row.get("jd_path"))
@@ -201,7 +210,7 @@ class Views:
             same = decision.same_company(row, core._today()) if row and not row.get("status") else None
         # The row may be an older one (a repost of a known company and title), so compare with the snapshot of
         # every row's JD.md taken before the call rather than with the address that was sent.
-        status = "saved" if key not in had else "description-added" if has and not had[key] else "already-known"
+        status = "already-known" if had is None else "saved" if key not in had else "description-added" if has and not had[key] else "already-known"
         out = {"outcome": status, "key": key, "company": row.get("company") or "", "title": row.get("title") or "",
                "has_description": has, "score": None, "verdict": "", "ruler": {"consider": 60, "apply": 75},
                "reading": False, "postular": False, "same_company": ""}
@@ -213,12 +222,15 @@ class Views:
             # Postular is offered only where Decidir would let it through without a referral or a reason.
             out["postular"] = result["recommendation"] == "APPLY" and not row.get("status")
             out["same_company"] = grouping.warning(same) if same and out["postular"] else ""
-            if status != "already-known" and second_reader.enabled():
-                out["reading"] = self._read_later(key, profiles)
         return out
 
+    def _held(self, same):
+        """The one role Hunter already has, neither preparing nor sent, whose address `same` accepts, else None."""
+        rows = [r for r in self.rows() if r.get("status") not in prefill.PREPARING | prefill.SENT and same(r)]
+        return rows[0] if len(rows) == 1 else None
+
     def postular(self, body):
-        """Postular from the popup: the same gate as Decidir (decidir_ui.decide), for an APPLY role with a description
+        """Postular from the popup: the same gate as Decidir (decision.decide), for an APPLY role with a description
         only. A role that needs a referral and a reason, or that does not pass, stays in Hunter."""
         key = str(body.get("key") or "")
         with self.app.lock:
@@ -338,16 +350,18 @@ class Views:
             try:
                 job, link = self.linkedin_job(url)
             except ValueError:
-                return {"kind": "none", "can_send": False, "match": None, "easy": None, "roles": []}
+                return {"kind": "none", "can_send": False, "match": None, "easy": None, "roles": [], "known": None}
             role = self._linkedin_role(job, link)
+            held = None if role else self._held(lambda r: r["key"] == link or li.job_id_from_url(r.get("url") or "") == job)
             return {"kind": "linkedin", "can_send": True, "match": self._summary(role) if role else None,
-                    "easy": self._easy_apply(role, copy) if role else None, "roles": []}
+                    "easy": self._easy_apply(role, copy) if role else None, "roles": [],
+                    "known": self._outcome(held["key"], triage.load_profiles()) if held else None}
         if copy:
             raise ValueError("Solo copio desde una vacante de LinkedIn de tu lista.")
         try:
             page = prefill.any_page(url)
         except ValueError:
-            return {"kind": "none", "can_send": False, "match": None, "easy": None, "roles": []}
+            return {"kind": "none", "can_send": False, "match": None, "easy": None, "roles": [], "known": None}
         rows = self._enriched()
         try:
             system = prefill.route(url)[0]
@@ -357,8 +371,10 @@ class Views:
                 role = None
         except ValueError:
             system, role = None, prefill.match_page(page, rows)
+        held = None if role else self._held(lambda r: r.get("url") and prefill._page_key(r["url"]) == page)
         return {"kind": "form" if system else "page", "can_send": True, "match": self._summary(role) if role else None,
-                "easy": None, "roles": [] if role else prefill.preparing_roles(rows)}
+                "easy": None, "roles": [] if role else prefill.preparing_roles(rows),
+                "known": self._outcome(held["key"], triage.load_profiles()) if held else None}
 
     def answer(self, path, body, version):
         if path == "/llenar/pestana":

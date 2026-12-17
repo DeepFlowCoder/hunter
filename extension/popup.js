@@ -1,10 +1,22 @@
 // popup.js: pairing, the Llenar button, «Mandar a Hunter», Postular and the Easy Apply copy panel.
 // It sends messages to this tab's form (content.js) and to the worker; it never touches the page
-// itself, and on LinkedIn it sends nothing to the tab at all: the person pastes the job text into
-// the popup, and downloads or copies what Hunter prepared only when they press a button.
+// itself, and a LinkedIn tab gets no message at all: the person pastes the job text into the popup,
+// and downloads or copies what Hunter prepared only when they press a button.
 "use strict";
 const $ = (id) => document.getElementById(id);
 const NO_FORM = "No veo un formulario de un sistema conocido (Greenhouse, Lever, Ashby, Workable, Workday, Teamtailor, BambooHR o Eightfold) en esta pestaña. Ábrelo (o recarga la página) y vuelve a pulsar el icono.";
+
+const LINKEDIN_HOST = /(^|\.)linkedin\.com$/;
+const LOST = "Hunter no contestó a tiempo. Puede que ya esté guardada: míralo en Decidir antes de mandarla otra vez.";
+
+// A reply that never comes (Chrome stops a worker that waits too long) must not leave a button disabled.
+async function ask(message) {
+  try {
+    return await chrome.runtime.sendMessage(message);
+  } catch (error) {
+    return { ok: false, error: LOST };
+  }
+}
 
 function say(text, error) {
   $("status").textContent = text || "";
@@ -44,7 +56,8 @@ function words(text) {
 
 function countLine() {
   const n = words($("send-text").value);
-  $("send-count").textContent = n ? `${n} ${n === 1 ? "palabra" : "palabras"}` : "0 palabras · sin texto, mando solo el enlace";
+  $("send-count").textContent = n ? `${n} ${n === 1 ? "palabra" : "palabras"}`
+    : sendPage === null ? "0 palabras · sin texto, mando solo el enlace" : "0 palabras · pega aquí el texto de la vacante";
 }
 
 async function offerLinkedin(tab) {
@@ -53,6 +66,7 @@ async function offerLinkedin(tab) {
   linkedinTab = tab.id;
   const fit = await chrome.runtime.sendMessage({ type: "tab-fit", tabId: tab.id });
   if (fit && fit.ok && fit.easy) return showEasy(fit.easy);
+  if (fit && fit.ok && fit.known) return showKnown(fit.known);
   $("send-kind").textContent = "Vacante de LinkedIn";
   $("send-hint").hidden = false;
   $("send-note").hidden = true;
@@ -63,6 +77,13 @@ async function offerLinkedin(tab) {
   $("footer-hint").hidden = true;
   countLine();
   say("");
+  return true;
+}
+
+// A role Hunter already has: its score and Postular without sending it again (which would mark it «la mandaste tú»).
+function showKnown(known) {
+  showResult(known);
+  $("result-line").textContent = "Hunter ya la tiene.";
   return true;
 }
 
@@ -128,7 +149,13 @@ async function start() {
   $("page").hidden = true;
   const tab = await activeTab();
   if (tab && (await offerLinkedin(tab))) return;
-  const found = await toForm({ type: "probe" });
+  let onLinkedin = false;
+  try {
+    onLinkedin = Boolean(tab && LINKEDIN_HOST.test(new URL(tab.url).hostname));
+  } catch (error) {
+    onLinkedin = false;
+  }
+  const found = onLinkedin ? { ok: false, error: NO_FORM } : await toForm({ type: "probe" });
   if (!found.ok) {
     await offerPage(found.error);
     return offerSend(tab);
@@ -142,6 +169,7 @@ async function start() {
 async function offerSend(tab) {
   const fit = tab ? await chrome.runtime.sendMessage({ type: "tab-fit", tabId: tab.id }) : null;
   if (!fit || !fit.ok || !fit.can_send || fit.match) return;
+  if (fit.known) return showKnown(fit.known);
   sendPage = tab.id;
   $("send-page").hidden = false;
 }
@@ -197,47 +225,53 @@ $("send-form").addEventListener("submit", async (event) => {
   }
   $("send").disabled = true;
   say("Mandando…");
-  const answer = await chrome.runtime.sendMessage({
+  const answer = await ask({
     type: sendPage === null ? "linkedin-send" : "page-send", tabId: sendPage === null ? linkedinTab : sendPage,
     title: $("send-title").value, company: $("send-company").value,
     location: $("send-city").value, texto: $("send-text").value });
   $("send").disabled = false;
   if (!answer || !answer.ok) return say((answer && answer.error) || "No se pudo mandar.", true);
+  if (answer.outcome === "needs-more") return openPasteBox(answer);  // the page still gives too little: keep the box, say why
   say("");
   showResult(answer);
 });
 
-// «Mandar a Hunter» on a public page: Hunter reads it; if it cannot, the paste box opens with what it did find.
-$("send-public").addEventListener("click", async () => {
-  $("send-public").disabled = true;
-  say("Mandando…");
-  const answer = await chrome.runtime.sendMessage({ type: "page-send", tabId: sendPage, title: "", company: "", location: "", texto: "" });
-  $("send-public").disabled = false;
-  if (!answer || !answer.ok) return say((answer && answer.error) || "No se pudo mandar.", true);
-  if (answer.outcome !== "needs-more") {
-    say("");
-    return showResult(answer);
-  }
+// The paste box for a public page Hunter could not read: what it did find, and why it asks for more.
+function openPasteBox(answer) {
   $("send-page").hidden = true;
   $("send-kind").textContent = "Vacante de esta página";
   $("job-id").textContent = "";
   $("send-note").textContent = answer.message;
   $("send-note").hidden = false;
   $("send-hint").hidden = true;
-  $("send-title").value = answer.found.title;
-  $("send-company").value = answer.found.company;
-  $("send-city").value = answer.found.location;
-  $("send-text").value = answer.found.jd;
+  $("send-title").value = $("send-title").value || answer.found.title;
+  $("send-company").value = $("send-company").value || answer.found.company;
+  $("send-city").value = $("send-city").value || answer.found.location;
+  $("send-text").value = $("send-text").value || answer.found.jd;
   $("linkedin").hidden = false;
   countLine();
-  say("");
+  say(answer.message, true);
+}
+
+// «Mandar a Hunter» on a public page: Hunter reads it; if it cannot, the paste box opens with what it did find.
+$("send-public").addEventListener("click", async () => {
+  $("send-public").disabled = true;
+  say("Mandando…");
+  const answer = await ask({ type: "page-send", tabId: sendPage, title: "", company: "", location: "", texto: "" });
+  $("send-public").disabled = false;
+  if (!answer || !answer.ok) return say((answer && answer.error) || "No se pudo mandar.", true);
+  if (answer.outcome !== "needs-more") {
+    say("");
+    return showResult(answer);
+  }
+  openPasteBox(answer);
 });
 
 $("postular").addEventListener("click", async () => {
   if (!$("same-company").hidden && !$("same-ok").checked) return say("Marca «Sí, postular también a esta» para seguir.", true);
   $("postular").disabled = true;
   say("Postulando…");
-  const answer = await chrome.runtime.sendMessage({ type: "postular", key: resultKey, misma_empresa: $("same-ok").checked });
+  const answer = await ask({ type: "postular", key: resultKey, misma_empresa: $("same-ok").checked });
   $("postular").disabled = false;
   if (!answer || !answer.ok) return say((answer && answer.error) || "No se pudo postular.", true);
   await start();  // the role is now preparing: the popup offers what fits this tab, such as Llenar
@@ -247,7 +281,7 @@ $("postular").addEventListener("click", async () => {
 // The Easy Apply panel: a file or text Hunter prepared, written only on the press of its button and never read back.
 async function take(what, done) {
   say("Un momento…");
-  const answer = await chrome.runtime.sendMessage({ type: "copy", tabId: linkedinTab, what });
+  const answer = await ask({ type: "copy", tabId: linkedinTab, what });
   if (!answer || !answer.ok) return say((answer && answer.error) || "No se pudo preparar.", true);
   try {
     await done(answer.easy);

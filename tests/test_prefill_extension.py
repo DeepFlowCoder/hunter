@@ -520,7 +520,8 @@ def test_the_real_popup_offers_send_on_a_public_page_and_the_picker_on_a_known_f
         assert form.eval("window.reactState.email") == ANA["email"] and form.eval("window.submitted + window.clicked") == 0
         receipt, = prefill.receipts(app_core.find_row(key, running.targets))
         assert receipt["system"] == "greenhouse" and receipt["url"] == form_url
-        # The copy panel writes the clipboard on a press with no clipboardWrite permission: Chrome allows it from the popup's own click.
+        # Platform premise only (the copy panel's own press needs a LinkedIn tab, which no test opens; test_prefill_popup.py
+        # covers that press): Chrome lets a popup write the clipboard on a gesture, so the manifest needs no clipboardWrite.
         assert json.loads((copy / "manifest.json").read_text())["permissions"] == ["storage", "activeTab", "scripting"]
         assert popup.eval("navigator.clipboard.writeText('Email: ana@example.com').then(() => 'written')", wait=True, gesture=True) == "written"
     finally:
