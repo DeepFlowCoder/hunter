@@ -96,18 +96,21 @@ short, explicit, and non-negotiable.
 as history and are reachable only from `/comparar` (`fit_mode`). The switch is the old «Segundo lector» one, now
 «Evaluación» in Ajustes → Claude y gastos.
 
-- **What Claude returns, per profile:** a level for five criteria (`alto`, `medio`, `bajo`), each with a verbatim quote of
-  the posting and one sentence; the profile's disqualifiers the posting meets by meaning, with their quote; and a
-  confidence. Never a number.
-- **What code does:** the criteria are role 30, strengths 25, level 15, learning 15, sector 15. A level counts only with a
-  quote of at least 3 words that `claims.quoted` finds in the posting (a `bajo` stands without one); otherwise the criterion
-  counts 0 and the page lists it under «Descartadas, no cuentan». Levels map to 100 / 50 / 0 percent of the criterion's
-  points, the points add up, the warm-path and brand deltas apply as before and the thresholds (75 / 60) decide.
-  Fewer than three graded criteria is no reading. A disqualifier counts only if its name is one of the person's own and its quote
-  verifies; then the role is a SKIP at 0.
-- **Place and pay** are compared by code on the Mac (`triage.filters`: geography, minimum salary); a failed filter is a SKIP
-  at 0 and nothing is sent. The profile's places and pay are never in the request. Only titles, levels, skills, sectors, the
-  four fit lists and the disqualifiers are.
+- **What Claude returns, per profile:** the points of five criteria (0 to each one's maximum), each with a verbatim
+  quote of the posting and one sentence; the fragment of the posting that says where the job is and what it pays; the
+  profile's disqualifiers the posting meets by meaning, with their quote; and a confidence. Never a total.
+- **What code does:** the criteria's maxima are role 30, strengths 25, level 15, learning 15, sector 15; the profile's
+  role, strengths and learning weights (Lo que busco) share those first, second and fourth 70 points (`evaluator.maxima`).
+  Points count only with a quote of at least 3 words that `claims.quoted` finds in the posting (0 points stand without
+  one); otherwise the criterion counts 0 and the page lists it under «Descartadas, no cuentan». The verified points add
+  up, the warm-path and brand deltas apply as before and the thresholds (75 / 60) decide. Fewer than three graded
+  criteria is no reading. A disqualifier counts only if its name is one of the person's own and its quote verifies;
+  then the role is a SKIP at 0.
+- **Place and pay** are compared by code on the Mac, from the place and pay fragments Claude quoted that are in the
+  posting (`triage._quoted_checks`: geography, minimum salary); a quoted place or pay outside the profile is a SKIP at
+  0. No keyword or number pattern decides a role by itself, and a fragment Claude did not quote counts as unknown.
+  The profile's places and pay are never in the request. Only titles, levels, skills, sectors, the four fit lists, the
+  criteria's maxima and the disqualifiers are.
 - **Without a verified reading** (no key, no budget, a failed or unverifiable answer, the switch off) the keyword rules
   stand in and the role says «Reglas · sin lectura · motivo».
 - **Model:** the person picks it for «Calificar vacantes»: Anthropic with their key (Haiku 5.5 by default) or their own
@@ -115,7 +118,7 @@ as history and are reachable only from `/comparar` (`fit_mode`). The switch is t
   at most `PLAN_DAILY_READINGS` a day). The plan path needs the confirmation of Tu copiloto and, while
   `claude_code.QUOTA_BLOCK` is set because Hunter cannot read whether extra usage is on, nothing is launched.
 - **Cache and re-reading:** `segundo_lector/evaluacion/`, keyed by posting text, what the request says about the profiles,
-  provider and model. A change to any of them is read again by the next search, within the daily budget, without asking. Roles
+  provider and model. A change to any of them (the lists and weights included) is read again by the next search, within the daily budget, without asking. Roles
   are read newest first.
 
 ## Second reader (Claude, optional)
@@ -216,7 +219,10 @@ remain valid. The request needed no format correction. An offline contract
 test checks the outgoing body and headers; no live API call verifies account
 access or availability.
 
-## Fit by role (in trial, off by default)
+## Fit by role (superseded by the evaluation)
+
+The evaluation above replaced this formula, its switch and «Revisar K vacantes»; the text below describes the earlier
+design, which only `/comparar` and `fit_mode=True` still run.
 
 Fit by role redesign: score how the role actually looks, how
 well it uses your strengths and whether you would learn, instead of keyword

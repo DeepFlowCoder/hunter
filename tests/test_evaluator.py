@@ -15,12 +15,12 @@ JD = ("We are hiring a Program Manager to lead continuous improvement programs a
       "Our fintech team of 40 people is looking for a senior hire. Remote US.")
 LISTS = {"do": ["lead programs"], "avoid": ["support tickets"], "strengths": ["lean", "sql"], "learn": ["python"]}
 GOOD = [
-    {"criterion": "role", "level": "alto", "quote": "lead continuous improvement programs across operations",
+    {"criterion": "role", "points": 30, "quote": "lead continuous improvement programs across operations",
      "why": "Es el núcleo del puesto."},
-    {"criterion": "strengths", "level": "medio", "quote": "analyze data with SQL and Python", "why": "Usa SQL."},
-    {"criterion": "level", "level": "alto", "quote": "looking for a senior hire", "why": "Pide senior."},
-    {"criterion": "learning", "level": "bajo", "quote": "", "why": "No habla de aprender."},
-    {"criterion": "sector", "level": "medio", "quote": "Our fintech team of 40 people", "why": "Es fintech."}]
+    {"criterion": "strengths", "points": 12.5, "quote": "analyze data with SQL and Python", "why": "Usa SQL."},
+    {"criterion": "level", "points": 15, "quote": "looking for a senior hire", "why": "Pide senior."},
+    {"criterion": "learning", "points": 0, "quote": "", "why": "No habla de aprender."},
+    {"criterion": "sector", "points": 7.5, "quote": "Our fintech team of 40 people", "why": "Es fintech."}]
 
 
 def profile(**kw):
@@ -31,9 +31,9 @@ def profile(**kw):
     return prof
 
 
-def answer(criteria=GOOD, disqualifiers=(), confidence="alta", name="test"):
+def answer(criteria=GOOD, disqualifiers=(), confidence="alta", name="test", place="Remote US", pay=""):
     return {"profiles": [{"profile": name, "confidence": confidence, "criteria": list(criteria),
-                          "disqualifiers": list(disqualifiers)}]}
+                          "disqualifiers": list(disqualifiers), "place": place, "pay": pay}]}
 
 
 def fake_api(calls, raw=None):
@@ -95,7 +95,9 @@ def test_an_answer_that_grades_too_few_criteria_is_no_reading_and_the_rules_stan
 
 @pytest.mark.parametrize("bad", [
     "not json",
-    answer([{**GOOD[0], "level": "excelente"}] + GOOD[1:]),
+    answer([{**GOOD[0], "points": 101}] + GOOD[1:]),  # above every maximum
+    answer([{**GOOD[0], "points": -1}] + GOOD[1:]),
+    answer([{**GOOD[0], "points": "30"}] + GOOD[1:]),
     answer([{**GOOD[0], "criterion": "salary"}] + GOOD[1:]),
     answer(confidence="seguro"),
 ])
@@ -122,11 +124,28 @@ def test_a_disqualifier_met_by_meaning_and_quoted_is_a_skip_at_zero(stub_credent
     assert clear["final_score"] == 65.0
 
 
-def test_place_and_pay_filters_stop_a_role_before_anything_is_sent(stub_credential_store):
+def test_a_quoted_place_or_pay_outside_the_profile_is_compared_on_the_mac_and_leaves_the_role_at_zero(stub_credential_store):
+    chicago = JD.replace("Remote US.", "The job is in an office in Chicago, IL.")
     calls = []
-    res = score(sr.Caller(keychain=Store(), api=fake_api(calls)), location="Chicago, IL", jd=JD.replace(" Remote US.", ""))
+    res = score(sr.Caller(keychain=Store(), api=fake_api(calls, answer(place="an office in Chicago, IL"))),
+                location="Chicago, IL", jd=chicago)
 
-    assert calls == [] and res["final_score"] == 0 and res["fit"]["status"] == "filtered"
+    assert len(calls) == 1 and res["final_score"] == 0 and res["fit"]["status"] == "filtered"  # Claude read it first
+    assert fit_ui.source_text(res).endswith("no pasa tu lugar o tu sueldo")
+    low = JD + " The pay is $40,000 to $50,000 a year."
+    res = score(sr.Caller(keychain=Store(), api=fake_api([], answer(pay="$40,000 to $50,000 a year"))), jd=low)
+    assert res["final_score"] == 0 and res["fit"]["status"] == "filtered"
+
+
+def test_a_word_of_the_posting_never_decides_without_a_quote_from_claude(stub_credential_store):
+    word = JD + " We are not a staffing agency. Office in Chicago, IL. Pay: $40,000."
+    res = score(sr.Caller(keychain=Store(), api=fake_api([], answer(place="", pay=""))), location="Chicago, IL", jd=word)
+    unquoted = score(sr.Caller(keychain=Store(), api=fake_api([], answer(place="an office in Berlin", pay="$10,000"))),
+                     location="Chicago, IL", jd=word + " ")
+
+    assert res["final_score"] == unquoted["final_score"] == 65.0 and res["fit"]["status"] == "ok"
+    assert triage.score_jd(word, company="Fictional Co", title="Program Manager", location="Chicago, IL",
+                           profile=profile())["final_score"] == 0  # the keyword rules would have zeroed it
 
 
 def test_the_request_carries_the_posting_and_the_profile_words_but_never_places_or_pay(stub_credential_store):
@@ -172,8 +191,16 @@ def test_switched_off_nothing_is_asked_and_the_rules_alone_count(stub_credential
     calls = []
     res = score(sr.Caller(keychain=Store(), api=fake_api(calls)))
 
-    assert calls == [] and "fit" not in res and res["final_score"] == triage.score_jd(
+    assert calls == [] and res["fit"]["status"] == "off" and res["final_score"] == triage.score_jd(
         JD, company="Fictional Co", title="Program Manager", location="Remote US", profile=profile())["final_score"]
+    assert fit_ui.source_text(res).endswith("la evaluación está apagada")
+
+
+def test_a_person_who_had_only_the_fit_switch_on_keeps_the_evaluation_on():
+    sr._save_state(enabled=False, encaje=True)
+    assert evaluator.enabled() is True
+    sr.set_enabled(False)
+    assert evaluator.enabled() is False
 
 
 def test_the_evaluated_role_shows_its_source_criteria_and_quotes(stub_credential_store):
@@ -186,6 +213,8 @@ def test_the_evaluated_role_shows_its_source_criteria_and_quotes(stub_credential
         assert label in rows and text in rows
     page = fit_ui.evaluation_html(res)
     assert "«lead continuous improvement programs across operations»" in page and "alto" in page
+    assert "Rol · alto" in rows and "Fortalezas · medio" in rows  # the case and the deck show each level and quote too
+    assert "«analyze data with SQL and Python»" in rows
 
 
 def test_the_person_can_pick_their_subscription_for_scoring_and_the_catalog_says_who_receives_it():
@@ -221,15 +250,17 @@ def test_through_the_plan_the_same_reading_runs_with_no_key_no_tools_and_no_mone
     assert res["final_score"] == 65.0 and res["fit"]["source"] == "evaluator"
     line = json.loads((sr.DIR / "uso.jsonl").read_text().splitlines()[-1])
     assert (line["via"], line["provider"], line["ok"], line["input_tokens"]) == ("evaluador", "claude_plan", True, 0)
-    assert sr.daily_usage()["usd"] == 0.0 and fit_ui.source_text(res) .startswith("Leída por Claude (tu suscripción)")
+    assert sr.daily_usage()["usd"] == 0.0 and not sr.daily_usage()["unpriced"] and fit_ui.source_text(res) .startswith("Leída por Claude (tu suscripción)")
 
 
 def test_while_hunter_cannot_show_the_plans_limit_nothing_is_launched_and_the_rules_stand_in(plan):
     res = score(sr.Caller(keychain=Store(key=None)))
 
     assert plan() == [] and res["fit"]["status"] == "pending" and res["final_score"] == res["rules_score"]
-    assert sr.pending_reason("role-1") == "plan_unavailable"
-    assert fit_ui.source_text(score(None), "role-1").endswith("tu suscripción de Claude no pudo leerla (ver Claude y gastos)")
+    assert sr.pending_reason("role-1") == "plan_blocked" and sr.plan_readings_today() == 0  # never launched: no limit used
+    assert fit_ui.source_text(score(None), "role-1").endswith("no puede comprobar tu uso adicional")
+    assert not sr.daily_usage()["unpriced"]  # the alias model of a plan send never leaves key-paid uses refused
+    assert claude_code.QUOTA_BLOCK in cards_html.second_box_html("csrf")
 
 
 def test_an_unconfirmed_account_sends_nothing_even_when_the_limit_check_is_lifted(plan, monkeypatch):
@@ -251,3 +282,37 @@ def test_the_plans_daily_count_holds_back_readings_without_spending_money(plan, 
                                   caller=sr.Caller(keychain=Store(key=None)))
 
     assert len(plan()) == 1 and other["fit"]["status"] == "pending" and sr.pending_reason("role-2") == "plan_cap"
+    assert sr.plan_readings_today() == 1
+
+
+def test_every_send_through_the_plan_counts_against_its_daily_limit_whatever_its_use(tmp_path):
+    import datetime as dt
+    today = dt.date.today().isoformat()
+    sr._log_usage({}, "sonnet", True, via="extraer", provider="claude_plan", budget_day=today)
+    sr._log_usage({}, "sonnet", False, {"kind": "plan_blocked"}, via="evaluador", provider="claude_plan", budget_day=today)
+    sr._log_usage({}, "sonnet", False, {"kind": "plan"}, via="evaluador_manual", provider="claude_plan", budget_day=today)
+
+    assert sr.plan_readings_today() == 2  # the refused launch never reached the program
+
+
+def test_the_profiles_weights_share_the_points_of_role_strengths_and_learning():
+    assert evaluator.maxima(profile()) == evaluator.POINTS  # no weights saved: 30, 25, 15, 15, 15
+    weights = profile(fit={**LISTS, "weights": {"role": 5, "strengths": 4, "learning": 3}})
+    assert evaluator.maxima(weights) == {"role": 29.2, "strengths": 23.3, "level": 15, "learning": 17.5, "sector": 15}
+    assert "PUNTOS MÁXIMOS POR CRITERIO: role 29.2, strengths 23.3, level 15, learning 17.5, sector 15" in \
+        evaluator.profile_text("test", weights)
+
+
+def test_points_above_the_profiles_maximum_count_at_the_maximum(stub_credential_store):
+    weights = profile(fit={**LISTS, "weights": {"role": 5, "strengths": 4, "learning": 3}})
+    res = score(sr.Caller(keychain=Store(), api=fake_api([])), profiles=[("test", weights)])
+
+    assert res["fit"]["criteria"]["role"]["points"] == 29.2  # the model gave 30 against a maximum of 29.2
+    assert res["fit"]["maxima"]["role"] == 29.2 and "29 de 29" in cards_html.criteria_html(res)
+
+
+def test_a_profile_without_lists_is_told_so_on_the_card_and_the_case(stub_credential_store):
+    res = score(sr.Caller(keychain=Store(), api=fake_api([])), profiles=[("test", profile(fit={}))])
+
+    assert res["fit"]["no_lists"] is True
+    assert "no tiene listas" in cards_html.criteria_html(res) and "no tiene listas" in fit_ui.evaluation_html(res)

@@ -553,8 +553,8 @@ def apply_second_reading(result, profile, reading, provider=None):
     score = max(0.0, min(100.0, round(rules + reading["adjustment"], 2)))
     apply_at, consider_floor = _thresholds(profile)
     rec = "APPLY" if score >= apply_at else "CONSIDER" if score >= consider_floor else "SKIP"
-    kept, dropped = len(reading["reasons"]), len(reading["dropped"])
-    why = f"{second_reader.providers.credit(provider)}, {kept} reason(s) quoted from the JD" + (f", {dropped} dropped (quote not found)" if dropped else "")
+    why = (f"{second_reader.providers.credit(provider)}, {len(reading['reasons'])} reason(s) quoted from the JD"
+           + (f", {len(reading['dropped'])} dropped (quote not found)" if reading["dropped"] else ""))
     deltas = [d for d in result["deltas"] if d["name"] != "adjacent_lane_cap"]
     deltas.append({"name": "second_reader", "points": float(reading["adjustment"]), "reason": why})
     if _is_adjacent(profile, result["lane"]) and rec == "APPLY":
@@ -581,12 +581,7 @@ def _second_reading(results, profiles, role_key, jd_text, company, title, locati
 
 
 def apply_fit(result, profile, checks, verified, prefs, *, status, warm=False, company=""):
-    """Replace one profile's verdict with its fit verdict, or say why it keeps the current one.
-
-    The current verdict (rules plus any second reading) stays in `current`;
-    `rules_score`/`rules_recommendation` keep the rules for the scores table.
-    A failed filter is a SKIP at 0 with no reading needed.
-    """
+    """Replace one profile's verdict with its fit verdict, or say why it keeps the current one; a failed filter is a SKIP at 0."""
     current = {"score": result["final_score"], "recommendation": result["recommendation"],
                "deltas": result["deltas"]}
     out = {**result, "current": current,
@@ -626,31 +621,35 @@ def _fit_reading(results, profiles, role_key, jd_text, company, title, location,
     return out, reading
 
 
+def _quoted_checks(profile, verified):
+    """Place and pay compared on the Mac, from the fragments Claude quoted and code found in the posting."""
+    v = verified or {}
+    return [_geography_filter(profile, v.get("place", ""), v.get("place", "")), _salary_filter(profile, v.get("pay", "")),
+            _check("disqualifiers", "pass" if profile.get("disqualifiers") else "inactive", "")]
+
+
 def _evaluation(results, profiles, role_key, jd_text, company, title, location, warm, caller):
-    checks = [filters(prof, company=company, title=title, location=location, jd_text=jd_text)
-              for _, prof in profiles]
-    candidates = [(_label(r["profile"]), prof) for r, (_, prof), c in zip(results, profiles, checks)
-                  if not any(x["state"] == "fail" for x in c)]
     reading = evaluator.read(role_key, company=company, title=title, location=location, jd_text=jd_text,
-                             candidates=candidates, caller=caller)
-    return [evaluator.apply(r, c, reading["profiles"].get(_label(r["profile"])), status=reading["status"],
-                            thresholds=_thresholds(prof), rule_deltas=lambda base, p=prof: _rule_deltas(p, base, warm, company))
-            for r, (_, prof), c in zip(results, profiles, checks)], reading
+                             candidates=[(_label(r["profile"]), prof) for r, (_, prof) in zip(results, profiles)],
+                             caller=caller)
+    out = []
+    for r, (_, prof) in zip(results, profiles):
+        verified = reading["profiles"].get(_label(r["profile"]))
+        out.append(evaluator.apply(r, _quoted_checks(prof, verified), verified, status=reading["status"],
+                                   thresholds=_thresholds(prof),
+                                   rule_deltas=lambda base, p=prof: _rule_deltas(p, base, warm, company)))
+    return out, reading
 
 
 def score_jd_multi(jd_text, *, company="", title="", location="", warm=False, profiles,
                    role_key=None, caller=None, fit_mode=None):
-    """Score one JD against every profile; the best final score wins.
+    """Score one JD against every profile; the best final score wins (ties go to the earlier profile).
 
-    `profiles` is a list of (name, profile) pairs in deterministic order
-    (load_profiles sorts by path). Ties break to the earlier profile, so the
-    winner is re-derivable. Returns the winning score_jd result augmented with
-    `profile` (winner name) and `profile_scores` (every profile's verdict, for
-    audit). A disqualifier in one profile only zeroes that profile's verdict;
-    another profile can still claim the role.
+    `profiles` is a list of (name, profile) pairs in deterministic order. Returns the winner's score_jd result with
+    `profile` and `profile_scores` (every verdict, for audit). A disqualifier in one profile only zeroes that profile.
 
     With `role_key` and the evaluator on (`fit_mode` None) one evaluation per role replaces the rules verdict
-    (evaluator.apply) and `fit_reading` holds it; evaluated profiles then compete only among themselves. `fit_mode`
+    (evaluator.apply), `fit_reading` holds it and evaluated profiles compete only among themselves. `fit_mode`
     True (earlier fit formula) and False (earlier ±25 reading) remain for /comparar.
     """
     results = []
@@ -661,7 +660,7 @@ def score_jd_multi(jd_text, *, company="", title="", location="", warm=False, pr
         r["cv_variant"] = pipeline_db.classify_variant(title, r["lane"], profile={**prof, "name": name})
         results.append(r)
     reading = fit_reading = None
-    if role_key and fit_mode is None and evaluator.enabled():
+    if role_key and fit_mode is None:
         results, fit_reading = _evaluation(results, profiles, role_key, jd_text, company, title, location, warm, caller)
     elif role_key and fit_mode is not None:
         reading = _second_reading(results, profiles, role_key, jd_text, company, title, location,

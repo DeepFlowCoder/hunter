@@ -2,6 +2,7 @@
 import os
 import re
 try:
+    import claude_code
     import phone
     import qrcode_min
     import providers
@@ -21,7 +22,7 @@ try:
     from targets_edit import read_targets
     from ui_base import CSS, _e, _hidden
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import phone, qrcode_min, providers, second_reader, grouping, vistas, actualizaciones, canal, paquete, cv_gen, cv_ui, datos_ui, voz, agente_ui
+    from tooling import claude_code, phone, qrcode_min, providers, second_reader, grouping, vistas, actualizaciones, canal, paquete, cv_gen, cv_ui, datos_ui, voz, agente_ui
     from tooling.version import VERSION
     from tooling.cards_html import models_box_html, second_box_html
     from tooling.targets_edit import read_targets
@@ -217,8 +218,8 @@ class Views:
         if not second_reader.laboratory():
             return h._redirect("/ajustes")
         body = ('<h1>Laboratorio</h1><p class=sub>Pruebas que tú decides activar. Mostrar esta sección no cambia la calificación.</p>'
-                '<div class=box><h3>Encaje por rol</h3><p>El interruptor, tus listas y «Revisar vacantes» están en '
-                '<a href=/perfil>Lo que busco</a>.</p>'
+                '<div class=box><h3>Comparar la evaluación</h3><p>Tus listas están en <a href=/perfil>Lo que busco</a> y el interruptor '
+                'en <a href=/ajustes/claude>Claude y gastos</a>.</p>'
                 '<p><a href=/comparar>Comparar con mis decisiones</a> antes de cambiar el sistema.</p></div>')
         h.page("/ajustes/laboratorio", "Laboratorio", body)
 
@@ -296,7 +297,9 @@ class Views:
                 return h._redirect("/ajustes/claude")
             with self.app.lock:
                 second_reader.set_selection(form.get("uso", ""), provider, model)
-            h._flash("ok", "Modelo guardado. El próximo uso ya va con tu elección.")
+            blocked = (form.get("uso") == "calificacion" and provider == "claude_plan" and claude_code.QUOTA_BLOCK)
+            h._flash("ok", "Modelo guardado. " + (f"Todavía no puede leer vacantes: {claude_code.QUOTA_BLOCK}" if blocked
+                                                  else "El próximo uso ya va con tu elección."))
         except (ValueError, OSError) as exc:
             h._flash("err", str(exc))
         h._redirect("/ajustes/claude")

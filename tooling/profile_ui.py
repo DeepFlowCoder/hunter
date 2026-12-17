@@ -169,9 +169,8 @@ class Views:
 
         skills_hint = ("una línea por grupo: «grupo: palabra, palabra»" if f["skills_grouped"]
                        else "una palabra clave por línea")
-        found = self.fit_views.scan_if_on()
         body = (f"{refused_html(sent, QUESTIONS)}<h1>Lo que busco</h1><p class=sub>Lo que buscas, en tus palabras. Cada vacante se califica "
-                f"con todos tus perfiles y gana el que mejor encaja.</p>{self.fit_views.box(sel, found)}<div class=btnrow>{tabs}</div>"
+                f"con todos tus perfiles y gana el que mejor encaja.</p>{self.fit_views.box(sel)}<div class=btnrow>{tabs}</div>"
                 f"<form method=post action=/perfil/ubicacion class=box>{_hidden(h.sess['csrf'], p=sel)}"
                 f"<h3>Dónde buscas</h3>{_where_fields(read_location(self.app.targets_path))}"
                 f"<div class=row><button>Guardar dónde busco</button></div></form>"
@@ -186,7 +185,7 @@ class Views:
                 f"<div class=grid3>{num('apply', QUESTIONS['apply'])}{num('consider', QUESTIONS['consider'])}</div>"
                 f"</details><div class=row><button class=p>Guardar</button>"
                 f"<span class=hint>Se conserva una copia de la versión anterior.</span></div></form>")
-        body += self.fit_views.section(h, prof, sel, f, area, num, found)
+        body += self.fit_views.section(h, prof, sel, f, area, num)
         h.page("/perfil", "Lo que busco", body)
 
     def bienvenida(self, h, values=None, sent=None):

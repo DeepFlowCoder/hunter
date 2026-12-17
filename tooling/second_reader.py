@@ -121,11 +121,13 @@ def set_laboratory(on):
 
 def enabled():
     """On unless the person turned it off in Mi perfil; calling still needs a key."""
-    return _state().get("enabled") is not False
+    state = _state()
+    # «Encaje por rol» was a second switch: someone who had it on keeps the evaluation on after the update
+    return state.get("enabled") is not False or state.get("encaje") is True
 
 
 def set_enabled(on):
-    _save_state(enabled=bool(on))
+    _save_state(enabled=bool(on), encaje=False)
 
 
 def key_status(provider="anthropic"):
@@ -257,11 +259,12 @@ def _log_usage(usage, model, ok, error=None, *, via="segundo_lector", elapsed_ms
 PLAN_TIMEOUT = 120  # seconds: the program answers in about 16 s, more on a busy day
 
 
-def plan_readings_today(via="evaluador"):
-    """Evaluations sent through the person's plan today, failed ones included: each one used some of their limit."""
+def plan_readings_today():
+    """Sends through the person's plan today, whatever their use and failed ones included: each used some of their
+    limit. A launch Hunter itself refused (plan_blocked) never reached the program and counts for nothing."""
     day = dt.date.today().isoformat()
-    return sum(1 for e in _usage_entries() if e.get("provider") == "claude_plan" and e.get("via") in (via, via + "_manual")
-               and e.get("budget_day") == day)
+    return sum(1 for e in _usage_entries() if e.get("provider") == "claude_plan" and e.get("budget_day") == day
+               and (e.get("error") or {}).get("kind") != "plan_blocked")
 
 
 def _budget_lock():
@@ -310,7 +313,8 @@ def daily_usage():
     day, saved = dt.date.today().isoformat(), _budget_state()
     spent, calls, unpriced = 0.0, 0, False
     for entry in _usage_entries():
-        if (entry.get("budget_day", str(entry.get("at", ""))[:10]) != day
+        # the person's plan spends no money: its sends never price, and never leave the day "unpriced"
+        if (entry.get("budget_day", str(entry.get("at", ""))[:10]) != day or entry.get("provider") == "claude_plan"
                 or entry.get("via", "segundo_lector") not in BUDGET_VIAS):
             continue
         try:
@@ -451,7 +455,7 @@ def month_usage(month=None):
         price = PRICES.get(entry.get("model"))
         if price:
             out["usd"] += (tokens_in * price[0] + tokens_out * price[1]) / 1e6
-        elif entry.get("model") not in out["unpriced"]:
+        elif entry.get("provider") != "claude_plan" and entry.get("model") not in out["unpriced"]:
             out["unpriced"].append(entry.get("model"))
     return out
 
@@ -741,8 +745,9 @@ class Caller:
             answer = validate(claude_code.ask_plain(text, system, schema, self.model, account=account,
                                                     timeout=PLAN_TIMEOUT), names)
         except claude_code.Failed as exc:  # says what to do in the person's words
-            error = {"kind": "plan", "message": str(exc)}
-            self.budget_reason = "plan_unavailable"
+            blocked = str(exc) == claude_code.QUOTA_BLOCK
+            error = {"kind": "plan_blocked" if blocked else "plan", "message": str(exc)}
+            self.budget_reason = "plan_blocked" if blocked else "plan_unavailable"
         except (ValueError, KeyError, TypeError):
             error = {"kind": "invalid_response", "message": "El modelo devolvió una lectura inválida."}
             self.budget_reason = "plan_unavailable"

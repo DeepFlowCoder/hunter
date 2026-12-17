@@ -41,11 +41,11 @@ def answer(resps=RESPS, name="test"):
 
 # What the evaluator (the default reading) answers for JD, so app-level flows that only need «a reading landed» use it.
 EVAL = {"profiles": [{"profile": "test", "confidence": "alta", "disqualifiers": [], "criteria": [
-    {"criterion": "role", "level": "alto", "quote": "lead continuous improvement programs across operations", "why": "núcleo"},
-    {"criterion": "strengths", "level": "medio", "quote": "analyze data with SQL and Python", "why": "datos"},
-    {"criterion": "level", "level": "alto", "quote": "We are hiring a Program Manager", "why": "nivel"},
-    {"criterion": "learning", "level": "bajo", "quote": "", "why": "nada nuevo"},
-    {"criterion": "sector", "level": "bajo", "quote": "", "why": "sin sector"}]}]}
+    {"criterion": "role", "points": 30, "quote": "lead continuous improvement programs across operations", "why": "núcleo"},
+    {"criterion": "strengths", "points": 12.5, "quote": "analyze data with SQL and Python", "why": "datos"},
+    {"criterion": "level", "points": 15, "quote": "We are hiring a Program Manager", "why": "nivel"},
+    {"criterion": "learning", "points": 0, "quote": "", "why": "nada nuevo"},
+    {"criterion": "sector", "points": 0, "quote": "", "why": "sin sector"}]}]}
 
 
 def fake_api(calls, raw=None, usage=None):
@@ -171,7 +171,7 @@ def test_a_filtered_role_is_a_skip_at_zero_and_is_never_sent(stub_credential_sto
 # ---- the switch, the fallback, the spend ----
 
 def test_the_fit_switch_no_longer_chooses_the_reading_the_evaluator_does(stub_credential_store):
-    assert role_fit.enabled() is False
+    assert role_fit.enabled() is True  # the evaluation's one switch, on by default
     calls = []
     res = triage.score_jd_multi(JD, company="Fictional Co", title="Program Manager", location="Remote US",
                                 profiles=[("test", profile())], role_key="role-1",
@@ -179,8 +179,8 @@ def test_the_fit_switch_no_longer_chooses_the_reading_the_evaluator_does(stub_cr
 
     assert len(calls) == 1 and calls[0][2]["system"] == evaluator.SYSTEM  # neither the second reader nor the fit reading
     assert res["fit"]["source"] == "evaluator" and "second_reader" not in res
-    role_fit.set_enabled(True)
-    assert role_fit.enabled() and json.loads((sr.DIR / "estado.json").read_text())["encaje"] is True
+    role_fit.set_enabled(False)
+    assert not role_fit.enabled() and not sr.enabled()
 
 
 def test_on_it_sends_only_the_job_and_four_lists_and_shares_the_daily_budget(stub_credential_store):
@@ -277,8 +277,10 @@ def test_cli_compares_a_read_only_copy_with_recorded_answers(tmp_path, capsys):
     before = hashlib.sha256(db.read_bytes()).hexdigest(), os.stat(db).st_mtime_ns
     prof_path = tmp_path / "test.yaml"
     prof_path.write_text(yaml.safe_dump({**profile(), "name": "test"}), encoding="utf-8")
-    weaker = [{**r, "strengths": [], "do": []} for r in RESPS[1:]]
-    answers = {"key-a": answer(), "key-b": answer(weaker), "key-c": answer()}
+    weaker = {"profiles": [{**EVAL["profiles"][0], "criteria": [
+        {**c, "points": c["points"] / 2} for c in EVAL["profiles"][0]["criteria"]]}]}
+    elsewhere = {"profiles": [{**EVAL["profiles"][0], "place": "Chicago, IL"}]}
+    answers = {"key-a": EVAL, "key-b": weaker, "key-c": elsewhere}
     (tmp_path / "answers.json").write_text(json.dumps(answers))
 
     report = fit_compare.main(["--db", str(db), "--opportunities", str(opps), "--folder-map",
@@ -286,15 +288,14 @@ def test_cli_compares_a_read_only_copy_with_recorded_answers(tmp_path, capsys):
                                "--answers", str(tmp_path / "answers.json")])
 
     assert (hashlib.sha256(db.read_bytes()).hexdigest(), os.stat(db).st_mtime_ns) == before
-    assert not (sr.DIR / "encaje").exists()  # recorded answers are never cached
+    assert not (sr.DIR / "evaluacion").exists()  # recorded answers are never cached
     assert report["decisions"] == 4 and report["roles_with_jd"] == 3 and report["without_jd"] == 1
     by_key = {r["key"]: r for r in report["roles"]}
     assert by_key["key-a"]["outcome"] == "applied" and by_key["key-c"]["status"] == "filtered"
-    assert by_key["key-c"]["new"]["score"] == 0 and by_key["key-c"]["fit_only"]["score"] == 41.7
-    assert report["new"]["auc"] == 1.0 and report["fit_only"]["auc"] == .75
+    assert by_key["key-c"]["new"]["score"] == 0 and by_key["key-b"]["new"]["score"] < by_key["key-a"]["new"]["score"]
+    assert report["new"]["auc"] == 1.0
     out = capsys.readouterr().out
     assert "Solo 1 postulación con descripción" in out and "respuestas grabadas o simuladas" in out
-    assert "Rango de cada parte del encaje" in out
 
 
 # ---- the app ----
@@ -308,7 +309,7 @@ def test_perfil_edits_the_lists_and_can_copy_them_to_every_profile(running):
     sr.set_laboratory(True)
     (running.profiles / "other.yaml").write_text(yaml.safe_dump(make_profile()), encoding="utf-8")
     page = b.get("/perfil?p=test.yaml")[2]
-    assert "<b>Apagado.</b>" in page and "name=fit_do" not in page  # off: the switch alone
+    assert "name=fit_do" in page and "Revisar" not in page  # the lists form shows whatever the switch says
     form = {"csrf": b.csrf("/perfil"), "p": "test.yaml", "titles": "program manager: 25",
             "fit_do": "* lead programs\nimprove processes", "fit_avoid": "support tickets",
             "fit_strengths": "lean\nsql", "fit_learn": "python", "fit_w_role": "5", "fit_w_strengths": "4",
@@ -321,10 +322,26 @@ def test_perfil_edits_the_lists_and_can_copy_them_to_every_profile(running):
         assert saved["fit"] == {"do": ["* lead programs", "improve processes"], "avoid": ["support tickets"],
                                 "strengths": ["lean", "sql"], "learn": ["python"],
                                 "weights": {"role": 5, "strengths": 4, "learning": 3}, "ideal_new": 50}
-    role_fit.set_enabled(True)  # the lists form shows only while the fit is on
     assert "* lead programs" in b.get("/perfil?p=test.yaml")[2]
     _, hdrs, _ = b.post("/perfil/encaje/listas", {**form, "fit_ideal": "120"})
     assert "entre 5 y 95" in b.get(hdrs["Location"])[2]
+
+
+def test_perfil_offers_the_lists_back_from_the_earlier_copy_when_a_save_left_none(running):
+    from tooling import profile_edit
+    b, path = running.browser, running.profiles / "test.yaml"
+    prof = yaml.safe_load(path.read_text(encoding="utf-8"))
+    profile_edit.save_profile(str(path), {**prof, "fit": LISTS})
+    profile_edit.save_profile(str(path), {**prof, "fit": {"do": [], "avoid": [], "strengths": [], "learn": []}})
+
+    page = b.get("/perfil?p=test.yaml")[2]
+    assert "Restaurar mis listas" in page
+    assert b.post("/perfil/encaje/restaurar", {"p": "test.yaml"})[0] == 403  # CSRF still required
+    assert b.post("/perfil/encaje/restaurar", {"csrf": b.csrf("/perfil"), "p": "test.yaml"})[0] == 303
+
+    saved = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert saved["fit"]["do"] == LISTS["do"] and saved["fit"]["strengths"] == LISTS["strengths"]
+    assert "Restaurar mis listas" not in b.get("/perfil?p=test.yaml")[2]  # nothing left to offer
 
 
 def test_switch_vacante_breakdown_and_fallback(running, stub_credential_store, monkeypatch):
@@ -333,9 +350,8 @@ def test_switch_vacante_breakdown_and_fallback(running, stub_credential_store, m
     k = "https://www.linkedin.com/jobs/view/4100000004/"
     prof = yaml.safe_load((running.profiles / "test.yaml").read_text(encoding="utf-8"))
     (running.profiles / "test.yaml").write_text(yaml.safe_dump({**prof, "fit": LISTS}), encoding="utf-8")
-    assert b.post("/perfil/encaje", {"estado": "on"})[0] == 403  # CSRF still required
-    assert b.post("/perfil/encaje", {"csrf": b.csrf("/perfil"), "estado": "on", "centavos": "100"})[0] == 303
-    assert role_fit.enabled() and "<b>Encendido.</b>" in b.get("/perfil")[2]
+    assert b.post("/perfil/encaje", {"csrf": b.csrf("/perfil"), "estado": "on"})[0] == 404  # the second switch is gone
+    assert role_fit.enabled()
 
     status, hdrs, _ = b.post("/pegar", {"csrf": b.csrf(), "k": k, "jd": JD})  # no key yet
     wait_reading(b)
@@ -350,7 +366,7 @@ def test_switch_vacante_breakdown_and_fallback(running, stub_credential_store, m
     page = b.get("/vacante?k=" + urllib.parse.quote(k, safe=""))[2]
     # role 30 + strengths 25 * .5 + level 15; learning and sector are bajo
     assert len(calls) == 1 and "Cita de la vacante: «lead continuous improvement programs across operations»" in page
-    assert "Ubicación: <b>pasa</b>" in page and "Reglas por palabras clave: " in page
+    assert "Ubicación: <b>" in page and "Reglas por palabras clave: " in page
     assert _db(running, "SELECT score FROM opportunities WHERE key=?", (k,))[0][0] == 58  # 57.5 rounds up
     assert _db(running, "SELECT orig_score FROM scores WHERE url=?", (k,))[0][0] != 58  # scores keep the rules
 
@@ -374,6 +390,22 @@ def test_comparar_reads_only_after_the_explicit_post(running, stub_credential_st
     assert calls == [] and len(stub_credential_store.calls()) == reads  # a view never reads the key
     assert b.post("/comparar/leer", {"csrf": b.csrf("/comparar")})[0] == 303
     running.app.fit_run.thread.join(5)
-    assert len(calls) == 1 and not role_fit.enabled()  # reading for the comparison never switches the system
+    assert len(calls) == 1 and role_fit.enabled()  # reading for the comparison never switches the evaluation
     page = b.get("/comparar")[2]
-    assert "Lectura terminada" in page and "Descartaste" in page and 'data-label="Encaje">42 ·' in page
+    assert "Lectura terminada" in page and "Descartaste" in page and 'data-label="Evaluación">58 ·' in page
+
+
+KEYS = [f"https://www.linkedin.com/jobs/view/41000000{n:02d}/" for n in (2, 4, 5)]  # the fixture's LinkedIn roles
+
+
+def setup_roles(running, stub_credential_store, monkeypatch, usage=None, raw=None):
+    """A profile with lists, a key and a recording transport, then three pasted roles that the evaluation reads on paste."""
+    b = running.browser
+    (running.profiles / "test.yaml").write_text(yaml.safe_dump(profile()), encoding="utf-8")
+    _set_key(stub_credential_store)
+    calls = []
+    monkeypatch.setattr(sr.coach, "call_api", fake_api(calls, raw=raw, usage=usage))
+    for k in KEYS:
+        b.post("/pegar", {"csrf": b.csrf(), "k": k, "jd": JD})
+        wait_reading(b)
+    return b, calls

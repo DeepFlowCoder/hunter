@@ -60,7 +60,6 @@ try:
     import triage
     import workflow
     import referrals_ui
-    import fit_review
     import fit_review_ui
     import fit_ui
     import capture
@@ -107,7 +106,7 @@ try:
     from daily_schedule import Schedule
     from process_lock import ProcessLock
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, llm_jobs, loopback, prefill, prefill_ui, paquete, ui_text, icono, uploads, home_ui, conversacion_ui, copiloto_ui, agente_ui, decidir_ui, intake_ui, vacante_ui, proceso_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources_ui, gmail_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui
+    from tooling import discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, llm_jobs, loopback, prefill, prefill_ui, paquete, ui_text, icono, uploads, home_ui, conversacion_ui, copiloto_ui, agente_ui, decidir_ui, intake_ui, vacante_ui, proceso_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources_ui, gmail_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui
     from tooling import app_core as core
     from tooling.app_core import ENTRY_TTL, PAIR_TTL, _now_iso, _sources, capture_one, db_rows
     from tooling.cards_html import capture_form_html
@@ -271,7 +270,6 @@ class App:
         self.oauth = {}               # state -> (pending, expires_at)
         self.search = Search(self)
         self.fit_run = fit_ui.Run()   # «Leer con el modelo» on /comparar
-        self.fit_review = fit_review.Run()  # «Revisar K vacantes» on /perfil
         self.fit_caller = second_reader.Caller  # tests swap in a Caller with a simulated transport
         self.scores = {}              # page-view scoring memo (score_row)
         self.listed = {}              # each role's place in Decidir, for the frame's count (decide_count)
@@ -854,9 +852,8 @@ def make_handler(app):
             "/ajustes/importar/empezar": datos_views.empezar, "/ajustes/importar/archivo": datos_views.archivo,
             "/ajustes/importar/listo": datos_views.listo,
             "/ajustes/quitar": settings_views.quitar, "/ajustes/quitar/carpeta": settings_views.quitar_carpeta,
-            "/perfil/encaje": fit_review_views.switch, "/perfil/encaje/listas": fit_review_views.lists,
-            "/perfil/encaje/revisar": fit_review_views.review, "/perfil/encaje/leer": fit_review_views.read,
-            "/perfil/encaje/detener": fit_review_views.stop, "/comparar/leer": fit_views.read,
+            "/perfil/encaje/listas": fit_review_views.lists, "/perfil/encaje/restaurar": fit_review_views.restore,
+            "/comparar/leer": fit_views.read,
             "/gmail/cliente": sources_views.gmail_cliente, "/gmail/etiqueta": sources_views.gmail_etiqueta,
             "/gmail/desconectar": sources_views.gmail_desconectar, "/apagar": settings_views.apagar,
             "/bienvenida": profile_views.crear_perfil, "/bienvenida/cv/subir": profile_views.cv_subir, "/perfil/ubicacion": profile_views.guardar_ubicacion,

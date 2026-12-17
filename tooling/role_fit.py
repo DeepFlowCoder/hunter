@@ -80,11 +80,12 @@ SCHEMA = {
 
 # ---------- the switch (Mi perfil; off by default) ----------
 def enabled():
-    return second_reader._state().get("encaje") is True
+    """The evaluation's one switch (Ajustes → Claude y gastos); screens that read fit readings follow it."""
+    return second_reader.enabled()
 
 
 def set_enabled(on):
-    second_reader._save_state(encaje=bool(on))
+    second_reader.set_enabled(on)
 
 
 # ---------- the person's lists (`fit:` in each private profile) ----------

@@ -273,10 +273,6 @@ class Views:
         elif st["running"] or st["finished"]:
             running = (f"<p class=hint>{'Buscando…' if st['running'] else 'Búsqueda de las ' + st['finished']}. "
                        "<a href=/fuentes>Ver fuentes</a></p>")
-        fr = self.app.fit_review.status
-        if fr["running"]:
-            running += (f"<p class=hint>Revisando vacantes con el modelo… {fr['done']} de {fr['total']}. "
-                        "<a href=/perfil>Ver en Lo que busco</a></p>")
         if not fresh and not all(survey.value_state(h._profiles())):
             running += ("<p class=hint><a href=/perfil/encuesta><b>Crea tu perfil de valor con IA</b></a> · Habla con Hunter, "
                         "revisa tus listas y deja que el modelo lea tus vacantes con ellas.</p>")

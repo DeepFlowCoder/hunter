@@ -117,9 +117,6 @@ USES = {
                 "descalificadores y tus listas de encaje; al leer un enlace sin datos estructurados, también el texto público "
                 "de esa página; nunca el lugar ni el sueldo de tus perfiles (la app los compara en tu Mac), tu CV, contactos, "
                 "notas ni grabaciones",
-        "data_plan": "lo mismo que con una clave, enviado por tu programa Claude Code sin consultas; cuenta contra el límite "
-                     "de tu plan, con un tope de lecturas al día, y exige haber confirmado en Tu copiloto que tu cuenta "
-                     "tiene el uso adicional apagado",
         "tokens": (4000, 1500),
     },
     "borradores": {

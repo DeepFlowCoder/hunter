@@ -562,9 +562,7 @@ def test_a_deeply_nested_page_is_read_in_linear_time():
 
 def _model(running, stub_credential_store):
     sr.set_laboratory(True)
-    b = running.browser
     (running.profiles / "test.yaml").write_text(yaml.safe_dump(test_role_fit.profile()), encoding="utf-8")
-    assert b.post("/perfil/encaje", {"csrf": b.csrf("/perfil"), "estado": "on", "centavos": "100"})[0] == 303
     _set_key(stub_credential_store)
     sr.key_saved("anthropic")
     running.app.capture_client_factory = capture.client

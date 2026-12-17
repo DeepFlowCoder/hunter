@@ -28,8 +28,6 @@ QUOTE = "answer support tickets on weekends"
 def _enable(running, **fit):
     sr.set_laboratory(True)
     (running.profiles / "test.yaml").write_text(yaml.safe_dump(profile(**fit)), encoding="utf-8")
-    b = running.browser
-    assert b.post("/perfil/encaje", {"csrf": b.csrf("/perfil"), "estado": "on", "centavos": "100"})[0] == 303
 
 
 def _vacante(b, key=K):
@@ -204,7 +202,7 @@ def test_leer_con_el_modelo_returns_at_once_reads_in_the_background_and_refuses_
     assert "Reglas · sin lectura · sin clave" in _vacante(b) and "Leer con el modelo" not in _vacante(b)
     _set_key(stub_credential_store)
     sr.key_saved("anthropic")  # what saving the key in Claude y gastos records
-    sr._log_usage({"input_tokens": 3000, "output_tokens": 400}, sr.MODEL, True, via="encaje", elapsed_ms=16000)
+    sr._log_usage({"input_tokens": 3000, "output_tokens": 400}, sr.MODEL, True, via="evaluador", elapsed_ms=16000)
     page = _vacante(b)
     assert "Reglas · sin lectura · se pedirá en la próxima búsqueda" in page and "Leer con el modelo" in page
     release, started, calls = threading.Event(), threading.Event(), []

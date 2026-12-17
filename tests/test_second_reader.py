@@ -372,9 +372,17 @@ def test_daily_network_releases_lock_and_preserves_concurrent_edits(env, tmp_pat
             worker.start()
             worker.join(timeout=2)
         assert changed.is_set(), "the app lock blocked a concurrent capture"
-        return json.dumps({"profiles": []})
+        quote = "run client-facing technical deployments of our platform"  # a line of the posting before the edit
+        grades = [{"criterion": name, "points": 10, "quote": quote, "why": "x"} for name in ("role", "strengths", "level")]
+        grades += [{"criterion": name, "points": 0, "quote": "", "why": "x"} for name in ("learning", "sector")]
+        return json.dumps({"profiles": [{"profile": "test", "confidence": "alta", "criteria": grades,
+                                         "disqualifiers": [], "place": "", "pay": ""}]})
     result = triage.run_daily([("test", make_profile())], caller=sr.Caller(keychain=Store(), api=api), lock=lock)
     assert changed.is_set()
+    for row in result["scored"]:  # the reading bought for the old text never counts on the edited posting
+        fit = row["result"]["fit"]
+        # either the reading was set aside (pending) or its quotes were checked against the edited text and dropped
+        assert fit["status"] in ("pending", "ok") and fit.get("score", 0) == 0
     with lock:
         con = pipeline_db.connect()
         assert con.execute("SELECT title FROM opportunities WHERE key='concurrent-capture'").fetchone() == ("New capture",)
@@ -462,11 +470,11 @@ def test_vacante_and_perfil_show_the_evaluation_quotes_spend_and_switch(running,
     jd = ("We are a SaaS marketplace hiring a program manager to run client-facing technical deployments of our "
           "platform. Remote within the Americas. SQL and Python.")
     answer = {"profiles": [{"profile": "test", "confidence": "alta", "disqualifiers": [], "criteria": [
-        {"criterion": "role", "level": "alto", "quote": "run client-facing technical deployments of our platform", "why": "núcleo"},
-        {"criterion": "strengths", "level": "medio", "quote": "SQL and Python", "why": "datos"},
-        {"criterion": "level", "level": "alto", "quote": "fully remote with equity and a four day week", "why": "inventada"},
-        {"criterion": "learning", "level": "bajo", "quote": "", "why": "nada"},
-        {"criterion": "sector", "level": "bajo", "quote": "", "why": "nada"}]}]}
+        {"criterion": "role", "points": 30, "quote": "run client-facing technical deployments of our platform", "why": "núcleo"},
+        {"criterion": "strengths", "points": 12.5, "quote": "SQL and Python", "why": "datos"},
+        {"criterion": "level", "points": 15, "quote": "fully remote with equity and a four day week", "why": "inventada"},
+        {"criterion": "learning", "points": 0, "quote": "", "why": "nada"},
+        {"criterion": "sector", "points": 0, "quote": "", "why": "nada"}]}]}
     def api(text, key, **kw):
         calls.append((text, key, kw))
         kw["usage"].update(input_tokens=3000, output_tokens=400)
@@ -496,7 +504,7 @@ def test_vacante_and_perfil_show_the_evaluation_quotes_spend_and_switch(running,
     assert b.post("/perfil/segundo-lector", {"csrf": b.csrf("/perfil"), "estado": "off"})[0] == 303
     assert "<b>Apagada.</b>" in b.get("/ajustes/claude")[2] and not sr.enabled()
     page = b.get("/vacante?k=" + urllib.parse.quote(k, safe=""))[2]
-    assert "Reglas · sin lectura · no se pidió una" in page and "Leída por Claude" not in page
+    assert "Reglas · sin lectura · la evaluación está apagada" in page and "Leída por Claude" not in page
 
 def test_the_key_is_read_outside_the_lock(env, tmp_path):
     # llm-2: a locked Keychain can wait on a dialog; the read never happens under the app lock.

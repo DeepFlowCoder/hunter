@@ -6,11 +6,11 @@ import urllib.parse
 import pytest
 
 from tooling import app_core
-from tooling import grouping, quadrant, role_fit, second_reader
+from tooling import grouping, quadrant, role_fit
 from tests.test_app import _db, _key, running  # noqa: F401 (running is a fixture)
 from tests.test_discover import env  # noqa: F401 (env is a fixture)
-from tests.test_fit_review import _review, _setup as _fit_setup, _token
-from tests.test_role_fit import RESPS, answer, fake_api
+from tests.test_role_fit import setup_roles as _fit_setup
+from tests.test_role_fit import EVAL
 
 TODAY = "2026-12-02"
 
@@ -286,12 +286,10 @@ def test_decidir_groups_by_company_and_offers_one_group_by_control(running, monk
 def test_the_map_keeps_every_role_you_decide_in_sight(running, stub_credential_store, monkeypatch):
     """The ask: the map shows the roles still to decide and the ones already decided, and once none is left to
     decide it still shows the map. Real fit readings, bought through «Revisar vacantes»; decisions through Decidir."""
-    b, calls = _fit_setup(running, stub_credential_store, monkeypatch)
-    # Without the «support tickets» responsibility the three pasted roles pass the gate, so Decidir lists them.
-    monkeypatch.setattr(second_reader.coach, "call_api", fake_api(calls, raw=answer(RESPS[:2])))
-    b.post("/perfil/encaje/leer", {"csrf": b.csrf("/perfil"), "p": "test.yaml", "revision": _token(_review(b)),
-                                   "confirmo": "si"})
-    running.app.fit_review.thread.join(10)
+    # 70 points clear the consider line (60), so Decidir lists the three pasted roles; the fixture's own 57.5 does not.
+    strong = {"profiles": [{**EVAL["profiles"][0], "criteria": [
+        {**c, "points": 25.0} if c["criterion"] == "strengths" else c for c in EVAL["profiles"][0]["criteria"]]}]}
+    b, calls = _fit_setup(running, stub_credential_store, monkeypatch, raw=strong)
     keys = sorted(re.findall(r'caso=([^"#]+)#caso" style', b.get("/decidir?vista=mapa")[2]))
     assert len(keys) == 3
     first, second, last = (urllib.parse.unquote(k) for k in keys)

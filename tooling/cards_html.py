@@ -1,6 +1,7 @@
 """HTML for Decidir's rows and case, the verdict header, the capture form, score breakdowns and the Claude and model boxes."""
 import urllib.parse
 try:
+    import claude_code
     import evaluator
     import providers
     import second_reader
@@ -14,7 +15,7 @@ try:
     import grouping
     from ui_base import DIM_ES, NEW_CHIP, REC_ES, SECOND_ES, _e, _fmt, _hidden, is_new, ruler_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import evaluator, providers, second_reader, triage, workflow, applications, fit_ui, role_fit, ui_text, grouping, voz
+    from tooling import claude_code, evaluator, providers, second_reader, triage, workflow, applications, fit_ui, role_fit, ui_text, grouping, voz
     from tooling.ui_base import DIM_ES, NEW_CHIP, REC_ES, SECOND_ES, _e, _fmt, _hidden, is_new, ruler_html
 
 
@@ -40,9 +41,17 @@ def criteria_html(res):
     parts, each worth its weight's share of 100; otherwise the six of the rules. A criterion under half of its
     maximum takes the caution tone."""
     fit = res.get("fit") or {}
+    quotes = ""
     if fit.get("status") == "ok" and fit.get("source") == "evaluator":
-        rows = [(evaluator.CRITERION_ES[name], float((fit["criteria"].get(name) or {}).get("points", 0)), float(most))
-                for name, most in evaluator.CRITERIA]
+        got = fit["criteria"]
+        top = fit.get("maxima") or evaluator.POINTS
+        rows = [(evaluator.CRITERION_ES[name] + (f" · {got[name]['level']}" if name in got else ""),
+                 float((got.get(name) or {}).get("points", 0)), float(top[name])) for name in evaluator.POINTS]
+        cited = [f"<li><b>{evaluator.CRITERION_ES[n]}</b>: «{_e(got[n]['quote'])}»</li>" for n in evaluator.POINTS
+                 if n in got and got[n]["quote"]]
+        quotes = f"<ul class=hint>{''.join(cited)}</ul>" if cited else ""
+        if fit.get("no_lists"):
+            quotes += "<p class=hint>Tu perfil no tiene listas: Rol, Fortalezas y Aprendizaje se calificaron sin ellas.</p>"
         title = "Encaje según la lectura"
     elif fit.get("status") == "ok":
         total = sum(fit["weights"].values()) or 1.0
@@ -59,7 +68,7 @@ def criteria_html(res):
         weak = points < most / 2
         out.append(f"<span>{_e(label)}</span><div class=bar><i{' class=is-warn' if weak else ''} style=\"width:{pct:.0f}%\"></i></div>"
                    f"<span class=\"num{' ojo' if weak else ''}\">{round(points)} de {round(most)}</span>")
-    return f"<p class=eyebrow>{title}</p><div class=criteria>{''.join(out)}</div>"
+    return f"<p class=eyebrow>{title}</p><div class=criteria>{''.join(out)}</div>{quotes}"
 
 
 def rules_details_html(res):
@@ -415,12 +424,12 @@ def second_box_html(csrf, budget=None):
     how = ("con tu suscripción de Claude, a través de tu programa Claude Code, sin costo por lectura y dentro del límite de tu plan "
            f"(hasta {second_reader.PLAN_DAILY_READINGS} lecturas al día)" if plan
            else "con tu clave del Llavero, dentro de tu tope diario")
-    return (f"<div class=box><h3>Evaluación de vacantes · {_e(providers.credit(sel['provider']))}</h3>"
+    block = (f"<p class=warn>{_e(claude_code.QUOTA_BLOCK)}</p>" if plan and claude_code.QUOTA_BLOCK else "")
+    return (f"<div class=box><h3>Evaluación de vacantes · {_e(providers.credit(sel['provider']))}</h3>" + block +
             f"<p><b>{'Encendida' if on else 'Apagada'}.</b> {_e(providers.credit(sel['provider']))} lee cada vacante nueva con "
             "descripción, empezando por la más reciente, y califica cinco criterios contra tus perfiles: rol (30), fortalezas (25), nivel (15), "
-            "aprendizaje (15) y sector (15). Cada nivel alto o medio cita la línea de la vacante que lo justifica; la app "
-            "revisa la cita y, si no la encuentra, ese criterio cuenta 0. El modelo nunca escribe un número: la app suma "
-            "los criterios verificados. El lugar y el sueldo los compara la app en tu Mac y nunca salen. Solo sale del Mac "
+            "aprendizaje (15) y sector (15). Claude pone los puntos de cada criterio y cita la línea de la vacante que los respalda; la app "
+            "revisa la cita y, si no la encuentra, ese criterio cuenta 0, y suma los criterios verificados. El lugar y el sueldo los compara la app en tu Mac y nunca salen. Solo sale del Mac "
             f"la descripción de la vacante y lo que dicen tus perfiles sobre puestos, nivel, habilidades, sectores y listas de encaje, que recibe "
             f"{_e(company)} {how}; nunca tu CV, contactos, notas ni grabaciones. Cada vacante se lee una vez: se vuelve a pedir "
             "sola en la siguiente búsqueda si cambian su descripción, tus perfiles o el modelo. Sin lectura, cuentan las "

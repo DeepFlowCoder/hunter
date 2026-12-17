@@ -95,6 +95,7 @@ def test_error_pages_keep_the_menu_have_a_title_and_lead_back_to_como_va(running
 
 def test_the_map_tab_exists_only_while_fit_by_role_is_on(running):
     b = running.browser
+    role_fit.set_enabled(False)
     off = b.get("/decidir")[2]
     assert "Mapa" not in off and "vista=mapa" not in off
     assert 'aria-current=page href="/decidir?vista=nuevas"' in b.get("/decidir?vista=mapa")[2]
