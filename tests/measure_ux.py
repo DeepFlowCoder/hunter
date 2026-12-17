@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Export deterministic synthetic screens for browser measurements.
 
-Run once per revision: python3 tests/measure_ux.py baseline|final
-Output stays in ignored data/ux-review; credentials are stubbed before imports.
+Run once per revision: python3 tests/measure_ux.py baseline|final [OUT_DIR]
+Output stays in ignored data/ux-review unless OUT_DIR is given; credentials are stubbed before imports.
 Use chrome-devtools-axi on the exported HTML at 360×780 and 1440×900.
 """
 from html import unescape
@@ -112,8 +112,8 @@ def start(home):
     return a, b, keys, server
 
 
-def export(phase):
-    dest = ROOT / 'data' / 'ux-review' / phase
+def export(phase, out=None):
+    dest = (Path(out) if out else ROOT / 'data' / 'ux-review') / phase
     dest.mkdir(parents=True, exist_ok=False)
     home = dest / 'synthetic'
     home.mkdir()
@@ -184,4 +184,4 @@ def export(phase):
 
 
 if __name__ == '__main__':
-    export(sys.argv[1])
+    export(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None)

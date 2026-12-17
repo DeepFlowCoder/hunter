@@ -22,8 +22,10 @@ try:
     import applications as a
     import datos
     import discover
+    import paquete
 except ImportError:
     from tooling import applications as a, datos, discover
+    from tooling import paquete
 
 CV_ROOT = Path(os.environ.get("CV_DIR") or Path(discover.ROOT) / "data" / "cv")
 ALLOWED = {".md", ".txt", ".pdf", ".docx"}
@@ -755,7 +757,9 @@ def open_finder(row=None, runner=None):
     root = role_root(row) if row is not None else Path(CV_ROOT).resolve()
     if not root.is_dir():
         raise ValueError("La carpeta aún no existe. Agrega primero tus documentos privados.")
-    result = (runner or subprocess.run)(["/usr/bin/open", "--", str(root)], check=False,
-                                        capture_output=True, timeout=5)
-    if result.returncode:
+    if runner is None:
+        ok = paquete.show(str(root))
+    else:
+        ok = runner(["/usr/bin/open", "--", str(root)], check=False, capture_output=True, timeout=5).returncode == 0
+    if not ok:
         raise ValueError("No pude abrir Finder. Abre la carpeta desde tu Mac.")

@@ -1,15 +1,27 @@
+import atexit
 import os
+from pathlib import Path
+import shutil
 import sys
+import tempfile
 import time
 from types import SimpleNamespace
 
 import pytest
 
-from tests.chrome_pipe import NO_CHROME_REASON
-
-ROOT =os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
+
+# Every private path and tempfile must point at a scratch folder before any tooling
+# module is imported: modules fix their defaults at import time.
+from tests import private_env
+
+SESSION_TMP = tempfile.mkdtemp(prefix="hunter-pytest-")
+atexit.register(shutil.rmtree, SESSION_TMP, True)
+private_env.point_private_paths(SESSION_TMP)
+
+from tests.chrome_pipe import NO_CHROME_REASON  # noqa: E402
 
 
 TOOLING = os.path.join(ROOT, "tooling")
@@ -36,22 +48,25 @@ def pytest_collection_modifyitems(items):
 
 def pytest_sessionfinish(session, exitstatus):
     """Fails the CI run that passes the pull-request budget or skips more tests than its runner's baseline."""
-    if os.environ.get("GITHUB_ACTIONS") != "true":
-        return
-    reporter = session.config.pluginmanager.getplugin("terminalreporter")
-    problems = []
-    elapsed = time.monotonic() - _STARTED
-    if os.environ.get("GITHUB_EVENT_NAME") == "pull_request" and elapsed > PR_BUDGET_SECONDS:
-        problems.append(f"the pull-request run took {elapsed:.0f} s, over its {PR_BUDGET_SECONDS} s budget")
-    skipped = len(reporter.stats.get("skipped", []))
-    if sys.platform.startswith("linux") and skipped > LINUX_SKIP_BASELINE:
-        problems.append(f"{skipped} tests skipped on Linux, over the baseline of {LINUX_SKIP_BASELINE}")
-    if sys.platform == "darwin" and skipped > MACOS_SKIP_BASELINE:
-        problems.append(f"{skipped} tests skipped on macOS, over the baseline of {MACOS_SKIP_BASELINE}")
-    if problems and session.exitstatus == 0:
-        session.exitstatus = pytest.ExitCode.TESTS_FAILED
-        for problem in problems:
-            reporter.write_line(f"CI gate: {problem}", red=True)
+    try:
+        if os.environ.get("GITHUB_ACTIONS") != "true":
+            return
+        reporter = session.config.pluginmanager.getplugin("terminalreporter")
+        problems = []
+        elapsed = time.monotonic() - _STARTED
+        if os.environ.get("GITHUB_EVENT_NAME") == "pull_request" and elapsed > PR_BUDGET_SECONDS:
+            problems.append(f"the pull-request run took {elapsed:.0f} s, over its {PR_BUDGET_SECONDS} s budget")
+        skipped = len(reporter.stats.get("skipped", []))
+        if sys.platform.startswith("linux") and skipped > LINUX_SKIP_BASELINE:
+            problems.append(f"{skipped} tests skipped on Linux, over the baseline of {LINUX_SKIP_BASELINE}")
+        if sys.platform == "darwin" and skipped > MACOS_SKIP_BASELINE:
+            problems.append(f"{skipped} tests skipped on macOS, over the baseline of {MACOS_SKIP_BASELINE}")
+        if problems and session.exitstatus == 0:
+            session.exitstatus = pytest.ExitCode.TESTS_FAILED
+            for problem in problems:
+                reporter.write_line(f"CI gate: {problem}", red=True)
+    finally:
+        shutil.rmtree(SESSION_TMP, ignore_errors=True)
 
 
 def leaked_tooling(modules_before, path_before, modules_now, path_now):
@@ -207,37 +222,54 @@ def no_real_claude_code(monkeypatch):
     agente_ui.forget_status()
 
 
+def _private_replacement(text, session_root, roots):
+    """tmp_path target for a module constant that points at protected private data, or None."""
+    if not os.path.isabs(text):
+        return None
+    real = os.path.realpath(text)
+    for root in roots:
+        root = os.path.realpath(root)
+        for folder in private_env.PRIVATE_FOLDERS:
+            base = os.path.realpath(os.path.join(root, folder))
+            if real == base or real.startswith(base + os.sep):
+                return Path(os.path.relpath(real, root))
+    session = os.path.realpath(session_root)
+    for folder in private_env.PRIVATE_FOLDERS:
+        base = os.path.realpath(os.path.join(session, folder))
+        if real == base or real.startswith(base + os.sep):
+            relative = Path(os.path.relpath(real, session))
+            parts = relative.parts
+            return Path(*parts[1:]) if parts and parts[0] == "data" else relative
+    return None
+
+
 @pytest.fixture(autouse=True)
 def private_state_in_tmp(tmp_path, monkeypatch):
-    """No test may write the repo's real data/: default state paths go to tmp."""
-    from tooling import gmail_alerts
-    from tooling import linkedin_connections
-    from tooling import applications, documents, bank, retro_watch
-    from tooling import daily_notice
-    from tooling import board_discovery
-    from tooling import mail_replies
-    from tooling import phone
-    from tooling import second_reader
-    from tooling import prefill
-    from tooling import grouping
-    monkeypatch.setattr(grouping, "STATE_PATH", str(tmp_path / "default-misma-empresa.json"))
-    monkeypatch.setattr(prefill, "DATA_PATH", tmp_path / "postular.yaml")
-    monkeypatch.setattr(prefill, "STATE_DIR", tmp_path / "prellenado")
-    monkeypatch.setattr(gmail_alerts, "STATE_PATH", str(tmp_path / "default-gmail-state.json"))
-    monkeypatch.setattr(linkedin_connections, "CONNECTIONS_PATH", str(tmp_path / "Connections.csv"))
-    monkeypatch.setattr(applications, "VARIANTS_DIR", tmp_path / "cv" / "variantes")
-    monkeypatch.setattr(applications, "LEGACY_VARIANTS_DIR", tmp_path / "legacy-cv-variants")
-    monkeypatch.setattr(documents, "CV_ROOT", tmp_path / "cv")
+    """No test may read or write the repo's real data/: every loaded private-path constant goes to tmp.
+
+    Tests run with the environment already pointed at SESSION_TMP; this keeps the default
+    paths per test and also redirects any constant that resolves under the checkout's
+    data/, Opportunities/ or recordings/ folders (or the main checkout's, from a worktree).
+    """
+    from tooling import applications, documents, pipeline_db, prefill, triage
+    for mod_name, module in list(sys.modules.items()):
+        if not (mod_name == "tooling" or mod_name.startswith("tooling.")):
+            continue
+        for attr, value in list(vars(module).items()):
+            if attr.startswith("__") or not isinstance(value, (str, os.PathLike)):
+                continue
+            relative = _private_replacement(os.fspath(value), SESSION_TMP, private_env.CHECKOUT_ROOTS)
+            if relative is None:
+                continue
+            target = tmp_path / relative
+            monkeypatch.setattr(module, attr, target if isinstance(value, Path) else str(target))
+    monkeypatch.setattr(pipeline_db, "WORK", str(tmp_path / "pipeline_work.db"))
+    root = Path(ROOT)
+    # Shipped files stay under the code root while the data root points at scratch.
+    monkeypatch.setattr(applications, "COVER_TEMPLATE", root / "templates" / "cover-letter.md")
+    monkeypatch.setattr(prefill, "EXTENSION_DIR", root / "extension")
+    monkeypatch.setattr(triage, "EXAMPLE_PROFILE", str(root / "tooling" / "targeting_profile.yaml"))
+    monkeypatch.setattr(triage, "EXAMPLE_PROFILES_DIR", str(root / "tooling" / "profiles"))
     monkeypatch.setattr(documents, "CHROMES", ())  # never launch the real Chrome by accident
     monkeypatch.setattr(documents, "VENTANA_ARCHIVO", None)
-    monkeypatch.delenv("BUSQUEDA_VENTANA", raising=False)  # nor the window program's WebKit
-    monkeypatch.setattr(bank, "ROOT", tmp_path / "banco")
-    monkeypatch.setattr(retro_watch, "REC", str(tmp_path / "recordings"))
-    monkeypatch.setattr(retro_watch, "EVAL", str(tmp_path / "evaluations"))
-    monkeypatch.setattr(retro_watch, "ROOT", str(tmp_path))
-    monkeypatch.setattr(phone, "STATE_PATH", str(tmp_path / "default-phone.json"))
-    monkeypatch.setattr(second_reader, "DIR", tmp_path / "segundo_lector")
-    monkeypatch.setattr(mail_replies, "EVENTS_PATH", str(tmp_path / "default-mail-events.json"))
-    monkeypatch.setattr(daily_notice, "STATE_PATH", str(tmp_path / "default-notice.json"))
-    monkeypatch.setattr(daily_notice, "EVENTS_PATH", str(tmp_path / "default-mail-events.json"))
-    monkeypatch.setattr(board_discovery, "CACHE_PATH", str(tmp_path / "board_discovery.sqlite"))
+    # BUSQUEDA_VENTANA points at a missing file under SESSION_TMP (private_env), so WebKit is never launched.

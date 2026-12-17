@@ -9,7 +9,7 @@ import urllib.parse
 
 import pytest
 
-from tooling import actualizaciones, bank, survey
+from tooling import actualizaciones, app_core, bank, documents, survey
 from tests.test_app import _db, running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
 
@@ -397,6 +397,18 @@ def test_route_table_and_answers_stay_as_observed(running):
     got_get, got_post = _get_answers(running, key), _post_answers(running, key)
     assert got_get == GET_EXPECTED
     assert got_post == POST_EXPECTED
+
+
+def test_the_finder_route_asks_only_the_recorder(running, stub_credential_store):
+    # Intent: open_finder goes through paquete.show's BUSQUEDA_MOSTRAR override, so on a Mac the route
+    # test never opens Finder and only conftest's recorder is asked for the folder.
+    key = _key(running)
+    b = running.browser
+    folder = str(documents.role_root(app_core.find_row(key, running.targets)))
+    before = list(stub_credential_store.shown())
+    status, _, _ = b.post("/documentos/finder", {"csrf": b.csrf(), "k": key})
+    assert status == 303
+    assert stub_credential_store.shown()[len(before):] == [folder]
 
 
 def test_tab_icon_route_is_pinned(running):
