@@ -171,15 +171,7 @@ encontró; una página que solo existe con JavaScript pide pegar la descripción
 extracción y la lectura del modelo corren en segundo plano: el formulario responde al instante. La
 extracción envía al modelo el texto visible de esa página pública y gasta del presupuesto diario.
 
-**Bienvenida en tres pasos.** 1) Tu CV o un ejemplo: «Elegir mi CV…» abre el selector de archivos
-de la Mac (también se arrastra); el archivo (PDF, DOCX, Markdown o TXT, hasta 8 MB) viaja solo a
-Hunter en `127.0.0.1`, se lee y se borra. 2) Dónde buscas. 3) Revisa la propuesta y «Crear perfil y
-buscar», que corre la primera búsqueda y lleva a la Conversación. Step 3 asks in everyday words (`profile_ui._step3_fields`): one row per title with «Lo que más busco» / «También me sirve» / «Solo si encaja muy bien» (stored as 25, 18 and 10, `profile_edit.WEIGHTS`), skills as pills, one «Sueldo mínimo al año» with its currency (`geography.CURRENCY`) and the profile as text under «Afinar». If the person edits that text it wins over the rows (`profile_edit.from_plain`). The profile file keeps its format apart from `label`, the words typed as its name (`name` stays the file's slug). Hunter propone puestos, habilidades y
-país/ciudad con reglas fijas y sin ninguna IA; no se guarda nada hasta «Crear perfil» y tu CV
-maestro (`data/cv/maestro.md`) no se toca. Un PDF se lee con `pdftotext` si está, y si no con el
-lector de la propia Mac. Durante la Bienvenida no se ven las cuatro secciones de navegación.
-Lo que busco usa las mismas palabras (puestos con su importancia, rango y sueldo mínimo, palabras
-que descartan una vacante) y deja los pesos finos en «Afinar la calificación».
+**Bienvenida in three steps.** 1) «Tu CV o un ejemplo»: «Elegir mi CV…» opens the Mac's file picker (a drop works too); the file (PDF, DOCX, Markdown or TXT, up to 8 MB) travels only to Hunter on `127.0.0.1`, is read and is deleted. 2) «Dónde buscas». 3) «Revisa la propuesta» and «Crear perfil y buscar», which runs the first search and leads to the Conversación. Step 3 asks in everyday words (`profile_ui._step3_fields`): one row per title with «Lo que más busco» / «También me sirve» / «Solo si encaja muy bien» (stored as 25, 18 and 10, `profile_edit.WEIGHTS`), skills as pills, one «Sueldo mínimo al año» with its currency (`geography.CURRENCY`) and the profile as text under «Afinar». If the person edits that text it wins over the rows (`profile_edit.from_plain`). The profile file keeps its format apart from `label`, the words typed as its name (`name` stays the file's slug). Hunter proposes titles, skills and country/city with fixed rules and no AI; nothing is saved until «Crear perfil», and the master CV (`data/cv/maestro.md`) is never touched. A PDF is read with `pdftotext` if present, else with the Mac's own reader. The four navigation sections are hidden during Bienvenida. Lo que busco uses the same words (titles with their weight, range and minimum salary, words that rule a role out) and keeps the fine weights under «Afinar la calificación».
 
 Greenhouse, Lever y Ashby se leen desde su API pública y se selecciona el id
 exacto de la URL; Amazon, Google y Microsoft pasan por los lectores existentes

@@ -109,6 +109,11 @@ def test_the_salary_hint_does_not_promise_what_the_scoring_does_not_do(running):
     page = running.browser.get("/bienvenida?paso=3&base=ai-fde&pais=MX")[2]
     assert "Solo entra en la calificación cuando también escribes el rango" in page
     assert "no suma puntos" not in page
+    from tooling import role_fit
+    role_fit.set_enabled(True)
+    page = running.browser.get("/bienvenida?paso=3&base=ai-fde&pais=MX")[2]
+    assert "Hunter deja fuera las vacantes que publican un sueldo menor a este número." in page
+    assert "Solo entra en la calificación" not in page
 
 
 @pytest.mark.skipif(not Path(CHROME).is_file(), reason="needs Chrome")

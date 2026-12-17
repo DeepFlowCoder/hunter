@@ -280,7 +280,8 @@ class Views:
         if not fresh and not all(survey.value_state(h._profiles())):
             running += ("<p class=hint><a href=/perfil/encuesta><b>Crea tu perfil de valor con IA</b></a> · Habla con Hunter, "
                         "revisa tus listas y deja que el modelo lea tus vacantes con ellas.</p>")
-        # One filled button on the screen: the leading interview's, else the first card's.
+        # One filled button on the screen: the leading interview's, else the first card's; while the first-search card
+        # shows, the cards stay unfilled and the filled one is that card's «Ver las que pasan» (none until it ends).
         chat = ("<section class=chat aria-label=Conversación><h1 class=visually-hidden>Conversación</h1>"
                 f"{self._opening(rows, hist, today, hero, fresh)}{card}{running}{self._past(rows, hist, records)}"
                 f"{self._cards(h, cards, shown, today, filled=hero is None and not card)}{extra}{self._composer(h, name, shortcuts=bool(rows))}</section>")

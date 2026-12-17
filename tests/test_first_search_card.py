@@ -76,10 +76,11 @@ def test_the_page_updates_the_card_in_place_and_keeps_what_was_typed(running, tm
         page = chrome.open("about:blank")
         chrome.send("Page.navigate", {"url": f"http://127.0.0.1:{running.app.port}/entrar?t={running.app.mint_entry()}"}, page.session)
         page.wait("document.readyState === 'complete' && document.getElementById('primera-busqueda')")
-        page.eval("window.stay = 1; document.getElementById('escribe').value = 'buscar acme'")
-        time.sleep(3)  # the first poll swaps in the server's own markup
-        page.eval("window.node = document.getElementById('primera-busqueda').firstChild")
-        time.sleep(3)  # a poll with nothing new must not rewrite the card a screen reader is reading
+        page.eval("window.stay = 1; window.polls = 0; document.getElementById('escribe').value = 'buscar acme'; "
+                  "const f = window.fetch; window.fetch = function () { window.polls++; return f.apply(this, arguments); }")
+        page.wait("window.polls >= 2", timeout=15)  # the first poll swaps in the server's own markup
+        page.eval("window.node = document.getElementById('primera-busqueda').firstChild; window.mark = window.polls")
+        page.wait("window.polls >= window.mark + 2", timeout=15)  # polls with nothing new must not rewrite the card
         assert page.eval("window.node === document.getElementById('primera-busqueda').firstChild")
         running.app.search.status["lines"].append(("Compuerta", "4 calificadas, 0 sin descripción", True))
         page.wait("document.getElementById('primera-busqueda').textContent.includes('4 calificadas')", timeout=8)
