@@ -36,6 +36,21 @@ LINKS = """<!doctype html><meta charset=utf-8><title>Enlaces</title>
 <a id=otraVentana href="https://www.linkedin.com/jobs/view/2/" target=_blank>otra ventana</a>
 <a id=bien href="/bien.html">bien</a>"""
 
+UNLISTED = "https://careers.fictional.example/jobs/program-lead"
+FIELDS = ('<label for=first_name>First Name</label><input id=first_name type=text>'
+          '<label for=email>Email</label><input id=email type=email>')
+# An employer page outside the known systems: its own form, then (after two seconds) a third party's chat widget and the
+# role's own Greenhouse form, framed in.
+FRAMES = ("<!doctype html><meta charset=utf-8><title>Careers</title><h1>Program Lead</h1>" + FIELDS +
+          "<script>setTimeout(() => { for (const s of ['/widget.html', '/greenhouse.html']) {"
+          " const f = document.createElement('iframe'); f.src = s; document.body.append(f); } }, 2000)</script>")
+WIDGET = "<!doctype html><meta charset=utf-8><title>Chat</title>" + FIELDS.replace("First Name", "Your name")
+# A page that never stops changing, whose form appears 2.5 seconds after load.
+LATE = ("<!doctype html><meta charset=utf-8><title>Late</title><h1>Senior Program Manager</h1><span id=tick>0</span>"
+        "<script>let n = 0; setInterval(() => { document.getElementById('tick').textContent = ++n; }, 100);"
+        " setTimeout(() => { document.body.insertAdjacentHTML('beforeend', '" + FIELDS + "'); }, 2500);</script>")
+PAGES = {"/enlaces.html": LINKS, "/marcos.html": FRAMES, "/widget.html": WIDGET, "/tarde.html": LATE}
+
 
 @pytest.fixture
 def employer(tmp_path):
@@ -48,8 +63,8 @@ def employer(tmp_path):
             pass
 
         def do_GET(self):
-            if self.path == "/enlaces.html":
-                body = LINKS.encode()
+            if self.path in PAGES:
+                body = PAGES[self.path].encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(body)))
@@ -80,7 +95,7 @@ def employer(tmp_path):
     server.server_close()
 
 
-def window(harness, running, role, employer, tmp_path, monkeypatch, scenario, page="greenhouse.html"):
+def window(harness, running, role, employer, tmp_path, monkeypatch, scenario, page="greenhouse.html", logical=FORM_URL):
     """Run one scenario of the form window; -> (the harness record, the server's fill calls)."""
     calls = []
     real = prefill_ui.Views.fill_plan
@@ -92,7 +107,8 @@ def window(harness, running, role, employer, tmp_path, monkeypatch, scenario, pa
     monkeypatch.setenv("HUNTER_FORM_BASE", employer)
     monkeypatch.setenv("HUNTER_FORM_KEY", role)
     monkeypatch.setenv("HUNTER_FORM_PAGE", page)
-    monkeypatch.setenv("HUNTER_FORM_LOGICAL", FORM_URL)
+    monkeypatch.setenv("HUNTER_FORM_LOGICAL", logical)
+    monkeypatch.setenv("HUNTER_FORM_EMBEDDED", FORM_URL)
     link = f"http://127.0.0.1:{running.app.port}/entrar?t={running.app.mint_entry()}&v={credential(running)}"
     servidor = tmp_path / "servidor"
     servidor.write_text(f'#!/bin/sh\n[ "$1" = "--log" ] && {{ echo "{tmp_path / "app.log"}"; exit 0; }}\n'
@@ -142,6 +158,34 @@ def test_without_a_pass_the_page_stays_empty_and_nothing_is_recorded(harness, ru
     assert (submitted, clicked, uploads) == ("0", "0", "0")
     assert calls == []  # the bridge asked, and the server refused before planning
     assert not prefill.receipts(app_core.find_row(role, running.targets))
+
+
+def test_a_frame_of_someone_else_gets_nothing_and_the_roles_own_framed_form_fills_after_the_page(harness, running, role, employer, tmp_path, monkeypatch):
+    """Review findings third-party-frame-fill and embedded-form-loses-pass, through the real window and its frames."""
+    got, calls = window(harness, running, role, employer, tmp_path, monkeypatch, "formulario-marcos", "marcos.html", UNLISTED)
+    assert got["lleno"] and got["marcos"] == "2", got
+    # The page's own form fills (top frame); the widget's frame is refused before planning; the role's Greenhouse form fills through the second fill.
+    assert calls == [(role, prefill.ANY_SYSTEM, UNLISTED), (role, "greenhouse", FORM_URL)]
+
+
+def test_a_form_that_appears_late_on_a_page_that_keeps_changing_still_fills(harness, running, role, employer, tmp_path, monkeypatch):
+    got, calls = window(harness, running, role, employer, tmp_path, monkeypatch, "formulario-tarde", "tarde.html")
+    assert got["lleno"], got
+    values, _ = page_state(got, "alCargar")
+    assert values["first_name"] == "Ana" and values["email"] == "ana@example.com"
+    assert len(calls) == 1
+
+
+def test_closing_the_window_asks_whether_you_sent_it_and_changes_no_stage(harness, running, role, employer, tmp_path, monkeypatch):
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "formulario-cierra")
+    assert got["ventanas"] == 0 and got["despues"][0] == "/vacante", got
+    assert f"k={role}" in got["despues"][1].replace("%3A", ":") and "paso=3" in got["despues"][1]
+    assert app_core.find_row(role, running.targets)["status"] == "To Apply"
+
+
+def test_closing_the_window_never_drops_text_typed_and_not_saved_in_the_main_window(harness, running, role, employer, tmp_path, monkeypatch):
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "formulario-cierra-con-texto")
+    assert got["ventanas"] == 0 and got["despues"][0] == got["antes"], got  # the page stayed where it was
 
 
 def test_the_pass_is_spent_by_one_page_load_and_a_reload_fills_nothing(harness, running, role, employer, tmp_path, monkeypatch):

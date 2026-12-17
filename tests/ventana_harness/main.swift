@@ -807,7 +807,8 @@ Task { @MainActor in
         }
         try? await Task.sleep(nanoseconds: 30_000_000_000)
         exit(9)  // the way out did not end the app
-    case "formulario-llena", "formulario-sin-pase", "formulario-recarga", "formulario-mundos", "formulario-enlaces":
+    case "formulario-llena", "formulario-sin-pase", "formulario-recarga", "formulario-mundos", "formulario-enlaces",
+         "formulario-marcos", "formulario-tarde", "formulario-cierra", "formulario-cierra-con-texto":
         // «Llenar en Hunter» against the real server: the fixture page stands in for the employer's address (loopback, http),
         // so the window's address rule lets loopback through and reports the employer address the server knows the role by.
         let entorno = ProcessInfo.processInfo.environment
@@ -821,7 +822,15 @@ Task { @MainActor in
         v.urlDelFormulario = { _ in base.appendingPathComponent(escenario == "formulario-enlaces" ? "enlaces.html" : pagina) }
         v.configurarFormulario = { f in
             f.permitir = { $0.host == "127.0.0.1" || DestinoFormulario.permite($0) }
-            f.direccionAlServidor = { $0.host == "127.0.0.1" && $0.path.hasSuffix(pagina) ? logica : $0 }
+            let incrustada = entorno["HUNTER_FORM_EMBEDDED"].flatMap { URL(string: $0) }
+            f.direccionAlServidor = { u in
+                guard u.host == "127.0.0.1" else { return u }
+                if u.path.hasSuffix(pagina) { return logica }
+                // formulario-marcos: the page frames a third party's widget and the role's own known-system form.
+                if u.path.hasSuffix("/widget.html") { return URL(string: "https://widget.fictional.example/chat")! }
+                if u.path.hasSuffix("/greenhouse.html"), let i = incrustada { return i }
+                return u
+            }
         }
         v.abrirFormulario(clave: entorno["HUNTER_FORM_KEY"]!)
         let abierta = await esperar(15) { v.formularios.last != nil }
@@ -857,6 +866,22 @@ Task { @MainActor in
         case "formulario-sin-pase":
             try? await Task.sleep(nanoseconds: 4_000_000_000)
             await mirar("alCargar")
+        case "formulario-marcos":
+            registro["lleno"] = await esperar(15) { await panel() }
+            try? await Task.sleep(nanoseconds: 6_000_000_000)  // the page adds its frames after two seconds
+            registro["marcos"] = await jsF("document.querySelectorAll('iframe').length")
+        case "formulario-tarde":
+            registro["lleno"] = await esperar(20) { await panel() }
+            await mirar("alCargar")
+        case "formulario-cierra", "formulario-cierra-con-texto":
+            if escenario == "formulario-cierra-con-texto" {
+                _ = await js("(() => { const t = document.createElement('textarea'); document.body.append(t); t.value = 'algo que aún no guardé'; })()")
+            }
+            registro["antes"] = v.web.url?.path ?? ""
+            f.window.close()
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            registro["despues"] = [v.web.url?.path ?? "", v.web.url?.query ?? ""]
+            registro["ventanas"] = v.formularios.count
         default:  // formulario-enlaces
             func ir(_ id: String) async -> [String] {
                 let antes = f.web.url?.absoluteString ?? ""

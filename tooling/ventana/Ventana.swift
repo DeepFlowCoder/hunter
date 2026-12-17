@@ -328,12 +328,18 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
         }
     }
 
-    /// Closing a form window shows the role's «¿La enviaste?» step; it changes no stage, the person answers there.
+    /// Closing a form window shows the role's «¿La enviaste?» step; it changes no stage, the person answers there. A page
+    /// of this window holding text the person typed and has not saved stays as it is.
     func preguntarSiLaEnviaste(_ clave: String) {
         guard mostrando == nil, let base = inicio, var partes = URLComponents(url: base, resolvingAgainstBaseURL: false) else { return }
         partes.path = "/vacante"
         partes.queryItems = [URLQueryItem(name: "k", value: clave), URLQueryItem(name: "paso", value: "3")]
-        if let url = partes.url { web.load(URLRequest(url: url)) }
+        guard let url = partes.url else { return }
+        let escrito = "[...document.querySelectorAll('input:not([type=hidden]):not([type=file]), textarea, select')].some(e => e.tagName === 'SELECT' ? [...e.options].some(o => o.selected !== o.defaultSelected) : /^(checkbox|radio)$/.test(e.type) ? e.checked !== e.defaultChecked : e.value !== e.defaultValue)"
+        web.evaluateJavaScript(escrito) { [weak self] resultado, _ in
+            // Only a clean «nothing typed» answer reloads; a failed read leaves the page alone.
+            if (resultado as? Bool) == false { self?.web.load(URLRequest(url: url)) }
+        }
     }
 
     /// The launcher prints the log's path when it fails; otherwise it is asked for it (`servidor --log`).

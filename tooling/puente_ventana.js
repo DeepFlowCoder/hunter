@@ -39,13 +39,14 @@
     return true;
   }
   if (!start()) {
-    // Watch for as long as the pass lasts (30 minutes, server side), debounced like form.js's watchSteps.
+    // Watch for as long as the pass lasts (30 minutes, server side). Throttled, not debounced: a page that never stops
+    // changing (a carousel, a counter) would keep a debounce from ever checking.
     let timer = null;
     const observer = new MutationObserver(() => {
-      clearTimeout(timer);
-      timer = setTimeout(() => { if (start()) observer.disconnect(); }, 600);
+      if (timer) return;
+      timer = setTimeout(() => { timer = null; if (start()) observer.disconnect(); }, 600);
     });
     observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true });
-    setTimeout(() => { clearTimeout(timer); observer.disconnect(); }, 30 * 60 * 1000);
+    setTimeout(() => observer.disconnect(), 30 * 60 * 1000);
   }
 })();
