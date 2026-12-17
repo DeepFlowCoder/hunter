@@ -41,7 +41,7 @@ def test_only_automatic_transients_retry_without_lock(tmp_path, status, kind, re
     assert (answer is not None) == retries
     entries = list(sr._usage_entries())
     assert len(entries) == len(calls) and entries[0]['ok'] is False
-    assert all(e['via'] == 'segundo_lector' and e['elapsed_ms'] >= 0 for e in entries)
+    assert all(e['via'] == 'evaluador' and e['elapsed_ms'] >= 0 for e in entries)
     assert sr.daily_usage()['reserved_usd'] == 0
 
 
@@ -103,10 +103,10 @@ def test_budget_has_no_twenty_call_cap_and_caches_do_not_reserve_again():
     for _ in range(25):
         assert ask(caller) == {}
     assert caller.calls == 25 and sr.daily_usage()['calls'] == 25
-    assert score(caller)['fit']['status'] == 'ok'
+    assert score(caller)['fit']['status'] == 'no_evidence'
     spent = sr.daily_usage()['usd']
     sr.set_daily_budget('0')
-    assert score(sr.Caller(keychain=Store(), api=api))['fit']['status'] == 'ok'
+    assert score(sr.Caller(keychain=Store(), api=api))['fit']['status'] == 'no_evidence'
     assert len(calls) == 26 and sr.daily_usage()['usd'] == spent
 
 

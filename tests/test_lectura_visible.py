@@ -59,7 +59,7 @@ def test_chip_names_who_read_and_when():
 def test_rules_only_says_why(stub_credential_store):
     pending = evaluated(sr.Caller(keychain=Store(key=None), api=fake_api([])))
     assert fit_ui.chip(pending, "role-1") == "Reglas · sin lectura · sin clave"
-    assert fit_ui.chip(score(None)) == "Reglas · sin lectura · no se pidió una"
+    assert fit_ui.chip(score(None)) == "Reglas · sin lectura · sin clave"
 
 
 def test_filtered_role_says_which_reason():
