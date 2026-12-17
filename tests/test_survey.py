@@ -291,7 +291,8 @@ def test_a_list_two_profiles_hold_differently_starts_empty_and_each_keeps_its_ow
     _conversation_without_lists()
     html, page, pressed = _drawn(b)
     assert page.sends["fit_learn"] == "" and "fit_learn_perfil" not in page.hidden
-    assert "distinta en cada perfil; si la dejas vacía, cada uno conserva la suya" in html
+    assert "<span class=hint>distinta en cada perfil</span>" in html
+    assert "aria-describedby=fit_learn_nota" in html and "Si la dejas vacía, cada perfil conserva la suya." in html
     assert html.count("<span class=hint>de tus perfiles</span>") == 3
     assert {"perfil_test.yaml", "perfil_otro.yaml"} <= set(pressed)
     _post(b, "/perfil/borrador", pressed)

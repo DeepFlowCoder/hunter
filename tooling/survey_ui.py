@@ -97,13 +97,16 @@ class Views:
         def area(name):
             # The hidden field tells «Guardar en mis perfiles» that this list showed the profile's own, so emptying
             # it is on purpose.
-            note, mark = "", ""
+            note, mark, described, below = "", "", "", ""
             if name in own:
                 note, mark = f" <span class=hint>{whose}</span>", f"<input type=hidden name=fit_{name}_perfil value=1>"
             elif shared.get(name, "") is None and not lists[name].strip():
-                note = " <span class=hint>distinta en cada perfil; si la dejas vacía, cada uno conserva la suya</span>"
+                # The sentence goes under the box: in the label it wraps and drops this box below its neighbour's.
+                note = " <span class=hint>distinta en cada perfil</span>"
+                described = f" aria-describedby=fit_{name}_nota"
+                below = f"<p class=hint id=fit_{name}_nota>Si la dejas vacía, cada perfil conserva la suya.</p>"
             return (f"<label for=fit_{name}>{_e(LIST_LABEL[name])}{note}</label>{mark}"
-                    f"<textarea id=fit_{name} name=fit_{name}>{_e(lists[name])}</textarea>")
+                    f"<textarea id=fit_{name} name=fit_{name}{described}>{_e(lists[name])}</textarea>{below}")
 
         boxes = "".join(f"<label style=\"display:flex;align-items:center;gap:8px;font-weight:600\"><input type=checkbox name=perfil_{_e(n)} value=1{checked(f'perfil_{n}')} style=\"width:auto\"> "
                         f"{_e(label)}</label>" for n, label, _ in profiles)
