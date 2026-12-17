@@ -45,15 +45,6 @@ reinicia la racha. Por eso hoy una lectura puede tener como máximo un reintento
 más, se deja pendiente para otra búsqueda. Capturas manuales no reintentan.
 Los clientes, la espera y la fluctuación se inyectan en pruebas.
 
-## Evaluación de vacantes
-
-Cada vacante nueva se lee una vez (`evaluator.py`, `via: "evaluador"`, dentro del presupuesto diario). Sale la descripción y lo que
-dicen los perfiles sobre puestos, nivel, habilidades, sectores, descalificadores y las cuatro listas de encaje; nunca el lugar ni el
-sueldo (los compara el código en el Mac), el CV, contactos, notas ni grabaciones. El modelo devuelve niveles cerrados con cita
-literal; el código verifica cada cita en cada lectura y suma los puntos, así que un número del modelo no existe y una cita ausente
-cuenta 0. Con la suscripción de Claude no hay dinero que reservar: la lectura sale por el programa Claude Code sin herramientas,
-con tope diario de lecturas y solo con la cuenta confirmada en Tu copiloto.
-
 ## Presupuesto diario: evaluación, preparación y copiloto
 
 Mi perfil permite configurar un **importe en USD por día local**, inicial 1 USD,
@@ -108,18 +99,9 @@ permite conocer si el proveedor facturó algo.
 
 `evaluator.py` es la lectura por defecto (un interruptor, encendida): Claude pone los puntos de cinco criterios, cada uno con una cita literal de la vacante, y cita el lugar y el sueldo que dice la vacante; el código comprueba cada cita en cada lectura, descarta los puntos sin cita, suma y compara el lugar y el sueldo citados con el perfil en tu Mac. Solo salen la vacante, puestos, niveles, habilidades, sectores, descalificadores, las cuatro listas y los puntos máximos por criterio; nunca el lugar ni el sueldo del perfil. Sus intentos se registran con `via: "evaluador"`; los envíos por tu suscripción (`provider: claude_plan`) no gastan dinero, no entran al presupuesto y cuentan para su tope diario de envíos, salvo el que Hunter mismo rechaza mientras no pueda comprobar tu uso adicional.
 
-## Calificación por encaje (reemplazada)
+## Calificación por encaje (retirada)
 
-`role_fit.py` (ya sin pantalla propia; solo `/comparar` y `fit_mode=True`) usa el mismo `Caller`: clave,
-reserva previa, reintentos solo en la búsqueda diaria, corte tras dos fallos y
-el mismo presupuesto diario en dinero, con su propio system prompt, esquema y
-validador. Sus intentos se registran con `via: "encaje"` y cuentan para el
-presupuesto igual que el segundo lector. Encendido, la búsqueda diaria y las
-capturas piden la lectura de encaje en lugar de una segunda lectura; las
-vacantes que no pasan un filtro nunca se envían. La extracción `extraer` es otra cosa: lee un enlace sin datos
-estructurados y envía el texto público de la página antes de que exista una vacante a la que aplicar esos filtros. La búsqueda automática (`Caller.automatic`) solo paga la primera lectura de una vacante: si ya tuvo lecturas con otras listas u otro modelo, espera el «Revisar K vacantes» de Lo que busco, cuya corrida aprobada usa su propio tope (`RunCap`, `via: "encaje_manual"`, fuera del presupuesto diario), muestra el texto exacto antes y lee la clave solo al confirmar. `/comparar` solo lee caché;
-su botón «Leer con el modelo» es la confirmación que permite leer la clave y
-consultar vacantes ya decididas, en un hilo propio, con un solo intento cada una.
+La lectura de encaje con fórmula (`role_fit.read`, `via: "encaje"`) y su pantalla «Revisar K vacantes» ya no existen; `role_fit.py` solo guarda las listas, los pesos y el interruptor de la evaluación. Los registros antiguos de `uso.jsonl` con `via: "encaje"` se siguen leyendo. La extracción `extraer` es otra cosa: lee un enlace sin datos estructurados y envía el texto público de la página antes de que exista una vacante. La búsqueda automática (`Caller.automatic`) solo paga lecturas que faltan, dentro del presupuesto diario. `/comparar` solo lee caché; su botón «Leer con el modelo» es la confirmación que permite leer la clave (o usar tu suscripción) y consultar vacantes ya decididas, en un hilo propio y con un solo intento cada una; su pantalla dice qué sale y quién lo recibe.
 
 ## Registro compartido
 

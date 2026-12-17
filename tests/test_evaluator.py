@@ -137,6 +137,17 @@ def test_a_quoted_place_or_pay_outside_the_profile_is_compared_on_the_mac_and_le
     assert res["final_score"] == 0 and res["fit"]["status"] == "filtered"
 
 
+def test_a_posting_that_lists_several_places_is_not_zeroed_by_the_one_line_claude_quotes(stub_credential_store):
+    """Review round 2: the default branch passed a role when any of the profile's places was in the location or the
+    posting; Claude's quoted headquarters line must not turn that pass into a zero."""
+    several = JD.replace("Remote US.", "Headquarters in Chicago, IL. We also hire remote from Mexico.")
+    res = score(sr.Caller(keychain=Store(), api=fake_api([], answer(place="Headquarters in Chicago, IL."))),
+                location="Chicago, IL", jd=several)
+
+    assert res["fit"]["status"] == "ok" and res["final_score"] == 65.0
+    assert {c["name"]: c["state"] for c in res["fit"]["filters"]}["geography"] == "pass"
+
+
 def test_a_word_of_the_posting_never_decides_without_a_quote_from_claude(stub_credential_store):
     word = JD + " We are not a staffing agency. Office in Chicago, IL. Pay: $40,000."
     res = score(sr.Caller(keychain=Store(), api=fake_api([], answer(place="", pay=""))), location="Chicago, IL", jd=word)

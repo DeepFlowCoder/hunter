@@ -427,8 +427,8 @@ def second_box_html(csrf, budget=None):
     block = (f"<p class=warn>{_e(claude_code.QUOTA_BLOCK)}</p>" if plan and claude_code.QUOTA_BLOCK else "")
     return (f"<div class=box><h3>Evaluación de vacantes · {_e(providers.credit(sel['provider']))}</h3>" + block +
             f"<p><b>{'Encendida' if on else 'Apagada'}.</b> {_e(providers.credit(sel['provider']))} lee cada vacante nueva con "
-            "descripción, empezando por la más reciente, y califica cinco criterios contra tus perfiles: rol (30), fortalezas (25), nivel (15), "
-            "aprendizaje (15) y sector (15). Claude pone los puntos de cada criterio y cita la línea de la vacante que los respalda; la app "
+            "descripción, empezando por la más reciente, y califica cinco criterios contra tus perfiles: nivel y sector valen hasta 15 puntos cada uno y los otros "
+            "70 se reparten entre rol, fortalezas y aprendizaje según los pesos de tu perfil. Claude pone los puntos de cada criterio y cita la línea de la vacante que los respalda; la app "
             "revisa la cita y, si no la encuentra, ese criterio cuenta 0, y suma los criterios verificados. El lugar y el sueldo los compara la app en tu Mac y nunca salen. Solo sale del Mac "
             f"la descripción de la vacante y lo que dicen tus perfiles sobre puestos, nivel, habilidades, sectores y listas de encaje, que recibe "
             f"{_e(company)} {how}; nunca tu CV, contactos, notas ni grabaciones. Cada vacante se lee una vez: se vuelve a pedir "

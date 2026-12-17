@@ -65,12 +65,11 @@ try:
     import evaluator
     import pipeline_db
     import linkedin_connections
-    import role_fit
     import salary_text
     import second_reader
     import yaml_cache
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import evaluator, pipeline_db, linkedin_connections, role_fit, salary_text, second_reader, yaml_cache
+    from tooling import evaluator, pipeline_db, linkedin_connections, salary_text, second_reader, yaml_cache
 
 ROOT = os.environ.get("PIPELINE_ROOT") or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 OPPS_DIR = os.environ.get("OPPORTUNITIES_DIR") or os.path.join(ROOT, "Opportunities")
@@ -580,51 +579,15 @@ def _second_reading(results, profiles, role_key, jd_text, company, title, locati
                               profiles=profiles, candidates=candidates, caller=caller)
 
 
-def apply_fit(result, profile, checks, verified, prefs, *, status, warm=False, company=""):
-    """Replace one profile's verdict with its fit verdict, or say why it keeps the current one; a failed filter is a SKIP at 0."""
-    current = {"score": result["final_score"], "recommendation": result["recommendation"],
-               "deltas": result["deltas"]}
-    out = {**result, "current": current,
-           "rules_score": result.get("rules_score", result["final_score"]),
-           "rules_recommendation": result.get("rules_recommendation", result["recommendation"])}
-    if any(c["state"] == "fail" for c in checks):
-        return {**out, "final_score": 0.0, "recommendation": "SKIP", "deltas": [],
-                "fit": {"status": "filtered", "filters": checks}}
-    fit = role_fit.score(verified, prefs) if status == "ok" else None
-    if fit is None:
-        return {**out, "fit": {"status": "no_evidence" if status == "ok" else status, "filters": checks,
-                               **(verified or {})}}
-    deltas, score = _rule_deltas(profile, fit["score"], warm, company)
-    score = max(0.0, min(100.0, round(score, 2)))
-    apply_at, consider_floor = _thresholds(profile)
-    rec = "APPLY" if score >= apply_at else "CONSIDER" if score >= consider_floor else "SKIP"
-    return {**out, "final_score": score, "recommendation": rec, "deltas": deltas,
-            "fit": {"status": "ok", **fit, "filters": checks, **verified,
-                    "weights": prefs["weights"], "ideal_new": prefs["ideal_new"]}}
-
-
-def _fit_reading(results, profiles, role_key, jd_text, company, title, location, warm, caller):
-    """Filters for every profile; one reading for those that pass and have lists."""
-    checks = [filters(prof, company=company, title=title, location=location, jd_text=jd_text)
-              for _, prof in profiles]
-    prefs = [role_fit.prefs(prof) for _, prof in profiles]
-    candidates = [(_label(r["profile"]), p) for r, p, c in zip(results, prefs, checks)
-                  if role_fit.ready(p) and not any(x["state"] == "fail" for x in c)]
-    reading = role_fit.read(role_key, company=company, title=title, location=location, jd_text=jd_text,
-                            candidates=candidates, caller=caller)
-    out = []
-    for r, (_, prof), p, c in zip(results, profiles, prefs, checks):
-        verified = reading["profiles"].get(_label(r["profile"]))
-        status = (reading["status"] if verified is None and role_fit.ready(p) else
-                  "ok" if verified is not None else "no_lists")
-        out.append(apply_fit(r, prof, c, verified, p, status=status, warm=warm, company=company))
-    return out, reading
-
-
-def _quoted_checks(profile, verified):
-    """Place and pay compared on the Mac, from the fragments Claude quoted and code found in the posting."""
+def _quoted_checks(profile, verified, location="", jd_text=""):
+    """Place and pay compared on the Mac. A profile place anywhere in the scraped location or the posting passes;
+    only when none is there can the fragment Claude quoted fail the role, so a posting that lists several
+    places is never zeroed by the one line Claude quoted."""
     v = verified or {}
-    return [_geography_filter(profile, v.get("place", ""), v.get("place", "")), _salary_filter(profile, v.get("pay", "")),
+    where = _geography_filter(profile, location, jd_text)
+    if where["state"] != "pass":
+        where = _geography_filter(profile, v.get("place", ""), v.get("place", ""))
+    return [where, _salary_filter(profile, v.get("pay", "")),
             _check("disqualifiers", "pass" if profile.get("disqualifiers") else "inactive", "")]
 
 
@@ -635,7 +598,7 @@ def _evaluation(results, profiles, role_key, jd_text, company, title, location, 
     out = []
     for r, (_, prof) in zip(results, profiles):
         verified = reading["profiles"].get(_label(r["profile"]))
-        out.append(evaluator.apply(r, _quoted_checks(prof, verified), verified, status=reading["status"],
+        out.append(evaluator.apply(r, _quoted_checks(prof, verified, location, jd_text), verified, status=reading["status"],
                                    thresholds=_thresholds(prof),
                                    rule_deltas=lambda base, p=prof: _rule_deltas(p, base, warm, company)))
     return out, reading
@@ -650,7 +613,7 @@ def score_jd_multi(jd_text, *, company="", title="", location="", warm=False, pr
 
     With `role_key` and the evaluator on (`fit_mode` None) one evaluation per role replaces the rules verdict
     (evaluator.apply), `fit_reading` holds it and evaluated profiles compete only among themselves. `fit_mode`
-    True (earlier fit formula) and False (earlier ±25 reading) remain for /comparar.
+    False is the earlier ±25 reading, which /comparar still measures as the current system.
     """
     results = []
     for name, prof in profiles:
@@ -663,14 +626,10 @@ def score_jd_multi(jd_text, *, company="", title="", location="", warm=False, pr
     if role_key and fit_mode is None:
         results, fit_reading = _evaluation(results, profiles, role_key, jd_text, company, title, location, warm, caller)
     elif role_key and fit_mode is not None:
-        reading = _second_reading(results, profiles, role_key, jd_text, company, title, location,
-                                  None if fit_mode else caller)
+        reading = _second_reading(results, profiles, role_key, jd_text, company, title, location, caller)
         results = [apply_second_reading(r, prof, reading["profiles"][_label(r["profile"])], reading.get("provider"))
                    if _label(r["profile"]) in reading["profiles"] else r
                    for r, (_, prof) in zip(results, profiles)]
-        if fit_mode:
-            results, fit_reading = _fit_reading(results, profiles, role_key, jd_text, company, title, location,
-                                                warm, caller)
     pool = results
     if any(r["fit"]["status"] == "ok" for r in results if r.get("fit")):
         pool = [r for r in results if r["fit"]["status"] in ("ok", "filtered")]

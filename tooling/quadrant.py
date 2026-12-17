@@ -1,7 +1,7 @@
 """Decidir's map: role fit against learning, in four quadrants. Presentation only; it never changes a score.
 
 X is the role fit, the role and strengths parts of the fit by role combined
-with the profile's own weights (role_fit.score). Y is its learning part. Both
+with the profile's own weights. Y is its learning part. Both
 are 0-100. Only roles with a verified fit reading (fit status "ok") have those
 numbers; every other role stays off the map and the page says how many.
 

@@ -65,7 +65,7 @@ class Views:
                 f"<a class=btn href=\"/perfil?p={_e(urllib.parse.quote(sel))}#encaje\">Escribir las listas yo</a></div></div>")
 
     def valor(self, h):
-        """Paso 3 de 3: where the reading is switched on, after the lists are saved."""
+        """Paso 3 de 3: what the reading does once the lists are saved; the switch lives in Claude y gastos."""
         names = [os.path.basename(p) for p in profile_edit.private_profiles()]
         if not names:
             h._flash("err", "Todavía no tienes un perfil propio: créalo primero.")

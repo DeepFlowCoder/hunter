@@ -379,10 +379,17 @@ def test_daily_network_releases_lock_and_preserves_concurrent_edits(env, tmp_pat
                                          "disqualifiers": [], "place": "", "pay": ""}]})
     result = triage.run_daily([("test", make_profile())], caller=sr.Caller(keychain=Store(), api=api), lock=lock)
     assert changed.is_set()
-    for row in result["scored"]:  # the reading bought for the old text never counts on the edited posting
-        fit = row["result"]["fit"]
-        # either the reading was set aside (pending) or its quotes were checked against the edited text and dropped
-        assert fit["status"] in ("pending", "ok") and fit.get("score", 0) == 0
+    assert result["scored"]
+    states = []
+    for row in result["scored"]:  # a reading bought for the old text never counts on the edited posting
+        res = row["result"]
+        states.append(res["fit"]["status"])
+        if res["fit"]["status"] == "pending":  # the first role was read before the edit: its answer is for other text
+            assert res["final_score"] == res["rules_score"]
+        else:  # the later roles were read after it: every quote of the answer is checked against the new text and dropped
+            assert res["fit"]["status"] == "ok" and res["final_score"] == 0
+            assert [c["counted"] for c in res["fit"]["criteria"].values() if c["points"]] == [] and res["fit"]["dropped"]
+    assert "pending" in states
     with lock:
         con = pipeline_db.connect()
         assert con.execute("SELECT title FROM opportunities WHERE key='concurrent-capture'").fetchone() == ("New capture",)

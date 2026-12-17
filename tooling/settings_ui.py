@@ -43,7 +43,7 @@ class Views:
             ("/fuentes", "Fuentes y conexiones", f"{n_targets} empresas · Gmail · búsqueda diaria."),
             ("/ajustes/telefono", "Teléfono", "Tu acceso por la red privada.")]
         if second_reader.laboratory():
-            sections.append(("/ajustes/laboratorio", "Laboratorio", "Encaje por rol y comparación de tus decisiones."))
+            sections.append(("/ajustes/laboratorio", "Laboratorio", "Comparar la evaluación de Claude con tus decisiones."))
         rows = "".join(f'<a class=row-link href={href}><b>{label}</b><span class=hint>{_e(hint)}</span></a>'
                        for href, label, hint in sections)
         days = grouping.window_days()

@@ -71,7 +71,7 @@ SCHEMA = {
             "criteria": {"type": "array", "items": {
                 "type": "object", "additionalProperties": False, "required": ["criterion", "points", "quote", "why"],
                 "properties": {"criterion": {"type": "string", "enum": list(POINTS)},
-                               "points": {"type": "number", "minimum": 0, "maximum": max(POINTS.values())},
+                               "points": {"type": "number"},
                                "quote": {"type": "string"}, "why": {"type": "string"}}}},
             "disqualifiers": {"type": "array", "items": {
                 "type": "object", "additionalProperties": False, "required": ["name", "quote", "why"],

@@ -4,10 +4,9 @@ import os
 import sqlite3
 import urllib.parse
 
-import pytest
 import yaml
 
-from tooling import evaluator, fit_compare, interview_coach as coach, recordings as rec, role_fit, second_reader as sr, triage
+from tooling import evaluator, fit_compare, recordings as rec, role_fit, second_reader as sr, triage
 from tests.test_app import running, wait_reading, _db  # noqa: F401 (running is a fixture)
 from tests.test_discover import env  # noqa: F401 (env is a fixture)
 from tests.test_second_reader import KEY, Store
@@ -58,89 +57,10 @@ def fake_api(calls, raw=None, usage=None):
     return api
 
 
-def score(caller=None, profiles=None, location="Remote US", jd=JD, fit_mode=True, **kw):
+def score(caller=None, profiles=None, location="Remote US", jd=JD, fit_mode=False, **kw):
     return triage.score_jd_multi(jd, company="Fictional Co", title="Program Manager", location=location,
                                  profiles=profiles or [("test", profile())], role_key="role-1", caller=caller,
                                  fit_mode=fit_mode, **kw)
-
-
-# ---- the numbers ----
-
-def test_fit_score_is_three_weighted_parts_over_the_roles_responsibilities():
-    res = score(role_fit.Recorded(answer()))
-
-    fit = res["fit"]
-    assert fit["status"] == "ok"
-    # weights: central 2, secondary 1 -> total 4. role (2 - 1) / 4; strengths 3 / 4;
-    # new: 0 + 0.5 + 1 = 1.5 / 4 = 37.5%; wanted 0.5 / 1.5; learning curve(0.375) 0.75 * 1/3
-    assert fit["parts"] == {"role": 0.25, "strengths": 0.75, "learning": 0.25}
-    assert fit["new"] == 0.375 and fit["wanted"] == 0.333
-    assert fit["score"] == round(100 * (5 * .25 + 4 * .75 + 3 * .25) / 12, 1) == 41.7
-    assert res["final_score"] == 41.7 and res["recommendation"] == "SKIP"
-    assert res["current"]["score"] == res["rules_score"] == score(fit_mode=False)["final_score"]
-
-
-def test_marking_every_strength_does_not_lift_a_role_whose_work_uses_none():
-    broad = profile(strengths=["lean", "sql"] + [f"strength {i}" for i in range(20)])
-    unrelated = [{**r, "strengths": [], "learn": []} for r in RESPS]
-
-    narrow_res = score(role_fit.Recorded(answer(unrelated)))
-    broad_res = score(role_fit.Recorded(answer(unrelated)), profiles=[("test", broad)])
-
-    assert narrow_res["fit"]["parts"]["strengths"] == broad_res["fit"]["parts"]["strengths"] == 0.0
-
-
-def test_learning_peaks_at_the_ideal_novelty_and_top_markers_count_the_rest_less():
-    assert [role_fit.curve(x, 50) for x in (0, .25, .5, .75, 1)] == [0, .5, 1, .5, 0]
-    assert role_fit.curve(.3, 30) == 1 and role_fit.curve(.65, 30) == pytest.approx(.5)
-
-    flat = score(role_fit.Recorded(answer()))["fit"]["parts"]
-    topped = score(role_fit.Recorded(answer()),
-                   profiles=[("test", profile(strengths=["* lean", "sql"]))])["fit"]["parts"]
-    assert flat["strengths"] == .75 and topped["strengths"] == round((2 + role_fit.TOP_REST) / 4, 3)
-
-
-def test_weights_and_ideal_novelty_rescore_from_the_cache_without_a_new_call(stub_credential_store):
-    calls = []
-    caller = sr.Caller(keychain=Store(), api=fake_api(calls))
-    first = score(caller)
-    other = profile(weights={"role": 1, "strengths": 1, "learning": 1}, ideal_new=40)
-
-    again = score(sr.Caller(keychain=Store(), api=fake_api(calls)), profiles=[("test", other)])
-
-    assert len(calls) == 1 and first["fit"]["status"] == again["fit"]["status"] == "ok"
-    assert again["fit"]["parts"]["learning"] != first["fit"]["parts"]["learning"]
-    assert again["final_score"] != first["final_score"]
-    score(sr.Caller(keychain=Store(), api=fake_api(calls)),
-          profiles=[("test", profile(learn=["python", "machine learning"]))])
-    assert len(calls) == 2  # a changed list is new information: it is read again
-
-
-# ---- what counts ----
-
-def test_quotes_and_names_are_checked_by_code_on_every_read():
-    res = score(role_fit.Recorded(answer(RESPS + [INVENTED, {**RESPS[0], "quote": "lead continuous"},
-                                                  {**RESPS[1], "learn": ["python", "made up skill"]}])))
-
-    fit = res["fit"]
-    assert [d["problem"] for d in fit["dropped"]] == ["la cita no aparece en la vacante", "cita demasiado corta"]
-    assert fit["unknown"] == ["learn: made up skill"]
-    assert [r["strengths"] for r in fit["responsibilities"]][1] == ["sql"]  # canonical spelling from the list
-
-
-@pytest.mark.parametrize("raw", ["not json", {"profiles": [{"profile": "test", "responsibilities": [
-    {**RESPS[0], "weight": "huge"}]}]}, {"profiles": [{"profile": "test", "responsibilities": [
-        {**RESPS[0], "do": "lead programs"}]}]}])
-def test_a_malformed_answer_keeps_the_current_system(raw, stub_credential_store):
-    calls = []
-    caller = sr.Caller(keychain=Store(), api=lambda text, key, **kw: calls.append(1) or (
-        raw if isinstance(raw, str) else json.dumps(raw)))
-
-    res = score(caller)
-
-    assert calls and caller.summary()["failed"] == 1
-    assert res["fit"]["status"] == "pending" and res["final_score"] == res["current"]["score"]
-    assert not (sr.DIR / "encaje").exists()
 
 
 def test_filters_are_pass_or_fail_and_missing_data_never_discards():
@@ -159,17 +79,6 @@ def test_filters_are_pass_or_fail_and_missing_data_never_discards():
     assert {c["state"] for c in triage.filters({}, location="Paris")} == {"inactive"}
 
 
-def test_a_filtered_role_is_a_skip_at_zero_and_is_never_sent(stub_credential_store):
-    calls = []
-    res = score(sr.Caller(keychain=Store(), api=fake_api(calls)), location="Chicago, IL",
-                jd=JD.replace(" Remote US.", ""))
-
-    assert calls == [] and res["final_score"] == 0 and res["recommendation"] == "SKIP"
-    assert res["fit"]["status"] == "filtered" and res["current"]["score"] > 0
-
-
-# ---- the switch, the fallback, the spend ----
-
 def test_the_fit_switch_no_longer_chooses_the_reading_the_evaluator_does(stub_credential_store):
     assert role_fit.enabled() is True  # the evaluation's one switch, on by default
     calls = []
@@ -182,58 +91,6 @@ def test_the_fit_switch_no_longer_chooses_the_reading_the_evaluator_does(stub_cr
     role_fit.set_enabled(False)
     assert not role_fit.enabled() and not sr.enabled()
 
-
-def test_on_it_sends_only_the_job_and_four_lists_and_shares_the_daily_budget(stub_credential_store):
-    calls = []
-    res = score(sr.Caller(keychain=Store(), api=fake_api(calls)), warm=True)
-
-    assert len(calls) == 1
-    text, key, kw = calls[0]
-    assert key == KEY and kw["system"] == role_fit.SYSTEM and kw["schema"] == role_fit.SCHEMA
-    assert kw["model"] == sr.MODEL
-    assert "- lead programs" in text and "- support tickets" in text and "- python" in text
-    for private in ("remote us", "80000", "staffing agency", "PUNTAJE DE REGLAS", "warm", "weights", "*"):
-        assert private not in text.split("TAREA")[0]  # geography, salary, disqualifiers, notes stay home
-    usage = [json.loads(line) for line in (sr.DIR / "uso.jsonl").read_text().splitlines()]
-    assert [u["via"] for u in usage] == ["encaje"] and sr.daily_usage()["calls"] == 1
-    assert res["fit"]["status"] == "ok"
-    assert [d["name"] for d in res["current"]["deltas"]] == ["warm_path_bonus"]
-    assert res["deltas"] == [{"name": "warm_path_bonus", "points": 0.0,
-                              "reason": "warm path, base 41.7 < 60 (guard: no bonus)"}]  # same rule, fit base
-
-
-def test_without_key_or_budget_the_current_system_counts_and_says_why(stub_credential_store):
-    no_key = score(sr.Caller(keychain=Store(key=None), api=fake_api([])))
-    assert no_key["fit"]["status"] == "pending" and no_key["final_score"] == no_key["current"]["score"]
-
-    sr.set_daily_budget(0)
-    calls = []
-    broke = score(sr.Caller(keychain=Store(), api=fake_api(calls)))
-    assert calls == [] and broke["fit"]["status"] == "pending"
-    assert list(sr.daily_usage()["pending"].values()) == ["budget"]
-
-    error = coach.APIError("http", "overloaded", status=529)
-    failing = sr.Caller(keychain=Store(), api=lambda *a, **k: (_ for _ in ()).throw(error))
-    sr.set_daily_budget(1)
-    assert score(failing)["fit"]["status"] == "pending" and sr.last_error()["status"] == 529
-
-
-def test_profiles_without_lists_never_compete_with_fit_scores():
-    rules_only = make_profile()
-    rules_only["deltas"]["brands"] = []
-    rules_only["aim"]["title_points"]["program manager"] = 25
-    rules_only["skills"]["keywords"] = ["sql", "python"]
-    profiles = [("lists", profile()), ("rules", rules_only)]
-
-    res = score(role_fit.Recorded(answer(name="lists")), profiles=profiles)
-
-    rules_score = next(p["final_score"] for p in res["profile_scores"] if p["profile"] == "rules")
-    assert rules_score > res["final_score"] and res["profile"] == "lists"
-    fallback = score(None, profiles=profiles)  # no reading: the current system decides, on one scale
-    assert fallback["profile"] == "rules" and fallback["final_score"] == rules_score
-
-
-# ---- the comparison ----
 
 def _decided_db(tmp_path):
     db = tmp_path / "pipeline.sqlite"
@@ -393,6 +250,26 @@ def test_comparar_reads_only_after_the_explicit_post(running, stub_credential_st
     assert len(calls) == 1 and role_fit.enabled()  # reading for the comparison never switches the evaluation
     page = b.get("/comparar")[2]
     assert "Lectura terminada" in page and "Descartaste" in page and 'data-label="Evaluación">58 ·' in page
+
+
+def test_comparar_offers_its_read_without_lists_and_says_what_it_sends_and_who_receives_it(running, stub_credential_store):
+    """Review round 2: the send screen of /comparar names what leaves the Mac, and with the subscription says no key is read."""
+    b = running.browser
+    sr.set_laboratory(True)
+    k = "https://www.linkedin.com/jobs/view/4100000004/"
+    b.post("/pegar", {"csrf": b.csrf(), "k": k, "jd": JD})
+    b.post("/disposicion", {"csrf": b.csrf(), "k": k, "d": "descartar"})
+    prof = yaml.safe_load((running.profiles / "test.yaml").read_text(encoding="utf-8"))
+    assert not (prof.get("fit") or {}).get("do")  # no lists: the evaluation does not need them
+
+    key_page = b.get("/comparar")[2]
+    assert "Leer con el modelo" in key_page and "Laboratorio" not in key_page
+    assert "lee tu clave del Llavero y envía a <b>Anthropic" in key_page
+    assert "descalificadores y los puntos máximos de cada criterio (nunca tu lugar ni tu sueldo mínimo)" in key_page
+
+    sr.set_selection("calificacion", "claude_plan", "sonnet")
+    plan_page = b.get("/comparar")[2]
+    assert "no lee ninguna clave" in plan_page and "Llavero y envía" not in plan_page
 
 
 KEYS = [f"https://www.linkedin.com/jobs/view/41000000{n:02d}/" for n in (2, 4, 5)]  # the fixture's LinkedIn roles

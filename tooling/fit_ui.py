@@ -42,7 +42,7 @@ LIST_SHORT = {"do": "hacer", "avoid": "evitar", "strengths": "fortalezas", "lear
 FILTER_ES = {"geography": "Ubicación", "salary": "Sueldo mínimo", "disqualifiers": "Descalificadores"}
 STATE_ES = {"pass": "pasa", "fail": "no pasa", "unknown": "sin confirmar", "inactive": "sin configurar"}
 STATUS_ES = {
-    "no_lists": "Este perfil no tiene sus listas de encaje (Laboratorio): cuenta el sistema actual de reglas.",
+    "no_lists": "Este perfil no tiene sus listas de encaje (Lo que busco): cuenta el sistema actual de reglas.",
     "pending": "Sin lectura de encaje todavía: se pide en la próxima búsqueda si hay clave y presupuesto. "
                "Mientras, cuenta el sistema actual de reglas.",
     "too_long": "La descripción es demasiado larga y no se envía cortada: cuenta el sistema actual de reglas.",
@@ -154,7 +154,6 @@ RULES_REASON = {
     "off": "la evaluación está apagada",
     "unreachable": "ningún perfil pasa los filtros",
 }
-NEW_FAR = 0.20  # share of new work this far from the person's ideal is worth saying
 
 
 def _when(iso):
@@ -246,10 +245,7 @@ def why(res):
                        for c in _failed(fit))
     if fit.get("status") != "ok":
         return None
-    if fit.get("source") == "evaluator":
-        return "<p class=hint>Confirma las frases citadas antes de postular.</p>"
-    return (f"<p class=hint>{e(_pct(fit['new']))} del trabajo es nuevo para ti (tu punto ideal: "
-            f"{e(_num(fit['ideal_new']))}%). Confirma las frases citadas antes de postular.</p>")
+    return "<p class=hint>Confirma las frases citadas antes de postular.</p>"
 
 
 UNKNOWN_ES = {"geography": "la vacante no da un lugar que esté entre los tuyos",
@@ -269,25 +265,6 @@ def _filter_items(fit):
         elif c["state"] == "unknown":
             out.append({"rank": 1, "text": f"{name}: sin confirmar ({UNKNOWN_ES[c['name']]})",
                         "brief": f"{name.lower()} sin confirmar", "quote": ""})
-    return out
-
-
-def _reading_items(fit):
-    out = []
-    for r in fit["responsibilities"]:
-        central = r["weight"] == "central"
-        if r["avoid"]:
-            out.append({"rank": 4 if central else 3, "quote": r["quote"],
-                        "text": f"{r['why']}: está en lo que evitas ({', '.join(r['avoid'])})",
-                        "brief": f"toca lo que evitas ({', '.join(r['avoid'])})", "avoid": list(r["avoid"])})
-        elif central and not r["strengths"]:
-            out.append({"rank": 2, "quote": r["quote"],
-                        "text": f"{r['why']}: es central y no usa ninguna de tus fortalezas",
-                        "brief": "una responsabilidad central no usa tus fortalezas"})
-    if abs(fit["new"] - fit["ideal_new"] / 100) >= NEW_FAR:
-        out.append({"rank": 2, "quote": "",
-                    "text": f"{_pct(fit['new'])} del trabajo es nuevo para ti; tu punto ideal es {_num(fit['ideal_new'])}%",
-                    "brief": f"{_pct(fit['new'])} del trabajo es nuevo (tu ideal {_num(fit['ideal_new'])}%)"})
     return out
 
 
@@ -329,7 +306,7 @@ def against(res):
     """
     fit = _fit(res)
     if fit.get("status") == "ok":
-        items = (_criterion_items(fit) if fit.get("source") == "evaluator" else _reading_items(fit)) + _filter_items(fit)
+        items = _criterion_items(fit) + _filter_items(fit)
         reading = True
     else:
         items = _filter_items(fit) + _weakest_rule(res)
@@ -415,18 +392,6 @@ def evaluation_html(res):
     return "".join(out)
 
 
-def responsibilities_html(res):
-    """«Lo que harías, según la vacante»: the verified responsibilities and how many of the person's strengths they use."""
-    if _fit(res).get("source") == "evaluator":
-        return evaluation_html(res)
-    resps = _fit(res)["responsibilities"]
-    uses = sum(1 for r in resps if r["strengths"])
-    grow = sum(1 for r in resps if r["learn"])
-    return (f"<section class=box><h2>Lo que harías, según la vacante</h2>"
-            f"<ul>{''.join(_resp_html(r) for r in resps)}</ul>"
-            f"<p class=hint>Usa {uses} de {len(resps)} responsabilidades con tus fortalezas · {grow} por aprender</p></section>")
-
-
 def _filters_html(fit):
     return "<ul>" + "".join(
         f"<li>{e(FILTER_ES[c['name']])}: <b>{e(STATE_ES[c['state']])}</b>"
@@ -434,14 +399,7 @@ def _filters_html(fit):
         for c in fit.get("filters") or []) + "</ul>"
 
 
-def _resp_html(r):
-    tags = " · ".join(f"{LIST_SHORT[name]}: {', '.join(r[name])}" for name in role_fit.LISTS if r.get(name))
-    return (f"<li><b>{'central' if r['weight'] == 'central' else 'secundaria'}</b> {e(r['why'])}<br>"
-            f"<span class=hint>Cita de la vacante: «{e(r['quote'])}»"
-            + (f"<br>{e(tags)}" if tags else "<br>no toca ninguna de tus listas") + "</span></li>")
-
-
-def breakdown_html(res, *, key_missing=False, responsibilities=True):
+def breakdown_html(res, *, key_missing=False):
     """The role page's «Por qué este puntaje» when fit by role is on, or None when it is off."""
     fit = _fit(res)
     status = fit.get("status")
@@ -457,30 +415,7 @@ def breakdown_html(res, *, key_missing=False, responsibilities=True):
             message = ("No hay una clave que la app pueda usar en el Llavero (ver Claude y gastos): cuenta el sistema "
                        "actual de reglas.")
         return head + f"<p class=warn>Evaluación no disponible. {e(message)}</p>"
-    if fit.get("source") == "evaluator":
-        return head
-    reading = res.get("fit_reading") or {}
-    weights = fit["weights"]
-    total = sum(weights.values()) or 1
-    split = " · ".join(f"{PART_ES[k].lower()} {e(_pct(weights[k] / total))}" for k in role_fit.PARTS)
-    out = [f"<p><b>Encaje {round(res['final_score'])}</b> <span class=hint>({split} · "
-           f"{e(ui_text.date(reading.get('created')))})</span></p>",
-           f"<p class=hint>{e(_pct(fit['new']))} del trabajo es nuevo para ti (punto ideal "
-           f"{e(_num(fit['ideal_new']))}%); de lo nuevo, {e(_pct(fit['wanted']))} está en lo que quieres "
-           "aprender.</p>", head]
-    if responsibilities:
-        out += ["<p style=\"margin:8px 0 0\"><b>Lo que harías, según la vacante</b></p>",
-                "<ul>" + "".join(_resp_html(r) for r in fit["responsibilities"]) + "</ul>"]
-    if res.get("deltas"):
-        out.append("<p class=hint>Ajustes: " + e(", ".join(f"{d['name']} {d['points']:+g}" for d in res["deltas"]))
-                   + "</p>")
-    if fit.get("dropped"):
-        out.append("<p class=warn>Descartadas, no cuentan:</p><ul>" + "".join(
-            f"<li>«{e(r['quote'])}» · {e(r['problem'])}</li>" for r in fit["dropped"]) + "</ul>")
-    if fit.get("unknown"):
-        out.append(f"<p class=hint>Nombres que no están en tus listas (no cuentan): "
-                   f"{e(', '.join(fit['unknown']))}</p>")
-    return "".join(out)
+    return head
 
 
 # ---------- /comparar ----------
@@ -541,7 +476,6 @@ class Views:
         if not second_reader.laboratory():
             return h._redirect("/ajustes")
         profiles = triage.load_profiles()
-        ready = [name for name, prof in profiles if role_fit.ready(role_fit.prefs(prof))]
         report = fit_compare.evaluate(_decided(), profiles)
         sel = second_reader.selection("calificacion")
         company = providers.PROVIDERS[sel["provider"]]["company"]
@@ -551,9 +485,6 @@ class Views:
         out = ["<h1>Comparar con mis decisiones</h1><p class=sub>Cómo califica cada sistema las vacantes que ya "
                "decidiste en Decidir: lo que postulaste contra lo que descartaste. Mide la evaluación de Claude con tus "
                "decisiones y no cambia ninguna calificación.</p>"]
-        if not ready:
-            out.append("<div class=box><p class=warn>Ningún perfil tiene todavía sus listas de encaje. Escríbelas en "
-                       "<a href=/ajustes/laboratorio>Laboratorio</a> (al menos lo que quieres hacer y tus fortalezas).</p></div>")
         st = self.run.status
         if st["running"]:
             out.append(f"<div class=box><p>Leyendo con el modelo… {st['done']} de {ui_text.n(st['total'], 'vacante', 'vacantes')}. "
@@ -565,12 +496,19 @@ class Views:
                        + (f"<p class=warn>{e(st['error'])}</p>" if st["error"] else "")
                        + ("<p class=warn>No hay una clave que la app pueda usar en el Llavero (ver Claude y gastos).</p>"
                           if s.get("key") in ("missing", "error") else "") + "</div>")
-        if ready and missing and not st["running"]:
+        if missing and not st["running"]:
+            sent = ("la descripción de cada una y, de tus perfiles, los puestos, niveles, habilidades, sectores, listas, "
+                    "descalificadores y los puntos máximos de cada criterio (nunca tu lugar ni tu sueldo mínimo)")
+            if sel["provider"] == "claude_plan":
+                how = (f"la app pide cada lectura a tu propio Claude con tu suscripción: no lee ninguna clave, no gasta de "
+                       f"tu presupuesto diario y cuenta para tu límite diario de lecturas del plan. Le envía {sent}")
+            else:
+                how = (f"la app lee tu clave del Llavero y envía a <b>{e(company)}</b> {sent} ({e(cost)} en total, "
+                       "dentro de tu presupuesto diario)")
             out.append(f"<form method=post action=/comparar/leer class=box>{self.hidden(h.sess['csrf'])}"
-                       f"<p>{ui_text.n(missing, 'vacante decidida sin lectura', 'vacantes decididas sin lectura')} de encaje. Al pulsar, la app lee tu clave del "
-                       f"Llavero y envía a <b>{e(company)}</b> la descripción de cada una y tus cuatro listas "
-                       f"({e(cost)} en total, dentro de tu presupuesto diario). No se envía tu CV, "
-                       "contactos, notas ni grabaciones.</p><button class=p>Leer con el modelo</button></form>")
+                       f"<p>{ui_text.n(missing, 'vacante decidida sin lectura', 'vacantes decididas sin lectura')}. "
+                       f"Al pulsar, {how}. No se envía tu CV, contactos, notas ni grabaciones.</p>"
+                       "<button class=p>Leer con el modelo</button></form>")
         sep = [("Sistema actual", report["current"]), ("Evaluación de Claude", report["new"])]
         out.append("<div class=box><h2>Qué tan bien separa cada sistema</h2>"
                    "<p class=hint>100 de 100 significa que todo lo que postulaste quedó por encima de lo que descartaste. "

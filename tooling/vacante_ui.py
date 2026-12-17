@@ -127,12 +127,11 @@ class Views:
         rules_html = rules_details_html(rules) + dqs + second_html(res)
         sel = second_reader.selection("calificacion")
         key_missing = second_reader.key_missing(sel["provider"])
-        fit = fit_ui.breakdown_html(res, key_missing=key_missing,
-                                    responsibilities=(res.get("fit") or {}).get("status") != "ok")
+        fit = fit_ui.breakdown_html(res, key_missing=key_missing)
         read_ok = (res.get("fit") or {}).get("status") == "ok"
         reading = ""
         if read_ok:
-            reading = fit_ui.responsibilities_html(res)
+            reading = fit_ui.evaluation_html(res)
             # The criteria lead the page with the verdict; where the verdict is hidden they wait here.
             fit = (f"<details class=box><summary>Cómo salió el puntaje</summary>"
                    f"{criteria_html(res) if decided in APPLIED else ''}{fit}</details>")
