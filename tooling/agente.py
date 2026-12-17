@@ -622,8 +622,8 @@ _epoch = 0  # raised by every change of the switch: a job started before it can 
 
 
 def confirmed_account():
-    """The identity of the Claude account the person confirmed has extra usage off ('' when none)."""
-    return (sr._state().get("copiloto") or {}).get("account", "")
+    """The account identity shared by every Claude-plan send."""
+    return sr.confirmed_account()
 
 
 def _write(**changes):

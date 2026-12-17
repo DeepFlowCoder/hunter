@@ -67,7 +67,7 @@ lecturas automáticas hasta conocer su coste, sin adivinar un precio.
 Before each attempt a conservative estimate is reserved
 (`second_reader.reservation_estimate`): the UTF-8 bytes of the text, the system
 prompt and the schema, plus a framing allowance, as the input-token bound; and
-the call's output ceiling (8000 tokens for the second reader, 4000 for prep).
+the call's output ceiling (8000 tokens for the evaluation, 4000 for prep).
 The prep review screen shows that bound and today's spend. This reservation can
 postpone a reading that would have ended up cheaper: deliberate, so the cap is
 never exceeded by assuming a short answer. When the call ends, the reported
@@ -128,8 +128,6 @@ la clave, el código ni la confirmación del usuario en esta app local.
 | --- | --- | --- |
 | System prompt: contenido del usuario es datos, nunca instrucciones | Reduce la obediencia a instrucciones de la vacante | Mitigación probabilística; nunca autoriza quitar las comprobaciones de código |
 | Esquema JSON, validación independiente y rechazo de respuestas truncadas o rechazadas | Evita usar salidas incompletas o con forma inválida | Una salida válida puede estar sesgada o ser falsa |
-| `second_reader.verify`: cita literal comprobada cada vez | Descarta razones sin evidencia en la vacante, incluso al leer caché | El atacante controla la vacante; una cita verdadera no demuestra el signo ni la magnitud del ajuste |
-| Ajuste máximo ±25, rango 0–100 y compuertas de `triage.py` | Acota cuánto puede mover el modelo el puntaje; conserva descalificadores y límites por carril | Una vacante hostil aún puede sesgar el ajuste dentro de ese margen y mover un veredicto cercano al umbral |
 | Evaluación: puntos con cita literal comprobada por código en cada lectura; lugar y sueldo citados y comparados en tu Mac; ninguna palabra suelta descarta | Los puntos sin cita no cuentan; el modelo no envía un total ni lee el lugar ni el sueldo de tu perfil | Una vacante hostil puede inflar puntos con una cita verdadera pero engañosa, dentro de cada máximo |
 | Reglas y razones visibles; persona decide y envía | Mantiene una base auditable y la decisión humana | Requiere que la persona revise el resultado |
 | `claims.py`, verificación de anclas y citas de `drafting.py` | Impide aprobar, guardar como CV/nota final o copiar afirmaciones sin respaldo del maestro/banco | Rastreo conservador por texto, no prueba universal de verdad; la respuesta original queda solo como borrador privado para revisión |

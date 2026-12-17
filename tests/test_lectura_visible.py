@@ -16,7 +16,6 @@ import yaml
 from tooling import cards_html, fit_ui, role_fit, second_reader as sr, triage, workflow
 from tests.test_app import TODAY, running, wait_reading  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
-from tests import test_second_reader as second
 from tests.test_second_reader import Store
 from tests.test_role_fit import EVAL, JD, _set_key, fake_api, profile, score
 from tests.test_triage import make_profile
@@ -60,7 +59,7 @@ def test_chip_names_who_read_and_when():
 def test_rules_only_says_why(stub_credential_store):
     pending = evaluated(sr.Caller(keychain=Store(key=None), api=fake_api([])))
     assert fit_ui.chip(pending, "role-1") == "Reglas · sin lectura · sin clave"
-    assert fit_ui.chip(score(None, fit_mode=False)) == "Reglas · sin lectura · no se pidió una"
+    assert fit_ui.chip(score(None)) == "Reglas · sin lectura · no se pidió una"
 
 
 def test_filtered_role_says_which_reason():
@@ -90,7 +89,7 @@ def test_an_evaluation_with_every_criterion_at_or_above_a_third_says_nothing_is_
         c["quote"] = c["quote"] or "lead continuous improvement programs across operations"  # the answer quotes each
     res = evaluated(role_fit.Recorded(strong), prof={**profile(), "comp": {"hard_floor": 0}})
 
-    assert fit_ui.against(res) == {"reading": True, "adjusted": False, "items": []}
+    assert fit_ui.against(res) == {"reading": True, "items": []}
     assert "La lectura no encontró nada en contra" in fit_ui.against_html(res)
     assert "La lectura no encontró nada en contra" in cards_html.short_why(res)
 
@@ -140,7 +139,7 @@ def test_the_verdict_header_names_a_related_roles_cap_which_holds_the_verdict_wi
 
 
 def test_without_a_reading_the_weakest_rules_dimension_is_named_and_flagged():
-    res = score(None, fit_mode=False)
+    res = score(None)
     html = fit_ui.against_html(res)
     assert "Lo más flojo según las reglas:" in html and "Sin lectura del modelo" in html
 
@@ -278,18 +277,6 @@ def test_a_sent_role_saves_its_rules_score_and_opens_while_the_model_reads(runni
     release.set()
     wait_reading(b)
     assert len(calls) == 1 and "Leída por Claude · hoy" in b.get(hdrs["Location"])[2]
-
-
-def test_a_score_with_the_second_readers_adjustment_is_never_labeled_rules_only(stub_credential_store):
-    calls = []
-    caller = sr.Caller(keychain=Store(), api=second.fake_api(second.VALID, calls))
-    res = second.score(caller)
-
-    assert [d["points"] for d in res["deltas"] if d["name"] == "second_reader"] == [23.0]  # 10 + 13, within ±25
-    assert fit_ui.chip(res, "role-1") == "Reglas + ajuste de Claude +23 · hoy"
-    found = fit_ui.against(res)
-    assert found["reading"] is False and found["adjusted"] is True
-    assert "y el ajuste de Claude" in fit_ui.against_html(res)
 
 
 def test_a_failed_background_read_shows_its_cause_on_the_vacante(running, stub_credential_store, monkeypatch):

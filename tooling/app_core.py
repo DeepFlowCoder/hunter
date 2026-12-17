@@ -113,10 +113,10 @@ SCORE_MEMO_MAX = 4096  # entries; a full memo is simply cleared
 
 
 def score_row(row, profiles, caller=None, memo=None, profiles_key=None, evaluation_key=None) -> tuple[str, dict[str, Any]]:
-    """Rules plus the cached second reading; only with a caller may a reading be bought now.
+    """The cached evaluation with rules as its fallback; only a caller may buy a reading now.
 
     Without a caller the result is a pure function of the JD text, the row
-    fields below, the profiles and the second reader's saved state for this
+    fields below, the profiles and the shared model state for this
     role, so `memo` (a dict owned by the App) reuses it under a key made of
     exactly those inputs: a new JD, profile edit, model choice or fresh
     reading is a new key, never a stale hit. Each caller gets its own copy.

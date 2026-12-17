@@ -19,13 +19,6 @@ DIM_ES = {"title": "Título", "seniority": "Nivel", "geography": "Geografía",
 
 REC_ES = {"APPLY": "APLICAR", "CONSIDER": "CONSIDERAR", "SKIP": "NO PASA"}
 
-SECOND_ES = {"off": "Apagado en Claude y gastos: este puntaje es solo de reglas.",
-             "pending": "Pendiente: se pide en la próxima búsqueda si tienes la clave del proveedor elegido en el Llavero. "
-                        "Mientras, cuenta solo el puntaje de reglas.",
-             "unreachable": "Sin lectura: ni con +25 puntos llegaría a CONSIDERAR, así que no se gasta una consulta.",
-             "disqualified": "Sin lectura: un descalificador de tus reglas la deja en 0.",
-             "too_long": "Sin lectura: la descripción es demasiado larga y no se envía cortada."}
-
 SOURCE_ES = {"linkedin": "LinkedIn", "greenhouse": "Bolsa oficial", "lever": "Bolsa oficial",
              "ashby": "Bolsa oficial", "own-site": "Sitio propio", "getonboard": "Get on Board"}
 

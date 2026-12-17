@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Compare the current scoring (rules plus the earlier ±25 reading) with the evaluation (evaluator.py) against the
-person's own decisions in Decidir.
+"""Compare the rules-only baseline with the evaluation (evaluator.py) against the person's own decisions in Decidir.
 
 The person decides whether the evaluation replaces the current system, with this comparison in front of them. Both
 systems score the roles they
@@ -10,8 +9,8 @@ Only roles with a JD.md count: neither system guesses without a description.
 
 Never writes the pipeline. The CLI copies the DB into a private temporary
 directory and opens that copy read-only; the app opens its DB read-only.
-The current system is the rules plus any cached second reading. The new
-system uses, per role, a recorded or simulated answer (--answers, offline) or
+The baseline is the deterministic rules. The new system uses, per role, a recorded or simulated answer
+(--answers, offline) or
 the cached evaluation; nothing here calls a model. Only the app's explicit
 «Leer con Claude» button buys missing readings, within the daily budget.
 
@@ -61,13 +60,11 @@ def decided(db_path, opps_dir, fmap):
 
 
 def score_role(row, profiles, caller=None, evaluation_key=None):
-    """Both systems on one decided role: the current one (rules plus the earlier ±25 reading) and the evaluation, the
-    latter only from `caller` (Recorded or Caller) or the cache."""
+    """Rules and the evaluation on one decided role; the latter reads only `caller` or the cache."""
     kw = dict(company=row["company"] or "", title=row["title"] or "", location=row["location"] or "",
-              warm=triage._detect_warm(row["notes_raw"]), profiles=profiles, role_key=row["key"],
-              evaluation_key=evaluation_key)
-    current = triage.score_jd_multi(row["jd"], fit_mode=False, **kw)
-    new = triage.score_jd_multi(row["jd"], caller=caller, **kw)
+              warm=triage._detect_warm(row["notes_raw"]), profiles=profiles)
+    current = triage.score_jd_multi(row["jd"], **kw)
+    new = triage.score_jd_multi(row["jd"], caller=caller, role_key=row["key"], evaluation_key=evaluation_key, **kw)
     fit = new.get("fit") or {"status": "no_lists"}
     return {"key": row["key"], "company": row["company"], "title": row["title"], "outcome": row["outcome"],
             "reason": row["reason"] or "",

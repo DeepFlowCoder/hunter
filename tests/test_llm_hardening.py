@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from tooling import documents, drafting, interview_coach as coach, recordings as rec, second_reader as sr, triage
+from tooling import documents, drafting, evaluator, interview_coach as coach, recordings as rec, second_reader as sr, triage
 from tooling import app_core, cards_html
 from tooling.process_lock import ProcessLock
 from tests.test_app import running, _key, Browser  # noqa: F401
@@ -14,7 +14,7 @@ from tests.test_discover import env, TODAY  # noqa: F401
 from tests.test_documents import prepared  # noqa: F401
 from tests.test_drafting import drafted, Store, OUTPUT, VARIANT, setup_material, finish_claude  # noqa: F401
 from tests.test_recordings import ready, segments
-from tests.test_second_reader import JD, score, _daily_env
+from tests.test_second_reader import JD, ask, score, _daily_env
 from tests.test_triage import make_profile
 
 
@@ -35,7 +35,7 @@ def test_only_automatic_transients_retry_without_lock(tmp_path, status, kind, re
         assert lock.depth == 0
         sleeps.append(delay)
     caller = sr.Caller(keychain=Store(), api=api, lock=lock, automatic=True, sleep=sleep, jitter=lambda: .25)
-    answer = caller.ask('synthetic', ['test'])
+    answer = ask(caller)
     assert len(calls) == (2 if retries else 1)
     assert sleeps == ([1.25] if retries else [])
     assert (answer is not None) == retries
@@ -54,7 +54,7 @@ def test_retry_after_and_existing_two_failure_breaker():
         raise error
     caller = sr.Caller(keychain=Store(), api=api, automatic=True, sleep=sleeps.append, jitter=lambda: 0)
     for _ in range(4):
-        assert caller.ask('synthetic', ['test']) is None
+        assert ask(caller) is None
     assert len(calls) == 2 and sleeps == [4]
     assert caller.consecutive_failed == 2 and caller.calls == caller.failed == 2
 
@@ -69,27 +69,28 @@ def test_long_retry_after_defers_and_manual_calls_do_not_retry():
     for automatic in (False, True):
         caller = sr.Caller(keychain=Store(), api=api, automatic=automatic,
                            sleep=lambda _: pytest.fail('no long or manual retry'))
-        caller.ask('synthetic', ['test'])
+        ask(caller)
     assert len(calls) == 2
 
 
 def test_money_budget_reserves_concurrently_and_settles_only_second_reader(monkeypatch):
     sr.set_daily_budget('0.01')
     with ThreadPoolExecutor(max_workers=8) as pool:
-        results = list(pool.map(sr._reserve_call, ['synthetic'] * 8))
+        reserve = lambda text: sr._reserve_call(text, system=evaluator.SYSTEM, schema=evaluator.SCHEMA)  # noqa: E731
+        results = list(pool.map(reserve, ['synthetic'] * 8))
     accepted = [token for token, _ in results if token]
     assert len(accepted) == 2  # each conservatively reserves the output ceiling
     assert sr.daily_usage()['reserved_usd'] <= .01
     for token in accepted:
         sr._release_call(token)
-    sr._log_usage({'input_tokens': 1000, 'output_tokens': 200}, sr.MODEL, True)
+    sr._log_usage({'input_tokens': 1000, 'output_tokens': 200}, sr.MODEL, True, via='evaluador')
     sr._log_usage({'input_tokens': 999999, 'output_tokens': 999999}, rec.MODEL, True, via='coaching')
     budget = sr.daily_usage()
     assert budget['usd'] == pytest.approx(.0002) and budget['calls'] == 1
     assert sr.month_usage()['calls'] == 2
-    assert sr._reserve_call('synthetic')[0]
+    assert sr._reserve_call('synthetic', system=evaluator.SYSTEM, schema=evaluator.SCHEMA)[0]
     monkeypatch.setattr(sr, 'MODEL', 'unknown-model')
-    assert sr._reserve_call('synthetic') == (None, 'unpriced')
+    assert sr._reserve_call('synthetic', system=evaluator.SYSTEM, schema=evaluator.SCHEMA) == (None, 'unpriced')
 
 
 def test_budget_has_no_twenty_call_cap_and_caches_do_not_reserve_again():
@@ -100,12 +101,12 @@ def test_budget_has_no_twenty_call_cap_and_caches_do_not_reserve_again():
         return json.dumps({'profiles': []})
     caller = sr.Caller(keychain=Store(), api=api)
     for _ in range(25):
-        assert caller.ask('synthetic', ['test']) == {}
+        assert ask(caller) == {}
     assert caller.calls == 25 and sr.daily_usage()['calls'] == 25
-    assert score(caller)['second_reader']['status'] == 'ok'
+    assert score(caller)['fit']['status'] == 'ok'
     spent = sr.daily_usage()['usd']
     sr.set_daily_budget('0')
-    assert score(sr.Caller(keychain=Store(), api=api))['second_reader']['status'] == 'ok'
+    assert score(sr.Caller(keychain=Store(), api=api))['fit']['status'] == 'ok'
     assert len(calls) == 26 and sr.daily_usage()['usd'] == spent
 
 
@@ -119,7 +120,7 @@ def test_midnight_accounts_an_inflight_call_to_its_start_day(monkeypatch):
         monkeypatch.setattr(sr.dt, 'date', Tomorrow)
         kwargs['usage'].update(input_tokens=1000, output_tokens=200)
         return json.dumps({'profiles': []})
-    assert sr.Caller(keychain=Store(), api=api).ask('synthetic', ['test']) == {}
+    assert ask(sr.Caller(keychain=Store(), api=api)) == {}
     assert sr.daily_usage()['usd'] == 0 and sr.daily_usage()['reserved_usd'] == 0
     assert list(sr._usage_entries())[0]['budget_day'] == started_day
 
@@ -141,7 +142,7 @@ def test_budget_defers_rules_and_reads_them_on_another_day(env, monkeypatch):
     assert 'por presupuesto insuficiente' in cards_html.second_box_html('csrf')
     sr.set_daily_budget('0.01')
     # Nearly the whole budget was already spent today, including a failed call.
-    sr._log_usage({'input_tokens': 90000, 'output_tokens': 0}, sr.MODEL, False)
+    sr._log_usage({'input_tokens': 90000, 'output_tokens': 0}, sr.MODEL, False, via='evaluador')
     res = triage.score_jd_multi(JD, company='Fictional Co', title='Delivery Lead', location='', profiles=[('test', make_profile())],
                                 role_key='role-1', caller=sr.Caller(keychain=store, api=api))
     assert res['fit']['status'] == 'pending'

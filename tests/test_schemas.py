@@ -9,7 +9,7 @@ UNSUPPORTED = {"minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "mu
 
 OWNERS = {"cv_gen": ["SCHEMA"], "drafting": ["APPLICATION_SCHEMA", "ANSWERS_SCHEMA", "NUDGE_SCHEMA"],
           "evaluator": ["SCHEMA"], "prep_llm": ["SCHEMA"], "survey_ai": ["SCHEMA"], "page_extract": ["SCHEMA"],
-          "perfil_publico": ["SCHEMA"], "second_reader": ["SCHEMA"], "voz": ["SCHEMA"]}
+          "perfil_publico": ["SCHEMA"], "voz": ["SCHEMA"]}
 
 
 def _keywords(node, path=""):

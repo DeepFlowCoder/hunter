@@ -136,7 +136,7 @@ El envío revisado a Claude termina en segundo plano: la página muestra
 no retiene el candado de la app; una corrección durante la espera invalida el
 resultado antes de guardar. No hay reintentos automáticos de coaching. Los
 errores explican la causa y los tokens se suman al gasto de Mi perfil junto con
-los borradores y el segundo lector. Ver [llm-safety.md](llm-safety.md) para el
+los borradores y la evaluación. Ver [llm-safety.md](llm-safety.md) para el
 registro compartido, concurrencia y modelo de amenaza.
 
 Audio subido desde la app: plazo predeterminado de 30 días desde que se guarda.

@@ -57,10 +57,9 @@ def fake_api(calls, raw=None, usage=None):
     return api
 
 
-def score(caller=None, profiles=None, location="Remote US", jd=JD, fit_mode=False, **kw):
+def score(caller=None, profiles=None, location="Remote US", jd=JD, **kw):
     return triage.score_jd_multi(jd, company="Fictional Co", title="Program Manager", location=location,
-                                 profiles=profiles or [("test", profile())], role_key="role-1", caller=caller,
-                                 fit_mode=fit_mode, **kw)
+                                 profiles=profiles or [("test", profile())], role_key="role-1", caller=caller, **kw)
 
 
 def test_filters_are_pass_or_fail_and_missing_data_never_discards():
