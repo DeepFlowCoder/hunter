@@ -57,7 +57,7 @@ def _choice(name, current):
 
 def _plain_titles(rows):
     """One row per title with its three choices, then a field for one more title."""
-    out = [f"<h3>Puestos que buscas</h3><p class=hint>Elige cuánto te importa cada uno.</p>"
+    out = [f"<h3 class=sec>Puestos que buscas</h3><p class=hint>Elige cuánto te importa cada uno.</p>"
            f"<input type=hidden name=n_puestos value={len(rows)}>"]
     for i, (phrase, pick) in enumerate(rows):
         out.append(f"<fieldset class=trow><legend>{_e(phrase)}</legend><input type=hidden name=puesto_{i} value=\"{_e(phrase)}\">"
@@ -70,7 +70,7 @@ def _plain_titles(rows):
 
 def _plain_skills(groups):
     """Each skill is a pill the person keeps or drops; the group names are shown as words, never as file keys."""
-    out = ["<h3>Tus habilidades</h3><p class=hint>Quita las que no te describen. Están en inglés porque así "
+    out = ["<h3 class=sec>Tus habilidades</h3><p class=hint>Quita las que no te describen. Están en inglés porque así "
            f"aparecen en las vacantes.</p><input type=hidden name=n_grupos value={len(groups)}>"]
     for g, (name, kws) in enumerate(groups):
         out.append(f"<fieldset><legend>{_e(name.replace('_', ' ').capitalize() or 'Habilidades')}</legend>"

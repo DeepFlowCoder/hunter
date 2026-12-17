@@ -153,7 +153,7 @@ border-bottom:2px solid transparent;color:var(--muted);font:500 var(--t-sm)/1.2 
 main{padding:var(--sp-5) var(--sp-6);max-width:1200px;min-width:0;width:100%;overflow-wrap:anywhere}
 h1{font:500 var(--t-xl)/1.2 var(--font-ui);letter-spacing:-.02em;margin:0 0 2px}
 main h2{font:500 var(--t-lg)/1.3 var(--font-ui);margin:var(--sp-5) 0 var(--sp-3)}.box h2{margin-top:0}
-h3{font:600 var(--t-md)/1.4 var(--font-ui);margin:0 0 var(--sp-2)}
+h3{font:600 var(--t-md)/1.4 var(--font-ui);margin:0 0 var(--sp-2)}h3.sec{margin-top:var(--sp-4)}
 .sub{color:var(--muted);margin:0 0 var(--sp-4)}small,code{font-size:var(--t-sm)}
 .eyebrow{margin:0;font:500 var(--t-xs)/1.3 var(--font-mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
 .hint{color:var(--muted);font-size:var(--t-sm);font-weight:400}
