@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from tooling import app_core, applications, formulario_ui, prefill
-from tests.test_app import running, _db  # noqa: F401
+from tests.test_app import running, _db, _raw_request  # noqa: F401
 from tests.test_discover import env  # noqa: F401
 from tests.test_prefill import ANA, FIXTURES, FORM_URL, ext, pair, postular
 
@@ -144,6 +144,16 @@ def test_an_oversized_form_request_reads_the_413_while_its_body_is_still_being_s
         assert json.loads(rest.split(b"\r\n\r\n", 1)[1])["error"] == "El formulario es demasiado grande."
     finally:
         s.close()
+
+
+@pytest.mark.parametrize("length", ["-1", "abc"])
+def test_a_bad_content_length_gets_a_400_at_once(running, length):
+    cred = credential(running)
+    status, _, body = _raw_request(running.app.port, (
+        f"POST /llenar/ventana/llenar HTTP/1.1\r\nHost: 127.0.0.1:{running.app.port}\r\n"
+        f"Content-Type: application/json\r\nContent-Length: {length}\r\n"
+        f"X-Ventana-Clave: {cred}\r\n\r\n").encode(), timeout=5)
+    assert status == 400 and json.loads(body)["error"] == "Petición no válida."
 
 
 def test_the_credential_rides_beside_the_entry_link_and_each_mint_adds_one(running):

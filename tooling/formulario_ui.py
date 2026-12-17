@@ -11,8 +11,9 @@ from pathlib import Path
 
 try:
     import prefill
+    import uploads
 except ImportError:
-    from tooling import prefill
+    from tooling import prefill, uploads
 
 MAX_JSON = 300_000           # bytes per window request, as the extension's
 HEADER = "X-Ventana-Clave"
@@ -37,15 +38,15 @@ class Views:
         if (h.headers.get("Content-Type") or "").split(";")[0].strip().lower() != "application/json":
             return self._json(h, 415, error="Petición no válida.")
         try:
-            size = int(h.headers.get("Content-Length") or 0)
-            if size > MAX_JSON:
-                h.close_connection = True
-                self._json(h, 413, error="El formulario es demasiado grande.")
-                self.prefill._drain(h, size)
-                return
+            size = uploads.read_length(h, MAX_JSON, name="El formulario", allow_empty=True)
             body = json.loads(h.rfile.read(size) or b"{}")
             if not isinstance(body, dict):
                 raise ValueError
+        except uploads.TooBig:
+            h.close_connection = True
+            self._json(h, 413, error="El formulario es demasiado grande.")
+            self.prefill._drain(h, int(h.headers.get("Content-Length") or 0))
+            return
         except ValueError:
             return self._json(h, 400, error="Petición no válida.")
         handler = {"/llenar/ventana/abrir": self.abrir, "/llenar/ventana/llenar": self.llenar}.get(path)
