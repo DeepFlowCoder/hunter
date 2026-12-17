@@ -602,28 +602,11 @@ def test_a_role_that_left_the_search_is_no_longer_offered_for_preparation(runnin
 @needs_chrome
 def test_the_page_plays_every_lookup_once_in_order_then_the_mark_rests(running, program, tmp_path):
     """The page's own script, in headless Chrome: three lookups arrive between two refreshes."""
-    from tests.chrome_pipe import Chrome
-    b = running.browser
-    _on(b)
-    program.script(calls=[["roles_to_decide", {}], ["counts", {}], ["history", {}]], answer="Listo.")
-    page = _ask(running, pregunta="¿Cómo voy?")
-    html = re.sub(r"<script nonce=\"[^\"]*\">", "<script>", page)
-    file = tmp_path / "done.html"
-    file.write_text(html.replace('data-s=done data-rest=done', 'data-s=done data-rest=done'), encoding="utf-8")
-    chrome = Chrome(tmp_path / "profile")
+    chrome, tab = _chrome_page(running, program, tmp_path, "done", seen=1,  # one was played before the last refresh
+                               calls=[["roles_to_decide", {}], ["counts", {}], ["history", {}]], answer="Listo.")
     try:
-        tab = chrome.open(f"file://{file}")
-        q = tab.eval("document.querySelector('.mark').dataset.q")
-        tab.eval(f"sessionStorage.setItem('copilotQ', '{q}'); sessionStorage.setItem('copilotSeen', '1')")  # one was played already
-        tab.eval("location.reload()")
-        tab.wait("document.readyState === 'complete'")
-        seen = []
-        for _ in range(60):
-            seen.append(tab.eval("document.querySelector('.ripple-note').textContent"))
-            time.sleep(.1)
-        order = [t for i, t in enumerate(seen) if i == 0 or t != seen[i - 1]]
-        assert order[:2] == ["Consulta los conteos…", "Consulta el historial reciente…"]
-        assert "Listo." in order and order[-1] == "Pregúntame lo que quieras de tu búsqueda."
+        assert _played(tab) == ["Consulta los conteos…", "Consulta el historial reciente…", "Listo.",
+                               "Pregúntame lo que quieras de tu búsqueda."]
     finally:
         chrome.close()
 
@@ -654,7 +637,23 @@ def test_switching_off_and_on_again_during_the_check_does_not_authorise_the_job_
     assert agente.activated() and program.launches() == []
 
 
-def _chrome_page(running, program, tmp_path, name, **script):
+# Runs in each document ahead of the page's own script. `notes` keeps every line that script writes under the ripples, in
+# order, and its timeouts wait in `due` until the test runs them: a pass lasts one second of the clock, which a loaded
+# machine stretches past any interval a test could read the screen at, so the test takes the clock's place.
+WATCH = """(() => {
+  window.notes = []; window.due = [];
+  const text = Object.getOwnPropertyDescriptor(Node.prototype, 'textContent');
+  Object.defineProperty(Node.prototype, 'textContent', {...text, set(value) {
+    if (this instanceof Element && this.classList.contains('ripple-note')) notes.push(String(value));
+    text.set.call(this, value);
+  }});
+  window.setTimeout = run => due.push(run);
+})();"""
+
+
+def _chrome_page(running, program, tmp_path, name, seen=None, **script):
+    """The answered page in headless Chrome under WATCH. `seen` is how many lookups the visit had played before its last
+    refresh, put where the page keeps that count (sessionStorage) before its script reads it."""
     from tests.chrome_pipe import Chrome
     b = running.browser
     _on(b)
@@ -662,35 +661,42 @@ def _chrome_page(running, program, tmp_path, name, **script):
     page = _ask(running, pregunta="¿Cómo voy?")
     file = tmp_path / f"{name}.html"
     file.write_text(re.sub(r"<script nonce=\"[^\"]*\">", "<script>", page), encoding="utf-8")
+    before = WATCH
+    if seen is not None:
+        q = re.search(r"data-q=(\S+)", page)[1]
+        before += f"sessionStorage.setItem('copilotQ', {json.dumps(q)}); sessionStorage.setItem('copilotSeen', '{seen}');"
     chrome = Chrome(tmp_path / f"profile-{name}")
-    return chrome, chrome.open(f"file://{file}")
+    tab = chrome.open("about:blank")
+    chrome.send("Page.enable", session=tab.session)  # without it Chrome keeps the script but never runs it
+    chrome.send("Page.addScriptToEvaluateOnNewDocument", {"source": before}, tab.session)
+    chrome.send("Page.navigate", {"url": f"file://{file}"}, tab.session)
+    tab.wait(f"location.href === {json.dumps(f'file://{file}')} && document.readyState === 'complete'")
+    return chrome, tab
+
+
+def _played(tab):
+    """Runs the page's held timeouts, and any they set, then returns every line it showed. The script keeps at most one
+    timeout pending, so running them first in, first out is the clock's order."""
+    return tab.eval("(() => { while (due.length) due.shift()(); return notes; })()")
 
 
 @needs_chrome
 def test_an_answer_opened_with_no_progress_still_says_done_and_then_rests(running, program, tmp_path):
     chrome, tab = _chrome_page(running, program, tmp_path, "direct", calls=[["counts", {}]], answer="Listo.")
     try:
-        seen = []
-        for _ in range(45):
-            seen.append(tab.eval("document.querySelector('.ripple-note').textContent"))
-            time.sleep(.1)
-        assert "Listo." in seen and seen[-1] == "Pregúntame lo que quieras de tu búsqueda."
-        assert not any(t.startswith("Consulta ") for t in seen)  # a visit that did not watch it live does not replay it
+        # a visit that did not watch it live does not replay it
+        assert _played(tab) == ["Listo.", "Pregúntame lo que quieras de tu búsqueda."]
     finally:
         chrome.close()
 
 
 @needs_chrome
 def test_typing_during_the_closing_passes_is_never_overwritten_by_the_page(running, program, tmp_path):
-    chrome, tab = _chrome_page(running, program, tmp_path, "typing", calls=[["counts", {}], ["history", {}]], answer="Listo.")
+    chrome, tab = _chrome_page(running, program, tmp_path, "typing", seen=0, calls=[["counts", {}], ["history", {}]],
+                               answer="Listo.")
     try:
-        q = tab.eval("document.querySelector('.mark').dataset.q")
-        tab.eval(f"sessionStorage.setItem('copilotQ', '{q}'); sessionStorage.setItem('copilotSeen', '0')")
-        tab.eval("location.reload()")
-        tab.wait("document.readyState === 'complete'")
         tab.eval("const f = document.querySelector('[data-copilot-field]'); f.value = 'hola'; f.dispatchEvent(new Event('input'))")
-        time.sleep(3.5)  # longer than the passes and the rest timer
-        assert tab.eval("document.querySelector('.ripple-note').textContent") == "Te escucho."
+        assert _played(tab) == ["Consulta los conteos…", "Te escucho."]
     finally:
         chrome.close()
 
@@ -732,20 +738,11 @@ def test_a_new_conversation_gets_its_own_ripple_progress_even_at_the_same_questi
 
 @needs_chrome
 def test_after_a_failure_the_last_readings_still_play_and_the_mark_ends_at_rest(running, program, tmp_path):
-    chrome, tab = _chrome_page(running, program, tmp_path, "failed", exit=1, calls=[["counts", {}], ["history", {}]])
+    chrome, tab = _chrome_page(running, program, tmp_path, "failed", seen=0, exit=1, calls=[["counts", {}], ["history", {}]])
     try:
-        q = tab.eval("document.querySelector('.mark').dataset.q")
+        assert _played(tab) == ["Consulta los conteos…", "Consulta el historial reciente…",
+                               "Pregúntame lo que quieras de tu búsqueda."]
         assert tab.eval("document.querySelector('.mark').dataset.s") == "rest"
-        tab.eval(f"sessionStorage.setItem('copilotQ', '{q}'); sessionStorage.setItem('copilotSeen', '0')")
-        tab.eval("location.reload()")
-        tab.wait("document.readyState === 'complete'")
-        seen = []
-        for _ in range(40):
-            seen.append(tab.eval("document.querySelector('.ripple-note').textContent"))
-            time.sleep(.1)
-        order = [t for i, t in enumerate(seen) if i == 0 or t != seen[i - 1]]
-        assert order[:2] == ["Consulta los conteos…", "Consulta el historial reciente…"] and "Listo." not in order
-        assert order[-1] == "Pregúntame lo que quieras de tu búsqueda."
     finally:
         chrome.close()
 
@@ -755,7 +752,7 @@ def test_clearing_the_field_after_the_closing_timer_returns_to_rest_not_to_done(
     chrome, tab = _chrome_page(running, program, tmp_path, "clear", calls=[["counts", {}]], answer="Listo.")
     try:
         tab.eval("(() => { const f = document.querySelector('[data-copilot-field]'); f.value = 'hola'; f.dispatchEvent(new Event('input')); })()")
-        time.sleep(3)  # past the timer that would have returned to rest
+        _played(tab)  # past the timer that would have returned to rest
         tab.eval("(() => { const f = document.querySelector('[data-copilot-field]'); f.value = ''; f.dispatchEvent(new Event('input')); })()")
         assert tab.eval("document.querySelector('.ripple-note').textContent") == "Pregúntame lo que quieras de tu búsqueda."
     finally:
