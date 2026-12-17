@@ -14,14 +14,16 @@ try:
     import grouping
     import app_core as core
     from app_core import append_decision
-    from cards_html import SAME_CONFIRM, contacts_html, criteria_html, rules_details_html, same_company, second_html, verdict_html
+    from cards_html import SAME_CONFIRM, contacts_html, criteria_html, rules_details_html, second_html, verdict_html
+    from decision import same_company
     from flow_html import PREPARING, _paste_box, apply_steps_html, closed_label, outreach_html, packet_html, stage_html
     from ui_base import APPLIED, REC_ES, _e, _fmt, _hidden, _is_linkedin, _safe_href
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import linkedin_alerts, mail_replies, second_reader, workflow, applications, outreach, referrals, fit_ui, role_fit, ui_text, grouping
     from tooling import app_core as core
     from tooling.app_core import append_decision
-    from tooling.cards_html import SAME_CONFIRM, contacts_html, criteria_html, rules_details_html, same_company, second_html, verdict_html
+    from tooling.cards_html import SAME_CONFIRM, contacts_html, criteria_html, rules_details_html, second_html, verdict_html
+    from tooling.decision import same_company
     from tooling.flow_html import PREPARING, _paste_box, apply_steps_html, closed_label, outreach_html, packet_html, stage_html
     from tooling.ui_base import APPLIED, REC_ES, _e, _fmt, _hidden, _is_linkedin, _safe_href
 

@@ -1,7 +1,9 @@
 // worker.js: the only part of the extension that talks to the app, and only on
 // 127.0.0.1. The pairing token lives in chrome.storage.local, out of reach of
 // the employer's page; the page URL sent to the app comes from Chrome
-// (sender.url, or chrome.tabs for a LinkedIn job the popup sends), never from the page.
+// (sender.url, or chrome.tabs for the tab the popup is on), never from the page.
+// Nothing here ever runs on, reads or messages a linkedin.com tab: for LinkedIn only
+// the tab's address and title go through chrome.tabs.
 "use strict";
 const MANIFEST = chrome.runtime.getManifest();
 const APP = new URL(MANIFEST.host_permissions[0].replace("/*", "/")).origin;
@@ -77,7 +79,18 @@ async function pressedTab(tabId) {
   return tab;
 }
 
+// A known system's form the person picked a role for (its address matches none): kept like pageTabs.
+async function formRoles() {
+  return (await chrome.storage.session.get("formRoles")).formRoles || {};
+}
+
 const NO_PAGE = "Solo lleno páginas https que no sean de LinkedIn.";
+const NO_SEND = "Solo mando vacantes de LinkedIn o páginas https públicas.";
+
+async function pageSendTab(tabId) {
+  const tab = await chrome.tabs.get(Number(tabId));
+  return tab && pageUrl(tab.url) ? tab : null;
+}
 
 async function inject(message) {
   const tab = await pressedTab(message.tabId);
@@ -141,7 +154,11 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       return true;
     }
     if (message.type === "fill") {
-      call("/llenar/valores", { url: sender.url, fields: message.fields }).then(reply);
+      formRoles().then((picked) => {
+        const mine = sender.tab && picked[sender.tab.id];
+        const role = mine && mine.url.split("#")[0] === sender.url.split("#")[0] ? mine.role : "";
+        return call("/llenar/valores", { url: sender.url, fields: message.fields, role });
+      }).then(reply);
       return true;
     }
     return false;
@@ -164,8 +181,46 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     return true;
   }
   if (message.type === "page-roles") {
-    pressedTab(message.tabId).then((tab) => (tab ? call("/llenar/roles", { url: tab.url }) : { ok: false, refused: true, error: NO_PAGE }))
+    // A known system's form that matches no role also gets the list, to pick the role it belongs to.
+    chrome.tabs.get(Number(message.tabId)).then((tab) => (tab && pageUrl(tab.url)
+      ? call("/llenar/roles", { url: tab.url }).then((answer) => ({ ...answer, known: formUrl(tab.url) }))
+      : { ok: false, refused: true, error: NO_PAGE }))
       .then(reply, () => reply({ ok: false, error: NO_PAGE }));
+    return true;
+  }
+  if (message.type === "pick-role") {
+    chrome.tabs.get(Number(message.tabId)).then(async (tab) => {
+      if (!tab || !formUrl(tab.url)) return { ok: false, error: NO_PAGE };
+      const picked = await formRoles();
+      picked[tab.id] = { url: tab.url, role: String(message.role || "") };
+      await chrome.storage.session.set({ formRoles: picked });
+      return { ok: true };
+    }).then(reply, () => reply({ ok: false, error: NO_PAGE }));
+    return true;
+  }
+  if (message.type === "tab-fit") {
+    // What fits this tab (send, role, picker, Easy Apply copy panel): only the tab's address goes to the app.
+    chrome.tabs.get(Number(message.tabId)).then((tab) => (tab && /^https:/.test(String(tab.url || ""))
+      ? call("/llenar/pestana", { url: tab.url }) : { ok: true, kind: "none", can_send: false }))
+      .then(reply, () => reply({ ok: false, error: NO_PAGE }));
+    return true;
+  }
+  if (message.type === "copy") {
+    // The press of a button on a LinkedIn job of a role Hunter prepared: Hunter hands over a file or text.
+    linkedinTab(message.tabId).then((found) => (found
+      ? call("/llenar/pestana", { url: found.tab.url, copiar: String(message.what || "") }) : { ok: false, error: NO_JOB }))
+      .then(reply, () => reply({ ok: false, error: NO_JOB }));
+    return true;
+  }
+  if (message.type === "page-send") {
+    pageSendTab(message.tabId).then((tab) => (tab
+      ? call("/llenar/capturar", { url: tab.url, title: String(message.title || ""), company: String(message.company || ""),
+                                   location: String(message.location || ""), texto: String(message.texto || "") })
+      : { ok: false, error: NO_SEND })).then(reply, () => reply({ ok: false, error: NO_SEND }));
+    return true;
+  }
+  if (message.type === "postular") {
+    call("/llenar/postular", { key: String(message.key || ""), misma_empresa: message.misma_empresa === true }).then(reply);
     return true;
   }
   if (message.type === "page-fill") {

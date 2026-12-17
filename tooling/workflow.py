@@ -69,6 +69,12 @@ def booked(row):
     return entry if isinstance(entry, dict) and date(entry.get("date")) else {}
 
 
+def stage_label(status):
+    """The words for a status: the stage, «Cerrada», «En pausa», or «Por decidir» when there is none."""
+    closed = status in CLOSED or status.startswith("Rejected")
+    return STAGES.get(status, "Cerrada" if closed else "En pausa" if status == "Hold" else status or "Por decidir")
+
+
 def clock(row, history=(), today=None):
     today = date(today) or dt.date.today()
     status = row.get("status") or ""
@@ -92,7 +98,7 @@ def clock(row, history=(), today=None):
     return {"state": state, "since": since.isoformat() if since else "", "age": age,
             "due": due.isoformat() if due else "", "days": days,
             "interview": interview.isoformat() if interview else "", "booking": entry if interview else {},
-            "label": STAGES.get(status, "Cerrada" if state == "closed" else "En pausa" if status == "Hold" else status or "Por decidir")}
+            "label": stage_label(status)}
 
 
 def history():

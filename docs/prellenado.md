@@ -8,9 +8,7 @@ Enviar**: revisas, resuelves el captcha y envías tú. Al volver, la app te
 pregunta lo de siempre: **¿La enviaste? → Sí, hoy**.
 
 Solo responde para vacantes que ya pasaron tu compuerta y pulsaste *Postular*
-(etapa «Preparando»). En un sistema conocido, una vacante que no está en tu lista
-dice «Esta vacante no está en tu lista para postular» y no llena nada; en otra
-página, tú eliges la vacante (ver «Cualquier otra página»). Si la vacante ya está en *Postulada*,
+(etapa «Preparando»). (On a known system's form whose address matches no role, the popup offers a picker of your preparing roles and fills that system in full with the one you pick; on any other page you pick the role too, see «Cualquier otra página».) Si la vacante ya está en *Postulada*,
 el icono y el panel avisan **«Parece que ya enviaste esta postulación»**; no te
 lo impide (tú decides), solo te pide revisar que no sea un duplicado.
 
@@ -207,7 +205,7 @@ marcadores de Mis datos, variante, hasta 12 historias del banco y la vacante, tr
 ## Sending a LinkedIn job to Hunter
 
 The extension's popup has a second job besides filling forms: on a LinkedIn job tab it sends that job to the
-local pipeline. Hunter never opens linkedin.com and the extension never reads or injects anything into it; the
+local pipeline (the LinkedIn send exists since Hunter 1.5, extension 1.3.0). Hunter never opens linkedin.com and the extension never reads or injects anything into it; the
 person copies the job text and pastes it into the popup.
 
 1. Open the job on LinkedIn (`/jobs/view/<id>`, or the search list whose address carries `currentJobId`).
@@ -228,7 +226,7 @@ How it is built:
   `https` linkedin.com address under `/jobs/` with a job id. Nothing is injected into LinkedIn and filling stays
   refused there (`activeTab` already covers reading the tab's address and title; no permission was added).
 - `POST /llenar/capturar` sits behind the same gate as the other `/llenar/*` calls (loopback Host, paired Origin and
-  token, POST JSON, `MAX_JSON`). `prefill_ui.Views.capture` accepts LinkedIn job addresses only, calls
+  token, POST JSON, `MAX_JSON`). `prefill_ui.Views.capture` takes a LinkedIn job address as described here (public pages are described below), calls
   `app_core.capture_one(read=False)` outside the app lock (never wrapped in it) and, only when the model reading is
   on, starts it in a background thread. The role lands in Decidir with the chip «la mandaste tú»; the score gate is
   unchanged.
@@ -238,6 +236,42 @@ How it is built:
   Space Grotesk copied to `extension/fonts/`). Version 1.3.0 renames the extension to «Hunter»; reload it in
   `chrome://extensions` after updating.
 - Tests: `tests/test_prefill_linkedin.py` (route, gate, duplicates, worker and popup probes under node, manifest).
+
+## From the job on screen to a filled application (extension 1.4.0)
+
+When the popup opens it asks `POST /llenar/pestana` (read-only; same gate as the other `/llenar/*` calls) with the tab's
+address from `chrome.tabs`, and shows what fits that tab. Nothing is requested, saved or filled by that lookup, and
+**every fill still starts with the person's click**.
+
+| Tab | The popup offers |
+|---|---|
+| A LinkedIn job | **Mandar a Hunter** (as above), or, when the job is a role you are preparing or already sent, the **copy panel** |
+| Any public `https` page outside LinkedIn that is no role of yours | **Mandar a Hunter**: Hunter reads the posting as ＋ does (`capture.resolve` through `app_core.capture_one(read=False)`, outside the app lock). If it cannot, the paste box opens with the message and the fields it did read (`outcome: needs-more`) |
+| A known system's form of one of your roles | **Llenar** (unchanged) |
+| A LinkedIn job or public page Hunter already holds (not preparing or sent) and has the description of | its score, verdict, stage and, while undecided, **Postular** (`known` in the `/llenar/pestana` answer), with no new send, so it is not marked «la mandaste tú». A role without a description keeps the send form, where pasting the text completes it. A public page matches by path; a query parameter both addresses carry with another value (`?gh_jid=77` against `78`) is another posting, a tracking parameter is not (`prefill.same_page`, also used by Llenar) |
+| A known system's form whose address matches no role | the picker of your preparing roles; the pick travels with the fill (`role`), and the fill is that system's full one, not the restricted page one |
+| Any other page | the picker and **Llenar esta página** (unchanged) |
+
+**Postular from the popup.** After a send, the result offers **Postular** only for a role Hunter marks APLICAR that has
+a description. The route `POST /llenar/postular` runs `decision.decide`, the same function Decidir's `/disposicion`
+runs, so the same-company confirmation (shown as a checkbox with Decidir's own sentence) and every other gate are
+written once. A role that is CONSIDER (it needs a confirmed referral and a reason) or SKIP, or has no description, stays
+in Hunter: the result says to decide it in Decidir.
+
+**LinkedIn copy panel.** On the LinkedIn job of a role you are preparing, the popup offers four buttons: download the
+role's CV PDF (`prefill.choose_pdf`, named by `prefill.upload_name`), and copy the approved note, Mis datos and the
+saved answers for that role. The worker asks `/llenar/pestana` with `copiar` only on the press; the clipboard is
+written from the popup's own click (Chrome needs no `clipboardWrite` for that) and never read. The extension does not
+fill, click or message the LinkedIn page: filling Easy Apply is automated action, which LinkedIn's terms name.
+
+How it is built: the worker adds `tab-fit`, `copy`, `page-send`, `postular` and `pick-role` for the popup only (its
+sender is under the extension's own origin); each takes the address from the tab, never from the message. Permissions
+are unchanged (`storage`, `activeTab`, `scripting`), there is no `web_accessible_resources`, and no content script
+matches linkedin.com. Tests: `tests/test_prefill_pestana.py` (routes, lookup, public capture through the injected
+opener, Postular against Decidir's gate, the picker, the copy panel), `tests/test_prefill_popup.py` (worker and popup
+states under node) and `test_the_real_popup_offers_send_on_a_public_page_and_the_picker_on_a_known_form` in
+`tests/test_prefill_extension.py` (the real extension in headless Chrome). Reload the extension in `chrome://extensions`
+after updating.
 
 ## Fases siguientes (no incluidas)
 

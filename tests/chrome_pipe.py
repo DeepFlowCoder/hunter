@@ -86,8 +86,8 @@ class Page:
     def __init__(self, chrome, target, session):
         self.chrome, self.target, self.session = chrome, target, session
 
-    def eval(self, expression, context=None, wait=False):
-        params = {"expression": expression, "returnByValue": True, "awaitPromise": wait}
+    def eval(self, expression, context=None, wait=False, gesture=False):
+        params = {"expression": expression, "returnByValue": True, "awaitPromise": wait, "userGesture": gesture}
         if context:
             params["contextId"] = context
         answer = self.chrome.send("Runtime.evaluate", params, self.session)

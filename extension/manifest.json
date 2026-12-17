@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Hunter",
-  "version": "1.3.0",
-  "description": "Manda a Hunter la vacante de LinkedIn que ves (con el texto que pegas) y llena formularios de Greenhouse, Lever, Ashby, Workable, Workday, Teamtailor, BambooHR y Eightfold, y de cualquier otra página https solo cuando pulsas Llenar en ella. No lee LinkedIn y nunca pulsa Enviar.",
+  "version": "1.4.0",
+  "description": "Manda a Hunter la vacante que ves (la de LinkedIn con el texto que pegas, o cualquier página pública), te deja postular desde el icono y llena formularios de Greenhouse, Lever, Ashby, Workable, Workday, Teamtailor, BambooHR y Eightfold, y de cualquier otra página https solo cuando pulsas Llenar en ella. No lee LinkedIn y nunca pulsa Enviar.",
   "minimum_chrome_version": "120",
   "permissions": ["storage", "activeTab", "scripting"],
   "host_permissions": ["http://127.0.0.1:18094/*"],

@@ -19,7 +19,7 @@ from tests.chrome_pipe import CHROME, Chrome
 from tests.test_app import _confirm_referral, _db, _key, running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
 from tests.test_grouping import _apply_elsewhere
-from tooling import app_core, decidir_ui, deck_ui
+from tooling import app_core, applications, deck_ui
 
 pytestmark = pytest.mark.skipif(not Path(CHROME).is_file(), reason="needs Chrome")
 APPLY_ROLE, CONSIDER_ROLE = "Senior Program Manager, Operations", "Operations Manager"
@@ -638,7 +638,7 @@ def _sixty_roles_that_ask_for_everything(env, monkeypatch):
 def test_closing_with_sixty_decisions_and_the_longest_reasons_fits_one_keepalive_request(deck, running, monkeypatch):
     _sixty_roles_that_ask_for_everything(running, monkeypatch)
     prepared = []
-    monkeypatch.setattr(decidir_ui.applications, "prepare", lambda row, *a: prepared.append(row["key"]))
+    monkeypatch.setattr(applications, "prepare", lambda row, *a: prepared.append(row["key"]))
     page = deck()
     page.eval("document.getElementById('deck').dataset.wait = 60000")
     chosen = page.eval("[...document.querySelectorAll('.deck-card')].map(c => c.dataset.k)")

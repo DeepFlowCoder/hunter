@@ -1,0 +1,76 @@
+"""The one gate of a decision, for every door: Decidir and its deck, and the Chrome extension's Postular.
+
+Decidir (`decidir_ui`) and the extension (`prefill_ui`) both call `decide`, so the same-company confirmation, the
+referral rule for CONSIDER and the hard stop for SKIP are written once.
+"""
+try:
+    import app_core as core
+    import applications
+    import grouping
+    import outreach
+    import ui_text
+    import workflow
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import app_core as core, applications, grouping, outreach, ui_text, workflow
+
+
+def applied_companies(today):
+    """grouping.applied over the whole pipeline: the companies where the person already applied, or chose to."""
+    return grouping.applied(core.db_rows("SELECT key, company, title, status, date_added FROM opportunities "
+                                         "WHERE status IS NOT NULL AND status != ''"), workflow.history(), today)
+
+
+def same_company(row, today):
+    entry = applied_companies(today).get(grouping.company_key(row.get("company")))
+    return entry if entry and entry["key"] != row["key"] else None
+
+
+def decide(app, profiles, form):
+    """Every gate of a decision, for every door (Decidir, its deck, the extension's Postular):
+    (ok, the sentence, the role or None, aviso)."""
+    code = form.get("d")
+    if code not in core.DISPOSITIONS:
+        return False, "No encontré esa vacante.", None, False
+    r = None
+    try:
+        with app.lock:
+            r = core.find_row(form.get("k", ""), app.targets_path)
+            if r is None:
+                raise ValueError("No encontré esa vacante.")
+            res = None
+            motivo = ""
+            if code == "aplicar":
+                if not r.get("jd_path"):
+                    raise ValueError("Pega la descripción antes de preparar la postulación.")
+                _, res = core.score_row(r, profiles)
+                if res["recommendation"] == "SKIP":
+                    raise ValueError("No pasa tu compuerta; ajusta tu perfil antes de postular. "
+                                     "Una referencia confirmada no salta los descalificadores duros.")
+                if res["recommendation"] == "CONSIDER":
+                    ask = outreach.receipt(r, "referral", workflow.history())
+                    if not ask or ask["state"] != "confirmed":
+                        raise ValueError(ui_text.referral_requirement(res) + " Pídela desde la página de la vacante.")
+                    motivo = form.get("motivo", "")
+                    if not motivo.strip():
+                        raise ValueError("Escribe una razón de una línea para postular con tu referencia; "
+                                         "sale en la carta del domingo.")
+            same = same_company(r, core._today()) if code == "aplicar" else None
+            if same and form.get("misma_empresa") != "1":
+                raise ValueError(grouping.warning(same) + " Marca «Sí, postular también a esta» para seguir.")
+            back_on = form.get("vuelve", "") if code == "despues" else ""
+            label = core.set_disposition(r, code, reason=form.get("razon", ""), referral_reason=motivo, return_on=back_on)
+            if back_on:
+                label = f"Vuelve el {ui_text.date(back_on)}"
+            if res is not None:
+                applications.prepare(r, res, core._today())
+    except (OSError, ValueError) as e:
+        if r is not None and not r.get("status"):
+            with app.lock:
+                stored = core.find_row(r["key"], app.targets_path)
+            if stored and stored.get("status"):
+                # The decision is saved: a later step (the decision log, the CV variant) failed. Saying it was not
+                # registered would offer the role again and the second try would be refused.
+                return (True, f"Decisión guardada: {r.get('company')} — {r.get('title')}. "
+                        f"Un paso posterior falló ({e}); ábrela para retomar la preparación.", r, True)
+        return False, str(e), r, False
+    return True, f"{label}: {r.get('company')} — {r.get('title')}", r, False

@@ -3,8 +3,9 @@
 Authenticated pages go through app dispatch with the session and CSRF token.
 /llenar/* is the one door for the Chrome extension: POST JSON on 127.0.0.1
 only, an exact chrome-extension:// Origin and the paired token. Nothing here
-submits a form. /llenar/capturar can cause two requests: capture's lookup on a company's official board and,
-when the model reading is on, the description sent to the chosen AI provider.
+submits a form. /llenar/capturar can request the public page the person sent (as ＋ does) and a company's
+official board and, when the model reading is on, send the description to the chosen AI provider;
+/llenar/postular saves a decision through the one gate Decidir uses (decision.decide).
 """
 import base64
 import datetime
@@ -25,15 +26,19 @@ try:
     import app_core as core
     import applications
     import bank_ui as ui
+    import capture
     import datos
+    import decision
     import documents
+    import grouping
     import linkedin_alerts as li
     import paquete
     import prefill
     import second_reader
     import triage
 except ImportError:
-    from tooling import app_core as core, applications, bank_ui as ui, datos, documents, linkedin_alerts as li, paquete, prefill, second_reader, triage
+    from tooling import app_core as core, applications, bank_ui as ui, capture, datos, decision, documents, grouping
+    from tooling import linkedin_alerts as li, paquete, prefill, second_reader, triage
 
 e, hidden = ui.e, ui.hidden
 CODE_TTL = 300               # seconds a pairing code stays valid
@@ -43,6 +48,7 @@ SENT = prefill.SENT
 LINKEDIN_HOST = re.compile(r"(?:[a-z0-9-]+\.)*linkedin\.com")
 READERS = []                 # background model readings started by /llenar/capturar
 MAX_FIELD = 300              # characters of Puesto, Empresa and Ciudad
+MAX_TEXT = 60_000            # characters of a posting's description sent back to the paste box
 
 
 def _vacante(key):
@@ -119,12 +125,13 @@ class Views:
         if not prefill.authorized(origin, h.headers.get("X-Prellenado-Token", "")):
             return self._json(h, 401, error="La extensión no está emparejada con esta app. "
                                             "Empareja de nuevo desde Mis datos.")
-        if path not in {"/llenar/vacante", "/llenar/valores", "/llenar/roles", "/llenar/capturar"}:
+        if path not in {"/llenar/vacante", "/llenar/valores", "/llenar/roles", "/llenar/capturar", "/llenar/pestana",
+                        "/llenar/postular"}:
             return self._json(h, 404, error="No existe esa dirección.")
-        if path == "/llenar/capturar":
-            # The route holds no app lock: capture_one takes it to read and write, never during the board lookup.
+        if path in {"/llenar/capturar", "/llenar/postular"}:
+            # These routes hold no app lock: capture_one and decide take it to read and write, never during the board lookup.
             try:
-                return self._json(h, 200, **self.capture(body))
+                return self._json(h, 200, **(self.capture(body) if path == "/llenar/capturar" else self.postular(body)))
             except (ValueError, OSError) as exc:
                 return self._json(h, 422, error=str(exc))
         try:
@@ -149,9 +156,29 @@ class Views:
             raise ValueError("Solo mando vacantes de LinkedIn: abre la vacante (/jobs/view/…) en la pestaña.")
         return job, li.canonical_url(job)
 
+    @staticmethod
+    def public_page(url):
+        """The https address of a posting outside LinkedIn, else ValueError. Only its shape is judged here: capture
+        refuses a name that resolves to a private address when it reads the page."""
+        try:
+            prefill.any_page(url)  # https, a real domain name, no port, credentials or IP address
+        except ValueError:
+            raise ValueError("Solo mando vacantes de LinkedIn o páginas https públicas (con dominio, sin puerto ni usuario).") from None
+        return urllib.parse.urldefrag(str(url).strip())[0]
+
+    @staticmethod
+    def on_linkedin(url):
+        try:
+            return bool(LINKEDIN_HOST.fullmatch((urllib.parse.urlsplit(str(url or "")).hostname or "").lower().rstrip(".")))
+        except ValueError:
+            return False
+
     def capture(self, body):
-        """Save the LinkedIn job the popup names. No page is read; capture_one takes the app lock itself."""
-        _, link = self.linkedin_job(body.get("url"))
+        """Save the job the popup names. LinkedIn: only the address and what the person pasted, nothing is read.
+        Any other public page: Hunter reads it as ＋ does, and a page it cannot read opens the paste box.
+        capture_one takes the app lock itself."""
+        on_linkedin = self.on_linkedin(body.get("url"))
+        link = self.linkedin_job(body.get("url"))[1] if on_linkedin else self.public_page(body.get("url"))
         field = lambda name: re.sub(r"\s+", " ", str(body.get(name) or "")).strip()[:MAX_FIELD]  # noqa: E731
         text = str(body.get("texto") or "").strip()
         form = {"texto": link, "title": field("title"), "company": field("company"),
@@ -159,26 +186,74 @@ class Views:
         with self.app.lock:
             had = self._descriptions()
         profiles = triage.load_profiles()
-        key = core.capture_one(form, profiles, targets_path=self.app.targets_path,
-                               http=self.app.capture_client_factory(), lock=self.app.lock, read=False)
+        try:
+            key = core.capture_one(form, profiles, targets_path=self.app.targets_path,
+                                   http=self.app.capture_client_factory(), lock=self.app.lock, read=False)
+        except capture.NeedsMore as exc:
+            if on_linkedin:
+                raise
+            found = {name: str(exc.found.get(name) or "")[:limit] for name, limit in
+                     (("title", MAX_FIELD), ("company", MAX_FIELD), ("location", MAX_FIELD), ("jd", MAX_TEXT))}
+            return {"outcome": "needs-more", "message": str(exc), "found": found}
+        out = self._outcome(key, profiles, had)
+        if out["outcome"] != "already-known" and out["score"] is not None and second_reader.enabled():
+            out["reading"] = self._read_later(key, profiles)
+        return out
+
+    def _outcome(self, key, profiles, had=None):
+        """What the popup shows for a role Hunter holds: score, verdict, ruler and whether Postular fits. `had` is the
+        snapshot of every row's JD.md taken before a send; without it the role was already there."""
         with self.app.lock:
             row = self.find_row(key)
             has = bool(row and row.get("jd_path"))
             result = self.score(row) if has else None
+            same = decision.same_company(row, core._today()) if row and not row.get("status") else None
         # The row may be an older one (a repost of a known company and title), so compare with the snapshot of
         # every row's JD.md taken before the call rather than with the address that was sent.
-        status = "saved" if key not in had else "description-added" if has and not had[key] else "already-known"
+        status = "already-known" if had is None else "saved" if key not in had else "description-added" if has and not had[key] else "already-known"
         out = {"outcome": status, "key": key, "company": row.get("company") or "", "title": row.get("title") or "",
                "has_description": has, "score": None, "verdict": "", "ruler": {"consider": 60, "apply": 75},
-               "reading": False}
+               "reading": False, "postular": False, "same_company": "",
+               "stage": core.workflow.stage_label(row.get("status") or "")}
         if result:
             best = next((prof for name, prof in profiles if name == result.get("profile")), None)
             apply_at, consider = triage._thresholds(best)
             out.update(score=round(result["final_score"]), verdict=result["recommendation"],
                        ruler={"consider": round(consider), "apply": round(apply_at)})
-            if status != "already-known" and second_reader.enabled():
-                out["reading"] = self._read_later(key, profiles)
+            # Postular is offered only where Decidir would let it through without a referral or a reason.
+            out["postular"] = result["recommendation"] == "APPLY" and not row.get("status")
+            out["same_company"] = grouping.warning(same) if same and out["postular"] else ""
         return out
+
+    def _held(self, same):
+        """What the popup shows for the one role Hunter already has (neither preparing nor sent) whose address `same`
+        accepts. A role without a description gets none: the popup keeps its send form, where pasting the text completes it."""
+        rows = [r for r in self.rows() if r.get("status") not in prefill.PREPARING | prefill.SENT and same(r)]
+        if len(rows) != 1:
+            return None
+        out = self._outcome(rows[0]["key"], triage.load_profiles())
+        return out if out["has_description"] else None
+
+    def postular(self, body):
+        """Postular from the popup: the same gate as Decidir (decision.decide), for an APPLY role with a description
+        only. A role that needs a referral and a reason, or that does not pass, stays in Hunter."""
+        key = str(body.get("key") or "")
+        with self.app.lock:
+            row = self.find_row(key)
+            if row is None:
+                raise ValueError("No encontré esa vacante.")
+            if row.get("status"):
+                raise ValueError("Esta vacante ya tiene una decisión en Hunter.")
+            verdict = self.score(row)["recommendation"] if row.get("jd_path") else ""
+        if verdict != "APPLY":
+            raise ValueError("Desde aquí solo postulo las que Hunter marca APLICAR y tienen descripción: "
+                             "decide esta en Hunter (Decidir).")
+        ok, text, done, aviso = decision.decide(self.app, triage.load_profiles(), {
+            "k": key, "d": "aplicar", "misma_empresa": "1" if body.get("misma_empresa") is True else ""})
+        if not ok:
+            raise ValueError(text)
+        return {"key": key, "company": done.get("company") or "", "title": done.get("title") or "",
+                "message": text, "aviso": aviso}
 
     def _descriptions(self):
         """{key: whether its JD.md exists} for every row, from the database and the folder map alone."""
@@ -218,11 +293,98 @@ class Views:
 
     def _roles(self, body):
         """The page's own role by address, else None; rows are enriched only where a role can come from."""
-        url = prefill.any_page(str(body.get("url") or ""))
+        raw = str(body.get("url") or "")
+        url = prefill.any_page(raw)
         rows = self._enriched()
-        return url, prefill.match_page(url, rows), rows
+        return url, prefill.match_page(raw, rows), rows
+
+    # ---- what fits the tab (read-only) ----
+    @staticmethod
+    def _summary(row):
+        return {"key": row["key"], "company": row.get("company") or "", "title": row.get("title") or "",
+                "sent": row.get("status") in prefill.SENT}
+
+    def _linkedin_role(self, job, link):
+        """The preparing or sent role of this LinkedIn job, matched by the job id in its own address. Nothing is requested."""
+        found = [r for r in self._enriched() if r.get("status") in prefill.PREPARING | prefill.SENT
+                 and (r["key"] == link or li.job_id_from_url(r.get("url") or "") == job)]
+        preparing = [r for r in found if r.get("status") in prefill.PREPARING]
+        return (preparing or found)[0] if len(preparing) == 1 or (not preparing and len(found) == 1) else None
+
+    def _easy_apply(self, row, copy):
+        """The Easy Apply panel's facts, or with `copiar` the one thing the person pressed: the CV PDF, the approved
+        note, Mis datos or the saved answers. The extension only offers them; nothing is filled on LinkedIn."""
+        result = self.score(row)
+        saved = applications.packet(row)
+        variant = saved[1]["variant"] if saved else applications.variant(row, result)
+        documents.role_root(row)
+        pdf, pdf_reason = prefill.choose_pdf(row, variant)
+        note, note_reason = prefill.approved_note(row, result)
+        data = prefill.load_data()
+        answers = [x for x in data["answers"] if x.get("scope") in {"all", row["key"]}]
+        if copy == "cv":
+            if not pdf:
+                raise ValueError(pdf_reason)
+            raw = pdf.read_bytes()
+            return {"file": {"name": prefill.upload_name(data), "sha256": hashlib.sha256(raw).hexdigest(),
+                             "source": pdf_reason, "data": base64.b64encode(raw).decode("ascii")}}
+        if copy == "nota":
+            if not note:
+                raise ValueError(note_reason)
+            return {"text": note}
+        if copy == "datos":
+            lines = [f"{label.split(' (')[0]}: {data[k]}" for k, label, _ in prefill.FIELDS if data.get(k)]
+            if not lines:
+                raise ValueError("Faltan tus datos: llénalos una vez en Mis datos.")
+            return {"text": "\n".join(lines)}
+        if copy == "respuestas":
+            if not answers:
+                raise ValueError("Todavía no guardaste respuestas para esta vacante.")
+            return {"text": "\n".join(f"{x['question']}: {x['answer']}" for x in answers)}
+        if copy:
+            raise ValueError("No sé qué copiar.")
+        return {"key": row["key"], "company": row.get("company") or "", "title": row.get("title") or "",
+                "sent": row.get("status") in prefill.SENT, "cv": bool(pdf), "cv_name": prefill.upload_name(data) if pdf else "",
+                "cv_reason": pdf_reason if not pdf else "", "note": bool(note), "note_reason": note_reason or "",
+                "datos": any(data.get(k) for k, _, _ in prefill.FIELDS), "answers": len(answers)}
+
+    def pestana(self, body):
+        """What fits the tab the popup is on, from the address Chrome gave the worker. It requests nothing, saves
+        nothing and answers `kind`: linkedin, form (a known system), page (any other https page) or none."""
+        url, copy = str(body.get("url") or ""), str(body.get("copiar") or "")
+        if self.on_linkedin(url):
+            try:
+                job, link = self.linkedin_job(url)
+            except ValueError:
+                return {"kind": "none", "can_send": False, "match": None, "easy": None, "roles": [], "known": None}
+            role = self._linkedin_role(job, link)
+            held = None if role else self._held(lambda r: r["key"] == link or li.job_id_from_url(r.get("url") or "") == job)
+            return {"kind": "linkedin", "can_send": True, "match": self._summary(role) if role else None,
+                    "easy": self._easy_apply(role, copy) if role else None, "roles": [],
+                    "known": held}
+        if copy:
+            raise ValueError("Solo copio desde una vacante de LinkedIn de tu lista.")
+        try:
+            prefill.any_page(url)
+        except ValueError:
+            return {"kind": "none", "can_send": False, "match": None, "easy": None, "roles": [], "known": None}
+        rows = self._enriched()
+        try:
+            system = prefill.route(url)[0]
+            try:
+                role = self._row(url)
+            except LookupError:
+                role = None
+        except ValueError:
+            system, role = None, prefill.match_page(url, rows)
+        held = None if role else self._held(lambda r: r.get("url") and prefill.same_page(url, r["url"]))
+        return {"kind": "form" if system else "page", "can_send": True, "match": self._summary(role) if role else None,
+                "easy": None, "roles": [] if role else prefill.preparing_roles(rows),
+                "known": held}
 
     def answer(self, path, body, version):
+        if path == "/llenar/pestana":
+            return self.pestana(body)
         if path == "/llenar/roles":
             url, found, rows = self._roles(body)
             match = {"key": found["key"], "company": found.get("company") or "", "title": found.get("title") or "",
@@ -238,8 +400,15 @@ class Views:
             system = prefill.ANY_SYSTEM
         else:
             url = str(body.get("url") or "")
-            row = self._row(url)
             system = prefill.route(url)[0]
+            try:
+                row = self._row(url)
+            except LookupError:
+                # A known system's form that matches no role: the person picks the role it belongs to.
+                row = next((r for r in self._enriched() if r["key"] == body.get("role")
+                            and r.get("status") in prefill.PREPARING), None)
+                if row is None:
+                    raise
         result = self.score(row)
         saved = applications.packet(row)
         variant = saved[1]["variant"] if saved else applications.variant(row, result)
