@@ -115,6 +115,7 @@ border:2px solid currentColor;border-right-color:transparent;border-radius:50%}
 .btn.t:active,button.t:active{background:color-mix(in srgb,var(--chip) 90%,var(--bar))}
 nav.side a:active,.mobile-tabs a:active,.topbar .icon:active,.tabs a:active,.groupby a:active,.item:active,.paso:active,.prow:active{background:var(--chip)}
 main :is(p,.hint,.sub,.why) a:not(.btn):active{color:var(--fg)}
+.paso-etapa:active,.mini:active,.apply-steps a:active,main li>a:active,main h3>a:active{background:var(--chip)}
 /* A row is one target: its title link stretches over it, and its own buttons stay above. */
 .paso{position:relative}.paso-role>a::after{content:"";position:absolute;inset:0}.paso>.btn,.paso>.chip{z-index:1}
 /* A link inside a sentence stays on its line. Its 44 px touch area is an invisible extension, like a button's. A link
@@ -733,10 +734,10 @@ addEventListener('pageshow', event => {
       // A menu of next steps stays closed, or the step just taken would sit under the finger again.
       let anchor = form;
       for (let d = form.closest('details'); d; d = d.parentElement.closest('details')) {
+        if (d.matches('details.menu')) { anchor = null; break; }  // a dropdown over the page: its note would sit inside it
         if (d.matches('.stage-menu, .acts details')) anchor = d; else d.open = true;
       }
-      anchor.insertAdjacentElement('afterend', note);
-      moved = true;
+      if (anchor) { anchor.insertAdjacentElement('afterend', note); moved = true; }
     }
     // The place comes back only when the note went to it; otherwise the page opens at the top, where the note is.
     if (moved || !note) scrollTo(0, kept.y);
