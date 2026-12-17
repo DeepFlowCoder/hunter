@@ -88,8 +88,8 @@ def isolate(tmp):
                  "INTERVIEW_DATA_DIR", "BUSQUEDA_VENTANA"):
         os.environ.pop(name, None)
     os.environ.update(env)
-    # pipeline_db.WORK is derived from tempfile at import time, and the live app uses the
-    # default one: never share it (tempfile caches its dir, so set it explicitly too).
+    # pipeline_db.WORK is the folder and prefix of each connection's own work file
+    # (derived from tempfile at import time; tempfile caches its dir, so set it too).
     tempfile.tempdir = env["TMPDIR"]
     for d in ("t", "data/profiles", "data/linkedin", "data/reports"):
         os.makedirs(os.path.join(tmp, d), exist_ok=True)
@@ -132,8 +132,12 @@ def build(tmp, rng):
             f.write(f"Person{i},Synth{i},,,{company},{rng.choice(POSITIONS)},01 Jan 2025\n")
     triage.run_daily(triage.load_profiles(), targets_path=os.environ["DISCOVER_TARGETS"])
     # some decisions, stages and referral asks so En curso, Embudo and the map have content
-    keys = [r[0] for r in pipeline_db.connect().execute(
-        "SELECT key FROM opportunities WHERE rec IN ('APPLY','CONSIDER') ORDER BY rowid").fetchall()]
+    con = pipeline_db.connect()
+    try:
+        keys = [r[0] for r in con.execute(
+            "SELECT key FROM opportunities WHERE rec IN ('APPLY','CONSIDER') ORDER BY rowid").fetchall()]
+    finally:
+        con.close()
     for n, key in enumerate(keys[:40]):
         workflow.decide(key, ("To Apply", "Hold", "Skipped")[n % 3], "2026-11-20")
     for key in keys[:40:3][:8]:

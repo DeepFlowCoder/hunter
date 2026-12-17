@@ -38,12 +38,14 @@ Disposition loop (pull-based WIP limits):
   python3 tooling/pipeline_db.py batch [--n 10]          # surface top-N undispositioned for today's decision queue
   python3 tooling/pipeline_db.py hold-expire [--days 28] # auto-Skip Hold rows older than N days (no silent slow-Skip)
 """
-import os, re, json, sqlite3, datetime, sys, shutil, tempfile, argparse
+import os, re, json, sqlite3, datetime, sys, shutil, tempfile, argparse, weakref
 from typing import Any
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-DB   = os.environ.get("PIPELINE_DB") or os.path.join(ROOT, "data", "pipeline.sqlite")
+DEFAULT_DB = os.path.join(ROOT, "data", "pipeline.sqlite")
+DB   = os.environ.get("PIPELINE_DB") or DEFAULT_DB
 XLSX = os.environ.get("PIPELINE_XLSX") or os.path.join(ROOT, "data", "pipeline.xlsx")
 JS   = os.environ.get("PIPELINE_JS") or os.path.join(ROOT, "data", "pipeline_data.js")
+# Only the naming prefix and folder of each connection's own work file; tests redirect it.
 WORK = os.path.join(tempfile.gettempdir(), "pipeline_work.db")
 FMAP_PATH = os.environ.get("PIPELINE_FMAP") or os.path.join(ROOT, "data", "opp_folder_map.json")
 # Persistence-heartbeat paths + policy
@@ -126,13 +128,54 @@ def parse_notes(notes) -> dict[str, str]:
     return out
 
 # ---------- connection (copy-through-tmp) ----------
+class _WorkConnection(sqlite3.Connection):
+    """A connection to its own private copy of the pipeline, removed on close or collection."""
+    work_path = ""
+    _cleanup: weakref.finalize | None = None
+    def close(self) -> None:
+        try: super().close()
+        finally:
+            if self._cleanup is not None:
+                self._cleanup()
+            else:
+                _remove_work(self.work_path)
+
+def _remove_work(path: str) -> None:
+    for p in (path, path + "-journal"):
+        try: os.remove(p)
+        except FileNotFoundError: pass
+
+def _new_work_file() -> str:
+    stem, ext = os.path.splitext(os.path.basename(WORK))
+    fd, path = tempfile.mkstemp(prefix=stem + "-", suffix=ext, dir=os.path.dirname(WORK))
+    os.close(fd)
+    return path
+
 def connect(seed_if_missing=True) -> sqlite3.Connection:
-    if os.path.exists(DB):
-        shutil.copyfile(DB, WORK)
-    elif os.path.exists(WORK):
-        os.remove(WORK)
-    con = sqlite3.connect(WORK)
-    ensure_schema(con)
+    # A fresh work file per connection: two Hunters, scripts or tests sharing one temp
+    # folder (the lock is per database, the temp folder is not) never overwrite each other.
+    # Under pytest, a scratch DB redirected through PIPELINE_DB is allowed: a test
+    # helper (measure_ux) imports pytest after the redirect, and only the person's
+    # real default database is refused.
+    if "pytest" in sys.modules and os.path.realpath(DB) == os.path.realpath(DEFAULT_DB):
+        raise RuntimeError("pipeline_db.connect() refuses the real default database under pytest; point DB at a scratch file")
+    path = _new_work_file()
+    con = None
+    try:
+        if os.path.exists(DB):
+            shutil.copyfile(DB, path)
+        con = sqlite3.connect(path, factory=_WorkConnection)
+        con.work_path = path
+        # sqlite3's C dealloc never calls a Python close(), so an exception that drops a
+        # connection must still remove its private copy; close() and commit_back fire this too.
+        con._cleanup = weakref.finalize(con, _remove_work, path)
+        ensure_schema(con)
+    except BaseException:
+        if con is not None:
+            con.close()
+        else:
+            _remove_work(path)
+        raise
     return con
 BACKUP_KEEP = 14
 BACKUP_DIR = os.environ.get("PIPELINE_BACKUP_DIR") or os.path.join(os.path.dirname(DB), "respaldos")
@@ -163,18 +206,28 @@ def backup_daily(today=None) -> str | None:
         _backup_failed(e)
         return None
 def commit_back(con) -> None:
-    con.commit(); con.close()
-    backup_daily()
-    # Copy beside DB and rename: os.replace is atomic on one volume, so a save that
-    # fails halfway (disk full) leaves the previous DB intact instead of a truncated one.
-    tmp=DB+".saving"
+    path = con.work_path
     try:
-        with open(WORK,"rb") as s, open(tmp,"wb") as d:
-            shutil.copyfileobj(s,d); d.flush(); os.fsync(d.fileno())
-        os.replace(tmp,DB)
-    except BaseException:
-        if os.path.exists(tmp): os.remove(tmp)
-        raise
+        con.commit()
+        # Close without deleting yet: the copy below still reads the work file.
+        sqlite3.Connection.close(con)
+        backup_daily()
+        # Copy beside DB and rename: os.replace is atomic on one volume, so a save that
+        # fails halfway (disk full) leaves the previous DB intact instead of a truncated one.
+        tmp=DB+".saving"
+        try:
+            with open(path,"rb") as s, open(tmp,"wb") as d:
+                shutil.copyfileobj(s,d); d.flush(); os.fsync(d.fileno())
+            os.replace(tmp,DB)
+        except BaseException:
+            if os.path.exists(tmp): os.remove(tmp)
+            raise
+    finally:
+        cleanup = getattr(con, "_cleanup", None)
+        if cleanup is not None:
+            cleanup()
+        else:
+            _remove_work(path)
 def ensure_schema(con) -> None:
     con.executescript("""
     CREATE TABLE IF NOT EXISTS opportunities(
@@ -571,8 +624,7 @@ def op_dump() -> str:
     """Write a deterministic SQL text dump of the DB. This is the CANONICAL, diffable,
     human-readable backup (the binary pipeline.sqlite is snapshot-only). Restore with:
     sqlite3 data/pipeline.sqlite < data/pipeline.sql"""
-    if os.path.exists(DB): shutil.copyfile(DB, WORK)
-    con=sqlite3.connect(WORK)
+    con=connect()
     tmp=os.path.join(tempfile.gettempdir(),"pipeline_dump.sql")
     with open(tmp,"w") as f:
         for line in con.iterdump():

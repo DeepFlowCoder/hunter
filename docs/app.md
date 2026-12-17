@@ -420,11 +420,10 @@ both rules instead of one per role.
   exacto de tu Mac en la tailnet. Solo entonces la app acepta ese `Host`
   además de 127.0.0.1, y el teléfono entra con un enlace de emparejamiento de
   un solo uso (QR, 5 minutos) que solo se crea desde una sesión ya abierta.
-- Las lecturas y escrituras de la base pasan por un solo candado reentrante
-  entre hilos y procesos. El horario usa `tooling/scheduled_daily.py`: sostiene
-  ese candado durante el ciclo y usa su propio TMPDIR, sin competir por el
-  archivo temporal de otra instalación. Mientras corre, la app espera para
-  leer o guardar. La búsqueda de la app lee la red fuera del candado.
+- Database reads and writes go through one reentrant lock across threads and
+  processes. The schedule uses `tooling/scheduled_daily.py`: it holds that lock
+  through the cycle and uses its own TMPDIR. While it runs, the app waits to
+  read or write. The app's search reads the network outside the lock.
 
 ## Abrirla
 
