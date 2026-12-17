@@ -151,6 +151,16 @@ def test_the_server_answers_only_with_the_secret_and_serves_the_lookups(program)
         _post(server.url, server.secret, {"jsonrpc": "2.0", "id": 4, "method": "ping"})  # closed with the question
 
 
+def test_the_server_listens_without_asking_the_resolver_for_the_host_name(monkeypatch):
+    # Bug: the bind went through http.server, which calls socket.getfqdn. On a hosted macOS runner the first such
+    # lookup in a process stalls about 35 s, so a question there waited that long before the program even started.
+    def resolver_asked(*_):
+        raise AssertionError("the tool server asked the resolver for the host name")
+    monkeypatch.setattr("socket.getfqdn", resolver_asked)
+    with claude_code.ToolServer([], lambda n, a: "") as server:
+        assert _post(server.url, server.secret, {"jsonrpc": "2.0", "id": 1, "method": "ping"}) == {"jsonrpc": "2.0", "id": 1, "result": {}}
+
+
 def test_status_tells_installed_and_signed_in_without_calling_the_model(program, monkeypatch):
     got = claude_code.status()
     assert got["account"] == claude_code.identity({"email": "persona@example.test", "subscriptionType": "max", "authMethod": "claude.ai"})
