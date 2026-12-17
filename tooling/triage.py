@@ -286,7 +286,8 @@ def _extract_comp(text):
 
 
 _HOURLY_RE = re.compile(r"(?i)(per\s*hour|/hr|hourly)")
-_ANNUAL_RE = re.compile(r"(?i)(per\s*(year|annum)|/\s*(yr|year)|a\s+year|annual|al\s+a[\u00f1n]o|por\s+a[\u00f1n]o)")
+_ANNUAL_RE = re.compile(r"(?i)(per\s*(year|annum)|/\s*(yr|year)|a\s+year|al\s+a[\u00f1n]o|por\s+a[\u00f1n]o)")
+_MONTHLY_RE = re.compile(r"(?i)(per\s*month|/\s*mo(?:nth)?\b|monthly|al\s+mes|por\s+mes|mensual)")
 
 
 @functools.lru_cache(maxsize=64)
@@ -322,6 +323,25 @@ def _comp_amounts(t):
     return tuple(uniq)
 
 
+def _comparable_amounts(profile, jd_text):
+    """The posted amounts to compare with the profile's salary figures, or None when they are not comparable.
+
+    Hunter has no exchange-rate source, so a lone minimum (no configured band) is compared only with a posting
+    that names the profile's currency and states an annual or hourly rate, never a monthly one. A configured band
+    keeps the amounts as published.
+    """
+    amounts = _extract_comp(jd_text)
+    c = (profile or {}).get("comp") or {}
+    if not amounts or float(c.get("band_min", 0) or 0) or float(c.get("band_max", 0) or 0):
+        return amounts
+    profile_currency = str(c.get("currency") or "").upper()
+    if not profile_currency or _comp_currency(jd_text) != profile_currency or _MONTHLY_RE.search(jd_text):
+        return None
+    if not (_HOURLY_RE.search(jd_text) or _ANNUAL_RE.search(jd_text)):
+        return None
+    return amounts
+
+
 def _score_comp(profile, jd_text):
     c = profile.get("comp") or {}
     points = c.get("points") or {}
@@ -337,13 +357,9 @@ def _score_comp(profile, jd_text):
         if hard_floor == 0:
             return not_disclosed, [f"salary {amounts} disclosed but band unconfigured "
                                    f"-> not_disclosed (+{not_disclosed:g})"]
-        posted_currency = _comp_currency(jd_text)
-        profile_currency = str(c.get("currency") or "").upper()
-        # Without an exchange-rate source, a lone minimum is compared only with a posting that names the
-        # profile's currency and an annual or hourly period; anything else keeps the neutral score.
-        if posted_currency != profile_currency or not (_HOURLY_RE.search(jd_text) or _ANNUAL_RE.search(jd_text)):
-            return not_disclosed, [f"salary {amounts} not comparable (currency {posted_currency or 'unstated'}, "
-                                   f"profile {profile_currency or 'unset'}) -> not_disclosed (+{not_disclosed:g})"]
+        if _comparable_amounts(profile, jd_text) is None:
+            return not_disclosed, [f"salary {amounts} not comparable with the minimum "
+                                   f"-> not_disclosed (+{not_disclosed:g})"]
         if rep < hard_floor:
             pts = float(points.get("below_floor", 0))
             return pts, [f"salary {amounts} (mid {rep:g}) -> below_floor (+{pts:g})"]
@@ -503,6 +519,9 @@ def _salary_filter(profile, jd_text):
     amounts = _extract_comp(jd_text)
     if not amounts:
         return _check("salary", "unknown", "no salary published")
+    amounts = _comparable_amounts(profile, jd_text)
+    if amounts is None:
+        return _check("salary", "unknown", "salary not comparable with the minimum (currency or period not explicit)")
     mid = (min(amounts) + max(amounts)) / 2.0
     if mid < floor:
         return _check("salary", "fail", f"salary {amounts} (mid {mid:g}) below the minimum {floor:g}")

@@ -26,7 +26,9 @@ Hunter has no exchange-rate source. Bienvenida saves the salary currency implied
 by the person's country, and the survey saves its currency with the minimum it
 changes. A lone-minimum comparison happens only when the posting explicitly
 names the profile's currency (USD, EUR or MXN, or €) and states an annual or
-hourly period; otherwise it earns `not_disclosed`. Monthly pay is not converted.
+hourly period, and no monthly one; otherwise it earns `not_disclosed`. The
+fit-by-role salary filter and the map's salary ratio follow the same rule.
+Monthly pay is not converted.
 A configured salary band keeps its existing scoring behavior.
 
 ## Thresholds
