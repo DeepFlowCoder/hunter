@@ -382,7 +382,6 @@ def test_package_path_finds_homebrew_ffmpeg_and_hands_it_to_the_transcriber(prep
 
 def test_missing_pieces_each_come_with_their_exact_step(tmp_path,monkeypatch):
     monkeypatch.setenv('INTERVIEW_DATA_DIR',str(tmp_path/'data'))
-    monkeypatch.delenv('INTERVIEW_DATA_DIR',raising=False)  # the suite points it at a scratch folder; test the repo fallback
     monkeypatch.delenv('INTERVIEW_TRANSCRIBE_PYTHON',raising=False)
     monkeypatch.delenv('INTERVIEW_TRANSCRIBE_MODEL',raising=False)
     monkeypatch.setattr(rec.shutil,'which',lambda *_,**__:None)
@@ -430,7 +429,6 @@ def test_voice_screen_asks_which_voice_is_yours_and_lists_missing_pieces(running
     key=_key(running,'Senior Program Manager, Operations')
     monkeypatch.setattr(rec.shutil,'which',lambda *_,**__:None)
     monkeypatch.setenv('INTERVIEW_DATA_DIR',str(Path(retro_watch.REC).parent/'nodata'))
-    monkeypatch.delenv('INTERVIEW_DATA_DIR',raising=False)  # the suite points it at a scratch folder; test the repo fallback
     monkeypatch.delenv('INTERVIEW_TRANSCRIBE_PYTHON',raising=False)
     monkeypatch.delenv('INTERVIEW_TRANSCRIBE_MODEL',raising=False)
     csrf=b.csrf()

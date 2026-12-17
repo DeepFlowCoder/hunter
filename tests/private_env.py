@@ -80,13 +80,14 @@ def point_private_paths(root):
     root = os.path.abspath(root)
     paths = env_paths(root)
     scratch = os.path.join(root, "t")
-    os.makedirs(scratch, exist_ok=True)
+    os.makedirs(scratch, exist_ok=True, mode=0o700)
     os.environ.update(paths)
     os.environ["TMPDIR"] = scratch
     tempfile.tempdir = scratch
-    os.makedirs(os.path.join(root, "data", "profiles"), exist_ok=True)
-    os.makedirs(os.path.join(root, "data", "linkedin"), exist_ok=True)
-    os.makedirs(os.path.join(root, "data", "reports"), exist_ok=True)
+    os.makedirs(os.path.join(root, "data"), exist_ok=True, mode=0o700)
+    os.makedirs(os.path.join(root, "data", "profiles"), exist_ok=True, mode=0o700)
+    os.makedirs(os.path.join(root, "data", "linkedin"), exist_ok=True, mode=0o700)
+    os.makedirs(os.path.join(root, "data", "reports"), exist_ok=True, mode=0o700)
     return paths
 
 

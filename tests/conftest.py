@@ -237,7 +237,9 @@ def _private_replacement(text, session_root, roots):
     for folder in private_env.PRIVATE_FOLDERS:
         base = os.path.realpath(os.path.join(session, folder))
         if real == base or real.startswith(base + os.sep):
-            return Path(os.path.relpath(real, session))
+            relative = Path(os.path.relpath(real, session))
+            parts = relative.parts
+            return Path(*parts[1:]) if parts and parts[0] == "data" else relative
     return None
 
 
@@ -261,10 +263,9 @@ def private_state_in_tmp(tmp_path, monkeypatch):
                 continue
             target = tmp_path / relative
             monkeypatch.setattr(module, attr, target if isinstance(value, Path) else str(target))
-    # Same scratch shape as private_env.point_private_paths: profiles, LinkedIn and reports are written
-    # directly, while data/cv must stay absent so a test can create it with mkdir().
-    for rel in ("data/linkedin", "data/profiles", "data/reports"):
-        (tmp_path / rel).mkdir(parents=True, exist_ok=True)
+    # LinkedIn's connections export is written directly by tests; data/ itself stays absent so a test
+    # can create it private with mkdir(mode=0o700) as search_log and profile tests do.
+    (tmp_path / "linkedin").mkdir(exist_ok=True, mode=0o700)
     monkeypatch.setattr(pipeline_db, "WORK", str(tmp_path / "pipeline_work.db"))
     root = Path(ROOT)
     # Shipped files stay under the code root while the data root points at scratch.
