@@ -6,7 +6,7 @@ import urllib.parse
 
 import yaml
 
-from tooling import evaluator, fit_compare, recordings as rec, role_fit, second_reader as sr, triage
+from tooling import claude_code, evaluator, fit_compare, recordings as rec, role_fit, second_reader as sr, triage
 from tests.test_app import running, wait_reading, _db  # noqa: F401 (running is a fixture)
 from tests.test_discover import env  # noqa: F401 (env is a fixture)
 from tests.test_second_reader import KEY, Store
@@ -252,7 +252,7 @@ def test_comparar_reads_only_after_the_explicit_post(running, stub_credential_st
     assert "Lectura terminada" in page and "Descartaste" in page and 'data-label="Evaluación">58 ·' in page
 
 
-def test_comparar_offers_its_read_without_lists_and_says_what_it_sends_and_who_receives_it(running, stub_credential_store):
+def test_comparar_offers_its_read_without_lists_and_says_what_it_sends_and_who_receives_it(running, stub_credential_store, monkeypatch):
     """Review round 2: the send screen of /comparar names what leaves the Mac, and with the subscription says no key is read."""
     b = running.browser
     sr.set_laboratory(True)
@@ -268,8 +268,14 @@ def test_comparar_offers_its_read_without_lists_and_says_what_it_sends_and_who_r
     assert "descalificadores y los puntos máximos de cada criterio (nunca tu lugar ni tu sueldo mínimo)" in key_page
 
     sr.set_selection("calificacion", "claude_plan", "sonnet")
+    blocked = b.get("/comparar")[2]  # the shipped state: the program is refused, so no button leads to a dead end
+    assert claude_code.QUOTA_BLOCK in blocked and "Leer con el modelo" not in blocked
+
+    monkeypatch.setattr(claude_code, "QUOTA_BLOCK", "")
     plan_page = b.get("/comparar")[2]
     assert "no lee ninguna clave" in plan_page and "Llavero y envía" not in plan_page
+    assert "<b>Anthropic (EE. UU.)</b> la recibe" in plan_page
+    assert "lo que marcas con * va como «principal»" in plan_page and "punto ideal de trabajo nuevo" in plan_page
 
 
 KEYS = [f"https://www.linkedin.com/jobs/view/41000000{n:02d}/" for n in (2, 4, 5)]  # the fixture's LinkedIn roles

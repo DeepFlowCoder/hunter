@@ -48,7 +48,7 @@ class FakeSource:
     def candidates(self):
         return [self.a]
 
-    def why(self, res, item=str):
+    def why(self, res):
         return "encaja por título"
 
     def role(self, key):
@@ -57,7 +57,7 @@ class FakeSource:
     def stage(self, row):
         return "Postulada" if row.get("status") == "Applied" else "Por decidir"
 
-    def criteria(self, res, item=str):
+    def criteria(self, res):
         return "título 20 de 25"
 
     def deadline(self, row):
@@ -670,8 +670,8 @@ def test_each_custom_profile_value_is_judged_alone_in_every_list_and_breakdown(m
             super().__init__()
             self.a["result"] = {"final_score": 82, "profile": "Quiroz", "fit": {"status": "ok", "filters": [], "dropped": [], "criteria": {"role": {"counted": True, "level": "bajo", "quote": "q1", "why": "Quiroz decide todo", "points": 3}}}}
 
-        def why(self, res, item=str):
-            return agente_ui.Source.why(self, res, item)
+        def why(self, res):
+            return agente_ui.Source.why(self, res)
 
 
         def counts(self, shown=str):
@@ -752,14 +752,11 @@ def test_a_courtesy_beside_an_omitted_request_asks_for_rewording_and_a_surviving
     assert not agente.needs_rewording("Gracias por tu ayuda. ¿Qué vacantes tengo que revisar? ¿Y a florencia?", labels)
 
 
-def test_the_fixed_score_breakdown_keeps_its_figures_and_only_prose_goes_through_the_value_check():
-    """Policy: dimension names and numbers Hunter wrote are facts; the fit reading's prose may quote typed values."""
+def test_the_fixed_score_breakdown_keeps_its_figures():
+    """Policy: dimension names and numbers Hunter wrote are facts and reach the model as they are."""
     tools = _tools()
-    tools.source.criteria = lambda res, item=str: "geografía 1 de 2, habilidades 3 de 4, sector 0 de 1"
+    tools.source.criteria = lambda res: "geografía 1 de 2, habilidades 3 de 4, sector 0 de 1"
     assert "geografía 1 de 2, habilidades 3 de 4, sector 0 de 1" in tools.call("role", {"label": "vacante A"})
-    tools.source.criteria = lambda res, item=str: f"puntaje por encaje: {item('analista, Quiroz')}"
-    assert "puntaje por encaje: analista, (valor omitido)" in tools.call("role", {"label": "vacante A"})
-    assert tools._value("analista, Quiroz") == "analista, (valor omitido)"
 
 
 def test_a_short_greeting_that_asks_nothing_does_not_count_as_a_request_once_the_request_was_dropped():

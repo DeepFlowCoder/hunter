@@ -114,7 +114,7 @@ USES = {
     "calificacion": {
         "name": "Calificar vacantes", "does": "Evalúa cada vacante contra tus perfiles y cita la vacante.", "unit": "por vacante",
         "data": "la descripción de la vacante y lo que dicen tus perfiles sobre puestos, nivel, habilidades, sectores, "
-                "descalificadores y tus listas de encaje; al leer un enlace sin datos estructurados, también el texto público "
+                "descalificadores, tus listas de encaje (lo que marcas con * va como «principal») y tu punto ideal de trabajo nuevo; al leer un enlace sin datos estructurados, también el texto público "
                 "de esa página; nunca el lugar ni el sueldo de tus perfiles (la app los compara en tu Mac), tu CV, contactos, "
                 "notas ni grabaciones",
         "tokens": (4000, 1500),

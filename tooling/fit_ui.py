@@ -42,11 +42,10 @@ FILTER_ES = {"geography": "Ubicación", "salary": "Sueldo mínimo", "disqualifie
 STATE_ES = {"pass": "pasa", "fail": "no pasa", "unknown": "sin confirmar", "inactive": "sin configurar"}
 STATUS_ES = {
     "no_lists": "Este perfil no tiene sus listas de encaje (Lo que busco): cuenta el sistema actual de reglas.",
-    "pending": "Sin lectura de encaje todavía: se pide en la próxima búsqueda si hay clave y presupuesto. "
+    "pending": "Sin lectura de encaje todavía: se pide en la próxima búsqueda si hay una clave o tu suscripción y presupuesto. "
                "Mientras, cuenta el sistema actual de reglas.",
     "too_long": "La descripción es demasiado larga y no se envía cortada: cuenta el sistema actual de reglas.",
-    "no_evidence": "Ninguna responsabilidad de la lectura citó la vacante tal cual: cuenta el sistema actual "
-                   "de reglas.",
+    "no_evidence": "Ningún criterio de la lectura citó la vacante tal cual: cuenta el sistema actual de reglas.",
     "unreachable": "Ningún perfil pasa los filtros de lugar y sueldo: no hay nada que leer.",
 }
 OUTCOME_ES = {"applied": "Postulaste", "skipped": "Descartaste", "hold": "En pausa", "other": "Otra"}
@@ -405,7 +404,7 @@ def _filters_html(fit):
 
 
 def breakdown_html(res, *, key_missing=False):
-    """The role page's «Por qué este puntaje» when fit by role is on, or None when it is off."""
+    """The role page's «Por qué este puntaje» when a score has an evaluation, or None when it has none."""
     fit = _fit(res)
     status = fit.get("status")
     if not status:
@@ -413,7 +412,7 @@ def breakdown_html(res, *, key_missing=False):
     head = "<p style=\"margin:8px 0 0\"><b>Filtros</b></p>" + _filters_html(fit)
     if status == "filtered":
         return (head + "".join(f"<p class=warn>No pasa el filtro de {e(FILTER_ES[c['name']])}: puntaje 0, "
-                               "sin consultar al modelo.</p>" for c in _failed(fit)))
+                               "Claude leyó la vacante y su cita lo confirma.</p>" for c in _failed(fit)))
     if status != "ok":
         message = STATUS_ES.get(status, STATUS_ES["pending"])
         if status == "pending" and key_missing:
@@ -502,18 +501,25 @@ class Views:
                        + ("<p class=warn>No hay una clave que la app pueda usar en el Llavero (ver Claude y gastos).</p>"
                           if s.get("key") in ("missing", "error") else "") + "</div>")
         if missing and not st["running"]:
-            sent = ("la descripción de cada una y, de tus perfiles, los puestos, niveles, habilidades, sectores, listas, "
+            sent = ("la descripción de cada una y, de tus perfiles, los puestos, niveles, habilidades, sectores, listas "
+                    "(lo que marcas con * va como «principal»), punto ideal de trabajo nuevo, "
                     "descalificadores y los puntos máximos de cada criterio (nunca tu lugar ni tu sueldo mínimo)")
-            if sel["provider"] == "claude_plan":
-                how = (f"la app pide cada lectura a tu propio Claude con tu suscripción: no lee ninguna clave, no gasta de "
-                       f"tu presupuesto diario y cuenta para tu límite diario de lecturas del plan. Le envía {sent}")
+            if sel["provider"] == "claude_plan" and claude_code.QUOTA_BLOCK:
+                how = None
+            elif sel["provider"] == "claude_plan":
+                how = (f"la app pide cada lectura a tu propio Claude con tu suscripción, y <b>{e(company)}</b> la recibe: no lee "
+                       f"ninguna clave, no gasta de tu presupuesto diario y cuenta para tu límite diario de lecturas del plan. "
+                       f"Le envía {sent}")
             else:
                 how = (f"la app lee tu clave del Llavero y envía a <b>{e(company)}</b> {sent} ({e(cost)} en total, "
                        "dentro de tu presupuesto diario)")
-            out.append(f"<form method=post action=/comparar/leer class=box>{self.hidden(h.sess['csrf'])}"
-                       f"<p>{ui_text.n(missing, 'vacante decidida sin lectura', 'vacantes decididas sin lectura')}. "
-                       f"Al pulsar, {how}. No se envía tu CV, contactos, notas ni grabaciones.</p>"
-                       "<button class=p>Leer con el modelo</button></form>")
+            count = ui_text.n(missing, 'vacante decidida sin lectura', 'vacantes decididas sin lectura')
+            if how is None:  # no button to a dead end: the program is refused until the account can be verified
+                out.append(f"<div class=box><p>{count}.</p><p class=warn>{e(claude_code.QUOTA_BLOCK)}</p></div>")
+            else:
+                out.append(f"<form method=post action=/comparar/leer class=box>{self.hidden(h.sess['csrf'])}"
+                           f"<p>{count}. Al pulsar, {how}. No se envía tu CV, contactos, notas ni grabaciones.</p>"
+                           "<button class=p>Leer con el modelo</button></form>")
         sep = [("Sistema actual", report["current"]), ("Evaluación de Claude", report["new"])]
         out.append("<div class=box><h2>Qué tan bien separa cada sistema</h2>"
                    "<p class=hint>100 de 100 significa que todo lo que postulaste quedó por encima de lo que descartaste. "

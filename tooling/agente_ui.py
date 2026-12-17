@@ -212,7 +212,7 @@ class Source:
     def candidates(self):
         return self.candidates_
 
-    def why(self, res, item=str):
+    def why(self, res):
         """The reason a role scored as it did, in wording Hunter wrote: the model's own reason and quotes stay on the Mac."""
         reason, caution = cards_html.why_parts(res)
         if (res.get("fit") or {}).get("status") in ("ok", "filtered"):
@@ -235,9 +235,9 @@ class Source:
         status = row.get("status") or ""
         return workflow.STAGES.get(status) or copilot_stage(status)
 
-    def criteria(self, res, item=str):
+    def criteria(self, res):
         if (res.get("fit") or {}).get("status") in ("ok", "filtered"):  # the score comes from the verified reading, not these fractions
-            return f"puntaje por encaje con tus listas: {self.why(res, item) or 'sin detalle'}"
+            return f"puntaje por encaje con tus listas: {self.why(res) or 'sin detalle'}"
         fractions, top = res.get("fractions") or {}, res.get("dim_max") or {}
         return ", ".join(f"{cards_html.DIM_ES[k].lower()} {fractions[k]:.0f} de {top.get(k, 0):g}"
                          for k in cards_html.DIM_ES if k in fractions and k in top) or "sin desglose"

@@ -56,9 +56,8 @@ MIN_QUOTE_WORDS = 3
 KEEP = 10  # cached answers kept per role
 DEFAULT_DAILY_USD = 1.0
 MAX_OUTPUT_TOKENS = 8000
-# Calls that spend the daily money budget: second readings, the fit reading
-# by role, strengths and learning (role_fit.py), interview preparation and the
-# extraction of a vacancy from a page (page_extract.py) and the copilot's questions (copiloto.py).
+# Calls that spend the daily money budget: second readings, the evaluation
+# (evaluator.py), interview preparation and the extraction of a vacancy from a page (page_extract.py) and the copilot's questions (copiloto.py).
 # Drafts and coaching count only toward the monthly total.
 BUDGET_VIAS = ("segundo_lector", "preparacion", "encaje", "evaluador", "extraer", "asistente")
 # The person's own Claude plan costs no money, so its evaluations are held back by a count a day instead: one reading
@@ -550,12 +549,12 @@ def cache_state(key):
     """Everything a cache-only score of this role reads besides its arguments.
 
     The saved switches and model choice (estado.json), this role's cached
-    second readings, fit readings (role_fit.read) and evaluations, as raw
+    second readings and evaluations, as raw
     bytes: a page-view memo keyed on them (app_core.score_row) can never serve a
     reading that a save, a fresh answer, a switch or a model change replaced.
     """
     out = []
-    for path in (DIR / "estado.json", _role_file(key), _role_file(key, "encaje"), _role_file(key, "evaluacion")):
+    for path in (DIR / "estado.json", _role_file(key), _role_file(key, "evaluacion")):
         try:
             out.append(path.read_bytes())
         except OSError:
