@@ -62,6 +62,7 @@ def shenv(tmp_path):
                DISCOVER_TARGETS=str(tmp_path / "targets.yaml"), REPORTS_DIR=str(tmp_path / "reports"),
                GMAIL_STATE=str(tmp_path / "gmail.json"), PROFILES_DIR=str(tmp_path / "profiles"),
                LINKEDIN_INBOX=str(tmp_path / "inbox"))
+    env.pop("BUSQUEDA_VENTANA", None)  # a terminal started this server; tests set it to simulate the launcher
     (tmp_path / "Desktop").mkdir()
 
     def sh(*args, timeout=20):
