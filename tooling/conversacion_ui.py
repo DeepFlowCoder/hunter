@@ -52,9 +52,9 @@ FIRST_SEARCH_MINUTES = 30  # the card that closes the first search stays this lo
 # person typed stays. Without that card (another search) the page reloads every five seconds as it always did.
 SEARCH_SCRIPT = """(function(){var box=document.getElementById('primera-busqueda');
 if(!box){setTimeout(function(){location.reload()},5000);return}
-var failed=0;function tick(){fetch('/busqueda/estado',{credentials:'same-origin',headers:{Accept:'application/json'}})
+var failed=0,last=null;function tick(){fetch('/busqueda/estado',{credentials:'same-origin',headers:{Accept:'application/json'}})
 .then(function(r){if(!r.ok)throw 0;return r.json()})
-.then(function(d){failed=0;box.innerHTML=d.html;if(d.running)setTimeout(tick,2000)})
+.then(function(d){failed=0;if(d.html!==last){last=d.html;box.innerHTML=d.html}if(d.running)setTimeout(tick,2000)})
 .catch(function(){if(++failed<5)setTimeout(tick,5000)})}
 setTimeout(tick,2000)})();"""
 WELCOME = "Hola, soy Hunter. Te ayudo a decidir a qué vacantes postular y a no perder el hilo de ninguna."
@@ -283,8 +283,8 @@ class Views:
         # One filled button on the screen: the leading interview's, else the first card's.
         chat = ("<section class=chat aria-label=Conversación><h1 class=visually-hidden>Conversación</h1>"
                 f"{self._opening(rows, hist, today, hero, fresh)}{card}{running}{self._past(rows, hist, records)}"
-                f"{self._cards(h, cards, shown, today, filled=hero is None and not (card and not st['running']))}{extra}{self._composer(h, name, shortcuts=bool(rows))}</section>")
-        # On a first start the «Trae tus datos» card already offers the profile; the example warning waits for real roles.
+                f"{self._cards(h, cards, shown, today, filled=hero is None and not card)}{extra}{self._composer(h, name, shortcuts=bool(rows))}</section>")
+        # On a first start the «Empecemos» card already offers the profile; the example warning waits for real roles.
         warning = "" if fresh and any(c["kind"] == "bring" for c in cards) else h._example_warning()
         # Until a search has brought roles the panel would show only zeros: the chat takes the page alone.
         panel_html = self._panel(h, name, rows, hist, today, summary, records) if rows else ""

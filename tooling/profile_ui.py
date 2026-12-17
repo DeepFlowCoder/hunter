@@ -82,14 +82,16 @@ def _step3_fields(f, area, num, currency, sent):
     """Bienvenida's step 3 in everyday words. The text form of the profile file stays under «Afinar»; if the person
     edits it there, their text wins over the rows and pills (`profile_edit.from_plain`)."""
     groups = skill_groups(f["skills"], f["skills_grouped"])
-    return (f"<input type=hidden name=plain value=1><input type=hidden name=titles_base value=\"{_e(f['titles'])}\">"
-            f"<input type=hidden name=skills_base value=\"{_e(f['skills'])}\">"
+    # A refused send comes back with the bases it was drawn from, so text edited under «Afinar» still wins on the next send.
+    edited = f["titles"] != f.get("titles_base", f["titles"]) or f["skills"] != f.get("skills_base", f["skills"])
+    return (f"<input type=hidden name=plain value=1><input type=hidden name=titles_base value=\"{_e(f.get('titles_base', f['titles']))}\">"
+            f"<input type=hidden name=skills_base value=\"{_e(f.get('skills_base', f['skills']))}\">"
             + _plain_titles(title_rows(f["titles"])) + _plain_skills(groups)
             + "<h3>Sueldo</h3>"
             + num("hard_floor", f"Sueldo mínimo al año{f' ({currency})' if currency else ''}")
-            + "<p class=hint>Con 0 Hunter no juzga el sueldo. Debajo de tu mínimo, la vacante no suma puntos.</p>"
+            + "<p class=hint>Hunter guarda este número. Solo entra en la calificación cuando también escribes el rango que buscas, en «Afinar».</p>"
             + area("disqualifiers", "Palabras que descartan una vacante", "una por línea; si aparece en la vacante, no te la propongo")
-            + f"<details{' open' if sent and sent['field'] in AFINAR else ''}><summary>Afinar</summary><p class=hint>El mismo perfil como texto, para quien prefiere escribirlo. "
+            + f"<details{' open' if edited or (sent and sent['field'] in AFINAR) else ''}><summary>Afinar</summary><p class=hint>El mismo perfil como texto, para quien prefiere escribirlo. "
               "Si cambias algo aquí, vale este texto en lugar de las opciones de arriba.</p>"
             + area("titles", QUESTIONS["titles"], TITLES_HINT)
             + area("skills", QUESTIONS["skills"], "una línea por grupo: «grupo: palabra, palabra»" if f["skills_grouped"] else "una palabra clave por línea")
@@ -226,7 +228,10 @@ class Views:
         f.update({k: v for k, v in values.items() if k in f and isinstance(v, str)})
         name = values.get("name") if "name" in values else draft.get("name") or ""
         if values.get("plain"):  # a refused send: draw again what its rows and pills stood for
-            f.update(from_plain(values, f["skills_grouped"]))
+            f.update({k: v for k, v in values.items() if k in ("titles_base", "skills_base")})
+            rebuilt = from_plain(values, f["skills_grouped"])  # only what the person did not edit under «Afinar»
+            f.update(rebuilt)
+            f.update({f"{k}_base": v for k, v in rebuilt.items()})
 
         def area(nm, label, hint=""):
             attrs, note = field_mark(sent, nm)
@@ -262,6 +267,7 @@ class Views:
         uploads.answer(h, work)
 
     def crear_perfil(self, h, form):
+        first = not private_profiles()  # adding a second profile is not a first search
         try:
             with self.app.lock:
                 create_profile(form, self.app.targets_path)
@@ -270,7 +276,7 @@ class Views:
             error = str(e) if field else str(e)[:1].upper() + str(e)[1:] + "."
             return self.bienvenida(h, {**form, "paso": "3"}, {"error": error, "field": field})
         h.sess.pop("cv_draft", None)
-        started = self.app.search.start(first=True)
+        started = self.app.search.start(first=first)
         h._flash("ok", "Perfil creado. Estoy haciendo tu primera búsqueda; tus empresas y Gmail están en Fuentes."
                        if started else "Perfil creado. Ya hay una búsqueda en curso; tus empresas y Gmail están en Fuentes.")
         h._redirect("/")

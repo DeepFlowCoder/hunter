@@ -77,16 +77,20 @@ def own_label(prof, name=''):
     return typed or str(name or '').strip().replace('-', ' ').replace('_', ' ').capitalize()
 
 
-def profile(value):
-    """A result's profile name as a person reads it: a shipped example's Spanish name, else the name they gave it."""
-    if value in LANES:
-        return LANES[value]
+def own_labels():
+    """{profile name: what the person calls it}; built once by a caller that names many roles."""
     try:
         import triage
     except ImportError:  # pragma: no cover - exercised when imported as a package
         from tooling import triage
-    mine = next((own_label(prof, n) for n, prof in triage.load_profiles() if n == value and n), '')
-    return mine or 'Tu búsqueda'
+    return {n: own_label(prof, n) for n, prof in triage.load_profiles() if n}
+
+
+def profile(value, labels=None):
+    """A result's profile name as a person reads it: a shipped example's Spanish name, else the name they gave it."""
+    if value in LANES:
+        return LANES[value]
+    return (own_labels() if labels is None else labels).get(value) or 'Tu búsqueda'
 
 
 def money(value):

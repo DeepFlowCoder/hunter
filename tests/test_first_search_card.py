@@ -2,6 +2,7 @@
 card on the Conversación, one line per source from `Search.status['lines']`, updated by a small fetch that never
 reloads the page or drops what the person typed; the meta refresh stays only as the no-script fallback."""
 import json
+import re
 import time
 from pathlib import Path
 
@@ -34,6 +35,8 @@ def test_while_the_first_search_runs_the_card_lists_one_line_per_source(running)
     assert "<li>Bolsas: 3 nuevas, 1 con error · con aviso</li>" in card  # a warning is said in words, not by colour
     assert "<noscript><meta http-equiv=refresh content=5></noscript>" in page  # the fallback without scripts
     assert 'http-equiv=refresh content=5>' not in page.replace("<noscript><meta http-equiv=refresh content=5></noscript>", "")
+    chat = re.search(r"<section class=chat.*?</section>", page, re.S).group(0)
+    assert 'class="btn p"' not in chat  # the closing card's «Ver las que pasan» is the one filled button, once it comes
 
 
 def test_the_fetch_answers_with_the_card_and_whether_the_search_still_runs(running):
@@ -51,6 +54,8 @@ def test_a_search_that_is_not_the_first_keeps_the_hint_and_the_reload(running):
     _searching(running, first=False)
     page = _open(running).get("/")[2]
     assert "id=primera-busqueda" not in page and "Buscando…" in page
+    assert "<noscript><meta http-equiv=refresh content=5></noscript>" in page  # scripts off: the page reloads
+    assert "setTimeout(function(){location.reload()},5000)" in page  # scripts on, no card to update: the reload stays
     assert json.loads(_open(running).get("/busqueda/estado")[2])["html"] == ""
 
 
@@ -72,6 +77,10 @@ def test_the_page_updates_the_card_in_place_and_keeps_what_was_typed(running, tm
         chrome.send("Page.navigate", {"url": f"http://127.0.0.1:{running.app.port}/entrar?t={running.app.mint_entry()}"}, page.session)
         page.wait("document.readyState === 'complete' && document.getElementById('primera-busqueda')")
         page.eval("window.stay = 1; document.getElementById('escribe').value = 'buscar acme'")
+        time.sleep(3)  # the first poll swaps in the server's own markup
+        page.eval("window.node = document.getElementById('primera-busqueda').firstChild")
+        time.sleep(3)  # a poll with nothing new must not rewrite the card a screen reader is reading
+        assert page.eval("window.node === document.getElementById('primera-busqueda').firstChild")
         running.app.search.status["lines"].append(("Compuerta", "4 calificadas, 0 sin descripción", True))
         page.wait("document.getElementById('primera-busqueda').textContent.includes('4 calificadas')", timeout=8)
         running.app.search.status.update(running=False, ended=time.monotonic())
@@ -79,3 +88,17 @@ def test_the_page_updates_the_card_in_place_and_keeps_what_was_typed(running, tm
         assert page.eval("[window.stay, document.getElementById('escribe').value]") == [1, "buscar acme"]  # no reload
     finally:
         chrome.close()
+
+
+def test_only_the_first_profile_starts_the_first_search(running):
+    b = running.browser
+    form = {"csrf": b.csrf("/bienvenida"), "base": "ai-fde", "name": "Otro", "titles": "analista de datos: 25",
+            "skills": "datos: sql", "pais": "MX", "ciudades": "Monterrey", "band_min": "0", "band_max": "0",
+            "hard_floor": "0", "disqualifiers": "", "apply": "70", "consider": "50"}
+    assert b.post("/bienvenida", form)[0] == 303
+    assert running.app.search.status["first"] is False  # the fixture already has a profile: this one is an addition
+    running.app.search.thread.join(30)
+    for path in running.profiles.glob("*.yaml"):
+        path.unlink()
+    assert b.post("/bienvenida", {**form, "name": "Primero"})[0] == 303
+    assert running.app.search.status["first"] is True

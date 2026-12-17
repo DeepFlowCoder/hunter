@@ -186,9 +186,9 @@ def level(title):
     return next((label for label, words in LEVELS if any(f" {w} " in low for w in words)), NO_LEVEL)
 
 
-def label(row, by):
+def label(row, by, names=None):
     if by == "perfil":
-        return ui_text.profile((row.get("result") or {}).get("profile"))
+        return ui_text.profile((row.get("result") or {}).get("profile"), names)
     if by == "lugar":
         return workplace(row)
     if by == "nivel":
@@ -201,8 +201,9 @@ def label(row, by):
 def grouped(rows, by="empresa"):
     """[(label, rows)] in the rows' order (best first): a group sits where its best role would."""
     groups, order = {}, []
+    names = ui_text.own_labels() if by == "perfil" else None  # read the profiles once, not once per role
     for r in rows:
-        name = label(r, by)
+        name = label(r, by, names)
         k = company_key(name) if by == "empresa" else name
         if k not in groups:
             groups[k] = (name, [])

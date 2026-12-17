@@ -105,9 +105,9 @@ def test_bienvenida_shows_no_navigation_and_never_a_placeholder_value(running):
 def test_the_plain_words_are_on_both_screens_and_the_fine_weights_stay_folded(running):
     b = running.browser
     for page in (b.get("/perfil")[2], b.get("/bienvenida?paso=3&base=ai-fde")[2]):
-        for words in ("Puestos que buscas", "Rango que buscas", "Sueldo mínimo que aceptas",
-                      "Palabras que descartan una vacante"):
+        for words in ("Puestos que buscas", "Rango que buscas", "Palabras que descartan una vacante"):
             assert words in page
+    assert "Sueldo mínimo que aceptas" in b.get("/perfil")[2] and "Sueldo mínimo al año" in b.get("/bienvenida?paso=3&base=ai-fde")[2]
     perfil = b.get("/perfil")[2]
     fine = perfil[perfil.index("<details><summary>Afinar la calificación"):]
     for name in ("seniority", "sector", "tier2", "relocation", "brands", "apply", "consider"):

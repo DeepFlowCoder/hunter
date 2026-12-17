@@ -5,7 +5,11 @@ name every screen shows for the profile."""
 import os
 import re
 
+import pytest
 import yaml
+from pathlib import Path
+
+from tests.chrome_pipe import CHROME, Chrome
 
 from tests.test_app import _wizard_form, running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
@@ -89,3 +93,34 @@ def test_the_name_the_person_typed_is_what_every_screen_calls_the_profile(runnin
     assert "Plantilla en blanco" in step_one and "Tipo de puesto" not in step_one
     switcher = b.get("/perfil")[2]
     assert ">Datos y analítica</a>" in switcher and "Tipo de puesto 1" not in switcher
+
+
+def test_text_edited_under_afinar_keeps_its_exact_points_after_a_refused_send(running):
+    b = running.browser
+    status, _, page = b.post("/bienvenida", _plain(b, titles="analista de datos: 21", hard_floor="480,000 MXN"))
+    assert status == 200 and "<details open><summary>Afinar</summary>" in page
+    bases = dict(re.findall(r"<input type=hidden name=(titles_base|skills_base) value=\"([^\"]*)\"", page))
+    again = _plain(b, titles="analista de datos: 21", hard_floor="480000", **{k: v.replace("&#x27;", "'") for k, v in bases.items()})
+    assert b.post("/bienvenida", again)[0] == 303
+    assert _profile(running, "datos-y-analitica")["aim"]["title_points"] == {"analista de datos": 21}
+
+
+def test_the_salary_hint_does_not_promise_what_the_scoring_does_not_do(running):
+    page = running.browser.get("/bienvenida?paso=3&base=ai-fde&pais=MX")[2]
+    assert "Solo entra en la calificación cuando también escribes el rango" in page
+    assert "no suma puntos" not in page
+
+
+@pytest.mark.skipif(not Path(CHROME).is_file(), reason="needs Chrome")
+def test_a_ticked_skill_pill_shows_a_check_mark_in_the_browser(running, tmp_path):
+    chrome = Chrome(tmp_path / "profile")
+    try:
+        page = chrome.open("about:blank")
+        chrome.send("Page.navigate", {"url": f"http://127.0.0.1:{running.app.port}/entrar?t={running.app.mint_entry()}"}, page.session)
+        page.wait("document.readyState === 'complete'")
+        page.eval("location.href = '/bienvenida?paso=3&base=ai-fde&pais=MX'")
+        page.wait("document.readyState === 'complete' && document.querySelector('input[name=hab_0_0]')")
+        shown = page.eval("getComputedStyle(document.querySelector('input[name=hab_0_0]:checked + span'), '::before').content")
+        assert shown == '"\u2713\u00a0"'
+    finally:
+        chrome.close()

@@ -40,6 +40,8 @@ GET_EXPECTED = {
     '/bienvenida': (200, 'Agregar un perfil'),
     '/bienvenida?k': (200, 'Agregar un perfil'),
     '/borrador': (404, 'No lo encuentro'),
+    '/busqueda/estado': (200, None),
+    '/busqueda/estado?k': (200, None),
     '/borrador?k': (200, 'Postulación · Senior Program Manager, Operations'),
     '/capturar': (200, 'Mandar una vacante'),
     '/capturar?k': (200, 'Mandar una vacante'),

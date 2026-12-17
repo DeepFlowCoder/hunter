@@ -220,7 +220,7 @@ fieldset{min-width:0;border:0;padding:0;margin:var(--sp-4) 0}legend{font-weight:
 .choices input:focus-visible+span{outline:2px solid var(--bar);outline-offset:2px}
 .choices label:has(>input[type=checkbox]){display:block;min-height:0;margin:0}
 .choices label:has(>input[type=checkbox]) input{position:absolute;inset:0;opacity:0;width:100%;height:100%;min-height:0}
-.choices input[type=checkbox]:checked+span::before{content:"\2713\00a0"}
+.choices input[type=checkbox]:checked+span::before{content:"\\2713\\00a0"}
 input[type=file]{padding:var(--sp-1);color:var(--fg)}
 input[type=file]::file-selector-button{margin-right:var(--sp-3);min-height:32px;padding:var(--sp-1) var(--sp-4);border:1px solid var(--bar);
 border-radius:var(--r-2);background:var(--chip);color:var(--bar);font:600 var(--t-sm) var(--font-ui);cursor:pointer}

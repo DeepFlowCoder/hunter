@@ -105,7 +105,7 @@ number of pending items is shown.
 **What stays of a choice.** The card closes because the record it was drawn from changed, and the choice reads as
 your own message («Decidí postular a Initech», «Dejé Acme para el 5 dic 2026», «Ya respondí a Northwind») and as a
 line of Historial. Both are derived from records that already exist (`app_decisions`, `status_history`, the mail
-marks, follow-up receipts, the import record): no chat log is kept. «Empezar de cero» leaves no message.
+marks, follow-up receipts, the import record): no chat log is kept. «Crear mi perfil» leaves no message.
 
 Tests: `tests/test_decision_cards.py` presses every button through the running app and checks the same refusals
 its screen gives (a forged discard reason, a date out of range, a low role without a confirmed referral, a stale
@@ -174,7 +174,7 @@ extracción envía al modelo el texto visible de esa página pública y gasta de
 **Bienvenida en tres pasos.** 1) Tu CV o un ejemplo: «Elegir mi CV…» abre el selector de archivos
 de la Mac (también se arrastra); el archivo (PDF, DOCX, Markdown o TXT, hasta 8 MB) viaja solo a
 Hunter en `127.0.0.1`, se lee y se borra. 2) Dónde buscas. 3) Revisa la propuesta y «Crear perfil y
-buscar», que corre la primera búsqueda y lleva a la Conversación. El paso 3 pregunta con palabras de todos los días (`profile_ui._step3_fields`): una fila por puesto con «Lo que más busco» / «También me sirve» / «Solo si encaja muy bien» (se guardan como 25, 18 y 10, `profile_edit.WEIGHTS`), las habilidades como fichas, un «Sueldo mínimo al año» con su moneda (`geography.CURRENCY`) y el texto del perfil en «Afinar»; si la persona edita ese texto, vale en lugar de las filas (`profile_edit.from_plain`), y el archivo del perfil no cambia de formato salvo `label`, las palabras que escribió como nombre (el `name` sigue siendo el nombre del archivo). Hunter propone puestos, habilidades y
+buscar», que corre la primera búsqueda y lleva a la Conversación. Step 3 asks in everyday words (`profile_ui._step3_fields`): one row per title with «Lo que más busco» / «También me sirve» / «Solo si encaja muy bien» (stored as 25, 18 and 10, `profile_edit.WEIGHTS`), skills as pills, one «Sueldo mínimo al año» with its currency (`geography.CURRENCY`) and the profile as text under «Afinar». If the person edits that text it wins over the rows (`profile_edit.from_plain`). The profile file keeps its format apart from `label`, the words typed as its name (`name` stays the file's slug). Hunter propone puestos, habilidades y
 país/ciudad con reglas fijas y sin ninguna IA; no se guarda nada hasta «Crear perfil» y tu CV
 maestro (`data/cv/maestro.md`) no se toca. Un PDF se lee con `pdftotext` si está, y si no con el
 lector de la propia Mac. Durante la Bienvenida no se ven las cuatro secciones de navegación.
