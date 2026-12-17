@@ -666,11 +666,15 @@ def _chrome_page(running, program, tmp_path, name, seen=None, **script):
         q = re.search(r"data-q=(\S+)", page)[1]
         before += f"sessionStorage.setItem('copilotQ', {json.dumps(q)}); sessionStorage.setItem('copilotSeen', '{seen}');"
     chrome = Chrome(tmp_path / f"profile-{name}")
-    tab = chrome.open("about:blank")
-    chrome.send("Page.enable", session=tab.session)  # without it Chrome keeps the script but never runs it
-    chrome.send("Page.addScriptToEvaluateOnNewDocument", {"source": before}, tab.session)
-    chrome.send("Page.navigate", {"url": f"file://{file}"}, tab.session)
-    tab.wait(f"location.href === {json.dumps(f'file://{file}')} && document.readyState === 'complete'")
+    try:
+        tab = chrome.open("about:blank")
+        chrome.send("Page.enable", session=tab.session)  # without it Chrome keeps the script but never runs it
+        chrome.send("Page.addScriptToEvaluateOnNewDocument", {"source": before}, tab.session)
+        chrome.send("Page.navigate", {"url": f"file://{file}"}, tab.session)
+        tab.wait(f"location.href === {json.dumps(f'file://{file}')} && document.readyState === 'complete'")
+    except BaseException:
+        chrome.close()
+        raise
     return chrome, tab
 
 

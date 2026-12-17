@@ -19,6 +19,10 @@ EXTENSION = Path(__file__).parent.parent / "extension"
 
 
 NO_CHROME_REASON = "needs Google Chrome"
+# Seconds close() gives Browser.close to answer and Chrome to exit before killing its group, and the cap before it declares the group stuck.
+CLOSE_REQUEST_TIMEOUT = 5
+CLOSE_GRACE = 5
+CLOSE_KILL_TIMEOUT = 30
 
 
 def has_chrome():
@@ -43,10 +47,13 @@ class Chrome:
         args = [CHROME, "--headless=new", f"--user-data-dir={profile}", "--remote-debugging-pipe",
                 "--no-first-run", "--no-default-browser-check", "--disable-sync", "--use-mock-keychain",
                 "--disable-background-networking", "--disable-component-update", *extra, "about:blank"]
-        self.pid = os.posix_spawn(CHROME, args, dict(os.environ), file_actions=actions)
+        # Its own session gives Chrome a private process group, so close() can signal every helper it
+        # starts without touching the test runner or the person's own browser.
+        self.pid = os.posix_spawn(CHROME, args, dict(os.environ), file_actions=actions, setsid=True)
         for fd in (to_r, from_w, *high):
             os.close(fd)
         self.write, self.read, self.buffer, self.next, self.events = to_w, from_r, b"", 0, []
+        self.closed = False
 
     def receive(self, deadline, missing):
         """Chrome's next message, an answer or an event; TimeoutError(missing) if none comes by the deadline."""
@@ -98,19 +105,47 @@ class Chrome:
         return page
 
     def close(self):
+        """Asks Chrome to close, then kills its process group and returns once no browser or helper is left."""
+        if self.closed:
+            return
         try:
-            self.send("Browser.close", timeout=5)
+            self.send("Browser.close", timeout=CLOSE_REQUEST_TIMEOUT)
         except (OSError, RuntimeError, TimeoutError):
             pass
-        for _ in range(50):
-            if os.waitpid(self.pid, os.WNOHANG)[0]:
-                break
-            time.sleep(0.1)
         else:
-            os.kill(self.pid, signal.SIGKILL)
-            os.waitpid(self.pid, 0)
+            deadline = time.monotonic() + CLOSE_GRACE
+            while time.monotonic() < deadline and not self._reaped():
+                time.sleep(0.05)
+        self._kill_group()
         os.close(self.write)
         os.close(self.read)
+        self.closed = True
+
+    def _reaped(self):
+        try:
+            return bool(os.waitpid(self.pid, os.WNOHANG)[0])
+        except ChildProcessError:
+            return True
+
+    def _kill_group(self):
+        """SIGKILLs every process in the launch's group and waits until all are gone and the browser is reaped."""
+        deadline = time.monotonic() + CLOSE_KILL_TIMEOUT
+        while True:
+            try:
+                os.killpg(self.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+            reaped = self._reaped()
+            try:
+                os.killpg(self.pid, 0)
+            except ProcessLookupError:
+                if reaped:
+                    return
+            except PermissionError:
+                pass
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"Chrome process group {self.pid} was still alive after {CLOSE_KILL_TIMEOUT} s")
+            time.sleep(0.05)
 
 
 class Page:
