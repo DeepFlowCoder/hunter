@@ -24,6 +24,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VENTANA = os.path.join(ROOT, "tooling", "ventana")
 NEEDS_SWIFT = pytest.mark.skipif(not (sys.platform == "darwin" and shutil.which("swiftc")),
                                  reason="needs macOS and swiftc")
+# The hosted macOS runner has no usable screen for the window: the harness exits with SIGTRAP (-5) and no report.
+# Skipped there only, so a Mac still runs them; the skip counts against conftest's macOS baseline.
+pytestmark = pytest.mark.skipif(os.environ.get("GITHUB_ACTIONS") == "true" and sys.platform == "darwin",
+                                reason="the hosted macOS runner has no usable screen: the window harness dies with SIGTRAP")
 
 # "los enlaces externos abren en el navegador"; Hunter's own pages stay in the window.
 DESTINOS = [

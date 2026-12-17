@@ -18,7 +18,7 @@ TOOLING = os.path.join(ROOT, "tooling")
 PR_BUDGET_SECONDS = 300
 # Tests skipped on the Linux CI runner. Shrink-only: a run that skips more fails; lower it when fewer are skipped.
 LINUX_SKIP_BASELINE = 91
-MACOS_SKIP_BASELINE = 8
+MACOS_SKIP_BASELINE = 52
 _STARTED = time.monotonic()
 
 
