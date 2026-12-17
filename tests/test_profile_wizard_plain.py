@@ -122,9 +122,9 @@ def test_a_ticked_skill_pill_shows_a_check_mark_in_the_browser(running, tmp_path
     try:
         page = chrome.open("about:blank")
         chrome.send("Page.navigate", {"url": f"http://127.0.0.1:{running.app.port}/entrar?t={running.app.mint_entry()}"}, page.session)
-        page.wait("document.readyState === 'complete'")
+        page.wait("location.protocol === 'http:' && document.readyState === 'complete'")
         page.eval("location.href = '/bienvenida?paso=3&base=ai-fde&pais=MX'")
-        page.wait("document.readyState === 'complete' && document.querySelector('input[name=hab_0_0]')")
+        page.wait("location.pathname === '/bienvenida' && document.readyState === 'complete' && document.querySelector('input[name=hab_0_0]')")
         shown = page.eval("getComputedStyle(document.querySelector('input[name=hab_0_0]:checked + span'), '::before').content")
         assert shown == '"\u2713\u00a0"'
     finally:
