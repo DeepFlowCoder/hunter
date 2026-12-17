@@ -28,13 +28,15 @@ APPLY_ROLE, CONSIDER_ROLE = "Senior Program Manager, Operations", "Operations Ma
 def deck(running, tmp_path):
     """(page, chrome) on Nuevas at 1280x800, the deck waiting 0.4 s instead of 8 s before it sends."""
     chrome = Chrome(tmp_path / "profile")
-    page = chrome.open("about:blank")
-    chrome.send("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 800, "deviceScaleFactor": 1, "mobile": False},
-                page.session)
-    page.navigate(f"http://127.0.0.1:{running.app.port}/entrar?t={running.app.mint_entry()}")
-    running.chrome, running.page = chrome, page
-    yield lambda: load(running)
-    chrome.close()
+    try:
+        page = chrome.open("about:blank")
+        chrome.send("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 800, "deviceScaleFactor": 1, "mobile": False},
+                    page.session)
+        page.navigate(f"http://127.0.0.1:{running.app.port}/entrar?t={running.app.mint_entry()}")
+        running.chrome, running.page = chrome, page
+        yield lambda: load(running)
+    finally:
+        chrome.close()
 
 
 def load(env, wait_ms=400):
