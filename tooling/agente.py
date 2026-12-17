@@ -342,12 +342,6 @@ class Tools:
         clean, dropped = omit_typed(scrub(text, self.names))
         return clean if text and clean == text and not dropped else "(valor omitido)"
 
-    def _value(self, text, label=""):
-        """Prose that Hunter's rules wrote about a role (why it scored as it did), whose parts may quote values the person
-        typed: each comma-separated part goes through `_item`."""
-        items = [i.strip() for i in re.split(r",\s*", text or "") if i.strip()]
-        return f"{label} {', '.join(self._item(i) for i in items)}".strip()
-
     def _omitted_in(self, text):
         return len(re.findall(r"\(valor omitido\)|\[[^\]]*omitido\]|puesto omitido|nombre omitido", text))
 

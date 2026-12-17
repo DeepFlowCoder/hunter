@@ -117,8 +117,8 @@ def limitations(report):
                    "la ubicación, el sueldo o la empresa, que es justo lo que separa filtros de encaje.")
     out.append("Decidiste viendo el puntaje del sistema actual: eso inclina la comparación a su favor.")
     if report["no_verdict"]:
-        out.append(f"{report['no_verdict']} {'vacante' if report['no_verdict'] == 1 else 'vacantes'} sin lectura de encaje (sin listas, pendientes o sin "
-                   "clave): el sistema nuevo se mide solo donde tiene veredicto; «mismas vacantes» compara ambos "
+        out.append(f"{report['no_verdict']} {'vacante' if report['no_verdict'] == 1 else 'vacantes'} sin evaluación de Claude (pendientes, sin cita verificada o sin "
+                   "clave o suscripción usable): el sistema nuevo se mide solo donde tiene veredicto; «mismas vacantes» compara ambos "
                    "en ese subconjunto.")
     if report["source"] == "answers":
         out.append("El sistema nuevo usa respuestas grabadas o simuladas, no lecturas del modelo elegido en Mi "

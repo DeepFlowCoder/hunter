@@ -8,18 +8,13 @@ rules are pure keyword/rule based: no network, no LLM, no randomness. The same
 JD and the same profile always produce the same rules verdict, so every
 APPLY/CONSIDER/SKIP can be re-derived and audited later.
 
-Second reader (second_reader.py, optional): when a role key is given, a cached
-Claude reading may stack one more delta on each profile's rules verdict — at
-most ±25, only from reasons whose quote code found verbatim in the JD — before
-the best fit is chosen. `score` and every call without a role key stay
-rules-only.
-
-Fit by role (role_fit.py, off by default in Mi perfil): with a role key and
-the switch on, geography, minimum salary and disqualifiers become pass/fail
-`filters`, and each profile that passes and has its lists takes the fit score
-(role, strengths, learning) computed from a quote-verified model reading in
-place of the rules score. Without that reading the role keeps the current
-system (rules plus any cached second reading), and `fit` says why.
+Evaluation (evaluator.py, on by default): when a role key is given, Claude's
+reading writes each criterion's points with a quote that code verifies in the
+JD; the verified points, the rules' deltas and the thresholds give the verdict,
+and place, pay and disqualifiers count only from quotes compared on the Mac.
+Without a verified reading the role keeps the rules verdict and `fit` says why.
+`score` and every call without a role key stay rules-only. The earlier ±25
+second reading (second_reader.py) only remains as /comparar's «Sistema actual».
 
 Scoring model (docs/rubric.md + tooling/targeting_profile.yaml):
   title (25) + seniority (10) + geography (15) + comp (15) + skills (20) + sector (15) = 100
@@ -426,7 +421,7 @@ def _rule_deltas(profile, base, warm, company):
     return deltas, score
 
 
-# ---------- filters (fit by role: pass / fail, never points) ----------
+# ---------- filters (place, pay, disqualifiers: pass / fail, never points) ----------
 def _check(name, state, detail):
     return {"name": name, "state": state, "detail": detail}
 

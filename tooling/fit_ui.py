@@ -1,9 +1,10 @@
-"""Fit by role in the app: Claude y gastos lists and switch, the role's breakdown, and /comparar.
+"""The evaluation in the app: the lists form, the role's breakdown, and /comparar.
 
-The comparison page reads the pipeline read-only and the fit cache. Only the
-explicit «Leer con Claude» POST buys readings, for roles already decided in
-Decidir, in a background thread through second_reader.Caller: the key is read
-there, after that confirmation, and the daily money budget applies.
+The comparison page reads the pipeline read-only and the evaluation cache. Only the
+explicit «Leer con el modelo» POST buys readings, for roles already decided in
+Decidir, in a background thread through second_reader.Caller: with a key it is read
+there, after that confirmation, and the daily money budget applies; with the
+person's plan no key is read and the plan's own daily cap applies.
 """
 import copy
 import datetime

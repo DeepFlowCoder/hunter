@@ -139,9 +139,9 @@ presenta la lista; ningún puntaje ni compuerta cambia.
   such as Inc. or S.A. de C.V.), never by resemblance: «Amazon Web Services» and «Amazon»
   are two companies.
 - **Mapa.** The roles of Todas still to decide and the ones you already decided, in four quadrants, so the
-  map stays once nothing is left to decide. X = role fit: the role and strengths parts of fit by role,
-  combined with the profile's weights. Y = the learning part. Both from 0 to 100, and **only** from a
-  verified fit reading: the rest stay off and the page says how many are missing (with fit by role off,
+  map stays once nothing is left to decide. X = role fit: the evaluation's role and strengths points
+  over their maxima (which carry the profile's weights). Y = the learning points over their maximum. Both from 0 to 100, and **only** from a
+  verified evaluation: the rest stay off and the page says how many are missing (with the evaluation off,
   the map says so and points to the list). The lines sit at **50**, the middle of each scale, not at the
   medians, so a role does not change quadrant when others arrive or leave. Quadrants: «Ve por ella» (top
   right), «Buena, sin crecer», «Apuesta de aprendizaje», «Déjala pasar». A role still to decide is a
@@ -563,7 +563,7 @@ mlx-audio y el modelo Cohere son opcionales y necesitan autorización para insta
 
 A role's case in Decidir and its own page say where the score came from (`fit_ui.chip`): «Leída por Claude · 3 dic» (or «en tu Mac», «por DeepSeek»), «Leída por Claude · descartada por «nombre»» or «… · no pasa tu lugar o tu sueldo» (a verified quote of Claude zeroed the role) or «Reglas · sin lectura · motivo» (no description, no reading yet, no key, no budget left for the day, no price for the chosen model, a description that is too long, no verified quote, the evaluation off, your plan not usable yet). A row of Decidir carries no such chip: its line gives the reason and the caution. On a role that was read, «Cómo leyó la vacante» (each criterion with its level, points and quote) stands open under the score, followed by «Por qué no encaja del todo»; «Cómo salió el puntaje» and «Reglas por palabras clave» stay closed (on a role already applied to or in interviews, the stage and its action come before the reading), and the description marks the verified quotes with `<mark>` (`fit_ui.mark_quotes`, with the same normalization as `claims.quoted`).
 
-«Por qué no encaja del todo» lo arma el código con la misma lectura, sin otra consulta (`fit_ui.against`): responsabilidades que tocan tu lista de evitar (con su cita), centrales que no usan ninguna fortaleza, trabajo nuevo a 20 puntos o más de tu ideal y filtros «sin confirmar». Sin nada en contra lo dice; sin lectura usa la dimensión de reglas más débil y avisa que es de reglas. La frase de la tarjeta suma la razón más fuerte.
+«Por qué no encaja del todo» lo arma el código con la misma lectura, sin otra consulta (`fit_ui.against`): criterios con nivel bajo (con su cita), criterios cuya cita no se verificó (cuentan 0), una lectura que el modelo dijo poco segura y filtros que no pasan o están «sin confirmar». Sin nada en contra lo dice; sin lectura usa la dimensión de reglas más débil y avisa que es de reglas. La frase de la tarjeta suma la razón más fuerte.
 
 «Leer con el modelo» (`POST /vacante/leer`, solo con la evaluación encendida y lectura pendiente) y el envío de un enlace o una descripción pegada guardan primero el puntaje de reglas y leen en segundo plano con `llm_jobs.Jobs.read_role`, con el tiempo normal del proveedor; la vacante dice «Leyendo la descripción… ≈N s» (mediana de `uso.jsonl`) y se actualiza sola. Las capturas por correo y la búsqueda diaria ya corren fuera de una pantalla y leen en línea (`capture_one(read=True)`).
 
