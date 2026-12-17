@@ -1,6 +1,7 @@
 """The evaluator: Claude grades five criteria with quotes, code verifies the quotes and adds the points.
 
-Intent: Claude gives the full score with quotes for grounding, and the person picks the scoring model, subscription included. Every model answer here is a typed fixture; no network."""
+Intent: Claude gives each vacancy its full score, with quotes the code verifies, and the person picks the model, their own
+Claude subscription included (the approved plan for the evaluator). Every model answer here is a typed fixture; no network."""
 import json
 
 import pytest
@@ -183,7 +184,7 @@ def test_the_request_carries_the_posting_and_the_profile_words_but_never_places_
 
 
 def test_the_request_carries_the_persons_main_items_and_their_ideal_share_of_new_work(stub_credential_store):
-    """Source: the person chose to send the «*» marks and the novelty point."""
+    """Source: the person's «*» marks and ideal share of new work are sent to the model, not ignored."""
     calls = []
     prof = profile(fit={**LISTS, "do": ["*lead programs", "mentor analysts"], "ideal_new": 30})
     score(sr.Caller(keychain=Store(), api=fake_api(calls)), profiles=[("test", prof)])
@@ -356,8 +357,8 @@ def test_points_above_the_profiles_maximum_count_at_the_maximum(stub_credential_
 
 
 def test_a_profile_without_lists_keeps_its_rules_score_and_nothing_is_sent_for_it(stub_credential_store):
-    """Found by the live /comparar run on the person's own profiles (no lists): graded without lists, all 95 roles ended near 23
-    and left Decidir. The status text already promised «cuenta el sistema actual de reglas»."""
+    """A profile with no lists has nothing for role, strengths and learning to be graded against: graded anyway, every role
+    ended near 23 points and SKIP. The status text promises «cuenta el sistema actual de reglas»."""
     calls = []
     rules = score(None, profiles=[("test", profile(fit={}))], fit_mode=False)
     res = score(sr.Caller(keychain=Store(), api=fake_api(calls)), profiles=[("test", profile(fit={}))])
