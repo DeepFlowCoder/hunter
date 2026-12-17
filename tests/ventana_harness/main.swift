@@ -868,7 +868,7 @@ Task { @MainActor in
             await mirar("alCargar")
         case "formulario-marcos":
             registro["lleno"] = await esperar(15) { await panel() }
-            try? await Task.sleep(nanoseconds: 6_000_000_000)  // the page adds its frames after two seconds
+            try? await Task.sleep(nanoseconds: 11_000_000_000)  // the page frames the widget at two seconds and the form at four; their fills need time to land
             registro["marcos"] = await jsF("document.querySelectorAll('iframe').length")
         case "formulario-tarde":
             registro["lleno"] = await esperar(20) { await panel() }
