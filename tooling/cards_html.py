@@ -48,8 +48,6 @@ def criteria_html(res):
         cited = [f"<li><b>{evaluator.CRITERION_ES[n]}</b>: «{_e(got[n]['quote'])}»</li>" for n in evaluator.POINTS
                  if n in got and got[n]["quote"]]
         quotes = f"<ul class=hint>{''.join(cited)}</ul>" if cited else ""
-        if fit.get("no_lists"):
-            quotes += "<p class=hint>Tu perfil no tiene listas: Rol, Fortalezas y Aprendizaje se calificaron sin ellas.</p>"
         title = "Encaje según la lectura"
     else:
         fr, dm = res.get("fractions") or {}, res.get("dim_max") or triage.DIM_MAX

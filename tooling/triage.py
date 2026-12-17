@@ -587,11 +587,20 @@ def _quoted_checks(profile, verified, location="", jd_text=""):
 
 
 def _evaluation(results, profiles, role_key, jd_text, company, title, location, warm, caller):
-    reading = evaluator.read(role_key, company=company, title=title, location=location, jd_text=jd_text,
-                             candidates=[(_label(r["profile"]), prof) for r, (_, prof) in zip(results, profiles)],
-                             caller=caller)
+    # With no lists, role, strengths and learning have nothing to grade against: every role would end near 20 and leave
+    # Decidir. The rules stand in for that profile and nothing is sent for it.
+    listed = [(r, prof) for r, (_, prof) in zip(results, profiles) if evaluator.has_lists(prof)]
+    if listed:
+        reading = evaluator.read(role_key, company=company, title=title, location=location, jd_text=jd_text,
+                                 candidates=[(_label(r["profile"]), prof) for r, prof in listed], caller=caller)
+    else:
+        sel = second_reader.selection("calificacion")
+        reading = {"status": "no_lists", "model": sel["model"], "provider": sel["provider"], "profiles": {}}
     out = []
     for r, (_, prof) in zip(results, profiles):
+        if not evaluator.has_lists(prof):
+            out.append({**r, "fit": {"status": "no_lists", "source": "evaluator"}})
+            continue
         verified = reading["profiles"].get(_label(r["profile"]))
         out.append(evaluator.apply(r, _quoted_checks(prof, verified, location, jd_text), verified, status=reading["status"],
                                    thresholds=_thresholds(prof),

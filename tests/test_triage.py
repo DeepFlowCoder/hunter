@@ -10,6 +10,7 @@ from tooling import triage
 
 def make_profile():
     return {
+        "fit": {"do": ["lead programs"], "strengths": ["sql"]},  # a profile that wrote lists: the evaluation grades against them
         "aim": {"title_points": {
             "program manager": 25, "operations manager": 20, "project manager": 15}},
         "lanes": {

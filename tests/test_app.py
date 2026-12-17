@@ -1491,9 +1491,9 @@ def test_page_view_scores_are_reused_only_while_every_input_is_the_same(tmp_path
     second_reader._store("k1", {"id": "x", "profiles": {}})
     app_core.score_row(row, profiles, memo=memo)
     assert len(calls) == 6  # a new cached reading for this role
-    second_reader._store("k1", {"id": "y", "profiles": {}}, "encaje")
+    second_reader._store("k1", {"id": "y", "profiles": {}}, "evaluacion")
     app_core.score_row(row, profiles, memo=memo)
-    assert len(calls) == 7  # a new cached fit reading (role_fit) for this role
+    assert len(calls) == 7  # a new cached evaluation for this role
     size = len(memo)
     app_core.score_row(row, profiles, caller=object(), memo=memo)  # a buying caller is never memoized
     assert len(calls) == 8 and len(memo) == size

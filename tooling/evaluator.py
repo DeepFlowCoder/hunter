@@ -176,6 +176,11 @@ def _quoted(quote, vacancy_text):
     return len(bank.norm(quote).split()) >= second_reader.MIN_QUOTE_WORDS and claims.quoted(quote, vacancy_text)
 
 
+def has_lists(profile):
+    """Whether the profile wrote any of its four lists (Lo que busco); role, strengths and learning grade against them."""
+    return any(_names(((profile or {}).get("fit") or {}).get(k)) for k in ("do", "avoid", "strengths", "learn"))
+
+
 def verify(entry, vacancy_text, profile):
     """Deterministic, on every read: what the reading says, with each quote checked against the posting.
 
@@ -210,9 +215,8 @@ def verify(entry, vacancy_text, profile):
         if found not in [x["name"] for x in disqualified]:
             disqualified.append({"name": found, "quote": d["quote"], "why": d["why"]})
     quoted = {k: entry[k] if claims.quoted(entry[k], vacancy_text) else "" for k in ("place", "pay")}
-    lists = any(_names(((profile or {}).get("fit") or {}).get(k)) for k in ("do", "avoid", "strengths", "learn"))
     return {"confidence": entry["confidence"], "returned": sum(c["counted"] for c in criteria.values()), "criteria": criteria, "maxima": top,
-            "dropped": dropped, "disqualified": disqualified, "no_lists": not lists, **quoted}
+            "dropped": dropped, "disqualified": disqualified, **quoted}
 
 
 def score(verified):
@@ -256,7 +260,7 @@ def apply(result, checks, verified, *, status, thresholds, rule_deltas):
     return {**out, "final_score": total, "recommendation": rec, "deltas": deltas,
             "fit": {"status": "ok", "source": "evaluator", **scored, "filters": checks,
                     "criteria": verified["criteria"], "dropped": verified["dropped"], "maxima": verified["maxima"],
-                    "no_lists": verified["no_lists"], "confidence": verified["confidence"]}}
+                    "confidence": verified["confidence"]}}
 
 
 # ---------- one role's reading ----------

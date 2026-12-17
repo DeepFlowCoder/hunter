@@ -355,11 +355,26 @@ def test_points_above_the_profiles_maximum_count_at_the_maximum(stub_credential_
     assert res["fit"]["maxima"]["role"] == 29.2 and "29 de 29" in cards_html.criteria_html(res)
 
 
-def test_a_profile_without_lists_is_told_so_on_the_card_and_the_case(stub_credential_store):
-    res = score(sr.Caller(keychain=Store(), api=fake_api([])), profiles=[("test", profile(fit={}))])
+def test_a_profile_without_lists_keeps_its_rules_score_and_nothing_is_sent_for_it(stub_credential_store):
+    """Found by the live /comparar run on the person's own profiles (no lists): graded without lists, all 95 roles ended near 23
+    and left Decidir. The status text already promised «cuenta el sistema actual de reglas»."""
+    calls = []
+    rules = score(None, profiles=[("test", profile(fit={}))], fit_mode=False)
+    res = score(sr.Caller(keychain=Store(), api=fake_api(calls)), profiles=[("test", profile(fit={}))])
 
-    assert res["fit"]["no_lists"] is True
-    assert "no tiene listas" in cards_html.criteria_html(res) and "no tiene listas" in fit_ui.evaluation_html(res)
+    assert res["fit"]["status"] == "no_lists" and res["fit_reading"]["status"] == "no_lists"
+    assert (res["final_score"], res["recommendation"]) == (rules["final_score"], rules["recommendation"])
+    assert calls == []
+    assert fit_ui.source_text(res).endswith("este perfil no tiene listas de encaje")
+
+
+def test_a_profile_with_lists_is_still_read_beside_one_without(stub_credential_store):
+    calls = []
+    res = score(sr.Caller(keychain=Store(), api=fake_api(calls)), profiles=[("test", profile()), ("bare", profile(fit={}))])
+
+    assert res["profile"] == "test" and res["fit"]["status"] == "ok" and len(calls) == 1
+    assert "PERFIL bare" not in calls[0][0]
+    assert [p["profile"] for p in res["profile_scores"]] == ["test", "bare"]
 
 
 def test_the_form_default_weights_give_the_plans_maxima_so_saving_untouched_changes_nothing():
