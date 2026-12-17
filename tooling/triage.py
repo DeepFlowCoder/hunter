@@ -586,18 +586,23 @@ def _quoted_checks(profile, verified, location="", jd_text=""):
             _check("disqualifiers", "pass" if profile.get("disqualifiers") else "inactive", "")]
 
 
+def _profiles_for_evaluation(profiles):
+    """The profiles as the evaluator names and hashes them; one derivation for the key and the request."""
+    return [(_label(name), prof) for name, prof in _as_profiles(profiles)]
+
+
 def evaluation_key(profiles):
     """The evaluator's profiles hash, computed once for a listing's set of profiles."""
-    return evaluator.profiles_hash([(_label(name), prof) for name, prof in _as_profiles(profiles)])
+    return evaluator.profiles_hash(_profiles_for_evaluation(profiles))
 
 
 def _evaluation(results, profiles, role_key, jd_text, company, title, location, warm, caller, profiles_key=None):
+    candidates = _profiles_for_evaluation(profiles)
     reading = evaluator.read(role_key, company=company, title=title, location=location, jd_text=jd_text,
-                             candidates=[(_label(r["profile"]), prof) for r, (_, prof) in zip(results, profiles)],
-                             caller=caller, profiles_key=profiles_key)
+                             candidates=candidates, caller=caller, profiles_key=profiles_key)
     out = []
-    for r, (_, prof) in zip(results, profiles):
-        verified = reading["profiles"].get(_label(r["profile"]))
+    for r, (name, prof) in zip(results, candidates):
+        verified = reading["profiles"].get(name)
         out.append(evaluator.apply(r, _quoted_checks(prof, verified, location, jd_text), verified, status=reading["status"],
                                    thresholds=_thresholds(prof),
                                    rule_deltas=lambda base, p=prof: _rule_deltas(p, base, warm, company)))

@@ -279,7 +279,7 @@ def enabled(state=None):
 def read(key, *, company, title, location, jd_text, candidates, caller=None, profiles_key=None):
     """One role's evaluation: cached, freshly asked (only with a caller), or why there is none.
 
-    `candidates` are (name, profile) for the profiles that passed the filters.
+    `candidates` are (name, profile) for every profile the role is scored against; the request sends them all.
     `profiles_key` is this module's `profiles_hash` for the profiles, computed once by a listing.
     -> {"status": off|unreachable|too_long|pending|ok, "model", "provider", "profiles": {name: verify()}}
     """
