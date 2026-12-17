@@ -1,6 +1,7 @@
 import base64
 import json
 import os
+import subprocess
 import threading
 import urllib.parse
 import urllib.request
@@ -298,3 +299,18 @@ def test_keychain_calls_go_to_the_stub_never_the_real_tool(stub_credential_store
     cmds = {c[0] for c in stub_credential_store.calls()}
     assert cmds <= {"find-generic-password", "add-generic-password", "delete-generic-password"}
     assert all(c[c.index("-s") + 1] == "job-search-as-a-process.gmail" for c in stub_credential_store.calls())
+
+
+def test_a_stalled_keychain_times_out_into_the_read_error():
+    # llm-2: a locked Keychain waits on a system dialog; the call gets a timeout instead of waiting forever.
+    def stalled(args, **kw):
+        assert kw.get("timeout") == gm.KEYCHAIN_TIMEOUT
+        raise subprocess.TimeoutExpired(args, kw["timeout"])
+
+    kc = gm.Keychain(run=stalled)
+    with pytest.raises(gm.GmailError, match="timed out"):
+        kc.get("api-key")
+    with pytest.raises(gm.GmailError, match="timed out"):
+        kc.set("api-key", "sk-abcdef123456")
+    with pytest.raises(gm.GmailError, match="timed out"):
+        kc.delete("api-key")

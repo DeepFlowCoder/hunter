@@ -611,6 +611,7 @@ class Caller:
         self.track_pending = cap is None
         self.keychain, self.api = keychain, api
         self.key, self.key_state = None, None
+        self.key_state_saved = False
         self.calls = self.failed = 0
         self.consecutive_failed = 0
         self.timeout = timeout
@@ -621,6 +622,8 @@ class Caller:
         self.provider, self.model = sel["provider"], sel["model"]
 
     def _key(self):
+        # The Keychain can wait on a system dialog: this read runs outside any lock (the shape of
+        # agente_key.run), and its outcome is persisted separately under the lock.
         if self.key_state is None:
             try:
                 self.key, self.key_state = providers.api_key(self.provider, self.keychain), "ok"
@@ -628,11 +631,17 @@ class Caller:
                 self.key_state = "missing"
             except ValueError:
                 self.key_state = "error"
-            when = dt.datetime.now().isoformat(timespec="seconds")
-            _save_state(**{f"key_{self.provider}": self.key_state, f"key_{self.provider}_checked_at": when,
-                           **({"key": self.key_state, "key_checked_at": when}
-                              if self.provider == "anthropic" else {})})
         return self.key
+
+    def _record_key_state(self):
+        """Persist the first key read's outcome; a state write, so callers run it under the lock."""
+        if self.key_state is None or self.key_state_saved:
+            return
+        self.key_state_saved = True
+        when = dt.datetime.now().isoformat(timespec="seconds")
+        _save_state(**{f"key_{self.provider}": self.key_state, f"key_{self.provider}_checked_at": when,
+                       **({"key": self.key_state, "key_checked_at": when}
+                          if self.provider == "anthropic" else {})})
 
     def ask(self, text, names, *, system=SYSTEM, schema=SCHEMA, validate=None, via="segundo_lector"):
         """-> {profile: reasons}, or None. A bad answer keeps nothing but its billed tokens.
@@ -650,11 +659,14 @@ class Caller:
                 reservation, self.budget_reason = self._reserve(text, system, schema)
                 if reservation is None:
                     return None
-                try:
-                    key = self._key()
-                except Exception:
+            try:
+                key = self._key()
+            except Exception:
+                with self.lock:
                     self._release(reservation)
-                    raise
+                raise
+            with self.lock:
+                self._record_key_state()
                 if not key:
                     self._release(reservation)
                     return None

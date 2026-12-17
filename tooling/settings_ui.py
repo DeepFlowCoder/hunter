@@ -172,12 +172,17 @@ class Views:
         h._redirect("/ajustes")
 
     def buscar_version(self, h, form):
+        # The dispatch runs this route without the app lock: the version lookup waits on the network,
+        # so the lock is taken only around the render.
         if actualizaciones.integrado():
             # The window answers the button with its own dialog; a request that reaches the server came from
             # a browser (the phone, a bookmark) and must not look anything up on its behalf.
-            return self.ajustes(h, {"estado": "error", "texto": "La actualización se hace desde la ventana de Hunter en la Mac: "
-                                    "abre Hunter y presiona «Buscar versión nueva»."})
-        self.ajustes(h, actualizaciones.check())
+            resultado = {"estado": "error", "texto": "La actualización se hace desde la ventana de Hunter en la Mac: "
+                         "abre Hunter y presiona «Buscar versión nueva»."}
+        else:
+            resultado = actualizaciones.check()
+        with self.app.lock:
+            self.ajustes(h, resultado)
 
     def claude_ajustes(self, h):
         csrf = h.sess["csrf"]

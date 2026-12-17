@@ -19,17 +19,32 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
 MAX_UPLOAD = bank.MAX_SOURCE  # the same 8 MB ceiling bank.extract enforces on any source
 
 
+def read_length(h, limit, name="Ese archivo", allow_empty=False, too_big=None):
+    """The declared body length, refused unread when it is not a plain non-negative number or is past `limit`.
+
+    One parser for every door: a non-numeric or negative Content-Length must never reach rfile.read,
+    where a negative value reads to the end of the stream and holds the thread.
+    """
+    raw = h.headers.get("Content-Length")
+    try:
+        n = int(raw) if raw else 0
+    except ValueError:
+        raise ValueError("El tamaño que declara la petición no es válido.") from None
+    if n < 0:
+        raise ValueError("El tamaño que declara la petición no es válido.")
+    if n == 0 and not allow_empty:
+        raise ValueError("No llegó ningún archivo.")
+    if n > limit:
+        if too_big is None:
+            size = f"{limit / 1024 ** 3:g} GB" if limit >= 1024 ** 3 else f"{limit // 1_000_000} MB"
+            too_big = f"{name} pesa más de {size}; elige uno más pequeño."
+        raise TooBig(too_big)
+    return n
+
+
 def read_body(h):
     """The request's bytes, refused unread when they are missing or past the ceiling."""
-    try:
-        n = int(h.headers.get("Content-Length") or 0)
-    except ValueError:
-        n = 0
-    if n <= 0:
-        raise ValueError("No llegó ningún archivo.")
-    if n > MAX_UPLOAD:
-        raise TooBig("Ese archivo pesa más de 8 MB; elige uno más pequeño.")
-    return h.rfile.read(n)
+    return h.rfile.read(read_length(h, MAX_UPLOAD, too_big="Ese archivo pesa más de 8 MB; elige uno más pequeño."))
 
 
 class TooBig(ValueError):
@@ -38,21 +53,34 @@ class TooBig(ValueError):
 
 def body_chunks(h, limit, name="Ese archivo", allow_empty=False):
     """The request's bytes in blocks, for a body too big to hold in memory (a data .zip); refused unread past `limit`."""
-    try:
-        n = int(h.headers.get("Content-Length") or 0)
-    except ValueError:
-        n = 0
-    if n < 0 or (n == 0 and not allow_empty):
-        raise ValueError("No llegó ningún archivo.")
-    if n > limit:
-        size = f"{limit / 1024 ** 3:g} GB" if limit >= 1024 ** 3 else f"{limit // 1_000_000} MB"
-        raise TooBig(f"{name} pesa más de {size}; Hunter no lo importa.")
+    n = read_length(h, limit, name, allow_empty)
     while n > 0:
         block = h.rfile.read(min(n, 1 << 20))
         if not block:
             raise ValueError("La subida se cortó antes de terminar.")
         n -= len(block)
         yield block
+
+
+def spool(h, limit, name="Ese archivo", allow_empty=False):
+    """The whole body in a scratch temporary file, read BEFORE the app lock, so a stalled upload
+    never freezes every screen. Returns the open file at its start; the caller closes it (which
+    deletes it) in a finally. A cut or stalled transfer raises and the connection is closed."""
+    n = read_length(h, limit, name, allow_empty)
+    f = tempfile.TemporaryFile(prefix="hunter-cuerpo-")
+    try:
+        remaining = n
+        while remaining > 0:
+            block = h.rfile.read(min(remaining, 1 << 20))
+            if not block:
+                raise ConnectionError("upload cut short")
+            f.write(block)
+            remaining -= len(block)
+        f.seek(0)
+        return f
+    except BaseException:
+        f.close()
+        raise
 
 
 @contextlib.contextmanager

@@ -36,9 +36,10 @@ try:
     import prefill
     import second_reader
     import triage
+    import uploads
 except ImportError:
     from tooling import app_core as core, applications, bank_ui as ui, capture, datos, decision, documents, grouping
-    from tooling import linkedin_alerts as li, paquete, prefill, second_reader, triage
+    from tooling import linkedin_alerts as li, paquete, prefill, second_reader, triage, uploads
 
 e, hidden = ui.e, ui.hidden
 CODE_TTL = 300               # seconds a pairing code stays valid
@@ -134,15 +135,15 @@ class Views:
         if (h.headers.get("Content-Type") or "").split(";")[0].strip().lower() != "application/json":
             return self._json(h, 415, error="Petición no válida.")
         try:
-            size = int(h.headers.get("Content-Length") or 0)
-            if size > MAX_JSON:
-                h.close_connection = True
-                self._json(h, 413, error="El formulario es demasiado grande.")
-                self._drain(h, size)
-                return
+            size = uploads.read_length(h, MAX_JSON, name="El formulario", allow_empty=True)
             body = json.loads(h.rfile.read(size) or b"{}")
             if not isinstance(body, dict):
                 raise ValueError
+        except uploads.TooBig:
+            h.close_connection = True
+            self._json(h, 413, error="El formulario es demasiado grande.")
+            self._drain(h, int(h.headers.get("Content-Length") or 0))
+            return
         except ValueError:
             return self._json(h, 400, error="Petición no válida.")
         if path == "/llenar/emparejar":

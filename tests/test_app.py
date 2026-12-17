@@ -2,6 +2,7 @@ import http.client
 import json
 import os
 import re
+import socket
 import sqlite3
 import threading
 import time
@@ -87,6 +88,24 @@ def running(env, tmp_path, monkeypatch, stub_credential_store):
                    gmail_http=gm.Http(google), client_factory=lambda: fake_client(calls),
                    schedule=Schedule(tmp_path / "scheduled-repo", tmp_path / "LaunchAgents", FakeLaunchd()))
     a.data_root = str(tmp_path / "mi-busqueda")  # never the checkout's own data/
+    # The mechanical F11 rule: a fetch made while the calling thread owns app.lock fails its test.
+    # Violations are collected, not raised: a handler's own except would swallow an AssertionError.
+    lock_violations = []
+
+    def checking_factory():
+        client = fake_client(calls)
+        opener = client.opener
+
+        def guarded(url, timeout, **kw):
+            if a.lock.depth > 0 and a.lock.owner == threading.get_ident():
+                lock_violations.append(url)
+            return opener(url, timeout, **kw)
+
+        client.opener = guarded
+        return client
+
+    a.client_factory = checking_factory
+    a.capture_client_factory = checking_factory
     server = a.serve()
     t = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
     t.start()
@@ -101,6 +120,7 @@ def running(env, tmp_path, monkeypatch, stub_credential_store):
     server.shutdown()
     server.server_close()
     a.agent_views.close()  # the tab's cleanup thread must not outlive its server
+    assert not lock_violations, f"fetches under the app lock: {lock_violations}"
 
 
 def wait_reading(b):
@@ -1652,3 +1672,123 @@ def test_serving_never_asks_the_resolver_for_the_host_name(tmp_path, monkeypatch
         assert server.server_address[0] == "127.0.0.1" and server.server_name == "127.0.0.1"
     finally:
         server.server_close()
+
+
+# ---- one slow request never freezes every screen (audit HTTP-2, data-2, HTTP-6) ----
+
+def _raw_request(port, request, timeout=30):
+    """One raw request: (status, headers, body); status None when the server just closes."""
+    s = socket.create_connection(("127.0.0.1", port), timeout=timeout)
+    try:
+        s.sendall(request)
+        response = b""
+        while b"\r\n\r\n" not in response:
+            chunk = s.recv(4096)
+            if not chunk:
+                return None, {}, b""
+            response += chunk
+        head, body = response.split(b"\r\n\r\n", 1)
+        lines = head.decode("iso-8859-1").split("\r\n")
+        status = int(lines[0].split(" ")[1])
+        headers = {k.lower(): v.strip() for k, _, v in (line.partition(":") for line in lines[1:])}
+        # The body can arrive in later packets: read it whole (the replies here always carry a length).
+        left = int(headers.get("content-length", 0)) - len(body)
+        while left > 0:
+            chunk = s.recv(left)
+            if not chunk:
+                break
+            body += chunk
+            left -= len(chunk)
+        return status, headers, body
+    finally:
+        s.close()
+
+
+def test_a_stalled_upload_neither_freezes_pages_nor_lives_forever(running):
+    # data-2: the body is spooled before the app lock and the socket has a timeout.
+    a, b = running.app, running.browser
+    a.server.RequestHandlerClass.timeout = 3  # the test shortens the 30 s of SOCKET_TIMEOUT
+    csrf = b.csrf("/banco")
+    s = socket.create_connection(("127.0.0.1", b.port), timeout=30)
+    s.sendall((f"POST /banco/subir?nombre=a.md HTTP/1.1\r\nHost: 127.0.0.1:{b.port}\r\n"
+               f"Cookie: {b.cookie}\r\nX-CSRF-Token: {csrf}\r\nContent-Length: 100000\r\n\r\n").encode() + b"x" * 10)
+    try:
+        time.sleep(0.5)  # let the handler be inside the body read
+        started = time.monotonic()
+        assert b.get("/ajustes")[0] == 200
+        # The page answered while the stall persisted: the stalled connection is still open.
+        s.setblocking(False)
+        try:
+            assert s.recv(1, socket.MSG_PEEK) != b"", "the page answered only once the stall was over"
+        except BlockingIOError:
+            pass  # nothing arrived yet: still open, as it should be
+        s.setblocking(True)
+        s.settimeout(30)
+        while s.recv(4096):
+            pass
+        assert time.monotonic() - started < 30, "the stalled connection outlived the socket timeout"
+    finally:
+        s.close()
+
+
+def test_a_fetch_inside_alerta_does_not_stop_other_pages(running):
+    # HTTP-2: /alerta fetches boards without the app lock, like /fuentes/revisar.
+    a, b = running.app, running.browser
+    entered, release = threading.Event(), threading.Event()
+
+    def blocking_factory():
+        client = fake_client(())
+        opener = client.opener
+
+        def blocking(url, timeout, **kw):
+            entered.set()
+            release.wait(60)  # well past the client's 10 s timeout: on the old shape the GET cannot answer
+            return opener(url, timeout, **kw)
+
+        client.opener = blocking
+        return client
+
+    a.client_factory = blocking_factory
+    csrf = b.csrf("/fuentes")
+    # The fixture alert's role is already ingested, and known roles cost no request: a fresh id and
+    # title make the import resolve the board, which is where the blocked fetch stands in.
+    alert = _eml().decode("utf-8").replace("4100000001", "4199999999").replace("Head of Operations", "Head of Delivery")
+    answered = {}
+    t = threading.Thread(target=lambda: answered.setdefault("r", b.post("/alerta", {"csrf": csrf, "texto": alert})),
+                         daemon=True)
+    t.start()
+    assert entered.wait(60), "the alert import never fetched"
+    try:
+        # On the old shape this GET could only answer after the fetch was released; here the fetch
+        # stays blocked, so a 200 proves the page answered during it.
+        assert b.get("/historial")[0] == 200
+    finally:
+        release.set()
+        t.join(30)
+
+
+@pytest.mark.parametrize("length", ["-1", "abc"])
+def test_a_bad_content_length_gets_a_400_at_once(running, length):
+    # HTTP-6: one uploads.read_length turns a non-numeric or negative length into a 400 on every door.
+    b = running.browser
+    csrf = b.csrf("/banco")
+    status, _, _ = _raw_request(b.port, (f"POST /alerta HTTP/1.1\r\nHost: 127.0.0.1:{b.port}\r\n"
+                                         f"Cookie: {b.cookie}\r\nContent-Length: {length}\r\n\r\n").encode())
+    assert status == 400
+    status, _, body = _raw_request(b.port, (f"POST /banco/subir?nombre=a.md HTTP/1.1\r\nHost: 127.0.0.1:{b.port}\r\n"
+                                            f"Cookie: {b.cookie}\r\nX-CSRF-Token: {csrf}\r\n"
+                                            f"Content-Length: {length}\r\n\r\n").encode())
+    assert status == 400 and json.loads(body)["error"]
+    status, _, body = _raw_request(b.port, (f"POST /llenar/vacante HTTP/1.1\r\nHost: 127.0.0.1:{b.port}\r\n"
+                                            f"Origin: chrome-extension://{'a' * 32}\r\nContent-Type: application/json\r\n"
+                                            f"Content-Length: {length}\r\n\r\n").encode())
+    assert status == 400 and json.loads(body)["error"] == "Petición no válida.", body
+
+
+def test_the_library_error_pages_carry_the_security_headers(running):
+    b = running.browser
+    status, headers, _ = b.req("HEAD", "/")
+    assert status == 501
+    lowered = {k.lower() for k in headers}
+    for header in ("content-security-policy", "x-content-type-options", "x-frame-options"):
+        assert header in lowered, f"the 501 page misses {header}"

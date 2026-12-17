@@ -61,6 +61,7 @@ API = "https://gmail.googleapis.com/gmail/v1/users/me"
 ALLOWED_HOSTS = {"accounts.google.com", "oauth2.googleapis.com", "gmail.googleapis.com"}
 SENDER = linkedin_alerts.SENDER
 KEYCHAIN_SERVICE = "job-search-as-a-process.gmail"
+KEYCHAIN_TIMEOUT = 30  # seconds: a locked Keychain waits on a system dialog; never wait forever
 STATE_PATH = os.environ.get("GMAIL_STATE") or os.path.join(discover.ROOT, "data", "gmail_state.json")
 DEFAULT_DAYS = 14
 TIMEOUT = 30.0
@@ -95,9 +96,16 @@ class Keychain:
     def __init__(self, service=KEYCHAIN_SERVICE, binary="security", run=subprocess.run):
         self.service, self.binary, self._run = service, binary, run
 
+    def _call(self, args):
+        # A locked Keychain can wait on a system dialog forever; a timeout keeps the error the
+        # caller already knows how to show instead of freezing whoever asked for the key.
+        try:
+            return self._run(args, capture_output=True, text=True, timeout=KEYCHAIN_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            raise GmailError("Keychain timed out (a locked Keychain?)") from None
+
     def get(self, account):
-        r = self._run([self.binary, "find-generic-password", "-s", self.service, "-a", account, "-w"],
-                      capture_output=True, text=True)
+        r = self._call([self.binary, "find-generic-password", "-s", self.service, "-a", account, "-w"])
         if r.returncode == 44:
             return None
         if r.returncode != 0:
@@ -107,14 +115,13 @@ class Keychain:
     def set(self, account, secret):
         if not _SECRET_RX.match(secret or ""):
             raise GmailError(f"refusing to store an unexpected {account} value")
-        r = self._run([self.binary, "add-generic-password", "-U", "-s", self.service,
-                       "-a", account, "-w", secret], capture_output=True, text=True)
+        r = self._call([self.binary, "add-generic-password", "-U", "-s", self.service,
+                        "-a", account, "-w", secret])
         if r.returncode != 0:
             raise GmailError(f"Keychain write failed (security exit {r.returncode})")
 
     def delete(self, account):
-        r = self._run([self.binary, "delete-generic-password", "-s", self.service, "-a", account],
-                      capture_output=True, text=True)
+        r = self._call([self.binary, "delete-generic-password", "-s", self.service, "-a", account])
         return r.returncode == 0
 
 

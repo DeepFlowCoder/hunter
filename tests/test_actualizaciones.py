@@ -5,6 +5,7 @@ GitHub solo al presionarlo"). Bodies are shaped like GitHub's real latest-releas
 """
 import json
 import re
+import threading
 
 
 from tooling import actualizaciones
@@ -59,12 +60,20 @@ def test_link_is_always_this_repositorys_release_page():
 
 
 def test_ajustes_asks_github_only_on_the_button(running, monkeypatch):
-    seen = []
-    monkeypatch.setattr(actualizaciones, "_open", _asks(200, _release("v9.0"), seen))
+    seen, depths = [], []
+
+    def opener(url, timeout):
+        # The lookup waits on the network: it must run with the app lock free.
+        lock = running.app.lock
+        depths.append(lock.depth if lock.owner == threading.get_ident() else 0)
+        return _asks(200, _release("v9.0"), seen)(url, timeout)
+
+    monkeypatch.setattr(actualizaciones, "_open", opener)
     page = running.browser.get("/ajustes")[2]
     assert "Buscar versión nueva" in page and seen == []
     status, _, body = running.browser.post("/ajustes/buscar-version", {"csrf": running.browser.csrf("/ajustes")})
     assert status == 200 and len(seen) == 1
+    assert depths == [0], "the version lookup ran under the app lock"
     assert re.search(r'id=version-resultado[^>]*>Hay una versión nueva: Hunter 9\.0', body)
     assert f'href="https://github.com/{REPO}/releases/tag/v9.0"' in body
 
