@@ -233,8 +233,9 @@ def create_profile(form, targets_path):
         raise ValueError("escribe al menos un título que buscas")
     home = geography.parse_location(form.get("pais"), form.get("ciudades"))
     form = {**form, "tier1": form.get("tier1") if (form.get("tier1") or "").strip() else "\n".join(geography.home_geos(home))}
+    skills = prof.get("skills") if isinstance(prof, dict) else None
     if form.get("plain"):  # step 3 asked in rows and pills; the file still gets the text it has always read
-        form = {**form, **from_plain(form, bool((prof.get("skills") or {}).get("groups")))}
+        form = {**form, **from_plain(form, bool(isinstance(skills, dict) and skills.get("groups")))}
     new = apply_profile_form(prof, {**profile_form(prof), **form})
     currency = geography.CURRENCY.get(home.get("country", ""))
     if currency:
