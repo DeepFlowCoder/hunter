@@ -765,6 +765,10 @@ def test_extension_code_never_submits_opens_linkedin_or_clicks_outside_the_one_h
     sources = {p.name: code(p.read_text()) for p in EXTENSION.glob("*.js")}
     sources["popup.html"] = code((EXTENSION / "popup.html").read_text())
     for name, text in sources.items():
+        if name == "popup.js":
+            # The popup's only click is on its own detached link that saves the CV PDF; it never touches a page.
+            assert text.count(".click(") == 1 and "link.click();" in text
+            text = text.replace("link.click();", "")
         for forbidden in (".submit(", "requestSubmit", ".click(", "KeyboardEvent", "keydown", "keypress", "'Enter'",
                           '"Enter"', "innerHTML", "outerHTML", "insertAdjacentHTML", "eval(", "new Function",
                           "linkedin.com/", "window.open", "location.href =", "location.assign", "PointerEvent",
