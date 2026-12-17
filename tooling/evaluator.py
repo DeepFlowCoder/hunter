@@ -28,7 +28,7 @@ try:
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import bank, claims, role_fit, second_reader
 
-VERSION = "eval-3"  # part of the cache id: bump when the prompt or schema changes
+VERSION = "eval-4"  # part of the cache id: bump when the prompt or schema changes
 VIA = "evaluador"
 SUB = "evaluacion"  # cache folder under SECOND_READER_DIR
 # (criterion, points): they add up to 100. A profile's own weights (Lo que busco) move points among the first,
@@ -49,10 +49,10 @@ TASK = f"""TAREA
 Para cada perfil de PERFILES devuelve:
 - "criteria": un elemento por criterio, con "criterion" (role, strengths, level, learning, sector), "points" (de 0 a su máximo), "quote" y "why".
   Cada PERFIL trae sus PUNTOS MÁXIMOS POR CRITERIO.
-  role: cuánto de lo que la vacante describe es lo que la persona quiere hacer (HACER) y no lo que quiere evitar (EVITAR); lo marcado «principal» pesa más.
-  strengths: cuánto de ese trabajo usa sus FORTALEZAS.
+  role: cuánto de lo que la vacante describe es lo que la persona quiere hacer (HACER) y no lo que quiere evitar (EVITAR); lo marcado «principal» pesa más. Si HACER está vacío, usa los PUESTOS QUE BUSCA.
+  strengths: cuánto de ese trabajo usa sus FORTALEZAS. Si FORTALEZAS está vacío, usa sus HABILIDADES.
   level: qué tan bien coincide el nivel que pide la vacante con los NIVELES del perfil.
-  learning: cuánto del trabajo la haría crecer en lo que quiere APRENDER; el PUNTO IDEAL DE TRABAJO NUEVO dice cuánto de él quiere que sea nuevo: da más puntos cerca de ese porcentaje, menos si es casi todo conocido o casi todo nuevo.
+  learning: cuánto del trabajo la haría crecer en lo que quiere APRENDER (si está vacío, en lo nuevo para sus HABILIDADES y SECTORES); el PUNTO IDEAL DE TRABAJO NUEVO dice cuánto de él quiere que sea nuevo: da más puntos cerca de ese porcentaje, menos si es casi todo conocido o casi todo nuevo.
   sector: qué tan bien encaja el sector de la empresa con los SECTORES del perfil.
   "quote": copia exacta, palabra por palabra, del fragmento de la VACANTE que justifica los puntos (al menos {second_reader.MIN_QUOTE_WORDS} palabras). Con 0 puntos puede ir sin cita si la vacante no dice nada al respecto.
   "why": una frase en español.
@@ -102,6 +102,15 @@ def _names(value):
     return [str(x).strip() for x in value or [] if str(x).strip()]
 
 
+def _skills(profile):
+    """The profile's skill words: its flat keywords, or the keywords of every group (a profile may keep either)."""
+    skills = (profile or {}).get("skills") or {}
+    words = _names(skills.get("keywords"))
+    for group in (skills.get("groups") or {}).values():
+        words += _names(group)
+    return list(dict.fromkeys(words))
+
+
 def _marked(entries):
     """A list's items with the person's «*» kept as the word «principal»; the star itself is a typing habit."""
     return [f"{text} (principal)" if top else text for text, top in entries]
@@ -115,7 +124,7 @@ def profile_text(name, profile):
     sections = [
         ("PUESTOS QUE BUSCA", _names((profile.get("aim") or {}).get("title_points"))),
         ("NIVELES", _names((profile.get("seniority") or {}).get("points"))),
-        ("HABILIDADES", _names((profile.get("skills") or {}).get("keywords"))),
+        ("HABILIDADES", _skills(profile)),
         ("SECTORES", _names((profile.get("sector") or {}).get("points"))),
         ("HACER (lo que quiere hacer; «principal» pesa más)", _marked(prefs["do"])),
         ("EVITAR (lo que quiere evitar)", _marked(prefs["avoid"])),
@@ -176,11 +185,6 @@ def _quoted(quote, vacancy_text):
     return len(bank.norm(quote).split()) >= second_reader.MIN_QUOTE_WORDS and claims.quoted(quote, vacancy_text)
 
 
-def has_lists(profile):
-    """Whether the profile wrote any of its four lists (Lo que busco); role, strengths and learning grade against them."""
-    return any(_names(((profile or {}).get("fit") or {}).get(k)) for k in ("do", "avoid", "strengths", "learn"))
-
-
 def verify(entry, vacancy_text, profile):
     """Deterministic, on every read: what the reading says, with each quote checked against the posting.
 
@@ -215,8 +219,9 @@ def verify(entry, vacancy_text, profile):
         if found not in [x["name"] for x in disqualified]:
             disqualified.append({"name": found, "quote": d["quote"], "why": d["why"]})
     quoted = {k: entry[k] if claims.quoted(entry[k], vacancy_text) else "" for k in ("place", "pay")}
+    lists = any(_names(((profile or {}).get("fit") or {}).get(k)) for k in ("do", "avoid", "strengths", "learn"))
     return {"confidence": entry["confidence"], "returned": sum(c["counted"] for c in criteria.values()), "criteria": criteria, "maxima": top,
-            "dropped": dropped, "disqualified": disqualified, **quoted}
+            "dropped": dropped, "disqualified": disqualified, "no_lists": not lists, **quoted}
 
 
 def score(verified):
@@ -260,7 +265,7 @@ def apply(result, checks, verified, *, status, thresholds, rule_deltas):
     return {**out, "final_score": total, "recommendation": rec, "deltas": deltas,
             "fit": {"status": "ok", "source": "evaluator", **scored, "filters": checks,
                     "criteria": verified["criteria"], "dropped": verified["dropped"], "maxima": verified["maxima"],
-                    "confidence": verified["confidence"]}}
+                    "no_lists": verified["no_lists"], "confidence": verified["confidence"]}}
 
 
 # ---------- one role's reading ----------

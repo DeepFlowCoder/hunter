@@ -252,21 +252,16 @@ def test_comparar_reads_only_after_the_explicit_post(running, stub_credential_st
     assert "Lectura terminada" in page and "Descartaste" in page and 'data-label="Evaluación">58 ·' in page
 
 
-def test_comparar_offers_its_read_and_says_what_it_sends_and_who_receives_it(running, stub_credential_store, monkeypatch):
+def test_comparar_offers_its_read_without_lists_and_says_what_it_sends_and_who_receives_it(running, stub_credential_store, monkeypatch):
     """Review round 2: the send screen of /comparar names what leaves the Mac, and with the subscription says no key is read."""
     b = running.browser
     sr.set_laboratory(True)
     k = "https://www.linkedin.com/jobs/view/4100000004/"
     b.post("/pegar", {"csrf": b.csrf(), "k": k, "jd": JD})
     b.post("/disposicion", {"csrf": b.csrf(), "k": k, "d": "descartar"})
-    bare = {**profile(), "fit": {}}
-    (running.profiles / "test.yaml").write_text(yaml.safe_dump(bare), encoding="utf-8")
-    b.post("/pegar", {"csrf": b.csrf(), "k": k, "jd": JD})
-    no_lists = b.get("/comparar")[2]  # no lists: the rules stand in, so there is nothing to read and no button
-    assert "Leer con el modelo" not in no_lists and "no tiene sus listas de encaje" in no_lists
+    prof = yaml.safe_load((running.profiles / "test.yaml").read_text(encoding="utf-8"))
+    assert not (prof.get("fit") or {}).get("do")  # no lists: the evaluation does not need them
 
-    (running.profiles / "test.yaml").write_text(yaml.safe_dump(profile()), encoding="utf-8")
-    b.post("/pegar", {"csrf": b.csrf(), "k": k, "jd": JD})
     key_page = b.get("/comparar")[2]
     assert "Leer con el modelo" in key_page and "Laboratorio" not in key_page
     assert "lee tu clave del Llavero y envía a <b>Anthropic" in key_page

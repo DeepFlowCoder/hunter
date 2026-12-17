@@ -381,7 +381,9 @@ def evaluation_html(res):
         quote = (f"<br><span class=hint>Cita de la vacante: «{e(c['quote'])}»</span>" if c["quote"] else "")
         rows.append(f"<li><b>{e(evaluator.CRITERION_ES[name])}</b> · {e(c['level'])} · "
                     f"{e(_num(c['points']))} de {most}: {e(c['why'])}{quote}</li>")
-    out = [f"<section class=box><h2>Cómo leyó la vacante</h2><ul>{''.join(rows)}</ul>"
+    nudge = ("<p class=warn>Tu perfil no tiene listas todavía: Rol, Fortalezas y Aprendizaje se calificaron con los puestos, habilidades y sectores de tu perfil. "
+             "Escríbelas en Lo que busco.</p>" if fit.get("no_lists") else "")
+    out = [f"<section class=box><h2>Cómo leyó la vacante</h2>{nudge}<ul>{''.join(rows)}</ul>"
            f"<p class=hint>Seguridad de la lectura: {e(fit.get('confidence', ''))}.</p></section>"]
     if fit.get("dropped"):
         out.append("<p class=warn>Descartadas, no cuentan:</p><ul>" + "".join(
