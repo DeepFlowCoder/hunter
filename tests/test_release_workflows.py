@@ -15,6 +15,10 @@ def _jobs(name):
     return yaml.safe_load((WORKFLOWS / name).read_text(encoding="utf-8"))["jobs"]
 
 
+def _scripts(job):
+    return [step.get("run", "") for step in job["steps"]]
+
+
 def test_the_page_deploy_is_its_own_job_after_the_build_so_a_rerun_reuses_one_artifact():
     jobs = _jobs("pagina.yml")
     assert list(jobs) == ["construir", "desplegar"]
@@ -26,9 +30,22 @@ def test_the_page_deploy_is_its_own_job_after_the_build_so_a_rerun_reuses_one_ar
     assert [step.get("uses", "").split("@")[0] for step in jobs["desplegar"]["steps"]] == ["actions/deploy-pages"]
 
 
-def test_the_last_release_job_is_the_live_check_on_macos_after_the_release_is_published():
+def test_the_release_publishes_then_deploys_the_page_on_main_and_waits_then_probes_the_live_lists():
     jobs = _jobs("version.yml")
-    last = list(jobs)[-1]
-    assert last == "comprobar" and jobs[last]["needs"] == "publicar"
-    assert jobs[last]["runs-on"].startswith("macos")
+    assert list(jobs)[-2:] == ["pagina", "comprobar"]
     assert jobs["publicar"]["needs"] == ["construir", "lista"]
+    # own job after publicar: re-running the failed jobs of an existing release re-dispatches the page and probes
+    assert jobs["pagina"]["needs"] == "publicar" and jobs["comprobar"]["needs"] == "pagina"
+    assert jobs["comprobar"]["runs-on"].startswith("macos")
+    script = "\n".join(_scripts(jobs["pagina"]))
+    assert "gh workflow run pagina.yml" in script and "--ref main" in script  # the environment only accepts main
+    assert "gh run watch \"$ID\"" in script and "--exit-status" in script  # waits for that run by id and fails with it
+    assert "gh workflow run" not in "\n".join(_scripts(jobs["publicar"]))
+
+
+def test_the_signed_lists_are_built_on_the_previous_releases_lists_so_each_keeps_the_other_channels_item():
+    """Bug guarded: the step that downloads the previous lists was dropped, so every list kept only its own version."""
+    scripts = _scripts(_jobs("version.yml")["lista"])
+    fetch = next(i for i, s in enumerate(scripts) if "gh release download" in s and "--dir previa" in s)
+    sign = next(i for i, s in enumerate(scripts) if "tooling/lista_versiones.py" in s)
+    assert fetch < sign and "--previa" in scripts[sign]

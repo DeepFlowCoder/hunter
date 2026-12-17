@@ -3,7 +3,7 @@
 # given: `Sparkle.framework` and `bin/sign_update` land directly in it, which is what HUNTER_SPARKLE_DIR names.
 # Used by the release workflow's jobs; the same steps anyone can run to run tests/test_canal_sparkle.py.
 set -eu
-[ $# -eq 1 ] || { echo "uso: descargar.sh <carpeta>" >&2; exit 2; }
+[ $# -eq 1 ] || { echo "usage: descargar.sh <folder>" >&2; exit 2; }
 AQUI="$(cd "$(dirname "$0")" && pwd)"
 read -r SUMA ARCHIVO < "$AQUI/SHA256SUMS"
 VER="${ARCHIVO#Sparkle-}"; VER="${VER%.tar.xz}"
