@@ -14,7 +14,7 @@ import urllib.parse
 
 import pytest
 
-from tests.chrome_pipe import Chrome, needs_chrome
+from tests.chrome_pipe import Chrome, needs_chrome, settle_page
 from tests.test_app import _confirm_referral, _db, _key, running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
 from tests.test_grouping import _apply_elsewhere
@@ -37,16 +37,6 @@ def deck(running, tmp_path):
         yield lambda: load(running)
     finally:
         chrome.close()
-
-
-def settle_page(page):
-    """Wait out a page change's crossfade: while it runs a pointer lands on the root, not on the card.
-
-    The transition starts with the first paint, so checking animations right after the new document turns live can
-    pass before it begins; two animation frames past the new document let it start.
-    """
-    page.eval("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))", wait=True)
-    page.wait("document.getAnimations({subtree: true}).every(a => a.playState !== 'running')")
 
 
 def load(env, wait_ms=400):
