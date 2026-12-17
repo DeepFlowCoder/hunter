@@ -12,12 +12,13 @@ import threading
 import datetime as dt
 
 try:
+    import failures
     import pipeline_db
     import role_fit
     import second_reader
     import triage
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import pipeline_db, role_fit, second_reader, triage
+    from tooling import failures, pipeline_db, role_fit, second_reader, triage
 
 TYPICAL_TOKENS = (3800, 4900)  # input, output of one reading; measured on the person's own 2026-12 readings
 RECENT, MIN_RECENT = 50, 10
@@ -170,6 +171,7 @@ class Run:
                     if st["reason"]:
                         break
         except Exception as error:  # the page must say it failed, never hang on "leyendo"
+            failures.record("worker fit review", error)
             st["reason"] = f"error: {type(error).__name__}"
         finally:
             st["spent"] = cap.spent

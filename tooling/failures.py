@@ -10,6 +10,7 @@ try:
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import pipeline_db, search_log
 
+LOG_NAME = "search-errors.log"
 # The app binds its own process lock; search_log.write asks its caller to serialize writes with it.
 _lock = threading.RLock()
 
@@ -25,10 +26,14 @@ def route(handler):
 
 
 def record(source, error):
-    """Keep the traceback of `error` under `source`; never raises, so a full disk cannot hide the real failure."""
+    """Keep the traceback of `error` under `source`; never raises, so a full disk cannot hide the real failure.
+
+    app.log (what Ayuda > Ver el registro opens) gets one line naming the source and the private file, never the traceback.
+    """
     try:
         with _lock:
-            search_log.write(os.path.join(os.path.dirname(pipeline_db.DB), "search-errors.log"), source, error)
+            search_log.write(os.path.join(os.path.dirname(pipeline_db.DB), LOG_NAME), source, error)
+        print(f"app: falla en {source}; la traza está en {LOG_NAME}, junto a la base de datos", file=sys.stderr)
     except Exception as write_error:
         print(f"app: no pude guardar la traza de {source}: {write_error}", file=sys.stderr)
 

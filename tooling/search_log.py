@@ -1,4 +1,4 @@
-"""Bounded, private search diagnostics; traceback frames never capture locals."""
+"""Bounded, private failure log (searches, screens, jobs and threads); traceback frames never capture locals."""
 import datetime
 import os
 import re

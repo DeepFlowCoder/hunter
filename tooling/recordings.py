@@ -19,11 +19,12 @@ try:
     import bank
     import discover
     import documents
+    import failures
     import interviews
     import retro_watch
     import gmail_alerts  # noqa: F401 (tests reach rec.gmail_alerts.Keychain)
 except ImportError:
-    from tooling import applications as a, bank, discover, documents, interviews, retro_watch, gmail_alerts  # noqa: F401 (tests reach rec.gmail_alerts.Keychain)
+    from tooling import applications as a, bank, discover, documents, failures, interviews, retro_watch, gmail_alerts  # noqa: F401 (tests reach rec.gmail_alerts.Keychain)
 
 AUDIO = {'.m4a', '.mp3', '.wav', '.mp4', '.webm', '.ogg', '.flac'}
 MAX_AUDIO = 256 * 1024 * 1024
@@ -304,7 +305,8 @@ def with_voices(audio, segments):
         return segments, None
     try:
         return propose_voices(segments, local_diarize(audio)), None
-    except Exception:
+    except Exception as error:
+        failures.record("worker voice proposal", error)
         return segments, 'No pude proponer quién habla; confirma cada tramo a mano.'
 
 

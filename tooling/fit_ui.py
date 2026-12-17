@@ -22,6 +22,7 @@ except ImportError:
 try:
     import bank
     import discover
+    import failures
     import fit_compare
     import pipeline_db
     import providers
@@ -29,7 +30,7 @@ try:
     import second_reader
     import triage
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import bank, discover, fit_compare, pipeline_db, providers, role_fit, second_reader, triage
+    from tooling import bank, discover, failures, fit_compare, pipeline_db, providers, role_fit, second_reader, triage
 
 PART_ES = {"role": "Rol", "strengths": "Fortalezas", "learning": "Aprendizaje"}
 LIST_LABEL = {"do": "Lo que quiero hacer", "avoid": "Lo que quiero evitar", "strengths": "Lo que ya domino",
@@ -440,6 +441,7 @@ class Run:
                 fit_compare.score_role(row, profiles, caller)
                 self.status["done"] += 1
         except Exception as error:  # the page must say it failed, never hang on "leyendo"
+            failures.record("worker fit comparison", error)
             self.status["error"] = f"{type(error).__name__}: {error}"
         finally:
             self.status["summary"] = caller.summary()

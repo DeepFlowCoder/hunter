@@ -32,7 +32,9 @@ export BUSQUEDA_ABRIR="${BUSQUEDA_ABRIR:-/bin/echo}"
 LOG="${BUSQUEDA_LOG:-$LOG_PREDETERMINADO}"
 # El log conserva los arranques anteriores (ahí queda la causa de una falla); solo se recorta a sus últimos 256 KiB.
 if [ -f "$LOG" ] && [ "$(wc -c < "$LOG")" -gt 262144 ]; then
-  tail -c 262144 "$LOG" > "$LOG.recorte" && mv "$LOG.recorte" "$LOG"
+  # El mismo archivo, no uno nuevo: un servidor que sigue encendido conserva el suyo abierto.
+  tail -c 262144 "$LOG" > "$LOG.recorte" && cat "$LOG.recorte" > "$LOG"
+  rm -f "$LOG.recorte"
 fi
 ANTES=$(wc -c < "$LOG" 2>/dev/null || echo 0)
 # El servidor sobrevive a la ventana: sin hangup si la ventana (o su sesión) termina.

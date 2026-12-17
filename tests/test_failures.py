@@ -1,4 +1,4 @@
-"""Every unexpected failure leaves a page and a trace (audit findings HTTP-1, upkeep-2, llm-4, data-7).
+"""Every unexpected failure leaves a page and a trace.
 
 Run through the real server of tests/test_app.py's `running` fixture: a handler that raises answers 500, the
 lock is released and the next request is served; non-ASCII tokens are refused, never a TypeError.
@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tooling import failures, llm_jobs
+from tooling import failures, fit_compare, fit_review, fit_ui, llm_jobs, recordings, role_fit
 from tests.test_app import Browser, running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
 
@@ -123,9 +123,48 @@ def test_the_launcher_keeps_the_log_and_trims_it_to_its_last_256_kib(tmp_path):
     header = f'RAIZ="{raiz}"\nPYTHON="{sys.executable}"\nPATH="/usr/bin:/bin"\nLOG_PREDETERMINADO="{log}"\nSIN_APP=a\nSIN_PYTHON=b\n'
     script = tmp_path / "servidor"
     script.write_text(header + (ROOT / "tooling/ventana/servidor.sh").read_text())
-    out = subprocess.run(["sh", str(script)], capture_output=True, text=True, env={"PATH": "/usr/bin:/bin"})
+    with log.open("ab") as live:  # the server of an earlier launch keeps writing to its open log
+        out = subprocess.run(["sh", str(script)], capture_output=True, text=True, env={"PATH": "/usr/bin:/bin"})
+        live.write(b"LIVE-WRITE\n")
     assert out.returncode == 1
     kept = log.read_text()
-    assert "OLD-LAST" in kept and "OLD-FIRST" not in kept and "boom" in kept
-    assert log.stat().st_size <= 262144 + len("no pude encender: boom\n")
+    assert "OLD-LAST" in kept and "OLD-FIRST" not in kept and "boom" in kept and "LIVE-WRITE" in kept
+    assert log.stat().st_size <= 262144 + len("no pude encender: boom\nLIVE-WRITE\n")
     assert "boom" in out.stdout and "OLD-LAST" not in out.stdout  # the window's notice shows only this launch
+
+
+def test_the_error_page_does_not_reload_itself_while_a_search_runs(running, monkeypatch):
+    monkeypatch.setitem(running.app.server.RequestHandlerClass.GET, "/boom", _boom)
+    running.app.search.status["running"] = True
+    assert "http-equiv=refresh" in running.browser.get("/")[2]  # a normal page still follows the search
+    status, _, text = running.browser.get("/boom")
+    assert status == 500 and "http-equiv=refresh" not in text
+
+
+def test_app_log_gets_one_line_naming_the_route_and_the_private_file(running, monkeypatch, capsys):
+    monkeypatch.setitem(running.app.server.RequestHandlerClass.GET, "/boom", _boom)
+    running.browser.get("/boom?t=secret-token")
+    err = capsys.readouterr().err
+    assert "falla en GET /boom; la traza está en search-errors.log" in err
+    assert "RuntimeError" not in err and "secret-token" not in err.replace("t=…", "")
+
+
+def test_the_sibling_workers_leave_their_cause(running, monkeypatch):
+    def fail(*args, **kwargs):
+        raise RuntimeError("sibling failed")
+    monkeypatch.setattr(role_fit, "read", fail)
+    review = fit_review.Run()
+    review._run([{"key": "k", "company": "c", "title": "t", "location": "l", "jd": "j", "candidates": []}],
+                None, SimpleNamespace(spent=0.0, limit=1.0))
+    assert review.status["reason"] == "error: RuntimeError"
+    monkeypatch.setattr(fit_compare, "score_role", fail)
+    comparison = fit_ui.Run()
+    comparison._run([object()], [], SimpleNamespace(summary=lambda: ""))
+    assert comparison.status["error"].startswith("RuntimeError")
+    monkeypatch.setattr(recordings, "diar_missing", lambda: False)
+    monkeypatch.setattr(recordings, "local_diarize", fail)
+    assert recordings.with_voices("audio.m4a", [])[1].startswith("No pude proponer")
+    log = _log(running)
+    for source in ("worker fit review", "worker fit comparison", "worker voice proposal"):
+        assert f"[{source}]" in log
+    assert log.count("RuntimeError: sibling failed") == 3

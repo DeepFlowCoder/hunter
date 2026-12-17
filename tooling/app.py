@@ -700,7 +700,7 @@ def make_handler(app):
             if views and (active != section or section == views[1][0][0]):
                 library = tabs_html(views[0], [(to, name, counts.get(to)) for to, name in views[1]], active, "tabs views")
             # With scripts on, the Conversación follows a running search itself (conversacion_ui.SEARCH_SCRIPT).
-            refresh = "<noscript><meta http-equiv=refresh content=5></noscript>" if st["running"] and active == "/" else ""
+            refresh = "<noscript><meta http-equiv=refresh content=5></noscript>" if st["running"] and active == "/" and status == 200 else ""
             job = self.sess.get('llm_job')
             claude_link = ('<p><a href=/claude>' + _e(job['label'] if job['running'] else 'Ver resultado de Claude') + '</a></p>') if job and not getattr(self, 'quiet_claude_link', False) else ''
             self._send(status, f"<!doctype html><html lang=es><head><meta charset=utf-8>"
