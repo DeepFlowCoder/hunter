@@ -37,12 +37,13 @@ import yaml
 try:
     import bank
     import claims
+    import claude_code
     import discover
     import interview_coach as coach
     import providers
     from process_lock import ProcessLock
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import bank, claims, discover, interview_coach as coach, providers
+    from tooling import bank, claims, claude_code, discover, interview_coach as coach, providers
     from tooling.process_lock import ProcessLock
 
 DIR = Path(os.environ.get("SECOND_READER_DIR") or os.path.join(discover.ROOT, "data", "segundo_lector"))
@@ -59,7 +60,10 @@ MAX_OUTPUT_TOKENS = 8000
 # by role, strengths and learning (role_fit.py), interview preparation and the
 # extraction of a vacancy from a page (page_extract.py) and the copilot's questions (copiloto.py).
 # Drafts and coaching count only toward the monthly total.
-BUDGET_VIAS = ("segundo_lector", "preparacion", "encaje", "extraer", "asistente")
+BUDGET_VIAS = ("segundo_lector", "preparacion", "encaje", "evaluador", "extraer", "asistente")
+# The person's own Claude plan costs no money, so its evaluations are held back by a count a day instead: one reading
+# takes about 16 s of the plan's included limit, which Hunter cannot read.
+PLAN_DAILY_READINGS = 40
 _budget_locks = {}
 # The price table, with its verification sources and dates, lives in providers.
 # Review it whenever changing a model; unknown prices block new budgeted calls.
@@ -248,6 +252,16 @@ def _log_usage(usage, model, ok, error=None, *, via="segundo_lector", elapsed_ms
     fd = os.open(DIR / "uso.jsonl", os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
     with os.fdopen(fd, "a", encoding="utf-8") as f:
         f.write(json.dumps(line, sort_keys=True) + "\n")
+
+
+PLAN_TIMEOUT = 120  # seconds: the program answers in about 16 s, more on a busy day
+
+
+def plan_readings_today(via="evaluador"):
+    """Evaluations sent through the person's plan today, failed ones included: each one used some of their limit."""
+    day = dt.date.today().isoformat()
+    return sum(1 for e in _usage_entries() if e.get("provider") == "claude_plan" and e.get("via") in (via, via + "_manual")
+               and e.get("budget_day") == day)
 
 
 def _budget_lock():
@@ -532,12 +546,12 @@ def cache_state(key):
     """Everything a cache-only score of this role reads besides its arguments.
 
     The saved switches and model choice (estado.json), this role's cached
-    second readings and its cached fit readings (role_fit.read), as raw
+    second readings, fit readings (role_fit.read) and evaluations, as raw
     bytes: a page-view memo keyed on them (app_core.score_row) can never serve a
     reading that a save, a fresh answer, a switch or a model change replaced.
     """
     out = []
-    for path in (DIR / "estado.json", _role_file(key), _role_file(key, "encaje")):
+    for path in (DIR / "estado.json", _role_file(key), _role_file(key, "encaje"), _role_file(key, "evaluacion")):
         try:
             out.append(path.read_bytes())
         except OSError:
@@ -559,7 +573,7 @@ def state_stamp():
     """What cache_state reads, for every role at once and by `saved` instead of by bytes: cheap enough for
     the frame of every screen (app_core.decide_count). Scoring itself keeps cache_state."""
     out = [saved(DIR / "estado.json")]
-    for sub in ("lecturas", "encaje"):
+    for sub in ("lecturas", "encaje", "evaluacion"):
         try:
             with os.scandir(DIR / sub) as entries:
                 out.append(tuple(sorted((e.name, saved(e.path)) for e in entries)))
@@ -653,6 +667,8 @@ class Caller:
         self.budget_reason = None
         if self.consecutive_failed >= 2:
             return None
+        if not providers.uses_key(self.provider):
+            return self._ask_plan(text, names, system, schema, validate, via)
         answer = None
         for attempt in range(3 if self.automatic else 1):
             with self.lock:
@@ -710,6 +726,38 @@ class Caller:
             if retry_after > 30:
                 break
             self.sleep(max(2 ** attempt + self.jitter(), retry_after))
+        return answer
+
+    def _ask_plan(self, text, names, system, schema, validate, via):
+        """The same reading through the person's own Claude plan: no key and no money, so no reservation; the daily count
+        and the switch of Tu copiloto (which holds their confirmation about extra usage) stand in for the budget."""
+        if plan_readings_today() >= PLAN_DAILY_READINGS:
+            self.budget_reason = "plan_cap"
+            return None
+        answer, error, started = None, None, time.monotonic()
+        self.calls += 1
+        try:
+            account = (_state().get("copiloto") or {}).get("account", "")  # the one Tu copiloto confirmed
+            answer = validate(claude_code.ask_plain(text, system, schema, self.model, account=account,
+                                                    timeout=PLAN_TIMEOUT), names)
+        except claude_code.Failed as exc:  # says what to do in the person's words
+            error = {"kind": "plan", "message": str(exc)}
+            self.budget_reason = "plan_unavailable"
+        except (ValueError, KeyError, TypeError):
+            error = {"kind": "invalid_response", "message": "El modelo devolvió una lectura inválida."}
+            self.budget_reason = "plan_unavailable"
+        finally:
+            with self.lock:
+                _log_usage({}, self.model, answer is not None, error, via=via + "_manual" if self.cap else via,
+                           provider=self.provider, elapsed_ms=round((time.monotonic() - started) * 1000),
+                           budget_day=dt.date.today().isoformat())
+                if error:
+                    _save_state(last_error={**error, "at": dt.datetime.now().isoformat(timespec="seconds")})
+        if error:
+            self.failed += 1
+            self.consecutive_failed += 1
+        else:
+            self.consecutive_failed = 0
         return answer
 
     def _reserve(self, text, system, schema):

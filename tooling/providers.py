@@ -16,10 +16,11 @@ import urllib.error
 import urllib.request
 
 try:
+    import claude_code
     import gmail_alerts
     import recordings as rec
 except ImportError:
-    from tooling import gmail_alerts, recordings as rec
+    from tooling import claude_code, gmail_alerts, recordings as rec
 
 # US$ per million tokens (input, output).
 # Anthropic: verified 2026-12-01 against https://docs.anthropic.com/en/docs/about-claude/pricing
@@ -57,8 +58,8 @@ PROVIDERS = {
                    "acabarse, algo que Hunter no puede leer, así que, mientras no pueda comprobarlo, no envía preguntas. Un ajuste de tu cuenta de Claude decide si lo enviado entrena modelos. "
                    "Hunter solo lanza tu programa Claude Code, sin modificarlo; nunca pide, lee ni guarda tu sesión."),
         "keychain": None,
-        "uses": ("asistente", "perfil"),
-        "models": ["sonnet", "opus", "haiku"],
+        "uses": ("asistente", "perfil", "calificacion"),
+        "models": list(claude_code.MODELS),
     },
     "deepseek": {
         "label": "DeepSeek",
@@ -111,9 +112,15 @@ def successor(model):
 # per use next to each option. Real billing is computed from uso.jsonl tokens.
 USES = {
     "calificacion": {
-        "name": "Calificar vacantes", "does": "Lee cada vacante contra tus perfiles.", "unit": "por vacante",
-        "data": "la descripción de la vacante y tus perfiles de búsqueda; al leer un enlace sin datos estructurados, también el texto público de esa página; nunca tu CV, contactos, notas ni grabaciones",
-        "tokens": (6000, 800),
+        "name": "Calificar vacantes", "does": "Evalúa cada vacante contra tus perfiles y cita la vacante.", "unit": "por vacante",
+        "data": "la descripción de la vacante y lo que dicen tus perfiles sobre puestos, nivel, habilidades, sectores, "
+                "descalificadores y tus listas de encaje; al leer un enlace sin datos estructurados, también el texto público "
+                "de esa página; nunca el lugar ni el sueldo de tus perfiles (la app los compara en tu Mac), tu CV, contactos, "
+                "notas ni grabaciones",
+        "data_plan": "lo mismo que con una clave, enviado por tu programa Claude Code sin consultas; cuenta contra el límite "
+                     "de tu plan, con un tope de lecturas al día, y exige haber confirmado en Tu copiloto que tu cuenta "
+                     "tiene el uso adicional apagado",
+        "tokens": (4000, 1500),
     },
     "borradores": {
         "name": "Borradores", "does": "CV ajustado, nota y mensajes.", "unit": "por borrador",

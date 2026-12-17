@@ -54,14 +54,14 @@ def test_chip_names_who_read_and_when():
 
 def test_rules_only_says_why(stub_credential_store):
     pending = score(sr.Caller(keychain=Store(key=None), api=fake_api([])))
-    assert fit_ui.chip(pending, "role-1") == "Solo reglas · sin clave"
-    assert fit_ui.chip(score(None, fit_mode=False)) == "Solo reglas · el encaje por rol está apagado"
+    assert fit_ui.chip(pending, "role-1") == "Reglas · sin lectura · sin clave"
+    assert fit_ui.chip(score(None, fit_mode=False)) == "Reglas · sin lectura · no se pidió una"
 
 
 def test_filtered_role_says_which_reason():
     res = score(None, location="Chicago, IL", profiles=[("test", {**profile(), "geography": {"tier1": ["Berlin"]}})])
     assert res["fit"]["status"] == "filtered"
-    assert fit_ui.chip(res) == "Solo reglas · no pasa un filtro"
+    assert fit_ui.chip(res) == "Reglas · sin lectura · no pasa un filtro"
     assert fit_ui.against(res)["items"][0]["text"] == ("No pasa el filtro de Ubicación: "
                                                       "el lugar de la vacante no está entre los tuyos")
 
@@ -186,10 +186,10 @@ def test_vacante_shows_the_reading_open_above_the_rules_with_quotes_marked(runni
     page = _vacante(running.browser)
 
     assert len(calls) == 1
-    assert "Leída por Claude · hoy" in page and "Solo reglas" not in page
+    assert "Leída por Claude · hoy" in page and "Reglas · sin lectura" not in page
     open_part = page[:page.index("Reglas por palabras clave")]
-    assert "<h2>Lo que harías, según la vacante</h2>" in open_part and "<h2>Por qué no encaja del todo</h2>" in open_part
-    assert f"<mark>{QUOTE}</mark>" in page and "con las citas marcadas" in page
+    assert "<h2>Cómo leyó la vacante</h2>" in open_part and "<h2>Por qué no encaja del todo</h2>" in open_part
+    assert "<mark>lead continuous improvement programs across operations</mark>" in page and "con las citas marcadas" in page
     assert "<summary>Reglas por palabras clave: " in page and "<details class=box open" not in page
     for old in (">Encaje<", ">Filtrada<", ">Sistema actual<"):
         assert old not in page
@@ -201,12 +201,12 @@ def test_leer_con_el_modelo_returns_at_once_reads_in_the_background_and_refuses_
     b = running.browser
     _paste(b)  # no key: rules only
     wait_reading(b)
-    assert "Solo reglas · sin clave" in _vacante(b) and "Leer con el modelo" not in _vacante(b)
+    assert "Reglas · sin lectura · sin clave" in _vacante(b) and "Leer con el modelo" not in _vacante(b)
     _set_key(stub_credential_store)
     sr.key_saved("anthropic")  # what saving the key in Claude y gastos records
     sr._log_usage({"input_tokens": 3000, "output_tokens": 400}, sr.MODEL, True, via="encaje", elapsed_ms=16000)
     page = _vacante(b)
-    assert "Solo reglas · sin lectura todavía" in page and "Leer con el modelo" in page
+    assert "Reglas · sin lectura · se pedirá en la próxima búsqueda" in page and "Leer con el modelo" in page
     release, started, calls = threading.Event(), threading.Event(), []
     inner = fake_api(calls)
 
@@ -242,7 +242,7 @@ def test_without_budget_the_page_says_so_and_offers_no_button(running, stub_cred
 
     page = _vacante(b)
 
-    assert "Solo reglas · sin presupuesto del día" in page and "El tope diario de gasto ya se usó" in page
+    assert "Reglas · sin lectura · sin presupuesto del día" in page and "El tope diario de gasto ya se usó" in page
     assert "Leer con el modelo" not in page
 
 
@@ -295,7 +295,7 @@ def test_a_sent_role_saves_its_rules_score_and_opens_while_the_model_reads(runni
 def test_a_score_with_the_second_readers_adjustment_is_never_labeled_rules_only(stub_credential_store):
     calls = []
     caller = sr.Caller(keychain=Store(), api=second.fake_api(second.VALID, calls))
-    res = second.score(caller, fit_mode=False)
+    res = second.score(caller)
 
     assert [d["points"] for d in res["deltas"] if d["name"] == "second_reader"] == [23.0]  # 10 + 13, within ±25
     assert fit_ui.chip(res, "role-1") == "Reglas + ajuste de Claude +23 · hoy"

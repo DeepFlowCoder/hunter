@@ -144,13 +144,13 @@ def test_only_the_assistant_and_the_profile_voice_offer_the_plan_and_it_is_chose
     settings = b.get("/ajustes/claude")[2]
     options = re.findall(r'<form method=post action=/perfil/modelo>.*?</form>', settings, re.S)
     plan = [o for o in options if "claude_plan|" in o]
-    assert sorted(re.search(r'name=uso value="(\w+)"', o).group(1) for o in plan) == ["asistente", "perfil"]
+    assert sorted(re.search(r'name=uso value="(\w+)"', o).group(1) for o in plan) == ["asistente", "calificacion", "perfil"]
     assert all("en tu plan" in o for o in plan)
     assert "Clave de Anthropic (EE. UU.)" in settings and settings.count("Clave de ") == 2  # the plan has no key form
     assert b.post("/perfil/modelo", {"csrf": b.csrf(), "uso": "calificacion", "opcion": "claude_plan|opus"})[0] == 303
-    assert sr.selection("calificacion")["provider"] == "anthropic"
+    assert sr.selection("calificacion") == {"provider": "claude_plan", "model": "opus"}
     with pytest.raises(ValueError, match="todavía no sirve para este uso"):
-        sr.set_selection("calificacion", "claude_plan", "opus")
+        sr.set_selection("cv", "claude_plan", "opus")
     sr.set_selection("asistente", "claude_plan", "opus")
     agente.set_activated(True, extra_off=True, account=claude_code.status()["account"])
     assert "Anthropic (tu plan) · Opus" in b.get("/copiloto")[2]

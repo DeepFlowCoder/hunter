@@ -7,7 +7,7 @@ import urllib.parse
 import pytest
 import yaml
 
-from tooling import fit_compare, interview_coach as coach, recordings as rec, role_fit, second_reader as sr, triage
+from tooling import evaluator, fit_compare, interview_coach as coach, recordings as rec, role_fit, second_reader as sr, triage
 from tests.test_app import running, wait_reading, _db  # noqa: F401 (running is a fixture)
 from tests.test_discover import env  # noqa: F401 (env is a fixture)
 from tests.test_second_reader import KEY, Store
@@ -39,10 +39,21 @@ def answer(resps=RESPS, name="test"):
     return {"profiles": [{"profile": name, "responsibilities": resps}]}
 
 
+# What the evaluator (the default reading) answers for JD, so app-level flows that only need «a reading landed» use it.
+EVAL = {"profiles": [{"profile": "test", "confidence": "alta", "disqualifiers": [], "criteria": [
+    {"criterion": "role", "level": "alto", "quote": "lead continuous improvement programs across operations", "why": "núcleo"},
+    {"criterion": "strengths", "level": "medio", "quote": "analyze data with SQL and Python", "why": "datos"},
+    {"criterion": "level", "level": "alto", "quote": "We are hiring a Program Manager", "why": "nivel"},
+    {"criterion": "learning", "level": "bajo", "quote": "", "why": "nada nuevo"},
+    {"criterion": "sector", "level": "bajo", "quote": "", "why": "sin sector"}]}]}
+
+
 def fake_api(calls, raw=None, usage=None):
     def api(text, key, **kw):
         calls.append((text, key, kw))
         kw["usage"].update(usage or {"input_tokens": 3000, "output_tokens": 400})
+        if raw is None and kw.get("system") == evaluator.SYSTEM:
+            return json.dumps(EVAL)
         return json.dumps(raw if raw is not None else answer())
     return api
 
@@ -159,15 +170,15 @@ def test_a_filtered_role_is_a_skip_at_zero_and_is_never_sent(stub_credential_sto
 
 # ---- the switch, the fallback, the spend ----
 
-def test_off_by_default_the_current_system_and_second_reader_run_unchanged(stub_credential_store):
+def test_the_fit_switch_no_longer_chooses_the_reading_the_evaluator_does(stub_credential_store):
     assert role_fit.enabled() is False
     calls = []
     res = triage.score_jd_multi(JD, company="Fictional Co", title="Program Manager", location="Remote US",
                                 profiles=[("test", profile())], role_key="role-1",
-                                caller=sr.Caller(keychain=Store(), api=fake_api(calls, raw={"profiles": []})))
+                                caller=sr.Caller(keychain=Store(), api=fake_api(calls)))
 
-    assert len(calls) == 1 and calls[0][2]["system"] == sr.SYSTEM  # the second reader, not the fit reading
-    assert "fit" not in res and "fit_reading" not in res
+    assert len(calls) == 1 and calls[0][2]["system"] == evaluator.SYSTEM  # neither the second reader nor the fit reading
+    assert res["fit"]["source"] == "evaluator" and "second_reader" not in res
     role_fit.set_enabled(True)
     assert role_fit.enabled() and json.loads((sr.DIR / "estado.json").read_text())["encaje"] is True
 
@@ -329,7 +340,7 @@ def test_switch_vacante_breakdown_and_fallback(running, stub_credential_store, m
     status, hdrs, _ = b.post("/pegar", {"csrf": b.csrf(), "k": k, "jd": JD})  # no key yet
     wait_reading(b)
     page = b.get(hdrs["Location"])[2]
-    assert "Calificación por encaje no disponible" in page and "Llavero" in page
+    assert "Evaluación no disponible" in page and "Llavero" in page
 
     _set_key(stub_credential_store)
     calls = []
@@ -337,11 +348,11 @@ def test_switch_vacante_breakdown_and_fallback(running, stub_credential_store, m
     b.post("/pegar", {"csrf": b.csrf(), "k": k, "jd": JD + " "})
     wait_reading(b)
     page = b.get("/vacante?k=" + urllib.parse.quote(k, safe=""))[2]
-    assert len(calls) == 1 and "<b>Encaje 42</b>" in page
-    assert "Cita de la vacante: «answer support tickets on weekends»" in page and "evitar: support tickets" in page
+    # role 30 + strengths 25 * .5 + level 15; learning and sector are bajo
+    assert len(calls) == 1 and "Cita de la vacante: «lead continuous improvement programs across operations»" in page
     assert "Ubicación: <b>pasa</b>" in page and "Reglas por palabras clave: " in page
-    assert _db(running, "SELECT score FROM opportunities WHERE key=?", (k,))[0][0] == 42
-    assert _db(running, "SELECT orig_score FROM scores WHERE url=?", (k,))[0][0] != 42  # scores keep the rules
+    assert _db(running, "SELECT score FROM opportunities WHERE key=?", (k,))[0][0] == 58  # 57.5 rounds up
+    assert _db(running, "SELECT orig_score FROM scores WHERE url=?", (k,))[0][0] != 58  # scores keep the rules
 
 
 def test_comparar_reads_only_after_the_explicit_post(running, stub_credential_store, monkeypatch):

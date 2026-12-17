@@ -190,7 +190,7 @@ class Views:
         h.page("/ajustes/claude", "Claude y gastos", '<h1>Claude y gastos</h1><p class=sub>Elige quién recibe tus datos y cuánto gastar.</p>'
                   + models_box_html(csrf, budget)
                   + agente_ui.switch_html(csrf)
-                  + "<details class=box><summary>Segundo lector y presupuesto diario</summary>" + second_box_html(csrf, budget) + "</details>"
+                  + "<details class=box><summary>Evaluación de vacantes y presupuesto diario</summary>" + second_box_html(csrf, budget) + "</details>"
                   + "<details class=box><summary>Generador de CV: páginas e instrucciones</summary>" + cv_ui.settings_html(csrf) + "</details>")
 
     def misma_empresa(self, h, form):
@@ -337,10 +337,10 @@ class Views:
         try:
             with self.app.lock:
                 second_reader.set_enabled(on)
-            h._flash("ok", f"Segundo lector encendido: {second_reader.credit('calificacion')} leerá las vacantes nuevas en la próxima búsqueda."
-                        if on else "Segundo lector apagado: solo reglas, como antes.")
+            h._flash("ok", f"Evaluación encendida: {second_reader.credit('calificacion')} leerá las vacantes nuevas en la próxima búsqueda."
+                        if on else "Evaluación apagada: solo reglas por palabras clave.")
         except OSError:
-            h._flash("err", "No pude guardar el cambio; el segundo lector sigue como estaba.")
+            h._flash("err", "No pude guardar el cambio; la evaluación sigue como estaba.")
         h._redirect("/ajustes/claude")
 
     def apagar(self, h, form):

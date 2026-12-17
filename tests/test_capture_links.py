@@ -16,7 +16,7 @@ import yaml
 from tooling import capture, career_sites, discover, page_extract, second_reader as sr
 from tests.test_app import running, wait_reading, _db  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
-from tests.test_role_fit import JD, _set_key, answer
+from tests.test_role_fit import EVAL, JD, _set_key
 from tests import test_role_fit
 
 A, B = "93.184.216.34", "93.184.216.35"
@@ -613,7 +613,7 @@ def test_a_shared_link_is_read_in_the_background_and_its_evaluation_is_applied_a
         time.sleep(max(0.0, 3.2 - (time.monotonic() - entered)))  # every answer takes over the old 3 s cut
         held.append(time.monotonic() - entered)
         kw["usage"].update({"input_tokens": 900, "output_tokens": 100})
-        return json.dumps(GOOD if extraction else answer())
+        return json.dumps(GOOD if extraction else EVAL)
 
     monkeypatch.setattr(sr.coach, "call_api", api)
 
@@ -636,7 +636,7 @@ def test_a_shared_link_is_read_in_the_background_and_its_evaluation_is_applied_a
         if _score(running, key) != rules_score:
             break
         time.sleep(0.05)
-    assert (rules_score, _score(running, key)) == (67, 42)  # rules 67; the fit reading's 41.7, saved
+    assert (rules_score, _score(running, key)) == (67, 58)  # rules 67; the evaluation's 57.5, saved
     # extraction saw the visible page, not the hidden text; the reading saw the verified description
     assert "Program Manager" in sent[0] and "Secret hidden offer" not in sent[0] and "Inicio" not in sent[0]
     assert "We are hiring a Program Manager" in sent[1] and "Benefits include" not in sent[1]

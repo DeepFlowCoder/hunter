@@ -233,7 +233,7 @@ class Search:
             if d.get("connections_error"):
                 self._line("Conexiones", d["connections_error"], False)
             sr = d["second_reader"]
-            read = (f" · segundo lector: {ui_text.n(sr['calls'] - sr['failed'], 'lectura nueva', 'lecturas nuevas')}"
+            read = (f" · evaluación: {ui_text.n(sr['calls'] - sr['failed'], 'lectura nueva', 'lecturas nuevas')}"
                     + (f", {ui_text.n(sr['failed'], 'consulta fallida', 'consultas fallidas')} (ver Claude y gastos)" if sr["failed"] else "")
                     if sr["calls"] else "")
             self._line("Compuerta", f"{ui_text.n(len(d['scored']), 'calificada', 'calificadas')}, {len(d['needs_jd'])} sin descripción{read}")

@@ -4,7 +4,7 @@ Hunter launches `claude -p` with every built-in tool off and one MCP server, its
 127.0.0.1 for the length of one question and answers only with the closed lookups of agente.py, which therefore
 always run inside Hunter. Hunter never asks for, reads or stores a sign-in and never limits how the program signs
 in: the environment goes through as it is and the program uses whatever session its own `claude auth` holds.
-Models are Claude Code's aliases from `providers.PROVIDERS["claude_plan"]`, never Fable, which `-p` can bill as
+Models are Claude Code's aliases (MODELS), never Fable, which `-p` can bill as
 credits without asking.
 """
 import contextlib
@@ -23,11 +23,12 @@ import time
 
 try:
     import loopback
-    import providers
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import loopback
-    from tooling import providers
 
+# Claude Code's own aliases, never Fable (see the module note). A leaf module: second_reader reaches this one
+# without joining the import cycles of providers; providers.PROVIDERS["claude_plan"] lists these.
+MODELS = ("sonnet", "opus", "haiku")
 SERVER = "hunter"
 TIMEOUT = 120  # seconds for one question, lookups included
 STATUS_TIMEOUT = 15
@@ -132,7 +133,7 @@ def status():
 
 def command(exe, model, config_path, tool_names, system):
     """The whole argument list, so a test can read exactly what Hunter asks the program to do."""
-    if model not in providers.PROVIDERS["claude_plan"]["models"]:
+    if model not in MODELS:
         raise Failed("Ese modelo no se usa con tu plan; elige otro en Ajustes → Claude y gastos.")
     return [exe, "-p", "--output-format", "json", "--model", model, "--tools", "", "--strict-mcp-config",
             "--mcp-config", config_path, "--allowedTools", ",".join(f"mcp__{SERVER}__{n}" for n in tool_names),
@@ -389,3 +390,16 @@ class ToolServer:
     def __exit__(self, *exc):
         self.httpd.shutdown()
         self.httpd.server_close()
+
+
+def ask_plain(text, system, schema, model, *, account, timeout=TIMEOUT):
+    """One reviewed send with no lookups -> the program's answer text. It gets an MCP server that lists no tool, so only
+    `text` reaches it. The program has no schema flag, so the shape goes in the system prompt and the caller validates."""
+    def refuse(name, arguments):
+        raise ValueError("Sin consultas.")
+    shaped = system + "\nResponde solo con un objeto JSON, sin texto fuera de él, que cumpla este esquema: " + json.dumps(schema)
+    with ToolServer([], refuse) as server:
+        raw = run(text, shaped, model, server.url, server.secret, [], timeout=timeout, account=account).strip()
+    if raw.startswith("```"):
+        raw = raw.strip("`").removeprefix("json").strip()
+    return raw

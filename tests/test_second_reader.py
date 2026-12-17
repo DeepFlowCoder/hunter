@@ -1,6 +1,5 @@
 import io
 import json
-import re
 import urllib.parse
 import urllib.error
 import threading
@@ -45,9 +44,10 @@ def fake_api(reasons, calls, *, raw=None, usage=None):
 
 
 def score(caller=None, jd=JD, profiles=None, **kw):
+    # fit_mode=False is the earlier ±25 reading, which /comparar still uses; the default path is the evaluator
     return triage.score_jd_multi(jd, company="Fictional Co", title="Delivery Lead", location="",
                                  profiles=profiles or [("test", make_profile())], role_key="role-1",
-                                 caller=caller, **kw)
+                                 caller=caller, fit_mode=False, **kw)
 
 
 def test_valid_quotes_adjust_the_rules_score_and_only_job_text_and_profile_leave():
@@ -372,13 +372,9 @@ def test_daily_network_releases_lock_and_preserves_concurrent_edits(env, tmp_pat
             worker.start()
             worker.join(timeout=2)
         assert changed.is_set(), "the app lock blocked a concurrent capture"
-        return json.dumps({"profiles": [{"profile": "test", "reasons": VALID}]})
+        return json.dumps({"profiles": []})
     result = triage.run_daily([("test", make_profile())], caller=sr.Caller(keychain=Store(), api=api), lock=lock)
     assert changed.is_set()
-    for row in result["scored"]:
-        rules = triage.score_jd_multi("Unrelated position", company=row["company"], title=row["title"],
-                                     location=row["location"] or "", profiles=[("test", make_profile())])
-        assert row["score"] == rules["final_score"]
     with lock:
         con = pipeline_db.connect()
         assert con.execute("SELECT title FROM opportunities WHERE key='concurrent-capture'").fetchone() == ("New capture",)
@@ -457,43 +453,50 @@ def test_search_keeps_serving_profile_during_failed_llm_calls(running, monkeypat
     assert "Último error" in page and "Anthropic tardó demasiado" in page
 
 
-def test_vacante_and_perfil_show_rules_adjustment_quotes_spend_and_switch(running, stub_credential_store, monkeypatch):
+def test_vacante_and_perfil_show_the_evaluation_quotes_spend_and_switch(running, stub_credential_store, monkeypatch):
+    from tooling import evaluator
     b = running.browser
     k = "https://www.linkedin.com/jobs/view/4100000004/"
     rec.gmail_alerts.Keychain(service=rec.KEYCHAIN_SERVICE).set(rec.KEYCHAIN_ACCOUNT, KEY)
     calls = []
-    monkeypatch.setattr(sr.coach, "call_api", fake_api(VALID + [INVENTED], calls))
     jd = ("We are a SaaS marketplace hiring a program manager to run client-facing technical deployments of our "
           "platform. Remote within the Americas. SQL and Python.")
+    answer = {"profiles": [{"profile": "test", "confidence": "alta", "disqualifiers": [], "criteria": [
+        {"criterion": "role", "level": "alto", "quote": "run client-facing technical deployments of our platform", "why": "núcleo"},
+        {"criterion": "strengths", "level": "medio", "quote": "SQL and Python", "why": "datos"},
+        {"criterion": "level", "level": "alto", "quote": "fully remote with equity and a four day week", "why": "inventada"},
+        {"criterion": "learning", "level": "bajo", "quote": "", "why": "nada"},
+        {"criterion": "sector", "level": "bajo", "quote": "", "why": "nada"}]}]}
+    def api(text, key, **kw):
+        calls.append((text, key, kw))
+        kw["usage"].update(input_tokens=3000, output_tokens=400)
+        return json.dumps(answer)
+    monkeypatch.setattr(sr.coach, "call_api", api)
 
     status, hdrs, _ = b.post("/pegar", {"csrf": b.csrf(), "k": k, "jd": jd})
     wait_reading(b)
 
-    assert status == 303 and len(calls) == 1 and calls[0][1] == KEY
+    assert status == 303 and len(calls) == 1 and calls[0][1] == KEY and calls[0][2]["system"] == evaluator.SYSTEM
     reads = len(stub_credential_store.calls())
     page = b.get(hdrs["Location"])[2]
-    assert "Segundo lector · Claude" in page and "Ajustes de la calificación" in page
-    rules = float(re.search(r"Reglas <b>([\d.]+)</b>", page).group(1))
-    assert "ajuste de Claude <b>+23</b>" in page and f"→ <b>{min(100.0, rules + 23):g}</b>" in page
-    assert "Cita de la vacante: «Remote within the Americas»" in page
+    assert "Cómo leyó la vacante" in page and "Leída por Claude" in page
+    assert "Cita de la vacante: «run client-facing technical deployments of our platform»" in page
     assert "Descartadas, no cuentan" in page and "la cita no aparece en la vacante" in page
-    stored = _db(running, "SELECT score FROM opportunities WHERE key=?", (k,))[0][0]
-    assert stored == round(min(100.0, rules + 23))
-    assert _db(running, "SELECT orig_score FROM scores WHERE url=?", (k,))[0][0] == round(rules)
+    # role 30 + strengths 25 * .5; the invented level quote counts 0
+    assert _db(running, "SELECT score FROM opportunities WHERE key=?", (k,))[0][0] == 42  # 42.5 rounds down
     b.get("/decidir")
     b.get(hdrs["Location"])
     assert len(calls) == 1 and len(stub_credential_store.calls()) == reads  # views never call nor read the key
 
     perfil = b.get("/ajustes/claude")[2]
-    assert "<b>Encendido.</b>" in perfil and "preguntas del copiloto): 1 consulta" in perfil
+    assert "<b>Encendida.</b>" in perfil and "preguntas del copiloto): 1 consulta" in perfil
     assert "gasto estimado <b>US$0.01</b>" in perfil
     assert "nunca tu CV, contactos, notas ni grabaciones" in perfil
     assert b.post("/perfil/segundo-lector", {"estado": "off"})[0] == 403  # CSRF still required
     assert b.post("/perfil/segundo-lector", {"csrf": b.csrf("/perfil"), "estado": "off"})[0] == 303
-    assert "<b>Apagado.</b>" in b.get("/ajustes/claude")[2] and not sr.enabled()
+    assert "<b>Apagada.</b>" in b.get("/ajustes/claude")[2] and not sr.enabled()
     page = b.get("/vacante?k=" + urllib.parse.quote(k, safe=""))[2]
-    assert "Apagado en Claude y gastos" in page and f"<p class=verdict-num>{rules:g}</p>" in page
-
+    assert "Reglas · sin lectura · no se pidió una" in page and "Leída por Claude" not in page
 
 def test_the_key_is_read_outside_the_lock(env, tmp_path):
     # llm-2: a locked Keychain can wait on a dialog; the read never happens under the app lock.

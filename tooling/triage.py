@@ -62,6 +62,7 @@ import urllib.request
 # Resolve the pipeline_db module the same way it is reachable both as a script
 # (python3 tooling/triage.py) and as a package (from tooling import triage).
 try:
+    import evaluator
     import pipeline_db
     import linkedin_connections
     import role_fit
@@ -69,7 +70,7 @@ try:
     import second_reader
     import yaml_cache
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import pipeline_db, linkedin_connections, role_fit, salary_text, second_reader, yaml_cache
+    from tooling import evaluator, pipeline_db, linkedin_connections, role_fit, salary_text, second_reader, yaml_cache
 
 ROOT = os.environ.get("PIPELINE_ROOT") or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 OPPS_DIR = os.environ.get("OPPORTUNITIES_DIR") or os.path.join(ROOT, "Opportunities")
@@ -546,8 +547,7 @@ def score_jd(jd_text, *, company="", title="", location="", warm=False, profile=
 def apply_second_reading(result, profile, reading, provider=None):
     """Stack one profile's verified second-reader adjustment on its rules verdict.
 
-    The rules verdict stays in `rules_score` / `rules_recommendation`; the
-    thresholds and the adjacent-lane cap are re-applied to the adjusted score.
+    The rules verdict stays in `rules_score`; thresholds and the lane cap are re-applied.
     """
     rules = result["final_score"]
     score = max(0.0, min(100.0, round(rules + reading["adjustment"], 2)))
@@ -570,7 +570,6 @@ def _label(name):
 
 
 def _second_reading(results, profiles, role_key, jd_text, company, title, location, caller):
-    """Ask second_reader for the profiles a bounded adjustment could still move."""
     candidates = [{"profile": _label(r["profile"]), "data": prof,
                    "rules": {"base": r["base_score"], "fractions": r["fractions"], "dim_max": r["dim_max"],
                              "evidence": r["evidence"]}}
@@ -627,6 +626,18 @@ def _fit_reading(results, profiles, role_key, jd_text, company, title, location,
     return out, reading
 
 
+def _evaluation(results, profiles, role_key, jd_text, company, title, location, warm, caller):
+    checks = [filters(prof, company=company, title=title, location=location, jd_text=jd_text)
+              for _, prof in profiles]
+    candidates = [(_label(r["profile"]), prof) for r, (_, prof), c in zip(results, profiles, checks)
+                  if not any(x["state"] == "fail" for x in c)]
+    reading = evaluator.read(role_key, company=company, title=title, location=location, jd_text=jd_text,
+                             candidates=candidates, caller=caller)
+    return [evaluator.apply(r, c, reading["profiles"].get(_label(r["profile"])), status=reading["status"],
+                            thresholds=_thresholds(prof), rule_deltas=lambda base, p=prof: _rule_deltas(p, base, warm, company))
+            for r, (_, prof), c in zip(results, profiles, checks)], reading
+
+
 def score_jd_multi(jd_text, *, company="", title="", location="", warm=False, profiles,
                    role_key=None, caller=None, fit_mode=None):
     """Score one JD against every profile; the best final score wins.
@@ -638,16 +649,9 @@ def score_jd_multi(jd_text, *, company="", title="", location="", warm=False, pr
     audit). A disqualifier in one profile only zeroes that profile's verdict;
     another profile can still claim the role.
 
-    With `role_key`, each profile's verdict first takes its second-reader
-    adjustment (apply_second_reading), and `second_reader` holds the reading:
-    from the cache only, unless a second_reader.Caller (which may spend money
-    on a provider call) is given.
-
-    With `role_key` and fit by role on (`fit_mode`, default the Mi perfil
-    switch), the caller buys the fit reading instead of a second reading, each
-    profile goes through apply_fit, and `fit_reading` holds the reading. When any
-    profile has a fit score, only fit-scored profiles compete, so scores on
-    the two scales are never compared.
+    With `role_key` and the evaluator on (`fit_mode` None) one evaluation per role replaces the rules verdict
+    (evaluator.apply) and `fit_reading` holds it; evaluated profiles then compete only among themselves. `fit_mode`
+    True (earlier fit formula) and False (earlier ±25 reading) remain for /comparar.
     """
     results = []
     for name, prof in profiles:
@@ -657,16 +661,17 @@ def score_jd_multi(jd_text, *, company="", title="", location="", warm=False, pr
         r["cv_variant"] = pipeline_db.classify_variant(title, r["lane"], profile={**prof, "name": name})
         results.append(r)
     reading = fit_reading = None
-    fit_on = bool(role_key) and (role_fit.enabled() if fit_mode is None else fit_mode)
-    if role_key:
+    if role_key and fit_mode is None and evaluator.enabled():
+        results, fit_reading = _evaluation(results, profiles, role_key, jd_text, company, title, location, warm, caller)
+    elif role_key and fit_mode is not None:
         reading = _second_reading(results, profiles, role_key, jd_text, company, title, location,
-                                  None if fit_on else caller)
+                                  None if fit_mode else caller)
         results = [apply_second_reading(r, prof, reading["profiles"][_label(r["profile"])], reading.get("provider"))
                    if _label(r["profile"]) in reading["profiles"] else r
                    for r, (_, prof) in zip(results, profiles)]
-    if fit_on:
-        results, fit_reading = _fit_reading(results, profiles, role_key, jd_text, company, title, location,
-                                            warm, caller)
+        if fit_mode:
+            results, fit_reading = _fit_reading(results, profiles, role_key, jd_text, company, title, location,
+                                                warm, caller)
     pool = results
     if any(r["fit"]["status"] == "ok" for r in results if r.get("fit")):
         pool = [r for r in results if r["fit"]["status"] in ("ok", "filtered")]
@@ -730,9 +735,8 @@ def run_daily(profiles, n=10, targets_path=None, caller=None, lock=None):
     fit wins (see score_jd_multi). Idempotent: INSERT OR REPLACE means
     re-running never duplicates score rows, and rows without a JD.md are never
     guessed at. Rows whose rec is a human override ("... (overridden)") keep
-    their override. Cached second readings always apply; with a
-    second_reader.Caller, roles without one are read now (the daily spend).
-    The scores table keeps the rules verdict; opportunities get the final one.
+    their override. Cached evaluations always apply; with a second_reader.Caller,
+    roles without one are read now, newest first (the daily spend).
     """
     # No copy-through-WORK connection survives across network calls. Reopen
     # under the shared lock so decisions/captures made meanwhile cannot be lost.
@@ -745,7 +749,7 @@ def run_daily(profiles, n=10, targets_path=None, caller=None, lock=None):
         connections = linkedin_connections.load(targets_path=targets_path)
         con = pipeline_db.connect()
         rows = con.execute("""SELECT key FROM opportunities
-                              WHERE (status IS NULL OR status='') ORDER BY rowid""").fetchall()
+                              WHERE (status IS NULL OR status='') ORDER BY rowid DESC""").fetchall()
         pipeline_db.commit_back(con)
     scored, needs_jd = [], []
     for (key,) in rows:

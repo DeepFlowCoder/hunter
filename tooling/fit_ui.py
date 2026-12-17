@@ -22,6 +22,7 @@ except ImportError:
 try:
     import bank
     import discover
+    import evaluator
     import failures
     import fit_compare
     import pipeline_db
@@ -30,7 +31,8 @@ try:
     import second_reader
     import triage
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import bank, discover, failures, fit_compare, pipeline_db, providers, role_fit, second_reader, triage
+    from tooling import (bank, discover, evaluator, failures, fit_compare, pipeline_db, providers, role_fit,
+                         second_reader, triage)
 
 PART_ES = {"role": "Rol", "strengths": "Fortalezas", "learning": "Aprendizaje"}
 LIST_LABEL = {"do": "Lo que quiero hacer", "avoid": "Lo que quiero evitar", "strengths": "Lo que ya domino",
@@ -45,6 +47,7 @@ STATUS_ES = {
     "too_long": "La descripción es demasiado larga y no se envía cortada: cuenta el sistema actual de reglas.",
     "no_evidence": "Ninguna responsabilidad de la lectura citó la vacante tal cual: cuenta el sistema actual "
                    "de reglas.",
+    "unreachable": "Ningún perfil pasa los filtros de lugar y sueldo: no hay nada que leer.",
 }
 OUTCOME_ES = {"applied": "Postulaste", "skipped": "Descartaste", "hold": "En pausa", "other": "Otra"}
 REC_ES = {"APPLY": "APLICAR", "CONSIDER": "CONSIDERAR", "SKIP": "NO PASA"}
@@ -140,12 +143,15 @@ def _fit(res):
     return res.get("fit") or {}
 
 
-WHO = {"anthropic": "por Claude", "deepseek": "por DeepSeek", "local": "en tu Mac"}
+WHO = {"anthropic": "por Claude", "claude_plan": "por Claude (tu suscripción)", "deepseek": "por DeepSeek",
+       "local": "en tu Mac"}
 RULES_REASON = {
     "filtered": "no pasa un filtro",
     "no_lists": "este perfil no tiene listas de encaje",
     "too_long": "la descripción es demasiado larga",
     "no_evidence": "ninguna cita se verificó",
+    "off": "la evaluación está apagada",
+    "unreachable": "ningún perfil pasa los filtros",
 }
 NEW_FAR = 0.20  # share of new work this far from the person's ideal is worth saying
 
@@ -168,10 +174,14 @@ def _pending_reason(key):
         return "sin presupuesto del día"
     if reason == "unpriced":
         return "el modelo no tiene precio en la app"
+    if reason == "plan_cap":
+        return "llegaste al tope diario de lecturas con tu suscripción"
+    if reason == "plan_unavailable":
+        return "tu suscripción de Claude no pudo leerla (ver Claude y gastos)"
     sel = second_reader.selection("calificacion")
     if second_reader.key_missing(sel["provider"]):
         return "sin clave"
-    return "sin lectura todavía"
+    return "se pedirá en la próxima búsqueda"
 
 
 def adjustment(res):
@@ -198,8 +208,8 @@ def source_text(res, key=None):
         when = _when(reading.get("created"))
         return f"Leída {who}" + (f" · {when}" if when else "")
     if not status:
-        return "Solo reglas · el encaje por rol está apagado"
-    return "Solo reglas · " + (_pending_reason(key) if status == "pending" else RULES_REASON.get(status, "sin lectura"))
+        return "Reglas · sin lectura · no se pidió una"
+    return "Reglas · sin lectura · " + (_pending_reason(key) if status == "pending" else RULES_REASON.get(status, "sin lectura"))
 
 
 def chip(res, key=None):
@@ -229,6 +239,8 @@ def why(res):
                        for c in _failed(fit))
     if fit.get("status") != "ok":
         return None
+    if fit.get("source") == "evaluator":
+        return "<p class=hint>Confirma las frases citadas antes de postular.</p>"
     return (f"<p class=hint>{e(_pct(fit['new']))} del trabajo es nuevo para ti (tu punto ideal: "
             f"{e(_num(fit['ideal_new']))}%). Confirma las frases citadas antes de postular.</p>")
 
@@ -283,6 +295,24 @@ def _weakest_rule(res):
              "brief": f"lo más flojo según las reglas es {DIM_ES[weak].lower()}"}]
 
 
+def _criterion_items(fit):
+    """What counts against the role in an evaluation: low levels with their quote, and claims that did not verify."""
+    out = []
+    for name, c in fit["criteria"].items():
+        if c["counted"] and c["level"] == "bajo":
+            rank = 3 if name == "role" else 2
+            out.append({"rank": rank, "quote": c["quote"], "text": f"{evaluator.CRITERION_ES[name]} bajo: {c['why']}",
+                        "brief": f"{evaluator.CRITERION_ES[name].lower()} bajo: {c['why'].rstrip('.')}"})
+    for d in fit.get("dropped") or []:
+        out.append({"rank": 1, "quote": "", "text": f"{evaluator.CRITERION_ES[d['criterion']]}: el modelo la calificó "
+                                                    f"{d['level']} pero {d['problem']}; cuenta 0",
+                    "brief": f"{evaluator.CRITERION_ES[d['criterion']].lower()} sin cita verificada"})
+    if fit.get("confidence") == "baja":
+        out.append({"rank": 1, "quote": "", "text": "El modelo dijo que la vacante era poco clara; revisa la descripción",
+                    "brief": "lectura poco segura"})
+    return out
+
+
 def against(res):
     """What counts against the role, strongest first, built by code from the verified reading.
 
@@ -292,7 +322,7 @@ def against(res):
     """
     fit = _fit(res)
     if fit.get("status") == "ok":
-        items = _reading_items(fit) + _filter_items(fit)
+        items = (_criterion_items(fit) if fit.get("source") == "evaluator" else _reading_items(fit)) + _filter_items(fit)
         reading = True
     else:
         items = _filter_items(fit) + _weakest_rule(res)
@@ -355,8 +385,34 @@ def mark_quotes(text, quotes):
     return "".join(out) + e(text[at:])
 
 
+LEVEL_ES = {"alto": "alto", "medio": "medio", "bajo": "bajo"}
+
+
+def evaluation_html(res):
+    """«Cómo leyó la vacante»: each criterion's level, its points and the quote that supports it, then what did not count."""
+    fit = _fit(res)
+    rows = []
+    for name, most in evaluator.CRITERIA:
+        c = fit["criteria"].get(name)
+        if c is None:
+            rows.append(f"<li><b>{e(evaluator.CRITERION_ES[name])}</b> · sin calificar · 0 de {most}</li>")
+            continue
+        quote = (f"<br><span class=hint>Cita de la vacante: «{e(c['quote'])}»</span>" if c["quote"] else "")
+        rows.append(f"<li><b>{e(evaluator.CRITERION_ES[name])}</b> · {e(LEVEL_ES[c['level']])} · "
+                    f"{e(_num(c['points']))} de {most}: {e(c['why'])}{quote}</li>")
+    out = [f"<section class=box><h2>Cómo leyó la vacante</h2><ul>{''.join(rows)}</ul>"
+           f"<p class=hint>Seguridad de la lectura: {e(fit.get('confidence', ''))}.</p></section>"]
+    if fit.get("dropped"):
+        out.append("<p class=warn>Descartadas, no cuentan:</p><ul>" + "".join(
+            f"<li>{e(evaluator.CRITERION_ES[d['criterion']])} {e(d['level'])} · «{e(d['quote'])}» · {e(d['problem'])}</li>"
+            for d in fit["dropped"]) + "</ul>")
+    return "".join(out)
+
+
 def responsibilities_html(res):
     """«Lo que harías, según la vacante»: the verified responsibilities and how many of the person's strengths they use."""
+    if _fit(res).get("source") == "evaluator":
+        return evaluation_html(res)
     resps = _fit(res)["responsibilities"]
     uses = sum(1 for r in resps if r["strengths"])
     grow = sum(1 for r in resps if r["learn"])
@@ -394,7 +450,9 @@ def breakdown_html(res, *, key_missing=False, responsibilities=True):
         if status == "pending" and key_missing:
             message = ("No hay una clave que la app pueda usar en el Llavero (ver Claude y gastos): cuenta el sistema "
                        "actual de reglas.")
-        return head + f"<p class=warn>Calificación por encaje no disponible. {e(message)}</p>"
+        return head + f"<p class=warn>Evaluación no disponible. {e(message)}</p>"
+    if fit.get("source") == "evaluator":
+        return head
     reading = res.get("fit_reading") or {}
     weights = fit["weights"]
     total = sum(weights.values()) or 1

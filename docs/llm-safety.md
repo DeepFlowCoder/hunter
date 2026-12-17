@@ -45,6 +45,15 @@ reinicia la racha. Por eso hoy una lectura puede tener como máximo un reintento
 más, se deja pendiente para otra búsqueda. Capturas manuales no reintentan.
 Los clientes, la espera y la fluctuación se inyectan en pruebas.
 
+## Evaluación de vacantes
+
+Cada vacante nueva se lee una vez (`evaluator.py`, `via: "evaluador"`, dentro del presupuesto diario). Sale la descripción y lo que
+dicen los perfiles sobre puestos, nivel, habilidades, sectores, descalificadores y las cuatro listas de encaje; nunca el lugar ni el
+sueldo (los compara el código en el Mac), el CV, contactos, notas ni grabaciones. El modelo devuelve niveles cerrados con cita
+literal; el código verifica cada cita en cada lectura y suma los puntos, así que un número del modelo no existe y una cita ausente
+cuenta 0. Con la suscripción de Claude no hay dinero que reservar: la lectura sale por el programa Claude Code sin herramientas,
+con tope diario de lecturas y solo con la cuenta confirmada en Tu copiloto.
+
 ## Presupuesto diario: segundo lector, encaje, preparación y copiloto
 
 Mi perfil permite configurar un **importe en USD por día local**, inicial 1 USD,

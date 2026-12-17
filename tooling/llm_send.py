@@ -2,7 +2,6 @@
 
 A key is read only for providers that use one; the person's own Claude plan goes through the unmodified program with an
 MCP server that lists no tool (claude_code.py). Its own module so voz and survey_ai share it without importing each other."""
-import json
 import time
 
 try:
@@ -19,31 +18,17 @@ class Unavailable(ValueError):
     """Hunter's voice cannot answer this time: the message says why and the fixed question carries on."""
 
 
-class _NoTools(ValueError):
-    pass
-
-
 def _plan_send(text, sel, *, system, schema, validate, timeout):
-    """Ask the person's own Claude plan with no lookups: the program gets an MCP server that lists no tool, so only
-    the reviewed text reaches it. It has no schema flag, so the shape goes in the system prompt and `validate` checks it."""
+    """Ask the person's own Claude plan with no lookups (claude_code.ask_plain) and check the shape with `validate`."""
     try:
         import agente
         import claude_code
     except ImportError:  # pragma: no cover - exercised when imported as a package
         from tooling import agente, claude_code
-
-    def refuse(name, arguments):
-        raise _NoTools("Sin consultas.")
-    shaped = system + "\nResponde solo con un objeto JSON, sin texto fuera de él, que cumpla este esquema: " + json.dumps(schema)
     try:
-        with claude_code.ToolServer([], refuse) as server:
-            raw = claude_code.run(text, shaped, sel["model"], server.url, server.secret, [], timeout=timeout,
-                                  account=agente.confirmed_account())
+        raw = claude_code.ask_plain(text, system, schema, sel["model"], account=agente.confirmed_account(), timeout=timeout)
     except claude_code.Failed as exc:
         raise Unavailable(str(exc)) from None
-    raw = raw.strip()
-    if raw.startswith("```"):
-        raw = raw.strip("`").removeprefix("json").strip()
     return validate(raw)
 
 
@@ -79,5 +64,3 @@ def send(text, sel, *, system, schema, validate, max_tokens, timeout, lock, api=
                                  validate=validate)
     except coach.APIError as exc:
         raise Unavailable(str(exc)) from None
-
-

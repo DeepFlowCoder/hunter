@@ -90,6 +90,34 @@ with no sponsorship, junior title for a senior profile, "pure" customer service
 when you're an operations lead, staffing/body-shop sectors. Keep this list
 short, explicit, and non-negotiable.
 
+## Evaluation (Claude, on by default)
+
+`tooling/evaluator.py`. One reading per role replaces the second reader below and fit by role: they stay documented
+as history and are reachable only from `/comparar` (`fit_mode`). The switch is the old «Segundo lector» one, now
+«Evaluación» in Ajustes → Claude y gastos.
+
+- **What Claude returns, per profile:** a level for five criteria (`alto`, `medio`, `bajo`), each with a verbatim quote of
+  the posting and one sentence; the profile's disqualifiers the posting meets by meaning, with their quote; and a
+  confidence. Never a number.
+- **What code does:** the criteria are role 30, strengths 25, level 15, learning 15, sector 15. A level counts only with a
+  quote of at least 3 words that `claims.quoted` finds in the posting (a `bajo` stands without one); otherwise the criterion
+  counts 0 and the page lists it under «Descartadas, no cuentan». Levels map to 100 / 50 / 0 percent of the criterion's
+  points, the points add up, the warm-path and brand deltas apply as before and the thresholds (75 / 60) decide.
+  Fewer than three graded criteria is no reading. A disqualifier counts only if its name is one of the person's own and its quote
+  verifies; then the role is a SKIP at 0.
+- **Place and pay** are compared by code on the Mac (`triage.filters`: geography, minimum salary); a failed filter is a SKIP
+  at 0 and nothing is sent. The profile's places and pay are never in the request. Only titles, levels, skills, sectors, the
+  four fit lists and the disqualifiers are.
+- **Without a verified reading** (no key, no budget, a failed or unverifiable answer, the switch off) the keyword rules
+  stand in and the role says «Reglas · sin lectura · motivo».
+- **Model:** the person picks it for «Calificar vacantes»: Anthropic with their key (Haiku 5.5 by default) or their own
+  Claude plan through the unmodified Claude Code program, with no tools, no key and no money (`second_reader.Caller._ask_plan`,
+  at most `PLAN_DAILY_READINGS` a day). The plan path needs the confirmation of Tu copiloto and, while
+  `claude_code.QUOTA_BLOCK` is set because Hunter cannot read whether extra usage is on, nothing is launched.
+- **Cache and re-reading:** `segundo_lector/evaluacion/`, keyed by posting text, what the request says about the profiles,
+  provider and model. A change to any of them is read again by the next search, within the daily budget, without asking. Roles
+  are read newest first.
+
 ## Second reader (Claude, optional)
 
 Keywords miss synonyms and paraphrase ("client-facing technical deployments"
