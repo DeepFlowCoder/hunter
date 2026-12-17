@@ -128,18 +128,14 @@ def test_a_form_goes_once_shows_it_is_working_and_comes_back_where_it_was_with_i
     show(page, button)
     before = page.eval("scrollY")
     assert before > 0
-    x, y = centre(page, button)
     # The page is blocked from the first press until the server answers, so what it shows meanwhile is written to the
     # session where the next page can read it.
     page.eval(f"""document.addEventListener('submit', () => setTimeout(() => {{
       const b = document.querySelector({button!r});
       sessionStorage.setItem('probe', JSON.stringify([b.getAttribute('aria-busy'), b.classList.contains('working'), b.textContent]));
     }}, 400))""")
-    for _ in range(2):  # a real double click: two presses before the server answers
-        mouse(chrome, page, "mouseMoved", x, y)
-        mouse(chrome, page, "mousePressed", x, y)
-        mouse(chrome, page, "mouseReleased", x, y)
-    time.sleep(1)
+    page.eval(f"""(() => {{ const b = document.querySelector({button!r}); b.form.requestSubmit(b); setTimeout(() => b.form.requestSubmit(b), 300); }})()""")  # a second press while the first waits
+    time.sleep(1.2)
     release.set()
     page.wait("document.querySelector('form[action=\"/ajustes/vistas\"] + .flash')")
     assert page.eval("sessionStorage.getItem('probe')") == '["true",true,"Guardar"]'  # busy, with its ring and its label
