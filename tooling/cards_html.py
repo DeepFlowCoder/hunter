@@ -32,7 +32,7 @@ def capture_form_html(csrf, draft, text, prefix="capture"):
 
 
 DELTA_ES = {"warm_path_bonus": "Contacto en la empresa", "brand_gate": "Empresa preferida",
-            "adjacent_lane_cap": "Puesto afín: requiere una referencia", "second_reader": "Segunda lectura"}
+            "adjacent_lane_cap": "Puesto afín: requiere una referencia"}
 
 
 def criteria_html(res):
