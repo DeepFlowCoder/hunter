@@ -1,0 +1,68 @@
+name: diag-hover
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probe hover media and CSS
+        run: |
+          python3 - <<'PY'
+          import json, subprocess, sys, tempfile, time
+          from pathlib import Path
+          sys.path.insert(0, ".")
+          from tests.chrome_pipe import Chrome
+
+          CSS = """
+          <style>
+          button { background: rgb(255,255,255); }
+          button:hover { background: rgb(0,0,255); }
+          @media (hover: hover) { button:hover { background: rgb(0,255,0); } }
+          </style>
+          <div style="height:80px"></div><button id="b" style="width:200px;height:60px">x</button>
+          """
+
+          def probe(extra=(), label="default"):
+              c = Chrome(Path(tempfile.mkdtemp()) / "profile", extra=extra)
+              try:
+                  p = c.open("about:blank")
+                  c.send("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 700, "deviceScaleFactor": 1, "mobile": False}, p.session)
+                  p.eval("document.body.innerHTML = " + json.dumps(CSS))
+                  info = p.eval("(() => ({hover: matchMedia('(hover: hover)').matches, none: matchMedia('(hover: none)').matches, pointerFine: matchMedia('(pointer: fine)').matches, pointerNone: matchMedia('(pointer: none)').matches, anyHover: matchMedia('(any-hover: hover)').matches}))()")
+                  r = p.eval("(() => { const b = document.getElementById('b').getBoundingClientRect(); return [b.left + b.width/2, b.top + b.height/2]; })()")
+                  x, y = r
+                  def m(kind, px, py):
+                      c.send("Input.dispatchMouseEvent", {"type": kind, "x": px, "y": py, "button": "left", "buttons": 0 if kind == "mouseMoved" else 1, "clickCount": 1}, p.session)
+                  at_rest = p.eval("getComputedStyle(document.getElementById('b')).backgroundColor")
+                  m("mouseMoved", x - 20, y)
+                  m("mouseMoved", x, y)
+                  time.sleep(0.4)
+                  hovered = p.eval("getComputedStyle(document.getElementById('b')).backgroundColor")
+                  is_hover = p.eval("document.getElementById('b').matches(':hover')")
+                  print(label, json.dumps({"media": info, "at_rest": at_rest, "hovered": hovered, "hover": is_hover}))
+              finally:
+                  c.close()
+
+          print("chrome", subprocess.run(["/usr/bin/google-chrome", "--version"], capture_output=True, text=True).stdout.strip())
+          probe()
+          try:
+              probe(extra=("--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4",), label="blink-settings")
+          except Exception as e:
+              print("blink-settings failed", repr(e))
+          c = Chrome(Path(tempfile.mkdtemp()) / "profile")
+          try:
+              p = c.open("about:blank")
+              try:
+                  c.send("Emulation.setEmulatedMedia", {"features": [{"name": "hover", "value": "hover"}, {"name": "pointer", "value": "fine"}]}, p.session)
+                  print("emulate hover", p.eval("matchMedia('(hover: hover)').matches"))
+              except Exception as e:
+                  print("emulate hover error", repr(e))
+          finally:
+              c.close()
+          PY
