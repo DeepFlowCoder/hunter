@@ -194,9 +194,7 @@ a{color:var(--bar)}main a{min-height:44px;min-width:44px;display:inline-flex;ali
 .app{display:grid;grid-template-columns:212px 1fr;min-height:100vh}
 nav.side{background:var(--sunken);border-right:1px solid var(--line);padding:var(--sp-4) var(--sp-3);display:flex;
 flex-direction:column;gap:var(--sp-1);position:sticky;top:0;height:100vh;overflow-y:auto}
-/* Hunter's own Mac window draws the page under a transparent, title-less bar: the sidebar runs under the traffic
-   lights and starts 28 px lower (--sp-5 + --sp-1), so the wordmark lines up beneath them. The browser and the
-   phone never add the class. */
+/* Hunter's Mac window adds the class: the sidebar starts 28 px lower, under the traffic lights (--sp-5 + --sp-1). */
 html.ventana nav.side{padding-top:calc(var(--sp-4) + var(--sp-5) + var(--sp-1))}
 .logo{display:flex;align-items:center;gap:var(--sp-2);margin:0;padding:var(--sp-2) var(--sp-2) var(--sp-4);
 font:600 var(--t-lg)/1 var(--font-ui);letter-spacing:-.01em}nav.side .logo svg{flex:none;width:1.375rem;height:1.375rem}
