@@ -495,14 +495,13 @@ queda rastro.
   Después abre con doble clic.
 - **Para el Dock**: con la app abierta, clic derecho en su icono del Dock →
   *Opciones → Mantener en el Dock*. O arrastra `Hunter.app` al Dock.
-- **Hunter abre en su propia ventana**, con el WebKit de la Mac y las mismas
-  páginas que ve el teléfono. Cerrar la ventana la esconde: Hunter sigue en el
-  Dock y encendido; un clic en el Dock la trae de vuelta. Los enlaces a otros
-  sitios (vacantes, páginas de empresas) abren en tu navegador; los adjuntos
-  (CV, exportaciones) piden dónde guardarlos. La barra de título es transparente y no muestra título: la página
-  llega hasta el borde superior y la barra lateral empieza debajo de los tres botones de la ventana. Arriba
-  quedan las flechas Atrás y Adelante (se apagan cuando no hay a dónde ir; su ayuda muestra el atajo del menú Ver,
-  ⌘[ y ⌘] según tu teclado, y queda el gesto); esa franja arrastra la ventana.
+- **Hunter opens in its own window**, with the Mac's WebKit and the same pages the phone sees. Closing the
+  window hides it: Hunter stays in the Dock and on; a click in the Dock brings it back. Links to other sites
+  (vacancies, company pages) open in your browser; attachments (CVs, exports) ask where to save them. The title
+  bar is transparent and shows no title: the page reaches the top edge and the sidebar starts below the window's
+  three buttons. The Back and Forward arrows stay at the top (they dim when there is nowhere to go; their help
+  shows the View menu shortcut, ⌘[ and ⌘], for your keyboard, and the gesture still works); that strip drags
+  the window.
 - **Dos doble clic no levantan dos servidores ni dos ventanas**: macOS trae al
   frente la que está abierta, y `tooling/app.sh abrir` reconoce la app encendida.
 - **Cerrar la ventana o salir con Cmd+Q solo cierra la ventana**: la ventana solo muestra
