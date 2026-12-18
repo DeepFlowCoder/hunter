@@ -179,8 +179,9 @@ fill, good or look, neutral when it does not pass; the verdict's word is in the 
 opens a row of Decidir and a vacancy's card in the Conversación, where a card about something else carries its
 kind's line icon in the same square.
 
-**The verdict header** (`cards_html.verdict_html`): what a role's case in Decidir and its own page open with,
-drawn by one function so they cannot differ. The score as the screen's big figure, its verdict as a state chip
+**The verdict header** (`cards_html.verdict_html`): what a role's case in Decidir and an undecided role's own page
+open with, drawn by one function so they cannot differ; once Postular is chosen the role page opens with its three
+steps and the header waits behind «Ver por qué la elegiste», with `cards_html.verdict_summary_html` as its one line. The score as the screen's big figure, its verdict as a state chip
 (the app's own words, `ui_base.REC_ES`), «de 100» with where the score came from, the score on the ruler, and
 the criteria (`cards_html.criteria_html`): one `.bar` per criterion with its points out of its maximum, in the
 caution tone under half. By rules they are the six of `triage.DIMENSIONS`; with a verified fit reading they are
@@ -212,6 +213,8 @@ where it changes, and a legend. The drawing is one image for a screen reader, na
 
 **Composer shortcuts** (`.sug`): the phrases a field understands, as outlined pills above it. One sends its
 phrase; one that needs a word more only fills the field (`data-fill`). On the phone the strip scrolls sideways.
+They and the note under the field show only while the composer has focus (`:focus-within`, no script), so at
+rest the composer is one sticky row.
 
 ## Where each sheet lives
 

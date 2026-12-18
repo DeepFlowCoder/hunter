@@ -913,9 +913,9 @@ def test_application_confirmation_and_one_tap_stages(running, monkeypatch):
     k = _key(running, "Senior Program Manager, Operations")
     b.post("/disposicion", {"csrf": b.csrf(), "k": k, "d": "aplicar"})
     page = b.get("/vacante?k=" + urllib.parse.quote(k, safe=""))[2]
-    assert "Postular en 3 pasos" in page and "CV listo, continuar" in page
+    assert "Postular en 3 pasos" in page and "Listo, abrir la vacante" in page
     page = b.get("/vacante?k=" + urllib.parse.quote(k, safe="") + "&paso=3")[2]
-    assert "¿La enviaste?" in page and "Todavía no" in page
+    assert "Confírmala" in page and "Todavía no" in page
     assert _db(running, "SELECT status FROM opportunities WHERE key=?", (k,)) == [("To Apply",)]
     before = _db(running, "SELECT date_added FROM opportunities WHERE key=?", (k,))
     for current, nxt in [("To Apply", "Applied"), ("Applied", "Phone Screen"),
@@ -994,7 +994,7 @@ def test_postular_prepares_a_private_packet_and_opens_only_the_official_page(run
     assert folder.is_relative_to(running.opps)
     assert manifest["variant"] == "Program-Regulated"
     page = b.get("/vacante?k=" + urllib.parse.quote(k, safe=""))[2]
-    assert "Descargar CV" in page and "CV listo, continuar" in page
+    assert "Descargar CV" in page and "Listo, abrir la vacante" in page
     assert "value=Applied" not in page
     page = b.get("/vacante?k=" + urllib.parse.quote(k, safe="") + "&paso=2")[2]
     assert "Abrir página oficial" in page and "Hunter nunca envía por ti" in page

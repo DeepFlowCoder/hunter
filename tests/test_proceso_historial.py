@@ -32,21 +32,25 @@ def test_proceso_puts_what_is_yours_first_with_one_step_each_and_only_the_first_
     assert re.findall(r'<a class="btn( p| t)" href="([^"]+)">([^<]+)</a>', toca) == [
         (" p", f"/preparar?k={quoted[talk]}", "Preparar entrevista"),
         (" t", f"/mensaje?k={quoted[late]}&amp;tipo=followup&amp;volver=/proceso", "Dar seguimiento")]
-    assert "Aún sin fecha de entrevista" in toca and "Venció el 16 nov sin respuesta" in toca
+    assert '<b class=stage>Entrevista</b> · Aún sin fecha de entrevista' in toca
+    assert '<b class=stage>Postulada</b> · <span class="chip is-warn" title="16 nov 2026">Plazo vencido hace 9 días</span> · sin respuesta' in toca
     waiting = page.split("<h2>Esperando respuesta</h2>")[1]
-    assert "Desde el 23 nov · plazo 7 dic" in waiting and "Operations Manager" in waiting and "class=btn" not in waiting
+    assert 'Desde el 23 nov · <span title="7 dic 2026">vence en 12 días</span>' in waiting
+    assert "Operations Manager" in waiting and "class=btn" not in waiting
 
 
 def test_the_strip_counts_each_stage_and_each_one_filters(running):
     _apply(running)
     page = _main(running.browser.get("/proceso")[2])
-    strip = re.findall(r'<a class="paso-etapa"(?: aria-current=true)? href="([^"]+)"><b>(\d+)</b><span>([^<]+)</span></a>', page)
-    assert strip == [("/decidir", "0", "Por decidir"), ("/proceso?etapa=preparando", "0", "Preparando"),
-                     ("/proceso?etapa=postulada", "2", "Postuladas"), ("/proceso?etapa=entrevista", "1", "Entrevistas"),
-                     ("/proceso?etapa=oferta", "0", "Ofertas")]
+    strip = re.findall(r'<a href="([^"]+)"( aria-current=true)?>(\d+) ([^<]+)</a>', page)
+    assert strip == [("/proceso?etapa=preparando", "", "0", "preparando"),
+                     ("/proceso?etapa=postulada", "", "2", "postuladas"),
+                     ("/proceso?etapa=entrevista", "", "1", "entrevista"),
+                     ("/proceso?etapa=oferta", "", "0", "ofertas")]
+    assert "Por decidir" not in page and "paso-etapa" not in page
     only = _main(running.browser.get("/proceso?etapa=entrevista")[2])
     assert "Head of Operations" in only and "Operations Manager" not in only and "<h2>Esperando respuesta</h2>" not in only
-    assert 'aria-current=true href="/proceso">' in only and "Quitar filtro" in only
+    assert '<a href="/proceso" aria-current=true>1 entrevista</a>' in only and "Quitar filtro" in only
 
 
 def test_the_interview_rate_line_reads_the_funnel_and_links_to_tu_semana(running):

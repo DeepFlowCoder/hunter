@@ -123,12 +123,16 @@ def test_library_tab_and_page_share_the_documents_name(running):
 
 
 def test_apply_steps_markup_keeps_three_list_items_and_marks_the_current_one(running):
+    """Intent (the UX audit's part `primer-vistazo`): each step has one name, the current step is marked, and every step link
+    lands on the step section itself."""
     from tooling import flow_html
     row = {"key": "k", "status": "To Apply"}
     html = flow_html.apply_steps_html(row, {}, "t", "2")
-    items = re.findall(r"<li><a href=\"[^\"]+\"( aria-current=step)?>([^<]+)</a></li>", html)
-    assert [label for _, label in items] == ["CV listo", "Abre y llena", "¿La enviaste?"]
-    assert [bool(cur) for cur, _ in items] == [False, True, False]
+    items = re.findall(r'<li><a href="([^"]+)"(?: class=done)?( aria-current=step)?>([^<]+)', html)
+    assert [label for *_, label in items] == ["Revisa tu CV", "Abre y llena", "Confírmala"]
+    assert [bool(cur) for _, cur, _ in items] == [False, True, False]
+    assert all(href.endswith("#postular") for href, *_ in items)
+    assert html.startswith('<section class=box id=postular>')
 
 
 def test_the_count_is_the_tabs_even_when_some_roles_wait_in_their_own_group(running, monkeypatch):

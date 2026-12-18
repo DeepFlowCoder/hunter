@@ -51,7 +51,7 @@ def test_list_actions_are_tinted_and_application_has_three_distinct_steps(runnin
     key = _key(running, 'Senior Program Manager, Operations')
     b.post('/disposicion', {'csrf': b.csrf(), 'k': key, 'd': 'aplicar'})
     base = '/vacante?k=' + urllib.parse.quote(key, safe='')
-    for step, label in [('1', 'CV listo, continuar'), ('2', 'Abrir página oficial'), ('3', 'Sí, hoy')]:
+    for step, label in [('1', 'Listo, abrir la vacante'), ('2', 'Abrir página oficial'), ('3', 'Sí, hoy')]:
         body = _main(b.get(base + '&paso=' + step)[2])
         assert label in body
         assert len(re.findall(r'class=(?:p\b|"btn p")', body)) == 1

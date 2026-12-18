@@ -21,22 +21,22 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling.ui_base import _e, _hidden, _is_linkedin, _safe_href, fill_here_html
 
 
-def packet_html(row, res, csrf):
+def packet_html(row, res, csrf, primary=False):
     try:
-        return _packet_html(row, res, csrf)
+        return _packet_html(row, res, csrf, primary)
     except (OSError, ValueError, KeyError) as error:
         reason = str(error) if isinstance(error, ValueError) else error.__class__.__name__
         out = ['<p class=warn>No pude leer la carpeta preparada. Revisa sus archivos antes de continuar. '
                f'Motivo: {_e(reason)}</p>']
         if row.get("status") in PREPARING:
-            out.append(_reprepare_html(row, csrf, True))
+            out.append(_reprepare_html(row, csrf, True, primary))
         return "".join(out)
 
 
 PREPARING = {"To Apply", "Ready to Apply", "Staged"}
 
 
-def _packet_html(row, res, csrf):
+def _packet_html(row, res, csrf, primary=False):
     """Documents stay available without competing with the stage's next action."""
     if res["recommendation"] == "SKIP" and not row.get("status"):
         return '<p class=hint>Esta vacante no cumple tus preferencias para postular.</p>'
@@ -68,31 +68,48 @@ def _packet_html(row, res, csrf):
     out.append(f'<p><a href="/documentos?k={k}">Revisar documentos y copias enviadas</a></p>'
                f'<p><a href="/borrador?k={k}">Ajustar CV y nota con el modelo</a></p>')
     if row.get("status") in PREPARING:
-        out.append(_reprepare_html(row, csrf, bool(saved)))
+        out.append(_reprepare_html(row, csrf, bool(saved), primary))
     return "".join(out)
 
 
-def _reprepare_html(row, csrf, saved):
+def _reprepare_html(row, csrf, saved, primary=False):
     return (f'<form method=post action=/postulacion>{_hidden(csrf, k=row["key"])}'
-            f'<button>{"Volver a preparar" if saved else "Preparar carpeta y CV"}</button>'
+            f'<button{" class=p" if primary else ""}>{"Volver a preparar" if saved else "Preparar carpeta y CV"}</button>'
             '<p class=hint>Se conservan tus cambios en los documentos ya preparados.</p></form>')
 
 
+def _packet_ready(row, res):
+    """True when the role already has a prepared packet for the CV variant it scores with."""
+    try:
+        saved = applications.packet(row)
+        return bool(saved) and saved[1].get("variant") == applications.variant(row, res)
+    except (OSError, ValueError, KeyError):
+        return False
+
+
 def apply_steps_html(row, res, csrf, step="1", nonce=None):
-    """Three explicit steps. Only the person can confirm the external submission."""
+    """Three explicit steps. Only the person can confirm the external submission.
+
+    Each step has one name in its tab and its heading; a done step shows a check in the stepper, each link lands on
+    the flow itself, and the filled button is the one that moves the person forward."""
     step = step if step in {"1", "2", "3"} else "1"
     k = urllib.parse.quote(row["key"], safe="")
     base = f"/vacante?k={k}&amp;paso="
-    names = (("1", "CV listo"), ("2", "Abre y llena"), ("3", "¿La enviaste?"))
-    out = ['<section class=box><h2>Postular en 3 pasos</h2><ol class=apply-steps>']
+    ready = _packet_ready(row, res)
+    done = {"1": ready, "2": ready and step == "3", "3": False}
+    names = (("1", "Revisa tu CV"), ("2", "Abre y llena"), ("3", "Confírmala"))
+    out = ['<section class=box id=postular><h2>Postular en 3 pasos</h2><ol class=apply-steps>']
     for n, label in names:
-        out.append(f'<li><a href="{base}{n}"' + (' aria-current=step' if n == step else '') + f'>{label}</a></li>')
+        mark = '<span class=visually-hidden> (hecho)</span>' if done[n] else ""
+        out.append(f'<li><a href="{base}{n}#postular"' + (' class=done' if done[n] else '')
+                   + (' aria-current=step' if n == step else '') + f'>{label}{mark}</a></li>')
     out.append('</ol>')
     if step == "1":
-        out.append('<h3>1. Revisa tu CV</h3>' + packet_html(row, res, csrf))
-        out.append(f'<p><a class="btn p" href="{base}2">CV listo, continuar</a></p>')
+        out.append('<h3>Revisa tu CV</h3>' + packet_html(row, res, csrf, primary=not ready))
+        if ready:
+            out.append(f'<p><a class="btn p" href="{base}2#postular">Listo, abrir la vacante</a></p>')
     elif step == "2":
-        out.append('<h3>2. Abre y llena</h3>')
+        out.append('<h3>Abre y llena</h3>')
         href = applications.official_url(row)
         if nonce is not None and prefill.apply_url(row):  # nonce is None where the Mac window cannot be (the phone)
             out.append(fill_here_html(row["key"], nonce))
@@ -103,12 +120,12 @@ def apply_steps_html(row, res, csrf, step="1", nonce=None):
                        '<p><a href=/prellenado>Revisar mis datos</a></p>')
         else:
             out.append('<p class=warn>No hay un enlace oficial verificado. Abre la página de la empresa en tu navegador.</p>')
-        out.append(f'<p><a class="btn t" href="{base}3">Ya volví, continuar</a></p>')
+        out.append(f'<p><a class="btn {"t" if href else "p"}" href="{base}3#postular">Ya volví, continuar</a></p>')
     else:
-        out.append('<h3>3. ¿La enviaste?</h3><p>Confirma solo si ya la mandaste en la página de la empresa.</p>'
+        out.append('<h3>Confírmala</h3><p>Confirma solo si ya la mandaste en la página de la empresa.</p>'
                    f'<form method=post action=/etapa class=row>{_hidden(csrf, k=row["key"], actual=row["status"])}'
                    '<button class=p name=etapa value=Applied>Sí, hoy</button>'
-                   f'<a class=btn href="{base}2">Todavía no</a></form>')
+                   f'<a class=btn href="{base}2#postular">Todavía no</a></form>')
     return "".join(out) + '</section>'
 
 

@@ -111,7 +111,16 @@ class Views:
                 continue
             link = (f"<a href=\"{_e(_door(row))}\">{_e(row.get('company') or row.get('title') or 'la vacante')}</a>" if row else "")
             out.append(f'<div class="say me"><p>{_e(m["before"])}{link}{_e(m["after"])}</p></div>')
-        return f"<div class=mine>{''.join(out)}</div>" if out else ""
+        return ("<details class=past><summary>Lo último que hiciste</summary>"
+                f"<div class=mine>{''.join(out)}</div></details>") if out else ""
+
+    def _offer(self, h, fresh):
+        """«Crea tu perfil de valor con IA»: one quiet offer row after the cards while its condition holds."""
+        if fresh or all(survey.value_state(h._profiles())):
+            return ""
+        return ('<div class="box offer-row" data-offer=valor><p><a href=/perfil/encuesta>'
+                '<b>Crea tu perfil de valor con IA</b></a> · Habla con Hunter, revisa tus listas y deja que el '
+                'modelo lea tus vacantes con ellas.</p></div>')
 
     def _waiting(self, h, sit, rows, hist, records):
         mails, receipts, imported = records
@@ -273,14 +282,15 @@ class Views:
         elif st["running"] or st["finished"]:
             running = (f"<p class=hint>{'Buscando…' if st['running'] else 'Búsqueda de las ' + st['finished']}. "
                        "<a href=/fuentes>Ver fuentes</a></p>")
-        if not fresh and not all(survey.value_state(h._profiles())):
-            running += ("<p class=hint><a href=/perfil/encuesta><b>Crea tu perfil de valor con IA</b></a> · Habla con Hunter, "
-                        "revisa tus listas y deja que el modelo lea tus vacantes con ellas.</p>")
         # One filled button on the screen: the leading interview's, else the first card's; while the first-search card
         # shows, the cards stay unfilled and the filled one is that card's «Ver las que pasan» (none until it ends).
+        # The first view leads with what is next: headline, the cards, the value-profile offer row, then the past as one
+        # closed fold; the composer stays at the foot.
         chat = ("<section class=chat aria-label=Conversación><h1 class=visually-hidden>Conversación</h1>"
-                f"{self._opening(rows, hist, today, hero, fresh)}{card}{running}{self._past(rows, hist, records)}"
-                f"{self._cards(h, cards, shown, today, filled=hero is None and not card)}{extra}{self._composer(h, name, shortcuts=bool(rows))}</section>")
+                f"{self._opening(rows, hist, today, hero, fresh)}{card}{running}"
+                f"{self._cards(h, cards, shown, today, filled=hero is None and not card)}"
+                f"{self._offer(h, fresh)}"
+                f"{self._past(rows, hist, records)}{extra}{self._composer(h, name, shortcuts=bool(rows))}</section>")
         # On a first start the «Empecemos» card already offers the profile; the example warning waits for real roles.
         warning = "" if fresh and any(c["kind"] == "bring" for c in cards) else h._example_warning()
         # Until a search has brought roles the panel would show only zeros: the chat takes the page alone.
