@@ -2,7 +2,7 @@
 
 import pytest
 
-from tests.chrome_pipe import Chrome, needs_chrome
+from tests.chrome_pipe import Chrome, needs_chrome, settle_page
 from tests.test_app import _db, running  # noqa: F401 (fixture)
 from tests.test_discover import TODAY, env  # noqa: F401 (fixture)
 from tooling import workflow
@@ -25,8 +25,9 @@ def test_answer_is_visible_without_scrolling_after_submit(running, tmp_path, wid
                   "input.value = '¿Cómo voy?'; input.form.requestSubmit()")
         page.wait("document.readyState === 'complete' && document.querySelector('.reply p')")
         # Document load can finish before Chrome paints the new page and applies autofocus.
-        page.eval("document.fonts.ready.then(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))",
-                  wait=True)
+        page.eval("document.fonts.ready.then(() => null)", wait=True)
+        # While the page-change transition runs, hit-testing answers the root, not the text.
+        settle_page(page)
         # Geometry alone misses text covered by the sticky header or composer.
         assert page.eval("""(() => {
             const p = document.querySelector('.reply p'), r = p.getBoundingClientRect();

@@ -772,6 +772,19 @@ def _contrast(a, b):
     return (hi + 0.05) / (lo + 0.05)
 
 
+def _mix(a, b, share):
+    """sRGB mix of two #rrggbb colours, `share` of the first (what color-mix(in srgb, a share, b) draws)."""
+    return "#" + "".join(f"{round(int(a[i:i + 2], 16) * share + int(b[i:i + 2], 16) * (1 - share)):02x}" for i in (1, 3, 5))
+
+
+def _fill(selector):
+    """(first token, its share, second token or None for transparent) of the color-mix in INTERACTION_CSS's rule."""
+    start = ui_base.INTERACTION_CSS.index(selector)
+    rule = ui_base.INTERACTION_CSS[start:ui_base.INTERACTION_CSS.index("}", start)]  # this rule only, never the next one's mix
+    m = re.search(r"color-mix\(in srgb,var\(--([\w-]+)\) (\d+)%,(?:var\(--([\w-]+)\)|transparent)\)", rule)
+    return m.group(1), int(m.group(2)) / 100, m.group(3)
+
+
 def _tokens(css):
     return {k: v if len(v) == 7 else "#" + "".join(c * 2 for c in v[1:])
             for k, v in re.findall(r"--([\w-]+):(#[0-9a-f]{6}|#[0-9a-f]{3})\b", css)}
@@ -791,6 +804,22 @@ def test_base_accessibility_contrast_type_and_landmarks(running):
                        ("err-ink", "err-soft"), ("fg", "err-soft")):
             assert _contrast(t[fg], t[bg]) >= 4.5, (fg, bg)
         assert _contrast(t["field"], t["card"]) >= 3 and _contrast(t["field"], t["bg"]) >= 3
+        # the focus ring is the green --bar (WCAG 1.4.11, 3:1) on each surface a control sits on
+        for bg in ("card", "bg", "sunken", "chip"):
+            assert _contrast(t["bar"], t[bg]) >= 3, ("focus ring", bg)
+        # a press fills a control flat; its label keeps 4.5:1 on the hover and pressed fill, whose mixes are read from
+        # INTERACTION_CSS itself
+        for selector, ink, surfaces in ((".btn.t:hover,", "bar", ("chip",)), (".btn.t:active,", "bar", ("chip",)),
+                                        (".btn.p:hover,", "on-apply", ("apply",)), (".btn.p:active,", "on-apply", ("apply",)),
+                                        (".btn:not(.p):not(.t):hover,", "fg", ("card", "bg")),
+                                        (".btn:not(.p):not(.t):active,", "fg", ("card", "bg"))):
+            top, share, other = _fill(selector)
+            for surface in surfaces:  # a share of ink over transparent is that share over the surface beneath
+                fill = _mix(t[top], t[other or surface], share)
+                assert _contrast(t[ink], fill) >= 4.5, (selector, surface)
+        # selected text: the page's ink on the selection
+        top, share, other = _fill("::selection{background:")
+        assert _contrast(t["fg"], _mix(t[top], t[other], share)) >= 4.5
     for css in (ui_base.CSS, prep_ui.FOCUS_CSS):  # interview mode adds its own sheet
         assert not re.search(r"font[^;{}]*\b\d+px", css) and "color:#fff" not in css
         assert not re.search(r"(?<![\w-])color:var\(--faint\)", css)  # the third ink draws marks, never words

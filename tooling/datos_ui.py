@@ -23,7 +23,7 @@ BASE = "/ajustes/importar"
 
 def section(csrf):
     """The two actions of Ajustes → Tus datos."""
-    return (f'<form method=post action=/ajustes/exportar>{_hidden(csrf)}<h3>Exportar mis datos</h3>'
+    return (f'<form method=post action=/ajustes/exportar data-download>{_hidden(csrf)}<h3>Exportar mis datos</h3>'
             '<p class=hint>Un .zip con tus vacantes, perfiles, documentos, historias y grabaciones, y una lista con la huella '
             'de cada archivo. No lleva llaves: Gmail y tu llave de IA se vuelven a poner en la Mac nueva.</p>'
             '<div class=row><button>Exportar mis datos</button></div></form>'
@@ -82,7 +82,7 @@ class Views:
             return h.page("/ajustes", "Exportar mis datos", (
                 f"<h1>Tus datos pesan {gb:.1f} GB</h1><div class=box><p>Hunter importa hasta 2 GB, así que este .zip no podría "
                 "traerse de vuelta. Sigue sirviendo como copia tuya; para poder importarlo, borra antes las grabaciones que ya no uses.</p>"
-                f"<div class=row><form method=post action=/ajustes/exportar>{_hidden(csrf)}<input type=hidden name=seguir value=1>"
+                f"<div class=row><form method=post action=/ajustes/exportar data-download>{_hidden(csrf)}<input type=hidden name=seguir value=1>"
                 "<button class=p>Exportar de todos modos</button></form><a class=btn href=/ajustes#datos>Cancelar</a></div></div>"))
         folder = tempfile.mkdtemp(prefix="hunter-export-")
         try:

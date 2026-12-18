@@ -222,3 +222,18 @@ class Page:
 
     def close(self):
         self.chrome.send("Target.closeTarget", {"targetId": self.target})
+
+
+def settle_page(page):
+    """Wait for a page change's cross-document view transition to be over.
+
+    The transition starts with the new document's first paint, after the frame's animation-frame callbacks run, so a
+    task scheduled after the frame is the first moment it can be seen. While it runs, hit-testing lands on the
+    transition's snapshot and not on the page; `document.getAnimations()` does not report the transition itself, so
+    the root's :active-view-transition pseudo-class is what says it is over.
+    """
+    page.eval("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 0))))",
+              wait=True)
+    page.wait("(!CSS.supports('selector(:active-view-transition)') || "
+              "!document.documentElement.matches(':active-view-transition')) && "
+              "document.getAnimations({subtree: true}).every(a => a.playState !== 'running')")

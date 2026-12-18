@@ -81,6 +81,71 @@ def _sign(paths):
     return 'url("data:image/svg+xml,' + svg.replace("<", "%3C").replace(">", "%3E") + '")'
 
 
+# The interaction layer (docs/design-language.md, "Paper, not chrome"): a press is answered with a flat fill or a
+# small scale, never a shadow, from tokens the sheet already has. Everything that moves sits under no-preference, so
+# a person who asked for less motion gets the states without the movement.
+INTERACTION_CSS = """
+html{-webkit-tap-highlight-color:transparent}
+:root{accent-color:var(--bar)}
+::selection{background:color-mix(in srgb,var(--bar) 30%,var(--card));color:var(--fg)}
+/* Focus is Hunter's green everywhere, fields included. A script-focused region (tabindex -1) takes it without a ring:
+   the engine's blue would be the only blue in the product. */
+input:not([type=checkbox]):not([type=radio]):focus-visible,textarea:focus-visible,select:focus-visible{outline:0;border-color:var(--bar);
+box-shadow:0 0 0 3px color-mix(in srgb,var(--bar) 28%,transparent)}
+input[type=checkbox]:focus-visible,input[type=radio]:focus-visible{outline:2px solid var(--bar);outline-offset:2px}
+[tabindex="-1"]:focus,[tabindex="-1"]:focus-visible{outline:none}
+.groupby a:focus-visible,nav.side a:focus-visible,.mobile-tabs a:focus-visible,.item:focus-visible,.paso a:focus-visible{outline:2px solid var(--bar);outline-offset:2px}
+/* Hover, only where there is a pointer to hover with; a press on any control. */
+@media (hover:hover){
+.btn:not(.p):not(.t):hover,button:not(.p):not(.t):not(.link):hover,.acts summary:hover{background:color-mix(in srgb,var(--fg) 6%,transparent)}
+.btn.p:hover,button.p:hover{background:color-mix(in srgb,var(--apply) 88%,var(--fg))}
+.btn.t:hover,button.t:hover{background:color-mix(in srgb,var(--chip) 90%,var(--bar))}
+button.link:hover{color:var(--fg)}
+nav.side a:not([aria-current]):hover,.mobile-tabs a:not([aria-current]):hover,.topbar .icon:not([aria-current]):hover{background:var(--chip)}
+.tabs a:not([aria-current]):hover{color:var(--fg);border-bottom-color:var(--field)}
+.groupby a:not(.on):hover,.choices label:hover input:not(:checked)+span{background:var(--chip)}
+.item:not([aria-current]):not(.on):hover,.paso:hover,.prow:hover{background:var(--sunken)}
+}
+.btn[aria-busy=true],button[aria-busy=true]{cursor:progress;opacity:.7;pointer-events:none}
+.btn.working::before,button.working::before{content:"";flex:none;width:12px;height:12px;margin-right:var(--sp-2);
+border:2px solid currentColor;border-right-color:transparent;border-radius:50%}
+/* A press is answered in a flat fill even where there is no hover and with reduced motion; the scale below is motion. */
+.btn:not(.p):not(.t):active,button:not(.p):not(.t):not(.link):active,.acts summary:active{background:color-mix(in srgb,var(--fg) 10%,transparent)}
+.btn.p:active,button.p:active{background:color-mix(in srgb,var(--apply) 80%,var(--fg))}
+.btn.t:active,button.t:active{background:color-mix(in srgb,var(--chip) 90%,var(--bar))}
+nav.side a:active,.mobile-tabs a:active,.topbar .icon:active,.tabs a:active,.groupby a:active,.item:active,.paso:active,.prow:active{background:var(--chip)}
+main :is(p,.hint,.sub,.why) a:not(.btn):active{color:var(--fg)}
+main a:not(.btn):not(.case-dim):active{background:var(--chip)}
+/* A row is one target: its title link stretches over it, and its own buttons stay above. */
+.paso{position:relative}.paso-role>a::after{content:"";position:absolute;inset:0}.paso>.btn,.paso>.chip{z-index:1}
+/* A link inside a sentence stays on its line. Its 44 px touch area is an invisible extension, like a button's. A link
+   that opens a list item (li) stays a box: nothing else stands beside it to keep the line for. */
+main :is(p,.hint,.sub,.why) a:not(.btn){display:inline;min-height:0;min-width:0;position:relative;text-underline-offset:.18em;
+text-decoration-thickness:1px;text-decoration-color:color-mix(in srgb,currentColor 45%,transparent)}
+main :is(p,.hint,.sub,.why) a:not(.btn):hover{text-decoration-color:currentColor}
+@media (pointer:coarse){main :is(p,.hint,.sub,.why) a:not(.btn)::after{content:"";position:absolute;inset:min(0px,calc(50% - 22px)) 0}}
+@media (prefers-reduced-motion:no-preference){
+.btn,button,.acts summary,nav.side a,.mobile-tabs a,.topbar .icon,.tabs a,.groupby a,.choices span,.item,.paso,.prow{
+transition:background-color .12s,border-color .12s,color .12s,transform .1s cubic-bezier(.2,0,0,1)}
+input,textarea,select{transition:box-shadow .12s,border-color .12s}
+.btn:active,button:active,.acts summary:active,.groupby a:active,.choices label:active span{transform:scale(.97)}
+.btn.working::before,button.working::before{animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes enter{from{opacity:0;translate:0 var(--sp-3)}}
+@keyframes enter-sheet{from{opacity:0;translate:0 100%}}
+@keyframes fade{from{opacity:0}}
+dialog.sheet[open],.flash{animation:enter .2s cubic-bezier(.2,0,0,1)}
+dialog.sheet[open]::backdrop,.decide.open .case-dim{animation:fade .2s}
+@media (max-width:760px){dialog.sheet[open]{animation-name:enter-sheet;animation-duration:.24s}}
+@media (max-width:1000px){.decide.open .case{animation:enter-sheet .24s cubic-bezier(.2,0,0,1)}}
+/* A page change crossfades; the frame keeps its own layer, so only the page's content moves. */
+@view-transition{navigation:auto}
+::view-transition-old(root),::view-transition-new(root){animation-duration:.16s;animation-timing-function:cubic-bezier(.2,0,0,1)}
+nav.side{view-transition-name:frame-side}.topbar{view-transition-name:frame-top}.mobile-tabs{view-transition-name:frame-tabs}
+}
+@media (prefers-reduced-motion:reduce){.btn.working::before,button.working::before{border-right-color:currentColor}}
+"""
+
 CSS = """
 /* Colours. WCAG 2.1 AA: text 4.5:1 (on-apply/on-consider over their fills, each -ink over its -soft), control
    borders (--field) 3:1; --faint is for marks and idle dots, never text. Light and dark stay the first two :root
@@ -505,7 +570,7 @@ p>a:only-child:not(.btn),h3>a:only-child:not(.btn),li>a:first-child:not(.btn){di
 .kv{grid-template-columns:100px minmax(0,1fr)}table{font-size:var(--t-xs);table-layout:fixed}td,th{padding:var(--sp-1);overflow-wrap:anywhere}
 td.n{width:auto;white-space:normal}td.d{width:60px}.grid4{grid-template-columns:repeat(2,minmax(0,1fr))}
 .apply-steps a{flex-direction:column;gap:var(--sp-1);line-height:1.25}}
-""" + (f":root{{--sign-ok:{_sign(SIGNS['ok'])};--sign-warn:{_sign(SIGNS['warn'])};--sign-bad:{_sign(SIGNS['bad'])}}}"
+""" + INTERACTION_CSS + (f":root{{--sign-ok:{_sign(SIGNS['ok'])};--sign-warn:{_sign(SIGNS['warn'])};--sign-bad:{_sign(SIGNS['bad'])}}}"
        + quadrant.CSS)
 
 NEW_CHIP = "<span class=\"chip new\">NUEVA</span>"
@@ -619,6 +684,67 @@ SECTION = {"/embudo": "/historial", "/decidir": "/proceso", "/en-curso": "/proce
            "/fuentes/empresa": "/ajustes", "/prellenado": "/ajustes",
            "/comparar": "/ajustes", "/ajustes/claude": "/ajustes",
            "/ajustes/laboratorio": "/ajustes", "/ajustes/telefono": "/ajustes"}
+GUARD_SCRIPT = """
+(() => {
+// Every form answers its press and cannot be sent twice. The button that sent it is marked busy (never disabled: a
+// disabled button's name and value would not travel with the form) and shows a ring after 150 ms, so a quick save
+// does not flash one. A form that answers with a file leaves the page where it is, so it lets go after a moment, and
+// every form lets go after 30 s should the page never change. The page coming back from the back-forward cache
+// shows its buttons as they were.
+const release = form => {
+  delete form.dataset.sending;
+  form.querySelectorAll('[aria-busy]').forEach(b => { b.removeAttribute('aria-busy'); b.classList.remove('working'); });
+};
+// A saved form keeps the person's place and says its result beside the button they pressed: the page after the
+// redirect is the same path, so the scroll comes back, the <details> that held the form reopen (a menu of next steps stays closed) and the note moves
+// next to the form, or, on the Conversación, to where the answered card was. An error stays at the top, where it is
+// read first. Decidir keeps its own place below.
+const PLACE = 'lugar';
+const slots = () => [...document.querySelectorAll('.dcard')];
+document.addEventListener('submit', event => {
+  const form = event.target, button = event.submitter;
+  if (event.defaultPrevented || form.method === 'dialog' || (form.target && form.target !== '_self')) return;
+  if (form.dataset.sending) { event.preventDefault(); return; }
+  form.dataset.sending = '1';
+  if (button) {
+    button.setAttribute('aria-busy', 'true');
+    setTimeout(() => { if (form.dataset.sending) button.classList.add('working'); }, 150);
+  }
+  setTimeout(() => release(form), form.hasAttribute('data-download') ? 4000 : 30000);
+  if (form.method === 'post' && !form.closest('.decide, dialog')) {
+    const card = form.closest('.dcard');
+    sessionStorage.setItem(PLACE, JSON.stringify({path: location.pathname, y: scrollY, form: [...document.forms].indexOf(form),
+      action: form.getAttribute('action'), slot: card ? slots().indexOf(card) : -1}));
+  }
+});
+addEventListener('pageshow', event => {
+  if (event.persisted) document.querySelectorAll('form[data-sending]').forEach(release);
+});
+  const kept = JSON.parse(sessionStorage.getItem(PLACE) || 'null');
+  sessionStorage.removeItem(PLACE);
+  const note = document.querySelector('main > .flash:not(.err)');
+  if (kept && kept.path === location.pathname && !document.querySelector('.flash.err')) {
+    const form = document.forms[kept.form];
+    const cards = slots();
+    let moved = false;
+    if (note && kept.slot >= 0 && cards.length) {
+      if (cards[kept.slot]) cards[kept.slot].before(note); else cards[cards.length - 1].after(note);
+      moved = true;
+    } else if (note && kept.slot < 0 && form && form.getAttribute('action') === kept.action) {
+      // A menu of next steps stays closed, or the step just taken would sit under the finger again.
+      let anchor = form;
+      for (let d = form.closest('details'); d; d = d.parentElement.closest('details')) {
+        if (d.matches('details.menu')) { anchor = null; break; }  // a dropdown over the page: its note would sit inside it
+        if (d.matches('.stage-menu, .acts details')) anchor = d; else d.open = true;
+      }
+      if (anchor) { anchor.insertAdjacentElement('afterend', note); moved = true; }
+    }
+    // The place comes back only when the note went to it; otherwise the page opens at the top, where the note is.
+    if (moved || !note) scrollTo(0, kept.y);
+    if (moved) { note.setAttribute('role', 'status'); note.scrollIntoView({block: 'nearest'}); }
+  }
+})();
+"""
 SHEET_SCRIPT = """
 document.querySelectorAll('[data-sheet]').forEach(link => link.addEventListener('click', event => {
   const sheet = document.getElementById(link.dataset.sheet);

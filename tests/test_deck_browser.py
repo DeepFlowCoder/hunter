@@ -14,7 +14,7 @@ import urllib.parse
 
 import pytest
 
-from tests.chrome_pipe import Chrome, needs_chrome
+from tests.chrome_pipe import Chrome, needs_chrome, settle_page
 from tests.test_app import _confirm_referral, _db, _key, running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
 from tests.test_grouping import _apply_elsewhere
@@ -43,6 +43,7 @@ def load(env, wait_ms=400):
     page = env.page
     page.navigate(f"http://127.0.0.1:{env.app.port}/decidir")
     page.wait("document.getElementById('deck') && document.getElementById('deck').classList.contains('live')")
+    settle_page(page)
     page.eval(f"document.getElementById('deck').dataset.wait = {wait_ms}")
     return page
 
@@ -547,6 +548,7 @@ def test_coming_back_to_the_deck_shows_what_is_left_and_decides_it(deck, running
     # the browser's Back button
     page.goes(lambda: running.chrome.send("Page.navigateToHistoryEntry", {"entryId": previous}, page.session))
     page.wait("location.pathname === '/decidir' && document.getElementById('deck') && document.getElementById('deck').classList.contains('live')")
+    settle_page(page)  # the transition back
     left = top_title(page)
     assert left and left != APPLY_ROLE  # never offered again
     page.eval("document.getElementById('deck').dataset.wait = 100")
