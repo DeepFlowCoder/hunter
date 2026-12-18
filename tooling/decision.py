@@ -6,12 +6,13 @@ referral rule for CONSIDER and the hard stop for SKIP are written once.
 try:
     import app_core as core
     import applications
+    import failures
     import grouping
     import outreach
     import ui_text
     import workflow
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import app_core as core, applications, grouping, outreach, ui_text, workflow
+    from tooling import app_core as core, applications, failures, grouping, outreach, ui_text, workflow
 
 
 def applied_companies(today):
@@ -25,9 +26,9 @@ def same_company(row, today):
     return entry if entry and entry["key"] != row["key"] else None
 
 
-def decide(app, profiles, form):
+def decide(app, profiles, form, source="decision"):
     """Every gate of a decision, for every door (Decidir, its deck, the extension's Postular):
-    (ok, the sentence, the role or None, aviso)."""
+    (ok, the sentence, the role or None, aviso). `source` names the request in the private failure log."""
     code = form.get("d")
     if code not in core.DISPOSITIONS:
         return False, "No encontré esa vacante.", None, False
@@ -68,9 +69,23 @@ def decide(app, profiles, form):
             with app.lock:
                 stored = core.find_row(r["key"], app.targets_path)
             if stored and stored.get("status"):
-                # The decision is saved: a later step (the decision log, the CV variant) failed. Saying it was not
-                # registered would offer the role again and the second try would be refused.
-                return (True, f"Decisión guardada: {r.get('company')} — {r.get('title')}. "
-                        f"Un paso posterior falló ({e}); ábrela para retomar la preparación.", r, True)
+                # The decision is saved: a later step (the decision log, the folder) failed. Saying it was not
+                # registered would offer the role again and the second try would be refused. An OSError carries
+                # paths and internals: it goes to the private log and the screen gets plain words naming the role.
+                # A ValueError (such as a CV variant that no longer fits) is already a plain instruction to the
+                # person, so its own words follow «Postulación guardada» without a failure-log entry.
+                who = f"{r.get('company')} — {r.get('title')}"
+                if isinstance(e, OSError):
+                    failures.record(source, e)
+                    plain = (f"Postulación guardada: {who}. No pude preparar la carpeta; ábrela para intentarlo otra vez."
+                             if code == "aplicar" else
+                             f"Decisión guardada: {who}. Un paso posterior falló; recarga la página para ver cómo quedó.")
+                else:
+                    plain = (f"Postulación guardada: {who}. {e}" if code == "aplicar"
+                             else f"Decisión guardada: {who}. {e}")
+                return True, plain, r, True
+        if isinstance(e, OSError):
+            failures.record(source, e)
+            return False, "No pude guardar la decisión. Inténtalo otra vez.", r, False
         return False, str(e), r, False
     return True, f"{label}: {r.get('company')} — {r.get('title')}", r, False

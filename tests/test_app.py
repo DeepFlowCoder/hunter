@@ -206,13 +206,18 @@ def test_consider_applies_only_with_confirmed_referral_and_one_line_reason(runni
     def case_hint():
         return re.search(r'<div class=actions><p class=hint>(.*?)</p>', b.get(case)[2], re.S)[1]
 
+    def vacancy_hint(page):
+        step = page.split("<h2>Siguiente paso</h2>", 1)[1].split("</section>", 1)[0]
+        return re.search(r'<p class=hint>(.*?)</p>', step, re.S)[1]
+
     def never_below_threshold(notice):
         # Bug: a related role over the apply threshold read «bajo tu umbral» in Decidir and once its referral was confirmed.
         assert not related or "umbral" not in notice, notice
 
     page = b.get(url)[2]
-    assert "value=aplicar" not in page
-    hint = re.search(r'<form [^>]*action=/disposicion.*?</form><p class=hint>(.*?)</p>', page, re.S)[1]
+    assert "value=aplicar" not in page and 'class="btn p" href="/mensaje?k=' in page
+    assert len(re.findall(r'href="/mensaje\?k=[^"]*&amp;tipo=referral"', page)) == 1  # the gate asks once, not again in the fold
+    hint = vacancy_hint(page)
     assert reason_for_referral in hint and "referencia confirmada" in hint
     hint = case_hint()
     assert reason_for_referral in hint and "referencia confirmada" in hint
@@ -237,7 +242,7 @@ def test_consider_applies_only_with_confirmed_referral_and_one_line_reason(runni
     never_below_threshold(rejection)
 
     assert "Postular con referencia" in page and "name=motivo" in page
-    hint = re.search(r'<form method=post action=/disposicion>.*?<p class=hint>(.*?)</p>', page, re.S)[1]
+    hint = vacancy_hint(page)
     assert "Tu referencia está confirmada" in hint and reason_for_referral in hint
     never_below_threshold(hint)
     assert "Postular con referencia" in b.get(case)[2]  # its case in Decidir too
@@ -569,7 +574,7 @@ def test_decidir_lists_rows_and_decides_in_the_case_beside_them(running, monkeyp
     assert [(label, int(most)) for label, _, most in points] == [
         (ui_base.DIM_ES[k], round(triage.DIM_MAX[k])) for k in triage.DIMENSIONS]
     assert sum(int(got) for _, got, _ in points) == int(rows[0][3])  # no adjustments on this role: its criteria add up to its score
-    assert "Bolsa oficial" in case and "name=razon" in case and "Abrir la vacante completa" in case
+    assert "Bolsa oficial" in case and "class=deck-notice" in case and "name=razon" not in case and "Abrir la vacante completa" in case
     assert "<summary>Descripción del puesto</summary><pre>Example Co builds SaaS" in case
     assert "<summary>Referencias y seguimiento</summary>" in case
     # at the threshold the gate offers Postular, so asking for a referral waits in that fold
