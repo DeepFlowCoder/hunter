@@ -260,7 +260,9 @@ def test_decidir_groups_by_company_and_offers_one_group_by_control(running, monk
     monkeypatch.setattr(app_core, "_today", lambda: TODAY)
     b = running.browser
     page = b.get("/decidir?vista=todas")[2]
-    assert "<h2 class=cohead>Amazon · 4 vacantes <span class=hint>· la mejor: Role a0</span></h2>" in page
+    assert "<h2 class=cohead>Amazon · 4 vacantes</h2>" in page
+    assert "la mejor:" not in page  # the best role is the next row, so the header does not repeat its title
+    assert '<details class=groupby-phone><summary>Agrupar: Empresa ▾</summary>' in page
     assert "<details class=more><summary>Ver 3 otras de Amazon</summary>" in page and page.count("<section class=company>") == 1
     assert 'href="/decidir?vista=todas&amp;agrupar=empresa" aria-current=page>Empresa</a>' in page
     # the case beside the list is the first row in sight: the company's best role, never one inside a closed group

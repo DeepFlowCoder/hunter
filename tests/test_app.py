@@ -707,6 +707,9 @@ def test_five_phone_tabs(running):
     nav = page.split('<nav class=mobile-tabs aria-label=Pestañas>')[1].split('</nav>')[0]
     assert nav.count('<a ') == 5
     assert all(x in nav for x in ("Conversación", "Proceso", "Historial", "Biblioteca"))
+    assert nav.count("<svg ") == 5  # icons over the bottom bar's labels
+    top = page.split("<header class=topbar>")[1].split("</header>")[0]
+    assert f'<span class=logo>{ui_base.BRAND_MARK}Hunter</span>' in top  # the mark in the top bar
     assert "Buscar ahora" in running.browser.get("/fuentes")[2]
 
 
@@ -733,9 +736,9 @@ def test_navigation_is_four_moments_the_copilot_a_sheet_and_ajustes(running):
                      r'<a href="/documentos">Documentos(?:<span class=n>\d+</span>)?</a>'
                      r'<a href="/contactos">Contactos(?:<span class=n>\d+</span>)?</a></div>',
                      banco.split("<nav class=side aria-label=Principal>")[1].split("</nav>")[0])
-    assert re.search(r'<nav class="tabs views" aria-label="Biblioteca"><a aria-current=page href="/banco">Historias(?: <span class=n>\d+</span>)?</a>', banco)
-    assert '<nav class="tabs views" aria-label="Proceso">' in b.get("/decidir")[2]
-    assert ('<nav class="tabs views" aria-label="Historial"><a aria-current=page href="/historial">Historial</a>'
+    assert re.search(r'<nav class="segmented views" aria-label="Biblioteca"><a href="/banco" aria-current=page>Historias(?: <span class=n>\d+</span>)?</a>', banco)
+    assert '<nav class="segmented views" aria-label="Proceso">' in b.get("/decidir")[2]
+    assert ('<nav class="segmented views" aria-label="Historial"><a href="/historial" aria-current=page>Historial</a>'
             '<a href="/embudo">Tu semana</a></nav>') in b.get("/historial")[2]  # the first view tabs its own page too
     status, hdrs, _ = b.get("/por-completar")
     assert status == 303 and hdrs["Location"] == "/decidir?vista=sin-descripcion"
@@ -800,14 +803,15 @@ def test_base_accessibility_contrast_type_and_landmarks(running):
     for block in (light, dark):
         t = {**_tokens(light), **_tokens(block)}
         for fg, bg in (("on-apply", "apply"), ("on-consider", "consider"), ("muted", "bg"), ("muted", "card"),
-                       ("apply", "card"), ("consider", "card"), ("consider", "bg"), ("err", "card"), ("err", "bg"),
-                       ("fg", "bg")):
+                       ("apply", "card"), ("apply", "bg"), ("consider", "card"), ("consider", "bg"), ("err", "card"), ("err", "bg"),
+                       ("fg", "bg"), ("fg", "raised"), ("muted", "raised"), ("bar", "raised")):
             assert _contrast(t[fg], t[bg]) >= 4.5, (fg, bg)
         # the design base's surfaces: the sunken sidebar, the neutral and the green chip, and the two quiet notes
         for fg, bg in (("fg", "sunken"), ("muted", "sunken"), ("bar", "sunken"), ("fg", "chip"), ("muted", "chip"),
                        ("bar", "chip"), ("consider-ink", "consider-soft"), ("fg", "consider-soft"),
                        ("err-ink", "err-soft"), ("fg", "err-soft")):
             assert _contrast(t[fg], t[bg]) >= 4.5, (fg, bg)
+        # control borders and the chart's whole columns (--field) reach 3:1 against the panel and the page
         assert _contrast(t["field"], t["card"]) >= 3 and _contrast(t["field"], t["bg"]) >= 3
         # the focus ring is the green --bar (WCAG 1.4.11, 3:1) on each surface a control sits on
         for bg in ("card", "bg", "sunken", "chip"):
@@ -825,6 +829,9 @@ def test_base_accessibility_contrast_type_and_landmarks(running):
         # selected text: the page's ink on the selection
         top, share, other = _fill("::selection{background:")
         assert _contrast(t["fg"], _mix(t[top], t[other], share)) >= 4.5
+    # The dark theme's ladder is its own: the empty track reads as a step off the card (audit sis07).
+    dark_tokens = _tokens(dark)
+    assert _contrast(dark_tokens["track"], dark_tokens["card"]) >= 1.6
     for css in (ui_base.CSS, prep_ui.FOCUS_CSS):  # interview mode adds its own sheet
         assert not re.search(r"font[^;{}]*\b\d+px", css) and "color:#fff" not in css
         assert not re.search(r"(?<![\w-])color:var\(--faint\)", css)  # the third ink draws marks, never words

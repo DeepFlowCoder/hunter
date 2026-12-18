@@ -85,6 +85,7 @@ class Views:
             links.append(f"<a href=\"{_e(li_url or href)}\" target=_blank rel=\"noopener noreferrer\">"
                          f"Abrir en LinkedIn ↗</a>")
         decided = r.get("status") or ""
+        parent = ("/proceso", "En marcha") if decided else ("/decidir", "Decidir")
         disp = stage_html(r, csrf, workflow.history(), core._today()) if decided else ""
         log = "".join(f"<li>{_e(ui_text.date(x.get('snapshot_date')))} · {_e(workflow.STAGES.get(x.get('status')) or closed_label(x.get('status') or '') or 'Descubierta')}</li>" for x in workflow.history() if x["key"] == r["key"])
         where = " · ".join(x for x in (r.get("company"), r.get("location"), r.get("type")) if x)
@@ -95,7 +96,7 @@ class Views:
                     f"<div class=box>{self._capture_context(h, r)}{_paste_box(r, csrf, vol, primary=not stage)}</div>"
                     f"<details class=box><summary>Referencias y seguimiento</summary>{contacts_html(r)}"
                     f"{outreach_html(r, csrf, workflow.history(), core._today())}<div class=row>{' · '.join(links)}</div></details>")
-            return h.page("/en-curso" if decided else "/decidir", r.get("title") or "Vacante", body)
+            return h.page("/en-curso" if decided else "/decidir", r.get("title") or "Vacante", body, parent=parent)
         jd, res = core.score_row(r, h._profiles(), memo=self.app.scores)
         if not decided:
             r["result"] = res
@@ -163,7 +164,7 @@ class Views:
                 f"<details class=box><summary>Descripción del puesto{', con las citas marcadas' if quotes else ''}"
                 f"</summary><pre>{fit_ui.mark_quotes(jd_body, quotes)}</pre></details>{context}")
         h.page("/en-curso" if decided else "/decidir", r.get("title") or "Vacante", body,
-               script="" if decided else deck_ui.CASE_SCRIPT)
+               script="" if decided else deck_ui.CASE_SCRIPT, parent=parent)
 
     def _capture_context(self, h, row):
         if not row.get("captured"):

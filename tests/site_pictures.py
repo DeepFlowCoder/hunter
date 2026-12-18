@@ -114,14 +114,14 @@ class Tab:
 def screens(tab):
     """The three screens of the page by the name of their file, each with its address and a mark that only the
     screen itself draws there: Decidir, the opening its case links to, En curso."""
-    tab.go("/decidir")
+    tab.go("/decidir?vista=todas")
     opening = tab.page.eval("""(() => {
         const link = document.querySelector('#caso a[href^="/vacante?k="]');
         return link && link.pathname + link.search;
     })()""")
     if not opening:
-        raise SystemExit("/decidir: its case links to no opening")
-    return {"decidir": ("/decidir", "#caso"), "vacante": (opening, ".verdict"), "en-curso": ("/proceso", ".rows")}
+        raise SystemExit("/decidir?vista=todas: its case links to no opening")
+    return {"decidir": ("/decidir?vista=todas", "#caso"), "vacante": (opening, ".verdict"), "en-curso": ("/proceso", ".rows")}
 
 
 def ffmpeg(*args):

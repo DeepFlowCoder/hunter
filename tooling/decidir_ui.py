@@ -98,7 +98,7 @@ class Views:
                "todas": "Todas, de la mejor a la peor. Elige una para ver por qué.",
                "sin-descripcion": "Llegaron sin descripción (casi siempre de tus alertas de LinkedIn). "
                                   "La app nunca abre LinkedIn por su cuenta."}.get(vista, "")
-        body = [head_html("Decidir", say), seg, h._example_warning(), status]
+        body = [head_html("Decidir", say, cls="decide-head"), seg, h._example_warning(), status]
         by = h.q.get("agrupar") if vista == "todas" and h.q.get("agrupar") in dict(grouping.BY) else "empresa"
         n = paging.limit(h.q)
         # Where a decision or a closed case comes back to: the same list, grouped and as long as it was.
@@ -161,8 +161,14 @@ class Views:
         main = [r for r in passing if not r.get("same")]
         same = [r for r in passing if r.get("same")]
         own = [r for r in shown if r not in passing]
+        folded = ""
+        for k, label in grouping.BY:
+            href = _e(f"/decidir?vista=todas&agrupar={k}")
+            folded += f'<a href="{href}"' + (" aria-current=page" if k == by else "") + f'>{_e(label)}</a>'
         cards = [segmented_html("Agrupar por", [(f"/decidir?vista=todas&agrupar={k}", label) for k, label in grouping.BY],
-                                f"/decidir?vista=todas&agrupar={by}")]
+                                f"/decidir?vista=todas&agrupar={by}", cls="segmented groupby"),
+                 f'<details class=groupby-phone><summary>Agrupar: {_e(dict(grouping.BY)[by])} ▾</summary>'
+                 f'<div class=groupby-list>{folded}</div></details>']
         groups, used = paging.take(grouping.grouped(main, by), n, lambda g: len(g[1]),
                                    lambda g, room: (g[0], g[1][:room]))
         seen = 0
@@ -214,9 +220,7 @@ class Views:
         """One company: its best role's row on top, the rest one tap away."""
         if len(group) == 1 and fold:
             return rows.html(group[0], folded)
-        head = (f"<h2 class=cohead>{_e(label)} · {_n(len(group), 'vacante', 'vacantes')}"
-                + (f" <span class=hint>· la mejor: {_e(group[0].get('title') or '(sin título)')}</span>"
-                   if len(group) > 1 else "") + "</h2>")
+        head = f"<h2 class=cohead>{_e(label)} · {_n(len(group), 'vacante', 'vacantes')}</h2>"
         rest = ""
         if len(group) > 1:
             rest = (f"<details class=more{rows.open(group[1:])}><summary>Ver {_n(len(group) - 1, 'otra', 'otras')} de "

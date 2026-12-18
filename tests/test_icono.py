@@ -72,13 +72,16 @@ def test_app_serves_tab_phone_icons_and_the_manifest_that_names_them(running):
     assert "rel=apple-touch-icon" in page and "rel=manifest" in page
 
 
-def test_installed_phone_app_uses_the_apps_warm_paper_and_forest_green_like_the_page(running):
-    # Intent: an installed Hunter's splash and title bar take the app's light palette (--bg, --bar) from the install
-    # manifest, the same accent the page's own theme-color names.
+def test_installed_phone_app_and_browser_bar_follow_the_apps_palette_in_both_themes(running):
+    # Intent: an installed Hunter's splash takes the page colour and its title bar and the browser bar take the top
+    # bar's card colour, light and dark, from ui_base.PHONE_COLORS.
     light = _tokens(re.search(r":root\{([^}]*)\}", ui_base.CSS).group(1))
+    dark = _tokens(re.search(r"@media \(prefers-color-scheme:dark\)\{:root\{([^}]*)\}", ui_base.CSS).group(1))
     manifest = json.loads(fetch(running.app.port, "/manifest.webmanifest")[2])
-    assert (manifest["background_color"], manifest["theme_color"]) == (light["bg"], light["bar"])
-    assert f'<meta name=theme-color content="{light["bar"]}">' in running.browser.get("/decidir")[2]
+    assert (manifest["background_color"], manifest["theme_color"]) == (light["bg"], light["card"])
+    page = running.browser.get("/decidir")[2]
+    assert f'<meta name=theme-color content="{light["card"]}" media="(prefers-color-scheme: light)">' in page
+    assert f'<meta name=theme-color content="{dark["card"]}" media="(prefers-color-scheme: dark)">' in page
 
 
 def test_icon_reads_at_16px():

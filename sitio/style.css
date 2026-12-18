@@ -2,7 +2,7 @@
 @font-face{font-family:"JetBrains Mono";src:url(fonts/jetbrainsmono-normal-latin.woff2) format("woff2");font-weight:100 800;font-display:swap}
 /* The colour roles repeat the app's palette (CSS in tooling/ui_base.py), which this page cannot load: a changed value is changed here too, and tests/test_sitio.py fails until it is. */
 :root{--bg:#f6f2e9;--card:#fffdf8;--fg:#1d2621;--muted:#55605a;--line:#ddd5c4;--field:#78806f;--apply:#2f6b4f;--on-apply:#ffffff;--chip:#e6efe8;--font:"Space Grotesk",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace}
-@media (prefers-color-scheme:dark){:root{--bg:#171512;--card:#201d19;--fg:#ece6da;--muted:#aca595;--line:#332f28;--field:#6f695d;--apply:#8fd0a8;--on-apply:#10130f;--chip:#243329}}
+@media (prefers-color-scheme:dark){:root{--bg:#161412;--card:#221f1b;--fg:#ece6da;--muted:#aca595;--line:#3a352d;--field:#6f695d;--apply:#7cc499;--on-apply:#10130f;--chip:#243329}}
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}

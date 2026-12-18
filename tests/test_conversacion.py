@@ -195,8 +195,8 @@ def test_proceso_and_historial_each_hold_their_views_and_old_routes_live_inside_
     assert "href=/embudo" in b.get("/proceso")[2]
     for old, moment in (("/decidir", "/proceso"), ("/embudo", "/historial")):
         assert f'aria-current=page href="{moment}"' in b.get(old)[2], old
-    assert '<nav class="tabs views" aria-label="Proceso">' in b.get("/decidir")[2]
-    assert '<nav class="tabs views" aria-label="Historial">' in b.get("/embudo")[2]
+    assert '<nav class="segmented views" aria-label="Proceso">' in b.get("/decidir")[2]
+    assert '<nav class="segmented views" aria-label="Historial">' in b.get("/embudo")[2]
 
 
 def test_the_historial_shows_a_decision_as_a_step_in_the_roles_dated_path(running):
