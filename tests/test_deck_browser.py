@@ -311,6 +311,9 @@ def test_the_card_underneath_is_visible_dimmed_and_moves_with_the_undo(deck, run
     assert behind[0] == CONSIDER_ROLE and behind[1] and behind[2] == "visible" and behind[3] == 1
     assert 0 < behind[4] < 1 and behind[6] is True and behind[7] is False
     assert not behind[5].startswith("rgba") or behind[5].endswith(", 1)")  # the card keeps an opaque background
+    stamps = page.eval("[...document.querySelectorAll('.deck-card[data-depth=\"1\"] .deck-stamp')]"
+                       ".map(s => Number(getComputedStyle(s).opacity))")
+    assert len(stamps) == 3 and all(v == 0 for v in stamps)  # dimming the next card never shows its stamps
     third = page.eval("(() => { const c = document.querySelector('.deck-card[data-depth=\"1\"]').cloneNode(true);"
                       " c.dataset.depth = '2'; document.querySelector('.deck-stage').append(c);"
                       " const v = getComputedStyle(c.querySelector('.deck-title')).visibility; c.remove(); return v; })()")

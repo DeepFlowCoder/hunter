@@ -537,7 +537,7 @@ html:has(.deck.live){overscroll-behavior-x:none}
 .deck.live .deck-card[data-depth="0"]{z-index:3}
 .deck.live .deck-card[data-depth="1"]{z-index:2;pointer-events:none;transform:translateY(var(--sp-3)) scale(.96)}
 .deck.live .deck-card[data-depth="2"]{z-index:1;pointer-events:none;transform:translateY(var(--sp-5)) scale(.92)}
-.deck.live .deck-card[data-depth="1"]>*{opacity:.55}
+.deck.live .deck-card[data-depth="1"]>*:not(.deck-stamp){opacity:.55}
 .deck.live .deck-card[data-depth="2"] *{visibility:hidden}
 .deck-head{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--sp-4)}
 .deck-title{margin:0;font:500 var(--t-lg)/1.25 var(--font-ui);letter-spacing:-.01em}
