@@ -169,7 +169,7 @@ class Views:
                 h.sess["memoria_saltados"] = []
             elif action == "pasar":
                 with self.app.lock:
-                    answers = memoria.answers(memoria.load_for_write())
+                    answers = memoria.answers(memoria.load())
                     if answers is None:
                         raise ValueError("Todavía no anoté nada.")
                     survey.save_answers(answers)

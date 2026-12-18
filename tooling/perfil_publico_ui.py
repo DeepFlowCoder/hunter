@@ -32,10 +32,10 @@ def _now():
     return dt.datetime.now().astimezone().isoformat(timespec="seconds")
 
 
-def _material(app, write=False):
-    """(memory, master CV, Mis datos) as they are now; a write path sets a corrupt memory aside."""
+def _material(app):
+    """(memory, master CV, Mis datos) as they are now; the memory is read strictly and never set aside here."""
     with app.lock:
-        mem = memoria.load_for_write() if write else memoria.shown()
+        mem = memoria.load()
         return mem, pub.master_text(), datos.current()
 
 
@@ -44,7 +44,10 @@ class Views:
         self.app = app
 
     def vista(self, h):
-        mem, master, data = _material(self.app)
+        try:
+            mem, master, data = _material(self.app)
+        except pub.state_file.Unreadable:
+            mem, master, data = memoria.shown(), pub.master_text(), datos.current()
         with self.app.lock:
             state = pub.shown()
         csrf = h.sess["csrf"]
@@ -138,7 +141,7 @@ class Views:
                 with self.app.lock:
                     pub.include(pub.load_for_write(), {s for s in pub.SECTIONS if form.get(f"s_{s}") == "si"}, datos.current())
             elif action == "aprobar":
-                mem, master, data = _material(self.app, write=True)
+                mem, master, data = _material(self.app)
                 with self.app.lock:
                     pub.approve(pub.load_for_write(), form.get("hash") or "", mem, master, data, _now())
                 h._flash("ok", "Aprobé este texto.")
@@ -149,7 +152,7 @@ class Views:
         h._redirect(BACK)
 
     def _draft_text(self, h, action):
-        mem, master, data = _material(self.app, write=True)
+        mem, master, data = _material(self.app)
         if not any(pub.public_notes(mem).values()):
             raise ValueError("Hunter todavía no tiene notas tuyas para escribirlo.")
         if action == "armar":
@@ -167,7 +170,7 @@ class Views:
     def descargar(self, h, kind):
         """The approved text as a file; anything else is refused, never the draft."""
         try:
-            mem, master, data = _material(self.app, write=True)
+            mem, master, data = _material(self.app)
             with self.app.lock:
                 approved = pub.approved_text(pub.load(), mem, master, data)
         except pub.state_file.Unreadable as exc:

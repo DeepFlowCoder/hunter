@@ -164,6 +164,23 @@ def test_a_failed_memory_read_never_replaces_the_persons_words(tmp_path, monkeyp
     assert all(m["text"] != "otra cosa" for m in recovered["topics"]["do"]["messages"])
 
 
+def test_a_read_only_memory_action_keeps_a_corrupt_file_in_place(running, tmp_path, monkeypatch):
+    path = tmp_path / "perfil.json"
+    monkeypatch.setattr(memoria, "PATH", str(path))
+    mid = memoria.add_message("do", memoria.steps("do")[0], "palabras", "2026-12-15")
+    memoria.confirm(memoria.load(), "do", mid)
+    path.write_text("{roto", encoding="utf-8")
+    original = path.read_bytes()
+    b = running.browser
+    status, _, _ = b.post("/perfil/encuesta", {"csrf": b.csrf("/perfil"), "accion": "pasar"})
+    assert status == 303
+    page = b.get("/perfil/encuesta")[2]
+    assert '<p class="flash err">No pude leer perfil.json; no lo sobrescribí.</p>' in page
+    assert '<p class="flash err">Todavía no anoté nada.</p>' not in page
+    assert path.read_bytes() == original
+    assert not list(tmp_path.glob("perfil.json.corrupt-*"))
+
+
 def test_grouping_phone_and_gmail_never_overwrite_an_unreadable_state(tmp_path, monkeypatch):
     monkeypatch.setattr(grouping, "STATE_PATH", str(tmp_path / "misma_empresa.json"))
     monkeypatch.setattr(phone, "STATE_PATH", str(tmp_path / "phone.json"))
