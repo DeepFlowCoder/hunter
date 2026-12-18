@@ -12,6 +12,7 @@ import html
 import json
 import os
 import re
+from pathlib import Path
 
 import pytest
 
@@ -314,6 +315,35 @@ def test_erasing_everything_erases_the_public_profile_too(running, model):
     approve(b)
     memoria.erase_all()
     assert state() == {"version": 1, "draft": None, "approved": None}
+
+
+def test_a_corrupt_memory_is_not_moved_or_read_as_empty_by_the_public_profile(running):
+    b = running.browser
+    remember()
+    post(b, accion="armar")
+    page = b.get("/perfil/publico")[2]
+    text_hash = re.search(r'name=hash value="([0-9a-f]{64})"', page).group(1)
+    path = Path(memoria.PATH)
+    path.write_text("{roto", encoding="utf-8")
+    original = path.read_bytes()
+    names = sorted(p.name for p in path.parent.iterdir())
+    for action in ("armar", "aprobar"):
+        form = {"accion": action, **({"hash": text_hash} if action == "aprobar" else {})}
+        status, _, _ = post(b, **form)
+        assert status == 303
+        page = b.get("/perfil/publico")[2]
+        assert '<p class="flash err">No pude leer perfil.json; no lo sobrescribí.</p>' in page
+        assert '<p class="flash err">Hunter todavía no tiene notas tuyas para escribirlo.</p>' not in page
+        assert path.read_bytes() == original
+        assert sorted(p.name for p in path.parent.iterdir()) == names
+    for route in ("/perfil/publico/md", "/perfil/publico/pagina"):
+        status, _, _ = b.get(route)
+        assert status == 303
+        page = b.get("/perfil/publico")[2]
+        assert '<p class="flash err">No pude leer perfil.json; no lo sobrescribí.</p>' in page
+        assert '<p class="flash err">Ese texto no está aprobado: léelo y apruébalo primero.</p>' not in page
+        assert path.read_bytes() == original
+        assert sorted(p.name for p in path.parent.iterdir()) == names
 
 
 def test_a_profile_without_notes_sends_the_person_to_the_conversation(running, model):

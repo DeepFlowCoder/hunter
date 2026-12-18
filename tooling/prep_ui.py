@@ -361,8 +361,10 @@ class Views:
         # One outstanding review per session; the browser submits only the token.
         h.sess['prep_preview'] = (token, snapshot)
         provider, n = providers.PROVIDERS[snapshot['provider']], snapshot['counts']
-        budget = second_reader.daily_usage()
-        if snapshot['estimate'] is None:
+        budget = second_reader.shown_usage()
+        if budget.get("unreadable"):
+            cost = 'No pude leer tu archivo de presupuesto; hasta que se pueda leer no se hará ninguna llamada.'
+        elif snapshot['estimate'] is None:
             cost = 'El modelo elegido no tiene precio conocido: elige otro en Claude y gastos antes de enviar.'
         else:
             cost = (f'Cuesta como máximo {ui_text.money(snapshot["estimate"])}. Hoy te quedan '

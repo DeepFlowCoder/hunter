@@ -6,15 +6,19 @@ An unknown or missing value reads as the first option of each.
 """
 try:
     import grouping
+    import state_file
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import grouping
+    from tooling import grouping, state_file
 
 PROCESO_ORDEN = (("urgencia", "Por urgencia: primero lo que te toca"), ("etapa", "Por etapa: una columna por etapa"))
 HISTORIAL_AGRUPAR = (("vacante", "Por vacante: una línea por vacante"), ("semana", "Por semana: un bloque por semana"))
 
 
 def _read(name, options, path=None):
-    value = grouping.read_state(path).get(name)
+    try:
+        value = grouping.read_state(path).get(name)
+    except state_file.Unreadable:
+        return options[0][0]
     return value if value in dict(options) else options[0][0]
 
 

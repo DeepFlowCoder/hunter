@@ -42,7 +42,8 @@ def reserve(prompt, model, lock):
         raise claude_code.Failed({"budget": "El presupuesto diario no alcanza para esta pregunta; puedes subirlo en "
                                             "Ajustes → Claude y gastos.",
                                   "unpriced": "Sin precio conocido para el modelo elegido o uno usado hoy; elige otro en "
-                                              "Ajustes → Claude y gastos."}[reason])
+                                              "Ajustes → Claude y gastos.",
+                                  "unreadable": "No pude leer el archivo de estado; no llamé al modelo ni gasté nada."}[reason])
     return token
 
 

@@ -35,15 +35,21 @@ def take_turn(h, app, topic, step, message_id, today):
     if not voz.proposes_notes(topic, step):
         return
     with app.lock:
-        mem = memoria.load()
+        try:
+            mem = memoria.load()
+        except memoria.state_file.Unreadable as exc:
+            sel = voz.shown_selection()
+            if voz.activated(sel["provider"], sel["model"]):
+                st["fallback"] = {"message": message_id, "why": str(exc)}
+            return
     try:
         reply = voz.answer(mem, topic, step, st["turns"], lock=app.lock)
     except voz.Unavailable as exc:
-        sel = voz.selection()
+        sel = voz.shown_selection()
         if voz.activated(sel["provider"], sel["model"]):  # an unactivated model is explained by the activation box
             st["fallback"] = {"message": message_id, "why": str(exc)}
         return
-    sel = voz.selection()
+    sel = voz.shown_selection()
     with app.lock:
         voz.note_provider(sel["provider"], sel["model"])
     follow = reply["seguimiento"] if not st["follow"].get(topic) else ""
@@ -99,14 +105,14 @@ def accept(h, app, form):
     if not chosen:
         raise ValueError("No marcaste ninguna nota; no anoté nada.")
     with app.lock:
-        mem = memoria.load()
+        mem = memoria.load_for_write()
         for note in chosen:
             memoria.confirm_proposed(mem, topic, note["text"], note["quote"])
     _state(h)["reply"] = None
 
 
 def activate(h, app, form, today):
-    sel = voz.selection()
+    sel = voz.shown_selection()
     if form.get("confirmo") != "si" or (form.get("proveedor"), form.get("modelo")) != (sel["provider"], sel["model"]):
         raise ValueError("Revisa de nuevo lo que se enviará y confirma antes de activar a Hunter con IA.")
     with app.lock:
@@ -120,7 +126,7 @@ def deactivate(app):
 
 def panel_html(h):
     """The status line when Hunter answers with a model, else the activation: what each answer sends and costs."""
-    sel = voz.selection()
+    sel = voz.shown_selection()
     provider = providers.PROVIDERS[sel["provider"]]
     name = providers.model_name(sel["model"])
     answers, spent = voz.today_usage()

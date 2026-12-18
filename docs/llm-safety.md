@@ -87,6 +87,19 @@ una reserva, esta sigue descontada hasta cambiar de día: preferimos posponer
 trabajo a gastar dos veces. El importe elegido persiste al cambiar de día. Un
 cambio de importe no cancela una llamada que ya está en curso.
 
+Private state files (`cupo.json`, `estado.json`, the profile memory, the
+settings and the Gmail and phone state) go through `state_file.py`: a missing
+file is read with its default, but an existing file that cannot be read is not
+taken as empty or overwritten (the caller gets `Unreadable`). A file that fails
+to parse is moved to a dated sibling (`<name>.corrupt-YYYY-MM-DD`) before a
+fresh one starts, both on a partial update and when a writer opens the store
+(`read_for_write`). If `cupo.json` or `estado.json` cannot be read, nothing is
+reserved and no call is made: the budget fails closed and does not fall back to
+the default limit. Pages that only display may read the state as empty; these
+stores' writers and the model-selection reads on send paths
+(`second_reader.strict_selection`) read strictly, so a state or budget read
+failure makes no write or call.
+
 Mi perfil muestra el gasto estimado del día y cuántas vacantes siguen pendientes
 por presupuesto insuficiente o precio desconocido. Conservan el puntaje de
 reglas y el estado «pendiente de leer». Una búsqueda posterior las vuelve a

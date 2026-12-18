@@ -20,8 +20,9 @@ try:
     import applications as a
     import discover
     import documents
+    import state_file
 except ImportError:
-    from tooling import applications as a, discover, documents
+    from tooling import applications as a, discover, documents, state_file
 
 ROOT = Path(os.environ.get('BANK_DIR') or Path(discover.ROOT) / 'data' / 'banco')
 THEMES = {
@@ -62,20 +63,7 @@ def write(relative, text):
 
 
 def private_write(target, text):
-    target = Path(target)
-    target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    fd, temporary = tempfile.mkstemp(dir=target.parent, prefix='.private-')
-    try:
-        with os.fdopen(fd, 'w', encoding='utf-8') as stream:
-            stream.write(text)
-        if Path(temporary).read_text(encoding='utf-8') != text:
-            raise OSError('No pude verificar el archivo privado.')
-        os.replace(temporary, target)
-        if target.read_text(encoding='utf-8') != text:
-            raise OSError('No pude verificar el archivo guardado.')
-    finally:
-        if os.path.exists(temporary):
-            os.unlink(temporary)
+    state_file.write(target, text)
 
 
 def library():

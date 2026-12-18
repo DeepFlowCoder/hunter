@@ -269,7 +269,7 @@ def coach(row, session, snapshot, confirmed, *, keychain=None, api=None, lock=No
     lock = lock if lock is not None else contextlib.nullcontext()
     with lock:
         validate_preview(row, session, snapshot, confirmed)
-    sel = sr.selection('coaching')
+    sel = sr.strict_selection('coaching')
     key = providers.api_key(sel['provider'], keychain)
     answer = logged_call(snapshot['text'], key, via='coaching', lock=lock, api=api, timeout=90,
                          provider=sel['provider'], model=sel['model'])

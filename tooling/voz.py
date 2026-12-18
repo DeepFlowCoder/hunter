@@ -66,10 +66,17 @@ Unavailable = llm_send.Unavailable
 send = llm_send.send
 
 
-def selection():
-    sel = sr.selection(USE)
+def _describe(sel):
     return {**sel, "company": providers.PROVIDERS[sel["provider"]]["company"],
             "short": providers.PROVIDERS[sel["provider"]]["short"]}
+
+
+def selection():
+    return _describe(sr.strict_selection(USE))
+
+
+def shown_selection():
+    return _describe(sr.selection(USE))
 
 
 def per_answer(provider, model):
@@ -88,19 +95,19 @@ def _slot(provider, model):
 
 
 def activated(provider, model):
-    return _slot(provider, model) in (sr._state().get("voz_activaciones") or {})
+    return _slot(provider, model) in (sr._shown_state().get("voz_activaciones") or {})
 
 
 def activate(provider, model, today):
     if not providers.known(provider, model):
         raise ValueError("Ese modelo no está en el catálogo.")
-    saved = dict(sr._state().get("voz_activaciones") or {})
+    saved = dict(sr._state_for_write().get("voz_activaciones") or {})
     saved[_slot(provider, model)] = today
     sr._save_state(voz_activaciones=saved)
 
 
 def any_activated():
-    return bool(sr._state().get("voz_activaciones"))
+    return bool(sr._shown_state().get("voz_activaciones"))
 
 
 def deactivate():
@@ -110,7 +117,7 @@ def deactivate():
 
 def last_provider():
     """{"provider", "model"} of the previous answer Hunter gave, to say when the person switched."""
-    last = sr._state().get("voz_ultimo")
+    last = sr._shown_state().get("voz_ultimo")
     return last if isinstance(last, dict) else None
 
 
@@ -229,7 +236,11 @@ def _validate(raw):
 # ---------- one answer ----------
 def check(today=None):
     """Raise Unavailable when this answer cannot go; else the selection, so nothing is read before it is certain."""
-    sel = selection()
+    try:
+        sr._state()
+        sel = selection()
+    except sr.state_file.Unreadable as exc:
+        raise Unavailable(str(exc)) from None
     if not activated(sel["provider"], sel["model"]):
         raise Unavailable(f"Todavía no activas a Hunter con {sel['company']} ({providers.model_name(sel['model'])}).")
     if per_answer(sel["provider"], sel["model"]) is None:

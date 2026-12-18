@@ -23,10 +23,10 @@ try:
     import documents
     import memoria
     import second_reader as sr
-    import survey
+    import state_file
     import voz
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import bank, claims, datos, documents, memoria, second_reader as sr, survey, voz
+    from tooling import bank, claims, datos, documents, memoria, second_reader as sr, state_file, voz
 
 SECTIONS = ("titular", "acerca", "busco", "fortalezas", "aprender")
 TITLES = {"titular": "Titular", "acerca": "Acerca de", "busco": "Qué busco", "fortalezas": "Fortalezas",
@@ -71,14 +71,7 @@ def _empty():
     return {"version": 1, "draft": None, "approved": None}
 
 
-def load():
-    try:
-        with open(path(), encoding="utf-8") as f:
-            saved = json.load(f)
-    except (OSError, ValueError):
-        return _empty()
-    if not isinstance(saved, dict):
-        return _empty()
+def _from_saved(saved):
     state = _empty()
     for key in ("draft", "approved"):
         if isinstance(saved.get(key), dict):
@@ -86,8 +79,26 @@ def load():
     return state
 
 
+def load():
+    """The public profile record. A missing file is empty; an unreadable one raises state_file.Unreadable."""
+    return _from_saved(state_file.read(path(), {}))
+
+
+def load_for_write():
+    """The record for a write path: a file that fails to parse is moved aside and a fresh one starts."""
+    return _from_saved(state_file.read_for_write(path(), {}))
+
+
 def save(state):
-    survey.write_private(path(), state)
+    state_file.write(path(), json.dumps(state, ensure_ascii=False, indent=2))
+
+
+def shown():
+    """The record for a read-only page: an unreadable file shows as empty, and no page writes it."""
+    try:
+        return load()
+    except state_file.Unreadable:
+        return _empty()
 
 
 def sha(text):

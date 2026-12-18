@@ -19,19 +19,18 @@ Companies match on a normalized name (case, accents, punctuation and legal
 suffixes such as Inc. or S.A. de C.V. ignored), never on a fuzzy guess:
 «Amazon Web Services» and «Amazon» stay two companies.
 """
-import json
 import os
 import re
 import unicodedata
 
 try:
-    import bank
     import discover
+    import state_file
     import triage
     import ui_text
     import workflow
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import bank, discover, triage, ui_text, workflow
+    from tooling import discover, state_file, triage, ui_text, workflow
 
 STATE_PATH = os.environ.get("SAME_COMPANY_STATE") or os.path.join(discover.ROOT, "data", "misma_empresa.json")
 DEFAULT_WINDOW = 90  # days
@@ -53,9 +52,8 @@ NO_LEVEL = "Nivel sin indicar"
 # ---------- the window (Ajustes) ----------
 def window_days(path=None):
     try:
-        with open(path or STATE_PATH, encoding="utf-8") as f:
-            days = json.load(f).get("window_days")
-    except (OSError, ValueError, AttributeError):
+        days = read_state(path).get("window_days")
+    except state_file.Unreadable:
         return DEFAULT_WINDOW
     return days if isinstance(days, int) and not isinstance(days, bool) and 0 <= days <= MAX_WINDOW else DEFAULT_WINDOW
 
@@ -72,18 +70,14 @@ def set_window_days(text, path=None):
 
 
 def read_state(path=None):
-    """The whole private settings file; Ajustes' other view choices (vistas.py) live in it beside the window."""
-    try:
-        with open(path or STATE_PATH, encoding="utf-8") as f:
-            state = json.load(f)
-    except (OSError, ValueError):
-        return {}
-    return state if isinstance(state, dict) else {}
+    """The whole private settings file; Ajustes' other view choices (vistas.py) live in it beside the window.
+    A missing file is empty; an unreadable one raises state_file.Unreadable."""
+    return state_file.read(path or STATE_PATH, {})
 
 
 def write_state(changes, path=None):
     """Save `changes` over the file's current contents, so one setting never erases another."""
-    bank.private_write(path or STATE_PATH, json.dumps({**read_state(path), **changes}, indent=2))
+    state_file.update(path or STATE_PATH, changes, indent=2)
 
 
 # ---------- companies ----------

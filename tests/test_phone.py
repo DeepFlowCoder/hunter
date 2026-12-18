@@ -1,4 +1,6 @@
+import contextlib
 import json
+import os
 
 import pytest
 
@@ -123,9 +125,50 @@ def test_phone_pairing_end_to_end(running, tmp_path):
     assert phone_browser.post("/telefono/desvincular", dict(csrf=phone_csrf), host="mac-ejemplo.colas-alfa.ts.net",
                               headers={"Origin": "https://mac-ejemplo.colas-alfa.ts.net"})[0] == 303
     assert phone_browser.get("/", host="mac-ejemplo.colas-alfa.ts.net")[0] == 403  # sessions dropped
+    assert phone.load(running.app.phone_state).get("paired_at") is None
 
     # turning access off closes the host again
     b.post("/telefono/apagar", dict(csrf=csrf))
     assert b.get("/", host="mac-ejemplo.colas-alfa.ts.net")[0] == 403
     assert "Apagado" in b.get("/ajustes/telefono")[2]
     assert json.loads(open(running.app.phone_state).read())["enabled"] is False
+
+
+@contextlib.contextmanager
+def unreadable(path):
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        pytest.skip("running as root: chmod cannot make a file unreadable")
+    path.chmod(0)
+    try:
+        yield
+    finally:
+        path.chmod(0o600)
+
+
+def test_phone_off_switch_and_unlink_drop_sessions_when_the_state_is_unreadable(running):
+    from pathlib import Path
+    b = running.browser
+    csrf = b.csrf("/fuentes")
+    host = "mac-ejemplo.colas-alfa.ts.net"
+    b.post("/telefono/activar", dict(csrf=csrf, host=host))
+    b.post("/telefono/emparejar", dict(csrf=csrf))
+    phone_browser = type(b)(running.app.port)
+    assert phone_browser.get(f"/emparejar?t={running.app.pairing[0]}", host=host)[0] == 303
+    assert phone_browser.get("/", host=host)[0] == 200
+    path = Path(running.app.phone_state)
+    with unreadable(path):
+        status, _, _ = b.post("/telefono/desvincular", dict(csrf=csrf))
+        assert status == 303
+        assert phone_browser.get("/", host=host)[0] == 403
+    assert "No pude leer phone.json; no lo sobrescribí." in b.get("/ajustes/telefono")[2]
+    b.post("/telefono/emparejar", dict(csrf=csrf))
+    phone_browser2 = type(b)(running.app.port)
+    assert phone_browser2.get(f"/emparejar?t={running.app.pairing[0]}", host=host)[0] == 303
+    assert phone_browser2.get("/", host=host)[0] == 200
+    b.post("/telefono/emparejar", dict(csrf=csrf))
+    assert running.app.pairing
+    with unreadable(path):
+        assert b.post("/telefono/apagar", dict(csrf=csrf))[0] == 303
+        assert phone_browser2.get("/", host=host)[0] == 403
+        assert running.app.pairing is None
+    assert "No pude leer phone.json; no lo sobrescribí." in b.get("/ajustes/telefono")[2]

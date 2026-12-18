@@ -79,7 +79,7 @@ class Views:
     def conversacion(self, h):
         today = _today()
         with self.app.lock:
-            mem, imported = memoria.open_memory(today)
+            mem, imported = memoria.shown_open(today)
         skipped = h.sess.get("memoria_saltados") or []
         csrf = h.sess["csrf"]
         lines = []
@@ -151,7 +151,7 @@ class Views:
                 voz_ui.take_turn(h, self.app, topic, form.get("paso") or "", mid, _today())
             elif action == "anotar":
                 with self.app.lock:
-                    memoria.confirm(memoria.load(), topic, form.get("mensaje"))
+                    memoria.confirm(memoria.load_for_write(), topic, form.get("mensaje"))
                 h._flash("ok", "Anotado.")
             elif action == "activar":
                 voz_ui.activate(h, self.app, form, _today())
@@ -184,7 +184,7 @@ class Views:
     def saber(self, h):
         today = _today()
         with self.app.lock:
-            mem, _ = memoria.open_memory(today)
+            mem, _ = memoria.shown_open(today)
         csrf = h.sess["csrf"]
         blocks = []
         for topic in memoria.TOPICS:
@@ -233,7 +233,7 @@ class Views:
                     memoria.erase_all()
                     h._flash("ok", "Hunter olvidó todo.")
                     return h._redirect("/perfil/memoria")
-                mem = memoria.load()
+                mem = memoria.load_for_write()
                 if action == "corregir":
                     memoria.correct_note(mem, form.get("nota"), form.get("texto") or "", _today())
                     h._flash("ok", "Corregí la nota.")

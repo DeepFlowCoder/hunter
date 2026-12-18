@@ -48,7 +48,7 @@ class Views:
         self.app = app
 
     def guia(self, h):
-        gm = gmail_alerts.load_state(self.app.gmail_state)
+        gm = gmail_alerts.shown_state(self.app.gmail_state)
         if gm.get("connected"):
             top = f"<p class=\"flash ok\">Gmail ya está conectado{' · ' + _e(gm['email']) if gm.get('email') else ''}.</p>"
         elif gm.get("client_saved"):

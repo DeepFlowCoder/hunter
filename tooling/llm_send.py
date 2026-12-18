@@ -36,6 +36,10 @@ def send(text, sel, *, system, schema, validate, max_tokens, timeout, lock, api=
     """One reviewed send through the chosen provider -> `validate`'s result. A key is read only for providers that use
     one, after the caller's `check`; the plan's send is logged without tokens (it costs no money). Raises
     Unavailable with what to do."""
+    try:
+        sr._state()
+    except sr.state_file.Unreadable as exc:
+        raise Unavailable(str(exc)) from None
     if not providers.uses_key(sel["provider"]):
         ok, error, started = False, None, time.monotonic()
         try:

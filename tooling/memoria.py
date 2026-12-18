@@ -12,9 +12,10 @@ import re
 
 try:
     import discover
+    import state_file
     import survey
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, survey
+    from tooling import discover, state_file, survey
 
 PATH = os.environ.get("MEMORIA_PATH") or os.path.join(discover.ROOT, "data", "memoria", "perfil.json")
 TOPICS = ("do", "avoid", "strengths", "learn", "level", "salary", "places", "public")
@@ -121,16 +122,8 @@ def _empty():
             "topics": {t: {"messages": [], "notes": []} for t in TOPICS}}
 
 
-def load():
-    """The memory, with every topic present; an unreadable or wrong file reads as empty, never as an error."""
+def _from_saved(saved):
     mem = _empty()
-    try:
-        with open(PATH, encoding="utf-8") as f:
-            saved = json.load(f)
-    except (OSError, ValueError):
-        return mem
-    if not isinstance(saved, dict):
-        return mem
     for key in ("next", "imported"):
         mem[key] = saved.get(key, mem[key])
     for topic in TOPICS:
@@ -140,8 +133,35 @@ def load():
     return mem
 
 
+def load():
+    """The memory, with every topic present. A missing file is empty; an existing file that
+    cannot be read or parsed raises state_file.Unreadable, never an empty memory to write back."""
+    return _from_saved(state_file.read(PATH, {}))
+
+
+def load_for_write():
+    """The memory for a write path: a file that fails to parse is moved aside and an empty memory starts."""
+    return _from_saved(state_file.read_for_write(PATH, {}))
+
+
 def save(mem):
-    survey.write_private(PATH, mem)
+    state_file.write(PATH, json.dumps(mem, ensure_ascii=False, indent=2))
+
+
+def shown():
+    """The memory for a read-only page: an unreadable file shows as empty, and no page writes it."""
+    try:
+        return load()
+    except state_file.Unreadable:
+        return _empty()
+
+
+def shown_open(today):
+    """open_memory for a read-only page: an unreadable file shows as empty without importing or saving."""
+    try:
+        return open_memory(today)
+    except state_file.Unreadable:
+        return _empty(), False
 
 
 def _new_id(mem, prefix):
@@ -175,9 +195,9 @@ def _import_survey(mem, today):
     mem["imported"] = {"at": today, "notes": count}
 
 
-def open_memory(today):
+def open_memory(today, for_write=False):
     """-> (memory, imported_now): the memory with the old survey brought in once; saved only when it brought something."""
-    mem = load()
+    mem = load_for_write() if for_write else load()
     if mem["imported"] is not None:
         return mem, False
     if not survey.load():
@@ -191,7 +211,7 @@ def add_message(topic, step, text, today):
     """Write what the person said before anything is answered. -> the message id."""
     if topic not in TOPICS or step not in steps(topic):
         raise ValueError("Ese tema no existe.")
-    mem, _ = open_memory(today)
+    mem, _ = open_memory(today, for_write=True)
     if mem["imported"] is None:
         mem["imported"] = {"at": today, "notes": 0}
     mid = _new_id(mem, "m")

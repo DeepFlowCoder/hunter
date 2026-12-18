@@ -182,7 +182,7 @@ def preview(row, result, variant=None, source=None):
     text, m = context(row, result, variant, source)
     return {"key": row["key"] if row else MASTER_KEY, "kind": KIND, "variant": m["variant"], "source": source or "",
             "text": text, "text_hash": rec.digest(text), "system": SYSTEM, "pages": m["pages"], "budget": m["budget"],
-            "cost": providers.estimate(USE, **sr.selection(USE)),
+            "cost": providers.estimate(USE, **sr.strict_selection(USE)),
             "sizes": {"maestro": len(m["master"]), "vacante": len(m.get("jd", ""))}}
 
 
@@ -345,7 +345,7 @@ def draft(row, result, snapshot, confirmed, today, *, keychain=None, api=None, l
     lock = lock if lock is not None else contextlib.nullcontext()
     with lock:
         text, m = validate_preview(row, result, snapshot, confirmed)
-    sel = sr.selection(USE)
+    sel = sr.strict_selection(USE)
     key = key or providers.api_key(sel["provider"], keychain)
     output = coach.logged_call(text, key, via=USE, lock=lock, api=api, system=SYSTEM, max_tokens=8000, schema=SCHEMA,
                                timeout=240, provider=sel["provider"], model=sel["model"], validate=_validate)

@@ -103,7 +103,7 @@ class Views:
                               + "".join(fine) + "</details>" if fine else ""))
                           if n else "<p class=hint>Aún no hay empresas. Pega arriba el enlace de la primera.</p>")
                        + "</section>")
-        gm = gmail_alerts.load_state(self.app.gmail_state)
+        gm = gmail_alerts.shown_state(self.app.gmail_state)
         if gm.get("connected"):
             g = (f"<div class=kv><span>Estado</span><span>Conectado · {_e(gm.get('email') or '')}</span>"
                  f"<span>Última lectura</span><span>{_e(ui_text.date(gm.get('last_sync')) if gm.get('last_sync') else 'todavía no')}"
@@ -343,7 +343,7 @@ class Views:
         try:
             gmail_alerts.store_client(self.app.keychain, form.get("texto") or "", self.app.gmail_state)
             h._flash("ok", "Credencial guardada en tu Llavero. Ahora: Conectar Gmail.")
-        except gmail_alerts.GmailError as e:
+        except (gmail_alerts.GmailError, OSError) as e:
             h._flash("err", str(e))
         h._redirect("/fuentes")
 
@@ -367,6 +367,8 @@ class Views:
                 msg = f"Gmail conectado ({address or 'solo lectura'})."
             except gmail_alerts.GmailError as e:
                 msg = f"No se conectó: {e}"
+            except gmail_alerts.state_file.Unreadable as e:
+                msg = f"No se conectó: {e}"
         # A page, not a redirect: Google's redirect back is a cross-site navigation, so the
         # SameSite=Strict cookie is not sent here even from a signed-in browser; the click on this
         # link is same-site and sends it. A browser without a session (Hunter's own window opens
@@ -378,7 +380,11 @@ class Views:
                         f"<main><h1>Gmail</h1><p>{_e(msg)}</p>{back}</main>")
 
     def gmail_etiqueta(self, h, form):
-        st = gmail_alerts.load_state(self.app.gmail_state)
+        try:
+            st = gmail_alerts.load_state_for_write(self.app.gmail_state)
+        except gmail_alerts.state_file.Unreadable as exc:
+            h._flash("err", str(exc))
+            return h._redirect("/fuentes")
         st["label"] = (form.get("label") or "").strip()
         st["history_id"] = ""  # a different label means a fresh read
         gmail_alerts.save_state(st, self.app.gmail_state)
@@ -389,6 +395,6 @@ class Views:
         try:
             gmail_alerts.disconnect(self.app.keychain, self.app.gmail_state)
             h._flash("ok", "Gmail desconectado: el token se borró de tu Llavero.")
-        except gmail_alerts.GmailError as e:
+        except (gmail_alerts.GmailError, OSError) as e:
             h._flash("err", str(e))
         h._redirect("/fuentes")

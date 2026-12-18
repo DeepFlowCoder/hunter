@@ -55,6 +55,9 @@ class Views:
         if (res.get("fit") or {}).get("status") != "pending" or not evaluator.enabled():
             return ""
         reason = second_reader.pending_reason(r["key"])
+        if reason == "unreadable":
+            return ('<p class=hint>No pude leer el archivo de estado, así que no llamé al modelo ni gasté nada. '
+                    'Revisa tus <a href=/ajustes/claude>ajustes</a>; el archivo no se sobrescribió.</p>')
         if reason == "budget":
             return ('<p class=hint>El tope diario de gasto ya se usó. Súbelo en '
                     '<a href=/ajustes/claude>Claude y gastos</a> o espera a mañana.</p>')

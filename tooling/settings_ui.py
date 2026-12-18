@@ -187,7 +187,7 @@ class Views:
 
     def claude_ajustes(self, h):
         csrf = h.sess["csrf"]
-        budget = second_reader.daily_usage()  # one read of uso.jsonl for both boxes
+        budget = second_reader.shown_usage()  # one read of uso.jsonl for both boxes
         h.page("/ajustes/claude", "Claude y gastos", '<h1>Claude y gastos</h1><p class=sub>Elige quién recibe tus datos y cuánto gastar.</p>'
                   + models_box_html(csrf, budget)
                   + agente_ui.switch_html(csrf)
@@ -226,7 +226,7 @@ class Views:
     def telefono(self, h):
         token = self.app.live_pairing()
         cfg = self.app.phone_cfg()
-        if not token:
+        if not token or not cfg.get("host"):
             return h._plain(400, "No hay un enlace de emparejamiento vigente. "
                                     "Pídelo desde Fuentes → Desde tu teléfono.")
         url = phone.pairing_url(cfg, token)
@@ -244,14 +244,18 @@ class Views:
         try:
             phone.enable(form.get("host", ""), self.app.phone_state)
             h._flash("ok", "Acceso desde el teléfono encendido. Ahora empareja con el QR.")
-        except ValueError as e:
+        except (ValueError, OSError) as e:
             h._flash("err", str(e))
         h._redirect("/ajustes/telefono")
 
     def telefono_apagar(self, h, form):
-        phone.disable(self.app.phone_state)
         self.app.drop_phone_sessions()
         self.app.pairing = None
+        try:
+            phone.disable(self.app.phone_state)
+        except (ValueError, OSError) as e:
+            h._flash("err", str(e))
+            return h._redirect("/ajustes/telefono")
         h._flash("ok", "Acceso desde el teléfono apagado; la app vuelve a responder solo en esta Mac.")
         h._redirect("/ajustes/telefono")
 
@@ -265,9 +269,13 @@ class Views:
 
     def telefono_desvincular(self, h, form):
         self.app.drop_phone_sessions()
-        st = phone.load(self.app.phone_state)
-        st.pop("paired_at", None)
-        phone.save(st, self.app.phone_state)
+        try:
+            st = phone.load_for_write(self.app.phone_state)
+            st.pop("paired_at", None)
+            phone.save(st, self.app.phone_state)
+        except (ValueError, OSError) as e:
+            h._flash("err", str(e))
+            return h._redirect("/ajustes/telefono")
         h._flash("ok", "Teléfono desvinculado: sus sesiones dejaron de abrir la app. "
                           "Para volver a usarlo, empareja de nuevo.")
         h._redirect("/ajustes/telefono")
@@ -331,7 +339,7 @@ class Views:
                 with self.app.lock:
                     second_reader.key_saved(provider)
                 h._flash("ok", f"Clave de {company} guardada en tu Llavero. Nunca queda en un archivo.")
-        except ValueError as exc:
+        except (ValueError, OSError) as exc:
             h._flash("err", str(exc))
         h._redirect("/ajustes/claude")
 
