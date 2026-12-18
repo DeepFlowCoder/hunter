@@ -116,6 +116,8 @@ def test_postular_in_the_case_stays_in_decidir_and_opens_it_from_the_notice(app_
     page.eval("document.querySelector('.case[data-disp]').dataset.wait = 100")
     page.eval("document.querySelector('.case[data-disp] button[name=d][value=aplicar]').click()")
     assert wait_for(lambda: status(running, key) == "To Apply")
+    page.wait("document.querySelector('.case[data-disp] .deck-open') && "
+               "!document.querySelector('.case[data-disp] .deck-open').hidden")
     assert page.eval("location.pathname") == "/decidir"
     assert not page.eval("document.querySelector('.case[data-disp] .deck-open').hidden")
     assert page.eval("document.querySelector('.case[data-disp] .deck-open').getAttribute('href')") == \
