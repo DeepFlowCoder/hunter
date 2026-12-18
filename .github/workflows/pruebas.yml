@@ -9,6 +9,8 @@ permissions:
 jobs:
   diag:
     runs-on: ubuntu-latest
+    env:
+      PREFILL_TEST_CHROME: /usr/bin/google-chrome
     steps:
       - uses: actions/checkout@v4
       - name: Probe hover media and CSS
