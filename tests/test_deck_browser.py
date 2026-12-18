@@ -75,6 +75,20 @@ def drag(env, dx, dy, steps=8, pause=0.02):
     time.sleep(0.32)  # the card's flight is 0.25 s
 
 
+def flick(env, dx, steps=2, stamp_step=0.01):
+    """A short quick drag whose event times CDP sets, so a busy machine cannot slow its speed under 0.5 px/ms."""
+    page, chrome = env.page, env.chrome
+    r = page.eval("(() => { const r = document.querySelector('.deck-card[data-depth=\"0\"] .deck-title').getBoundingClientRect();"
+                  " return [r.left + 20, r.top + 5]; })()")
+    x, y = r
+    base = time.time()
+    for i in range(steps + 2):
+        kind = "mousePressed" if i == 0 else "mouseReleased" if i == steps + 1 else "mouseMoved"
+        px = x + dx * min(i, steps) / steps
+        chrome.send("Input.dispatchMouseEvent", {"type": kind, "x": px, "y": y, "button": "left", "buttons": 1,
+                                                  "clickCount": 1, "timestamp": base + i * stamp_step}, page.session)
+
+
 def status(env, title):
     return _db(env, "SELECT status FROM opportunities WHERE title=?", (title,))[0][0] or None
 
@@ -280,7 +294,7 @@ def test_a_fast_flick_decides_while_a_short_slow_drag_springs_back(deck, running
     drag(running, 40, 0, steps=8, pause=0.03)  # short and slow: it goes back where it was
     assert top_title(page) == APPLY_ROLE and page.eval("document.querySelector('.deck-card').style.transform") == ""
     assert status(running, APPLY_ROLE) is None
-    drag(running, 80, 0, steps=2, pause=0.001)  # short of the distance but quick: the flick decides right
+    flick(running, 80)  # short of the distance but quick: the flick decides right
     assert settle(running, APPLY_ROLE, "To Apply") == "To Apply" and top_title(page) == CONSIDER_ROLE
 
 
