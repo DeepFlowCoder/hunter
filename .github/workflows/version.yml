@@ -26,6 +26,9 @@ jobs:
           [ "$GITHUB_REF_NAME" = "v$VERSION" ] || { echo "la etiqueta $GITHUB_REF_NAME no es v$VERSION (tooling/version.py)" >&2; exit 1; }
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
       - name: Pruebas
+        env:
+          # Without the runner's Chrome path the browser tests skip past the Linux skip baseline.
+          PREFILL_TEST_CHROME: /usr/bin/google-chrome
         run: |
           python3 -m pip install -r requirements-dev.txt
           python3 -m pytest -q
