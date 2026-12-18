@@ -139,6 +139,12 @@ NotificationCenter.default.addObserver(forName: NSApplication.didFinishLaunching
 @MainActor func titulo() async -> String { await js("document.title") }
 @MainActor func rutaActual() -> String { v.web.url?.path ?? "" }
 @MainActor func cargada(_ titulo: String) async -> Bool { await esperar { await js("document.title") == titulo } }
+func vistaConIdentificador(_ root: NSView?, _ id: String) -> NSView? {
+    guard let root else { return nil }
+    if root.identifier?.rawValue == id { return root }
+    for sub in root.subviews { if let v = vistaConIdentificador(sub, id) { return v } }
+    return nil
+}
 
 
 // The title bar's update control (ControlDeVersion.swift): the harness plays the part of Sparkle's delegate, so every
@@ -251,6 +257,72 @@ Task { @MainActor in
         marco.cacheDisplay(in: marco.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])!.write(to: carpeta.appendingPathComponent(args[5] + ".png"))
         registro["foto"] = "\(rep.pixelsWide)x\(rep.pixelsHigh)"
+        imprimirYSalir()
+    case "marco":
+        // The real window over a Hunter page: its chrome, the root class its user script adds, the sidebar's top
+        // padding under the title strip and the top drag view. Draws the window in light and dark when `nombre` is given.
+        registro["cargo"] = await esperar(30) { rutaActual() == "/" }
+        _ = await esperar(15) { await js("document.querySelector('nav.side') ? 'si' : 'no'") == "si" }
+        _ = await js("document.fonts.ready.then(() => true)")
+        // The same outer frame as before the title bar went away: what a Mac that already has Hunter's frame saved sees.
+        if args.count > 5 { v.window.setFrame(NSRect(x: v.window.frame.origin.x, y: v.window.frame.origin.y, width: 1280, height: 848), display: true) }
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        let mascara = v.window.styleMask
+        registro["ventana"] = [
+            "fullSize": mascara.contains(.fullSizeContentView),
+            "transparente": v.window.titlebarAppearsTransparent,
+            "tituloOculto": v.window.titleVisibility == .hidden,
+            "titulo": v.window.title,
+        ] as [String: Any]
+        registro["claseRaiz"] = await js("document.documentElement.className")
+        let lateral = "getComputedStyle(document.querySelector('nav.side')).paddingTop"
+        registro["lateralConClase"] = await js("(() => { const h = document.documentElement; const tenía = h.classList.contains('ventana'); h.classList.add('ventana'); const p = \(lateral); if (!tenía) h.classList.remove('ventana'); return p; })()")
+        registro["lateralSinClase"] = await js("(() => { const h = document.documentElement; const tenía = h.classList.contains('ventana'); h.classList.remove('ventana'); const p = \(lateral); if (tenía) h.classList.add('ventana'); return p; })()")
+        if let content = v.window.contentView, let arrastre = vistaConIdentificador(content, "arrastre") {
+            let flip = content.isFlipped
+            let yArriba = flip ? 10.0 : Double(content.bounds.height) - 10
+            let yAbajo = flip ? Double(content.bounds.height) - 80 : 80.0
+            let arriba = content.hitTest(NSPoint(x: 100, y: yArriba))
+            let abajo = content.hitTest(NSPoint(x: 100, y: yAbajo))
+            registro["arrastre"] = [
+                "alto": Double(arrastre.frame.height),
+                "ancho": Double(arrastre.frame.width),
+                "anchoContenido": Double(content.bounds.width),
+                "arriba": arriba === arrastre,
+                "abajoEsWeb": abajo === v.web || abajo?.isDescendant(of: v.web) == true,
+            ] as [String: Any]
+        } else {
+            registro["arrastre"] = "sin-vista"
+        }
+        @MainActor func fotoMarco(_ sufijo: String) async {
+            guard args.count > 5 else { return }
+            v.window.alphaValue = 1
+            v.window.makeKeyAndOrderFront(nil)
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            let marco = v.window.contentView!.superview!
+            let rep = marco.bitmapImageRepForCachingDisplay(in: marco.bounds)!
+            marco.cacheDisplay(in: marco.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])!.write(to: carpeta.appendingPathComponent(args[5] + "-" + sufijo + ".png"))
+            registro["foto" + sufijo] = "\(rep.pixelsWide)x\(rep.pixelsHigh)"
+        }
+        @MainActor func temaMarco(_ nombre: NSAppearance.Name, _ oscuro: String, _ sufijo: String) async {
+            v.window.appearance = NSAppearance(named: nombre)
+            guard args.count > 5 else { return }
+            // Reload with the appearance already set: the offscreen picture paints every layer in the right theme.
+            _ = await js("window.__recarga = 1")
+            v.web.reload()
+            _ = await esperar(10) {
+                if await js("typeof window.__recarga") != "undefined" { return false }
+                if await js("document.readyState") != "complete" { return false }
+                return await js("document.querySelector('nav.side') ? 'si' : 'no'") == "si"
+            }
+            _ = await esperar(5) { await js("String(matchMedia('(prefers-color-scheme: dark)').matches)") == oscuro }
+            _ = await js("document.fonts.ready.then(() => true)")
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            await fotoMarco(sufijo)
+        }
+        await temaMarco(.aqua, "false", "claro")
+        await temaMarco(.darkAqua, "true", "oscuro")
         imprimirYSalir()
     case "canal":
         // Ajustes of the real server: draws «Canal de versiones» (<carpeta>/<nombre>-antes.png), chooses Prueba and
