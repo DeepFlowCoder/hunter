@@ -105,6 +105,7 @@ nav.side a:not([aria-current]):hover,.mobile-tabs a:not([aria-current]):hover,.t
 .tabs a:not([aria-current]):hover{color:var(--fg);border-bottom-color:var(--field)}
 .groupby a:not(.on):hover,.choices label:hover input:not(:checked)+span{background:var(--chip)}
 .item:not([aria-current]):not(.on):hover,.paso:hover,.prow:hover{background:var(--sunken)}
+.strip-line a:not([aria-current]):hover{background:var(--chip)}
 }
 .btn[aria-busy=true],button[aria-busy=true]{cursor:progress;opacity:.7;pointer-events:none}
 .btn.working::before,button.working::before{content:"";flex:none;width:12px;height:12px;margin-right:var(--sp-2);
@@ -414,16 +415,19 @@ details.more[open]>summary{border-bottom:1px solid var(--line)}details.more>.ite
 .group-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:0 var(--sp-3);margin:var(--sp-4) 0 var(--sp-2)}
 .group-head h2{flex:none;margin:0}
 .rows{background:var(--card);border:1px solid var(--line);border-radius:var(--r-3);margin:0 0 var(--sp-3)}
-.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(6.5rem,1fr));gap:var(--sp-2);margin:0 0 var(--sp-2)}
-.paso-etapa{display:flex;flex-direction:column;justify-content:center;min-height:56px;padding:var(--sp-2) var(--sp-3);color:var(--fg);
- background:var(--card);border:1px solid var(--line);border-radius:var(--r-3);text-decoration:none}
-.paso-etapa b{font:500 var(--t-lg)/1.2 var(--font-mono);font-variant-numeric:tabular-nums}
-.paso-etapa span{font-size:var(--t-sm);color:var(--muted)}.paso-etapa[aria-current]{border-color:var(--bar);background:var(--chip)}
+.strip-line{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-1) var(--sp-2);margin:0 0 var(--sp-3);font-size:var(--t-sm)}
+.strip-line a{position:relative;display:inline-flex;align-items:center;min-height:32px;padding:0 var(--sp-1);color:var(--muted);
+text-decoration:none;border-radius:var(--r-1)}
+.strip-line a+a::before{content:"·";margin-right:var(--sp-2);color:var(--muted);font-weight:400}
+.strip-line a[aria-current=true]{color:var(--bar);font-weight:600}
+.strip-line a::after{content:"";position:absolute;inset:min(0px,calc(50% - 22px)) 0}
+.chev{display:none}
 .paso{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);min-height:48px;padding:var(--sp-1) var(--sp-4);
  border-bottom:1px solid var(--line)}
 .paso:last-child{border-bottom:0}.paso-role{min-width:0;flex:1 1 auto}.paso-role>a{color:var(--fg);text-decoration:none}
 .paso-role>a:hover b{text-decoration:underline}.paso-role>a span,.paso-role p{color:var(--muted);font-size:var(--t-sm)}
 .paso-role p{margin:0}.paso-role p b{color:var(--fg);font-weight:500}.paso-role p b.ojo{color:var(--consider)}.paso-role{line-height:1.3}.paso-role>a{display:block;min-height:0}.paso>a:only-child{min-height:0;padding:var(--sp-1) 0}.path{line-height:1.3}.paso>.btn,.paso>.chip{flex:none}
+.paso-role p .chip{vertical-align:middle}
 .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(14rem,1fr));gap:var(--sp-3);align-items:start;margin:0 0 var(--sp-3)}
 .col h3{display:flex;justify-content:space-between;margin:0 0 var(--sp-2);font-size:var(--t-md)}
 .mini{display:flex;flex-direction:column;gap:2px;padding:var(--sp-2) var(--sp-3);margin:0 0 var(--sp-2);color:var(--fg);text-decoration:none;
@@ -445,6 +449,7 @@ border:1px solid var(--field);border-radius:var(--r-2);color:var(--fg);text-deco
 height:1.5rem;border-radius:50%;background:var(--track);font:600 var(--t-xs) var(--font-mono)}
 .apply-steps [aria-current=step]{border-color:var(--bar);background:var(--chip);color:var(--bar);font-weight:700}
 .apply-steps [aria-current=step]::before{background:var(--apply);color:var(--on-apply)}
+.apply-steps a.done::before{content:"\2713";background:var(--chip);color:var(--bar)}
 details.stage-menu{margin-top:var(--sp-2)}details.stage-menu summary{color:var(--bar)}
 
 /* The home figure and the panels beside it. */
@@ -477,11 +482,19 @@ details.stage-menu{margin-top:var(--sp-2)}details.stage-menu summary{color:var(-
 .acts form{display:flex;flex-wrap:wrap;gap:var(--sp-3) var(--sp-2);align-items:end;margin:0}.acts label{margin:0}.acts>form:has(>label){display:contents}.acts>form>label{flex-basis:100%}
 .acts details[open]{flex-basis:100%}.acts details form{margin-top:var(--sp-2)}.acts input[type=date]{display:block;width:auto}
 .acts summary{list-style:none}.acts summary::-webkit-details-marker{display:none}
-/* The composer: four phrases Hunter understands, one tap each, above the field. */
-.composer{position:sticky;bottom:0;background:var(--bg);padding:var(--sp-3) 0;border-top:1px solid var(--line)}
-.sug{display:flex;flex-wrap:wrap;gap:var(--sp-3) var(--sp-2);margin:0 0 var(--sp-2)}
+/* The composer: one sticky row. Its four phrases and its note show only while the person has focus in it, so at rest
+   it is one row tall and a card's buttons scroll clear above it. */
+.composer{position:sticky;bottom:0;background:var(--bg);padding:var(--sp-2) 0;border-top:1px solid var(--line)}
+.sug{display:none;flex-wrap:wrap;gap:var(--sp-3) var(--sp-2);margin:0 0 var(--sp-2)}
+.composer:focus-within .sug{display:flex}
 .sug button{flex:none;padding:0 var(--sp-3);border-radius:999px;color:var(--muted);font-weight:400}
-.composer .row{margin-top:0;flex-wrap:nowrap}.composer .hint{margin:var(--sp-1) 0 0}
+.composer .row{margin-top:0;flex-wrap:nowrap}
+.composer .hint{display:none;margin:var(--sp-1) 0 0}.composer:focus-within .hint{display:block}
+.dcard,.chat .reply{scroll-margin-bottom:calc(var(--sp-7) + var(--sp-5))}
+/* The past stays one closed fold under the cards until the person opens it. */
+details.past>summary{color:var(--muted);font-weight:500;font-size:var(--t-sm)}
+details.past .mine{margin-top:var(--sp-2)}
+.offer-row p{margin:0}.offer-row b{color:var(--bar)}
 /* The view beside the conversation: the search's one figure with its eight weeks, then each stage and each kind of role as rows. */
 .panel{position:sticky;top:var(--sp-4);min-width:0;max-height:calc(100vh - 2*var(--sp-4));overflow-y:auto}.panel h2{margin:var(--sp-1) 0 var(--sp-2)}
 .panel .eyebrow{margin:0 0 var(--sp-1)}.panel .datum-num{margin:0}
@@ -542,7 +555,8 @@ margin:0;padding:var(--sp-2) 0;background:var(--bg)}
 .deck.live .deck-notice,.deck-gate:not([hidden]){position:fixed;left:var(--sp-4);right:var(--sp-4);bottom:calc(128px + env(safe-area-inset-bottom));
 z-index:15;margin:0;background:var(--card);border:1px solid var(--line);border-radius:var(--r-2);padding:var(--sp-2) var(--sp-3);box-shadow:0 2px 12px rgb(0 0 0 / .2)}
 .deck.live .deck-notice:has(.deck-say:empty){display:none}.deck-gate:not([hidden]){z-index:16;max-height:50vh;overflow:auto}}
-@media (max-width:1000px){.conv{display:block}.panel{position:static;max-height:none;margin-top:var(--sp-4)}.chat .composer{bottom:60px}
+@media (max-width:1000px){.conv{display:block}.panel{position:static;max-height:none;margin-top:var(--sp-4)}
+.chat .composer{bottom:calc(var(--sp-7) + var(--sp-2) + var(--sp-1) + env(safe-area-inset-bottom))}
 .decide:not(.open) .case{display:none}
 .case{position:fixed;left:0;right:0;bottom:0;z-index:30;width:min(100%,40rem);max-height:88vh;margin:0 auto;overflow:auto;
 border-radius:var(--r-3) var(--r-3) 0 0;padding-bottom:calc(var(--sp-4) + env(safe-area-inset-bottom))}
@@ -569,7 +583,10 @@ p>a:only-child:not(.btn),h3>a:only-child:not(.btn),li>a:first-child:not(.btn){di
 .two,.grid3,.grid4,.shelves{grid-template-columns:minmax(0,1fr)}
 .kv{grid-template-columns:100px minmax(0,1fr)}table{font-size:var(--t-xs);table-layout:fixed}td,th{padding:var(--sp-1);overflow-wrap:anywhere}
 td.n{width:auto;white-space:normal}td.d{width:60px}.grid4{grid-template-columns:repeat(2,minmax(0,1fr))}
-.apply-steps a{flex-direction:column;gap:var(--sp-1);line-height:1.25}}
+.apply-steps a{flex-direction:column;gap:var(--sp-1);line-height:1.25}
+.rows .paso:not(:first-child){flex-wrap:nowrap}.rows .paso:not(:first-child)>.btn{display:none}
+.rows .paso:first-child:has(>.btn)>.chev{display:none}
+.chev{display:inline-flex;align-items:center;flex:none;color:var(--muted);font-size:var(--t-lg);pointer-events:none}}
 """ + INTERACTION_CSS + (f":root{{--sign-ok:{_sign(SIGNS['ok'])};--sign-warn:{_sign(SIGNS['warn'])};--sign-bad:{_sign(SIGNS['bad'])}}}"
        + quadrant.CSS)
 

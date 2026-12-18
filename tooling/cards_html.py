@@ -150,6 +150,17 @@ def verdict_html(res, profiles=()):
     return verdict_head_html(res, profiles) + criteria_html(res) + adjustments_html(res)
 
 
+def verdict_summary_html(res):
+    """One line for a role already chosen for Postular: score, verdict and the first caution, which opens the full
+    verdict header behind «Ver por qué la elegiste»."""
+    rec = res["recommendation"]
+    state = {"APPLY": "chip is-ok", "CONSIDER": "chip is-warn"}.get(rec, "chip")
+    _, caution = why_parts(res)
+    ojo = f' · <span class=ojo>Ojo: {_e(caution)}</span>' if caution else ""
+    return (f'<p class=verdict-line><b>{_e(_fmt(round(res["final_score"])))}</b> · '
+            f'<span class="{state}">{_e(REC_ES.get(rec, rec))}</span>{ojo}</p>')
+
+
 def _signals(li):
     sig = li.get("signals") or []
     return (f"<div class=warm>● {_e(' · '.join(sig))} (LinkedIn): ¿alguien te puede referir?</div>"

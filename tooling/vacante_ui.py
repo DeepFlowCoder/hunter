@@ -14,7 +14,7 @@ try:
     import grouping
     import app_core as core
     from app_core import append_decision
-    from cards_html import SAME_CONFIRM, contacts_html, criteria_html, rules_details_html, verdict_html
+    from cards_html import SAME_CONFIRM, contacts_html, criteria_html, rules_details_html, verdict_html, verdict_summary_html
     from decision import same_company
     from flow_html import PREPARING, _paste_box, apply_steps_html, closed_label, outreach_html, packet_html, stage_html
     from ui_base import APPLIED, REC_ES, _e, _fmt, _hidden, _is_linkedin, _safe_href
@@ -22,7 +22,7 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import linkedin_alerts, mail_replies, second_reader, workflow, applications, outreach, referrals, fit_ui, evaluator, ui_text, grouping
     from tooling import app_core as core
     from tooling.app_core import append_decision
-    from tooling.cards_html import SAME_CONFIRM, contacts_html, criteria_html, rules_details_html, verdict_html
+    from tooling.cards_html import SAME_CONFIRM, contacts_html, criteria_html, rules_details_html, verdict_html, verdict_summary_html
     from tooling.decision import same_company
     from tooling.flow_html import PREPARING, _paste_box, apply_steps_html, closed_label, outreach_html, packet_html, stage_html
     from tooling.ui_base import APPLIED, REC_ES, _e, _fmt, _hidden, _is_linkedin, _safe_href
@@ -145,23 +145,32 @@ class Views:
             fit = ""
         against = fit_ui.against_html(res)
         rules_box = f"<details class=box><summary>{_e(rules_title)}</summary>{rules_html}</details>"
-        if decided in PREPARING:
-            next_step = apply_steps_html(r, res, csrf, h.q.get("paso", "1"), None if h.sess.get("via") == "phone" else h.nonce)
-        else:
-            next_step = f"<section class=box><h2>Siguiente paso</h2>{disp}</section>"
         context = (f"<details class=box><summary>Referencias y seguimiento</summary>"
                    f"{contacts_html(r)}{outreach_html(r, csrf, workflow.history(), core._today())}</details>"
                    f"<details class=box><summary>Documentos e historial</summary>"
                    f"{'' if decided in PREPARING else packet_html(r, res, csrf)}"
                    f"<div class=row>{' · '.join(links)}</div><ul>{log or '<li>Sin movimientos todavía.</li>'}</ul></details>")
-        headline = "" if decided in APPLIED else verdict_html(res, h._profiles())
         quotes = fit_ui.quotes(res)
         why = (f"<p><span class=chip>{_e(fit_ui.chip(res, r['key']))}</span></p>"
                f"{self._reading_status(h, r, res, key_missing)}{reading}{against}")
-        # An applied or interviewing role keeps its stage action first, as before the reading was shown.
-        lead, after = ("", why) if decided in APPLIED else (why, "")
+        if decided in PREPARING:
+            # After Postular the page leads with the three steps; the verdict shrinks to one line with its full
+            # header behind «Ver por qué la elegiste».
+            next_step = apply_steps_html(r, res, csrf, h.q.get("paso", "1"),
+                                         None if h.sess.get("via") == "phone" else h.nonce)
+            headline, lead = "", ""
+            after = (verdict_summary_html(res)
+                     + f"<details class=box><summary>Ver por qué la elegiste</summary>"
+                       f"{verdict_html(res, h._profiles())}{why}</details>")
+        elif decided in APPLIED:
+            # An applied or interviewing role keeps its stage action first, as before the reading was shown.
+            next_step = f"<section class=box><h2>Siguiente paso</h2>{disp}</section>"
+            headline, lead, after = "", "", why
+        else:
+            next_step = f"<section class=box><h2>Siguiente paso</h2>{disp}</section>"
+            headline, lead, after = verdict_html(res, h._profiles()), why, ""
         body = (f"<h1>{_e(r.get('title'))}</h1><p class=sub>{_e(where)}</p>{headline}{lead}"
-                f"{self._capture_context(h, r)}{next_step}{after}{fit}{rules_box}"
+                f"{next_step}{after}{self._capture_context(h, r)}{fit}{rules_box}"
                 f"<details class=box><summary>Descripción del puesto{', con las citas marcadas' if quotes else ''}"
                 f"</summary><pre>{fit_ui.mark_quotes(jd_body, quotes)}</pre></details>{context}")
         h.page("/en-curso" if decided else "/decidir", r.get("title") or "Vacante", body)
