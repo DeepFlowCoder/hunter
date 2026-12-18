@@ -512,10 +512,11 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
     /// How long a quit waits for the server's answer: a page or server that does not answer delays it this much at most.
     static let deliveryDeadline: TimeInterval = 5
 
-    /// Nuevas (deck_ui.py) holds each decision 8 s before it sends it, and sends what waits as its page goes away. A quit
-    /// takes no page away, and what the app still has on its way ends with it, so before the app quits or stops the
-    /// server the page is asked to send them now (`hunterBeforeQuit`), and `done` runs once the server has answered.
-    /// Any other page has nothing waiting; without a Hunter page `done` runs at once.
+    /// Nuevas' deck, Todas' case and the role page (Vacante) hold each decision 8 s before they send it, and send
+    /// what waits as their page goes away. A quit takes no page away, and what the app still has on its way ends with
+    /// it, so before the app quits or stops the server the page is asked to send its waiting decisions now
+    /// (`hunterBeforeQuit`), and `done` runs once the server has answered. Any other page answers at once; without a
+    /// Hunter page `done` runs at once.
     func deliverWaitingDecisions(_ done: @escaping () -> Void) {
         guard showsHunterPage else { done(); return }
         var waiting = true

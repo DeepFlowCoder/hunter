@@ -125,8 +125,9 @@ class Views:
             fit = ""
         against = fit_ui.against_html(res)
         rules_box = f"<details class=box><summary>{_e(rules_title)}</summary>{rules_html}</details>"
+        referral_ask = bool(decided) or res["recommendation"] != "CONSIDER"
         context = (f"<details class=box><summary>Referencias y seguimiento</summary>"
-                   f"{contacts_html(r)}{outreach_html(r, csrf, workflow.history(), core._today())}</details>"
+                   f"{contacts_html(r)}{outreach_html(r, csrf, workflow.history(), core._today(), referral=referral_ask)}</details>"
                    f"<details class=box><summary>Documentos e historial</summary>"
                    f"{'' if decided in PREPARING else packet_html(r, res, csrf)}"
                    f"<div class=row>{' · '.join(links)}</div><ul>{log or '<li>Sin movimientos todavía.</li>'}</ul></details>")

@@ -184,27 +184,20 @@ def _modality(row, header):
         return WORKPLACE_ES["hybrid"]
     if head.startswith("on-site") or head.startswith("on site") or head.startswith("onsite"):
         return WORKPLACE_ES["on-site"]
-    where = " ".join(x for x in (row.get("location") or "", _header_field(header, "Location")) if x).lower()
-    if re.search(r"\b(remote|remoto|remota|teletrabajo)\b", where):
-        return WORKPLACE_ES["remote"]
-    if re.search(r"\b(hybrid|híbrido|hibrido)\b", where):
-        return WORKPLACE_ES["hybrid"]
-    if re.search(r"\b(on-?site|presencial)\b", where):
-        return WORKPLACE_ES["on-site"]
     return ""
 
 
 def _salary(header, body):
+    """The posting's published compensation field; failing that, the body's pay only when facts reads exactly one
+    amount there (several mentions stay out, so a bonus or stipend is never shown as the salary)."""
     said = _header_field(header, "Compensation (published)")
     if said.lower() in {"", "not published", "not disclosed", "n/a"}:
         said = ""
     if said:
         return said
+    one = "sueldo publicado: "
     found = facts.salary(body)
-    for prefix in ("sueldo publicado: ", "cantidades de dinero que menciona: "):
-        if found.startswith(prefix):
-            return found[len(prefix):]
-    return ""
+    return found[len(one):] if found.startswith(one) else ""
 
 
 def _snippet(body, limit=240):
@@ -351,14 +344,16 @@ def gate_sentence(r):
     return f"{need} Una referencia nunca anula los descalificadores duros."
 
 
-def notice_html():
-    """The notice the deck, Todas' case and the role page share: what was decided, its undo, and why asked after."""
+def notice_html(deck=False):
+    """The notice the deck, Todas' case and the role page share: what was decided, its undo, and why asked after.
+    Only the deck handles Z, so only its undo advertises the shortcut."""
     reasons = "".join(f"<option>{_e(x)}</option>" for x in workflow.DISCARD_REASONS)
+    shortcut = " aria-keyshortcuts=z" if deck else ""
     return ("<div class=deck-notice role=status aria-live=polite><span class=deck-say></span>"
             "<label class=\"hint deck-why\" hidden>¿Por qué? (opcional)<select><option value=''>Sin indicar</option>"
             f"{reasons}</select></label>"
-            "<button type=button class=t data-undo hidden aria-keyshortcuts=z>Deshacer</button>"
-            "<a class=deck-open hidden>Abrir ahora</a></div>")
+            f"<button type=button class=t data-undo hidden{shortcut}>Deshacer</button>"
+            "<a class=deck-open hidden>Abrir ahora</a><a class=deck-recover hidden>Retomar la preparación</a></div>")
 
 
 def _gate(r, csrf, back):

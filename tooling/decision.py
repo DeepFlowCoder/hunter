@@ -70,12 +70,19 @@ def decide(app, profiles, form, source="decision"):
                 stored = core.find_row(r["key"], app.targets_path)
             if stored and stored.get("status"):
                 # The decision is saved: a later step (the decision log, the folder) failed. Saying it was not
-                # registered would offer the role again and the second try would be refused. The exception carries
-                # paths and internals: it goes to the private log and the screen gets plain words.
-                failures.record(source, e)
-                plain = ("Postulación guardada. No pude preparar la carpeta; ábrela para intentarlo otra vez."
-                         if code == "aplicar" else
-                         "Decisión guardada. Un paso posterior falló; recarga la página para ver cómo quedó.")
+                # registered would offer the role again and the second try would be refused. An OSError carries
+                # paths and internals: it goes to the private log and the screen gets plain words naming the role.
+                # A ValueError (such as a CV variant that no longer fits) is already a plain instruction to the
+                # person, so its own words follow «Postulación guardada» without a failure-log entry.
+                who = f"{r.get('company')} — {r.get('title')}"
+                if isinstance(e, OSError):
+                    failures.record(source, e)
+                    plain = (f"Postulación guardada: {who}. No pude preparar la carpeta; ábrela para intentarlo otra vez."
+                             if code == "aplicar" else
+                             f"Decisión guardada: {who}. Un paso posterior falló; recarga la página para ver cómo quedó.")
+                else:
+                    plain = (f"Postulación guardada: {who}. {e}" if code == "aplicar"
+                             else f"Decisión guardada: {who}. {e}")
                 return True, plain, r, True
         if isinstance(e, OSError):
             failures.record(source, e)

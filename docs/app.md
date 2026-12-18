@@ -572,9 +572,11 @@ A role's case in Decidir and its own page say where the score came from (`fit_ui
 Nuevas shows the same roles, in the same order, as a stack of cards (`tooling/deck_ui.py`). Each card leads with the
 title and the 44 px score square, then «empresa · lugar · modalidad · sueldo» as far as the posting gives them, two
 lines of what the role does from the posting's own text, the reason with its caution and the chips, and «Ver por qué»
-with the ruler, the six criteria and the adjustments. Drag or flick a card right to Postular, left to Descartar, up for
-En 7 días; the three buttons and the arrow keys at page level (while no field has focus) do the same, and a trackpad's
-sideways scroll decides nothing. On the Mac each button shows its key; on the phone a one-time hint replaces the
+with the ruler, the six criteria and the adjustments. Pay is the posting's published compensation field; failing
+that, only one body amount that Hunter's salary reader finds, never several mentions. Drag or flick a card right to
+Postular, left to Descartar, up for En 7 días; the three buttons and the arrow keys at page level (while no field has
+focus) do the same, and a trackpad's sideways scroll decides nothing. On the Mac each button shows its key; on the
+phone a one-time hint replaces the
 keyboard sentence. The exit, Deshacer and the card underneath move together, and `prefers-reduced-motion` turns the
 movement off. Every decision goes to the existing `/disposicion` route; the deck, the case in Todas and the role page
 (Vacante) send their decisions as one ordered list (`lote`, `Accept: application/json`), the server decides them one
@@ -586,6 +588,6 @@ decision, and leaving the page sends what waits. A link to another page waits un
 stays on a refused one. Closing the page sends every decision not yet answered as one request, in the order chosen: of
 two roles of one company, the first chosen is the one prepared, and none is decided twice. Quitting Hunter's own
 window (Cmd+Q, with the window open or closed, a stop signal, or «Instalar y reiniciar») closes no page, so the window
-asks the deck to send them the same way and quits, or stops the server for the update, once the server has answered,
+asks the page to send them the same way and quits, or stops the server for the update, once the server has answered,
 after 5 seconds at most. A failure after a decision is saved shows plain words and goes to the private search log,
 never a path on screen. Without JavaScript the top card and the case are plain forms.

@@ -227,10 +227,11 @@ class Views:
     def disposicion(self, h, form):
         """Sets a role aside, in the queue or as applied. A plain form gets the flash and redirect.
 
-        The deck (Accept: application/json) sends a `lote`: its decisions in the order they were chosen, each naming
-        its role by the card's short ref (`deck_ui.ref`). They are decided one after the other under the app lock, so
-        the first chosen meets the gates first (of two roles of one company, the first is the one prepared), and the
-        answer is one short result per decision plus the frame's En marcha count, never a redirect."""
+        The deck, Todas' case and the role page (Accept: application/json) send a `lote`: their decisions in the
+        order they were chosen, each naming its role by the short ref (`deck_ui.ref`). They are decided one after
+        the other under the app lock, so the first chosen meets the gates first (of two roles of one company, the
+        first is the one prepared), and the answer is one short result per decision plus the frame's En marcha
+        count, never a redirect."""
         if "application/json" not in h.headers.get("Accept", ""):
             ok, text, r, _ = self._decide(h, form)
             return self._redirect(h, form, ok, text, r)
@@ -245,8 +246,8 @@ class Views:
 
     @staticmethod
     def _lote(text):
-        """The deck's decisions, or None for anything else: a JSON list of at most one per card a deck holds, each
-        made only of the fields the deck sends, all text."""
+        """The decisions a page sends, or None for anything else: a JSON list of at most one per card a deck holds,
+        each made only of the fields the page sends, all text."""
         try:
             entries = json.loads(text)
         except (ValueError, RecursionError):

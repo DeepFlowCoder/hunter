@@ -69,6 +69,8 @@ def test_nuevas_deals_the_roles_as_cards_in_the_order_of_its_old_list(running):
     assert first.index("<details class=deck-more>") < first.index("class=ruler") < first.index("<div class=criteria>")
     assert "class=deck-keys" not in page and "8 segundos" not in deck
     assert '<button type=button data-act=descartar aria-keyshortcuts=ArrowLeft><kbd aria-hidden=true>\u2190</kbd> Descartar</button>' in deck
+    assert "data-undo hidden aria-keyshortcuts=z>Deshacer</button>" in deck
+    assert "class=deck-recover hidden>Retomar la preparación</a>" in deck
     assert "data-row>" not in page and "racha" not in page.lower()
     assert 'aria-current=page href="/decidir?vista=nuevas">Nuevas' in page
     assert "<div class=deck id=deck data-wait=8000>" in page  # each decision waits 8 s before it is sent
@@ -78,6 +80,7 @@ def test_nuevas_deals_the_roles_as_cards_in_the_order_of_its_old_list(running):
 def test_todas_keeps_the_list_with_its_case(running):
     page = running.browser.get("/decidir?vista=todas")[2]
     assert "data-row>" in page and "id=deck" not in page and "<article class=deck-card" not in page and '<div class="decide has-case">' in page
+    assert "class=deck-notice" in page  # the case has the deck's notice without the deck itself
 
 
 def test_an_empty_nuevas_ends_calmly(running, monkeypatch):
@@ -172,11 +175,27 @@ def test_a_decision_saved_before_a_later_step_failed_is_reported_plainly_and_log
     key = _key(running, APPLY_ROLE)
     answer = _decide(running, key, d="aplicar")
     assert answer["ok"] is True and answer["aviso"] is True
-    assert answer["mensaje"] == "Postulación guardada. No pude preparar la carpeta; ábrela para intentarlo otra vez."
+    assert answer["mensaje"] == (f"Postulación guardada: Example Co — {APPLY_ROLE}. No pude preparar la carpeta; "
+                                  "ábrela para intentarlo otra vez.")
     assert "/Users" not in answer["mensaje"] and "sin espacio" not in answer["mensaje"]
     log = (running.tmp_path / "search-errors.log").read_text(encoding="utf-8")
     assert "sin espacio" in log and "[POST /disposicion]" in log
     assert _status(running, key) == "To Apply"  # offering the role again would be refused as already decided
+
+
+def test_a_valueerror_after_a_saved_apply_keeps_its_words_and_is_not_logged(running, monkeypatch):
+    from tooling import applications
+
+    def broken(*args, **kwargs):
+        raise ValueError("La variante de CV no es válida; revisa el perfil.")
+    monkeypatch.setattr(applications, "prepare", broken)
+    key = _key(running, APPLY_ROLE)
+    answer = _decide(running, key, d="aplicar")
+    assert answer["ok"] is True and answer["aviso"] is True
+    assert answer["mensaje"] == f"Postulación guardada: Example Co — {APPLY_ROLE}. La variante de CV no es válida; revisa el perfil."
+    log = running.tmp_path / "search-errors.log"
+    assert not log.exists() or "La variante de CV" not in log.read_text(encoding="utf-8")
+    assert _status(running, key) == "To Apply"
 
 
 def test_the_gate_sentence_names_the_cause_the_verdict_has(running, monkeypatch):
@@ -216,6 +235,19 @@ def test_the_deck_card_leads_with_the_posting_and_keeps_the_ruler_inside_ver_por
         "# T\n\n- **Location:** not published\n- **Workplace:** remote\n"
         "- **Compensation (published):** not published\n\n---\n\nDo the thing. ")
     assert (meta, what) == ("Acme · Remoto", "Do the thing.")
+    # the location's own «remote» is not a second modality beside the place it already names
+    meta, _ = cards_html.posting_meta({"company": "Acme", "location": "Mexico (remote)", "type": ""},
+                                      "# T\n\n- **Location:** Mexico (remote)\n\n---\n\nDo the thing. ")
+    assert meta == "Acme · Mexico (remote)"
+    # pay is the published field, else one body amount facts reads as salary, never several mentions
+    meta, _ = cards_html.posting_meta({"company": "Acme", "location": "", "type": ""},
+                                      "# T\n\n- **Compensation (published):** not published\n\n---\n\n"
+                                      "Pay: USD 120000-140000 per year. ")
+    assert meta == "Acme · 120000 a 140000 USD al año"
+    meta, _ = cards_html.posting_meta({"company": "Acme", "location": "", "type": ""},
+                                      "# T\n\n- **Compensation (published):** not published\n\n---\n\n"
+                                      "Base USD 120000-140000 per year plus a USD 10000 bonus. ")
+    assert meta == "Acme"
 
 
 def test_the_case_and_the_role_page_share_the_decks_gate_and_notice(running):
@@ -226,11 +258,13 @@ def test_the_case_and_the_role_page_share_the_decks_gate_and_notice(running):
     assert f'data-disp data-k="{key}"' in section and f'data-ref="{deck_ui.ref(key)}"' in section
     assert "data-wait=8000" in section
     assert "class=deck-notice" in section and "¿Por qué? (opcional)" in section and "name=razon" not in section
+    assert "aria-keyshortcuts=z" not in section  # only the deck handles Z
     assert 'name=d value=descartar formnovalidate>Descartar</button>' in section
     vacancy = running.browser.get(f"/vacante?k={k}")[2]
     step = vacancy.split("<section class=box data-disp data-k=")[1].split("</section>")[0]
     assert f'data-ref="{deck_ui.ref(key)}"' in step and "class=deck-notice" in step and "name=razon" not in step
     assert "<b>Descalificadores:</b>" not in step  # the gate is the case's, not a second copy of it
+    assert "aria-keyshortcuts=z" not in step
 
 
 def test_a_link_to_one_roles_case_opens_todas_where_the_case_lives(running):

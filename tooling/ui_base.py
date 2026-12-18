@@ -367,6 +367,7 @@ background:var(--sunken);color:var(--muted);font:600 var(--t-lg)/1 var(--font-mo
 .head{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:var(--sp-2) var(--sp-5);margin:0 0 var(--sp-3)}
 .decide .list .item[data-leaving]{opacity:0;transform:translateX(calc(-1 * var(--sp-3)))}
 [data-disp] [hidden],.deck-notice[hidden],.deck-notice [hidden],.decide a[data-row][hidden]{display:none!important}
+[data-disp] .deck-notice:has(.deck-say:empty){display:none}
 .head h1{margin:0}.head .hint{margin:0;max-width:36rem}.head .btnrow{margin:0;align-items:center}
 
 /* Decidir: one row per role and, beside the list, the case of the one chosen. Up to 1000 px wide the list stands
@@ -390,7 +391,7 @@ padding:var(--sp-2) var(--sp-4);border-bottom:1px solid var(--line);color:var(--
 .case .sheet-head{align-items:start}.case h2{font:500 var(--t-lg)/1.25 var(--font-ui);letter-spacing:-.01em;margin:0}
 .case .btns{flex-direction:row;flex-wrap:wrap;align-items:end}.case .btns label{flex-basis:100%;margin:0}
 .case .actions{margin:var(--sp-3) 0;padding:var(--sp-3) 0 0;border-top:1px solid var(--line)}
-.case .actions .hint,.case .actions .warn{margin:0 0 var(--sp-2)}.case .actions form+.hint{margin:var(--sp-2) 0 0}
+.case .actions .hint,.case .actions .warn{margin:0 0 var(--sp-2)}.case .actions :is(form+.hint,.deck-notice+.hint){margin:var(--sp-2) 0 0}
 .case:focus{outline:0}.case-dim{display:none}
 /* The verdict header a case and a role's page share: the score, its verdict in a word, where it came from, the
    ruler with the two thresholds, and each criterion's points out of its maximum. */
@@ -534,8 +535,10 @@ html:has(.deck.live){overscroll-behavior-x:none}
 /* With the criteria open a finger scrolls the page; the card still goes left and right, and up is the button. */
 .deck.live .deck-card:has(.deck-more[open]){touch-action:pan-y}
 .deck.live .deck-card[data-depth="0"]{z-index:3}
-.deck.live .deck-card[data-depth="1"]{z-index:2;pointer-events:none;opacity:.55;transform:translateY(var(--sp-3)) scale(.96)}
-.deck.live .deck-card[data-depth="2"]{z-index:1;pointer-events:none;opacity:.35;transform:translateY(var(--sp-5)) scale(.92)}
+.deck.live .deck-card[data-depth="1"]{z-index:2;pointer-events:none;transform:translateY(var(--sp-3)) scale(.96)}
+.deck.live .deck-card[data-depth="2"]{z-index:1;pointer-events:none;transform:translateY(var(--sp-5)) scale(.92)}
+.deck.live .deck-card[data-depth="1"]>*{opacity:.55}
+.deck.live .deck-card[data-depth="2"] *{visibility:hidden}
 .deck-head{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--sp-4)}
 .deck-title{margin:0;font:500 var(--t-lg)/1.25 var(--font-ui);letter-spacing:-.01em}
 .deck-meta{margin:var(--sp-1) 0 0;color:var(--muted);font-size:var(--t-sm)}

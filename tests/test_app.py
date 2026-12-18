@@ -216,6 +216,7 @@ def test_consider_applies_only_with_confirmed_referral_and_one_line_reason(runni
 
     page = b.get(url)[2]
     assert "value=aplicar" not in page and 'class="btn p" href="/mensaje?k=' in page
+    assert len(re.findall(r'href="/mensaje\?k=[^"]*&amp;tipo=referral"', page)) == 1  # the gate asks once, not again in the fold
     hint = vacancy_hint(page)
     assert reason_for_referral in hint and "referencia confirmada" in hint
     hint = case_hint()
