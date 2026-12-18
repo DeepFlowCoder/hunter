@@ -436,6 +436,11 @@ class Views:
                             and r.get("status") in prefill.PREPARING), None)
                 if row is None:
                     raise
+        return self.fill_plan(path, row, system, url, body, version)
+
+    def fill_plan(self, path, row, system, url, body, version=""):
+        """What the extension and the form window both get for one page of one role: the values the plan allows
+        and the files to upload, with the receipt written. `version` is the extension's own; the window passes None."""
         result = self.score(row)
         saved = applications.packet(row)
         variant = saved[1]["variant"] if saved else applications.variant(row, result)
@@ -443,7 +448,7 @@ class Views:
         pdf, pdf_reason = prefill.choose_pdf(row, variant)
         warnings = [] if pdf else [pdf_reason]
         current = prefill.extension_version()
-        if current and version != current:
+        if version is not None and current and version != current:
             warnings.append(f"La extensión instalada es la versión {version or '?'} y la del repositorio es {current}: "
                             "pulsa Recargar en chrome://extensions.")
         data = prefill.load_data()

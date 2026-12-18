@@ -1,0 +1,249 @@
+"""«Llenar en Hunter» in the real window program: a real WKWebView form window (tests/ventana_harness) placed off every
+display, against the real server on synthetic data and the synthetic pages of tests/fixtures/prellenado.
+
+Intent (the approved plan for the form window): the window fills a role's application page on load with form.js only
+with a pass, once per page load; Submit and every field prefill leaves stay the person's (no submit, no click outside
+`press()`); the page cannot reach the bridge; linkedin.com, other schemes and downloads open nothing, and «Abrir en
+Chrome» hands the page on screen to the default browser. The employer's page is a loopback fixture: the harness maps it
+onto the employer address the server knows the role by, and nothing reaches the internet or the person's WebKit store.
+"""
+import http.server
+import json
+import shutil
+import subprocess
+import sys
+import threading
+from pathlib import Path
+
+import pytest
+
+from tests.test_app import running  # noqa: F401 (fixture)
+from tests.test_discover import env  # noqa: F401 (fixture)
+from tests.test_formulario_ui import credential, role  # noqa: F401 (fixtures and helper)
+from tests.test_prefill import FIXTURES, FORM_URL
+from tests.test_ventana import (  # noqa: F401 (fixtures and helpers)
+    HOSTED_MACOS_NO_SCREEN, _remove_harness_plist, harness, run_harness, write_vive)
+from tooling import app_core, prefill, prefill_ui
+
+pytestmark = [pytest.mark.skipif(not (sys.platform == "darwin" and shutil.which("swiftc")), reason="needs macOS and swiftc"),
+              HOSTED_MACOS_NO_SCREEN]
+
+LINKS = """<!doctype html><meta charset=utf-8><title>Enlaces</title>
+<a id=linkedin href="https://www.linkedin.com/jobs/view/1/">LinkedIn</a>
+<a id=http href="http://example.org/vacante">http</a>
+<a id=mailto href="mailto:alguien@example.com">correo</a>
+<a id=archivo href="file:///etc/hosts">archivo</a>
+<a id=descarga href="/cv.pdf">descarga</a>
+<a id=salto href="/salto">redirige a LinkedIn</a>
+<a id=otraVentana href="https://www.linkedin.com/jobs/view/2/" target=_blank>otra ventana</a>
+<a id=bien href="/bien.html">bien</a>"""
+
+UNLISTED = "https://careers.fictional.example/jobs/program-lead"
+FIELDS = ('<label for=first_name>First Name</label><input id=first_name type=text>'
+          '<label for=email>Email</label><input id=email type=email>')
+
+
+def frames_page(own_form):
+    """An employer page outside the known systems: its own form (or none), then a third party's chat widget after two
+    seconds and the role's own Greenhouse form after four, so the widget always asks first."""
+    return ("<!doctype html><meta charset=utf-8><title>Careers</title><h1>Program Lead</h1>" + (FIELDS if own_form else "") +
+            "<script>for (const [s, ms] of [['/widget.html', 2000], ['/greenhouse.html', 4000]]) setTimeout(() => {"
+            " const f = document.createElement('iframe'); f.src = s; document.body.append(f); }, ms)</script>")
+
+
+WIDGET = "<!doctype html><meta charset=utf-8><title>Chat</title>" + FIELDS.replace("First Name", "Your name")
+# A page that never stops changing, whose form appears 2.5 seconds after load.
+LATE = ("<!doctype html><meta charset=utf-8><title>Late</title><h1>Senior Program Manager</h1><span id=tick>0</span>"
+        "<script>let n = 0; setInterval(() => { document.getElementById('tick').textContent = ++n; }, 100);"
+        " setTimeout(() => { document.body.insertAdjacentHTML('beforeend', '" + FIELDS + "'); }, 2500);</script>")
+PAGES = {"/enlaces.html": LINKS, "/marcos.html": frames_page(True), "/marcos-vacia.html": frames_page(False), "/widget.html": WIDGET, "/tarde.html": LATE}
+
+
+@pytest.fixture
+def employer(tmp_path):
+    """The employer's site: the fixture pages, plus the links page, an attachment and a redirect to LinkedIn."""
+    class H(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *a, **k):
+            super().__init__(*a, directory=str(FIXTURES), **k)
+
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            if self.path in PAGES:
+                body = PAGES[self.path].encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            elif self.path == "/bien.html":
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.end_headers()
+                self.wfile.write(b"<title>Bien</title>")
+            elif self.path == "/cv.pdf":
+                self.send_response(200)
+                self.send_header("Content-Type", "application/pdf")
+                self.send_header("Content-Disposition", 'attachment; filename="CV.pdf"')
+                self.end_headers()
+                self.wfile.write(b"%PDF-1.4 x")
+            elif self.path == "/salto":
+                self.send_response(302)
+                self.send_header("Location", "https://www.linkedin.com/jobs/view/3/")
+                self.end_headers()
+            else:
+                super().do_GET()
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_address[1]}"
+    server.shutdown()
+    server.server_close()
+
+
+def window(harness, running, role, employer, tmp_path, monkeypatch, scenario, page="greenhouse.html", logical=FORM_URL):
+    """Run one scenario of the form window; -> (the harness record, the server's fill calls)."""
+    calls = []
+    real = prefill_ui.Views.fill_plan
+
+    def counted(self, path, row, system, url, body, version=""):
+        calls.append((row["key"], system, url))
+        return real(self, path, row, system, url, body, version)
+    monkeypatch.setattr(prefill_ui.Views, "fill_plan", counted)
+    monkeypatch.setenv("HUNTER_FORM_BASE", employer)
+    monkeypatch.setenv("HUNTER_FORM_KEY", role)
+    monkeypatch.setenv("HUNTER_FORM_PAGE", page)
+    monkeypatch.setenv("HUNTER_FORM_LOGICAL", logical)
+    monkeypatch.setenv("HUNTER_FORM_EMBEDDED", FORM_URL)
+    link = f"http://127.0.0.1:{running.app.port}/entrar?t={running.app.mint_entry()}&v={credential(running)}"
+    servidor = tmp_path / "servidor"
+    servidor.write_text(f'#!/bin/sh\n[ "$1" = "--log" ] && {{ echo "{tmp_path / "app.log"}"; exit 0; }}\n'
+                        f'[ "$1" = "--canal" ] && exit 0\n'
+                        f'export HUNTER_LOCK="{tmp_path / "vive.lock"}" HUNTER_STOP="{tmp_path / "parar"}"\n'
+                        f'VIVE="{write_vive(tmp_path)}"\necho "{link}"\nexec "$VIVE"\n')
+    servidor.chmod(0o755)
+    try:
+        got, _ = run_harness(harness, scenario, servidor, tmp_path, timeout=120)
+    finally:
+        subprocess.run(["defaults", "delete", "hunter-harness-" + tmp_path.name], capture_output=True)
+        _remove_harness_plist("hunter-harness-" + tmp_path.name)
+    assert got["credencial"] and got["abierta"], got  # the `&v=` of the launcher line reached the window, which opened the form
+    return got, calls
+
+
+def page_state(got, key):
+    values, counters = got[key]
+    return json.loads(values), counters.split("|")
+
+
+@pytest.mark.parametrize("page", ["greenhouse.html", "greenhouse-menus.html"])
+def test_the_window_fills_the_page_on_load_with_the_pass_and_submits_nothing(harness, running, role, employer, tmp_path, monkeypatch, page):
+    got, calls = window(harness, running, role, employer, tmp_path, monkeypatch, "formulario-llena", page)
+    assert got["lleno"] and got["alCargarPanel"], got
+    assert got["titulo"] == "Hunter · Example Co · Senior Program Manager, Operations"
+    values, (submitted, clicked, click_log, uploads) = page_state(got, "alCargar")
+    assert values["first_name"] == "Ana" and values["last_name"] == "Ficticia" and values["email"] == "ana@example.com"
+    assert values["candidate-location"] == "Ciudad de México, México" or page == "greenhouse-menus.html"
+    assert submitted == "0"  # nothing submitted, by the page's own submit counter
+    clicks = json.loads(click_log)
+    assert "Submit application" not in clicks and "Attach" not in clicks  # no button outside press()'s labelled questions
+    if page == "greenhouse.html":
+        assert clicked == "0" and clicks == [] and uploads == "1"  # the one CV, attached without any click
+    assert calls == [(role, "greenhouse", FORM_URL)]
+    row = app_core.find_row(role, running.targets)
+    receipt, = prefill.receipts(row)
+    assert receipt["url"] == FORM_URL and receipt["file"]["name"] == "CV_Ana_Ficticia.pdf"
+    assert row["status"] == "To Apply"  # filling says nothing about sending
+
+
+def test_without_a_pass_the_page_stays_empty_and_nothing_is_recorded(harness, running, role, employer, tmp_path, monkeypatch):
+    monkeypatch.setattr(running.app.passes, "grant", lambda key: None)  # the person never pressed the button
+    got, calls = window(harness, running, role, employer, tmp_path, monkeypatch, "formulario-sin-pase")
+    values, (submitted, clicked, _, uploads) = page_state(got, "alCargar")
+    assert not got["alCargarPanel"] and all(v == "" for v in values.values()), got
+    assert (submitted, clicked, uploads) == ("0", "0", "0")
+    assert calls == []  # the bridge asked, and the server refused before planning
+    assert not prefill.receipts(app_core.find_row(role, running.targets))
+
+
+def test_a_frame_of_someone_else_gets_nothing_and_the_roles_own_framed_form_fills_after_the_page(harness, running, role, employer, tmp_path, monkeypatch):
+    """On an employer page outside the known systems the page's own form fills from the top frame, a widget framed from
+    another host gets nothing, and the role's own Greenhouse form framed in still fills once after the page."""
+    got, calls = window(harness, running, role, employer, tmp_path, monkeypatch, "formulario-marcos", "marcos.html", UNLISTED)
+    assert got["lleno"] and got["marcos"] == "2", got
+    # The page's own form fills (top frame); the widget's frame is refused before planning; the role's Greenhouse form fills through the second fill.
+    assert calls == [(role, prefill.ANY_SYSTEM, UNLISTED), (role, "greenhouse", FORM_URL)]
+
+
+def test_a_widget_frame_never_takes_the_pass_even_when_the_page_has_no_form_of_its_own(harness, running, role, employer, tmp_path, monkeypatch):
+    """Without a form in the top frame nothing else spends the pass first: a widget marked as the main frame would take it."""
+    got, calls = window(harness, running, role, employer, tmp_path, monkeypatch, "formulario-marcos", "marcos-vacia.html", UNLISTED)
+    assert got["marcos"] == "2", got
+    assert calls == [(role, "greenhouse", FORM_URL)]
+
+
+def test_a_form_that_appears_late_on_a_page_that_keeps_changing_still_fills(harness, running, role, employer, tmp_path, monkeypatch):
+    got, calls = window(harness, running, role, employer, tmp_path, monkeypatch, "formulario-tarde", "tarde.html")
+    assert got["lleno"], got
+    values, _ = page_state(got, "alCargar")
+    assert values["first_name"] == "Ana" and values["email"] == "ana@example.com"
+    assert len(calls) == 1
+
+
+def test_closing_the_window_asks_whether_you_sent_it_and_changes_no_stage(harness, running, role, employer, tmp_path, monkeypatch):
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "formulario-cierra")
+    assert got["ventanas"] == 0 and got["despues"][0] == "/vacante", got
+    assert f"k={role}" in got["despues"][1].replace("%3A", ":") and "paso=3" in got["despues"][1]
+    assert app_core.find_row(role, running.targets)["status"] == "To Apply"
+
+
+def test_closing_the_window_never_drops_text_typed_and_not_saved_in_the_main_window(harness, running, role, employer, tmp_path, monkeypatch):
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "formulario-cierra-con-texto")
+    assert got["ventanas"] == 0 and got["despues"][0] == got["antes"], got  # the page stayed where it was
+
+
+def test_the_pass_is_spent_by_one_page_load_and_a_reload_fills_nothing(harness, running, role, employer, tmp_path, monkeypatch):
+    got, calls = window(harness, running, role, employer, tmp_path, monkeypatch, "formulario-recarga")
+    assert got["alCargarPanel"] and got["cargaNueva"], got
+    values, _ = page_state(got, "trasRecargar")
+    assert not got["trasRecargarPanel"] and all(v == "" for v in values.values()), got  # the reloaded page is as the employer sent it
+    assert len(calls) == 1 and len(prefill.receipts(app_core.find_row(role, running.targets))) == 1
+    assert running.app.passes.expires(role) is None
+
+
+def test_the_page_cannot_reach_the_bridge_or_the_fill_scripts(harness, running, role, employer, tmp_path, monkeypatch):
+    got, calls = window(harness, running, role, employer, tmp_path, monkeypatch, "formulario-mundos")
+    assert got["mundoDeLaPagina"] == "undefined|undefined|undefined|undefined"  # no handler in the page's world: not even WebKit's `webkit` object
+    assert got["mundoPropio"] == "object|boolean|object"  # the named world has all three
+    assert got["intentoDeLaPagina"] == "sin-puente"
+    assert len(calls) == 1  # the page's own attempt asked the server for nothing: only the bridge's one fill happened
+
+
+def test_linkedin_other_schemes_downloads_and_redirects_open_nothing_and_chrome_gets_the_current_page(harness, running, role, employer, tmp_path, monkeypatch):
+    got, calls = window(harness, running, role, employer, tmp_path, monkeypatch, "formulario-enlaces")
+    assert got["controlPositivo"][1] == f"{employer}/bien.html", got  # a click that is allowed does navigate
+    for link, now, title in got["tras"]:
+        assert now == "igual" and title == "Enlaces", (link, now, title)  # every refused click left the page where it was
+    assert got["ventanas"] == 1 and calls == []
+    assert got["externos"] == [f"{employer}/bien.html"]  # nothing opened itself; only «Abrir en Chrome» handed the page on
+    assert got["avisos"] == []  # the window told the person nothing: a refused link is silent
+
+
+RULE = [
+    ("https://job-boards.greenhouse.io/exampleco/jobs/4001001", True), ("https://jobs.lever.co/samplecorp/abc/apply", True),
+    ("https://www.linkedin.com/jobs/view/1/", False), ("https://LINKEDIN.com./jobs", False), ("https://uk.linkedin.com/x", False),
+    ("https://notlinkedin.com/x", True), ("http://jobs.lever.co/samplecorp/abc", False), ("mailto:a@b.co", False),
+    ("javascript:alert(1)", False), ("file:///etc/hosts", False), ("https://user:pw@jobs.lever.co/x", False)]
+
+
+def test_the_window_rule_is_https_only_and_never_linkedin(tmp_path):
+    cases = "\n".join(f'print(DestinoFormulario.permite(URL(string: "{url}")!))' for url, _ in RULE)
+    (tmp_path / "main.swift").write_text("import Foundation\n" + cases + "\n")
+    destino = Path(__file__).resolve().parent.parent / "tooling" / "ventana" / "Destino.swift"
+    binary = tmp_path / "check"
+    built = subprocess.run(["swiftc", "-swift-version", "5", str(destino), str(tmp_path / "main.swift"), "-o", str(binary)],
+                           capture_output=True, text=True)
+    assert built.returncode == 0, built.stderr
+    answers = subprocess.run([str(binary)], capture_output=True, text=True).stdout.split()
+    assert answers == [str(allowed).lower() for _, allowed in RULE]

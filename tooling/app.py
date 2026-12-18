@@ -75,6 +75,7 @@ try:
     import loopback
     import prefill
     import prefill_ui
+    import formulario_ui
     import paquete
     import ui_text
     import icono
@@ -106,7 +107,7 @@ try:
     from daily_schedule import Schedule
     from process_lock import ProcessLock
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, llm_jobs, loopback, prefill, prefill_ui, paquete, ui_text, icono, uploads, home_ui, conversacion_ui, copiloto_ui, agente_ui, decidir_ui, intake_ui, vacante_ui, proceso_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources_ui, gmail_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui
+    from tooling import discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, llm_jobs, loopback, prefill, prefill_ui, formulario_ui, paquete, ui_text, icono, uploads, home_ui, conversacion_ui, copiloto_ui, agente_ui, decidir_ui, intake_ui, vacante_ui, proceso_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources_ui, gmail_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui
     from tooling import app_core as core
     from tooling.app_core import ENTRY_TTL, PAIR_TTL, _now_iso, _sources, capture_one, db_rows
     from tooling.cards_html import capture_form_html
@@ -267,6 +268,8 @@ class App:
         self.entries = {}             # launcher's one-time links: token -> expiry; each lives until its own redemption
         self.entry_file_token = None  # the token currently written in the entry file
         self.pairing = None           # (token, expires_at) for the phone's single-use QR link
+        self.passes = prefill.Passes()  # «Llenar en Hunter»: one fill per role and page load
+        self.window_credentials = []  # what the launcher handed the Mac window next to its entry link; newest last
         self.oauth = {}               # state -> (pending, expires_at)
         self.search = Search(self)
         self.fit_run = fit_ui.Run()   # «Leer con el modelo» on /comparar
@@ -291,14 +294,28 @@ class App:
             st = os.stat(d)
             if st.st_uid != os.getuid() or st.st_mode & 0o077:
                 raise SystemExit(f"app: {d} must be a 0700 directory of yours; not writing the entry link")
-            tmp = self.entry_path + ".tmp"
-            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            with os.fdopen(fd, "w") as f:
-                f.write(token)
-            os.replace(tmp, self.entry_path)
+            # The window's credential goes first: the launcher reads it once the entry file shows up.
+            for path, text in ((self.entry_path + "-ventana", self.mint_window_credential()), (self.entry_path, token)):
+                tmp = path + ".tmp"
+                fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                with os.fdopen(fd, "w") as f:
+                    f.write(text)
+                os.replace(tmp, path)
             self.entry_file_token = token
         return token
 
+
+    def mint_window_credential(self):
+        """The form window's own credential (formulario_ui). It lives as long as this server, so a window opened
+        from an older launcher keeps working; only the newest few are kept."""
+        with self.entry_lock:
+            token = secrets.token_urlsafe(32)
+            self.window_credentials = (self.window_credentials + [token])[-8:]
+            return token
+
+    def window_credential_ok(self, token):
+        with self.entry_lock:
+            return any(tokens_match(c, str(token)) for c in self.window_credentials)
 
     def mint_browser_entry(self):
         """A link a Mac session asks for to sign the person's own browser in. Kept apart from the
@@ -405,6 +422,7 @@ def make_handler(app):
         lambda key: core.find_row(key, app.targets_path), core._today, result, workflow.history, jobs, lambda: app.targets_path)
     prefill_views = prefill_ui.Views(app, lambda: db_rows("SELECT key, url, status, company, title FROM opportunities"),
                                      _sources, lambda key: core.find_row(key, app.targets_path), core._today, result)
+    form_window_views = formulario_ui.Views(app, prefill_views)
     copilot_views = copiloto_ui.Views(app, prep_views)
     agent_views = app.agent_views = agente_ui.Views(app, copilot_views, jobs)  # main() closes it with the server
     home_views = home_ui.Views(app, prep_views)
@@ -579,6 +597,10 @@ def make_handler(app):
                 return self.emparejar(q)
             if method == "GET" and u.path == "/" and q.get("state") in app.oauth:
                 return sources_views.gmail_callback(self, q)
+            if u.path.startswith("/llenar/ventana/"):
+                # Hunter's own form window: its credential from the launcher, never a cookie or the extension's token.
+                self.sess = None
+                return form_window_views.api(self, u.path)
             if u.path.startswith("/llenar/"):
                 # The Chrome extension's own door: no cookie, its paired token and exact Origin instead.
                 self.sess = None

@@ -5,13 +5,16 @@ the Keychain is read once and the drafts run one after another under a RunCap, e
 drafting.draft: one failure records its cause and the others still save. Approval stays one role at a
 time on /borrador. Contact names are used only in this page's own HTML and never reach a request.
 """
+import datetime
 import secrets
 import urllib.parse
 
 try:
     import ui_text
+    from ui_base import fill_here_html
 except ImportError:
     from tooling import ui_text
+    from tooling.ui_base import fill_here_html
 
 try:
     import bank_ui as ui
@@ -121,7 +124,13 @@ class Views:
             systems = sorted({found[0] for found in prefill.identities(row, deep=True)})
         except (ValueError, OSError):
             systems = []
+        end = self.app.passes.expires(row['key'])
         if not systems:
+            if end is not None:
+                return (f'Abierto en Hunter: se llenan solo tu identidad, enlaces y CV (pase hasta las '
+                        f'{datetime.datetime.fromtimestamp(end):%H:%M}). Lo demás y el envío, tú.')
+            if prefill.apply_url(row):
+                return 'Sistema no compatible: Hunter llena solo tu identidad, enlaces y CV; lo demás lo llenas tú.'
             return 'Sistema no compatible: lo llenas tú.'
         name = SYSTEMS.get(systems[0], systems[0])
         try:
@@ -132,6 +141,9 @@ class Views:
             left = len(last.get('left') or [])
             return (f'{name} · lleno {len(last.get("filled") or [])} campos'
                     + (f', te faltan {left}' if left else ', nada pendiente') + '. Lo envías tú.')
+        if end is not None:
+            return (f'{name} · abierto en Hunter: se llena solo al cargar (pase hasta las '
+                    f'{datetime.datetime.fromtimestamp(end):%H:%M}). Lo envías tú.')
         if not prefill.paired():
             return f'{name} · empareja la extensión en Prellenado para llenarlo.'
         return f'{name} · ábrelo con la extensión para llenarlo.'
@@ -159,6 +171,7 @@ class Views:
         if not rows:
             out.append('<div class=box>Cuando elijas Postular en una vacante, aparecerá aquí.</div>')
         pending = 0
+        mac = h.sess.get('via') != 'phone'
         for row in rows:
             label, kind = self.drafts_state(h, row)
             if kind in ('none', 'failed') and row.get('jd_path'):
@@ -174,6 +187,7 @@ class Views:
                           + (f' · <a href="/borrador?k={_key(row)}#respuestas">Abrir</a>' if asked[1] in ('review', 'approved') else '') + '</p>'
                           if asked else '') +
                        f'<p><b>Formulario:</b> {e(self.form_state(row))}</p>'
+                       + (fill_here_html(row['key'], h.nonce) if mac and prefill.apply_url(row) else '') +
                        f'<p><b>Conocidos:</b> {ui_text.n(len(people), "persona", "personas")}'
                        + (f' · <a href="/por-enviar/conocidos?k={_key(row)}">Ver mensajes</a>' if people else '') + '</p></div>')
         if pending:

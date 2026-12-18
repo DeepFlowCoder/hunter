@@ -1,0 +1,183 @@
+// Hunter's form window: the application page of one role, in the WebKit of the Mac, filled on load with the same
+// form.js the Chrome extension uses. The person reviews it and presses Enviar; nothing here ever submits or clicks.
+// The page runs in WebKit's page world. form.js and puente_ventana.js run in a content world of their own, the only
+// one with a message handler, so the page cannot reach it. Each fill is asked of Hunter's server with the credential the
+// launcher handed this window (Servidor), never from the page, and with the address WebKit reports, never one the page gave.
+import AppKit
+import WebKit
+
+/// Hunter's own door for this window: /llenar/ventana/*, loopback only, the credential in a header the page never sees.
+final class ServidorDeVentana {
+    let base: URL
+    private let clave: String
+    private let sesion = URLSession(configuration: .ephemeral)
+    init(base: URL, clave: String) { self.base = base; self.clave = clave }
+
+    /// `fin` runs on the main queue with the HTTP status (0 when nothing answered) and the JSON object of the answer.
+    func pedir(_ ruta: String, _ cuerpo: [String: Any], _ fin: @escaping (Int, [String: Any]) -> Void) {
+        guard let url = URL(string: ruta, relativeTo: base)?.absoluteURL,
+              let datos = try? JSONSerialization.data(withJSONObject: cuerpo) else { fin(0, [:]); return }
+        var pedido = URLRequest(url: url, timeoutInterval: 60)
+        pedido.httpMethod = "POST"
+        pedido.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        pedido.setValue(clave, forHTTPHeaderField: "X-Ventana-Clave")
+        pedido.httpBody = datos
+        sesion.dataTask(with: pedido) { datos, respuesta, _ in
+            let estado = (respuesta as? HTTPURLResponse)?.statusCode ?? 0
+            let json = datos.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+            DispatchQueue.main.async { fin(estado, json) }
+        }.resume()
+    }
+}
+
+final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply {
+    static let mundo = WKContentWorld.world(name: "hunter-llenado")
+    let servidor: ServidorDeVentana
+    let clave: String          // the role's key
+    let window: NSWindow
+    let web: WKWebView
+    /// Which page load of this window is on screen: the server spends one pass per role and load.
+    private(set) var carga = UUID().uuidString
+    var alCerrar: ((VentanaFormulario) -> Void)?
+
+    // What touches the person's Mac outside this window; tests/ventana_harness replaces them.
+    var permitir: (URL) -> Bool = DestinoFormulario.permite
+    /// The address Hunter's server is told for a page. The app reports what WebKit shows, unchanged; the harness maps its
+    /// loopback fixture pages onto the employer addresses they stand for.
+    var direccionAlServidor: (URL) -> URL = { $0 }
+    var abrirExterno: (URL) -> Void = { NSWorkspace.shared.open($0) }
+    var avisar: (String) -> Void = { texto in
+        let a = NSAlert(); a.messageText = "Hunter"; a.informativeText = texto; a.addButton(withTitle: "Aceptar"); a.runModal()
+    }
+    var elegirArchivos: (WKOpenPanelParameters) -> [URL]? = { o in
+        let p = NSOpenPanel()
+        p.allowsMultipleSelection = o.allowsMultipleSelection
+        return p.runModal() == .OK ? p.urls : nil
+    }
+
+    init(servidor: ServidorDeVentana, clave: String, titulo: String, scripts: [String], almacen: WKWebsiteDataStore) {
+        self.servidor = servidor
+        self.clave = clave
+        let c = WKWebViewConfiguration()
+        c.websiteDataStore = almacen
+        for fuente in scripts {
+            c.userContentController.addUserScript(WKUserScript(source: fuente, injectionTime: .atDocumentEnd,
+                                                               forMainFrameOnly: false, in: VentanaFormulario.mundo))
+        }
+        web = WKWebView(frame: .zero, configuration: c)
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 820),
+                          styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        super.init()
+        c.userContentController.addScriptMessageHandler(self, contentWorld: VentanaFormulario.mundo, name: "hunter")
+        web.navigationDelegate = self
+        web.uiDelegate = self
+        web.allowsBackForwardNavigationGestures = true
+        window.title = titulo
+        window.contentMinSize = NSSize(width: 480, height: 600)
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        window.contentView = web
+        let barra = NSToolbar(identifier: "formulario")
+        barra.delegate = self
+        barra.displayMode = .iconAndLabel
+        barra.allowsUserCustomization = false
+        window.toolbar = barra
+        window.toolbarStyle = .unifiedCompact
+    }
+
+    func abrir(_ url: URL, colocar: (NSWindow) -> Void, traerAlFrente: () -> Void) {
+        guard permitir(url) else { avisar("Hunter solo abre páginas https que no sean de LinkedIn."); return }
+        colocar(window)
+        window.makeKeyAndOrderFront(nil)
+        traerAlFrente()
+        web.load(URLRequest(url: url))
+    }
+
+    func windowWillClose(_ n: Notification) {
+        web.navigationDelegate = nil
+        web.uiDelegate = nil
+        web.configuration.userContentController.removeAllScriptMessageHandlers()
+        alCerrar?(self)
+    }
+
+    // MARK: toolbar
+
+    func toolbarDefaultItemIdentifiers(_ t: NSToolbar) -> [NSToolbarItem.Identifier] { [.init("atras"), .init("adelante"), .flexibleSpace, .init("chrome")] }
+    func toolbarAllowedItemIdentifiers(_ t: NSToolbar) -> [NSToolbarItem.Identifier] { toolbarDefaultItemIdentifiers(t) }
+    func toolbar(_ t: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier, willBeInsertedIntoToolbar: Bool) -> NSToolbarItem? {
+        let (simbolo, etiqueta, accion): (String, String, Selector)
+        switch id.rawValue {
+        case "atras": (simbolo, etiqueta, accion) = ("chevron.left", "Atrás", #selector(atras))
+        case "adelante": (simbolo, etiqueta, accion) = ("chevron.right", "Adelante", #selector(adelante))
+        case "chrome": (simbolo, etiqueta, accion) = ("arrow.up.forward.app", "Abrir en Chrome", #selector(abrirEnChrome))
+        default: return nil
+        }
+        let i = NSToolbarItem(itemIdentifier: id)
+        i.image = NSImage(systemSymbolName: simbolo, accessibilityDescription: etiqueta)
+        i.label = etiqueta
+        i.toolTip = etiqueta
+        i.target = self
+        i.action = accion
+        return i
+    }
+    @objc func atras() { web.goBack() }
+    @objc func adelante() { web.goForward() }
+    /// Hands the page on screen to the person's default browser; their own sign-ins and extensions live there.
+    @objc func abrirEnChrome() {
+        guard let u = web.url, permitir(u) else { return }
+        abrirExterno(u)
+    }
+
+    // MARK: navigation: https only, never LinkedIn, no downloads
+
+    func webView(_ w: WKWebView, didCommit n: WKNavigation!) { carga = UUID().uuidString }
+
+    func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        guard let u = a.request.url else { decisionHandler(.cancel); return }
+        // about:blank and about:srcdoc are the frames a page makes before it fills them; any other address must pass the rule, in every frame.
+        if ["about:blank", "about:srcdoc"].contains(u.absoluteString) { decisionHandler(.allow); return }
+        if !permitir(u) || a.shouldPerformDownload { decisionHandler(.cancel); return }
+        if a.targetFrame == nil { w.load(a.request); decisionHandler(.cancel); return }
+        decisionHandler(.allow)
+    }
+    func webView(_ w: WKWebView, decidePolicyFor r: WKNavigationResponse, decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        let adjunto = Destino.esAdjunto((r.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition"))
+        decisionHandler(r.canShowMIMEType && !adjunto ? .allow : .cancel)
+    }
+    func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures f: WKWindowFeatures) -> WKWebView? {
+        if let u = a.request.url, permitir(u) { w.load(a.request) }
+        return nil
+    }
+    func webView(_ w: WKWebView, runOpenPanelWith o: WKOpenPanelParameters, initiatedByFrame f: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+        completionHandler(elegirArchivos(o))
+    }
+    func webView(_ w: WKWebView, runJavaScriptAlertPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo, completionHandler: @escaping () -> Void) {
+        let a = NSAlert(); a.messageText = m; a.addButton(withTitle: "Aceptar"); a.runModal(); completionHandler()
+    }
+    func webView(_ w: WKWebView, runJavaScriptConfirmPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+        let a = NSAlert(); a.messageText = m; a.addButton(withTitle: "Aceptar"); a.addButton(withTitle: "Cancelar")
+        completionHandler(a.runModal() == .alertFirstButtonReturn)
+    }
+
+    // MARK: what the bridge asks
+
+    /// Only the bridge of this world asks, and only about the frame it runs in. The reply is what Hunter answered.
+    func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
+        guard m.world == VentanaFormulario.mundo, let cuerpo = m.body as? [String: Any], cuerpo["type"] as? String == "fill",
+              let campos = cuerpo["fields"] as? [Any], let marco = m.frameInfo.request.url ?? web.url, permitir(marco)
+        else { replyHandler(nil, "Petición no válida."); return }
+        let direccion = direccionAlServidor(m.frameInfo.isMainFrame ? (web.url ?? marco) : marco)
+        let pedido: [String: Any] = ["key": clave, "load": carga, "url": sinFragmento(direccion), "main": m.frameInfo.isMainFrame, "fields": campos]
+        servidor.pedir("/llenar/ventana/llenar", pedido) { estado, json in
+            // 403 is «no pass for this load»: the page was opened without Llenar en Hunter, or already filled.
+            if estado == 403 { replyHandler(["ok": false, "quiet": true], nil); return }
+            if estado == 200 { replyHandler(json.merging(["ok": true]) { a, _ in a }, nil); return }
+            replyHandler(["ok": false, "error": (json["error"] as? String) ?? "Hunter no respondió."], nil)
+        }
+    }
+    private func sinFragmento(_ u: URL) -> String {
+        var partes = URLComponents(url: u, resolvingAgainstBaseURL: false)
+        partes?.fragment = nil
+        return partes?.string ?? u.absoluteString
+    }
+}

@@ -143,7 +143,7 @@ class Views:
         against = fit_ui.against_html(res)
         rules_box = f"<details class=box><summary>{_e(rules_title)}</summary>{rules_html}</details>"
         if decided in PREPARING:
-            next_step = apply_steps_html(r, res, csrf, h.q.get("paso", "1"))
+            next_step = apply_steps_html(r, res, csrf, h.q.get("paso", "1"), None if h.sess.get("via") == "phone" else h.nonce)
         else:
             next_step = f"<section class=box><h2>Siguiente paso</h2>{disp}</section>"
         context = (f"<details class=box><summary>Referencias y seguimiento</summary>"

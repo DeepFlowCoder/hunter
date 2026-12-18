@@ -1,0 +1,270 @@
+"""«Llenar en Hunter»: the server's door for Hunter's own form window (/llenar/ventana/*) and the pass it grants.
+
+Intent (the approved plan for the form window): the window fills a role's application page on load only with a pass the
+person gave by pressing «Llenar en Hunter», once per role and page load, with the same stage and gate checks and the same
+`prefill.plan` as the extension; the window's credential comes only over the launcher pipe, so neither a page nor the
+extension nor the phone can ask. Nothing here submits a form.
+"""
+import base64
+import http.client
+import json
+import socket
+from pathlib import Path
+
+import pytest
+
+from tooling import app_core, applications, formulario_ui, prefill
+from tests.test_app import running, _db, _raw_request  # noqa: F401
+from tests.test_discover import env  # noqa: F401
+from tests.test_prefill import ANA, FIXTURES, FORM_URL, ext, pair, postular
+
+PDF = b"%PDF-1.4 synthetic cv for tests\n"
+RAW = json.loads((FIXTURES / "greenhouse.fields.json").read_text(encoding="utf-8"))
+
+
+def credential(running):
+    """What the launcher would hand the window: read from the file the app leaves beside the entry link."""
+    return Path(running.app.entry_path + "-ventana").read_text()
+
+
+def win(app, path, body=None, *, cred, origin=None, host=None, method="POST", ctype="application/json"):
+    c = http.client.HTTPConnection("127.0.0.1", app.port, timeout=10)
+    headers = {"Host": host or f"127.0.0.1:{app.port}", "Content-Type": ctype}
+    if cred is not None:
+        headers["X-Ventana-Clave"] = cred
+    if origin:
+        headers["Origin"] = origin
+    c.request(method, path, body=json.dumps(body or {}) if method == "POST" else None, headers=headers)
+    r = c.getresponse()
+    status, raw = r.status, r.read()
+    c.close()
+    try:
+        return status, json.loads(raw or b"{}")
+    except ValueError:
+        return status, {"html": raw.decode("utf-8")}  # the app's own refusal page for a foreign Host, before the door
+
+
+@pytest.fixture
+def role(running):
+    """The fixture's best role, decided Postular, with a CV PDF and Mis datos: what a person has done before filling."""
+    b = running.browser
+    key = postular(running)
+    Path(applications.VARIANTS_DIR).mkdir(parents=True, exist_ok=True)
+    (Path(applications.VARIANTS_DIR) / "Program-Regulated.pdf").write_bytes(PDF)
+    assert b.post("/prellenado/datos", {"csrf": b.csrf(), **ANA})[0] == 303
+    return key
+
+
+def fill(running, key, load="load-1", url=FORM_URL, cred=None, main=True):
+    return win(running.app, "/llenar/ventana/llenar", {"key": key, "load": load, "url": url, "main": main, "fields": RAW},
+               cred=cred or credential(running))
+
+
+def test_apply_url_is_each_systems_own_form_page():
+    row = lambda url: {"key": "k", "url": url, "status": "To Apply"}  # noqa: E731
+    cases = {
+        "https://jobs.lever.co/samplecorp/AbC-123?lever-source=x": "https://jobs.lever.co/samplecorp/AbC-123/apply",
+        "https://jobs.ashbyhq.com/demoorg/5c1e": "https://jobs.ashbyhq.com/demoorg/5c1e/application",
+        "https://apply.workable.com/exampleco/j/ABC123DEF4/": "https://apply.workable.com/exampleco/j/ABC123DEF4/apply/",
+        FORM_URL + "?gh_src=tracking": FORM_URL,
+        "https://boards.greenhouse.io/embed/job_app?for=ExampleCo&token=4001001#x":
+            "https://boards.greenhouse.io/embed/job_app?for=ExampleCo&token=4001001",
+    }
+    for posting, form in cases.items():
+        assert prefill.apply_url(row(posting)) == form, posting
+        assert prefill.route(form)[0] == prefill.route(posting)[0]
+    teamtailor = prefill.apply_url(row("https://careers-page.teamtailor.com/jobs/4521-engineer"))
+    eightfold = prefill.apply_url(row("https://example.eightfold.ai/careers/job/9988"))
+    for posting, tail in ((teamtailor, "/jobs/4521-engineer/applications/new"), (eightfold, "/careers/job/9988/apply")):
+        if posting is not None:  # these hosts are known only through career_sites' own tables
+            assert posting.endswith(tail)
+    assert prefill.apply_url(row("https://careers.fictional.example/jobs/program-lead?gh_jid=77&utm=x#apply")) == \
+        "https://careers.fictional.example/jobs/program-lead?gh_jid=77&utm=x"
+    assert prefill.apply_url(row("https://www.linkedin.com/jobs/view/7700000001/")) is None
+    assert prefill.apply_url(row("http://jobs.lever.co/samplecorp/abc")) is None
+
+
+def test_a_pass_is_spent_by_one_page_load_and_only_that_load_may_refill(monkeypatch):
+    now = [1000.0]
+    passes = prefill.Passes(clock=lambda: now[0])
+    assert not passes.take("k", "a") and not passes.again("k", "a")
+    passes.grant("k")
+    assert passes.expires("k") == 1000.0 + prefill.PASS_TTL
+    assert passes.take("k", "a") and not passes.take("k", "a")
+    assert passes.again("k", "a") and not passes.again("k", "b") and not passes.again("other", "a")
+    passes.grant("k")  # pressing the button again starts over
+    assert not passes.again("k", "a") and passes.take("k", "b")
+    passes.grant("k")
+    now[0] += prefill.PASS_TTL
+    assert passes.expires("k") is None and not passes.take("k", "c")
+    passes.grant("k")
+    passes.revoke("k")
+    assert not passes.take("k", "d")
+
+
+def test_the_door_answers_only_the_window_with_its_credential(running, role, stub_credential_store):
+    a = running.app
+    cred, before = credential(running), _db(running, "SELECT key, status FROM opportunities ORDER BY key")
+    token = pair(running)  # the extension's own token and origin do not open this door
+    body = {"key": role}
+    assert win(a, "/llenar/ventana/abrir", body, cred=None)[0] == 401
+    assert win(a, "/llenar/ventana/abrir", body, cred="guess")[0] == 401
+    assert win(a, "/llenar/ventana/abrir", body, cred=token)[0] == 401
+    assert win(a, "/llenar/ventana/abrir", body, cred=cred, origin="https://job-boards.greenhouse.io")[0] == 401
+    assert win(a, "/llenar/ventana/abrir", body, cred=cred, origin="chrome-extension://" + "p" * 32)[0] == 401
+    assert win(a, "/llenar/ventana/abrir", body, cred=cred, host="mac.tailnet.ts.net")[0] == 403
+    assert win(a, "/llenar/ventana/abrir", body, cred=cred, ctype="text/plain")[0] == 415
+    assert win(a, "/llenar/ventana/abrir", cred=cred, method="GET")[0] == 405
+    assert win(a, "/llenar/ventana/otra", body, cred=cred)[0] == 404
+    assert ext(a, "/llenar/ventana/abrir", body, token=token)[0] == 401  # the extension has a token and an Origin, never the credential
+    assert a.passes.expires(role) is None and _db(running, "SELECT key, status FROM opportunities ORDER BY key") == before
+    assert stub_credential_store.calls() == [] and running.calls == []
+
+
+def test_an_oversized_form_request_reads_the_413_while_its_body_is_still_being_sent(running):
+    cred = credential(running)
+    payload = json.dumps({"key": "k", "load": "l", "fields": {"texto": "x" * (formulario_ui.MAX_JSON + 1)}}).encode()
+    s = socket.socket()
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)  # too small to hold the body: the send waits on the server
+    s.settimeout(10)
+    try:
+        s.connect(("127.0.0.1", running.app.port))
+        head = (f"POST /llenar/ventana/llenar HTTP/1.1\r\nHost: 127.0.0.1:{running.app.port}\r\n"
+                f"Content-Type: application/json\r\nContent-Length: {len(payload)}\r\n"
+                f"X-Ventana-Clave: {cred}\r\n\r\n").encode()
+        s.sendall(head + payload)
+        raw = b""
+        while True:
+            chunk = s.recv(65536)
+            if not chunk:
+                break
+            raw += chunk
+        status, _, rest = raw.partition(b"\r\n")
+        assert b" 413 " in status
+        assert json.loads(rest.split(b"\r\n\r\n", 1)[1])["error"] == "El formulario es demasiado grande."
+    finally:
+        s.close()
+
+
+@pytest.mark.parametrize("length", ["-1", "abc"])
+def test_a_bad_content_length_gets_a_400_at_once(running, length):
+    cred = credential(running)
+    status, _, body = _raw_request(running.app.port, (
+        f"POST /llenar/ventana/llenar HTTP/1.1\r\nHost: 127.0.0.1:{running.app.port}\r\n"
+        f"Content-Type: application/json\r\nContent-Length: {length}\r\n"
+        f"X-Ventana-Clave: {cred}\r\n\r\n").encode(), timeout=5)
+    assert status == 400 and json.loads(body)["error"] == "Petición no válida."
+
+
+def test_the_credential_rides_beside_the_entry_link_and_each_mint_adds_one(running):
+    a = running.app
+    first = credential(running)
+    assert a.window_credential_ok(first) and not a.window_credential_ok("") and not a.window_credential_ok(first + "x")
+    a.mint_entry()
+    second = credential(running)
+    assert second != first and a.window_credential_ok(second) and a.window_credential_ok(first)  # an older window keeps working
+
+
+def test_pressing_the_button_gives_the_page_to_open_and_a_pass_only_for_a_role_being_prepared(running, role):
+    a, cred = running.app, credential(running)
+    assert win(a, "/llenar/ventana/abrir", {"key": "no-such-role"}, cred=cred)[0] == 404
+    ahead = next(key for key, status in _db(running, "SELECT key, status FROM opportunities") if key != role and not status)
+    assert win(a, "/llenar/ventana/abrir", {"key": ahead}, cred=cred)[0] == 404  # not decided: nothing to fill
+    assert a.passes.expires(ahead) is None
+    status, answer = win(a, "/llenar/ventana/abrir", {"key": role}, cred=cred)
+    assert status == 200 and answer["url"] == FORM_URL and answer["company"] == "Example Co"
+    form_js, bridge = answer["scripts"]
+    assert form_js == (prefill.EXTENSION_DIR / "form.js").read_text() and "HunterPuente" in bridge
+    assert a.passes.expires(role) is not None
+    assert "abierto en Hunter" in running.browser.get("/por-enviar")[2]
+    sent = running.browser.post("/etapa", {"csrf": running.browser.csrf(), "k": role, "actual": "To Apply", "etapa": "Applied"})
+    assert sent[0] == 303
+    assert win(a, "/llenar/ventana/abrir", {"key": role}, cred=cred)[0] == 404  # a sent role is never opened this way
+
+
+def test_the_page_fills_with_a_pass_once_and_writes_the_receipt(running, role, stub_credential_store):
+    a, b = running.app, running.browser
+    assert fill(running, role)[0] == 403  # no pass: nothing is returned, nothing is recorded
+    assert not prefill.receipts(app_core.find_row(role, running.targets))
+    win(a, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))
+    status, answer = fill(running, role)
+    assert status == 200 and answer["company"] == "Example Co" and answer["system"] == "greenhouse"
+    got = {d["label"]: d for d in answer["fields"]}
+    assert got["Email*"]["value"] == "ana@example.com" and got["Resume/CV*"]["action"] == "file"
+    assert got["Gender"]["action"] == "leave" and got["What are your salary expectations?"]["action"] == "leave"
+    assert base64.b64decode(answer["file"]["data"]) == PDF
+    assert not any("extensión instalada" in w for w in answer["warnings"])  # the window has no extension version to compare
+    row = app_core.find_row(role, running.targets)
+    receipt, = prefill.receipts(row)
+    assert receipt["url"] == FORM_URL and "Email*" in receipt["filled"] and ["Gender", "demografica"] in receipt["left"]
+    assert fill(running, role)[0] == 403 and fill(running, role, load="load-2")[0] == 403  # spent, and a reload needs a new pass
+    assert len(prefill.receipts(row)) == 1
+    assert row["status"] == "To Apply"  # nothing here says the person sent it
+    assert "Guardar como copia enviada" not in b.get(f"/vacante?k={role}&paso=3")[2]
+    assert stub_credential_store.calls() == []
+
+
+def test_a_page_of_another_role_or_a_dead_pass_never_fills(running, role, monkeypatch):
+    a, cred = running.app, credential(running)
+    win(a, "/llenar/ventana/abrir", {"key": role}, cred=cred)
+    other = "https://job-boards.greenhouse.io/otherco/jobs/999"
+    row = app_core.find_row(role, running.targets)
+    with monkeypatch.context() as patched:  # a bare undo() would also drop the fixtures' own patches
+        patched.setattr(prefill, "match", lambda url, rows, sources: {**row, "key": "someone-else"})
+        status, answer = fill(running, role, url=other)
+    assert status == 422 and "otra vacante" in answer["error"]
+    assert a.passes.expires(role) is not None  # a refused page does not spend it
+    for bad in ("https://www.linkedin.com/jobs/view/1/", "http://job-boards.greenhouse.io/exampleco/jobs/4001001",
+                "javascript:alert(1)", "https://127.0.0.1/apply"):
+        assert fill(running, role, url=bad)[0] == 422, bad
+    assert win(a, "/llenar/ventana/llenar", {"key": role, "url": FORM_URL, "fields": RAW}, cred=cred)[0] == 422  # no load id
+    assert a.passes.expires(role) is not None
+    a.passes.pending[role] = 0.0  # expired
+    assert fill(running, role)[0] == 403
+
+
+def test_a_page_outside_the_known_systems_gets_only_identity_links_and_the_cv(running, role):
+    a = running.app
+    win(a, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))
+    status, answer = fill(running, role, url="https://careers.fictional.example/jobs/program-lead?gh_jid=77")
+    assert status == 200 and answer["system"] == prefill.ANY_SYSTEM
+    got = {d["label"]: d for d in answer["fields"]}
+    assert got["Email*"]["action"] == "fill"
+    assert all(d["action"] in {"leave", "fill", "file"} for d in answer["fields"])
+    assert not any(d["action"] == "fill" and d.get("reason") in {"autorizacion", "preaviso"} for d in answer["fields"])
+
+
+def test_the_roles_own_known_form_fills_once_in_a_load_an_unlisted_page_took_first(running, role):
+    """A search box above an embedded form must not leave it empty."""
+    a = running.app
+    win(a, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))
+    assert fill(running, role, url="https://careers.fictional.example/jobs/program-lead")[0] == 200
+    assert fill(running, role, url="https://careers.fictional.example/jobs/program-lead")[0] == 403  # an unlisted page fills once
+    assert fill(running, role, url=FORM_URL)[0] == 200
+    assert fill(running, role, url=FORM_URL)[0] == 403  # and the known form once
+    assert fill(running, role, url=FORM_URL, load="load-2")[0] == 403  # another load has no pass
+
+
+def test_a_frame_of_someone_else_never_takes_the_pass_of_a_page_nobody_listed(running, role):
+    """Review finding third-party-frame-fill: a chat widget's frame on an employer page must not get the person's data."""
+    a = running.app
+    win(a, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))
+    other = "https://careers.fictional.example/jobs/program-lead"
+    assert fill(running, role, url="https://widget.fictional.example/chat", main=False)[0] == 403
+    assert fill(running, role, url=other, main=False)[0] == 403
+    assert a.passes.expires(role) is not None  # the refusal left the pass unspent
+    assert fill(running, role, url=other, main=True)[0] == 200
+
+
+def test_workday_steps_refill_only_inside_the_load_that_took_the_pass(running, role, monkeypatch):
+    a, cred = running.app, credential(running)
+    url = "https://example.wd1.myworkdayjobs.com/en-US/Careers/job/Mexico-City/Engineer_JR0001"
+    row = app_core.find_row(role, running.targets)
+    monkeypatch.setattr(prefill, "match", lambda url, rows, sources: row)
+    win(a, "/llenar/ventana/abrir", {"key": role}, cred=cred)
+    assert fill(running, role, load="step-load", url=url)[0] == 200
+    assert fill(running, role, load="step-load", url=url)[0] == 200  # the next step of the same load
+    assert fill(running, role, load="other-load", url=url)[0] == 403
+    win(a, "/llenar/ventana/abrir", {"key": role}, cred=cred)
+    assert fill(running, role, load="first", url=FORM_URL)[0] == 200
+    assert fill(running, role, load="first", url=FORM_URL)[0] == 403  # only Workday repeats

@@ -107,6 +107,36 @@ def test_app_sh_opens_reenters_and_closes(shenv):
 
 
 @NEEDS_MAC
+def test_app_sh_hands_the_form_window_its_credential_and_a_browser_never_gets_it(shenv):
+    """Intent: the form window's credential (formulario_ui) rides on the entry link only for the Hunter window, which
+    exports BUSQUEDA_VENTANA; the link a terminal or a browser gets carries no `&v=`, and no file keeps it."""
+    import json
+    env = dict(shenv.env, BUSQUEDA_VENTANA="/bin/echo")
+    proc = subprocess.Popen(["bash", APP_SH, "abrir"], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    try:
+        assert _wait(lambda: len(shenv.urls()) == 1), proc.stdout.read() if proc.poll() is not None else ""
+        first = shenv.urls()[0]
+        assert "&v=" in first and not (_entry_dir(shenv) / "entrada-ventana").exists()
+        cred = first.split("&v=")[1]
+        c = http.client.HTTPConnection("127.0.0.1", shenv.port, timeout=5)
+        ask = lambda token: (c.request("POST", "/llenar/ventana/abrir", json.dumps({"key": "absent"}),  # noqa: E731
+                                       {"Content-Type": "application/json", "X-Ventana-Clave": token}), c.getresponse())[1]
+        answer = ask(cred)
+        answer.read()
+        assert answer.status == 404  # past the credential: there is just no such role
+        answer = ask("not-the-credential")
+        answer.read()
+        assert answer.status == 401
+        subprocess.run(["bash", APP_SH, "abrir"], env=shenv.env, capture_output=True, text=True, timeout=20)  # a terminal enters again
+        assert len(shenv.urls()) == 2 and "&v=" not in shenv.urls()[1]
+        assert not (_entry_dir(shenv) / "entrada-ventana").exists()
+    finally:
+        shenv.sh(APP_SH, "cerrar")
+        if proc.poll() is None:
+            proc.kill()
+
+
+@NEEDS_MAC
 def test_app_sh_refuses_a_port_held_by_another_process(shenv):
     s = socket.socket()
     s.bind(("127.0.0.1", shenv.port))

@@ -273,9 +273,53 @@ states under node) and `test_the_real_popup_offers_send_on_a_public_page_and_the
 `tests/test_prefill_extension.py` (the real extension in headless Chrome). Reload the extension in `chrome://extensions`
 after updating.
 
+## Llenar en Hunter (the form window, Mac only)
+
+From a role you are preparing, the role page (step 2, «Abre y llena») and Por enviar show **Llenar en Hunter**, only
+inside Hunter's own window (the button is hidden until the window's own message handler answers, so a browser or the phone
+never shows it). It opens the role's application page in a second Hunter window (WebKit, its own title bar with Back,
+Forward and **Abrir en Chrome**, which hands the page on screen to the default browser) and fills it on load with the same
+`extension/form.js` the extension uses. **Submit, captchas and every field prefill leaves stay yours**; Hunter never presses
+Enviar, and no model reads the page.
+
+- **Which page opens.** `prefill.apply_url`: Lever `/apply`, Ashby `/application`, Workable `/apply`, Teamtailor
+  `/applications/new`, Eightfold `/apply`; Greenhouse, Workday and BambooHR show the form from the posting itself. Any other
+  role opens its own page (query kept, fragment dropped) and gets the restricted fill of `prefill.restrict`. The window opens https only:
+  linkedin.com (and its subdomains), http, mailto, file and any other scheme open nothing, a download is cancelled and a
+  link that leaves for LinkedIn does nothing.
+- **The pass.** Pressing the button asks `POST /llenar/ventana/abrir` (`tooling/formulario_ui.py`): the role must still be
+  in Preparando, and it gets one pass valid 30 minutes (`prefill.Passes`, in memory). The window's bridge asks
+  `/llenar/ventana/llenar` when the page shows a form (and no password field: a sign-in page waits); the server spends the pass for that
+  **page load** (the window numbers each load), then runs the same `prefill_ui.fill_plan` as `/llenar/valores`
+  (`prefill.plan` unchanged, `prefill.restrict` on an unknown page). A reload, or any later load, needs a new press. The only
+  repeat is Workday: its next steps fill, empty controls only, inside the load that took the pass (`watchSteps`).
+  A page that belongs to another of your roles is refused before the pass is spent. A page outside the known systems fills
+  only from the window's top frame (never a chat widget's or an alert form's frame), and when such a page took the pass, the
+  role's own known-system form in the same load (an embedded Greenhouse form) still fills once (`Passes.second`).
+  The bridge keeps watching for a form until the pass's 30 minutes end.
+- **Closing.** Closing the window shows the role's «¿La enviaste?» step in the main window; it changes no stage.
+- **Credentials.** The window's own credential is minted by the server with each entry link and written beside it
+  (`entrada-ventana`); `app.sh` adds it to the link as `&v=` only when the Hunter window launched it (`BUSQUEDA_VENTANA`), so a
+  browser never gets it. The window keeps it in native code and sends it as `X-Ventana-Clave` from `URLSession`; the door
+  refuses any request that has an `Origin` (a web page), a foreign Host or a missing/wrong credential. The extension's token and
+  the session cookie open nothing here.
+- **Isolation.** `form.js` and `tooling/puente_ventana.js` run in the named WebKit content world `hunter-llenado`, all frames;
+  the message handler exists only in that world, so the page sees no `webkit` object and cannot ask. Hunter's server is told the
+  address WebKit reports for the frame, never one the page gave.
+- **After the fill.** The receipt `.prellenado.json`, the offer to keep the uploaded PDF as the sent copy and «¿La enviaste?»
+  are as for the extension: nothing is inferred from the page, and the stage changes only when you say you sent it.
+- **Sign-ins.** The window uses WebKit's persistent store (`~/Library/WebKit/<app>`), so company sign-ins last on this Mac.
+  That folder is not Hunter's data folder, so **Tus datos never exports it**. There is no «forget
+  sign-ins» button yet. Chrome's sign-ins are separate; **Abrir en Chrome** is for a page that needs them.
+
+Tests: `tests/test_formulario_ui.py` (door, pass, receipt, Workday), `tests/test_formulario_ventana.py` (the real window,
+`tests/ventana_harness` scenarios `formulario-*` on `tests/fixtures/prellenado` pages: fills with a pass and not without, one
+fill per load, no submit and no click outside `press()`, page world without the bridge, refused links),
+`test_the_form_windows_door_is_pinned` in `tests/test_app_routes.py`, and `tests/test_launcher.py` for `&v=`.
+
 ## Fases siguientes (no incluidas)
 
-- Abrir los formularios desde la app.
+- Abrir varias vacantes de una vez (en tanda) en Chrome.
 
 La fase 3 (listas hechas a medida, botones Sí/No, el aviso «parece que ya
 enviaste», la carta como archivo y los cinco sistemas nuevos) y las páginas

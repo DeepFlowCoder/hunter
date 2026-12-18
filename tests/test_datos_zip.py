@@ -112,6 +112,7 @@ def test_export_lists_every_file_with_its_hash_and_leaves_out_what_stays_on_this
     assert "persona@example.com" not in b"".join(zipfile.ZipFile(out).read(n) for n in names).decode("utf-8", "ignore")
 
 
+
 def test_the_database_travels_as_sqlite_backup_taken_under_the_lock(tmp_path):
     root = tmp_path / "r"
     root.mkdir()

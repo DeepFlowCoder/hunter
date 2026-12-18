@@ -74,6 +74,9 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
     var botonAdelante: NSToolbarItem?
     var observadores: [NSKeyValueObservation] = []
     var descargas: [ObjectIdentifier: (temporal: URL, destino: URL, autorizado: String?)] = [:]
+    /// What the launcher handed over with the entry link (`&v=`) for the form windows' own door; never logged or shown.
+    var servidorDeFormularios: ServidorDeVentana?
+    var formularios: [VentanaFormulario] = []
 
     // What touches the person's Mac outside this window. The app uses the defaults;
     // tests/ventana_harness replaces them to observe the same code without panels or a browser.
@@ -107,6 +110,13 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
         p.canChooseDirectories = o.allowsDirectories
         return p.runModal() == .OK ? p.urls : nil
     }
+    /// «Llenar en Hunter»: where the form windows keep the person's company sign-ins (WebKit's own store, on this Mac only,
+    /// outside Hunter's data folder and so outside Tus datos), where they open, and the rule for their addresses.
+    var almacenDeFormularios: WKWebsiteDataStore = .default()
+    var colocarFormulario: (NSWindow) -> Void = { $0.center() }
+    /// The page a form window loads for the address Hunter's server gave; the app loads it as given.
+    var urlDelFormulario: (URL) -> URL = { $0 }
+    var configurarFormulario: (VentanaFormulario) -> Void = { _ in }
     /// Told of each failure the window shows (tests record it); the window itself always shows it.
     var alFallar: ((String) -> Void)?
     /// What the person's Mac keeps between runs: text size and whether the Cmd+Q note was read.
@@ -233,6 +243,7 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
     lazy var configuracion: WKWebViewConfiguration = {
         let c = WKWebViewConfiguration()
         c.userContentController.add(self, name: "hunter")
+        c.userContentController.add(self, name: "llenar")
         return c
     }()
 
@@ -268,14 +279,66 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
 
     // MARK: lo que dicen las pantallas de estado
 
-    /// Only the state pages talk to the window: a Hunter page (http) never reaches these actions.
+    /// Only the state pages talk to the window; a Hunter page (http) reaches `llenar` and nothing else.
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
+        if m.name == "llenar" { llenarEnHunter(m); return }
         guard mostrando != nil, m.frameInfo.isMainFrame, m.frameInfo.request.url?.scheme == "about" || m.frameInfo.request.url == nil,
               let accion = m.body as? String else { return }
         switch accion {
         case "reintentar": empezar()
         case "registro": verRegistro()
         default: break
+        }
+    }
+
+    // MARK: Llenar en Hunter
+
+    /// A Hunter page's button asks for it by role key, nothing else: Hunter's server decides the address, the pass and the
+    /// scripts, so a page can never name a place to open. Only the main frame of a Hunter page of this window may ask.
+    func llenarEnHunter(_ m: WKScriptMessage) {
+        guard mostrando == nil, m.frameInfo.isMainFrame, m.webView === web, let base = inicio,
+              let pagina = m.frameInfo.request.url, Destino.para(pagina, inicio: base) == .dentro,
+              let cuerpo = m.body as? [String: Any], let clave = cuerpo["clave"] as? String else { return }
+        abrirFormulario(clave: clave)
+    }
+
+    func abrirFormulario(clave: String) {
+        guard let servidor = servidorDeFormularios else {
+            avisar("Esta ventana no tiene permiso para llenar formularios. Cierra Hunter y ábrelo de nuevo con su icono.")
+            return
+        }
+        servidor.pedir("/llenar/ventana/abrir", ["key": clave]) { [self] estado, json in
+            guard estado == 200, let texto = json["url"] as? String, let url = URL(string: texto),
+                  let scripts = json["scripts"] as? [String] else {
+                avisar((json["error"] as? String) ?? "Hunter no pudo abrir el formulario.")
+                return
+            }
+            let titulo = [json["company"], json["title"]].compactMap { $0 as? String }.filter { !$0.isEmpty }.joined(separator: " · ")
+            let f = VentanaFormulario(servidor: servidor, clave: clave, titulo: titulo.isEmpty ? "Hunter" : "Hunter · " + titulo,
+                                      scripts: scripts, almacen: almacenDeFormularios)
+            f.abrirExterno = abrirExterno
+            f.avisar = { [weak self] in self?.avisar($0) }
+            f.alCerrar = { [weak self] cerrada in
+                self?.formularios.removeAll { $0 === cerrada }
+                self?.preguntarSiLaEnviaste(clave)
+            }
+            configurarFormulario(f)
+            formularios.append(f)
+            f.abrir(urlDelFormulario(url), colocar: colocarFormulario, traerAlFrente: traerAlFrente)
+        }
+    }
+
+    /// Closing a form window shows the role's «¿La enviaste?» step; it changes no stage, the person answers there. A page
+    /// of this window holding text the person typed and has not saved stays as it is.
+    func preguntarSiLaEnviaste(_ clave: String) {
+        guard mostrando == nil, let base = inicio, var partes = URLComponents(url: base, resolvingAgainstBaseURL: false) else { return }
+        partes.path = "/vacante"
+        partes.queryItems = [URLQueryItem(name: "k", value: clave), URLQueryItem(name: "paso", value: "3")]
+        guard let url = partes.url else { return }
+        let escrito = "[...document.querySelectorAll('input:not([type=hidden]):not([type=file]), textarea, select')].some(e => e.tagName === 'SELECT' ? [...e.options].some(o => o.selected !== o.defaultSelected) : /^(checkbox|radio)$/.test(e.type) ? e.checked !== e.defaultChecked : e.value !== e.defaultValue)"
+        web.evaluateJavaScript(escrito) { [weak self] resultado, _ in
+            // Only a clean «nothing typed» answer reloads; a failed read leaves the page alone.
+            if (resultado as? Bool) == false { self?.web.load(URLRequest(url: url)) }
         }
     }
 
@@ -390,8 +453,14 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
 
     func linea(_ l: String) {
         // The entry link is single use and only this window may see it: it is never kept in `cola`.
-        if inicio == nil, l.hasPrefix("http://127.0.0.1:"), l.contains("/entrar?t="), let u = URL(string: l) {
+        if inicio == nil, l.hasPrefix("http://127.0.0.1:"), l.contains("/entrar?t="), let enlace = URL(string: l) {
+            // `&v=` is the credential of the form windows: it stays here and the page is loaded without it.
+            var partes = URLComponents(url: enlace, resolvingAgainstBaseURL: false)!
+            let clave = partes.queryItems?.first { $0.name == "v" }?.value
+            partes.queryItems = partes.queryItems?.filter { $0.name != "v" }
+            let u = partes.url ?? enlace
             inicio = u
+            servidorDeFormularios = clave.flatMap { c in URL(string: "/", relativeTo: u).map { ServidorDeVentana(base: $0.absoluteURL, clave: c) } }
             pintarControlDeVersion()
             web.load(URLRequest(url: u))
             mostrando = nil

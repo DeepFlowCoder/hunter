@@ -419,3 +419,16 @@ def test_tab_icon_route_is_pinned(running):
     assert (status, headers["Content-Type"], body[:4]) == (200, "image/png", b"\x89PNG")
     for path in ("/", "/decidir", "/ajustes"):
         assert "<link rel=icon type=image/png sizes=32x32 href=/assets/icono/pestana-32.png>" in running.browser.get(path)[2]
+
+
+def test_the_form_windows_door_is_pinned(running):
+    # Intent: the plan's "pin the route in tests/test_app_routes.py". Served before the session check, like /llenar/*:
+    # a signed-in session cookie is no credential for it, only the launcher's `&v=` is (tests/test_formulario_ui.py).
+    from tests.test_formulario_ui import credential, win
+    cred = credential(running)
+    for path in ("/llenar/ventana/abrir", "/llenar/ventana/llenar"):
+        assert win(running.app, path, {}, cred=None)[0] == 401
+        assert win(running.app, path, {}, cred=cred, method="GET")[0] == 405
+        assert win(running.app, path, {"key": "absent"}, cred=cred)[0] == 404
+    assert win(running.app, "/llenar/ventana/otra", {}, cred=cred)[0] == 404
+    assert running.browser.post("/llenar/ventana/abrir", {"csrf": running.browser.csrf(), "key": "x"})[0] == 401  # the session cookie opens nothing here
