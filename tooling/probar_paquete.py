@@ -11,7 +11,7 @@ import argparse
 import http.client
 import os
 import plistlib
-import select
+import selectors
 import socket
 import subprocess
 import sys
@@ -72,8 +72,11 @@ def _entry_link(proc, timeout=60):
     end, pending = time.time() + timeout, b""
     fd = proc.stdout.fileno()
     while time.time() < end:
-        if not select.select([fd], [], [], 0.5)[0]:
-            continue
+        # select() refuses any fd at or above FD_SETSIZE (1024); a selector waits on any fd number.
+        with selectors.DefaultSelector() as selector:
+            selector.register(fd, selectors.EVENT_READ)
+            if not selector.select(0.5):
+                continue
         chunk = os.read(fd, 4096)
         if not chunk:
             return None
