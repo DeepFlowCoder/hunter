@@ -114,10 +114,10 @@ consulta falla (incluida una respuesta inválida), no se guarda ninguna respuest
 la página sigue con la selección por temas fijos y dice por qué. Si ya había una
 preparación verificada, se conserva y se avisa que la última petición no se
 completó. Hay un solo intento, sin reenvío automático: los reintentos siguen siendo
-solo de las lecturas automáticas del segundo lector.
+solo de las lecturas automáticas de la evaluación.
 
 **Gasto.** Cada consulta reserva antes de enviar una cota conservadora del
-**presupuesto diario en USD** de Mi perfil, el mismo del segundo lector, y al
+**presupuesto diario en USD** de Mi perfil, el mismo de la evaluación, y al
 terminar cuenta los tokens que informe el proveedor (`via: preparacion` en
 `uso.jsonl`, también si falla). Mi perfil muestra el costo estimado por consulta de
 cada modelo. Detalles y barreras: [llm-safety.md](llm-safety.md).

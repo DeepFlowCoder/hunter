@@ -10,7 +10,7 @@ import urllib.error
 
 import pytest
 
-from tooling import interview_coach as coach, providers, recordings as rec, second_reader as sr, ui_text
+from tooling import evaluator, interview_coach as coach, providers, recordings as rec, second_reader as sr, ui_text
 from tests.test_app import running, _db  # noqa: F401 (running is a fixture)
 from tests.test_discover import env  # noqa: F401 (env is a fixture)
 
@@ -97,7 +97,7 @@ def test_deepseek_request_shape_json_mode_and_usage_mapping():
 
     usage = {}
     answer = providers.call("texto", KEY, opener, provider="deepseek", system="sistema", max_tokens=800,
-                            schema=sr.SCHEMA, timeout=33, model="deepseek-flash", usage=usage)
+                            schema=evaluator.SCHEMA, timeout=33, model="deepseek-flash", usage=usage)
     assert answer == "{}" and usage == {"input_tokens": 12, "output_tokens": 5}
     assert len(sent) == 1
 
@@ -119,7 +119,7 @@ def test_deepseek_cut_or_filtered_answer_with_schema_is_an_error(finish):
 
     with pytest.raises(coach.APIError) as exc:
         providers.call("t", KEY, opener, provider="deepseek", system="s", max_tokens=10,
-                       schema=sr.SCHEMA, model="deepseek-flash")
+                       schema=evaluator.SCHEMA, model="deepseek-flash")
     assert "incompleta" in exc.value.details["message"]
 
 
@@ -169,7 +169,7 @@ def test_save_key_rejects_a_malformed_secret_and_stores_nothing(stub_credential_
     assert "job-search-as-a-process.deepseek|api-key" not in stub_credential_store.items()
 
 
-# ---------- selection drives the second reader ----------
+# ---------- selection drives the shared caller ----------
 def test_caller_follows_the_deepseek_selection_and_logs_provider_and_spend():
     sr.set_selection("calificacion", "deepseek", "deepseek-flash")
     calls = []
@@ -181,7 +181,8 @@ def test_caller_follows_the_deepseek_selection_and_logs_provider_and_spend():
 
     caller = sr.Caller(keychain=Store(), api=api)
     assert caller.provider == "deepseek" and caller.model == "deepseek-flash"
-    assert caller.ask("texto", ["test"]) == {}
+    assert caller.ask("texto", ["test"], system=evaluator.SYSTEM, schema=evaluator.SCHEMA,
+                      validate=evaluator._validate, via=evaluator.VIA) == {}
     assert calls and calls[0]["provider"] == "deepseek" and calls[0]["model"] == "deepseek-flash"
     use = sr.month_usage()
     assert use["calls"] == 1 and use["usd"] == pytest.approx((100000 * 0.30 + 10000 * 1.20) / 1e6)
@@ -189,14 +190,14 @@ def test_caller_follows_the_deepseek_selection_and_logs_provider_and_spend():
 
 
 def test_deepseek_selection_changes_the_cache_identity(env):
-    from tests.test_second_reader import VALID, Store as SrStore, fake_api, score
+    from tests.test_role_fit import fake_api, score
     calls = []
-    res = score(sr.Caller(keychain=SrStore(), api=fake_api(VALID, calls)))
-    assert res["second_reader"]["provider"] == "anthropic" and len(calls) == 1
-    score(sr.Caller(keychain=SrStore(), api=fake_api(VALID, calls)))
+    res = score(sr.Caller(keychain=Store(), api=fake_api(calls)))
+    assert res["fit_reading"]["provider"] == "anthropic" and len(calls) == 1
+    score(sr.Caller(keychain=Store(), api=fake_api(calls)))
     assert len(calls) == 1  # cached
     sr.set_selection("calificacion", "deepseek", "deepseek-flash")
-    score(sr.Caller(keychain=SrStore(), api=fake_api(VALID, calls)))
+    score(sr.Caller(keychain=Store(), api=fake_api(calls)))
     assert len(calls) == 2  # a new provider re-reads
     assert calls[-1][2]["provider"] == "deepseek" and calls[-1][2]["model"] == "deepseek-flash"
 

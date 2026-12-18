@@ -36,8 +36,8 @@ coaching de entrevistas: ver [interview-recordings.md](interview-recordings.md)
 Ajustes → Claude y gastos → **Modelos de IA** you can pick another provider or model
 for drafts only (today also DeepSeek, with its own Keychain key saved from the
 app); the review screen always names the company that receives the text. La respuesta está restringida a JSON validado en código; una
-respuesta cortada, rechazada o mal formada no guarda nada. El segundo lector
-de la calificación usa el mismo cliente y la misma clave, pero solo envía la
+respuesta cortada, rechazada o mal formada no guarda nada. La evaluación
+de vacantes usa el mismo cliente y la misma clave, pero solo envía la
 vacante y tus perfiles: ver [rubric.md](rubric.md).
 
 Al confirmar, la app responde de inmediato con **Redactando con Claude...** y

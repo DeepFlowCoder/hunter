@@ -92,9 +92,8 @@ short, explicit, and non-negotiable.
 
 ## Evaluation (Claude, on by default)
 
-`tooling/evaluator.py`. One reading per role replaces the second reader below and fit by role: they stay documented
-as history; only the second reader's ±25 reading is still run, by `/comparar` as its «Sistema actual» (`fit_mode=False`). The switch is the old «Segundo lector» one, now
-«Evaluación» in Ajustes → Claude y gastos.
+`tooling/evaluator.py`. One reading per role replaces the retired second reader and fit-by-role formula.
+The switch is the old «Segundo lector» one, now «Evaluación» in Ajustes → Claude y gastos.
 
 - **What Claude returns, per profile:** the points of five criteria (0 to each one's maximum), each with a verbatim
   quote of the posting and one sentence; the fragment of the posting that says where the job is and what it pays; the
@@ -125,52 +124,22 @@ as history; only the second reader's ±25 reading is still run, by `/comparar` a
   provider and model. A change to any of them (the lists and weights included) is read again by the next search, within the daily budget, without asking. Roles
   are read newest first.
 
-## Second reader (Claude, optional)
+## Provider per use (Ajustes → Claude y gastos)
 
-Keywords miss synonyms and paraphrase ("client-facing technical deployments"
-is "forward deployed"), the real scope of a role, required versus
-nice-to-have, and a remote role that includes your country without naming it.
-`tooling/second_reader.py` has Claude read the full description against your
-profiles and propose an **adjustment** on top of the rules:
-
-- **The rules stay the auditable floor.** Everything above is computed first
-  and shown on its own; the role screen shows the rules score, Claude's
-  adjustment and each reason separately.
-- **Every reason quotes the posting.** Each carries signed points and a
-  verbatim quote. Code checks every quote on every view (ignoring case,
-  accents and punctuation; at least three words); a reason whose quote is not
-  in the posting is dropped with its points and listed as dropped.
-- **Bounded.** Kept reasons sum to at most ±25 and the final score stays in
-  0..100. Thresholds and the adjacent-lane cap apply to the adjusted score.
-  Each profile gets its own adjustment; the best final score still wins.
-- **Only what can change.** Roles that ±25 cannot lift to CONSIDER, and roles
-  a disqualifier zeroes, are never sent.
-- **What leaves the Mac:** the job text (company, title, location and
-  description, without the `JD.md` header) and your profiles, with the keyword
-  breakdown computed from those two alone (never the warm-path or brand
-  deltas). Never the CV, contacts, notes or recordings. Same transports,
-  Keychain key and JSON-validated answer as [drafting](drafting.md): a cut,
-  refused or malformed answer saves nothing and the role keeps its rules
-  score.
-- **Provider per use (Ajustes → Claude y gastos).** Anthropic is the default provider
-  everywhere (`job-search-as-a-process.anthropic` / `api-key` in the Keychain).
-  Ajustes → Claude y gastos → **Modelos de IA** can switch each use — calificación,
-  borradores, coaching — to another provider (today DeepSeek, OpenAI-compatible,
-  key in `job-search-as-a-process.deepseek` / `api-key`, saved from the app
-  itself and never to a file). Each row shows the chosen model, its tradeoff
-  tag and the estimated cost of one call in cents; **which data
-  leaves, and the company that receives it today**, is under the row's folded «Qué se envía»,
-  while each option group's heading states that company's conditions;
-  DeepSeek processes and stores inputs in China and its privacy policy allows
-  training on them unless you opt out, so the choice is explicit per use.
-  `tooling/providers.py` owns the catalog, the prices (`PRICES`, verified
-  against the official pages with the date in a comment) and the DeepSeek
-  transport, which mirrors `call_api`'s hardening; schema answers are requested
-  as JSON objects and keep the same code-side validation. A changed provider
-  or model re-reads open roles (the cache id includes both).
+Anthropic is the default provider everywhere (`job-search-as-a-process.anthropic` / `api-key` in the Keychain).
+Ajustes → Claude y gastos → **Modelos de IA** can switch each use — calificación, borradores, coaching — to another
+provider (today DeepSeek, OpenAI-compatible, key in `job-search-as-a-process.deepseek` / `api-key`, saved from the
+app itself and never to a file). Each row shows the chosen model, its tradeoff tag and the estimated cost of one call
+in cents; **which data leaves, and the company that receives it today**, is under the row's folded «Qué se envía»,
+while each option group's heading states that company's conditions. DeepSeek processes and stores inputs in China and
+its privacy policy allows training on them unless you opt out, so the choice is explicit per use.
+`tooling/providers.py` owns the catalog, the prices (`PRICES`, verified against the official pages with the date in a
+comment) and the DeepSeek transport, which mirrors `call_api`'s hardening; schema answers are requested as JSON
+objects and keep the same code-side validation. A changed provider or model re-reads open roles (the cache id includes
+both).
 - **When it calls:** in the daily triage (`triage.py daily`, **Buscar
   ahora**) and when you paste or send a description. Page views only read the
-  cache in `data/segundo_lector/lecturas/`, kept per role, description hash,
+  cache in `data/segundo_lector/evaluacion/`, kept per role, description hash,
   profile hash and model, so nothing is asked twice; editing a profile
   re-reads open roles at the next search. `SECOND_READER_DIR` moves the folder.
 - **Cost:** `claude-haiku-5-5` by default (`SECOND_READER_MODEL` changes it;
@@ -185,9 +154,8 @@ profiles and propose an **adjustment** on top of the rules:
   credentials just to display that status.
 - **Daily budget:** Ajustes → Claude y gastos configures a money limit (default USD 1/day;
   zero pauses new readings). Each attempt reserves a conservative upper
-  estimate, then settles from recorded tokens using `PRICES`. Only the second
-  reader consumes this budget; the monthly estimate includes drafts and coaching
-  too. **Buscar ahora** reads every eligible uncached role that fits. The rest
+  estimate, then settles from recorded tokens using `PRICES`. The budgeted uses are listed in
+  `second_reader.BUDGET_VIAS`; the monthly estimate includes drafts and coaching too. **Buscar ahora** reads every eligible uncached role that fits. The rest
   retain rules scores and stay pending; Ajustes → Claude y gastos counts them and explains
   insufficient budget or an unknown model price. They can be read on a later
   day's search. See [llm-safety.md](llm-safety.md) for reservation/crash semantics
@@ -232,8 +200,8 @@ sends and uses to share the 70 points of role, strengths and learning; `role_fit
 
 **Compare before switching.** `tooling/fit_compare.py` scores the roles you
 already decided in Decidir (latest `app_decisions` per role: Postular against
-Descartar; holds apart; only roles with a JD.md) with the current system (rules
-plus the cached ±25 reading) and the evaluation, and reports how well each
+Descartar; holds apart; only roles with a JD.md) with the rules-only baseline
+and the evaluation, and reports how well each
 separates them: AUC, mean scores, gate agreement, the rank of each applied
 role and the min–max of each criterion. It never writes the pipeline: the CLI
 copies the DB to a private temporary directory and opens it read-only, and

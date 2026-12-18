@@ -57,10 +57,9 @@ def fake_api(calls, raw=None, usage=None):
     return api
 
 
-def score(caller=None, profiles=None, location="Remote US", jd=JD, fit_mode=False, **kw):
+def score(caller=None, profiles=None, location="Remote US", jd=JD, **kw):
     return triage.score_jd_multi(jd, company="Fictional Co", title="Program Manager", location=location,
-                                 profiles=profiles or [("test", profile())], role_key="role-1", caller=caller,
-                                 fit_mode=fit_mode, **kw)
+                                 profiles=profiles or [("test", profile())], role_key="role-1", caller=caller, **kw)
 
 
 def test_filters_are_pass_or_fail_and_missing_data_never_discards():
@@ -235,6 +234,7 @@ def test_comparar_reads_only_after_the_explicit_post(running, stub_credential_st
     prof = yaml.safe_load((running.profiles / "test.yaml").read_text(encoding="utf-8"))
     (running.profiles / "test.yaml").write_text(yaml.safe_dump({**prof, "fit": LISTS}), encoding="utf-8")
     b.post("/pegar", {"csrf": b.csrf(), "k": k, "jd": JD})
+    wait_reading(b)  # the paste's reading finished without a key; the next call must be /comparar's POST
     b.post("/disposicion", {"csrf": b.csrf(), "k": k, "d": "descartar"})
     _set_key(stub_credential_store)
     calls = []

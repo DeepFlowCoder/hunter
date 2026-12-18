@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from tooling import gmail_alerts as gm, interview_coach as coach, recordings as rec, second_reader as sr, triage
+from tooling import evaluator, gmail_alerts as gm, interview_coach as coach, recordings as rec, second_reader as sr, triage
 from tooling import capture
-from tooling import app_core, cards_html
+from tooling import app_core, cards_html, fit_ui
 from tests.test_app import running, wait_reading, _db  # noqa: F401 (running is a fixture)
 from tests.test_discover import env  # noqa: F401 (env is a fixture)
 from tests.test_triage import make_profile
@@ -19,11 +19,12 @@ JD = ("# Delivery Lead — Fictional Co\n\n- **Source:** manual (board `app`, id
       "\n---\n\nWe are a SaaS company hiring a Senior Delivery Lead to run client-facing technical deployments "
       "of our platform.\nYou will own rollout programs end to end with enterprise customers.\n"
       "Remote within the Americas, any time zone from UTC-8 to UTC-3.\nMust have SQL and Python. Nice to have: Lean.\n")
-VALID = [{"points": 10, "quote": "run client-facing technical deployments of our platform",
-          "why": "Es un programa de despliegue con clientes."},
-         {"points": 13, "quote": "Remote within the Americas", "why": "Las Américas incluyen México."}]
-INVENTED = {"points": 20, "quote": "Fully remote from Mexico City with equity", "why": "Inventada a propósito."}
-SHORT = {"points": 5, "quote": "SQL", "why": "Cita demasiado corta."}
+ANSWER = {"profiles": [{"profile": "test", "confidence": "alta", "disqualifiers": [], "criteria": [
+    {"criterion": "role", "points": 30, "quote": "run client-facing technical deployments of our platform", "why": "núcleo"},
+    {"criterion": "strengths", "points": 25, "quote": "Must have SQL and Python", "why": "datos"},
+    {"criterion": "level", "points": 15, "quote": "hiring a Senior Delivery Lead", "why": "nivel"},
+    {"criterion": "learning", "points": 0, "quote": "", "why": "nada"},
+    {"criterion": "sector", "points": 15, "quote": "We are a SaaS company", "why": "sector"}]}]}
 
 
 class Store:
@@ -35,77 +36,23 @@ class Store:
         return self.key
 
 
-def fake_api(reasons, calls, *, raw=None, usage=None):
+def fake_api(calls, *, raw=None, usage=None):
     def api(text, key, **kw):
         calls.append((text, key, kw))
         kw["usage"].update(usage or {"input_tokens": 3000, "output_tokens": 400})
-        return raw if raw is not None else json.dumps({"profiles": [{"profile": "test", "reasons": reasons}]})
+        return raw if raw is not None else json.dumps(ANSWER)
     return api
 
 
 def score(caller=None, jd=JD, profiles=None, **kw):
-    # fit_mode=False is the earlier ±25 reading, which /comparar still uses; the default path is the evaluator
     return triage.score_jd_multi(jd, company="Fictional Co", title="Delivery Lead", location="",
                                  profiles=profiles or [("test", make_profile())], role_key="role-1",
-                                 caller=caller, fit_mode=False, **kw)
+                                 caller=caller, **kw)
 
 
-def test_valid_quotes_adjust_the_rules_score_and_only_job_text_and_profile_leave():
-    rules = score()
-    assert rules["second_reader"]["status"] == "pending" and rules["final_score"] == 47
-    assert rules["recommendation"] == "SKIP"
-    calls = []
-    caller = sr.Caller(keychain=Store(), api=fake_api(VALID, calls))
-
-    res = score(caller, warm=True)  # a warm path (notes/contacts) must not leak into the request
-
-    assert len(calls) == 1
-    text, key, kw = calls[0]
-    assert key == KEY and kw["model"] == sr.MODEL == "claude-haiku-5-5" and kw["schema"] == sr.SCHEMA
-    assert kw["system"] == sr.SYSTEM
-    assert "run client-facing technical deployments" in text and "program manager: 25" in text
-    assert "Source:" not in text and "https://example.com" not in text  # the JD.md header stays home
-    assert "warm path" not in text and "- test: 47 de 100" in text  # rules deltas (contacts, notes) stay home
-    reading = res["second_reader"]["profiles"]["test"]
-    assert reading["adjustment"] == 23 and [r["points"] for r in reading["reasons"]] == [10, 13]
-    assert res["rules_score"] == 47 and res["final_score"] == 70 and res["recommendation"] == "CONSIDER"
-    assert res["rules_recommendation"] == "SKIP"
-    assert {"name": "second_reader", "points": 23.0,
-            "reason": "Claude, 2 reason(s) quoted from the JD"} in res["deltas"]
-    assert res["base_score"] == 47  # the rules breakdown itself is untouched
-
-
-def test_an_invented_or_too_short_quote_is_dropped_with_its_points():
-    calls = []
-    res = score(sr.Caller(keychain=Store(), api=fake_api(VALID + [INVENTED, SHORT], calls)))
-
-    reading = res["second_reader"]["profiles"]["test"]
-    assert reading["adjustment"] == 23 and res["final_score"] == 70
-    assert [(d["quote"], d["problem"]) for d in reading["dropped"]] == [
-        (INVENTED["quote"], "la cita no aparece en la vacante"), ("SQL", "cita demasiado corta")]
-
-
-def test_adjustment_is_bounded_and_the_final_score_stays_in_range():
-    big = [{**VALID[0], "points": 40}, {**VALID[1], "points": 30}]
-    res = score(sr.Caller(keychain=Store(), api=fake_api(big, [])))
-    assert res["second_reader"]["profiles"]["test"]["adjustment"] == 25 and res["final_score"] == 72
-
-    high = make_profile()
-    high["aim"]["title_points"]["delivery lead"] = 25
-    res = score(sr.Caller(keychain=Store(), api=fake_api(big, [])), profiles=[("test", high)])
-    assert res["rules_score"] == 72 and res["final_score"] == 97 and res["recommendation"] == "APPLY"
-    high["aim"]["title_points"]["senior delivery lead"] = 25
-    high["seniority"]["points"]["senior"] = 10
-    high["comp"]["points"]["not_disclosed"] = 15
-    high["skills"]["keywords"] = ["sql", "python", "lean"]
-    res = score(sr.Caller(keychain=Store(), api=fake_api(big, [])), profiles=[("test", high)])
-    assert res["rules_score"] == 85 and res["final_score"] == 100  # never past 100
-    adjacent = make_profile()
-    adjacent["aim"]["title_points"]["delivery lead"] = 25
-    adjacent["lanes"]["definitions"]["adjacent"]["keywords"] = ["delivery lead", "deployments", "rollout"]
-    res = score(sr.Caller(keychain=Store(), api=fake_api(big, [])), profiles=[("test", adjacent)])
-    assert res["lane"] == "adjacent" and res["final_score"] == 97 and res["recommendation"] == "CONSIDER"
-    assert res["deltas"][-1]["name"] == "adjacent_lane_cap"  # the rules' cap still holds after Claude
+def ask(caller):
+    return caller.ask("synthetic", ["test"], system=evaluator.SYSTEM, schema=evaluator.SCHEMA,
+                      validate=evaluator._validate, via=evaluator.VIA)
 
 
 @pytest.mark.parametrize("raw, stop", [("not json", None), (json.dumps({"profiles": {"test": []}}), None),
@@ -113,14 +60,13 @@ def test_adjustment_is_bounded_and_the_final_score_stays_in_range():
                                            {"points": "ten", "quote": "x y z", "why": "w"}]}]}), None)])
 def test_a_malformed_answer_saves_nothing_and_keeps_the_rules_score(raw, stop):
     calls = []
-    caller = sr.Caller(keychain=Store(), api=fake_api([], calls, raw=raw))
+    caller = sr.Caller(keychain=Store(), api=fake_api(calls, raw=raw))
 
     res = score(caller)
 
     assert len(calls) == 1 and caller.summary() == {"calls": 1, "failed": 1, "key": "ok"}
-    assert res["second_reader"]["status"] == "pending" and res["final_score"] == 47
-    assert "second_reader" not in [d["name"] for d in res["deltas"]]
-    assert not (sr.DIR / "lecturas").exists()
+    assert res["fit"]["status"] == "pending" and res["final_score"] == 47
+    assert not (sr.DIR / "evaluacion").exists()
     use = sr.month_usage()
     assert use["calls"] == 1 and use["failed"] == 1 and use["input_tokens"] == 3000  # it was still billed
 
@@ -141,76 +87,34 @@ def test_a_cut_or_refused_answer_is_an_error_but_its_tokens_are_counted():
 
     usage = {}
     with pytest.raises(ValueError):
-        coach.call_api("text", KEY, opener, schema=sr.SCHEMA, model=sr.MODEL, usage=usage)
+        coach.call_api("text", KEY, opener, schema=evaluator.SCHEMA, model=sr.MODEL, usage=usage)
     assert usage == {"input_tokens": 7, "output_tokens": 9}
-    assert sent[0]["model"] == "claude-haiku-5-5" and sent[0]["output_config"]["format"]["schema"] == sr.SCHEMA
+    assert sent[0]["model"] == "claude-haiku-5-5" and sent[0]["output_config"]["format"]["schema"] == evaluator.SCHEMA
     sent.clear()  # without a model, drafting and coaching keep theirs
     with pytest.raises(ValueError):
-        coach.call_api("text", KEY, opener, schema=sr.SCHEMA)
+        coach.call_api("text", KEY, opener, schema=evaluator.SCHEMA)
     assert sent[0]["model"] == rec.MODEL
-
-
-def test_cache_means_no_second_call_until_the_description_profile_or_model_changes(monkeypatch):
-    calls = []
-    api = fake_api(VALID, calls)
-    score(sr.Caller(keychain=Store(), api=api))
-
-    again = score(sr.Caller(keychain=Store(), api=api))
-    viewed = score()  # a page view: cache only
-
-    assert len(calls) == 1
-    assert again["final_score"] == viewed["final_score"] == 70
-    edited = make_profile()
-    edited["skills"]["keywords"].append("rollout")
-    score(sr.Caller(keychain=Store(), api=api), profiles=[("test", edited)])
-    score(sr.Caller(keychain=Store(), api=api), jd=JD + "Travel 10%.\n")
-    monkeypatch.setattr(sr, "MODEL", "claude-sonnet-5-5")
-    score(sr.Caller(keychain=Store(), api=api))
-    assert len(calls) == 4 and calls[-1][2]["model"] == "claude-sonnet-5-5"
-    monkeypatch.setattr(sr, "MODEL", "claude-haiku-5-5")
-    assert score(sr.Caller(keychain=Store(), api=api))["final_score"] == 70 and len(calls) == 4
-    assert sr.month_usage()["calls"] == 4
-
-
-def test_unreachable_or_disqualified_roles_are_never_sent():
-    calls = []
-    low = score(sr.Caller(keychain=Store(), api=fake_api(VALID, calls)), jd="# x\n---\nUnrelated position")
-    assert low["second_reader"]["status"] == "unreachable" and calls == []
-    dq = score(sr.Caller(keychain=Store(), api=fake_api(VALID, calls)), jd=JD + "Via a staffing agency.\n")
-    assert dq["final_score"] == 0 and dq["disqualifiers"] and calls == []
-
-
-def test_switch_off_is_rules_only_and_reads_no_key(stub_credential_store):
-    sr.set_enabled(False)
-    calls = []
-
-    res = score(sr.Caller(api=fake_api(VALID, calls)))
-
-    assert res["second_reader"]["status"] == "off" and res["final_score"] == 47 and res["recommendation"] == "SKIP"
-    assert calls == [] and stub_credential_store.calls() == []
-    sr.set_enabled(True)
-    assert sr.enabled()
 
 
 def test_without_a_key_everything_works_as_before(stub_credential_store):
     calls = []
-    caller = sr.Caller(api=fake_api(VALID, calls))  # the real Keychain path, served by the test stub
+    caller = sr.Caller(api=fake_api(calls))  # the real Keychain path, served by the test stub
 
     res = score(caller)
     score(caller)
 
-    assert calls == [] and res["final_score"] == 47 and res["second_reader"]["status"] == "pending"
+    assert calls == [] and res["final_score"] == 47 and res["fit"]["status"] == "pending"
     reads = stub_credential_store.calls()
     assert len(reads) == 1 and reads[0][:5] == ["find-generic-password", "-s", rec.KEYCHAIN_SERVICE, "-a",
                                                 rec.KEYCHAIN_ACCOUNT]
     assert caller.summary() == {"calls": 0, "failed": 0, "key": "missing"}
-    assert sr.key_status()[0] == "missing" and "no hay clave Anthropic" in cards_html.second_html(res)
+    assert sr.key_status()[0] == "missing" and fit_ui.chip(res, "role-1") == "Reglas · sin lectura · sin clave"
 
 
 def test_month_usage_estimates_spend_per_model():
-    sr._log_usage({"input_tokens": 1_000_000, "output_tokens": 200_000}, "claude-haiku-5-5", True)
-    sr._log_usage({"input_tokens": 10, "output_tokens": 0}, "claude-made-up", False)
-    sr._log_usage({}, "claude-haiku-5-5", True)  # every attempted call is counted, even without usage
+    sr._log_usage({"input_tokens": 1_000_000, "output_tokens": 200_000}, "claude-haiku-5-5", True, via="evaluador")
+    sr._log_usage({"input_tokens": 10, "output_tokens": 0}, "claude-made-up", False, via="evaluador")
+    sr._log_usage({}, "claude-haiku-5-5", True, via="evaluador")  # every attempted call counts, even without usage
 
     use = sr.month_usage()
 
@@ -275,7 +179,7 @@ def test_network_failures_are_logged_without_private_exception_text(failure, kin
     entry = json.loads((sr.DIR / "uso.jsonl").read_text())
     assert entry["error"]["kind"] == kind and entry["ok"] is False
     assert "private connection detail" not in json.dumps(entry)
-    assert not (sr.DIR / "lecturas").exists()
+    assert not (sr.DIR / "evaluacion").exists()
 
 
 def test_server_echoes_never_save_credentials_or_vacancy_text():
@@ -301,13 +205,13 @@ def test_messages_contract_and_valid_response_are_cached():
         assert headers == {"content-type": "application/json", "x-api-key": KEY,
                            "anthropic-version": "2023-06-01"}
         assert payload["model"] == "claude-haiku-5-5" and payload["max_tokens"] == 8000
-        assert payload["output_config"] == {"format": {"type": "json_schema", "schema": sr.SCHEMA}}
-        assert payload["messages"][0]["role"] == "user" and payload["system"] == sr.SYSTEM
+        assert payload["output_config"] == {"format": {"type": "json_schema", "schema": evaluator.SCHEMA}}
+        assert payload["messages"][0]["role"] == "user" and payload["system"] == evaluator.SYSTEM
         return io.BytesIO(json.dumps({"stop_reason": "end_turn", "usage": {"input_tokens": 7, "output_tokens": 9},
             "content": [{"type": "thinking", "thinking": "synthetic"}, {"type": "text",
-            "text": json.dumps({"profiles": [{"profile": "test", "reasons": VALID}]})}]}).encode())
+            "text": json.dumps(ANSWER)}]}).encode())
     caller = sr.Caller(keychain=Store(), api=lambda text, key, **kw: coach.call_api(text, key, opener, **kw))
-    assert score(caller)["final_score"] == score()["final_score"] == 70
+    assert score(caller)["fit"]["status"] == score()["fit"]["status"] == "ok"
     assert sr.month_usage()["calls"] == 1 and sr.month_usage()["failed"] == 0
     assert sr.month_usage()["input_tokens"] == 7
 
@@ -321,7 +225,7 @@ def test_two_consecutive_failures_stop_spending_but_success_resets_the_streak():
         return value
     caller = sr.Caller(keychain=Store(), api=api)
     for i in range(7):
-        caller.ask("synthetic", ["test"])
+        ask(caller)
     assert caller.calls == 4 and caller.failed == 3
     assert sr.month_usage()["calls"] == 4
 
@@ -525,8 +429,9 @@ def test_the_key_is_read_outside_the_lock(env, tmp_path):
             return super().get(account)
 
     calls = []
-    caller = sr.Caller(keychain=GuardedStore(), api=fake_api(VALID, calls), lock=lock)
-    assert caller.ask(JD, ["test"]) == {"test": VALID}
+    caller = sr.Caller(keychain=GuardedStore(), api=fake_api(calls), lock=lock)
+    answer = ask(caller)
+    assert answer and answer["test"]["confidence"] == "alta"
     assert calls, "the model was never asked"
 
 
@@ -542,8 +447,8 @@ def test_a_keychain_timeout_releases_the_reservation(env, tmp_path):
             depths.append(lock.depth if lock.owner == threading.get_ident() else 0)
             raise gm.GmailError("Keychain timed out (a locked Keychain?)")
 
-    caller = sr.Caller(keychain=StalledStore(), api=fake_api(VALID, []), lock=lock)
-    assert caller.ask(JD, ["test"]) is None
+    caller = sr.Caller(keychain=StalledStore(), api=fake_api([]), lock=lock)
+    assert ask(caller) is None
     assert depths == [0], "the key was read under the app lock"
     assert caller.summary()["key"] == "error"
     assert sr.daily_usage()["reserved_usd"] == 0, "the reservation outlived the failed key read"

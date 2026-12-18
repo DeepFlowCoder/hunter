@@ -12,10 +12,10 @@ try:
     import fit_ui
     import ui_text
     import grouping
-    from ui_base import DIM_ES, NEW_CHIP, REC_ES, SECOND_ES, _e, _fmt, _hidden, is_new, ruler_html
+    from ui_base import DIM_ES, NEW_CHIP, REC_ES, _e, _fmt, _hidden, is_new, ruler_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import claude_code, evaluator, providers, second_reader, triage, workflow, applications, fit_ui, ui_text, grouping, voz
-    from tooling.ui_base import DIM_ES, NEW_CHIP, REC_ES, SECOND_ES, _e, _fmt, _hidden, is_new, ruler_html
+    from tooling.ui_base import DIM_ES, NEW_CHIP, REC_ES, _e, _fmt, _hidden, is_new, ruler_html
 
 
 def capture_form_html(csrf, draft, text, prefix="capture"):
@@ -32,7 +32,7 @@ def capture_form_html(csrf, draft, text, prefix="capture"):
 
 
 DELTA_ES = {"warm_path_bonus": "Contacto en la empresa", "brand_gate": "Empresa preferida",
-            "adjacent_lane_cap": "Puesto afín: requiere una referencia", "second_reader": "Segunda lectura"}
+            "adjacent_lane_cap": "Puesto afín: requiere una referencia"}
 
 
 def criteria_html(res):
@@ -335,50 +335,6 @@ def case_html(r, csrf, today, back, *, profiles=(), jd="", follow="", close=True
             f"<div class=actions>{_gate(r, csrf, back)}{variant}</div>{posting}"
             + (f"<details class=fold><summary>Referencias y seguimiento</summary>{people}</details>" if people else "")
             + f"<p><a href=\"/vacante?k={k}\">Abrir la vacante completa</a></p></section>")
-
-
-def _second_mine(res):
-    """The winning profile's verified second reading, or None."""
-    return ((res.get("second_reader") or {}).get("profiles") or {}).get(triage._label(res.get("profile")))
-
-
-def _signed(points):
-    return f"{'+' if points > 0 else ''}{_fmt(points)}"
-
-
-def second_html(res):
-    """The rules score, Claude's bounded adjustment and each quoted reason, kept apart."""
-    reading = res.get("second_reader")
-    if not reading:
-        return ""
-    who = providers.credit(reading.get("provider")) if reading.get("status") == "ok" else second_reader.credit("calificacion")
-    head = f"<p style=\"margin:8px 0 0\"><b>Segundo lector · {_e(who)}</b></p>"
-    mine = _second_mine(res)
-    if mine is None:
-        status = ("disqualified" if res.get("disqualifiers") else
-                  "unreachable" if reading["status"] == "ok" else reading["status"])
-        if status == "pending":
-            sel = second_reader.selection("calificacion")
-            if second_reader.key_status(sel["provider"])[0] in ("missing", "error"):
-                return (head + f"<p class=hint>Solo reglas: no hay clave "
-                               f"{_e(providers.PROVIDERS[sel['provider']]['short'])} que pueda usar en el Llavero "
-                               "(ver Claude y gastos).</p>")
-        return head + f"<p class=hint>{_e(SECOND_ES[status])}</p>"
-    out = [head, f"<p>Reglas <b>{_e(_fmt(round(res.get('rules_score', res['final_score']))))}</b> · ajuste de {_e(who)} "
-                 f"<b>{_e(_signed(mine['adjustment']))}</b> → <b>{_e(_fmt(round(res['final_score'])))}</b> "
-                 f"<span class=hint>(acotado a ±{second_reader.MAX_ADJUST} · "
-                 f"{_e(ui_text.date(reading.get('created')))})</span></p>"]
-    if mine["reasons"]:
-        out.append("<ul>" + "".join(f"<li><b>{_e(_signed(r['points']))}</b> {_e(r['why'])}<br>"
-                                    f"<span class=hint>Cita de la vacante: «{_e(r['quote'])}»</span></li>"
-                                    for r in mine["reasons"]) + "</ul>")
-    else:
-        out.append(f"<p class=hint>{_e(who)} no propuso cambios al puntaje de reglas.</p>")
-    if mine["dropped"]:
-        out.append("<p class=warn>Descartadas, no cuentan:</p><ul>" + "".join(
-            f"<li>{_e(_signed(r['points']))} {_e(r['why'])} · «{_e(r['quote'])}» · {_e(r['problem'])}</li>"
-            for r in mine["dropped"]) + "</ul>")
-    return "".join(out)
 
 
 def _usd(amount):

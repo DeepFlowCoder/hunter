@@ -450,7 +450,7 @@ mensaje de inicio dice «Python nativo arm64» cuando aplica.
 
 Cada pantalla vuelve a leer la base, pero no vuelve a calcular lo que no
 cambió: el puntaje de cada vacante se reutiliza mientras sean idénticos su
-descripción, sus datos, tus perfiles y el estado del segundo lector para ella
+descripción, sus datos, tus perfiles y el estado de la evaluación para ella
 (`app_core.score_row`); la exportación de conexiones y los YAML se vuelven a leer
 solo si cambian sus bytes (`linkedin_connections.load`, `yaml_cache`). La
 primera pantalla tras encender, o tras editar un perfil, califica todo una vez.

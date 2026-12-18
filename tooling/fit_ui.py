@@ -184,24 +184,10 @@ def _pending_reason(key):
     return "se pedirá en la próxima búsqueda"
 
 
-def adjustment(res):
-    """The second reader's bounded adjustment that is part of this score, as (points, when), or None."""
-    delta = next((d for d in res.get("deltas") or [] if d["name"] == "second_reader"), None)
-    if delta is None:
-        return None
-    reading = res.get("second_reader") or {}
-    return delta["points"], _when(reading.get("created")), providers.credit(reading.get("provider"))
-
-
 def source_text(res, key=None):
-    """Where the score came from: «Leída por Claude · 3 dic», «Reglas + ajuste de DeepSeek +7 · 3 dic» or
-    «Solo reglas · <why>»."""
+    """Where the score came from: «Leída por Claude · 3 dic» or «Solo reglas · <why>»."""
     fit = _fit(res)
     status = fit.get("status")
-    adjusted = adjustment(res) if status != "ok" else None
-    if adjusted:
-        points, when, who = adjusted
-        return f"Reglas + ajuste de {who} {points:+g}" + (f" · {when}" if when else "")
     if status == "filtered" and fit.get("source") == "evaluator":  # Claude read it and a quoted «no» left it at 0
         met = fit.get("met")
         why = f"descartada por «{met[0]['name']}»" if met else "no pasa tu lugar o tu sueldo"
@@ -221,14 +207,12 @@ def chip(res, key=None):
 
 
 def source_short(res):
-    """The score's source in a few words, for the line under a verdict: «por reglas», «reglas y ajuste de Claude»
-    or «leída por Claude»."""
+    """The score's source in a few words, for the line under a verdict: «por reglas» or «leída por Claude»."""
     fit = _fit(res)
     if fit.get("status") == "ok" or (fit.get("status") == "filtered" and fit.get("source") == "evaluator"):
         reading = res.get("fit_reading") or {}
         return "leída " + WHO.get(reading.get("provider"), f"por {reading.get('provider') or 'el modelo'}")
-    adjusted = adjustment(res)
-    return f"reglas y ajuste de {adjusted[2]}" if adjusted else "por reglas"
+    return "por reglas"
 
 
 def _failed(fit):
@@ -301,9 +285,8 @@ def _criterion_items(fit):
 def against(res):
     """What counts against the role, strongest first, built by code from the verified reading.
 
-    -> {"reading": bool, "adjusted": bool, "items": [{"text", "brief", "quote"}]}. Without a reading the
-    items come from the rules (their weakest dimension), and `reading` is False so the page says so;
-    `adjusted` tells that the score also carries the second reader's adjustment.
+    -> {"reading": bool, "items": [{"text", "brief", "quote"}]}. Without a reading the items come from the rules
+    (their weakest dimension), and `reading` is False so the page says so.
     """
     fit = _fit(res)
     if fit.get("status") == "ok":
@@ -312,8 +295,7 @@ def against(res):
     else:
         items = _filter_items(fit) + _weakest_rule(res)
         reading = False
-    return {"reading": reading, "adjusted": not reading and adjustment(res) is not None,
-            "items": sorted(items, key=lambda i: -i["rank"])}
+    return {"reading": reading, "items": sorted(items, key=lambda i: -i["rank"])}
 
 
 def against_html(res):
@@ -324,9 +306,8 @@ def against_html(res):
                                      if i["quote"] else "") + "</li>" for i in found["items"]) + "</ul>"
     else:
         body = "<p>La lectura no encontró nada en contra.</p>"
-    note = "" if found["reading"] else (
-        "<p class=hint>Sin lectura del modelo por encaje: esto sale de las reglas por palabras clave"
-        + (f" y el ajuste de {adjustment(res)[2]}" if found["adjusted"] else "") + ".</p>")
+    note = ("" if found["reading"] else
+            "<p class=hint>Sin lectura del modelo por encaje: esto sale de las reglas por palabras clave.</p>")
     return f"<section class=box><h2>Por qué no encaja del todo</h2>{body}{note}</section>"
 
 

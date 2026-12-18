@@ -13,8 +13,7 @@ reading writes each criterion's points with a quote that code verifies in the
 JD; the verified points, the rules' deltas and the thresholds give the verdict,
 and place, pay and disqualifiers count only from quotes compared on the Mac.
 Without a verified reading the role keeps the rules verdict and `fit` says why.
-`score` and every call without a role key stay rules-only. The earlier ±25
-second reading (second_reader.py) only remains as /comparar's «Sistema actual».
+`score` and every call without a role key stay rules-only; /comparar uses that rules-only score as its baseline.
 
 Scoring model (docs/rubric.md + tooling/targeting_profile.yaml):
   title (25) + seniority (10) + geography (15) + comp (15) + skills (20) + sector (15) = 100
@@ -538,40 +537,8 @@ def score_jd(jd_text, *, company="", title="", location="", warm=False, profile=
     }
 
 
-def apply_second_reading(result, profile, reading, provider=None):
-    """Stack one profile's verified second-reader adjustment on its rules verdict.
-
-    The rules verdict stays in `rules_score`; thresholds and the lane cap are re-applied.
-    """
-    rules = result["final_score"]
-    score = max(0.0, min(100.0, round(rules + reading["adjustment"], 2)))
-    apply_at, consider_floor = _thresholds(profile)
-    rec = "APPLY" if score >= apply_at else "CONSIDER" if score >= consider_floor else "SKIP"
-    why = (f"{second_reader.providers.credit(provider)}, {len(reading['reasons'])} reason(s) quoted from the JD"
-           + (f", {len(reading['dropped'])} dropped (quote not found)" if reading["dropped"] else ""))
-    deltas = [d for d in result["deltas"] if d["name"] != "adjacent_lane_cap"]
-    deltas.append({"name": "second_reader", "points": float(reading["adjustment"]), "reason": why})
-    if _is_adjacent(profile, result["lane"]) and rec == "APPLY":
-        rec = "CONSIDER"
-        deltas.append({"name": "adjacent_lane_cap", "points": 0.0,
-                       "reason": f"adjacent lane '{result['lane']}' caps at CONSIDER"})
-    return {**result, "rules_score": rules, "rules_recommendation": result["recommendation"],
-            "final_score": score, "recommendation": rec, "deltas": deltas}
-
-
 def _label(name):
     return name or "perfil"  # a legacy single profile may have no name
-
-
-def _second_reading(results, profiles, role_key, jd_text, company, title, location, caller):
-    candidates = [{"profile": _label(r["profile"]), "data": prof,
-                   "rules": {"base": r["base_score"], "fractions": r["fractions"], "dim_max": r["dim_max"],
-                             "evidence": r["evidence"]}}
-                  for r, (_, prof) in zip(results, profiles)
-                  if not r["disqualifiers"]
-                  and r["final_score"] + second_reader.MAX_ADJUST >= _thresholds(prof)[1]]
-    return second_reader.read(role_key, company=company, title=title, location=location, jd_text=jd_text,
-                              profiles=profiles, candidates=candidates, caller=caller)
 
 
 def _quoted_checks(profile, verified, location="", jd_text=""):
@@ -610,15 +577,14 @@ def _evaluation(results, profiles, role_key, jd_text, company, title, location, 
 
 
 def score_jd_multi(jd_text, *, company="", title="", location="", warm=False, profiles,
-                   role_key=None, caller=None, fit_mode=None, evaluation_key=None):
+                   role_key=None, caller=None, evaluation_key=None):
     """Score one JD against every profile; the best final score wins (ties go to the earlier profile).
 
     `profiles` is a list of (name, profile) pairs in deterministic order. Returns the winner's score_jd result with
     `profile` and `profile_scores` (every verdict, for audit). A disqualifier in one profile only zeroes that profile.
 
-    With `role_key` and the evaluator on (`fit_mode` None) one evaluation per role replaces the rules verdict
-    (evaluator.apply), `fit_reading` holds it and evaluated profiles compete only among themselves. `fit_mode`
-    False is the earlier ±25 reading, which /comparar still measures as the current system.
+    With `role_key`, one evaluation per role replaces the rules verdict (evaluator.apply), `fit_reading` holds it
+    and evaluated profiles compete only among themselves.
     """
     results = []
     for name, prof in profiles:
@@ -627,15 +593,10 @@ def score_jd_multi(jd_text, *, company="", title="", location="", warm=False, pr
         r["profile"] = name
         r["cv_variant"] = pipeline_db.classify_variant(title, r["lane"], profile={**prof, "name": name})
         results.append(r)
-    reading = fit_reading = None
-    if role_key and fit_mode is None:
+    fit_reading = None
+    if role_key:
         results, fit_reading = _evaluation(results, profiles, role_key, jd_text, company, title, location, warm, caller,
                                            profiles_key=evaluation_key)
-    elif role_key and fit_mode is not None:
-        reading = _second_reading(results, profiles, role_key, jd_text, company, title, location, caller)
-        results = [apply_second_reading(r, prof, reading["profiles"][_label(r["profile"])], reading.get("provider"))
-                   if _label(r["profile"]) in reading["profiles"] else r
-                   for r, (_, prof) in zip(results, profiles)]
     pool = results
     if any(r["fit"]["status"] == "ok" for r in results if r.get("fit")):
         pool = [r for r in results if r["fit"]["status"] in ("ok", "filtered")]
@@ -646,8 +607,6 @@ def score_jd_multi(jd_text, *, company="", title="", location="", warm=False, pr
     best["profile_scores"] = [{"profile": r["profile"], "final_score": r["final_score"],
                                "recommendation": r["recommendation"], "lane": r["lane"]}
                               for r in results]
-    if reading is not None:
-        best["second_reader"] = reading
     if fit_reading is not None:
         best["fit_reading"] = fit_reading
     return best
@@ -854,10 +813,10 @@ def _print_daily(summary):
               f"({r['url'] or r['key']})")
     sr = summary.get("second_reader")
     if sr and sr["key"]:
-        print(f"second reader: {sr['calls']} new reading(s), {sr['failed']} invalid answer(s) saved nothing"
+        print(f"evaluation: {sr['calls']} new reading(s), {sr['failed']} invalid answer(s) saved nothing"
               if sr["key"] == "ok" else
-              {"missing": f"second reader: no {second_reader.recipient('calificacion')} key in the Keychain; rules only",
-               "error": f"second reader: could not read the {second_reader.recipient('calificacion')} key; rules only"}[sr["key"]])
+              {"missing": f"evaluation: no {second_reader.recipient('calificacion')} key in the Keychain; rules only",
+               "error": f"evaluation: could not read the {second_reader.recipient('calificacion')} key; rules only"}[sr["key"]])
 
 
 def cmd_score(args):
