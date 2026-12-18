@@ -7,13 +7,14 @@ the figure with its basis, state chips with sign and word, and quiet notes; one 
 which the extension's popup wears too (docs/prellenado.md).
 """
 import re
+import urllib.parse
 from pathlib import Path
 
 import yaml
 
 from tooling import agente_ui, app_core, cards_html, icono, prep_ui, second_reader, ui_base, workflow
 from tests.test_app import _contrast, _key, running  # noqa: F401 (fixture)
-from tests.test_discover import env  # noqa: F401 (fixture)
+from tests.test_discover import TODAY, env  # noqa: F401 (fixture)
 from tests.test_triage import GOOD_JD, make_profile
 from tests.test_ventana import _palettes
 
@@ -73,9 +74,29 @@ def test_a_moments_views_hang_under_it_with_how_many_roles_wait_in_each(running)
     page = b.get("/proceso")[2]
     side = page.split("<nav class=side aria-label=Principal>")[1].split("</nav>")[0]
     assert '">En marcha<span class=n>1</span></a>' in side and '">Decidir<span class=n>0</span></a>' in side
-    # the phone has no sidebar: the same views and counts are tabs on the screen
-    assert ('<nav class="tabs views" aria-label="Proceso"><a aria-current=page href="/proceso">En marcha <span class=n>1</span></a>'
+    # the phone has no sidebar: the same views and counts are a compact segmented control on the screen
+    assert ('<nav class="segmented views" aria-label="Proceso"><a href="/proceso" aria-current=page>En marcha <span class=n>1</span></a>'
             '<a href="/decidir">Decidir <span class=n>0</span></a></nav>') in page
+
+
+def test_a_role_page_has_a_way_back_and_the_phone_hides_its_views_strip(running):
+    b = running.browser
+    raw = _key(running, "Senior Program Manager, Operations")
+    key = urllib.parse.quote(raw, safe="")
+    page = b.get("/vacante?k=" + key)[2]
+    main = page.split("<main", 1)[1].split("</main>", 1)[0]
+    # the Mac shows a quiet link above the h1; the phone's top bar carries the back link and the page title
+    assert '<p class=parent-link><a href="/decidir">‹ Decidir</a></p>' in main
+    assert main.index("<p class=parent-link>") < main.index("<h1")
+    top = page.split("<header ", 1)[1].split("</header>", 1)[0]
+    assert 'class="topbar has-parent"' in top and '<a class=back href="/decidir">‹ Decidir</a>' in top
+    assert '<b class=top-title>' in top and "segmented views" not in page
+    # once it is under way, the way back is En marcha
+    workflow.decide(raw, "To Apply", TODAY)
+    page = b.get("/vacante?k=" + key)[2]
+    main = page.split("<main", 1)[1].split("</main>", 1)[0]
+    assert '<p class=parent-link><a href="/proceso">‹ En marcha</a></p>' in main
+    assert '<a class=back href="/proceso">‹ En marcha</a>' in page and "segmented views" not in page
 
 
 def test_the_count_beside_decidir_follows_a_posting_and_a_profile_saved_again(running):
@@ -277,6 +298,10 @@ def test_the_shared_switcher_empty_head_and_focus_bar_are_the_one_pieces():
     assert seg == ('<nav class=segmented aria-label="Agrupar por">'
                    '<a href="/decidir?vista=todas&amp;agrupar=empresa">Empresa</a>'
                    '<a href="/decidir?vista=todas&amp;agrupar=puesto" aria-current=page>Tipo de puesto</a></nav>')
+    views = ui_base.segmented_html("Proceso", [("/proceso", "En marcha", 1), ("/decidir", "Decidir", 0)], "/decidir",
+                                   cls="segmented views")
+    assert views == ('<nav class="segmented views" aria-label="Proceso"><a href="/proceso">En marcha <span class=n>1</span></a>'
+                     '<a href="/decidir" aria-current=page>Decidir <span class=n>0</span></a></nav>')
     radios = ui_base.segmented_html("Cómo ver", [("urgencia", "Por urgencia"), ("etapa", "Por etapa")], "etapa",
                                     name="orden")
     assert radios == ('<div class=segmented role=radiogroup aria-label="Cómo ver">'

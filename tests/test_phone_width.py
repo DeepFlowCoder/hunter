@@ -55,6 +55,45 @@ BUTTONS = """(() => {
 })()"""
 
 
+# What the phone frame shows on the first view: the mark or a back link and title in the top bar, the five bottom
+# labels with their 22 px icons, the moment's views as one compact segmented control (never another underline strip),
+# and the screen's own chrome folded away where it repeats the frame.
+FRAME = """(() => {
+  if (!document.querySelector('.app')) return JSON.stringify({shell: false});
+  const shown = e => !!e && e.checkVisibility();
+  const views = [...document.querySelectorAll('.segmented.views')].filter(shown);
+  const groups = [...document.querySelectorAll('.segmented.groupby')].filter(shown);
+  const bar = [...document.querySelectorAll('.mobile-tabs a')];
+  const label = a => (a.querySelector('span') || a).textContent.trim();
+  const current = bar.find(a => a.hasAttribute('aria-current'));
+  const back = document.querySelector('.topbar .back'), title = document.querySelector('.topbar .top-title');
+  const act = document.querySelector('.topbar .top-act');
+  const summary = document.querySelector('.groupby-phone > summary');
+  return JSON.stringify({
+    shell: true,
+    topMark: shown(document.querySelector('.topbar .logo svg')),
+    topBack: back ? back.textContent.trim() : '',
+    topTitle: title ? title.textContent.trim() : '',
+    topTitleShown: shown(title),
+    topActRight: act && shown(act) ? Math.round(innerWidth - act.getBoundingClientRect().right) : null,
+    parentLink: shown(document.querySelector('.parent-link')),
+    viewsTabs: [...document.querySelectorAll('.tabs.views')].filter(shown).length,
+    viewsSegments: views.map(n => { const a = n.querySelector('[aria-current]');
+                                    return a ? a.childNodes[0].textContent.trim() : ''; }),
+    viewsGap: Math.max(0, ...views.flatMap(n => [...n.querySelectorAll('a')]
+      .map(a => parseFloat(getComputedStyle(a).columnGap) || 0))),
+    decideHead: shown(document.querySelector('.head.decide-head')),
+    groupbyPhone: shown(document.querySelector('.groupby-phone')),
+    groupbyLabel: summary ? summary.textContent.trim() : '',
+    groupbySegmented: groups.length > 0,
+    barIcons: bar.map(a => { const s = a.querySelector('svg'); if (!s) return null;
+      const r = s.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; }),
+    barLabels: bar.map(label),
+    barHeight: Math.round(document.querySelector('.mobile-tabs').getBoundingClientRect().height),
+    barCurrent: current ? label(current) : '',
+    barCurrentBg: current ? getComputedStyle(current).backgroundColor : '',
+  });
+})()"""
 # Each link inside a sentence: how it sits (inline, so its line is untouched) and how far above and below its middle a
 # touch still lands on it, in quarter pixels.
 INLINE_LINKS = """(() => {
@@ -115,6 +154,7 @@ def phone(tmp_path_factory):
                               "cut": json.loads(page.eval(CUT_TABS)),
                               "buttons": json.loads(page.eval(BUTTONS)),
                               "links": json.loads(page.eval(INLINE_LINKS)),
+                              "frame": json.loads(page.eval(FRAME)),
                               "coarse": page.eval("matchMedia('(pointer: coarse)').matches")}
         finally:
             chrome.close()
@@ -134,6 +174,46 @@ def test_a_phone_shows_every_tab_of_a_strip_whole(phone):
     assert phone["decidir-mapa"]["tabs"] == phone["decidir-todas"]["tabs"] >= 4
     cut = {name: seen["cut"] for name, seen in phone.items() if seen["cut"]}
     assert not cut, f"tabs cut off at {WIDTH}px: {cut}"
+
+
+def test_the_phone_frame_has_the_mark_icons_and_one_strip_of_views(phone):
+    shells = {name: seen["frame"] for name, seen in phone.items() if seen["frame"]["shell"]}
+    assert len(shells) > 10
+    for name, frame in shells.items():
+        assert frame["topMark"] or frame["topBack"], name
+        assert frame["barIcons"] == [[22, 22]] * 5, (name, frame["barIcons"])
+        assert frame["barLabels"] == ["Conversación", "Tu copiloto", "Proceso", "Historial", "Biblioteca"], name
+        assert frame["topActRight"] is None or frame["topActRight"] <= 12, name
+        assert 56 <= frame["barHeight"] <= 58, (name, frame["barHeight"])
+        assert frame["viewsTabs"] == 0, name
+    # the moment's views are one compact segmented control; the screen's own filter stays underline tabs
+    assert shells["decidir-todas"]["viewsSegments"] == ["Decidir"]
+    assert shells["decidir-todas"]["viewsGap"] >= 4  # the count sits off its label
+    assert shells["proceso"]["viewsSegments"] == ["En marcha"]
+    assert shells["historial"]["viewsSegments"] == ["Historial"]
+    assert shells["banco"]["viewsSegments"] == ["Historias"]
+    assert shells["conversacion"]["viewsSegments"] == []
+    assert shells["conversacion"]["barCurrent"] == "Conversación"
+    assert shells["conversacion"]["barCurrentBg"] == "rgba(0, 0, 0, 0)"  # current item in --bar, no filled pill
+
+
+def test_the_phone_answers_its_inner_pages_with_a_way_back_and_less_chrome(phone):
+    shells = {name: seen["frame"] for name, seen in phone.items() if seen["frame"]["shell"]}
+    assert shells["vacante-decidir"]["topBack"] == "‹ Decidir"
+    for name in ("vacante-preparando", "vacante-abre", "vacante-confirma", "vacante-entrevista"):
+        assert shells[name]["topBack"] == "‹ En marcha", name
+    for name in ("vacante-decidir", "vacante-preparando", "vacante-abre", "vacante-confirma", "vacante-entrevista"):
+        frame = shells[name]
+        assert frame["topTitle"], name
+        assert not frame["parentLink"], name  # the Mac's quiet link stays off the phone
+        assert frame["topActRight"] is not None and frame["topActRight"] <= 12, name  # actions keep the right edge
+        assert frame["viewsSegments"] == [], name  # an inner page hides the views strip
+    assert not shells["vacante-preparando"]["topTitleShown"]  # the title leaves the bar when it does not fit
+    # Decidir drops its repeated heading and folds its grouping into one control; Nuevas has no grouping
+    assert not shells["decidir-todas"]["decideHead"] and not shells["decidir-nuevas"]["decideHead"]
+    assert shells["decidir-todas"]["groupbyPhone"] and not shells["decidir-todas"]["groupbySegmented"]
+    assert shells["decidir-todas"]["groupbyLabel"] == "Agrupar: Empresa ▾"
+    assert not shells["decidir-nuevas"]["groupbyPhone"]
 
 
 def test_a_button_is_slim_to_the_eye_and_44_px_to_a_finger(phone):

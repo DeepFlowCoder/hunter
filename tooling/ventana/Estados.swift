@@ -22,7 +22,7 @@ enum Pantalla {
     /// so nothing flashes before the first page paints.
     static let fondo = NSColor(name: nil) { a in
         a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(srgbRed: 0x17 / 255, green: 0x15 / 255, blue: 0x12 / 255, alpha: 1)
+            ? NSColor(srgbRed: 0x16 / 255, green: 0x14 / 255, blue: 0x12 / 255, alpha: 1)
             : NSColor(srgbRed: 0xf6 / 255, green: 0xf2 / 255, blue: 0xe9 / 255, alpha: 1)
     }
 
@@ -56,7 +56,7 @@ enum Pantalla {
         <!doctype html><html lang=es><meta charset=utf-8><meta name=color-scheme content="light dark">
         <title>\(titulo)</title><style>
         :root{--bg:#f6f2e9;--fg:#1d2621;--muted:#55605a;--card:#fffdf8;--line:#ddd5c4;--field:#78806f;--apply:#2f6b4f;--on-apply:#ffffff;--track:#ebe5d6}
-        @media (prefers-color-scheme:dark){:root{--bg:#171512;--fg:#ece6da;--muted:#aca595;--card:#201d19;--line:#332f28;--field:#6f695d;--apply:#8fd0a8;--on-apply:#10130f;--track:#2c2822}}
+        @media (prefers-color-scheme:dark){:root{--bg:#161412;--fg:#ece6da;--muted:#aca595;--card:#221f1b;--line:#3a352d;--field:#6f695d;--apply:#7cc499;--on-apply:#10130f;--track:#4a443c}}
         *{box-sizing:border-box}html,body{height:100%;margin:0}
         body{background:var(--bg);color:var(--fg);font:16px/1.55 -apple-system,BlinkMacSystemFont,sans-serif;-webkit-font-smoothing:antialiased;
         display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center}

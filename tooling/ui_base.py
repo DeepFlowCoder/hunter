@@ -97,11 +97,11 @@ input[type=checkbox]:focus-visible,input[type=radio]:focus-visible{outline:2px s
 .segmented a:focus-visible,nav.side a:focus-visible,.mobile-tabs a:focus-visible,.item:focus-visible,.paso a:focus-visible{outline:2px solid var(--bar);outline-offset:2px}
 /* Hover, only where there is a pointer to hover with; a press on any control. */
 @media (hover:hover){
-.btn:not(.p):not(.t):hover,button:not(.p):not(.t):not(.link):hover,.acts summary:hover{background:color-mix(in srgb,var(--fg) 6%,transparent)}
+.btn:not(.p):not(.t):hover,button:not(.p):not(.t):not(.link):hover,.acts summary:hover,.groupby-phone>summary:hover{background:color-mix(in srgb,var(--fg) 6%,transparent)}
 .btn.p:hover,button.p:hover{background:color-mix(in srgb,var(--apply) 88%,var(--fg))}
 .btn.t:hover,button.t:hover{background:color-mix(in srgb,var(--chip) 90%,var(--bar))}
 button.link:hover{color:var(--fg)}
-nav.side a:not([aria-current]):hover,.mobile-tabs a:not([aria-current]):hover,.topbar .icon:not([aria-current]):hover{background:var(--chip)}
+nav.side a:not([aria-current]):hover,.mobile-tabs a:not([aria-current]):hover,.topbar .icon:not([aria-current]):hover,.topbar .back:hover{background:var(--chip)}
 .tabs a:not([aria-current]):hover{color:var(--fg);border-bottom-color:var(--field)}
 .segmented a:not([aria-current]):hover,.choices label:hover input:not(:checked)+span{background:var(--chip)}
 .item:not([aria-current]):not(.on):hover,.paso:hover,.prow:hover{background:var(--sunken)}
@@ -111,10 +111,10 @@ nav.side a:not([aria-current]):hover,.mobile-tabs a:not([aria-current]):hover,.t
 .btn.working::before,button.working::before{content:"";flex:none;width:12px;height:12px;margin-right:var(--sp-2);
 border:2px solid currentColor;border-right-color:transparent;border-radius:50%}
 /* A press is answered in a flat fill even where there is no hover and with reduced motion; the scale below is motion. */
-.btn:not(.p):not(.t):active,button:not(.p):not(.t):not(.link):active,.acts summary:active{background:color-mix(in srgb,var(--fg) 10%,transparent)}
+.btn:not(.p):not(.t):active,button:not(.p):not(.t):not(.link):active,.acts summary:active,.groupby-phone>summary:active{background:color-mix(in srgb,var(--fg) 10%,transparent)}
 .btn.p:active,button.p:active{background:color-mix(in srgb,var(--apply) 80%,var(--fg))}
 .btn.t:active,button.t:active{background:color-mix(in srgb,var(--chip) 90%,var(--bar))}
-nav.side a:active,.mobile-tabs a:active,.topbar .icon:active,.tabs a:active,.segmented a:active,.segmented label:active span,.item:active,.paso:active,.prow:active{background:var(--chip)}
+nav.side a:active,.mobile-tabs a:active,.topbar .icon:active,.topbar .back:active,.tabs a:active,.segmented a:active,.segmented label:active span,.item:active,.paso:active,.prow:active,.groupby-phone>summary:active{background:var(--chip)}
 main :is(p,.hint,.sub,.why) a:not(.btn):active{color:var(--fg)}
 main a:not(.btn):not(.case-dim):active{background:var(--chip)}
 /* A row is one target: its title link stretches over it, and its own buttons stay above. */
@@ -126,7 +126,7 @@ text-decoration-thickness:1px;text-decoration-color:color-mix(in srgb,currentCol
 main :is(p,.hint,.sub,.why) a:not(.btn):hover{text-decoration-color:currentColor}
 @media (pointer:coarse){main :is(p,.hint,.sub,.why) a:not(.btn)::after{content:"";position:absolute;inset:min(0px,calc(50% - 22px)) 0}}
 @media (prefers-reduced-motion:no-preference){
-.btn,button,.acts summary,nav.side a,.mobile-tabs a,.topbar .icon,.tabs a,.segmented a,.segmented span,.choices span,.item,.paso,.prow{
+.btn,button,.acts summary,.groupby-phone>summary,nav.side a,.mobile-tabs a,.topbar .icon,.tabs a,.segmented a,.segmented label span,.choices span,.item,.paso,.prow{
 transition:background-color .12s,border-color .12s,color .12s,transform .1s cubic-bezier(.2,0,0,1)}
 .decide .list .item{transition:background-color .12s,border-color .12s,color .12s,opacity .16s,transform .16s cubic-bezier(.2,0,0,1)}
 input,textarea,select{transition:box-shadow .12s,border-color .12s}
@@ -151,14 +151,15 @@ nav.side{view-transition-name:frame-side}.topbar{view-transition-name:frame-top}
 CSS = """
 /* Colours. WCAG 2.1 AA: text 4.5:1 (on-apply/on-consider over their fills, each -ink over its -soft), control
    borders (--field) 3:1; --faint is for marks and idle dots, never text. Light and dark stay the first two :root
-   blocks: the phone colours below, the window's state pages and the tests read them by position. */
+   blocks: the phone colours below, the window's state pages and the tests read them by position. Dark is warm ink
+   with its own ladder (--bg, --sunken, --card, --raised, --track). */
 :root{--bg:#f6f2e9;--fg:#1d2621;--muted:#55605a;--line:#ddd5c4;--field:#78806f;--card:#fffdf8;--chip:#e6efe8;
 --apply:#2f6b4f;--on-apply:#ffffff;--consider:#9e5510;--on-consider:#ffffff;--bar:#2f6b4f;--track:#ebe5d6;--err:#b8401f;
---sunken:#efe9dc;--faint:#a39f92;--consider-soft:#f6e8d2;--consider-ink:#8c4b0c;--err-soft:#f7e1d9;--err-ink:#9a3418}
-@media (prefers-color-scheme:dark){:root{--bg:#171512;--fg:#ece6da;--muted:#aca595;--line:#332f28;--field:#6f695d;
---card:#201d19;--chip:#243329;--apply:#8fd0a8;--on-apply:#10130f;--consider:#f0a35c;--on-consider:#10130f;
---bar:#8fd0a8;--track:#2c2822;--err:#ff7a5c;
---sunken:#12100e;--faint:#6b655a;--consider-soft:#3a2b1a;--consider-ink:#f4b272;--err-soft:#3b211a;--err-ink:#ff9078}}
+--sunken:#efe9dc;--raised:#efe9dc;--faint:#a39f92;--consider-soft:#f6e8d2;--consider-ink:#8c4b0c;--err-soft:#f7e1d9;--err-ink:#9a3418}
+@media (prefers-color-scheme:dark){:root{--bg:#161412;--fg:#ece6da;--muted:#aca595;--line:#3a352d;--field:#6f695d;
+--card:#221f1b;--raised:#2d2924;--chip:#243329;--apply:#7cc499;--on-apply:#10130f;--consider:#f0a35c;--on-consider:#10130f;
+--bar:#8fd0a8;--track:#4a443c;--err:#ff7a5c;
+--sunken:#1b1916;--faint:#6b655a;--consider-soft:#3a2b1a;--consider-ink:#f4b272;--err-soft:#3b211a;--err-ink:#ff9078}}
 /* The scale (docs/design-language.md): a rule takes its type size, its gaps and its corners from here. Fields alone
    stay at 1rem, because iOS zooms the page into a smaller one on focus. */
 :root{color-scheme:light dark;
@@ -189,7 +190,7 @@ padding:var(--sp-2) var(--sp-4);border:2px solid var(--bar);border-radius:var(--
 a{color:var(--bar)}main a{min-height:44px;min-width:44px;display:inline-flex;align-items:center}
 
 /* The frame: on the Mac a sidebar with the four moments and, under the one you are in, its views; on the phone a
-   top bar, the views as tabs and the moments at the bottom. */
+   top bar (mark or a way back), the views of the moment as one segmented control and the moments at the bottom. */
 .app{display:grid;grid-template-columns:212px 1fr;min-height:100vh}
 nav.side{background:var(--sunken);border-right:1px solid var(--line);padding:var(--sp-4) var(--sp-3);display:flex;
 flex-direction:column;gap:var(--sp-1);position:sticky;top:0;height:100vh;overflow-y:auto}
@@ -219,12 +220,12 @@ background:linear-gradient(to top,var(--line) 1px,transparent 1px) 0 0/100% 44px
 .tabs a{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:var(--sp-2);min-height:44px;min-width:44px;
 border-bottom:2px solid transparent;color:var(--muted);font:500 var(--t-sm)/1.2 var(--font-ui);text-decoration:none;white-space:nowrap}
 .tabs a[aria-current]{border-bottom-color:var(--bar);color:var(--fg);font-weight:600}
-.tabs.views{display:none}
+.segmented.views{display:none}
 /* The value and view switcher: a sunken track of 32 px segments, the current one on the card with a ring. 44 px
 to a finger through an invisible extension, like buttons. */
 .segmented{display:inline-flex;flex-wrap:wrap;gap:var(--sp-3) 2px;padding:2px;border-radius:var(--r-2);background:var(--sunken);max-width:100%}
-.segmented a,.segmented label{position:relative;display:inline-flex;align-items:center;min-height:32px;min-width:44px;flex:none}
-.segmented span{display:inline-flex;align-items:center;justify-content:center;width:100%;min-height:32px;padding:0 var(--sp-3);border-radius:var(--r-1);
+.segmented a,.segmented label{position:relative;display:inline-flex;align-items:center;gap:var(--sp-1);min-height:32px;min-width:44px;flex:none}
+.segmented label span{display:inline-flex;align-items:center;justify-content:center;width:100%;min-height:32px;padding:0 var(--sp-3);border-radius:var(--r-1);
 color:var(--muted);font:500 var(--t-sm)/1.2 var(--font-ui);white-space:nowrap;text-align:center;transition:background-color 120ms,color 120ms}
 .segmented a{color:var(--muted);font:500 var(--t-sm)/1.2 var(--font-ui);text-decoration:none;padding:0 var(--sp-3);border-radius:var(--r-1);transition:background-color 120ms,color 120ms}
 .segmented a::after,.segmented label::after{content:"";position:absolute;inset:min(0px,calc(50% - 22px)) 0}
@@ -331,7 +332,7 @@ label.opt input{grid-row:1/3;width:1.375rem;height:1.375rem;min-width:0;min-heig
 @media(max-width:640px){.mhead{grid-template-columns:minmax(0,1fr) 8rem}.mnow{grid-column:1/3;grid-row:2}}
 .chips{margin-top:var(--sp-1);display:flex;gap:var(--sp-1);flex-wrap:wrap}
 .chip{display:inline-flex;align-items:center;gap:var(--sp-1);min-height:1.625rem;padding:2px var(--sp-2);border-radius:var(--r-1);
-background:var(--sunken);color:var(--fg);font:500 var(--t-xs)/1.3 var(--font-ui)}
+background:var(--raised);color:var(--fg);font:500 var(--t-xs)/1.3 var(--font-ui)}
 .chip.new{color:var(--bar);font-weight:600}
 .chip.is-ok{background:var(--chip);color:var(--bar)}.chip.is-warn{background:var(--consider-soft);color:var(--consider-ink)}
 .chip.is-bad{background:var(--err-soft);color:var(--err-ink)}
@@ -395,7 +396,7 @@ align-items:center;justify-content:center;margin:0 auto var(--sp-4)}
 /* A role's score: a 44 px square in its verdict's tint, bien or ojo, neutral when it does not pass. On the
    Conversación a card that asks about something else carries its kind's icon in the same square. */
 .score{flex:none;width:44px;height:44px;border-radius:var(--r-2);display:flex;align-items:center;justify-content:center;
-background:var(--sunken);color:var(--muted);font:600 var(--t-lg)/1 var(--font-ui);font-variant-numeric:tabular-nums}
+background:var(--raised);color:var(--muted);font:600 var(--t-lg)/1 var(--font-ui);font-variant-numeric:tabular-nums}
 .score.a{background:var(--chip);color:var(--bar)}.score.c{background:var(--consider-soft);color:var(--consider-ink)}
 .score svg{width:var(--icon);height:var(--icon)}
 /* A screen's head: its moment, its title and, beside them, one line about what the list holds. */
@@ -411,6 +412,8 @@ min-height:52px;margin:0 calc(-1*var(--sp-6)) var(--sp-4);padding:var(--sp-1) va
 border-radius:var(--r-3);padding:var(--sp-2) var(--sp-4) var(--sp-3);box-shadow:0 8px 24px rgba(0,0,0,.18)}
 .fbar .menu form,.fbar .menu .links{border-top:1px solid var(--line);padding-top:var(--sp-3);margin-top:var(--sp-3)}
 @media (max-width:760px){.focus main{padding:0 var(--sp-4) var(--sp-6)}.fbar{margin:0 calc(-1*var(--sp-4)) var(--sp-4);padding:var(--sp-1) var(--sp-2)}}
+.parent-link{margin:0 0 var(--sp-1)}.parent-link a{display:inline-flex;align-items:center;min-height:44px;color:var(--bar);font:500 var(--t-sm) var(--font-ui);text-decoration:none}
+.groupby-phone{display:none}
 .head{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:var(--sp-2) var(--sp-5);margin:0 0 var(--sp-3)}
 .decide .list .item[data-leaving]{opacity:0;transform:translateX(calc(-1 * var(--sp-3)))}
 [data-disp] [hidden],.deck-notice[hidden],.deck-notice [hidden],.decide a[data-row][hidden]{display:none!important}
@@ -549,14 +552,14 @@ details.past .mine{margin-top:var(--sp-2)}
 .panel .eyebrow{margin:0 0 var(--sp-1)}.panel .datum-num{margin:0}
 .panel .datum-num span{font-size:var(--t-lg);color:var(--muted);letter-spacing:0}
 .weeks{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:var(--sp-2);align-items:end;height:84px;margin:var(--sp-5) 0 0}
-.weeks span{position:relative;min-height:3px;border-radius:3px 3px 0 0;background:var(--track)}
+.weeks span{position:relative;min-height:3px;border-radius:3px 3px 0 0;background:var(--field)}
 .weeks i{position:absolute;left:0;right:0;bottom:0;border-radius:3px 3px 0 0;background:var(--bar)}
 .weeks b{position:absolute;top:-1.125rem;left:0;right:0;text-align:center;font:500 var(--t-xs)/1 var(--font-mono);color:var(--muted)}
 .weeks-axis{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:var(--sp-2);margin:var(--sp-1) 0 0;text-align:center;
 font:500 var(--t-xs)/1.25 var(--font-mono);color:var(--muted)}.weeks-axis em{display:block;font-style:normal}
 .legend{display:flex;flex-wrap:wrap;gap:var(--sp-1) var(--sp-4);margin:var(--sp-2) 0;font-size:var(--t-xs);color:var(--muted)}
 .legend span{display:inline-flex;align-items:center;gap:var(--sp-1)}
-.legend i{width:9px;height:9px;border-radius:2px;background:var(--track)}.legend i.on{background:var(--bar)}
+.legend i{width:9px;height:9px;border-radius:2px;background:var(--field)}.legend i.on{background:var(--bar)}
 .stage-row{display:grid;grid-template-columns:6rem minmax(0,1fr) 1.75rem;gap:var(--sp-2);align-items:center;margin:var(--sp-1) 0;color:var(--muted)}
 .stage-row .num{font-family:var(--font-mono);text-align:right;color:var(--fg)}
 .lane-row{display:flex;justify-content:space-between;align-items:baseline;gap:var(--sp-3);padding:var(--sp-2) 0;border-top:1px solid var(--line);font-size:var(--t-sm)}
@@ -621,17 +624,31 @@ border-radius:var(--r-3) var(--r-3) 0 0;padding-bottom:calc(var(--sp-4) + env(sa
 @media (max-width:760px){.app{display:block}nav.side{display:none}main{padding:var(--sp-4) var(--sp-4) calc(2*var(--sp-7))}
 .topbar{display:flex;align-items:center;gap:var(--sp-1);position:sticky;top:0;z-index:10;background:var(--card);
 border-bottom:1px solid var(--line);padding:2px var(--sp-2) 2px var(--sp-4)}.topbar .logo{margin:0 auto 0 0;padding:0}
+.topbar .logo svg{flex:none;width:1.375rem;height:1.375rem}
+.topbar.has-parent{display:grid;grid-template-columns:auto minmax(0,1fr) auto;column-gap:var(--sp-2)}.topbar .back{display:inline-flex;align-items:center;
+min-width:44px;min-height:44px;color:var(--bar);font:500 var(--t-sm)/1.2 var(--font-ui);text-decoration:none;white-space:nowrap}
+.topbar .top-title{min-width:0;overflow:hidden;text-align:center;text-overflow:ellipsis;white-space:nowrap;font:600 var(--t-md)/1.2 var(--font-ui)}
+.topbar .top-act{display:flex;align-items:center}
+.topbar.has-parent .back{grid-column:1}.topbar.has-parent .top-title{grid-column:2}.topbar.has-parent .top-act{grid-column:3}
 .topbar .icon{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;color:var(--bar);border-radius:var(--r-2)}
 .topbar .icon[aria-current]{background:var(--chip)}
-.tabs{column-gap:var(--sp-4)}.tabs.views{display:flex}
+.tabs{column-gap:var(--sp-4)}.segmented.views{display:inline-flex;margin:0 0 var(--sp-3)}
 dialog.sheet{margin:auto 0 0;width:100%;max-width:100%;border-radius:var(--r-3) var(--r-3) 0 0}
 .mobile-tabs{display:grid;position:fixed;bottom:0;left:0;right:0;z-index:10;grid-template-columns:1.25fr 1.1fr .9fr .95fr 1fr;
-padding:var(--sp-1) var(--sp-1) calc(var(--sp-1) + env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line)}
-.mobile-tabs a{display:flex;align-items:center;justify-content:center;min-height:48px;padding:0 1px;border-radius:var(--r-2);color:var(--fg);
-font-size:var(--t-xs);text-decoration:none;text-align:center;line-height:1.2}
-.mobile-tabs a[aria-current]{background:var(--chip);color:var(--bar);font-weight:500}
+padding:0 var(--sp-1) env(safe-area-inset-bottom);background:var(--card);border-top:1px solid var(--line)}
+.mobile-tabs a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:56px;padding:0 1px;border-radius:var(--r-2);
+color:var(--fg);font:500 var(--t-xs)/1.2 var(--font-ui);text-decoration:none;text-align:center}
+.mobile-tabs a svg{flex:none;width:22px;height:22px}
+.mobile-tabs a[aria-current]{color:var(--bar);font-weight:600}
 .btns{flex-direction:row;flex-wrap:wrap}.btn,button{white-space:normal}
-.head .eyebrow{display:none}.voice{font-size:var(--t-lg)}.dcard{padding:var(--sp-3) var(--sp-4)}.dcard .ruler,.verdict+.ruler{margin-right:var(--sp-4)}
+.parent-link{display:none}.head.decide-head{display:none}.voice{font-size:var(--t-lg)}.dcard{padding:var(--sp-3) var(--sp-4)}.dcard .ruler,.verdict+.ruler{margin-right:var(--sp-4)}
+.segmented.groupby{display:none}.groupby-phone{display:block;margin:0 0 var(--sp-3)}
+.groupby-phone>summary{position:relative;display:inline-flex;align-items:center;min-height:32px;padding:0 var(--sp-3);border:1px solid var(--field);border-radius:var(--r-2);
+background:var(--card);color:var(--fg);font:500 var(--t-sm) var(--font-ui);cursor:pointer;list-style:none}
+.groupby-phone>summary::-webkit-details-marker{display:none}.groupby-phone[open]>summary{border-color:var(--bar);color:var(--bar)}
+.groupby-phone>summary::after{content:"";position:absolute;inset:min(0px,calc(50% - 22px)) 0}
+.groupby-list{display:flex;flex-direction:column;margin:var(--sp-2) 0 0;padding:var(--sp-1) var(--sp-2);background:var(--card);border:1px solid var(--line);border-radius:var(--r-2)}
+.groupby-list a{display:flex;align-items:center;min-height:44px;color:var(--fg);text-decoration:none}.groupby-list a[aria-current]{color:var(--bar);font-weight:600}
 .item{gap:var(--sp-3);padding:var(--sp-3) 0}.item-s{flex-wrap:wrap;gap:0 var(--sp-2)}
 .item-t>span:first-child,.item-s>span:first-child{white-space:normal}.item-s>span:first-child{flex:0 1 auto;max-width:none}.cohead,details.more>summary{padding-left:0;padding-right:0}
 .sug{flex-wrap:nowrap;overflow-x:auto;padding:var(--sp-2) 0;margin:calc(-1*var(--sp-2)) 0 0}
@@ -728,18 +745,21 @@ if (debrief) {
 }
 """
 # What a phone draws around Hunter outside the page: the browser bar (theme-color) and an installed app's title bar
-# and splash (the manifest app.py serves). Read from CSS's light palette so they cannot drift from it; light only,
-# because a manifest holds one value of each.
+# and splash (the manifest app.py serves). Read from CSS's palettes so they cannot drift; the manifest keeps light.
 _LIGHT = re.search(r":root\{([^}]*)\}", CSS).group(1)
+_DARK = re.search(r"@media \(prefers-color-scheme:dark\)\{:root\{([^}]*)\}", CSS).group(1)
 PHONE_COLORS = {"background_color": re.search(r"--bg:(#[0-9a-f]{6})", _LIGHT).group(1),
-                "theme_color": re.search(r"--bar:(#[0-9a-f]{6})", _LIGHT).group(1)}
+                "theme_color": re.search(r"--card:(#[0-9a-f]{6})", _LIGHT).group(1),
+                "theme_color_dark": re.search(r"--card:(#[0-9a-f]{6})", _DARK).group(1)}
 # The icon Hunter shows in a browser tab, on a phone's home screen and in the install manifest; the files
 # are served by app.py from icono.py's one drawing.
 ICON_PATH = "/assets/icono/"
 HEAD_ICONS = (f'<link rel=icon type=image/png sizes=32x32 href={ICON_PATH}pestana-32.png>'
               f'<link rel=icon type=image/png sizes=16x16 href={ICON_PATH}pestana-16.png>'
               f'<link rel=apple-touch-icon href={ICON_PATH}telefono-180.png>'
-              f'<link rel=manifest href=/manifest.webmanifest><meta name=theme-color content="{PHONE_COLORS["theme_color"]}">')
+              f'<link rel=manifest href=/manifest.webmanifest>'
+              f'<meta name=theme-color content="{PHONE_COLORS["theme_color"]}" media="(prefers-color-scheme: light)">'
+              f'<meta name=theme-color content="{PHONE_COLORS["theme_color_dark"]}" media="(prefers-color-scheme: dark)">')
 # Four moments of the search plus Tu copiloto; every other screen lives inside one of them (SECTION),
 # behind ＋ (send a vacancy, a sheet) or behind ⚙︎ Ajustes. The home is the conversation; Proceso, Historial and
 # Biblioteca are views beside it.
@@ -901,21 +921,24 @@ def tabs_html(label, links, current, cls="tabs"):
     return f'<nav class="{cls}" aria-label="{_e(label)}">' + "".join(tab(*link) for link in links) + "</nav>"
 
 
-def segmented_html(label, options, current, name=None):
+def segmented_html(label, options, current, name=None, cls="segmented"):
     """A view or value switcher: a sunken track whose current segment sits on the card with a ring.
 
-    Without `name`, each option is (href, text) and the current one carries aria-current=page. With `name`, each
-    option is (value, text) and the radios live inside a form, the checked one drawn as current."""
+    Without `name`, each option is (href, text) or (href, text, count) and the current one carries aria-current=page.
+    With `name`, each option is (value, text) and the radios live inside a form, the checked one drawn as current."""
+    attr = "class=segmented" if cls == "segmented" else f'class="{cls}"'
     if name:
         cells = "".join(
             f'<label><input type=radio name={_e(name)} value={_e(value)}'
             + (" checked" if value == current else "") + f'><span>{_e(text)}</span></label>'
             for value, text in options)
-        return f'<div class=segmented role=radiogroup aria-label="{_e(label)}">{cells}</div>'
-    cells = "".join(
-        f'<a href="{_e(href)}"' + (" aria-current=page" if href == current else "") + f'>{_e(text)}</a>'
-        for href, text in options)
-    return f'<nav class=segmented aria-label="{_e(label)}">{cells}</nav>'
+        return f'<div {attr} role=radiogroup aria-label="{_e(label)}">{cells}</div>'
+    def link(option):
+        count = "" if len(option) < 3 or option[2] is None else f' <span class=n>{option[2]}</span>'
+        return (f'<a href="{_e(option[0])}"' + (" aria-current=page" if option[0] == current else "")
+                + f'>{_e(option[1])}{count}</a>')
+    cells = "".join(link(option) for option in options)
+    return f'<nav {attr} aria-label="{_e(label)}">{cells}</nav>'
 
 
 def empty_html(icon, title, sentence, action=None, heading="h2"):
@@ -931,11 +954,12 @@ def empty_html(icon, title, sentence, action=None, heading="h2"):
             f'<p>{_e(sentence)}</p>{step}</div>')
 
 
-def head_html(title, sub="", action=None):
+def head_html(title, sub="", action=None, cls="head"):
     """Every screen's head: the title, an optional one-line subtitle under it, and its one action at the end."""
     paragraph = f"<p class=sub>{_e(sub)}</p>" if sub else ""
     right = f'<div class="head-act">{action}</div>' if action else ""
-    return f'<div class=head><div><h1>{_e(title)}</h1>{paragraph}</div>{right}</div>'
+    attr = "class=head" if cls == "head" else f'class="head {cls}"'
+    return f'<div {attr}><div><h1>{_e(title)}</h1>{paragraph}</div>{right}</div>'
 
 
 def focus_bar_html(exit_href, exit_label, title, menu=None):

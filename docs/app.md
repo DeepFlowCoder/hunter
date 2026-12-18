@@ -22,8 +22,10 @@ Historial · Biblioteca**, and between the first two **Tu copiloto** (`/copiloto
 with a line icon, under Hunter's mark and **Mandar vacante** and above the Gmail
 state and **Ajustes**; the moment you are in lists its views under it, with how
 many roles are in motion and wait in Decidir. On the phone the moments are at the
-bottom, ＋ and ⚙︎ in the top bar, and the same views are slim underlined tabs at
-the top of the screen. ＋ opens a sheet with the Mandar vacante form (without
+bottom with their icons over the labels, ＋ and ⚙︎ sit in the top bar beside the
+mark (or, on a page with a parent, a back link «‹ Decidir» or «‹ En marcha» and the
+page title when it fits), and the moment's views are one segmented control at the top of the
+screen; a page with a parent hides that strip. ＋ opens a sheet with the Mandar vacante form (without
 JavaScript it opens its screen). Every screen lives inside a moment
 (`ui_base.SECTION`): En marcha, Decidir (by company and map) and Por enviar in
 Proceso (views En marcha · Decidir), Historial and Tu semana in Historial (views
@@ -123,10 +125,11 @@ presenta la lista; ningún puntaje ni umbral cambia.
   company is left its remaining roles follow as ordinary cards, and the roles of a company
   already applied to come after the rest. Its fold lives only in Todas.
 - **Todas** has one control, «Agrupar por»: **Empresa** (the default; a heading
-  «<empresa> · N vacantes · la mejor: …» over the best role's row, and «Ver N
-  otras» for the rest), Tipo de puesto (the winning profile), Remoto o ciudad,
-  Nivel (by words of the title) and Fuente. A folded group opens on its own when
-  it holds the role whose case is shown.
+  «<empresa> · N vacantes» over the best role's row, and «Ver N otras» for the
+  rest), Tipo de puesto (the winning profile), Remoto o ciudad,
+  Nivel (by words of the title) and Fuente; on the phone it folds into one
+  «Agrupar: Empresa ▾» control. A folded group opens on its own when it holds the
+  role whose case is shown.
 - **Same company.** A company counts as «ya postulaste» if you have a role there being
   prepared or in progress, or one sent within the window set in Ajustes (90 days by default;
   0 = only those still in progress; stored in `data/misma_empresa.json`,

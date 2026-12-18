@@ -9,8 +9,8 @@ The screens are Spanish; this page names classes and tokens as the code does.
 
 ## Principles
 
-- **Paper, not chrome.** Panels are flat: the card colour and a hairline, no shadow. Depth comes from two
-  surfaces only, the page and the sunken sidebar.
+- **Paper, not chrome.** Panels are flat: the card colour and a hairline, no shadow. Depth comes from the
+  page, the sunken sidebar, the card and the raised step, with the dark theme's own ladder.
 - **One filled button per screen or sheet** (`.btn.p`). Everything else is outlined or tinted (`.btn.t`).
   A list never repeats it in each row: it stands where the decision is made, in the case beside Decidir's list
   or on the first card of the Conversación.
@@ -86,16 +86,18 @@ A rule names a role, never a value.
 
 | Role | Light | Dark | What it is for |
 |---|---|---|---|
-| `--bg` | `#f6f2e9` | `#171512` | the page |
-| `--card` | `#fffdf8` | `#201d19` | panels, fields, sheets |
-| `--sunken` | `#efe9dc` | `#12100e` | the sidebar, the neutral chip |
+| `--bg` | `#f6f2e9` | `#161412` | the page |
+| `--card` | `#fffdf8` | `#221f1b` | panels, fields, sheets |
+| `--sunken` | `#efe9dc` | `#1b1916` | the sidebar |
+| `--raised` | `#efe9dc` | `#2d2924` | the neutral chip and score |
 | `--fg` | `#1d2621` | `#ece6da` | text |
 | `--muted` | `#55605a` | `#aca595` | secondary text |
 | `--faint` | `#a39f92` | `#6b655a` | marks and idle dots; never text |
-| `--line` | `#ddd5c4` | `#332f28` | hairlines |
-| `--field` | `#78806f` | `#6f695d` | control borders (3:1) |
-| `--track` | `#ebe5d6` | `#2c2822` | the empty part of a ruler or bar |
-| `--bar`, `--apply` | `#2f6b4f` | `#8fd0a8` | the accent: links, the filled button, what is done or good |
+| `--line` | `#ddd5c4` | `#3a352d` | hairlines |
+| `--field` | `#78806f` | `#6f695d` | control borders (3:1) and the chart's whole columns |
+| `--track` | `#ebe5d6` | `#4a443c` | the empty part of a ruler or bar (at least 1.6:1 off the card in dark) |
+| `--bar` | `#2f6b4f` | `#8fd0a8` | the accent: links, the focus ring, what is done or good |
+| `--apply` | `#2f6b4f` | `#7cc499` | the filled button |
 | `--on-apply` | `#ffffff` | `#10130f` | text on the accent |
 | `--chip` | `#e6efe8` | `#243329` | the accent's soft fill: the current item, good chips and notes |
 | `--consider` | `#9e5510` | `#f0a35c` | look: a fill or a short word on the page or a panel |
@@ -105,10 +107,12 @@ A rule names a role, never a value.
 | `--err-soft`, `--err-ink` | `#f7e1d9`, `#9a3418` | `#3b211a`, `#ff9078` | bad, as a soft fill with its own ink |
 
 Text meets WCAG 2.1 AA (4.5:1) on every surface it is set on, in both themes: `--fg`, `--muted` and `--bar` on
-the page, panels, the sidebar and the accent's soft fill; each `-ink` and `--fg` on its `-soft`. On a soft fill
-use the `-ink`, not `--consider` or `--err`, which are only measured against the page and panels. The pairs are
-recomputed by `tests/test_app.py::test_base_accessibility_contrast_type_and_landmarks`; a new pair is
-added there before it is used.
+the page, panels, the sidebar, the raised step and the accent's soft fill; each `-ink` and `--fg` on its
+`-soft`. On a soft fill use the `-ink`, not `--consider` or `--err`, which are only measured against the page
+and panels. `--field` reaches 3:1 against the page and the panel for control borders and the chart's whole
+columns; the dark `--track` reaches 1.6:1 against `--card` so an empty bar reads. The pairs are recomputed by
+`tests/test_app.py::test_base_accessibility_contrast_type_and_landmarks`; a new pair is added there before it is
+used.
 
 The two themes are the first two `:root` blocks of the sheet and stay there: the phone's install colours
 (`ui_base.PHONE_COLORS`), the tests and the window's own state pages (`tooling/ventana/Estados.swift`, which
@@ -132,8 +136,14 @@ committing it.
   and Ajustes. The moment you are in lists its views (`ui_base.SUBVIEWS`) under it, each with how many roles wait
   there when the view counts something (`Handler._view_counts`). A count is drawn on every screen of the moment,
   so it must cost next to nothing there: Decidir's goes through `app_core.decide_count`.
-- **On the phone** (760 px and under) there is no sidebar: a top bar with the name, ＋ and ⚙︎, the five entries at the
-  bottom (weighted columns, so «Conversación» fits at 360 px), and the views of the moment as slim tabs at the top of the screen, with the same counts.
+- **On the phone** (760 px and under) there is no sidebar: a top bar with the mark (or, on a page with a parent,
+  a back link «‹ Decidir» and the centred page title when it fits), ＋ and ⚙︎; the five entries at the bottom with their
+  icons over the labels (56 px plus the safe area, the current one in `--bar` without a filled pill); and the
+  views of the moment as one `segmented views` control with the same counts. A page with a parent hides that
+  views strip; on the Mac the same parent is a quiet link above the `h1`. On the phone Decidir hides its
+  repeated head, folds the grouping into a `groupby-phone` control and drops the best role's title from a
+  company header because that role is the next row. The browser bar and installed app read
+  `ui_base.PHONE_COLORS` from the two palette blocks.
 
 A new screen maps its path to a moment in `ui_base.SECTION`; it never adds a moment.
 
@@ -145,14 +155,17 @@ The icon files (`tooling/icono.py`) are the light theme's paper with the mark in
 Each is a function or a class in `ui_base`; a screen uses it instead of styling its own.
 
 **Tabs** (`tabs_html(label, links, current)`): slim, underlined, the current one marked with `aria-current`;
-a link may carry a count. Use them for the views of one place. A strip wider than the screen wraps onto a
-second row, so no view is ever off screen. A row of buttons is `.btnrow`, not tabs.
+a link may carry a count. Use them for a screen's own filter; a moment's views use the segmented switcher on the
+phone. A strip wider than the screen wraps onto a second row, so no view is ever off screen. A row of buttons
+is `.btnrow`, not tabs.
 
-**Segmented switcher** (`segmented_html(label, options, current, name=None)`): the one value switcher, a sunken
-track of 32 px segments whose current one sits on the card with a 1 px ring and weight 600, with `aria-current`
-on a link or a checked radio inside a form (`name`), and a 120 ms background transition. Use it for Decidir's
-«Agrupar por», Ajustes' «Cómo ver tu búsqueda», Documentos' sections and Preparar's «Ronda»; Proceso's stage tiles
-stay the one figure strip, while Perfil's profiles and Preparar's Plan/Practicar/Repaso modes are `tabs_html`.
+**Segmented switcher** (`segmented_html(label, options, current, name=None, cls="segmented")`): the one value
+switcher, a sunken track of 32 px segments whose current one sits on the card with a 1 px ring and weight 600,
+with `aria-current` on a link or a checked radio inside a form (`name`), and a 120 ms background transition.
+A link option may carry a count as its third item; `cls` adds a modifier such as `views` or `groupby`. Use it
+for Decidir's «Agrupar por», Ajustes' «Cómo ver tu búsqueda», Documentos' sections, Preparar's «Ronda» and the
+moment's views on the phone; Proceso's stage tiles stay the one figure strip, while Perfil's profiles and
+Preparar's Plan/Practicar/Repaso modes are `tabs_html`.
 The sidebar draws the current moment and the current view the same way (`--chip` with `--bar` text; the view is
 simply indented).
 

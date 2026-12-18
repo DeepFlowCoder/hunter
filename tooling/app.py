@@ -103,7 +103,7 @@ try:
     from app_core import ENTRY_TTL, PAIR_TTL, _now_iso, _sources, capture_one, db_rows
     from cards_html import capture_form_html
     from profile_edit import private_profiles
-    from ui_base import BRAND_MARK, COPY_SCRIPT, CSS, GUARD_SCRIPT, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, NAV, NAV_ICONS, PHONE_COLORS, SECTION, SUBVIEWS, SHEET_SCRIPT, _e, _hidden, empty_html, tabs_html
+    from ui_base import BRAND_MARK, COPY_SCRIPT, CSS, GUARD_SCRIPT, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, NAV, NAV_ICONS, PHONE_COLORS, SECTION, SUBVIEWS, SHEET_SCRIPT, _e, _hidden, empty_html, segmented_html
     from daily_schedule import Schedule
     from process_lock import ProcessLock
 except ImportError:  # pragma: no cover - exercised when imported as a package
@@ -112,7 +112,7 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling.app_core import ENTRY_TTL, PAIR_TTL, _now_iso, _sources, capture_one, db_rows
     from tooling.cards_html import capture_form_html
     from tooling.profile_edit import private_profiles
-    from tooling.ui_base import BRAND_MARK, COPY_SCRIPT, CSS, GUARD_SCRIPT, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, NAV, NAV_ICONS, PHONE_COLORS, SECTION, SUBVIEWS, SHEET_SCRIPT, _e, _hidden, empty_html, tabs_html
+    from tooling.ui_base import BRAND_MARK, COPY_SCRIPT, CSS, GUARD_SCRIPT, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, NAV, NAV_ICONS, PHONE_COLORS, SECTION, SUBVIEWS, SHEET_SCRIPT, _e, _hidden, empty_html, segmented_html
     from tooling.daily_schedule import Schedule
     from tooling.process_lock import ProcessLock
 
@@ -596,7 +596,7 @@ def make_handler(app):
                     return self._plain(404, "No existe ese archivo.")
                 return self._send(200, icono.servido(name), "image/png", [("Cache-Control", "public, max-age=86400")])
             if method == "GET" and u.path == "/manifest.webmanifest":
-                return self._send(200, json.dumps(icono.manifiesto(ICON_PATH, **PHONE_COLORS)), "application/manifest+json")
+                return self._send(200, json.dumps(icono.manifiesto(ICON_PATH, PHONE_COLORS["background_color"], PHONE_COLORS["theme_color"])), "application/manifest+json")
             if method == "GET" and u.path == "/entrar":
                 return self.entrar(q)
             if method == "GET" and u.path == "/emparejar":
@@ -724,11 +724,13 @@ def make_handler(app):
             self._redirect("/", headers=[("Set-Cookie", cookie)])
 
         # ---- layout ----
-        def page(self, active, title, body, status=200, script=""):
+        def page(self, active, title, body, status=200, script="", parent=None):
             section = SECTION.get(active, active)
             if active != "/" and "screen-eyebrow" not in body and "<h1" in body:
                 label = SCREEN_LABEL.get(section) or SCREEN_LABEL.get(active) or title
                 body = body.replace("<h1", f'<p class=screen-eyebrow>{_e(label)}</p><h1', 1)
+            if parent:
+                body = f'<p class=parent-link><a href="{_e(parent[0])}">‹ {_e(parent[1])}</a></p>' + body
             flash = ""
             if self.sess and self.sess.get("flash"):
                 kind, text = self.sess["flash"]
@@ -763,26 +765,35 @@ def make_handler(app):
                      "<h2 id=mandar-t>Mandar una vacante</h2><form method=dialog><button>Cerrar</button></form></div>"
                      f"{capture_form_html(self.sess['csrf'], {}, '', 'sheet')}"
                      "<p><a href=/capturar>Desde el navegador o por correo</a></p></dialog>")
-            # The phone has no sidebar, so a moment's views are tabs on each of them, and on the moment's own
-            # page when that is the first view (Proceso, Historial); Biblioteca's page lists its views itself.
+            # The phone has no sidebar, so a moment's views are one segmented control on each of them, and on the
+            # moment's own page when that is the first view (Proceso, Historial); a parent page hides it.
             library = ""
-            if views and (active != section or section == views[1][0][0]):
-                library = tabs_html(views[0], [(to, name, counts.get(to)) for to, name in views[1]], active, "tabs views")
+            if views and not parent and (active != section or section == views[1][0][0]):
+                library = segmented_html(views[0], [(to, name, counts.get(to)) for to, name in views[1]], active,
+                                         cls="segmented views")
             # With scripts on, the Conversación follows a running search itself (conversacion_ui.SEARCH_SCRIPT).
             refresh = "<noscript><meta http-equiv=refresh content=5></noscript>" if st["running"] and active == "/" and status == 200 else ""
             job = self.sess.get('llm_job')
             claude_link = ('<p><a href=/claude>' + _e(job['label'] if job['running'] else 'Ver resultado de Claude') + '</a></p>') if job and not getattr(self, 'quiet_claude_link', False) else ''
+            if parent:
+                script += ('const fitTitle = () => document.querySelectorAll(".topbar .top-title").forEach(t => {'
+                           ' t.hidden = false; t.hidden = t.scrollWidth > t.clientWidth; });'
+                           'fitTitle(); document.fonts && document.fonts.ready.then(fitTitle);')
+            plus = (f'<a class=icon href=/capturar data-sheet=mandar aria-label="Mandar vacante"'
+                    f'{current("/capturar", section)}>{ICON_PLUS}</a>')
+            gear = f'<a class=icon href=/ajustes aria-label=Ajustes{current("/ajustes", section)}>{ICON_GEAR}</a>'
+            topbar = (f'<header class="topbar has-parent"><a class=back href="{_e(parent[0])}">‹ {_e(parent[1])}</a>'
+                      f'<b class=top-title>{_e(title)}</b><span class=top-act>{plus}{gear}</span></header>') if parent else \
+                     f'<header class=topbar><span class=logo>{BRAND_MARK}Hunter</span>{plus}{gear}</header>'
             self._send(status, f"<!doctype html><html lang=es><head><meta charset=utf-8>"
                             f"<meta name=viewport content=\"width=device-width,initial-scale=1\">{refresh}"
                             f"<title>{_e(title)} — Hunter</title>{HEAD_ICONS}<style>{CSS}</style></head><body>"
                             f"<a class=skip href=#contenido>Saltar al contenido</a>"
                             f"<div class=app><nav class=side aria-label=Principal><div class=logo>{BRAND_MARK}Hunter</div>{add}{links}{foot}</nav>"
-                            f"<header class=topbar><span class=logo>Hunter</span>"
-                            f"<a class=icon href=/capturar data-sheet=mandar aria-label=\"Mandar vacante\"{current('/capturar', section)}>{ICON_PLUS}</a>"
-                            f"<a class=icon href=/ajustes aria-label=Ajustes{current('/ajustes', section)}>{ICON_GEAR}</a></header>"
+                            f"{topbar}"
                             f"<main id=contenido tabindex=-1>{library}{flash}{claude_link}{body}</main></div>"
                             f"<nav class=mobile-tabs aria-label=Pestañas>"
-                            + "".join(f'<a{current(href, section)} href="{href}">{label}</a>' for href, label in NAV)
+                            + "".join(f'<a{current(href, section)} href="{href}">{NAV_ICONS[href]}<span>{label}</span></a>' for href, label in NAV)
                             + f"</nav>{sheet}<script nonce=\"{self.nonce}\">{COPY_SCRIPT + GUARD_SCRIPT + SHEET_SCRIPT + recordings_ui.SCRIPT + uploads.SCRIPT + uploads.CARPETA_SCRIPT + script}</script></body></html>")
 
         def _view_counts(self, section):

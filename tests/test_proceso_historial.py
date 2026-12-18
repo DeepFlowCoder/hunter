@@ -162,7 +162,7 @@ def test_a_week_summary_counts_only_the_persons_own_moves():
 
 def test_the_sunday_letter_is_historials_second_view(running):
     page = running.browser.get("/embudo")[2]
-    assert ('<nav class="tabs views" aria-label="Historial"><a href="/historial">Historial</a>'
-            '<a aria-current=page href="/embudo">Tu semana</a></nav>') in page
+    assert ('<nav class="segmented views" aria-label="Historial"><a href="/historial">Historial</a>'
+            '<a href="/embudo" aria-current=page>Tu semana</a></nav>') in page
     assert running.browser.get("/en-curso")[1]["Location"] == "/proceso"
     assert _db(running, "SELECT COUNT(*) FROM opportunities")[0][0] > 0
