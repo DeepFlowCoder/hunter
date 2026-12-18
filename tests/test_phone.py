@@ -1,6 +1,7 @@
 import contextlib
 import json
 import os
+import re
 
 import pytest
 
@@ -19,6 +20,14 @@ def test_host_validation_accepts_only_a_bare_dotted_hostname(tmp_path):
                 "mac.ts.net/extra", "a..ts.net", "-mac.ts.net", "mac.-ts.net"):
         with pytest.raises(ValueError):
             phone.valid_host(bad)
+
+
+def test_the_network_name_alone_is_refused_naming_the_full_name_to_type():
+    # Reported bug: the tailnet's own name was accepted, and its pairing QR opened a site that cannot be reached.
+    for network in ("colas-alfa.ts.net", "tail0a1b2c.ts.net"):
+        with pytest.raises(ValueError, match=re.escape(f"mac-ejemplo.{network}")):
+            phone.valid_host(network)
+    assert phone.valid_host("mac-ejemplo.tail0a1b2c.ts.net") == "mac-ejemplo.tail0a1b2c.ts.net"
 
 
 def test_allowed_hosts_and_origins_are_exact_and_opt_in(tmp_path):
@@ -172,3 +181,18 @@ def test_phone_off_switch_and_unlink_drop_sessions_when_the_state_is_unreadable(
         assert phone_browser2.get("/", host=host)[0] == 403
         assert running.app.pairing is None
     assert "No pude leer phone.json; no lo sobrescribí." in b.get("/ajustes/telefono")[2]
+
+
+def test_settings_refuse_the_network_name_and_mint_no_qr_for_one_saved_before(running):
+    b = running.browser
+    csrf = _fuentes_csrf(b)
+    b.post("/telefono/activar", dict(csrf=csrf, host="colas-alfa.ts.net"))
+    page = b.get("/ajustes/telefono")[2]
+    assert "colas-alfa.ts.net es el nombre de tu red privada" in page and "action=/telefono/activar" in page
+    assert not phone.load(running.app.phone_state).get("enabled")
+
+    # A network name saved by an earlier version: Emparejar says why and mints no QR that would open nothing.
+    phone.save({"enabled": True, "host": "colas-alfa.ts.net"}, running.app.phone_state)
+    assert b.post("/telefono/emparejar", dict(csrf=csrf))[1]["Location"] == "/ajustes/telefono"
+    assert running.app.pairing is None
+    assert "pulsa Apagar acceso y enciéndelo otra vez" in b.get("/ajustes/telefono")[2]

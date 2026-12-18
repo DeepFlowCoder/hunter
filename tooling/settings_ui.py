@@ -264,6 +264,12 @@ class Views:
         if not (cfg.get("enabled") and cfg.get("host")):
             h._flash("err", "Primero enciende el acceso con el nombre de tu Mac en tu red privada.")
             return h._redirect("/ajustes/telefono")
+        try:
+            # A name saved before the check existed may be the network's alone: its QR would open nothing.
+            phone.valid_host(cfg["host"])
+        except ValueError as e:
+            h._flash("err", f"{e} Para cambiarlo, pulsa Apagar acceso y enciéndelo otra vez.")
+            return h._redirect("/ajustes/telefono")
         self.app.mint_pairing()
         h._redirect("/telefono")
 

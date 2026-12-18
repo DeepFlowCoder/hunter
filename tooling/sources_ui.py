@@ -57,8 +57,9 @@ class Views:
                          f"Primero completa la conexión de Tailscale en tu Mac y luego "
                          f"escribe aquí el nombre de tu Mac en tu red privada.</p>"
                          f"<form method=post action=/telefono/activar>{_hidden(csrf)}"
-                         f"<label>Nombre en tu red privada <span class=hint>por ejemplo "
-                         f"mac-ejemplo.colas-alfa.ts.net</span></label><input name=host>"
+                         f"<label>Nombre completo de tu Mac en tu red privada <span class=hint>el de tu Mac, "
+                         f"un punto y el de tu red, por ejemplo mac-ejemplo.colas-alfa.ts.net; sale en "
+                         f"tailscale serve status</span></label><input name=host>"
                          f"<div class=row><button class=p>Encender acceso desde el teléfono</button></div>"
                          f"</form></div>")
         if phone_only:
