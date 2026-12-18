@@ -14,7 +14,7 @@ import hashlib
 import json
 import os
 import secrets
-import select
+import selectors
 import shutil
 import subprocess
 import tempfile
@@ -171,7 +171,10 @@ def _deliver(pipe, prompt, gate, outcome, stop, deadline):
                     continue
                 except BlockingIOError:
                     pass
-            select.select([], [fd], [], 0.2)
+            # select() refuses any fd at or above FD_SETSIZE (1024); a selector waits on any fd number.
+            with selectors.DefaultSelector() as selector:
+                selector.register(fd, selectors.EVENT_WRITE)
+                selector.select(0.2)
         pipe.close()
         outcome["done"] = True
     except Failed as exc:

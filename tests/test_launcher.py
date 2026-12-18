@@ -7,7 +7,7 @@ the data-path variables all point into tmp.
 import http.client
 import os
 import plistlib
-import select
+import selectors
 import shutil
 import socket
 import subprocess
@@ -217,8 +217,11 @@ def read_entry_link(proc, timeout=30):
     seen, pending, end = [], b"", time.time() + timeout
     fd = proc.stdout.fileno()
     while time.time() < end:
-        if not select.select([fd], [], [], min(0.5, max(0.0, end - time.time())))[0]:
-            continue
+        # select() refuses any fd at or above FD_SETSIZE (1024); a selector waits on any fd number.
+        with selectors.DefaultSelector() as selector:
+            selector.register(fd, selectors.EVENT_READ)
+            if not selector.select(min(0.5, max(0.0, end - time.time()))):
+                continue
         chunk = os.read(fd, 4096)
         if not chunk:
             break
