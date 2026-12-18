@@ -22,9 +22,16 @@ APPLY_ROLE = "Senior Program Manager, Operations"
 
 @pytest.fixture
 def chrome_page(running, tmp_path):
-    chrome = Chrome(tmp_path / "profile")
+    # Linux headless Chrome reports no hover and no fine pointer, so the @media (hover:hover) rules never match there;
+    # this instance advertises the desktop mouse these tests describe (hover: hover, pointer: fine).
+    chrome = Chrome(tmp_path / "profile", extra=(
+        "--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4",))
     page = chrome.open("about:blank")
     chrome.send("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 700, "deviceScaleFactor": 1, "mobile": False},
+                page.session)
+    # A machine with Reduce Motion on would start every check on the reduced-motion paths; tests that check them set
+    # the media feature themselves.
+    chrome.send("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion", "value": "no-preference"}]},
                 page.session)
     chrome.send("Page.navigate", {"url": f"http://127.0.0.1:{running.app.port}/entrar?t={running.app.mint_entry()}"},
                 page.session)
@@ -35,7 +42,8 @@ def chrome_page(running, tmp_path):
 
 def go(page, path):
     page.eval("window.stale = true")
-    page.eval(f"location.href = {path!r}")
+    # The navigation starts after this eval's answer, so Chrome cannot abort the reply with "target navigated".
+    page.eval(f"setTimeout(() => {{ location.href = {path!r}; }}, 0)")
     page.wait("!window.stale && document.readyState === 'complete'")
 
 
