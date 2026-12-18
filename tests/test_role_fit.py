@@ -234,6 +234,7 @@ def test_comparar_reads_only_after_the_explicit_post(running, stub_credential_st
     prof = yaml.safe_load((running.profiles / "test.yaml").read_text(encoding="utf-8"))
     (running.profiles / "test.yaml").write_text(yaml.safe_dump({**prof, "fit": LISTS}), encoding="utf-8")
     b.post("/pegar", {"csrf": b.csrf(), "k": k, "jd": JD})
+    wait_reading(b)  # the paste's reading finished without a key; the next call must be /comparar's POST
     b.post("/disposicion", {"csrf": b.csrf(), "k": k, "d": "descartar"})
     _set_key(stub_credential_store)
     calls = []

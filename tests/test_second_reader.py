@@ -429,8 +429,9 @@ def test_the_key_is_read_outside_the_lock(env, tmp_path):
             return super().get(account)
 
     calls = []
-    caller = sr.Caller(keychain=GuardedStore(), api=fake_api(VALID, calls), lock=lock)
-    assert caller.ask(JD, ["test"]) == {"test": VALID}
+    caller = sr.Caller(keychain=GuardedStore(), api=fake_api(calls), lock=lock)
+    answer = ask(caller)
+    assert answer and answer["test"]["confidence"] == "alta"
     assert calls, "the model was never asked"
 
 
@@ -446,8 +447,8 @@ def test_a_keychain_timeout_releases_the_reservation(env, tmp_path):
             depths.append(lock.depth if lock.owner == threading.get_ident() else 0)
             raise gm.GmailError("Keychain timed out (a locked Keychain?)")
 
-    caller = sr.Caller(keychain=StalledStore(), api=fake_api(VALID, []), lock=lock)
-    assert caller.ask(JD, ["test"]) is None
+    caller = sr.Caller(keychain=StalledStore(), api=fake_api([]), lock=lock)
+    assert ask(caller) is None
     assert depths == [0], "the key was read under the app lock"
     assert caller.summary()["key"] == "error"
     assert sr.daily_usage()["reserved_usd"] == 0, "the reservation outlived the failed key read"
