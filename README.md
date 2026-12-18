@@ -67,6 +67,7 @@ in which country and in which cities. Your data lives in `~/Library/Application 
 | La idea y la visión del producto | [`STRATEGY.md`](STRATEGY.md), [`docs/methodology.md`](docs/methodology.md) |
 | Cómo se califica una vacante | [`docs/rubric.md`](docs/rubric.md) |
 | Descubrimiento de vacantes | [`docs/discovery.md`](docs/discovery.md) |
+| Architecture and modules | [`docs/architecture.md`](docs/architecture.md) |
 | Notas para quien programa | [`AGENTS.md`](AGENTS.md) |
 
 Las pruebas no usan internet ni datos reales: `python3 -m pytest -q` (necesita Python 3,

@@ -1,0 +1,160 @@
+# Architecture
+
+All 131 Python modules of Hunter live directly in `tooling/`, in one flat folder
+(alongside the Swift window in `tooling/ventana/`, the shell scripts and the fonts).
+This page groups those modules by function, describes the layers between them, and
+states the rules the test suite already enforces. It describes the files as they are;
+no folder has moved to fit the groups.
+
+## Module groups
+
+Each module is `tooling/<name>.py`. The groups are a reading guide, not folders: a
+module belongs to the group that matches what it does.
+
+### Screens and text (38)
+
+Views, HTML builders and shared rendering: every screen the person sees, plus the
+labels, CSS, navigation tables and presentation-only wording behind them.
+
+`agente_ui`, `bank_ui`, `cards_html`, `conversacion_ui`, `copiloto_ui`, `cv_ui`,
+`datos_ui`, `decidir_ui`, `decision_cards_html`, `deck_ui`, `documents_ui`,
+`drafting_ui`, `fit_review_ui`, `fit_ui`, `flow_html`, `formulario_ui`,
+`gmail_guide_ui`, `historial_ui`, `home_ui`, `intake_ui`, `memoria_ui`,
+`panels_html`, `perfil_publico_ui`, `por_enviar_ui`, `prefill_ui`, `prep_ui`,
+`proceso_ui`, `profile_ui`, `recordings_ui`, `referrals_ui`, `settings_ui`,
+`sources_ui`, `survey_ui`, `ui_base`, `ui_text`, `vacante_ui`, `vistas`, `voz_ui`.
+
+### Server and entry (10)
+
+The local HTTP server and its guards: request routing (`app`), shared reads, scores
+and decisions (`app_core`), loopback-only binding, phone access, uploads, paging,
+the process lock, the QR helper, and the failure and search logs.
+
+`app`, `app_core`, `failures`, `loopback`, `paging`, `phone`, `process_lock`,
+`qrcode_min`, `search_log`, `uploads`.
+
+### Sources and discovery (13)
+
+Finding roles: public job boards and employer sites, email alerts, page and
+connection intake, geography rules and the configured source list.
+
+`board_discovery`, `capture`, `capture_mail`, `career_sites`, `discover`,
+`geography`, `getonboard`, `gmail_alerts`, `linkedin_alerts`,
+`linkedin_connections`, `mail_replies`, `page_extract`, `sources`.
+
+### Scoring and deciding (11)
+
+The triage gate, the quoted per-role evaluation, fit lists, grouping and the map,
+salary reading, decision cards, and the shared model-provider settings and budget.
+
+`decision`, `decision_cards`, `evaluator`, `fit_compare`, `grouping`, `providers`,
+`quadrant`, `role_fit`, `salary_text`, `second_reader`, `triage`.
+
+### Flow and tracking (11)
+
+The search over time: application packets, stages and clocks, interview debriefs,
+outreach and referrals, the daily report, notice and schedule, and funnel and
+retrospective checks.
+
+`applications`, `daily_notice`, `daily_schedule`, `funnel_metrics`, `interviews`,
+`outreach`, `referrals`, `report`, `retro_watch`, `scheduled_daily`, `workflow`.
+
+### Documents, CV and preparation (13)
+
+CV generation and profiles, drafts and claim tracing, printing and `Mis datos`
+markers, the interview bank and preparation, recordings, and the form-prefill rules.
+
+`bank`, `claims`, `cv_gen`, `cv_profile`, `datos`, `documents`, `drafting`,
+`interview_coach`, `prep`, `prep_llm`, `prefill`, `recordings`, `role_render`.
+
+### Copilot, memory and profile (14)
+
+The copilot agent and its plan and key engines, Hunter's memory of the person, the
+survey and public profile, the conversation rules and closed vocabulary, and reviewed
+LLM sends.
+
+`agente`, `agente_key`, `claude_code`, `conversacion`, `copiloto`, `facts`,
+`llm_jobs`, `llm_send`, `memoria`, `perfil_publico`, `survey`, `survey_ai`,
+`vocabulario`, `voz`.
+
+### Data and state (7)
+
+Private storage and edit helpers: the pipeline database, atomic state files, the
+YAML cache, profile and targets edits, data export and import, and legacy migration.
+
+`datos_zip`, `mudanza`, `pipeline_db`, `profile_edit`, `state_file`,
+`targets_edit`, `yaml_cache`.
+
+### Packaging and publishing (14)
+
+Building and shipping the app: the bundle and icon, version lists, channels and
+Sparkle updates, release notes, the download page data, the public-tree check,
+package checks and release probes.
+
+`actualizaciones`, `canal`, `icono`, `info_plist`, `lista_versiones`,
+`notas_version`, `pagina_datos`, `paquete`, `probar_paquete`, `publicar`,
+`sonda_publicacion`, `sparkle_textos`, `verificar_llave`, `version`.
+
+## Layers and imports
+
+- `tooling/app.py` is the entry point of the local app. It builds every `*_ui.Views`,
+  wires the GET and POST route tables in `make_handler`, and calls the logic and data
+  modules below it. No other tooling module imports `app`.
+- The screens (`*_ui`, `*_html`, `ui_base`) are the top layer. Logic below them never
+  imports a screen; the seven imports that still do are listed, one by one, and the
+  list only shrinks.
+- Below the screens, modules may import one another, but module-level imports have no
+  cycles. Function-level cycles exist in two fixed sets (a 23-module core set and
+  `report` with `triage`); that baseline only shrinks.
+- A module imports its siblings through a dual block: `try: import x` first, and
+  `except ImportError: from tooling import x` second. The first form works when the
+  app starts from `tooling/`, the second when the module is imported as a package
+  (pyright and the tests). Both arms must bind the same names.
+- Private storage lives in the Data and state group: `pipeline_db` is the pipeline
+  database, `state_file` the atomic state-file writer, and `yaml_cache`,
+  `profile_edit` and `targets_edit` the read and edit helpers. Writes to shared state
+  run under the app lock (`process_lock`).
+
+## Rules the tests enforce
+
+| Rule | Test | Limit today |
+|---|---|---|
+| A screen is imported only by `app` or another screen | `tests/test_module_boundaries.py` | 35 modules in `SCREENS`; 7 exceptions, shrink-only |
+| No tooling module imports `app` | `tests/test_module_boundaries.py` | none |
+| Module-level imports have no cycles | `tests/test_module_boundaries.py` | none |
+| Function-level cycles do not grow | `tests/test_module_boundaries.py` | 2 listed sets, shrink-only |
+| No tooling file passes the line cap | `tests/test_file_length.py` | 1,000 lines; `discover.py` allowed 1,100, shrink-only |
+| pyright checks every module not listed as failing | `pyrightconfig.json`, `tests/test_type_gate.py` | 81 of 131 modules checked; 50 excluded, shrink-only |
+| Both arms of a dual import bind the same names | `tests/test_import_arms.py` | every dual block |
+
+Notes on the counts:
+
+- The screen group has 38 modules, while `SCREENS` in `tests/test_module_boundaries.py`
+  names 35. `formulario_ui`, `ui_text` and `vistas` sit in the screen group but are not
+  in that set.
+- The screen test allows seven logic-to-screen imports: `app_core` → `ui_base`,
+  `copiloto` → `flow_html`, `llm_jobs` → `bank_ui`, `profile_edit` → `fit_ui` and
+  `ui_base`, `survey` → `fit_ui`, and `targets_edit` → `ui_base`.
+- A shrink-only list is a baseline: removing a file or fixing a violation means
+  deleting its entry from the list, and an entry that no longer matches the code fails
+  the test. Adding a new item to any of these lists is a test failure.
+- `tests/test_state_file.py` also keeps a shrink-only list of modules that still
+  replace a private state file by hand; new code should use `state_file.write` or
+  `state_file.update`.
+
+## Adding code
+
+- A new screen is a new module in the screens group, with its routes added in `app.py`
+  and its place in the navigation set in `ui_base`. No logic module may import it.
+- New logic goes in the module group that matches its job. It is checked by pyright
+  automatically; fix its type errors instead of adding it to `pyrightconfig.json`'s
+  `exclude`.
+- Keep every file under 1,000 lines. Split by screen or concern instead of growing a
+  file past the cap.
+- Use `state_file.write` or `state_file.update` for private state files rather than
+  replacing them by hand.
+- Update this page when a module is added, removed or renamed so the nine groups keep
+  matching `tooling/`.
+
+Related: `AGENTS.md` holds project-specific sharp edges and conventions, `docs/app.md`
+describes the screens and routes, and `CONTRIBUTING.md` has the contribution rules.
