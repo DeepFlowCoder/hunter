@@ -264,3 +264,17 @@ def test_the_role_page_builds_consider_from_the_cases_gate_and_asks_for_a_referr
     assert "Postular con referencia" in page.eval("document.querySelector('[data-disp]').textContent")
     assert page.eval("document.querySelector('[data-disp] input[name=motivo]') !== null")
     assert page.eval("document.querySelector('[data-disp] [name=razon]') === null")
+
+
+def test_a_decided_role_page_keeps_the_plain_next_step_without_the_in_place_tag(app_page, running):
+    chrome, page = app_page
+    browser = running.browser
+    for role, choice, expected in ((APPLY_ROLE, "despues", "Hold"), (CONSIDER_ROLE, "descartar", "Skipped")):
+        key = _key(running, role)
+        browser.post("/disposicion", {"csrf": browser.csrf(), "k": key, "d": choice})
+        assert status(running, key) == expected
+        page.navigate(f"http://127.0.0.1:{running.app.port}/vacante?k={urllib.parse.quote(key, safe='')}")
+        page.wait("document.readyState === 'complete'")
+        assert page.eval("document.querySelector('[data-disp]') === null")
+        assert page.eval("document.querySelector('.deck-notice') === null")
+        assert page.eval("[...document.querySelectorAll('h2')].some(h => h.textContent === 'Siguiente paso')")

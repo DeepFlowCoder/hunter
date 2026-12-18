@@ -148,10 +148,13 @@ class Views:
             next_step = f"<section class=box><h2>Siguiente paso</h2>{disp}</section>"
             headline, lead, after = "", "", why
         else:
-            name = " — ".join(x for x in (r.get("company"), r.get("title")) if x)
-            tag = (f" data-disp data-k=\"{_e(r['key'])}\" data-ref=\"{role_ref(r['key'])}\""
-                   f" data-name=\"{_e(name)}\" data-wait=8000")
-            next_step = f"<section class=box{tag}><h2>Siguiente paso</h2>{disp}{notice_html()}</section>"
+            if decided:
+                next_step = f"<section class=box><h2>Siguiente paso</h2>{disp}</section>"
+            else:
+                name = " — ".join(x for x in (r.get("company"), r.get("title")) if x)
+                tag = (f" data-disp data-k=\"{_e(r['key'])}\" data-ref=\"{role_ref(r['key'])}\""
+                       f" data-name=\"{_e(name)}\" data-wait=8000")
+                next_step = f"<section class=box{tag}><h2>Siguiente paso</h2>{disp}{notice_html()}</section>"
             headline, lead, after = verdict_html(res, h._profiles()), why, ""
         body = (f"<h1>{_e(r.get('title'))}</h1><p class=sub>{_e(where)}</p>{headline}{lead}"
                 f"{next_step}{after}{self._capture_context(h, r)}{fit}{rules_box}"
