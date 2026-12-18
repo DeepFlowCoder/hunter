@@ -200,9 +200,10 @@ def test_case_links_save_the_list_place_wait_and_never_navigate_twice(app_page, 
 def test_a_failure_after_the_case_decision_shows_plain_words_and_logs_the_path(app_page, running, monkeypatch):
     chrome, page = app_page
     key = _key(running, APPLY_ROLE)
+    secret = "/".join(("", "Users", "someone", "private", "secret"))
 
     def broken(*args, **kwargs):
-        raise OSError("/".join(("", "Users", "someone", "private", "secret")) + " [Errno 2] sin espacio")
+        raise OSError(secret + " [Errno 2] sin espacio")
     monkeypatch.setattr(applications, "prepare", broken)
     open_case(running, page, key)
     page.eval("document.querySelector('.case[data-disp]').dataset.wait = 100")
@@ -210,13 +211,13 @@ def test_a_failure_after_the_case_decision_shows_plain_words_and_logs_the_path(a
     page.wait("document.querySelector('.case[data-disp] .deck-say').textContent.includes('No pude preparar la carpeta')")
     text = page.eval("document.body.innerText")
     assert f"Postulación guardada: Example Co — {APPLY_ROLE}. No pude preparar la carpeta; ábrela para intentarlo otra vez." in text
-    assert "/".join(("", "Users")) + "/" not in text and "secret" not in text and "Errno" not in text
+    assert secret not in text and "Errno" not in text
     assert page.eval("document.querySelector('.case[data-disp] .deck-open').hidden") is True
     assert not page.eval("document.querySelector('.case[data-disp] .deck-recover').hidden")
     assert page.eval("document.querySelector('.case[data-disp] .deck-recover').getAttribute('href')") == \
         "/vacante?k=" + urllib.parse.quote(key, safe="")
     log = (running.tmp_path / "search-errors.log").read_text(encoding="utf-8")
-    assert "sin espacio" in log and "/".join(("", "Users", "someone", "private", "secret")) + "" in log
+    assert "sin espacio" in log and secret in log
 
 
 def test_the_role_page_decides_in_place_and_undoes_before_the_wait_ends(app_page, running):

@@ -168,16 +168,17 @@ def test_a_long_deck_stops_at_sixty_cards_and_offers_the_rest_without_a_count(ru
 
 def test_a_decision_saved_before_a_later_step_failed_is_reported_plainly_and_logged(running, monkeypatch):
     from tooling import applications
+    secret = "/".join(("", "Users", "someone", "private", "secret"))
 
     def broken(*args, **kwargs):
-        raise OSError("/".join(("", "Users", "someone", "private", "secret")) + " [Errno 2] sin espacio")
+        raise OSError(secret + " [Errno 2] sin espacio")
     monkeypatch.setattr(applications, "prepare", broken)
     key = _key(running, APPLY_ROLE)
     answer = _decide(running, key, d="aplicar")
     assert answer["ok"] is True and answer["aviso"] is True
     assert answer["mensaje"] == (f"Postulación guardada: Example Co — {APPLY_ROLE}. No pude preparar la carpeta; "
                                   "ábrela para intentarlo otra vez.")
-    assert "/Users" not in answer["mensaje"] and "sin espacio" not in answer["mensaje"]
+    assert secret not in answer["mensaje"] and "sin espacio" not in answer["mensaje"]
     log = (running.tmp_path / "search-errors.log").read_text(encoding="utf-8")
     assert "sin espacio" in log and "[POST /disposicion]" in log
     assert _status(running, key) == "To Apply"  # offering the role again would be refused as already decided

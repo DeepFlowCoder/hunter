@@ -240,7 +240,8 @@ def test_a_failed_preparation_keeps_its_role_link_and_warning_beside_a_later_dec
 
     def broken(row, result, today):
         if row.get("title") == APPLY_ROLE:
-            raise OSError("/".join(("", "Users", "someone", "private", "secret")) + " [Errno 2] sin espacio")
+            secret = "/".join(("", "Users", "someone", "private", "secret"))
+            raise OSError(secret + " [Errno 2] sin espacio")
         return real_prepare(row, result, today)
     monkeypatch.setattr(applications, "prepare", broken)
     page = deck()
