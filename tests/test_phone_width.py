@@ -58,10 +58,10 @@ def phone(tmp_path_factory):
     """What a 390 px phone makes of each exported screen: its width and the tabs it cuts off."""
     tmp_path = tmp_path_factory.mktemp("anchura")
     phase = f"anchura-{uuid.uuid4().hex[:8]}"
-    out = ROOT / "data" / "ux-review" / phase
+    out = tmp_path / "ux-review" / phase
     try:
-        done = subprocess.run([sys.executable, str(ROOT / "tests" / "measure_ux.py"), phase], cwd=ROOT,
-                              capture_output=True, text=True, timeout=600)
+        done = subprocess.run([sys.executable, str(ROOT / "tests" / "measure_ux.py"), phase, str(tmp_path / "ux-review")],
+                              cwd=ROOT, capture_output=True, text=True, timeout=600)
         assert done.returncode == 0, done.stderr[-2000:]
         names = json.loads((out / "screens.json").read_text())
         assert len(names) > 20

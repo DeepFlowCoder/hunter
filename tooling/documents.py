@@ -755,7 +755,12 @@ def open_finder(row=None, runner=None):
     root = role_root(row) if row is not None else Path(CV_ROOT).resolve()
     if not root.is_dir():
         raise ValueError("La carpeta aún no existe. Agrega primero tus documentos privados.")
-    result = (runner or subprocess.run)(["/usr/bin/open", "--", str(root)], check=False,
-                                        capture_output=True, timeout=5)
+    if runner is None:
+        # BUSQUEDA_MOSTRAR is the test override paquete.show also reads; importing paquete here would
+        # add a module cycle (documents -> paquete -> providers -> recordings -> documents).
+        program = os.environ.get("BUSQUEDA_MOSTRAR") or "/usr/bin/open"
+        result = subprocess.run([program, str(root)], check=False, capture_output=True, timeout=5)
+    else:
+        result = runner(["/usr/bin/open", "--", str(root)], check=False, capture_output=True, timeout=5)
     if result.returncode:
         raise ValueError("No pude abrir Finder. Abre la carpeta desde tu Mac.")

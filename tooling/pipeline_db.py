@@ -157,7 +157,7 @@ def connect(seed_if_missing=True) -> sqlite3.Connection:
     # Under pytest, a scratch DB redirected through PIPELINE_DB is allowed: a test
     # helper (measure_ux) imports pytest after the redirect, and only the person's
     # real default database is refused.
-    if "pytest" in sys.modules and os.path.realpath(DB) == os.path.realpath(DEFAULT_DB):
+    if "pytest" in sys.modules and os.path.realpath(DB) == os.path.realpath(os.path.join(ROOT, "data", "pipeline.sqlite")):
         raise RuntimeError("pipeline_db.connect() refuses the real default database under pytest; point DB at a scratch file")
     path = _new_work_file()
     con = None

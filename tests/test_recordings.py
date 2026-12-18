@@ -122,6 +122,7 @@ def test_segments_break_at_pauses_of_half_a_second_and_fall_back_without_word_ti
 
 def test_transcriber_defaults_to_the_repo_local_env_and_the_env_var_wins(tmp_path,monkeypatch):
     monkeypatch.setattr(rec.discover,'ROOT',str(tmp_path))
+    monkeypatch.delenv('INTERVIEW_DATA_DIR',raising=False)  # the suite points it at a scratch folder; test the repo fallback
     monkeypatch.delenv('INTERVIEW_TRANSCRIBE_PYTHON',raising=False)
     monkeypatch.delenv('INTERVIEW_TRANSCRIBE_MODEL',raising=False)
     real_which=rec.shutil.which

@@ -81,7 +81,8 @@ def test_deleting_keys_asks_to_confirm_first_and_deletes_only_after_the_second_t
     assert stub_credential_store.items() == {} and running.app.schedule.status() == "off"
 
 
-def test_the_folder_buttons_open_the_data_and_the_extension_folders(running, stub_credential_store):
+def test_the_folder_buttons_open_the_data_and_the_extension_folders(running, stub_credential_store, monkeypatch):
+    monkeypatch.delenv(paquete.DATOS_ENV, raising=False)  # a project install, as this test observes
     b = running.browser
     page = b.get("/prellenado")[2]
     assert "Mostrar la carpeta de la extensión" in page

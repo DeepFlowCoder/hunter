@@ -25,6 +25,10 @@ import threading
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+from tests import private_env
+
 N_ROLES, N_TARGETS, N_CONTACTS, N_CONTACT_COMPANIES = 675, 47, 857, 635
 TODAY = "2026-12-01"
 SCREENS = [("Conversación", "/"), ("Proceso", "/proceso"), ("Historial", "/historial"), ("Decidir", "/decidir"), ("Sin descripción", "/decidir?vista=sin-descripcion"),
@@ -54,49 +58,14 @@ def isolate(tmp):
         with open(p, "w") as f:
             f.write("#!/bin/sh\necho \"bench stub: refused $*\" >&2\nexit 44\n")
         os.chmod(p, 0o755)
-    env = {
-        "PATH": bindir + os.pathsep + os.environ.get("PATH", ""), "TMPDIR": os.path.join(tmp, "t"),
-        "PIPELINE_ROOT": tmp, "PIPELINE_DB": os.path.join(tmp, "data", "pipeline.sqlite"),
-        "PIPELINE_XLSX": os.path.join(tmp, "data", "pipeline.xlsx"),
-        "PIPELINE_JS": os.path.join(tmp, "data", "pipeline_data.js"),
-        "PIPELINE_FMAP": os.path.join(tmp, "data", "opp_folder_map.json"),
-        "PIPELINE_SQL": os.path.join(tmp, "data", "pipeline.sql"),
-        "PIPELINE_JH_TASKS": os.path.join(tmp, "data", "jh_tasks.json"),
-        "OPPORTUNITIES_DIR": os.path.join(tmp, "Opportunities"),
-        "REPORTS_DIR": os.path.join(tmp, "data", "reports"),
-        "DISCOVER_TARGETS": os.path.join(tmp, "data", "targets.yaml"),
-        "PROFILES_DIR": os.path.join(tmp, "data", "profiles"),
-        "SECOND_READER_DIR": os.path.join(tmp, "data", "segundo_lector"),
-        "LINKEDIN_CONNECTIONS": os.path.join(tmp, "data", "linkedin", "Connections.csv"),
-        "CONTACTOS_PATH": os.path.join(tmp, "data", "contactos.yaml"),
-        "GMAIL_STATE": os.path.join(tmp, "data", "gmail_state.json"),
-        "LINKEDIN_INBOX": os.path.join(tmp, "data", "linkedin", "inbox"),
-        "PHONE_STATE": os.path.join(tmp, "data", "phone.json"),
-        "SAME_COMPANY_STATE": os.path.join(tmp, "data", "misma_empresa.json"),
-        "MAIL_EVENTS": os.path.join(tmp, "data", "mail_events.json"),
-        "DAILY_NOTICE_STATE": os.path.join(tmp, "data", "daily_notice.json"),
-        "CV_VARIANTS_DIR": os.path.join(tmp, "data", "cv", "variantes"),
-        "CV_LEGACY_VARIANTS_DIR": os.path.join(tmp, "data", "cv-variants"),
-        "EVALUATIONS_DIR": os.path.join(tmp, "data", "evaluations"),
-        "RECORDINGS_DIR": os.path.join(tmp, "recordings"),
-    }
-    # A shell can hand down any private path. The ones not bound above are dropped, so each falls back to its
-    # place under tmp or to none; HUNTER_DATOS is dropped rather than bound because the app runs as the packaged
-    # one whenever it is set.
-    for name in ("HUNTER_DATOS", "PIPELINE_BACKUP_DIR", "PIPELINE_SNAPSHOT_DIR", "BOARD_DISCOVERY_CACHE",
-                 "PREFILL_DATA", "PREFILL_DIR", "CV_DIR", "BANK_DIR", "SURVEY_PATH", "MEMORIA_PATH", "TARGETING_PROFILE",
-                 "INTERVIEW_DATA_DIR", "BUSQUEDA_VENTANA"):
-        os.environ.pop(name, None)
-    os.environ.update(env)
-    # pipeline_db.WORK is the folder and prefix of each connection's own work file
-    # (derived from tempfile at import time; tempfile caches its dir, so set it too).
-    tempfile.tempdir = env["TMPDIR"]
-    for d in ("t", "data/profiles", "data/linkedin", "data/reports"):
+    paths = private_env.point_private_paths(tmp)
+    os.environ["PATH"] = bindir + os.pathsep + os.environ.get("PATH", "")
+    for d in ("data/profiles", "data/linkedin", "data/reports"):
         os.makedirs(os.path.join(tmp, d), exist_ok=True)
     for name in os.listdir(os.path.join(ROOT, "tooling", "profiles")):
         shutil.copy(os.path.join(ROOT, "tooling", "profiles", name),
                     os.path.join(tmp, "data", "profiles", name.replace(".example", "")))
-    sys.path.insert(0, ROOT)
+    return paths
 
 
 def build(tmp, rng):
