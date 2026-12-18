@@ -13,13 +13,13 @@ try:
     import app_core as core
     from app_core import _enrich, db_rows
     from flow_html import _sent_documents, closed_label, folded_html
-    from ui_base import PDF_SCRIPT, _e, _hidden
+    from ui_base import PDF_SCRIPT, _e, _hidden, empty_html, head_html, segmented_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import pipeline_db, workflow, applications, documents, ui_text, second_reader
     from tooling import app_core as core
     from tooling.app_core import _enrich, db_rows
     from tooling.flow_html import _sent_documents, closed_label, folded_html
-    from tooling.ui_base import PDF_SCRIPT, _e, _hidden
+    from tooling.ui_base import PDF_SCRIPT, _e, _hidden, empty_html, head_html, segmented_html
 
 
 def _fit_note(fit):
@@ -34,10 +34,11 @@ class Views:
     def documentos(self, h):
         section = h.q.get("seccion", "roles")
         key = h.q.get("k", "")
-        tabs = ('<div class=btnrow><a class=btn href=/documentos>Por vacante</a>'
-                '<a class=btn href=/documentos?seccion=variantes>Variantes</a>'
-                '<a class=btn href=/documentos?seccion=maestro>Maestro</a></div>')
-        body = ['<h1>Documentos</h1><p class=sub>Qué preparaste y qué enviaste a cada empresa.</p>', tabs]
+        current = "/documentos" if section == "roles" else f"/documentos?seccion={section}"
+        tabs = segmented_html("Secciones de Documentos", [("/documentos", "Por vacante"),
+                                                           ("/documentos?seccion=variantes", "Variantes"),
+                                                           ("/documentos?seccion=maestro", "Maestro")], current)
+        body = [head_html("Documentos", "Qué preparaste y qué enviaste a cada empresa."), tabs]
         if section in {"variantes", "maestro"}:
             names = documents.files()
             if section == "maestro":
@@ -112,9 +113,12 @@ class Views:
                 body.append(f'<div class=box><h3><a href="/documentos?k={k}">{_e(row["company"])}</a></h3>'
                             f'<p>{_e(row["title"])} · {_e(stage)}</p></div>')
             if not rows:
-                body.append('<div class=box>Cuando prepares una postulación, sus documentos aparecerán aquí.</div>')
+                body.append(empty_html("/documentos", "Aún no hay documentos",
+                                       "Cuando prepares una postulación, sus documentos aparecerán aquí.",
+                                       ("/decidir", "Ir a Decidir")))
             elif not live:
-                body.append('<div class=box>Ninguna vacante con documentos sigue en curso.</div>')
+                body.append(empty_html("/documentos", "Nada en curso",
+                                       "Los documentos de las vacantes cerradas quedan en la lista de abajo."))
             body.append(folded_html("Cerradas", [r for r in rows if r.get("status") and r["status"] not in workflow.STAGES
                                                  and r["status"] != "Hold"],
                                     lambda r: closed_label(r.get("status") or "")))

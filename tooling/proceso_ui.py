@@ -22,13 +22,13 @@ try:
     import workflow
     from app_core import db_rows
     from flow_html import PREPARING, _day, closed_label, folded_html, interview_sort, interview_when, next_step
-    from ui_base import _e
+    from ui_base import _e, empty_html, head_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import (app_core as core, applications, documents, funnel_metrics, interviews, outreach, retro_watch,
                          ui_text, vistas, workflow)
     from tooling.app_core import db_rows
     from tooling.flow_html import PREPARING, _day, closed_label, folded_html, interview_sort, interview_when, next_step
-    from tooling.ui_base import _e
+    from tooling.ui_base import _e, empty_html, head_html
 
 GROUP_ROWS = 3
 TOCA_ROWS = 8  # «Te toca» shows every remaining row (six fit on the Mac); its link appears only beyond eight
@@ -171,9 +171,8 @@ class Views:
 
     def _rate(self, rows, hist, chosen):
         s = funnel_metrics.summarize(rows, hist)
-        said = (f"Llegan a entrevista: <span class=num>{s['screened']} de {s['submitted']} · "
-                f"{100 * s['screened'] / s['submitted']:.0f}&nbsp;%</span> · " if s["submitted"] else
-                "Aún no hay postulaciones enviadas. ")
+        said = (f"Llegan a primera llamada: <span class=num>{_e(ui_text.rate(s['screened'], s['submitted']))}</span> · "
+                if s["submitted"] else "Aún no hay postulaciones enviadas. ")
         clear = ' · <a href=/proceso>Quitar filtro</a>' if chosen else ""
         return f'<p class=hint>{said}<a href=/embudo>Ver tu semana</a>{clear}</p>'
 
@@ -245,7 +244,7 @@ class Views:
             for rec in scan[bucket]:
                 links = [f'<a href="/grabaciones?k={urllib.parse.quote(r["key"], safe="")}">{_e(r["title"])}</a>'
                          for r in rows if retro_watch.norm(r["company"]) == retro_watch.norm(rec["company"])]
-                out.append(f'<p><b>{_e(rec["company"])}</b> · {_e(ui_text.date(rec.get("date")))} · {rec["words"]} palabras<br>'
+                out.append(f'<p><b>{_e(rec["company"])}</b> · {_e(ui_text.date(rec.get("date")))}<br>{rec["words"]} palabras<br>'
                            f'{label}<br>{" · ".join(links)}</p>')
         return "".join(out) + "</details>"
 
@@ -262,22 +261,26 @@ class Views:
         expand = {x for x in (h.q.get("ver") or "").split(",") if x in dict(GROUPS)}
         h.counts = {"/proceso": sum(i["group"] != "pausa" for i in listed)}
         closed = [r for r in rows if r.get("status") and r["status"] not in workflow.STAGES and r["status"] != "Hold"]
-        body = ['<div class=head><h1>Proceso</h1></div>'
-                '<p class=sub>Lo que está en marcha. Primero lo que te toca.</p>',
-                self._retro_notice(), self._strip(counts, chosen), self._rate(rows, hist, chosen)]
-        if not shown:
-            body.append('<div class=box>' + ("Nada en esta etapa por ahora." if listed else
-                                             'Nada en marcha ahora. Cuando elijas Postular en <a href=/decidir>Decidir</a>, '
-                                             'aquí podrás seguir su avance.') + '</div>')
-        elif vistas.proceso_orden() == "etapa":
-            body.append(self._columns(shown))
-            body.append(self._group("pausa", "En pausa", [i for i in shown if i["group"] == "pausa"], expand, chosen, False))
+        body = [head_html("Proceso", "Lo que está en marcha. Primero lo que te toca."), self._retro_notice()]
+        if not listed:
+            body.append(empty_html("/proceso", "Nada en marcha",
+                                   "Aquí sigues cada postulación: qué te toca, qué espera respuesta y qué está en pausa.",
+                                   ("/decidir", "Ir a Decidir")))
         else:
-            for key, title in GROUPS:
-                group = [i for i in shown if i["group"] == key]
-                extra = (self._preparing_row([i for i in group if i["stage"] == "preparando"], today)
-                         if key == "toca" and not chosen else "")
-                body.append(self._group(key, title, group, expand, chosen, key == "toca", extra))
+            if any(counts.values()):
+                body.append(self._strip(counts, chosen))
+            body.append(self._rate(rows, hist, chosen))
+            if not shown:
+                body.append('<div class=box>Nada en esta etapa por ahora.</div>')
+            elif vistas.proceso_orden() == "etapa":
+                body.append(self._columns(shown))
+                body.append(self._group("pausa", "En pausa", [i for i in shown if i["group"] == "pausa"], expand, chosen, False))
+            else:
+                for key, title in GROUPS:
+                    group = [i for i in shown if i["group"] == key]
+                    extra = (self._preparing_row([i for i in group if i["stage"] == "preparando"], today)
+                             if key == "toca" and not chosen else "")
+                    body.append(self._group(key, title, group, expand, chosen, key == "toca", extra))
         body.append(folded_html("Cerradas", closed, lambda r: f"{closed_label(r.get('status') or '')} · "
                                 f"{ui_text.date(workflow.clock(r, hist, today)['since'])}"))
         h.page("/proceso", "Proceso", "".join(body))

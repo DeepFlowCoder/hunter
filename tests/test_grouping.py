@@ -185,7 +185,7 @@ def test_map_draws_decided_roles_as_squares_that_open_their_own_page():
             "<span><i class=\"sw sq p\"></i>En pausa</span><span><i class=\"sw sq x\"></i>Descartada</span>") in page
     # the text alternative names each decision and counts both kinds
     assert "<details class=box open><summary>Ve por ella · 1 por decidir · 1 decidida" in page
-    assert '<a href="/vacante?k=no">Delta · Role no</a> <span class=hint>rol 14 · aprendizaje 10 · descartada</span>' in page
+    assert '<a href="/vacante?k=no">Delta · Role no</a> <span class=hint>rol 14 · aprendizaje 10 (descartada)</span>' in page
     assert "1 vacante que ya decidiste no aparece: le falta la evaluación de Claude." in page
     assert "caso=unread" not in page and "k=unread" not in page
 
@@ -262,7 +262,7 @@ def test_decidir_groups_by_company_and_offers_one_group_by_control(running, monk
     page = b.get("/decidir?vista=todas")[2]
     assert "<h2 class=cohead>Amazon · 4 vacantes <span class=hint>· la mejor: Role a0</span></h2>" in page
     assert "<details class=more><summary>Ver 3 otras de Amazon</summary>" in page and page.count("<section class=company>") == 1
-    assert 'aria-current=true href="/decidir?vista=todas&amp;agrupar=empresa">Empresa</a>' in page
+    assert 'href="/decidir?vista=todas&amp;agrupar=empresa" aria-current=page>Empresa</a>' in page
     # the case beside the list is the first row in sight: the company's best role, never one inside a closed group
     assert '<a class="item on" href="/decidir?vista=todas&amp;caso=a0#caso" data-row>' in page
     assert "<h2 id=caso-t>Role a0</h2>" in page

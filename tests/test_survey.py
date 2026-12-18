@@ -344,7 +344,7 @@ def test_lo_que_busco_opens_with_the_box_and_its_state(running):
     b = running.browser
     role_fit.set_enabled(False)
     off = b.get("/perfil")[2]
-    assert off.index(TITLE) < off.index("class=btnrow")  # the box comes before the row of profiles
+    assert off.index(TITLE) < off.index('class="tabs"')  # the box comes before the row of profiles
     assert "La evaluación está apagada: cuentan solo las reglas." in off and 'class="btn t" href=/perfil/encuesta' in off
     assert "Armar mis listas con preguntas" not in off
     assert off[off.index("<main"):off.index("</main>")].count("class=p>") == 1

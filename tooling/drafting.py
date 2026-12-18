@@ -402,7 +402,7 @@ def approve_cv(row, result, draft_id, selected, today):
     traced = sum(counts(c["checks"])[0] for c in chosen)
     total = sum(counts(c["checks"])[1] for c in chosen)
     lines = [f"\n## Ajuste con {coach.providers.credit(saved.get('provider'))} · {today} · {relative}\n",
-             f"Borrador {saved['id']} · variante {saved['variant']} · perfil {saved['profile']} · carril {saved['lane']}\n"]
+             f"Borrador {saved['id']} · variante {saved['variant']} · perfil {saved['profile']} · tipo de puesto {saved['lane']}\n"]
     for c in chosen:
         lines.append(f"- «{c['before']}» → «{c['after'] or '(quitada)'}»{' · subida al inicio' if c['move_up'] else ''}\n"
                      f"  ← vacante: «{c['jd_quote']}»\n")

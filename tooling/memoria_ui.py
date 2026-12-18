@@ -10,14 +10,12 @@ try:
     import memoria
     import survey
     import voz_ui
-    from ui_base import _e, _hidden
+    from ui_base import _e, _hidden, focus_bar_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import app_core as core, memoria, survey, voz_ui
-    from tooling.ui_base import _e, _hidden
+    from tooling.ui_base import _e, _hidden, focus_bar_html
 
 CSS = """
-.tbar{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);max-width:62rem;margin:0 auto var(--sp-4);
-padding:var(--sp-2) 0}.tbar a{display:inline-flex;align-items:center;min-height:44px}
 .talk{display:grid;grid-template-columns:minmax(0,1fr) 20rem;gap:var(--sp-6);align-items:start;max-width:62rem;margin:0 auto}
 .talk .line{display:flex;flex-direction:column;gap:var(--sp-4);min-width:0}
 .talk .say-hunter{max-width:100%}.talk .say-hunter .reply p{margin:var(--sp-2) 0}
@@ -98,8 +96,8 @@ class Views:
                 lines.append(_say("Ya tengo los ocho temas. Si quieres cambiar algo, lo corriges en Lo que Hunter sabe de ti."))
         else:
             lines.append(self._ask(h, mem, *cur))
-        bar = ("<header class=tbar><a href=/perfil>Volver a Lo que busco</a><b>Hunter</b>"
-               "<a href=/perfil/memoria>Lo que Hunter sabe de ti</a></header>")
+        bar = focus_bar_html("/perfil", "Lo que busco", "Hunter",
+                             '<a class="btn t" href=/perfil/memoria>Lo que Hunter sabe de ti</a>')
         lines.append(voz_ui.panel_html(h))
         body = (f"<h1 class=visually-hidden>Conversación con Hunter</h1><div class=talk><div class=line>{''.join(lines)}</div>{self._panel(mem, csrf, cur is None)}</div>")
         h.focus("Conversación con Hunter", bar, body, css=CSS)

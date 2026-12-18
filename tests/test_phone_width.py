@@ -37,7 +37,7 @@ BUTTONS = """(() => {
   document.getAnimations().forEach(a => a.finish());
   document.head.append(Object.assign(document.createElement('style'), {textContent: '*{scrollbar-width:none}'}));
   const sheet = document.querySelector('.decide.open .case');
-  return JSON.stringify([...document.querySelectorAll('.btn, button, .acts summary, .groupby a')]
+  return JSON.stringify([...document.querySelectorAll('.btn, button, .acts summary, .segmented a')]
     .filter(b => b.checkVisibility() && (!sheet || sheet.contains(b))).map(b => {
       b.scrollIntoView({block: 'center', inline: 'center'});
       const r = b.getBoundingClientRect(), x = r.left + r.width / 2, mid = r.top + r.height / 2;

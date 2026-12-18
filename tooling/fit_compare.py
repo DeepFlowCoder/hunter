@@ -150,7 +150,7 @@ def _num(x, fmt="{:.1f}"):
 def _metrics_line(name, m):
     return (f"  {name:<16} postuladas {m['applied']} · descartadas {m['skipped']} · "
             f"media {_num(m['mean_applied'])} vs {_num(m['mean_skipped'])} · AUC {_num(m['auc'], '{:.2f}')} · "
-            f"compuerta: {m['applied_pass']}/{m['applied']} postuladas pasan, "
+            f"puntaje mínimo: {m['applied_pass']}/{m['applied']} postuladas pasan, "
             f"{m['skipped_stopped']}/{m['skipped']} descartadas no pasan · "
             f"lugar de lo postulado {m['applied_ranks'] or '—'} de {m['n']}")
 

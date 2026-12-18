@@ -80,7 +80,7 @@ def test_the_page_updates_the_card_in_place_and_keeps_what_was_typed(running, tm
         page.eval("window.node = document.getElementById('primera-busqueda').firstChild; window.mark = window.polls")
         page.wait("window.polls >= window.mark + 2", timeout=15)  # polls with nothing new must not rewrite the card
         assert page.eval("window.node === document.getElementById('primera-busqueda').firstChild")
-        running.app.search.status["lines"].append(("Compuerta", "4 calificadas, 0 sin descripción", True))
+        running.app.search.status["lines"].append(("Puntaje", "4 calificadas, 0 sin descripción", True))
         page.wait("document.getElementById('primera-busqueda').textContent.includes('4 calificadas')", timeout=8)
         running.app.search.status.update(running=False, ended=time.monotonic())
         page.wait("document.getElementById('primera-busqueda').textContent.includes('Encontré')", timeout=8)

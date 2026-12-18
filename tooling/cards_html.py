@@ -216,8 +216,8 @@ def _snippet(body, limit=240):
 
 
 def posting_meta(row, text):
-    """The deck card's second line (company · place · modality · pay, only what the posting gives) and its two-line
-    snippet, both read from the role's row and its saved posting."""
+    """The deck card's two muted lines (company · place, then modality · pay, only what the posting gives) and its
+    two-line snippet, both read from the role's row and its saved posting."""
     if "\n---\n" in text:
         header, body = text.split("\n---\n", 1)
     else:
@@ -225,8 +225,16 @@ def posting_meta(row, text):
     place = row.get("location") or _header_field(header, "Location")
     if place.lower() in {"not published", ""}:
         place = ""
-    parts = (row.get("company"), place, _modality(row, header), _salary(header, body))
-    return " · ".join(x for x in parts if x), _snippet(body)
+    head = [x for x in (row.get("company"), place) if x]
+    extra = [x for x in (_modality(row, header), _salary(header, body)) if x]
+    # Without a place, the modality shares the first line with the company (one middle dot); anything left,
+    # such as the pay, goes on the second line.
+    if not place and head and extra:
+        head.append(extra.pop(0))
+    lines = [" · ".join(head)] if head else []
+    if extra:
+        lines.append(" · ".join(extra))
+    return "\n".join(lines), _snippet(body)
 
 
 def verdict_html(res, profiles=()):
@@ -270,10 +278,14 @@ def contacts_html(row):
 
 
 def _chips(r, res, today, new=True):
-    """What a case says beside its verdict: where the score came from, the profile, the source and who you know there."""
-    chips = [fit_ui.chip(res, r.get("key"))]
+    """What a case says beside its verdict: a model reading's source when there is one, the profile, the source
+    and who you know there; a rules score gets its quiet line in `case_html` instead."""
+    chips = []
     if res.get("profile"):
         chips.append(ui_text.profile(res["profile"]))
+    source = fit_ui.source_text(res, r.get("key"))
+    if not source.startswith("Puntaje por reglas"):
+        chips.append(source)
     chips.append(r["source_es"])
     if r.get("captured"):
         chips.append("la mandaste tú")
@@ -333,7 +345,7 @@ def gate_sentence(r):
     res = r["result"]
     rec = res["recommendation"]
     if rec == "SKIP":
-        return "No pasa tu compuerta. Revisa el desglose o ajusta tu perfil."
+        return "No pasa tu puntaje mínimo. Revisa el desglose o ajusta tu perfil."
     if rec != "CONSIDER":
         return ""
     if r.get("ref_state") == "confirmed":
@@ -404,13 +416,14 @@ def row_html(r, today, href, chosen="", new=True):
     """
     res = r["result"]
     reason, caution = why_parts(res)
-    where = " · ".join(_e(x) for x in (r.get("company"), r.get("location"), reason and reason + ".") if x)
+    where = " · ".join(_e(x) for x in (r.get("company"), r.get("location")) if x)
+    why = f"<span>{_e(reason)}.</span>" if reason else ""
     ojo = f"<span class=ojo>Ojo: {_e(caution)}.</span>" if caution else ""
     marks = (NEW_CHIP if new and is_new(r, today) else "") + same_badge(r)
     state = {"current": "class=item aria-current=true", "default": "class=\"item on\""}.get(chosen, "class=item")
     return (f"<a {state} href=\"{href}\" data-row>{score_html(res)}"
             f"<span class=item-main><span class=item-t><span>{_e(r.get('title') or '(sin título)')}</span>{marks}</span>"
-            f"<span class=item-s><span>{where}</span>{ojo}</span></span></a>")
+            f"<span class=item-s><span>{where}</span>{why}{ojo}</span></span></a>")
 
 
 def case_html(r, csrf, today, back, *, profiles=(), jd="", follow="", close=True, new=True):
@@ -422,10 +435,11 @@ def case_html(r, csrf, today, back, *, profiles=(), jd="", follow="", close=True
     """
     res = r["result"]
     k = urllib.parse.quote(r["key"], safe="")
-    where = " · ".join(x for x in (r.get("company"), r.get("location"), r.get("type")) if x)
+    where = " · ".join(x for x in (r.get("company"), r.get("location")) if x)
+    kind = r.get("type") or ""
     name = " — ".join(x for x in (r.get("company"), r.get("title")) if x)
     try:
-        variant = f"<p class=hint>Si postulas: variante {_e(applications.variant(r, res))}, según tu perfil y carril.</p>"
+        variant = f"<p class=hint>Si postulas: variante {_e(applications.variant(r, res))}, según tu perfil.</p>"
     except ValueError as exc:
         variant = f"<p class=warn>{_e(exc)}</p>"
     closer = f"<a class=btn href=\"{_e(back)}\" data-close-case>Cerrar</a>" if close else ""
@@ -438,9 +452,10 @@ def case_html(r, csrf, today, back, *, profiles=(), jd="", follow="", close=True
     return (f"<a class=case-dim href=\"{_e(back)}\" tabindex=-1 aria-hidden=true></a>"
             f"<section class=case id=caso tabindex=-1 aria-labelledby=caso-t{disp}>"
             f"<div class=sheet-head><div><h2 id=caso-t>{_e(r.get('title') or '(sin título)')}</h2>"
-            f"<div class=co>{_e(where)}</div></div>{closer}</div>"
+            f"<div class=co>{_e(where)}</div>" + (f"<p class=hint>{_e(kind)}</p>" if kind else "") + f"</div>{closer}</div>"
             f"{verdict_html(res, profiles)}{fit_ui.why(res) or ''}"
-            f"<div class=chips>{_chips(r, res, today, new)}{same_badge(r)}</div>"
+            + ("<p class=hint>Puntaje por reglas.</p>" if fit_ui.source_text(res, r.get("key")).startswith("Puntaje por reglas") else "")
+            + f"<div class=chips>{_chips(r, res, today, new)}{same_badge(r)}</div>"
             f"<div class=actions>{_gate(r, csrf, back)}{notice_html()}{variant}</div>{posting}"
             + (f"<details class=fold><summary>Referencias y seguimiento</summary>{people}</details>" if people else "")
             + f"<p><a href=\"/vacante?k={k}\">Abrir la vacante completa</a></p></section>")

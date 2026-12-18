@@ -15,6 +15,11 @@ except ImportError:
     from tooling import ui_text
 
 try:
+    from ui_base import focus_bar_html, segmented_html, tabs_html
+except ImportError:
+    from tooling.ui_base import focus_bar_html, segmented_html, tabs_html
+
+try:
     import bank
     import bank_ui as ui
     import documents
@@ -32,19 +37,8 @@ THEMES = 'liderazgo, conflicto, datos, fracaso, ambigüedad, influencia, cliente
 
 VIEWS = {'plan': 'Plan', 'practicar': 'Practicar', 'repaso': 'Repaso'}
 FOCUS_CSS = """
-.focus main{max-width:1100px;margin:0 auto;padding:0 var(--sp-5) var(--sp-7)}
-.fbar{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2);
-min-height:52px;margin:0 calc(-1*var(--sp-5)) var(--sp-4);padding:var(--sp-1) var(--sp-4);background:var(--card);border-bottom:1px solid var(--line)}
-.fbar>b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.fbar>a,.menu>summary{min-height:44px;min-width:44px;display:flex;align-items:center;justify-content:center;padding:0 var(--sp-2);
-font-size:var(--t-lg);color:var(--bar);text-decoration:none;cursor:pointer}
-.menu{position:relative}.menu>summary{list-style:none;font-weight:700}.menu>summary::-webkit-details-marker{display:none}
-.menu>div{position:absolute;right:0;top:100%;width:min(340px,calc(100vw - 32px));background:var(--card);border:1px solid var(--line);
-border-radius:var(--r-3);padding:var(--sp-2) var(--sp-4) var(--sp-3);box-shadow:0 8px 24px rgba(0,0,0,.18)}
-.menu form,.menu .links{border-top:1px solid var(--line);padding-top:var(--sp-3);margin-top:var(--sp-3)}
-.menu .btnrow a[aria-current]{background:var(--chip);border-color:var(--bar);color:var(--bar)}
 .eyebrow{margin:0 0 var(--sp-1)}
-.focus h1.when{font:600 var(--t-2xl)/1.15 var(--font-ui);margin:0 0 var(--sp-1)}
+.focus h1.when{font:500 var(--t-2xl)/1.15 var(--font-ui);letter-spacing:-.02em;margin:0 0 var(--sp-1)}
 .focus h2{margin:var(--sp-5) 0 var(--sp-2)}
 .plan{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr);gap:var(--sp-5);align-items:start}
 .qa{padding:var(--sp-3) 0;border-top:1px solid var(--line)}.qa:first-child{border-top:0}.qa>b{display:block}
@@ -53,15 +47,14 @@ border-radius:var(--r-3);padding:var(--sp-2) var(--sp-4) var(--sp-3);box-shadow:
 .wide{display:flex!important;width:100%;min-height:50px!important;align-items:center;justify-content:center;
 border-radius:var(--r-3);font-size:var(--t-lg)!important;margin-top:var(--sp-3)}
 .tint{background:var(--chip);border-color:transparent;color:var(--bar)}
-.focus h1.ask{font:600 var(--t-xl)/1.3 var(--font-ui);margin:0 0 var(--sp-3)}
-.count{font:700 var(--t-2xl)/1.1 var(--font-mono);margin:0 0 var(--sp-2)}
-.say{font:var(--t-lg)/1.45 var(--font-ui);margin:0 0 var(--sp-4)}
+.focus h1.ask{font:var(--type-title);letter-spacing:-.02em;margin:0 0 var(--sp-3)}
+.count{font:500 var(--t-2xl)/1.1 var(--font-ui);font-variant-numeric:tabular-nums;margin:0 0 var(--sp-2)}
+.say{font:var(--type-body);margin:0 0 var(--sp-4)}
 .story{display:flex;flex-direction:column;padding:var(--sp-3) 0;border-top:1px solid var(--line)}.story:first-of-type{border-top:0}
 .story span{color:var(--muted);font-size:var(--t-sm)}
 .steps{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:var(--sp-2);align-items:end}
 .steps>a{display:flex;align-items:center;justify-content:center;min-height:50px;border-radius:var(--r-3);font-size:var(--t-lg)}
-@media (max-width:760px){.focus main{padding:0 var(--sp-4) var(--sp-6)}.fbar{margin:0 calc(-1*var(--sp-4)) var(--sp-4);padding:var(--sp-1) var(--sp-2)}
-.plan{grid-template-columns:minmax(0,1fr)}.focus h1.when{font-size:var(--t-xl)}}
+@media (max-width:760px){.plan{grid-template-columns:minmax(0,1fr)}.focus h1.when{font-size:var(--t-xl)}}
 """
 SCRIPT = """
 const count = document.querySelector('[data-start]');
@@ -110,18 +103,18 @@ class Views:
         view = h.q.get('vista', '')
         if view not in VIEWS:
             view = 'repaso' if prep.review_due(p['schedule'], now) else 'plan'
-        seg = ''.join(f'<a href="{e(self.url(row, round_name, v))}"{" aria-current=page" if v == view else ""}>{label}</a>'
-                      for v, label in VIEWS.items())
+        seg = tabs_html('Modo entrevista', [(self.url(row, round_name, v), label) for v, label in VIEWS.items()],
+                        self.url(row, round_name, view))
         render = {'plan': self.plan, 'practicar': self.practice, 'repaso': self.review_screen}[view]
-        body = f'<nav class=tabs aria-label="Modo entrevista">{seg}</nav>' + render(h, row, round_name, p, items, claude, now)
+        body = seg + render(h, row, round_name, p, items, claude, now)
         h.focus(f'{VIEWS[view]} · {p["company"]}', self.bar(h, row, round_name, p, view), body, css=FOCUS_CSS, script=SCRIPT)
 
     def bar(self, h, row, round_name, p, view):
         """Exit, whose interview this is, and the ⋯ menu for what is not preparing."""
         key = urllib.parse.quote(row['key'], safe='')
-        rounds = ' '.join(f'<a class=btn href="{e(self.url(row, r, view))}"{" aria-current=page" if r == round_name else ""}>{label}</a>'
-                          for r, label in prep.ROUND_ES.items())
-        menu = [f'<p class=eyebrow>Ronda</p><div class=btnrow>{rounds}</div>']
+        rounds = segmented_html('Ronda', [(self.url(row, r, view), label) for r, label in prep.ROUND_ES.items()],
+                               self.url(row, round_name, view))
+        menu = [f'<p class=eyebrow>Ronda</p>{rounds}']
         if p['schedule'] or view != 'plan':  # without a date, the Plan asks for it in the page itself
             menu.append(self.agenda_form(h, row, round_name, p, 'menu-'))
         menu.append(f'<form method=post action=/preparar/guardar>{hidden(h, k=row["key"], ronda=round_name)}'
@@ -129,8 +122,8 @@ class Views:
                     '<p class=hint>Guarda una copia de esta preparación en la carpeta de la vacante; '
                     'si ya existe, se conserva tu versión.</p></form>')
         menu.append(f'<p class=links><a href="/grabaciones?k={key}">Grabaciones y comentarios</a> · <a href=/banco>Historias</a></p>')
-        return (f'<header class=fbar><a href="/vacante?k={key}">Cerrar</a><b>{e(p["company"])}</b>'
-                f'<details class=menu><summary aria-label="Más opciones">⋯</summary><div>{"".join(menu)}</div></details></header>')
+        return focus_bar_html(f'/vacante?k={key}', 'Cerrar', p['company'],
+                              f'<details class=menu><summary aria-label="Más opciones">⋯</summary><div>{"".join(menu)}</div></details>')
 
     def agenda_form(self, h, row, round_name, p, prefix=''):
         entry = p['schedule'] or {}
@@ -243,7 +236,7 @@ class Views:
                    + ''.join(f'<li>{e(q)}</li>' for q in p['ask']) + '</ul></section>')
         if len(p['previous']) > 1:
             out.append('<details class=box><summary>Rondas anteriores</summary>'
-                       + ''.join(f'<p><b>{e(x["stage"])} · {e(x["date"])}</b> · {e(x["mood"])}<br>Preguntaron: {e(x["question"])}'
+                       + ''.join(f'<p><b>{e(x["stage"])} · {e(x["date"])}</b><br>{e(x["mood"])}<br>Preguntaron: {e(x["question"])}'
                                  f'<br>{e(x["lesson"])}</p>' for x in p['previous']) + '</details>')
         if items:
             out.append(f'<a class="btn p wide" href="{e(self.url(row, round_name, "practicar", 1))}">Practicar una por una</a>')
@@ -260,7 +253,7 @@ class Views:
         except ValueError:
             n = 1
         x = items[n - 1]
-        out = [f'<p class=eyebrow>Practicar · {n} de {len(items)} · {"Van a evaluar" if x["theme"] else "Te pueden preguntar"}</p>',
+        out = [f'<p class=eyebrow>Practicar: {n} de {len(items)}. {"Van a evaluar" if x["theme"] else "Te pueden preguntar"}</p>',
                f'<h1 class=ask>{e(x["ask"])}</h1>']
         if x['quote']:
             out.append(f'<p class=ev>Porque la vacante dice: «{e(x["quote"])}»</p>')

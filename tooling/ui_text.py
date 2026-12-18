@@ -23,6 +23,13 @@ def n(count, one, many):
     return f'{count} {one if count == 1 else many}'
 
 
+def rate(screened, n):
+    """The app's one rate format: «5 de 20 (25 %)», with a non-breaking space before the percent sign."""
+    if not n:
+        return "sin postulaciones"
+    return f"{screened} de {n} ({round(100 * screened / n)}\u00a0%)"
+
+
 def cents(value):
     """Cost per use in whole cents, rounded up so an estimate never understates a charge: '3 ¢', '< 1 ¢' under one cent."""
     if value is None:

@@ -35,6 +35,14 @@ A rule takes its type size, its gaps and its corners from these tokens and from 
 Sizes are in rem so they follow the reader's text size (on iPhone and iPad, Dynamic Type sets the root).
 Two exceptions: a field keeps `1rem`, because iOS zooms the page into a smaller one on focus, and the root itself.
 
+Five named type roles sit on that scale (`--type-title`, `--type-section`, `--type-group`, `--type-body` and
+`--type-meta`): every heading maps to one of them, and body text uses the body role. Running text and single
+fields keep a reading measure: `--measure` (40rem, about 68 characters at 15 px) for prose and `--measure-field`
+(44rem) for single-line fields; rows, tables, the deck and the case stay full width. Space Grotesk is the one
+reading voice and JetBrains Mono carries figures in columns, chart axes, the ruler's numbers and the one uppercase
+`.screen-eyebrow` above a screen's title; every other label, chip, hint and date inside a sentence reads in
+Space Grotesk. `page()` draws that one eyebrow from `SCREEN_LABEL`, and the Conversación's dateline carries it too.
+
 | Spacing | px | | Radius | px | Used for |
 |---|---|---|---|---|---|
 | `--sp-1` | 4 | | `--r-1` | 6 | chips, labels, sidebar views |
@@ -48,9 +56,9 @@ Two exceptions: a field keeps `1rem`, because iOS zooms the page into a smaller 
 Beside a step of the spacing scale a rule may use `0`, `auto`, a 1-2 px optical nudge, a whole multiple in
 `calc()`, the phone's safe area and `--icon` (the 18 px line icon). Pills and dots use `999px` and `50%`.
 Controls are at least 44 px tall and wide to the touch. A button (`.btn`, `button`, the summary that opens a
-decision card's menu, and Decidir's group-by pills) is drawn 32 px tall so the screens stay compact: its `::after`
+decision card's menu, and a `.segmented` segment) is drawn 32 px tall so the screens stay compact: its `::after`
 reaches 6 px past its top and bottom, which makes up the 44 px a finger needs. So two touches meet without
-overlapping, a row that wraps buttons (`.row`, `.btnrow`, `.btns`, `.acts`, `.sug`, `.groupby`) keeps 12 px between
+overlapping, a row that wraps buttons (`.row`, `.btnrow`, `.btns`, `.acts`, `.sug`) keeps 12 px between
 its lines, and a strip that scrolls sideways keeps 8 px above and below them, or it would clip their touch.
 `tests/test_phone_width.py` measures both on every screen at a phone's width.
 A link inside a sentence (`p`, `.hint`, `.sub`, `.why`) stays a word on its line, never a box: on a touch screen its
@@ -140,6 +148,19 @@ Each is a function or a class in `ui_base`; a screen uses it instead of styling 
 a link may carry a count. Use them for the views of one place. A strip wider than the screen wraps onto a
 second row, so no view is ever off screen. A row of buttons is `.btnrow`, not tabs.
 
+**Segmented switcher** (`segmented_html(label, options, current, name=None)`): the one value switcher, a sunken
+track of 32 px segments whose current one sits on the card with a 1 px ring and weight 600, with `aria-current`
+on a link or a checked radio inside a form (`name`), and a 120 ms background transition. Use it for Decidir's
+«Agrupar por», Ajustes' «Cómo ver tu búsqueda», Documentos' sections and Preparar's «Ronda»; Proceso's stage tiles
+stay the one figure strip, while Perfil's profiles and Preparar's Plan/Practicar/Repaso modes are `tabs_html`.
+The sidebar draws the current moment and the current view the same way (`--chip` with `--bar` text; the view is
+simply indented).
+
+**Empty place** (`empty_html(icon, title, sentence, action, heading="h2")`): a place's line icon at 32 px in
+`--muted` inside a 64 px `--sunken` circle, a `--t-lg` 500 title, one muted sentence on what fills it and where to
+go, and at most one tinted next step, centred in a 28rem column with `--sp-7` above. Use it for empty places and
+the not-found page; the copy says what will appear and where to go, never a push to apply more.
+
 **The ruler** (`ruler_html(value, label, marks, here, tone)`): a track filled up to a value on a scale of 0 to
 100, with named marks for the thresholds that give the value its meaning and, optionally, a marker where the
 value stands. Use it where a number is read against a line it has to cross. `label` is the whole drawing in
@@ -188,8 +209,8 @@ caution tone under half. By rules they are the six of `triage.DIMENSIONS`; with 
 its three parts, each worth its weight's share of 100. When the app moved the score after them (a contact at the
 company, a preferred company, the second reading), one quiet line under the rows names each adjustment with its
 points (`cards_html.adjustments_html`), so the rows and the figure above them agree. The same line names a
-related role's cap, which holds the verdict at considerar without moving a point, so a score past the «postular»
-mark never stands beside CONSIDERAR unexplained.
+related role's cap, which holds the verdict at Considerar without moving a point, so a score past the «postular»
+mark never stands beside Considerar unexplained.
 
 **Rows beside a case** (`.decide`, `.item`, `.case`; `cards_html.row_html`, `case_html`): a list where each
 row is one link and the place to decide is the case of the row chosen. Over 1000 px the case is a pane that
@@ -203,9 +224,12 @@ day it started and the day it is due. Past due the bar is full in the caution to
 the word beside the stage chip («Toca un empujón») says the same, so the colour is never alone. A stage with
 no deadline (a role still to decide) shows the day it started alone, without a bar.
 
-**A screen's head** (`.head`): the moment as an eyebrow, the title, and beside them one muted sentence about
-what the list below holds; a screen-level link sits at its end. On the phone the eyebrow goes, since the
-moment is in the bar below.
+**A screen's head** (`head_html(title, sub, action)` and `.head`): the title, one muted sentence about what the
+screen holds and, at its end, its one action. `page()` puts the single uppercase mono eyebrow above the title.
+
+**A full-screen mode's bar** (`focus_bar_html(exit_href, exit_label, title, menu=None)` and `.fbar`): a sticky
+bar with «‹ exit» on the left, the title centred at `--t-md` 600 and an optional ⋯ menu on the right. Use it for
+Preparar, the Conversación de perfil and Bienvenida.
 
 **Columns by week** (`.weeks`, `.weeks-axis`, `.legend`; `flow_html.first_call_figure_html`): eight columns,
 each a week's whole with its counted part filled, the count above it and its Monday below, the month named

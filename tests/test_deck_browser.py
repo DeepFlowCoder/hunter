@@ -219,9 +219,9 @@ def test_a_refused_card_comes_back_as_the_server_deals_it_now(deck, running, mon
     refuse_apply_of(monkeypatch)
     drag(running, 260, 0)
     page.wait("document.querySelector('.deck-msg')", timeout=5)
-    assert top_title(page) == APPLY_ROLE and "No pasa tu compuerta" in page.eval("document.querySelector('.deck-msg').textContent")
+    assert top_title(page) == APPLY_ROLE and "No pasa tu puntaje mínimo" in page.eval("document.querySelector('.deck-msg').textContent")
     # the card is the server's new one: its verdict and form changed with the gate, so there is no Postular to retry
-    assert "No pasa tu compuerta" in page.eval("document.querySelector('.deck-card .deck-form').textContent")
+    assert "No pasa tu puntaje mínimo" in page.eval("document.querySelector('.deck-card .deck-form').textContent")
     assert page.eval("document.querySelector('.deck-card .deck-form button[value=aplicar]')") is None
     assert status(running, APPLY_ROLE) is None
 
@@ -373,7 +373,7 @@ def test_the_phone_shows_the_touch_hint_once_and_hides_it_when_the_deck_is_empty
     assert page.eval(f"!{hint}.hidden && getComputedStyle({hint}).display !== 'none'")
     assert page.eval(f"{hint}.textContent") == "Desliza a la derecha para postular, a la izquierda para descartar."
     assert page.eval("getComputedStyle(document.querySelector('.deck-bar kbd')).display") == "none"
-    assert page.eval("getComputedStyle(document.querySelector('.head>.hint')).display") == "none"
+    assert page.eval("getComputedStyle(document.querySelector('.head .sub')).display") == "none"
     assert page.eval("document.querySelector('.deck-keys')") is None
     page.eval("document.getElementById('deck').dataset.wait = 100")
     click(running, ".deck-bar [data-act=descartar]")
@@ -538,7 +538,7 @@ def test_a_role_that_is_skip_when_the_deck_opens_springs_back_from_postular(deck
     role = top_title(page)
     drag(running, 260, 0)
     assert top_title(page) == role and not page.eval("document.querySelector('.deck-gate').hidden")
-    assert page.eval("document.querySelector('.deck-gate').textContent").startswith("No pasa tu compuerta")
+    assert page.eval("document.querySelector('.deck-gate').textContent").startswith("No pasa tu puntaje mínimo")
     assert page.eval("window.__posts.length") == 0 and status(running, role) is None
 
 

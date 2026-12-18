@@ -16,14 +16,14 @@ try:
     import app_core as core
     from cards_html import _signals, case_html, row_html
     from flow_html import _n, _paste_box, outreach_html
-    from ui_base import NEW_CHIP, _e, is_new, tabs_html
+    from ui_base import NEW_CHIP, _e, empty_html, head_html, is_new, segmented_html, tabs_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling.decision import applied_companies, decide
     from tooling import deck_ui, failures, workflow, grouping, quadrant, paging, role_fit
     from tooling import app_core as core
     from tooling.cards_html import _signals, case_html, row_html
     from tooling.flow_html import _n, _paste_box, outreach_html
-    from tooling.ui_base import NEW_CHIP, _e, is_new, tabs_html
+    from tooling.ui_base import NEW_CHIP, _e, empty_html, head_html, is_new, segmented_html, tabs_html
 
 # What one decision of the deck's `lote` may hold: the role's short ref, the choice, the send's id and what is saved.
 LOTE_FIELDS = {"r", "d", "envio", "razon", "motivo", "misma_empresa"}
@@ -94,13 +94,11 @@ class Views:
             head = (f"Buscando… (desde {st['started']}; esta página se actualiza sola)" if st["running"]
                     else f"Búsqueda de las {st['finished']}")
             status = f"<div class=box><b>{_e(head)}</b><ul>{items}</ul></div>"
-        say = {"nuevas": "Llegaron desde ayer, de mayor a menor puntaje, sin dos de la misma empresa seguidas. "
-                         "Desliza la tarjeta o usa los botones.",
-               "todas": "Todas las que pasan tu compuerta, de mayor a menor puntaje. Toca una fila para ver su caso.",
+        say = {"nuevas": "Las de ayer, sin dos de la misma empresa seguidas. Desliza o usa los botones.",
+               "todas": "Todas, de la mejor a la peor. Elige una para ver por qué.",
                "sin-descripcion": "Llegaron sin descripción (casi siempre de tus alertas de LinkedIn). "
                                   "La app nunca abre LinkedIn por su cuenta."}.get(vista, "")
-        body = ["<div class=head><div><p class=eyebrow>Proceso</p><h1>Decidir</h1></div>"
-                + (f"<p class=hint>{say}</p>" if say else "") + "</div>", seg, h._example_warning(), status]
+        body = [head_html("Decidir", say), seg, h._example_warning(), status]
         by = h.q.get("agrupar") if vista == "todas" and h.q.get("agrupar") in dict(grouping.BY) else "empresa"
         n = paging.limit(h.q)
         # Where a decision or a closed case comes back to: the same list, grouped and as long as it was.
@@ -108,7 +106,9 @@ class Views:
                                                      **({"n": n} if n > paging.STEP else {})})
         if vista == "sin-descripcion":
             if not needs:
-                body.append("<div class=box>Nada pendiente.</div>")
+                body.append(empty_html("/proceso", "Nada pendiente",
+                                       "Las vacantes que lleguen sin descripción aparecerán aquí para que pegues la suya."))
+            mix = any(is_new(r, today) for r in needs) and any(not is_new(r, today) for r in needs)
             shown, _ = paging.take(needs, n)
             for i, r in enumerate(shown):
                 body.append(paging.marker(i))
@@ -117,8 +117,8 @@ class Views:
                 body.append(f"<div class=box><h3><a class=ttl href=\"/vacante?k={k}\">{_e(r.get('title'))}</a>"
                             f" <span class=co>· {_e(where)}</span></h3>"
                             f"<div class=chips><span class=chip>{_e(r['source_es'])}</span>"
-                            "<span class=chip>Solo reglas · sin descripción</span>"
-                            f"{NEW_CHIP if is_new(r, today) else ''}"
+                            "<span class=chip>Puntaje por reglas</span>"
+                            f"{NEW_CHIP if mix and is_new(r, today) else ''}"
                             f"</div>{_signals(r.get('li') or {})}"
                             f"{_paste_box(r, h.sess['csrf'], back, primary=False)}</div>")
             body.append(paging.footer("/decidir", {"vista": vista}, len(shown), len(needs), n))
@@ -130,7 +130,8 @@ class Views:
             body.append(deck_ui.deck_html(roles, h.sess["csrf"], back, profiles, h.nonce))
             return h.page("/decidir", "Decidir", "".join(body))
         chosen = next((r for r in today_rows if r["key"] == h.q.get("caso")), None)
-        rows = _Rows(today, back, chosen, new=True)
+        mix = any(is_new(r, today) for r in today_rows) and any(not is_new(r, today) for r in today_rows)
+        rows = _Rows(today, back, chosen, new=mix)
         if vista == "mapa":
             decided = core.decided(profiles, self.app.targets_path, self.app.scores)
             cards = [quadrant.html_map(today_rows, done, grouping.company_key, quadrant.case_link("mapa"),
@@ -160,10 +161,8 @@ class Views:
         main = [r for r in passing if not r.get("same")]
         same = [r for r in passing if r.get("same")]
         own = [r for r in shown if r not in passing]
-        cards = ['<nav class=groupby aria-label="Agrupar por"><span class=hint>Agrupar por</span>' + "".join(
-            f'<a class={"on" if k == by else "x"}{" aria-current=true" if k == by else ""} '
-            f'href="/decidir?vista=todas&amp;agrupar={k}">{_e(label)}</a>' for k, label in grouping.BY)
-            + "</nav>"]
+        cards = [segmented_html("Agrupar por", [(f"/decidir?vista=todas&agrupar={k}", label) for k, label in grouping.BY],
+                                f"/decidir?vista=todas&agrupar={by}")]
         groups, used = paging.take(grouping.grouped(main, by), n, lambda g: len(g[1]),
                                    lambda g, room: (g[0], g[1][:room]))
         seen = 0
@@ -194,7 +193,7 @@ class Views:
         if used < total:
             return cards
         end = ("Llegaste al final. Por hoy, deja que avance." if shown else
-               "No hay vacantes pendientes que pasen la compuerta.")
+               "No hay vacantes pendientes que pasen tu puntaje mínimo.")
         cards.append(f"<p class=done><span aria-hidden=true>✓</span> {end}</p>")
         return cards
 

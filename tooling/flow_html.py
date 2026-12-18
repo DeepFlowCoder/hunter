@@ -196,11 +196,11 @@ def interview_card_html(lead):
     k = urllib.parse.quote(row["key"], safe="")
     company = row.get("company") or "la empresa"
     if ahead:
-        return (f'<section class="box hero"><p class=eyebrow>Próxima entrevista</p>'
+        return (f'<section class="box hero"><h3>Próxima entrevista</h3>'
                 f'<p class=big>{_e(when[:1].upper() + when[1:])}</p>'
                 f'<p>{_e(company)} · {_e(row.get("title"))}<br><span class=hint>{_e(c["label"])}</span></p>'
                 f'<a class="btn p" href="/preparar?k={k}">Preparar</a></section>')
-    return (f'<section class="box hero"><p class=eyebrow>{_e(c["label"])} · {_e(when)}</p>'
+    return (f'<section class="box hero"><h3>{_e(c["label"])} · {_e(when)}</h3>'
             f'<p class=big>¿Cómo te fue con {_e(company)}?</p>'
             '<p class=hint>Cinco toques. Lo que anotes ahora te prepara para la siguiente ronda.</p>'
             f'<a class="btn p" href="/resumen?k={k}">¿Cómo te fue?</a></section>')
@@ -212,8 +212,9 @@ def first_call_figure_html(rows, hist, today, m=None):
     got the call; each carries its count above and its Monday below."""
     m = m or funnel_metrics.summarize(rows, hist)
     if not m["submitted"]:
-        return ('<section class=box><p class=eyebrow>Llegan a primera llamada</p>'
-                '<p>Cuando postules, aquí verás cuántas de tus postulaciones llegan a primera llamada.</p></section>')
+        return ('<section class=box><h3>Llegan a primera llamada</h3>'
+                '<p>Aquí aparecerá cuántas de tus postulaciones llegan a primera llamada.</p>'
+                '<p><a class="btn t" href="/decidir">Ir a Decidir</a></p></section>')
     weeks = funnel_metrics.screen_by_week(rows, hist, today)
     top = max([n for _, n, _ in weeks] + [1])
     columns, axis, said, month = [], [], [], None
@@ -228,9 +229,8 @@ def first_call_figure_html(rows, hist, today, m=None):
         month = monday.month
     summary = ("Ninguna postulación con fecha en las últimas 8 semanas." if not said else
                "Por semana en que postulaste, últimas 8 semanas. " + "; ".join(said) + ".")
-    pct = round(100 * m["screened"] / m["submitted"])
-    return (f'<section class=box><p class=eyebrow>Llegan a primera llamada</p>'
-            f'<p class=datum-num>{m["screened"]} de {m["submitted"]} <span>· {pct}\u00a0%</span></p>'
+    return (f'<section class=box><h3>Llegan a primera llamada</h3>'
+            f'<p class=datum-num>{_e(ui_text.rate(m["screened"], m["submitted"]))}</p>'
             f'<div class=weeks role=img aria-label="{_e(summary)}">{"".join(columns)}</div>'
             f'<div class=weeks-axis aria-hidden=true>{"".join(axis)}</div>'
             '<p class=legend><span><i></i>Postulaciones</span><span><i class=on></i>Con primera llamada</span></p>'
@@ -238,22 +238,22 @@ def first_call_figure_html(rows, hist, today, m=None):
 
 
 def first_calls_html(s):
-    """«Primera llamada por tipo de puesto» from funnel_metrics.summarize: the metric to watch, conversion and not volume."""
+    """«Llegan a primera llamada por tipo de puesto» from funnel_metrics.summarize: the metric to watch, conversion
+    and not volume."""
     if not s["submitted"]:
-        return ("<div class=box><h3>Primera llamada por tipo de puesto</h3><p class=hint>Aún no hay "
+        return ("<div class=box><h3>Llegan a primera llamada por tipo de puesto</h3><p class=hint>Aún no hay "
                 "vacantes aplicadas. Las etapas avanzan cuando registras el estado de cada "
                 "vacante: postulada, primera llamada, técnica, final u oferta.</p></div>")
     lanes = "".join(
-        f"<tr><td>{_e(ui_text.lane(k))}</td><td class=n>{n}</td><td class=n>{scr}</td>"
-        f"<td class=n>{100 * scr / n:.0f}%</td>"
+        f"<tr><td>{_e(ui_text.lane(k))}</td><td class=n>{n}</td><td class=n>{_e(ui_text.rate(scr, n))}</td>"
         f"<td style=\"width:24%\"><div class=bar><i style=\"width:{100 * scr / n:.0f}%\"></i></div></td></tr>"
         for k, (n, scr) in sorted(s["by_lane"].items(), key=lambda x: -x[1][0]))
-    return (f"<div class=box><h3>Primera llamada por tipo de puesto</h3>"
-            f"<p class=hint>De {ui_text.n(s['submitted'], 'postulación', 'postulaciones')}, {s['screened']} {'llegó' if s['screened'] == 1 else 'llegaron'} a "
-            f"entrevista o más lejos ({100 * s['screened'] / s['submitted']:.0f}%). "
+    return (f"<div class=box><h3>Llegan a primera llamada por tipo de puesto</h3>"
+            f"<p class=hint>De {ui_text.n(s['submitted'], 'postulación', 'postulaciones')}: "
+            f"{_e(ui_text.rate(s['screened'], s['submitted']))} llegaron a primera llamada. "
             f"Es la métrica a vigilar: mide la conversión, no el volumen.</p>"
-            f"<table><tr><th>Tipo de puesto</th><th>Aplicadas</th><th>Con entrevista</th>"
-            f"<th>Tasa</th><th></th></tr>{lanes}</table></div>")
+            f"<table><tr><th>Tipo de puesto</th><th>Aplicadas</th><th>Llegan a primera llamada</th>"
+            f"<th></th></tr>{lanes}</table></div>")
 
 
 def _sent_documents(row):
@@ -367,8 +367,9 @@ def stage_html(row, csrf, hist, today):
     if saved:
         last = saved[-1]
         lesson = interviews.LESSONS.get(last["weakness"], last["weakness"])
-        out.append(f'<p><b>De tu ronda anterior · {_e(workflow.STAGES[last["stage"]])} · {_e(ui_text.date(last["saved_on"]))}</b><br>'
-                   f'{_e(lesson)}<br><span class=hint>Preguntaron: {_e(last["question"])} · {_e(last["mood"])}</span></p>')
+        out.append(f'<p><b>De tu ronda anterior</b> · {_e(workflow.STAGES[last["stage"]])}<br>'
+                   f'{_e(ui_text.date(last["saved_on"]))} · {_e(lesson)}<br>'
+                   f'<span class=hint>Preguntaron: {_e(last["question"])} · {_e(last["mood"])}</span></p>')
     return "".join(out)
 
 
@@ -406,11 +407,6 @@ def outreach_html(row, csrf, hist, today, referral=True):
     return "".join(out)
 
 
-def _rate(pair):
-    n, screened = pair
-    return f"{screened}/{n} · {100 * screened / n:.0f}%" if n else "— · sin postulaciones"
-
-
 def letter_html(summary):
     """The Sunday letter itself: on Tu semana, and on the Conversación when the day is Sunday."""
     s = summary
@@ -420,7 +416,7 @@ def letter_html(summary):
     return (f'<section class="box letter"><h2>Carta del domingo <span class=hint style="display:block">{ui_text.date(s["cutoff"])}</span></h2>'
             f'<p>Del {ui_text.date(s["start"])} al {ui_text.date(s["cutoff"])}: {s["applied_this_week"]} postulaciones y '
             f'{sum(s["discard_reasons"].values())} descartes con decisión registrada.</p>'
-            f'<p>Hasta este domingo, {screened} de {total} postulaciones con fecha llegaron a primera llamada. '
+            f'<p>Hasta este domingo, {_e(ui_text.rate(screened, total))} llegaron a primera llamada. '
             'Las cohortes recientes siguen esperando; sus tasas pueden cambiar.</p>'
             f'<p>Descartes de la semana: {_e(reasons) if reasons else "sin descartes registrados"}.</p>'
             f'<p><b>Una sugerencia:</b> {_e(ui_text.sentence(s["suggestion"]))}</p>'
@@ -429,25 +425,27 @@ def letter_html(summary):
 
 def sunday_html(summary):
     s = summary
-    out = [letter_html(s), '<div class=box><h3>Primera llamada por tipo de puesto · al corte</h3>']
+    out = [letter_html(s), '<div class=box><h3>Llegan a primera llamada por tipo de puesto al corte</h3>']
     if not s["by_lane"]:
         out.append('<p>No hay postulaciones con fecha hasta este domingo. Confirma las próximas desde ¿La enviaste? para que entren en su semana.</p>')
     for lane, pair in sorted(s["by_lane"].items()):
-        out.append(f'<p><b>{_e(ui_text.lane(lane))}</b> · {_rate(pair)}'
+        out.append(f'<p><b>{_e(ui_text.lane(lane))}</b>: {_e(ui_text.rate(pair[1], pair[0]))}'
                    f'{" · muestra pequeña" if pair[0] < 5 else ""}</p>')
     out.append('</div><div class=box><h3>Con referencia vs sin</h3>'
                '<p class=hint>Referencia confirmada al postular. Pedirla o tener contactos no cuenta; las confirmadas después se quedan en el grupo sin referencia al postular.</p>')
     for confirmed, label in ((True, "Con referencia confirmada"), (False, "Sin referencia confirmada")):
         pair = s["by_referral"][confirmed]
-        out.append(f'<p>{label}: <b>{_rate(pair)}</b>{" · muestra pequeña" if 0 < pair[0] < 5 else ""}</p>')
+        out.append(f'<p>{label}: <b>{_e(ui_text.rate(pair[1], pair[0]))}</b>{" · muestra pequeña" if 0 < pair[0] < 5 else ""}</p>')
     out.append('</div><div class=box><h3>Por semana de postulación y tipo de puesto</h3>'
                '<p class=hint>Semanas de lunes a domingo. Cada fila conserva sus primeras llamadas hasta el corte seleccionado.</p>')
     if s["by_week"]:
         out.append('<table><thead><tr><th>Semana y tipo de puesto</th><th>Con referencia</th><th>Sin referencia</th><th>Total</th></tr></thead><tbody>')
         for (week, lane), groups in sorted(s["by_week"].items(), reverse=True):
             pair = [sum(g[i] for g in groups.values()) for i in (0, 1)]
-            out.append(f'<tr><td>{ui_text.date(week)}<br>{_e(ui_text.lane(lane))}</td><td>{_rate(groups[True])}</td>'
-                       f'<td>{_rate(groups[False])}</td><td>{_rate(pair)}</td></tr>')
+            out.append(f'<tr><td>{ui_text.date(week)}<br>{_e(ui_text.lane(lane))}</td>'
+                       f'<td>{_e(ui_text.rate(groups[True][1], groups[True][0]))}</td>'
+                       f'<td>{_e(ui_text.rate(groups[False][1], groups[False][0]))}</td>'
+                       f'<td>{_e(ui_text.rate(pair[1], pair[0]))}</td></tr>')
         out.append('</tbody></table>')
     else:
         out.append('<p>Aún no hay cohortes con fecha.</p>')

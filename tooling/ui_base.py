@@ -17,7 +17,7 @@ DISPOSITIONS = {"aplicar": ("To Apply", "Postular"), "despues": ("Hold", "En 7 d
 DIM_ES = {"title": "Título", "seniority": "Nivel", "geography": "Geografía",
           "comp": "Sueldo", "skills": "Habilidades", "sector": "Sector"}
 
-REC_ES = {"APPLY": "APLICAR", "CONSIDER": "CONSIDERAR", "SKIP": "NO PASA"}
+REC_ES = {"APPLY": "Postular", "CONSIDER": "Considerar", "SKIP": "No pasa"}
 
 SOURCE_ES = {"linkedin": "LinkedIn", "greenhouse": "Bolsa oficial", "lever": "Bolsa oficial",
              "ashby": "Bolsa oficial", "own-site": "Sitio propio", "getonboard": "Get on Board"}
@@ -94,7 +94,7 @@ input:not([type=checkbox]):not([type=radio]):focus-visible,textarea:focus-visibl
 box-shadow:0 0 0 3px color-mix(in srgb,var(--bar) 28%,transparent)}
 input[type=checkbox]:focus-visible,input[type=radio]:focus-visible{outline:2px solid var(--bar);outline-offset:2px}
 [tabindex="-1"]:focus,[tabindex="-1"]:focus-visible{outline:none}
-.groupby a:focus-visible,nav.side a:focus-visible,.mobile-tabs a:focus-visible,.item:focus-visible,.paso a:focus-visible{outline:2px solid var(--bar);outline-offset:2px}
+.segmented a:focus-visible,nav.side a:focus-visible,.mobile-tabs a:focus-visible,.item:focus-visible,.paso a:focus-visible{outline:2px solid var(--bar);outline-offset:2px}
 /* Hover, only where there is a pointer to hover with; a press on any control. */
 @media (hover:hover){
 .btn:not(.p):not(.t):hover,button:not(.p):not(.t):not(.link):hover,.acts summary:hover{background:color-mix(in srgb,var(--fg) 6%,transparent)}
@@ -103,7 +103,7 @@ input[type=checkbox]:focus-visible,input[type=radio]:focus-visible{outline:2px s
 button.link:hover{color:var(--fg)}
 nav.side a:not([aria-current]):hover,.mobile-tabs a:not([aria-current]):hover,.topbar .icon:not([aria-current]):hover{background:var(--chip)}
 .tabs a:not([aria-current]):hover{color:var(--fg);border-bottom-color:var(--field)}
-.groupby a:not(.on):hover,.choices label:hover input:not(:checked)+span{background:var(--chip)}
+.segmented a:not([aria-current]):hover,.choices label:hover input:not(:checked)+span{background:var(--chip)}
 .item:not([aria-current]):not(.on):hover,.paso:hover,.prow:hover{background:var(--sunken)}
 .strip-line a:not([aria-current]):hover{background:var(--chip)}
 }
@@ -114,23 +114,23 @@ border:2px solid currentColor;border-right-color:transparent;border-radius:50%}
 .btn:not(.p):not(.t):active,button:not(.p):not(.t):not(.link):active,.acts summary:active{background:color-mix(in srgb,var(--fg) 10%,transparent)}
 .btn.p:active,button.p:active{background:color-mix(in srgb,var(--apply) 80%,var(--fg))}
 .btn.t:active,button.t:active{background:color-mix(in srgb,var(--chip) 90%,var(--bar))}
-nav.side a:active,.mobile-tabs a:active,.topbar .icon:active,.tabs a:active,.groupby a:active,.item:active,.paso:active,.prow:active{background:var(--chip)}
+nav.side a:active,.mobile-tabs a:active,.topbar .icon:active,.tabs a:active,.segmented a:active,.segmented label:active span,.item:active,.paso:active,.prow:active{background:var(--chip)}
 main :is(p,.hint,.sub,.why) a:not(.btn):active{color:var(--fg)}
 main a:not(.btn):not(.case-dim):active{background:var(--chip)}
 /* A row is one target: its title link stretches over it, and its own buttons stay above. */
 .paso{position:relative}.paso-role>a::after{content:"";position:absolute;inset:0}.paso>.btn,.paso>.chip{z-index:1}
 /* A link inside a sentence stays on its line. Its 44 px touch area is an invisible extension, like a button's. A link
    that opens a list item (li) stays a box: nothing else stands beside it to keep the line for. */
-main :is(p,.hint,.sub,.why) a:not(.btn){display:inline;min-height:0;min-width:0;position:relative;text-underline-offset:.18em;
+main :is(p,.hint,.sub,.why) a:not(.btn){display:inline;min-height:0;min-width:0;position:relative;white-space:nowrap;text-underline-offset:.18em;
 text-decoration-thickness:1px;text-decoration-color:color-mix(in srgb,currentColor 45%,transparent)}
 main :is(p,.hint,.sub,.why) a:not(.btn):hover{text-decoration-color:currentColor}
 @media (pointer:coarse){main :is(p,.hint,.sub,.why) a:not(.btn)::after{content:"";position:absolute;inset:min(0px,calc(50% - 22px)) 0}}
 @media (prefers-reduced-motion:no-preference){
-.btn,button,.acts summary,nav.side a,.mobile-tabs a,.topbar .icon,.tabs a,.groupby a,.choices span,.item,.paso,.prow{
+.btn,button,.acts summary,nav.side a,.mobile-tabs a,.topbar .icon,.tabs a,.segmented a,.segmented span,.choices span,.item,.paso,.prow{
 transition:background-color .12s,border-color .12s,color .12s,transform .1s cubic-bezier(.2,0,0,1)}
 .decide .list .item{transition:background-color .12s,border-color .12s,color .12s,opacity .16s,transform .16s cubic-bezier(.2,0,0,1)}
 input,textarea,select{transition:box-shadow .12s,border-color .12s}
-.btn:active,button:active,.acts summary:active,.groupby a:active,.choices label:active span{transform:scale(.97)}
+.btn:active,button:active,.acts summary:active,.choices label:active span{transform:scale(.97)}
 .btn.working::before,button.working::before{animation:spin .7s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 @keyframes enter{from{opacity:0;translate:0 var(--sp-3)}}
@@ -165,6 +165,12 @@ CSS = """
 --t-xs:.8125rem;--t-sm:.875rem;--t-md:.9375rem;--t-lg:1.125rem;--t-xl:1.5rem;--t-2xl:2.5rem;
 --sp-1:4px;--sp-2:8px;--sp-3:12px;--sp-4:16px;--sp-5:24px;--sp-6:32px;--sp-7:48px;
 --r-1:6px;--r-2:10px;--r-3:14px;--icon:1.125rem;
+--measure:40rem;--measure-field:44rem;
+--type-title:500 var(--t-xl)/1.2 var(--font-ui);
+--type-section:600 var(--t-lg)/1.3 var(--font-ui);
+--type-group:600 var(--t-md)/1.4 var(--font-ui);
+--type-body:400 var(--t-md)/1.55 var(--font-ui);
+--type-meta:400 var(--t-sm)/1.4 var(--font-ui);
 --font-ui:"Space Grotesk",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
 --font-mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace}
 @font-face{font-family:"Space Grotesk";font-weight:300 700;font-display:swap;src:url(/assets/fonts/spacegrotesk-latin.woff2) format("woff2")}
@@ -172,7 +178,12 @@ CSS = """
 /* Sizes in rem follow the browser's text size; on iPhone and iPad, Dynamic Type sets the root. */
 @supports (font:-apple-system-body) and (-webkit-touch-callout:none){html{font:-apple-system-body}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);
-font:var(--t-md)/1.5 var(--font-ui);-webkit-font-smoothing:antialiased}
+font:var(--type-body);-webkit-font-smoothing:antialiased}
+/* One reading measure (~68 characters at 15 px) for running text and single fields; rows, tables, the deck and
+   the case stay full width. */
+main :is(p,li,.sub,.hint,.letter,.say){max-width:var(--measure)}
+main :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=file]),textarea,select){max-width:var(--measure-field)}
+.rows :is(p,li),.deck :is(p,li),.case :is(p,li),table :is(p,li){max-width:none}
 .skip{position:absolute;left:-9999px;top:var(--sp-2);z-index:20}.skip:focus{left:var(--sp-2);background:var(--card);color:var(--bar);
 padding:var(--sp-2) var(--sp-4);border:2px solid var(--bar);border-radius:var(--r-2)}
 a{color:var(--bar)}main a{min-height:44px;min-width:44px;display:inline-flex;align-items:center}
@@ -194,7 +205,7 @@ nav.side a.add[aria-current]{border-color:var(--bar)}
 nav.side .views{display:flex;flex-direction:column;margin:0 0 var(--sp-2) calc(var(--sp-3) + var(--icon)/2);padding-left:var(--sp-3);
 border-left:1px solid var(--line)}
 nav.side .views a{justify-content:space-between;border-radius:var(--r-1);color:var(--muted);font-size:var(--t-sm);font-weight:400}
-nav.side .views a[aria-current]{background:var(--card);box-shadow:inset 0 0 0 1px var(--line);color:var(--fg);font-weight:600}
+nav.side .views a[aria-current]{background:var(--chip);color:var(--bar);font-weight:600}
 nav .n{font:500 var(--t-xs)/1 var(--font-mono);font-variant-numeric:tabular-nums;color:var(--muted)}
 nav.side .foot{margin-top:auto;padding-top:var(--sp-4);display:flex;flex-direction:column;gap:var(--sp-1);
 font-size:var(--t-xs);color:var(--muted)}
@@ -209,14 +220,28 @@ background:linear-gradient(to top,var(--line) 1px,transparent 1px) 0 0/100% 44px
 border-bottom:2px solid transparent;color:var(--muted);font:500 var(--t-sm)/1.2 var(--font-ui);text-decoration:none;white-space:nowrap}
 .tabs a[aria-current]{border-bottom-color:var(--bar);color:var(--fg);font-weight:600}
 .tabs.views{display:none}
+/* The value and view switcher: a sunken track of 32 px segments, the current one on the card with a ring. 44 px
+to a finger through an invisible extension, like buttons. */
+.segmented{display:inline-flex;flex-wrap:wrap;gap:var(--sp-3) 2px;padding:2px;border-radius:var(--r-2);background:var(--sunken);max-width:100%}
+.segmented a,.segmented label{position:relative;display:inline-flex;align-items:center;min-height:32px;min-width:44px;flex:none}
+.segmented span{display:inline-flex;align-items:center;justify-content:center;width:100%;min-height:32px;padding:0 var(--sp-3);border-radius:var(--r-1);
+color:var(--muted);font:500 var(--t-sm)/1.2 var(--font-ui);white-space:nowrap;text-align:center;transition:background-color 120ms,color 120ms}
+.segmented a{color:var(--muted);font:500 var(--t-sm)/1.2 var(--font-ui);text-decoration:none;padding:0 var(--sp-3);border-radius:var(--r-1);transition:background-color 120ms,color 120ms}
+.segmented a::after,.segmented label::after{content:"";position:absolute;inset:min(0px,calc(50% - 22px)) 0}
+.segmented a[aria-current=page],.segmented input:checked+span{background:var(--card);box-shadow:0 0 0 1px var(--line);color:var(--fg);font-weight:600}
+.segmented input{position:absolute;inset:0;width:100%;height:100%;min-height:0;margin:0;opacity:0;cursor:pointer}
+.segmented input:focus-visible+span{outline:2px solid var(--bar);outline-offset:2px}
+.segmented label:has(>input[type=radio]){display:inline-flex;margin:0}
 
 main{padding:var(--sp-5) var(--sp-6);max-width:1200px;min-width:0;width:100%;overflow-wrap:anywhere}
-h1{font:500 var(--t-xl)/1.2 var(--font-ui);letter-spacing:-.02em;margin:0 0 2px}
-main h2{font:500 var(--t-lg)/1.3 var(--font-ui);margin:var(--sp-5) 0 var(--sp-3)}.box h2{margin-top:0}
-h3{font:600 var(--t-md)/1.4 var(--font-ui);margin:0 0 var(--sp-2)}h3.sec{margin-top:var(--sp-4)}
-.sub{color:var(--muted);margin:0 0 var(--sp-4)}small,code{font-size:var(--t-sm)}
-.eyebrow{margin:0;font:500 var(--t-xs)/1.3 var(--font-mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
-.hint{color:var(--muted);font-size:var(--t-sm);font-weight:400}
+h1{font:var(--type-title);letter-spacing:-.02em;margin:0 0 2px}
+main h2{font:var(--type-section);letter-spacing:-.01em;margin:var(--sp-5) 0 var(--sp-3)}.box h2{margin-top:0}
+h3{font:var(--type-group);margin:0 0 var(--sp-2)}h3.sec{margin-top:var(--sp-4)}
+.sub{font:var(--type-meta);color:var(--muted);margin:0 0 var(--sp-4)}small,code{font-size:var(--t-sm)}
+/* Panel labels and captions: Space Grotesk sentence case. The one mono eyebrow sits above a screen's title. */
+.eyebrow{margin:0;font:500 var(--t-xs)/1.3 var(--font-ui);color:var(--muted)}
+.screen-eyebrow{margin:0 0 var(--sp-1);font:500 var(--t-xs)/1.3 var(--font-mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+.hint{font:var(--type-meta);color:var(--muted);font-weight:400}
 ul{margin:var(--sp-1) 0 0;padding-left:var(--sp-4)}pre{white-space:pre-wrap;font:var(--t-sm)/1.5 var(--font-ui);margin:0}
 mark{background:var(--chip);color:var(--fg);border-bottom:2px solid var(--apply);padding:0 2px}
 summary{cursor:pointer;padding:var(--sp-3) 0;min-height:44px}
@@ -235,30 +260,31 @@ details.box>summary,.box>details>summary{font-weight:600}
 .row-link{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;text-align:left;min-height:56px;
 padding:var(--sp-2) 2px;border-top:1px solid var(--line);color:var(--fg);text-decoration:none}
 .row-link:first-child{border-top:0}.row-link b{color:var(--bar);font-weight:600}
-.stat{text-align:center;margin:0}.stat .big{font:500 var(--t-xl) var(--font-mono);letter-spacing:-.02em}
-.hero{border-left:0;box-shadow:inset 3px 0 0 var(--apply)}.hero .big{font:500 var(--t-xl)/1.2 var(--font-mono);letter-spacing:-.02em;margin:2px 0}
+.stat{text-align:center;margin:0}.stat .big{font:500 var(--t-xl) var(--font-ui);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.hero{border-left:0;box-shadow:inset 3px 0 0 var(--apply)}.hero .big{font:500 var(--t-xl)/1.2 var(--font-ui);font-variant-numeric:tabular-nums;letter-spacing:-.02em;margin:2px 0}
 .hero p{margin:0 0 var(--sp-3)}
 .shelves{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--sp-3);margin-bottom:var(--sp-3)}
 .shelf{display:flex;flex-direction:column;align-items:flex-start;gap:var(--sp-2);margin:0}
-.shelf h2{font:600 var(--t-md) var(--font-ui);margin:0}.shelf p{margin:0}
-.shelf .big{font:500 var(--t-xl) var(--font-mono);letter-spacing:-.02em}.shelf .btn{margin-top:auto}
+.shelf h2{font:var(--type-group);margin:0}.shelf p{margin:0}
+.shelf .big{font:500 var(--t-xl) var(--font-ui);font-variant-numeric:tabular-nums;letter-spacing:-.02em}.shelf .btn{margin-top:auto}
 .letter{border-left:0;box-shadow:inset 3px 0 0 var(--bar)}
-.letter h2{font:500 var(--t-lg)/1.3 var(--font-ui);letter-spacing:-.01em;margin:0 0 var(--sp-3)}
+.letter h2{font:var(--type-section);letter-spacing:-.01em;margin:0 0 var(--sp-3)}
 .letter p{font:var(--t-md)/1.5 var(--font-ui);letter-spacing:-.005em}
 dialog.sheet{border:0;border-radius:var(--r-3);padding:var(--sp-4) var(--sp-5);width:min(560px,calc(100% - 32px));max-height:90vh;
 background:var(--card);color:var(--fg)}
 dialog.sheet::backdrop{background:rgb(0 0 0 / .45)}
 .sheet-head{display:flex;justify-content:space-between;align-items:center;gap:var(--sp-3)}
-.sheet-head h2{font:500 var(--t-lg) var(--font-ui);letter-spacing:-.01em;margin:0}
+.sheet-head h2{font:var(--type-section);letter-spacing:-.01em;margin:0}
+.box>form+form,.box>form+details,.box>form+nav,.box>form+section{margin-top:var(--sp-5)}
 
 /* Controls: one filled button (.p) per screen, the rest outlined or tinted (.t). A button, like Decidir's group-by
    pills, is 32 px tall to the eye and 44 px to the touch: its ::after reaches 6 px past its top and bottom. Rows
-   that wrap buttons (.row, .btnrow, .btns, .acts, .sug, .groupby) keep 12 px between lines so the two touches meet
+   that wrap buttons (.row, .btnrow, .btns, .acts, .sug) keep 12 px between lines so the two touches meet
    without overlapping, and a strip that scrolls sideways keeps 8 px above and below, or it would clip them. */
 .btn,button,.acts summary{position:relative;border:1px solid var(--field);background:transparent;color:var(--fg);
 border-radius:var(--r-2);padding:var(--sp-1) var(--sp-3);font:500 var(--t-sm) var(--font-ui);cursor:pointer;white-space:nowrap;
 text-decoration:none;display:inline-flex;align-items:center;justify-content:center;min-height:32px;min-width:44px}
-.btn::after,button::after,.acts summary::after,.groupby a::after{content:"";position:absolute;inset:min(0px,calc(50% - 22px)) 0}
+.btn::after,button::after,.acts summary::after{content:"";position:absolute;inset:min(0px,calc(50% - 22px)) 0}
 .btn.p,button.p{background:var(--apply);border-color:var(--apply);color:var(--on-apply);font-weight:600}
 .btn.t,button.t{background:var(--chip);border-color:var(--bar);color:var(--bar)}
 button.link{border:0;background:none;padding:var(--sp-1) 0;color:var(--muted);font-weight:400}
@@ -306,7 +332,7 @@ label.opt input{grid-row:1/3;width:1.375rem;height:1.375rem;min-width:0;min-heig
 .chips{margin-top:var(--sp-1);display:flex;gap:var(--sp-1);flex-wrap:wrap}
 .chip{display:inline-flex;align-items:center;gap:var(--sp-1);min-height:1.625rem;padding:2px var(--sp-2);border-radius:var(--r-1);
 background:var(--sunken);color:var(--fg);font:500 var(--t-xs)/1.3 var(--font-ui)}
-.chip.new{color:var(--bar);font-weight:700}
+.chip.new{color:var(--bar);font-weight:600}
 .chip.is-ok{background:var(--chip);color:var(--bar)}.chip.is-warn{background:var(--consider-soft);color:var(--consider-ink)}
 .chip.is-bad{background:var(--err-soft);color:var(--err-ink)}
 .chip.is-ok::before,.chip.is-warn::before,.chip.is-bad::before{content:"";flex:none;width:.8125rem;height:.8125rem;background:currentColor;
@@ -331,7 +357,7 @@ input+.flash,textarea+.flash,select+.flash{margin-top:var(--sp-2)}
 .ruler-fill{position:absolute;left:0;top:0;bottom:0;border-radius:999px;background:var(--bar)}
 .ruler-fill.is-warn{background:var(--consider)}.ruler-fill.is-bad{background:var(--err)}.ruler-fill.is-off{background:var(--muted)}
 .ruler-mark{position:absolute;top:-5px;width:2px;height:18px;border-radius:1px;background:var(--fg);transform:translateX(-1px)}
-.ruler-mark b{position:absolute;top:22px;left:50%;transform:translateX(-50%);font:500 var(--t-xs)/1 var(--font-mono);color:var(--muted);white-space:nowrap}
+.ruler-mark b{position:absolute;top:22px;left:50%;transform:translateX(-50%);font:500 var(--t-xs)/1 var(--font-ui);color:var(--muted);white-space:nowrap}
 .ruler-mark.is-before b{left:auto;right:var(--sp-1);transform:none}.ruler-mark.is-after b{left:var(--sp-1);transform:none}
 .ruler-here{position:absolute;top:-24px;min-height:12px;transform:translateX(-50%);font:600 var(--t-xs)/1 var(--font-mono);color:var(--fg);white-space:nowrap}
 .ruler-here::after{content:"";position:absolute;left:50%;top:15px;width:8px;height:8px;border-radius:1px;background:var(--fg);transform:translateX(-50%) rotate(45deg)}
@@ -339,7 +365,7 @@ input+.flash,textarea+.flash,select+.flash{margin-top:var(--sp-2)}
 .bar{height:6px;background:var(--track);border-radius:999px;overflow:hidden;min-width:40px}.bar i{display:block;height:100%;border-radius:999px;background:var(--bar)}
 .bar i.is-warn{background:var(--consider)}td .bar{margin-top:var(--sp-1)}
 /* The figure with its basis: what it measures, the figure, and a line saying where it comes from. */
-.datum-num{margin:var(--sp-1) 0;font:500 var(--t-xl)/1.15 var(--font-mono);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.datum-num{margin:var(--sp-1) 0;font:500 var(--t-xl)/1.15 var(--font-ui);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
 .datum-num.is-big{font-size:var(--t-2xl);line-height:1.05;letter-spacing:-.02em}
 .datum-basis{margin:0;font-size:var(--t-xs);line-height:1.4;color:var(--muted)}
 .stamp{display:inline-flex;align-items:center;min-height:1.25rem;padding:0 var(--sp-1);border:1px solid var(--field);border-radius:var(--r-1);
@@ -357,13 +383,34 @@ caption{text-align:left;font-weight:600;padding:var(--sp-2) 0}
 .review-table td{border:0;padding:var(--sp-1) 0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);gap:var(--sp-3)}
 .review-table td::before{content:attr(data-label);font-weight:600}.review-table td br{display:none}}
 
+/* An empty place: the line icon in a sunken circle, a title, one sentence on what fills it and where to go, and
+the one next step. */
+.empty{max-width:28rem;margin:var(--sp-7) auto 0;text-align:center}
+.empty-icon{width:64px;height:64px;border-radius:50%;background:var(--sunken);color:var(--muted);display:flex;
+align-items:center;justify-content:center;margin:0 auto var(--sp-4)}
+.empty-icon svg{width:32px;height:32px}
+.empty h2,.empty h1{font:var(--type-section);font-weight:500;letter-spacing:-.01em;margin:0 0 var(--sp-2)}
+.empty p{margin:0 auto var(--sp-4);color:var(--muted)}
+.empty ol{text-align:left;margin:0 auto var(--sp-4);max-width:24rem;font-size:var(--t-sm);color:var(--muted)}
 /* A role's score: a 44 px square in its verdict's tint, bien or ojo, neutral when it does not pass. On the
    Conversación a card that asks about something else carries its kind's icon in the same square. */
 .score{flex:none;width:44px;height:44px;border-radius:var(--r-2);display:flex;align-items:center;justify-content:center;
-background:var(--sunken);color:var(--muted);font:600 var(--t-lg)/1 var(--font-mono);font-variant-numeric:tabular-nums}
+background:var(--sunken);color:var(--muted);font:600 var(--t-lg)/1 var(--font-ui);font-variant-numeric:tabular-nums}
 .score.a{background:var(--chip);color:var(--bar)}.score.c{background:var(--consider-soft);color:var(--consider-ink)}
 .score svg{width:var(--icon);height:var(--icon)}
 /* A screen's head: its moment, its title and, beside them, one line about what the list holds. */
+/* Focus screens: a sticky bar with the exit on the left, the title centred and an optional ⋯ on the right. */
+.focus main{max-width:1100px;margin:0 auto;padding:0 var(--sp-6) var(--sp-7)}
+.fbar{position:sticky;top:0;z-index:5;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:var(--sp-2);
+min-height:52px;margin:0 calc(-1*var(--sp-6)) var(--sp-4);padding:var(--sp-1) var(--sp-5);background:var(--card);border-bottom:1px solid var(--line)}
+.fbar>a{justify-self:start;display:inline-flex;align-items:center;min-height:44px;min-width:44px;color:var(--bar);text-decoration:none;font-weight:500}
+.fbar>b{min-width:0;overflow:hidden;text-align:center;text-overflow:ellipsis;white-space:nowrap;font-size:var(--t-md)}
+.fbar>.fmenu{justify-self:end;display:flex;align-items:center}.fbar .menu>summary{min-height:44px;min-width:44px;display:flex;align-items:center;justify-content:center;padding:0 var(--sp-2);font-size:var(--t-lg);color:var(--bar);cursor:pointer;list-style:none}
+.fbar .menu>summary::-webkit-details-marker{display:none}.fbar .menu{position:relative}
+.fbar .menu>div{position:absolute;right:0;top:100%;width:min(340px,calc(100vw - 32px));background:var(--card);border:1px solid var(--line);
+border-radius:var(--r-3);padding:var(--sp-2) var(--sp-4) var(--sp-3);box-shadow:0 8px 24px rgba(0,0,0,.18)}
+.fbar .menu form,.fbar .menu .links{border-top:1px solid var(--line);padding-top:var(--sp-3);margin-top:var(--sp-3)}
+@media (max-width:760px){.focus main{padding:0 var(--sp-4) var(--sp-6)}.fbar{margin:0 calc(-1*var(--sp-4)) var(--sp-4);padding:var(--sp-1) var(--sp-2)}}
 .head{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:var(--sp-2) var(--sp-5);margin:0 0 var(--sp-3)}
 .decide .list .item[data-leaving]{opacity:0;transform:translateX(calc(-1 * var(--sp-3)))}
 [data-disp] [hidden],.deck-notice[hidden],.deck-notice [hidden],.decide a[data-row][hidden]{display:none!important}
@@ -378,17 +425,18 @@ padding:var(--sp-2) var(--sp-4);border-bottom:1px solid var(--line);color:var(--
 .item[aria-current]{background:var(--card);box-shadow:inset 3px 0 0 var(--bar)}
 .item-t,.item-s{display:flex;align-items:center;gap:var(--sp-2);min-width:0}
 .item-t{font-weight:600}.item-s{font-size:var(--t-sm);color:var(--muted)}
-.item-t>span:first-child,.item-s>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item-t>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item-s>span:first-child{flex:0 0 auto;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .item .ojo,.item .chip{flex:none}
 .ttl{font-weight:600;color:var(--fg);text-decoration:none}.ttl:hover{text-decoration:underline}
 .co{color:var(--muted);font-size:var(--t-sm)}
 .warm{color:var(--apply);font-size:var(--t-sm);margin-top:var(--sp-1)}
 .why{margin:var(--sp-1) 0 0;font-size:var(--t-sm)}
-.group{font-size:var(--t-lg);margin:var(--sp-4) 0 var(--sp-2)}
-.cohead{margin:0;padding:var(--sp-4) var(--sp-4) var(--sp-1);font:600 var(--t-sm)/1.3 var(--font-ui)}
+.group{font:var(--type-section);letter-spacing:-.01em;margin:var(--sp-4) 0 var(--sp-2)}
+.cohead{margin:0;padding:var(--sp-4) var(--sp-4) var(--sp-1);font:var(--type-group)}
 .done{display:flex;gap:var(--sp-2);align-items:center;color:var(--apply);font-weight:600;margin:var(--sp-4)}
 .case{min-width:0;background:var(--card);border:1px solid var(--line);border-radius:var(--r-3);padding:var(--sp-4) var(--sp-5)}
-.case .sheet-head{align-items:start}.case h2{font:500 var(--t-lg)/1.25 var(--font-ui);letter-spacing:-.01em;margin:0}
+.case .sheet-head{align-items:start}.case h2{font:var(--type-section);letter-spacing:-.01em;margin:0}
 .case .btns{flex-direction:row;flex-wrap:wrap;align-items:end}.case .btns label{flex-basis:100%;margin:0}
 .case .actions{margin:var(--sp-3) 0;padding:var(--sp-3) 0 0;border-top:1px solid var(--line)}
 .case .actions .hint,.case .actions .warn{margin:0 0 var(--sp-2)}.case .actions :is(form+.hint,.deck-notice+.hint){margin:var(--sp-2) 0 0}
@@ -396,16 +444,13 @@ padding:var(--sp-2) var(--sp-4);border-bottom:1px solid var(--line);color:var(--
 /* The verdict header a case and a role's page share: the score, its verdict in a word, where it came from, the
    ruler with the two thresholds, and each criterion's points out of its maximum. */
 .verdict{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-1) var(--sp-3);margin:var(--sp-3) 0 0}
-.verdict-num{margin:0;font:600 var(--t-2xl)/1 var(--font-mono);font-variant-numeric:tabular-nums;letter-spacing:-.03em}
+.verdict-num{margin:0;font:600 var(--t-2xl)/1 var(--font-ui);font-variant-numeric:tabular-nums;letter-spacing:-.03em}
 .verdict+.ruler{padding:var(--sp-4) 0 var(--sp-6)}
 .criteria{display:grid;grid-template-columns:6rem minmax(0,1fr) auto;gap:var(--sp-2) var(--sp-3);align-items:center;
 margin:var(--sp-2) 0 var(--sp-3);font-size:var(--t-sm)}
 .criteria .num{text-align:right;white-space:nowrap;color:var(--muted);font:500 var(--t-xs)/1.3 var(--font-mono);font-variant-numeric:tabular-nums}
 .criteria .num.ojo{color:var(--consider)}
 details.fold{border-top:1px solid var(--line)}details.fold>summary{font-weight:600;font-size:var(--t-sm)}
-.groupby{display:flex;flex-wrap:wrap;gap:var(--sp-3) var(--sp-2);align-items:center;margin:0 0 var(--sp-2)}.groupby .hint{margin-right:var(--sp-1)}
-.groupby a{position:relative;min-height:32px;padding:0 var(--sp-3);border:1px solid var(--field);border-radius:999px;color:var(--fg);text-decoration:none;
-font-size:var(--t-sm)}.groupby a.on{border-color:var(--bar);background:var(--chip);color:var(--bar);font-weight:600}
 details.more{border-bottom:1px solid var(--line)}details.more>summary{padding:var(--sp-3) var(--sp-4);color:var(--bar);font-weight:600;font-size:var(--t-sm)}
 details.more[open]>summary{border-bottom:1px solid var(--line)}details.more>.item:last-child{border-bottom:0}
 .samebox{margin-top:var(--sp-3)}.samebox>summary{font-weight:600}
@@ -438,10 +483,10 @@ text-decoration:none;border-radius:var(--r-1)}
  background:var(--card);border:1px solid var(--line);border-radius:var(--r-2)}
 .mini span{font-size:var(--t-sm);color:var(--muted)}.mini mark{background:var(--consider-soft);color:var(--consider-ink);border-radius:var(--r-1);padding:0 var(--sp-1)}
 .sum .eyebrow{margin:0 0 var(--sp-2)}.sum-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--sp-3)}
-.sum-grid div{display:flex;flex-direction:column}.sum-grid b{font:500 var(--t-xl)/1.1 var(--font-mono);font-variant-numeric:tabular-nums}
+.sum-grid div{display:flex;flex-direction:column}.sum-grid b{font:500 var(--t-xl)/1.1 var(--font-ui);font-variant-numeric:tabular-nums}
 .sum-grid span{font-size:var(--t-sm);color:var(--muted)}
 .path{list-style:none;display:flex;flex-wrap:wrap;gap:var(--sp-1) var(--sp-3);margin:2px 0 0;padding:0;font-size:var(--t-sm);color:var(--muted)}
-.path li+li::before{content:"›";margin-right:var(--sp-2)}.path time{margin-left:var(--sp-1);font-family:var(--font-mono);font-size:var(--t-xs)}
+.path li+li::before{content:"›";margin-right:var(--sp-2)}.path time{margin-left:var(--sp-1);font-size:var(--t-xs);font-variant-numeric:tabular-nums}
 details.tap{margin-top:var(--sp-1)}details.tap summary{cursor:pointer;color:var(--bar);font-size:var(--t-sm)}details.tap p{margin:var(--sp-1) 0 0}
 
 /* A role's page: the three steps of applying and the menu of a stage's other moves. */
@@ -450,7 +495,7 @@ details.tap{margin-top:var(--sp-1)}details.tap summary{cursor:pointer;color:var(
 .apply-steps a{display:inline-flex;align-items:center;justify-content:center;gap:var(--sp-2);width:100%;min-height:44px;padding:var(--sp-1) var(--sp-2);
 border:1px solid var(--field);border-radius:var(--r-2);color:var(--fg);text-decoration:none;font-size:var(--t-sm);text-align:center}
 .apply-steps a::before{content:counter(paso);flex:none;display:inline-flex;align-items:center;justify-content:center;width:1.5rem;
-height:1.5rem;border-radius:50%;background:var(--track);font:600 var(--t-xs) var(--font-mono)}
+height:1.5rem;border-radius:50%;background:var(--track);font:600 var(--t-xs) var(--font-ui)}
 .apply-steps [aria-current=step]{border-color:var(--bar);background:var(--chip);color:var(--bar);font-weight:700}
 .apply-steps [aria-current=step]::before{background:var(--apply);color:var(--on-apply)}
 .apply-steps a.done::before{content:"\2713";background:var(--chip);color:var(--bar)}
@@ -459,10 +504,10 @@ details.stage-menu{margin-top:var(--sp-2)}details.stage-menu summary{color:var(-
 /* The home figure and the panels beside it. */
 .home{max-width:46rem}.say{font:var(--t-lg)/1.4 var(--font-ui);letter-spacing:-.005em;margin:var(--sp-1) 0 var(--sp-4)}
 .panels{background:var(--card);border:1px solid var(--line);border-radius:var(--r-3);padding:var(--sp-1) var(--sp-4) var(--sp-3);margin-bottom:var(--sp-3)}
-.panels section+section{margin-top:var(--sp-3)}.panels .eyebrow{padding:var(--sp-3) 0 var(--sp-1)}
+.panels section+section{margin-top:var(--sp-3)}.panels h2{margin:0;padding:var(--sp-3) 0 var(--sp-1);font:600 var(--t-sm)/1.3 var(--font-ui)}
 .prow{display:flex;align-items:center;gap:var(--sp-3);min-height:44px;color:var(--fg);text-decoration:none;border-top:1px solid var(--line)}
-.panels .eyebrow+.prow{border-top:0}.prow:hover .plabel{text-decoration:underline}
-.plabel{flex:1;min-width:0}.pval{font:500 var(--t-sm) var(--font-mono);font-variant-numeric:tabular-nums}
+.panels h2+.prow{border-top:0}.prow:hover .plabel{text-decoration:underline}
+.plabel{flex:1;min-width:0}.pval{font:500 var(--t-sm) var(--font-ui);font-variant-numeric:tabular-nums}
 @media (min-width:1000px){.home{max-width:72rem;display:grid;grid-template-columns:minmax(0,46rem) minmax(15rem,1fr);column-gap:var(--sp-6);align-items:start}
 .home>*{grid-column:1}.home>.panels{grid-column:2;grid-row:1/span 4}}
 /* Conversación: Hunter's voice and the decisions it asks for, the person's own lines on the right, and a view of
@@ -470,7 +515,7 @@ details.stage-menu{margin-top:var(--sp-2)}details.stage-menu summary{color:var(-
 .conv{display:grid;grid-template-columns:minmax(0,1fr) 22.5rem;gap:var(--sp-6);align-items:start;max-width:76rem}
 .conv.alone{grid-template-columns:minmax(0,1fr);max-width:44rem}
 .chat{display:flex;flex-direction:column;gap:var(--sp-4);min-width:0}
-.voice{margin:2px 0 0;font:500 var(--t-xl)/1.3 var(--font-ui);letter-spacing:-.01em}
+.voice{margin:2px 0 0;font:var(--type-title);line-height:1.3;letter-spacing:-.01em}
 .say-hunter{max-width:88%}.say-hunter .who{margin:0 0 2px;font-size:var(--t-xs);color:var(--muted)}
 .say-hunter .say{margin:0;background:var(--card);border:1px solid var(--line);border-radius:var(--r-3);padding:var(--sp-3) var(--sp-4)}
 .say-hunter .reply{background:var(--card);border:1px solid var(--line);border-radius:var(--r-3);padding:var(--sp-2) var(--sp-4)}
@@ -479,7 +524,7 @@ details.stage-menu{margin-top:var(--sp-2)}details.stage-menu summary{color:var(-
 .chat .mine .say.me p{padding:0 var(--sp-4)}
 .chat .box{margin:0}.dcard{padding:var(--sp-4) var(--sp-5)}.dcard p{margin:0 0 var(--sp-2)}
 .dhead{display:flex;gap:var(--sp-4);align-items:flex-start;margin-bottom:var(--sp-2)}.dhead>div{min-width:0}
-.dcard h2{margin:0;min-height:44px;display:flex;align-items:center;font:600 var(--t-lg)/1.3 var(--font-ui)}.dhead .why{margin:0}
+.dcard h2{margin:0;min-height:44px;display:flex;align-items:center;font:var(--type-section)}.dhead .why{margin:0}
 .dcard .ruler{padding:var(--sp-4) 0 var(--sp-6)}
 .dcard ul{margin:0 0 var(--sp-2);padding-left:var(--sp-4)}.dcard .drop{margin:0 0 var(--sp-2)}
 .acts{display:flex;flex-wrap:wrap;gap:var(--sp-3) var(--sp-2);align-items:flex-start}.acts .more{margin-left:auto;gap:var(--sp-1);font-size:var(--t-sm)}
@@ -540,7 +585,7 @@ html:has(.deck.live){overscroll-behavior-x:none}
 .deck.live .deck-card[data-depth="1"]>*:not(.deck-stamp){opacity:.55}
 .deck.live .deck-card[data-depth="2"] *{visibility:hidden}
 .deck-head{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--sp-4)}
-.deck-title{margin:0;font:500 var(--t-lg)/1.25 var(--font-ui);letter-spacing:-.01em}
+.deck-title{margin:0;font:var(--type-section);letter-spacing:-.01em}
 .deck-meta{margin:var(--sp-1) 0 0;color:var(--muted);font-size:var(--t-sm)}
 .deck-what{margin:var(--sp-2) 0 0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;line-height:1.45}
 .deck-more{margin-top:var(--sp-3)}.deck-more>summary{min-height:44px;display:flex;align-items:center;cursor:pointer;color:var(--bar);font-weight:600}
@@ -550,7 +595,7 @@ background:var(--card);font:700 var(--t-md)/1.2 var(--font-ui);opacity:0;pointer
 .deck-stamp.no{left:var(--sp-4);color:var(--err-ink);transform:rotate(-6deg)}
 .deck-stamp.up{left:50%;translate:-50% 0;color:var(--consider-ink);transform:rotate(-4deg)}
 .deck-bar{display:flex;gap:var(--sp-3)}.deck-bar button{flex:1}
-.deck-bar kbd{font:600 var(--t-sm)/1 var(--font-mono);margin-right:var(--sp-1);opacity:.75}
+.deck-bar kbd{font:600 var(--t-sm)/1 var(--font-ui);margin-right:var(--sp-1);opacity:.75}
 .deck-gate{margin:0 0 var(--sp-3);padding:var(--sp-3) var(--sp-4);background:var(--card);border:1px solid var(--line);border-radius:var(--r-2)}
 .deck-gate>*{margin:var(--sp-1) 0}.deck-gate input:not([type=checkbox]){width:100%}
 .deck-notice{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2) var(--sp-3);min-height:44px;margin-top:var(--sp-3)}
@@ -559,7 +604,7 @@ background:var(--card);font:700 var(--t-md)/1.2 var(--font-ui);opacity:0;pointer
 .deck-gate-actions{display:flex;flex-wrap:wrap;gap:var(--sp-2);margin-top:var(--sp-2)}.deck-msg{margin:var(--sp-3) 0 0}.deck-end .done{margin:var(--sp-4) 0}
 @media (prefers-reduced-motion:reduce){.deck.live .deck-card{transition:none}}
 /* The phone has no room under the card: the buttons stay above the bottom tabs and the notice floats above them. */
-@media (max-width:760px){body:has(.deck) .head>.hint{display:none}.deck{padding-bottom:calc(var(--sp-7) + var(--sp-7) + var(--sp-5))}
+@media (max-width:760px){body:has(.deck) .head :is(.hint,.sub){display:none}.deck{padding-bottom:calc(var(--sp-7) + var(--sp-7) + var(--sp-5))}
 .deck-bar kbd{display:none}.deck .deck-touch{display:block}
 .deck.live .deck-bar{position:fixed;left:var(--sp-4);right:var(--sp-4);bottom:calc(60px + env(safe-area-inset-bottom));z-index:14;
 margin:0;padding:var(--sp-2) 0;background:var(--bg)}
@@ -588,7 +633,7 @@ font-size:var(--t-xs);text-decoration:none;text-align:center;line-height:1.2}
 .btns{flex-direction:row;flex-wrap:wrap}.btn,button{white-space:normal}
 .head .eyebrow{display:none}.voice{font-size:var(--t-lg)}.dcard{padding:var(--sp-3) var(--sp-4)}.dcard .ruler,.verdict+.ruler{margin-right:var(--sp-4)}
 .item{gap:var(--sp-3);padding:var(--sp-3) 0}.item-s{flex-wrap:wrap;gap:0 var(--sp-2)}
-.item-t>span:first-child,.item-s>span:first-child{white-space:normal}.cohead,details.more>summary{padding-left:0;padding-right:0}
+.item-t>span:first-child,.item-s>span:first-child{white-space:normal}.item-s>span:first-child{flex:0 1 auto;max-width:none}.cohead,details.more>summary{padding-left:0;padding-right:0}
 .sug{flex-wrap:nowrap;overflow-x:auto;padding:var(--sp-2) 0;margin:calc(-1*var(--sp-2)) 0 0}
 p>a:only-child:not(.btn),h3>a:only-child:not(.btn),li>a:first-child:not(.btn){display:inline-flex;align-items:center;min-height:44px}
 .two,.grid3,.grid4,.shelves{grid-template-columns:minmax(0,1fr)}
@@ -601,7 +646,7 @@ td.n{width:auto;white-space:normal}td.d{width:60px}.grid4{grid-template-columns:
 """ + INTERACTION_CSS + (f":root{{--sign-ok:{_sign(SIGNS['ok'])};--sign-warn:{_sign(SIGNS['warn'])};--sign-bad:{_sign(SIGNS['bad'])}}}"
        + quadrant.CSS)
 
-NEW_CHIP = "<span class=\"chip new\">NUEVA</span>"
+NEW_CHIP = "<span class=\"chip new\">Nueva</span>"
 APPLIED = {"Applied", "Submitted", "Offer"} | workflow.INTERVIEWS
 PREFILL_BOX = ("<div class=box><h3>Mis datos</h3><p>Nombre, contacto, enlaces, autorización de trabajo "
                "y preaviso: Hunter los pone en tu CV al imprimirlo y la extensión de Chrome llena con ellos formularios "
@@ -838,6 +883,10 @@ NAV_ICONS = {
     "/proceso": _icon('<path d="M4 6h9M4 12h16M4 18h6"/><circle cx=16 cy=6 r=1.6 /><circle cx=13 cy=18 r=1.6 />'),
     "/historial": _icon('<circle cx=12 cy=12 r=8 /><path d="M12 8v4l3 2"/>'),
     "/biblioteca": _icon('<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/>'),
+    "/documentos": _icon('<path d="M7 3h8l4 4v14H7z"/><path d="M15 3v4h4M10 12h6M10 16h6"/>'),
+    "/banco": _icon('<path d="M6 4h12v16H6z"/><path d="M9 8h6M9 12h6M9 16h4"/>'),
+    "/contactos": _icon('<circle cx=12 cy=8 r=3.5 /><path d="M5 20c1-4 4-6 7-6s6 2 7 6"/>'),
+    "/decidir": _icon('<path d="M4 7l4 4 8-8"/><path d="M4 17h16"/>'),
 }
 # The icon's own drawing in the page's colours, so the mark follows the theme, which the PNG files cannot.
 BRAND_MARK = icono.svg("var(--bar)", "var(--on-apply)")
@@ -850,6 +899,49 @@ def tabs_html(label, links, current, cls="tabs"):
         n = "" if count is None else f" <span class=n>{count}</span>"
         return f'<a{" aria-current=page" if href == current else ""} href="{_e(href)}">{_e(name)}{n}</a>'
     return f'<nav class="{cls}" aria-label="{_e(label)}">' + "".join(tab(*link) for link in links) + "</nav>"
+
+
+def segmented_html(label, options, current, name=None):
+    """A view or value switcher: a sunken track whose current segment sits on the card with a ring.
+
+    Without `name`, each option is (href, text) and the current one carries aria-current=page. With `name`, each
+    option is (value, text) and the radios live inside a form, the checked one drawn as current."""
+    if name:
+        cells = "".join(
+            f'<label><input type=radio name={_e(name)} value={_e(value)}'
+            + (" checked" if value == current else "") + f'><span>{_e(text)}</span></label>'
+            for value, text in options)
+        return f'<div class=segmented role=radiogroup aria-label="{_e(label)}">{cells}</div>'
+    cells = "".join(
+        f'<a href="{_e(href)}"' + (" aria-current=page" if href == current else "") + f'>{_e(text)}</a>'
+        for href, text in options)
+    return f'<nav class=segmented aria-label="{_e(label)}">{cells}</nav>'
+
+
+def empty_html(icon, title, sentence, action=None, heading="h2"):
+    """An empty place: the line icon in a sunken circle, a title, one sentence on what fills it and where to go,
+    and its one next step (`action` is (href, label) or ready-made HTML)."""
+    art = NAV_ICONS.get(icon) if isinstance(icon, str) and icon in NAV_ICONS else icon
+    svg = f'<div class=empty-icon aria-hidden=true>{art}</div>' if art else ""
+    if isinstance(action, tuple):
+        step = f'<p><a class="btn t" href="{_e(action[0])}">{_e(action[1])}</a></p>'
+    else:
+        step = action or ""
+    return (f'<div class=empty>{svg}<{heading}>{_e(title)}</{heading}>'
+            f'<p>{_e(sentence)}</p>{step}</div>')
+
+
+def head_html(title, sub="", action=None):
+    """Every screen's head: the title, an optional one-line subtitle under it, and its one action at the end."""
+    paragraph = f"<p class=sub>{_e(sub)}</p>" if sub else ""
+    right = f'<div class="head-act">{action}</div>' if action else ""
+    return f'<div class=head><div><h1>{_e(title)}</h1>{paragraph}</div>{right}</div>'
+
+
+def focus_bar_html(exit_href, exit_label, title, menu=None):
+    """A full-screen mode's top bar: left «‹ exit», centred title, optional ⋯ menu (`menu` is ready-made HTML)."""
+    return (f'<header class=fbar><a href="{_e(exit_href)}">‹ {_e(exit_label)}</a>'
+            f'<b>{_e(title)}</b><div class=fmenu>{menu or ""}</div></header>')
 
 
 def _percent(x):

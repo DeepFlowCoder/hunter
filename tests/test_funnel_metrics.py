@@ -187,7 +187,7 @@ def test_weekly_suggestion_is_one_evidence_based_action():
     for n, row in enumerate(rows):
         row["lane"] = "A" if n < 5 else "B"
     s = funnel_metrics.weekly(rows, history, as_of="2026-11-22")
-    assert "carril A" in s["suggestion"]
+    assert "a los puestos de A" in s["suggestion"]
     decisions = [dict(choice="Skipped", day="2026-11-20", reason="nivel") for _ in range(3)]
     s = funnel_metrics.weekly([], [], decisions=decisions, as_of="2026-11-22")
     assert "«nivel»" in s["suggestion"]

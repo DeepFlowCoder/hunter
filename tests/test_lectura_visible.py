@@ -58,8 +58,8 @@ def test_chip_names_who_read_and_when():
 
 def test_rules_only_says_why(stub_credential_store):
     pending = evaluated(sr.Caller(keychain=Store(key=None), api=fake_api([])))
-    assert fit_ui.chip(pending, "role-1") == "Reglas · sin lectura · sin clave"
-    assert fit_ui.chip(score(None)) == "Reglas · sin lectura · sin clave"
+    assert fit_ui.chip(pending, "role-1") == "Puntaje por reglas"
+    assert fit_ui.chip(score(None)) == "Puntaje por reglas"
 
 
 def test_filtered_role_says_which_reason():
@@ -133,7 +133,7 @@ def test_the_verdict_header_names_a_related_roles_cap_which_holds_the_verdict_wi
     html = cards_html.verdict_html(capped, [("test", p)])
     assert [d["name"] for d in capped["deltas"]] == ["adjacent_lane_cap"]
     # title 20, level 10, place 15, salary 15, skills 20 and sector 15 are the 95, over the 75 that would apply
-    assert '<p class=verdict-num>95</p><span class="chip is-warn">CONSIDERAR</span>' in html
+    assert '<p class=verdict-num>95</p><span class="chip is-warn">Considerar</span>' in html
     assert html.endswith('<span class="num">15 de 15</span></div>'
                          "<p class=hint>Ajustes: Puesto afín: requiere una referencia</p>")
 
@@ -173,7 +173,7 @@ def test_vacante_shows_the_reading_open_above_the_rules_with_quotes_marked(runni
     page = _vacante(running.browser)
 
     assert len(calls) == 1
-    assert "Leída por Claude · hoy" in page and "Reglas · sin lectura" not in page
+    assert "Leída por Claude · hoy" in page and "Puntaje por reglas" not in page
     open_part = page[:page.index("Reglas por palabras clave")]
     assert "<h2>Cómo leyó la vacante</h2>" in open_part and "<h2>Por qué no encaja del todo</h2>" in open_part
     assert "<mark>lead continuous improvement programs across operations</mark>" in page and "con las citas marcadas" in page
@@ -188,12 +188,12 @@ def test_leer_con_el_modelo_returns_at_once_reads_in_the_background_and_refuses_
     b = running.browser
     _paste(b)  # no key: rules only
     wait_reading(b)
-    assert "Reglas · sin lectura · sin clave" in _vacante(b) and "Leer con el modelo" not in _vacante(b)
+    assert "Puntaje por reglas" in _vacante(b) and "Leer con el modelo" not in _vacante(b)
     _set_key(stub_credential_store)
     sr.key_saved("anthropic")  # what saving the key in Claude y gastos records
     sr._log_usage({"input_tokens": 3000, "output_tokens": 400}, sr.MODEL, True, via="evaluador", elapsed_ms=16000)
     page = _vacante(b)
-    assert "Reglas · sin lectura · se pedirá en la próxima búsqueda" in page and "Leer con el modelo" in page
+    assert "Puntaje por reglas" in page and "Leer con el modelo" in page
     release, started, calls = threading.Event(), threading.Event(), []
     inner = fake_api(calls)
 
@@ -229,7 +229,7 @@ def test_without_budget_the_page_says_so_and_offers_no_button(running, stub_cred
 
     page = _vacante(b)
 
-    assert "Reglas · sin lectura · sin presupuesto del día" in page and "El tope diario de gasto ya se usó" in page
+    assert "Puntaje por reglas" in page and "El tope diario de gasto ya se usó" in page
     assert "Leer con el modelo" not in page
 
 

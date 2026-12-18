@@ -45,7 +45,7 @@ def decide(app, profiles, form, source="decision"):
                     raise ValueError("Pega la descripción antes de preparar la postulación.")
                 _, res = core.score_row(r, profiles)
                 if res["recommendation"] == "SKIP":
-                    raise ValueError("No pasa tu compuerta; ajusta tu perfil antes de postular. "
+                    raise ValueError("No pasa tu puntaje mínimo; ajusta tu perfil antes de postular. "
                                      "Una referencia confirmada no salta los descalificadores duros.")
                 if res["recommendation"] == "CONSIDER":
                     ask = outreach.receipt(r, "referral", workflow.history())

@@ -192,7 +192,7 @@ def apply_profile_form(prof, form):
     th = p.setdefault("rubric", {}).setdefault("thresholds", {})
     th["apply"], th["consider_floor"] = _number(form.get("apply"), "apply"), _number(form.get("consider"), "consider")
     if th["consider_floor"] > th["apply"]:
-        raise fit_ui.FieldError("consider", "No puede ser mayor que el umbral de APLICAR.")
+        raise fit_ui.FieldError("consider", "No puede ser mayor que el umbral de Postular.")
     return fit_ui.apply_form(p, form)
 
 

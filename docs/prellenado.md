@@ -7,7 +7,7 @@ llenó y en amarillo lo que te toca, con un panel que lo lista. **Nunca pulsa
 Enviar**: revisas, resuelves el captcha y envías tú. Al volver, la app te
 pregunta lo de siempre: **¿La enviaste? → Sí, hoy**.
 
-Solo responde para vacantes que ya pasaron tu compuerta y pulsaste *Postular*
+Solo responde para vacantes que ya pasaron tu puntaje mínimo y pulsaste *Postular*
 (etapa «Preparando»). (On a known system's form whose address matches no role, the popup offers a picker of your preparing roles and fills that system in full with the one you pick; on any other page you pick the role too, see «Cualquier otra página».) Si la vacante ya está en *Postulada*,
 el icono y el panel avisan **«Parece que ya enviaste esta postulación»**; no te
 lo impide (tú decides), solo te pide revisar que no sea un duplicado.
@@ -252,7 +252,7 @@ address from `chrome.tabs`, and shows what fits that tab. Nothing is requested, 
 | A known system's form whose address matches no role | the picker of your preparing roles; the pick travels with the fill (`role`), and the fill is that system's full one, not the restricted page one |
 | Any other page | the picker and **Llenar esta página** (unchanged) |
 
-**Postular from the popup.** After a send, the result offers **Postular** only for a role Hunter marks APLICAR that has
+**Postular from the popup.** After a send, the result offers **Postular** only for a role Hunter marks Postular that has
 a description. The route `POST /llenar/postular` runs `decision.decide`, the same function Decidir's `/disposicion`
 runs, so the same-company confirmation (shown as a checkbox with Decidir's own sentence) and every other gate are
 written once. A role that is CONSIDER (it needs a confirmed referral and a reason) or SKIP, or has no description, stays

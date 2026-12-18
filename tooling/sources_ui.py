@@ -11,12 +11,12 @@ try:
     import sources
     from app_core import OAUTH_TTL
     from targets_edit import add_target, apply_filters, filters_html, read_location, read_targets, remove_target, source_filters, target_defaults, update_target
-    from ui_base import CSS, _e, _hidden
+    from ui_base import CSS, _e, _hidden, head_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import discover, gmail_alerts, linkedin_connections, ui_text, uploads, sources
     from tooling.app_core import OAUTH_TTL
     from tooling.targets_edit import add_target, apply_filters, filters_html, read_location, read_targets, remove_target, source_filters, target_defaults, update_target
-    from tooling.ui_base import CSS, _e, _hidden
+    from tooling.ui_base import CSS, _e, _hidden, head_html
 
 
 class Views:
@@ -39,7 +39,7 @@ class Views:
             paired = (f"Emparejado desde {ui_text.date(phone_cfg['paired_at'])}" if phone_cfg.get("paired_at")
                       else "Sin teléfono emparejado todavía")
             phone_box = (f"<div class=box><h3>Desde tu teléfono</h3>"
-                         f"<p>Encendido · solo tu red privada · <b>{_e(phone_cfg.get('host') or '')}</b><br>"
+                         f"<p>Encendido. Solo tu red privada: <b>{_e(phone_cfg.get('host') or '')}</b><br>"
                          f"<span class=hint>{_e(paired)}</span></p>"
                          f"<form method=post action=/telefono/emparejar class=row>{_hidden(csrf)}"
                          f"<button class=p>Emparejar teléfono (QR de un solo uso)</button></form>"
@@ -155,7 +155,7 @@ class Views:
                         + f"<p>{_e(connections.error) if connections.error else str(connections.count) + ' conexiones disponibles.'}</p>"
                         "<p class=hint>Los otros nombres de empresa de arriba también se usan para cruzar contactos. "
                         "Los nombres y puestos solo se muestran en esta app local.</p></div>")
-        h.page("/fuentes", "Fuentes", "<h1>Fuentes</h1><p class=sub>De dónde salen tus vacantes.</p>"
+        h.page("/fuentes", "Fuentes", head_html("Fuentes", "De dónde salen tus vacantes.")
                   + f"<form method=post action=/buscar class=box>{_hidden(csrf)}<button class=p>Buscar ahora</button>"
                   + "<p class=hint>Lee Gmail, tus bolsas y vuelve a calificar.</p></form>"
                   + schedule_box + add_box + gob_box + targets_box + contacts_box + f"<div class=two>{gmail_box}{paste_box}</div>")

@@ -168,12 +168,12 @@ def test_interview_mode_is_full_screen_with_plan_practice_and_review(running, mo
     page = b.get(url)[2]
     # Focus mode: no general navigation, a clear exit, one filled button.
     assert "<nav aria-label=Principal" not in page and "<nav class=mobile-tabs" not in page and "Apagar" not in page
-    assert f'<a href="/vacante?k={urllib.parse.quote(key, safe="")}">Cerrar</a>' in page
-    assert 'aria-current=page>Plan</a>' in page and page.count('class="btn p') == 1 and "Practicar una por una" in page
+    assert f'<a href="/vacante?k={urllib.parse.quote(key, safe="")}">‹ Cerrar</a>' in page
+    assert 'aria-current=page href="/preparar?' in page and '>Plan</a>' in page and page.count('class="btn p') == 1 and "Practicar una por una" in page
     assert "Sin fecha todavía" in page and page.index("Sin fecha todavía") < page.index("Lo que van a evaluar")
     assert "Registrar uso" not in page and "/banco/uso" not in page
-    menu = page[page.index("<details class=menu>"):page.index("</details></header>")]
-    assert "Guardar copia en la carpeta" in menu and "Grabaciones y comentarios" in menu
+    bar = page[page.index("<header class=fbar>"):page.index("</header>", page.index("<header class=fbar>"))]
+    assert "Guardar copia en la carpeta" in bar and "Grabaciones y comentarios" in bar
     assert page.index("Lo que van a evaluar") < page.index("selección por temas fijos")  # provenance at the foot
     assert page.count(f"<b>{told['title']}</b>") == 0 and page.count(f"→ {told['title']}") >= 1
 
@@ -188,7 +188,7 @@ def test_interview_mode_is_full_screen_with_plan_practice_and_review(running, mo
     assert "Cambiar fecha" in page[page.index("<details class=menu>"):]
 
     practice = b.get(url + "&vista=practicar&n=1")[2]
-    assert "Practicar · 1 de" in practice and "Van a evaluar" in practice and practice.count("<h1 class=ask>") == 1
+    assert "Practicar: 1 de" in practice and "Van a evaluar" in practice and practice.count("<h1 class=ask>") == 1
     assert "&amp;n=2" in practice and "Anterior" not in practice and practice.count('class="btn p') == 1
     last = b.get(url + "&vista=practicar&n=999")[2]
     assert "Terminar y ver el repaso" in last and "‹ Anterior" in last
@@ -222,14 +222,15 @@ def test_review_offers_itself_two_hours_before_and_never_calls_a_model(running, 
     prep.set_agenda(row, "Technical", day, hour, "UTC")
     url = "/preparar?" + urllib.parse.urlencode({"k": key, "ronda": "Technical"})
     page = b.get(url)[2]
-    assert 'aria-current=page>Repaso</a>' in page and "Ya lo preparaste. Esto es solo un repaso." in page
+    assert 'aria-current=page href="/preparar?' in page and '>Repaso</a>' in page and "Ya lo preparaste. Esto es solo un repaso." in page
     assert re.search(r"data-start=\"\d+\" role=timer aria-live=off>En (5[789]|60) min<", page)
     assert "Abre con esto (30 s)" in page and "I ran planning for 6 teams and cut response time 18%." in page
     assert f"<b>{told['title']}</b><span>12% less waiting. · cifra por verificar</span>" in page
     assert f"<b>{fresh['title']}</b>" in page and "Para preguntarles" in page
     assert 'class="btn p' not in page and "<nav aria-label=Principal" not in page
     assert stub_credential_store.calls() == []
-    assert 'aria-current=page>Plan</a>' in b.get(url + "&vista=plan")[2]  # the plan is one tap away
+    plan = b.get(url + "&vista=plan")[2]
+    assert 'aria-current=page href="/preparar?' in plan and '>Plan</a>' in plan  # the plan is one tap away
     master.unlink()
     assert "Quién eres, qué problema resuelves y una cifra" in b.get(url)[2]
 

@@ -44,7 +44,7 @@ let linkedinTab = null;  // set only on a LinkedIn job tab, where the popup offe
 let sendPage = null;     // set when «Mandar a Hunter» is for a public page outside LinkedIn (its paste box)
 let resultKey = "";      // the role of the result on screen, for Postular
 
-const VERDICTS = { APPLY: ["▲", "APLICAR", ""], CONSIDER: ["●", "CONSIDERAR", "consider"], SKIP: ["✕", "NO PASA", "skip"] };
+const VERDICTS = { APPLY: ["▲", "Postular", ""], CONSIDER: ["●", "Considerar", "consider"], SKIP: ["✕", "No pasa", "skip"] };
 const OUTCOMES = { "saved": "Guardada en Hunter: la mandaste tú.",
                    "description-added": "Hunter ya la tenía sin descripción: la completé, sin duplicarla.",
                    "already-known": "Hunter ya la tenía con su descripción: la dejé como estaba y ahora aparece como «la mandaste tú».",

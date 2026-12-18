@@ -102,7 +102,7 @@ def _apply(card, csrf, today, main):
             f"{note}<div class=acts><form method=post action=/disposicion>{hidden}<input type=hidden name=d value=aplicar>"
             f"{SAME_CONFIRM if same else ''}{reason}"
             f"<button class={main}>{'Postular con referencia' if card['referral'] else 'Postular'}</button></form>{later}{drop}"
-            f"<a class=more href=\"{case}\">Ver el caso completo <span aria-hidden=true>→</span></a></div>")
+            f"<a class=more href=\"{case}\">Ver el detalle <span aria-hidden=true>→</span></a></div>")
 
 
 def _sent(card, csrf, today, main):

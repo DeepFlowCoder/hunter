@@ -36,7 +36,7 @@ QUADRANTS = (("tr", "Ve por ella", "Encaja con el rol y te hace crecer."),
              ("br", "Buena, sin crecer", "Encaja con el rol, aprendes poco."),
              ("tl", "Apuesta de aprendizaje", "Creces mucho, encaja menos con el rol."),
              ("bl", "Déjala pasar", "Encaja poco y aprendes poco."))
-STATUS_ES = {"a": "Aplicar", "c": "Considerar", "s": "No pasa, la mandaste tú", "g": "Ya postulaste en esa empresa",
+STATUS_ES = {"a": "Postular", "c": "Considerar", "s": "No pasa, la mandaste tú", "g": "Ya postulaste en esa empresa",
              "y": "Decidiste postular", "p": "En pausa", "x": "Descartada"}
 DECIDED = ("y", "p", "x")
 LABELS = 3  # direct labels: only the best few, so the cloud stays readable at 360 px
@@ -161,7 +161,7 @@ def html_map(rows, applied, company_key, case_href, fit_on=None, decided=()):
              "<span class=\"tk y5\">50</span><span class=\"tk y1\">100</span>")
     keys = []
     if todo:
-        keys.append("<span class=qkh>Por decidir</span><span><i class=\"sw a\"></i>Aplicar</span>"
+        keys.append("<span class=qkh>Por decidir</span><span><i class=\"sw a\"></i>Postular</span>"
                     "<span><i class=\"sw c\"></i>Considerar</span><span><i class=\"sw g\"></i>Ya postulaste en esa empresa</span>")
     if done:
         keys.append("<span class=qkh>Ya decididas</span>" + "".join(
@@ -175,7 +175,7 @@ def html_map(rows, applied, company_key, case_href, fit_on=None, decided=()):
         items = "".join(
             f"<li><a href=\"{_href(p, case_href)}\">{e(p['row'].get('company'))} · {e(p['row'].get('title'))}</a> "
             f"<span class=hint>rol {p['x']:.0f} · aprendizaje {p['y']:.0f}"
-            f"{' · ' + e(STATUS_ES[p['status']].lower()) if p['status'] == 'g' or p['decided'] else ''}</span></li>"
+            f"{' (' + e(STATUS_ES[p['status']].lower()) + ')' if p['status'] == 'g' or p['decided'] else ''}</span></li>"
             for p in mine)
         n_done = sum(p["decided"] for p in mine)
         count = " · ".join(([f"{len(mine) - n_done}" + (" por decidir" if done else "")] if todo else [])
@@ -191,7 +191,7 @@ def html_map(rows, applied, company_key, case_href, fit_on=None, decided=()):
             if n else "")
     return (f"<figure class=qmap aria-labelledby=qmap-t><figcaption><h2 id=qmap-t>{e(head)}</h2>"
             f"<p class=hint>Encaje con el rol (rol y fortalezas, según tus pesos) contra aprendizaje, de 0 a 100. "
-            f"Las líneas están a la mitad de cada escala, en {LINE}. {shapes}Toca un punto para ver el caso.</p></figcaption>"
+            f"Las líneas están a la mitad de cada escala, en {LINE}. {shapes}Toca un punto para ver el detalle.</p></figcaption>"
             f"<div class=qplot><span class=qy aria-hidden=true>↑ Aprendizaje</span>"
             f"<div class=qarea>{quads}<span class=\"ql v\"></span><span class=\"ql h\"></span>{''.join(marks)}</div>"
             f"<div class=qticks aria-hidden=true>{ticks}</div>"
@@ -213,12 +213,12 @@ def case_link(view):
 
 
 CSS = """
-.qmap{margin:0 0 var(--sp-3)}.qmap figcaption h2{font:600 var(--t-lg)/1.3 var(--font-ui);margin:0 0 2px}
+.qmap{margin:0 0 var(--sp-3)}.qmap figcaption h2{font:var(--type-section);margin:0 0 2px}
 .qplot{position:relative;max-width:560px;margin:var(--sp-2) var(--sp-5) 0 var(--sp-6);padding:var(--sp-5) 0 var(--sp-7)}
 .qarea{position:relative;aspect-ratio:1/1;background:var(--card);border-left:1px solid var(--field);
 border-bottom:1px solid var(--field)}
 .ql{position:absolute;background:var(--line)}.ql.v{left:50%;top:0;bottom:0;width:1px}.ql.h{bottom:50%;left:0;right:0;height:1px}
-.qq{position:absolute;max-width:46%;font:600 var(--t-xs)/1.2 var(--font-mono);letter-spacing:.03em;text-transform:uppercase;
+.qq{position:absolute;max-width:46%;font:600 var(--t-xs)/1.2 var(--font-ui);
 color:var(--muted);z-index:4;pointer-events:none;
 text-shadow:0 0 3px var(--card),0 0 3px var(--card),0 0 3px var(--card)}.qq.tr{top:6px;right:6px;text-align:right;color:var(--fg)}.qq.br{bottom:6px;right:6px;text-align:right}
 .qq.tl{top:6px;left:6px}.qq.bl{bottom:6px;left:6px}
