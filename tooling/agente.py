@@ -627,7 +627,7 @@ def confirmed_account():
 
 
 def _write(**changes):
-    saved = dict(sr._shown_state().get("copiloto") or {})
+    saved = dict(sr._state_for_write().get("copiloto") or {})
     saved.update(changes, at=dt.datetime.now().isoformat(timespec="seconds"))
     sr._save_state(copiloto=saved)
 
@@ -645,7 +645,7 @@ def set_key_consent(provider, yes):
     global _epoch
     with _handoff:
         _epoch += 1
-        keys = dict((sr._shown_state().get("copiloto") or {}).get("keys") or {})
+        keys = dict((sr._state_for_write().get("copiloto") or {}).get("keys") or {})
         keys[provider] = bool(yes)
         _write(keys=keys)
 
@@ -680,10 +680,9 @@ def used_today(today=None):
 
 def count_question(today=None):
     day = today or dt.date.today().isoformat()
-    try:
-        sr._save_state(copiloto_plan={"day": day, "n": used_today(day) + 1})
-    except sr.state_file.Unreadable:
-        pass  # the count is never written over an unreadable state file
+    saved = sr._state_for_write().get("copiloto_plan") or {}
+    n = saved.get("n", 0) if saved.get("day") == day else 0
+    sr._save_state(copiloto_plan={"day": day, "n": n + 1})
 
 
 def run(tools, thread, question, today, model, claude=None):

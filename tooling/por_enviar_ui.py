@@ -257,7 +257,7 @@ class Views:
                 if row is None:
                     raise ValueError('Una vacante ya no existe; revisa de nuevo.')
                 drafting.validate_preview(row, self.score(row), snapshot['kind'], snapshot, True)
-            sel = second_reader.selection('borradores')
+            sel = second_reader.strict_selection('borradores')
             # The key is read in the first worker, never in this request thread: the Keychain can
             # wait on a system dialog and this POST runs under the app lock.
             lote = {'order': list(plan['snapshots']), 'results': {}, 'running': True, 'key': None,

@@ -2,9 +2,9 @@
 
 `read` returns the default only when the file does not exist. Any other failure raises
 `Unreadable`; a file whose text cannot be parsed raises `Corrupt`, an `Unreadable` that
-`update` moves aside with its date (`set_aside`) before writing a fresh one, so damaged
-bytes are kept. `write` is the one private atomic write: a unique temporary file beside
-the target, mode 0600, read back before and after the rename.
+`read_for_write` and `update` move aside with its date (`set_aside`) before a fresh one
+starts, so damaged bytes are kept. `write` is the one private atomic write: a unique
+temporary file beside the target, mode 0600, read back before and after the rename.
 """
 import datetime as dt
 import json
@@ -81,6 +81,17 @@ def set_aside(path):
     return aside
 
 
+def read_for_write(path, default):
+    """Read for a write path: a missing file returns `default`; a file that fails to parse
+    is moved aside with its date and `default` is returned, so a fresh one can start; a
+    transient read failure still raises `Unreadable` and leaves the bytes where they are."""
+    try:
+        return read(path, default)
+    except Corrupt:
+        set_aside(path)
+        return default
+
+
 def update(path, changes, **json_args):
     """Merge `changes` over the file's JSON object.
 
@@ -89,13 +100,7 @@ def update(path, changes, **json_args):
     is destroyed. Callers hold whatever lock serializes writers of `path`.
     """
     path = Path(path)
-    try:
-        current = read(path, {})
-    except Corrupt:
-        set_aside(path)
-        current = {}
-    if not isinstance(current, dict):
-        raise Unreadable(path)
+    current = read_for_write(path, {})
     json_args.setdefault("ensure_ascii", False)
     json_args.setdefault("indent", 2)
     write(path, json.dumps({**current, **changes}, **json_args))

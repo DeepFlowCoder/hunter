@@ -71,9 +71,7 @@ def _empty():
     return {"version": 1, "draft": None, "approved": None}
 
 
-def load():
-    """The public profile record. A missing file is empty; an unreadable one raises state_file.Unreadable."""
-    saved = state_file.read(path(), {})
+def _from_saved(saved):
     state = _empty()
     for key in ("draft", "approved"):
         if isinstance(saved.get(key), dict):
@@ -81,8 +79,18 @@ def load():
     return state
 
 
+def load():
+    """The public profile record. A missing file is empty; an unreadable one raises state_file.Unreadable."""
+    return _from_saved(state_file.read(path(), {}))
+
+
+def load_for_write():
+    """The record for a write path: a file that fails to parse is moved aside and a fresh one starts."""
+    return _from_saved(state_file.read_for_write(path(), {}))
+
+
 def save(state):
-    state_file.update(path(), state, ensure_ascii=False, indent=2)
+    state_file.write(path(), json.dumps(state, ensure_ascii=False, indent=2))
 
 
 def shown():

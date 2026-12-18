@@ -32,10 +32,10 @@ def _now():
     return dt.datetime.now().astimezone().isoformat(timespec="seconds")
 
 
-def _material(app):
-    """(memory, master CV, Mis datos) as they are now."""
+def _material(app, write=False):
+    """(memory, master CV, Mis datos) as they are now; a write path sets a corrupt memory aside."""
     with app.lock:
-        mem = memoria.shown()
+        mem = memoria.load_for_write() if write else memoria.shown()
         return mem, pub.master_text(), datos.current()
 
 
@@ -63,7 +63,7 @@ class Views:
 
     def _make(self, h, csrf, state):
         """The two ways to draft: from the notes as written, or with Hunter's voice when it is activated."""
-        sel = voz.selection()
+        sel = voz.shown_selection()
         again = state["draft"] is not None
         buttons = (f"<form method=post action={BACK} class=row>{_hidden(csrf, accion='armar')}"
                    f"<button class=\"btn {'t' if again or voz.activated(sel['provider'], sel['model']) else 'p'}\">"
@@ -136,11 +136,11 @@ class Views:
                 self._draft_text(h, action)
             elif action == "incluir":
                 with self.app.lock:
-                    pub.include(pub.load(), {s for s in pub.SECTIONS if form.get(f"s_{s}") == "si"}, datos.current())
+                    pub.include(pub.load_for_write(), {s for s in pub.SECTIONS if form.get(f"s_{s}") == "si"}, datos.current())
             elif action == "aprobar":
-                mem, master, data = _material(self.app)
+                mem, master, data = _material(self.app, write=True)
                 with self.app.lock:
-                    pub.approve(pub.load(), form.get("hash") or "", mem, master, data, _now())
+                    pub.approve(pub.load_for_write(), form.get("hash") or "", mem, master, data, _now())
                 h._flash("ok", "Aprobé este texto.")
         except voz.Unavailable as exc:
             h._flash("err", f"{exc} No cambié nada.")
@@ -149,7 +149,7 @@ class Views:
         h._redirect(BACK)
 
     def _draft_text(self, h, action):
-        mem, master, data = _material(self.app)
+        mem, master, data = _material(self.app, write=True)
         if not any(pub.public_notes(mem).values()):
             raise ValueError("Hunter todavía no tiene notas tuyas para escribirlo.")
         if action == "armar":
@@ -159,15 +159,15 @@ class Views:
             sections, via, model = made["sections"], "ia", made["model"]
             sent = {"text": made["sent"], "company": made["company"], "short": made["short"], "model": made["model"]}
         with self.app.lock:
-            state = pub.load()
+            state = pub.load_for_write()
             dropped = pub.build(state, mem, master, data, sections, via=via, model=model, today=_today())
         h.sess["publico_enviado"] = sent
         h._flash("ok", "Armé el texto." + (f" Descarté {dropped} {'frase' if dropped == 1 else 'frases'}." if dropped else ""))
 
     def descargar(self, h, kind):
         """The approved text as a file; anything else is refused, never the draft."""
-        mem, master, data = _material(self.app)
         try:
+            mem, master, data = _material(self.app, write=True)
             with self.app.lock:
                 approved = pub.approved_text(pub.load(), mem, master, data)
         except pub.state_file.Unreadable as exc:

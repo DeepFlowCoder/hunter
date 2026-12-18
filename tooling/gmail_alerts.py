@@ -186,7 +186,7 @@ def store_client(keychain, client_json_text, state_path=None):
     cid, csecret = read_client_json(client_json_text)
     keychain.set("client_id", cid)
     keychain.set("client_secret", csecret)
-    state = load_state(state_path)
+    state = load_state_for_write(state_path)
     state["client_saved"] = True  # lets the app show the next step without reading the Keychain
     save_state(state, state_path)
     return cid
@@ -241,7 +241,7 @@ def finish_auth(keychain, pending, params, *, http=None, state_path=None):
     keychain.set("refresh_token", tok["refresh_token"])
     status, prof = http.call("GET", f"{API}/profile", token=tok["access_token"])
     address = prof.get("emailAddress", "") if status == 200 else ""
-    state = load_state(state_path)
+    state = load_state_for_write(state_path)
     state.update({"connected": True, "email": address, "connected_at": _now(), "error": "",
                   "history_id": "", "needs_reconnect": False})
     save_state(state, state_path)
@@ -295,7 +295,7 @@ def connect_cli(keychain, client_json_text=None, *, http=None, open_browser=None
 def disconnect(keychain, state_path=None):
     """Forget the refresh token (Keychain) and mark the state disconnected."""
     keychain.delete("refresh_token")
-    state = load_state(state_path)
+    state = load_state_for_write(state_path)
     state.update({"connected": False, "needs_reconnect": False, "history_id": "", "error": ""})
     save_state(state, state_path)
 
@@ -304,6 +304,11 @@ def disconnect(keychain, state_path=None):
 def load_state(path=None):
     """The Gmail state; a missing file is empty, an unreadable one raises state_file.Unreadable."""
     return state_file.read(path or STATE_PATH, {})
+
+
+def load_state_for_write(path=None):
+    """The Gmail state for a write path: a file that fails to parse is moved aside and a fresh one starts."""
+    return state_file.read_for_write(path or STATE_PATH, {})
 
 
 def shown_state(path=None):
@@ -315,7 +320,7 @@ def shown_state(path=None):
 
 
 def save_state(state, path=None):
-    state_file.update(path or STATE_PATH, state, ensure_ascii=False, indent=2, sort_keys=True)
+    state_file.write(path or STATE_PATH, json.dumps(state, ensure_ascii=False, indent=2, sort_keys=True))
 
 
 def mark_reconnect(error, state_path=None):
@@ -323,7 +328,7 @@ def mark_reconnect(error, state_path=None):
 
     The label and account stay; the history id is dropped like on any reconnect.
     """
-    state = load_state(state_path)
+    state = load_state_for_write(state_path)
     state.update({"connected": False, "needs_reconnect": True, "history_id": "",
                   "error": str(error), "last_attempt": _now()})
     save_state(state, state_path)
@@ -441,7 +446,7 @@ def fetch_alerts(keychain, *, http=None, days=DEFAULT_DAYS, label=None, state_pa
     the caller ingests, so a failed run re-reads the same mail next time.
     """
     http = http or Http()
-    state = load_state(state_path)
+    state = load_state_for_write(state_path)
     token = access_token(keychain, http)
     label = label if label is not None else state.get("label") or ""
     lid = label_id(http, token, label) if label else None
@@ -489,13 +494,13 @@ def sync(keychain=None, *, http=None, client=None, days=DEFAULT_DAYS, label=None
         mark_reconnect(e, state_path)
         raise
     except NotConnected as e:
-        st = load_state(state_path)
+        st = load_state_for_write(state_path)
         if st.get("connected"):
             st.update({"connected": False, "error": str(e)})
             save_state(st, state_path)
         raise
     except GmailError as e:
-        st = load_state(state_path)
+        st = load_state_for_write(state_path)
         st.update({"error": str(e), "last_attempt": _now()})
         save_state(st, state_path)
         raise
@@ -540,7 +545,7 @@ def main(argv=None):
             print(f"connected: {address or 'Gmail'} (read-only). "
                   + (f"You can now delete {a.client_json}." if a.client_json else ""))
         elif a.cmd == "sync":
-            st = load_state()
+            st = load_state_for_write()
             if a.if_connected and st.get("needs_reconnect"):
                 print("gmail: reconnect needed (open the app: Fuentes → Reconecta Gmail); skipped", file=sys.stderr)
                 return 0

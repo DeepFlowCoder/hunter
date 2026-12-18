@@ -151,7 +151,7 @@ class Views:
                 voz_ui.take_turn(h, self.app, topic, form.get("paso") or "", mid, _today())
             elif action == "anotar":
                 with self.app.lock:
-                    memoria.confirm(memoria.load(), topic, form.get("mensaje"))
+                    memoria.confirm(memoria.load_for_write(), topic, form.get("mensaje"))
                 h._flash("ok", "Anotado.")
             elif action == "activar":
                 voz_ui.activate(h, self.app, form, _today())
@@ -169,7 +169,7 @@ class Views:
                 h.sess["memoria_saltados"] = []
             elif action == "pasar":
                 with self.app.lock:
-                    answers = memoria.answers(memoria.load())
+                    answers = memoria.answers(memoria.load_for_write())
                     if answers is None:
                         raise ValueError("Todavía no anoté nada.")
                     survey.save_answers(answers)
@@ -233,7 +233,7 @@ class Views:
                     memoria.erase_all()
                     h._flash("ok", "Hunter olvidó todo.")
                     return h._redirect("/perfil/memoria")
-                mem = memoria.load()
+                mem = memoria.load_for_write()
                 if action == "corregir":
                     memoria.correct_note(mem, form.get("nota"), form.get("texto") or "", _today())
                     h._flash("ok", "Corregí la nota.")

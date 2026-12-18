@@ -682,7 +682,7 @@ def make_handler(app):
             if not app.take_pairing(q.get("t", "")):
                 return self._plain(403, "Ese enlace ya se usó o venció. Pide uno nuevo en Fuentes → teléfono.")
             try:
-                st = phone.load(app.phone_state)
+                st = phone.load_for_write(app.phone_state)
             except phone.state_file.Unreadable:
                 return self._plain(500, "No pude leer el archivo del teléfono; no lo sobrescribí.")
             st["paired_at"] = _now_iso()

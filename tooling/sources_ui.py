@@ -381,7 +381,7 @@ class Views:
 
     def gmail_etiqueta(self, h, form):
         try:
-            st = gmail_alerts.load_state(self.app.gmail_state)
+            st = gmail_alerts.load_state_for_write(self.app.gmail_state)
         except gmail_alerts.state_file.Unreadable as exc:
             h._flash("err", str(exc))
             return h._redirect("/fuentes")

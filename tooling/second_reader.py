@@ -55,6 +55,11 @@ def _state():
     return state_file.read(DIR / "estado.json", {})
 
 
+def _state_for_write():
+    """The state for a writer: a file that fails to parse is moved aside and a fresh one starts."""
+    return state_file.read_for_write(DIR / "estado.json", {})
+
+
 def _shown_state():
     """The state for a read-only view: an unreadable file shows as empty, and no page writes it."""
     try:
@@ -167,10 +172,7 @@ def set_selection(use, provider, model):
         raise ValueError("Ese modelo no está en el catálogo; elige uno de la lista.")
     if not providers.accepts(provider, use):
         raise ValueError("Esa opción todavía no sirve para este uso; elige otra.")
-    try:
-        state = _state()
-    except state_file.Unreadable:
-        state = {}  # update sets a corrupt file aside, or refuses a transient failure
+    state = _state_for_write()
     modelos = dict(state.get("modelos") or {})
     modelos[use] = {"provider": provider, "model": model}
     _save_state(modelos=modelos)
@@ -181,13 +183,17 @@ CV_PAGES = (1, 2, 3)
 CV_INSTRUCTIONS_MAX = 4000
 
 
-def cv_config():
-    """{"pages", "instructions", "previous"}: instructions is None while Hunter's default stands."""
-    saved = _shown_state().get("cv") or {}
+def _cv_settings(saved):
+    saved = saved or {}
     pages = saved.get("pages")
     text = lambda key: saved[key] if isinstance(saved.get(key), str) and saved[key].strip() else None
     return {"pages": pages if pages in CV_PAGES else 2, "instructions": text("instructions"),
             "previous": text("previous")}
+
+
+def cv_config():
+    """{"pages", "instructions", "previous"}: instructions is None while Hunter's default stands."""
+    return _cv_settings(_shown_state().get("cv"))
 
 
 def set_cv_config(pages, instructions, default):
@@ -206,7 +212,7 @@ def set_cv_config(pages, instructions, default):
         raise ValueError(f"Escribe instrucciones de hasta {CV_INSTRUCTIONS_MAX} caracteres, o restaura las de Hunter.")
     if text == default.strip():
         text = None
-    current = cv_config()
+    current = _cv_settings(_state_for_write().get("cv"))
     previous = current["previous"]
     if (text or default.strip()) != (current["instructions"] or default.strip()):
         previous = current["instructions"] or default.strip()
@@ -252,7 +258,7 @@ def _budget_state():
 
 
 def _save_budget(saved):
-    state_file.update(DIR / "cupo.json", saved, sort_keys=True)
+    state_file.write(DIR / "cupo.json", json.dumps(saved, sort_keys=True))
 
 
 def set_daily_budget(value):

@@ -249,13 +249,13 @@ class Views:
         h._redirect("/ajustes/telefono")
 
     def telefono_apagar(self, h, form):
+        self.app.drop_phone_sessions()
+        self.app.pairing = None
         try:
             phone.disable(self.app.phone_state)
         except (ValueError, OSError) as e:
             h._flash("err", str(e))
             return h._redirect("/ajustes/telefono")
-        self.app.drop_phone_sessions()
-        self.app.pairing = None
         h._flash("ok", "Acceso desde el teléfono apagado; la app vuelve a responder solo en esta Mac.")
         h._redirect("/ajustes/telefono")
 
@@ -268,14 +268,14 @@ class Views:
         h._redirect("/telefono")
 
     def telefono_desvincular(self, h, form):
+        self.app.drop_phone_sessions()
         try:
-            st = phone.load(self.app.phone_state)
+            st = phone.load_for_write(self.app.phone_state)
+            st.pop("paired_at", None)
+            phone.save(st, self.app.phone_state)
         except (ValueError, OSError) as e:
             h._flash("err", str(e))
             return h._redirect("/ajustes/telefono")
-        self.app.drop_phone_sessions()
-        st.pop("paired_at", None)
-        phone.save(st, self.app.phone_state)
         h._flash("ok", "Teléfono desvinculado: sus sesiones dejaron de abrir la app. "
                           "Para volver a usarlo, empareja de nuevo.")
         h._redirect("/ajustes/telefono")

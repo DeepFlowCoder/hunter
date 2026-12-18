@@ -13,6 +13,7 @@ State is non-secret and lives in data/phone.json (gitignored):
 Pairing tokens are NOT here: like the desktop entry link they live in the
 server's memory, single-use and short-lived (tooling/app.py).
 """
+import json
 import os
 import re
 
@@ -33,6 +34,11 @@ def load(path=None):
     return state_file.read(path or STATE_PATH, {})
 
 
+def load_for_write(path=None):
+    """The phone state for a write path: a file that fails to parse is moved aside and a fresh one starts."""
+    return state_file.read_for_write(path or STATE_PATH, {})
+
+
 def shown(path=None):
     """The state for a read-only check: an unreadable file turns phone access off instead of failing."""
     try:
@@ -42,7 +48,7 @@ def shown(path=None):
 
 
 def save(state, path=None):
-    state_file.update(path or STATE_PATH, state, ensure_ascii=False, indent=2, sort_keys=True)
+    state_file.write(path or STATE_PATH, json.dumps(state, ensure_ascii=False, indent=2, sort_keys=True))
 
 
 def valid_host(text):
@@ -59,14 +65,14 @@ def valid_host(text):
 
 
 def enable(host, path=None):
-    state = load(path)
+    state = load_for_write(path)
     state.update({"enabled": True, "host": valid_host(host)})
     save(state, path)
     return state
 
 
 def disable(path=None):
-    state = load(path)
+    state = load_for_write(path)
     state["enabled"] = False
     save(state, path)
     return state

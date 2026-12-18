@@ -163,7 +163,7 @@ def validate_preview(row, round_name, snapshot, confirmed):
     # The review named one company; a provider changed since then must be reviewed again.
     if (not confirmed or not snapshot or snapshot.get("key") != row["key"] or snapshot.get("round") != round_name
             or snapshot.get("text_hash") != rec.digest(text)
-            or snapshot.get("provider") != sr.selection(USE)["provider"]):
+            or snapshot.get("provider") != sr.strict_selection(USE)["provider"]):
         raise ValueError("Revisa de nuevo lo que se enviará y confirma antes de preparar.")
     return text, labels
 
@@ -195,7 +195,7 @@ def prepare(row, round_name, snapshot, confirmed, today, *, keychain=None, api=N
     lock = lock if lock is not None else contextlib.nullcontext()
     with lock:
         text, labels = validate_preview(row, round_name, snapshot, confirmed)
-        sel = sr.selection(USE)
+        sel = sr.strict_selection(USE)
         reservation, reason = sr._reserve_call(text, sel["model"], system=SYSTEM, schema=SCHEMA,
                                                max_output=MAX_OUTPUT_TOKENS)
     company = providers.PROVIDERS[sel["provider"]]["company"]

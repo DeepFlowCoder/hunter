@@ -6,6 +6,7 @@ Everything here is local code and no model reads anything: the numbers (minimum 
 read from the person's words by `evaluate`, never by a model. A message is written before anything is answered,
 so a refused number loses nothing; callers hold the app lock around each read-change-write.
 """
+import json
 import os
 import re
 
@@ -121,10 +122,7 @@ def _empty():
             "topics": {t: {"messages": [], "notes": []} for t in TOPICS}}
 
 
-def load():
-    """The memory, with every topic present. A missing file is empty; an existing file that
-    cannot be read or parsed raises state_file.Unreadable, never an empty memory to write back."""
-    saved = state_file.read(PATH, {})
+def _from_saved(saved):
     mem = _empty()
     for key in ("next", "imported"):
         mem[key] = saved.get(key, mem[key])
@@ -135,8 +133,19 @@ def load():
     return mem
 
 
+def load():
+    """The memory, with every topic present. A missing file is empty; an existing file that
+    cannot be read or parsed raises state_file.Unreadable, never an empty memory to write back."""
+    return _from_saved(state_file.read(PATH, {}))
+
+
+def load_for_write():
+    """The memory for a write path: a file that fails to parse is moved aside and an empty memory starts."""
+    return _from_saved(state_file.read_for_write(PATH, {}))
+
+
 def save(mem):
-    state_file.update(PATH, mem, ensure_ascii=False, indent=2)
+    state_file.write(PATH, json.dumps(mem, ensure_ascii=False, indent=2))
 
 
 def shown():
@@ -186,9 +195,9 @@ def _import_survey(mem, today):
     mem["imported"] = {"at": today, "notes": count}
 
 
-def open_memory(today):
+def open_memory(today, for_write=False):
     """-> (memory, imported_now): the memory with the old survey brought in once; saved only when it brought something."""
-    mem = load()
+    mem = load_for_write() if for_write else load()
     if mem["imported"] is not None:
         return mem, False
     if not survey.load():
@@ -202,7 +211,7 @@ def add_message(topic, step, text, today):
     """Write what the person said before anything is answered. -> the message id."""
     if topic not in TOPICS or step not in steps(topic):
         raise ValueError("Ese tema no existe.")
-    mem, _ = open_memory(today)
+    mem, _ = open_memory(today, for_write=True)
     if mem["imported"] is None:
         mem["imported"] = {"at": today, "notes": 0}
     mid = _new_id(mem, "m")

@@ -628,7 +628,11 @@ class Views:
                 agente.expire_threads(self.app.sessions)
 
     def enviar(self, h, form):
-        sel = sr.selection(agente.USE)
+        try:
+            sel = sr.strict_selection(agente.USE)
+        except sr.state_file.Unreadable as exc:
+            h._flash("err", str(exc))
+            return h._redirect(ROUTE)
         if not agente.on(sel["provider"]):
             return h._redirect(ROUTE)
         thread = agente.thread_of(h.sess)
