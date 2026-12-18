@@ -8,16 +8,15 @@ real app and a headless Chrome over the synthetic search; skips without Chrome.
 """
 import threading
 import time
-from pathlib import Path
 
 import pytest
 
-from tests.chrome_pipe import CHROME, Chrome
+from tests.chrome_pipe import Chrome, needs_chrome
 from tests.test_app import _db, _key, running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
 from tooling import settings_ui
 
-pytestmark = pytest.mark.skipif(not Path(CHROME).is_file(), reason="needs Chrome")
+pytestmark = needs_chrome
 APPLY_ROLE = "Senior Program Manager, Operations"
 
 
