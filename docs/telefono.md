@@ -37,8 +37,8 @@ app. Comprueba que quedó como esperabas:
 tailscale serve status
 ```
 
-Debe listar **solo** el puerto 18094. El nombre de tu Mac en la tailnet sale en
-la misma salida (o con `tailscale status`).
+It must list **only** port 18094. The address it prints, without `https://`, is
+your Mac's full tailnet name; `tailscale status` shows only its first part.
 
 **Si ya lo habías apuntado al 8094** (versiones anteriores de Hunter), vuelve a
 apuntarlo; el 8094 es de otro programa (finco):
@@ -54,13 +54,16 @@ página no abre, empareja de nuevo desde Ajustes → Teléfono.
 
 **Nunca uses `tailscale funnel`**: eso sí abriría la app a todo internet.
 
-## 3. Enciende el acceso en la app
+## 3. Turn access on in the app
 
-1. Abre la app → **Ajustes → Teléfono**.
-2. Escribe el nombre de tu Mac en la tailnet (paso 2) y pulsa **Encender**.
-3. **Emparejar teléfono (QR de un solo uso)**: apunta la cámara del teléfono
-   al código. El enlace vence a los cinco minutos y se gasta al primer uso,
-   acertado o no; si falla, pide otro.
+1. Open the app → **Ajustes → Teléfono**.
+2. Type your Mac's full tailnet name, the address `tailscale serve status`
+   printed in step 2 without `https://` (`mac-ejemplo.colas-alfa.ts.net`), and
+   press **Encender**. The tailnet's name alone (`colas-alfa.ts.net`) is
+   refused: no device answers there, so its QR would open nothing.
+3. **Emparejar teléfono (QR de un solo uso)**: point the phone's camera at the
+   code. The link expires after five minutes and is spent on first use, right
+   or wrong; if it fails, ask for another.
 
 The phone is paired with a session like your browser's: same screens, same
 buttons, five tabs at the bottom (no Apagar: Hunter shuts down only from the Mac). La app solo acepta el nombre

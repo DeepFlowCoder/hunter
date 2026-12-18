@@ -56,11 +56,19 @@ def valid_host(text):
 
     Accepts only a bare dotted hostname: no scheme, port, path or userinfo, so
     the Host-header comparison later is one exact string and nothing else.
+    A MagicDNS machine name is <machine>.<tailnet>.ts.net; <tailnet>.ts.net
+    alone names the network, which no device answers, so its pairing QR would
+    open nothing.
     """
     host = (text or "").strip().lower().rstrip(".")
     if not host or not _HOST_RX.match(host):
         raise ValueError("Escribe solo el nombre de tu Mac en la tailnet, por ejemplo "
                          "mac-ejemplo.colas-alfa.ts.net (sin https:// ni puerto).")
+    labels = host.split(".")
+    if labels[-2:] == ["ts", "net"] and len(labels) < 4:
+        raise ValueError(f"{host} es el nombre de tu red privada, no el de tu Mac, y el QR no abriría. "
+                         f"Escribe el nombre completo, con el de tu Mac delante: por ejemplo mac-ejemplo.{host}. "
+                         "Sale en tailscale serve status, sin https://.")
     return host
 
 
