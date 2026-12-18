@@ -142,7 +142,7 @@ def test_a_refused_case_decision_restores_the_form_and_the_row_with_hunters_sent
     page.wait("document.querySelector('.case[data-disp] .deck-msg')")
     assert page.eval("location.pathname") == "/decidir" and status(running, key) is None
     assert not page.eval("document.querySelector('.case[data-disp] form').hidden")
-    assert "No pasa tu compuerta" in page.eval("document.querySelector('.case[data-disp] .deck-msg').textContent")
+    assert "No pasa tu puntaje mínimo" in page.eval("document.querySelector('.case[data-disp] .deck-msg').textContent")
     assert page.eval(row_state(key)) == [False, False]
 
 

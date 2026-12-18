@@ -179,7 +179,7 @@ def test_a_vacancys_card_leads_with_its_score_reason_and_ruler_and_keeps_its_thr
     home = b.get("/")[2]
     piece = home[home.index('<article class="box dcard" data-card=apply id=carta-1 '):].split("</article>")[0]
     # the recorded role: 85 by the rules, title and level at their maximum, geography at zero
-    assert '<span class="score a"><span class=visually-hidden>APLICAR </span>85</span>' in piece
+    assert '<span class="score a"><span class=visually-hidden>Postular </span>85</span>' in piece
     assert "<p class=why>Encaja por título y nivel. <span class=ojo>Ojo: geografía.</span></p>" in piece
     assert '<div class=ruler role=img aria-label="85 de 100; considerar desde 60, postular desde 75">' in piece
     assert '<i class="ruler-mark is-before" style="left:60%"><b>considerar 60</b></i>' in piece
@@ -188,13 +188,13 @@ def test_a_vacancys_card_leads_with_its_score_reason_and_ruler_and_keeps_its_thr
     assert re.findall(r"<summary>([^<]+)</summary>", piece) == ["Después", "Descartar"]
     shown = card(home, APPLY)
     assert labels(shown) == (["Postular", "Guardar fecha", "Sueldo", "Ubicación", "Nivel", "Sector", "No me llama", "Otro motivo"],
-                             ["Ver el caso completo →"])
+                             ["Ver el detalle →"])
     # the page's first card takes the screen's one filled button; the card after it stays tinted
     screen = home.split("<main")[1].split("</main>")[0]
     assert "<button class=p>Postular</button>" in piece
     assert screen.count("class=p>") + screen.count('class="btn p"') == 1 and '<a class="btn t" href=/fuentes>' in screen
     # the whole case is one tap away: the same role, chosen in Decidir
-    href = link(shown, "Ver el caso completo →")["href"]
+    href = link(shown, "Ver el detalle →")["href"]
     assert href == f"/decidir?vista=todas&caso={k(_key(running, ROLE))}#caso"
     assert f"<h2 id=caso-t>{ROLE}</h2>" in b.get(href.split("#")[0])[2]
 

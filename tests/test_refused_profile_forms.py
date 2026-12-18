@@ -38,7 +38,7 @@ def _note(page, field):
     ("band_min", "480,000 MXN", "Escribe solo el número, sin letras ni signos.", "Rango que buscas: desde", False),
     ("titles", "gerente de operaciones", "Línea 1: escribe «frase: puntos», por ejemplo «program manager: 25».",
      "Puestos que buscas", False),
-    ("consider", "90", "No puede ser mayor que el umbral de APLICAR.", "Califica CONSIDERAR desde", True),
+    ("consider", "90", "No puede ser mayor que el umbral de Postular.", "Califica Considerar desde", True),
 ])
 def test_a_refused_profile_comes_back_as_sent_with_the_reason_beside_its_field(running, field, value, reason, name,
                                                                                inside_afinar):

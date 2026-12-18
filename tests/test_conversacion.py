@@ -117,7 +117,7 @@ def test_the_persons_messages_say_each_choice_once_in_the_order_it_was_made():
 def test_the_home_opens_with_how_the_search_goes_and_first_calls_with_no_counters_and_no_model(running, monkeypatch):
     monkeypatch.setattr(providers, "call", lambda *a, **kw: pytest.fail("a view called a model"))
     page = running.browser.get("/")[2]
-    assert "<h1 class=visually-hidden>Conversación</h1>" in page and "Primera llamada por tipo de puesto" in page
+    assert "<h1 class=visually-hidden>Conversación</h1>" in page and "Llegan a primera llamada por tipo de puesto" in page
     assert page.count("<p class=voice>") == 1  # how the search goes, in one sentence
     assert "Muéstrame más" not in page and "<span class=plabel>" not in page and "<aside class=panel" in page
     for path in ("/proceso", "/historial", "/?panel=historial", "/?panel=biblioteca"):
@@ -188,8 +188,11 @@ def test_what_local_rules_do_not_read_offers_the_tab_with_the_line_written_and_s
 def test_proceso_and_historial_each_hold_their_views_and_old_routes_live_inside_them(running):
     b = running.browser
     page = b.get("/proceso")[2]
-    for link in ('href="/decidir"', 'href=/embudo'):
-        assert link in page
+    assert 'href="/decidir"' in page
+    key = _key(running, "Senior Program Manager, Operations")
+    workflow.decide(key, "To Apply", "2026-11-17")
+    workflow.transition(key, "Applied", "To Apply", "2026-11-18")
+    assert "href=/embudo" in b.get("/proceso")[2]
     for old, moment in (("/decidir", "/proceso"), ("/embudo", "/historial")):
         assert f'aria-current=page href="{moment}"' in b.get(old)[2], old
     assert '<nav class="tabs views" aria-label="Proceso">' in b.get("/decidir")[2]

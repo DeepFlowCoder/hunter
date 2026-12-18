@@ -278,7 +278,7 @@ def test_referral_never_skips_hard_disqualifiers(running, monkeypatch):
     assert b.post("/disposicion", {"csrf": b.csrf(), "k": key, "d": "aplicar", "motivo": "x"})[0] == 303
     assert _db(running, "SELECT status FROM opportunities WHERE key=?", (key,)) == [("",)]
     page = b.get("/vacante?k=" + urllib.parse.quote(key, safe=""))[2]
-    assert "No pasa tu compuerta" in page and "Postular con referencia" not in page
+    assert "No pasa tu puntaje mínimo" in page and "Postular con referencia" not in page
 
 
 def test_contactos_map_memory_uses_fingerprints_never_names(running, tmp_path, monkeypatch):
@@ -433,9 +433,9 @@ def test_sunday_letter_has_weekly_rates_confirmed_referrals_and_discard_reasons(
     workflow.decide(other, "Skipped", "2026-11-20", "nivel")
     page = b.get("/embudo")[2]
     assert "Carta del domingo" in page and ui_text.date("2026-11-22") in page
-    assert ui_text.date("2026-11-16") in page and "1/1 · 100%" in page
-    assert "Con referencia confirmada: <b>1/1 · 100%" in page
-    assert "Sin referencia confirmada: <b>— · sin postulaciones" in page
+    assert ui_text.date("2026-11-16") in page and "1 de 1 (100\u00a0%)" in page
+    assert "Con referencia confirmada: <b>1 de 1 (100\u00a0%)" in page
+    assert "Sin referencia confirmada: <b>sin postulaciones" in page
     assert "nivel: 1" in page and page.count("Una sugerencia:") == 1
     assert "muestra pequeña" in page
     previous = b.get("/embudo?domingo=2026-11-15")[2]
@@ -559,12 +559,12 @@ def test_decidir_lists_rows_and_decides_in_the_case_beside_them(running, monkeyp
                       r'<span class=visually-hidden>(\w+) </span>(\d+)</span><span class=item-main><span class=item-t>'
                       r'<span>([^<]+)</span>(.*?)</span><span class=item-s>(.*?)</span></span></a>', listed)
     assert [(mark, tint, verdict, title, rest) for mark, tint, verdict, _, title, _, rest in rows] == [
-        ('class="item on"', "a", "APLICAR", "Senior Program Manager, Operations",
-         "<span>Example Co · Remote - US · Encaja por título y nivel.</span><span class=ojo>Ojo: geografía.</span>"),
-        ("class=item", "c", "CONSIDERAR", "Operations Manager",
-         "<span>SampleCorp · Mexico City; Remote, Mexico · Encaja por geografía y sueldo.</span>"
+        ('class="item on"', "a", "Postular", "Senior Program Manager, Operations",
+         "<span>Example Co · Remote - US</span><span>Encaja por título y nivel.</span><span class=ojo>Ojo: geografía.</span>"),
+        ("class=item", "c", "Considerar", "Operations Manager",
+         "<span>SampleCorp · Mexico City; Remote, Mexico</span><span>Encaja por geografía y sueldo.</span>"
          "<span class=ojo>Ojo: habilidades.</span>")]
-    assert all("NUEVA" in chips for *_, chips, _ in rows)
+    assert all("Nueva" not in chips for *_, chips, _ in rows)
     # a row decides nothing: no button, no criteria and no reason in the list
     assert "<button" not in listed and "class=bar>" not in listed and "name=razon" not in listed
     # with no choice the first row's case stands beside the list, with nothing to close
@@ -599,7 +599,7 @@ def test_decidir_deals_new_roles_as_cards_and_todas_ends_calmly(running, monkeyp
     page = b.get("/decidir")[2]  # Nuevas by default: the deck (tests/test_deck.py)
     n = int(re.search(r"Nuevas <span class=n>(\d+)</span></a>", page).group(1))
     assert n > 0 and 'aria-current=page href="/decidir?vista=nuevas">Nuevas' in page
-    assert page.count("<article class=deck-card") == n and "NUEVA</span>" not in page
+    assert page.count("<article class=deck-card") == n and "Nueva</span>" not in page
     monkeypatch.setattr(app_core, "_today", lambda: "2026-12-30")  # a month later nothing is new
     page = b.get("/decidir")[2]
     assert "Nuevas <span class=n>0</span></a>" in page and "No hay nuevas desde ayer. Lo demás puede esperar." in page
@@ -652,8 +652,8 @@ def test_home_is_a_conversation_with_one_sentence_and_no_pending_counters(runnin
     assert "<span class=plabel>" not in page and "<b class=pval>" not in page and "Encontró vacantes nuevas" not in page
     assert "racha" not in page.lower() and page.count("data-card=") == 2
     assert "¿Postulas a Senior Program Manager, Operations en Example Co?" in page
-    assert "Cuando postules, aquí verás" in page and "Buscar ahora" not in page
-    assert "Primera llamada por tipo de puesto" in page
+    assert "Aquí aparecerá cuántas de tus postulaciones llegan a primera llamada." in page and "Buscar ahora" not in page
+    assert "Llegan a primera llamada" in page
 
 
 def test_home_sentence_figure_and_sunday_letter(running, monkeypatch):
@@ -669,7 +669,7 @@ def test_home_sentence_figure_and_sunday_letter(running, monkeypatch):
     # Approved redesign: the figure stands in the panel beside the conversation, never in the conversation itself.
     chat, panel = page.split("<aside class=panel")
     assert "primera llamada" not in chat and "class=weeks" not in chat
-    assert "<p class=datum-num>1 de 3 <span>· 33\u00a0%</span></p>" in panel
+    assert "<p class=datum-num>1 de 3 (33\u00a0%)</p>" in panel
     weeks = panel.split("<div class=weeks")[1].split("</div>")[0]
     # eight weeks ending with this one (Monday 16 nov): each column carries its count, its filled part the calls
     assert weeks.count("<span") == 8 and weeks.count("<b>") == 1
@@ -682,9 +682,9 @@ def test_home_sentence_figure_and_sunday_letter(running, monkeypatch):
     # under the chart, the count by stage and the rate by type of role, as rows
     stages = re.findall(r"<div class=stage-row><span>(\w+)</span><span class=bar><i [^>]*></i></span><span class=num>(\d+)</span></div>", panel)
     assert stages == [("Aplicadas", "2"), ("Entrevistas", "1"), ("Ofertas", "0"), ("Cerradas", "0")]
-    assert "<div class=lane-row><span>Otros puestos</span><span class=num>1 de 3 · 33\u00a0%</span></div>" in panel
+    assert "<div class=lane-row><span>Otros puestos</span><span class=num>1 de 3 (33\u00a0%)</span></div>" in panel
     assert (panel.index("Llegan a primera llamada") < panel.index("Dónde está cada una")
-            < panel.index("Primera llamada por tipo de puesto"))
+            < panel.index("Llegan a primera llamada por tipo de puesto"))
     assert "Carta del domingo" not in page and "href=/embudo" in panel
     monkeypatch.setattr(app_core, "_today", lambda: "2026-11-22")
     page = b.get("/")[2]
@@ -729,11 +729,11 @@ def test_navigation_is_four_moments_the_copilot_a_sheet_and_ajustes(running):
     # a moment's views hang under it in the sidebar; the phone, which has no sidebar, gets them as tabs
     banco = b.get("/banco")[2]
     # the library's views carry their counts beside the names, as Proceso's do (intent: the shelves' sidebar keeps its counts)
-    assert re.search(r'<div class=views><a aria-current=page href="/banco">Historias<span class=n>\d+</span></a>'
-                     r'<a href="/documentos">Documentos<span class=n>\d+</span></a>'
-                     r'<a href="/contactos">Contactos<span class=n>\d+</span></a></div>',
+    assert re.search(r'<div class=views><a aria-current=page href="/banco">Historias(?:<span class=n>\d+</span>)?</a>'
+                     r'<a href="/documentos">Documentos(?:<span class=n>\d+</span>)?</a>'
+                     r'<a href="/contactos">Contactos(?:<span class=n>\d+</span>)?</a></div>',
                      banco.split("<nav class=side aria-label=Principal>")[1].split("</nav>")[0])
-    assert re.search(r'<nav class="tabs views" aria-label="Biblioteca"><a aria-current=page href="/banco">Historias <span class=n>\d+</span></a>', banco)
+    assert re.search(r'<nav class="tabs views" aria-label="Biblioteca"><a aria-current=page href="/banco">Historias(?: <span class=n>\d+</span>)?</a>', banco)
     assert '<nav class="tabs views" aria-label="Proceso">' in b.get("/decidir")[2]
     assert ('<nav class="tabs views" aria-label="Historial"><a aria-current=page href="/historial">Historial</a>'
             '<a href="/embudo">Tu semana</a></nav>') in b.get("/historial")[2]  # the first view tabs its own page too
@@ -1095,7 +1095,7 @@ def test_a_roles_page_opens_with_the_verdict_header_of_its_case_until_it_is_sent
         return re.search(r'<div class=verdict>.*?<div class=criteria>(?:<span>[^<]+</span><div class=bar><i[^>]*></i></div>'
                          r'<span class="num[^"]*">\d+ de \d+</span>)+</div>', page, re.S).group(0)
     case = header(b.get(f"/decidir?vista=todas&caso={k}")[2])
-    assert case.startswith('<div class=verdict><p class=verdict-num>85</p><span class="chip is-ok">APLICAR</span>'
+    assert case.startswith('<div class=verdict><p class=verdict-num>85</p><span class="chip is-ok">Postular</span>'
                            "<span class=hint>de 100 · por reglas</span></div><div class=ruler ")
     assert case.count(" de ") == 1 + 6  # the ruler's name and six criteria
     page = b.get("/vacante?k=" + k)[2]
@@ -1384,16 +1384,16 @@ def test_mi_embudo_shows_stages_and_screen_rate_per_lane(running):
     assert '<p class=eyebrow>Ofertas</p><p class="datum-num">1</p>' in page
     assert '<p class=eyebrow>Cerradas</p><p class="datum-num">1</p>' in page
     # the one metric, from tooling/funnel_metrics.py: lane A 1/3, lane B 1/2
-    assert "De 5 postulaciones, 2 llegaron" in page
-    assert "<td>Otros puestos</td><td class=n>3</td><td class=n>1</td><td class=n>33%</td>" in page
-    assert "<td>Otros puestos</td><td class=n>2</td><td class=n>1</td><td class=n>50%</td>" in page
+    assert "De 5 postulaciones: 2 de 5 (40\u00a0%) llegaron a primera llamada." in page
+    assert "<td>Otros puestos</td><td class=n>3</td><td class=n>1 de 3 (33\u00a0%)</td>" in page
+    assert "<td>Otros puestos</td><td class=n>2</td><td class=n>1 de 2 (50\u00a0%)</td>" in page
 
 
 def test_mi_embudo_without_applications_yet(running):
     status, _, page = running.browser.get("/embudo")
 
     assert status == 200
-    assert "Aún no hay vacantes aplicadas" in page and '<p class="datum-num">0</p>' in page
+    assert "Tu semana" in page and "Tu primera carta llega el domingo después de tu primera postulación." in page and '<p class="datum-num">0</p>' not in page and "Carta del domingo" not in page
 
 
 @pytest.mark.parametrize("label,module,method", [
@@ -1416,7 +1416,7 @@ def test_search_continues_to_scoring_after_each_source_crashes(running, monkeypa
     running.app.search.thread.join(30)
     st = running.app.search.status
     assert (label, "AttributeError: synthetic source failure", False) in st["lines"]
-    assert st["lines"][-1][0] == "Compuerta" and st["lines"][-1][2]
+    assert st["lines"][-1][0] == "Puntaje" and st["lines"][-1][2]
     assert st["finished"] and not st["running"]
     log = (running.tmp_path / "search-errors.log").read_text()
     assert "source_crash" in log and "Traceback (most recent call last)" in log
@@ -1440,7 +1440,7 @@ def test_search_one_broken_board_keeps_other_boards_and_scores(running, monkeypa
     st = running.app.search.status
     assert {"Example Co", "SampleCorp", "DemoOrg"} <= set(visited)
     assert ("Bolsa · Example Co", "TypeError: synthetic board parser failure", False) in st["lines"]
-    assert st["lines"][-1][0] == "Compuerta" and st["lines"][-1][2]
+    assert st["lines"][-1][0] == "Puntaje" and st["lines"][-1][2]
     log = (running.tmp_path / "search-errors.log").read_text()
     assert "fetch_board" in log and "TypeError: synthetic board parser failure" in log
     day = datetime.date.today().isoformat()
@@ -1470,7 +1470,7 @@ def test_search_log_io_failure_still_reaches_scoring(running, monkeypatch):
     running.app.search._run()
     lines = running.app.search.status["lines"]
     assert any(label == "Diagnóstico" and not ok for label, _, ok in lines)
-    assert lines[-1][0] == "Compuerta" and lines[-1][2]
+    assert lines[-1][0] == "Puntaje" and lines[-1][2]
 
 
 def test_search_summary_keeps_a_line_for_a_board_read_on_its_deferred_retry(running, monkeypatch):

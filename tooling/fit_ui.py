@@ -15,10 +15,10 @@ import urllib.parse
 
 try:
     import ui_text
-    from ui_base import DIM_ES
+    from ui_base import DIM_ES, REC_ES
 except ImportError:
     from tooling import ui_text
-    from tooling.ui_base import DIM_ES
+    from tooling.ui_base import DIM_ES, REC_ES
 
 try:
     import bank
@@ -51,7 +51,6 @@ STATUS_ES = {
     "off": "La evaluación está apagada (Ajustes → Claude y gastos): cuentan las reglas por palabras clave.",
 }
 OUTCOME_ES = {"applied": "Postulaste", "skipped": "Descartaste", "hold": "En pausa", "other": "Otra"}
-REC_ES = {"APPLY": "APLICAR", "CONSIDER": "CONSIDERAR", "SKIP": "NO PASA"}
 FIELDS = tuple(f"fit_{name}" for name in role_fit.LISTS)
 NUMBER_LABEL = {"fit_w_role": "Peso del rol", "fit_w_strengths": "Peso de fortalezas",
                 "fit_w_learning": "Peso del aprendizaje", "fit_ideal": "Punto ideal de novedad (%)"}
@@ -144,14 +143,6 @@ def _fit(res):
 
 WHO = {"anthropic": "por Claude", "claude_plan": "por Claude (tu suscripción)", "deepseek": "por DeepSeek",
        "local": "en tu Mac"}
-RULES_REASON = {
-    "filtered": "no pasa un filtro",
-    "no_lists": "este perfil no tiene listas de encaje",
-    "too_long": "la descripción es demasiado larga",
-    "no_evidence": "ninguna cita se verificó",
-    "off": "la evaluación está apagada",
-    "unreachable": "ningún perfil pasa los filtros",
-}
 
 
 def _when(iso):
@@ -166,28 +157,8 @@ def _when(iso):
     return text.rsplit(" ", 1)[0] if day.year == today.year else text
 
 
-def _pending_reason(key):
-    reason = second_reader.pending_reason(key) if key else None
-    if reason == "unreadable":
-        return "no pude leer el archivo de estado; no se llamó al modelo"
-    if reason == "budget":
-        return "sin presupuesto del día"
-    if reason == "unpriced":
-        return "el modelo no tiene precio en la app"
-    if reason == "plan_cap":
-        return "llegaste al tope diario de lecturas con tu suscripción"
-    if reason == "plan_blocked" or (second_reader.selection("calificacion")["provider"] == "claude_plan" and claude_code.QUOTA_BLOCK):
-        return "tu suscripción no puede usarse todavía: Hunter no puede comprobar tu uso adicional"
-    if reason == "plan_unavailable":
-        return "tu suscripción de Claude no pudo leerla (ver Claude y gastos)"
-    sel = second_reader.selection("calificacion")
-    if second_reader.key_missing(sel["provider"]):
-        return "sin clave"
-    return "se pedirá en la próxima búsqueda"
-
-
 def source_text(res, key=None):
-    """Where the score came from: «Leída por Claude · 3 dic» or «Solo reglas · <why>»."""
+    """Where the score came from: «Leída por Claude · 3 dic» or the quiet «Puntaje por reglas»."""
     fit = _fit(res)
     status = fit.get("status")
     if status == "filtered" and fit.get("source") == "evaluator":  # Claude read it and a quoted «no» left it at 0
@@ -200,8 +171,8 @@ def source_text(res, key=None):
         when = _when(reading.get("created"))
         return f"Leída {who}" + (f" · {when}" if when else "")
     if not status:
-        return "Reglas · sin lectura · no se pidió una"
-    return "Reglas · sin lectura · " + (_pending_reason(key) if status == "pending" else RULES_REASON.get(status, "sin lectura"))
+        return "Puntaje por reglas"
+    return "Puntaje por reglas"
 
 
 def chip(res, key=None):
@@ -259,7 +230,7 @@ def _weakest_rule(res):
     if not dims:
         return []
     weak = min(dims, key=lambda k: fr.get(k, 0) / mx[k])
-    share = f"{100 * fr.get(weak, 0) / mx[weak]:.0f}%"
+    share = f"{100 * fr.get(weak, 0) / mx[weak]:.0f}\u00a0%"
     return [{"rank": 0, "quote": "", "text": f"Lo más flojo según las reglas: {DIM_ES[weak].lower()} ({share} de lo posible)",
              "brief": f"lo más flojo según las reglas es {DIM_ES[weak].lower()}"}]
 

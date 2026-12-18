@@ -9,8 +9,10 @@ try:
     import documents
     import interviews
     import uploads
+    from ui_base import empty_html, head_html
 except ImportError:
     from tooling import bank, documents, interviews, uploads
+    from tooling.ui_base import empty_html, head_html
 
 
 def e(value):
@@ -61,11 +63,19 @@ class Views:
     def show(self, h):
         records = bank.library()
         counts = {k: sum(r['kind'] == k for r in records) for k in bank.KINDS}
-        out = [f'<h1>Historias</h1><p class=sub>{counts["story"]} historias · {counts["question"]} preguntas · {counts["case"]} casos · privado en este Mac</p>',
-               '<div class=box><h3>Cobertura por tema</h3><table class=review-table><thead><tr><th>Tema</th><th>Historias</th><th>Preguntas</th><th>Casos</th></tr></thead><tbody>']
-        for theme, count in bank.coverage(records).items():
-            out.append(f'<tr><td data-label="Tema">{e({"ambiguedad": "Ambigüedad", "automatizacion": "Automatización"}.get(theme, theme.capitalize()))}</td><td data-label="Historias">{count["story"] or "Prepara una"}</td><td data-label="Preguntas">{count["question"]}</td><td data-label="Casos">{count["case"]}</td></tr>')
-        out += ['</tbody></table></div>', '<div class=two><section class=box><h3>Agregar material</h3>',
+        sub = (f"{counts['story']} historias, {counts['question']} preguntas y {counts['case']} casos. Privado en este Mac."
+               if records else "Tu material privado para preparar entrevistas.")
+        out = [head_html("Historias", sub)]
+        if not records:
+            out.append(empty_html("/banco", "Aún no hay historias",
+                                  "Aquí guardas las historias, preguntas y casos de tu trabajo.",
+                                  ("#agregar", "Agrega tu primera historia")))
+        else:
+            out += ['<div class=box><h3>Cobertura por tema</h3><table class=review-table><thead><tr><th>Tema</th><th>Historias</th><th>Preguntas</th><th>Casos</th></tr></thead><tbody>']
+            for theme, count in bank.coverage(records).items():
+                out.append(f'<tr><td data-label="Tema">{e({"ambiguedad": "Ambigüedad", "automatizacion": "Automatización"}.get(theme, theme.capitalize()))}</td><td data-label="Historias">{count["story"] or "Prepara una"}</td><td data-label="Preguntas">{count["question"]}</td><td data-label="Casos">{count["case"]}</td></tr>')
+            out.append('</tbody></table></div>')
+        out += ['<div class=two><section class=box id=agregar><h3>Agregar material</h3>',
                 f'<form method=post action=/banco/agregar>{hidden(h)}<label for=tipo>Tipo</label><select id=tipo name=tipo><option value=story>Historia STAR</option><option value=question>Pregunta</option><option value=case>Caso preparado</option></select>',
                 field('titulo', 'Título o pregunta'), field('texto', 'Situación · Acción · Resultado · Cifras / desarrollo del caso', area=True),
                 field('temas', 'Temas (separados por coma)', 'datos'),
@@ -74,12 +84,11 @@ class Views:
                 uploads.zone(h.sess['csrf'], '/banco/subir', 'Elegir archivo…', 'o arrástralo aquí. Un archivo a la vez.',
                              '.html,.htm,.md,.txt,.csv,.pdf,.docx,.json',
                              extra_html='<label for=import-tipo>Contenido</label><select id=import-tipo name=tipo data-extra><option value=auto>Detectar</option><option value=story>Historias</option><option value=case>Casos</option><option value=question>Preguntas</option></select>'),
-                '<p class=hint>Primero revisas los cortes. Tu archivo no se mueve ni se modifica, y Hunter no lo guarda: solo lo que aceptes.</p></section></div>',
-                '<h2>Tu material</h2><form method=get action=/banco><label for=q>Buscar título, tema o texto</label><input id=q name=q><button>Buscar</button></form>']
-        query = bank.norm(h.q.get('q', ''))
-        out.extend(entry(r) for r in records if not query or query in bank.norm(str(r)))
-        if not records:
-            out.append('<p>Agrega tu primera historia o importa una copia del material que quieras recuperar.</p>')
+                '<p class=hint>Primero revisas los cortes. Tu archivo no se mueve ni se modifica, y Hunter no lo guarda: solo lo que aceptes.</p></section></div>']
+        if records:
+            out += ['<h2>Tu material</h2><form method=get action=/banco><label for=q>Buscar título, tema o texto</label><input id=q name=q><button>Buscar</button></form>']
+            query = bank.norm(h.q.get('q', ''))
+            out.extend(entry(r) for r in records if not query or query in bank.norm(str(r)))
         h.page('/banco', 'Historias', ''.join(out))
 
     def add(self, h, form):
@@ -118,7 +127,7 @@ class Views:
             h._flash('err', 'Elige primero el material que quieres importar.')
             return h._redirect('/banco')
         token, records, errors = preview
-        out = ['<h1>Revisar importación</h1><p class=sub>Solo se guardará lo que marques. Tu archivo original sigue intacto.</p>']
+        out = [head_html('Revisar importación', 'Solo se guardará lo que marques. Tu archivo original sigue intacto.')]
         out.extend(f'<p class=warn>{e(error)}</p>' for error in errors)
         out.append(f'<form method=post action=/banco/aceptar>{hidden(h, revision=token)}')
         for r in records:

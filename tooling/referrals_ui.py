@@ -14,8 +14,10 @@ try:
     import pipeline_db
     import referrals
     import uploads
+    from ui_base import empty_html, head_html
 except ImportError:  # pragma: no cover
     from tooling import linkedin_connections, outreach, paging, pipeline_db, referrals, uploads
+    from tooling.ui_base import empty_html, head_html
 
 
 def e(value):
@@ -46,7 +48,7 @@ def _contact_line(c):
         hints.append("ya le pediste hoy" if n == 0 else f"ya le pediste hace {n} {'día' if n == 1 else 'días'}")
     if c["manual"]:
         hints.append("de tu lista manual")
-    hint = f' <span class=hint>· {e(" · ".join(hints))}</span>' if hints else ""
+    hint = f' <span class=hint>· {e(", ".join(hints))}</span>' if hints else ""
     return f"<li>{e(c['name'])} · {e(c['position'] or 'puesto no indicado')}{hint}</li>"
 
 
@@ -60,23 +62,24 @@ class Views:
         connections = linkedin_connections.load(targets_path=self.targets_path())
         entries = referrals.company_map(rows, connections, outreach.records(),
                                         referrals.load_manual(), self.today())
-        out = ['<h1>Contactos</h1><p class=sub>Quién conoces en cada empresa, a quién pedir una referencia '
-               'y en qué quedó cada petición. Los nombres no se guardan: cada petición conserva solo una '
-               'huella irreversible del contacto.</p>']
+        out = [head_html('Contactos', 'Quién conoces en cada empresa, a quién pedir una referencia y en qué quedó cada petición.')]
         if connections.error:
             out.append(f'<p class=warn>{e(connections.error)}</p>')
         age = referrals.csv_age_days(today=self.today())
         if age is None:
-            out.append('<p class=hint>Sin Connections.csv todavía: expórtalo desde LinkedIn '
-                       '(Configuración → Privacidad de datos → Obtener una copia de tus datos → Conexiones) '
-                       'y elígelo aquí. La app nunca abre LinkedIn por su cuenta.</p>'
-                       + uploads.zone(h.sess['csrf'], '/fuentes/conexiones', 'Elegir Connections.csv…', 'o arrástralo aquí.', '.csv'))
+            steps = ('<ol><li>En LinkedIn abre Configuración → Privacidad de datos → Obtener una copia de tus datos → Conexiones.</li>'
+                     '<li>Descarga el archivo Connections.csv cuando llegue el correo.</li>'
+                     '<li>Elige aquí tu Connections.csv.</li></ol>'
+                     + uploads.zone(h.sess['csrf'], '/fuentes/conexiones', 'Elegir Connections.csv…', 'o arrástralo aquí.', '.csv',
+                                    primary=True))
+            out.append(empty_html('/contactos', 'Aún no hay contactos',
+                                  'Cuando elijas tu Connections.csv, aquí verás a quién conoces en cada empresa.', steps))
         elif age > referrals.CSV_MAX_AGE_DAYS:
             out.append(f'<p class=warn>Tu exportación de conexiones tiene {age} días; '
                        'vuelve a exportarla para que el mapa refleje cambios de empleo.</p>')
-        if not entries:
-            out.append('<div class=box>Cuando una vacante pase tu compuerta en una empresa donde conoces '
-                       'a alguien, aparecerá aquí.</div>')
+        if not entries and age is not None:
+            out.append(empty_html('/contactos', 'Aún sin coincidencias',
+                                  'Cuando una vacante pase tu puntaje mínimo en una empresa donde conoces a alguien, aparecerá aquí.'))
         n = paging.limit(h.q)
         total = len(entries)
         for i, entry in enumerate(entries[:n]):

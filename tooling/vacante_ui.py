@@ -91,7 +91,7 @@ class Views:
         if not r["jd_path"]:
             stage = f'<section class=box><h2>Siguiente paso</h2>{disp}</section>' if decided in APPLIED else ''
             body = (f"<h1>{_e(r.get('title'))}</h1><p class=sub>{_e(where)} · sin descripción todavía</p>"
-                    f"<p><span class=chip>Solo reglas · sin descripción</span></p>{stage}"
+                    f"<p class=hint>Puntaje por reglas.</p>{stage}"
                     f"<div class=box>{self._capture_context(h, r)}{_paste_box(r, csrf, vol, primary=not stage)}</div>"
                     f"<details class=box><summary>Referencias y seguimiento</summary>{contacts_html(r)}"
                     f"{outreach_html(r, csrf, workflow.history(), core._today())}<div class=row>{' · '.join(links)}</div></details>")
@@ -132,8 +132,10 @@ class Views:
                    f"{'' if decided in PREPARING else packet_html(r, res, csrf)}"
                    f"<div class=row>{' · '.join(links)}</div><ul>{log or '<li>Sin movimientos todavía.</li>'}</ul></details>")
         quotes = fit_ui.quotes(res)
-        why = (f"<p><span class=chip>{_e(fit_ui.chip(res, r['key']))}</span></p>"
-               f"{self._reading_status(h, r, res, key_missing)}{reading}{against}")
+        origin = fit_ui.source_text(res, r['key'])
+        badge = (f"<p class=hint>{_e(origin)}</p>" if origin.startswith("Puntaje por reglas")
+                 else f"<p><span class=chip>{_e(origin)}</span></p>")
+        why = (badge + f"{self._reading_status(h, r, res, key_missing)}{reading}{against}")
         if decided in PREPARING:
             # After Postular the page leads with the three steps; the verdict shrinks to one line with its full
             # header behind «Ver por qué la elegiste».

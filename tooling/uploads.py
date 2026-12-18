@@ -181,7 +181,7 @@ document.querySelectorAll('[data-subida]').forEach(zone => {
 '''
 
 
-def zone(csrf, action, label, hint, accept, extra_html="", max_bytes=None, **extra):
+def zone(csrf, action, label, hint, accept, extra_html="", max_bytes=None, primary=False, **extra):
     """The picker and drop target: a real «Elegir…» button (the Mac's file chooser) plus drag and drop."""
     import html
     e = lambda v: html.escape(str(v), quote=True)
@@ -190,7 +190,7 @@ def zone(csrf, action, label, hint, accept, extra_html="", max_bytes=None, **ext
     limit = f' data-max="{int(max_bytes)}"' if max_bytes else ""
     return (f'<form class="drop" data-subida="{e(action)}"{limit} onsubmit="return false">'
             f'<input type=hidden name=csrf value="{e(csrf)}">{fields}{extra_html}'
-            f'<label class="btn t pick" for="{ident}">{e(label)}</label>'
+            f'<label class="btn {"p" if primary else "t"} pick" for="{ident}">{e(label)}</label>'
             f'<input id="{ident}" class=visually-hidden type=file accept="{e(accept)}">'
             f'<span class=hint>{e(hint)}</span><p role=status class=hint></p></form>')
 

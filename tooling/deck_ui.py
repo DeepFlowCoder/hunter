@@ -61,7 +61,7 @@ def card_html(r, csrf, back, profiles=()):
     stamps = ("<span class=\"deck-stamp go\" aria-hidden=true>Postular</span>"
               "<span class=\"deck-stamp no\" aria-hidden=true>Descartar</span>"
               "<span class=\"deck-stamp up\" aria-hidden=true>En 7 días</span>")
-    meta_html = f"<p class=deck-meta>{_e(meta)}</p>" if meta else ""
+    meta_html = f"<p class=deck-meta>{_e(meta).replace(chr(10), '<br>')}</p>" if meta else ""
     what_html = f"<p class=deck-what>{_e(what)}</p>" if what else ""
     return (f"<article class=deck-card data-k=\"{_e(r['key'])}\" data-ref=\"{ref(r['key'])}\" data-name=\"{_e(name)}\" "
             f"aria-label=\"{_e(title)}\">{stamps}"

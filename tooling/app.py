@@ -103,7 +103,7 @@ try:
     from app_core import ENTRY_TTL, PAIR_TTL, _now_iso, _sources, capture_one, db_rows
     from cards_html import capture_form_html
     from profile_edit import private_profiles
-    from ui_base import BRAND_MARK, COPY_SCRIPT, CSS, GUARD_SCRIPT, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, NAV, NAV_ICONS, PHONE_COLORS, SECTION, SUBVIEWS, SHEET_SCRIPT, _e, _hidden, tabs_html
+    from ui_base import BRAND_MARK, COPY_SCRIPT, CSS, GUARD_SCRIPT, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, NAV, NAV_ICONS, PHONE_COLORS, SECTION, SUBVIEWS, SHEET_SCRIPT, _e, _hidden, empty_html, tabs_html
     from daily_schedule import Schedule
     from process_lock import ProcessLock
 except ImportError:  # pragma: no cover - exercised when imported as a package
@@ -112,7 +112,7 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling.app_core import ENTRY_TTL, PAIR_TTL, _now_iso, _sources, capture_one, db_rows
     from tooling.cards_html import capture_form_html
     from tooling.profile_edit import private_profiles
-    from tooling.ui_base import BRAND_MARK, COPY_SCRIPT, CSS, GUARD_SCRIPT, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, NAV, NAV_ICONS, PHONE_COLORS, SECTION, SUBVIEWS, SHEET_SCRIPT, _e, _hidden, tabs_html
+    from tooling.ui_base import BRAND_MARK, COPY_SCRIPT, CSS, GUARD_SCRIPT, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, NAV, NAV_ICONS, PHONE_COLORS, SECTION, SUBVIEWS, SHEET_SCRIPT, _e, _hidden, empty_html, tabs_html
     from tooling.daily_schedule import Schedule
     from tooling.process_lock import ProcessLock
 
@@ -133,6 +133,8 @@ SOCKET_TIMEOUT = 30      # bounds request reads: a stalled request ends by itsel
                          # forever; _send lifts it while streaming a file, so a paused reader never cuts a download
 ERROR_TITLES = {400: "No se pudo completar", 403: "Sin permiso", 404: "No lo encuentro",
                 413: "Demasiado texto", 500: "Algo falló"}
+SCREEN_LABEL = {"/": "Conversación", "/copiloto": "Tu copiloto", "/proceso": "Proceso", "/historial": "Historial",
+                "/biblioteca": "Biblioteca", "/ajustes": "Ajustes", "/capturar": "Mandar una vacante"}
 FAILURE_TEXT = "Algo falló al abrir esta pantalla. Hunter lo guardó en su registro privado; vuelve a intentarlo."
 
 
@@ -236,7 +238,7 @@ class Search:
             read = (f" · evaluación: {ui_text.n(sr['calls'] - sr['failed'], 'lectura nueva', 'lecturas nuevas')}"
                     + (f", {ui_text.n(sr['failed'], 'consulta fallida', 'consultas fallidas')} (ver Claude y gastos)" if sr["failed"] else "")
                     if sr["calls"] else "")
-            self._line("Compuerta", f"{ui_text.n(len(d['scored']), 'calificada', 'calificadas')}, {len(d['needs_jd'])} sin descripción{read}")
+            self._line("Puntaje", f"{ui_text.n(len(d['scored']), 'calificada', 'calificadas')}, {len(d['needs_jd'])} sin descripción{read}")
         except Exception as e:  # the page must say it failed, never hang on "buscando"
             self._error("Error", e)
         finally:
@@ -490,8 +492,12 @@ def make_handler(app):
         def _plain(self, status, text):
             """An error or notice with a title, a way back to the Conversación and, inside a session, the usual menu."""
             title = ERROR_TITLES.get(status, "Aviso")
-            back = '<p><a class="btn t" href="/">Volver a la Conversación</a></p>'
-            body = f"<h1>{_e(title)}</h1><p class=sub>{_e(text)}</p>{back}"
+            if status == 404:
+                body = empty_html("/", title, f"{text} Vuelve a la Conversación para seguir.",
+                                  ("/", "Volver a la Conversación"), heading="h1")
+            else:
+                back = '<p><a class="btn t" href="/">Volver a la Conversación</a></p>'
+                body = f"<h1>{_e(title)}</h1><p class=sub>{_e(text)}</p>{back}"
             if getattr(self, "sess", None) is not None:
                 return self.page("/", title, body, status=status)
             self._send(status, f"<!doctype html><html lang=es><head><meta charset=utf-8>"
@@ -719,12 +725,15 @@ def make_handler(app):
 
         # ---- layout ----
         def page(self, active, title, body, status=200, script=""):
+            section = SECTION.get(active, active)
+            if active != "/" and "screen-eyebrow" not in body and "<h1" in body:
+                label = SCREEN_LABEL.get(section) or SCREEN_LABEL.get(active) or title
+                body = body.replace("<h1", f'<p class=screen-eyebrow>{_e(label)}</p><h1', 1)
             flash = ""
             if self.sess and self.sess.get("flash"):
                 kind, text = self.sess["flash"]
                 self.sess["flash"] = None
                 flash = f"<p class=\"flash {'err' if kind == 'err' else ''}\">{_e(text)}</p>"
-            section = SECTION.get(active, active)
             views = SUBVIEWS.get(section)
             counts = self._view_counts(section)
 

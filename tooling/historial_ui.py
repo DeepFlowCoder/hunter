@@ -17,12 +17,12 @@ try:
     import workflow
     from app_core import db_rows
     from flow_html import closed_label
-    from ui_base import _e, tabs_html
+    from ui_base import _e, empty_html, head_html, tabs_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import app_core as core, paging, ui_text, vistas, workflow
     from tooling.app_core import db_rows
     from tooling.flow_html import closed_label
-    from tooling.ui_base import _e, tabs_html
+    from tooling.ui_base import _e, empty_html, head_html, tabs_html
 
 DISCARD_DAYS = 30
 WEEKS_AT_A_TIME = 8
@@ -234,11 +234,13 @@ class Views:
         decisions = db_rows("SELECT key, day, choice, reason FROM app_decisions")
         debriefs = db_rows("SELECT key, saved_on FROM interview_debriefs")
         if not decisions and not db_rows("SELECT 1 FROM status_history LIMIT 1"):
-            return h.page("/historial", "Historial", "<h1>Historial</h1><p class=hint>Aún no hay decisiones ni eventos. "
-                          "Aparecen aquí cuando decides una vacante o cambia su etapa.</p>")
+            return h.page("/historial", "Historial", empty_html(
+                "/historial", "Aún no hay historial",
+                "Aquí aparecerá cada decisión y cada cambio de etapa, semana por semana.",
+                ("/decidir", "Ir a Decidir"), heading="h1"))
         since = today - datetime.timedelta(days=6)
         by_week = vistas.historial_agrupar() == "semana"
-        top = (f'<h1>Historial</h1><p class=sub>Lo que pasó, {"semana por semana" if by_week else "una línea por vacante"}.</p>'
+        top = (head_html("Historial", f"Lo que pasó, {'semana por semana' if by_week else 'una línea por vacante'}.")
                + summary_html(week_numbers(hist, decisions, since, today), since, today))
         body = self._by_week(h, rows, hist, decisions, debriefs, today) if by_week else self._by_role(h, rows, hist, decisions, today)
         h.page("/historial", "Historial", top + body)

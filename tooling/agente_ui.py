@@ -34,17 +34,18 @@ try:
     import providers
     import second_reader as sr
     import vocabulario
+    import ui_text
     import workflow
     from app_core import db_rows
     from conversacion import find_roles
-    from ui_base import _e, _hidden
+    from ui_base import _e, _hidden, head_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import (agente, agente_key, app_core as core, applications, bank, cards_html, claude_code, copiloto,
                          datos, decision_cards, decision_cards_html, discover, documents, failures, flow_html, funnel_metrics,
-                         linkedin_connections, mail_replies, outreach, pipeline_db, providers, second_reader as sr, vocabulario, workflow)
+                         linkedin_connections, mail_replies, outreach, pipeline_db, providers, second_reader as sr, ui_text, vocabulario, workflow)
     from tooling.app_core import db_rows
     from tooling.conversacion import find_roles
-    from tooling.ui_base import _e, _hidden
+    from tooling.ui_base import _e, _hidden, head_html
 
 ROUTE = "/copiloto"
 STATUS_TTL = 60
@@ -271,7 +272,7 @@ class Source:
         m = funnel_metrics.summarize(self.rows, self.hist)
         weeks = funnel_metrics.screen_by_week(self.rows, self.hist, self.today)
         lines = [f"Vacantes descubiertas: {m['discovered']}", f"Postuladas: {m['submitted']}",
-                 f"Llegaron a primera llamada: {m['screened']}",
+                 f"Llegan a primera llamada: {ui_text.rate(m['screened'], m['submitted'])}",
                  "Etapas hoy: " + ", ".join(f"{k} {v}" for k, v in m["stages"].items())]
         lines += [f"Semana del {monday}: {sub} postuladas, {scr} con primera llamada" for monday, sub, scr in weeks]
         lines += [f"Tipo de puesto «{shown(lane)}»: {n} postuladas, {s} con primera llamada" for lane, (n, s) in m["by_lane"].items()]
@@ -407,7 +408,7 @@ class Views:
         state = "looking" if working else "done" if last["ok"] and thread.turns else "rest"
         looked, question = ((thread.live, thread.serial) if working else (last["lookups"], last["serial"]))
         question = f"{thread.id}-{question}"
-        body = ["<h1>Tu copiloto</h1>", _ripples(state, looked, question), failure, turns, pending, lookups,
+        body = [head_html("Tu copiloto"), _ripples(state, looked, question), failure, turns, pending, lookups,
                 self._failed(thread)]
         if status is not None and not (status["installed"] and status["signed_in"]):
             body.append(f"<p class=warn>{_e(status['detail'])}</p>")
@@ -437,7 +438,7 @@ class Views:
         """The tab that cannot answer with the plan, told by the selection just read: no invitation to type."""
         provider = providers.PROVIDERS[sel["provider"]]
         uses = f"{provider['company']}, modelo {ui_model({'model': sel['model']})}"
-        return ("<h1>Tu copiloto</h1>" + _ripples("rest", lines=BLOCKED_LINES) +
+        return (head_html("Tu copiloto") + _ripples("rest", lines=BLOCKED_LINES) +
                 f"<div class=box><h2>Todavía no puede contestar</h2><p>{_e(claude_code.QUOTA_BLOCK)}</p>"
                 f"<p class=hint>Ahora tiene elegido: {_e(uses)}. Lo cambias en "
                 "<a href=/ajustes/claude>Ajustes → Claude y gastos</a>; con una clave de API sí contesta.</p></div>")
@@ -466,7 +467,7 @@ class Views:
             "<label><input type=checkbox name=extra_off value=1 required> Confirmo que el uso adicional de mi cuenta de "
             "Claude está apagado.</label>"
             "<button class=\"btn p\">Encender Tu copiloto</button></form>")
-        return ("<h1>Tu copiloto</h1>" + _ripples("rest") +
+        return (head_html("Tu copiloto") + _ripples("rest") +
                 "<div class=box><h2>Antes de encenderlo</h2>"
                 "<p>Un copiloto con quien hablas. Contesta tus preguntas consultando tus datos y te propone tarjetas; nunca "
                 "envía nada por ti.</p><p><b>Lo que puede leer</b>, solo cuando una pregunta lo necesita: tus vacantes (empresa, puesto, "

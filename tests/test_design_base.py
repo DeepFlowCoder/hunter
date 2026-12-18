@@ -11,7 +11,7 @@ from pathlib import Path
 
 import yaml
 
-from tooling import agente_ui, app_core, cards_html, icono, prep_ui, second_reader, ui_base
+from tooling import agente_ui, app_core, cards_html, icono, prep_ui, second_reader, ui_base, workflow
 from tests.test_app import _contrast, _key, running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
 from tests.test_triage import GOOD_JD, make_profile
@@ -43,7 +43,7 @@ def test_every_rule_takes_its_type_size_gaps_and_corners_from_the_scale():
             assert re.fullmatch(r"var\(--t-\w+\)", value), (name, value)
         for value in _declared(css, "font"):
             # a field keeps 1rem (iOS zooms into a smaller one) and iOS takes its root size from Dynamic Type
-            assert re.search(r"var\(--t-\w+\)", value) or value in ("1rem var(--font-ui)", "-apple-system-body"), (name, value)
+            assert re.search(r"var\(--(?:t|type)-\w+\)", value) or value in ("1rem var(--font-ui)", "-apple-system-body"), (name, value)
         for value in _declared(css, "border-radius"):
             for corner in value.split():
                 assert re.fullmatch(r"var\(--r-\d\)|50%|999px|0|[1-4]px", corner), (name, value)
@@ -195,7 +195,14 @@ def test_the_figure_says_where_it_comes_from():
 
 
 def test_tu_semana_uses_a_figure_with_its_basis_for_each_stage(running):
-    page = running.browser.get("/embudo")[2]
+    b = running.browser
+    empty = b.get("/embudo")[2]
+    assert "Tu primera carta llega el domingo después de tu primera postulación." in empty
+    assert "class=grid4" not in empty and "Carta del domingo" not in empty
+    key = _key(running, "Senior Program Manager, Operations")
+    workflow.decide(key, "To Apply", "2026-11-15")
+    workflow.transition(key, "Applied", "To Apply", "2026-11-16")
+    page = b.get("/embudo")[2]
     funnel = page.split("<div class=grid4>", 1)[1].split("</details>", 1)[0]
     assert funnel.count("<div class=datum>") == 4
     for label in ("Aplicadas", "Entrevistas", "Ofertas", "Cerradas"):
@@ -213,8 +220,8 @@ def test_the_verdict_is_a_state_chip_with_its_word(running):
         sheet = b.get("/decidir?vista=todas&caso=" + quoted)[2].split("<section class=case id=caso")[1].split("</section>")[0]
         words[title] = re.search(r'<div class=verdict><p class=verdict-num>\d+</p><span class=("chip [\w-]+"|chip)>([^<]+)</span>',
                                  sheet).groups()
-    assert words == {"Senior Program Manager, Operations": ('"chip is-ok"', "APLICAR"),
-                     "Operations Manager": ('"chip is-warn"', "CONSIDERAR")}
+    assert words == {"Senior Program Manager, Operations": ('"chip is-ok"', "Postular"),
+                     "Operations Manager": ('"chip is-warn"', "Considerar")}
 
 
 def test_a_state_never_shares_its_class_with_something_styled_on_its_own():
@@ -258,3 +265,46 @@ def test_the_popups_own_colour_pairs_keep_aa_contrast():
     for theme, popup in zip(("light", "dark"), _popup_colours()):
         for ink, fill in (("--apply", "--bg"), ("--apply", "--chip"), ("--consider", "--chip")):
             assert _contrast(popup[ink], popup[fill]) >= 4.5, (theme, ink, fill)
+
+
+def test_the_shared_switcher_empty_head_and_focus_bar_are_the_one_pieces():
+    """Intent (one voice audit, shared pieces): view and value switchers come only as tabs_html and segmented_html;
+    empty places and the not-found page use empty_html; every screen head and full-screen bar is shared."""
+    from tooling import ui_text
+    seg = ui_base.segmented_html("Agrupar por", [("/decidir?vista=todas&agrupar=empresa", "Empresa"),
+                                                 ("/decidir?vista=todas&agrupar=puesto", "Tipo de puesto")],
+                                 "/decidir?vista=todas&agrupar=puesto")
+    assert seg == ('<nav class=segmented aria-label="Agrupar por">'
+                   '<a href="/decidir?vista=todas&amp;agrupar=empresa">Empresa</a>'
+                   '<a href="/decidir?vista=todas&amp;agrupar=puesto" aria-current=page>Tipo de puesto</a></nav>')
+    radios = ui_base.segmented_html("Cómo ver", [("urgencia", "Por urgencia"), ("etapa", "Por etapa")], "etapa",
+                                    name="orden")
+    assert radios == ('<div class=segmented role=radiogroup aria-label="Cómo ver">'
+                      '<label><input type=radio name=orden value=urgencia><span>Por urgencia</span></label>'
+                      '<label><input type=radio name=orden value=etapa checked><span>Por etapa</span></label></div>')
+    empty = ui_base.empty_html("/documentos", "Aún no hay documentos",
+                               "Cuando prepares una postulación, sus documentos aparecerán aquí.",
+                               ("/decidir", "Ir a Decidir"))
+    assert '<div class=empty><div class=empty-icon aria-hidden=true>' in empty
+    assert "<h2>Aún no hay documentos</h2><p>Cuando prepares una postulación, sus documentos aparecerán aquí.</p>" in empty
+    assert '<a class="btn t" href="/decidir">Ir a Decidir</a>' in empty
+    head = ui_base.head_html("Ajustes", "Lo que puedes cambiar.", '<a class="btn t" href="/">Volver</a>')
+    assert head == ('<div class=head><div><h1>Ajustes</h1><p class=sub>Lo que puedes cambiar.</p></div>'
+                    '<div class="head-act"><a class="btn t" href="/">Volver</a></div></div>')
+    bar = ui_base.focus_bar_html("/vacante?k=1", "Cerrar", "Aurora · Técnica")
+    assert bar == '<header class=fbar><a href="/vacante?k=1">‹ Cerrar</a><b>Aurora · Técnica</b><div class=fmenu></div></header>'
+    assert ui_text.rate(1, 3) == "1 de 3 (33\u00a0%)" and ui_text.rate(0, 0) == "sin postulaciones"
+
+
+def test_every_screen_has_one_eyebrow_above_its_title(running):
+    """Intent (one voice audit, screen type): one uppercase mono eyebrow above each screen's title."""
+    b = running.browser
+    for path in ("/proceso", "/decidir", "/historial", "/embudo", "/biblioteca", "/documentos", "/banco",
+                 "/contactos", "/ajustes", "/perfil", "/fuentes", "/capturar", "/por-enviar"):
+        page = b.get(path)[2]
+        if "<main" not in page:
+            continue  # a focus mode has its own bar instead of a screen title
+        main = page.split("<main", 1)[1].split("</main>", 1)[0]
+        assert main.count("<p class=screen-eyebrow>") == 1, path
+        assert main.index("<p class=screen-eyebrow>") < main.index("<h1"), path
+    assert running.browser.get("/")[2].count("<p class=screen-eyebrow>") == 1

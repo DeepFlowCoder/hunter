@@ -115,7 +115,7 @@ def test_a_role_that_does_not_pass_the_gate_is_refused_with_hunters_sentence(run
     _force_recommendation(monkeypatch, "SKIP", 0.0, ["ubicación fuera de tu lista"])
     key = _key(running, APPLY_ROLE)
     answer = _decide(running, key, d="aplicar")
-    assert (answer["ok"], answer["mensaje"]) == (False, "No pasa tu compuerta; ajusta tu perfil antes de postular. "
+    assert (answer["ok"], answer["mensaje"]) == (False, "No pasa tu puntaje mínimo; ajusta tu perfil antes de postular. "
                                                         "Una referencia confirmada no salta los descalificadores duros.")
     assert _status(running, key) is None
     assert _decide(running, key, d="descartar")["ok"] is True  # setting it aside stays open
@@ -225,7 +225,7 @@ def test_the_deck_card_leads_with_the_posting_and_keeps_the_ruler_inside_ver_por
     card = next(c for c in page.split("<article")[1:] if f"<h2 class=deck-title>{APPLY_ROLE}</h2>" in c)
     head = card.split("<div class=deck-head>")[1].split("</div>")[0]
     assert f"<h2 class=deck-title>{APPLY_ROLE}</h2><span class=\"score " in head
-    assert "<p class=deck-meta>Example Co · Remote - Mexico · Híbrido · USD 120,000 - USD 140,000 per year</p>" in card
+    assert "<p class=deck-meta>Example Co · Remote - Mexico<br>Híbrido · USD 120,000 - USD 140,000 per year</p>" in card
     assert "<p class=deck-what>Own the operations roadmap for the region" in card
     snippet = card.split("<p class=deck-what>")[1].split("</p>")[0]
     assert len(snippet) <= 241 and snippet.endswith(("…", "."))
@@ -311,7 +311,7 @@ def test_a_refusal_is_a_short_answer_and_its_card_is_read_by_key_from_nuevas(run
     assert set(answer) == {"resultados", "en_marcha"} and set(answer["resultados"][0]) == {"ok", "mensaje", "aviso"}
     assert answer["resultados"][0]["ok"] is False
     card = _listed_card(running, key)
-    assert f"<h2 class=deck-title>{APPLY_ROLE}</h2>" in card and "No pasa tu compuerta" in card and "value=aplicar" not in card
+    assert f"<h2 class=deck-title>{APPLY_ROLE}</h2>" in card and "No pasa tu puntaje mínimo" in card and "value=aplicar" not in card
 
 
 def _frame_en_marcha(env):

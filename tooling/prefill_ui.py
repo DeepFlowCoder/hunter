@@ -250,7 +250,7 @@ class Views:
                 raise ValueError("Esta vacante ya tiene una decisión en Hunter.")
             verdict = self.score(row)["recommendation"] if row.get("jd_path") else ""
         if verdict != "APPLY":
-            raise ValueError("Desde aquí solo postulo las que Hunter marca APLICAR y tienen descripción: "
+            raise ValueError("Desde aquí solo postulo las que Hunter marca Postular y tienen descripción: "
                              "decide esta en Hunter (Decidir).")
         ok, text, done, aviso = decision.decide(self.app, triage.load_profiles(), {
             "k": key, "d": "aplicar", "misma_empresa": "1" if body.get("misma_empresa") is True else ""})
@@ -476,7 +476,7 @@ class Views:
             + (' type=email' if k == "email" else ' type=url' if k in prefill.URL_FIELDS else '') + '>'
             for k, label, limit in prefill.FIELDS)
         out = ['<h1>Mis datos</h1><p class=sub>Hunter los pone en tu CV al imprimirlo (donde escribiste [phone], [email]…) y la extensión de Chrome '
-               'llena con ellos los formularios de Greenhouse, Lever, Ashby, Workable, Workday, Teamtailor, BambooHR y Eightfold de las vacantes que pasaron tu compuerta. <b>Nunca pulsa Enviar</b>: revisas y '
+               'llena con ellos los formularios de Greenhouse, Lever, Ashby, Workable, Workday, Teamtailor, BambooHR y Eightfold de las vacantes que pasaron tu puntaje mínimo. <b>Nunca pulsa Enviar</b>: revisas y '
                'envías tú. Se guarda solo en esta Mac.</p>',
                f'<form method=post action=/prellenado/datos class=box>{hidden(h)}<h3>Tus datos</h3>'
                f'<div class=two><div>{inputs}</div><div><p class=hint>Nombre completo = nombre legal + apellidos. '
@@ -521,7 +521,7 @@ class Views:
             out.append('<p>Sin emparejar. Instala la extensión Hunter en Chrome y '
                        'emparéjala con un código de un solo uso.</p>')
         if code:
-            out.append(f'<p style="font:700 var(--t-xl) var(--font-mono);letter-spacing:.08em">{e(code[:4])}-{e(code[4:])}</p>'
+            out.append(f'<p style="font:700 var(--t-xl) var(--font-ui);letter-spacing:.08em">{e(code[:4])}-{e(code[4:])}</p>'
                        '<p class=hint>Escríbelo en la extensión (icono «Hunter» en Chrome). Sirve una sola vez '
                        'y vence en cinco minutos. Emparejar de nuevo reemplaza al navegador anterior.</p>')
         out.append(f'<div class=row><form method=post action=/prellenado/emparejar>{hidden(h)}'

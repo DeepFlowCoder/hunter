@@ -13,13 +13,13 @@ try:
     from targets_edit import read_location, write_location
     from profile_edit import (WEIGHTS, apply_profile_form, create_profile, from_plain, private_profiles, profile_form, profile_label,
                               save_profile, skill_groups, strip_placeholders, title_rows, wizard_bases)
-    from ui_base import _e, _hidden, field_mark, refused_html
+    from ui_base import _e, _hidden, field_mark, focus_bar_html, head_html, refused_html, tabs_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import cv_profile, datos_ui, fit_ui, geography, role_fit, salary_text, triage, uploads
     from tooling.targets_edit import read_location, write_location
     from tooling.profile_edit import (WEIGHTS, apply_profile_form, create_profile, from_plain, private_profiles, profile_form,
                                       profile_label, save_profile, skill_groups, strip_placeholders, title_rows, wizard_bases)
-    from tooling.ui_base import _e, _hidden, field_mark, refused_html
+    from tooling.ui_base import _e, _hidden, field_mark, focus_bar_html, head_html, refused_html, tabs_html
 
 
 CV_TYPES = {".pdf", ".docx", ".md", ".txt"}
@@ -27,7 +27,7 @@ TITLES_HINT = "un puesto por línea y, tras dos puntos, qué tanto te importa de
 # Each field a save can refuse, by its name on screen, for the note that opens the page after the refusal.
 QUESTIONS = {"titles": "Puestos que buscas", "skills": "Tus habilidades", "band_min": "Rango que buscas: desde",
              "band_max": "Rango que buscas: hasta", "hard_floor": "Sueldo mínimo que aceptas", "seniority": "Nivel",
-             "sector": "Sector", "apply": "Califica APLICAR desde", "consider": "Califica CONSIDERAR desde",
+             "sector": "Sector", "apply": "Califica Postular desde", "consider": "Califica Considerar desde",
              **fit_ui.NUMBER_LABEL}
 # What the minimum does, by the evaluation switch (`role_fit.enabled()`) and by whether Hunter reads the profile's
 # currency (salary_text.comparable_amounts: with no range written, a posting counts only if it names that currency with a
@@ -156,8 +156,10 @@ class Views:
         if sent and sent["p"] != sel:
             sent = None
         f = {**profile_form(prof), **(sent["form"] if sent else {})}
-        tabs = "".join(f'<a class=btn{' aria-current=page' if n == sel else ''} href="/perfil?p={_e(urllib.parse.quote(n))}">'
-                       f'{_e(profile_label(triage.load_profile(p), i))}</a>' for i, (n, p) in enumerate(zip(names, files))) + '<a class=btn href=/bienvenida>Agregar perfil</a>'
+        tabs = (tabs_html("Perfil", [(f"/perfil?p={urllib.parse.quote(n)}", profile_label(triage.load_profile(p), i))
+                                         for i, (n, p) in enumerate(zip(names, files))],
+                               f"/perfil?p={urllib.parse.quote(sel)}")
+                + '<a class="btn t" href=/bienvenida>Agregar perfil</a>')
 
         def area(name, label, hint="", cls=""):
             attrs, note = field_mark(sent, name)
@@ -171,8 +173,9 @@ class Views:
 
         skills_hint = ("una línea por grupo: «grupo: palabra, palabra»" if f["skills_grouped"]
                        else "una palabra clave por línea")
-        body = (f"{refused_html(sent, QUESTIONS)}<h1>Lo que busco</h1><p class=sub>Lo que buscas, en tus palabras. Cada vacante se califica "
-                f"con todos tus perfiles y gana el que mejor encaja.</p>{self.fit_views.box(sel)}<div class=btnrow>{tabs}</div>"
+        body = (f"{refused_html(sent, QUESTIONS)}"
+                + head_html("Lo que busco", "Lo que buscas, en tus palabras. Cada vacante se califica con todos tus perfiles y gana el que mejor encaja.")
+                + f"{self.fit_views.box(sel)}<div class=row>{tabs}</div>"
                 f"<form method=post action=/perfil/ubicacion class=box>{_hidden(h.sess['csrf'], p=sel)}"
                 f"<h3>Dónde buscas</h3>{_where_fields(read_location(self.app.targets_path))}"
                 f"<div class=row><button>Guardar dónde busco</button></div></form>"
@@ -212,9 +215,9 @@ class Views:
         pais = values.get("pais", h.q.get("pais"))
         if pais is not None:
             home = {"country": pais, "cities": [c for c in (values.get("ciudades", h.q.get("ciudades")) or "").split("\n") if c.strip()]}
-        bar = (f"<p class=hint><b>Paso {step} de 3</b> · {('Tu CV o un ejemplo', 'Dónde buscas', 'Revisa la propuesta')[int(step) - 1]}"
-               + (" · Armé un borrador con tu CV: corrígelo" if draft and step == "3" else "")
-               + ("" if first else " · <a href=/perfil>Cancelar</a>") + "</p>")
+        step_label = ('Tu CV o un ejemplo', 'Dónde buscas', 'Revisa la propuesta')[int(step) - 1]
+        bar = focus_bar_html("/perfil" if not first else "/", "Lo que busco" if not first else "Cerrar",
+                             f"Paso {step} de 3 · {step_label}")
         if step == "1":
             examples = "".join(f'<a class=btn href="/bienvenida?paso=2&base={_e(b)}&limpiar=1">'
                                f'{_e("Plantilla en blanco" if b == "targeting_profile" else profile_label(triage.load_profile(path), i))}</a>'
@@ -271,6 +274,7 @@ class Views:
             return f"<div><label>{_e(label)}</label><input name={nm} value=\"{_e(f[nm])}\" inputmode=decimal{attrs}>{note}</div>"
 
         body = (f"{refused_html(sent, QUESTIONS)}<h1>Revisa la propuesta</h1>"
+                + ("<p class=sub>Armé un borrador con tu CV: corrígelo.</p>" if draft else "")
                 + f"<form method=post action=/bienvenida class=box>{_hidden(csrf, base=sel, pais=home.get('country', ''), ciudades=chr(10).join(home.get('cities') or []))}"
                   f"<label>Nombre del perfil <span class=hint>por ejemplo «operaciones» o «datos»</span></label>"
                   f"<input name=name required value=\"{_e(name)}\">"

@@ -32,7 +32,7 @@ try:
     from decision_cards_html import WEEKDAYS, card_html, title_of
     from flow_html import first_call_figure_html, interview_card_html, leading_interview, letter_html, week_sentence
     from profile_edit import private_profiles
-    from ui_base import LIBRARY, _e, _hidden, tabs_html
+    from ui_base import LIBRARY, _e, _hidden, empty_html, tabs_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import (app_core as core, claude_code, conversacion, datos_zip, decision_cards, funnel_metrics, mail_replies, outreach,
                          pipeline_db, providers, role_fit, second_reader, survey, ui_text, workflow)
@@ -40,7 +40,7 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling.decision_cards_html import WEEKDAYS, card_html, title_of
     from tooling.flow_html import first_call_figure_html, interview_card_html, leading_interview, letter_html, week_sentence
     from tooling.profile_edit import private_profiles
-    from tooling.ui_base import LIBRARY, _e, _hidden, tabs_html
+    from tooling.ui_base import LIBRARY, _e, _hidden, empty_html, tabs_html
 
 CARDS_AT_A_TIME = 3
 PAST_MESSAGES = 5
@@ -90,7 +90,7 @@ class Views:
     def _opening(self, rows, hist, today, hero, fresh=False):
         """How the search goes, in one sentence. `hero`: the interview that leads the page, when one does."""
         day = workflow.date(today)
-        who = f"<p class=eyebrow>Hunter · {WEEKDAYS[day.weekday()]} {day.day} {ui_text.MONTHS[day.month - 1]}</p>"
+        who = f"<p class=screen-eyebrow>Hunter · {WEEKDAYS[day.weekday()]} {day.day} {ui_text.MONTHS[day.month - 1]}</p>"
         if fresh:  # a first start has no week to tell
             return f"<div class=say-hunter>{who}<p class=voice>{_e(WELCOME)}</p></div>"
         parts = [f"<div class=say-hunter>{who}<p class=voice>{_e(week_sentence(hist, today))}</p></div>"]
@@ -212,7 +212,7 @@ class Views:
             m = funnel_metrics.summarize(rows, hist)
             line = week_sentence(hist, today)
             if m["submitted"]:
-                line += f" {m['screened']} de {m['submitted']} postulaciones llegaron a primera llamada."
+                line += f" Llegan a primera llamada: {ui_text.rate(m['screened'], m['submitted'])}."
             reply = f"<p>{_e(line)}</p><p><a href=/proceso>Ver el Proceso</a></p>"
         elif kind == "next":
             if cards:
@@ -372,11 +372,11 @@ class Views:
         rate by type of role, as rows."""
         lanes = "".join(
             f"<div class=lane-row><span>{_e(ui_text.lane(k))}</span>"
-            f"<span class=num>{scr} de {n} · {100 * scr / n:.0f}\u00a0%</span></div>"
+            f"<span class=num>{ui_text.rate(scr, n)}</span></div>"
             for k, (n, scr) in sorted(s["by_lane"].items(), key=lambda x: -x[1][0]))
         return ("<h2 class=visually-hidden>Proceso</h2>" + first_call_figure_html(rows, hist, today, s)
-                + f"<section class=box><p class=eyebrow>Dónde está cada una</p>{self._stages_html(s)}</section>"
-                + "<section class=box><p class=eyebrow>Primera llamada por tipo de puesto</p>"
+                + f"<section class=box><h3>Dónde está cada una</h3>{self._stages_html(s)}</section>"
+                + "<section class=box><h3>Llegan a primera llamada por tipo de puesto</h3>"
                 + (lanes or "<p class=hint>Aún no hay vacantes aplicadas.</p>") + "</section>" + self._links_html())
 
     # ---- Historial ----
@@ -385,7 +385,9 @@ class Views:
         decisions = db_rows("SELECT key, day, choice, reason FROM app_decisions")
         events = conversacion.timeline(decisions, hist, debriefs, rows, *records)
         if not events:
-            return "<p class=hint>Aún no hay decisiones ni eventos. Aparecen aquí cuando decides una vacante o cambia su etapa.</p>"
+            return empty_html("/historial", "Aún no hay historial",
+                              "Aquí aparecerá cada decisión y cada cambio de etapa, semana por semana.",
+                              ("/decidir", "Ir a Decidir"))
         names = self._names(rows)
         days = {}
         for e in events[:limit]:

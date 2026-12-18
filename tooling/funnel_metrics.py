@@ -148,7 +148,7 @@ def weekly(rows, history, receipts=(), decisions=(), as_of=None):
             continue
         screened = any(applied <= day <= cutoff and reached_screen(status) for day, status in events)
         warm = bool(confirmed.get(row["key"]) and confirmed[row["key"]] <= applied)
-        lane = row.get("lane") or "Sin carril"
+        lane = row.get("lane") or "Sin indicar"
         week = (applied - datetime.timedelta(days=applied.weekday())).isoformat()
         for pair in (by_lane[lane], by_referral[warm], by_week[(week, lane)][warm]):
             pair[0] += 1
@@ -170,7 +170,7 @@ def weekly(rows, history, receipts=(), decisions=(), as_of=None):
     if min(with_ref[0], without_ref[0]) >= 5 and with_ref[1] / with_ref[0] > without_ref[1] / without_ref[0]:
         suggestion = "Prueba pedir referencia antes de postular en las vacantes donde conozcas a alguien; compara de nuevo la próxima semana."
     elif len(eligible) >= 2 and eligible[0][0] > eligible[-1][0]:
-        suggestion = f"Dedica el próximo bloque de búsqueda al carril {eligible[0][1]} y compara su conversión la próxima semana."
+        suggestion = f"Dedica el próximo bloque de búsqueda a los puestos de {eligible[0][1]} y compara su conversión la próxima semana."
     elif reasons and reasons.most_common(1)[0][1] >= 3:
         reason = reasons.most_common(1)[0][0]
         suggestion = ("Registra la razón al descartar la próxima semana para que el siguiente resumen pueda orientar un ajuste."

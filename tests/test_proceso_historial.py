@@ -56,7 +56,7 @@ def test_the_strip_counts_each_stage_and_each_one_filters(running):
 def test_the_interview_rate_line_reads_the_funnel_and_links_to_tu_semana(running):
     _apply(running)
     page = _main(running.browser.get("/proceso")[2])
-    assert "Llegan a entrevista: <span class=num>1 de 3 · 33&nbsp;%</span> · <a href=/embudo>Ver tu semana</a>" in page
+    assert "Llegan a primera llamada: <span class=num>1 de 3 (33\u00a0%)</span> · <a href=/embudo>Ver tu semana</a>" in page
 
 
 def test_a_group_shows_three_rows_and_the_rest_one_tap_away():

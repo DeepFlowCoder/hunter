@@ -196,7 +196,7 @@ def test_postular_refuses_what_decidir_refuses_and_what_needs_hunter(running):
         status, answer = ext(a, "/llenar/postular", {"key": key}, token=token)
         assert status == 422 and answer["error"], key
         if key != "no-such-role":
-            assert "solo postulo las que Hunter marca APLICAR" in answer["error"], key  # this door's own rule, before Decidir's gate
+            assert "solo postulo las que Hunter marca Postular" in answer["error"], key  # this door's own rule, before Decidir's gate
     assert refusal(running, {"k": consider, "d": "aplicar"})[0] is False  # Decidir wants a confirmed referral and a reason
     assert refusal(running, {"k": skip, "d": "aplicar"})[0] is False
     assert refusal(running, {"k": link_only, "d": "aplicar"})[0] is False  # nothing to read: Decidir asks for the description

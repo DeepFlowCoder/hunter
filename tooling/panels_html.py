@@ -33,5 +33,5 @@ def panels_html(n, interview_when=None):
     if interview_when:
         course.append(_row("/proceso", "Entrevista", interview_when))
     return ('<aside class=panels aria-label="Hoy y en curso">'
-            f'<section aria-labelledby=p-hoy><h2 id=p-hoy class=eyebrow>Hoy, Hunter</h2>{"".join(today)}</section>'
-            f'<section aria-labelledby=p-curso><h2 id=p-curso class=eyebrow>En curso</h2>{"".join(course)}</section></aside>')
+            f'<section aria-labelledby=p-hoy><h2 id=p-hoy>Hoy, Hunter</h2>{"".join(today)}</section>'
+            f'<section aria-labelledby=p-curso><h2 id=p-curso>En curso</h2>{"".join(course)}</section></aside>')

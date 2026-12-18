@@ -159,7 +159,7 @@ class Views:
         rows = self.roles()
         connections = linkedin_connections.load(targets_path=self.targets_path())
         manual, records = referrals.load_manual(), outreach.records()
-        out = ['<h1>Por enviar</h1><p class=sub>Vacantes que ya pasaron tu compuerta (o con una referencia confirmada). '
+        out = ['<h1>Por enviar</h1><p class=sub>Vacantes que ya pasaron tu puntaje mínimo (o con una referencia confirmada). '
                'Aquí preparas todo; el envío es siempre tuyo.</p>']
         lote = h.sess.get('lote')
         if lote and not lote.get('running'):

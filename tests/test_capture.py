@@ -159,7 +159,7 @@ def test_self_submitted_skip_stays_visible_after_decisions_and_cannot_apply(runn
                 title="Junior Baker", company="Fictional Bakery", location="Chicago")
     _, headers, _ = b.post("/capturar", form)
     page = b.get(headers["Location"])[2]
-    assert "la mandaste tú" in page and "¿Seguirla?" in page and "NO PASA" in page
+    assert "la mandaste tú" in page and "¿Seguirla?" in page and "No pasa" in page
     assert "value=aplicar" not in page and "Abrir página oficial" not in page
     key = _db(e, "SELECT key FROM opportunities WHERE company='Fictional Bakery'")[0][0]
     b.post("/disposicion", dict(csrf=token, k=key, d="aplicar"))

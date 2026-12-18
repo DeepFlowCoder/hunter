@@ -209,7 +209,7 @@ def test_proceso_folds_its_preparing_roles_and_drops_the_head_button(running):
     for key in keys:
         workflow.decide(key, "To Apply", "2026-11-20")
     page = _main(running.browser.get("/proceso")[2])
-    assert '<div class=head><h1>Proceso</h1></div>' in page
+    assert '<h1>Proceso</h1><p class=sub>Lo que está en marcha. Primero lo que te toca.</p>' in page
     assert "Por enviar" not in page.split("<h2>Te toca</h2>")[0]
     assert page.count("data-preparando") == 1 and page.count("href=/por-enviar") == 1
     assert "2 postulaciones por preparar" in page and "la más antigua desde el 20 nov" in page

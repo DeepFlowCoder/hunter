@@ -20,13 +20,13 @@ try:
     from version import VERSION
     from cards_html import models_box_html, second_box_html
     from targets_edit import read_targets
-    from ui_base import CSS, _e, _hidden
+    from ui_base import CSS, _e, _hidden, head_html, segmented_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import claude_code, phone, qrcode_min, providers, second_reader, grouping, vistas, actualizaciones, canal, paquete, cv_gen, cv_ui, datos_ui, voz, agente_ui
     from tooling.version import VERSION
     from tooling.cards_html import models_box_html, second_box_html
     from tooling.targets_edit import read_targets
-    from tooling.ui_base import CSS, _e, _hidden
+    from tooling.ui_base import CSS, _e, _hidden, head_html, segmented_html
 
 
 class Views:
@@ -40,7 +40,7 @@ class Views:
             ("/perfil", "Lo que busco", "Tipos de puesto, habilidades, ubicación y sueldo."),
             ("/ajustes/claude", "Claude y gastos", "Quién recibe tus datos, claves y presupuesto."),
             ("/prellenado", "Mis datos", "Lo que Hunter llena por ti en tu CV y en la página de la empresa."),
-            ("/fuentes", "Fuentes y conexiones", f"{n_targets} empresas · Gmail · búsqueda diaria."),
+            ("/fuentes", "Fuentes y conexiones", f"{n_targets} empresas, Gmail y búsqueda diaria."),
             ("/ajustes/telefono", "Teléfono", "Tu acceso por la red privada.")]
         if second_reader.laboratory():
             sections.append(("/ajustes/laboratorio", "Laboratorio", "Comparar la evaluación de Claude con tus decisiones."))
@@ -55,12 +55,9 @@ class Views:
                 f'<label>Días que cuenta una postulación enviada<input name=dias value="{days}" inputmode=numeric '
                 f'aria-describedby=dias-h></label><span id=dias-h class=hint>Entre 0 y {grouping.MAX_WINDOW}; '
                 f'de inicio, {grouping.DEFAULT_WINDOW}.</span><div class=row><button>Guardar</button></div></form>')
-        def options(name, choices, current):
-            return "".join(f'<label><input type=radio name={name} value={value}{" checked" if value == current else ""}><span>{_e(label)}</span></label>'
-                           for value, label in choices)
         view = (f'<form method=post action=/ajustes/vistas>{_hidden(h.sess["csrf"])}<h3>Cómo ver tu búsqueda</h3>'
-                f'<fieldset><legend>Proceso</legend><div class=choices>{options("orden", vistas.PROCESO_ORDEN, vistas.proceso_orden())}</div></fieldset>'
-                f'<fieldset><legend>Historial</legend><div class=choices>{options("agrupar", vistas.HISTORIAL_AGRUPAR, vistas.historial_agrupar())}</div></fieldset>'
+                f'<fieldset><legend>Proceso</legend>{segmented_html("Proceso", vistas.PROCESO_ORDEN, vistas.proceso_orden(), name="orden")}</fieldset>'
+                f'<fieldset><legend>Historial</legend>{segmented_html("Historial", vistas.HISTORIAL_AGRUPAR, vistas.historial_agrupar(), name="agrupar")}</fieldset>'
                 '<div class=row><button>Guardar</button></div></form>')
         lab = (f'<details><summary>Opciones de prueba</summary>'
                '<p>Muestra el Laboratorio en Ajustes. Esto no cambia cómo se califican las vacantes.</p>'
@@ -76,8 +73,8 @@ class Views:
             off = (f'<section class=box id=datos aria-labelledby=tus-datos><h2 id=tus-datos class=group>'
                    f'Tus datos</h2>{datos_ui.section(h.sess["csrf"])}</section>' + off)
             off += self._quitar_box(h)
-        h.page("/ajustes", "Ajustes", f"<h1>Ajustes</h1><p class=sub>{_e(h._schedule_status()[1])}</p>"
-                                         f"<nav class=box aria-label=\"Secciones de Ajustes\">{rows}</nav>"
+        h.page("/ajustes", "Ajustes", head_html("Ajustes", h._schedule_status()[1])
+                                         + f"<nav class=box aria-label=\"Secciones de Ajustes\">{rows}</nav>"
                                          f"<section class=box aria-labelledby=mas-opciones><h2 id=mas-opciones class=group>"
                                          f"Más opciones</h2>{view}{same}{lab}</section>{off}"
                                          f"<p class=hint id=version>Hunter {_e(VERSION)}</p>"
@@ -188,7 +185,7 @@ class Views:
     def claude_ajustes(self, h):
         csrf = h.sess["csrf"]
         budget = second_reader.shown_usage()  # one read of uso.jsonl for both boxes
-        h.page("/ajustes/claude", "Claude y gastos", '<h1>Claude y gastos</h1><p class=sub>Elige quién recibe tus datos y cuánto gastar.</p>'
+        h.page("/ajustes/claude", "Claude y gastos", head_html("Claude y gastos", "Elige quién recibe tus datos y cuánto gastar.")
                   + models_box_html(csrf, budget)
                   + agente_ui.switch_html(csrf)
                   + "<details class=box><summary>Evaluación de vacantes y presupuesto diario</summary>" + second_box_html(csrf, budget) + "</details>"
@@ -217,8 +214,8 @@ class Views:
     def laboratorio(self, h):
         if not second_reader.laboratory():
             return h._redirect("/ajustes")
-        body = ('<h1>Laboratorio</h1><p class=sub>Pruebas que tú decides activar. Mostrar esta sección no cambia la calificación.</p>'
-                '<div class=box><h3>Comparar la evaluación</h3><p>Tus listas están en <a href=/perfil>Lo que busco</a> y el interruptor '
+        body = (head_html("Laboratorio", "Pruebas que tú decides activar. Mostrar esta sección no cambia la calificación.")
+                + '<div class=box><h3>Comparar la evaluación</h3><p>Tus listas están en <a href=/perfil>Lo que busco</a> y el interruptor '
                 'en <a href=/ajustes/claude>Claude y gastos</a>.</p>'
                 '<p><a href=/comparar>Comparar con mis decisiones</a> antes de cambiar el sistema.</p></div>')
         h.page("/ajustes/laboratorio", "Laboratorio", body)
@@ -230,9 +227,8 @@ class Views:
             return h._plain(400, "No hay un enlace de emparejamiento vigente. "
                                     "Pídelo desde Fuentes → Desde tu teléfono.")
         url = phone.pairing_url(cfg, token)
-        body = (f"<h1>Emparejar tu teléfono</h1><p class=sub>Apunta la cámara de tu teléfono al código. "
-                f"El enlace es de <b>un solo uso</b> y vence en cinco minutos.</p>"
-                f"<div class=box style=\"text-align:center\">{qrcode_min.svg(url, scale=5)}"
+        body = (head_html("Emparejar tu teléfono", "Apunta la cámara de tu teléfono al código. El enlace es de un solo uso y vence en cinco minutos.")
+                + f"<div class=box style=\"text-align:center\">{qrcode_min.svg(url, scale=5)}"
                 f"<p><code>{_e(url)}</code></p>"
                 f"<p class=hint>Solo funciona con el teléfono en tu tailnet. Si no lo abre, revisa que "
                 f"Tailscale esté encendido en ambos. Nadie más ve este enlace: sale de tu Mac solo por "

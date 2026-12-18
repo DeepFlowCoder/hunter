@@ -91,18 +91,18 @@ def test_an_answer_that_grades_too_few_criteria_is_no_reading_and_the_rules_stan
 
     assert res["fit"]["status"] == "no_evidence"
     assert res["final_score"] == rules["final_score"] == res["rules_score"]
-    assert fit_ui.source_text(res).startswith("Reglas · sin lectura · ninguna cita se verificó")
+    assert fit_ui.source_text(res) == "Puntaje por reglas"
 
 
 def test_an_answer_whose_quotes_are_all_invented_is_no_reading_not_a_zero(stub_credential_store):
-    """Review round 3: docs/app.md lists «no verified quote» as a reason for «Reglas · sin lectura»; only a quoted no zeroes a role."""
+    """Review round 3: docs/app.md lists «no verified quote» as a reason for the rules score; only a quoted no zeroes a role."""
     invented = [{**g, "quote": "a sentence the posting never says"} for g in GOOD[:3]] + GOOD[3:]
     rules = score(None)
     res = score(sr.Caller(keychain=Store(), api=fake_api([], answer(invented))))
 
     assert res["fit"]["status"] == "no_evidence" and len(res["fit"]["dropped"]) == 3
     assert res["final_score"] == rules["final_score"] > 0
-    assert fit_ui.source_text(res).startswith("Reglas · sin lectura · ninguna cita se verificó")
+    assert fit_ui.source_text(res) == "Puntaje por reglas"
 
 
 @pytest.mark.parametrize("bad", [
@@ -245,13 +245,13 @@ def test_a_reading_bought_per_role_is_found_through_the_listing_key(tmp_path, st
 def test_without_a_key_or_budget_the_rules_stand_in_and_the_screen_says_why(stub_credential_store):
     no_key = score(sr.Caller(keychain=Store(key=None), api=fake_api([])))
     assert no_key["fit"]["status"] == "pending" and no_key["final_score"] == no_key["rules_score"]
-    assert fit_ui.source_text(no_key, "role-1") == "Reglas · sin lectura · sin clave"
+    assert fit_ui.source_text(no_key, "role-1") == "Puntaje por reglas"
 
     sr.set_daily_budget(0)
     calls = []
     score(sr.Caller(keychain=Store(), api=fake_api(calls)))
     assert calls == [] and sr.pending_reason("role-1") == "budget"
-    assert fit_ui.source_text(score(None), "role-1") == "Reglas · sin lectura · sin presupuesto del día"
+    assert fit_ui.source_text(score(None), "role-1") == "Puntaje por reglas"
 
 
 def test_switched_off_nothing_is_asked_and_the_rules_alone_count(stub_credential_store):
@@ -261,7 +261,7 @@ def test_switched_off_nothing_is_asked_and_the_rules_alone_count(stub_credential
 
     assert calls == [] and res["fit"]["status"] == "off" and res["final_score"] == triage.score_jd(
         JD, company="Fictional Co", title="Program Manager", location="Remote US", profile=profile())["final_score"]
-    assert fit_ui.source_text(res).endswith("la evaluación está apagada")
+    assert fit_ui.source_text(res) == "Puntaje por reglas"
     screen = fit_ui.breakdown_html(res)
     assert "apagada" in screen and "Sin lectura" not in screen and "Filtros" not in screen
 
@@ -335,7 +335,7 @@ def test_while_hunter_cannot_show_the_plans_limit_nothing_is_launched_and_the_ru
 
     assert plan() == [] and res["fit"]["status"] == "pending" and res["final_score"] == res["rules_score"]
     assert sr.pending_reason("role-1") == "plan_blocked" and sr.plan_readings_today() == 0  # never launched: no limit used
-    assert fit_ui.source_text(score(None), "role-1").endswith("no puede comprobar tu uso adicional")
+    assert fit_ui.source_text(score(None), "role-1") == "Puntaje por reglas"
     assert not sr.daily_usage()["unpriced"]  # the alias model of a plan send never leaves key-paid uses refused
     assert claude_code.QUOTA_BLOCK in cards_html.second_box_html("csrf")
 

@@ -313,7 +313,7 @@ def test_the_popup_prefills_counts_words_sends_the_paste_and_draws_score_verdict
                     "texto": "  Backend engineer\n\nPython  and services "}
     assert out["toTab"] == []  # nothing is asked of the LinkedIn tab itself
     assert out["resultHidden"] is False and out["formHidden"] is True and out["scoreHidden"] is False
-    assert out["chip"] == "● CONSIDERAR" and out["number"] == "68 de 100" and out["marks"] == ["60%", "75%", "68%"]
+    assert out["chip"] == "● Considerar" and out["number"] == "68 de 100" and out["marks"] == ["60%", "75%", "68%"]
     assert "considerar desde 60, aplicar desde 75" in out["ruler"] and "modelo sigue leyendo" in out["note"]
     assert out["line"] == "Guardada en Hunter: la mandaste tú."
 

@@ -108,7 +108,7 @@ def test_without_a_key_everything_works_as_before(stub_credential_store):
     assert len(reads) == 1 and reads[0][:5] == ["find-generic-password", "-s", rec.KEYCHAIN_SERVICE, "-a",
                                                 rec.KEYCHAIN_ACCOUNT]
     assert caller.summary() == {"calls": 0, "failed": 0, "key": "missing"}
-    assert sr.key_status()[0] == "missing" and fit_ui.chip(res, "role-1") == "Reglas · sin lectura · sin clave"
+    assert sr.key_status()[0] == "missing" and fit_ui.chip(res, "role-1") == "Puntaje por reglas"
 
 
 def test_month_usage_estimates_spend_per_model():
@@ -367,7 +367,7 @@ def test_search_keeps_serving_profile_during_failed_llm_calls(running, monkeypat
     running.app.search._run()
     assert len(calls) == 2
     assert not running.app.search.status["running"]
-    assert running.app.search.status["lines"][-1][0] == "Compuerta"
+    assert running.app.search.status["lines"][-1][0] == "Puntaje"
     page = running.browser.get("/ajustes/claude")[2]
     assert "Último error" in page and "Anthropic tardó demasiado" in page
 
@@ -415,7 +415,7 @@ def test_vacante_and_perfil_show_the_evaluation_quotes_spend_and_switch(running,
     assert b.post("/perfil/segundo-lector", {"csrf": b.csrf("/perfil"), "estado": "off"})[0] == 303
     assert "<b>Apagada.</b>" in b.get("/ajustes/claude")[2] and not sr.enabled()
     page = b.get("/vacante?k=" + urllib.parse.quote(k, safe=""))[2]
-    assert "Reglas · sin lectura · la evaluación está apagada" in page and "Leída por Claude" not in page
+    assert "Puntaje por reglas" in page and "Leída por Claude" not in page
 
 def test_the_key_is_read_outside_the_lock(env, tmp_path):
     # llm-2: a locked Keychain can wait on a dialog; the read never happens under the app lock.

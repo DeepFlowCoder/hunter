@@ -22,14 +22,14 @@ try:
     import app_core as core
     from app_core import db_rows
     from flow_html import first_calls_html, leading_interview, sunday_html
-    from ui_base import _e, _hidden, datum_html
+    from ui_base import _e, _hidden, datum_html, empty_html, head_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import funnel_metrics, pipeline_db, workflow, outreach, interviews, ui_text
     from tooling import bank, documents, linkedin_connections, prep, referrals, referrals_ui
     from tooling import app_core as core
     from tooling.app_core import db_rows
     from tooling.flow_html import first_calls_html, leading_interview, sunday_html
-    from tooling.ui_base import _e, _hidden, datum_html
+    from tooling.ui_base import _e, _hidden, datum_html, empty_html, head_html
 
 
 class Views:
@@ -46,6 +46,10 @@ class Views:
             return h._plain(400, "Elige un domingo que ya haya llegado.")
         decisions = db_rows("SELECT * FROM app_decisions") if os.path.isfile(pipeline_db.DB) else []
         weekly = funnel_metrics.weekly(rows, hist, outreach.records(), decisions, selected)
+        if not s["submitted"] and not sum(weekly["discard_reasons"].values()) and not weekly["referral_reasons"]:
+            return h.page("/embudo", "Tu semana", empty_html(
+                "/historial", "Tu semana",
+                "Tu primera carta llega el domingo después de tu primera postulación.", heading="h1"))
         letter = (f'<form method=get action=/embudo class="box row"><label for=domingo>Domingo del resumen</label>'
                   f'<input id=domingo type=date name=domingo value="{selected}" max="{funnel_metrics.sunday(core._today()).isoformat()}">'
                   '<button>Ver semana</button></form>' + sunday_html(weekly))
@@ -55,9 +59,9 @@ class Views:
                         for k, label in labels)
         metric = first_calls_html(s)
         h.page("/embudo", "Tu semana",
-                  f"<h1>Tu semana</h1><p class=sub>De {ui_text.n(s['discovered'], 'vacante descubierta', 'vacantes descubiertas')}, "
-                  f"lo que ya aplicaste y dónde está ahora: aplicada → entrevista → oferta → "
-                  f"cerrada.</p>{letter}<details><summary>Todo el embudo · estado actual</summary><div class=grid4>{boxes}</div>{metric}</details>")
+               head_html("Tu semana", f"De {ui_text.n(s['discovered'], 'vacante descubierta', 'vacantes descubiertas')}, "
+                                f"lo que ya aplicaste y dónde está ahora: aplicada → entrevista → oferta → cerrada.")
+               + f"{letter}<details><summary>Todo el embudo · estado actual</summary><div class=grid4>{boxes}</div>{metric}</details>")
 
     def resumen(self, h):
         r = core.find_row(h.q.get("k", ""), self.app.targets_path)
@@ -73,8 +77,8 @@ class Views:
                   ("next_step", "4 · ¿Siguiente paso?", [("wait", "No dijeron; esperar"), ("next", "Pasé a " + workflow.STAGES[nxt]),
                                                            ("rejected", "Me rechazaron"), ("close", "Decidí cerrar")]),
                   ("days", "5 · ¿Cuándo esperas respuesta?", [(str(n), f"En {n} días · {ui_text.date(workflow.deadline(workflow.date(core._today()), n).isoformat())}") for n in (3, 5, 7)])]
-        body = [f'<h1>Resumen de 5 toques</h1><p class=sub>{_e(r["company"])} · {_e(r["title"])} · {_e(c["label"])}</p>'
-                '<p>Elige una respuesta por paso. El quinto toque guarda el resumen; podrás revisar las cinco antes.</p>'
+        body = [head_html("Resumen de 5 toques", f"{r['company']} · {r['title']} ({c['label']})")
+                + '<p>Elige una respuesta por paso. El quinto toque guarda el resumen; podrás revisar las cinco antes.</p>'
                 f'<form class=box method=post action=/resumen data-debrief>{_hidden(h.sess["csrf"], k=r["key"], actual=r["status"], desde=c["since"])}']
         for name, label, options in groups:
             body.append(f'<fieldset><legend>{label}</legend><div class=choices>')
@@ -143,7 +147,7 @@ class Views:
         f = self.library_facts()
         return {href: n for href, n in (("/banco", f.get("historias", {}).get("n")),
                                         ("/documentos", f.get("documentos", {}).get("variantes")),
-                                        ("/contactos", f.get("contactos", {}).get("n"))) if n is not None}
+                                        ("/contactos", f.get("contactos", {}).get("n"))) if n}
 
     def upcoming_interview(self):
         """(row, day label, story titles) of the interview that leads the home, only while it is still ahead."""
@@ -165,11 +169,11 @@ class Views:
         facts = self.library_facts()
         h.counts = {href: n for href, n in (("/banco", facts.get("historias", {}).get("n")),
                                             ("/documentos", facts.get("documentos", {}).get("variantes")),
-                                            ("/contactos", facts.get("contactos", {}).get("n"))) if n is not None}
+                                            ("/contactos", facts.get("contactos", {}).get("n"))) if n}
         shelves = [x for x in (self._historias(facts.get("historias")), self._documentos(facts.get("documentos")),
                                self._contactos(facts.get("contactos"))) if x]
-        h.page("/biblioteca", "Biblioteca", f"<h1>Biblioteca</h1><p class=sub>Lo que llevas a cada postulación.</p>"
-                                           f"{self._interview_block()}<div class=shelves>{''.join(shelves)}</div>")
+        h.page("/biblioteca", "Biblioteca", head_html("Biblioteca", "Lo que llevas a cada postulación.")
+               + f"{self._interview_block()}<div class=shelves>{''.join(shelves)}</div>")
 
     def _interview_block(self):
         try:
@@ -187,21 +191,28 @@ class Views:
     @staticmethod
     def _shelf(title, big, lines, chips, href, action):
         chips = "".join(f'<span class="chip is-{tone}">{_e(text)}</span>' for tone, text in chips)
-        return (f'<section class="box shelf"><h2>{title}</h2><p class=big>{big}</p>'
+        count = f'<p class=big>{big}</p>' if big else ""
+        return (f'<section class="box shelf"><h2>{title}</h2>{count}'
                 + "".join(f"<p class=hint>{ln}</p>" for ln in lines)
                 + (f"<div class=chips>{chips}</div>" if chips else "") + f'<a class="btn t" href={href}>{action}</a></section>')
 
     def _historias(self, f):
         if f is None:
             return ""
+        if not f["n"]:
+            return self._shelf("Historias", 0, ["Aquí guardas las historias, preguntas y casos de tu trabajo."], [],
+                               "/banco", "Agrega tu primera historia")
         top = f["mas_contada"]
         lines = [f"La más contada: «{_e(top['title'])}», {ui_text.n(len(top['uses']), 'vez', 'veces')}."] if top else []
-        chips = [("warn", f"{f['sin_cifra']} sin cifra")] if f["sin_cifra"] else [("ok", "Todas con cifra")] if f["n"] else []
+        chips = [("warn", f"{f['sin_cifra']} sin cifra")] if f["sin_cifra"] else [("ok", "Todas con cifra")]
         return self._shelf("Historias", f["n"], lines, chips, "/banco", "Abrir historias")
 
     def _documentos(self, f):
         if f is None:
             return ""
+        if not f["variantes"]:
+            return self._shelf("Documentos", 0, ["Aquí están tu CV maestro y sus variantes, con su PDF al día."], [],
+                               "/documentos", "Abrir documentos")
         chips = []
         if f["maestro"]:
             chips.append(("ok", f"CV maestro al día · {ui_text.date(f['maestro'])}") if f["maestro_al_dia"]
@@ -213,7 +224,10 @@ class Views:
     def _contactos(self, f):
         if f is None:
             return ""
-        lines = ([f"Conocen a alguien en {f['con_alguien']} de tus {f['empresas']} empresas."] if f["empresas"] else [])
+        if not f["n"]:
+            action = "Elige tu Connections.csv" if f["sin_exportacion"] else "Abrir contactos"
+            return self._shelf("Contactos", 0, ["Aquí ves a quién conoces en cada empresa."], [], "/contactos", action)
+        lines = [f"Conocen a alguien en {f['con_alguien']} de tus {f['empresas']} empresas."]
         chips = ([("warn", f"{ui_text.n(f['por_confirmar'], 'referencia', 'referencias')} por confirmar")] if f["por_confirmar"] else [])
         if f["sin_exportacion"]:
             chips.append(("warn", "Sin Connections.csv"))

@@ -291,7 +291,7 @@ def test_prep_page_reviews_sends_in_background_and_falls_back_visibly(running, m
     assert "Sin historia que encaje: considera preparar una" in page and "temas fijos" not in page
     assert "Está en tu banco" in page and page.count("Rescued a stalled vendor cutover") == 1
     practice = b.get(url + "&vista=practicar&n=1")[2]
-    assert "Practicar · 1 de" in practice and "Te pueden preguntar" in practice and f"«{VENDOR}»" in practice
+    assert "Practicar: 1 de" in practice and "Te pueden preguntar" in practice and f"«{VENDOR}»" in practice
     assert b.post("/preparar/claude", dict(form, csrf=csrf, revision=revision, confirmo="si"))[1]["Location"] == url
     assert b.post("/preparar/guardar", dict(csrf=csrf, k=key, ronda="Technical"))[0] == 303
     saved = (documents.role_root(app_core.find_row(key, running.targets)) / "Prep" / f"{TODAY}_tecnica.md").read_text()
