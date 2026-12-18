@@ -59,7 +59,7 @@ def test_every_way_out_of_the_window_delivers_the_decks_waiting_decisions_first(
         _remove_harness_plist("hunter-harness-" + tmp_path.name)
     assert got["home"] and got["deckLive"], got
     assert got.get("visibleAfterClose", False) is False
-    assert got["waiting"].startswith("Descartar: "), got  # the newest decision was still in its 8 s wait at the quit
+    assert got["waiting"].startswith("Descartada: "), got  # the newest decision was still in its 8 s wait at the quit
     marks = {}  # the harness's wall-clock lines: when the way out was asked for, and when the app ended
     for line in run.stdout.splitlines():
         if line.startswith(('{"asked"', '{"ended"')):

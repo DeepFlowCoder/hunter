@@ -128,6 +128,7 @@ main :is(p,.hint,.sub,.why) a:not(.btn):hover{text-decoration-color:currentColor
 @media (prefers-reduced-motion:no-preference){
 .btn,button,.acts summary,nav.side a,.mobile-tabs a,.topbar .icon,.tabs a,.groupby a,.choices span,.item,.paso,.prow{
 transition:background-color .12s,border-color .12s,color .12s,transform .1s cubic-bezier(.2,0,0,1)}
+.decide .list .item{transition:background-color .12s,border-color .12s,color .12s,opacity .16s,transform .16s cubic-bezier(.2,0,0,1)}
 input,textarea,select{transition:box-shadow .12s,border-color .12s}
 .btn:active,button:active,.acts summary:active,.groupby a:active,.choices label:active span{transform:scale(.97)}
 .btn.working::before,button.working::before{animation:spin .7s linear infinite}
@@ -364,6 +365,8 @@ background:var(--sunken);color:var(--muted);font:600 var(--t-lg)/1 var(--font-mo
 .score svg{width:var(--icon);height:var(--icon)}
 /* A screen's head: its moment, its title and, beside them, one line about what the list holds. */
 .head{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:var(--sp-2) var(--sp-5);margin:0 0 var(--sp-3)}
+.decide .list .item[data-leaving]{opacity:0;transform:translateX(calc(-1 * var(--sp-3)))}
+[data-disp] [hidden],.deck-notice[hidden],.deck-notice [hidden],.decide a[data-row][hidden]{display:none!important}
 .head h1{margin:0}.head .hint{margin:0;max-width:36rem}.head .btnrow{margin:0;align-items:center}
 
 /* Decidir: one row per role and, beside the list, the case of the one chosen. Up to 1000 px wide the list stands
@@ -523,33 +526,38 @@ html:has(.deck.live){overscroll-behavior-x:none}
 .deck-stage{display:grid;position:relative;margin-bottom:var(--sp-4)}
 .deck-card{grid-area:1/1;position:relative;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:var(--r-3);padding:var(--sp-5)}
 .deck:not(.live) .deck-card:not(:first-child),.deck.live .deck-card[data-depth=far]{display:none}
-.deck:not(.live) :is(.deck-bar,.deck-notice,.deck-keys),.deck.live .deck-form,.deck-end:not(.on){display:none}
-.deck.live .deck-card{user-select:none;-webkit-user-select:none;touch-action:none;cursor:grab;transition:transform .2s ease,opacity .2s ease}
+.deck:not(.live) :is(.deck-bar,.deck-notice,.deck-touch),.deck.live .deck-form,.deck-end:not(.on){display:none}
+.deck.live .deck-card{user-select:none;-webkit-user-select:none;touch-action:none;cursor:grab;transition:transform .25s cubic-bezier(.2,0,0,1),opacity .25s cubic-bezier(.2,0,0,1)}
 .deck:focus{outline:0}.deck:focus-visible{outline:2px solid var(--bar);outline-offset:var(--sp-1)}
-.deck-card[data-leaving]{pointer-events:none}
+.deck-card[data-leaving]{pointer-events:none;z-index:4}
 .deck.live .deck-card.dragging{transition:none;cursor:grabbing}
 /* With the criteria open a finger scrolls the page; the card still goes left and right, and up is the button. */
 .deck.live .deck-card:has(.deck-more[open]){touch-action:pan-y}
 .deck.live .deck-card[data-depth="0"]{z-index:3}
-.deck.live .deck-card[data-depth="1"]{z-index:2;pointer-events:none;transform:translateY(var(--sp-3)) scale(.96)}
-.deck.live .deck-card[data-depth="2"]{z-index:1;pointer-events:none;transform:translateY(var(--sp-5)) scale(.92)}
-.deck.live .deck-card:not([data-depth="0"]) *{visibility:hidden}
-.deck-title{margin:var(--sp-3) 0 0;font:500 var(--t-lg)/1.25 var(--font-ui);letter-spacing:-.01em}
-.deck-co{margin:var(--sp-1) 0 0;color:var(--muted)}
+.deck.live .deck-card[data-depth="1"]{z-index:2;pointer-events:none;opacity:.55;transform:translateY(var(--sp-3)) scale(.96)}
+.deck.live .deck-card[data-depth="2"]{z-index:1;pointer-events:none;opacity:.35;transform:translateY(var(--sp-5)) scale(.92)}
+.deck-head{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--sp-4)}
+.deck-title{margin:0;font:500 var(--t-lg)/1.25 var(--font-ui);letter-spacing:-.01em}
+.deck-meta{margin:var(--sp-1) 0 0;color:var(--muted);font-size:var(--t-sm)}
+.deck-what{margin:var(--sp-2) 0 0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;line-height:1.45}
 .deck-more{margin-top:var(--sp-3)}.deck-more>summary{min-height:44px;display:flex;align-items:center;cursor:pointer;color:var(--bar);font-weight:600}
-.deck-stamp{position:absolute;bottom:var(--sp-4);padding:var(--sp-1) var(--sp-3);border:2px solid currentColor;border-radius:var(--r-2);
-background:var(--card);font:700 var(--t-md)/1.2 var(--font-ui);opacity:0;pointer-events:none;z-index:4}
-.deck-stamp.go{right:var(--sp-4);color:var(--bar)}.deck-stamp.no{left:var(--sp-4);color:var(--err-ink)}
-.deck-stamp.up{left:50%;translate:-50% 0;color:var(--consider-ink)}
+.deck-stamp{position:absolute;bottom:var(--sp-4);padding:var(--sp-1) var(--sp-3);border:2px solid currentColor;border-radius:var(--r-1);
+background:var(--card);font:700 var(--t-md)/1.2 var(--font-ui);opacity:0;pointer-events:none;z-index:4;transform:rotate(-6deg)}
+.deck-stamp.go{right:var(--sp-4);color:var(--bar);transform:rotate(6deg)}
+.deck-stamp.no{left:var(--sp-4);color:var(--err-ink);transform:rotate(-6deg)}
+.deck-stamp.up{left:50%;translate:-50% 0;color:var(--consider-ink);transform:rotate(-4deg)}
 .deck-bar{display:flex;gap:var(--sp-3)}.deck-bar button{flex:1}
+.deck-bar kbd{font:600 var(--t-sm)/1 var(--font-mono);margin-right:var(--sp-1);opacity:.75}
 .deck-gate{margin:0 0 var(--sp-3);padding:var(--sp-3) var(--sp-4);background:var(--card);border:1px solid var(--line);border-radius:var(--r-2)}
 .deck-gate>*{margin:var(--sp-1) 0}.deck-gate input:not([type=checkbox]){width:100%}
 .deck-notice{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2) var(--sp-3);min-height:44px;margin-top:var(--sp-3)}
 .deck-notice .deck-why{display:flex;align-items:center;gap:var(--sp-2);margin:0}
+.deck-touch{display:none;text-align:center;margin:var(--sp-2) 0 0}
 .deck-gate-actions{display:flex;flex-wrap:wrap;gap:var(--sp-2);margin-top:var(--sp-2)}.deck-msg{margin:var(--sp-3) 0 0}.deck-end .done{margin:var(--sp-4) 0}
 @media (prefers-reduced-motion:reduce){.deck.live .deck-card{transition:none}}
 /* The phone has no room under the card: the buttons stay above the bottom tabs and the notice floats above them. */
 @media (max-width:760px){body:has(.deck) .head>.hint{display:none}.deck{padding-bottom:calc(var(--sp-7) + var(--sp-7) + var(--sp-5))}
+.deck-bar kbd{display:none}.deck .deck-touch{display:block}
 .deck.live .deck-bar{position:fixed;left:var(--sp-4);right:var(--sp-4);bottom:calc(60px + env(safe-area-inset-bottom));z-index:14;
 margin:0;padding:var(--sp-2) 0;background:var(--bg)}
 .deck.live .deck-notice,.deck-gate:not([hidden]){position:fixed;left:var(--sp-4);right:var(--sp-4);bottom:calc(128px + env(safe-area-inset-bottom));

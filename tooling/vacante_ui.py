@@ -1,6 +1,8 @@
 """Vacante, the application packet, outreach messages and stage changes. `Views` is built and routed in app.make_handler."""
 import urllib.parse
 try:
+    import deck_ui
+    import failures
     import linkedin_alerts
     import mail_replies
     import second_reader
@@ -11,18 +13,17 @@ try:
     import fit_ui
     import evaluator
     import ui_text
-    import grouping
     import app_core as core
     from app_core import append_decision
-    from cards_html import SAME_CONFIRM, contacts_html, criteria_html, rules_details_html, verdict_html, verdict_summary_html
+    from cards_html import _gate, contacts_html, criteria_html, notice_html, role_ref, rules_details_html, verdict_html, verdict_summary_html
     from decision import same_company
     from flow_html import PREPARING, _paste_box, apply_steps_html, closed_label, outreach_html, packet_html, stage_html
     from ui_base import APPLIED, REC_ES, _e, _fmt, _hidden, _is_linkedin, _safe_href
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import linkedin_alerts, mail_replies, second_reader, workflow, applications, outreach, referrals, fit_ui, evaluator, ui_text, grouping
+    from tooling import deck_ui, failures, linkedin_alerts, mail_replies, second_reader, workflow, applications, outreach, referrals, fit_ui, evaluator, ui_text
     from tooling import app_core as core
     from tooling.app_core import append_decision
-    from tooling.cards_html import SAME_CONFIRM, contacts_html, criteria_html, rules_details_html, verdict_html, verdict_summary_html
+    from tooling.cards_html import _gate, contacts_html, criteria_html, notice_html, role_ref, rules_details_html, verdict_html, verdict_summary_html
     from tooling.decision import same_company
     from tooling.flow_html import PREPARING, _paste_box, apply_steps_html, closed_label, outreach_html, packet_html, stage_html
     from tooling.ui_base import APPLIED, REC_ES, _e, _fmt, _hidden, _is_linkedin, _safe_href
@@ -84,10 +85,7 @@ class Views:
             links.append(f"<a href=\"{_e(li_url or href)}\" target=_blank rel=\"noopener noreferrer\">"
                          f"Abrir en LinkedIn ↗</a>")
         decided = r.get("status") or ""
-        disp = (stage_html(r, csrf, workflow.history(), core._today()) if decided else
-                f"<form method=post action=/disposicion class=row>{_hidden(csrf, k=r['key'], volver=vol)}"
-                f"<button name=d value=aplicar class=p>Postular</button><button name=d value=despues>"
-                f"En 7 días</button><button name=d value=descartar>Descartar</button></form>")
+        disp = stage_html(r, csrf, workflow.history(), core._today()) if decided else ""
         log = "".join(f"<li>{_e(ui_text.date(x.get('snapshot_date')))} · {_e(workflow.STAGES.get(x.get('status')) or closed_label(x.get('status') or '') or 'Descubierta')}</li>" for x in workflow.history() if x["key"] == r["key"])
         where = " · ".join(x for x in (r.get("company"), r.get("location"), r.get("type")) if x)
         if not r["jd_path"]:
@@ -99,29 +97,11 @@ class Views:
                     f"{outreach_html(r, csrf, workflow.history(), core._today())}<div class=row>{' · '.join(links)}</div></details>")
             return h.page("/en-curso" if decided else "/decidir", r.get("title") or "Vacante", body)
         jd, res = core.score_row(r, h._profiles(), memo=self.app.scores)
-        if not decided and res["recommendation"] == "SKIP":
-            disp = (f'<form method=post action=/disposicion>{_hidden(csrf, k=r["key"], volver=vol)}'
-                    '<button name=d value=descartar>Descartar</button> <a href=/perfil>Ajustar mi perfil</a></form>')
-        elif not decided and res["recommendation"] == "CONSIDER":
-            ask = outreach.receipt(r, "referral", workflow.history())
-            if ask and ask["state"] == "confirmed":
-                disp = (f'<form method=post action=/disposicion>{_hidden(csrf, k=r["key"], volver=vol)}'
-                        f'<p class=hint>{_e(ui_text.referral_confirmed(res))}</p>'
-                        '<label class=hint>Razón de una línea (obligatoria; sale en la carta del domingo)'
-                        '<input name=motivo maxlength=140></label><div class=row>'
-                        '<button name=d value=aplicar class=p>Postular con referencia</button>'
-                        '<button name=d value=despues>En 7 días</button>'
-                        '<button name=d value=descartar>Descartar</button></div></form>')
-            else:
-                disp = (f'<form method=post action=/disposicion class=row>{_hidden(csrf, k=r["key"], volver=vol)}'
-                        '<button name=d value=despues>En 7 días</button>'
-                        '<button name=d value=descartar>Descartar</button></form>'
-                        f'<p class=hint>{_e(ui_text.referral_requirement(res))} Pídela en '
-                        '«Referencias y seguimiento». Una referencia nunca anula los descalificadores duros.</p>')
-        same = None if decided else same_company(r, core._today())
-        if same and "value=aplicar" in disp:
-            disp = (f"<p class=warn>{_e(grouping.warning(same))}</p>"
-                    + disp.replace("<button name=d value=aplicar", SAME_CONFIRM + "<button name=d value=aplicar", 1))
+        if not decided:
+            r["result"] = res
+            r["ref_state"] = outreach.referral_state(outreach.records(), r["key"])
+            r["same"] = same_company(r, core._today())
+            disp = _gate(r, csrf, vol)
         dqs = (f"<p><b>Descalificadores:</b> {_e(', '.join(res['disqualifiers']))}</p>"
                if res.get("disqualifiers") else "")
         jd_body = jd.split("\n---\n", 1)[-1].strip()
@@ -167,13 +147,17 @@ class Views:
             next_step = f"<section class=box><h2>Siguiente paso</h2>{disp}</section>"
             headline, lead, after = "", "", why
         else:
-            next_step = f"<section class=box><h2>Siguiente paso</h2>{disp}</section>"
+            name = " — ".join(x for x in (r.get("company"), r.get("title")) if x)
+            tag = (f" data-disp data-k=\"{_e(r['key'])}\" data-ref=\"{role_ref(r['key'])}\""
+                   f" data-name=\"{_e(name)}\" data-wait=8000")
+            next_step = f"<section class=box{tag}><h2>Siguiente paso</h2>{disp}{notice_html()}</section>"
             headline, lead, after = verdict_html(res, h._profiles()), why, ""
         body = (f"<h1>{_e(r.get('title'))}</h1><p class=sub>{_e(where)}</p>{headline}{lead}"
                 f"{next_step}{after}{self._capture_context(h, r)}{fit}{rules_box}"
                 f"<details class=box><summary>Descripción del puesto{', con las citas marcadas' if quotes else ''}"
                 f"</summary><pre>{fit_ui.mark_quotes(jd_body, quotes)}</pre></details>{context}")
-        h.page("/en-curso" if decided else "/decidir", r.get("title") or "Vacante", body)
+        h.page("/en-curso" if decided else "/decidir", r.get("title") or "Vacante", body,
+               script="" if decided else deck_ui.CASE_SCRIPT)
 
     def _capture_context(self, h, row):
         if not row.get("captured"):
@@ -267,7 +251,10 @@ class Views:
             _, res = core.score_row(r, h._profiles())
             applications.prepare(r, res, core._today())
             h._flash("ok", "Carpeta preparada. Revisa los archivos y abre la página oficial; tú la envías.")
-        except (OSError, ValueError) as e:
+        except OSError as e:
+            failures.record(failures.route(h), e)
+            h._flash("err", "No pude preparar la carpeta; inténtalo otra vez.")
+        except ValueError as e:
             h._flash("err", str(e))
         h._redirect("/vacante?k=" + urllib.parse.quote(form.get("k", ""), safe=""))
 

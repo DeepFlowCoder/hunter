@@ -1,8 +1,11 @@
 """HTML for Decidir's rows and case, the verdict header, the capture form, score breakdowns and the Claude and model boxes."""
+import hashlib
+import re
 import urllib.parse
 try:
     import claude_code
     import evaluator
+    import facts
     import providers
     import second_reader
     import voz
@@ -14,7 +17,7 @@ try:
     import grouping
     from ui_base import DIM_ES, NEW_CHIP, REC_ES, _e, _fmt, _hidden, is_new, ruler_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import claude_code, evaluator, providers, second_reader, triage, workflow, applications, fit_ui, ui_text, grouping, voz
+    from tooling import claude_code, evaluator, facts, providers, second_reader, triage, workflow, applications, fit_ui, ui_text, grouping, voz
     from tooling.ui_base import DIM_ES, NEW_CHIP, REC_ES, _e, _fmt, _hidden, is_new, ruler_html
 
 
@@ -134,14 +137,103 @@ def adjustments_html(res):
 
 def verdict_head_html(res, profiles=()):
     """The top of the verdict: the score, its verdict as a state, where it came from and the ruler with the
-    thresholds. A deck card draws it above its criteria, which wait behind «Ver por qué»."""
+    thresholds."""
+    return (f"<div class=verdict><p class=verdict-num>{_e(_fmt(round(res['final_score'])))}</p>"
+            f"{verdict_badge_html(res)}</div>{score_ruler_html(res, profiles)}")
+
+
+def verdict_badge_html(res):
+    """The verdict as its state chip and where the score came from, without the score or the ruler."""
     rec = res["recommendation"]
     # The verdict is a state: postular reads as bien, considerar as ojo; one that does not pass stays neutral.
     state = {"APPLY": "chip is-ok", "CONSIDER": "chip is-warn"}.get(rec, "chip")
-    return (f"<div class=verdict><p class=verdict-num>{_e(_fmt(round(res['final_score'])))}</p>"
-            f"<span class=\"{state}\">{_e(REC_ES.get(rec, rec))}</span>"
-            f"<span class=hint>de 100 · {_e(fit_ui.source_short(res))}</span></div>"
-            f"{score_ruler_html(res, profiles)}")
+    return (f"<span class=\"{state}\">{_e(REC_ES.get(rec, rec))}</span>"
+            f"<span class=hint>de 100 · {_e(fit_ui.source_short(res))}</span>")
+
+
+def role_ref(key):
+    """A role's short name in each request: keys can be long and a closing page's request must fit 64 KiB."""
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
+
+
+WORKPLACE_ES = {"remote": "Remoto", "hybrid": "Híbrido", "on-site": "Presencial"}
+
+
+def posting_text(row):
+    """The posting's saved JD.md, header included; empty when the file is gone (the card is drawn without it)."""
+    try:
+        with open(row["jd_path"], encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except (OSError, KeyError, TypeError):
+        return ""
+
+
+def _header_field(header, label):
+    m = re.search(r"^- \*\*" + re.escape(label) + r":\*\* (.*)$", header, re.M)
+    return m.group(1).strip() if m else ""
+
+
+def _modality(row, header):
+    published = (row.get("type") or "").strip().lower()
+    if published in WORKPLACE_ES:
+        return WORKPLACE_ES[published]
+    head = _header_field(header, "Workplace").lower()
+    if head.startswith("remote"):
+        return WORKPLACE_ES["remote"]
+    if head.startswith("hybrid"):
+        return WORKPLACE_ES["hybrid"]
+    if head.startswith("on-site") or head.startswith("on site") or head.startswith("onsite"):
+        return WORKPLACE_ES["on-site"]
+    where = " ".join(x for x in (row.get("location") or "", _header_field(header, "Location")) if x).lower()
+    if re.search(r"\b(remote|remoto|remota|teletrabajo)\b", where):
+        return WORKPLACE_ES["remote"]
+    if re.search(r"\b(hybrid|híbrido|hibrido)\b", where):
+        return WORKPLACE_ES["hybrid"]
+    if re.search(r"\b(on-?site|presencial)\b", where):
+        return WORKPLACE_ES["on-site"]
+    return ""
+
+
+def _salary(header, body):
+    said = _header_field(header, "Compensation (published)")
+    if said.lower() in {"", "not published", "not disclosed", "n/a"}:
+        said = ""
+    if said:
+        return said
+    found = facts.salary(body)
+    for prefix in ("sueldo publicado: ", "cantidades de dinero que menciona: "):
+        if found.startswith(prefix):
+            return found[len(prefix):]
+    return ""
+
+
+def _snippet(body, limit=240):
+    """What the role does, in the posting's own words: its opening, cut at a sentence or a word within two lines."""
+    text = " ".join((body or "").split())
+    if not text or text.startswith("(empty description)"):
+        return ""
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "))
+    if end >= limit // 2:
+        return cut[:end + 1]
+    space = cut.rfind(" ")
+    return (cut[:space] if space > 0 else cut).rstrip(",;:") + "…"
+
+
+def posting_meta(row, text):
+    """The deck card's second line (company · place · modality · pay, only what the posting gives) and its two-line
+    snippet, both read from the role's row and its saved posting."""
+    if "\n---\n" in text:
+        header, body = text.split("\n---\n", 1)
+    else:
+        header, body = "", text
+    place = row.get("location") or _header_field(header, "Location")
+    if place.lower() in {"not published", ""}:
+        place = ""
+    parts = (row.get("company"), place, _modality(row, header), _salary(header, body))
+    return " · ".join(x for x in parts if x), _snippet(body)
 
 
 def verdict_html(res, profiles=()):
@@ -259,15 +351,23 @@ def gate_sentence(r):
     return f"{need} Una referencia nunca anula los descalificadores duros."
 
 
+def notice_html():
+    """The notice the deck, Todas' case and the role page share: what was decided, its undo, and why asked after."""
+    reasons = "".join(f"<option>{_e(x)}</option>" for x in workflow.DISCARD_REASONS)
+    return ("<div class=deck-notice role=status aria-live=polite><span class=deck-say></span>"
+            "<label class=\"hint deck-why\" hidden>¿Por qué? (opcional)<select><option value=''>Sin indicar</option>"
+            f"{reasons}</select></label>"
+            "<button type=button class=t data-undo hidden aria-keyshortcuts=z>Deshacer</button>"
+            "<a class=deck-open hidden>Abrir ahora</a></div>")
+
+
 def _gate(r, csrf, back):
-    """A case's decision buttons behind their gates: the one filled button is Postular, or the step that unlocks it."""
+    """A decision's buttons behind their gates: the one filled button is Postular, or the step that unlocks it."""
     res, k = r["result"], urllib.parse.quote(r["key"], safe="")
     rec = res["recommendation"]
     ask = f'<a class="btn p" href="/mensaje?k={k}&amp;tipo=referral">Pedir referencia</a>'
     later = "<button name=d value=despues formnovalidate>En 7 días</button>"
-    reason = ("<label class=hint>Razón (opcional)<select name=razon><option value=''>Sin indicar</option>"
-              + "".join(f'<option>{_e(x)}</option>' for x in workflow.DISCARD_REASONS) + "</select></label>")
-    drop = "<button name=d value=descartar formnovalidate>Descartar</button>" + reason
+    drop = "<button name=d value=descartar formnovalidate>Descartar</button>"
     sentence = _e(gate_sentence(r))
     if rec == "SKIP":
         hint = f"<p class=warn>{sentence}</p>"
@@ -328,6 +428,7 @@ def case_html(r, csrf, today, back, *, profiles=(), jd="", follow="", close=True
     res = r["result"]
     k = urllib.parse.quote(r["key"], safe="")
     where = " · ".join(x for x in (r.get("company"), r.get("location"), r.get("type")) if x)
+    name = " — ".join(x for x in (r.get("company"), r.get("title")) if x)
     try:
         variant = f"<p class=hint>Si postulas: variante {_e(applications.variant(r, res))}, según tu perfil y carril.</p>"
     except ValueError as exc:
@@ -337,13 +438,15 @@ def case_html(r, csrf, today, back, *, profiles=(), jd="", follow="", close=True
     posting = (f"<details class=fold><summary>Descripción del puesto{', con las citas marcadas' if quotes else ''}</summary>"
                f"<pre>{fit_ui.mark_quotes(jd, quotes)}</pre></details>" if jd else "")
     people = contacts_html(r) + _signals(r.get("li") or {}) + follow
+    disp = (f" data-disp data-k=\"{_e(r['key'])}\" data-ref=\"{role_ref(r['key'])}\" data-name=\"{_e(name)}\""
+            " data-wait=8000")
     return (f"<a class=case-dim href=\"{_e(back)}\" tabindex=-1 aria-hidden=true></a>"
-            f"<section class=case id=caso tabindex=-1 aria-labelledby=caso-t>"
+            f"<section class=case id=caso tabindex=-1 aria-labelledby=caso-t{disp}>"
             f"<div class=sheet-head><div><h2 id=caso-t>{_e(r.get('title') or '(sin título)')}</h2>"
             f"<div class=co>{_e(where)}</div></div>{closer}</div>"
             f"{verdict_html(res, profiles)}{fit_ui.why(res) or ''}"
             f"<div class=chips>{_chips(r, res, today, new)}{same_badge(r)}</div>"
-            f"<div class=actions>{_gate(r, csrf, back)}{variant}</div>{posting}"
+            f"<div class=actions>{_gate(r, csrf, back)}{notice_html()}{variant}</div>{posting}"
             + (f"<details class=fold><summary>Referencias y seguimiento</summary>{people}</details>" if people else "")
             + f"<p><a href=\"/vacante?k={k}\">Abrir la vacante completa</a></p></section>")
 
