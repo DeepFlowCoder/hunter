@@ -7,6 +7,7 @@ reply, and a CV proposes exactly what the path route proposed. All files here ar
 import json
 import os
 import re
+import socket
 import tempfile
 
 import pytest
@@ -64,6 +65,34 @@ def test_uploads_need_the_session_token_and_an_allowed_origin(running, scratch_r
     status, _ = raw_upload(b, path, body, token, Origin=f"http://127.0.0.1:{b.port}")
     assert status in (200, 400)  # past the checks: the file itself is judged now
     assert not os.path.exists(linkedin_connections.CONNECTIONS_PATH) or path.startswith("/fuentes")
+    assert list(scratch_root.iterdir()) == []
+
+
+def test_a_refused_upload_keeps_its_403_readable_while_the_body_is_still_being_sent(running, scratch_root):
+    # Intent: the release run failed when a browser sent a file with an expired token; it must see Hunter's 403,
+    # not a reset connection. Closing the socket with the body still queued resets it.
+    b = running.browser
+    payload = b"x" * 600_000
+    s = socket.socket()
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)  # too small to hold the body: the send waits on the server
+    s.settimeout(10)
+    try:
+        s.connect(("127.0.0.1", b.port))
+        head = (f"POST /fuentes/conexiones?nombre=Connections.csv HTTP/1.1\r\nHost: 127.0.0.1:{b.port}\r\n"
+                f"Cookie: {b.cookie}\r\nX-CSRF-Token: wrong-token\r\n"
+                f"Content-Type: application/octet-stream\r\nContent-Length: {len(payload)}\r\n\r\n").encode()
+        s.sendall(head + payload)
+        raw = b""
+        while True:
+            chunk = s.recv(65536)
+            if not chunk:
+                break
+            raw += chunk
+        status, _, rest = raw.partition(b"\r\n")
+        assert b" 403 " in status
+        assert "Formulario vencido".encode() in rest.split(b"\r\n\r\n", 1)[1]
+    finally:
+        s.close()
     assert list(scratch_root.iterdir()) == []
 
 

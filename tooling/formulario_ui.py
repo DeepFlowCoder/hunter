@@ -45,7 +45,7 @@ class Views:
         except uploads.TooBig:
             h.close_connection = True
             self._json(h, 413, error="El formulario es demasiado grande.")
-            self.prefill._drain(h, int(h.headers.get("Content-Length") or 0))
+            uploads.drain(h, int(h.headers.get("Content-Length") or 0))
             return
         except ValueError:
             return self._json(h, 400, error="Petición no válida.")

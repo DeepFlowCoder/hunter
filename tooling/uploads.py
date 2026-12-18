@@ -17,6 +17,8 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import bank, datos_zip
 
 MAX_UPLOAD = bank.MAX_SOURCE  # the same 8 MB ceiling bank.extract enforces on any source
+MAX_DRAIN = 1_000_000        # bytes of a refused request body read before closing the connection
+DRAIN_TIMEOUT = 5.0          # seconds to wait for the rest of a refused body while the client is still sending
 
 
 def read_length(h, limit, name="Ese archivo", allow_empty=False, too_big=None):
@@ -45,6 +47,35 @@ def read_length(h, limit, name="Ese archivo", allow_empty=False, too_big=None):
 def read_body(h):
     """The request's bytes, refused unread when they are missing or past the ceiling."""
     return h.rfile.read(read_length(h, MAX_UPLOAD, too_big="Ese archivo pesa más de 8 MB; elige uno más pequeño."))
+
+
+def drain(h, size):
+    """Discard a refused request body (bounded, with its own timeout) before the connection closes.
+
+    Closing a socket with unread request bytes still queued resets the connection, so the client can meet
+    ECONNRESET while it is still sending and never read the 403 or 413 answer.
+    """
+    try:
+        left = min(max(int(size or 0), 0), MAX_DRAIN)
+    except (TypeError, ValueError):
+        return
+    if not left:
+        return
+    previous = h.connection.gettimeout()
+    h.connection.settimeout(DRAIN_TIMEOUT)
+    try:
+        while left > 0:
+            chunk = h.rfile.read(min(left, 64_000))
+            if not chunk:
+                break
+            left -= len(chunk)
+    except OSError:
+        pass
+    finally:
+        try:
+            h.connection.settimeout(previous)
+        except OSError:
+            pass
 
 
 class TooBig(ValueError):

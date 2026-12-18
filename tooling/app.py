@@ -627,14 +627,18 @@ def make_handler(app):
                 if (not tokens_match(self.headers.get("X-CSRF-Token", ""), self.sess["csrf"])
                         or (origin and origin not in phone.allowed_origins(app.phone_cfg(), app.port))):
                     self.close_connection = True
-                    return self._plain(403, "Formulario vencido; recarga antes de subir audio.")
+                    self._plain(403, "Formulario vencido; recarga antes de subir audio.")
+                    uploads.drain(self, self.headers.get("Content-Length"))
+                    return
                 # The body is spooled to a scratch file BEFORE the lock, so a stalled upload never
                 # freezes every screen; the handler reads that file unchanged and it is deleted after.
                 try:
                     body = uploads.spool(self, UPLOAD_LIMITS[u.path], allow_empty=u.path in UPLOAD_EMPTY)
                 except uploads.TooBig as e:
                     self.close_connection = True
-                    return self._send(413, json.dumps({"error": str(e)}, ensure_ascii=False), "application/json")
+                    self._send(413, json.dumps({"error": str(e)}, ensure_ascii=False), "application/json")
+                    uploads.drain(self, self.headers.get("Content-Length"))
+                    return
                 except ValueError as e:
                     self.close_connection = True
                     return self._send(400, json.dumps({"error": str(e)}, ensure_ascii=False), "application/json")
