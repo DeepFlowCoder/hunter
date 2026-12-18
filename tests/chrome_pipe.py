@@ -6,7 +6,7 @@ tests/fixtures: nothing reaches the network or the person's own Chrome profile.
 import json
 import os
 from pathlib import Path
-import select
+import selectors
 import signal
 import time
 
@@ -59,8 +59,14 @@ class Chrome:
         """Chrome's next message, an answer or an event; TimeoutError(missing) if none comes by the deadline."""
         while b"\0" not in self.buffer:
             left = deadline - time.monotonic()
-            if left <= 0 or not select.select([self.read], [], [], left)[0]:
+            if left <= 0:
                 raise TimeoutError(missing)
+            # select() refuses any fd at or above FD_SETSIZE (1024): in a full test run, a pipe can get a
+            # higher number. A selector polls the fd whatever its number.
+            with selectors.DefaultSelector() as selector:
+                selector.register(self.read, selectors.EVENT_READ)
+                if not selector.select(left):
+                    raise TimeoutError(missing)
             chunk = os.read(self.read, 1 << 20)
             if not chunk:
                 raise RuntimeError("Chrome closed the pipe")
