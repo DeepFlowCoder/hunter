@@ -29,6 +29,15 @@ final class Confirmacion: NSObject, NSOpenSavePanelDelegate {
     }
 }
 
+/// The window's top 28 px, where the hidden title bar would stand: the page runs under it to the window's top edge,
+/// so the person still drags the window from this strip. Outside the strip, clicks reach the web view beneath.
+final class BarraDeArrastre: NSView {
+    static let alto: CGFloat = 28
+    override var isOpaque: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) { window?.performDrag(with: event) }
+}
+
 final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolbarDelegate, NSMenuItemValidation, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandler, UNUserNotificationCenterDelegate {
     let servidor: URL
     let plazoEntrada: TimeInterval
@@ -184,8 +193,10 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
         lanzado = Date()
         cpuAlLanzar = Double(clock()) / Double(CLOCKS_PER_SEC)
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 820),
-                          styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-        window.title = "Hunter"
+                          styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        window.title = "Hunter"  // kept for the Window menu and Mission Control; the title bar itself is hidden
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
         window.backgroundColor = Pantalla.fondo
         window.contentMinSize = Ventana.minimo
         // Closing only hides the window: Hunter stays in the Dock and the server keeps running.
@@ -244,6 +255,10 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
         let c = WKWebViewConfiguration()
         c.userContentController.add(self, name: "hunter")
         c.userContentController.add(self, name: "llenar")
+        // The page pads its sidebar under the traffic lights (`html.ventana` in ui_base.CSS); the browser and the
+        // phone never load this script.
+        c.userContentController.addUserScript(WKUserScript(source: "document.documentElement.classList.add('ventana')",
+                                                           injectionTime: .atDocumentStart, forMainFrameOnly: true))
         return c
     }()
 
@@ -261,7 +276,19 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
         web.underPageBackgroundColor = Pantalla.fondo
         let guardado = CGFloat(ajustes.double(forKey: "zoom"))
         if guardado >= Ventana.pasos.first!, guardado <= Ventana.pasos.last! { web.pageZoom = guardado }
-        window.contentView = web
+        // The page extends under the transparent title bar; a transparent strip over its top 28 px drags the
+        // window and passes every other click to the web view.
+        let contenedor = NSView(frame: NSRect(origin: .zero, size: window.contentRect(forFrameRect: window.frame).size))
+        contenedor.autoresizingMask = [.width, .height]
+        window.contentView = contenedor
+        web.frame = contenedor.bounds
+        web.autoresizingMask = [.width, .height]
+        contenedor.addSubview(web)
+        let arrastre = BarraDeArrastre(frame: NSRect(x: 0, y: contenedor.bounds.height - BarraDeArrastre.alto,
+                                                     width: contenedor.bounds.width, height: BarraDeArrastre.alto))
+        arrastre.identifier = NSUserInterfaceItemIdentifier("arrastre")
+        arrastre.autoresizingMask = [.width, .minYMargin]
+        contenedor.addSubview(arrastre)
         window.makeFirstResponder(web)
         observadores = [
             web.observe(\.canGoBack, options: [.initial, .new]) { [weak self] w, _ in self?.botonAtras?.isEnabled = w.canGoBack },

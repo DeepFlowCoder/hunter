@@ -499,8 +499,10 @@ queda rastro.
   páginas que ve el teléfono. Cerrar la ventana la esconde: Hunter sigue en el
   Dock y encendido; un clic en el Dock la trae de vuelta. Los enlaces a otros
   sitios (vacantes, páginas de empresas) abren en tu navegador; los adjuntos
-  (CV, exportaciones) piden dónde guardarlos. La barra de título trae las flechas
-  Atrás y Adelante (se apagan cuando no hay a dónde ir; su ayuda muestra el atajo del menú Ver, ⌘[ y ⌘] según tu teclado, y queda el gesto).
+  (CV, exportaciones) piden dónde guardarlos. La barra de título es transparente y no muestra título: la página
+  llega hasta el borde superior y la barra lateral empieza debajo de los tres botones de la ventana. Arriba
+  quedan las flechas Atrás y Adelante (se apagan cuando no hay a dónde ir; su ayuda muestra el atajo del menú Ver,
+  ⌘[ y ⌘] según tu teclado, y queda el gesto); esa franja arrastra la ventana.
 - **Dos doble clic no levantan dos servidores ni dos ventanas**: macOS trae al
   frente la que está abierta, y `tooling/app.sh abrir` reconoce la app encendida.
 - **Cerrar la ventana o salir con Cmd+Q solo cierra la ventana**: la ventana solo muestra

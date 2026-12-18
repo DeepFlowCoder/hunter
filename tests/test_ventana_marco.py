@@ -1,0 +1,57 @@
+"""The Mac window's frame: content under a transparent title bar, the sidebar padded for the window buttons and a
+top drag strip that lets clicks below reach the page.
+
+Intent source: the approved plan for Hunter's UX audit, section `ventana-mac` (finding sis09): a sidebar window
+with a transparent title bar and a full-height sidebar, as in Things, Linear, Notes or Mail. The window still only
+shows Hunter and never owns the server.
+"""
+import os
+import shutil
+import subprocess
+import sys
+
+import pytest
+
+from tests.test_app import running  # noqa: F401 (fixture)
+from tests.test_discover import env  # noqa: F401 (fixture)
+from tests.test_ventana import HOSTED_MACOS_NO_SCREEN, _remove_harness_plist, harness, run_harness, write_vive  # noqa: F401 (fixture and helpers)
+
+pytestmark = [pytest.mark.skipif(not (sys.platform == "darwin" and shutil.which("swiftc")), reason="needs macOS and swiftc"),
+              HOSTED_MACOS_NO_SCREEN]
+
+
+def _run(harness, running, tmp_path, monkeypatch, nombre=None):  # noqa: A002
+    monkeypatch.setenv("HUNTER_ACTUALIZA", "1")
+    monkeypatch.setenv("HUNTER_DATOS", str(tmp_path / "datos"))
+    (tmp_path / "datos").mkdir()
+    link = f"http://127.0.0.1:{running.app.port}/entrar?t={running.app.mint_entry()}"
+    servidor = tmp_path / "servidor"
+    servidor.write_text(f'#!/bin/sh\n[ "$1" = "--log" ] && {{ echo "{tmp_path / "app.log"}"; exit 0; }}\n'
+                        f'export HUNTER_LOCK="{tmp_path / "vive.lock"}" HUNTER_STOP="{tmp_path / "parar"}"\n'
+                        f'VIVE="{write_vive(tmp_path)}"\necho "{link}"\nexec "$VIVE"\n')
+    servidor.chmod(0o755)
+    got, run = run_harness(harness, "marco", servidor, tmp_path, timeout=90, nombre=nombre)
+    subprocess.run(["defaults", "delete", "hunter-harness-" + tmp_path.name], capture_output=True)
+    _remove_harness_plist("hunter-harness-" + tmp_path.name)
+    return got, run
+
+
+def test_the_window_draws_the_page_under_a_transparent_titlebar_and_pads_the_sidebar_for_its_buttons(harness, running, tmp_path, monkeypatch):  # noqa: F811
+    keep = os.environ.get("HUNTER_MARCO_FOTOS")
+    got, run = _run(harness, running, tmp_path, monkeypatch, nombre="marco" if keep else None)
+    if keep:
+        for sufijo in ("claro", "oscuro"):
+            shutil.copy(tmp_path / f"marco-{sufijo}.png", os.path.join(keep, f"ventana-marco-{sufijo}.png"))
+    assert got["cargo"] is True
+    ventana = got["ventana"]
+    assert ventana["fullSize"] is True and ventana["transparente"] is True and ventana["tituloOculto"] is True
+    assert ventana["titulo"] == "Hunter"  # kept for the Window menu and Mission Control
+    assert "ventana" in got["claseRaiz"].split()
+    # The window's user script adds the class and the page pads nav.side 28 px more on top, under the traffic lights;
+    # without the class (the browser and the phone) the sidebar keeps its own padding.
+    assert got["lateralConClase"] == "44px"  # --sp-4 (16 px) + --sp-5 + --sp-1 (28 px)
+    assert got["lateralSinClase"] == "16px"
+    arrastre = got["arrastre"]
+    assert arrastre["alto"] == 28 and arrastre["ancho"] == arrastre["anchoContenido"]
+    assert arrastre["arriba"] is True and arrastre["abajoEsWeb"] is True
+    assert run.left  # the window still never owns the server it started

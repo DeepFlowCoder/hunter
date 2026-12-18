@@ -136,6 +136,10 @@ committing it.
   and Ajustes. The moment you are in lists its views (`ui_base.SUBVIEWS`) under it, each with how many roles wait
   there when the view counts something (`Handler._view_counts`). A count is drawn on every screen of the moment,
   so it must cost next to nothing there: Decidir's goes through `app_core.decide_count`.
+- **In Hunter's own Mac window** the title bar is transparent and hidden, with the page running to the full window:
+  the window's user script adds a `ventana` class to the root and `ui_base.CSS` pads `nav.side` 28 px more on
+  top, so the traffic lights sit over the sunken sidebar and the wordmark lines up beneath them. The browser and
+  the phone never carry the class.
 - **On the phone** (760 px and under) there is no sidebar: a top bar with the mark (or, on a page with a parent,
   a back link «‹ Decidir» and the centred page title when it fits), ＋ and ⚙︎; the five entries at the bottom with their
   icons over the labels (56 px plus the safe area, the current one in `--bar` without a filled pill); and the
