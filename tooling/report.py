@@ -189,19 +189,19 @@ def deltas_html(res):
 
 
 def fit_html(res):
-    """Fit by role (role_fit.py), when on: the verdict that replaced the rules score, or why it did not."""
+    """The evaluation (evaluator.py): Claude's verified points per criterion, or why the rules score counts."""
     fit = res.get("fit") or {}
     if not fit:
         return ""
+    rules = _fmt(res.get("rules_score", res["final_score"]))
     if fit["status"] == "filtered":
         failed = "; ".join(f"{c['name']}: {c['detail']}" for c in fit["filters"] if c["state"] == "fail")
-        return f"<p><b>Fit by role:</b> filtered out ({_e(failed)}).</p>"
-    current = _fmt((res.get("current") or {}).get("score", 0))
+        return f"<p><b>Evaluation:</b> zeroed by a quoted no ({_e(failed)}).</p>"
     if fit["status"] != "ok":
-        return f"<p><b>Fit by role:</b> unavailable ({_e(fit['status'])}); the rules score {_e(current)} counts.</p>"
-    parts = " · ".join(f"{k} {100 * v:.0f}%" for k, v in fit["parts"].items())
-    return (f"<p><b>Fit by role:</b> {_e(_fmt(res['final_score']))} ({_e(parts)}; {100 * fit['new']:.0f}% new), "
-            f"replacing the rules score {_e(current)} below.</p>")
+        return f"<p><b>Evaluation:</b> unavailable ({_e(fit['status'])}); the rules score {_e(rules)} counts.</p>"
+    points = " · ".join(f"{k} {_fmt(c['points'])}/{_fmt(c['max'])}" for k, c in fit["criteria"].items())
+    return (f"<p><b>Evaluation:</b> {_e(_fmt(res['final_score']))} ({_e(points)}), "
+            f"replacing the rules score {_e(rules)} below.</p>")
 
 
 def _role_html(r, date, dim_max):

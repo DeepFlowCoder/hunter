@@ -2,6 +2,7 @@
 import os
 import re
 try:
+    import claude_code
     import phone
     import qrcode_min
     import providers
@@ -21,7 +22,7 @@ try:
     from targets_edit import read_targets
     from ui_base import CSS, _e, _hidden
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import phone, qrcode_min, providers, second_reader, grouping, vistas, actualizaciones, canal, paquete, cv_gen, cv_ui, datos_ui, voz, agente_ui
+    from tooling import claude_code, phone, qrcode_min, providers, second_reader, grouping, vistas, actualizaciones, canal, paquete, cv_gen, cv_ui, datos_ui, voz, agente_ui
     from tooling.version import VERSION
     from tooling.cards_html import models_box_html, second_box_html
     from tooling.targets_edit import read_targets
@@ -42,7 +43,7 @@ class Views:
             ("/fuentes", "Fuentes y conexiones", f"{n_targets} empresas · Gmail · búsqueda diaria."),
             ("/ajustes/telefono", "Teléfono", "Tu acceso por la red privada.")]
         if second_reader.laboratory():
-            sections.append(("/ajustes/laboratorio", "Laboratorio", "Encaje por rol y comparación de tus decisiones."))
+            sections.append(("/ajustes/laboratorio", "Laboratorio", "Comparar la evaluación de Claude con tus decisiones."))
         rows = "".join(f'<a class=row-link href={href}><b>{label}</b><span class=hint>{_e(hint)}</span></a>'
                        for href, label, hint in sections)
         days = grouping.window_days()
@@ -190,7 +191,7 @@ class Views:
         h.page("/ajustes/claude", "Claude y gastos", '<h1>Claude y gastos</h1><p class=sub>Elige quién recibe tus datos y cuánto gastar.</p>'
                   + models_box_html(csrf, budget)
                   + agente_ui.switch_html(csrf)
-                  + "<details class=box><summary>Segundo lector y presupuesto diario</summary>" + second_box_html(csrf, budget) + "</details>"
+                  + "<details class=box><summary>Evaluación de vacantes y presupuesto diario</summary>" + second_box_html(csrf, budget) + "</details>"
                   + "<details class=box><summary>Generador de CV: páginas e instrucciones</summary>" + cv_ui.settings_html(csrf) + "</details>")
 
     def misma_empresa(self, h, form):
@@ -217,8 +218,8 @@ class Views:
         if not second_reader.laboratory():
             return h._redirect("/ajustes")
         body = ('<h1>Laboratorio</h1><p class=sub>Pruebas que tú decides activar. Mostrar esta sección no cambia la calificación.</p>'
-                '<div class=box><h3>Encaje por rol</h3><p>El interruptor, tus listas y «Revisar vacantes» están en '
-                '<a href=/perfil>Lo que busco</a>.</p>'
+                '<div class=box><h3>Comparar la evaluación</h3><p>Tus listas están en <a href=/perfil>Lo que busco</a> y el interruptor '
+                'en <a href=/ajustes/claude>Claude y gastos</a>.</p>'
                 '<p><a href=/comparar>Comparar con mis decisiones</a> antes de cambiar el sistema.</p></div>')
         h.page("/ajustes/laboratorio", "Laboratorio", body)
 
@@ -296,7 +297,9 @@ class Views:
                 return h._redirect("/ajustes/claude")
             with self.app.lock:
                 second_reader.set_selection(form.get("uso", ""), provider, model)
-            h._flash("ok", "Modelo guardado. El próximo uso ya va con tu elección.")
+            blocked = (form.get("uso") == "calificacion" and provider == "claude_plan" and claude_code.QUOTA_BLOCK)
+            h._flash("ok", "Modelo guardado. " + (f"Todavía no puede leer vacantes: {claude_code.QUOTA_BLOCK}" if blocked
+                                                  else "El próximo uso ya va con tu elección."))
         except (ValueError, OSError) as exc:
             h._flash("err", str(exc))
         h._redirect("/ajustes/claude")
@@ -337,10 +340,10 @@ class Views:
         try:
             with self.app.lock:
                 second_reader.set_enabled(on)
-            h._flash("ok", f"Segundo lector encendido: {second_reader.credit('calificacion')} leerá las vacantes nuevas en la próxima búsqueda."
-                        if on else "Segundo lector apagado: solo reglas, como antes.")
+            h._flash("ok", f"Evaluación encendida: {second_reader.credit('calificacion')} leerá las vacantes nuevas en la próxima búsqueda."
+                        if on else "Evaluación apagada: solo reglas por palabras clave.")
         except OSError:
-            h._flash("err", "No pude guardar el cambio; el segundo lector sigue como estaba.")
+            h._flash("err", "No pude guardar el cambio; la evaluación sigue como estaba.")
         h._redirect("/ajustes/claude")
 
     def apagar(self, h, form):

@@ -66,7 +66,7 @@ class Jobs:
             row = core.find_row(key, targets_path)
         if not row or not row['jd_path']:
             return 'no-description'
-        secs = second_reader.typical_seconds('encaje', second_reader.selection('calificacion')['model'])
+        secs = second_reader.typical_seconds('evaluador', second_reader.selection('calificacion')['model'])
         back = '/vacante?k=' + urllib.parse.quote(key, safe='')
 
         def work():

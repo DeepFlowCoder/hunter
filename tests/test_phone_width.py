@@ -98,8 +98,9 @@ def test_no_screen_is_wider_than_390_px_on_a_phone(phone):
 
 
 def test_a_phone_shows_every_tab_of_a_strip_whole(phone):
-    # the map gives Decidir a fourth view, and four tabs with their counts are wider than the phone
-    assert phone["decidir-mapa"]["tabs"] > phone["decidir-todas"]["tabs"]
+    # the evaluation is on by default, so Decidir always has the map as its fourth view, and four tabs with their
+    # counts are wider than the phone
+    assert phone["decidir-mapa"]["tabs"] == phone["decidir-todas"]["tabs"] >= 4
     cut = {name: seen["cut"] for name, seen in phone.items() if seen["cut"]}
     assert not cut, f"tabs cut off at {WIDTH}px: {cut}"
 

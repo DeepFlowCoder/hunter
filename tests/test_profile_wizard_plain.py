@@ -108,9 +108,11 @@ def test_the_salary_hint_says_what_the_minimum_does_for_the_currency_and_the_swi
     b = running.browser
     here = lambda pais: b.get(f"/bienvenida?paso=3&base=ai-fde&pais={pais}")[2]
     off_read = "Hunter les quita puntos a las vacantes que publican un sueldo anual menor a este número en MXN."
-    on_read = "Hunter deja fuera las vacantes que publican un sueldo anual menor a este número en MXN."
+    on_read = ("Hunter deja fuera las vacantes que Claude lee con una cita de un sueldo anual menor a este número en MXN; "
+               "mientras no hay lectura, las reglas solo les quitan puntos.")
     off_unread = "Solo entra en la calificación cuando también escribes el rango"
     on_unread = "Hunter solo lee sueldos en USD, EUR o MXN"
+    role_fit.set_enabled(False)
     page = here("MX")
     assert off_read in page and on_read not in page and off_unread not in page
     page = here("CO")
@@ -119,7 +121,7 @@ def test_the_salary_hint_says_what_the_minimum_does_for_the_currency_and_the_swi
     page = here("MX")
     assert on_read in page and off_read not in page
     page = here("CO")
-    assert on_unread in page and "deja fuera las vacantes que publican" not in page
+    assert on_unread in page and on_read not in page
 
 
 @needs_chrome

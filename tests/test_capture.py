@@ -94,7 +94,7 @@ def test_unresolved_linkedin_probes_only_official_boards_and_can_take_pasted_jd(
 def test_a_page_answers_while_a_linkedin_capture_waits_on_a_company_board(running, monkeypatch):
     """A LinkedIn capture looks up company boards with the app lock released: the app's dispatch keeps intake off
     the lock so pages never wait on a fetch, and the board lookup is the fetch a LinkedIn link causes."""
-    monkeypatch.setattr(second_reader, "enabled", lambda: False)
+    monkeypatch.setattr(second_reader, "enabled", lambda **_kw: False)
     serve, answered, askers = fixture_opener(), [], []
 
     def board(url, timeout):

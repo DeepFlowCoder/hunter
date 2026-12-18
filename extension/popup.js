@@ -131,7 +131,7 @@ function showResult(answer) {
   $("mark-consider-n").textContent = answer.ruler.consider;
   $("mark-apply-n").textContent = answer.ruler.apply;
   $("ruler").setAttribute("aria-label", `Puntaje ${answer.score}; considerar desde ${answer.ruler.consider}, aplicar desde ${answer.ruler.apply}`);
-  $("result-note").textContent = "Puntaje de reglas" + (answer.reading ? "; el modelo sigue leyendo la descripción y Decidir lo actualizará." : ".")
+  $("result-note").textContent = "Puntaje (" + (answer.source || "por reglas") + ")" + (answer.reading ? "; el modelo sigue leyendo la descripción y Decidir lo actualizará." : ".")
     + (answer.postular ? "" : " Esta se decide en Hunter (Decidir).");
 }
 

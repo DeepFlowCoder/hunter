@@ -342,12 +342,6 @@ class Tools:
         clean, dropped = omit_typed(scrub(text, self.names))
         return clean if text and clean == text and not dropped else "(valor omitido)"
 
-    def _value(self, text, label=""):
-        """Prose that Hunter's rules wrote about a role (why it scored as it did), whose parts may quote values the person
-        typed: each comma-separated part goes through `_item`."""
-        items = [i.strip() for i in re.split(r",\s*", text or "") if i.strip()]
-        return f"{label} {', '.join(self._item(i) for i in items)}".strip()
-
     def _omitted_in(self, text):
         return len(re.findall(r"\(valor omitido\)|\[[^\]]*omitido\]|puesto omitido|nombre omitido", text))
 
@@ -383,7 +377,7 @@ class Tools:
         for c in rows[:MAX_LIST]:
             res = c["result"]
             out.append(self._line(c, f"puntaje {res['final_score']:.0f} de 100", f"perfil «{self._profile_name(res.get('profile'))}»",
-                                  c.get("location") and f"ciudad {c['location']}", self.source.why(res, self._value)))
+                                  c.get("location") and f"ciudad {c['location']}", self.source.why(res)))
         return "\n".join(out)
 
     def _role(self, label):
@@ -394,7 +388,7 @@ class Tools:
         row, res = found
         out = [self._line(row, f"etapa {self.source.stage(row)}" if row.get("status") else "sin decidir")]
         if res:
-            out.append(f"Puntaje: {res['final_score']:.0f} de 100 · {self.source.criteria(res, self._value)}")
+            out.append(f"Puntaje: {res['final_score']:.0f} de 100 · {self.source.criteria(res)}")
         if row.get("status"):
             out.append(self.source.deadline(row))
         out += facts.posting(self.source.posting(row)) + [facts.notes(self.source.notes(row))]

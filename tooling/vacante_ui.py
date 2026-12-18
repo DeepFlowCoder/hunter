@@ -9,7 +9,7 @@ try:
     import outreach
     import referrals
     import fit_ui
-    import role_fit
+    import evaluator
     import ui_text
     import grouping
     import app_core as core
@@ -19,7 +19,7 @@ try:
     from flow_html import PREPARING, _paste_box, apply_steps_html, closed_label, outreach_html, packet_html, stage_html
     from ui_base import APPLIED, REC_ES, _e, _fmt, _hidden, _is_linkedin, _safe_href
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import linkedin_alerts, mail_replies, second_reader, workflow, applications, outreach, referrals, fit_ui, role_fit, ui_text, grouping
+    from tooling import linkedin_alerts, mail_replies, second_reader, workflow, applications, outreach, referrals, fit_ui, evaluator, ui_text, grouping
     from tooling import app_core as core
     from tooling.app_core import append_decision
     from tooling.cards_html import SAME_CONFIRM, contacts_html, criteria_html, rules_details_html, second_html, verdict_html
@@ -52,7 +52,7 @@ class Views:
                     f'<script nonce="{h.nonce}">setTimeout(() => location.reload(), 1500);</script>')
         if job and job.get("error"):
             return f'<p class=warn>{_e(job["error"])}</p>'
-        if (res.get("fit") or {}).get("status") != "pending" or not role_fit.enabled():
+        if (res.get("fit") or {}).get("status") != "pending" or not evaluator.enabled():
             return ""
         reason = second_reader.pending_reason(r["key"])
         if reason == "budget":
@@ -127,12 +127,11 @@ class Views:
         rules_html = rules_details_html(rules) + dqs + second_html(res)
         sel = second_reader.selection("calificacion")
         key_missing = second_reader.key_missing(sel["provider"])
-        fit = fit_ui.breakdown_html(res, key_missing=key_missing,
-                                    responsibilities=(res.get("fit") or {}).get("status") != "ok")
+        fit = fit_ui.breakdown_html(res, key_missing=key_missing)
         read_ok = (res.get("fit") or {}).get("status") == "ok"
         reading = ""
         if read_ok:
-            reading = fit_ui.responsibilities_html(res)
+            reading = fit_ui.evaluation_html(res)
             # The criteria lead the page with the verdict; where the verdict is hidden they wait here.
             fit = (f"<details class=box><summary>Cómo salió el puntaje</summary>"
                    f"{criteria_html(res) if decided in APPLIED else ''}{fit}</details>")
@@ -153,7 +152,7 @@ class Views:
                    f"{'' if decided in PREPARING else packet_html(r, res, csrf)}"
                    f"<div class=row>{' · '.join(links)}</div><ul>{log or '<li>Sin movimientos todavía.</li>'}</ul></details>")
         headline = "" if decided in APPLIED else verdict_html(res, h._profiles())
-        quotes = [x["quote"] for x in res["fit"]["responsibilities"]] if read_ok else []
+        quotes = fit_ui.quotes(res)
         why = (f"<p><span class=chip>{_e(fit_ui.chip(res, r['key']))}</span></p>"
                f"{self._reading_status(h, r, res, key_missing)}{reading}{against}")
         # An applied or interviewing role keeps its stage action first, as before the reading was shown.

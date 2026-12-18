@@ -61,7 +61,7 @@ def test_every_catalog_model_is_priced_so_the_budget_never_fails_open():
 
 def test_estimate_uses_the_use_tokens_and_the_model_price():
     assert providers.estimate("calificacion", "deepseek", "deepseek-flash") == pytest.approx(
-        (6000 * 0.30 + 800 * 1.20) / 1e6)
+        (4000 * 0.30 + 1500 * 1.20) / 1e6)
     assert providers.estimate("coaching", "anthropic", "claude-sonnet-4-6") == pytest.approx(
         (45000 * 3.00 + 1800 * 15.00) / 1e6)
     assert providers.estimate("calificacion", "deepseek", "sin-precio") is None
@@ -259,9 +259,9 @@ def test_ajustes_lists_one_row_per_use_with_name_tag_and_cents(running):
 
 def test_models_come_first_and_the_secondary_boxes_are_folded(running):
     page = running.browser.get("/ajustes/claude")[2]
-    assert page.index("Modelos de IA</h3>") < page.index("Segundo lector · Claude") < page.index("Generador de CV</h3>")
+    assert page.index("Modelos de IA</h3>") < page.index("Evaluación de vacantes · Claude") < page.index("Generador de CV</h3>")
     assert "Hoy llevas <b>US$0.00</b> de tu tope de US$1.00." in page
-    assert "<details class=box><summary>Segundo lector y presupuesto diario</summary>" in page
+    assert "<details class=box><summary>Evaluación de vacantes y presupuesto diario</summary>" in page
     assert "<details class=box><summary>Generador de CV: páginas e instrucciones</summary>" in page
 
 
@@ -273,7 +273,7 @@ def test_each_row_has_no_filled_button_so_the_screen_keeps_its_single_primary_ac
 
 def test_each_use_says_what_it_sends_and_to_whom(running):
     page = running.browser.get("/ajustes/claude")[2]
-    for name, text in [("Calificar vacantes", "la descripción de la vacante y tus perfiles"),
+    for name, text in [("Calificar vacantes", "la descripción de la vacante y lo que dicen tus perfiles"),
                        ("Borradores", "tu CV maestro y tus historias del banco"),
                        ("Conversación de perfil con Hunter", "lo que escribes en la conversación"),
                        ("Tu copiloto", "lo que tu pregunta pide, dicho con frases de Hunter"),

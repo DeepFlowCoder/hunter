@@ -90,6 +90,41 @@ with no sponsorship, junior title for a senior profile, "pure" customer service
 when you're an operations lead, staffing/body-shop sectors. Keep this list
 short, explicit, and non-negotiable.
 
+## Evaluation (Claude, on by default)
+
+`tooling/evaluator.py`. One reading per role replaces the second reader below and fit by role: they stay documented
+as history; only the second reader's ±25 reading is still run, by `/comparar` as its «Sistema actual» (`fit_mode=False`). The switch is the old «Segundo lector» one, now
+«Evaluación» in Ajustes → Claude y gastos.
+
+- **What Claude returns, per profile:** the points of five criteria (0 to each one's maximum), each with a verbatim
+  quote of the posting and one sentence; the fragment of the posting that says where the job is and what it pays; the
+  profile's disqualifiers the posting meets by meaning, with their quote; and a confidence. Never a total.
+- **What code does:** the criteria's maxima are role 30, strengths 25, level 15, learning 15, sector 15; the profile's
+  role, strengths and learning weights (Lo que busco) share those first, second and fourth 70 points (`evaluator.maxima`).
+  Points count only with a quote of at least 3 words that `claims.quoted` finds in the posting (0 points stand without
+  one); otherwise the criterion counts 0 and the page lists it under «Descartadas, no cuentan». The verified points add
+  up, the warm-path and brand deltas apply as before and the thresholds (75 / 60) decide. Fewer than three graded
+  criteria is no reading. A disqualifier counts only if its name is one of the person's own and its quote verifies;
+  then the role is a SKIP at 0.
+- **Place and pay** are compared by code on the Mac, from the place and pay fragments Claude quoted that are in the
+  posting (`triage._quoted_checks`: geography, minimum salary); a quoted place or pay outside the profile is a SKIP at
+  0. No keyword or number pattern decides a role by itself, and a fragment Claude did not quote counts as unknown.
+  The profile's places and pay are never in the request. Only titles, levels, skills, sectors, the four fit lists (an item
+  the person marked with «*» goes as «principal»), the ideal share of new work (Punto ideal de novedad, which Claude uses
+  to grade learning), the criteria's maxima and the disqualifiers are.
+  When a profile's lists are empty, Claude grades role against the titles the profile seeks (the work the posting describes
+  against the work of those titles, not their words), strengths against its skills, and learning against what is new
+  to its skills and sectors; the card says so.
+- **Without a verified reading** (no key, no budget, a failed or unverifiable answer, the switch off) the keyword rules
+  stand in and the role says «Reglas · sin lectura · motivo».
+- **Model:** the person picks it for «Calificar vacantes»: Anthropic with their key (Haiku 5.5 by default) or their own
+  Claude plan through the unmodified Claude Code program, with no tools, no key and no money (`second_reader.Caller._ask_plan`,
+  at most `PLAN_DAILY_READINGS` a day). The plan path needs the confirmation of Tu copiloto and, while
+  `claude_code.QUOTA_BLOCK` is set because Hunter cannot read whether extra usage is on, nothing is launched.
+- **Cache and re-reading:** `segundo_lector/evaluacion/`, keyed by posting text, what the request says about the profiles,
+  provider and model. A change to any of them (the lists and weights included) is read again by the next search, within the daily budget, without asking. Roles
+  are read newest first.
+
 ## Second reader (Claude, optional)
 
 Keywords miss synonyms and paraphrase ("client-facing technical deployments"
@@ -188,72 +223,19 @@ remain valid. The request needed no format correction. An offline contract
 test checks the outgoing body and headers; no live API call verifies account
 access or availability.
 
-## Fit by role (in trial, off by default)
+## Fit by role (retired)
 
-Fit by role redesign: score how the role actually looks, how
-well it uses your strengths and whether you would learn, instead of keyword
-points. `tooling/role_fit.py`, switched in Lo que busco → **Encaje por rol** (turning it on confirms the daily
-budget); off, nothing changes and nothing is asked. The lists form lives there too.
-«Revisar K vacantes (≈US$X)» shows the exact text, the typical cost (average of the last 50
-real readings, from 10; else 3,800/4,900 tokens) and a cap (1.5× typical, never below one
-reading's worst case), then reads in the background without passing the cap
-(`fit_review.py`, `second_reader.RunCap`; logged `via: "encaje_manual"`, outside the daily
-budget). Automatic searches read only roles that never had a reading; stale ones wait for it.
-
-- **Filters, not points.** Geography, minimum salary (`comp.hard_floor`) and
-  disqualifiers become pass/fail checks (`triage.filters`). Only a "fail"
-  stops a role, at 0 and without asking the model: a location matching none
-  of your places (location or description), a published salary below the
-  floor, a disqualifier. Nothing published to check ("unknown") or nothing
-  configured ("inactive") lets the role through. Unlike the old 15 geography
-  points, a role outside your places can no longer pass on strong fit.
-- **Three parts, your weights.** Each profile keeps four lists under `fit:`
-  (`do`, `avoid`, `strengths`, `learn`), `weights` (default role 5, strengths
-  4, learning 3: 42% / 33% / 25%) and `ideal_new` (default 50). The model lists
-  the role's real responsibilities (what the posting says you would do, not
-  the title or the brand), each with a verbatim quote, a central (×2) or
-  secondary (×1) weight and the exact names from your lists it is, avoids,
-  uses or grows. Code then computes:
-  - **Role** = (weight of responsibilities on your do list − weight on your
-    avoid list) / total weight, floored at 0.
-  - **Strengths** = weight of responsibilities that use a strength / total.
-  - **Learning**: a responsibility with no strength is new, one that uses a
-    strength and grows a learn item is half new. The share of new work goes
-    through a curve that is 1 at `ideal_new` and falls linearly to 0 at 0% and
-    100% new, times the share of the new part that is on your learn list.
-  - **Score** = 100 × weighted mean of the three parts; the warm-path bonus
-    and brand gate stack as before; thresholds as before; no adjacent-lane cap
-    (the reading replaces the lane keywords). The scores table keeps the rules
-    verdict; `opportunities.score` takes the final one.
-- **Broad lists do not flatten scores.** Every share is over the role's
-  responsibilities, never over your lists: marking every strength cannot lift
-  a role whose work uses none of them. If almost everything is marked, put
-  `*` before your top items (`"* program management"`); when a list has any,
-  a match on the rest of that list counts 60% (`TOP_REST`). Ajustes → Laboratorio warns
-  when do or strengths has more than six items and no `*`.
-- **Verified like the second reader.** Code checks every quote (≥3 words,
-  verbatim, ignoring case/accents/punctuation) and every name (must be one of
-  your own) on every read; a responsibility without its quote is dropped and
-  listed. Weights, `ideal_new` and `*` markers are never sent, so changing them
-  rescores from the cache; a changed list is read again.
-- **What leaves the Mac:** the job text and the four lists of each profile
-  that passed the filters, nothing else (no geography, salary, notes, CV).
-  Same provider selector, Keychain key, daily money budget (`via: "encaje"` in
-  `uso.jsonl`) and cache rules as the second reader (`segundo_lector/encaje/`,
-  per role, description, lists, provider and model). On, it replaces the
-  second reader's calls (cached second readings still apply to the fallback).
-- **Fallback.** No lists, no key, over budget, a failed or malformed answer,
-  or a reading with no verified responsibility: the role keeps the current
-  system (rules plus any cached second reading) and the role page says why.
-  When any profile has a fit score, only fit-scored profiles compete, so the
-  two scales are never compared.
+The evaluation above replaced the earlier fit formula (a model tagging responsibilities against the person's lists,
+and code computing role, strengths and learning shares), its switch and «Revisar K vacantes»; that code is gone.
+What stays of it: the four lists and the weights under `fit:` in each profile (`role_fit.prefs`), which the evaluator
+sends and uses to share the 70 points of role, strengths and learning; `role_fit.enabled` is the evaluation's switch.
 
 **Compare before switching.** `tooling/fit_compare.py` scores the roles you
 already decided in Decidir (latest `app_decisions` per role: Postular against
-Descartar; holds apart; only roles with a JD.md) with the current system, the
-new one, and the fit reading without filters, and reports how well each
+Descartar; holds apart; only roles with a JD.md) with the current system (rules
+plus the cached ±25 reading) and the evaluation, and reports how well each
 separates them: AUC, mean scores, gate agreement, the rank of each applied
-role and the min–max of each fit part. It never writes the pipeline: the CLI
+role and the min–max of each criterion. It never writes the pipeline: the CLI
 copies the DB to a private temporary directory and opens it read-only, and
 `--answers FILE` (`{role key: model answer JSON}`) runs the new system on
 recorded or simulated answers without a model or a cache write. In the app,

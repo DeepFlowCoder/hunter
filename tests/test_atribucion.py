@@ -8,7 +8,7 @@ def _deepseek(reasoning=None):
     sr.set_selection("calificacion", "deepseek", "deepseek-flash")
     calls = []
     caller = sr.Caller(keychain=Store(), api=second.fake_api(reasoning or second.VALID, calls))
-    return second.score(caller, fit_mode=False)
+    return second.score(caller)
 
 
 def test_credit_names_the_model_family_for_anthropic_and_the_company_otherwise():

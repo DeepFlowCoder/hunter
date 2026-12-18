@@ -23,7 +23,7 @@ PAGE = "https://careers.fictional.example/jobs/program-lead?gh_jid=77"
 
 @pytest.fixture(autouse=True)
 def no_model(monkeypatch):
-    monkeypatch.setattr(second_reader, "enabled", lambda: False)
+    monkeypatch.setattr(second_reader, "enabled", lambda **_kw: False)
 
 
 DESCRIPTION = ("Lead regulated program operations across teams: own the roadmap, manage vendors and report on delivery "
@@ -311,6 +311,32 @@ def test_the_lookup_shows_the_score_and_postular_of_a_role_hunter_already_has(ru
         assert known["score"] == sent["score"] and known["ruler"] == sent["ruler"]
     assert ext(a, "/llenar/pestana", {"url": "https://www.linkedin.com/jobs/view/7700000009/"}, token=token)[1]["known"] is None
     assert rows(running) == before  # looking never saves or decides anything
+
+
+def test_the_lookup_names_claude_as_the_source_of_a_score_it_read(running, monkeypatch):
+    """The popup used to call every score a rules score; a role Claude read says so."""
+    a = running.app
+    token = pair(running)
+    best = _key(running, "Senior Program Manager, Operations")
+    serve(running, {})
+    ext(a, "/llenar/capturar", {"url": LINKEDIN, "title": "Senior Program Manager, Operations", "company": "Zeta Co",
+                                 "texto": jd_of(running, best)}, token=token)
+    assert ext(a, "/llenar/pestana", {"url": LINKEDIN}, token=token)[1]["known"]["source"] == "por reglas"
+    real = app_core.score_row
+
+    def read_by_claude(row, profiles, *args, **kw):
+        out = real(row, profiles, *args, **kw)
+        return out[0], {**out[1], "fit": {"status": "ok"}, "fit_reading": {"provider": "anthropic"}}
+
+    monkeypatch.setattr(app_core, "score_row", read_by_claude)
+    assert ext(a, "/llenar/pestana", {"url": LINKEDIN}, token=token)[1]["known"]["source"] == "leída por Claude"
+
+    def zeroed_by_claude(row, profiles, *args, **kw):
+        out = read_by_claude(row, profiles, *args, **kw)
+        return out[0], {**out[1], "fit": {"status": "filtered", "source": "evaluator"}}
+
+    monkeypatch.setattr(app_core, "score_row", zeroed_by_claude)
+    assert ext(a, "/llenar/pestana", {"url": LINKEDIN}, token=token)[1]["known"]["source"] == "leída por Claude"
 
 
 def test_a_public_page_hunter_already_holds_is_known_by_its_own_address(running):

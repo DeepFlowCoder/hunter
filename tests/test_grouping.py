@@ -6,11 +6,11 @@ import urllib.parse
 import pytest
 
 from tooling import app_core
-from tooling import grouping, quadrant, role_fit, second_reader
+from tooling import grouping, quadrant, role_fit
 from tests.test_app import _db, _key, running  # noqa: F401 (running is a fixture)
 from tests.test_discover import env  # noqa: F401 (env is a fixture)
-from tests.test_fit_review import _review, _setup as _fit_setup, _token
-from tests.test_role_fit import RESPS, answer, fake_api
+from tests.test_role_fit import setup_roles as _fit_setup
+from tests.test_role_fit import EVAL
 
 TODAY = "2026-12-02"
 
@@ -95,12 +95,12 @@ def test_window_setting_defaults_to_90_and_validates(tmp_path):
 
 
 # ---------- the map ----------
-def _fit(role, strengths, learning, weights=None):
+def _fit(role, strengths, learning, maxima=None):
     return {"status": "ok", "parts": {"role": role, "strengths": strengths, "learning": learning},
-            "weights": weights or {"role": 5, "strengths": 4, "learning": 3}}
+            "maxima": maxima or {"role": 30, "strengths": 25, "learning": 15}}
 
 
-def test_axes_use_only_a_verified_fit_reading_with_the_profile_weights():
+def test_axes_use_only_a_verified_fit_reading_with_the_profile_maxima():
     assert quadrant.axes({"fit": _fit(1.0, 0.0, 0.4, {"role": 3, "strengths": 1, "learning": 1})}) == (75.0, 40.0)
     assert quadrant.axes({"fit": {"status": "pending"}}) is None
     assert quadrant.axes({}) is None
@@ -137,7 +137,7 @@ def test_map_places_real_scores_greys_applied_companies_rings_contacts_and_count
     assert '<a class="pt a ring top" href="/decidir?vista=mapa&amp;caso=go#caso"' in page
     assert '<a class="pt g top" href="/decidir?vista=mapa&amp;caso=same#caso"' in page
     assert '<a class="pt c top" href="/decidir?vista=mapa&amp;caso=grow#caso"' in page
-    assert "caso=none" not in page and "1 vacante no aparece: les falta la lectura de encaje por rol" in page
+    assert "caso=none" not in page and "1 vacante no aparece: les falta la evaluación de Claude" in page
     assert "--d:15px" in page  # 1.5 times the minimum is bigger than the 8 px «no salary» dot
     assert "en 50" in page  # the quadrant lines are named
     assert re.search(r'aria-label="Alpha · Role go: encaje con el rol \d+, aprendizaje 70, Ve por ella', page)
@@ -148,9 +148,9 @@ def test_map_places_real_scores_greys_applied_companies_rings_contacts_and_count
 def test_map_without_any_reading_says_why_and_points_to_the_list():
     rows = [_row("a", "Alpha")]
     off = quadrant.html_map(rows, {}, grouping.company_key, quadrant.case_link("mapa"), fit_on=False)
-    assert "El encaje por rol está apagado" in off and "/decidir?vista=todas" in off and "class=\"pt" not in off
+    assert "La evaluación de Claude está apagada" in off and "/decidir?vista=todas" in off and "class=\"pt" not in off
     on = quadrant.html_map(rows, {}, grouping.company_key, quadrant.case_link("mapa"), fit_on=True)
-    assert "Todavía no hay lecturas de encaje" in on
+    assert "Todavía no hay evaluaciones de Claude" in on
 
 
 # The ask behind the next three tests: the map shows the roles still to decide and the ones already decided,
@@ -186,7 +186,7 @@ def test_map_draws_decided_roles_as_squares_that_open_their_own_page():
     # the text alternative names each decision and counts both kinds
     assert "<details class=box open><summary>Ve por ella · 1 por decidir · 1 decidida" in page
     assert '<a href="/vacante?k=no">Delta · Role no</a> <span class=hint>rol 14 · aprendizaje 10 · descartada</span>' in page
-    assert "1 vacante que ya decidiste no aparece: le falta la lectura de encaje por rol." in page
+    assert "1 vacante que ya decidiste no aparece: le falta la evaluación de Claude." in page
     assert "caso=unread" not in page and "k=unread" not in page
 
 
@@ -280,18 +280,16 @@ def test_decidir_groups_by_company_and_offers_one_group_by_control(running, monk
     assert re.findall(r'<article class=deck-card data-k="(a\d|b)"', nuevas) == ["a0", "b", "a1", "a2", "a3"]
     role_fit.set_enabled(True)
     mapa = b.get("/decidir?vista=mapa")[2]
-    assert 'aria-current=page href="/decidir?vista=mapa">Mapa</a>' in mapa and "Todavía no hay lecturas de encaje" in mapa
+    assert 'aria-current=page href="/decidir?vista=mapa">Mapa</a>' in mapa and "Todavía no hay evaluaciones de Claude" in mapa
 
 
 def test_the_map_keeps_every_role_you_decide_in_sight(running, stub_credential_store, monkeypatch):
     """The ask: the map shows the roles still to decide and the ones already decided, and once none is left to
     decide it still shows the map. Real fit readings, bought through «Revisar vacantes»; decisions through Decidir."""
-    b, calls = _fit_setup(running, stub_credential_store, monkeypatch)
-    # Without the «support tickets» responsibility the three pasted roles pass the gate, so Decidir lists them.
-    monkeypatch.setattr(second_reader.coach, "call_api", fake_api(calls, raw=answer(RESPS[:2])))
-    b.post("/perfil/encaje/leer", {"csrf": b.csrf("/perfil"), "p": "test.yaml", "revision": _token(_review(b)),
-                                   "confirmo": "si"})
-    running.app.fit_review.thread.join(10)
+    # 70 points clear the consider line (60), so Decidir lists the three pasted roles; the fixture's own 57.5 does not.
+    strong = {"profiles": [{**EVAL["profiles"][0], "criteria": [
+        {**c, "points": 25.0} if c["criterion"] == "strengths" else c for c in EVAL["profiles"][0]["criteria"]]}]}
+    b, calls = _fit_setup(running, stub_credential_store, monkeypatch, raw=strong)
     keys = sorted(re.findall(r'caso=([^"#]+)#caso" style', b.get("/decidir?vista=mapa")[2]))
     assert len(keys) == 3
     first, second, last = (urllib.parse.unquote(k) for k in keys)

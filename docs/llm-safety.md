@@ -45,12 +45,11 @@ reinicia la racha. Por eso hoy una lectura puede tener como máximo un reintento
 más, se deja pendiente para otra búsqueda. Capturas manuales no reintentan.
 Los clientes, la espera y la fluctuación se inyectan en pruebas.
 
-## Presupuesto diario: segundo lector, encaje, preparación y copiloto
+## Presupuesto diario: evaluación, preparación y copiloto
 
 Mi perfil permite configurar un **importe en USD por día local**, inicial 1 USD,
-con hasta dos decimales. Lo consumen las lecturas del segundo lector, las de
-encaje por rol, la extracción de una vacante desde una página (`extraer`) y la preparación de entrevistas y las preguntas del copiloto (`second_reader.BUDGET_VIAS`). Cero pausa nuevas
-lecturas, preparaciones y preguntas; apagar el segundo lector sigue dejando solo reglas.
+con hasta dos decimales. Lo consumen las lecturas de la evaluación (con una clave; tu suscripción no gasta dinero y tiene su tope diario de envíos), la extracción de una vacante desde una página (`extraer`) y la preparación de entrevistas y las preguntas del copiloto (`second_reader.BUDGET_VIAS`). Cero pausa nuevas
+lecturas, preparaciones y preguntas; apagar la evaluación sigue dejando solo reglas.
 Una preparación sin presupuesto no lee la clave ni envía nada: la página dice que
 sigue con la selección por temas fijos. No hay límite de cantidad de llamadas. **Buscar
 ahora** intenta leer todas las vacantes elegibles sin caché que quepan en el
@@ -96,23 +95,18 @@ vacantes que ya no están pendientes de decisión o no tienen JD. El presupuesto
 es una estimación local, no una factura: un timeout sin tokens comunicados no
 permite conocer si el proveedor facturó algo.
 
-## Calificación por encaje
+## Evaluación de vacantes
 
-`role_fit.py` (apagado por defecto en Mi perfil) usa el mismo `Caller`: clave,
-reserva previa, reintentos solo en la búsqueda diaria, corte tras dos fallos y
-el mismo presupuesto diario en dinero, con su propio system prompt, esquema y
-validador. Sus intentos se registran con `via: "encaje"` y cuentan para el
-presupuesto igual que el segundo lector. Encendido, la búsqueda diaria y las
-capturas piden la lectura de encaje en lugar de una segunda lectura; las
-vacantes que no pasan un filtro nunca se envían. La extracción `extraer` es otra cosa: lee un enlace sin datos
-estructurados y envía el texto público de la página antes de que exista una vacante a la que aplicar esos filtros. La búsqueda automática (`Caller.automatic`) solo paga la primera lectura de una vacante: si ya tuvo lecturas con otras listas u otro modelo, espera el «Revisar K vacantes» de Lo que busco, cuya corrida aprobada usa su propio tope (`RunCap`, `via: "encaje_manual"`, fuera del presupuesto diario), muestra el texto exacto antes y lee la clave solo al confirmar. `/comparar` solo lee caché;
-su botón «Leer con el modelo» es la confirmación que permite leer la clave y
-consultar vacantes ya decididas, en un hilo propio, con un solo intento cada una.
+`evaluator.py` es la lectura por defecto (un interruptor, encendida): Claude pone los puntos de cinco criterios, cada uno con una cita literal de la vacante, y cita el lugar y el sueldo que dice la vacante; el código comprueba cada cita en cada lectura, descarta los puntos sin cita, suma y compara el lugar y el sueldo citados con el perfil en tu Mac. Solo salen la vacante, puestos, niveles, habilidades, sectores, descalificadores, las cuatro listas (lo que marcas con «*» sale como «principal»), tu punto ideal de trabajo nuevo y los puntos máximos por criterio; nunca el lugar ni el sueldo del perfil. Sus intentos se registran con `via: "evaluador"`; los envíos por tu suscripción (`provider: claude_plan`) no gastan dinero, no entran al presupuesto y cuentan para su tope diario de envíos, salvo el que Hunter mismo rechaza mientras no pueda comprobar tu uso adicional.
+
+## Calificación por encaje (retirada)
+
+La lectura de encaje con fórmula (`role_fit.read`, `via: "encaje"`) y su pantalla «Revisar K vacantes» ya no existen; `role_fit.py` solo guarda las listas, los pesos y el interruptor de la evaluación. Los registros antiguos de `uso.jsonl` con `via: "encaje"` se siguen leyendo. La extracción `extraer` es otra cosa: lee un enlace sin datos estructurados y envía el texto público de la página antes de que exista una vacante. La búsqueda automática (`Caller.automatic`) solo paga lecturas que faltan, dentro del presupuesto diario. `/comparar` solo lee caché; su botón «Leer con el modelo» es la confirmación que permite leer la clave (o usar tu suscripción) y consultar vacantes ya decididas, en un hilo propio y con un solo intento cada una; su pantalla dice qué sale y quién lo recibe.
 
 ## Registro compartido
 
 Los caminos escriben en `SECOND_READER_DIR/uso.jsonl`: `via` es
-`segundo_lector`, `encaje`, `extraer`, `borrador`, `coaching` o `preparacion`; cada intento registra modelo, fecha,
+`segundo_lector`, `evaluador`, `encaje`, `extraer`, `borrador`, `coaching` o `preparacion`; cada intento registra modelo, fecha,
 tokens de entrada/salida, `ok`, duración `elapsed_ms` y diagnóstico saneado de
 fallo cuando lo hay, incluso con cero tokens. La validación de la respuesta
 también puede marcarla fallida aunque haya consumido tokens. No se registran
@@ -136,7 +130,7 @@ la clave, el código ni la confirmación del usuario en esta app local.
 | Esquema JSON, validación independiente y rechazo de respuestas truncadas o rechazadas | Evita usar salidas incompletas o con forma inválida | Una salida válida puede estar sesgada o ser falsa |
 | `second_reader.verify`: cita literal comprobada cada vez | Descarta razones sin evidencia en la vacante, incluso al leer caché | El atacante controla la vacante; una cita verdadera no demuestra el signo ni la magnitud del ajuste |
 | Ajuste máximo ±25, rango 0–100 y compuertas de `triage.py` | Acota cuánto puede mover el modelo el puntaje; conserva descalificadores y límites por carril | Una vacante hostil aún puede sesgar el ajuste dentro de ese margen y mover un veredicto cercano al umbral |
-| Encaje por rol: filtros deterministas antes de leer, citas y nombres comprobados por código, puntaje calculado por código, apagado por defecto | Una vacante filtrada nunca se envía; una responsabilidad sin cita literal o una etiqueta fuera de las listas no cuenta; el modelo no elige pesos ni números | Aquí el modelo no ajusta ±25 sino que etiqueta todo el encaje: una vacante que describe con frases reales justo lo que la persona quiere puede llegar a APLICAR. Por eso es una prueba explícita, comparada antes contra las decisiones reales, y la persona sigue decidiendo y enviando |
+| Evaluación: puntos con cita literal comprobada por código en cada lectura; lugar y sueldo citados y comparados en tu Mac; ninguna palabra suelta descarta | Los puntos sin cita no cuentan; el modelo no envía un total ni lee el lugar ni el sueldo de tu perfil | Una vacante hostil puede inflar puntos con una cita verdadera pero engañosa, dentro de cada máximo |
 | Reglas y razones visibles; persona decide y envía | Mantiene una base auditable y la decisión humana | Requiere que la persona revise el resultado |
 | `claims.py`, verificación de anclas y citas de `drafting.py` | Impide aprobar, guardar como CV/nota final o copiar afirmaciones sin respaldo del maestro/banco | Rastreo conservador por texto, no prueba universal de verdad; la respuesta original queda solo como borrador privado para revisión |
 | `prep_llm.review`: cita de la vacante y frase de la historia comprobadas cada vez | Descarta preguntas sin línea real de la vacante e historias que no existen o no dicen lo citado; la abstención se muestra como tal | Una cita verdadera no prueba que la pregunta sea probable ni que la historia sea la mejor; la persona decide qué ensaya |

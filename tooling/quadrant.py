@@ -1,9 +1,8 @@
 """Decidir's map: role fit against learning, in four quadrants. Presentation only; it never changes a score.
 
-X is the role fit, the role and strengths parts of the fit by role combined
-with the profile's own weights (role_fit.score). Y is its learning part. Both
-are 0-100. Only roles with a verified fit reading (fit status "ok") have those
-numbers; every other role stays off the map and the page says how many.
+X is the role fit, the evaluation's role and strengths points over their maxima (which carry the profile's own
+weights). Y is its learning points over their maximum. Both are 0-100. Only roles with a verified evaluation (fit
+status "ok") have those numbers; every other role stays off the map and the page says how many.
 
 The map holds the roles still to decide (Decidir's list) and the ones the
 person already decided, so it keeps its shape once the list is empty. A role
@@ -13,9 +12,8 @@ and opens the role's own page, since its case has left Decidir.
 The quadrant lines sit at the middle of each scale (50), not at the medians:
 a fixed line means a role keeps its quadrant from one day to the next, while
 medians would move whenever roles arrive or leave. 50 on X means half the
-weighted work is what the person wants to do with their strengths; 50 on Y
-means half of the learning value the profile can give (the curve peaks at its
-ideal share of new work).
+points for what the person wants to do with their strengths; 50 on Y means half
+of the learning points the profile can give.
 
 Point size is the published salary's midpoint over the winning profile's
 minimum (comp.hard_floor), when both are known, compared as written, like the
@@ -62,7 +60,7 @@ def axes(res):
     fit = (res or {}).get("fit") or {}
     if fit.get("status") != "ok" or not isinstance(fit.get("parts"), dict):
         return None
-    parts, w = fit["parts"], fit.get("weights") or role_fit.DEFAULT_WEIGHTS
+    parts, w = fit["parts"], fit.get("maxima") or role_fit.DEFAULT_WEIGHTS
     total = (w.get("role") or 0) + (w.get("strengths") or 0)
     x = ((w.get("role") or 0) * parts.get("role", 0) + (w.get("strengths") or 0) * parts.get("strengths", 0)) / total \
         if total else (parts.get("role", 0) + parts.get("strengths", 0)) / 2
@@ -122,10 +120,10 @@ def html_map(rows, applied, company_key, case_href, fit_on=None, decided=()):
     pts, missing, missing_decided = points(rows, applied, company_key, decided)
     if not pts:
         fit_on = role_fit.enabled() if fit_on is None else fit_on
-        why = ("Todavía no hay lecturas de encaje para las vacantes de esta lista."
-               if fit_on else "El encaje por rol está apagado, así que ninguna vacante tiene esas dos cifras. "
-               "Se activa en Ajustes → Opciones de prueba → Laboratorio.")
-        return (f"<div class=box><p><b>El mapa usa el encaje por rol: rol y fortalezas contra aprendizaje.</b></p>"
+        why = ("Todavía no hay evaluaciones de Claude para las vacantes de esta lista."
+               if fit_on else "La evaluación de Claude está apagada, así que ninguna vacante tiene esas dos cifras. "
+               "Se enciende en Ajustes → Claude y gastos.")
+        return (f"<div class=box><p><b>El mapa usa la evaluación de Claude: rol y fortalezas contra aprendizaje.</b></p>"
                 f"<p>{why}</p><p><a href=\"/decidir?vista=todas\">Ver la lista completa</a></p></div>")
     todo = [p for p in pts if not p["decided"]]
     done = [p for p in pts if p["decided"]]
@@ -185,11 +183,11 @@ def html_map(rows, applied, company_key, case_href, fit_on=None, decided=()):
         lists.append(f"<details class=box{' open' if q == 'tr' else ''}><summary>{e(name)} · {count}"
                      f" <span class=hint>{e(gloss)}</span></summary>{'<ul>' + items + '</ul>' if items else ''}</details>")
     off = (f"<p class=hint>{len(missing)} {'vacante no aparece' if len(missing) == 1 else 'vacantes no aparecen'}: "
-           "les falta la lectura de encaje por rol. Están en <a href=\"/decidir?vista=todas\">Todas</a>.</p>"
+           "les falta la evaluación de Claude. Están en <a href=\"/decidir?vista=todas\">Todas</a>.</p>"
            if missing else "")
     n = len(missing_decided)
-    off += ("<p class=hint>1 vacante que ya decidiste no aparece: le falta la lectura de encaje por rol.</p>" if n == 1
-            else f"<p class=hint>{n} vacantes que ya decidiste no aparecen: les falta la lectura de encaje por rol.</p>"
+    off += ("<p class=hint>1 vacante que ya decidiste no aparece: le falta la evaluación de Claude.</p>" if n == 1
+            else f"<p class=hint>{n} vacantes que ya decidiste no aparecen: les falta la evaluación de Claude.</p>"
             if n else "")
     return (f"<figure class=qmap aria-labelledby=qmap-t><figcaption><h2 id=qmap-t>{e(head)}</h2>"
             f"<p class=hint>Encaje con el rol (rol y fortalezas, según tus pesos) contra aprendizaje, de 0 a 100. "

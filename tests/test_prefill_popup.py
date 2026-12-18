@@ -292,6 +292,18 @@ def test_a_linkedin_tab_that_is_no_job_is_sent_no_message(tmp_path):
 
 
 @needs_node
+def test_the_note_under_a_score_names_its_source(tmp_path):
+    notes = []
+    for source in ("leída por Claude", "por reglas"):
+        out = popup_states(tmp_path, tabId=7, url="https://www.linkedin.com/jobs/view/7700000001/",
+                           answers={"status": {"paired": True}, "linkedin-tab": LINKEDIN_TAB,
+                                    "tab-fit": {"ok": True, "kind": "linkedin", "can_send": True, "match": None, "easy": None, "roles": [],
+                                                "known": {**SAVED, "outcome": "already-known", "source": source}}})
+        notes.append(out["fields"]["resultNote"])
+    assert notes[0].startswith("Puntaje (leída por Claude)") and notes[1].startswith("Puntaje (por reglas)")
+
+
+@needs_node
 def test_a_held_role_in_interviews_shows_its_stage_and_never_sends_the_person_to_decidir(tmp_path):
     held = {**SAVED, "outcome": "already-known", "postular": False, "stage": "Primera llamada"}
     out = popup_states(tmp_path, tabId=7, url="https://www.linkedin.com/jobs/view/7700000001/",

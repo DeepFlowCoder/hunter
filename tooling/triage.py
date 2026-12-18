@@ -8,18 +8,13 @@ rules are pure keyword/rule based: no network, no LLM, no randomness. The same
 JD and the same profile always produce the same rules verdict, so every
 APPLY/CONSIDER/SKIP can be re-derived and audited later.
 
-Second reader (second_reader.py, optional): when a role key is given, a cached
-Claude reading may stack one more delta on each profile's rules verdict — at
-most ±25, only from reasons whose quote code found verbatim in the JD — before
-the best fit is chosen. `score` and every call without a role key stay
-rules-only.
-
-Fit by role (role_fit.py, off by default in Mi perfil): with a role key and
-the switch on, geography, minimum salary and disqualifiers become pass/fail
-`filters`, and each profile that passes and has its lists takes the fit score
-(role, strengths, learning) computed from a quote-verified model reading in
-place of the rules score. Without that reading the role keeps the current
-system (rules plus any cached second reading), and `fit` says why.
+Evaluation (evaluator.py, on by default): when a role key is given, Claude's
+reading writes each criterion's points with a quote that code verifies in the
+JD; the verified points, the rules' deltas and the thresholds give the verdict,
+and place, pay and disqualifiers count only from quotes compared on the Mac.
+Without a verified reading the role keeps the rules verdict and `fit` says why.
+`score` and every call without a role key stay rules-only. The earlier ±25
+second reading (second_reader.py) only remains as /comparar's «Sistema actual».
 
 Scoring model (docs/rubric.md + tooling/targeting_profile.yaml):
   title (25) + seniority (10) + geography (15) + comp (15) + skills (20) + sector (15) = 100
@@ -62,14 +57,14 @@ import urllib.request
 # Resolve the pipeline_db module the same way it is reachable both as a script
 # (python3 tooling/triage.py) and as a package (from tooling import triage).
 try:
+    import evaluator
     import pipeline_db
     import linkedin_connections
-    import role_fit
     import salary_text
     import second_reader
     import yaml_cache
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import pipeline_db, linkedin_connections, role_fit, salary_text, second_reader, yaml_cache
+    from tooling import evaluator, pipeline_db, linkedin_connections, salary_text, second_reader, yaml_cache
 
 ROOT = os.environ.get("PIPELINE_ROOT") or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 OPPS_DIR = os.environ.get("OPPORTUNITIES_DIR") or os.path.join(ROOT, "Opportunities")
@@ -426,7 +421,7 @@ def _rule_deltas(profile, base, warm, company):
     return deltas, score
 
 
-# ---------- filters (fit by role: pass / fail, never points) ----------
+# ---------- filters (place, pay, disqualifiers: pass / fail, never points) ----------
 def _check(name, state, detail):
     return {"name": name, "state": state, "detail": detail}
 
@@ -546,15 +541,14 @@ def score_jd(jd_text, *, company="", title="", location="", warm=False, profile=
 def apply_second_reading(result, profile, reading, provider=None):
     """Stack one profile's verified second-reader adjustment on its rules verdict.
 
-    The rules verdict stays in `rules_score` / `rules_recommendation`; the
-    thresholds and the adjacent-lane cap are re-applied to the adjusted score.
+    The rules verdict stays in `rules_score`; thresholds and the lane cap are re-applied.
     """
     rules = result["final_score"]
     score = max(0.0, min(100.0, round(rules + reading["adjustment"], 2)))
     apply_at, consider_floor = _thresholds(profile)
     rec = "APPLY" if score >= apply_at else "CONSIDER" if score >= consider_floor else "SKIP"
-    kept, dropped = len(reading["reasons"]), len(reading["dropped"])
-    why = f"{second_reader.providers.credit(provider)}, {kept} reason(s) quoted from the JD" + (f", {dropped} dropped (quote not found)" if dropped else "")
+    why = (f"{second_reader.providers.credit(provider)}, {len(reading['reasons'])} reason(s) quoted from the JD"
+           + (f", {len(reading['dropped'])} dropped (quote not found)" if reading["dropped"] else ""))
     deltas = [d for d in result["deltas"] if d["name"] != "adjacent_lane_cap"]
     deltas.append({"name": "second_reader", "points": float(reading["adjustment"]), "reason": why})
     if _is_adjacent(profile, result["lane"]) and rec == "APPLY":
@@ -570,7 +564,6 @@ def _label(name):
 
 
 def _second_reading(results, profiles, role_key, jd_text, company, title, location, caller):
-    """Ask second_reader for the profiles a bounded adjustment could still move."""
     candidates = [{"profile": _label(r["profile"]), "data": prof,
                    "rules": {"base": r["base_score"], "fractions": r["fractions"], "dim_max": r["dim_max"],
                              "evidence": r["evidence"]}}
@@ -581,73 +574,51 @@ def _second_reading(results, profiles, role_key, jd_text, company, title, locati
                               profiles=profiles, candidates=candidates, caller=caller)
 
 
-def apply_fit(result, profile, checks, verified, prefs, *, status, warm=False, company=""):
-    """Replace one profile's verdict with its fit verdict, or say why it keeps the current one.
-
-    The current verdict (rules plus any second reading) stays in `current`;
-    `rules_score`/`rules_recommendation` keep the rules for the scores table.
-    A failed filter is a SKIP at 0 with no reading needed.
-    """
-    current = {"score": result["final_score"], "recommendation": result["recommendation"],
-               "deltas": result["deltas"]}
-    out = {**result, "current": current,
-           "rules_score": result.get("rules_score", result["final_score"]),
-           "rules_recommendation": result.get("rules_recommendation", result["recommendation"])}
-    if any(c["state"] == "fail" for c in checks):
-        return {**out, "final_score": 0.0, "recommendation": "SKIP", "deltas": [],
-                "fit": {"status": "filtered", "filters": checks}}
-    fit = role_fit.score(verified, prefs) if status == "ok" else None
-    if fit is None:
-        return {**out, "fit": {"status": "no_evidence" if status == "ok" else status, "filters": checks,
-                               **(verified or {})}}
-    deltas, score = _rule_deltas(profile, fit["score"], warm, company)
-    score = max(0.0, min(100.0, round(score, 2)))
-    apply_at, consider_floor = _thresholds(profile)
-    rec = "APPLY" if score >= apply_at else "CONSIDER" if score >= consider_floor else "SKIP"
-    return {**out, "final_score": score, "recommendation": rec, "deltas": deltas,
-            "fit": {"status": "ok", **fit, "filters": checks, **verified,
-                    "weights": prefs["weights"], "ideal_new": prefs["ideal_new"]}}
+def _quoted_checks(profile, verified, location="", jd_text=""):
+    """Place and pay compared on the Mac. A profile place anywhere in the scraped location or the posting passes;
+    only when none is there can the fragment Claude quoted fail the role, so a posting that lists several
+    places is never zeroed by the one line Claude quoted."""
+    v = verified or {}
+    where = _geography_filter(profile, location, jd_text)
+    if where["state"] != "pass":
+        where = _geography_filter(profile, v.get("place", ""), v.get("place", ""))
+    return [where, _salary_filter(profile, v.get("pay", "")),
+            _check("disqualifiers", "pass" if profile.get("disqualifiers") else "inactive", "")]
 
 
-def _fit_reading(results, profiles, role_key, jd_text, company, title, location, warm, caller):
-    """Filters for every profile; one reading for those that pass and have lists."""
-    checks = [filters(prof, company=company, title=title, location=location, jd_text=jd_text)
-              for _, prof in profiles]
-    prefs = [role_fit.prefs(prof) for _, prof in profiles]
-    candidates = [(_label(r["profile"]), p) for r, p, c in zip(results, prefs, checks)
-                  if role_fit.ready(p) and not any(x["state"] == "fail" for x in c)]
-    reading = role_fit.read(role_key, company=company, title=title, location=location, jd_text=jd_text,
-                            candidates=candidates, caller=caller)
+def _profiles_for_evaluation(profiles):
+    """The profiles as the evaluator names and hashes them; one derivation for the key and the request."""
+    return [(_label(name), prof) for name, prof in _as_profiles(profiles)]
+
+
+def evaluation_key(profiles):
+    """The evaluator's profiles hash, computed once for a listing's set of profiles."""
+    return evaluator.profiles_hash(_profiles_for_evaluation(profiles))
+
+
+def _evaluation(results, profiles, role_key, jd_text, company, title, location, warm, caller, profiles_key=None):
+    candidates = _profiles_for_evaluation(profiles)
+    reading = evaluator.read(role_key, company=company, title=title, location=location, jd_text=jd_text,
+                             candidates=candidates, caller=caller, profiles_key=profiles_key)
     out = []
-    for r, (_, prof), p, c in zip(results, profiles, prefs, checks):
-        verified = reading["profiles"].get(_label(r["profile"]))
-        status = (reading["status"] if verified is None and role_fit.ready(p) else
-                  "ok" if verified is not None else "no_lists")
-        out.append(apply_fit(r, prof, c, verified, p, status=status, warm=warm, company=company))
+    for r, (name, prof) in zip(results, candidates):
+        verified = reading["profiles"].get(name)
+        out.append(evaluator.apply(r, _quoted_checks(prof, verified, location, jd_text), verified, status=reading["status"],
+                                   thresholds=_thresholds(prof),
+                                   rule_deltas=lambda base, p=prof: _rule_deltas(p, base, warm, company)))
     return out, reading
 
 
 def score_jd_multi(jd_text, *, company="", title="", location="", warm=False, profiles,
-                   role_key=None, caller=None, fit_mode=None):
-    """Score one JD against every profile; the best final score wins.
+                   role_key=None, caller=None, fit_mode=None, evaluation_key=None):
+    """Score one JD against every profile; the best final score wins (ties go to the earlier profile).
 
-    `profiles` is a list of (name, profile) pairs in deterministic order
-    (load_profiles sorts by path). Ties break to the earlier profile, so the
-    winner is re-derivable. Returns the winning score_jd result augmented with
-    `profile` (winner name) and `profile_scores` (every profile's verdict, for
-    audit). A disqualifier in one profile only zeroes that profile's verdict;
-    another profile can still claim the role.
+    `profiles` is a list of (name, profile) pairs in deterministic order. Returns the winner's score_jd result with
+    `profile` and `profile_scores` (every verdict, for audit). A disqualifier in one profile only zeroes that profile.
 
-    With `role_key`, each profile's verdict first takes its second-reader
-    adjustment (apply_second_reading), and `second_reader` holds the reading:
-    from the cache only, unless a second_reader.Caller (which may spend money
-    on a provider call) is given.
-
-    With `role_key` and fit by role on (`fit_mode`, default the Mi perfil
-    switch), the caller buys the fit reading instead of a second reading, each
-    profile goes through apply_fit, and `fit_reading` holds the reading. When any
-    profile has a fit score, only fit-scored profiles compete, so scores on
-    the two scales are never compared.
+    With `role_key` and the evaluator on (`fit_mode` None) one evaluation per role replaces the rules verdict
+    (evaluator.apply), `fit_reading` holds it and evaluated profiles compete only among themselves. `fit_mode`
+    False is the earlier ±25 reading, which /comparar still measures as the current system.
     """
     results = []
     for name, prof in profiles:
@@ -657,16 +628,14 @@ def score_jd_multi(jd_text, *, company="", title="", location="", warm=False, pr
         r["cv_variant"] = pipeline_db.classify_variant(title, r["lane"], profile={**prof, "name": name})
         results.append(r)
     reading = fit_reading = None
-    fit_on = bool(role_key) and (role_fit.enabled() if fit_mode is None else fit_mode)
-    if role_key:
-        reading = _second_reading(results, profiles, role_key, jd_text, company, title, location,
-                                  None if fit_on else caller)
+    if role_key and fit_mode is None:
+        results, fit_reading = _evaluation(results, profiles, role_key, jd_text, company, title, location, warm, caller,
+                                           profiles_key=evaluation_key)
+    elif role_key and fit_mode is not None:
+        reading = _second_reading(results, profiles, role_key, jd_text, company, title, location, caller)
         results = [apply_second_reading(r, prof, reading["profiles"][_label(r["profile"])], reading.get("provider"))
                    if _label(r["profile"]) in reading["profiles"] else r
                    for r, (_, prof) in zip(results, profiles)]
-    if fit_on:
-        results, fit_reading = _fit_reading(results, profiles, role_key, jd_text, company, title, location,
-                                            warm, caller)
     pool = results
     if any(r["fit"]["status"] == "ok" for r in results if r.get("fit")):
         pool = [r for r in results if r["fit"]["status"] in ("ok", "filtered")]
@@ -730,9 +699,8 @@ def run_daily(profiles, n=10, targets_path=None, caller=None, lock=None):
     fit wins (see score_jd_multi). Idempotent: INSERT OR REPLACE means
     re-running never duplicates score rows, and rows without a JD.md are never
     guessed at. Rows whose rec is a human override ("... (overridden)") keep
-    their override. Cached second readings always apply; with a
-    second_reader.Caller, roles without one are read now (the daily spend).
-    The scores table keeps the rules verdict; opportunities get the final one.
+    their override. Cached evaluations always apply; with a second_reader.Caller,
+    roles without one are read now, newest first (the daily spend).
     """
     # No copy-through-WORK connection survives across network calls. Reopen
     # under the shared lock so decisions/captures made meanwhile cannot be lost.
@@ -745,9 +713,10 @@ def run_daily(profiles, n=10, targets_path=None, caller=None, lock=None):
         connections = linkedin_connections.load(targets_path=targets_path)
         con = pipeline_db.connect()
         rows = con.execute("""SELECT key FROM opportunities
-                              WHERE (status IS NULL OR status='') ORDER BY rowid""").fetchall()
+                              WHERE (status IS NULL OR status='') ORDER BY rowid DESC""").fetchall()
         pipeline_db.commit_back(con)
     scored, needs_jd = [], []
+    eval_key = evaluation_key(prof_list)
     for (key,) in rows:
         with lock:
             snapshot = _daily_row(key)
@@ -758,14 +727,14 @@ def run_daily(profiles, n=10, targets_path=None, caller=None, lock=None):
             needs_jd.append({k: row[k] for k in ("key", "url", "company", "title")})
             continue
         # Only this step may call the LLM. It owns no app lock or DB connection.
-        _daily_score(row, jd, prof_list, connections, caller)
+        _daily_score(row, jd, prof_list, connections, caller, eval_key)
         with lock:
             current = _daily_row(key)
             if current is None or current[2] is None:
                 continue
             row, jd_path, jd = current
             # Cache only, with the CURRENT JD, notes, decision and metadata.
-            result = _daily_score(row, jd, prof_list, connections)
+            result = _daily_score(row, jd, prof_list, connections, evaluation_key=eval_key)
             con = pipeline_db.connect()
             _insert_score(con, result, row["url"], row["company"], row["title"])
             if not (row["rec"] or "").lower().endswith(("overridden", "overridden)")):
@@ -805,11 +774,12 @@ def _daily_row(key):
     return row, path, _read_text(path) if path and os.path.isfile(path) else None
 
 
-def _daily_score(row, jd, profiles, connections, caller=None):
+def _daily_score(row, jd, profiles, connections, caller=None, evaluation_key=None):
     return score_jd_multi(jd, company=row["company"] or "", title=row["title"] or "",
                           location=row["location"] or "",
                           warm=_detect_warm(row["notes_raw"]) or bool(connections.for_role(row["company"], row["title"])),
-                          profiles=profiles, role_key=row["key"], caller=caller)
+                          profiles=profiles, role_key=row["key"], caller=caller,
+                          evaluation_key=evaluation_key)
 
 
 # ---------- CLI ----------

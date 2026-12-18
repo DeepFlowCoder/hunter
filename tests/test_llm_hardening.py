@@ -14,7 +14,7 @@ from tests.test_discover import env, TODAY  # noqa: F401
 from tests.test_documents import prepared  # noqa: F401
 from tests.test_drafting import drafted, Store, OUTPUT, VARIANT, setup_material, finish_claude  # noqa: F401
 from tests.test_recordings import ready, segments
-from tests.test_second_reader import score, _daily_env
+from tests.test_second_reader import JD, score, _daily_env
 from tests.test_triage import make_profile
 
 
@@ -134,7 +134,7 @@ def test_budget_defers_rules_and_reads_them_on_another_day(env, monkeypatch):
         return json.dumps({'profiles': []})
     result = triage.run_daily([('test', make_profile())], caller=sr.Caller(keychain=store, api=api))
     assert len(result['scored']) > 2 and not calls and not store.calls
-    eligible = [row for row in result['scored'] if row['result']['second_reader']['status'] == 'pending']
+    eligible = [row for row in result['scored'] if row['result']['fit']['status'] == 'pending']
     assert eligible
     budget = sr.daily_usage()
     assert len(budget['pending']) == len(eligible)
@@ -142,7 +142,9 @@ def test_budget_defers_rules_and_reads_them_on_another_day(env, monkeypatch):
     sr.set_daily_budget('0.01')
     # Nearly the whole budget was already spent today, including a failed call.
     sr._log_usage({'input_tokens': 90000, 'output_tokens': 0}, sr.MODEL, False)
-    assert score(sr.Caller(keychain=store, api=api))['second_reader']['status'] == 'pending'
+    res = triage.score_jd_multi(JD, company='Fictional Co', title='Delivery Lead', location='', profiles=[('test', make_profile())],
+                                role_key='role-1', caller=sr.Caller(keychain=store, api=api))
+    assert res['fit']['status'] == 'pending'
     class Tomorrow(dt.date):
         @classmethod
         def today(cls):

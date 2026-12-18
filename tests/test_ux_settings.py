@@ -7,21 +7,18 @@ from tests.test_discover import env  # noqa: F401
 
 def test_laboratory_is_opt_in_and_independent_of_scoring(running, stub_credential_store):
     b = running.browser
-    assert not second_reader.laboratory() and not role_fit.enabled()
+    assert not second_reader.laboratory() and role_fit.enabled()
     page = b.get('/ajustes')[2]
     assert 'href=/ajustes/laboratorio' not in page
     for url in ('/comparar', '/ajustes/laboratorio'):
         assert b.get(url)[1]['Location'] == '/ajustes'
     token = b.csrf('/ajustes')
     assert b.post('/ajustes/laboratorio/mostrar', {'estado': 'on'})[0] == 403
-    b.post('/perfil/encaje', {'csrf': token, 'estado': 'on'})
-    assert not role_fit.enabled()
     b.post('/ajustes/laboratorio/mostrar', {'csrf': token, 'estado': 'on'})
-    assert second_reader.laboratory() and not role_fit.enabled()
+    assert second_reader.laboratory() and role_fit.enabled()
     assert 'href=/ajustes/laboratorio' in b.get('/ajustes')[2]
-    assert 'Encaje por rol' in b.get('/ajustes/laboratorio')[2]
+    assert 'Comparar con mis decisiones' in b.get('/ajustes/laboratorio')[2]
     assert b.get('/comparar')[0] == 200
-    b.post('/perfil/encaje', {'csrf': token, 'estado': 'on', 'centavos': '100'})
     b.post('/ajustes/laboratorio/mostrar', {'csrf': token, 'estado': 'off'})
     assert role_fit.enabled()  # Hiding the tools never changes the scoring switch.
     assert b.get('/comparar')[1]['Location'] == '/ajustes'
@@ -34,7 +31,7 @@ def test_settings_sections_and_short_profile(running):
         assert text in page
     profile = b.get('/perfil')[2]
     assert profile.count('<button class=p>Guardar</button>') == 1
-    assert 'action=/perfil/modelo' not in profile and 'action=/perfil/encaje' in profile  # the fit switch lives in Lo que busco, its lists only once it is on
+    assert 'action=/perfil/modelo' not in profile and 'action=/perfil/encaje/listas' in profile  # the lists form is always there; the one switch is in Claude y gastos
     assert 'action=/perfil/clave' in b.get('/ajustes/claude')[2]
     assert 'action=/fuentes/revisar' in b.get('/fuentes')[2]
     assert 'action=/telefono/activar' not in b.get('/fuentes')[2]

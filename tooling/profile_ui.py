@@ -29,12 +29,13 @@ QUESTIONS = {"titles": "Puestos que buscas", "skills": "Tus habilidades", "band_
              "band_max": "Rango que buscas: hasta", "hard_floor": "Sueldo mínimo que aceptas", "seniority": "Nivel",
              "sector": "Sector", "apply": "Califica APLICAR desde", "consider": "Califica CONSIDERAR desde",
              **fit_ui.NUMBER_LABEL}
-# What the minimum does, by «Encaje por rol» and by whether Hunter reads the profile's currency
-# (salary_text.comparable_amounts: with no range written, a posting counts only if it names that currency with a
-# yearly or hourly salary). On, triage.filters leaves out a role that publishes less; off, triage._score_comp
-# takes its pay points away. Many postings, in Mexico most, publish no salary and are never judged.
+# What the minimum does, by the evaluation switch (`role_fit.enabled()`) and by whether Hunter reads the profile's
+# currency (salary_text.comparable_amounts: with no range written, a posting counts only if it names that currency with a
+# yearly or hourly salary). On, evaluator.apply leaves out only a role Claude read whose verified quote shows pay below
+# the minimum; until there is a reading, rules only take pay points away (triage._score_comp), as they do when the
+# switch is off. Many postings, in Mexico most, publish no salary and are never judged.
 SALARY_HINT = {
-    (True, True): "Hunter deja fuera las vacantes que publican un sueldo anual menor a este número en {c}. Las que no publican sueldo no se juzgan.",
+    (True, True): "Hunter deja fuera las vacantes que Claude lee con una cita de un sueldo anual menor a este número en {c}; mientras no hay lectura, las reglas solo les quitan puntos. Las que no publican sueldo no se juzgan.",
     (False, True): "Hunter les quita puntos a las vacantes que publican un sueldo anual menor a este número en {c}. Las que no publican sueldo no se juzgan.",
     (True, False): "Hunter solo lee sueldos en {read}; con tu moneda no deja fuera ninguna vacante por sueldo a menos que escribas el rango que buscas, en «Afinar».",
     (False, False): "Hunter guarda este número. Solo entra en la calificación cuando también escribes el rango que buscas, en «Afinar».",
@@ -50,11 +51,12 @@ FINE_TUNE = ("tier1", "tier2", "relocation", "seniority", "sector", "brands", "a
 
 
 def _salary_note(prof, fit_on):
-    """What Lo que busco's range and minimum do for this profile: triage._score_comp scores them and, with «Encaje por
-    rol» on, triage.filters leaves out a role below the minimum. Both compare a lone minimum only in
-    salary_text.minimum_currency."""
+    """What Lo que busco's range and minimum do for this profile: triage._score_comp takes pay points away and, with
+    the evaluation on, evaluator.apply leaves out only a role Claude read whose verified quote shows pay below the
+    minimum. Both compare a lone minimum only in salary_text.minimum_currency."""
     currency = salary_text.minimum_currency(prof)
-    below = "queda fuera" if fit_on else "no suma puntos"
+    below = ("queda fuera si la lectura de Claude cita un sueldo anual menor; mientras no hay lectura, las reglas solo le "
+             "quitan puntos" if fit_on else "no suma puntos")
     lone = (f"Con el rango en 0 y 0, Hunter compara tu mínimo solo con vacantes que publican un sueldo anual o por hora "
             f"en {currency}. Con todo en 0, no juzga el sueldo." if currency else "Con el rango en 0 y 0, Hunter no juzga el sueldo.")
     return f"Sueldo anual, en {currency or 'tu moneda'}. Debajo de tu mínimo, la vacante {below}. {lone}"
@@ -169,9 +171,8 @@ class Views:
 
         skills_hint = ("una línea por grupo: «grupo: palabra, palabra»" if f["skills_grouped"]
                        else "una palabra clave por línea")
-        found = self.fit_views.scan_if_on()
         body = (f"{refused_html(sent, QUESTIONS)}<h1>Lo que busco</h1><p class=sub>Lo que buscas, en tus palabras. Cada vacante se califica "
-                f"con todos tus perfiles y gana el que mejor encaja.</p>{self.fit_views.box(sel, found)}<div class=btnrow>{tabs}</div>"
+                f"con todos tus perfiles y gana el que mejor encaja.</p>{self.fit_views.box(sel)}<div class=btnrow>{tabs}</div>"
                 f"<form method=post action=/perfil/ubicacion class=box>{_hidden(h.sess['csrf'], p=sel)}"
                 f"<h3>Dónde buscas</h3>{_where_fields(read_location(self.app.targets_path))}"
                 f"<div class=row><button>Guardar dónde busco</button></div></form>"
@@ -186,7 +187,7 @@ class Views:
                 f"<div class=grid3>{num('apply', QUESTIONS['apply'])}{num('consider', QUESTIONS['consider'])}</div>"
                 f"</details><div class=row><button class=p>Guardar</button>"
                 f"<span class=hint>Se conserva una copia de la versión anterior.</span></div></form>")
-        body += self.fit_views.section(h, prof, sel, f, area, num, found)
+        body += self.fit_views.section(h, prof, sel, f, area, num)
         h.page("/perfil", "Lo que busco", body)
 
     def bienvenida(self, h, values=None, sent=None):

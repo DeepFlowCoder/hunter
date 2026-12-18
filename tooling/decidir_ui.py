@@ -72,7 +72,7 @@ class Views:
         fresh = [r for r in today_rows if is_new(r, today)]
         h.counts = {"/decidir": len(today_rows)}
         fit_on = role_fit.enabled()
-        # The map reads fit readings, so its tab and page exist only while fit by role is on.
+        # The map reads the evaluation, so its tab and page exist only while the evaluation is on.
         vista = h.q.get("vista") if h.q.get("vista") in ("todas", "sin-descripcion") + (("mapa",) if fit_on else ()) else "nuevas"
         if vista == "nuevas" and any(r["key"] == h.q.get("caso") for r in today_rows):
             vista = "todas"  # a link to one role's case (an earlier page, a card's «Abrir») keeps showing that role

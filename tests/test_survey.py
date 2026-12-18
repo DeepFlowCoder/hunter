@@ -12,7 +12,6 @@ import pytest
 from tooling import fit_ui, profile_edit, role_fit, survey, triage
 from tests.test_app import running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
-from tests.test_fit_review import _review, _setup
 from tests.test_role_fit import profile
 
 FORM = {
@@ -343,54 +342,26 @@ def test_como_va_offers_the_path_until_encaje_is_on_and_a_profile_has_lists(runn
 
 def test_lo_que_busco_opens_with_the_box_and_its_state(running):
     b = running.browser
+    role_fit.set_enabled(False)
     off = b.get("/perfil")[2]
     assert off.index(TITLE) < off.index("class=btnrow")  # the box comes before the row of profiles
-    assert "Hoy cuentan solo las reglas." in off and 'class="btn t" href=/perfil/encuesta' in off
+    assert "La evaluación está apagada: cuentan solo las reglas." in off and 'class="btn t" href=/perfil/encuesta' in off
     assert "Armar mis listas con preguntas" not in off
     assert off[off.index("<main"):off.index("</main>")].count("class=p>") == 1
 
     _with_lists(running, True)
-    assert "Encaje encendido con 0 lecturas." in b.get("/perfil")[2]
+    assert "Claude lee tus vacantes con tus listas." in b.get("/perfil")[2]
     (running.profiles / "test.yaml").write_text(yaml.safe_dump({"aim": {"title_points": {"analyst": 25}}}), encoding="utf-8")
     assert "ningún perfil tiene todavía sus listas" in b.get("/perfil")[2]
 
 
-def test_step_3_reuses_the_switch_and_the_review_screen_and_returns_to_itself(running, stub_credential_store, monkeypatch):
-    b, calls = _setup(running, stub_credential_store, monkeypatch, enable=False)
-    off = b.get("/perfil/valor?p=test.yaml")[2]
-    assert "Paso 3 de 3" in off and "name=centavos" in off and "name=paso value=\"3\"" in off
+def test_step_3_says_where_the_evaluation_is_switched_on_and_offers_no_review_run(running):
+    b = running.browser
+    (running.profiles / "test.yaml").write_text(yaml.safe_dump(profile()), encoding="utf-8")
+    page = b.get("/perfil/valor?p=test.yaml")[2]
 
-    status, hdrs, _ = b.post("/perfil/encaje", {"csrf": b.csrf("/perfil"), "p": "test.yaml", "estado": "on",
-                                                "centavos": "35", "paso": "3"})
-    assert (status, hdrs["Location"]) == (303, "/perfil/valor?p=test.yaml") and role_fit.enabled()
-    on = b.get("/perfil/valor?p=test.yaml")[2]
-    assert "Revisar 6 vacantes (≈US$" in on and "Apagar el encaje" in on
-
-    review = _review_from_step_3(b)
-    assert "Revisar antes de enviar" in review and 'name=paso value="3"' in review
-    assert 'href="/perfil/valor?p=test.yaml">Cancelar' in review
-    status, hdrs, _ = b.post("/perfil/encaje/leer", {"csrf": b.csrf("/perfil"), "p": "test.yaml", "paso": "3",
-                                                    "revision": review.split('name=revision value="')[1].split('"')[0]})
-    assert (status, hdrs["Location"]) == (303, "/perfil/valor?p=test.yaml")  # no confirmation, no reading
-    assert calls == []
-    assert 'href="/perfil?p=test.yaml">Cancelar' in _review(b)  # Lo que busco keeps its own way back
-    assert 'name=paso' not in _review(b)
-    stop = {"csrf": b.csrf("/perfil"), "p": "test.yaml"}
-    assert b.post("/perfil/encaje/detener", stop)[1]["Location"] == "/perfil?p=test.yaml"
-    assert b.post("/perfil/encaje/detener", {**stop, "paso": "3"})[1]["Location"] == "/perfil/valor?p=test.yaml"
-
-
-def _review_from_step_3(b):
-    return b.post("/perfil/encaje/revisar", {"csrf": b.csrf("/perfil"), "p": "test.yaml", "paso": "3"})[2]
-
-
-def test_lo_que_busco_scans_the_roles_once_per_view(running, monkeypatch):
-    from tooling import fit_review
-    _with_lists(running, True)
-    real, scans = fit_review.scan, []
-    monkeypatch.setattr(fit_review, "scan", lambda *a, **k: scans.append(1) or real(*a, **k))
-    assert running.browser.get("/perfil")[0] == 200
-    assert len(scans) == 1
+    assert "Paso 3 de 3" in page and "/ajustes/claude" in page and "siguiente búsqueda" in page
+    assert "name=centavos" not in page and "Revisar" not in page
 
 
 def test_the_way_to_write_the_lists_yourself_stays(running):

@@ -1,6 +1,8 @@
 """HTML for Decidir's rows and case, the verdict header, the capture form, score breakdowns and the Claude and model boxes."""
 import urllib.parse
 try:
+    import claude_code
+    import evaluator
     import providers
     import second_reader
     import voz
@@ -8,12 +10,11 @@ try:
     import workflow
     import applications
     import fit_ui
-    import role_fit
     import ui_text
     import grouping
     from ui_base import DIM_ES, NEW_CHIP, REC_ES, SECOND_ES, _e, _fmt, _hidden, is_new, ruler_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import providers, second_reader, triage, workflow, applications, fit_ui, role_fit, ui_text, grouping, voz
+    from tooling import claude_code, evaluator, providers, second_reader, triage, workflow, applications, fit_ui, ui_text, grouping, voz
     from tooling.ui_base import DIM_ES, NEW_CHIP, REC_ES, SECOND_ES, _e, _fmt, _hidden, is_new, ruler_html
 
 
@@ -35,14 +36,22 @@ DELTA_ES = {"warm_path_bonus": "Contacto en la empresa", "brand_gate": "Empresa 
 
 
 def criteria_html(res):
-    """Each criterion's points out of its maximum, as rows. With a verified fit reading the criteria are its three
-    parts, each worth its weight's share of 100; otherwise the six of the rules. A criterion under half of its
-    maximum takes the caution tone."""
+    """Each criterion's points out of its maximum, as rows: the evaluation's five, or the six of the rules without
+    a verified reading. A criterion under half of its maximum takes the caution tone."""
     fit = res.get("fit") or {}
+    quotes = ""
+    shown = round  # the rules' points show rounded; the model's keep their decimals, as /vacante shows them
     if fit.get("status") == "ok":
-        total = sum(fit["weights"].values()) or 1.0
-        rows = [(fit_ui.PART_ES[p], 100.0 * fit["weights"][p] / total * fit["parts"][p], 100.0 * fit["weights"][p] / total)
-                for p in role_fit.PARTS]
+        shown = _fmt
+        got = fit["criteria"]
+        top = fit.get("maxima") or evaluator.POINTS
+        rows = [(evaluator.CRITERION_ES[name] + (f" · {got[name]['level']}" if name in got else ""),
+                 float((got.get(name) or {}).get("points", 0)), float(top[name])) for name in evaluator.POINTS]
+        cited = [f"<li><b>{evaluator.CRITERION_ES[n]}</b>: «{_e(got[n]['quote'])}»</li>" for n in evaluator.POINTS
+                 if n in got and got[n]["quote"]]
+        quotes = f"<ul class=hint>{''.join(cited)}</ul>" if cited else ""
+        if fit.get("no_lists"):
+            quotes += "<p class=hint>Tu perfil no tiene listas: Rol, Fortalezas y Aprendizaje se calificaron con los puestos, habilidades y sectores de tu perfil.</p>"
         title = "Encaje según la lectura"
     else:
         fr, dm = res.get("fractions") or {}, res.get("dim_max") or triage.DIM_MAX
@@ -53,8 +62,8 @@ def criteria_html(res):
         pct = max(0.0, min(100.0, 100.0 * points / most)) if most else 0.0
         weak = points < most / 2
         out.append(f"<span>{_e(label)}</span><div class=bar><i{' class=is-warn' if weak else ''} style=\"width:{pct:.0f}%\"></i></div>"
-                   f"<span class=\"num{' ojo' if weak else ''}\">{round(points)} de {round(most)}</span>")
-    return f"<p class=eyebrow>{title}</p><div class=criteria>{''.join(out)}</div>"
+                   f"<span class=\"num{' ojo' if weak else ''}\">{shown(points)} de {shown(most)}</span>")
+    return f"<p class=eyebrow>{title}</p><div class=criteria>{''.join(out)}</div>{quotes}"
 
 
 def rules_details_html(res):
@@ -213,12 +222,13 @@ def why_parts(res):
     return f"Encaja por {best}", weak
 
 
-def caution_avoid(res):
-    """The person's own values behind the caution `why_parts` gives, one by one, when it is «toca lo que evitas»; else []."""
+def caution_label(res):
+    """The first caution of a model reading in Hunter's own words (a criterion's name and level), never the model's reason
+    or a quote; empty without a reading or an item."""
     if (res.get("fit") or {}).get("status") not in ("ok", "filtered"):
-        return []
+        return ""
     items = fit_ui.against(res)["items"]
-    return list(items[0].get("avoid") or []) if items else []
+    return items[0].get("label") or items[0]["brief"] if items else ""
 
 
 def gate_sentence(r):
@@ -312,7 +322,7 @@ def case_html(r, csrf, today, back, *, profiles=(), jd="", follow="", close=True
     except ValueError as exc:
         variant = f"<p class=warn>{_e(exc)}</p>"
     closer = f"<a class=btn href=\"{_e(back)}\" data-close-case>Cerrar</a>" if close else ""
-    quotes = [x["quote"] for x in res["fit"]["responsibilities"]] if (res.get("fit") or {}).get("status") == "ok" else []
+    quotes = fit_ui.quotes(res)
     posting = (f"<details class=fold><summary>Descripción del puesto{', con las citas marcadas' if quotes else ''}</summary>"
                f"<pre>{fit_ui.mark_quotes(jd, quotes)}</pre></details>" if jd else "")
     people = contacts_html(r) + _signals(r.get("li") or {}) + follow
@@ -406,16 +416,23 @@ def second_box_html(csrf, budget=None):
     warn = {"missing": f"No encontré tu clave de {_e(company)} en el Llavero ({_e(ui_text.date(when))}): por ahora solo reglas. "
                        "Guárdala desde esta misma página.",
             "error": f"No pude leer tu clave de {_e(company)} del Llavero ({_e(ui_text.date(when))}): por ahora solo reglas."}.get(key)
-    return (f"<div class=box><h3>Segundo lector · {_e(providers.credit(sel['provider']))}</h3>"
-            f"<p><b>{'Encendido' if on else 'Apagado'}.</b> Encima de tus reglas, {_e(providers.credit(sel['provider']))} lee cada vacante con "
-            f"descripción contra tus perfiles y propone un ajuste de hasta ±{second_reader.MAX_ADJUST} puntos. Cada "
-            "razón cita la línea de la vacante que la justifica; la app descarta las que no encuentra. Solo sale del "
-            f"Mac la descripción de la vacante y tus perfiles, que recibe {_e(company)} con tu clave del Llavero; "
-            "nunca tu CV, contactos, notas ni grabaciones. Cada vacante se lee una vez: se vuelve a pedir solo si "
-            "cambian su descripción, tus perfiles o el modelo.</p>"
+    plan = not providers.uses_key(sel["provider"])
+    how = ("con tu suscripción de Claude, a través de tu programa Claude Code, sin costo por lectura y dentro del límite de tu plan "
+           f"(hasta {second_reader.PLAN_DAILY_READINGS} lecturas al día)" if plan
+           else "con tu clave del Llavero, dentro de tu tope diario")
+    block = (f"<p class=warn>{_e(claude_code.QUOTA_BLOCK)}</p>" if plan and claude_code.QUOTA_BLOCK else "")
+    return (f"<div class=box><h3>Evaluación de vacantes · {_e(providers.credit(sel['provider']))}</h3>" + block +
+            f"<p><b>{'Encendida' if on else 'Apagada'}.</b> {_e(providers.credit(sel['provider']))} lee cada vacante nueva con "
+            "descripción, empezando por la más reciente, y califica cinco criterios contra tus perfiles: nivel y sector valen hasta 15 puntos cada uno y los otros "
+            "70 se reparten entre rol, fortalezas y aprendizaje según los pesos de tu perfil. Claude pone los puntos de cada criterio y cita la línea de la vacante que los respalda; la app "
+            "revisa la cita y, si no la encuentra, ese criterio cuenta 0, y suma los criterios verificados. El lugar y el sueldo los compara la app en tu Mac y nunca salen. Solo sale del Mac "
+            f"la descripción de la vacante y lo que dicen tus perfiles sobre puestos, nivel, habilidades, sectores, listas de encaje (lo que marcas con * va como «principal») y tu punto ideal de trabajo nuevo, que recibe "
+            f"{_e(company)} {how}; nunca tu CV, contactos, notas ni grabaciones. Cada vacante se lee una vez: se vuelve a pedir "
+            "sola en la siguiente búsqueda si cambian su descripción, tus perfiles o el modelo. Sin lectura, cuentan las "
+            "reglas por palabras clave y la pantalla lo dice.</p>"
             f"<p>Hoy llevas un gasto estimado de {_usd_exact(budget['usd'])} de tu tope de {_usd_exact(budget['limit_usd'])} "
-            "(segundo lector, preparación de entrevistas y preguntas del copiloto). " + _pending_sentence(budget["pending"]) + "</p>"
-            + f"<p>Este mes, entre todos los modelos (segundo lector, preparación, borradores, revisión de entrevistas y preguntas del copiloto): "
+            "(evaluación, preparación de entrevistas y preguntas del copiloto). " + _pending_sentence(budget["pending"]) + "</p>"
+            + f"<p>Este mes, entre todos los modelos (evaluación, preparación, borradores, revisión de entrevistas y preguntas del copiloto): "
             f"{ui_text.n(use['calls'], 'consulta', 'consultas')} · "
             f"gasto estimado <b>{_usd_exact(use['usd'])}</b>{failed}. "
             f"{unpriced}</p>"
@@ -426,8 +443,8 @@ def second_box_html(csrf, budget=None):
             f"<label for=usd>Presupuesto diario, en dólares (US$)</label><input id=usd type=number inputmode=decimal name=usd min=0 step=0.01 value=\"{budget['limit_usd']:.2f}\" required>"
             "<button>Guardar presupuesto</button><p class=hint>Cero pausa nuevas lecturas, preparaciones y preguntas de Tu copiloto con una clave; Tu copiloto con tu suscripción tiene su propio tope de preguntas por día. Borradores y revisión de entrevistas se cuentan en el gasto del mes, pero no consumen este presupuesto.</p></form>"
             + f"<form method=post action=/perfil/segundo-lector class=row>{_hidden(csrf, estado='off' if on else 'on')}"
-            f"<button>{'Apagar' if on else 'Encender'} el segundo lector</button>"
-            "<span class=hint>Apagado: solo reglas, como antes.</span></form></div>")
+            f"<button>{'Apagar' if on else 'Encender'} la evaluación</button>"
+            "<span class=hint>Apagada: solo reglas por palabras clave.</span></form></div>")
 
 
 # Staged setting modelos_anteriores: "plegados" keeps the older generation folded in the options, "visibles" opens it.

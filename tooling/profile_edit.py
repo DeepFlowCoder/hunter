@@ -196,6 +196,28 @@ def apply_profile_form(prof, form):
     return fit_ui.apply_form(p, form)
 
 
+def previous_lists(path):
+    """The four fit lists of the newest earlier copy of a profile (`.backups/`, written before every save) that had
+    any, or {}: what «Restaurar mis listas» offers back when a save left the profile with none."""
+    import yaml
+    folder = os.path.join(os.path.dirname(os.path.abspath(path)), ".backups")
+    prefix = os.path.basename(path) + "."
+    try:
+        copies = sorted((n for n in os.listdir(folder) if n.startswith(prefix) and n.endswith(".bak")), reverse=True)
+    except OSError:
+        return {}
+    for name in copies:
+        try:
+            with open(os.path.join(folder, name), encoding="utf-8") as f:
+                fit = (yaml.safe_load(f) or {}).get("fit") or {}
+        except (OSError, yaml.YAMLError, AttributeError):
+            continue
+        lists = {k: [str(x) for x in fit.get(k) or []] for k in ("do", "avoid", "strengths", "learn")}
+        if any(lists.values()):
+            return lists
+    return {}
+
+
 def save_profile(path, prof):
     import yaml
     text = _dump_yaml(prof)
