@@ -250,7 +250,7 @@ def draft(row, result, kind, snapshot, confirmed, today, *, keychain=None, api=N
     lock = lock if lock is not None else contextlib.nullcontext()
     with lock:
         text, m = validate_preview(row, result, kind, snapshot, confirmed)
-    sel = sr.selection("borradores")
+    sel = sr.strict_selection("borradores")
     # A batch reads the Keychain once and hands the key to each draft.
     key = key or coach.providers.api_key(sel["provider"], keychain)
     output = coach.logged_call(text, key, via="borrador", lock=lock, api=api, system=SYSTEM, max_tokens=8000,

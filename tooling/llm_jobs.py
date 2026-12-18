@@ -79,6 +79,8 @@ class Jobs:
                 raise ValueError(second_reader.error_message(error))
             if second_reader.pending_reason(key) == 'unpriced':
                 raise ValueError('La app no tiene precio para este modelo y no gasta en él. Elige otro en Claude y gastos.')
+            if second_reader.pending_reason(key) == 'unreadable':
+                raise ValueError('No pude leer el archivo de estado; no llamé al modelo ni gasté nada.')
             return back
 
         try:

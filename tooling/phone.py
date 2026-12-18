@@ -18,8 +18,9 @@ import re
 
 try:
     import discover
+    import state_file
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover
+    from tooling import discover, state_file
 
 STATE_PATH = os.environ.get("PHONE_STATE") or os.path.join(discover.ROOT, "data", "phone.json")
 
@@ -28,18 +29,20 @@ _HOST_RX = re.compile(r"^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?"
 
 
 def load(path=None):
-    import json
+    """The phone state; a missing file is empty, an unreadable one raises state_file.Unreadable."""
+    return state_file.read(path or STATE_PATH, {})
+
+
+def shown(path=None):
+    """The state for a read-only check: an unreadable file turns phone access off instead of failing."""
     try:
-        with open(path or STATE_PATH, encoding="utf-8") as f:
-            data = json.load(f)
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
+        return load(path)
+    except state_file.Unreadable:
         return {}
 
 
 def save(state, path=None):
-    import json
-    discover._write_atomic(path or STATE_PATH, json.dumps(state, ensure_ascii=False, indent=2, sort_keys=True))
+    state_file.update(path or STATE_PATH, state, ensure_ascii=False, indent=2, sort_keys=True)
 
 
 def valid_host(text):

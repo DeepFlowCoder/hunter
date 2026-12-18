@@ -79,7 +79,7 @@ class Views:
     def conversacion(self, h):
         today = _today()
         with self.app.lock:
-            mem, imported = memoria.open_memory(today)
+            mem, imported = memoria.shown_open(today)
         skipped = h.sess.get("memoria_saltados") or []
         csrf = h.sess["csrf"]
         lines = []
@@ -184,7 +184,7 @@ class Views:
     def saber(self, h):
         today = _today()
         with self.app.lock:
-            mem, _ = memoria.open_memory(today)
+            mem, _ = memoria.shown_open(today)
         csrf = h.sess["csrf"]
         blocks = []
         for topic in memoria.TOPICS:

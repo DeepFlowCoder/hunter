@@ -35,7 +35,7 @@ def _now():
 def _material(app):
     """(memory, master CV, Mis datos) as they are now."""
     with app.lock:
-        mem = memoria.load()
+        mem = memoria.shown()
         return mem, pub.master_text(), datos.current()
 
 
@@ -46,7 +46,7 @@ class Views:
     def vista(self, h):
         mem, master, data = _material(self.app)
         with self.app.lock:
-            state = pub.load()
+            state = pub.shown()
         csrf = h.sess["csrf"]
         body = ["<h1>Tu perfil público</h1><p class=sub>Hunter lo redacta con lo que anotó de ti y con tu CV maestro. "
                 "Tú lees el texto exacto y lo apruebas; solo el texto aprobado puede salir. "
@@ -167,8 +167,12 @@ class Views:
     def descargar(self, h, kind):
         """The approved text as a file; anything else is refused, never the draft."""
         mem, master, data = _material(self.app)
-        with self.app.lock:
-            approved = pub.approved_text(pub.load(), mem, master, data)
+        try:
+            with self.app.lock:
+                approved = pub.approved_text(pub.load(), mem, master, data)
+        except pub.state_file.Unreadable as exc:
+            h._flash("err", str(exc))
+            return h._redirect(BACK)
         if approved is None:
             h._flash("err", "Ese texto no está aprobado: léelo y apruébalo primero.")
             return h._redirect(BACK)

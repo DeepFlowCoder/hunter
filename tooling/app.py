@@ -338,7 +338,7 @@ class App:
         return sid
 
     def phone_cfg(self):
-        return phone.load(self.phone_state)
+        return phone.shown(self.phone_state)
 
     # phone pairing (single-use QR link; only while phone access is on)
     def mint_pairing(self):
@@ -681,7 +681,10 @@ def make_handler(app):
                 return self._plain(403, "El acceso desde el teléfono está apagado.")
             if not app.take_pairing(q.get("t", "")):
                 return self._plain(403, "Ese enlace ya se usó o venció. Pide uno nuevo en Fuentes → teléfono.")
-            st = phone.load(app.phone_state)
+            try:
+                st = phone.load(app.phone_state)
+            except phone.state_file.Unreadable:
+                return self._plain(500, "No pude leer el archivo del teléfono; no lo sobrescribí.")
             st["paired_at"] = _now_iso()
             phone.save(st, app.phone_state)
             sid = app.new_session(via="phone")
@@ -710,7 +713,7 @@ def make_handler(app):
                         f"{f'<span class=n>{counts[to]}</span>' if to in counts else ''}</a>" for to, name in views[1]) + "</div>"
                 return f"<a{current(href, section)} href=\"{href}\">{NAV_ICONS[href]}{_e(label)}</a>{sub}"
             links = "".join(moment(href, label) for href, label in NAV)
-            gm = gmail_alerts.load_state(app.gmail_state)
+            gm = gmail_alerts.shown_state(app.gmail_state)
             st = app.search.status
             last = ("Buscando…" if st["running"]
                     else f"Última búsqueda: {ui_text.date(st['finished'])}" if st["finished"] else "")
@@ -779,7 +782,7 @@ def make_handler(app):
                 return "error", str(e)
 
         def _gmail_reconnect(self):
-            if not gmail_alerts.load_state(app.gmail_state).get("needs_reconnect"):
+            if not gmail_alerts.shown_state(app.gmail_state).get("needs_reconnect"):
                 return ""
             return ("<p class=warn><b>Reconecta Gmail.</b> Google cierra el acceso cada 7 días mientras "
                     "tu proyecto de Google sigue en prueba; la lectura de alertas queda en pausa hasta que "

@@ -168,6 +168,8 @@ def _when(iso):
 
 def _pending_reason(key):
     reason = second_reader.pending_reason(key) if key else None
+    if reason == "unreadable":
+        return "no pude leer el archivo de estado; no se llamó al modelo"
     if reason == "budget":
         return "sin presupuesto del día"
     if reason == "unpriced":

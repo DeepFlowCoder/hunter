@@ -58,10 +58,17 @@ def context(answers):
     return "RESPUESTAS\n\n" + "\n\n".join(parts) + "\n\n" + TASK
 
 
+def _selection():
+    try:
+        return second_reader.strict_selection(USE)
+    except second_reader.state_file.Unreadable as exc:
+        raise ValueError(str(exc)) from None
+
+
 def preview(answers):
     """The frozen review: text, its hash, the company's provider and the estimated cost."""
     text = context(answers)
-    sel = second_reader.selection(USE)
+    sel = _selection()
     cost = providers.estimate(USE, sel["provider"], sel["model"])
     if cost is None:
         raise ValueError("La app no tiene precio para este modelo y no gasta en él. Elige otro en Claude y gastos "
@@ -71,7 +78,7 @@ def preview(answers):
 
 
 def validate_preview(answers, snapshot, confirmed):
-    sel = second_reader.selection(USE)
+    sel = _selection()
     if (not confirmed or not snapshot or snapshot.get("text_hash") != rec.digest(context(answers))
             or (snapshot.get("provider"), snapshot.get("model")) != (sel["provider"], sel["model"])):
         raise ValueError("Revisa de nuevo lo que se enviará y confirma antes de armar las listas.")
@@ -134,7 +141,7 @@ def propose(answers, snapshot, confirmed, *, keychain=None, api=None, lock=None)
     lock = lock if lock is not None else contextlib.nullcontext()
     with lock:
         validate_preview(answers, snapshot, confirmed)
-    sel = second_reader.selection(USE)
+    sel = _selection()
     sel = {**sel, "company": providers.PROVIDERS[sel["provider"]]["company"]}
     try:
         proposed = llm_send.send(snapshot["text"], sel, system=SYSTEM, schema=SCHEMA, validate=_validate, max_tokens=3000,

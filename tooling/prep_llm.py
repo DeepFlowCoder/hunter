@@ -150,7 +150,7 @@ def _store(row, round_name, **changes):
 def preview(row, round_name):
     text, labels = context(row, round_name)
     _path(row, round_name)  # the answer needs the role's folder
-    sel = sr.selection(USE)
+    sel = sr.strict_selection(USE)
     return {"key": row["key"], "round": round_name, "text": text, "text_hash": rec.digest(text),
             "provider": sel["provider"], "model": sel["model"],
             "estimate": sr.reservation_estimate(text, sel["model"], system=SYSTEM, schema=SCHEMA,
@@ -203,6 +203,7 @@ def prepare(row, round_name, snapshot, confirmed, today, *, keychain=None, api=N
         _fail(row, round_name, reason, {
             "budget": "El presupuesto diario no alcanza para esta consulta; puedes subirlo en Mi perfil.",
             "unpriced": "Sin precio conocido para el modelo elegido o uno usado hoy; elige otro en Mi perfil.",
+            "unreadable": "No pude leer el archivo de estado; no llamé al modelo ni gasté nada.",
         }[reason], lock)
     try:
         key = providers.api_key(sel["provider"], keychain)

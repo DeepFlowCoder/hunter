@@ -361,7 +361,7 @@ def second_box_html(csrf, budget=None):
     """Lo que busco: the on/off switch, what leaves the Mac, this month's spend and the key status."""
     on = second_reader.enabled()
     use = second_reader.month_usage()
-    budget = budget or second_reader.daily_usage()
+    budget = budget or second_reader.shown_usage()
     sel = second_reader.selection("calificacion")
     company = providers.PROVIDERS[sel["provider"]]["company"]
     key, when = second_reader.key_status(sel["provider"])
@@ -377,6 +377,10 @@ def second_box_html(csrf, budget=None):
            f"(hasta {second_reader.PLAN_DAILY_READINGS} lecturas al día)" if plan
            else "con tu clave del Llavero, dentro de tu tope diario")
     block = (f"<p class=warn>{_e(claude_code.QUOTA_BLOCK)}</p>" if plan and claude_code.QUOTA_BLOCK else "")
+    spend = ("No pude leer tu archivo de presupuesto diario; hasta que se pueda leer no se hará ninguna llamada."
+             if budget.get("unreadable") else
+             f"Hoy llevas un gasto estimado de {_usd_exact(budget['usd'])} de tu tope de {_usd_exact(budget['limit_usd'])} "
+             "(evaluación, preparación de entrevistas y preguntas del copiloto). " + _pending_sentence(budget["pending"]))
     return (f"<div class=box><h3>Evaluación de vacantes · {_e(providers.credit(sel['provider']))}</h3>" + block +
             f"<p><b>{'Encendida' if on else 'Apagada'}.</b> {_e(providers.credit(sel['provider']))} lee cada vacante nueva con "
             "descripción, empezando por la más reciente, y califica cinco criterios contra tus perfiles: nivel y sector valen hasta 15 puntos cada uno y los otros "
@@ -386,8 +390,7 @@ def second_box_html(csrf, budget=None):
             f"{_e(company)} {how}; nunca tu CV, contactos, notas ni grabaciones. Cada vacante se lee una vez: se vuelve a pedir "
             "sola en la siguiente búsqueda si cambian su descripción, tus perfiles o el modelo. Sin lectura, cuentan las "
             "reglas por palabras clave y la pantalla lo dice.</p>"
-            f"<p>Hoy llevas un gasto estimado de {_usd_exact(budget['usd'])} de tu tope de {_usd_exact(budget['limit_usd'])} "
-            "(evaluación, preparación de entrevistas y preguntas del copiloto). " + _pending_sentence(budget["pending"]) + "</p>"
+            f"<p>{spend}</p>"
             + f"<p>Este mes, entre todos los modelos (evaluación, preparación, borradores, revisión de entrevistas y preguntas del copiloto): "
             f"{ui_text.n(use['calls'], 'consulta', 'consultas')} · "
             f"gasto estimado <b>{_usd_exact(use['usd'])}</b>{failed}. "
@@ -497,9 +500,12 @@ def models_box_html(csrf, budget=None):
                     f"<input type=password name=clave autocomplete=off>"
                     f"<div class=row><button>Guardar clave</button><button name=borrar value=1>Borrar</button>"
                     f"<span class=hint>Queda en tu Llavero; nunca en un archivo.</span></div></form>")
-    budget = budget or second_reader.daily_usage()
+    budget = budget or second_reader.shown_usage()
+    spend = ("No pude leer tu archivo de presupuesto diario; hasta que se pueda leer no se hará ninguna llamada."
+             if budget.get("unreadable") else
+             f"Hoy llevas <b>{_usd_exact(budget['usd'])}</b> de tu tope de {_usd_exact(budget['limit_usd'])}.")
     return ("<div class='box models'><h3>Modelos de IA</h3>"
-            f"<p>Hoy llevas <b>{_usd_exact(budget['usd'])}</b> de tu tope de {_usd_exact(budget['limit_usd'])}.</p>"
+            f"<p>{spend}</p>"
             "<p class=hint>¢ = centavos de dólar, estimados por cada vez. "
             "Por defecto todo sigue con Anthropic; cada uso puede ir con otra empresa.</p>"
             + "".join(uses) + "</div>"

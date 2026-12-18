@@ -425,7 +425,7 @@ class Views:
     def initial(self, sel):
         """(provider, model, saved): a saved choice for this use is kept; otherwise the plan with sonnet where Claude Code is
         installed (the tab then guides the sign-in if it is missing) and Anthropic with sonnet where it is not."""
-        if (sr._state().get("modelos") or {}).get(agente.USE):
+        if sr.saved_choice(agente.USE):
             return sel["provider"], sel["model"], True
         status = claude_status()  # None while the quota block stands: the program is not asked anything then
         if status and status["installed"]:
@@ -520,8 +520,10 @@ class Views:
         model = ui_model(sel)
         used = agente.used_today()
         if providers.uses_key(sel["provider"]):
-            budget = sr.daily_usage()
-            usage = f"Hoy llevas ≈ US${budget['usd']:.2f} de US${budget['limit_usd']:.2f} de tu presupuesto diario."
+            budget = sr.shown_usage()
+            usage = ("No pude leer tu archivo de presupuesto; hasta que se pueda leer no se hará ninguna llamada."
+                     if budget.get("unreadable") else
+                     f"Hoy llevas ≈ US${budget['usd']:.2f} de US${budget['limit_usd']:.2f} de tu presupuesto diario.")
         else:
             usage = f"Hoy llevas {used} de {agente.DAILY_QUESTIONS} preguntas."
         new = (f"<form method=post action=/copiloto/nueva>{_hidden(csrf)}<button class=\"btn t\">Nueva conversación</button></form>"
@@ -559,40 +561,46 @@ class Views:
 
     # ---- what the person does
     def activar(self, h, form):
-        with self.app.lock:
-            provider, model, saved = self.initial(sr.selection(agente.USE))
-            if providers.uses_key(provider):  # one yes for this company, after the screen that named what it receives
+        try:
+            with self.app.lock:
+                provider, model, saved = self.initial(sr.selection(agente.USE))
+                if providers.uses_key(provider):  # one yes for this company, after the screen that named what it receives
+                    if not saved:
+                        sr.set_selection(agente.USE, provider, model)
+                    agente.set_key_consent(provider, True)
+                    return h._redirect(ROUTE)
+            if claude_code.QUOTA_BLOCK:  # no consent is saved and no provider changes for a chat that stays blocked
+                h._flash("err", claude_code.QUOTA_BLOCK)
+                return h._redirect(ROUTE)
+            if form.get("extra_off") != "1":
+                h._flash("err", "Para encender Tu copiloto confirma que el uso adicional de tu cuenta de Claude está apagado.")
+                return h._redirect(ROUTE)
+            with self.app.lock:
+                provider, model, saved = self.initial(sr.selection(agente.USE))
+                if provider != "claude_plan":
+                    h._flash("err", "La elección de proveedor cambió; vuelve a abrir Tu copiloto.")
+                    return h._redirect(ROUTE)
+                account = claude_status()["account"]
+                if not account:
+                    h._flash("err", "No pude identificar la cuenta de Claude Code con sesión; no enciendo Tu copiloto.")
+                    return h._redirect(ROUTE)
                 if not saved:
                     sr.set_selection(agente.USE, provider, model)
-                agente.set_key_consent(provider, True)
-                return h._redirect(ROUTE)
-        if claude_code.QUOTA_BLOCK:  # no consent is saved and no provider changes for a chat that stays blocked
-            h._flash("err", claude_code.QUOTA_BLOCK)
-            return h._redirect(ROUTE)
-        if form.get("extra_off") != "1":
-            h._flash("err", "Para encender Tu copiloto confirma que el uso adicional de tu cuenta de Claude está apagado.")
-            return h._redirect(ROUTE)
-        with self.app.lock:
-            provider, model, saved = self.initial(sr.selection(agente.USE))
-            if provider != "claude_plan":
-                h._flash("err", "La elección de proveedor cambió; vuelve a abrir Tu copiloto.")
-                return h._redirect(ROUTE)
-            account = claude_status()["account"]
-            if not account:
-                h._flash("err", "No pude identificar la cuenta de Claude Code con sesión; no enciendo Tu copiloto.")
-                return h._redirect(ROUTE)
-            if not saved:
-                sr.set_selection(agente.USE, provider, model)
-            agente.set_activated(True, extra_off=True, account=account)
+                agente.set_activated(True, extra_off=True, account=account)
+        except OSError as exc:
+            h._flash("err", str(exc))
         h._redirect(ROUTE)
 
     def interruptor(self, h, form):
         """Switching off is one click; switching on is the activation screen, which names what is read and who receives it."""
         if form.get("estado") != "off":
             return h._redirect(ROUTE)
-        with self.app.lock:
-            agente.set_activated(False)
-        h._flash("ok", "Tu copiloto quedó apagado. Para volver a usarlo, enciéndelo otra vez.")
+        try:
+            with self.app.lock:
+                agente.set_activated(False)
+            h._flash("ok", "Tu copiloto quedó apagado. Para volver a usarlo, enciéndelo otra vez.")
+        except OSError as exc:
+            h._flash("err", str(exc))
         h._redirect("/ajustes/claude")
 
     def borrador(self, h, form):

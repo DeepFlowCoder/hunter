@@ -18,14 +18,14 @@ import time
 from pathlib import Path
 
 try:
-    import bank
     import claude_code
     import discover
     import interview_coach as coach
     import providers
+    import state_file
     from process_lock import ProcessLock
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import bank, claude_code, discover, interview_coach as coach, providers
+    from tooling import claude_code, discover, interview_coach as coach, providers, state_file
     from tooling.process_lock import ProcessLock
 
 DIR = Path(os.environ.get("SECOND_READER_DIR") or os.path.join(discover.ROOT, "data", "segundo_lector"))
@@ -52,21 +52,24 @@ def digest(text):
 
 # ---------- switch and key status (estado.json) ----------
 def _state():
+    return state_file.read(DIR / "estado.json", {})
+
+
+def _shown_state():
+    """The state for a read-only view: an unreadable file shows as empty, and no page writes it."""
     try:
-        data = json.loads((DIR / "estado.json").read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
+        return _state()
+    except state_file.Unreadable:
         return {}
 
 
 def _save_state(**changes):
-    bank.private_write(DIR / "estado.json",
-                       json.dumps({**_state(), **changes}, ensure_ascii=False, indent=2, sort_keys=True))
+    state_file.update(DIR / "estado.json", changes, ensure_ascii=False, indent=2, sort_keys=True)
 
 
 def laboratory():
     """UI visibility only; never enables the experimental scoring system."""
-    return _state().get("laboratory") is True
+    return _shown_state().get("laboratory") is True
 
 
 def set_laboratory(on):
@@ -75,7 +78,7 @@ def set_laboratory(on):
 
 def enabled(state=None):
     """On unless the person turned it off in Mi perfil; calling still needs a key."""
-    state = _state() if state is None else state
+    state = _shown_state() if state is None else state
     # «Encaje por rol» was a second switch: someone who had it on keeps the evaluation on after the update
     return state.get("enabled") is not False or state.get("encaje") is True
 
@@ -86,12 +89,12 @@ def set_enabled(on):
 
 def confirmed_account():
     """The identity of the Claude account the person confirmed has extra usage off ('' when none)."""
-    return (_state().get("copiloto") or {}).get("account", "")
+    return (_shown_state().get("copiloto") or {}).get("account", "")
 
 
 def key_status(provider="anthropic"):
     """("ok" | "missing" | "error" | None, when) from the last time a Caller needed the key."""
-    state = _state()
+    state = _shown_state()
     if provider == "anthropic":
         return state.get("key"), state.get("key_checked_at", "")
     return state.get(f"key_{provider}"), state.get(f"key_{provider}_checked_at", "")
@@ -111,7 +114,7 @@ def key_saved(provider, at=None):
 
 
 def key_saved_at(provider):
-    return _state().get(f"key_{provider}_saved_at") or ""
+    return _shown_state().get(f"key_{provider}_saved_at") or ""
 
 
 # ---------- model selection per use (Mi perfil) ----------
@@ -131,10 +134,20 @@ def factory_model(use):
 def selection(use, state=None):
     """Effective {"provider", "model"} for one use: the Mi perfil choice, else the env/default model."""
     fallback = {"provider": "anthropic", "model": default_model(use)}
-    saved = ((_state() if state is None else state).get("modelos") or {}).get(use) or {}
+    saved = ((_shown_state() if state is None else state).get("modelos") or {}).get(use) or {}
     if providers.known(saved.get("provider"), saved.get("model")) and providers.accepts(saved["provider"], use):
         return {"provider": saved["provider"], "model": saved["model"]}
     return fallback
+
+
+def strict_selection(use):
+    """Selection for a path that may send text: an unreadable estado.json refuses instead of defaulting."""
+    return selection(use, state=_state())
+
+
+def saved_choice(use):
+    """True when estado.json holds a model choice for `use`; an unreadable file shows none."""
+    return bool((_shown_state().get("modelos") or {}).get(use))
 
 
 def credit(use):
@@ -154,7 +167,11 @@ def set_selection(use, provider, model):
         raise ValueError("Ese modelo no está en el catálogo; elige uno de la lista.")
     if not providers.accepts(provider, use):
         raise ValueError("Esa opción todavía no sirve para este uso; elige otra.")
-    modelos = dict(_state().get("modelos") or {})
+    try:
+        state = _state()
+    except state_file.Unreadable:
+        state = {}  # update sets a corrupt file aside, or refuses a transient failure
+    modelos = dict(state.get("modelos") or {})
     modelos[use] = {"provider": provider, "model": model}
     _save_state(modelos=modelos)
 
@@ -166,7 +183,7 @@ CV_INSTRUCTIONS_MAX = 4000
 
 def cv_config():
     """{"pages", "instructions", "previous"}: instructions is None while Hunter's default stands."""
-    saved = _state().get("cv") or {}
+    saved = _shown_state().get("cv") or {}
     pages = saved.get("pages")
     text = lambda key: saved[key] if isinstance(saved.get(key), str) and saved[key].strip() else None
     return {"pages": pages if pages in CV_PAGES else 2, "instructions": text("instructions"),
@@ -231,15 +248,11 @@ def _budget_lock():
 
 
 def _budget_state():
-    try:
-        saved = json.loads((DIR / "cupo.json").read_text(encoding="utf-8"))
-        return saved if isinstance(saved, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    return state_file.read(DIR / "cupo.json", {})
 
 
 def _save_budget(saved):
-    bank.private_write(DIR / "cupo.json", json.dumps(saved, sort_keys=True))
+    state_file.update(DIR / "cupo.json", saved, sort_keys=True)
 
 
 def set_daily_budget(value):
@@ -250,7 +263,7 @@ def set_daily_budget(value):
     except (ValueError, TypeError, OverflowError):
         raise ValueError("Escribe un presupuesto en USD de cero o más, con hasta dos decimales.") from None
     with _budget_lock():
-        _save_budget({**_budget_state(), "limit_usd": limit})
+        state_file.update(DIR / "cupo.json", {"limit_usd": limit}, sort_keys=True)
 
 
 def _usage_entries():
@@ -265,6 +278,15 @@ def _usage_entries():
                 yield entry
         except ValueError:
             continue
+
+
+def shown_usage():
+    """daily_usage for a read-only page: an unreadable budget file shows as empty, never as a free limit."""
+    try:
+        return daily_usage()
+    except state_file.Unreadable:
+        return {"day": dt.date.today().isoformat(), "calls": 0, "usd": 0.0, "reserved_usd": 0.0,
+                "limit_usd": 0.0, "unpriced": False, "pending": {}, "unreadable": True}
 
 
 def daily_usage():
@@ -313,12 +335,16 @@ def _reserve_call(text, model=None, *, system, schema, max_output=MAX_OUTPUT_TOK
     if estimate is None:
         return None, "unpriced"
     with _budget_lock():
-        budget = daily_usage()
+        try:
+            state_file.read(DIR / "estado.json", {})
+            budget = daily_usage()
+            saved = _budget_state()
+        except state_file.Unreadable:
+            return None, "unreadable"  # fail closed: no call on a state or budget that cannot be read
         if budget["unpriced"]:
             return None, "unpriced"
         if budget["usd"] + budget["reserved_usd"] + estimate > budget["limit_usd"] + 1e-12:
             return None, "budget"
-        saved = _budget_state()
         reserved = saved.get("reserved", {}) if saved.get("day") == budget["day"] else {}
         token = budget["day"] + ":" + secrets.token_hex(12)
         _save_budget({**saved, "day": budget["day"], "reserved": {**reserved, token: estimate}})
@@ -327,15 +353,24 @@ def _reserve_call(text, model=None, *, system, schema, max_output=MAX_OUTPUT_TOK
 
 def _release_call(token):
     with _budget_lock():
-        saved = _budget_state()
+        try:
+            saved = _budget_state()
+        except state_file.Unreadable:
+            return
         saved.get("reserved", {}).pop(token, None)
-        _save_budget(saved)
+        try:
+            _save_budget(saved)
+        except state_file.Unreadable:
+            return
 
 
 def budget_pending(key, reason):
     """Only digests and reasons, never posting text or personal metadata."""
     with _budget_lock():
-        saved = _budget_state()
+        try:
+            saved = _budget_state()
+        except state_file.Unreadable:
+            return
         pending = saved.get("pending", {})
         if reason:
             pending[digest(key)] = reason
@@ -345,8 +380,13 @@ def budget_pending(key, reason):
 
 
 def pending_reason(key):
-    """Why this role's reading is waiting ("budget" or "unpriced"), or None."""
-    return _budget_state().get("pending", {}).get(digest(key))
+    """Why this role's reading is waiting ("budget", "unpriced" or "unreadable"), or None."""
+    try:
+        _state()
+        saved = _budget_state()
+    except state_file.Unreadable:
+        return "unreadable"
+    return saved.get("pending", {}).get(digest(key))
 
 
 def typical_seconds(via, model):
@@ -359,14 +399,17 @@ def typical_seconds(via, model):
 
 def retain_pending(keys):
     with _budget_lock():
-        saved = _budget_state()
+        try:
+            saved = _budget_state()
+        except state_file.Unreadable:
+            return
         active = {digest(key) for key in keys}
         _save_budget({**saved, "pending": {k: v for k, v in saved.get("pending", {}).items() if k in active}})
 
 
 def last_error():
     """Latest failed call, even after a later success; no key reads on views."""
-    return _state().get("last_error")
+    return _shown_state().get("last_error")
 
 
 def error_message(error):
@@ -494,8 +537,8 @@ def state_stamp():
 
 def _store(key, entry, sub="evaluacion"):
     entries = [e for e in _entries(key, sub) if e.get("id") != entry["id"]] + [entry]
-    bank.private_write(_role_file(key, sub), json.dumps({"key": key, "entries": entries[-KEEP:]},
-                                                        ensure_ascii=False, indent=2))
+    state_file.write(_role_file(key, sub), json.dumps({"key": key, "entries": entries[-KEEP:]},
+                                                      ensure_ascii=False, indent=2))
 
 
 class RunCap:
@@ -542,7 +585,12 @@ class Caller:
         self.lock = lock if lock is not None else contextlib.nullcontext()
         self.automatic, self.sleep, self.jitter = automatic, sleep, jitter
         self.budget_reason = None
-        sel = selection("calificacion")
+        try:
+            sel = selection("calificacion", state=_state())
+            self.state_error = False
+        except state_file.Unreadable:
+            sel = selection("calificacion", state={})
+            self.state_error = True
         self.provider, self.model = sel["provider"], sel["model"]
 
     def _key(self):
@@ -563,13 +611,19 @@ class Caller:
             return
         self.key_state_saved = True
         when = dt.datetime.now().isoformat(timespec="seconds")
-        _save_state(**{f"key_{self.provider}": self.key_state, f"key_{self.provider}_checked_at": when,
-                       **({"key": self.key_state, "key_checked_at": when}
-                          if self.provider == "anthropic" else {})})
+        try:
+            _save_state(**{f"key_{self.provider}": self.key_state, f"key_{self.provider}_checked_at": when,
+                           **({"key": self.key_state, "key_checked_at": when}
+                              if self.provider == "anthropic" else {})})
+        except state_file.Unreadable:
+            pass  # the state file is left untouched; the call's outcome is not lost
 
     def ask(self, text, names, *, system, schema, validate, via):
         """Run one caller-owned request shape through the shared budget, key, retry and failure controls."""
         self.budget_reason = None
+        if self.state_error:
+            self.budget_reason = "unreadable"
+            return None
         if self.consecutive_failed >= 2:
             return None
         if not providers.uses_key(self.provider):
@@ -616,7 +670,10 @@ class Caller:
                                budget_day=None if self.cap else reservation[:10])
                     self._release(reservation, usage)
                     if error:
-                        _save_state(last_error={**error, "at": dt.datetime.now().isoformat(timespec="seconds")})
+                        try:
+                            _save_state(last_error={**error, "at": dt.datetime.now().isoformat(timespec="seconds")})
+                        except state_file.Unreadable:
+                            pass
             if error:
                 self.failed += 1
                 self.consecutive_failed += 1
@@ -657,7 +714,10 @@ class Caller:
                            provider=self.provider, elapsed_ms=round((time.monotonic() - started) * 1000),
                            budget_day=dt.date.today().isoformat())
                 if error:
-                    _save_state(last_error={**error, "at": dt.datetime.now().isoformat(timespec="seconds")})
+                    try:
+                        _save_state(last_error={**error, "at": dt.datetime.now().isoformat(timespec="seconds")})
+                    except state_file.Unreadable:
+                        pass
         if error:
             self.failed += 1
             self.consecutive_failed += 1

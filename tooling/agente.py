@@ -597,14 +597,14 @@ def expire_threads(sessions, now=time.time):
 def activated():
     """On, and the person said their Claude account has extra usage off. Claude Code exposes no way to read that
     setting, so without the person's own confirmation a send could be billed past the plan's included limit: none goes."""
-    state = sr._state().get("copiloto") or {}
+    state = sr._shown_state().get("copiloto") or {}
     return bool(state.get("on") and state.get("extra_off"))
 
 
 def key_consent(provider):
     """Whether the person turned Tu copiloto on for this key provider after reading who receives what. One yes per
     company: the plan's yes, or Anthropic's, never covers DeepSeek."""
-    return bool(((sr._state().get("copiloto") or {}).get("keys") or {}).get(provider))
+    return bool(((sr._shown_state().get("copiloto") or {}).get("keys") or {}).get(provider))
 
 
 def on(provider):
@@ -613,7 +613,7 @@ def on(provider):
 
 
 def any_on():
-    return activated() or any(((sr._state().get("copiloto") or {}).get("keys") or {}).values())
+    return activated() or any(((sr._shown_state().get("copiloto") or {}).get("keys") or {}).values())
 
 
 GATE_WAIT = 1  # seconds a step waits for the hand-over lock before giving up
@@ -627,7 +627,7 @@ def confirmed_account():
 
 
 def _write(**changes):
-    saved = dict(sr._state().get("copiloto") or {})
+    saved = dict(sr._shown_state().get("copiloto") or {})
     saved.update(changes, at=dt.datetime.now().isoformat(timespec="seconds"))
     sr._save_state(copiloto=saved)
 
@@ -645,7 +645,7 @@ def set_key_consent(provider, yes):
     global _epoch
     with _handoff:
         _epoch += 1
-        keys = dict((sr._state().get("copiloto") or {}).get("keys") or {})
+        keys = dict((sr._shown_state().get("copiloto") or {}).get("keys") or {})
         keys[provider] = bool(yes)
         _write(keys=keys)
 
@@ -674,13 +674,16 @@ def permit(provider="claude_plan"):
 
 
 def used_today(today=None):
-    saved = sr._state().get("copiloto_plan") or {}
+    saved = sr._shown_state().get("copiloto_plan") or {}
     return saved.get("n", 0) if saved.get("day") == (today or dt.date.today().isoformat()) else 0
 
 
 def count_question(today=None):
     day = today or dt.date.today().isoformat()
-    sr._save_state(copiloto_plan={"day": day, "n": used_today(day) + 1})
+    try:
+        sr._save_state(copiloto_plan={"day": day, "n": used_today(day) + 1})
+    except sr.state_file.Unreadable:
+        pass  # the count is never written over an unreadable state file
 
 
 def run(tools, thread, question, today, model, claude=None):

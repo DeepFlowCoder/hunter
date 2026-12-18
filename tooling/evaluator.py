@@ -25,8 +25,9 @@ try:
     import claims
     import role_fit
     import second_reader
+    import state_file
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import bank, claims, role_fit, second_reader
+    from tooling import bank, claims, role_fit, second_reader, state_file
 
 VERSION = "eval-5"  # part of the cache id: bump when the prompt or schema changes
 VIA = "evaluador"
@@ -283,7 +284,12 @@ def read(key, *, company, title, location, jd_text, candidates, caller=None, pro
     `profiles_key` is this module's `profiles_hash` for the profiles, computed once by a listing.
     -> {"status": off|unreachable|too_long|pending|ok, "model", "provider", "profiles": {name: verify()}}
     """
-    state = second_reader._state()
+    try:
+        state = second_reader._state()
+    except state_file.Unreadable:
+        sel = second_reader.selection("calificacion", state={})
+        return {"status": "pending", "reason": "unreadable", "model": sel["model"],
+                "provider": sel["provider"], "profiles": {}}
     sel = second_reader.selection("calificacion", state=state)
     provider, model = sel["provider"], sel["model"]
     out = {"status": "off", "model": model, "provider": provider, "profiles": {}}

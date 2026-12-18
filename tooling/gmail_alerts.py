@@ -50,9 +50,11 @@ import email.utils
 try:
     import discover
     import linkedin_alerts
+    import state_file
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import discover
     from tooling import linkedin_alerts
+    from tooling import state_file
 
 SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -300,17 +302,20 @@ def disconnect(keychain, state_path=None):
 
 # ---------- state (non-secret) ----------
 def load_state(path=None):
-    path = path or STATE_PATH
+    """The Gmail state; a missing file is empty, an unreadable one raises state_file.Unreadable."""
+    return state_file.read(path or STATE_PATH, {})
+
+
+def shown_state(path=None):
+    """The state for a read-only page: an unreadable file shows as disconnected instead of failing."""
     try:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
+        return load_state(path)
+    except state_file.Unreadable:
         return {}
 
 
 def save_state(state, path=None):
-    discover._write_atomic(path or STATE_PATH, json.dumps(state, ensure_ascii=False, indent=2, sort_keys=True))
+    state_file.update(path or STATE_PATH, state, ensure_ascii=False, indent=2, sort_keys=True)
 
 
 def mark_reconnect(error, state_path=None):
@@ -568,6 +573,9 @@ def main(argv=None):
         # Recorded in the state by sync(); the app shows the reconnect prompt.
         print(f"gmail: reconnect needed: {e} (open the app: Fuentes → Reconecta Gmail)", file=sys.stderr)
         return 0 if a.cmd == "sync" else 3
+    except state_file.Unreadable as e:
+        print(f"gmail: {e}", file=sys.stderr)
+        return 1
     except NotConnected as e:
         print(f"gmail: not connected: {e}", file=sys.stderr)
         return 3

@@ -35,7 +35,7 @@ def take_turn(h, app, topic, step, message_id, today):
     if not voz.proposes_notes(topic, step):
         return
     with app.lock:
-        mem = memoria.load()
+        mem = memoria.shown()
     try:
         reply = voz.answer(mem, topic, step, st["turns"], lock=app.lock)
     except voz.Unavailable as exc:

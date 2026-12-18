@@ -87,6 +87,17 @@ una reserva, esta sigue descontada hasta cambiar de día: preferimos posponer
 trabajo a gastar dos veces. El importe elegido persiste al cambiar de día. Un
 cambio de importe no cancela una llamada que ya está en curso.
 
+Los archivos de estado privados (`cupo.json`, `estado.json`, la memoria del
+perfil, los ajustes y el estado de Gmail y del teléfono) pasan por
+`state_file.py`: un archivo que falta se lee con su valor por defecto, pero uno
+que existe y no se puede leer no se toma por vacío ni se sobrescribe (el
+llamador recibe `Unreadable`). Un archivo que no se puede interpretar se mueve
+a un hermano con la fecha (`<nombre>.corrupt-AAAA-MM-DD`) antes de empezar uno
+nuevo. Si `cupo.json` o `estado.json` no se pueden leer, no se reserva ni se
+hace la llamada: el presupuesto falla cerrado y no vuelve al importe por
+defecto. Las páginas que solo muestran pueden leer el estado como vacío, pero
+ninguna ruta que pueda enviar texto lo hace (`second_reader.strict_selection`).
+
 Mi perfil muestra el gasto estimado del día y cuántas vacantes siguen pendientes
 por presupuesto insuficiente o precio desconocido. Conservan el puntaje de
 reglas y el estado «pendiente de leer». Una búsqueda posterior las vuelve a
