@@ -1495,8 +1495,8 @@ def test_search_fatal_triage_error_is_logged_and_finishes(running, monkeypatch):
 
 
 def test_after_buscar_ahora_the_sidebar_says_the_day_and_hour_of_the_last_search(running, monkeypatch):
-    """Intent: after «Buscar ahora» the sidebar of every screen names when the last search ended, day and hour, as the
-    Conversación names its hour; it used to read the stored hour as a date and say «Última búsqueda: sin fecha»."""
+    """Intent: after «Buscar ahora» the sidebar of every screen names when the last search ended, day and hour, as
+    Decidir's search box names its hour; it used to read the stored hour as a date and say «Última búsqueda: sin fecha»."""
     monkeypatch.setattr(app_core, "_today", lambda: datetime.date.today().isoformat())  # the clock the search reads
     b = running.browser
     b.post("/buscar", {"csrf": b.csrf()})
@@ -1509,7 +1509,7 @@ def test_after_buscar_ahora_the_sidebar_says_the_day_and_hour_of_the_last_search
     for path in ("/", "/decidir", "/fuentes"):
         page = b.get(path)[2]
         assert foot("hoy") in page and "sin fecha" not in page
-    assert f"Búsqueda de las {st['finished']}." in b.get("/")[2]
+    assert f"Búsqueda de las {st['finished']}</b>" in b.get("/decidir")[2]
     # The server can stay up for days: an older search says its day, not «hoy».
     st["finished_on"] = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
     assert foot("ayer") in b.get("/decidir")[2]

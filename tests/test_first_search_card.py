@@ -87,7 +87,7 @@ def test_when_no_source_answers_the_card_blames_the_sources_not_the_profile(runn
     card = page[page.index("id=primera-busqueda"):page.index("</article>", page.index("id=primera-busqueda"))]
     assert "<h2>Ninguna de tus fuentes respondió</h2>" in card and "no es por lo que buscas" in card
     assert '<a class="btn t" href=/fuentes>Revisar mis fuentes</a>' in card
-    assert '<a class="btn p" href=/decidir>Ver las que pasan</a>' in card  # the fixture's earlier roles stay one click away
+    assert '<a class="btn t" href="/?carril=decidir">Ver las que pasan</a>' in card  # the earlier roles stay one click away
     assert "pasan tu filtro" not in card and "href=/perfil" not in card  # no advice to change the profile
     assert json.loads(b.get("/busqueda/estado")[2])["html"].startswith("<h2>Ninguna de tus fuentes respondió</h2>")
     assert running.app.search.status["read"] == 0 and running.app.search.status["unread"] == 3
@@ -97,10 +97,10 @@ def test_a_page_that_does_not_answer_reads_in_words_without_its_address(running,
     b = _first_search_with_boards(running, monkeypatch)
     plain = "La página falló de su lado; Hunter lo intenta de nuevo en la próxima búsqueda"
     assert ("Bolsa · Example Co", plain + ".", False) in running.app.search.status["lines"]
-    conversation, decide = b.get("/")[2], b.get("/decidir")[2]
-    assert f"<li>Bolsa · Example Co: {plain} · con aviso</li>" in conversation  # the sentence's period gives way to the tag
+    home, decide = b.get("/")[2], b.get("/decidir")[2]
+    assert f"<li>Bolsa · Example Co: {plain} · con aviso</li>" in home  # the sentence's period gives way to the tag
     assert f"Bolsa · Example Co: {plain}. ⚠</li>" in decide  # Decidir's search box shows the same lines
-    for page in (conversation, decide):
+    for page in (home, decide):
         assert "FetchError" not in page and "after 4 attempts" not in page and "boards.example.test" not in page
     log = (running.tmp_path / "search-errors.log").read_text()  # the raw reason stays in the private log
     assert "HTTP 500 after 4 attempts (https://boards.example.test/Example Co/jobs)" in log
