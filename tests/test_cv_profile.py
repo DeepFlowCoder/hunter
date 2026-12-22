@@ -6,6 +6,7 @@ All CVs here are synthetic.
 """
 import json
 import os
+import re
 import urllib.parse
 
 import pytest
@@ -62,6 +63,31 @@ def test_grouped_example_gets_one_group_of_cv_skills(tmp_path):
     assert cv_profile.draft(_write(tmp_path), True)["skills"] == "Del CV: SQL, Python, Excel, Gestión de proyectos, Tableau"
 
 
+def _skills_of(tmp_path, *lines):
+    return cv_profile.draft(_write(tmp_path, "\n".join(("Gerente de Operaciones",) + lines) + "\n"))["skills"].splitlines()
+
+
+@pytest.mark.parametrize("gap", ["", "\n"], ids=["tight", "blank-lines-around-groups"])
+def test_a_markdown_skills_section_keeps_every_group_and_never_a_group_heading(tmp_path, gap):
+    section = f"## Habilidades\n{gap}### Técnicas\n- SQL, Python\n\n### Blandas\n- liderazgo\n\n## Idiomas\n- Español"
+    assert _skills_of(tmp_path, *section.splitlines()) == ["SQL", "Python", "liderazgo"]
+
+
+def test_a_group_heading_with_its_skills_on_the_same_line_keeps_them(tmp_path):
+    assert _skills_of(tmp_path, "## Habilidades", "### Técnicas: SQL, Python", "### Herramientas", "- Excel") == [
+        "SQL", "Python", "Excel"]
+
+
+def test_a_markdown_heading_at_the_skills_level_or_above_ends_the_section(tmp_path):
+    assert _skills_of(tmp_path, "## Habilidades", "- SQL", "## Voluntariado", "- Cruz Roja") == ["SQL"]
+    assert _skills_of(tmp_path, "## Habilidades", "- SQL", "# Otros intereses", "- ajedrez") == ["SQL"]
+
+
+def test_one_blank_line_between_plain_groups_goes_on_and_two_in_a_row_end_the_section(tmp_path):
+    assert _skills_of(tmp_path, "Habilidades", "", "SQL, Python", "", "Tableau", "", "", "Voluntariado") == [
+        "SQL", "Python", "Tableau"]
+
+
 def test_a_cv_with_no_titles_or_skills_is_refused_with_the_fallback(tmp_path):
     with pytest.raises(ValueError, match="llena las preguntas"):
         cv_profile.draft(_write(tmp_path, "Solo un párrafo sin nada reconocible\n"))
@@ -109,6 +135,15 @@ def test_bienvenida_with_cv_fills_the_form_and_saves_nothing_until_crear_perfil(
     assert b.post("/bienvenida", form)[0] == 303
     saved = yaml.safe_load(open(os.path.join(running.profiles, "operaciones.yaml"), encoding="utf-8"))
     assert saved["aim"]["title_points"] == {"gerente de operaciones": 25}
+
+
+def test_a_grouped_markdown_cv_offers_each_group_skill_as_a_pill_and_no_group_heading(running):
+    b = running.browser
+    cv = "## Experiencia\nGerente de Operaciones\n\n## Habilidades\n\n### Técnicas\n- SQL, Python\n\n### Blandas\n- liderazgo\n"
+    assert _upload(b, "cv.md", cv.encode())[0] == 200
+    page = b.get("/bienvenida?paso=3&base=ai-fde&pais=CO&ciudades=Bogot%C3%A1")[2]
+    pills = re.findall(r'name=hab_\d+_\d+ value="([^"]*)"', page)
+    assert pills == ["SQL", "Python", "liderazgo"]
 
 
 def test_a_cv_that_cannot_be_read_says_why_and_keeps_the_other_ways_in(running):
