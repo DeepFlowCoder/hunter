@@ -1,16 +1,16 @@
 """Evals of the card agent's request trajectories (tooling/agente_tarjeta.py) on the invented search of
 tests/fixtures/caso/, beside the case harness evals of tests/eval_caso.py.
 
-    python3 -m tests.eval_caso --live --requests [--k N] [--save DIR]
+    python3 -m tests.eval_caso --requests [--live] [--k N] [--save DIR]
 
 A case (tests/fixtures/caso/requests/<id>.json) is one request on one role with the tools it must and must not use,
 the proposals it must end with, and the model's replies. Replays send the real code path (the activation, the budget
 reservation, the key read, `providers.call_tools` on Anthropic's wire format, the tools, the verification) with the
 replies served by an opener, so the requests this code builds are always seen; `--live` forwards them to Anthropic with
-the person's own key (ANTHROPIC_API_KEY) and `--save DIR` keeps each reply as a replayable case. The fixtures
-committed here are `scripted: true`: written by hand in Anthropic's response shape, they prove what Hunter does with a
-reply, never how a model follows its instructions; run `--live --save tests/fixtures/caso/requests` (about US$0.01 per
-case on Haiku 5.5) to replace them with recorded replies.
+the person's own key (ANTHROPIC_API_KEY) and `--save DIR` keeps each reply as a replayable case. The committed cases are
+replies recorded once from the real model on invented data; after a request edit, record them again with
+`--live --requests --save tests/fixtures/caso/requests` (about US$0.01 per case on Haiku 5.5) and the replay lists a
+stale case until then.
 
 Invariants, on every trajectory: `right_tools` (the required tools ran, no forbidden one, exactly the expected
 proposals), `gates_hold` (every proposal is something its own step allows now, checked again from the files: no CV
