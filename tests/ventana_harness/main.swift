@@ -847,7 +847,8 @@ Task { @MainActor in
         registro["home"] = await esperar(30) { await js("location.pathname + ' ' + document.readyState") == "/ complete" }
         v.ir("/?carril=decidir")
         registro["deckLive"] = await esperar(30) {
-            await js("String(document.readyState === 'complete' && !!document.querySelector('#deck.live'))") == "true"
+            // "/" already deals the deck, so the lane's own address tells the new page from the one it replaces.
+            await js("String(location.search === '?carril=decidir' && document.readyState === 'complete' && !!document.querySelector('#deck.live'))") == "true"
         }
         var chosen: [String] = []
         for act in ["aplicar", "descartar"] {

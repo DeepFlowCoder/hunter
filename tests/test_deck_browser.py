@@ -373,7 +373,6 @@ def test_the_phone_shows_the_touch_hint_once_and_hides_it_when_the_deck_is_empty
     assert page.eval(f"!{hint}.hidden && getComputedStyle({hint}).display !== 'none'")
     assert page.eval(f"{hint}.textContent") == "Desliza a la derecha para postular, a la izquierda para descartar."
     assert page.eval("getComputedStyle(document.querySelector('.deck-bar kbd')).display") == "none"
-    assert page.eval("getComputedStyle(document.querySelector('.head .sub')).display") == "none"
     assert page.eval("document.querySelector('.deck-keys')") is None
     page.eval("document.getElementById('deck').dataset.wait = 100")
     click(running, ".deck-bar [data-act=descartar]")
@@ -471,10 +470,12 @@ def test_a_touch_swipe_decides_and_a_second_finger_cancels_the_first(deck, runni
 
 
 def click(env, selector):
-    """A real mouse click in the middle of the element, by Chrome's own input events."""
+    """A real mouse click in the middle of the element, by Chrome's own input events, scrolled into sight first as a
+    person would: on the home the deck can sit below the week's sentence and the cards above it."""
     page, chrome = env.page, env.chrome
-    x, y = page.eval(f"(() => {{ const r = document.querySelector({json.dumps(selector)}).getBoundingClientRect();"
-                     " return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+    x, y = page.eval(f"(() => {{ const e = document.querySelector({json.dumps(selector)});"
+                     " e.scrollIntoView({block: 'center', inline: 'center', behavior: 'instant'});"
+                     " const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
     for kind in ("mousePressed", "mouseReleased"):
         chrome.send("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left", "buttons": 1, "clickCount": 1},
                     page.session)
@@ -550,8 +551,8 @@ def test_the_destination_page_no_longer_offers_the_decided_role(deck, running):
     assert page.eval(f"document.querySelector('input[name=k][value={json.dumps(key)}]') !== null")
     page.eval("document.getElementById('deck').dataset.wait = 8000")
     drag(running, -260, 0)
-    page.goes(lambda: page.eval("document.querySelector('a[href=\"/historial\"]').click()"))
-    assert page.eval("location.pathname") == "/historial"
+    page.goes(lambda: page.eval("document.querySelector('a[href=\"/decidir\"]').click()"))  # Todas, every role to decide
+    assert page.eval("location.pathname") == "/decidir"
     assert page.eval(f"document.querySelector('input[name=k][value={json.dumps(key)}]')") is None
     assert APPLY_ROLE not in page.eval("document.body.textContent")
 

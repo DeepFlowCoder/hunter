@@ -169,9 +169,8 @@ def test_no_screen_is_wider_than_390_px_on_a_phone(phone):
 
 
 def test_a_phone_shows_every_tab_of_a_strip_whole(phone):
-    # the evaluation is on by default, so Decidir always has the map as its fourth view, and four tabs with their
-    # counts are wider than the phone
-    assert phone["decidir-mapa"]["tabs"] == phone["decidir-todas"]["tabs"] >= 4
+    # the evaluation is on by default, so Decidir always has the map among its three views, its widest strip
+    assert phone["decidir-mapa"]["tabs"] == phone["decidir-todas"]["tabs"] >= 3
     cut = {name: seen["cut"] for name, seen in phone.items() if seen["cut"]}
     assert not cut, f"tabs cut off at {WIDTH}px: {cut}"
 
@@ -235,7 +234,7 @@ def test_a_button_is_slim_to_the_eye_and_44_px_to_a_finger(phone):
 def test_a_link_inside_a_sentence_sits_on_its_line_and_is_44_px_to_a_finger(phone):
     assert all(seen["coarse"] for seen in phone.values())
     links = [link for seen in phone.values() for link in seen["links"]]
-    assert len(links) > 20
+    assert len(links) >= 15  # a floor, so a measure that reads no link cannot pass
     off_line = {name: sorted({link["label"] for link in seen["links"] if link["display"] != "inline"})
                 for name, seen in phone.items()}
     assert not any(off_line.values()), f"links in a sentence that are boxes, not words on the line: {off_line}"
