@@ -4,7 +4,7 @@ Hunter opens with one sentence on how the search is going, every decision it ask
 (`decision_cards`, three at a time) and what the person chose reads as their own messages; the figures of the
 search stand in the panel beside it. A card's buttons post to the route its own
 screen uses; the two routes here only mark a mail or the set-up list as dealt with. The composer understands a
-few phrases by local rules (`conversacion.interpret`); anything else offers the reviewed copilot question. No
+few phrases by local rules (`conversacion.interpret`); anything else gets the phrases it understands. No
 view calls a model and nothing typed is saved: a typed line is answered by rendering the page, never by storing it.
 """
 import json
@@ -14,7 +14,6 @@ import urllib.parse
 
 try:
     import app_core as core
-    import claude_code
     import conversacion
     import datos_zip
     import decision_cards
@@ -22,9 +21,7 @@ try:
     import mail_replies
     import outreach
     import pipeline_db
-    import providers
     import role_fit
-    import second_reader
     import survey
     import ui_text
     import workflow
@@ -34,8 +31,8 @@ try:
     from profile_edit import private_profiles
     from ui_base import LIBRARY, _e, _hidden, empty_html, tabs_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import (app_core as core, claude_code, conversacion, datos_zip, decision_cards, funnel_metrics, mail_replies, outreach,
-                         pipeline_db, providers, role_fit, second_reader, survey, ui_text, workflow)
+    from tooling import (app_core as core, conversacion, datos_zip, decision_cards, funnel_metrics, mail_replies, outreach,
+                         pipeline_db, role_fit, survey, ui_text, workflow)
     from tooling.app_core import db_rows
     from tooling.decision_cards_html import WEEKDAYS, card_html, title_of
     from tooling.flow_html import first_call_figure_html, interview_card_html, leading_interview, letter_html, week_sentence
@@ -244,13 +241,7 @@ class Views:
             else:
                 local = ("<p>Eso no lo entiendo con mis frases locales. Puedo contestar «cómo voy», «qué sigue», «buscar» una empresa "
                          "o puesto, o «abrir» una vista o una vacante.</p>")
-                plan = not providers.uses_key(second_reader.selection("asistente")["provider"])
-                if plan and claude_code.QUOTA_BLOCK:  # the tab cannot send with the subscription yet: no button to a dead end
-                    reply = local
-                else:  # the tab keeps the conversation: the line goes there already written, and nothing is sent
-                    reply = (local + f"<form method=post action=/copiloto/borrador>{_hidden(h.sess['csrf'], q=text)}"
-                             "<button class=\"btn t\">Preguntarle a Tu copiloto</button> "
-                             "<span class=hint>La línea ya va escrita; tú decides si la envías.</span></form>")
+                reply = local
         return f'{me}<div class=say-hunter><p class=who>Hunter</p><div class=reply tabindex=-1 autofocus>{reply}</div></div>'
 
     @staticmethod

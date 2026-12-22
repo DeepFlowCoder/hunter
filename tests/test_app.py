@@ -119,7 +119,6 @@ def running(env, tmp_path, monkeypatch, stub_credential_store):
         a.search.thread.join(30)
     server.shutdown()
     server.server_close()
-    a.agent_views.close()  # the tab's cleanup thread must not outlive its server
     # A model reading copies the database pipeline_db names when it opens and saves to the one it names when
     # it saves: one that outlives the test lays this test's rows over the next test's database before that
     # test's discovery run, which then takes every fixture role for a duplicate and maps no folder for it.

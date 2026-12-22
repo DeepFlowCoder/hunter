@@ -269,7 +269,7 @@ def test_models_come_first_and_the_secondary_boxes_are_folded(running):
 def test_each_row_has_no_filled_button_so_the_screen_keeps_its_single_primary_action(running):
     page = running.browser.get("/ajustes/claude")[2]
     models = page.split("Modelos de IA</h3>")[1].split("Claves de Anthropic")[0]
-    assert "<button class=p>" not in models and models.count("<button class=t>Guardar</button>") == 7
+    assert "<button class=p>" not in models and models.count("<button class=t>Guardar</button>") == len(providers.USES) - 1  # every use but the retired tab's
 
 
 def test_each_use_says_what_it_sends_and_to_whom(running):
@@ -277,7 +277,6 @@ def test_each_use_says_what_it_sends_and_to_whom(running):
     for name, text in [("Calificar vacantes", "la descripción de la vacante y lo que dicen tus perfiles"),
                        ("Borradores", "tu CV maestro y tus historias del banco"),
                        ("Conversación de perfil con Hunter", "lo que escribes en la conversación"),
-                       ("Tu copiloto", "lo que tu pregunta pide, dicho con frases de Hunter"),
                        ("Preparar entrevistas", "tu banco completo (historias, preguntas y casos)")]:
         sent = _sent(_row(page, name))
         assert text in sent and "lo recibe <b>Anthropic (EE. UU.)</b>" in sent and "no usa lo que envías para entrenar" in sent

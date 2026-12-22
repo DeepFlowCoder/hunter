@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from tooling import agente, app_core, cards_html, claude_code, evaluator, fit_ui, providers, second_reader as sr, triage
+from tooling import app_core, cards_html, claude_code, evaluator, fit_ui, providers, second_reader as sr, triage
 from tests import claude_standin
 from tests.test_second_reader import Store
 from tests.test_triage import make_profile
@@ -298,7 +298,7 @@ def test_the_person_can_pick_their_subscription_for_scoring_and_the_catalog_says
 def test_plan_account_confirmation_and_timeout_have_one_shared_source():
     sr._save_state(copiloto={"account": "synthetic-account-id"})
 
-    assert sr.confirmed_account() == agente.confirmed_account() == "synthetic-account-id"
+    assert sr.confirmed_account() == "synthetic-account-id"
     assert sr.PLAN_TIMEOUT == claude_code.TIMEOUT
 
 

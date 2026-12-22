@@ -1,7 +1,6 @@
-"""Tu copiloto: the data the tab's lookups read from the person's own search (`stories_for`, `situation`).
+"""The situation the cards are drawn from, read from the person's own search (`stories_for`, `situation`).
 
-`Views` is built in app.make_handler and handed to `agente_ui.Views`; it has no routes. The questions live in the tab
-(agente_ui.py), with any engine.
+`Views` is built in app.make_handler and handed to the home; it has no routes.
 """
 import yaml
 

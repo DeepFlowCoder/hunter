@@ -213,13 +213,13 @@ def no_real_claude_code(monkeypatch):
     """The person's real `claude` is never launched: it may read its own session from the Keychain and spends the plan.
 
     A test that needs a program writes a stand-in executable and points `executable` at it."""
-    from tooling import agente_ui, claude_code
+    from tooling import claude_code
     monkeypatch.setattr(claude_code, "executable", lambda: None)
     for name in (*claude_code.BILLING_ENV, *claude_code.ALIAS_ENV):  # a developer's own shell must not decide a test
         monkeypatch.delenv(name, raising=False)
-    agente_ui.forget_status()
+    claude_code.forget_status()
     yield
-    agente_ui.forget_status()
+    claude_code.forget_status()
 
 
 def _private_replacement(text, session_root, roots):

@@ -182,7 +182,7 @@ def test_the_phone_frame_has_the_mark_icons_and_one_strip_of_views(phone):
     for name, frame in shells.items():
         assert frame["topMark"] or frame["topBack"], name
         assert frame["barIcons"] == [[22, 22]] * 5, (name, frame["barIcons"])
-        assert frame["barLabels"] == ["Conversación", "Tu copiloto", "Proceso", "Historial", "Biblioteca"], name
+        assert frame["barLabels"] == ["Conversación", "Proceso", "Historial", "Biblioteca"], name
         assert frame["topActRight"] is None or frame["topActRight"] <= 12, name
         assert 56 <= frame["barHeight"] <= 58, (name, frame["barHeight"])
         assert frame["viewsTabs"] == 0, name

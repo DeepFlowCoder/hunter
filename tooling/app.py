@@ -63,6 +63,7 @@ try:
     import fit_review_ui
     import fit_ui
     import capture
+    import claude_code
     import capture_mail
     import bank_ui
     import recordings_ui
@@ -83,7 +84,6 @@ try:
     import home_ui
     import conversacion_ui
     import copiloto_ui
-    import agente_ui
     import decidir_ui
     import intake_ui
     import vacante_ui
@@ -109,7 +109,7 @@ try:
     from daily_schedule import Schedule
     from process_lock import ProcessLock
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, llm_jobs, loopback, prefill, prefill_ui, formulario_ui, paquete, ui_text, icono, uploads, home_ui, conversacion_ui, copiloto_ui, agente_ui, decidir_ui, intake_ui, vacante_ui, proceso_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources, sources_ui, gmail_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui
+    from tooling import claude_code, discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, llm_jobs, loopback, prefill, prefill_ui, formulario_ui, paquete, ui_text, icono, uploads, home_ui, conversacion_ui, copiloto_ui, decidir_ui, intake_ui, vacante_ui, proceso_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources, sources_ui, gmail_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui
     from tooling import app_core as core
     from tooling.app_core import ENTRY_TTL, PAIR_TTL, _now_iso, _sources, capture_one, db_rows
     from tooling.cards_html import capture_form_html
@@ -138,7 +138,7 @@ SOCKET_TIMEOUT = 30      # bounds request reads: a stalled request ends by itsel
                          # forever; _send lifts it while streaming a file, so a paused reader never cuts a download
 ERROR_TITLES = {400: "No se pudo completar", 403: "Sin permiso", 404: "No lo encuentro",
                 413: "Demasiado texto", 500: "Algo falló"}
-SCREEN_LABEL = {"/": "Conversación", "/copiloto": "Tu copiloto", "/proceso": "Proceso", "/historial": "Historial",
+SCREEN_LABEL = {"/": "Conversación", "/proceso": "Proceso", "/historial": "Historial",
                 "/biblioteca": "Biblioteca", "/ajustes": "Ajustes", "/capturar": "Mandar una vacante"}
 FAILURE_TEXT = "Algo falló al abrir esta pantalla. Hunter lo guardó en su registro privado; vuelve a intentarlo."
 
@@ -445,7 +445,6 @@ def make_handler(app):
                                      _sources, lambda key: core.find_row(key, app.targets_path), core._today, result)
     form_window_views = formulario_ui.Views(app, prefill_views)
     copilot_views = copiloto_ui.Views(app, prep_views)
-    agent_views = app.agent_views = agente_ui.Views(app, copilot_views, jobs)  # main() closes it with the server
     home_views = home_ui.Views(app, prep_views)
     decidir_views = decidir_ui.Views(app)
     intake_views = intake_ui.Views(app, jobs)
@@ -645,8 +644,8 @@ def make_handler(app):
             fn = routes.get(u.path)
             if fn is None:
                 return self._plain(404, "No existe esa pantalla.")
-            if u.path.startswith("/copiloto") or u.path == "/ajustes/claude":
-                agente_ui.warm_status()  # `claude auth status` is read here, before the app lock, never under it
+            if u.path.startswith("/ajustes/claude"):
+                claude_code.warm_status()  # `claude auth status` is read here, before the app lock, never under it
             if method == "POST" and u.path in UPLOADS:
                 origin = self.headers.get("Origin")
                 if (not tokens_match(self.headers.get("X-CSRF-Token", ""), self.sess["csrf"])
@@ -862,7 +861,7 @@ def make_handler(app):
                     f"<a href=\"{link}\">Crea tu perfil</a> para que los puntajes sean tuyos.</p>")
 
 
-    GET = {"/claude": jobs.show, "/grabaciones": recording_views.show, "/grabaciones/audio": recording_views.audio, "/banco": bank_views.show, "/banco/revisar": bank_views.revisar, "/banco/editar": bank_views.editar, "/preparar": prep_views.show, "/borrador": draft_views.show, "/cv": cv_views.show, "/": conversation_views.inicio, "/busqueda/estado": conversation_views.busqueda, "/proceso": proceso_views.proceso, "/historial": historial_views.historial, "/decidir": decidir_views.decidir, "/en-curso": lambda h: h._redirect("/proceso"), "/por-completar": lambda h: h._redirect("/decidir?vista=sin-descripcion"), "/vacante": vacante_views.vacante, "/copiloto": agent_views.tab,
+    GET = {"/claude": jobs.show, "/grabaciones": recording_views.show, "/grabaciones/audio": recording_views.audio, "/banco": bank_views.show, "/banco/revisar": bank_views.revisar, "/banco/editar": bank_views.editar, "/preparar": prep_views.show, "/borrador": draft_views.show, "/cv": cv_views.show, "/": conversation_views.inicio, "/busqueda/estado": conversation_views.busqueda, "/proceso": proceso_views.proceso, "/historial": historial_views.historial, "/decidir": decidir_views.decidir, "/en-curso": lambda h: h._redirect("/proceso"), "/por-completar": lambda h: h._redirect("/decidir?vista=sin-descripcion"), "/vacante": vacante_views.vacante,
            "/contactos": referral_views.show, "/comparar": fit_views.show,
            "/capturar": intake_views.capturar,
            "/documentos": documents_views.documentos, "/documentos/archivo": documents_views.documento_archivo,
@@ -904,8 +903,6 @@ def make_handler(app):
             "/resumen": home_views.guardar_resumen,
             "/conversacion": conversation_views.escribir, "/conversacion/correo": conversation_views.correo,
             "/conversacion/pendientes": conversation_views.pendientes,
-            "/copiloto/activar": agent_views.activar, "/copiloto/enviar": agent_views.enviar, "/copiloto/nueva": agent_views.nueva,
-            "/copiloto/interruptor": agent_views.interruptor, "/copiloto/borrador": agent_views.borrador,
             "/alerta": intake_views.alerta, "/fuentes/agregar": sources_views.fuentes_agregar,
             "/fuentes/revisar": sources_views.fuentes_revisar, "/fuentes/empresa": sources_views.fuentes_empresa_guardar,
             "/fuentes/horario": sources_views.fuentes_horario, "/fuentes/getonboard": sources_views.fuentes_getonboard,
@@ -913,7 +910,7 @@ def make_handler(app):
             "/perfil/encuesta": memoria_views.responder, "/perfil/memoria": memoria_views.guardar_saber, "/perfil/publico": publico_views.responder, "/perfil/borrador": survey_views.guardar_borrador,
             "/perfil/borrador/ia": survey_views.ia_revisar, "/perfil/borrador/ia-armar": survey_views.ia_armar,
             "/perfil/presupuesto": settings_views.presupuesto_lector, "/perfil/segundo-lector": settings_views.segundo_lector,
-            "/perfil/modelo": settings_views.modelo, "/perfil/clave": settings_views.clave,
+            "/perfil/modelo": settings_views.modelo, "/perfil/clave": settings_views.clave, "/ajustes/claude/plan": settings_views.plan,
             "/ajustes/laboratorio/mostrar": settings_views.laboratorio_mostrar,
             "/ajustes/misma-empresa": settings_views.misma_empresa, "/ajustes/vistas": settings_views.vistas,
             "/ajustes/buscar-version": settings_views.buscar_version,
@@ -977,8 +974,6 @@ def main(argv=None):
         pass
     finally:
         server.server_close()
-        if getattr(app, "agent_views", None):
-            app.agent_views.close()
         try:
             os.remove(a.entrada)
         except OSError:

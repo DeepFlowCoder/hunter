@@ -15,14 +15,13 @@ try:
     import paquete
     import cv_gen
     import cv_ui
-    import agente_ui
     import datos_ui
     from version import VERSION
     from cards_html import models_box_html, second_box_html
     from targets_edit import read_targets
     from ui_base import CSS, _e, _hidden, head_html, segmented_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import claude_code, phone, qrcode_min, providers, second_reader, grouping, vistas, actualizaciones, canal, paquete, cv_gen, cv_ui, datos_ui, voz, agente_ui
+    from tooling import claude_code, phone, qrcode_min, providers, second_reader, grouping, vistas, actualizaciones, canal, paquete, cv_gen, cv_ui, datos_ui, voz
     from tooling.version import VERSION
     from tooling.cards_html import models_box_html, second_box_html
     from tooling.targets_edit import read_targets
@@ -187,9 +186,30 @@ class Views:
         budget = second_reader.shown_usage()  # one read of uso.jsonl for both boxes
         h.page("/ajustes/claude", "Claude y gastos", head_html("Claude y gastos", "Elige quién recibe tus datos y cuánto gastar.")
                   + models_box_html(csrf, budget)
-                  + agente_ui.switch_html(csrf)
+                  + plan_html(csrf)
                   + "<details class=box><summary>Evaluación de vacantes y presupuesto diario</summary>" + second_box_html(csrf, budget) + "</details>"
                   + "<details class=box><summary>Generador de CV: páginas e instrucciones</summary>" + cv_ui.settings_html(csrf) + "</details>")
+
+    def plan(self, h, form):
+        """«Tu plan de Claude»: one confirmation, for the account Claude Code has now, covers every Claude-plan send."""
+        try:
+            if form.get("quitar"):
+                with self.app.lock:
+                    second_reader.set_confirmed_account("")
+                h._flash("ok", "Quité la confirmación: Hunter no envía nada con tu plan de Claude hasta que confirmes otra vez.")
+            elif claude_code.QUOTA_BLOCK:  # nothing is saved for a plan that stays blocked
+                h._flash("err", claude_code.QUOTA_BLOCK)
+            elif form.get("extra_off") != "1":
+                h._flash("err", "Confirma que el uso adicional de tu cuenta de Claude está apagado.")
+            elif not (account := claude_code.claude_status()["account"]):
+                h._flash("err", "No pude identificar la cuenta de Claude Code con sesión; no guardé nada.")
+            else:
+                with self.app.lock:
+                    second_reader.set_confirmed_account(account)
+                h._flash("ok", "Confirmado para la cuenta que tiene sesión en Claude Code. Si cambias de cuenta, te lo pido otra vez.")
+        except OSError as exc:
+            h._flash("err", str(exc))
+        h._redirect("/ajustes/claude")
 
     def misma_empresa(self, h, form):
         try:
@@ -363,3 +383,28 @@ class Views:
                         f"<main><h1>Apagada</h1><p class=sub>La app se apagó. Sal de la ventana con Cmd+Q "
                         f"(o cierra esta pestaña) y abre Hunter otra vez para volver.</p></main>")
         self.app.shutdown_soon()
+
+
+def plan_html(csrf):
+    """Ajustes → Claude y gastos: the person's word that their Claude account has extra usage off. Claude Code cannot
+    show that setting, so without it a plan send could be billed past the plan's included limit; it covers one account."""
+    confirmed = second_reader.confirmed_account()
+    forget = (f"<form method=post action=/ajustes/claude/plan class=row>{_hidden(csrf, quitar=1)}"
+              "<button>Quitar la confirmación</button></form>" if confirmed else "")
+    if claude_code.QUOTA_BLOCK:  # the program is not asked about the account while nothing can be sent
+        return f"<div class=box><h3>Tu plan de Claude</h3><p>{_e(claude_code.QUOTA_BLOCK)}</p>{forget}</div>"
+    status = claude_code.claude_status()
+    if not (status["installed"] and status["signed_in"] and status["account"]):
+        detail = status["detail"] if not status["signed_in"] else "No pude identificar la cuenta de Claude Code con sesión."
+        return f"<div class=box><h3>Tu plan de Claude</h3><p>{_e(detail)}</p>{forget}</div>"
+    if confirmed and confirmed == status["account"]:
+        return ("<div class=box><h3>Tu plan de Claude</h3><p><b>Confirmado.</b> La cuenta con sesión en Claude Code tiene el "
+                f"uso adicional apagado, según tu confirmación; los usos que elijas con tu plan pueden enviar.</p>{forget}</div>")
+    again = "<p class=warn>La cuenta con sesión cambió desde tu confirmación; confírmala otra vez.</p>" if confirmed else ""
+    return ("<div class=box><h3>Tu plan de Claude</h3>"
+            "<p>Claude Code está instalado y con sesión. Tu suscripción incluye un límite de uso; si en tu cuenta está "
+            "encendido el «uso adicional», Claude Code puede cobrarte créditos cuando ese límite se acaba, y Hunter no puede "
+            "leer ese ajuste. Por eso nada sale con tu plan hasta que confirmes que lo apagaste.</p>" + again
+            + f"<form method=post action=/ajustes/claude/plan>{_hidden(csrf)}"
+            "<label><input type=checkbox name=extra_off value=1 required> Confirmo que el uso adicional de mi cuenta de "
+            "Claude está apagado.</label><div class=row><button class=t>Confirmar</button></div></form></div>")

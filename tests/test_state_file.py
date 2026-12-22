@@ -9,7 +9,6 @@ import threading
 import pytest
 
 try:
-    import agente
     import gmail_alerts
     import grouping
     import memoria
@@ -20,7 +19,7 @@ try:
     import vistas
     import voz
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import agente, gmail_alerts, grouping, memoria, perfil_publico, phone, second_reader, state_file, vistas, voz
+    from tooling import gmail_alerts, grouping, memoria, perfil_publico, phone, second_reader, state_file, vistas, voz
 
 from tests.test_app import running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
@@ -259,9 +258,7 @@ def test_a_writer_that_failed_its_first_read_keeps_the_rest_of_the_state(tmp_pat
     writers = [
         lambda: second_reader.set_selection("borradores", "deepseek", "deepseek-flash"),
         lambda: second_reader.set_cv_config(1, "nuevas instrucciones", "Hunter"),
-        lambda: agente._write(on=True),
-        lambda: agente.set_key_consent("deepseek", False),
-        lambda: agente.count_question("2026-12-15"),
+        lambda: second_reader.set_confirmed_account("otra-cuenta"),
         lambda: voz.activate("anthropic", "claude-haiku-5-5", "2026-12-15"),
     ]
     for write in writers:
@@ -271,7 +268,7 @@ def test_a_writer_that_failed_its_first_read_keeps_the_rest_of_the_state(tmp_pat
         assert estado.read_bytes() == bytes_before
     assert second_reader.selection("calificacion")["model"] == "claude-opus-5-5"
     assert second_reader.cv_config()["instructions"] == "instrucciones viejas"
-    assert agente.key_consent("deepseek") is True
+    assert second_reader._shown_state()["copiloto"] == original["copiloto"]
     assert voz.activated("anthropic", "claude-haiku-5-5") is True
 
 

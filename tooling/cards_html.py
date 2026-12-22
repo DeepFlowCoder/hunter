@@ -4,6 +4,7 @@ import re
 import urllib.parse
 try:
     import claude_code
+    import copiloto
     import evaluator
     import facts
     import providers
@@ -17,7 +18,7 @@ try:
     import grouping
     from ui_base import DIM_ES, NEW_CHIP, REC_ES, _e, _fmt, _hidden, is_new, ruler_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import claude_code, evaluator, facts, providers, second_reader, triage, workflow, applications, fit_ui, ui_text, grouping, voz
+    from tooling import claude_code, copiloto, evaluator, facts, providers, second_reader, triage, workflow, applications, fit_ui, ui_text, grouping, voz
     from tooling.ui_base import DIM_ES, NEW_CHIP, REC_ES, _e, _fmt, _hidden, is_new, ruler_html
 
 
@@ -504,7 +505,7 @@ def second_box_html(csrf, budget=None):
     spend = ("No pude leer tu archivo de presupuesto diario; hasta que se pueda leer no se hará ninguna llamada."
              if budget.get("unreadable") else
              f"Hoy llevas un gasto estimado de {_usd_exact(budget['usd'])} de tu tope de {_usd_exact(budget['limit_usd'])} "
-             "(evaluación, preparación de entrevistas y preguntas del copiloto). " + _pending_sentence(budget["pending"]))
+             "(evaluación y preparación de entrevistas). " + _pending_sentence(budget["pending"]))
     return (f"<div class=box><h3>Evaluación de vacantes · {_e(providers.credit(sel['provider']))}</h3>" + block +
             f"<p><b>{'Encendida' if on else 'Apagada'}.</b> {_e(providers.credit(sel['provider']))} lee cada vacante nueva con "
             "descripción, empezando por la más reciente, y califica cinco criterios contra tus perfiles: nivel y sector valen hasta 15 puntos cada uno y los otros "
@@ -515,7 +516,7 @@ def second_box_html(csrf, budget=None):
             "sola en la siguiente búsqueda si cambian su descripción, tus perfiles o el modelo. Sin lectura, cuentan las "
             "reglas por palabras clave y la pantalla lo dice.</p>"
             f"<p>{spend}</p>"
-            + f"<p>Este mes, entre todos los modelos (evaluación, preparación, borradores, revisión de entrevistas y preguntas del copiloto): "
+            + f"<p>Este mes, entre todos los modelos (evaluación, preparación, borradores y revisión de entrevistas): "
             f"{ui_text.n(use['calls'], 'consulta', 'consultas')} · "
             f"gasto estimado <b>{_usd_exact(use['usd'])}</b>{failed}. "
             f"{unpriced}</p>"
@@ -524,7 +525,7 @@ def second_box_html(csrf, budget=None):
                f"{_e(second_reader.error_message(last_error))}</p>" if last_error else "")
             + f"<form class=box method=post action=/perfil/presupuesto>{_hidden(csrf)}"
             f"<label for=usd>Presupuesto diario, en dólares (US$)</label><input id=usd type=number inputmode=decimal name=usd min=0 step=0.01 value=\"{budget['limit_usd']:.2f}\" required>"
-            "<button>Guardar presupuesto</button><p class=hint>Cero pausa nuevas lecturas, preparaciones y preguntas de Tu copiloto con una clave; Tu copiloto con tu suscripción tiene su propio tope de preguntas por día. Borradores y revisión de entrevistas se cuentan en el gasto del mes, pero no consumen este presupuesto.</p></form>"
+            "<button>Guardar presupuesto</button><p class=hint>Cero pausa nuevas lecturas y preparaciones. Borradores y revisión de entrevistas se cuentan en el gasto del mes, pero no consumen este presupuesto.</p></form>"
             + f"<form method=post action=/perfil/segundo-lector class=row>{_hidden(csrf, estado='off' if on else 'on')}"
             f"<button>{'Apagar' if on else 'Encender'} la evaluación</button>"
             "<span class=hint>Apagada: solo reglas por palabras clave.</span></form></div>")
@@ -586,6 +587,8 @@ def models_box_html(csrf, budget=None):
     """Claude y gastos: one row per use with its model, tradeoff and cost; «Cambiar» opens the grouped options."""
     uses = []
     for use, meta in providers.USES.items():
+        if use == copiloto.USE:  # the use stays priced and budgeted, but no screen asks with it since Tu copiloto was retired
+            continue
         sel = second_reader.selection(use)
         info = providers.CATALOG.get(sel["model"], {})  # empty for a model set only through the environment
         chosen = providers.PROVIDERS[sel["provider"]]

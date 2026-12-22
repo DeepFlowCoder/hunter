@@ -762,10 +762,10 @@ HEAD_ICONS = (f'<link rel=icon type=image/png sizes=32x32 href={ICON_PATH}pestan
               f'<link rel=manifest href=/manifest.webmanifest>'
               f'<meta name=theme-color content="{PHONE_COLORS["theme_color"]}" media="(prefers-color-scheme: light)">'
               f'<meta name=theme-color content="{PHONE_COLORS["theme_color_dark"]}" media="(prefers-color-scheme: dark)">')
-# Four moments of the search plus Tu copiloto; every other screen lives inside one of them (SECTION),
+# Four moments of the search; every other screen lives inside one of them (SECTION),
 # behind ＋ (send a vacancy, a sheet) or behind ⚙︎ Ajustes. The home is the conversation; Proceso, Historial and
 # Biblioteca are views beside it.
-NAV = (("/", "Conversación"), ("/copiloto", "Tu copiloto"), ("/proceso", "Proceso"), ("/historial", "Historial"),
+NAV = (("/", "Conversación"), ("/proceso", "Proceso"), ("/historial", "Historial"),
        ("/biblioteca", "Biblioteca"))
 LIBRARY = (("/banco", "Historias"), ("/documentos", "Documentos"), ("/contactos", "Contactos"))
 PROCESO = (("/proceso", "En marcha"), ("/decidir", "Decidir"))
@@ -901,7 +901,6 @@ def _icon(paths):
 # The line icon the sidebar draws beside each moment.
 NAV_ICONS = {
     "/": _icon('<path d="M4 5h16v11H9l-5 4z"/>'),
-    "/copiloto": _icon('<circle cx=12 cy=12 r=2 /><circle cx=12 cy=12 r=5.5 /><circle cx=12 cy=12 r=9 />'),
     "/proceso": _icon('<path d="M4 6h9M4 12h16M4 18h6"/><circle cx=16 cy=6 r=1.6 /><circle cx=13 cy=18 r=1.6 />'),
     "/historial": _icon('<circle cx=12 cy=12 r=8 /><path d="M12 8v4l3 2"/>'),
     "/biblioteca": _icon('<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/>'),

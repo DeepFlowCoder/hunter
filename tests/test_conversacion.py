@@ -168,21 +168,13 @@ def test_the_composer_has_four_shortcuts_and_a_short_placeholder(running):
     assert "id=escribe" in field and "id=escribe" not in shortcuts  # Enter in the field never sends a shortcut
     sent = b.post("/conversacion", {"csrf": b.csrf(), "texto": "¿Qué sigue?", "panel": "proceso"})[2]
     assert '<div class="say me"><p>¿Qué sigue?</p></div>' in sent
-    # «abrir » finished with a role's words lists the roles they name; one that names nothing offers the copilot
+    # «abrir » finished with a role's words lists the roles they name; one that names nothing lists the phrases
     found = b.post("/conversacion", {"csrf": b.csrf(), "texto": "abrir Senior Program", "panel": "proceso"})[2]
     reply = re.search(r"<div class=reply\b[^>]*>(.*?)</div>", found, re.S)[1]
     assert "<p>Encontré estas:</p>" in reply and ">Example Co · Senior Program Manager, Operations</a>" in reply
     assert reply.count("<li>") == 1 and "copiloto" not in reply
     miss = b.post("/conversacion", {"csrf": b.csrf(), "texto": "abrir la nevera", "panel": "proceso"})[2]
-    assert "«abrir» una vista o una vacante" in miss and "Preguntarle a Tu copiloto" in miss
-
-
-def test_what_local_rules_do_not_read_offers_the_tab_with_the_line_written_and_sends_nothing(running, monkeypatch):
-    monkeypatch.setattr(providers, "call", lambda *a, **kw: pytest.fail("typing must not call a model"))
-    monkeypatch.setattr(providers, "call_tools", lambda *a, **kw: pytest.fail("typing must not call a model"))
-    b = running.browser
-    page = b.post("/conversacion", {"csrf": b.csrf(), "texto": "¿Qué piensas de mi semana?", "panel": "proceso"})[2]
-    assert "Preguntarle a Tu copiloto" in page and "action=/copiloto/borrador" in page and "/copiloto/revisar" not in page
+    assert "«abrir» una vista o una vacante" in miss and "copiloto" not in miss
 
 
 def test_proceso_and_historial_each_hold_their_views_and_old_routes_live_inside_them(running):

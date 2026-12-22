@@ -2,7 +2,6 @@
   "include": ["tooling"],
   "exclude": [
     "tooling/agente_key.py",
-    "tooling/agente_ui.py",
     "tooling/app.py",
     "tooling/capture.py",
     "tooling/capture_mail.py",
