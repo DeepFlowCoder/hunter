@@ -38,9 +38,11 @@ _BOLD_LABEL = re.compile(r"^ {0,3}(\*\*|__)(?=\S)[^,;|•·/]{1,30}?(?<=\S)\1:?\
 # trailing spaces cut, so nothing follows a lone label's colon.
 _GROUP = re.compile(r"^[^,;|•·/]{1,30}:[*_]*(?:\s|$)")
 _SEPARATORS = re.compile(r"[,;|•·]|\s/\s")
-# A skill's level written after its name: «SQL: avanzado», «Inglés: B2», «Excel: 4/5», «Python: 3+ años». A group's
-# name also sits before a colon, and a group may hold one skill («Blandas: liderazgo»), so the words after a colon
-# name a level only when every one is a level word, a filler word, a CEFR grade or a number, and one is not a filler.
+# A skill's level written after its name: «SQL: avanzado», «Inglés: B2», «Excel: 4/5», «Python: 3+ años», or in
+# brackets or after a spaced dash: «SQL (avanzado)», «Excel - intermedio». A group's name also sits before a colon and
+# a group may hold one skill («Blandas: liderazgo»); a spaced dash also joins the parts of one skill's name («Power BI
+# - DAX») and brackets hold its short name («Google Cloud (GCP)»). So words name a level only when every one is a
+# level word, a filler word, a CEFR grade or a number, and one is not a filler.
 _LEVEL_WORDS = frozenset((
     "basico", "basica", "elemental", "principiante", "inicial", "intermedio", "intermedia", "avanzado", "avanzada",
     "experto", "experta", "alto", "alta", "medio", "media", "bajo", "baja", "nativo", "nativa", "fluido", "fluida",
@@ -49,6 +51,8 @@ _LEVEL_WORDS = frozenset((
 _LEVEL_FILLERS = frozenset(("nivel", "level", "muy", "very", "de", "y", "and", "manejo", "conocimiento",
                             "conocimientos", "knowledge", "ano", "anos", "year", "years", "experiencia", "experience"))
 _GRADE = re.compile(r"[abc][12]|\d+[+%]?")
+_BEFORE_LEVEL = re.compile(r":|\s+[-–—]\s+")
+_BRACKETS = re.compile(r"\s*\(([^()]*)\)")
 _BULLET = re.compile(r"^[\s\-–—•·*▪◦>]+")
 # A Markdown heading's «#» marks. A closing run needs a space before it, so «Desarrollador C#» keeps its «#».
 _HEADING = re.compile(r"^#+\s*|\s+#+$")
@@ -123,6 +127,15 @@ def _level(text):
             and all(w in _LEVEL_WORDS or w in _LEVEL_FILLERS or _GRADE.fullmatch(w) for w in words))
 
 
+def _without_level(part):
+    """The skill of «SQL: avanzado» or «Excel - intermedio - 5 años»: the words before the first colon or spaced dash
+    after which every word names a level. «Power BI - DAX - avanzado» keeps «Power BI - DAX»."""
+    for mark in _BEFORE_LEVEL.finditer(part):
+        if _level(part[mark.end():]):
+            return part[:mark.start()]
+    return part
+
+
 def _skills(lines):
     """The skills section ends at a known heading, at a Markdown heading of its own level or above, or at two blank
     lines in a row once it holds a skill. A deeper Markdown heading («### Técnicas» under «## Habilidades») names
@@ -152,15 +165,15 @@ def _skills(lines):
         text = _BULLET.sub("", raw)
         if _BOLD_LABEL.match(raw):
             continue
+        # Brackets that hold a level go before the line is split at its separators, so a comma inside them («Python
+        # (avanzado, 5 años)») splits nothing.
+        text = _BRACKETS.sub(lambda m: "" if _level(m.group(1)) else m.group(0), text)
         # The group name is not a skill; a line that starts with a skill and its level («SQL: avanzado, Python:
         # intermedio») names no group.
         if _GROUP.match(text) and not _level(_SEPARATORS.split(text.partition(":")[2])[0]):
             text = text.partition(":")[2]
         for part in _SEPARATORS.split(text):
-            name, colon, rest = part.partition(":")
-            if colon and _level(rest):
-                part = name
-            word = part.strip(" .-–—*_")
+            word = _without_level(part).strip(" .-–—*_")
             if 2 <= len(word) <= 40 and geography.fold(word) not in seen:
                 seen.add(geography.fold(word))
                 out.append(word)
