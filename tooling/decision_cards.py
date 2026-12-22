@@ -96,8 +96,12 @@ def _search(sit):
     stale = found["age"] is not None and found["age"] > STALE_DAYS
     if not (off or stale):
         return []
-    when = ("Hunter no tiene ninguna búsqueda terminada" if found["age"] is None
-            else f"La última búsqueda terminó hace {_day_word(found['age'], 'día', 'días')}")
+    if found["age"] is None:
+        when = "Hunter no tiene ninguna búsqueda terminada"
+    elif found["age"] == 0:
+        when = "La última búsqueda terminó hoy"
+    else:
+        when = f"La última búsqueda terminó hace {_day_word(found['age'], 'día', 'días')}"
     why = " y la búsqueda diaria está apagada" if off else ""
     return [{"id": "search", "kind": "search",
              "text": f"{when}{why}: sin buscar no llegan vacantes nuevas. Puedes buscar ahora o dejar la "
