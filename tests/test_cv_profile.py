@@ -168,6 +168,17 @@ def test_brackets_that_list_skills_give_each_listed_skill_whole(tmp_path, line, 
     assert _skills_of(tmp_path, "## Habilidades", line) == skills
 
 
+@pytest.mark.parametrize("lines, skills", [
+    (["- Python (Pandas (avanzado), NumPy)"], ["Python", "Pandas", "NumPy"]),
+    (["- Cloud (Google Cloud (GCP), AWS)"], ["Cloud", "Google Cloud (GCP)", "AWS"]),
+    # A PDF's text wraps a long line inside its bracket.
+    (["Python (Pandas, NumPy,", "Matplotlib), SQL"], ["Python", "Pandas", "NumPy", "Matplotlib", "SQL"]),
+    (["- Google Cloud (GCP", "  BigQuery), SQL"], ["Google Cloud (GCP)", "BigQuery", "SQL"]),
+], ids=["level-inside-a-list", "name-inside-a-list", "list-wrapped", "name-wrapped"])
+def test_brackets_inside_brackets_or_wrapped_over_two_lines_never_give_half_a_bracket(tmp_path, lines, skills):
+    assert _skills_of(tmp_path, "## Habilidades", *lines) == skills
+
+
 # Brackets that name one thing stay in the skill, also when a level beside it goes.
 @pytest.mark.parametrize("line, skill", [
     ("- Google Cloud (GCP, avanzado)", "Google Cloud (GCP)"), ("- Cloud (AWS/GCP)", "Cloud (AWS/GCP)"),
