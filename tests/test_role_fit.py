@@ -258,6 +258,9 @@ def test_comparar_offers_its_read_without_lists_and_says_what_it_sends_and_who_r
     sr.set_laboratory(True)
     k = "https://www.linkedin.com/jobs/view/4100000004/"
     b.post("/pegar", {"csrf": b.csrf(), "k": k, "jd": JD})
+    # The paste's reading saves the key's state into the file set_selection writes below, which this test
+    # writes without the app lock: a reading still running can read it first and save it back without the model choice.
+    wait_reading(b)
     b.post("/disposicion", {"csrf": b.csrf(), "k": k, "d": "descartar"})
     prof = yaml.safe_load((running.profiles / "test.yaml").read_text(encoding="utf-8"))
     assert not (prof.get("fit") or {}).get("do")  # no lists: the evaluation does not need them
