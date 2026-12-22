@@ -27,6 +27,14 @@ def same_company(row, today):
     return entry if entry and entry["key"] != row["key"] else None
 
 
+def _prepare_case(app, code, row):
+    """A saved Postular, whichever door and whether or not a referral allowed it, hands the role to the case worker
+    (caso_auto), which does nothing unless the person activated «al postular»."""
+    runner = getattr(app, "caso_auto", None)
+    if code == "aplicar" and runner is not None:
+        runner.after_postular(row["key"])
+
+
 def decide(app, profiles, form, source="decision"):
     """Every gate of a decision, for every door (Decidir, its deck, the extension's Postular, Por enviar's batch):
     (ok, the sentence, the role or None, aviso). `source` names the request in the private failure log.
@@ -99,9 +107,11 @@ def decide(app, profiles, form, source="decision"):
                 else:
                     plain = (f"Postulación guardada: {who}. {e}" if code == "aplicar"
                              else f"Decisión guardada: {who}. {e}")
+                _prepare_case(app, code, r)
                 return True, plain, r, True
         if isinstance(e, OSError):
             failures.record(source, e)
             return False, "No pude guardar la decisión. Inténtalo otra vez.", r, False
         return False, str(e), r, False
+    _prepare_case(app, code, r)
     return True, f"{label}: {r.get('company')} — {r.get('title')}", r, False

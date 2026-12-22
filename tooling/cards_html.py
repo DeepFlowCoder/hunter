@@ -444,12 +444,13 @@ def row_html(r, today, href, chosen="", new=True):
             f"<span class=item-s><span>{where}</span>{why}{ojo}</span></span></a>")
 
 
-def case_html(r, csrf, today, back, *, profiles=(), jd="", follow="", close=True, new=True, extra=""):
+def case_html(r, csrf, today, back, *, profiles=(), jd="", follow="", close=True, new=True, extra="", prepared=""):
     """A role's whole case: the pane beside the list on the desktop, a sheet over it on the phone.
 
     `jd` is the posting's text and `follow` the role's «Referencias y seguimiento», both folded. `close` draws the
     way back to the list, which a case the person did not ask for has no use for. `new` is the list's: where
-    every role is new, none is marked. `extra` is a block drawn under the folds (the request box).
+    every role is new, none is marked. `extra` is a block drawn under the folds (the request box). `prepared` is the
+    role's finished case (caso_ui.block), drawn under the verdict and the gate it leads to.
     """
     res = r["result"]
     k = urllib.parse.quote(r["key"], safe="")
@@ -474,7 +475,7 @@ def case_html(r, csrf, today, back, *, profiles=(), jd="", follow="", close=True
             f"{verdict_html(res, profiles)}{fit_ui.why(res) or ''}"
             + ("<p class=hint>Puntaje por reglas.</p>" if fit_ui.source_text(res, r.get("key")).startswith("Puntaje por reglas") else "")
             + f"<div class=chips>{_chips(r, res, today, new)}{same_badge(r)}</div>"
-            f"<div class=actions>{_gate(r, csrf, back)}{notice_html()}{variant}</div>{posting}"
+            f"<div class=actions>{_gate(r, csrf, back)}{notice_html()}{variant}</div>{prepared}{posting}"
             + (f"<details class=fold><summary>Referencias y seguimiento</summary>{people}</details>" if people else "")
             + extra + f"<p><a href=\"/vacante?k={k}\">Abrir la vacante completa</a></p></section>")
 

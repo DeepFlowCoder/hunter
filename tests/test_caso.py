@@ -191,9 +191,7 @@ def test_an_unreadable_trajectory_shows_unavailable_and_is_set_aside_not_overwri
 
 def test_a_trajectory_that_cannot_be_written_keeps_the_run_and_goes_to_the_failures_log(world):
     # A failed trajectory write must not hide the drafts already saved, or what they cost, from Por enviar.
-    folder = caso._path(world["lucerne"]).parent
-    folder.parent.mkdir(parents=True, exist_ok=True)
-    folder.write_text("", encoding="utf-8")  # a file where the trajectories' folder goes, so the write fails
+    caso._path(world["lucerne"]).mkdir(parents=True)  # a folder where the trajectory file goes, so its write fails
     done, _, _ = run_batch({"lucerne": world["lucerne"]})
     (_, trajectory, _), = done
     assert outcomes(trajectory) == OUTCOMES["lucerne"] and trajectory["spent_usd"] > 0

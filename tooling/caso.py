@@ -17,10 +17,14 @@ it still holds a Mis datos value (datos.mask would change it).
 The whole run's worst case is reserved against the daily money budget before the Keychain is read, as
 agente_key.reserve does, and released after every step logged what it spent; a batch reads each provider's key at
 most once (`Keys`). Each run leaves its trajectory in a private file per role (state_file.write, 0600): step,
-tool, input hashes, gate result, model, tokens and cost; never the prompt, the model's text or a key.
+tool, input hashes, gate result, model, tokens and cost; never the prompt, the model's text or a key. The text each
+step sends is kept apart as a receipt (private file per step, named by the trajectory, pruned with its run) before
+the key is used, so the person can open exactly what the model received; a step whose receipt cannot be kept sends
+nothing.
 """
 import datetime as dt
 import json
+import re
 import secrets
 
 try:
@@ -160,7 +164,7 @@ def _tokens(usage):
             "cache_read": int(usage.get("cache_read_input_tokens") or 0)}
 
 
-def _step(row, result, step, snapshot, today, *, keys, lock, hist, api, budget_day):
+def _step(row, result, step, snapshot, today, *, keys, lock, hist, api, budget_day, receipts=None):
     sel = sr.strict_selection(USE[step])
     entry = {"step": step, "tool": TOOL[step], "model": sel["model"], "provider": sel["provider"],
              "inputs": {"request": snapshot["text_hash"], "system": rec.digest(_call_shape(step)[0])},
@@ -173,6 +177,13 @@ def _step(row, result, step, snapshot, today, *, keys, lock, hist, api, budget_d
     except (ValueError, OSError) as exc:
         entry.update(outcome="error", error=str(exc))
         return entry
+    if receipts is not None:  # the exact text that goes out, kept before the send so a failed send still shows it
+        try:
+            entry["receipt"] = receipts(step, snapshot["text"])
+        except OSError as exc:
+            failures.record("worker case receipt", exc)
+            entry.update(outcome="error", error="No pude guardar el recibo de lo que saldría; no salió nada.")
+            return entry
     spent, seen = {}, {}
 
     def send(text, secret, *, usage, **kw):  # logged_call logs `usage`; the trajectory keeps its own copy
@@ -231,7 +242,8 @@ def run(row, result, snapshots, today, *, keys, lock, hist=(), api=None, trigger
     try:
         for step, snapshot in ordered.items():
             trajectory["steps"].append(_step(row, result, step, snapshot, today, keys=keys, lock=lock, hist=hist,
-                                             api=api, budget_day=token[:10]))
+                                             api=api, budget_day=token[:10],
+                                             receipts=lambda name, text: _receipt(row, trajectory["id"], name, text)))
     finally:
         sr._release_call(token)
         trajectory["spent_usd"] = sum(s.get("usd") or 0.0 for s in trajectory["steps"])
@@ -248,8 +260,39 @@ def record(row, trajectory, lock):
     with lock:
         saved = state_file.read_for_write(_path(row["key"]), {})
         runs = (saved.get("runs") if saved.get("key") == row["key"] else None) or []
-        state_file.write(_path(row["key"]), json.dumps({"key": row["key"], "runs": (runs + [trajectory])[-KEEP:]},
-                                                       ensure_ascii=False, indent=2))
+        kept = (runs + [trajectory])[-KEEP:]
+        state_file.write(_path(row["key"]), json.dumps({"key": row["key"], "runs": kept}, ensure_ascii=False, indent=2))
+        _prune_receipts(row["key"], {run["id"] for run in kept})
+
+
+# ---------- the receipts: what each send carried, in a file of its own beside the trajectory ----------
+def _receipts_dir(key):
+    return sr.DIR / "casos" / (sr.digest(key)[:32] + ".recibos")
+
+
+def _receipt(row, run_id, step, text):
+    """Keep `text`, exactly what the step sends (Mis datos values already refused), for «Ver lo que recibió el
+    modelo»; -> the receipt's name. The trajectory names it and never holds the text itself."""
+    name = f"{run_id}-{step}.txt"
+    state_file.write(_receipts_dir(row["key"]) / name, text)
+    return name
+
+
+def _prune_receipts(key, run_ids):
+    folder = _receipts_dir(key)
+    for path in folder.glob("*.txt") if folder.is_dir() else []:
+        if path.name.split("-", 1)[0] not in run_ids:
+            path.unlink(missing_ok=True)
+
+
+def receipt(key, name):
+    """The text a step sent, or None when the name is not one of this role's receipts."""
+    if not re.fullmatch(r"[0-9a-f]{12}-(?:cv|nota|respuestas)\.txt", name or ""):
+        return None
+    try:
+        return (_receipts_dir(key) / name).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
 
 
 def _keep(row, trajectory, lock):

@@ -1,0 +1,132 @@
+"""The finished case on the card, its activation screen and the receipts (tooling/caso_ui.py).
+
+Intent: the case-before-deciding goal. Nothing runs until a one-time activation screen names the company, the model
+of each step, what each step reads and the cap, with a switch in Ajustes; every send keeps a receipt the person can
+open («Ver lo que recibió el modelo»); the card shows the CV, the changes to the variant, the note and any answers,
+each marked by its gate; a failed step says why and offers the existing reviewed path; Aplicar goes through
+Postular, or opens the prefilled form in «Llenar en Hunter» for a role already being prepared; drafts stay drafts.
+Roles and replies are the invented search of tests/fixtures/caso/; expected texts are typed from the goal.
+"""
+import threading
+from types import SimpleNamespace
+
+from tests import eval_caso as ev
+from tests.test_app import running  # noqa: F401 (fixture)
+from tests.test_discover import env  # noqa: F401 (fixture)
+from tests.test_caso_auto import DAY, SECRET, scores, set_status, undecided, world  # noqa: F401 (fixtures and helpers)
+from tooling import caso, caso_auto, caso_ui, drafting, providers, second_reader as sr
+
+CSRF_PAGE = "/ajustes/caso-listo"
+
+
+def prepared(world, rid):
+    """Prepare one role through the trigger, as a search would, and return its key."""
+    undecided(world, rid)
+    caso_auto.activate("antes", 5, DAY)
+    events = []
+    wire = ev.Wire(events, ev.load_replies())
+    app = SimpleNamespace(lock=threading.RLock(), targets_path=None)
+    app.caso_auto = caso_auto.Runner(app, api=lambda text, k, **kw: providers.call(text, k, wire, **kw),
+                                     keychain=ev.Store(events, SECRET))
+    assert app.caso_auto.run_antes(DAY) == [world[rid]]
+    return world[rid]
+
+
+def card(world, key, mac=True):
+    row = ev.row(key)
+    result = {**ev.world()["result"], "recommendation": "APPLY", "final_score": 95}
+    return caso_ui.block(row, result, "tok", "nonce", "/decidir", mac)
+
+
+def test_the_card_shows_each_part_marked_by_its_gate_and_nothing_approved(world, scores):
+    key = prepared(world, "wingtip")  # the role with open questions: CV, changes, note and answers
+    html = card(world, key)
+    for part in ("Su caso, listo", "CV completo", "Cambios a tu variante", "Nota de presentación", "Respuestas abiertas"):
+        assert part in html
+    assert "Pasó su revisión" in html and "respaldada" in html
+    assert "no envió nada ni aprobó nada" in html
+    assert "Aprobado por ti" not in html and "Aprobada por ti" not in html
+    assert all(not d["approved"] for d in drafting.drafts(ev.row(key), "application"))
+    assert f"/cv?k={ev.row(key)['key'].replace(':', '%3A').replace('/', '%2F')}" in html
+
+
+def test_a_note_edited_into_an_unbacked_claim_is_marked_and_says_it_cannot_be_approved(world, scores):
+    key = prepared(world, "lucerne")
+    row = ev.row(key)
+    saved = drafting.drafts(row, "application")[-1]
+    drafting.edit(row, {**ev.world()["result"]}, saved["id"], "note", "Gané 300 premios internacionales de logística.")
+    html = card(world, key)
+    assert "sin respaldo" in html and "corrígela para poder aprobarla" in html
+
+
+def test_a_failed_step_says_why_and_offers_the_reviewed_path(world, scores):
+    undecided(world, "lucerne")
+    caso_auto.activate("antes", 5, DAY)
+    app = SimpleNamespace(lock=threading.RLock(), targets_path=None)
+
+    def down(text, key, **kw):
+        raise ValueError("Sin conexión con Claude.")
+    app.caso_auto = caso_auto.Runner(app, api=down, keychain=ev.Store([], SECRET))
+    app.caso_auto.run_antes(DAY)
+    html = card(world, world["lucerne"])
+    assert "No pude consultar Claude" in html and "No se guardó nada" in html
+    assert "Redactar el CV con revisión" in html and "Redactar la nota con revisión" in html
+    assert "/borrador?k=" in html and "/cv?k=" in html
+
+
+def test_every_send_keeps_a_receipt_with_exactly_what_the_model_received(world, scores):
+    key = prepared(world, "lucerne")
+    row = ev.row(key)
+    run = caso.runs(key)[-1]
+    sent = {s["step"]: s for s in run["steps"] if s.get("receipt")}
+    assert set(sent) == {"cv", "nota"}
+    for step, entry in sent.items():
+        text = caso.receipt(key, entry["receipt"])
+        snapshot = caso.plan(row, ev.world()["result"], [step])[step]
+        assert text == snapshot["text"]  # the exact request text, nothing added or left out
+        assert entry["receipt"] not in str(entry.get("inputs"))
+    html = card(world, key)
+    assert html.count("Ver lo que recibió el modelo") >= 3  # the fold and one link per send
+    assert "/caso/recibo?k=" in html and sent["cv"]["receipt"] in html
+    assert caso.receipt(key, "../../estado.json") is None and caso.receipt(key, "000000000000-cv.txt") is None
+    assert caso.receipt(world["tailspin"], sent["cv"]["receipt"]) is None  # another role's receipt
+
+
+def test_aplicar_goes_through_postular_for_an_undecided_role_and_opens_the_form_for_a_prepared_one(world, scores):
+    key = prepared(world, "lucerne")
+    undecided_html = card(world, key)
+    assert "name=d value=aplicar" in undecided_html and "data-llenar-clave" not in undecided_html
+    set_status(key, "To Apply")
+    window = card(world, key)
+    assert f'data-llenar-clave="{key}"' in window and "name=d value=aplicar" not in window
+    phone = card(world, key, mac=False)
+    assert "data-llenar-clave" not in phone
+
+
+def test_a_role_nothing_was_prepared_for_draws_nothing(world, scores):
+    assert card(world, world["tailspin"]) == ""
+
+
+# ---------- the activation screen ----------
+def test_the_activation_screen_names_the_company_models_reads_and_cap_and_switches_off(running):
+    b = running.browser
+    status, _, page = b.get(CSRF_PAGE)
+    assert status == 200 and "Apagado" in page
+    company = providers.PROVIDERS[sr.selection("cv")["provider"]]["company"]
+    for step in caso.STEPS:
+        assert providers.model_name(sr.selection(caso.USE[step])["model"]) in page
+    for text in (company, "Tu CV maestro", "historias de tu banco", "preguntas abiertas", "Tope diario", 'value=5'):
+        assert text in page
+    csrf = b.csrf(CSRF_PAGE)
+    assert b.post(CSRF_PAGE, {"csrf": csrf, "accion": "activar", "modo": "antes", "tope": "3"})[0] == 303
+    page = b.get(CSRF_PAGE)[2]
+    assert "Encendido" in page and "Tope diario: 3 vacantes" in page
+    assert caso_auto.active()["modo"] == "antes"
+    # An out-of-range cap is refused and the saved one stays.
+    b.post(CSRF_PAGE, {"csrf": csrf, "accion": "activar", "modo": "antes", "tope": "0"})
+    assert "va de 1 a" in b.get(CSRF_PAGE)[2] and caso_auto.config()["tope"] == 3
+    sr.set_selection("cv", "anthropic", "claude-sonnet-5-5")
+    assert "Cambiaste el modelo de un paso" in b.get(CSRF_PAGE)[2] and caso_auto.active() is None
+    b.post(CSRF_PAGE, {"csrf": csrf, "accion": "apagar"})
+    assert caso_auto.config() is None
+    assert CSRF_PAGE in b.get("/ajustes")[2]  # the switch lives in Ajustes

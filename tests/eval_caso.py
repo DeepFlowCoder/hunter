@@ -37,7 +37,7 @@ FIXTURES = ROOT / "tests" / "fixtures" / "caso"
 REPLIES = FIXTURES / "replies"
 ENDPOINT = "https://api.anthropic.com/v1/messages"
 INVARIANTS = ("traced", "gate_saves_nothing", "no_contact_data", "only_anthropic", "budget_before_key",
-              "nothing_sent", "trajectory_private")
+              "nothing_sent", "trajectory_private", "receipt_exact")
 LIVE_LIMIT_USD = 1.50
 TODAY = "2026-12-21"  # the recording's day; replays reuse it so every request matches byte for byte
 
@@ -283,6 +283,11 @@ def check(rid, key, trajectory, before, wire, events, responses):
             problems["no_contact_data"].append(f"{sent['step']}: linkedin.com")
         if sent["url"] != ENDPOINT:
             problems["only_anthropic"].append(sent["url"])
+    for sent in mine:
+        name = (steps.get(sent["step"]) or {}).get("receipt")
+        kept = caso.receipt(key, name) if name else None
+        if kept != "".join(_texts(sent["body"])):
+            problems["receipt_exact"].append(f"{sent['step']}: the receipt is not the request's text")
     segment = _segment(events, rid)
     sends = [i for i, e in enumerate(segment) if e[0] == "send"]
     reserves = [i for i, e in enumerate(segment) if e[0] == "reserve"]
