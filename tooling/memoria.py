@@ -47,8 +47,10 @@ _YEARLY = re.compile(r"\b(al año|anual(?:es)?|por año|yearly)\b")
 _USD = re.compile(r"\b(usd|dólares|dolares|dlls|dls)\b|us\$")
 _MXN = re.compile(r"\b(mxn|pesos|mx)\b")
 _NO_MINIMUM = re.compile(r"\b(sin mínimo|sin minimo|no importa|ninguno|ninguna|no tengo)\b")
-# The rules look for each level and place item, as written, inside a posting, so «Senior o lead» is two items.
-_SPLIT = re.compile(r"[\n,;/]+|\s+[oyue]\s+", re.I)
+# The rules look for each level and place item, as written, inside a posting, so «Senior o lead» is two items. A level
+# keeps «y»: it joins the words of one title («Analista de compras y abastecimiento»), and a split-off «abastecimiento»
+# would score every title holding it; a place list fails a posting that holds none of its items, so it splits there too.
+_SPLIT = {"level": re.compile(r"[\n,;/]+|\s+[ou]\s+", re.I), "places": re.compile(r"[\n,;/]+|\s+[oyue]\s+", re.I)}
 # «Híbrido en CDMX»: how they want to work and the word tying it to the place come before the place, never in it.
 _PLACE_LEAD = re.compile(r"^(?:(?:" + "|".join(MODE_WORDS) + r"|en|desde)\s+)+", re.I)
 SUFFIX = {"mil": 1_000, "k": 1_000, "millón": 1_000_000, "millon": 1_000_000, "millones": 1_000_000}
@@ -338,9 +340,9 @@ def erase_all():
 
 
 def _items(text, topic):
-    split = topic in ("level", "places")
+    split = topic in _SPLIT
     out, seen = [], set()
-    for raw in (_SPLIT if split else re.compile(r"\n+")).split(text):
+    for raw in _SPLIT.get(topic, re.compile(r"\n+")).split(text):
         item = raw.strip()
         if topic == "places":
             item = _PLACE_LEAD.sub("", item)

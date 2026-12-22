@@ -138,6 +138,7 @@ def test_confirmed_notes_make_the_answers_the_borrador_reads():
     ("places", "híbrido o remoto", ""),
     ("level", "Senior, analista de operaciones o analista de datos", "Senior\nanalista de operaciones\nanalista de datos"),
     ("level", "Senior/Lead", "Senior\nLead"),
+    ("level", "Analista de compras y abastecimiento", "Analista de compras y abastecimiento"),
 ])
 def test_level_and_places_become_one_item_per_line_from_the_persons_own_words(topic, words, items):
     # The profile's place and level lists are matched item by item against a posting, so a sentence never is one.

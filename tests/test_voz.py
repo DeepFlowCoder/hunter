@@ -241,7 +241,7 @@ def test_level_and_places_reach_the_borrador_as_the_persons_own_words_never_hunt
     memoria.confirm_proposed(mem, "level", "Evita Gerente por ahora", "senior")
     memoria.confirm_proposed(mem, "places", "Híbrido · Guadalajara", "híbrido en Guadalajara")
     answers = memoria.answers(memoria.load())
-    assert answers["level"] == "senior" and answers["places"] == "híbrido en Guadalajara"
+    assert answers["level"] == "senior" and answers["places"] == "Guadalajara"
 
 
 # ---------- the person's own Claude plan ----------
