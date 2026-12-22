@@ -64,11 +64,12 @@ _RECRUITING = ("application", "applied", "applying", "candidat", "interview", "r
                "position", "your resume", "curriculum", "postulacion", "postulaste", "vacante",
                "entrevista", "proceso de seleccion", "reclut", "puesto", "job offer", "offer letter",
                "oferta laboral", "oferta de trabajo")
-# Subjects of receipts, orders, bills and promotions: never about an application,
-# whoever sends them (the trip receipt from a company that also has a role open).
-_RECEIPT = ("receipt", "recibo", "your order", "tu pedido", "order confirmation", "invoice", "factura",
-            "billing", "payment", "pago", "trip with", "tu viaje", "subscription", "suscripcion",
-            "statement", "estado de cuenta", "newsletter", "boletin", "promo", "% off", "descuento")
+# Subjects of receipts, orders, bills and promotions, as whole words: never about an application (the trip
+# receipt from a company that also has a role open), unless the subject also names one, as a recruiter's reply
+# about a Payments or Facturación role does.
+_RECEIPT = re.compile(r"(?<!\w)(receipts?|recibos?|your order|tu pedido|order confirmation|invoices?|facturas?|"
+                      r"billing|payments?|pagos?|trip with|tu viaje|subscriptions?|suscripcion(es)?|statements?|"
+                      r"estado de cuenta|newsletters?|boletin(es)?|promos?|promocion(es)?|descuentos?|\d+ ?% off)(?!\w)")
 # A company's own automated senders write receipts, notices and marketing; a
 # recruiting team's mailbox writes about applications.
 _AUTOMATED = re.compile(r"(no-?reply|do-?not-?reply|notifications?|newsletters?|news|marketing|billing|"
@@ -155,25 +156,25 @@ def _text(raw):
 def about_an_application(raw, sender, ats, text):
     """Whether this message is about an application, so its state may be kept.
 
-    A receipt, order, bill or promotion never is. ATS mail is: the system only
-    writes to candidates, from no-reply addresses. From a company's own domain,
-    a list's mail (newsletters, marketing) never is; a recruiting mailbox
-    (talent@, jobs@) is; an automated one (no-reply@) only when its subject
+    ATS mail is: the system only writes to candidates, from no-reply addresses.
+    From a company's own domain, a list's mail (newsletters, marketing) never
+    is; a recruiting mailbox (talent@, jobs@) is; a receipt, order, bill or
+    promotion never is; an automated mailbox (no-reply@) only when its subject
     speaks of an application; anyone else only when the subject or the body
     does, since sharing the company's domain says nothing on its own.
     """
-    msg = email.message_from_bytes(raw)
-    subject = _fold(_subject(msg))
-    if any(p in subject for p in _RECEIPT):
-        return False
     if ats:
         return True
+    msg = email.message_from_bytes(raw)
     if (msg.get("List-Unsubscribe") or msg.get("List-Id")
             or (msg.get("Precedence") or "").strip().lower() in ("bulk", "list", "junk")):
         return False
     local = sender.rsplit("@", 1)[0]
     if _RECRUITING_SENDER.search(local):
         return True
+    subject = _fold(_subject(msg))
+    if _RECEIPT.search(subject) and not any(p in subject for p in _RECRUITING):
+        return False
     words = subject if _AUTOMATED.match(local) else text
     return any(p in words for p in _RECRUITING)
 

@@ -1,3 +1,4 @@
+import email.header
 import json
 import sqlite3
 import urllib.parse
@@ -271,8 +272,9 @@ def _eml(frm, subject, body, *, date="Tue, 24 Nov 2026 16:02:11 -0600", extra=""
 
 
 # The reported case: a ride receipt from a company that also has a role open, with the hiring line its footer carries.
-RECEIPT = ("Example Co <noreply@exampleco.com>", _eml(
-    "Example Co <noreply@exampleco.com>", "Your Tuesday evening trip with Example Co",
+# Its mailbox is one the automated-sender rule does not know, so only the receipt's subject can drop it.
+RECEIPT = ("Example Co <trips@exampleco.com>", _eml(
+    "Example Co <trips@exampleco.com>", "Your Tuesday evening trip with Example Co",
     "Thanks for riding with Example Co.\r\nTotal MX$84.00\r\nTrip fare MX$71.20 - Booking fee MX$12.80\r\n"
     "Example Co is hiring drivers and engineers: see open positions."))
 RECRUITER = ("Laura Mendez <laura.mendez@exampleco.com>", _eml(
@@ -333,6 +335,26 @@ def test_an_ats_no_reply_rejection_still_closes_the_role(pipeline_with_applied, 
     env = pipeline_with_applied
     events = _sync(_mailbox(rejection=ATS_REJECTION), tmp_path)
     assert [(e["id"], e["kind"], e["company"]) for e in events] == [("rejection", "rejection", "Example Co")]
+    assert _db(env, "SELECT status FROM opportunities WHERE key=?", (env.applied_key,)) == [("Rejected",)]
+
+
+@pytest.mark.parametrize("frm,subject,body", [
+    ("Example Co Recruiting <no-reply@us.greenhouse-mail.io>", "Your application for Payments Operations Manager",
+     "Thank you for applying to the Payments Operations Manager role at Example Co. "
+     "Unfortunately, we will not be moving forward."),
+    ("Talent Team <talent@exampleco.com>", "Tu postulación a Líder de Facturación y Pagos",
+     "Gracias por tu interés. Lamentamos informarte que decidimos no continuar con tu postulación."),
+    ("Laura Mendez <laura.mendez@exampleco.com>", "Re: Your application for Payments Operations Manager",
+     "Hi, thank you for your time. Unfortunately, we decided to move forward with other candidates."),
+    ("Laura Mendez <laura.mendez@exampleco.com>", "Equipo de Prepago",
+     "Gracias por tu postulación. Lamentamos informarte que no continuaremos con tu proceso."),
+])
+def test_the_rejection_for_a_payments_or_billing_role_is_not_taken_for_a_receipt(
+        pipeline_with_applied, stub_credential_store, tmp_path, frm, subject, body):
+    env = pipeline_with_applied
+    subject = email.header.Header(subject, "utf-8").encode()  # as mail carries a subject with accents
+    events = _sync(_mailbox(rejection=(frm, _eml(frm, subject, body))), tmp_path)
+    assert [(e["id"], e["kind"]) for e in events] == [("rejection", "rejection")]
     assert _db(env, "SELECT status FROM opportunities WHERE key=?", (env.applied_key,)) == [("Rejected",)]
 
 
