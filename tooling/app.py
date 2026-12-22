@@ -259,8 +259,8 @@ class Search:
         finally:
             now = datetime.datetime.now()
             self.status["running"] = False
-            # The hour alone is what the Conversación and Decidir say; the sidebar names the day too, since the
-            # server can stay up past midnight.
+            # The hour alone is what Decidir's search box says; the sidebar names the day too, since the server
+            # can stay up past midnight.
             self.status["finished"], self.status["finished_on"] = now.strftime("%H:%M"), now.date().isoformat()
             self.status["ended"] = time.monotonic()
 
