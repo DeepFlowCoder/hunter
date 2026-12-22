@@ -112,6 +112,23 @@ def test_a_label_alone_on_its_line_is_never_a_skill_and_its_group_keeps_its_skil
     assert _skills_of(tmp_path, *lines) == ["SQL", "Python", "liderazgo"]
 
 
+# Bug: a skill written with its level, such as «- **SQL**: avanzado», lost the skill and offered the level as a pill:
+# the «Grupo: a, b» rule read the skill as a group's name.
+@pytest.mark.parametrize("line, skill", [
+    ("- **SQL**: avanzado", "SQL"), ("- SQL: avanzado", "SQL"), ("- **SQL:** Avanzado", "SQL"),
+    ("- Python: nivel intermedio", "Python"), ("- Inglés: B2", "Inglés"), ("- Excel: 4/5", "Excel"),
+    ("- Power BI: 3+ años", "Power BI"), ("- English: upper intermediate", "English"),
+])
+def test_a_skill_with_its_level_keeps_the_skill_and_never_offers_the_level(tmp_path, line, skill):
+    assert _skills_of(tmp_path, "## Habilidades", line) == [skill]
+
+
+@pytest.mark.parametrize("line", ["SQL: avanzado, Python: intermedio", "Técnicas: SQL: avanzado, Python: intermedio"],
+                         ids=["pairs", "pairs-after-a-group-label"])
+def test_several_skills_with_their_levels_on_one_line_keep_every_skill(tmp_path, line):
+    assert _skills_of(tmp_path, "Habilidades", line) == ["SQL", "Python"]
+
+
 def test_a_skill_written_in_bold_stays_a_skill(tmp_path):
     assert _skills_of(tmp_path, "## Habilidades", "- **Python**", "- **SQL**", "**Tableau, Excel**") == [
         "Python", "SQL", "Tableau", "Excel"]
