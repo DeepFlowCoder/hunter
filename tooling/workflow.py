@@ -29,6 +29,8 @@ CLOSED = db.DEAD | {"Withdrawn"}
 # Runs where the app moved a stage on its own; pace and news count only the person's moves.
 AUTOMATIC = {"app-auto-close-30d", "app-missing-jd-5d", "app-snooze-return", "discover-getonboard-retired"}
 DISCARD_REASONS = ("sueldo", "ubicación", "nivel", "sector", "no me llama")
+# The verdicts a Postular may go against on purpose; "" is a Postular the gate let through.
+AGAINST = ("", "SKIP", "CONSIDER")
 # `pipeline_db hold-expire` skips a Hold once it is 28 days old, so a pause the person dates comes back before that.
 HOLD_MAX_DAYS = 27
 
@@ -185,20 +187,23 @@ def _silent(row, hist, today):
     return c["age"] or 0
 
 
-def decide(key, status, today=None, reason="", referral_reason="", return_on=""):
+def decide(key, status, today=None, reason="", referral_reason="", return_on="", against=""):
     """One transaction for the decision, its audit record and the stage history.
 
     `reason` is a discard reason (Skipped only). `referral_reason` is the
-    one-line justification for applying under the score gate with a confirmed
-    referral (To Apply only). It lives in app_decisions, never in notes_raw,
-    so it cannot fake a warm-path bonus (triage._detect_warm). `return_on` is
-    the day the person wants a paused role back (Hold only); without it the
-    pause lasts seven days.
+    one-line justification for applying under the score gate, with a confirmed
+    referral or on purpose against the verdict (To Apply only). It lives in
+    app_decisions, never in notes_raw, so it cannot fake a warm-path bonus
+    (triage._detect_warm). `against` is the verdict such a Postular went
+    against (SKIP or CONSIDER), and it always comes with that reason.
+    `return_on` is the day the person wants a paused role back (Hold only);
+    without it the pause lasts seven days.
     """
     today = (date(today) or dt.date.today()).isoformat()
     referral_reason = " ".join((referral_reason or "").split())[:140]
     if (status not in {"To Apply", "Hold", "Skipped"} or reason and reason not in DISCARD_REASONS
-            or referral_reason and status != "To Apply"):
+            or referral_reason and status != "To Apply"
+            or against not in AGAINST or against and not referral_reason):
         raise ValueError("Decisión o razón de descarte inválida.")
     back = date(return_on) if return_on else None
     if return_on and (status != "Hold" or back is None or not 0 < (back - date(today)).days <= HOLD_MAX_DAYS):
@@ -212,8 +217,8 @@ def decide(key, status, today=None, reason="", referral_reason="", return_on="")
         run_id = db._new_run(con, "app-decision")
         _change(con, row, status, today, run_id, due_on=back.isoformat() if back else None)
         note = reason if status == "Skipped" else referral_reason if status == "To Apply" else ""
-        con.execute("INSERT INTO app_decisions(key,day,choice,reason) VALUES(?,?,?,?)",
-                    (key, today, status, note))
+        con.execute("INSERT INTO app_decisions(key,day,choice,reason,against) VALUES(?,?,?,?,?)",
+                    (key, today, status, note, against or None))
         db._finish_run(con, run_id, 1)
         db.commit_back(con)
         con = None

@@ -132,13 +132,16 @@ def weekly(rows, history, receipts=(), decisions=(), as_of=None):
     reasons = Counter(d.get("reason") or "Sin indicar" for d in decisions
                       if d.get("choice") == "Skipped" and _date(d.get("day")) and start <= _date(d["day"]) <= cutoff)
     companies = {r["key"]: r.get("company") or "" for r in rows}
-    referral_reasons = sorted(
+    reasoned = sorted(
         ({"day": _date(d["day"]).isoformat(), "company": companies.get(d.get("key"), ""),
-          "reason": d.get("reason") or ""}
+          "reason": d.get("reason") or "", "against": d.get("against") or ""}
          for d in decisions
          if d.get("choice") == "To Apply" and (d.get("reason") or "").strip()
          and _date(d.get("day")) and start <= _date(d["day"]) <= cutoff),
         key=lambda x: (x["day"], x["company"]))
+    # A Postular below the gate gives its reason either with a confirmed referral or on purpose against the verdict.
+    referral_reasons = [{k: x[k] for k in ("day", "company", "reason")} for x in reasoned if not x["against"]]
+    against_reasons = [x for x in reasoned if x["against"]]
     suggestion = "Continúa una semana con los mismos criterios y revisa la conversión de estas cohortes el próximo domingo."
     with_ref, without_ref = by_referral[True], by_referral[False]
     eligible = sorted(((pair[1] / pair[0], lane) for lane, pair in by_lane.items() if pair[0] >= 5), reverse=True)
@@ -153,7 +156,7 @@ def weekly(rows, history, receipts=(), decisions=(), as_of=None):
     return {"cutoff": cutoff.isoformat(), "start": start.isoformat(), "by_lane": dict(by_lane),
             "by_referral": by_referral, "by_week": dict(by_week), "undated": undated,
             "applied_this_week": applied_this_week, "discard_reasons": dict(reasons),
-            "referral_reasons": referral_reasons, "suggestion": suggestion}
+            "referral_reasons": referral_reasons, "against_reasons": against_reasons, "suggestion": suggestion}
 
 def _load_rows(path=None):
     import openpyxl

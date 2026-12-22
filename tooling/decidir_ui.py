@@ -27,7 +27,7 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling.ui_base import NEW_CHIP, _e, empty_html, head_html, is_new, segmented_html, tabs_html
 
 # What one decision of the deck's `lote` may hold: the role's short ref, the choice, the send's id and what is saved.
-LOTE_FIELDS = {"r", "d", "envio", "razon", "motivo", "misma_empresa"}
+LOTE_FIELDS = {"r", "d", "envio", "razon", "motivo", "misma_empresa", "contra"}
 
 
 def _posting(row):
@@ -279,7 +279,7 @@ class Views:
     @staticmethod
     def _signature(form):
         """What makes two sends the same decision: the role, the choice and each field that is saved with it."""
-        return tuple(form.get(x) or "" for x in ("k", "d", "razon", "motivo", "misma_empresa", "vuelve"))
+        return tuple(form.get(x) or "" for x in ("k", "d", "razon", "motivo", "misma_empresa", "vuelve", "contra"))
 
     def _redirect(self, h, form, ok, text, r):
         h._flash("ok" if ok else "err", text)

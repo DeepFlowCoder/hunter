@@ -195,6 +195,11 @@ def _force_recommendation(monkeypatch, rec, score, disqualifiers=()):
     monkeypatch.setattr(app_core, "score_row", fake)
 
 
+def _unfolded(html):
+    """The page without its «Postular de todos modos» folds: under the gate, the only Postular waits in one of them."""
+    return re.sub(r"<details class=anyway>.*?</details>", "", html, flags=re.S)
+
+
 def _confirm_referral(b, key):
     form = dict(csrf=b.csrf(), k=key, tipo="referral", actual="", desde="")
     b.post("/mensaje/confirmar", {**form, "accion": "sent"})
@@ -234,7 +239,7 @@ def test_consider_applies_only_with_confirmed_referral_and_one_line_reason(runni
         assert not related or "umbral" not in notice, notice
 
     page = b.get(url)[2]
-    assert "value=aplicar" not in page and 'class="btn p" href="/mensaje?k=' in page
+    assert "value=aplicar" not in _unfolded(page) and 'class="btn p" href="/mensaje?k=' in page
     assert len(re.findall(r'href="/mensaje\?k=[^"]*&amp;tipo=referral"', page)) == 1  # the gate asks once, not again in the fold
     hint = vacancy_hint(page)
     assert reason_for_referral in hint and "referencia confirmada" in hint
@@ -611,7 +616,7 @@ def test_decidir_lists_rows_and_decides_in_the_case_beside_them(running, monkeyp
     assert '<div class="decide has-case open">' in main and 'class="item on"' not in listed
     assert listed.count("class=item aria-current=true") == 1 and "<h2 id=caso-t>Operations Manager</h2>" in case
     assert 'href="/decidir?vista=todas" data-close-case>Cerrar</a>' in case
-    assert "value=aplicar" not in case and "Necesitas una referencia confirmada para postular" in case
+    assert "value=aplicar" not in _unfolded(case) and "Necesitas una referencia confirmada para postular" in case
 
 
 def test_the_home_deals_every_undecided_role_as_cards_and_todas_ends_calmly(running, monkeypatch):
@@ -642,7 +647,8 @@ def test_a_consider_case_asks_for_a_referral(running, monkeypatch):
     assert f'<a class="btn p" href="/mensaje?k={k}&amp;tipo=referral">Pedir referencia</a>' in asking
     # the gate's button is the one ask; the fold under it does not repeat it
     assert asking.count("Pedir referencia") == 1
-    assert "value=aplicar" not in asking and "name=motivo" not in asking and "value=despues" in asking
+    unfolded = _unfolded(asking)
+    assert "value=aplicar" not in unfolded and "name=motivo" not in unfolded and "value=despues" in asking
     _confirm_referral(b, key)
     confirmed = case()
     assert "name=motivo" in confirmed and "value=aplicar class=p>Postular con referencia" in confirmed

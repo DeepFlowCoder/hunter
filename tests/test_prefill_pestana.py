@@ -193,7 +193,8 @@ def test_postular_refuses_what_decidir_refuses_and_what_needs_hunter(running):
     link_only = "https://www.linkedin.com/jobs/view/4100000004/"
     before = rows(running)
     for key in (consider, skip, link_only, "no-such-role"):
-        status, answer = ext(a, "/llenar/postular", {"key": key}, token=token)
+        # «Postular de todos modos» is Decidir's alone: this door takes no override, whatever the popup sends.
+        status, answer = ext(a, "/llenar/postular", {"key": key, "contra": "1", "motivo": "quiero"}, token=token)
         assert status == 422 and answer["error"], key
         if key != "no-such-role":
             assert "solo postulo las que Hunter marca Postular" in answer["error"], key  # this door's own rule, before Decidir's gate

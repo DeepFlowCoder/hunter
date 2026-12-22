@@ -12,7 +12,7 @@ import re
 import urllib.parse
 
 from tooling import app_core, deck_ui
-from tests.test_app import _confirm_referral, _db, _force_recommendation, _key, running  # noqa: F401 (fixture)
+from tests.test_app import _confirm_referral, _db, _force_recommendation, _key, _unfolded, running  # noqa: F401 (fixture)
 from tests.test_discover import TODAY, env  # noqa: F401 (fixture)
 from tests.test_grouping import _apply_elsewhere
 
@@ -114,8 +114,8 @@ def test_a_role_that_does_not_pass_the_gate_is_refused_with_hunters_sentence(run
     _force_recommendation(monkeypatch, "SKIP", 0.0, ["ubicación fuera de tu lista"])
     key = _key(running, APPLY_ROLE)
     answer = _decide(running, key, d="aplicar")
-    assert (answer["ok"], answer["mensaje"]) == (False, "No pasa tu puntaje mínimo; ajusta tu perfil antes de postular. "
-                                                        "Una referencia confirmada no salta los descalificadores duros.")
+    assert (answer["ok"], answer["mensaje"]) == (False, "No pasa tu puntaje mínimo: ajusta tu perfil, o usa «Postular de "
+                                                        "todos modos» con una razón de una línea.")
     assert _status(running, key) is None
     assert _decide(running, key, d="descartar")["ok"] is True  # setting it aside stays open
 
@@ -126,7 +126,7 @@ def test_right_on_consider_waits_for_a_confirmed_referral_and_then_for_the_one_l
     refused = _decide(running, key, d="aplicar", motivo="me la recomendó una colega")
     assert refused["ok"] is False and "Necesitas una referencia confirmada" in refused["mensaje"] and _status(running, key) is None
     form = _card_form(running, APPLY_ROLE)
-    assert "value=aplicar" not in form and "/mensaje?k=" in form  # the card has no Postular, and offers Pedir referencia
+    assert "value=aplicar" not in _unfolded(form) and "/mensaje?k=" in form  # no Postular but the fold's; Pedir referencia
     _confirm_referral(running.browser, key)
     form = _card_form(running, APPLY_ROLE)
     assert "value=aplicar" in form and "name=motivo" in form  # Postular needs the one-line reason now
@@ -310,7 +310,7 @@ def test_a_refusal_is_a_short_answer_and_its_card_is_read_by_key_from_por_decidi
     assert set(answer) == {"resultados"} and set(answer["resultados"][0]) == {"ok", "mensaje", "aviso"}
     assert answer["resultados"][0]["ok"] is False
     card = _listed_card(running, key)
-    assert f"<h2 class=deck-title>{APPLY_ROLE}</h2>" in card and "No pasa tu puntaje mínimo" in card and "value=aplicar" not in card
+    assert f"<h2 class=deck-title>{APPLY_ROLE}</h2>" in card and "No pasa tu puntaje mínimo" in card and "value=aplicar" not in _unfolded(card)
 
 
 def test_without_javascript_discarding_does_not_wait_for_the_same_company_box(running):

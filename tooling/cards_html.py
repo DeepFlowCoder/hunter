@@ -369,6 +369,21 @@ def notice_html(deck=False):
             "<a class=deck-open hidden>Abrir ahora</a><a class=deck-recover hidden>Retomar la preparación</a></div>")
 
 
+REASON = ("<label class=hint>Razón de una línea (obligatoria; sale en la carta del domingo)"
+          "<input name=motivo maxlength=140></label>")
+
+
+def _anyway(same):
+    """«Postular de todos modos»: the person's own way past a SKIP verdict, or a CONSIDER one without a confirmed
+    referral. Folded and never filled, so the gate's own step stays the one in sight; `contra` tells the server
+    (decision.decide) the Postular goes against the verdict on purpose."""
+    guard = f"<p class=warn>{_e(grouping.warning(same))}</p>{SAME_CONFIRM}" if same else ""
+    return ("<details class=anyway><summary>Postular de todos modos</summary>"
+            "<p class=hint>Hunter no la recomienda. Si postulas igual, queda anotado con tu razón.</p>"
+            f"{guard}{REASON}<input type=hidden name=contra value=1>"
+            "<button name=d value=aplicar>Postular de todos modos</button></details>")
+
+
 def _gate(r, csrf, back):
     """A decision's buttons behind their gates: the one filled button is Postular, or the step that unlocks it."""
     res, k = r["result"], urllib.parse.quote(r["key"], safe="")
@@ -377,27 +392,28 @@ def _gate(r, csrf, back):
     later = "<button name=d value=despues formnovalidate>En 7 días</button>"
     drop = "<button name=d value=descartar formnovalidate>Descartar</button>"
     sentence = _e(gate_sentence(r))
+    same = r.get("same")
+    anyway = ""
     if rec == "SKIP":
         hint = f"<p class=warn>{sentence}</p>"
-        buttons, after = drop, "<a href=/perfil>Ajustar mi perfil</a>"
+        buttons, after, anyway = drop, "<a href=/perfil>Ajustar mi perfil</a>", _anyway(same)
     elif rec == "CONSIDER" and r.get("ref_state") == "confirmed":
         hint = f"<p class=hint>{sentence}</p>"
-        buttons = ("<label class=hint>Razón de una línea (obligatoria; sale en la carta del domingo)"
-                   "<input name=motivo maxlength=140></label>"
-                   "<button name=d value=aplicar class=p>Postular con referencia</button>" + later + drop)
+        buttons = REASON + "<button name=d value=aplicar class=p>Postular con referencia</button>" + later + drop
         after = ""
     elif rec == "CONSIDER":
         hint = f"<p class=hint>{sentence}</p>"
         buttons, after = ("" if r.get("ref_state") == "sent" else ask) + later + drop, ""
+        anyway = _anyway(same)
     else:
         hint = ""
         buttons, after = "<button name=d value=aplicar class=p>Postular</button>" + later + drop, ""
-    same = r.get("same")
     if same and "value=aplicar" in buttons:
         # Soft guard: the person confirms here; nothing is blocked or sent.
         hint = f"<p class=warn>{_e(grouping.warning(same))}</p>" + hint
         buttons = SAME_CONFIRM + buttons
-    form = f"<form class=btns method=post action=/disposicion>{_hidden(csrf, k=r['key'], volver=back)}{buttons}</form>"
+    form = (f"<form class=btns method=post action=/disposicion>{_hidden(csrf, k=r['key'], volver=back)}{buttons}"
+            f"{anyway}</form>")
     return hint + form + after
 
 

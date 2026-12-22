@@ -268,7 +268,8 @@ def test_the_role_page_builds_consider_from_the_cases_gate_and_asks_for_a_referr
     k = urllib.parse.quote(key, safe="")
     step = page.eval("document.querySelector('[data-disp]').textContent")
     assert "Pedir referencia" in step
-    assert page.eval("document.querySelector('[data-disp] button[value=aplicar]') === null")
+    assert page.eval("[...document.querySelectorAll('[data-disp] button[value=aplicar]')]"
+                     ".every(b => b.closest('details.anyway'))")  # its only Postular is «de todos modos»
     assert page.eval("document.querySelector('[data-disp] a.btn.p').getAttribute('href')") == f"/mensaje?k={k}&tipo=referral"
     assert page.eval("document.querySelector('[data-disp] [name=razon]') === null")
     _confirm_referral(running.browser, key)

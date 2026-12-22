@@ -377,6 +377,10 @@ def letter_html(summary):
             '<p class=hint>Comparación descriptiva, sin atribuir causas. Muestras menores de cinco son insuficientes para elegir tipo de puesto.</p></section>')
 
 
+# What a Postular against the verdict went past, as the Sunday letter says it (app_decisions.against).
+AGAINST_ES = {"SKIP": "no pasaba tu puntaje mínimo", "CONSIDER": "pedía una referencia confirmada"}
+
+
 def sunday_html(summary):
     s = summary
     out = [letter_html(s), '<div class=box><h3>Llegan a primera llamada por tipo de puesto al corte</h3>']
@@ -413,6 +417,14 @@ def sunday_html(summary):
                    '<p class=hint>Cada una de estas vacantes necesitaba una para postular: su puntaje estaba por debajo '
                    'del umbral de postular de tu perfil, o tu perfil la lista como puesto afín. Junto a cada una está la '
                    'razón de una línea que diste al postular.</p>'
+                   f'<ul>{items}</ul></div>')
+    if s.get("against_reasons"):
+        items = "".join(f'<li>{_e(x["day"])} · <b>{_e(x["company"] or "—")}</b> · '
+                        f'{_e(AGAINST_ES.get(x["against"], ""))}: «{_e(x["reason"])}»</li>'
+                        for x in s["against_reasons"])
+        out.append('<div class=box><h3>Postulaciones contra la recomendación</h3>'
+                   '<p class=hint>Postulaste a estas vacantes de todos modos, aunque Hunter no las recomendaba. '
+                   'Junto a cada una está la razón de una línea que diste al postular.</p>'
                    f'<ul>{items}</ul></div>')
     return "".join(out)
 

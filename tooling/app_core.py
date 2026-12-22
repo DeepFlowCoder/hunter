@@ -22,10 +22,10 @@ try:
     import capture
     import page_extract
     import quadrant
-    from ui_base import DISPOSITIONS, SOURCE_ES
+    from ui_base import DISPOSITIONS, REC_ES, SOURCE_ES
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import discover, linkedin_connections, pipeline_db, second_reader, triage, workflow, outreach, capture, page_extract, quadrant
-    from tooling.ui_base import DISPOSITIONS, SOURCE_ES
+    from tooling.ui_base import DISPOSITIONS, REC_ES, SOURCE_ES
 
 
 def _now_iso():
@@ -228,16 +228,18 @@ def append_decision(folder, line) -> None:
 
 
 # ---------- writing (always under the app lock) ----------
-def set_disposition(row, code, today=None, reason="", referral_reason="", return_on="") -> str:
+def set_disposition(row, code, today=None, reason="", referral_reason="", return_on="", against="") -> str:
+    """Save a decision. `against` is the verdict a Postular goes against on purpose (workflow.decide)."""
     status, label = DISPOSITIONS[code]
     if row.get("status"):
         raise ValueError("Esta vacante ya tiene una decisión; recarga la página.")
     try:
-        workflow.decide(row["key"], status, today or _today(), reason, referral_reason, return_on)
+        workflow.decide(row["key"], status, today or _today(), reason, referral_reason, return_on, against)
     except SystemExit as e:
         raise ValueError(str(e)) from e
     if row.get("folder"):
-        append_decision(row["folder"], f"{today or _today()} — {status} — decidido en la app")
+        on_purpose = f" — de todos modos, contra «{REC_ES[against]}»" if against else ""
+        append_decision(row["folder"], f"{today or _today()} — {status} — decidido en la app{on_purpose}")
     return label
 
 

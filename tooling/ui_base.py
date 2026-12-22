@@ -446,6 +446,9 @@ padding:var(--sp-2) var(--sp-4);border-bottom:1px solid var(--line);color:var(--
 .case{min-width:0;background:var(--card);border:1px solid var(--line);border-radius:var(--r-3);padding:var(--sp-4) var(--sp-5)}
 .case .sheet-head{align-items:start}.case h2{font:var(--type-section);letter-spacing:-.01em;margin:0}
 .case .btns{flex-direction:row;flex-wrap:wrap;align-items:end}.case .btns label{flex-basis:100%;margin:0}
+/* «Postular de todos modos» folds under the gate's own buttons, on a line of its own. */
+.btns>details.anyway{flex-basis:100%;margin:0}details.anyway>summary{color:var(--bar);font-weight:600;font-size:var(--t-sm);display:flex;align-items:center;padding:0}
+details.anyway>:not(summary){margin:0 0 var(--sp-2)}details.anyway>.hint{margin-top:var(--sp-1)}
 .case .actions{margin:var(--sp-3) 0;padding:var(--sp-3) 0 0;border-top:1px solid var(--line)}
 .case .actions .hint,.case .actions .warn{margin:0 0 var(--sp-2)}.case .actions :is(form+.hint,.deck-notice+.hint){margin:var(--sp-2) 0 0}
 .case:focus{outline:0}.case-dim{display:none}

@@ -258,7 +258,7 @@ def ensure_schema(con) -> None:
     CREATE TABLE IF NOT EXISTS captured_mail(
       account TEXT, message_id TEXT, PRIMARY KEY(account,message_id));
     CREATE TABLE IF NOT EXISTS app_decisions(
-      id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT, day TEXT, choice TEXT, reason TEXT);
+      id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT, day TEXT, choice TEXT, reason TEXT, against TEXT);
     CREATE TABLE IF NOT EXISTS outreach(
       key TEXT, kind TEXT, stage TEXT, since TEXT, state TEXT, sent_on TEXT, confirmed_on TEXT,
       PRIMARY KEY(key,kind,stage,since));
@@ -284,6 +284,9 @@ def ensure_schema(con) -> None:
     except sqlite3.OperationalError: pass
     # Referral map (decision 5): one-way fingerprint of the person asked, never a name.
     try: con.execute("ALTER TABLE outreach ADD COLUMN contact_fp TEXT")
+    except sqlite3.OperationalError: pass
+    # The verdict a Postular went against on purpose (SKIP or CONSIDER), empty when the gate let it through.
+    try: con.execute("ALTER TABLE app_decisions ADD COLUMN against TEXT")
     except sqlite3.OperationalError: pass
 
 def load_fmap() -> dict[str, Any]:
