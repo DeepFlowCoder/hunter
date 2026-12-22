@@ -211,12 +211,24 @@ def test_a_whole_hour_needs_no_minutes_and_today_s_date_does_not_count_as_sent(w
     on()
     day = "2026-12-" + TODAY[-2:]
     api = script({"calls": [("proponer_fecha", {"ronda": "Technical", "fecha": "2026-12-30", "hora": "10:00", "zona": "Europe/Madrid"}),
-                            ("proponer_fecha", {"ronda": "Technical", "fecha": day, "hora": "23:00", "zona": "Europe/Madrid"})]},
+                            ("proponer_fecha", {"ronda": "Technical", "fecha": day, "hora": "10:00", "zona": "Europe/Madrid"})]},
                  {"text": "Listo."})
     turn, _ = ask(world, "La técnica es el día 30 a las 10", api=api)
     results = api.sent[1]["history"][-1]["results"]
-    assert [r["error"] for r in results] == [False, True]  # the 23 was nowhere in the request; HOY is not a source
+    assert [r["error"] for r in results] == [False, True]
+    assert f"El día ({int(TODAY[-2:])})" in results[1]["text"]  # HOY holds today's day, and it is not a source
     assert [p["fecha"] for p in turn["proposals"]] == ["2026-12-30"]
+
+
+def test_a_compact_date_or_hour_is_traced_by_its_parsed_values_and_offered_in_canonical_form(world):
+    on()
+    api = script({"calls": [("proponer_fecha", {"ronda": "Technical", "fecha": "20261228", "hora": "1030", "zona": "Europe/Madrid"}),
+                            ("proponer_fecha", {"ronda": "Technical", "fecha": "20261230", "hora": "1015", "zona": "Europe/Madrid"})]},
+                 {"text": "Listo."})
+    turn, _ = ask(world, "La técnica es el 28 a las 10:30; la otra, el 30 a las 10", api=api)
+    results = api.sent[1]["history"][-1]["results"]
+    assert [r["error"] for r in results] == [False, True] and "Los minutos (15)" in results[1]["text"]
+    assert [(p["fecha"], p["hora"]) for p in turn["proposals"]] == [("2026-12-28", "10:30")]
 
 
 def test_the_thread_keeps_six_turns_in_memory_and_forgets_after_sixty_idle_minutes(world, tmp_path):
