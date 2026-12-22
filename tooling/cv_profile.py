@@ -53,6 +53,12 @@ _LEVEL_FILLERS = frozenset(("nivel", "level", "muy", "very", "de", "y", "and", "
 _GRADE = re.compile(r"[abc][12]|\d+[+%]?")
 _BEFORE_LEVEL = re.compile(r":|\s+[-–—]\s+")
 _BRACKETS = re.compile(r"\s*\(([^()]*)\)")
+# A skill's edges: spaces, Markdown emphasis, dashes and the period that ends a list. A dot directly before a letter
+# or digit starts the name itself («.NET»), so it stays.
+_EDGES = re.compile(r"^(?:[ *_–—-]|\.(?![^\W_]))+|[ .*_–—-]+$")
+# A one-character skill is a language written as a capital letter (R, C); a lowercase letter, a digit or a sign alone
+# is no skill.
+_ONE_LETTER = re.compile(r"[A-Z]")
 _BULLET = re.compile(r"^[\s\-–—•·*▪◦>]+")
 # A Markdown heading's «#» marks. A closing run needs a space before it, so «Desarrollador C#» keeps its «#».
 _HEADING = re.compile(r"^#+\s*|\s+#+$")
@@ -173,8 +179,8 @@ def _skills(lines):
         if _GROUP.match(text) and not _level(_SEPARATORS.split(text.partition(":")[2])[0]):
             text = text.partition(":")[2]
         for part in _SEPARATORS.split(text):
-            word = _without_level(part).strip(" .-–—*_")
-            if 2 <= len(word) <= 40 and geography.fold(word) not in seen:
+            word = _EDGES.sub("", _without_level(part))
+            if (2 <= len(word) <= 40 or _ONE_LETTER.fullmatch(word)) and geography.fold(word) not in seen:
                 seen.add(geography.fold(word))
                 out.append(word)
     return out[:MAX_SKILLS]

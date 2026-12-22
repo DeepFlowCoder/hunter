@@ -137,6 +137,17 @@ def test_a_dash_or_brackets_that_hold_no_level_stay_in_the_skill(tmp_path, line,
     assert _skills_of(tmp_path, "## Habilidades", line) == [skill]
 
 
+# Bug: a one-letter language gave no pill («- R», the C of «- C, C++», «- R (avanzado)») and «- .NET» gave «NET»: every
+# skill shorter than two characters was dropped and every skill lost its leading dot.
+@pytest.mark.parametrize("line, skills", [
+    ("- R", ["R"]), ("- C, C++", ["C", "C++"]), ("- .NET", [".NET"]), ("- .NET Core", [".NET Core"]),
+    ("- R (avanzado)", ["R"]), ("- R: avanzado", ["R"]), ("- **.NET** - intermedio", [".NET"]),
+    ("Lenguajes: R, C, .NET", ["R", "C", ".NET"]),
+])
+def test_a_one_letter_language_and_a_name_starting_with_a_dot_keep_their_names(tmp_path, line, skills):
+    assert _skills_of(tmp_path, "## Habilidades", line) == skills
+
+
 @pytest.mark.parametrize("line", ["SQL: avanzado, Python: intermedio", "Técnicas: SQL: avanzado, Python: intermedio",
                                   "SQL (avanzado), Python - intermedio",
                                   "Técnicas: SQL (avanzado, 5 años); Python - intermedio"],
