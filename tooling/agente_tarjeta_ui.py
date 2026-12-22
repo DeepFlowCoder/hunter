@@ -83,8 +83,8 @@ def box_html(h, row, lane):
             f"<div class=row><button class=\"btn t\">Pedir</button><span class=hint>Envía a {_e(sel['short'])} · "
             f"{_e(providers.model_name(sel['model']))} lo que lea para contestarte; cada petición cuesta "
             f"{_e(_usd(cost))}. Sin nombres de personas, por favor.</span></div></form>")
-    forget = (f"<form method=post action=/tarjeta/pedir>{_hidden(csrf, k=key, carril=lane, accion='olvidar')}"
-              "<button class=btn>Borrar esta conversación</button></form>" if thread.turns else "")
+    forget = (f"<div class=row><form method=post action=/tarjeta/pedir>{_hidden(csrf, k=key, carril=lane, accion='olvidar')}"
+              "<button class=btn>Borrar esta conversación</button></form></div>" if thread.turns else "")
     return (f"<details class=fold id=agente open><summary>Pedirle algo a Hunter</summary>{head}{turns}{failure}{form}{forget}"
             f"<p class=hint>La conversación vive solo en esta visita ({agent.TURNS} turnos, se olvida tras "
             f"{agent.IDLE_MINUTES} minutos sin usarla). <a href=/ajustes/claude>Cambiar el modelo o apagarlo en Ajustes</a></p></details>")
