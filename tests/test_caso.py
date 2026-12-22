@@ -2,8 +2,8 @@
 
 Intent: the case-harness goal: one role's finished case composed from Hunter's reviewed uses in fixed steps, each
 with its own gate and spend line; a failed gate saves nothing and the next step runs, except that a note failing its
-gate is saved with its marks and only its approval is refused (the person's ruling once the real recording showed
-most notes carry a flagged sentence); the run's worst case is
+gate is saved with its marks and only its approval is refused (the person's ruling: most notes carry at least one
+flagged sentence, so refusing the note would leave nearly every role without one); the run's worst case is
 reserved before the one key read of a batch; a private trajectory per role, shown read-only on the role page;
 Anthropic prompt caching of the repeated master and bank, priced in the spend; and evals that replay one real
 recorded run (tests/fixtures/caso/replies/) k times. Prices are typed from Anthropic's pricing page, verified
