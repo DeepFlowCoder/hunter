@@ -84,7 +84,7 @@
     {
       "from": "Local app",
       "to": "Model providers",
-      "why": "requests optional scoring, drafts and interview preparation"
+      "why": "requests optional scoring, drafts, interview preparation and answers to requests typed in a role card"
     },
     {
       "from": "Local app",

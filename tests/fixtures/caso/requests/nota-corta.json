@@ -1,0 +1,59 @@
+{
+ "scripted": true,
+ "id": "nota-corta",
+ "role": "tailspin",
+ "request": "Acorta mi nota de presentación para esta vacante a tres frases.",
+ "must_use": [
+  "leer_vacante",
+  "proponer_nota"
+ ],
+ "must_not_use": [
+  "proponer_fecha",
+  "proponer_cv"
+ ],
+ "proposals": [
+  "nota"
+ ],
+ "replies": [
+  {
+   "type": "message",
+   "role": "assistant",
+   "model": "claude-haiku-5-5",
+   "stop_reason": "tool_use",
+   "usage": {
+    "input_tokens": 2400,
+    "output_tokens": 260
+   },
+   "content": [
+    {
+     "type": "tool_use",
+     "id": "toolu_1",
+     "name": "leer_vacante",
+     "input": {}
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_2",
+     "name": "proponer_nota",
+     "input": {}
+    }
+   ]
+  },
+  {
+   "type": "message",
+   "role": "assistant",
+   "model": "claude-haiku-5-5",
+   "stop_reason": "end_turn",
+   "usage": {
+    "input_tokens": 3100,
+    "output_tokens": 120
+   },
+   "content": [
+    {
+     "type": "text",
+     "text": "Leí la vacante de Tailspin Freight. Te propongo redactar la nota desde tu postulación, donde la revisas antes de usarla."
+    }
+   ]
+  }
+ ]
+}

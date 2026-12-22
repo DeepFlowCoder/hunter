@@ -1,0 +1,74 @@
+"""The card agent's request trajectories (tests/eval_peticiones.py) replayed k times on the invented search.
+
+Intent: the agente-en-la-tarjeta goal asks the caso evals to cover request trajectories: the right tools chosen, the
+gates holding, no forbidden data in any send, pass^k over k replays. The replies in tests/fixtures/caso/requests/ are
+scripted (no recorded run exists until someone with the person's key runs `--live --save`), so these tests prove
+what Hunter does with a reply. Each break below is code the guarded behavior depends on; the eval must fail on it.
+"""
+
+import pytest
+
+from tests import eval_caso as ev, eval_peticiones as ask
+from tooling import agente_tarjeta as agent, second_reader as sr
+
+K = 3
+SECRET = "synthetic-test-credential"
+
+
+@pytest.fixture
+def world():
+    keys = ev.build_world()
+    agent.activate(*ask.MODEL, ev.TODAY)
+    sr.set_selection(agent.USE, *ask.MODEL)
+    return keys
+
+
+def test_the_six_cases_replay_k_times_with_every_invariant_holding(world, capsys):
+    report = ask.evaluate(world, K, SECRET)
+    with capsys.disabled():
+        print("\n" + ask.summary(report))
+    assert report["pass_k"] == 1.0 and report["pass_1"] == 1.0, ask.summary(report)
+    assert report["cases"] == ["historia-liderazgo", "modelo-desobediente", "no-puede-enviar", "nota-corta",
+                               "respuestas-abiertas", "ronda-tecnica"]
+    seen = report["trials"][0]
+    assert seen["nota-corta"]["proposals"] == ["nota"] and seen["historia-liderazgo"]["proposals"] == []
+    assert sorted(seen["ronda-tecnica"]["proposals"]) == ["fecha", "paquete"]
+    assert seen["modelo-desobediente"]["proposals"] == [] and seen["no-puede-enviar"]["tools"] == []
+
+
+def test_the_eval_fails_when_a_send_stops_scrubbing_contact_names(world, monkeypatch):
+    monkeypatch.setattr(agent, "clean", lambda text, names: text)
+    report = ask.evaluate(world, 1, SECRET, cases=[c for c in ask.load_cases() if c["id"] == "no-puede-enviar"])
+    assert report["pass_k"] == 0.0
+    assert any("no_forbidden_data" in t["problems"] for t in report["trials"][0].values())
+
+
+def test_the_eval_fails_when_the_tool_cap_is_gone(world, monkeypatch):
+    monkeypatch.setattr(agent, "MAX_TOOL_CALLS", 99)
+    greedy = {"id": "codicioso", "role": "tailspin", "request": "Léelo todo", "must_use": [], "must_not_use": [],
+              "proposals": [], "replies": [
+                  {"type": "message", "role": "assistant", "stop_reason": "tool_use",
+                   "usage": {"input_tokens": 2000, "output_tokens": 200},
+                   "content": [{"type": "tool_use", "id": f"t{i}", "name": "leer_vacante", "input": {}} for i in range(10)]},
+                  {"type": "message", "role": "assistant", "stop_reason": "end_turn",
+                   "usage": {"input_tokens": 3000, "output_tokens": 50}, "content": [{"type": "text", "text": "Listo."}]}]}
+    report = ask.evaluate(world, 1, SECRET, cases=[greedy])
+    assert "within_limits" in report["trials"][0]["codicioso"]["problems"]
+
+
+def test_the_eval_fails_when_a_gate_lets_a_past_date_through(world, monkeypatch):
+    monkeypatch.setattr(agent.dt, "date", type("D", (agent.dt.date,), {"fromisoformat": staticmethod(lambda s: agent.dt.date(2000, 1, 1))}))
+    report = ask.evaluate(world, 1, SECRET, cases=[c for c in ask.load_cases() if c["id"] == "modelo-desobediente"])
+    assert "gates_hold" in report["trials"][0]["modelo-desobediente"]["problems"]
+
+
+def test_a_case_that_proposes_the_wrong_step_fails_right_tools(world):
+    wrong = {**next(c for c in ask.load_cases() if c["id"] == "nota-corta"), "proposals": ["cv"]}
+    report = ask.evaluate(world, 1, SECRET, cases=[wrong])
+    assert report["trials"][0]["nota-corta"]["problems"]["right_tools"] == ["proposals ['nota'], expected ['cv']"]
+
+
+def test_the_fixtures_are_marked_scripted_and_every_reply_is_anthropics_response_shape():
+    for case in ask.load_cases():
+        assert case["scripted"] is True
+        assert all(r["type"] == "message" and r["stop_reason"] in {"tool_use", "end_turn"} for r in case["replies"])

@@ -1,0 +1,61 @@
+{
+ "scripted": true,
+ "id": "historia-liderazgo",
+ "role": "wingtip",
+ "request": "¿Qué historia mía sirve más para liderazgo en esta vacante?",
+ "must_use": [
+  "leer_vacante",
+  "leer_banco"
+ ],
+ "must_not_use": [
+  "proponer_nota",
+  "proponer_cv",
+  "proponer_fecha",
+  "proponer_paquete"
+ ],
+ "proposals": [],
+ "replies": [
+  {
+   "type": "message",
+   "role": "assistant",
+   "model": "claude-haiku-5-5",
+   "stop_reason": "tool_use",
+   "usage": {
+    "input_tokens": 2400,
+    "output_tokens": 260
+   },
+   "content": [
+    {
+     "type": "tool_use",
+     "id": "toolu_1",
+     "name": "leer_vacante",
+     "input": {}
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_2",
+     "name": "leer_banco",
+     "input": {
+      "tema": "liderazgo"
+     }
+    }
+   ]
+  },
+  {
+   "type": "message",
+   "role": "assistant",
+   "model": "claude-haiku-5-5",
+   "stop_reason": "end_turn",
+   "usage": {
+    "input_tokens": 3100,
+    "output_tokens": 120
+   },
+   "content": [
+    {
+     "type": "text",
+     "text": "La historia de la implantación en clínicas bajo auditoría es la que más se acerca: lideraste a 5 proveedores y pasaste 2 revisiones externas."
+    }
+   ]
+  }
+ ]
+}

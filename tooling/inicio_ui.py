@@ -14,6 +14,7 @@ import time
 import urllib.parse
 
 try:
+    import agente_tarjeta_ui
     import app_core as core
     import datos_zip
     import decision_cards
@@ -37,7 +38,7 @@ try:
     from profile_edit import private_profiles
     from ui_base import _e, _hidden, empty_html, is_new
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import (app_core as core, datos_zip, decision_cards, decision_cards_html, deck_ui, documents,
+    from tooling import (agente_tarjeta_ui, app_core as core, datos_zip, decision_cards, decision_cards_html, deck_ui, documents,
                          funnel_metrics, grouping, interviews, mail_replies, outreach, proceso_ui, survey, ui_text,
                          workflow)
     from tooling.app_core import db_rows
@@ -325,6 +326,7 @@ class Views:
         skip = "Applied" if any(c["kind"] == "sent" for c in mine) else ""
         return (self._case_head(h, i, "curso", close, self._dates(i, today))
                 + self._asks_html(h, i, mine, back, today)
+                + agente_tarjeta_ui.box_html(h, full, "curso")
                 + self._documents(h, full) + self._why_chosen(h, full) + self._other_steps(h.sess["csrf"], r, back, skip)
                 + f"<p><a href=\"/vacante?k={urllib.parse.quote(r['key'], safe='')}\">Abrir la vacante completa</a></p>")
 
@@ -334,7 +336,8 @@ class Views:
         return (self._case_head(h, i, "despues", close, _e(i["why"]))
                 + f"<div class=acts><form method=post action=/decidir/ahora>{_hidden(h.sess['csrf'], k=r['key'])}"
                   "<button class=p>Decidir ahora</button></form>"
-                  f"<a class=btn href=\"/vacante?k={k}\">Abrir la vacante</a></div>")
+                  f"<a class=btn href=\"/vacante?k={k}\">Abrir la vacante</a></div>"
+                + agente_tarjeta_ui.box_html(h, core.find_row(r["key"], self.app.targets_path) or r, "despues"))
 
     def _phone_rows(self, shown):
         """On the phone a lane is Proceso's rows: each opens the role's page, the first one's step is filled."""

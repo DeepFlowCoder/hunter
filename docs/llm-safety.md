@@ -61,7 +61,7 @@ priced at their own rates (`providers.CACHE_PRICES`, through `providers.cost`). 
 llamadas se imputan al día local en que empieza cada intento (`budget_day`),
 incluso si terminan después de medianoche. Las
 entradas antiguas sin `via` se interpretan como segundo lector. Drafts and coaching asked for from their own
-screens add to the month but not to this budget (a role prepared from Por enviar does, above); tampoco «Armar mis listas con IA» ni la voz de Hunter en la conversación de perfil (`via: "perfil"`). The «asistente» use (`via: "asistente"`, `docs/copiloto.md`) stays in this budget with no screen since the Tu copiloto tab was retired; its old lines still count. A send with the Claude subscription is included in the plan's own usage limit (Hunter charges nothing per send; if the account has extra usage on, Claude Code may bill past that limit, a setting Hunter cannot read, so every plan send needs the person's confirmation in Ajustes → Claude y gastos, «Tu plan de Claude», and `claude_code.QUOTA_BLOCK` sends nothing with the subscription until the program shows the setting). Revisar `PRICES` cada
+screens add to the month but not to this budget (a role prepared from Por enviar does, above); tampoco «Armar mis listas con IA» ni la voz de Hunter en la conversación de perfil (`via: "perfil"`). The «asistente» use (`via: "asistente"`, the agent in each card, `docs/copiloto.md`) is in this budget; each request reserves its worst case first. A send with the Claude subscription is included in the plan's own usage limit (Hunter charges nothing per send; if the account has extra usage on, Claude Code may bill past that limit, a setting Hunter cannot read, so every plan send needs the person's confirmation in Ajustes → Claude y gastos, «Tu plan de Claude», and `claude_code.QUOTA_BLOCK` sends nothing with the subscription until the program shows the setting). Revisar `PRICES` cada
 vez que se cambie de modelo; un modelo sin precio conocido impide nuevas
 lecturas automáticas hasta conocer su coste, sin adivinar un precio.
 
@@ -204,6 +204,41 @@ listas con IA» (`survey_ai`) shares the same use and choice.
   to write the spend line and `memoria_ui` locks each memory write.
 
 Tests: `tests/test_voz.py`, `tests/test_memoria_voz.py`.
+
+### The agent in each card (`agente_tarjeta.py`, use `asistente`)
+
+The request box of an opportunity card answers through any provider that has a key, with one tool loop per request
+(`providers.call_tools`). Details of the tools and the screens are in `docs/copiloto.md`; the safety rules are these.
+
+- **What leaves** (`agente_tarjeta.clean`): the fixed prompt (`SYSTEM`), the person's request, the last six turns of this
+  visit (session only), and only what the model asks to read: the posting with its company and title, the master CV and the
+  bank's matching stories, as real text. Everything goes through `datos.scrub` and `agente.scrub`: Mis datos values, emails,
+  links, phone numbers and the names of the person's contacts and their own name never leave. Emails, notes about people
+  and interview recordings have no tool. A name nobody saved cannot be recognised; the activation screen says so and asks
+  the person not to type names of people. The exact text of every send is shown as «Ver lo que recibió el modelo».
+- **The reply is never trusted**: each sentence goes through `copiloto.verify_free` against what was sent, so a figure,
+  «vacante X» label or link that was not sent is dropped and the count shown. The model proposes through six proposal
+  tools whose only effect is a button on the card; each button opens the route that owns the step (`/cv`, `/borrador`,
+  `/preparar`, `/preparar/agenda`), which keeps its own gate, review and spend line. Nothing is saved, approved or sent
+  because the model asked. A proposal is refused where its own step does not allow it (a draft that exists, no open
+  question left, an invalid or past date, a screen outside the list).
+- **Limits**: at most eight tool calls per request and six model calls (`agente_key.MAX_CALLS`), a read cut at 6,000
+  characters, a request of at most 1,000 characters, 150 s for the loop. The thread lives in the session only (six turns, 60
+  idle minutes) and is never written.
+- **Money and key**: the loop's worst case is reserved under the budget lock by `agente_key.reserve` before the Keychain is
+  read; every call logs its tokens (`via: "asistente"`, in `BUDGET_VIAS`) and the reservation is released at the end; an
+  unpriced model or an unreadable budget file sends nothing. One activation per provider and model, on `/agente/activar`
+  (company, model, what it reads, cost per request); an unactivated model is never called, and «Apagar el agente de las
+  tarjetas» in Ajustes drops every activation.
+- **The Claude plan** cannot answer here: its program runs with no lookups (`claude_code.ask_plain`), so it could never
+  read the role. The card says so, adds `claude_code.QUOTA_BLOCK` while it is set, and sends nothing.
+- **Locking**: `POST /tarjeta/pedir` is in the unlocked set of `make_handler`; the engine locks only to reserve, log and
+  release.
+- **Evals**: `tests/eval_peticiones.py` replays request cases (right tools, gates, no forbidden data in any send, limits,
+  nothing saved, budget before key, pass^k) and `python3 -m tests.eval_caso --live --requests [--save DIR]` is the paid
+  probe. The committed cases are scripted replies, which prove what Hunter does with a reply, not how a model behaves.
+
+Tests: `tests/test_agente_tarjeta.py`, `tests/test_caso_peticiones.py`.
 
 ### Public profile (`perfil_publico.py`, `perfil_publico_ui.py`)
 

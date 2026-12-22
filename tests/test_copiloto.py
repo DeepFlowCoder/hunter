@@ -67,13 +67,13 @@ def test_the_situation_reads_what_waits_from_the_existing_rules(search):
 def test_the_assistant_is_a_use_with_a_price_a_budgeted_via_and_the_company_named(search):
     assert providers.USES["asistente"]["name"] and "asistente" in sr.BUDGET_VIAS
     assert providers.estimate("asistente", "anthropic", "claude-haiku-5-5") == pytest.approx((15000 * 0.10 + 2000 * 0.50) / 1e6)
-    assert "nunca correos, nombres de personas ni grabaciones" in providers.USES["asistente"]["data"]
+    assert "nunca correos, notas sobre personas, grabaciones de entrevistas" in providers.USES["asistente"]["data"]
 
 
-def test_settings_offers_no_model_choice_for_the_retired_tab(running):
-    """Intent: the Tu copiloto tab is retired, so Claude y gastos lists no row for a use no screen asks with."""
+def test_settings_offers_a_model_choice_for_the_agent_in_each_card(running):
+    """Intent: the agent in each card replaces the retired tab, so Claude y gastos lists its row again."""
     page = running.browser.get("/ajustes/claude")[2]
-    assert providers.USES["asistente"]["does"] not in page and "name=uso value=\"asistente\"" not in page
+    assert "name=uso value=\"asistente\"" in page
     assert providers.USES["preparacion"]["does"] in page
 
 

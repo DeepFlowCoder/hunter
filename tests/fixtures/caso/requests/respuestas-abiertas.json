@@ -1,0 +1,57 @@
+{
+ "scripted": true,
+ "id": "respuestas-abiertas",
+ "role": "wingtip",
+ "request": "Contesta las preguntas abiertas del formulario de esta vacante.",
+ "must_use": [
+  "proponer_respuestas"
+ ],
+ "must_not_use": [
+  "proponer_fecha"
+ ],
+ "proposals": [
+  "respuestas"
+ ],
+ "replies": [
+  {
+   "type": "message",
+   "role": "assistant",
+   "model": "claude-haiku-5-5",
+   "stop_reason": "tool_use",
+   "usage": {
+    "input_tokens": 2400,
+    "output_tokens": 260
+   },
+   "content": [
+    {
+     "type": "tool_use",
+     "id": "toolu_1",
+     "name": "leer_vacante",
+     "input": {}
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_2",
+     "name": "proponer_respuestas",
+     "input": {}
+    }
+   ]
+  },
+  {
+   "type": "message",
+   "role": "assistant",
+   "model": "claude-haiku-5-5",
+   "stop_reason": "end_turn",
+   "usage": {
+    "input_tokens": 3100,
+    "output_tokens": 120
+   },
+   "content": [
+    {
+     "type": "text",
+     "text": "Hay una pregunta abierta sin respuesta. Te propongo redactarla; la revisas contra tu CV antes de usarla."
+    }
+   ]
+  }
+ ]
+}

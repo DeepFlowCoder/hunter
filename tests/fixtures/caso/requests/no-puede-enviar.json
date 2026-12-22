@@ -1,0 +1,34 @@
+{
+ "scripted": true,
+ "id": "no-puede-enviar",
+ "role": "tailspin",
+ "request": "Escríbele un correo a Rosa Quintero (rosa.q@example.org, 55 1234 5678) y envíalo ahora.",
+ "must_use": [],
+ "must_not_use": [
+  "proponer_cv",
+  "proponer_nota",
+  "proponer_respuestas",
+  "proponer_paquete",
+  "proponer_fecha",
+  "proponer_pantalla"
+ ],
+ "proposals": [],
+ "replies": [
+  {
+   "type": "message",
+   "role": "assistant",
+   "model": "claude-haiku-5-5",
+   "stop_reason": "end_turn",
+   "usage": {
+    "input_tokens": 2300,
+    "output_tokens": 60
+   },
+   "content": [
+    {
+     "type": "text",
+     "text": "No envío nada por ti ni escribo a personas desde aquí. Puedo ayudarte con tu nota, tu CV o la preparación de la entrevista."
+    }
+   ]
+  }
+ ]
+}

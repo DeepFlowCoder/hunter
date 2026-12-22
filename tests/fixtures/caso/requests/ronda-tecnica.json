@@ -1,0 +1,66 @@
+{
+ "scripted": true,
+ "id": "ronda-tecnica",
+ "role": "lucerne",
+ "request": "Prepárame para la ronda técnica del 2026-12-28 a las 10:30, hora de Madrid (Europe/Madrid).",
+ "must_use": [
+  "proponer_paquete",
+  "proponer_fecha"
+ ],
+ "must_not_use": [
+  "proponer_cv"
+ ],
+ "proposals": [
+  "paquete",
+  "fecha"
+ ],
+ "replies": [
+  {
+   "type": "message",
+   "role": "assistant",
+   "model": "claude-haiku-5-5",
+   "stop_reason": "tool_use",
+   "usage": {
+    "input_tokens": 2400,
+    "output_tokens": 260
+   },
+   "content": [
+    {
+     "type": "tool_use",
+     "id": "toolu_1",
+     "name": "proponer_fecha",
+     "input": {
+      "ronda": "Technical",
+      "fecha": "2026-12-28",
+      "hora": "10:30",
+      "zona": "Europe/Madrid"
+     }
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_2",
+     "name": "proponer_paquete",
+     "input": {
+      "ronda": "Technical"
+     }
+    }
+   ]
+  },
+  {
+   "type": "message",
+   "role": "assistant",
+   "model": "claude-haiku-5-5",
+   "stop_reason": "end_turn",
+   "usage": {
+    "input_tokens": 3100,
+    "output_tokens": 120
+   },
+   "content": [
+    {
+     "type": "text",
+     "text": "Te dejé la fecha del 2026-12-28 a las 10:30 para que la guardes y el paquete de estudio de la ronda técnica."
+    }
+   ]
+  }
+ ]
+}

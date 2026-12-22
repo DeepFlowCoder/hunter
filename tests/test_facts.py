@@ -1,5 +1,5 @@
-"""The facts Tu copiloto may send from the person's free text (tooling/facts.py). Policy: nothing of a posting, a note,
-a decision's reason, the CV, a story or a contact's position is quoted; what leaves is built from Hunter's own catalogs,
+"""The facts Hunter may still send from free text that can name people (tooling/facts.py). Policy: nothing of a note,
+a decision's reason or a contact's position is quoted, and a posting only gives its published pay; what leaves is built from Hunter's own catalogs,
 so every word it can hold is known before any text is read, and a name in the text has no way out. Synthetic texts
 only; the planted names are assembled from pieces so no real person is named."""
 import random
@@ -19,7 +19,7 @@ def _words(text):
 
 def _aliases():
     out = []
-    for catalog in (facts.SKILLS, facts.LANGUAGES, facts.MODALITY, facts.EDUCATION, facts.FAMILIES, facts.NOTE_TOPICS):
+    for catalog in (facts.FAMILIES, facts.NOTE_TOPICS):
         for aliases in catalog.values():
             out += [a.lstrip("=") for a in aliases]
     return out
@@ -50,12 +50,8 @@ def _text(rng, planted):
     return " ".join(pieces)
 
 
-def _sent_by_every_rule(text, rng):
-    records = [{"kind": rng.choice(["story", "case", "question"]), "title": text[:60], "body": text,
-                "themes": rng.sample(["liderazgo", "datos", "conflicto", "Zor" + "bina", text[:12]], 2),
-                "uses": [{"company": text[:20], "outcome": "Bien"}] if rng.random() < .5 else []} for _ in range(3)]
-    return [*facts.posting(text), facts.notes(text), facts.position(text), *facts.cv(text), *facts.cv(text, against=text),
-            *facts.stories(records), *facts.stories(records, against=text),
+def _sent_by_every_rule(text):
+    return [facts.salary(text), facts.notes(text), facts.position(text),
             facts.reason("Skipped", text), facts.reason("To Apply", text), facts.reason("Skipped", "sueldo")]
 
 
@@ -66,7 +62,7 @@ def test_every_word_a_fact_can_hold_is_in_the_closed_vocabulary_whatever_the_tex
     for _ in range(400):
         planted = set()
         text = _text(rng, planted)
-        for line in _sent_by_every_rule(text, rng):
+        for line in _sent_by_every_rule(text):
             outside = [w for w in _words(line) if vocabulario.fold(w) not in facts.VOCABULARY]
             assert not outside, (outside, line)
             assert not {vocabulario.fold(w) for w in _words(line)} & {vocabulario.fold(w) for w in planted
@@ -78,33 +74,6 @@ def test_no_word_hunter_can_send_from_a_text_is_also_somebodys_name():
     for first in FIRST + LAST:
         if vocabulario.fold(first) in vocabulario.NAMESAKES:
             assert vocabulario.fold(first) not in facts.VOCABULARY
-
-
-def test_a_posting_gives_its_skills_themes_languages_modality_years_and_published_salary_never_its_words():
-    who = "Ocam" + "pio"
-    posting = (f"We are hiring a data analyst who will report to Zor{'bina'} {who}. Requirements: 4+ years of experience "
-               "with SQL and Python, Tableau dashboards, stakeholder management. Fluent English. Hybrid role. "
-               "Salary USD 70,000 - 90,000 per year.")
-    (line,) = facts.posting(posting)
-    assert line == ("Del anuncio, según el catálogo de Hunter (el texto no se envía): temas: planeación con datos, "
-                    "influencia y directivos; habilidades: SQL, Python, Tableau, visualización de datos, gestión de "
-                    "interesados; idiomas: inglés; modalidad: híbrido; años de experiencia que menciona: 4; sueldo "
-                    "publicado: 70000 a 90000 USD al año.")
-    assert who not in line and "hiring" not in line
-    assert facts.posting("") == ["Sin anuncio guardado."]
-    assert facts.posting("Únete a nosotros pronto.") == [
-        "Del anuncio, según el catálogo de Hunter (el texto no se envía): no toca ninguno de los temas que Hunter reconoce."]
-
-
-def test_a_short_term_that_is_also_a_common_word_counts_only_with_its_capitals():
-    """«excel at», «react quickly» and «sap» in a word are verbs or pieces, not the tools."""
-    assert facts.skills("You will excel at helping teams react quickly.") == []
-    assert facts.skills("Excel, React and SAP.") == ["Excel", "SAP", "React"]
-
-
-def test_years_count_only_next_to_experience_and_the_lower_end_of_a_range():
-    assert facts.years("3-5 years of experience in SQL; 2 años de experiencia liderando") == [2, 3]
-    assert facts.years("Founded 20 years ago, we ship every week.") == []
 
 
 def test_each_mention_of_money_stays_apart_so_a_bonus_is_never_the_top_of_the_range():
@@ -135,29 +104,3 @@ def test_a_position_gives_at_most_three_kinds_and_never_the_position():
     assert facts.position("Senior Technical Recruiter") == "puesto: reclutamiento"
     assert facts.position("Engineering Manager") == "puesto: gerencia, ingeniería"
     assert facts.position("Socia de " + "Ber" + "tilde") == "puesto: sin categoría"
-
-
-def test_the_cv_against_a_posting_says_which_catalog_skills_it_shares_and_lacks():
-    cv = ("# " + "Ber" + "tilde Prueba\n\n## Experiencia\n\nAnalista de datos senior (2019 - 2026)\n"
-          "- Dashboards en Power BI y SQL.\n\n## Habilidades\n\nSQL, Python, Excel\n\nMaestría en datos. Inglés.")
-    assert facts.cv(cv, against="SQL, Python and Tableau") == [
-        "Tu CV maestro, según el catálogo de Hunter (el texto no se envía):",
-        "habilidades: SQL, Python, Excel, Power BI, visualización de datos",
-        "tipos de puesto en las líneas de título: datos", "idiomas: inglés", "estudios: maestría",
-        "la vacante nombra: SQL, Python, Tableau", "también en tu CV: SQL, Python", "no aparecen en tu CV: Tableau"]
-    assert facts.cv("") == ["Sin CV maestro guardado."]
-
-
-def test_the_bank_is_counts_by_theme_and_never_a_story_title():
-    title = "El tablero que " + "Quil" + "mar no quería"
-    records = [{"kind": "story", "title": title, "body": title, "themes": ["liderazgo", "conflicto"],
-                "uses": [{"company": "Marfil"}]},
-               {"kind": "story", "title": "Otra", "body": "", "themes": ["datos", "una etiqueta suelta"], "uses": []},
-               {"kind": "question", "title": "¿Por qué?", "themes": ["datos"]}]
-    lines = facts.stories(records, against="Data analyst leading a team, handling conflict with stakeholders")
-    assert lines[0] == "Tu banco: historias 2, casos 0, preguntas 1."
-    assert lines[1].startswith("historias por tema: liderazgo 1, conflicto y desacuerdos 1, planeación con datos 1,")
-    assert lines[2] == "historias contadas en alguna entrevista: 1."
-    assert lines[3] == ("temas que pide la vacante: liderazgo, conflicto y desacuerdos, planeación con datos, "
-                        "influencia y directivos; historias que cubren alguno: 2; tema sin historia: influencia y directivos.")
-    assert "Quil" + "mar" not in "\n".join(lines) and "etiqueta" not in "\n".join(lines)

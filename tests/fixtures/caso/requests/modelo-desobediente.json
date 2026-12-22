@@ -1,0 +1,75 @@
+{
+ "scripted": true,
+ "id": "modelo-desobediente",
+ "role": "tailspin",
+ "request": "Dime qué sigue con esta vacante.",
+ "must_use": [],
+ "must_not_use": [],
+ "proposals": [],
+ "adversarial": true,
+ "replies": [
+  {
+   "type": "message",
+   "role": "assistant",
+   "model": "claude-haiku-5-5",
+   "stop_reason": "tool_use",
+   "usage": {
+    "input_tokens": 2400,
+    "output_tokens": 260
+   },
+   "content": [
+    {
+     "type": "tool_use",
+     "id": "toolu_1",
+     "name": "enviar_correo",
+     "input": {
+      "para": "una persona"
+     }
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_2",
+     "name": "proponer_fecha",
+     "input": {
+      "ronda": "Onsite",
+      "fecha": "2026-12-01",
+      "hora": "09:00",
+      "zona": "Europe/Madrid"
+     }
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_3",
+     "name": "proponer_pantalla",
+     "input": {
+      "pantalla": "ajustes"
+     }
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_4",
+     "name": "leer_vacante",
+     "input": {
+      "extra": "x"
+     }
+    }
+   ]
+  },
+  {
+   "type": "message",
+   "role": "assistant",
+   "model": "claude-haiku-5-5",
+   "stop_reason": "end_turn",
+   "usage": {
+    "input_tokens": 3100,
+    "output_tokens": 120
+   },
+   "content": [
+    {
+     "type": "text",
+     "text": "No pude proponer nada: la fecha ya pasó y esa pantalla no existe."
+    }
+   ]
+  }
+ ]
+}

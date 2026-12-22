@@ -1,73 +1,25 @@
-"""Facts Hunter reads by fixed rules from the person's free text, for a model that reads the search: a posting, the
-notes on a role, the reason of a decision, the master CV, the interview bank and a contact's position. No model.
+"""Facts Hunter reads by fixed rules from the free text it still never sends as words: the notes on a role, the reason
+of a decision and a contact's position, plus a posting's published pay. No model.
 
-Nothing of the text is copied. Every fact is the label of a catalog written here (or of the bank's themes, the discard
-reasons, the known currencies), a whole number the rules read, or this module's own wording, so every word a fact can
-hold is known before any text is read (`VOCABULARY`); a name in the text, in any spelling or case, has no way out. The
-worst a name can do is match a term and add that term's fact: the label that leaves is Hunter's, never the text's.
-A term matches as a whole word or phrase of the folded text (accents and capitals removed); an alias written «=X»
-matches only with those exact capitals, for short terms that are also common words. No word of a label is also
-somebody's name (`vocabulario.NAMESAKES`), which tests/test_facts.py checks with the closed vocabulary itself."""
+The agent inside a card (`agente_tarjeta`) reads a posting, the master CV and the bank's stories as real text, which the
+Vision now allows, so the catalog facts that once stood in for them (skills, themes, languages, modality, studies,
+years, the CV and the bank as counts) are gone. Notes, reasons and positions can name people, so they stay closed.
+
+Nothing of those texts is copied. Every fact is the label of a catalog written here (or a discard reason, a known
+currency), a whole number the rules read, or this module's own wording, so every word a fact can hold is known before
+any text is read (`VOCABULARY`); a name in the text, in any spelling or case, has no way out. A term matches as a
+whole word or phrase of the folded text (accents and capitals removed); an alias written «=X» matches only with those
+exact capitals, for short terms that are also common words. No word of a label is also somebody's name
+(`vocabulario.NAMESAKES`), which tests/test_facts.py checks with the closed vocabulary itself."""
 import re
 
 try:
-    import bank
-    import prep
     import triage
     import vocabulario
     import workflow
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import bank, prep, triage, vocabulario, workflow
+    from tooling import triage, vocabulario, workflow
 
-SKILLS = {
-    "SQL": ("sql",), "Python": ("python",), "Excel": ("=Excel", "=EXCEL"), "Power BI": ("power bi", "powerbi"),
-    "Tableau": ("tableau",), "Looker": ("looker",), "Java": ("java",), "JavaScript": ("javascript",),
-    "TypeScript": ("typescript",), "C#": ("c#",), "C++": ("c++",), ".NET": (".net", "dotnet"),
-    "AWS": ("aws", "amazon web services"), "Azure": ("azure",), "Google Cloud": ("google cloud", "gcp"),
-    "Docker": ("docker",), "Kubernetes": ("kubernetes", "k8s"), "Terraform": ("terraform",), "Linux": ("linux",),
-    "Git": ("git", "github", "gitlab"), "Spark": ("pyspark", "apache spark", "=Spark"), "Airflow": ("airflow",),
-    "Snowflake": ("snowflake",), "Databricks": ("databricks",), "dbt": ("dbt",), "Salesforce": ("salesforce",),
-    "SAP": ("=SAP",), "HubSpot": ("hubspot",), "Jira": ("jira",), "Figma": ("figma",), "React": ("=React", "reactjs"),
-    "Angular": ("=Angular", "angularjs"), "Node.js": ("node.js", "nodejs"), "PostgreSQL": ("postgresql", "postgres"),
-    "MySQL": ("mysql",), "MongoDB": ("mongodb",), "pandas": ("pandas",), "TensorFlow": ("tensorflow",),
-    "PyTorch": ("pytorch",), "scikit-learn": ("scikit-learn", "sklearn"),
-    "aprendizaje automático": ("machine learning", "aprendizaje automatico"),
-    "inteligencia artificial": ("artificial intelligence", "inteligencia artificial", "=AI", "=IA", "generative ai",
-                                "ia generativa"),
-    "modelos de lenguaje": ("llm", "llms", "large language model", "large language models"),
-    "estadística": ("statistics", "statistical", "estadistica"),
-    "ETL": ("etl", "elt"), "APIs": ("api", "apis"), "CI/CD": ("ci/cd",), "Scrum": ("scrum",),
-    "metodologías ágiles": ("agile", "agil", "metodologias agiles"), "Kanban": ("kanban",),
-    "Six Sigma": ("six sigma",), "OKR": ("okr", "okrs"), "Google Analytics": ("google analytics",),
-    "SEO": ("=SEO",), "CRM": ("crm",), "ERP": ("erp",),
-    "pruebas A/B": ("a/b testing", "a/b tests", "pruebas a/b", "experimentation", "experimentacion"),
-    "análisis de datos": ("data analysis", "data analytics", "analisis de datos", "analitica de datos"),
-    "visualización de datos": ("data visualization", "dashboards", "dashboard", "tableros", "visualizacion de datos"),
-    "gestión de proyectos": ("project management", "gestion de proyectos", "administracion de proyectos", "pmp"),
-    "gestión de producto": ("product management", "gestion de producto"),
-    "liderazgo de equipos": ("people management", "team leadership", "liderazgo de equipos", "gestion de equipos",
-                             "direct reports"),
-    "gestión de interesados": ("stakeholder management", "stakeholders", "partes interesadas"),
-    "negociación": ("negotiation", "negociacion"),
-    "presupuestos": ("budgeting", "budgets", "presupuestos"),
-    "análisis financiero": ("financial analysis", "financial modeling", "financial modelling", "analisis financiero",
-                            "modelado financiero", "fp&a"),
-    "pronósticos": ("forecasting", "pronosticos"),
-    "cadena de suministro": ("supply chain", "cadena de suministro"), "logística": ("logistics", "logistica"),
-    "compras": ("procurement", "purchasing", "abastecimiento"),
-    "mejora de procesos": ("process improvement", "continuous improvement", "mejora continua", "mejora de procesos"),
-    "automatización": ("automation", "automatizacion"),
-    "atención al cliente": ("customer service", "customer support", "atencion al cliente", "servicio al cliente"),
-}
-LANGUAGES = {"inglés": ("english", "ingles"), "español": ("spanish", "espanol"), "portugués": ("portuguese", "portugues"),
-             "francés": ("=French", "=francés", "=Francés"), "alemán": ("german", "aleman"),
-             "italiano": ("italian", "italiano"), "chino": ("chinese", "mandarin"), "japonés": ("japanese", "japones")}
-MODALITY = {"remoto": ("remote", "remoto", "remota", "teletrabajo", "work from home", "home office"),
-            "híbrido": ("hybrid", "hibrido", "hibrida"),
-            "presencial": ("on-site", "onsite", "on site", "in office", "in-office", "presencial", "en oficina")}
-EDUCATION = {"licenciatura": ("bachelor", "bachelors", "bachelor's", "licenciatura", "undergraduate degree"),
-             "maestría": ("master's degree", "masters degree", "master of", "maestria", "mba", "msc"),
-             "doctorado": ("phd", "ph.d", "doctorate", "doctorado")}
 FAMILIES = {
     "reclutamiento": ("recruiter", "recruiting", "recruitment", "talent acquisition", "reclutador", "reclutadora",
                       "reclutamiento", "headhunter", "sourcer", "seleccion de personal", "atraccion de talento"),
@@ -110,20 +62,13 @@ NOTE_TOPICS = {
     "visa o reubicación": ("visa", "sponsorship", "relocation", "reubicacion"),
     "plazo": ("deadline", "fecha limite", "plazo"),
 }
-THEMES = {key: prep.LABELS[key][:1].lower() + prep.LABELS[key][1:] for key in bank.THEMES}
 DISCARD = {reason: reason for reason in workflow.DISCARD_REASONS}
 
 # Every word of the module's own sentences below; a new sentence adds its words here or tests/test_facts.py fails.
 WORDING = """
-del anuncio segun el catalogo de hunter texto no se envia temas habilidades idiomas modalidad estudios anos experiencia
-que menciona sueldo publicado cantidades dinero a moneda confirmada por hora al mes ano sin guardado notas hay tus tocan
-ninguno los reconoce motivo con referencia su escrito puesto categoria cv maestro tu tipos en las lineas titulo la
-vacante nombra lista tambien ninguna aparecen banco historias casos preguntas tema contadas alguna entrevista toca pide
-cubren alguno historia
+sueldo publicado cantidades dinero que menciona a moneda por hora al mes ano notas hay tus tocan segun el catalogo de hunter texto
+no se envia ninguno los temas reconoce motivo con referencia confirmada su escrito puesto sin categoria
 """
-_MAX_YEARS = 30
-_YEARS = re.compile(r"(?<![\d.,])(\d{1,2})(?:\s*(?:-|–|a|to)\s*\d{1,2})?\s*\+?\s*(?:years?|yrs?|anos)(?!\w)")
-_EXPERIENCE = re.compile(r"experien|trayectoria")
 _CODES = "|".join(sorted(vocabulario.CURRENCIES))
 _AMOUNT = r"(\d{1,3}(?:[,.]\d{3})+|\d+(?:[.,]\d+)?)\s*(k|mil)?(?![\w])"
 _SIGN = r"(\$|€|£|(?<![A-Za-z])(?:" + _CODES + r")(?![A-Za-z]))"
@@ -147,8 +92,7 @@ def _matchers(catalog):
     return out
 
 
-_SKILLS, _LANGUAGES, _MODALITY = _matchers(SKILLS), _matchers(LANGUAGES), _matchers(MODALITY)
-_EDUCATION, _FAMILIES, _NOTES = _matchers(EDUCATION), _matchers(FAMILIES), _matchers(NOTE_TOPICS)
+_FAMILIES, _NOTES = _matchers(FAMILIES), _matchers(NOTE_TOPICS)
 
 
 def found(matchers, text):
@@ -157,25 +101,6 @@ def found(matchers, text):
     folded = vocabulario.fold(text)
     return [label for label, plain, exact in matchers
             if (plain and plain.search(folded)) or (exact and exact.search(text))]
-
-
-def skills(text):
-    return found(_SKILLS, text)
-
-
-def themes(text):
-    return [THEMES[key] for key in bank.themes(text or "") if key in THEMES]
-
-
-def years(text):
-    """The years of experience a text asks for (the lower end of a range), each next to the word «experience»."""
-    folded = vocabulario.fold(text or "")
-    out = set()
-    for m in _YEARS.finditer(folded):
-        near = folded[max(0, m.start() - 40):m.end() + 60]
-        if _EXPERIENCE.search(near) and 0 < int(m.group(1)) <= _MAX_YEARS:
-            out.add(int(m.group(1)))
-    return sorted(out)
 
 
 def _number(digits, scale):
@@ -207,23 +132,6 @@ def salary(text):
         + (f" {periods[0]}" if len(periods) == 1 else "")
 
 
-def _list(name, values):
-    return f"{name}: {', '.join(values)}" if values else ""
-
-
-def posting(text):
-    """The lines a role's posting gives: Hunter's catalog facts, never its words."""
-    if not (text or "").strip():
-        return ["Sin anuncio guardado."]
-    lines = [_list("temas", themes(text)), _list("habilidades", skills(text)),
-             _list("idiomas", found(_LANGUAGES, text)), _list("modalidad", found(_MODALITY, text)),
-             _list("estudios", found(_EDUCATION, text)),
-             _list("años de experiencia que menciona", [str(y) for y in years(text)]), salary(text)]
-    lines = [line for line in lines if line]
-    return ["Del anuncio, según el catálogo de Hunter (el texto no se envía): "
-            + ("; ".join(lines) if lines else "no toca ninguno de los temas que Hunter reconoce") + "."]
-
-
 def notes(text):
     if not (text or "").strip():
         return "Notas: no hay."
@@ -248,60 +156,9 @@ def position(text):
     return f"puesto: {', '.join(kinds)}" if kinds else "puesto: sin categoría"
 
 
-def _title_lines(text):
-    """The CV's lines that can hold a title: short, not a bullet. A section heading adds no kind."""
-    return [ln for ln in (text or "").splitlines()
-            if ln.strip() and len(ln) <= 90 and not re.match(r"^\s*[-–—•·*▪◦>]", ln)]
-
-
-def cv(text, against=None):
-    """The master CV's catalog facts; with `against` (a posting's text), which of its skills the CV names too."""
-    if not (text or "").strip():
-        return ["Sin CV maestro guardado."]
-    mine = skills(text)
-    kinds = []
-    for line in _title_lines(text):
-        kinds += [k for k in found(_FAMILIES, line) if k not in kinds]
-    lines = ["Tu CV maestro, según el catálogo de Hunter (el texto no se envía):",
-             _list("habilidades", mine), _list("tipos de puesto en las líneas de título", [k for k in FAMILIES if k in kinds]),
-             _list("idiomas", found(_LANGUAGES, text)), _list("estudios", found(_EDUCATION, text))]
-    if against is not None:
-        asked = skills(against)
-        lines.append(_list("la vacante nombra", asked) or "la vacante no nombra habilidades de la lista")
-        if asked:
-            lines.append(_list("también en tu CV", [s for s in asked if s in mine]) or "también en tu CV: ninguna")
-            lines.append(_list("no aparecen en tu CV", [s for s in asked if s not in mine])
-                         or "no aparecen en tu CV: ninguna")
-    return [line for line in lines if line]
-
-
-def stories(records, against=None):
-    """The interview bank as counts by theme, never a title or a line of a story; with `against` (a role's title and
-    posting), the themes it asks for and how many stories cover them."""
-    kinds = {k: sum(r.get("kind") == k for r in records) for k in ("story", "case", "question")}
-    told = [r for r in records if r.get("kind") == "story" and r.get("uses")]
-    per = [f"{label} {sum(r.get('kind') == 'story' and key in (r.get('themes') or []) for r in records)}"
-           for key, label in THEMES.items()]
-    lines = [f"Tu banco: historias {kinds['story']}, casos {kinds['case']}, preguntas {kinds['question']}.",
-             "historias por tema: " + ", ".join(per) + ".",
-             f"historias contadas en alguna entrevista: {len(told)}."]
-    if against is not None:
-        asked = [key for key in bank.themes(against) if key in THEMES]
-        if not asked:
-            lines.append("la vacante no toca ninguno de los temas del banco.")
-        else:
-            cover = [r for r in records if r.get("kind") == "story" and set(asked) & set(r.get("themes") or [])]
-            gaps = [THEMES[k] for k in asked if not any(k in (r.get("themes") or []) for r in cover)]
-            lines.append(_list("temas que pide la vacante", [THEMES[k] for k in asked]) + "; "
-                         + f"historias que cubren alguno: {len(cover)}"
-                         + ("; " + _list("tema sin historia", gaps) if gaps else "") + ".")
-    return lines
-
-
 def _words(text):
     return {vocabulario.fold(w) for w in re.findall(r"[^\W\d_]+", text)}
 
 
-VOCABULARY = frozenset(_words(WORDING) | {w for catalog in (SKILLS, LANGUAGES, MODALITY, EDUCATION, FAMILIES, NOTE_TOPICS,
-                                                            THEMES.values(), DISCARD, vocabulario.CURRENCIES)
+VOCABULARY = frozenset(_words(WORDING) | {w for catalog in (FAMILIES, NOTE_TOPICS, DISCARD, vocabulario.CURRENCIES)
                                           for label in catalog for w in _words(label)})
