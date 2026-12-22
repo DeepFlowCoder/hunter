@@ -2,6 +2,7 @@ import XCTest
 
 /// The iPhone app against Hunter's real server on the CI runner, over a synthetic search (tests/ios_server.py):
 /// pair with the Mac's typed code, pass the simulated Face ID, and see Decidir's lane.
+/// Source: the brief, "one XCUITest journey ... (pair, simulated Face ID, open Decidir)".
 final class JourneyTests: XCTestCase {
     func testPairThenOpenDecidir() throws {
         let env = ProcessInfo.processInfo.environment

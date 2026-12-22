@@ -58,8 +58,10 @@ final class AppModel {
             await unlock()
         } catch let error where MacOutage.isOutage(error) {
             phase = .pairing(message: Copy.outageTitle + ". " + Copy.outageChecks[2])
-        } catch {
+        } catch is VaultError {
             phase = .pairing(message: Copy.storeFailed)
+        } catch {
+            phase = .pairing(message: Copy.pairFailed)
         }
     }
 
@@ -100,20 +102,26 @@ final class AppModel {
     }
 
     func didEnterBackground(now: Date = Date()) async {
-        guard phase == .web else { return }
+        // The outage screen keeps the credential in memory too, so leaving it counts as leaving.
+        guard phase == .web || phase == .outage else { return }
         leftAt = now
         await bridge.beforeQuit()
     }
 
     func didBecomeActive(now: Date = Date()) async {
         switch phase {
-        case .web:
-            if AwayClock.needsUnlock(leftAt: leftAt, now: now) {
+        case .web, .outage:
+            let action = AwayClock.onReturn(leftAt: leftAt, now: now)
+            leftAt = nil
+            switch action {
+            case .nothing:
+                break
+            case .unlock:
                 secret = nil
                 await unlock()
-            } else {
+            case .reload:
                 // The page took no decision after hunterBeforeQuit; start it again from the Mac's state.
-                bridge.reload()
+                if phase == .web { bridge.reload() }
             }
         case .locked(let message) where message == nil:
             // After a refusal the person taps the button: reopening from the cancelled prompt must not ask again.
@@ -124,6 +132,10 @@ final class AppModel {
     }
 
     func retry() {
+        guard secret != nil else {
+            Task { await unlock() }
+            return
+        }
         webEpoch += 1
         phase = .web
     }

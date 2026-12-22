@@ -31,8 +31,10 @@ def mint(running, b, csrf):
 def pair(running, how="t"):
     b, csrf = _mac_on(running)
     token, code = mint(running, b, csrf)
-    status, got = call(running, "POST", "/api/emparejar", {"t": token} if how == "t" else {"codigo": code})
+    body = {"t": token} if how == "t" else {"codigo": code}
+    status, got = call(running, "POST", "/api/emparejar", body)
     assert status == 200, got
+    assert call(running, "POST", "/api/emparejar", body)[0] == 403  # the same token or code, spent by the first use
     return b, csrf, got
 
 
@@ -57,8 +59,8 @@ def test_the_device_credential_the_app_gets_opens_a_session_like_the_cookie(runn
 def test_the_app_pairs_by_typed_code_and_the_pairing_is_spent(running):
     _, _, got = pair(running, "codigo")
     assert got["credencial"]
-    status, again = call(running, "POST", "/api/emparejar", {"codigo": "12345678"})
-    assert status == 403 and "error" in again
+    assert phone.load(running.app.phone_state)["devices"][0]["label"] == "iPhone (app)"
+    assert len(phone.load(running.app.phone_state)["devices"]) == 1  # the replay inside pair() paired nothing
 
 
 def test_a_wrong_code_five_times_spends_the_pairing(running):

@@ -1,6 +1,7 @@
 import XCTest
 @testable import HunterCore
 
+/// Source: the brief, "port tooling/ventana/Destino.swift's link policy ... linkedin.com never
 /// opens in the app". The expectations mirror tests/test_ventana.py's cases for Destino.
 final class LinkPolicyTests: XCTestCase {
     let home = URL(string: "https://mac-ejemplo.colas-alfa.ts.net/")!

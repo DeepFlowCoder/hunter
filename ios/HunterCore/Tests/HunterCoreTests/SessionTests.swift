@@ -1,19 +1,24 @@
 import XCTest
 @testable import HunterCore
 
+/// Source: the brief: "Opening the app, and coming back after 5 minutes away, asks Face ID",
 /// the «Tu Mac no contesta» triggers, the https tailnet host with the device cookie, and the daily sentence route.
 final class SessionTests: XCTestCase {
     let t0 = Date(timeIntervalSince1970: 1_800_000_000)
 
-    func testTheFirstOpenAsksAndAShortAbsenceDoesNot() {
-        XCTAssertTrue(AwayClock.needsUnlock(leftAt: nil, now: t0))
-        XCTAssertFalse(AwayClock.needsUnlock(leftAt: t0, now: t0.addingTimeInterval(299)))
-        XCTAssertTrue(AwayClock.needsUnlock(leftAt: t0, now: t0.addingTimeInterval(300)))
-        XCTAssertTrue(AwayClock.needsUnlock(leftAt: t0, now: t0.addingTimeInterval(3600)))
+    func testFiveMinutesAwayAsksAndAShorterAbsenceReloads() {
+        XCTAssertEqual(AwayClock.onReturn(leftAt: t0, now: t0.addingTimeInterval(299)), .reload)
+        XCTAssertEqual(AwayClock.onReturn(leftAt: t0, now: t0.addingTimeInterval(300)), .unlock)
+        XCTAssertEqual(AwayClock.onReturn(leftAt: t0, now: t0.addingTimeInterval(3600)), .unlock)
+    }
+
+    func testBecomingActiveWithoutHavingLeftDoesNothing() {
+        // Control Center, a call or the Face ID sheet closing make the app inactive, never in the background.
+        XCTAssertEqual(AwayClock.onReturn(leftAt: nil, now: t0), .nothing)
     }
 
     func testAClockMovedBackAsksAgain() {
-        XCTAssertTrue(AwayClock.needsUnlock(leftAt: t0, now: t0.addingTimeInterval(-10)))
+        XCTAssertEqual(AwayClock.onReturn(leftAt: t0, now: t0.addingTimeInterval(-10)), .unlock)
     }
 
     func testGatewayStatusesAndUnreachableErrorsAreOutages() {

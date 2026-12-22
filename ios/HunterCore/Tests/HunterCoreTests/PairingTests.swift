@@ -1,6 +1,7 @@
 import XCTest
 @testable import HunterCore
 
+/// Source: the brief ("scans the QR of Ajustes -> Teléfono ... or takes the single-use code").
 /// The accepted names and the code's shape mirror tooling/phone.py `valid_host` and PAIR_CODE_DIGITS.
 final class PairingTests: XCTestCase {
     let token = "Zk3_x-abcdefghijklmnopqrstuvwxyz0123"
