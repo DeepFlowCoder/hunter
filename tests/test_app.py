@@ -1314,6 +1314,40 @@ def test_fuentes_unreadable_page_suggests_mandar_vacante(running):
     assert not any("linkedin" in c for c in calls)
 
 
+def _retry(b, url):
+    """Send «Probar otro enlace» as the browser would: its hidden fields plus the new link."""
+    page = b.get("/fuentes/nueva")[2]
+    form = page[page.index("action=/fuentes/revisar"):]
+    hidden = dict(re.findall(r"<input type=hidden name=(\w+) value=\"([^\"]*)\"", form[:form.index("</form>")]))
+    return b.post("/fuentes/revisar", {**hidden, "url": url})
+
+
+def test_fuentes_another_link_after_a_failure_takes_that_links_name(running):
+    b = running.browser
+    running.app.client_factory = lambda: fake_client(overrides={discover.lever_url("fictional"): (200, {}, b"[]")})
+    b.post("/fuentes/revisar", {"csrf": b.csrf("/fuentes"), "url": "https://job-boards.greenhouse.io/gonecompany"})
+    assert "No se puede leer esta página" in b.get("/fuentes/nueva")[2]  # the board answers 404
+    _retry(b, "https://jobs.lever.co/fictional")
+    page = b.get("/fuentes/nueva")[2]
+    assert "Es un portal Lever." in page and 'value="Fictional"' in page and "Gonecompany" not in page
+
+    # A name the person brought («¿Seguirla?» on a role) is theirs: it stays through a failure and the next link.
+    b.get("/fuentes?empresa=Fictional%20Startup")
+    b.post("/fuentes/revisar", {"csrf": b.csrf("/fuentes"), "company": "Fictional Startup",
+                                "url": "https://job-boards.greenhouse.io/gonecompany"})
+    _retry(b, "https://jobs.lever.co/fictional")
+    assert 'id=company name=company required value="Fictional Startup"' in b.get("/fuentes/nueva")[2]
+
+    # A recount that fails sends the shown name; left as the guess, it does not follow the next link either.
+    b.post("/fuentes/revisar", {"csrf": b.csrf("/fuentes"), "url": "https://jobs.lever.co/fictional"})
+    running.app.client_factory = lambda: fake_client(overrides={discover.lever_url("fictional"): (404, {}, b"")})
+    b.post("/fuentes/revisar", {"csrf": b.csrf("/fuentes/nueva"), "url": "https://jobs.lever.co/fictional",
+                                "company": "Fictional", "recontar": "1"})
+    assert "No se puede leer esta página" in b.get("/fuentes/nueva")[2]
+    _retry(b, "https://jobs.lever.co/samplecorp")
+    assert 'id=company name=company required value="Samplecorp"' in b.get("/fuentes/nueva")[2]
+
+
 def test_fuentes_edits_filters_per_company_and_removes_it(running):
     b = running.browser
     with open(running.app.targets_path, "w") as stream:

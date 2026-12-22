@@ -185,7 +185,7 @@ class Views:
         if not state:
             return h._redirect("/fuentes")
         csrf = h.sess["csrf"]
-        retry = (f"<form method=post action=/fuentes/revisar class=box>{_hidden(csrf, company=state.get('company') or '')}"
+        retry = (f"<form method=post action=/fuentes/revisar class=box>{_hidden(csrf, company=state.get('named') or '')}"
                  f"<label for=url>Probar otro enlace</label><input id=url name=url inputmode=url autocomplete=off "
                  f"required value=\"{_e(state.get('url') or '')}\"><div class=row><button class=t>Revisar enlace</button>"
                  f"</div></form>")
@@ -254,7 +254,10 @@ class Views:
         """Detect and count without the app lock: only network, no shared files."""
         url = (form.get("url") or "").strip()
         pending = h.sess.get("fuente") or {}
-        state = {"url": url, "company": (form.get("company") or "").strip()}
+        named = (form.get("company") or "").strip()
+        # `named` is the person's own name for the company, which «Probar otro enlace» carries on;
+        # a name guessed from a link belongs to that link and would mislabel the next one.
+        state = {"url": url, "company": named, "named": named}
         try:
             if form.get("recontar") and pending.get("found") and pending.get("url") == url:
                 found = sources.Found(**pending["found"])
@@ -263,7 +266,9 @@ class Views:
             own = found.entry.get("ats") == "own-site"
             entry = (apply_filters(found.entry, source_filters(form, own, self._choices(found.entry))) if form.get("recontar")
                      else dict(found.entry))
-            state["company"] = state["company"] or found.company
+            state["company"] = named or found.company
+            if named == found.company:  # «Volver a contar» sends the shown field, which starts as the guess
+                state["named"] = ""
             pv = sources.preview(entry, state["company"], self.app.client_factory(), target_defaults(self.app.targets_path), self._home())
             state.update(found=dataclasses.asdict(found), entry=entry, preview=dataclasses.asdict(pv))
         except sources.Unreadable as e:
