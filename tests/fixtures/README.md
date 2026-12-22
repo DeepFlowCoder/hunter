@@ -69,3 +69,17 @@ fails if the two drift apart.
   typical careers site (navigation, a tracking script, hidden text and a footer
   around the main text; one rule group for every program and one for a crawler
   that is shut out). Written for the interview prep tests; no real company.
+
+## A role's case (`caso/`)
+
+An invented job search for `tests/test_caso.py` and `tests/eval_caso.py`: `master.md` (a fictional person, Ana
+Ficticia, with an example.com-style email, a 555 phone number and a placeholder profile link), `variant.md` (her
+Program-Regulated variant, built from master lines), and `world.json` (Mis datos, the winning profile's result,
+three bank stories, three contacts and three roles at fictional companies with their descriptions and, for one, the
+open questions a form left). Nothing in it comes from a real profile, CV or posting.
+
+`replies/` holds one real Claude reply per role and step (`<role>-<step>.json`), recorded once with
+`python3 -m tests.eval_caso --live --save tests/fixtures/caso/replies` on that invented data, and `report.json`, that
+run's outcomes, spend and recording day. Each reply keeps the SHA-256 of the exact request body it answered: after a
+change to a prompt, a fixture or the request shape the replay still uses the recorded reply and lists that step under
+`stale` in its report, so record again when the change should be measured against the real model.

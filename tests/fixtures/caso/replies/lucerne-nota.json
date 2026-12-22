@@ -1,0 +1,32 @@
+{
+ "request_sha256": "919a72a57e07747bc001b5bf8af4f0268fceedf1b0ea7c8cae5234d1158d9510",
+ "response": {
+  "model": "claude-sonnet-4-6",
+  "type": "message",
+  "role": "assistant",
+  "content": [
+   {
+    "type": "text",
+    "text": "{\"cv_changes\":[{\"before\":\"Built a capacity model in SQL that cut warehouse waiting times by 12%.\",\"after\":\"Built Python dashboards that tracked weekly sales for 120 stores and automated a monthly pricing report, saving 2 analyst days per month.\",\"move_up\":true,\"jd_quote\":\"Build dashboards that track sales and stock by store.\",\"why\":\"La vacante pide dashboards de ventas y stock; esta línea de Fabrikam Retail es la evidencia directa de ese trabajo.\"},{\"before\":\"Managed a regulated rollout of a patient intake system across 14 clinics.\",\"after\":\"\",\"move_up\":false,\"jd_quote\":\"Build dashboards that track sales and stock by store.\",\"why\":\"La experiencia regulada en salud no es relevante para una vacante de retail centrada en dashboards y reportes; quitarla enfoca la variante.\"},{\"before\":\"Wrote the audit checklist used in 2 external compliance reviews.\",\"after\":\"\",\"move_up\":false,\"jd_quote\":\"Automate recurring reports so analysts spend time on decisions.\",\"why\":\"El checklist de auditoría no conecta con automatización de reportes ni con operaciones retail; eliminarla limpia la variante.\"},{\"before\":\"Ran weekly planning reviews with finance and operations leaders.\",\"after\":\"Presented the weekly sales review to the regional directors.\",\"move_up\":false,\"jd_quote\":\"Comfort presenting to senior leaders.\",\"why\":\"La presentación a directores regionales es el hecho más cercano a presentar a líderes senior en un contexto de retail.\"},{\"before\":\"Led a team of 6 analysts across 3 regions.\",\"after\":\"Built a stock forecast for 3,000 products that store managers used to plan orders.\",\"move_up\":false,\"jd_quote\":\"Build dashboards that track sales and stock by store.\",\"why\":\"El forecast de stock para 3,000 productos es evidencia directa de trabajo con inventario a nivel tienda, que es el núcleo de la vacante.\"},{\"before\":\"Built a capacity model in SQL that cut warehouse waiting times by 12%.\",\"after\":\"Automated a monthly pricing report, saving 2 analyst days per month.\",\"move_up\":false,\"jd_quote\":\"Automate recurring reports so analysts spend time on decisions.\",\"why\":\"La automatización del reporte de precios responde exactamente al requisito de automatizar reportes recurrentes.\"}],\"cover_note\":\"I built Python dashboards that tracked weekly sales for 120 stores. I automated a monthly pricing report, saving 2 analyst days per month. I built a stock forecast for 3,000 products that store managers used to plan orders. I presented the weekly sales review to the regional directors. Lucerne Retail's focus on sharper weekly decisions on pricing and stock matches the work I have done at Fabrikam Retail.\",\"likely_questions\":[{\"question\":\"Can you walk us through a dashboard you built to track sales or stock?\",\"jd_quote\":\"Build dashboards that track sales and stock by store.\",\"story\":\"H2\"},{\"question\":\"Tell me about a recurring report you automated and the impact it had.\",\"jd_quote\":\"Automate recurring reports so analysts spend time on decisions.\",\"story\":\"H2\"},{\"question\":\"How have you worked with pricing or finance teams to support weekly decisions?\",\"jd_quote\":\"Work with pricing, finance and store leaders.\",\"story\":\"H2\"},{\"question\":\"Describe a time you presented operational results to senior leaders.\",\"jd_quote\":\"Comfort presenting to senior leaders.\",\"story\":\"H1\"},{\"question\":\"How have you used Python or similar tools in your analytics work?\",\"jd_quote\":\"Experience building dashboards in Python or similar tools.\",\"story\":\"\"},{\"question\":\"How do you make sure a report or dashboard stays useful once it is live?\",\"jd_quote\":\"Own the weekly business review for store operations.\",\"story\":\"H3\"}]}"
+   }
+  ],
+  "container": null,
+  "stop_reason": "end_turn",
+  "stop_sequence": null,
+  "stop_details": null,
+  "usage": {
+   "input_tokens": 582,
+   "cache_creation_input_tokens": 0,
+   "cache_read_input_tokens": 1929,
+   "cache_creation": {
+    "ephemeral_5m_input_tokens": 0,
+    "ephemeral_1h_input_tokens": 0
+   },
+   "output_tokens": 896,
+   "service_tier": "standard",
+   "inference_geo": "global",
+   "speed": "standard"
+  },
+  "diagnostics": null
+ }
+}

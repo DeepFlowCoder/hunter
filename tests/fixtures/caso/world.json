@@ -1,0 +1,93 @@
+{
+ "about": "An invented search for the case harness evals: every company, person, address and number here is made up.",
+ "mis_datos": {
+  "first_name": "Ana",
+  "last_name": "Ficticia",
+  "email": "ana.ficticia@correo.example",
+  "phone": "+52 55 5555 0101",
+  "city": "Ciudad Ejemplo",
+  "linkedin": "https://linkedin.com/in/ana-ficticia-ejemplo"
+ },
+ "result": {
+  "cv_variant": "Program-Regulated",
+  "profile": "operaciones",
+  "lane": "program-regulated"
+ },
+ "stories": [
+  {
+   "title": "Support agent rollout",
+   "tags": [
+    "automatizacion"
+   ],
+   "body": "Situation: customer tickets doubled in one quarter at Northwind Logistics, and the support team of 45 agents could not keep up.\nTask: the operations director asked me to cut the queue without hiring a second shift.\nAction: I deployed an LLM support agent for the most common ticket types. Before launch I designed the evaluation of its answers: every week the support leads and I reviewed 300 graded tickets, and the agent only took a new ticket type once its answers passed that review. I trained the 45 support agents on the new ticket workflow so they could hand a ticket back to a person in one step.\nResult: it resolved 40% of customer tickets, and the weekly review kept running after launch.",
+   "numbers_verified": true
+  },
+  {
+   "title": "Clinic intake rollout under audit",
+   "tags": [
+    "liderazgo"
+   ],
+   "body": "Situation: Contoso Health needed a new patient intake system in 14 clinics, and every clinic worked under audit rules.\nTask: I was the program manager, responsible for the plan, the 5 vendors and the clinics' compliance officers.\nAction: I planned the rollout in waves, wrote the audit checklist each clinic completed before going live, and wrote the training guides used by 200 clinic staff. I reported progress every month to the executive committee.\nResult: the clinics passed 2 external compliance reviews, and onboarding time for new clinic staff fell from 10 days to 6.",
+   "numbers_verified": true
+  },
+  {
+   "title": "Warehouse capacity model",
+   "tags": [
+    "datos"
+   ],
+   "body": "Situation: trucks waited for hours at the Northwind Logistics warehouses because schedules lived in separate spreadsheets.\nTask: find where the waiting came from and give the planners one place to decide the week.\nAction: I built a capacity model in SQL with the planning team and moved 4 warehouses from spreadsheet schedules to one shared planning dashboard. I ran weekly planning reviews with finance and operations leaders using that dashboard.\nResult: warehouse waiting times fell by 12%.",
+   "numbers_verified": true
+  }
+ ],
+ "contacts": [
+  {
+   "first": "Rosa",
+   "last": "Quintero",
+   "company": "Tailspin Freight",
+   "position": "Operations Director"
+  },
+  {
+   "first": "Mario",
+   "last": "Vela",
+   "company": "Wingtip Care",
+   "position": "Talent Acquisition"
+  },
+  {
+   "first": "Julia",
+   "last": "Serrano",
+   "company": "Lucerne Retail",
+   "position": "Head of Strategy"
+  }
+ ],
+ "roles": [
+  {
+   "id": "tailspin",
+   "company": "Tailspin Freight",
+   "title": "Senior Program Manager, Operations",
+   "location": "Remote, Mexico",
+   "jd": "Tailspin Freight moves goods for 300 retailers across Mexico and is growing its operations team.\n\nWhat you will do\n- Lead cross-functional programs across warehouses, transport and customer service.\n- Build planning models that turn capacity data into weekly decisions.\n- Run operating reviews with finance and regional leaders.\n- Manage a team of analysts across several regions.\n\nWhat you bring\n- Six or more years in operations or program management.\n- Strong SQL and comfort with dashboards.\n- Experience leading change in a regulated or audited environment.\n\nRemote within Mexico.",
+   "questions": []
+  },
+  {
+   "id": "wingtip",
+   "company": "Wingtip Care",
+   "title": "AI Deployment Lead",
+   "location": "Remote, Latin America",
+   "jd": "Wingtip Care runs patient support for clinics in Latin America and is bringing LLM agents into its support desk.\n\nWhat you will do\n- Deploy LLM support agents with our clinic partners.\n- Design how we evaluate agent answers before and after launch.\n- Plan regulated rollouts with compliance and clinic staff.\n- Train support teams on new tools.\n\nWhat you bring\n- Hands-on experience deploying an LLM agent in production.\n- Experience with audits or compliance reviews.\n- Clear writing for clinic staff and executives.\n\nRemote, Latin America.",
+   "questions": [
+    "Describe an LLM system you deployed and how you measured it.",
+    "Tell us about a rollout you led under audit or compliance rules.",
+    "What are your salary expectations?",
+    "Do you require visa sponsorship to work here?"
+   ]
+  },
+  {
+   "id": "lucerne",
+   "company": "Lucerne Retail",
+   "title": "Business Operations Manager",
+   "location": "Ciudad Ejemplo, Mexico",
+   "jd": "Lucerne Retail operates 150 stores and wants sharper weekly decisions on pricing and stock.\n\nWhat you will do\n- Own the weekly business review for store operations.\n- Build dashboards that track sales and stock by store.\n- Automate recurring reports so analysts spend time on decisions.\n- Work with pricing, finance and store leaders.\n\nWhat you bring\n- Experience building dashboards in Python or similar tools.\n- A record of automating manual reporting.\n- Comfort presenting to senior leaders.\n\nHybrid in Ciudad Ejemplo.",
+   "questions": []
+  }
+ ]
+}

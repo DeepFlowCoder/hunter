@@ -1,0 +1,40 @@
+{
+ "request_sha256": "7017032f57a334a8fd65c98bff3acd614fa26bb3b61ca834aef6731bc6d0597a",
+ "response": {
+  "model": "claude-opus-5-5",
+  "type": "message",
+  "role": "assistant",
+  "content": [
+   {
+    "type": "thinking",
+    "thinking": "",
+    "signature": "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"
+   },
+   {
+    "type": "text",
+    "text": "{\"headings\":{\"summary\":\"Summary\",\"skills\":\"Skills\",\"experience\":\"Experience\",\"education\":\"Education\",\"courses\":\"Courses\"},\"headline\":\"Operations Lead · Program Manager · Business Analyst\",\"summary\":\"Operations lead with nine years in logistics, health care and retail. I build planning models in SQL and Python, run regulated rollouts with compliance teams, and deploy LLM support agents whose answers are measured before and after launch. Automated a monthly pricing report, saving 2 analyst days per month. Built Python dashboards that tracked weekly sales for 120 stores. Built a capacity model in SQL that cut warehouse waiting times by 12%. Managed a regulated rollout of a patient intake system across 14 clinics.\",\"skills\":[{\"label\":\"Analytics\",\"items\":\"SQL, Python, dashboards, capacity planning, forecasting\"},{\"label\":\"Delivery\",\"items\":\"process improvement, change management, regulated rollouts, vendor coordination\"},{\"label\":\"Communication\",\"items\":\"executive reporting, training guides, workshops\"},{\"label\":\"AI\",\"items\":\"LLM support agents, evaluation of model answers, prompt design\"}],\"roles\":[{\"title\":\"Operations Lead\",\"company\":\"Northwind Logistics\",\"place\":\"Ciudad Ejemplo, México\",\"dates\":\"2021 – 2024\",\"bullets\":[{\"label\":\"Planning reviews\",\"text\":\"Ran weekly planning reviews with finance and operations leaders.\"},{\"label\":\"Shared dashboard\",\"text\":\"Moved 4 warehouses from spreadsheet schedules to one shared planning dashboard.\"},{\"label\":\"Capacity model\",\"text\":\"Built a capacity model in SQL that cut warehouse waiting times by 12%.\"},{\"label\":\"Team leadership\",\"text\":\"Led a team of 6 analysts across 3 regions.\"},{\"label\":\"Support agent\",\"text\":\"Deployed an LLM support agent that resolved 40% of customer tickets.\"}]},{\"title\":\"Program Manager\",\"company\":\"Contoso Health\",\"place\":\"Ciudad Ejemplo, México\",\"dates\":\"2018 – 2021\",\"bullets\":[{\"label\":\"Regulated rollout\",\"text\":\"Managed a regulated rollout of a patient intake system across 14 clinics.\"},{\"label\":\"Executive reporting\",\"text\":\"Reported rollout progress every month to the executive committee.\"},{\"label\":\"Audit checklist\",\"text\":\"Wrote the audit checklist used in 2 external compliance reviews.\"},{\"label\":\"Onboarding\",\"text\":\"Cut onboarding time for new clinic staff from 10 days to 6.\"}]},{\"title\":\"Business Analyst\",\"company\":\"Fabrikam Retail\",\"place\":\"Ciudad Ejemplo, México\",\"dates\":\"2015 – 2018\",\"bullets\":[{\"label\":\"Sales dashboards\",\"text\":\"Built Python dashboards that tracked weekly sales for 120 stores.\"},{\"label\":\"Report automation\",\"text\":\"Automated a monthly pricing report, saving 2 analyst days per month.\"},{\"label\":\"Stock forecast\",\"text\":\"Built a stock forecast for 3,000 products that store managers used to plan orders.\"},{\"label\":\"Weekly sales review\",\"text\":\"Presented the weekly sales review to the regional directors.\"}]}],\"education\":[\"B.S. in Industrial Engineering — Universidad Ejemplo\"],\"courses\":[\"Lean Six Sigma Green Belt — Instituto Ejemplo de Calidad\",\"Prompt engineering for production systems — Online Academy Example\"]}"
+   }
+  ],
+  "container": null,
+  "stop_reason": "end_turn",
+  "stop_sequence": null,
+  "stop_details": null,
+  "usage": {
+   "input_tokens": 681,
+   "cache_creation_input_tokens": 0,
+   "cache_read_input_tokens": 2791,
+   "cache_creation": {
+    "ephemeral_5m_input_tokens": 0,
+    "ephemeral_1h_input_tokens": 0
+   },
+   "output_tokens": 1610,
+   "output_tokens_details": {
+    "thinking_tokens": 443
+   },
+   "service_tier": "standard",
+   "inference_geo": "global",
+   "speed": "standard"
+  },
+  "diagnostics": null
+ }
+}
