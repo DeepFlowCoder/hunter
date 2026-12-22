@@ -37,6 +37,18 @@ _BOLD_LABEL = re.compile(r"^ {0,3}(\*\*|__)(?=\S)[^,;|•·/]{1,30}?(?<=\S)\1:?\
 # or a label alone on its line («Técnicas:»), whose group's skills are on the lines below. Lines reach here with their
 # trailing spaces cut, so nothing follows a lone label's colon.
 _GROUP = re.compile(r"^[^,;|•·/]{1,30}:[*_]*(?:\s|$)")
+_SEPARATORS = re.compile(r"[,;|•·]|\s/\s")
+# A skill's level written after its name: «SQL: avanzado», «Inglés: B2», «Excel: 4/5», «Python: 3+ años». A group's
+# name also sits before a colon, and a group may hold one skill («Blandas: liderazgo»), so the words after a colon
+# name a level only when every one is a level word, a filler word, a CEFR grade or a number, and one is not a filler.
+_LEVEL_WORDS = frozenset((
+    "basico", "basica", "elemental", "principiante", "inicial", "intermedio", "intermedia", "avanzado", "avanzada",
+    "experto", "experta", "alto", "alta", "medio", "media", "bajo", "baja", "nativo", "nativa", "fluido", "fluida",
+    "bilingue", "competente", "dominio", "conversacional", "basic", "beginner", "elementary", "novice", "intermediate",
+    "upper", "advanced", "expert", "proficient", "fluent", "native", "bilingual", "conversational"))
+_LEVEL_FILLERS = frozenset(("nivel", "level", "muy", "very", "de", "y", "and", "manejo", "conocimiento",
+                            "conocimientos", "knowledge", "ano", "anos", "year", "years", "experiencia", "experience"))
+_GRADE = re.compile(r"[abc][12]|\d+[+%]?")
 _BULLET = re.compile(r"^[\s\-–—•·*▪◦>]+")
 # A Markdown heading's «#» marks. A closing run needs a space before it, so «Desarrollador C#» keeps its «#».
 _HEADING = re.compile(r"^#+\s*|\s+#+$")
@@ -105,6 +117,12 @@ def _titles(lines):
     return out[:MAX_TITLES]
 
 
+def _level(text):
+    words = re.findall(r"[a-z0-9+%]+", geography.fold(text))
+    return (any(w not in _LEVEL_FILLERS for w in words)
+            and all(w in _LEVEL_WORDS or w in _LEVEL_FILLERS or _GRADE.fullmatch(w) for w in words))
+
+
 def _skills(lines):
     """The skills section ends at a known heading, at a Markdown heading of its own level or above, or at two blank
     lines in a row once it holds a skill. A deeper Markdown heading («### Técnicas» under «## Habilidades») names
@@ -134,9 +152,14 @@ def _skills(lines):
         text = _BULLET.sub("", raw)
         if _BOLD_LABEL.match(raw):
             continue
-        if _GROUP.match(text):  # the group name is not a skill
+        # The group name is not a skill; a line that starts with a skill and its level («SQL: avanzado, Python:
+        # intermedio») names no group.
+        if _GROUP.match(text) and not _level(_SEPARATORS.split(text.partition(":")[2])[0]):
             text = text.partition(":")[2]
-        for part in re.split(r"[,;|•·]|\s/\s", text):
+        for part in _SEPARATORS.split(text):
+            name, colon, rest = part.partition(":")
+            if colon and _level(rest):
+                part = name
             word = part.strip(" .-–—*_")
             if 2 <= len(word) <= 40 and geography.fold(word) not in seen:
                 seen.add(geography.fold(word))
