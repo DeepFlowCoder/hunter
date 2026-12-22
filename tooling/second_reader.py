@@ -1,7 +1,7 @@
 """Shared model settings, spend controls, transport and caches. Writers need the shared lock.
 
 The evaluator owns vacancy scoring; this module owns the services it shares with drafting, coaching, interview
-preparation and the copilot. Transport and keys stay in the providers layer. Every budgeted call is reserved before
+preparation and Hunter's voice. Transport and keys stay in the providers layer. Every budgeted call is reserved before
 the network and its tokens go to an append-only log. Only a Caller may spend; page views read caches. A truncated,
 refused or malformed answer saves no reading.
 """
@@ -93,8 +93,14 @@ def set_enabled(on):
 
 
 def confirmed_account():
-    """The identity of the Claude account the person confirmed has extra usage off ('' when none)."""
+    """The identity of the Claude account the person confirmed has extra usage off ('' when none). The state key is still
+    «copiloto», where the retired tab kept it, so nobody confirms again after the update; its other keys are ignored."""
     return (_shown_state().get("copiloto") or {}).get("account", "")
+
+
+def set_confirmed_account(account):
+    """Ajustes → Claude y gastos, «Tu plan de Claude»: the one confirmation every Claude-plan send needs ('' forgets it)."""
+    _save_state(copiloto={"account": account, "extra_off": bool(account), "at": dt.datetime.now().isoformat(timespec="seconds")})
 
 
 def key_status(provider="anthropic"):
@@ -518,29 +524,6 @@ def cache_state(key):
     return tuple(out)
 
 
-def saved(path):
-    """A file's saved state without reading it (None: no such file). Saving it again moves its inode, its
-    size or one of its times, and no program sets the change time back."""
-    try:
-        st = os.stat(path)
-    except OSError:
-        return None
-    return st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
-
-
-def state_stamp():
-    """What cache_state reads, for every role at once and by `saved` instead of by bytes: cheap enough for
-    the frame of every screen (app_core.decide_count). Scoring itself keeps cache_state."""
-    out = [saved(DIR / "estado.json")]
-    for sub in ("encaje", "evaluacion"):
-        try:
-            with os.scandir(DIR / sub) as entries:
-                out.append(tuple(sorted((e.name, saved(e.path)) for e in entries)))
-        except OSError:
-            out.append(None)
-    return tuple(out)
-
-
 def _store(key, entry, sub="evaluacion"):
     entries = [e for e in _entries(key, sub) if e.get("id") != entry["id"]] + [entry]
     state_file.write(_role_file(key, sub), json.dumps({"key": key, "entries": entries[-KEEP:]},
@@ -600,8 +583,8 @@ class Caller:
         self.provider, self.model = sel["provider"], sel["model"]
 
     def _key(self):
-        # The Keychain can wait on a system dialog: this read runs outside any lock (the shape of
-        # agente_key.run), and its outcome is persisted separately under the lock.
+        # The Keychain can wait on a system dialog: this read runs outside any lock, and its outcome is
+        # persisted separately under the lock.
         if self.key_state is None:
             try:
                 self.key, self.key_state = providers.api_key(self.provider, self.keychain), "ok"
@@ -698,7 +681,7 @@ class Caller:
 
     def _ask_plan(self, text, names, system, schema, validate, via):
         """The same reading through the person's own Claude plan: no key and no money, so no reservation; the daily count
-        and the switch of Tu copiloto (which holds their confirmation about extra usage) stand in for the budget."""
+        and the person's confirmation about extra usage (Ajustes → Claude y gastos) stand in for the budget."""
         if plan_readings_today() >= PLAN_DAILY_READINGS:
             self.budget_reason = "plan_cap"
             return None

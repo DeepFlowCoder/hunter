@@ -13,7 +13,7 @@ import yaml
 
 from tooling import app as appmod
 import datetime
-from tooling import applications, capture_mail, funnel_metrics, linkedin_connections, outreach, phone, prep_ui, referrals, retro_watch, search_log, second_reader, ui_text, workflow
+from tooling import applications, capture_mail, linkedin_connections, outreach, phone, prep_ui, referrals, retro_watch, search_log, second_reader, ui_text, workflow
 from tooling.daily_schedule import Schedule
 from tooling import app_core, role_fit, targets_edit, ui_base
 from tooling import discover
@@ -119,7 +119,6 @@ def running(env, tmp_path, monkeypatch, stub_credential_store):
         a.search.thread.join(30)
     server.shutdown()
     server.server_close()
-    a.agent_views.close()  # the tab's cleanup thread must not outlive its server
     # A model reading copies the database pipeline_db names when it opens and saves to the one it names when
     # it saves: one that outlives the test lays this test's rows over the next test's database before that
     # test's discovery run, which then takes every fixture role for a duplicate and maps no folder for it.
@@ -269,10 +268,10 @@ def test_consider_applies_only_with_confirmed_referral_and_one_line_reason(runni
     hint = case_hint()
     assert "Tu referencia está confirmada" in hint and reason_for_referral in hint
     never_below_threshold(hint)
-    home = b.get("/?cartas=30")[2]
-    card = re.search(r'<article class="box dcard" data-card=apply [^>]*>(?:(?!</article>).)*?'
-                     r'Senior Program Manager, Operations.*?</article>', home, re.S)[0]
-    hint = re.search(r'<p class=hint>(.*?)</p>', card)[1]
+    home = b.get("/?carril=decidir")[2]  # and its card in the home's deck
+    card = re.search(r'<article class=deck-card [^>]*aria-label="Senior Program Manager, Operations">.*?</article>',
+                     home, re.S)[0]
+    hint = re.search(r'<div class=deck-form>.*?<p class=hint>(.*?)</p>', card, re.S)[1]
     assert "Tu referencia está confirmada" in hint and reason_for_referral in hint
     never_below_threshold(hint)
     reason = "Me refirió una persona del equipo de operaciones"
@@ -397,10 +396,11 @@ def test_booked_interview_leads_the_role_and_hides_the_score_headline(running, m
     assert "¿Cómo te fue?" not in page
     menu = page[page.index("<details class=stage-menu>"):]
     assert menu.index("Pasé a técnica") < menu.index("</details>")
-    home = b.get("/")[2]  # on the home the interview is its «Siguiente paso» card: its hour, prepare or practice
-    card = home[home.index("<article class=\"box dcard\" data-card=interview"):].split("</article>")[0]
+    lane = "/?carril=curso&k=" + k
+    home = b.get(lane)[2]  # in En curso the role's case asks for the interview: its hour, prepare or practice
+    card = home[home.index("<article class=ask data-card=interview"):].split("</article>")[0]
     assert "Siguiente paso: entrevista con Example Co, mañana, 10:00" in card
-    # Approved redesign of the Conversación: the first card holds the screen's one filled button; «Enviar» is outlined.
+    # Approved plan of the card home: the case's first ask holds the screen's one filled button.
     assert f'<a class="btn p" href="/preparar?k={k}">Preparar entrevista</a>' in card
     assert f'<a class=btn href="/preparar?k={k}&amp;vista=practicar">Practicar</a>' in card
     screen = home.split("<main")[1].split("</main>")[0]  # the capture sheet is its own surface, with its own button
@@ -410,10 +410,10 @@ def test_booked_interview_leads_the_role_and_hides_the_score_headline(running, m
     with pytest.MonkeyPatch.context() as mp:  # after its hour, the debrief leads
         mp.setattr(app_core, "_today", lambda: "2026-11-27")
         page = b.get("/vacante?k=" + k)[2]
-        home = b.get("/")[2]
+        home = b.get(lane)[2]
     assert f'<a class="btn p" href="/resumen?k={k}">¿Cómo te fue?</a>' in page and "Primera llamada · ayer, 10:00" in page
     assert "Preparar entrevista</a>" not in page
-    assert "¿Cómo te fue con Example Co?" in home and f'<a class="btn p" href="/resumen?k={k}">' in home
+    assert f'<a class="btn p" href="/resumen?k={k}">¿Cómo te fue?</a>' in home.split("<section class=case")[1]
 
 
 def test_retro_view_uses_private_synthetic_watch_results(running, tmp_path):
@@ -428,16 +428,16 @@ def test_retro_view_uses_private_synthetic_watch_results(running, tmp_path):
     (evaluated / "Example Co_2026-11-21_retro.md").write_text("Synthetic evaluation")
     (rec / "2026-11-21_screen.txt").write_text("synthetic " * 310)
     b = running.browser
-    assert b.get("/proceso", cookie=False)[0] == 403
-    page = b.get("/proceso")[2]
+    assert b.get("/?carril=curso", cookie=False)[0] == 403
+    page = b.get("/?carril=curso")[2]
     assert "<summary>Retro pendiente · 1</summary>" in page and "Lista para evaluar" in page
     assert "Muy corta" in page and "Sin fecha" in page
     assert "2026-11-21" not in page
     assert "Senior Program Manager" in page
     assert "synthetic synthetic" not in page
-    for old in ("/entrevistas", "/en-curso"):  # old bookmarks land in Proceso
+    for old in ("/entrevistas", "/en-curso", "/proceso"):  # old bookmarks land in En curso
         status, hdrs, _ = b.get(old)
-        assert status == 303 and hdrs["Location"] == "/proceso"
+        assert status == 303 and hdrs["Location"] == "/?carril=curso"
 
 
 def test_sunday_letter_has_weekly_rates_confirmed_referrals_and_discard_reasons(running):
@@ -544,7 +544,7 @@ def test_same_origin_form_posts_pass_the_origin_check_as_a_browser_sends_them(ru
 
 
 def test_pages_are_self_contained_and_locked_down(running):
-    for path in ("/", "/decidir", "/decidir?vista=sin-descripcion", "/proceso", "/historial", "/embudo", "/biblioteca",
+    for path in ("/", "/?carril=curso", "/?carril=despues", "/decidir", "/decidir?vista=sin-descripcion", "/historial", "/embudo", "/biblioteca",
                  "/ajustes", "/perfil", "/fuentes"):
         status, hdrs, page = running.browser.get(path)
         assert status == 200, path
@@ -614,16 +614,18 @@ def test_decidir_lists_rows_and_decides_in_the_case_beside_them(running, monkeyp
     assert "value=aplicar" not in case and "Necesitas una referencia confirmada para postular" in case
 
 
-def test_decidir_deals_new_roles_as_cards_and_todas_ends_calmly(running, monkeypatch):
+def test_the_home_deals_every_undecided_role_as_cards_and_todas_ends_calmly(running, monkeypatch):
+    """Intent (approved plan of the card home): Por decidir leads while it has cards and deals every undecided role."""
     b = running.browser
-    page = b.get("/decidir")[2]  # Nuevas by default: the deck (tests/test_deck.py)
-    n = int(re.search(r"Nuevas <span class=n>(\d+)</span></a>", page).group(1))
-    assert n > 0 and 'aria-current=page href="/decidir?vista=nuevas">Nuevas' in page
+    page = b.get("/")[2]
+    n = int(re.search(r"Todas <span class=n>(\d+)</span></a>", b.get("/decidir?vista=todas")[2]).group(1))
+    assert n > 0 and '<a href="/?carril=decidir" aria-current=page>Por decidir</a>' in page
     assert page.count("<article class=deck-card") == n and "Nueva</span>" not in page
-    monkeypatch.setattr(app_core, "_today", lambda: "2026-12-30")  # a month later nothing is new
-    page = b.get("/decidir")[2]
-    assert "Nuevas <span class=n>0</span></a>" in page and "No hay nuevas desde ayer. Lo demás puede esperar." in page
-    assert " data-row>" not in page
+    with monkeypatch.context() as mp:
+        mp.setattr(app_core, "queues", lambda *a, **k: ([], []))  # nothing waits for a decision
+        assert '<a href="/?carril=curso" aria-current=page>En curso</a>' in b.get("/")[2]
+        page = b.get("/?carril=decidir")[2]
+    assert "No hay vacantes por decidir." in page and " data-row>" not in page
     page = b.get("/decidir?vista=todas")[2]
     assert "Llegaste al final. Por hoy, deja que avance." in page and " data-row>" in page
 
@@ -662,102 +664,72 @@ def test_decidir_queue_shows_all_eligible_roles_in_score_order_your_failing_ones
     assert [r["key"] for r in needs] == ["needs"]
 
 
-def test_home_is_a_conversation_with_one_sentence_and_no_pending_counters(running):
+def test_home_leads_with_one_sentence_and_no_pending_counters(running):
     page = running.browser.get("/")[2]
-    # one status sentence leads; the screen's name stays for a screen reader
-    assert "<h1 class=visually-hidden>Conversación</h1>" in page and page.count("<p class=voice>") == 1
-    assert "<p class=voice>Semana tranquila por ahora: todavía no hay postulaciones nuevas.</p>" in page
-    # Vision and the approved plan «Hunter como usuario»: no list of pending items, no counter, no streak; what Hunter
-    # asks comes as decision cards, at most three at a time (here the one role over the threshold and the search reminder)
+    head = page.split("<div class=home-head>")[1].split("</div>")[0]
+    # one status sentence leads as the screen's title and opens Tu semana
+    assert "<h1 class=voice><a href=/embudo>Semana tranquila por ahora: todavía no hay postulaciones nuevas.</a></h1>" in head
+    assert page.count("class=voice") == 1
+    # Vision and the approved plan of the card home: no list of pending items, no counter, no streak; above the lane
+    # only what applies (here the search reminder), and the lane deals the roles to decide as cards
     assert "<span class=plabel>" not in page and "<b class=pval>" not in page and "Encontró vacantes nuevas" not in page
-    assert "racha" not in page.lower() and page.count("data-card=") == 2
-    assert "¿Postulas a Senior Program Manager, Operations en Example Co?" in page
-    assert "Aquí aparecerá cuántas de tus postulaciones llegan a primera llamada." in page and "Buscar ahora" not in page
-    assert "Llegan a primera llamada" in page
+    assert "racha" not in page.lower() and re.findall(r"data-card=(\w+)", page) == ["search"]
+    assert "Llegan a primera llamada" not in head and "Buscar ahora" not in page  # no rate before any application
 
 
-def test_home_sentence_figure_and_sunday_letter(running, monkeypatch):
+def test_home_sentence_and_rate_and_the_sunday_letter_stays_on_tu_semana(running, monkeypatch):
     b = running.browser
     keys = [k for k, in _db(running, "SELECT key FROM opportunities WHERE status='' ORDER BY key")][:3]
     for k in keys:
         workflow.decide(k, "To Apply", "2026-11-17")
         workflow.transition(k, "Applied", "To Apply", "2026-11-18")
     workflow.transition(keys[0], "Phone Screen", "Applied", "2026-11-20")
-    monkeypatch.setattr(app_core, "_today", lambda: "2026-11-21")  # a Saturday
+    monkeypatch.setattr(app_core, "_today", lambda: "2026-11-22")  # a Sunday
     page = b.get("/")[2]
-    assert "<p class=voice>Vas bien. Esta semana mandaste 3 postulaciones y te llamaron de 1 empresa.</p>" in page
-    # Approved redesign: the figure stands in the panel beside the conversation, never in the conversation itself.
-    chat, panel = page.split("<aside class=panel")
-    assert "primera llamada" not in chat and "class=weeks" not in chat
-    assert "<p class=datum-num>1 de 3 (33\u00a0%)</p>" in panel
-    weeks = panel.split("<div class=weeks")[1].split("</div>")[0]
-    # eight weeks ending with this one (Monday 16 nov): each column carries its count, its filled part the calls
-    assert weeks.count("<span") == 8 and weeks.count("<b>") == 1
-    assert 'aria-label="Por semana en que postulaste, últimas 8 semanas. 16 nov: 3, 1 con primera llamada."' in weeks
-    assert '<span style="height:100%" title="Semana del 16 nov: 1 de 3"><b>3</b><i style="height:33%"></i></span>' in weeks
-    axis = panel.split("<div class=weeks-axis aria-hidden=true>")[1].split("</div>")[0]
-    assert re.findall(r"<span>(\d+)<em>(\w*)</em></span>", axis) == [
-        ("28", "sep"), ("5", "oct"), ("12", ""), ("19", ""), ("26", ""), ("2", "nov"), ("9", ""), ("16", "")]
-    assert "<p class=legend><span><i></i>Postulaciones</span><span><i class=on></i>Con primera llamada</span></p>" in panel
-    # under the chart, the count by stage and the rate by type of role, as rows
-    stages = re.findall(r"<div class=stage-row><span>(\w+)</span><span class=bar><i [^>]*></i></span><span class=num>(\d+)</span></div>", panel)
-    assert stages == [("Aplicadas", "2"), ("Entrevistas", "1"), ("Ofertas", "0"), ("Cerradas", "0")]
-    assert "<div class=lane-row><span>Otros puestos</span><span class=num>1 de 3 (33\u00a0%)</span></div>" in panel
-    assert (panel.index("Llegan a primera llamada") < panel.index("Dónde está cada una")
-            < panel.index("Llegan a primera llamada por tipo de puesto"))
-    assert "Carta del domingo" not in page and "href=/embudo" in panel
-    monkeypatch.setattr(app_core, "_today", lambda: "2026-11-22")
-    page = b.get("/")[2]
-    assert "Carta del domingo" in page and "Esta semana mandaste 3 postulaciones" in page
+    head = page.split("<div class=home-head>")[1].split("</div>")[0]
+    assert ("<h1 class=voice><a href=/embudo>Vas bien. Esta semana mandaste 3 postulaciones y te llamaron de 1 empresa."
+            "</a></h1>") in head
+    assert "<p class=hint>Llegan a primera llamada: <span class=num>1 de 3 (33\u00a0%)</span></p>" in head
+    assert "Carta del domingo" not in page and "Carta del domingo" in b.get("/embudo")[2]
 
 
-def test_screen_by_week_cohorts():
-    hist = [{"key": "a", "status": "Applied", "snapshot_date": "2026-11-16"},
-            {"key": "a", "status": "Phone Screen", "snapshot_date": "2026-11-19"},
-            {"key": "b", "status": "Applied", "snapshot_date": "2026-11-26"},
-            {"key": "c", "status": "Applied", "snapshot_date": "2026-08-01"}]  # older than 8 weeks
-    weeks = funnel_metrics.screen_by_week([{"key": "b", "status": "Technical"}], hist, "2026-12-01")
-    assert len(weeks) == 8 and str(weeks[-1][0]) == "2026-11-30"
-    assert [(str(m), n, s) for m, n, s in weeks if n] == [("2026-11-16", 1, 1), ("2026-11-23", 1, 1)]
-
-
-def test_five_phone_tabs(running):
+def test_three_phone_tabs(running):
     page = running.browser.get("/")[2]
     assert "Buscar ahora" not in page
     nav = page.split('<nav class=mobile-tabs aria-label=Pestañas>')[1].split('</nav>')[0]
-    assert nav.count('<a ') == 5
-    assert all(x in nav for x in ("Conversación", "Proceso", "Historial", "Biblioteca"))
-    assert nav.count("<svg ") == 5  # icons over the bottom bar's labels
+    assert re.findall(r"</svg><span>([^<]+)</span></a>", nav) == ["Oportunidades", "Historial", "Biblioteca"]
+    assert nav.count("<svg ") == 3  # icons over the bottom bar's labels
     top = page.split("<header class=topbar>")[1].split("</header>")[0]
     assert f'<span class=logo>{ui_base.BRAND_MARK}Hunter</span>' in top  # the mark in the top bar
     assert "Buscar ahora" in running.browser.get("/fuentes")[2]
 
 
-def test_navigation_is_four_moments_the_copilot_a_sheet_and_ajustes(running):
+def test_navigation_is_three_moments_a_sheet_and_ajustes(running):
     b = running.browser
     page = b.get("/")[2]
     side = page.split("<nav class=side aria-label=Principal>")[1].split("</nav>")[0]
     top = page.split("<header class=topbar>")[1].split("</header>")[0]
-    # 7 links on the sidebar: the five tabs, ＋ and Ajustes; no utility bar, no Apagar in sight
-    assert side.count("<a ") == 7 and top.count("<a ") == 2
+    # 9 links on the sidebar: the three moments, the four lanes under Oportunidades, ＋ and Ajustes; no utility bar,
+    # no Apagar in sight
+    assert side.count("<a ") == 9 and top.count("<a ") == 2
     assert "class=utility" not in page and "/apagar" not in page
     assert 'href=/capturar data-sheet=mandar' in side and "href=/ajustes" in side
     assert "<dialog id=mandar class=sheet" in page and "name=texto required" in page.split("<dialog")[1]
     assert "<dialog" not in b.get("/capturar")[2]  # the page itself is the form
     # every old screen still answers, highlighted under its moment
-    for path, section in (("/embudo", "/historial"), ("/decidir", "/proceso"), ("/banco", "/biblioteca"), ("/contactos", "/biblioteca"),
+    for path, section in (("/embudo", "/historial"), ("/decidir", "/"), ("/banco", "/biblioteca"), ("/contactos", "/biblioteca"),
                           ("/documentos", "/biblioteca"), ("/perfil", "/ajustes"), ("/fuentes", "/ajustes")):
         page = b.get(path)[2]
         assert f'aria-current=page href="{section}"' in page or f"aria-current=page href={section}" in page, path
     # a moment's views hang under it in the sidebar; the phone, which has no sidebar, gets them as tabs
     banco = b.get("/banco")[2]
-    # the library's views carry their counts beside the names, as Proceso's do (intent: the shelves' sidebar keeps its counts)
+    # the library's views carry their counts beside the names (intent: the shelves' sidebar keeps its counts)
     assert re.search(r'<div class=views><a aria-current=page href="/banco">Historias(?:<span class=n>\d+</span>)?</a>'
                      r'<a href="/documentos">Documentos(?:<span class=n>\d+</span>)?</a>'
                      r'<a href="/contactos">Contactos(?:<span class=n>\d+</span>)?</a></div>',
                      banco.split("<nav class=side aria-label=Principal>")[1].split("</nav>")[0])
     assert re.search(r'<nav class="segmented views" aria-label="Biblioteca"><a href="/banco" aria-current=page>Historias(?: <span class=n>\d+</span>)?</a>', banco)
-    assert '<nav class="segmented views" aria-label="Proceso">' in b.get("/decidir")[2]
+    assert '<nav class="segmented views" aria-label="Oportunidades">' in b.get("/decidir")[2]
     assert ('<nav class="segmented views" aria-label="Historial"><a href="/historial" aria-current=page>Historial</a>'
             '<a href="/embudo">Tu semana</a></nav>') in b.get("/historial")[2]  # the first view tabs its own page too
     status, hdrs, _ = b.get("/por-completar")
@@ -860,9 +832,9 @@ def test_base_accessibility_contrast_type_and_landmarks(running):
     page = running.browser.get("/decidir?vista=todas")[2]
     body = page.split("<body>", 1)[1]
     assert body.startswith("<a class=skip href=#contenido>Saltar al contenido</a>") and "<main id=contenido" in body
-    assert page.count('aria-current=page href="/proceso"') == 2  # the sidebar and the phone tabs
+    assert page.count('aria-current=page href="/"') == 2  # the sidebar and the phone tabs
     names = re.findall(r'<nav[^>]*aria-label=("[^"]+"|\w+)', page)
-    assert len(names) == len(set(names)) == 5  # Principal, Proceso, Vistas de Decidir, Agrupar por, Pestañas
+    assert len(names) == len(set(names)) == 5  # Principal, Oportunidades, Vistas de Decidir, Agrupar por, Pestañas
     assert page.count(" data-row>") == page.count("<span class=item-t>") > 0 and page.count("<h2 id=caso-t>") == 1
 
 
@@ -931,9 +903,10 @@ def test_aplicar_writes_the_disposition_and_the_decision_log(running):
 
     assert status == 303 and hdrs["Location"].startswith("/vacante?k=")
     assert _db(running, "SELECT status FROM opportunities WHERE key=?", (k,)) == [("To Apply",)]
-    page = b.get("/")[2]
+    page = b.get("/?carril=curso")[2]
     assert "Postular: Example Co" in page  # flash
-    assert "¿Postulas a Senior Program Manager, Operations" not in page  # decided: the home asks next whether it went out
+    # decided: it left the deck, and its case in En curso asks next whether it went out
+    assert 'aria-label="Senior Program Manager, Operations"' not in b.get("/?carril=decidir")[2]
     assert "¿Enviaste tu postulación a Senior Program Manager, Operations en Example Co?" in page
     folder = running.opps / "Example-Co_Senior-Program-Manager-Operations"
     assert "To Apply — decidido en la app" in (folder / "README.md").read_text(encoding="utf-8")
@@ -956,7 +929,7 @@ def test_application_confirmation_and_one_tap_stages(running, monkeypatch):
         assert b.post("/etapa", {"csrf": b.csrf(), "k": k, "actual": current, "etapa": nxt})[0] == 303
         assert _db(running, "SELECT status FROM opportunities WHERE key=?", (k,)) == [(nxt,)]
     assert _db(running, "SELECT date_added FROM opportunities WHERE key=?", (k,)) == before
-    assert "Cerrada" in b.get("/proceso")[2]
+    assert "Cerrada" in b.get("/historial")[2]
 
 
 def test_lists_hold_only_live_roles_and_counts_agree(running):
@@ -975,11 +948,11 @@ def test_lists_hold_only_live_roles_and_counts_agree(running):
         con.execute("UPDATE opportunities SET status='Applied' WHERE key=?", (live,))
         con.execute("INSERT INTO status_history(key,company,title,status,score,snapshot_date,run_id) "
                     "SELECT key,company,title,'Applied',score,?,NULL FROM opportunities WHERE key=?", (TODAY, live))
-    page = b.get("/proceso")[2]
-    folded = page[page.index("<summary>Cerradas · 1</summary>"):]
-    assert f'/vacante?k={urllib.parse.quote(gone, safe="")}"' in folded and "Cerrada por silencio" in folded
-    assert "<h2>En pausa</h2>" in page
-    assert page.count("<div class=paso-role>") == 2  # the live application and the paused role; the closed one stays folded
+    curso, despues = b.get("/?carril=curso")[2], b.get("/?carril=despues")[2]
+    # the live application is in motion and the paused role waits in Después; the closed one is only history
+    assert [urllib.parse.unquote(k) for k in re.findall(r'href="/\?carril=curso&amp;k=([^"#]+)#caso" data-row', curso)] == [live]
+    assert [urllib.parse.unquote(k) for k in re.findall(r'href="/\?carril=despues&amp;k=([^"#]+)#caso" data-row', despues)] == [snoozed]
+    assert f'/vacante?k={urllib.parse.quote(gone, safe="")}' in b.get("/historial")[2]
     docs = b.get("/documentos")[2]
     assert docs.count("<div class=box><h3>") == 1 and "<summary>Cerradas · 1</summary>" in docs
     home = b.get("/")[2]
@@ -1522,8 +1495,8 @@ def test_search_fatal_triage_error_is_logged_and_finishes(running, monkeypatch):
 
 
 def test_after_buscar_ahora_the_sidebar_says_the_day_and_hour_of_the_last_search(running, monkeypatch):
-    """Intent: after «Buscar ahora» the sidebar of every screen names when the last search ended, day and hour, as the
-    Conversación names its hour; it used to read the stored hour as a date and say «Última búsqueda: sin fecha»."""
+    """Intent: after «Buscar ahora» the sidebar of every screen names when the last search ended, day and hour, as
+    Decidir's search box names its hour; it used to read the stored hour as a date and say «Última búsqueda: sin fecha»."""
     monkeypatch.setattr(app_core, "_today", lambda: datetime.date.today().isoformat())  # the clock the search reads
     b = running.browser
     b.post("/buscar", {"csrf": b.csrf()})
@@ -1536,7 +1509,7 @@ def test_after_buscar_ahora_the_sidebar_says_the_day_and_hour_of_the_last_search
     for path in ("/", "/decidir", "/fuentes"):
         page = b.get(path)[2]
         assert foot("hoy") in page and "sin fecha" not in page
-    assert f"Búsqueda de las {st['finished']}." in b.get("/")[2]
+    assert f"Búsqueda de las {st['finished']}</b>" in b.get("/decidir")[2]
     # The server can stay up for days: an older search says its day, not «hoy».
     st["finished_on"] = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
     assert foot("ayer") in b.get("/decidir")[2]

@@ -150,8 +150,8 @@ class Views:
                                         ("/contactos", f.get("contactos", {}).get("n"))) if n}
 
     def upcoming_interview(self):
-        """(row, day label, story titles) of the interview that leads the home, only while it is still ahead."""
-        rows, _ = core.in_progress()
+        """(row, day label, story titles) of the next interview, only while it is still ahead."""
+        rows = core.in_progress()
         lead = leading_interview(rows, workflow.history(), core._today())
         if not lead or not lead[3]:
             return None

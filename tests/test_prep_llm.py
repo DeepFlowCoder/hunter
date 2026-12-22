@@ -65,7 +65,8 @@ def good():
         ("A misquoted story?", "", "Rebuild trust with a key partner after a missed deadline.", planning, "We doubled revenue overnight."),
         ("Too short a quote?", "", "weekly", "", ""),
     ]
-    return {"questions": [dict(zip(("question", "bank_question", "jd_quote", "story", "story_quote"), q)) for q in rows]}
+    return {"questions": [{**dict(zip(("question", "bank_question", "jd_quote", "story", "story_quote"), q)), "source": "vacante"}
+                          for q in rows]}
 
 
 def fake_api(output, calls, lock=None, tokens=(1200, 300)):
@@ -141,6 +142,21 @@ def test_verified_pairs_replace_the_fixed_themes_and_abstain_honestly(ready):
     state = prep_llm.review(row, "Technical")
     assert state["stale"]
     assert next(q for q in state["questions"] if q["question"].startswith("How would you run"))["status"] == "dropped"
+
+
+def test_an_answer_saved_before_questions_named_their_source_still_cites_the_posting(ready):
+    """Preparations saved by the earlier version carry no "source": their quotes are checked against the posting."""
+    row, _ = ready
+    snapshot = prep_llm.preview(row, "Technical")
+    prep_llm.prepare(row, "Technical", snapshot, True, TODAY, keychain=Store(), api=fake_api(GOOD, []))
+    path = documents.role_root(row) / "Prep" / ".preguntas_tecnica.json"
+    saved = json.loads(path.read_text())
+    for q in saved["result"]["output"]["questions"]:
+        del q["source"]
+    path.write_text(json.dumps(saved))
+    state = prep_llm.review(row, "Technical")
+    assert len(state["questions"]) == 5 and {q["source"] for q in state["questions"]} == {"vacante"}
+    assert [q["problem"] for q in state["dropped"]] == ["La cita no aparece en la vacante."] * 2
 
 
 def test_budgeted_call_logs_tokens_settles_and_spends_the_daily_budget(ready, tmp_path):

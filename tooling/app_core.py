@@ -196,43 +196,10 @@ def decided(profiles, targets_path=None, memo=None) -> list[dict[str, Any]]:
             for r in _roles(rows, targets_path) if r["jd_path"]]
 
 
-def decide_count(profiles, rows, memo, seen) -> int:
-    """How many roles Decidir lists, len(queues(...)[0]), for the frame that every screen of Proceso draws.
-
-    Scoring keys its memo on bytes, so each view reads every posting and its readings again; for one number
-    that made each screen of Proceso as slow as Decidir. `seen` (a dict the App owns) keeps each role's
-    verdict under the same inputs taken by `second_reader.saved` instead of read, so a view scores only the
-    roles whose inputs were saved again since the last one.
-    """
-    world = (second_reader.profiles_hash(profiles), second_reader.state_stamp())
-    evaluation_key = triage.evaluation_key(profiles)
-    verdicts = seen.get("verdicts", {}) if seen.get("world") == world else {}
-    kept = {}
-    for r in rows:
-        if not r["jd_path"]:
-            continue
-        key = (r["key"], r["captured"], r.get("company"), r.get("title"), r.get("location"), r.get("notes_raw"),
-               bool(r.get("contacts")), r["jd_path"], second_reader.saved(r["jd_path"]))
-        if key not in verdicts:
-            verdicts[key] = _listed(r, score_row(r, profiles, memo=memo, profiles_key=world[0],
-                                                    evaluation_key=evaluation_key)[1])
-        kept[key] = verdicts[key]
-    seen.update(world=world, verdicts=kept)
-    return sum(kept.values())
-
-
-def in_progress() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """(rows, live): every role with a stage or a message of yours, and those among them still moving.
-    `live` adds to the staged roles those that only have a message; its one reader is `en_marcha_count`,
-    which keeps the staged ones."""
+def in_progress() -> list[dict[str, Any]]:
+    """Every role with a stage or a message of yours."""
     tracked = {x["key"] for x in outreach.records()}
-    rows = [r for r in db_rows("SELECT * FROM opportunities") if r.get("status") or r["key"] in tracked]
-    return rows, [r for r in rows if (r.get("status") or "") in workflow.STAGES or not r.get("status")]
-
-
-def en_marcha_count() -> int:
-    """The number the frame draws beside «En marcha»: roles at a stage, the one definition for the page and the deck's answer."""
-    return sum((r.get("status") or "") in workflow.STAGES for r in in_progress()[1])
+    return [r for r in db_rows("SELECT * FROM opportunities") if r.get("status") or r["key"] in tracked]
 
 
 def find_row(key, targets_path=None) -> dict[str, Any] | None:

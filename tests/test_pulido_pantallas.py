@@ -41,7 +41,7 @@ def test_decidir_lists_show_25_then_25_more_in_the_same_order(running, monkeypat
     monkeypatch.setattr(app_core, "queues", lambda *a, **k: ([dict(r) for r in rows], []))
     monkeypatch.setattr(app_core, "_today", lambda: TODAY)
     b = running.browser
-    for vista in ("todas",):  # Nuevas is a deck, which tests/test_deck.py covers
+    for vista in ("todas",):  # Por decidir is a deck, which tests/test_deck.py covers
         first = b.get(f"/decidir?vista={vista}")[2]
         assert _order(first) == [f"r{i:03d}" for i in range(25)], vista
         assert "<p class=count role=status>25 de 60</p>" in first and "Ver 25 más" in first
@@ -85,12 +85,12 @@ def test_historial_and_contactos_list_25_at_a_time(running, monkeypatch):
     assert page.count("<div class=box><h3>Co ") == 25 and "25 de 40" in page and "Ver 15 más" in page
 
 
-def test_error_pages_keep_the_menu_have_a_title_and_lead_back_to_como_va(running):
+def test_error_pages_keep_the_menu_have_a_title_and_lead_back_to_the_home(running):
     status, _, page = running.browser.get("/no-existe")
     assert status == 404
     assert "<title>No lo encuentro — Hunter</title>" in page and "<h1>No lo encuentro</h1>" in page
-    assert "No existe esa pantalla." in page and 'href="/">Volver a la Conversación</a>' in page
-    assert "aria-label=Principal" in page and 'href="/proceso"' in page
+    assert "No existe esa pantalla." in page and 'href="/">Volver a Oportunidades</a>' in page
+    assert "aria-label=Principal" in page and 'href="/historial"' in page
 
 
 def test_the_map_tab_exists_only_while_fit_by_role_is_on(running):
@@ -98,7 +98,7 @@ def test_the_map_tab_exists_only_while_fit_by_role_is_on(running):
     role_fit.set_enabled(False)
     off = b.get("/decidir")[2]
     assert "Mapa" not in off and "vista=mapa" not in off
-    assert 'aria-current=page href="/decidir?vista=nuevas"' in b.get("/decidir?vista=mapa")[2]
+    assert 'aria-current=page href="/decidir?vista=todas"' in b.get("/decidir?vista=mapa")[2]
     role_fit.set_enabled(True)
     assert 'href="/decidir?vista=mapa">Mapa</a>' in b.get("/decidir")[2]
 
@@ -141,8 +141,8 @@ def test_the_count_is_the_tabs_even_when_some_roles_wait_in_their_own_group(runn
     monkeypatch.setattr(app_core, "queues", lambda *a, **k: ([dict(r) for r in rows], []))
     monkeypatch.setattr(app_core, "_today", lambda: TODAY)
     b = running.browser
-    deck = b.get("/decidir")[2]
-    assert "Nuevas <span class=n>35</span>" in deck and deck.count("<article class=deck-card") == 35
+    deck = b.get("/?carril=decidir")[2]
+    assert deck.count("<article class=deck-card") == 35
     first = b.get("/decidir?vista=todas")[2]
     assert "Todas <span class=n>35</span>" in first and "25 de 35" in first and "Las mandaste tú y no pasan" not in first
     last = b.get("/decidir?vista=todas&n=50")[2]

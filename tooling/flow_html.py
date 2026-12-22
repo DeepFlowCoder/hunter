@@ -1,9 +1,8 @@
-"""HTML for the application packet, the first-call figure, En curso's rows, a role's stage and the Sunday letter."""
+"""HTML for the application packet, En curso's rows, a role's stage and the Sunday letter."""
 import datetime
 import urllib.parse
 import zoneinfo
 try:
-    import funnel_metrics
     import mail_replies
     import workflow
     import applications
@@ -17,7 +16,7 @@ try:
     import ui_text
     from ui_base import _e, _hidden, _is_linkedin, _safe_href, fill_here_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import funnel_metrics, mail_replies, workflow, applications, outreach, interviews, documents, bank_ui, prep, prefill, prefill_ui, ui_text
+    from tooling import mail_replies, workflow, applications, outreach, interviews, documents, bank_ui, prep, prefill, prefill_ui, ui_text
     from tooling.ui_base import _e, _hidden, _is_linkedin, _safe_href, fill_here_html
 
 
@@ -166,7 +165,7 @@ def week_sentence(hist, today):
 
 
 def leading_interview(rows, hist, today):
-    """(row, clock, when, ahead) for the interview that leads the home, or None.
+    """(row, clock, when, ahead) for the interview that leads Biblioteca, or None.
 
     The soonest round booked in the next 7 days; otherwise one that took place
     in the last 2 days and still has no debrief («¿Cómo te fue?»).
@@ -189,52 +188,6 @@ def leading_interview(rows, hist, today):
     past.sort(key=lambda x: x[0], reverse=True)
     best = coming[0] if coming else past[0] if past else None
     return best[1:] if best else None
-
-
-def interview_card_html(lead):
-    row, c, when, ahead = lead
-    k = urllib.parse.quote(row["key"], safe="")
-    company = row.get("company") or "la empresa"
-    if ahead:
-        return (f'<section class="box hero"><h3>Próxima entrevista</h3>'
-                f'<p class=big>{_e(when[:1].upper() + when[1:])}</p>'
-                f'<p>{_e(company)} · {_e(row.get("title"))}<br><span class=hint>{_e(c["label"])}</span></p>'
-                f'<a class="btn p" href="/preparar?k={k}">Preparar</a></section>')
-    return (f'<section class="box hero"><h3>{_e(c["label"])} · {_e(when)}</h3>'
-            f'<p class=big>¿Cómo te fue con {_e(company)}?</p>'
-            '<p class=hint>Cinco toques. Lo que anotes ahora te prepara para la siguiente ronda.</p>'
-            f'<a class="btn p" href="/resumen?k={k}">¿Cómo te fue?</a></section>')
-
-
-def first_call_figure_html(rows, hist, today, m=None):
-    """The search's one figure, for the panel beside the conversation: how many applications reach a first call,
-    then eight weeks of cohorts as columns. A column is that week's applications, its filled part the ones that
-    got the call; each carries its count above and its Monday below."""
-    m = m or funnel_metrics.summarize(rows, hist)
-    if not m["submitted"]:
-        return ('<section class=box><h3>Llegan a primera llamada</h3>'
-                '<p>Aquí aparecerá cuántas de tus postulaciones llegan a primera llamada.</p>'
-                '<p><a class="btn t" href="/decidir">Ir a Decidir</a></p></section>')
-    weeks = funnel_metrics.screen_by_week(rows, hist, today)
-    top = max([n for _, n, _ in weeks] + [1])
-    columns, axis, said, month = [], [], [], None
-    for monday, n, scr in weeks:
-        day = f"{monday.day} {ui_text.MONTHS[monday.month - 1]}"
-        if n:
-            said.append(f"{day}: {n}" + (f", {scr} con primera llamada" if scr else ""))
-        called = f'<i style="height:{100 * scr / n:.0f}%"></i>' if scr else ""
-        columns.append(f'<span style="height:{100 * n / top:.0f}%" title="Semana del {day}: {scr} de {n}">'
-                       + (f"<b>{n}</b>{called}" if n else "") + "</span>")
-        axis.append(f"<span>{monday.day}<em>{ui_text.MONTHS[monday.month - 1] if monday.month != month else ''}</em></span>")
-        month = monday.month
-    summary = ("Ninguna postulación con fecha en las últimas 8 semanas." if not said else
-               "Por semana en que postulaste, últimas 8 semanas. " + "; ".join(said) + ".")
-    return (f'<section class=box><h3>Llegan a primera llamada</h3>'
-            f'<p class=datum-num>{_e(ui_text.rate(m["screened"], m["submitted"]))}</p>'
-            f'<div class=weeks role=img aria-label="{_e(summary)}">{"".join(columns)}</div>'
-            f'<div class=weeks-axis aria-hidden=true>{"".join(axis)}</div>'
-            '<p class=legend><span><i></i>Postulaciones</span><span><i class=on></i>Con primera llamada</span></p>'
-            '<p class=hint>Por semana en que postulaste; las recientes aún pueden subir.</p></section>')
 
 
 def first_calls_html(s):
@@ -322,7 +275,7 @@ def next_step(row, c, hist, today, saved=None):
         return (("¿Cómo te fue?", f"/resumen?k={k}") if when and not ahead else
                 ("Preparar entrevista", f"/preparar?k={k}"))
     if outreach.allowed(row, "followup", hist, today) and not outreach.receipt(row, "followup", hist, saved):
-        return "Dar seguimiento", f"/mensaje?k={k}&tipo=followup&volver=/proceso"
+        return "Dar seguimiento", f"/mensaje?k={k}&tipo=followup&volver=%2F%3Fcarril%3Dcurso"
     return "Ver siguiente paso", f"/vacante?k={k}"
 
 
@@ -336,6 +289,7 @@ def stage_html(row, csrf, hist, today):
     for e in mail_replies.events_for(row["key"])[-3:]:
         out.append(f"<p class=hint>✉ {_e(MAIL_ES.get(e.get('kind'), e.get('kind')))} · "
                    f"{_e(ui_text.date(e.get('at')))} <span class=ev>(solo se guarda el estado, no el texto)</span></p>")
+    out += [f"<p class=hint>✉ Del correo: {_e(ui_text.mail_date(d))}</p>" for d in mail_replies.dates_for(row["key"], today)]
     status = row.get("status") or ""
     nxt = workflow.NEXT.get(status)
     k = urllib.parse.quote(row["key"], safe="")
@@ -356,7 +310,7 @@ def stage_html(row, csrf, hist, today):
         out.append(f"<form method=post action=/etapa class=row>{_hidden(csrf, k=row['key'], actual=status)}")
         if nxt == "Applied":
             out.append("<b>¿La enviaste?</b><button class=p name=etapa value=Applied>Sí, hoy</button>"
-                       "<a class=btn href=/en-curso>Todavía no</a>")
+                       "<a class=btn href=\"/?carril=curso\">Todavía no</a>")
         elif nxt:
             out.append(f"<button class=p name=etapa value=\"{nxt}\">{labels[nxt]}</button>")
         out.append("<button name=etapa value=Withdrawn>Cerrar</button></form>")
@@ -408,7 +362,7 @@ def outreach_html(row, csrf, hist, today, referral=True):
 
 
 def letter_html(summary):
-    """The Sunday letter itself: on Tu semana, and on the Conversación when the day is Sunday."""
+    """The Sunday letter itself, on Tu semana."""
     s = summary
     total = sum(p[0] for p in s["by_lane"].values())
     screened = sum(p[1] for p in s["by_lane"].values())

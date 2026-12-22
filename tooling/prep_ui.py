@@ -7,6 +7,7 @@ only from what is already prepared: it never calls a model.
 import datetime as dt
 from pathlib import Path
 import secrets
+import tempfile
 import urllib.parse
 
 try:
@@ -25,11 +26,13 @@ try:
     import documents
     import prep
     import prep_llm
+    import prep_sources
     import providers
     import recordings
     import second_reader
 except ImportError:
-    from tooling import bank, bank_ui as ui, documents, prep, prep_llm, providers, recordings, second_reader
+    from tooling import (bank, bank_ui as ui, documents, prep, prep_llm, prep_sources, providers, recordings,
+                         second_reader)
 
 e, hidden = ui.e, ui.hidden
 THEMES = 'liderazgo, conflicto, datos, fracaso, ambigüedad, influencia, cliente y automatización'
@@ -54,6 +57,7 @@ border-radius:var(--r-3);font-size:var(--t-lg)!important;margin-top:var(--sp-3)}
 .story span{color:var(--muted);font-size:var(--t-sm)}
 .steps{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:var(--sp-2);align-items:end}
 .steps>a{display:flex;align-items:center;justify-content:center;min-height:50px;border-radius:var(--r-3);font-size:var(--t-lg)}
+.added form+form{margin-top:var(--sp-4)}
 @media (max-width:760px){.plan{grid-template-columns:minmax(0,1fr)}.focus h1.when{font-size:var(--t-xl)}}
 """
 SCRIPT = """
@@ -73,9 +77,9 @@ def _usd(amount):
 
 
 class Views:
-    def __init__(self, find_row, today, score, likely=lambda row: [], jobs=None, now=None):
+    def __init__(self, find_row, today, score, likely=lambda row: [], jobs=None, now=None, http=None):
         self.find_row, self.today, self.score, self.likely = find_row, today, score, likely
-        self.jobs = jobs
+        self.jobs, self.http = jobs, http
         self.now = now or (lambda: dt.datetime.now().astimezone())
 
     def url(self, row, round_name, view='', n=None):
@@ -168,8 +172,8 @@ class Views:
             except (ValueError, IndexError):
                 pass
             out = [f'<p class=prov>✓ Elegidas por {e(c["by"] or c["company"])} con tu banco el {e(day)}; '
-                   'la app verificó cada cita contra la vacante y tu banco.'
-                   + (f' {ui_text.n(c["dropped"], "pregunta descartada", "preguntas descartadas")}: su cita no aparece en la vacante.' if c['dropped'] else '') + '</p>']
+                   'la app verificó cada cita contra el texto de donde viene y tu banco.'
+                   + (f' {ui_text.n(c["dropped"], "pregunta descartada", "preguntas descartadas")}: su cita no aparece en ese texto.' if c['dropped'] else '') + '</p>']
         else:
             reason = (failure.get('message') if failure else
                       f'Ninguna pregunta de {who} pasó la verificación de citas.' if claude['result'] else
@@ -184,6 +188,44 @@ class Views:
         else:
             out.append(f'<p class=hint>Pega la descripción de la vacante para pedirlas a {who}.</p>')
         return ''.join(out)
+
+    def added(self, h, row, round_name):
+        """What the person adds for the next request: the tips they paste and one page of the company's site."""
+        try:
+            tips, page = prep_sources.tips(row), prep_sources.page(row)
+        except (OSError, ValueError):
+            return '<p class=warn>No pude leer lo que agregaste para esta vacante; no lo sobrescribo.</p>'
+        keep = hidden(h, k=row['key'], ronda=round_name)
+        read = ''
+        if page:
+            read = (f'<p class=hint>Leída el {e(ui_text.date(page["read"]))}: <a href="{e(page["url"])}" rel=noreferrer '
+                    f'target=_blank>{e(page["url"])}</a> · {ui_text.n(len(page["text"].split()), "palabra", "palabras")}.</p>'
+                    '<button name=olvidar value=1>Quitar la página</button>')
+        return ('<h2>Lo que leíste de la empresa</h2><div class="box added">'
+                f'<form method=post action=/preparar/consejos>{keep}<label for=consejos>Pega lo que leíste</label>'
+                '<p class=hint>Glassdoor y sitios parecidos no permiten que un programa los lea. Ábrelos tú y pega aquí '
+                f'lo que te sirva: preguntas que hicieron, cómo fue el proceso. Hasta {prep_sources.MAX_TIPS // 1000} mil caracteres.</p>'
+                f'<textarea id=consejos class=tall name=consejos>{e(tips)}</textarea>'
+                '<div class=row><button class=tint>Guardar</button>' + ('<button name=borrar value=1>Borrar</button>' if tips else '')
+                + '</div></form>'
+                f'<form method=post action=/preparar/empresa>{keep}<label for=pagina>Página de la empresa</label>'
+                f'<p class=hint>Hunter lee una página del sitio de {e(row.get("company") or "la empresa")} si sus reglas '
+                'para programas (robots.txt) lo permiten; nunca LinkedIn ni sitios de opiniones.</p>'
+                f'<input id=pagina type=url name=url placeholder="https://www.empresa.com/valores" value="{e(page.get("url", ""))}">'
+                f'<div class=row><button class=tint>Leer la página</button></div>{read}</form>'
+                '<p class=hint>Las dos cosas se guardan solo en la carpeta de esta vacante y entran en la próxima petición, '
+                'después de que revises lo que se enviará.</p></div>')
+
+    @staticmethod
+    def cited(x):
+        """Where a question's line comes from, when it is not the posting."""
+        if x['source'] == 'consejos':
+            return 'De lo que pegaste: '
+        if x['source'] == 'empresa':
+            # Not a link: every link is a 44 px touch target, taller than this line. The address is linked once,
+            # under «Lo que leíste de la empresa».
+            return 'De la página de la empresa: '
+        return ''
 
     def answer(self, x):
         if x['status'] == 'ok':
@@ -202,7 +244,7 @@ class Views:
             out.append('<div class=box>' + self.agenda_form(h, row, round_name, p) + '</div>')
         out.append(self.notices(p, claude))
         out.append(f'<h2>Preguntas probables · {e(p["round_label"])}</h2><p class=hint>De la más a la menos probable, '
-                   'cada una con la línea de la vacante que la motiva y la historia que la responde.</p>' if c else
+                   'cada una con la línea que la motiva y la historia que la responde.</p>' if c else
                    f'<h2>Lo que van a evaluar · {e(p["round_label"])}</h2><p class=hint>Sacado del texto de la vacante, '
                    'con las preguntas de tu banco; cada uno con la historia que lo cubre.</p>')
         out.append('<div class=box>')
@@ -211,7 +253,7 @@ class Views:
             notes = ' · '.join(filter(None, (bank_note,
                                              x['asked_here'] and 'Ya te la hicieron en esta empresa')))
             out.append(f'<div class=qa><b>{e(x["ask"])}</b>' + (f'<span class=hint>{notes}</span>' if notes else '')
-                       + self.answer(x) + (f'<div class=ev>«{e(x["quote"])}»</div>' if x['quote'] else '') + '</div>')
+                       + self.answer(x) + (f'<div class=ev>{self.cited(x)}«{e(x["quote"])}»</div>' if x['quote'] else '') + '</div>')
         if not items:
             out.append('<p>Tu banco aún no tiene preguntas ni historias para esta vacante. Agrégalas en <a href=/banco>Historias</a>.</p>')
         out.append('</div>')
@@ -220,6 +262,8 @@ class Views:
                        + ''.join(f'<div class=qa>{e(q["title"])}</div>' for q in p['rehearse']) + '</div>')
         if not c and p['cases']:
             out.append('<h2>Casos preparados</h2><div class=box>' + ''.join(ui.entry(x) for x in p['cases']) + '</div>')
+        if row.get('jd_path'):
+            out.append(self.added(h, row, round_name))
         out.append(self.provenance(h, row, round_name, p, claude))
         out.append('</div><div><section class="box letter"><h3>Prepara esto</h3>')
         todo = []
@@ -238,6 +282,9 @@ class Views:
             out.append('<details class=box><summary>Rondas anteriores</summary>'
                        + ''.join(f'<p><b>{e(x["stage"])} · {e(x["date"])}</b><br>{e(x["mood"])}<br>Preguntaron: {e(x["question"])}'
                                  f'<br>{e(x["lesson"])}</p>' for x in p['previous']) + '</details>')
+        out.append(f'<form method=post action=/preparar/pdf>{hidden(h, k=row["key"], ronda=round_name)}'
+                   '<button class="tint wide">Exportar PDF para estudiar</button></form>'
+                   '<p class=hint>Las preguntas, tus historias y lo que puedes preguntarles, para leerlo sin la app.</p>')
         if items:
             out.append(f'<a class="btn p wide" href="{e(self.url(row, round_name, "practicar", 1))}">Practicar una por una</a>')
         out.append('</div></div>')
@@ -256,7 +303,8 @@ class Views:
         out = [f'<p class=eyebrow>Practicar: {n} de {len(items)}. {"Van a evaluar" if x["theme"] else "Te pueden preguntar"}</p>',
                f'<h1 class=ask>{e(x["ask"])}</h1>']
         if x['quote']:
-            out.append(f'<p class=ev>Porque la vacante dice: «{e(x["quote"])}»</p>')
+            where = {'consejos': 'lo que pegaste', 'empresa': 'la página de la empresa'}.get(x['source'], 'la vacante')
+            out.append(f'<p class=ev>Porque {where} dice: «{e(x["quote"])}»</p>')
         if x['asked_here']:
             out.append('<p class=hint>Ya te la hicieron en esta empresa.</p>')
         story = x['story'] or {}
@@ -353,7 +401,10 @@ class Views:
         token = secrets.token_urlsafe(18)
         # One outstanding review per session; the browser submits only the token.
         h.sess['prep_preview'] = (token, snapshot)
-        provider, n = providers.PROVIDERS[snapshot['provider']], snapshot['counts']
+        provider, n, added = providers.PROVIDERS[snapshot['provider']], snapshot['counts'], snapshot['added']
+        extra = ''.join(filter(None, (
+            added['consejos'] and f' También va lo que pegaste ({ui_text.n(added["consejos"], "carácter", "caracteres")}), como texto tuyo.',
+            added['empresa'] and f' También va la página de la empresa que leíste ({e(added["empresa"])}).')))
         budget = second_reader.shown_usage()
         if budget.get("unreadable"):
             cost = 'No pude leer tu archivo de presupuesto; hasta que se pueda leer no se hará ninguna llamada.'
@@ -366,7 +417,8 @@ class Views:
                 f'{e(prep.ROUND_ES[round_name])}</p>'
                 f'<div class=box><p>Solo este texto saldrá a {e(provider["company"])} con tu clave del Llavero: la vacante y '
                 f'tu banco completo ({n["story"]} historias, {n["question"]} preguntas y {n["case"]} casos). No se envían '
-                'las empresas donde contaste cada historia, rutas, notas, resúmenes de cinco toques, grabaciones ni tu CV.</p>'
+                'las empresas donde contaste cada historia, rutas, notas, resúmenes de cinco toques, grabaciones ni tu CV.'
+                f'{extra}</p>'
                 f'<p>{e(cost)}</p>'
                 '<p class=hint>Revisa que no haya datos de terceros que no quieras compartir. La clave se lee solo al confirmar. '
                 'El proveedor y el modelo se eligen en Claude y gastos.</p>'
@@ -430,3 +482,59 @@ class Views:
         except (ValueError, OSError) as exc:
             h._flash('err', str(exc))
         h._redirect(self.url(row, round_name))
+
+    def tips(self, h, form):
+        row = self.find_row(form.get('k', ''))
+        if row is None:
+            return h._plain(404, 'No encuentro esa vacante.')
+        round_name = prep.round_for(row, form.get('ronda', ''))
+        try:
+            prep_sources.save_tips(row, '' if form.get('borrar') else form.get('consejos', ''), self.today())
+            h._flash('ok', 'Borré lo que pegaste.' if form.get('borrar') or not form.get('consejos', '').strip() else
+                     'Guardé lo que pegaste; entra en la próxima petición, después de que la revises.')
+        except (ValueError, OSError) as exc:
+            h._flash('err', str(exc))
+        h._redirect(self.url(row, round_name))
+
+    def company_page(self, h, form):
+        """Unlocked route: the page is read with no lock held, and only its storing takes the app lock."""
+        lock = self.jobs.lock
+        with lock:
+            row = self.find_row(form.get('k', ''))
+        if row is None:
+            return h._plain(404, 'No encuentro esa vacante.')
+        round_name = prep.round_for(row, form.get('ronda', ''))
+        try:
+            if form.get('olvidar'):
+                with lock:
+                    prep_sources.forget_page(row)
+                h._flash('ok', 'Quité la página de la empresa.')
+            else:
+                entry = prep_sources.read_page(row, form.get('url', ''), self.today(), self.http(), lock=lock)
+                h._flash('ok', f'Leí la página: {ui_text.n(len(entry["text"].split()), "palabra", "palabras")}. '
+                         'Entra en la próxima petición, después de que la revises.')
+        except (ValueError, OSError) as exc:
+            h._flash('err', str(exc))
+        h._redirect(self.url(row, round_name))
+
+    def study_pdf(self, h, form):
+        """Unlocked route: the plan is read under the app lock, and the printer runs with no lock held."""
+        with self.jobs.lock:
+            row = self.find_row(form.get('k', ''))
+            if row is None:
+                return h._plain(404, 'No encuentro esa vacante.')
+            round_name = prep.round_for(row, form.get('ronda', ''))
+            try:
+                p = self.assemble(row, round_name)
+            except (ValueError, OSError) as exc:
+                h._flash('err', str(exc))
+                return h._redirect(self.url(row, round_name))
+        name = f'Preparacion {p["company"]} {p["round_label"]}.pdf'
+        try:
+            with tempfile.TemporaryDirectory() as folder:
+                data = documents.render_pdf(prep.markdown(p), Path(folder) / 'estudio.pdf').read_bytes()
+        except (ValueError, OSError) as exc:
+            h._flash('err', f'No pude generar el PDF: {exc}')
+            return h._redirect(self.url(row, round_name))
+        h._send(200, data, 'application/pdf',
+                [('Content-Disposition', "attachment; filename*=UTF-8''" + urllib.parse.quote(name, safe=''))])

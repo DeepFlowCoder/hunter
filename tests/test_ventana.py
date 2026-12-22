@@ -224,7 +224,6 @@ def site(tmp_path):
             routes = {"/": ("text/html", PAGE, {}), "/segunda": ("text/html", "<title>Segunda</title>", {}),
                       "/ajustes": ("text/html", ajustes, {}), "/decidir": ("text/html", "<title>Decidir</title>", {}),
                       "/en-curso": ("text/html", "<title>En curso</title>", {}),
-                      "/proceso": ("text/html", "<title>Proceso</title>", {}),
                       "/historial": ("text/html", "<title>Historial</title>", {}),
                       "/biblioteca": ("text/html", "<title>Biblioteca</title>", {}),
                       "/cv.pdf": ("application/pdf", "%PDF-nuevo", {"Content-Disposition": 'attachment; filename="CV.pdf"'}),
@@ -570,10 +569,10 @@ def test_a_double_that_starts_after_the_cleanup_began_still_ends(tmp_path):
     assert not vive_held(tmp_path)
 
 
-# ── the complete window: opening, failure, Apagar, the 34 commands, size and the daily notice ──
+# ── the complete window: opening, failure, Apagar, the 33 commands, size and the daily notice ──
 CMD, SHIFT, OPT, CTRL = 1 << 20, 1 << 17, 1 << 19, 1 << 18
 
-# "Menús en español, 34 órdenes", each with its shortcut. ⌘[ and ⌘] are read back by AppKit as ⌘{ and ⌘} on
+# "Menús en español", 33 órdenes, each with its shortcut. ⌘[ and ⌘] are read back by AppKit as ⌘{ and ⌘} on
 # some keyboard layouts, so those two keys are compared as a pair.
 MENUS = [
     ["Hunter", "Acerca de Hunter||0", "Buscar versión nueva…||0", f"Ajustes…|,|{CMD}", f"Ocultar Hunter|h|{CMD}",
@@ -583,7 +582,7 @@ MENUS = [
      f"Seleccionar todo|a|{CMD}", f"Buscar…|f|{CMD}", f"Buscar siguiente|g|{CMD}"],
     ["Ver", f"Atrás|[|{CMD}", f"Adelante|]|{CMD}", f"Recargar|r|{CMD}", f"Tamaño real|0|{CMD}", f"Acercar|+|{CMD}",
      f"Alejar|-|{CMD}", f"Pantalla completa|f|{CMD | CTRL}"],
-    ["Ir", f"Conversación|1|{CMD}", f"Proceso|2|{CMD}", f"Historial|3|{CMD}", f"Biblioteca|4|{CMD}"],
+    ["Ir", f"Oportunidades|1|{CMD}", f"Historial|2|{CMD}", f"Biblioteca|3|{CMD}"],
     ["Ventana", f"Minimizar|m|{CMD}", "Zoom||0", "Traer todo al frente||0"],
     ["Ayuda", "Guía de Hunter||0", "Ver el registro||0"],
 ]
@@ -691,10 +690,10 @@ def test_back_from_hunter_is_off_never_shows_a_page_of_the_server_that_was_turne
 
 
 @NEEDS_SWIFT
-def test_the_menu_bar_has_the_34_spanish_commands_with_their_shortcuts_and_every_one_has_something_to_act_on(harness, site):
+def test_the_menu_bar_has_the_33_spanish_commands_with_their_shortcuts_and_every_one_has_something_to_act_on(harness, site):
     got, _ = run_harness(harness, "menus", site.servidor(STAYS_ALIVE), site.tmp)
     seen = got["menus"]
-    assert sum(len(m) - 1 for m in seen) == 34
+    assert sum(len(m) - 1 for m in seen) == 33
 
     def norm(rows):
         return [[r.replace("|{|", "|[|").replace("|}|", "|]|") for r in m] for m in rows]
@@ -704,10 +703,10 @@ def test_the_menu_bar_has_the_34_spanish_commands_with_their_shortcuts_and_every
 
 
 @NEEDS_SWIFT
-def test_cmd_1_to_4_open_the_four_moments(harness, site):
+def test_cmd_1_to_3_open_the_three_moments(harness, site):
     got, _ = run_harness(harness, "ir", site.servidor(STAYS_ALIVE), site.tmp)
-    assert got["cargo"] and [got["tecla" + c] for c in "2341"] == [True] * 4
-    assert got["rutas"] == ["/proceso", "/historial", "/biblioteca", "/"]
+    assert got["cargo"] and [got["tecla" + c] for c in "231"] == [True] * 3
+    assert got["rutas"] == ["/historial", "/biblioteca", "/"]
 
 
 @NEEDS_SWIFT

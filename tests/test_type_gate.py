@@ -15,15 +15,12 @@ CONFIG = os.path.join(ROOT, "pyrightconfig.json")
 # Modules that fail pyright today, written as the config names them. Only shrinks.
 EXCLUDED = {
     "tooling/agente_key.py",
-    "tooling/agente_ui.py",
     "tooling/app.py",
     "tooling/capture.py",
     "tooling/capture_mail.py",
     "tooling/cards_html.py",
     "tooling/career_sites.py",
     "tooling/claude_code.py",
-    "tooling/conversacion.py",
-    "tooling/conversacion_ui.py",
     "tooling/copiloto.py",
     "tooling/datos.py",
     "tooling/datos_zip.py",

@@ -1,10 +1,11 @@
-"""Intent: Proceso answers «what is in motion» and Historial «what happened» (the approved UX plan: En marcha with
-«Te toca» first, Historial by role or by week, Ajustes choosing the arrangement). Worked from the synthetic search of
-tests/test_app.py, whose today is Wednesday 25 Nov 2026."""
+"""Intent: the home's En curso and Después lanes answer «what is in motion» and Historial «what happened» (the approved
+UX plan: «Te toca» first, Historial by role or by week, Ajustes choosing its arrangement; the approved plan of the card
+home: the lanes keep that order as rows beside one open case). Worked from the synthetic search of tests/test_app.py,
+whose today is Wednesday 25 Nov 2026."""
 import re
 import urllib.parse
 
-from tooling import historial_ui, proceso_ui, vistas, workflow
+from tooling import historial_ui, vistas, workflow
 from tests.test_app import _db, _key, running  # noqa: F401 (fixture)
 from tests.test_discover import TODAY, env  # noqa: F401 (fixture)
 
@@ -23,84 +24,62 @@ def _apply(running):
     return late, fresh, talk
 
 
-def test_proceso_puts_what_is_yours_first_with_one_step_each_and_only_the_first_filled(running):
+def _rows(page):
+    """(group, why line, company · title) of each row of a lane, in order."""
+    out, group = [], ""
+    for head, why, name in re.findall(r'<h2 class=cohead>([^<]+)</h2>|<span class=item-t><span>(.*?)</span></span>'
+                                       r'<span class=item-s><span>([^<]+)</span>', page):
+        group = head or group
+        if why:
+            out.append((group, why, name))
+    return out
+
+
+def test_en_curso_puts_what_is_yours_first_and_its_case_has_one_filled_step(running):
     late, fresh, talk = _apply(running)
-    page = _main(running.browser.get("/proceso")[2])
-    toca = page.split("<h2>Te toca</h2>")[1].split("<h2>Esperando respuesta</h2>")[0]
-    quoted = {k: urllib.parse.quote(k, safe="") for k in (late, fresh, talk)}
+    page = _main(running.browser.get("/?carril=curso")[2])
     # An application has ten working days (2 Nov -> 16 Nov); the interview stage has no booked day yet.
-    assert re.findall(r'<a class="btn( p| t)" href="([^"]+)">([^<]+)</a>', toca) == [
-        (" p", f"/preparar?k={quoted[talk]}", "Preparar entrevista"),
-        (" t", f"/mensaje?k={quoted[late]}&amp;tipo=followup&amp;volver=/proceso", "Dar seguimiento")]
-    assert '<b class=stage>Entrevista</b> · Aún sin fecha de entrevista' in toca
-    assert '<b class=stage>Postulada</b> · <span class="chip is-warn" title="16 nov 2026">Plazo vencido hace 9 días</span> · sin respuesta' in toca
-    waiting = page.split("<h2>Esperando respuesta</h2>")[1]
-    assert 'Desde el 23 nov · <span title="7 dic 2026">vence en 12 días</span>' in waiting
-    assert "Operations Manager" in waiting and "class=btn" not in waiting
+    assert _rows(page) == [
+        ("Te toca", "Aún sin fecha de entrevista", "DemoOrg · Head of Operations"),
+        ("Te toca", '<span class="chip is-warn" title="16 nov 2026">Plazo vencido hace 9 días</span> · sin respuesta',
+         "Example Co · Senior Program Manager, Operations"),
+        ("Esperando respuesta", 'Desde el 23 nov · <span title="7 dic 2026">vence en 12 días</span>',
+         "SampleCorp · Operations Manager")]
+    # the first row's case opens on its own, with the screen's one filled button: its next step
+    case = page.split("<section class=case")[1]
+    assert "<b class=stage>Entrevista</b>" in case
+    assert re.findall(r'<a class="btn p" href="([^"]+)">([^<]+)</a>', page) == [
+        (f"/preparar?k={urllib.parse.quote(talk, safe='')}", "Preparar entrevista")]
+    late_case = _main(running.browser.get("/?carril=curso&k=" + urllib.parse.quote(late, safe=""))[2]).split("<section class=case")[1]
+    assert "<b class=stage>Postulada</b> · desde el 2 nov 2026 · plazo 16 nov 2026" in late_case
+    assert re.findall(r'<a class="btn p" href="([^"]+)">([^<]+)</a>', late_case) == [
+        (f"/mensaje?k={urllib.parse.quote(late, safe='')}&amp;tipo=followup&amp;volver="
+         + urllib.parse.quote("/?carril=curso&k=" + urllib.parse.quote(late, safe=""), safe=""), "Dar seguimiento")]
 
 
-def test_the_strip_counts_each_stage_and_each_one_filters(running):
-    _apply(running)
-    page = _main(running.browser.get("/proceso")[2])
-    strip = re.findall(r'<a href="([^"]+)"( aria-current=true)?>(\d+) ([^<]+)</a>', page)
-    assert strip == [("/proceso?etapa=preparando", "", "0", "preparando"),
-                     ("/proceso?etapa=postulada", "", "2", "postuladas"),
-                     ("/proceso?etapa=entrevista", "", "1", "entrevista"),
-                     ("/proceso?etapa=oferta", "", "0", "ofertas")]
-    assert "Por decidir" not in page and "paso-etapa" not in page
-    only = _main(running.browser.get("/proceso?etapa=entrevista")[2])
-    assert "Head of Operations" in only and "Operations Manager" not in only and "<h2>Esperando respuesta</h2>" not in only
-    assert '<a href="/proceso" aria-current=true>1 entrevista</a>' in only and "Quitar filtro" in only
-
-
-def test_the_interview_rate_line_reads_the_funnel_and_links_to_tu_semana(running):
-    _apply(running)
-    page = _main(running.browser.get("/proceso")[2])
-    assert "Llegan a primera llamada: <span class=num>1 de 3 (33\u00a0%)</span> · <a href=/embudo>Ver tu semana</a>" in page
-
-
-def test_a_group_shows_three_rows_and_the_rest_one_tap_away():
-    def item(n):
-        return {"row": {"key": f"k{n}", "title": f"Role {n}", "company": "Co"}, "clock": {"state": "waiting"}, "stage": "postulada",
-                "group": "espera", "why": "Desde el 1 nov", "label": "", "href": ""}
-    views, listed = proceso_ui.Views(None), [item(n) for n in range(5)]
-    closed = views._group("espera", "Esperando respuesta", listed, set(), "", False)
-    assert closed.count("<div class=paso-role>") == 3 and '<a href="/proceso?ver=espera">Ver 2 más</a>' in closed
-    open_ = views._group("espera", "Esperando respuesta", listed, {"espera"}, "", False)
-    assert open_.count("<div class=paso-role>") == 5 and '<a href="/proceso">Ver menos</a>' in open_
-
-
-def test_by_stage_proceso_draws_one_column_per_stage(running):
-    _apply(running)
-    vistas.save("etapa", "vacante")
-    page = _main(running.browser.get("/proceso")[2])
-    assert re.findall(r'<section class=col aria-label="([^"]+)"><h3>[^<]+ <span class=hint>(\d+)</span>', page) == [
-        ("Preparando", "0"), ("Postuladas", "2"), ("Entrevistas", "1"), ("Ofertas", "0")]
-    assert "Te toca" in page and "<h2>Te toca</h2>" not in page
-
-
-def test_a_role_on_hold_waits_in_its_own_group_with_its_return_day(running):
+def test_a_role_on_hold_waits_in_despues_with_its_return_day(running):
     key = _key(running, "Operations Manager")
     workflow.decide(key, "Hold", TODAY, return_on="2026-12-05")
-    page = _main(running.browser.get("/proceso")[2])
-    assert "<h2>En pausa</h2>" in page and "Vuelve el 5 dic" in page.split("<h2>En pausa</h2>")[1]
+    page = _main(running.browser.get("/?carril=despues")[2])
+    assert _rows(page) == [("", "Vuelve el 5 dic", "SampleCorp · Operations Manager")]
+    assert "<button class=p>Decidir ahora</button>" in page.split("<section class=case")[1]
 
 
-def test_ajustes_saves_both_arrangements_and_refuses_unknown_ones(running):
+def test_ajustes_saves_the_historial_arrangement_and_refuses_unknown_ones(running):
     b = running.browser
     page = b.get("/ajustes")[2]
-    assert 'name=orden value=urgencia checked' in page and 'name=agrupar value=vacante checked' in page
-    assert b.post("/ajustes/vistas", {"csrf": b.csrf(), "orden": "etapa", "agrupar": "semana"})[0] == 303
-    assert (vistas.proceso_orden(), vistas.historial_agrupar()) == ("etapa", "semana")
-    b.post("/ajustes/vistas", {"csrf": b.csrf(), "orden": "otra", "agrupar": "semana"})
-    assert vistas.proceso_orden() == "etapa"  # an unknown value changes nothing
+    assert 'name=agrupar value=vacante checked' in page and "name=orden" not in page
+    assert b.post("/ajustes/vistas", {"csrf": b.csrf(), "agrupar": "semana"})[0] == 303
+    assert vistas.historial_agrupar() == "semana"
+    b.post("/ajustes/vistas", {"csrf": b.csrf(), "agrupar": "otra"})
+    assert vistas.historial_agrupar() == "semana"  # an unknown value changes nothing
 
 
-def test_saving_the_window_of_misma_empresa_keeps_the_view_choices(running):
+def test_saving_the_window_of_misma_empresa_keeps_the_view_choice(running):
     b = running.browser
-    b.post("/ajustes/vistas", {"csrf": b.csrf(), "orden": "etapa", "agrupar": "semana"})
+    b.post("/ajustes/vistas", {"csrf": b.csrf(), "agrupar": "semana"})
     b.post("/ajustes/misma-empresa", {"csrf": b.csrf(), "dias": "30"})
-    assert vistas.proceso_orden() == "etapa" and vistas.historial_agrupar() == "semana"
+    assert vistas.historial_agrupar() == "semana"
 
 
 def _history(running):
@@ -139,7 +118,7 @@ def test_historial_filters_show_only_what_they_name(running):
 
 def test_historial_by_week_gives_one_block_per_week_with_its_numbers_and_sentences(running):
     _history(running)
-    vistas.save("urgencia", "semana")
+    vistas.save("semana")
     page = _main(running.browser.get("/historial")[2])
     this, before = page.split("<h2>Esta semana · desde el 23 nov</h2>")[1].split("<h2>Semana del 16 nov al 22 nov</h2>")
     assert "<b>1 llamada · 1 descarte</b>" in this
@@ -164,5 +143,5 @@ def test_the_sunday_letter_is_historials_second_view(running):
     page = running.browser.get("/embudo")[2]
     assert ('<nav class="segmented views" aria-label="Historial"><a href="/historial">Historial</a>'
             '<a href="/embudo" aria-current=page>Tu semana</a></nav>') in page
-    assert running.browser.get("/en-curso")[1]["Location"] == "/proceso"
+    assert running.browser.get("/en-curso")[1]["Location"] == "/?carril=curso"
     assert _db(running, "SELECT COUNT(*) FROM opportunities")[0][0] > 0

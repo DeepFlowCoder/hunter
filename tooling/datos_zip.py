@@ -519,7 +519,7 @@ def _save_record(root, record):
 
 
 def record_import(root, today):
-    """A finished import: from now on the Conversación offers «Lo que falta» until the person closes it."""
+    """A finished import: from now on Ajustes offers «Lo que falta» until the person closes it."""
     _save_record(root, {"imported_on": str(today)[:10]})
 
 

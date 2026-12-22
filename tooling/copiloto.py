@@ -1,10 +1,11 @@
-"""Tu copiloto: the situation the Conversación's cards are drawn from, the label map of a visit and the check of an answer.
+"""The data of the cards: the situation they are drawn from, the label map of a visit and the check of an answer.
 
 `situation` gathers what the app's own rules already know (the apply threshold, En curso's deadlines, booked
 interviews with the stories prep chose, confirmed referrals); `decision_cards` turns it into cards with no model.
-The questions go through the tab (agente.py): `Labels` gives each role a label («vacante A») and each contact
-«persona 1», so no name of a person leaves, and `verify_free` drops any sentence with a figure or a label that was
-not sent. Labels become company and title only when the screen is drawn.
+For a model's answer, `Labels` gives each role a label («vacante A») and each contact «persona 1», so no name of a
+person leaves, and `verify_free` drops any sentence with a figure or a label that was not sent (Hunter's voice uses
+its figure check too). Labels become company and title only when the screen is drawn. `USE` («asistente») stays
+priced and budgeted with no screen since the Tu copiloto tab was retired.
 """
 import os
 import re
@@ -44,7 +45,7 @@ def last_search(reports_dir):
 
 
 def situation(candidates, rows, hist, today, stories_for=lambda row: [], search=None):
-    """What the Conversación's cards (decision_cards) and the envelope are both drawn from.
+    """What the home's cards (decision_cards) and the envelope are both drawn from.
 
     `candidates` are core.queues' scored undecided roles, `rows` every role in the pipeline and
     `stories_for(row)` the titles of the stories prep chose for its next interview. `search` is

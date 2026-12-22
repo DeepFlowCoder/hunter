@@ -201,7 +201,7 @@ def _claude(review, company, asked_here):
                for r in cited.values() if r["kind"] == "story"]
     saved = review["result"]
     return {"assess": [{"theme": "", "label": "", "quote": quote}
-                       for quote in dict.fromkeys(q["jd_quote"] for q in pairs)],
+                       for quote in dict.fromkeys(q["jd_quote"] for q in pairs if q["source"] == "vacante")],
             "stories": stories, "cases": [r for r in cited.values() if r["kind"] == "case"], "gaps": [],
             "unanswered": [q["question"] for q in pairs if q["status"] == "none"],
             "rehearse": asked_here[:8], "likely": [],
@@ -226,12 +226,14 @@ def plan(prep):
         told = [u.get("date", "") for u in (story or {}).get("uses") or [] if bank.norm(u.get("company", "")) == company]
         return {"ask": ask, "quote": quote, "story": story, "title": title or (story or {}).get("title", ""),
                 "status": "ok" if story or title else "none", "story_quote": "", "problem": "", "bank": "",
+                "source": "vacante", "url": "",
                 "theme": False, "asked_here": False, "told": max(told, default=""), **extra}
     c = prep["claude"]
     if c:
         return [{**item(q["question"], q["jd_quote"], q["story_record"] if q["status"] == "ok" else None),
                  "status": q["status"], "story_quote": q.get("story_quote", "") if q["status"] == "ok" else "",
-                 "problem": q.get("problem", ""), "bank": (q["bank_record"] or {}).get("title", "")}
+                 "problem": q.get("problem", ""), "bank": (q["bank_record"] or {}).get("title", ""),
+                 "source": q["source"], "url": q.get("url", "")}
                 for q in c["pairs"]]
     stories, used = prep["stories"], set()
 
@@ -316,6 +318,14 @@ def answer(q):
     return NO_STORY[0].upper() + NO_STORY[1:] if q["status"] == "none" else q["problem"]
 
 
+def cited_from(q):
+    """Where a verified question's quote comes from, as the study copy names it: «vacante», «lo que pegaste» or
+    «página de la empresa (address)»."""
+    if q.get("source") == "consejos":
+        return "lo que pegaste"
+    return f"página de la empresa ({q['url']})" if q.get("source") == "empresa" else "vacante"
+
+
 def source_note(prep):
     c = prep["claude"]
     if not c:
@@ -343,7 +353,7 @@ def markdown(prep, local=None):
     if prep["claude"]:
         lines += ["", f"## Preguntas probables · {prep['round_label']}"]
         for q in prep["claude"]["pairs"]:
-            lines += [f"- {q['question']}", f"  ← vacante: «{q['jd_quote']}»", f"  → {answer(q)}"]
+            lines += [f"- {q['question']}", f"  ← {cited_from(q)}: «{q['jd_quote']}»", f"  → {answer(q)}"]
     lines += ["", "## Tus historias"]
     for story in prep["stories"]:
         covers = ("responde: " + "; ".join(f"«{q}»" for q in story["answers"]) if prep["claude"]

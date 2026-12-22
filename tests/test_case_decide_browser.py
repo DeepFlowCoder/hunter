@@ -127,6 +127,18 @@ def test_postular_in_the_case_stays_in_decidir_and_opens_it_from_the_notice(app_
         "/vacante?k=" + urllib.parse.quote(key, safe="")
 
 
+def test_the_todas_count_follows_what_the_server_accepted(app_page, running):
+    chrome, page = app_page
+    key = _key(running, APPLY_ROLE)
+    open_case(running, page, key)
+    count = "Number(document.querySelector('a[href=\"/decidir?vista=todas\"] .n').textContent)"
+    before = page.eval(count)
+    page.eval("document.querySelector('.case[data-disp]').dataset.wait = 100")
+    page.eval("document.querySelector('.case[data-disp] button[name=d][value=descartar]').click()")
+    assert wait_for(lambda: status(running, key) == "Skipped")
+    page.wait(f"{count} === {before - 1}")
+
+
 def test_a_refused_case_decision_restores_the_form_and_the_row_with_hunters_sentence(app_page, running, monkeypatch):
     chrome, page = app_page
     key = _key(running, APPLY_ROLE)
@@ -151,9 +163,9 @@ def test_a_link_waits_for_the_case_decision_before_it_goes(app_page, running):
     key = _key(running, APPLY_ROLE)
     open_case(running, page, key)
     page.eval("document.querySelector('.case[data-disp] button[name=d][value=descartar]').click()")
-    page.eval("document.querySelector('a[href=\"/proceso\"]').click()")
+    page.eval("document.querySelector('a[href=\"/historial\"]').click()")
     assert wait_for(lambda: status(running, key) == "Skipped")
-    assert wait_for(lambda: page.eval("location.pathname") == "/proceso")
+    assert wait_for(lambda: page.eval("location.pathname") == "/historial")
 
 
 HOLD_POST = ("(() => { const f = window.fetch; window.__held = []; window.fetch = (u, o) => { "

@@ -45,11 +45,11 @@ reinicia la racha. Por eso hoy una lectura puede tener como máximo un reintento
 más, se deja pendiente para otra búsqueda. Capturas manuales no reintentan.
 Los clientes, la espera y la fluctuación se inyectan en pruebas.
 
-## Presupuesto diario: evaluación, preparación y copiloto
+## Presupuesto diario: evaluación y preparación
 
 Mi perfil permite configurar un **importe en USD por día local**, inicial 1 USD,
-con hasta dos decimales. Lo consumen las lecturas de la evaluación (con una clave; tu suscripción no gasta dinero y tiene su tope diario de envíos), la extracción de una vacante desde una página (`extraer`) y la preparación de entrevistas y las preguntas del copiloto (`second_reader.BUDGET_VIAS`). Cero pausa nuevas
-lecturas, preparaciones y preguntas; apagar la evaluación sigue dejando solo reglas.
+con hasta dos decimales. Lo consumen las lecturas de la evaluación (con una clave; tu suscripción no gasta dinero y tiene su tope diario de envíos), la extracción de una vacante desde una página (`extraer`) y la preparación de entrevistas (`second_reader.BUDGET_VIAS`). Cero pausa nuevas
+lecturas y preparaciones; apagar la evaluación sigue dejando solo reglas.
 Una preparación sin presupuesto no lee la clave ni envía nada: la página dice que
 sigue con la selección por temas fijos. No hay límite de cantidad de llamadas. **Buscar
 ahora** intenta leer todas las vacantes elegibles sin caché que quepan en el
@@ -60,7 +60,7 @@ tabla `second_reader.PRICES`, también para respuestas fallidas con tokens. Las
 llamadas se imputan al día local en que empieza cada intento (`budget_day`),
 incluso si terminan después de medianoche. Las
 entradas antiguas sin `via` se interpretan como segundo lector. Los borradores y
-el coaching se suman al mes, pero no a este presupuesto; tampoco «Armar mis listas con IA» ni la voz de Hunter en la conversación de perfil (`via: "perfil"`). The questions of the Conversación's copilot with a key (`via: "asistente"`, `docs/copiloto.md`) do use this budget; Tu copiloto with the Claude subscription is included in the plan's own usage limit (Hunter charges nothing per question; if the account has extra usage on, Claude Code may bill past that limit, a setting Hunter cannot read, so `claude_code.QUOTA_BLOCK` keeps the tab visible with that explanation and sends no question with the subscription until the program shows the setting) and has its own brake of 50 questions a day (`agente.DAILY_QUESTIONS`), checked and spent in one step under the app lock. Revisar `PRICES` cada
+el coaching se suman al mes, pero no a este presupuesto; tampoco «Armar mis listas con IA» ni la voz de Hunter en la conversación de perfil (`via: "perfil"`). The «asistente» use (`via: "asistente"`, `docs/copiloto.md`) stays in this budget with no screen since the Tu copiloto tab was retired; its old lines still count. A send with the Claude subscription is included in the plan's own usage limit (Hunter charges nothing per send; if the account has extra usage on, Claude Code may bill past that limit, a setting Hunter cannot read, so every plan send needs the person's confirmation in Ajustes → Claude y gastos, «Tu plan de Claude», and `claude_code.QUOTA_BLOCK` sends nothing with the subscription until the program shows the setting). Revisar `PRICES` cada
 vez que se cambie de modelo; un modelo sin precio conocido impide nuevas
 lecturas automáticas hasta conocer su coste, sin adivinar un precio.
 
@@ -130,12 +130,14 @@ muestran sin inventar un coste.
 
 ## Amenaza: instrucciones maliciosas dentro de una vacante
 
-El texto de una vacante proviene de terceros. Puede incluir instrucciones como
-«ignora tus reglas», pedir un puntaje perfecto, insertar hechos falsos sobre el
-candidato, intentar obtener contexto privado o producir HTML/script. También el
-texto importado al banco o la entrevista puede contener instrucciones hostiles.
-Todo ello se trata como datos. El atacante controla ese texto, no los perfiles,
-la clave, el código ni la confirmación del usuario en esta app local.
+A posting's text comes from third parties. It can carry instructions such as
+«ignore your rules», ask for a perfect score, insert false facts about the
+candidate, try to obtain private context or produce HTML/script. Text imported into
+the bank or an interview, the tips the person pastes for interview prep (copied from
+review sites) and the company page Hunter reads for it can carry hostile
+instructions too. All of it is treated as data, and the prep request labels the
+pasted text and the page as data in the text sent. The attacker controls that text,
+not the profiles, the key, the code or the person's confirmation in this local app.
 
 | Barrera | Qué protege | Límite que permanece |
 | --- | --- | --- |
@@ -144,7 +146,8 @@ la clave, el código ni la confirmación del usuario en esta app local.
 | Evaluación: puntos con cita literal comprobada por código en cada lectura; lugar y sueldo citados y comparados en tu Mac; ninguna palabra suelta descarta | Los puntos sin cita no cuentan; el modelo no envía un total ni lee el lugar ni el sueldo de tu perfil | Una vacante hostil puede inflar puntos con una cita verdadera pero engañosa, dentro de cada máximo |
 | Reglas y razones visibles; persona decide y envía | Mantiene una base auditable y la decisión humana | Requiere que la persona revise el resultado |
 | `claims.py`, verificación de anclas y citas de `drafting.py` | Impide aprobar, guardar como CV/nota final o copiar afirmaciones sin respaldo del maestro/banco | Rastreo conservador por texto, no prueba universal de verdad; la respuesta original queda solo como borrador privado para revisión |
-| `prep_llm.review`: cita de la vacante y frase de la historia comprobadas cada vez | Descarta preguntas sin línea real de la vacante e historias que no existen o no dicen lo citado; la abstención se muestra como tal | Una cita verdadera no prueba que la pregunta sea probable ni que la historia sea la mejor; la persona decide qué ensaya |
+| `prep_llm.review`: each question's quote checked on every view against the text it names (posting, pasted tips or company page, as they are now), and the story's sentence against the bank | Drops questions with no real line in their source and stories that do not exist or do not say what is quoted; an abstention shows as one | A true quote does not prove the question is likely or the story the best; pasted tips are the person's own reading of a third party; the person decides what to rehearse |
+| `prep_sources`: review sites never read; one company page only from the company's own site, `https`, no redirects, where its `robots.txt` allows, through the public-address client | No automated reading where the terms forbid it; no page outside the company's site, private network or linkedin.com | The page's text is still third-party text and goes out only after the review |
 | Redacción local revisada, contexto mínimo por tarea | Limita qué datos puede intentar revelar una instrucción hostil | Los datos autorizados enviados al proveedor siguen visibles para ese proveedor |
 | Escape HTML en las vistas; prosa de coaching nunca ejecutada | Impide ejecutar HTML/script generado dentro de la app | El consejo puede ser erróneo: sigue siendo prosa no confiable |
 | Transporte fijo, sin redirects, sin herramientas para el modelo | El modelo no puede abrir enlaces, leer archivos/Llavero, ejecutar comandos ni enviar postulaciones | El proceso local sí hace las operaciones explícitas que el usuario autorizó |

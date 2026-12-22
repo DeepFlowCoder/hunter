@@ -368,41 +368,6 @@ def test_a_deadline_already_spent_launches_nothing(program, monkeypatch):
     assert "-p" not in started  # the time ran out in the account check: only `auth status` ran
 
 
-def test_a_writer_waiting_for_a_held_gate_gives_up(monkeypatch):
-    from tooling import agente
-    monkeypatch.setattr(agente, "GATE_WAIT", 0.2)
-
-    class Failed(Exception):
-        pass
-    gate = agente.switch_gate(lambda: True, Failed)
-    holding, release, result = threading.Event(), threading.Event(), {}
-
-    def holder():
-        with agente._handoff:
-            holding.set()
-            release.wait(10)
-
-    def waiter():
-        start = time.monotonic()
-        try:
-            with gate():
-                result["entered"] = True
-        except Failed as exc:
-            result["error"] = str(exc)
-        result["waited"] = time.monotonic() - start
-    threads = [threading.Thread(target=holder), threading.Thread(target=waiter)]
-    try:
-        threads[0].start()
-        assert holding.wait(5)
-        threads[1].start()
-        threads[1].join(3)  # a regression leaves the waiter alive: the test fails here and still releases the lock
-        assert not threads[1].is_alive()
-    finally:
-        release.set()
-        threads[0].join(5)
-    assert "a tiempo" in result["error"] and result["waited"] < 2 and "entered" not in result
-
-
 def test_the_account_check_counts_against_the_one_deadline(program, monkeypatch):
     import time
     real_auth = claude_code._auth
@@ -436,104 +401,6 @@ def test_a_writer_that_cannot_start_leaves_no_private_folder_behind(program, mon
     assert [p for p in tmp_path.iterdir() if p.name.startswith("hunter-claude-")] == []
 
 
-def _delivered_tools():
-    from tooling import agente, copiloto
-    from tests.test_agente import FakeSource
-    return agente.Tools(FakeSource(), copiloto.Labels())
-
-
-def _call_over_http(tools, name="counts", args=None, after_read=None):
-    listed = [{"name": name, "description": "d", "inputSchema": {"type": "object"}}]
-
-    if after_read:  # the moment between the read and the hand-over
-        read = tools._read
-        tools._read = lambda *a: (lambda reply: (after_read(), reply)[1])(read(*a))
-    with claude_code.ToolServer(listed, tools.call, serve=tools.serve) as server:
-        body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args or {}}}
-        return _post(server.url, server.secret, body)["result"]
-
-
-def test_what_a_reading_client_receives_over_http_is_exactly_the_text_of_the_receipt_cut_included():
-    """Intent: the receipt shows the text that reached the program, so an oversized reply read to the end by the client
-    equals the receipt's text and stays within the limit."""
-    from tooling import agente
-    tools = _delivered_tools()
-    tools.source.counts = lambda shown=str: "Postuladas: 3. " * 2000
-    result = _call_over_http(tools)
-    got = result["content"][0]["text"]
-    assert not result["isError"] and got == tools.received[0]["text"] and len(got) <= agente.MAX_TEXT
-    assert got.startswith("(Acorté el texto por su longitud")
-
-
-def test_a_delivered_result_is_recorded_once_it_was_written_back():
-    tools = _delivered_tools()
-    result = _call_over_http(tools)
-    assert not result["isError"] and "Postuladas: 3" in result["content"][0]["text"]
-    assert [r["name"] for r in tools.received] == ["counts"]
-
-
-def test_a_result_is_not_written_back_or_recorded_once_the_attempt_closed():
-    tools = _delivered_tools()
-    result = _call_over_http(tools, after_read=tools.close)  # the attempt ends after the read, before the write
-    assert result["isError"] and "ya terminó" in result["content"][0]["text"]
-    assert "Postuladas" not in json.dumps(result) and tools.received == []
-
-
-def test_a_result_is_not_written_back_after_the_deadline():
-    tools = _delivered_tools()
-    result = _call_over_http(tools, after_read=lambda: setattr(tools, "deadline", time.monotonic() - 1))
-    assert result["isError"] and "Postuladas" not in json.dumps(result) and tools.received == []
-
-
-def test_a_result_is_not_written_back_after_the_switch_went_off():
-    tools = _delivered_tools()
-    on = [True]
-    tools.allowed = lambda: on[0]
-    result = _call_over_http(tools, after_read=lambda: on.__setitem__(0, False))
-    assert result["isError"] and "apagó" in result["content"][0]["text"]
-    assert "Postuladas" not in json.dumps(result) and tools.received == []
-
-
-def test_a_refused_delivery_keeps_the_labels_and_proposals_of_earlier_lookups():
-    tools = _delivered_tools()
-    _call_over_http(tools, "roles_to_decide")  # delivered: «vacante A» exists
-    kept = dict(tools.labels.vacancies)
-    assert kept
-    result = _call_over_http(tools, "propose_decision_card", {"label": "vacante A"}, after_read=tools.close)
-    assert result["isError"] and tools.proposals == [] and tools.labels.vacancies == kept
-    assert len(tools.received) == 1
-
-
-def test_a_handler_that_meets_a_closed_attempt_answers_with_the_fixed_refusal():
-    tools = _delivered_tools()
-    tools.close()  # closed before the request: the handler thread never staged anything
-    result = _call_over_http(tools)
-    assert result["isError"] and "ya terminó" in result["content"][0]["text"] and tools.received == []
-
-
-def test_a_reply_a_stalled_reader_never_takes_is_not_waited_for_and_is_kept_as_uncertain():
-    """Intent: the switch's lock is never held by a reader that stopped reading, and the receipt says the delivery
-    is uncertain instead of showing nothing (review round 16)."""
-    import socket
-    tools = _delivered_tools()
-    big = {"name": "counts", "description": "d", "inputSchema": {"type": "object"}}
-    original = tools._read
-    tools._read = lambda *a: (lambda r: ("x" * 8_000_000, *r[1:]))(original(*a))  # more than a socket buffer holds
-    with claude_code.ToolServer([big], tools.call, serve=tools.serve) as server:
-        body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "counts", "arguments": {}}})
-        host, port = server.url.split("//")[1].split("/")[0].split(":")
-        sock = socket.create_connection((host, int(port)))
-        sock.sendall((f"POST /mcp HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {server.secret}\r\n"
-                      f"Content-Length: {len(body)}\r\n\r\n{body}").encode())  # and never reads the reply
-        start = time.monotonic()
-        while not tools.uncertain and time.monotonic() - start < 5:
-            time.sleep(0.01)
-        took = time.monotonic() - start
-        sock.close()
-    assert len(tools.uncertain) == 1 and tools.refused == [] and tools.received == [] and tools.sent() == ""
-    assert took < 0.9  # the blocking send waited the handler's whole second before giving up
-
-
 def test_run_refuses_an_account_other_than_the_confirmed_one_or_one_it_cannot_identify_before_sending_anything(program):
     """Intent: block sends whose cost is uncertain; the confirmation covers one account only."""
     mine = claude_code.identity({"email": "persona@example.test", "subscriptionType": "max", "authMethod": "claude.ai"})
@@ -562,23 +429,6 @@ def test_without_a_way_to_see_the_extra_usage_setting_the_plan_never_launches(pr
         with pytest.raises(claude_code.Failed, match="uso adicional"):
             claude_code.run("p", "s", "sonnet", server.url, server.secret, [])
     assert program.launches() == []
-
-
-def test_a_reply_that_fails_before_its_one_send_is_recorded_as_not_sent(monkeypatch):
-    """Policy: the receipt keeps «no se envió» for a failure that left no byte out, never «entrega incierta»."""
-    tools = _delivered_tools()
-    counts = {"name": "counts", "description": "d", "inputSchema": {"type": "object"}}
-    real = json.dumps
-    monkeypatch.setattr(claude_code.json, "dumps",
-                        lambda obj, *a, **k: (_ for _ in ()).throw(TypeError("not serializable")) if isinstance(obj, dict) and "result" in obj else real(obj, *a, **k))
-    with claude_code.ToolServer([counts], tools.call, serve=tools.serve) as server:
-        with pytest.raises(Exception):
-            _post(server.url, server.secret, {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-                                              "params": {"name": "counts", "arguments": {}}})
-        deadline = time.monotonic() + 5
-        while not tools.uncertain and time.monotonic() < deadline:
-            time.sleep(0.01)
-    assert [u["sent"] for u in tools.uncertain] == [False]
 
 
 def test_the_blocked_launcher_refuses_before_resolving_the_program_or_asking_about_the_account(monkeypatch):

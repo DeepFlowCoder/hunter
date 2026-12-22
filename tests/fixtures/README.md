@@ -64,3 +64,8 @@ fails if the two drift apart.
   `generate --format json` with word times (Cohere Transcribe 2.0 Nano, 8 bits)
   on an invented two-sentence audio from a system voice, with 1.5 s of silence
   between the sentences. No real recording or personal data.
+- `prep/exampleco_how_we_hire.html` and `prep/exampleco_robots.txt`: a
+  fictional company's "how we hire" page and its robots.txt, in the shape of a
+  typical careers site (navigation, a tracking script, hidden text and a footer
+  around the main text; one rule group for every program and one for a crawler
+  that is shut out). Written for the interview prep tests; no real company.

@@ -6,6 +6,7 @@ try:
     import discover
     import gmail_alerts
     import linkedin_connections
+    import mail_replies
     import ui_text
     import uploads
     import sources
@@ -13,7 +14,7 @@ try:
     from targets_edit import add_target, apply_filters, filters_html, read_location, read_targets, remove_target, source_filters, target_defaults, update_target
     from ui_base import CSS, _e, _hidden, head_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, gmail_alerts, linkedin_connections, ui_text, uploads, sources
+    from tooling import discover, gmail_alerts, linkedin_connections, mail_replies, ui_text, uploads, sources
     from tooling.app_core import OAUTH_TTL
     from tooling.targets_edit import add_target, apply_filters, filters_html, read_location, read_targets, remove_target, source_filters, target_defaults, update_target
     from tooling.ui_base import CSS, _e, _hidden, head_html
@@ -114,7 +115,8 @@ class Views:
                  + f"<form method=post action=/gmail/etiqueta class=row>{_hidden(csrf)}"
                  f"<input name=label value=\"{_e(gm.get('label') or '')}\" placeholder=\"Etiqueta (opcional): "
                  f"LinkedIn/Alertas\" style=\"max-width:280px\"><button>Guardar etiqueta</button></form>"
-                 f"<form method=post action=/gmail/desconectar class=row>{_hidden(csrf)}"
+                 + self._company_mail(csrf, mail_replies.reads_company_mail(gm))
+                 + f"<form method=post action=/gmail/desconectar class=row>{_hidden(csrf)}"
                  f"<button>Desconectar Gmail</button></form>")
         elif gm.get("needs_reconnect"):
             g = (h._gmail_reconnect()
@@ -125,8 +127,9 @@ class Views:
             g = ((f"<p class=\"flash err\">{_e(gm['error'])}</p>" if gm.get("error") else "")
                  + "<p class=hint>Lee las alertas de LinkedIn, tus correos a ti mismo con asunto que "
                    "empieza por «Vacante» y los correos de las empresas de tu embudo y de las bolsas "
-                   "(ATS). De estos últimos solo guarda el estado — respuesta, rechazo o invitación — "
-                   "y su fecha; nunca el texto del correo. Permiso de solo lectura. "
+                   "(ATS) que hablan de una postulación. De estos últimos solo guarda el estado — respuesta, "
+                   "rechazo o invitación —, su fecha y la de una entrevista o un plazo que nombren; nunca el "
+                   "texto del correo. Permiso de solo lectura. "
                    "Conecta tu cuenta una vez desde aquí.</p>"
                  + ("<p><a class=\"btn t\" href=/gmail/conectar>Conectar Gmail</a></p>" if gm.get("client_saved")
                     else "<p><a class=\"btn t\" href=/gmail/guia>Guía paso a paso: crea tu proyecto de Google</a></p>")
@@ -384,6 +387,29 @@ class Views:
                 "<kbd>⌘R</kbd>.</p>")
         h._send(200, f"<!doctype html><meta charset=utf-8><title>Gmail — Hunter</title><style>{CSS}</style>"
                         f"<main><h1>Gmail</h1><p>{_e(msg)}</p>{back}</main>")
+
+    @staticmethod
+    def _company_mail(csrf, on):
+        """The switch «Leer correos de empresas»: off, a read keeps to the alerts and the person's «Vacante» mail."""
+        return (f"<form method=post action=/gmail/empresas class=row>{_hidden(csrf, estado='off' if on else 'on')}"
+                f"<button role=switch aria-checked={'true' if on else 'false'}>"
+                f"{'Dejar de leer correos de empresas' if on else 'Leer correos de empresas'}</button></form>"
+                "<p class=hint>" + ("Lee los correos de las empresas de tu embudo y de las bolsas solo cuando hablan de "
+                                    "una postulación: recibos, boletines y promociones no cuentan." if on else
+                                    "Apagado: no lee correos de empresas. Al encenderlo, lee los que lleguen desde "
+                                    "entonces.") + "</p>")
+
+    def gmail_empresas(self, h, form):
+        try:
+            st = gmail_alerts.load_state_for_write(self.app.gmail_state)
+        except gmail_alerts.state_file.Unreadable as exc:
+            h._flash("err", str(exc))
+            return h._redirect("/fuentes")
+        st["company_mail"] = form.get("estado") == "on"
+        gmail_alerts.save_state(st, self.app.gmail_state)
+        h._flash("ok", "Hunter vuelve a leer los correos de empresas." if st["company_mail"]
+                 else "Hunter ya no lee correos de empresas.")
+        h._redirect("/fuentes")
 
     def gmail_etiqueta(self, h, form):
         try:

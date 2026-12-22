@@ -12,11 +12,12 @@ The screens are Spanish; this page names classes and tokens as the code does.
 - **Paper, not chrome.** Panels are flat: the card colour and a hairline, no shadow. Depth comes from the
   page, the sunken sidebar, the card and the raised step, with the dark theme's own ladder.
 - **One filled button per screen or sheet** (`.btn.p`). Everything else is outlined or tinted (`.btn.t`).
-  A list never repeats it in each row: it stands where the decision is made, in the case beside Decidir's list
-  or on the first card of the Conversación.
+  A list never repeats it in each row: it stands where the decision is made, in the case beside a list or on
+  the top card of the deck.
 - **A state never rests on colour alone.** A chip or a note that says good, look or bad carries a sign and a word.
 - **A figure says where it comes from.** A number that matters stands with a line naming its basis.
-- **The home is not a to-do list.** Counts belong to the views of Proceso, never to the Conversación.
+- **The home is not a to-do list.** No count stands beside the home's lanes; counts belong to Todas, Historial and
+  Biblioteca.
 
 ## The scale
 
@@ -41,7 +42,7 @@ fields keep a reading measure: `--measure` (40rem, about 68 characters at 15 px)
 (44rem) for single-line fields; rows, tables, the deck and the case stay full width. Space Grotesk is the one
 reading voice and JetBrains Mono carries figures in columns, chart axes, the ruler's numbers and the one uppercase
 `.screen-eyebrow` above a screen's title; every other label, chip, hint and date inside a sentence reads in
-Space Grotesk. `page()` draws that one eyebrow from `SCREEN_LABEL`, and the Conversación's dateline carries it too.
+Space Grotesk. `page()` draws that one eyebrow from `SCREEN_LABEL`, and the home's dateline carries it too.
 
 | Spacing | px | | Radius | px | Used for |
 |---|---|---|---|---|---|
@@ -70,7 +71,7 @@ A link inside a sentence (`p`, `.hint`, `.sub`, `.why`) stays a word on its line
 shadow. A button, tab, pill or row fills on hover (only where there is a pointer); tabs, rows and every link in `main` fill
 flat while pressed, which also answers a tap, and a button or pill scales to .97 while pressed; a
 form is sent once, its button keeps its label and shows a ring after 150 ms; a saved form keeps the scroll place and
-shows its note beside the form (on the Conversación, where the answered card was); a page change cross-fades while the
+shows its note beside the form (a press in the home's case shows it inside the case); a page change cross-fades while the
 sidebar, top bar and bottom bar keep their own layer; the sheet, the case and notices enter with a short move. All
 motion stands behind `prefers-reduced-motion: no-preference`; the flat fill of a press stays. The guard
 (`ui_base.GUARD_SCRIPT`) loads on every screen, full-screen ones included. A POST form that answers with a file must
@@ -131,17 +132,17 @@ committing it.
 
 `Handler.page()` in `tooling/app.py` draws it; a screen only passes its path.
 
-- **On the Mac**, a sidebar on the sunken surface: Hunter's mark, **Mandar vacante**, the five entries
-  (`ui_base.NAV`: the four moments and Tu copiloto) each with a line icon (`ui_base.NAV_ICONS`), and at the foot the last search, the Gmail state
-  and Ajustes. The moment you are in lists its views (`ui_base.SUBVIEWS`) under it, each with how many roles wait
-  there when the view counts something (`Handler._view_counts`). A count is drawn on every screen of the moment,
-  so it must cost next to nothing there: Decidir's goes through `app_core.decide_count`.
+- **On the Mac**, a sidebar on the sunken surface: Hunter's mark, **Mandar vacante**, the three moments
+  (`ui_base.NAV`) each with a line icon (`ui_base.NAV_ICONS`), and at the foot the last search, the Gmail state
+  and Ajustes. The moment you are in lists its views (`ui_base.SUBVIEWS`) under it, each with its count when the
+  view counts something (`Handler._view_counts`); the lanes of Oportunidades carry none. A count is drawn on every
+  screen of the moment, so it must cost next to nothing there.
 - **In Hunter's own Mac window** the title bar is transparent and hidden, with the page running to the full window:
   the window's user script adds a `ventana` class to the root and `ui_base.CSS` pads `nav.side` 28 px more on
   top, so the traffic lights sit over the sunken sidebar and the wordmark lines up beneath them. The browser and
   the phone never carry the class.
 - **On the phone** (760 px and under) there is no sidebar: a top bar with the mark (or, on a page with a parent,
-  a back link «‹ Decidir» and the centred page title when it fits), ＋ and ⚙︎; the five entries at the bottom with their
+  a back link such as «‹ Todas» and the centred page title when it fits), ＋ and ⚙︎; the three moments at the bottom with their
   icons over the labels (56 px plus the safe area, the current one in `--bar` without a filled pill); and the
   views of the moment as one `segmented views` control with the same counts. A page with a parent hides that
   views strip; on the Mac the same parent is a quiet link above the `h1`. On the phone Decidir hides its
@@ -168,7 +169,7 @@ switcher, a sunken track of 32 px segments whose current one sits on the card wi
 with `aria-current` on a link or a checked radio inside a form (`name`), and a 120 ms background transition.
 A link option may carry a count as its third item; `cls` adds a modifier such as `views` or `groupby`. Use it
 for Decidir's «Agrupar por», Ajustes' «Cómo ver tu búsqueda», Documentos' sections, Preparar's «Ronda» and the
-moment's views on the phone; Proceso's stage tiles stay the one figure strip, while Perfil's profiles and
+moment's views on the phone, while Perfil's profiles and
 Preparar's Plan/Practicar/Repaso modes are `tabs_html`.
 The sidebar draws the current moment and the current view the same way (`--chip` with `--bar` text; the view is
 simply indented).
@@ -214,7 +215,7 @@ in `main` is a 44 px target and would push the sentence off its sign.
 
 **The score square** (`cards_html.score_html`, `.score`): a role's score in a 44 px square on its verdict's soft
 fill, good or look, neutral when it does not pass; the verdict's word is in the square for a screen reader. It
-opens a row of Decidir and a vacancy's card in the Conversación, where a card about something else carries its
+opens a row of Todas and a card of the Por decidir deck, and a card above the home's lane carries its
 kind's line icon in the same square.
 
 **The verdict header** (`cards_html.verdict_html`): what a role's case in Decidir and an undecided role's own page

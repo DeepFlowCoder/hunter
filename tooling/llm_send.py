@@ -21,12 +21,11 @@ class Unavailable(ValueError):
 def _plan_send(text, sel, *, system, schema, validate, timeout):
     """Ask the person's own Claude plan with no lookups (claude_code.ask_plain) and check the shape with `validate`."""
     try:
-        import agente
         import claude_code
     except ImportError:  # pragma: no cover - exercised when imported as a package
-        from tooling import agente, claude_code
+        from tooling import claude_code
     try:
-        raw = claude_code.ask_plain(text, system, schema, sel["model"], account=agente.confirmed_account(), timeout=timeout)
+        raw = claude_code.ask_plain(text, system, schema, sel["model"], account=sr.confirmed_account(), timeout=timeout)
     except claude_code.Failed as exc:
         raise Unavailable(str(exc)) from None
     return validate(raw)

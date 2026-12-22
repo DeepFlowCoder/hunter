@@ -95,12 +95,15 @@ def _stories(row, jd):
     return [{**s, "label": f"H{i}"} for i, s in enumerate(stories[:MAX_STORIES], 1)]
 
 
+NO_MASTER = ("Falta tu CV maestro: sin él no hay contra qué verificar un borrador. "
+             "Créalo en Biblioteca → Documentos → Maestro.")
+
+
 def material(row, result):
     """Everything a draft may use and everything it is checked against."""
     path = master_path()
     if not path.is_file():
-        raise ValueError("Falta tu CV maestro: sin él no hay contra qué verificar un borrador. "
-                         "Créalo en Biblioteca → Documentos → Maestro.")
+        raise ValueError(NO_MASTER)
     master = path.read_text(encoding="utf-8")
     chosen = a.variant(row, result)
     try:

@@ -26,7 +26,7 @@ APPLY_ROLE, CONSIDER_ROLE = "Senior Program Manager, Operations", "Operations Ma
 
 @pytest.fixture
 def deck(running, tmp_path):
-    """(page, chrome) on Nuevas at 1280x800, the deck waiting 0.4 s instead of 8 s before it sends."""
+    """(page, chrome) on Por decidir at 1280x800, the deck waiting 0.4 s instead of 8 s before it sends."""
     chrome = Chrome(tmp_path / "profile")
     try:
         page = chrome.open("about:blank")
@@ -41,7 +41,7 @@ def deck(running, tmp_path):
 
 def load(env, wait_ms=400):
     page = env.page
-    page.navigate(f"http://127.0.0.1:{env.app.port}/decidir")
+    page.navigate(f"http://127.0.0.1:{env.app.port}/?carril=decidir")
     page.wait("document.getElementById('deck') && document.getElementById('deck').classList.contains('live')")
     settle_page(page)
     page.eval(f"document.getElementById('deck').dataset.wait = {wait_ms}")
@@ -105,12 +105,12 @@ def test_three_drags_decide_and_the_requests_wait_before_they_go(deck, running):
     assert page.eval("document.getElementById('deck').dataset.wait") == "400"
     assert top_title(page) == APPLY_ROLE
     drag(running, 260, 0)  # right: Postular, and the person stays in the deck
-    assert top_title(page) == CONSIDER_ROLE and page.eval("location.pathname") == "/decidir"
+    assert top_title(page) == CONSIDER_ROLE and page.eval("location.pathname + location.search") == "/?carril=decidir"
     assert settle(running, APPLY_ROLE, "To Apply") == "To Apply"
     drag(running, 0, -240)  # up: En 7 días
     assert settle(running, CONSIDER_ROLE, "Hold") == "Hold"
-    assert page.eval("location.pathname") == "/decidir" and top_title(page) is None
-    assert "Viste las nuevas" in page.eval("document.querySelector('.deck-end').textContent")
+    assert page.eval("location.pathname + location.search") == "/?carril=decidir" and top_title(page) is None
+    assert "Viste las que había por decidir" in page.eval("document.querySelector('.deck-end').textContent")
 
 
 def test_left_discards_and_a_short_drag_springs_back(deck, running):
@@ -231,7 +231,7 @@ def test_a_refused_role_the_list_no_longer_deals_is_not_offered_again(deck, runn
     page.eval("document.getElementById('deck').dataset.wait = 100")
     refuse_apply_of(monkeypatch)
     drag(running, 260, 0)
-    page.wait("document.querySelector('.deck-say').textContent.includes('ya no aparece en Nuevas')", timeout=5)
+    page.wait("document.querySelector('.deck-say').textContent.includes('ya no aparece en Por decidir')", timeout=5)
     assert top_title(page) != APPLY_ROLE and status(running, APPLY_ROLE) is None
 
 
@@ -363,27 +363,26 @@ def test_the_phone_shows_the_touch_hint_once_and_hides_it_when_the_deck_is_empty
     page = deck()
     running.chrome.send("Emulation.setDeviceMetricsOverride", {"width": 390, "height": 844, "deviceScaleFactor": 1, "mobile": True},
                         page.session)
-    page.navigate(f"http://127.0.0.1:{running.app.port}/decidir")
+    page.navigate(f"http://127.0.0.1:{running.app.port}/?carril=decidir")
     page.wait("document.getElementById('deck') && document.getElementById('deck').classList.contains('live')")
     page.eval("localStorage.removeItem('deck-touch-hint')")
-    page.navigate(f"http://127.0.0.1:{running.app.port}/decidir")
+    page.navigate(f"http://127.0.0.1:{running.app.port}/?carril=decidir")
     page.wait("document.getElementById('deck') && document.getElementById('deck').classList.contains('live')")
     settle_page(page)
     hint = "document.querySelector('.deck-touch')"
     assert page.eval(f"!{hint}.hidden && getComputedStyle({hint}).display !== 'none'")
     assert page.eval(f"{hint}.textContent") == "Desliza a la derecha para postular, a la izquierda para descartar."
     assert page.eval("getComputedStyle(document.querySelector('.deck-bar kbd')).display") == "none"
-    assert page.eval("getComputedStyle(document.querySelector('.head .sub')).display") == "none"
     assert page.eval("document.querySelector('.deck-keys')") is None
     page.eval("document.getElementById('deck').dataset.wait = 100")
     click(running, ".deck-bar [data-act=descartar]")
     page.wait(f"{hint}.hidden")
-    page.navigate(f"http://127.0.0.1:{running.app.port}/decidir")
+    page.navigate(f"http://127.0.0.1:{running.app.port}/?carril=decidir")
     page.wait("document.getElementById('deck') && document.getElementById('deck').classList.contains('live')")
     assert page.eval(f"{hint}.hidden")  # shown once, not again
     page.eval("localStorage.removeItem('deck-touch-hint')")
-    monkeypatch.setattr(app_core, "_today", lambda: "2026-12-30")  # an empty deck shows no hint
-    page.navigate(f"http://127.0.0.1:{running.app.port}/decidir")
+    monkeypatch.setattr(app_core, "queues", lambda *a, **k: ([], []))  # an empty deck shows no hint
+    page.navigate(f"http://127.0.0.1:{running.app.port}/?carril=decidir")
     page.wait("document.getElementById('deck') && document.getElementById('deck').classList.contains('live')")
     assert page.eval(f"{hint}.hidden")
 
@@ -428,31 +427,10 @@ def test_leaving_for_another_page_sends_what_waits_first_and_the_next_page_does_
     page = deck()
     page.eval("document.getElementById('deck').dataset.wait = 8000")
     page.eval("document.getElementById('deck').dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowLeft', bubbles: true}))")
-    page.goes(lambda: page.eval("document.querySelector('a[href=\"/\"]').click()"))
-    assert page.eval("location.pathname") == "/" and status(running, APPLY_ROLE) == "Skipped"
+    page.goes(lambda: page.eval("document.querySelector('a[href=\"/historial\"]').click()"))
+    assert page.eval("location.pathname") == "/historial" and status(running, APPLY_ROLE) == "Skipped"
     load(running)
     assert top_title(page) == CONSIDER_ROLE
-
-
-def test_the_frame_counts_follow_what_the_server_accepted(deck, running):
-    page = deck()
-    count = "Number(document.querySelector('a[href=\"/decidir?vista=nuevas\"] .n').textContent)"
-    before = page.eval(count)
-    drag(running, -260, 0)
-    assert settle(running, APPLY_ROLE, "Skipped") == "Skipped"
-    page.wait(f"{count} === {before - 1}")
-
-
-def test_postular_moves_the_en_marcha_number_to_the_one_a_reload_draws(deck, running):
-    page = deck()
-    marcha = "Number(document.querySelector('a[href=\"/proceso\"] .n').textContent)"
-    before = page.eval(marcha)
-    drag(running, 260, 0)  # Postular
-    assert settle(running, APPLY_ROLE, "To Apply") == "To Apply"
-    page.wait(f"{marcha} === {before + 1}")
-    page.goes(lambda: page.eval("location.reload()"))
-    assert page.eval(marcha) == before + 1
-
 
 
 def test_cancelar_and_escape_close_the_question_and_the_card_stays(deck, running, monkeypatch):
@@ -492,10 +470,12 @@ def test_a_touch_swipe_decides_and_a_second_finger_cancels_the_first(deck, runni
 
 
 def click(env, selector):
-    """A real mouse click in the middle of the element, by Chrome's own input events."""
+    """A real mouse click in the middle of the element, by Chrome's own input events, scrolled into sight first as a
+    person would: on the home the deck can sit below the week's sentence and the cards above it."""
     page, chrome = env.page, env.chrome
-    x, y = page.eval(f"(() => {{ const r = document.querySelector({json.dumps(selector)}).getBoundingClientRect();"
-                     " return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+    x, y = page.eval(f"(() => {{ const e = document.querySelector({json.dumps(selector)});"
+                     " e.scrollIntoView({block: 'center', inline: 'center', behavior: 'instant'});"
+                     " const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
     for kind in ("mousePressed", "mouseReleased"):
         chrome.send("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left", "buttons": 1, "clickCount": 1},
                     page.session)
@@ -549,10 +529,10 @@ def test_a_refusal_while_the_link_waits_for_another_decision_keeps_the_person_on
     refuse_apply_of(monkeypatch, APPLY_ROLE)  # A is refused, B is accepted: B's result must not hide A's
     drag(running, 260, 0)
     drag(running, 0, -240)
-    page.eval("document.querySelector('a[href=\"/\"]').click()")
+    page.eval("document.querySelector('a[href=\"/historial\"]').click()")
     page.wait("document.querySelector('.deck-msg')", timeout=8)
     time.sleep(0.8)
-    assert page.eval("location.pathname") == "/decidir" and top_title(page) == APPLY_ROLE
+    assert page.eval("location.pathname + location.search") == "/?carril=decidir" and top_title(page) == APPLY_ROLE
     assert status(running, CONSIDER_ROLE) == "Hold" and status(running, APPLY_ROLE) is None
 
 
@@ -571,8 +551,8 @@ def test_the_destination_page_no_longer_offers_the_decided_role(deck, running):
     assert page.eval(f"document.querySelector('input[name=k][value={json.dumps(key)}]') !== null")
     page.eval("document.getElementById('deck').dataset.wait = 8000")
     drag(running, -260, 0)
-    page.goes(lambda: page.eval("document.querySelector('a[href=\"/\"]').click()"))
-    assert page.eval("location.pathname") == "/"
+    page.goes(lambda: page.eval("document.querySelector('a[href=\"/decidir\"]').click()"))  # Todas, every role to decide
+    assert page.eval("location.pathname") == "/decidir"
     assert page.eval(f"document.querySelector('input[name=k][value={json.dumps(key)}]')") is None
     assert APPLY_ROLE not in page.eval("document.body.textContent")
 
@@ -628,14 +608,14 @@ def test_a_refusal_keeps_the_person_here_whatever_the_clicks_before_and_after_it
     drag(running, 260, 0)  # A: sent after 0.1 s, its refusal is held
     page.wait("window.__posts.length === 1")
     drag(running, 0, -240)  # B's wait ends behind A in the queue
-    page.eval("document.querySelector('a[href=\"/\"]').click()")  # the one navigation: it waits for A and B
-    assert page.eval("location.pathname") == "/decidir" and sent(page) == ["aplicar"]
+    page.eval("document.querySelector('a[href=\"/historial\"]').click()")  # the one navigation: it waits for A and B
+    assert page.eval("location.pathname + location.search") == "/?carril=decidir" and sent(page) == ["aplicar"]
     page.eval("window.__release(0)")  # A's refusal arrives; B's send begins and is held in its turn
     page.wait("document.querySelector('.deck-msg') && window.__posts.length === 2", timeout=10)
-    page.eval("document.querySelector('a[href=\"/\"]').click()")  # a second click while only B is left to answer
+    page.eval("document.querySelector('a[href=\"/historial\"]').click()")  # a second click while only B is left to answer
     page.eval("window.__release(1)")  # B is accepted
     time.sleep(1.5)
-    assert page.eval("location.pathname") == "/decidir" and top_title(page) == APPLY_ROLE
+    assert page.eval("location.pathname + location.search") == "/?carril=decidir" and top_title(page) == APPLY_ROLE
     assert page.eval("!!document.querySelector('.deck-card .deck-msg')")
     assert status(running, CONSIDER_ROLE) == "Hold" and sent(page) == ["aplicar", "despues"]
 
@@ -678,14 +658,14 @@ def test_coming_back_to_the_deck_shows_what_is_left_and_decides_it(deck, running
     _db_write(running, "INSERT INTO captured_roles SELECT key, '2020-01-01', 'manual' FROM opportunities")
     page = deck()
     page.eval("document.getElementById('deck').dataset.wait = 100")
-    drag(running, -260, 0)  # A is decided, then the person goes to Conversación and comes back
-    page.goes(lambda: page.eval("document.querySelector('a[href=\"/\"]').click()"))
-    assert page.eval("location.pathname") == "/" and status(running, APPLY_ROLE) == "Skipped"
+    drag(running, -260, 0)  # A is decided, then the person goes to Historial and comes back
+    page.goes(lambda: page.eval("document.querySelector('a[href=\"/historial\"]').click()"))
+    assert page.eval("location.pathname") == "/historial" and status(running, APPLY_ROLE) == "Skipped"
     history = running.chrome.send("Page.getNavigationHistory", session=page.session)
     previous = history["entries"][history["currentIndex"] - 1]["id"]
     # the browser's Back button
     page.goes(lambda: running.chrome.send("Page.navigateToHistoryEntry", {"entryId": previous}, page.session))
-    page.wait("location.pathname === '/decidir' && document.getElementById('deck') && document.getElementById('deck').classList.contains('live')")
+    page.wait("location.pathname + location.search === '/?carril=decidir' && document.getElementById('deck') && document.getElementById('deck').classList.contains('live')")
     settle_page(page)  # the transition back
     left = top_title(page)
     assert left and left != APPLY_ROLE  # never offered again
@@ -790,7 +770,7 @@ def test_closing_with_sixty_decisions_and_the_longest_reasons_fits_one_keepalive
       window.fetch = (u, o) => { if (o && o.keepalive) localStorage.setItem('closing', String(new Blob([o.body]).size)); return f(u, o); };
     })()""")
     assert top_title(page) is None and status(running, APPLY_ROLE) is None
-    page.navigate(f"http://127.0.0.1:{running.app.port}/proceso", timeout=60)  # the page goes, all sixty waiting
+    page.navigate(f"http://127.0.0.1:{running.app.port}/historial", timeout=60)  # the page goes, all sixty waiting
     deadline = time.monotonic() + 60
     while len(prepared) < len(chosen) and time.monotonic() < deadline:
         time.sleep(0.2)
@@ -843,12 +823,12 @@ def test_a_card_dragged_while_a_navigation_waits_goes_back_and_decides_nothing(d
     page.eval("document.getElementById('deck').dataset.wait = 100")
     drag(running, -260, 0)
     page.wait("window.__posts.length === 1")
-    page.eval("document.querySelector('a[href=\"/\"]').click()")  # the navigation waits for A's answer
+    page.eval("document.querySelector('a[href=\"/historial\"]').click()")  # the navigation waits for A's answer
     drag(running, 0, -240)  # the person drags the next card meanwhile
     assert page.eval("document.querySelector('.deck-card:not([data-leaving])').style.transform") == ""
     assert top_title(page) == CONSIDER_ROLE and len(sent(page)) == 1
     page.goes(lambda: page.eval("window.__release(0)"))
-    assert page.eval("location.pathname") == "/" and status(running, CONSIDER_ROLE) is None
+    assert page.eval("location.pathname") == "/historial" and status(running, CONSIDER_ROLE) is None
 
 
 def test_the_windows_quit_hook_sends_what_waits_and_settles_once_the_server_has_answered(deck, running):

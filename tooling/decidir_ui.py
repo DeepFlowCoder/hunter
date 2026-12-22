@@ -1,4 +1,5 @@
-"""Decidir (Nuevas as a swipeable deck, Todas as rows beside the chosen role's case) and the disposition POST.
+"""Todas (rows beside the chosen role's case, by company or on the map, and the roles without a description) and
+the disposition POST every decision goes through. Por decidir, the deck, is the home's first lane (`inicio_ui`).
 
 `Views` is built and routed in app.make_handler.
 """
@@ -67,18 +68,15 @@ class Views:
         self.sent = {}  # (session, `envio`) of each deck decision answered -> (its `_signature`, answer), the last 200
 
     def decidir(self, h):
+        if h.q.get("vista") == "nuevas":  # Nuevas became the home's Por decidir, an earlier link included
+            return h._redirect("/?carril=decidir" + ("&k=" + urllib.parse.quote(h.q["k"], safe="") if h.q.get("k") else ""))
         profiles = h._profiles()
         today_rows, needs = core.queues(profiles, self.app.targets_path, self.app.scores, h.pending)
         today = core._today()
-        fresh = [r for r in today_rows if is_new(r, today)]
-        h.counts = {"/decidir": len(today_rows)}
         fit_on = role_fit.enabled()
         # The map reads the evaluation, so its tab and page exist only while the evaluation is on.
-        vista = h.q.get("vista") if h.q.get("vista") in ("todas", "sin-descripcion") + (("mapa",) if fit_on else ()) else "nuevas"
-        if vista == "nuevas" and any(r["key"] == h.q.get("caso") for r in today_rows):
-            vista = "todas"  # a link to one role's case (an earlier page, a card's «Abrir») keeps showing that role
-        tabs = (("nuevas", "Nuevas", len(fresh)), ("todas", "Todas", len(today_rows)), ("mapa", "Mapa", None),
-                ("sin-descripcion", "Sin descripción", len(needs)))
+        vista = h.q.get("vista") if h.q.get("vista") in ("sin-descripcion",) + (("mapa",) if fit_on else ()) else "todas"
+        tabs = (("todas", "Todas", len(today_rows)), ("mapa", "Mapa", None), ("sin-descripcion", "Sin descripción", len(needs)))
         if not fit_on:
             tabs = tuple(t for t in tabs if t[0] != "mapa")
         seg = tabs_html("Vistas de Decidir", [(f"/decidir?vista={v}", label, n) for v, label, n in tabs],
@@ -94,8 +92,7 @@ class Views:
             head = (f"Buscando… (desde {st['started']}; esta página se actualiza sola)" if st["running"]
                     else f"Búsqueda de las {st['finished']}")
             status = f"<div class=box><b>{_e(head)}</b><ul>{items}</ul></div>"
-        say = {"nuevas": "Las de ayer, sin dos de la misma empresa seguidas. Desliza o usa los botones.",
-               "todas": "Todas, de la mejor a la peor. Elige una para ver por qué.",
+        say = {"todas": "Todas, de la mejor a la peor. Elige una para ver por qué.",
                "sin-descripcion": "Llegaron sin descripción (casi siempre de tus alertas de LinkedIn). "
                                   "La app nunca abre LinkedIn por su cuenta."}.get(vista, "")
         body = [head_html("Decidir", say, cls="decide-head"), seg, h._example_warning(), status]
@@ -106,7 +103,7 @@ class Views:
                                                      **({"n": n} if n > paging.STEP else {})})
         if vista == "sin-descripcion":
             if not needs:
-                body.append(empty_html("/proceso", "Nada pendiente",
+                body.append(empty_html("/", "Nada pendiente",
                                        "Las vacantes que lleguen sin descripción aparecerán aquí para que pegues la suya."))
             mix = any(is_new(r, today) for r in needs) and any(not is_new(r, today) for r in needs)
             shown, _ = paging.take(needs, n)
@@ -122,12 +119,6 @@ class Views:
                             f"</div>{_signals(r.get('li') or {})}"
                             f"{_paste_box(r, h.sess['csrf'], back, primary=False)}</div>")
             body.append(paging.footer("/decidir", {"vista": vista}, len(shown), len(needs), n))
-            return h.page("/decidir", "Decidir", "".join(body))
-        if vista == "nuevas":
-            # `k` asks for one role's card as Nuevas deals it now (the deck's re-read after a refusal), wherever it
-            # would sit in the order; an empty deck means that role is no longer listed.
-            roles = [r for r in fresh if r["key"] == h.q["k"]] if h.q.get("k") else deck_ui.order(fresh)
-            body.append(deck_ui.deck_html(roles, h.sess["csrf"], back, profiles, h.nonce))
             return h.page("/decidir", "Decidir", "".join(body))
         chosen = next((r for r in today_rows if r["key"] == h.q.get("caso")), None)
         mix = any(is_new(r, today) for r in today_rows) and any(not is_new(r, today) for r in today_rows)
@@ -233,8 +224,7 @@ class Views:
         The deck, Todas' case and the role page (Accept: application/json) send a `lote`: their decisions in the
         order they were chosen, each naming its role by the short ref (`deck_ui.ref`). They are decided one after
         the other under the app lock, so the first chosen meets the gates first (of two roles of one company, the
-        first is the one prepared), and the answer is one short result per decision plus the frame's En marcha
-        count, never a redirect."""
+        first is the one prepared), and the answer is one short result per decision, never a redirect."""
         if "application/json" not in h.headers.get("Accept", ""):
             ok, text, r, _ = self._decide(h, form)
             return self._redirect(h, form, ok, text, r)
@@ -244,8 +234,7 @@ class Views:
         with self.app.lock:
             keys = self._ref_keys()
             results = [self._once(h, {**e, "k": keys.get(e.get("r", ""), "")}) for e in entries]
-            en_marcha = core.en_marcha_count()
-        return h._send(200, json.dumps({"resultados": results, "en_marcha": en_marcha}), "application/json; charset=utf-8")
+        return h._send(200, json.dumps({"resultados": results}), "application/json; charset=utf-8")
 
     @staticmethod
     def _lote(text):

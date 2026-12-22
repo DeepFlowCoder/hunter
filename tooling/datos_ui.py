@@ -1,4 +1,4 @@
-"""Tus datos: «Exportar mis datos» and «Importar una carpeta o un .zip» (Ajustes, Bienvenida and the Conversación's
+"""Tus datos: «Exportar mis datos» and «Importar una carpeta o un .zip» (Ajustes, Bienvenida and the home's
 «Empecemos» card, only on this Mac).
 
 `Views` is built and routed in app.make_handler. The package itself is `datos_zip`; this module is the screens and the
@@ -31,7 +31,7 @@ def section(csrf):
 
 
 def section_import(csrf):
-    """The two pickers; Bienvenida («¿Ya usabas Hunter?») and the Conversación's «Empecemos» card (in its fold «¿Ya usabas Hunter? Trae tus datos») reuse them."""
+    """The two pickers; Bienvenida («¿Ya usabas Hunter?») and the home's «Empecemos» card (in its fold «¿Ya usabas Hunter? Trae tus datos») reuse them."""
     return (f'{uploads.zone(csrf, BASE + "/zip", "Elegir un .zip…", "o arrástralo aquí. Hasta 2 GB.", ".zip", max_bytes=datos_zip.MAX_BYTES)}'
             f'{uploads.carpeta_zone(csrf, BASE, "Elegir una carpeta…", "Un .zip de Hunter, la carpeta de datos de otra Hunter o la carpeta del proyecto. Nada cambia hasta que confirmes.")}')
 
@@ -219,7 +219,6 @@ class Views:
         except OSError as e:
             h._flash("err", f"Tus datos ya están aquí, pero no pude anotar la importación ({e}): la lista de lo que falta queda solo en esta página.")
         self.app.scores.clear()
-        self.app.listed.clear()
         h.sess.pop("desde", None)
         origin = "al .zip" if kind == "zip" else "a lo que elegiste"
         saved = ("<p class=hint>Lo que había antes quedó en <span class=inf-mono>antes-de-importar</span>.</p>"
@@ -228,5 +227,5 @@ class Views:
                        for t, why, href, label in datos_zip.lo_que_falta())
         h.page("/ajustes", "Datos importados",
                f"<h1>Listo, tus datos están aquí</h1><div class=box><p id=verificado><b>{done['archivos']} archivos, iguales {origin}.</b></p>"
-               f"{saved}<a class=\"btn p\" href=/>Ver la Conversación</a></div>"
+               f"{saved}<a class=\"btn p\" href=/>Ver Oportunidades</a></div>"
                f"<div class=box><h3>Lo que falta</h3><p class=hint>Esto no viaja en el .zip; se pone en cada Mac.</p><ul>{todo}</ul></div>")

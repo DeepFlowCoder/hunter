@@ -1,8 +1,8 @@
-"""Nuevas as a deck: one role at a time, right to apply, left to set aside, up to see it again in 7 days.
+"""Por decidir as a deck: one role at a time, right to apply, left to set aside, up to see it again in 7 days.
 
 Every decision goes to the existing /disposicion route (`cards_html._gate` is each card's own form, which a page
 without JavaScript shows for the top card); the script sends the decisions as one list in the order chosen (`lote`),
-which the server decides in that order with every gate. `Views` in decidir_ui draws this inside Decidir. The same
+which the server decides in that order with every gate. `inicio_ui` draws this as the home's first lane. The same
 notice and the same `lote` also decide in place in Todas' case and on the role page (`CASE_SCRIPT`).
 """
 import urllib.parse
@@ -74,23 +74,25 @@ def card_html(r, csrf, back, profiles=()):
             f"<div class=deck-form>{_gate(r, csrf, back)}</div></article>")
 
 
-def deck_html(roles, csrf, back, profiles, nonce):
-    """The deck, its three buttons with their keys, the one-time touch hint, the shared notice and the script."""
+def deck_html(roles, csrf, back, profiles, nonce, after=""):
+    """The deck, its three buttons with their keys, the one-time touch hint, the shared notice and the script.
+    `after` is the line under the deck's end."""
     shown = roles[:MAX_CARDS]
     cards = "".join(card_html(r, csrf, back, profiles) for r in shown)
     if not roles:
-        end = "No hay nuevas desde ayer. Lo demás puede esperar."
+        end = "No hay vacantes por decidir."
     elif len(roles) > len(shown):
         end = ""
     else:
-        end = "Viste las nuevas. Lo demás puede esperar."
+        end = "Viste las que había por decidir."
     # Without JavaScript the end shows only when no card is left; the script shows it when the last one goes.
     more = (f"<a class=\"btn t\" href=\"{_e(back)}\">Seguir con las siguientes</a>" if len(roles) > len(shown) else "")
-    all_link = "<a class=\"btn t\" href=\"/decidir?vista=todas\">Ver todas</a>"
+    links = ("<div class=acts><a href=/decidir>Ver todas</a>"
+             "<a href=\"/por-enviar?elegir=1\">Preparar varias en tanda</a></div>")
     return (f"<div class=deck id=deck data-wait={WAIT_MS}>"
             f"<div class=deck-stage>{cards}</div>"
             f"<div class=\"deck-end{'' if roles else ' on'}\">"
-            f"{f'<p class=done><span aria-hidden=true>✓</span> {end}</p>' if end else ''}{more}{all_link}</div>"
+            f"{f'<p class=done><span aria-hidden=true>✓</span> {end}</p>' if end else ''}{more}{links}{after}</div>"
             "<div class=deck-gate role=group aria-label=\"Antes de postular\" hidden></div>"
             "<div class=deck-bar>"
             "<button type=button data-act=descartar aria-keyshortcuts=ArrowLeft><kbd aria-hidden=true>←</kbd> Descartar</button>"
@@ -111,12 +113,8 @@ function hunterSender(ctx) {
   const pending = [];
   let wire = null, going = null, closed = false;
   const newId = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
-  function bump(href, delta) {
-    document.querySelectorAll(`a[href="${href}"] .n`).forEach(n => { n.textContent = String(Math.max(0, Number(n.textContent) + delta)); });
-  }
-  function count(answer, accepted) {
-    ['/decidir?vista=nuevas', '/decidir?vista=todas', '/decidir'].forEach(h => bump(h, -accepted));
-    document.querySelectorAll('a[href="/proceso"] .n').forEach(n => { n.textContent = String(answer.en_marcha); });
+  function count(accepted) {
+    document.querySelectorAll('a[href="/decidir?vista=todas"] .n').forEach(n => { n.textContent = String(Math.max(0, Number(n.textContent) - accepted)); });
   }
   // Decisions as one form: each names its role by the short ref, so no request grows with a long key, and the list
   // keeps the order chosen, which is the order the server decides them in. Past JSON only % & + ; are escaped (a
@@ -155,7 +153,7 @@ function hunterSender(ctx) {
         refused = true;
         await ctx.refused(item, said);
       }
-      count(answer, accepted);
+      count(accepted);
     }
     if (refused && going) going.ok = false;
     ctx.refresh();
@@ -202,7 +200,8 @@ function hunterSender(ctx) {
     let href = a.href;
     if (a.matches('a[data-row],a[data-close-case],a.case-dim')) {
       try {
-        const place = 'decidir:' + (new URLSearchParams(location.search).get('vista') || 'nuevas');
+        const query = new URLSearchParams(location.search);
+        const place = 'decidir:' + (query.get('vista') || query.get('carril') || 'todas');
         sessionStorage.setItem(place, String(scrollY));
       } catch (e) { /* private mode: the list opens at its top */ }
       href = a.href.split('#')[0];
@@ -341,11 +340,11 @@ function bring(card, text, d) {
   if (text) note(card, text);
   layout();
 }
-// The role's card as Nuevas deals it now (verdict, gate, form), asked of the server by key: put back on the stack
-// (true), false when Nuevas no longer lists the role, null when the page could not be read.
+// The role's card as Por decidir deals it now (verdict, gate, form), asked of the server by key: put back on the
+// stack (true), false when the lane no longer lists the role, null when the page could not be read.
 async function offer(k) {
   try {
-    const res = await fetch('/decidir?vista=nuevas&k=' + encodeURIComponent(k), {credentials: 'same-origin', headers: {Accept: 'text/html'}});
+    const res = await fetch('/?carril=decidir&k=' + encodeURIComponent(k), {credentials: 'same-origin', headers: {Accept: 'text/html'}});
     const page = new DOMParser().parseFromString(await res.text(), 'text/html');
     if (!res.ok || !page.getElementById('deck')) return null;
     const fresh = [...page.querySelectorAll('#deck .deck-card')].find(c => c.dataset.k === k);
@@ -370,7 +369,7 @@ const outbox = hunterSender({
   refused: async (item, said) => {
     const back = await offer(item.card.dataset.k);
     if (back) note(top(), said.mensaje);
-    else warn = {text: back === false ? `${said.mensaje} Esa vacante ya no aparece en Nuevas.`
+    else warn = {text: back === false ? `${said.mensaje} Esa vacante ya no aparece en Por decidir.`
       : `${said.mensaje} No pude actualizar la tarjeta; recarga la página.`, k: ''};
   },
   onGoing: () => cancelDrag(),

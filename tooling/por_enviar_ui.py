@@ -4,24 +4,33 @@ One review shows the exact text that leaves, the receiving company and the estim
 the Keychain is read once and the drafts run one after another under a RunCap, each through
 drafting.draft: one failure records its cause and the others still save. Approval stays one role at a
 time on /borrador. Contact names are used only in this page's own HTML and never reach a request.
+
+A batch (`?elegir=1`) applies to several roles at once through decision.decide, the one gate every door
+uses, and then drafts only those roles. Sending stays the person's: the page opens one company form at a
+time in Hunter's window, never presses its Submit, and moves on only when the person says it was sent.
 """
 import datetime
+import re
 import secrets
 import urllib.parse
 
 try:
     import ui_text
-    from ui_base import fill_here_html
+    from ui_base import _fmt, fill_here_html
 except ImportError:
     from tooling import ui_text
-    from tooling.ui_base import fill_here_html
+    from tooling.ui_base import _fmt, fill_here_html
 
 try:
+    import app_core as core
     import bank_ui as ui
     import datos
+    import decision
     import drafting
     import drafting_ui
+    import evaluator
     import failures
+    import grouping
     import linkedin_connections
     import outreach
     import prefill
@@ -29,8 +38,8 @@ try:
     import referrals
     import second_reader
 except ImportError:
-    from tooling import (bank_ui as ui, datos, drafting, drafting_ui, failures,
-                         linkedin_connections, outreach, prefill, providers, referrals, second_reader)
+    from tooling import (app_core as core, bank_ui as ui, datos, decision, drafting, drafting_ui, evaluator, failures,
+                         grouping, linkedin_connections, outreach, prefill, providers, referrals, second_reader)
 
 e, hidden = ui.e, ui.hidden
 SYSTEMS = {"greenhouse": "Greenhouse", "lever": "Lever", "ashby": "Ashby"}
@@ -45,6 +54,22 @@ document.querySelectorAll('[data-copy-from]').forEach(button => button.addEventL
 
 def _key(row):
     return urllib.parse.quote(row['key'], safe='')
+
+
+def learning(row):
+    """(points, maximum) of the learning criterion when a verified reading counts it, or None: the rules give no
+    such points, and points whose quote is not in the posting say nothing about what the role teaches."""
+    fit = row['result'].get('fit') or {}
+    got = (fit.get('criteria') or {}).get('learning') or {}
+    if fit.get('status') != 'ok' or not got.get('counted'):
+        return None
+    top = (fit.get('maxima') or evaluator.POINTS)['learning']
+    return float(got.get('points', 0)), float(top)
+
+
+def little_learning(row):
+    got = learning(row)
+    return bool(got and got[1] and got[0] < got[1] / 2)
 
 
 def job_id(key, kind):
@@ -156,11 +181,17 @@ class Views:
 
     # ---------- the list ----------
     def show(self, h):
+        if h.q.get('elegir'):
+            return self.choose(h)
         rows = self.roles()
         connections = linkedin_connections.load(targets_path=self.targets_path())
         manual, records = referrals.load_manual(), outreach.records()
+        mac = h.sess.get('via') != 'phone'
         out = ['<h1>Por enviar</h1><p class=sub>Vacantes que ya pasaron tu puntaje mínimo (o con una referencia confirmada). '
                'Aquí preparas todo; el envío es siempre tuyo.</p>']
+        open_batch = h.sess.get('tanda')
+        out.append(self.batch_html(h, mac) if open_batch else
+                   '<p><a class="btn t" href="/por-enviar?elegir=1">Preparar varias en tanda</a></p>')
         lote = h.sess.get('lote')
         if lote and not lote.get('running'):
             failed = [v for v in (lote.get('results') or {}).values() if v.get('error')]
@@ -170,15 +201,10 @@ class Views:
                        + f'. Gastaste {ui_text.usd(lote["cap"].spent)} de {ui_text.usd(lote["cap"].limit)}.</p>')
         if not rows:
             out.append('<div class=box>Cuando elijas Postular en una vacante, aparecerá aquí.</div>')
-        pending = 0
-        mac = h.sess.get('via') != 'phone'
+        pending = self.pending(h, rows)
         for row in rows:
             label, kind = self.drafts_state(h, row)
-            if kind in ('none', 'failed') and row.get('jd_path'):
-                pending += 1
             asked = self.answers_state(h, row)
-            if asked and asked[1] in ('none', 'failed') and self.answers_needed(row):
-                pending += 1
             people = self.known(row, connections, manual, records)
             out.append(f'<div class=box><h3><a href="/vacante?k={_key(row)}">{e(row.get("company"))} · {e(row.get("title"))}</a></h3>'
                        f'<p><b>Borradores:</b> {e(label)}'
@@ -190,12 +216,137 @@ class Views:
                        + (fill_here_html(row['key'], h.nonce) if mac and prefill.apply_url(row) else '') +
                        f'<p><b>Conocidos:</b> {ui_text.n(len(people), "persona", "personas")}'
                        + (f' · <a href="/por-enviar/conocidos?k={_key(row)}">Ver mensajes</a>' if people else '') + '</p></div>')
-        if pending:
-            out.append(f'<form class=box method=post action=/por-enviar/revisar>{hidden(h)}'
-                       f'<h3>Redactar las {pending}</h3><p>Primero verás exactamente lo que saldrá, a quién y cuánto cuesta. '
-                       'Nada se aprueba solo: cada borrador lo revisas tú.</p>'
-                       f'<button class=p>Revisar lo que se enviará a {e(drafting_ui._provider("borradores")["company"])}</button></form>')
+        if pending and not (open_batch and self.batch(h)):  # an open batch drafts only its own roles
+            out.append(self.draft_form(h, pending))
         h.page('/en-curso', 'Por enviar', ''.join(out) + f'<script nonce="{h.nonce}">{COPY_SCRIPT}</script>')
+
+    def pending(self, h, rows):
+        """How many drafts the rows still need: an application without one, open questions without answers."""
+        count = 0
+        for row in rows:
+            if self.drafts_state(h, row)[1] in ('none', 'failed') and row.get('jd_path'):
+                count += 1
+            asked = self.answers_state(h, row)
+            if asked and asked[1] in ('none', 'failed') and self.answers_needed(row):
+                count += 1
+        return count
+
+    def draft_form(self, h, pending, batch=False):
+        """«Redactar las N», or the one notice that the master CV is missing: every draft is checked against it."""
+        if not drafting.master_path().is_file():
+            return f'<p class=warn>{e(drafting.NO_MASTER)} <a href="/documentos?seccion=maestro">Ir a Maestro</a></p>'
+        return (f'<form class=box method=post action=/por-enviar/revisar>{hidden(h, **({"tanda": "1"} if batch else {}))}'
+                f'<h3>Redactar las {pending}{" de la tanda" if batch else ""}</h3><p>Primero verás exactamente lo que saldrá, '
+                'a quién y cuánto cuesta. Nada se aprueba solo: cada borrador lo revisas tú.</p>'
+                f'<button class=p>Revisar lo que se enviará a {e(drafting_ui._provider("borradores")["company"])}</button></form>')
+
+    # ---------- a batch: choose, apply, draft, approve, send ----------
+    def candidates(self, h):
+        """The undecided roles the score sends to Postular, posting saved, in Decidir's order. CONSIDER needs its own
+        reason and a confirmed referral, and SKIP never goes, so neither joins a batch."""
+        rows, _ = core.queues(h._profiles(), self.app.targets_path, self.app.scores, getattr(h, 'pending', None))
+        rows = [r for r in rows if r['result']['recommendation'] == 'APPLY' and r.get('jd_path')]
+        done = decision.applied_companies(self.today())
+        for r in rows:
+            r['same'] = done.get(grouping.company_key(r.get('company')))
+        return rows
+
+    def choose(self, h):
+        """Step 1. Nothing comes ticked; «Marcar las de poco aprendizaje» ticks the roles whose verified reading
+        gives learning under half its maximum, so the ones worth doing by hand stay for the person."""
+        rows = self.candidates(h)
+        tick = h.q.get('marcar') == 'poco'
+        out = ['<h1>Preparar varias en tanda</h1><p class=sub>Elige las vacantes a las que quieres postular de una vez. '
+               'Hunter las prepara y redacta sus borradores; cada borrador lo apruebas tú y cada formulario lo envías tú.</p>'
+               '<p><a href="/por-enviar">Volver a Por enviar</a></p>']
+        if not rows:
+            out.append('<div class=box>No hay vacantes por decidir que pasen tu puntaje mínimo y tengan su descripción.</div>')
+            return h.page('/en-curso', 'Preparar en tanda', ''.join(out))
+        if any(learning(r) for r in rows):
+            out.append('<p><a class="btn t" href="/por-enviar?elegir=1&amp;marcar=poco">Marcar las de poco aprendizaje</a> '
+                       '<span class=hint>Buen fit pero sin crecimiento: las que más te enseñan quedan para hacerlas a mano.</span></p>')
+        items = []
+        for i, r in enumerate(rows):
+            got = learning(r)
+            facts = [f'Puntaje {_fmt(round(r["result"]["final_score"]))}']
+            if got:
+                facts.append(f'Aprendizaje {_fmt(got[0])} de {_fmt(got[1])}')
+            same = ''
+            if r.get('same'):
+                same = (f'<p class=warn>{e(grouping.warning(r["same"]))}</p>'
+                        f'<label class=confirm><input type=checkbox name=misma{i} value=1> Sí, postular también a esta</label>')
+            ticked = ' checked' if tick and little_learning(r) else ''
+            items.append(f'<label><input type=checkbox name=k{i} value="{e(r["key"])}"{ticked}> '
+                         f'<span><b>{e(r.get("company"))} · {e(r.get("title"))}</b> '
+                         f'<span class=hint>{e(" · ".join(facts))}</span></span></label>{same}')
+        out.append(f'<form class=box method=post action=/por-enviar/postular>{hidden(h)}'
+                   f'{"".join(items)}'
+                   '<button class=p>Postular a las que marqué</button>'
+                   '<p class=hint>Cada una pasa por la misma revisión que Postular en Decidir. Nada se envía a ninguna empresa.</p></form>')
+        h.page('/en-curso', 'Preparar en tanda', ''.join(out))
+
+    def apply_chosen(self, h, form):
+        """Step 2: each ticked role meets decision.decide, the gate every door uses, in the order listed, so a refusal
+        names its own reason and the others still go in. The roles that went in are this session's batch."""
+        picked = sorted((int(m[1]), value) for name, value in form.items()
+                        if (m := re.fullmatch(r'k(\d{1,4})', name)) and value)
+        if not picked:
+            h._flash('err', 'Marca al menos una vacante.')
+            return h._redirect('/por-enviar?elegir=1')
+        profiles, results, keys = h._profiles(), [], []
+        for i, key in picked:
+            ok, text, row, saved_with_problem = decision.decide(
+                self.app, profiles, {'k': key, 'd': 'aplicar', 'misma_empresa': form.get(f'misma{i}', '')},
+                source=failures.route(h))
+            name = f'{row.get("company")} · {row.get("title")}' if row else 'Una vacante'
+            results.append({'ok': ok, 'text': (f'Entró: {name}.' + (f' {text}' if saved_with_problem else '')) if ok
+                            else f'No entró: {name}. {text}'})
+            if ok and row:
+                keys.append(row['key'])
+        h.sess['tanda'] = {'keys': keys, 'results': results}
+        h._redirect('/por-enviar')
+
+    def close_batch(self, h, form):
+        h.sess.pop('tanda', None)
+        h._redirect('/por-enviar')
+
+    def batch(self, h):
+        """The open batch's roles still being prepared, in the order they were chosen."""
+        rows = [self.find_row(k) for k in (h.sess.get('tanda') or {}).get('keys') or []]
+        return [r for r in rows if r and r.get('status') in prefill.PREPARING]
+
+    def batch_html(self, h, mac):
+        """The batch's steps and where each stands: what went in, its drafts, approval one by one, and the next form."""
+        tanda, rows = h.sess['tanda'], self.batch(h)
+        went = ''.join(f'<li>{e(r["text"])}</li>' for r in tanda['results'])
+        out = [f'<section class=box><h2>Tu tanda</h2><ul>{went}</ul>']
+        if not rows:
+            out.append('<p>Ya no queda ninguna de la tanda por enviar.</p>')
+        else:
+            states = [(row, self.drafts_state(h, row)[1]) for row in rows]
+            pending = self.pending(h, rows)
+            if pending:
+                out.append(self.draft_form(h, pending, batch=True))
+            review = [row for row, kind in states if kind == 'review']
+            if review:
+                out.append(f'<p>{ui_text.n(len(review), "borrador por revisar", "borradores por revisar")}, uno por uno. '
+                           f'<a href="/borrador?k={_key(review[0])}">Revisar {e(review[0].get("company"))}</a></p>')
+            ready = next((row for row, kind in states if kind == 'approved'), None)
+            if ready:
+                out.append(self.next_form_html(h, ready, mac))
+        out.append(f'<form method=post action=/por-enviar/cerrar-tanda>{hidden(h)}<button>Cerrar la tanda</button>'
+                   ' <span class=hint>Las vacantes siguen en Por enviar; solo deja de agruparlas.</span></form></section>')
+        return ''.join(out)
+
+    def next_form_html(self, h, row, mac):
+        """Step 5, one role at a time: its form opens in Hunter's window on the Mac (one pass per role) and the screen
+        moves on only when the person says they sent it. On the phone, the copy panel of its Borrador."""
+        opens = fill_here_html(row['key'], h.nonce) if mac and prefill.apply_url(row) else ''
+        return (f'<div class=box><h3>Siguiente formulario: {e(row.get("company"))} · {e(row.get("title"))}</h3>'
+                '<p>CV y nota aprobados. Revisa la página de la empresa y presiona Enviar tú; Hunter nunca la envía.</p>'
+                f'{opens}<p><a href="/borrador?k={_key(row)}">Abrir su borrador para copiar la nota</a></p>'
+                f'<form method=post action=/etapa class=row>{hidden(h, k=row["key"], etapa="Applied", actual=row["status"], volver="/por-enviar")}'
+                '<b>¿Ya la enviaste?</b> <button class=t>Sí, la envié</button></form></div>')
 
     # ---------- review and confirm ----------
     def review(self, h, form):
@@ -204,8 +355,10 @@ class Views:
         if each is None:
             h._flash('err', 'La app no tiene precio para este modelo y no gasta en él. Elige otro en Claude y gastos.')
             return h._redirect('/por-enviar')
+        if not drafting.master_path().is_file():  # the page says so once, in place of the form
+            return h._redirect('/por-enviar')
         snapshots, shown, skipped = {}, [], []
-        for row in self.roles():
+        for row in self.batch(h) if form.get('tanda') == '1' else self.roles():
             kinds = [k for k, wanted in (('application', not drafting.drafts(row, 'application')),
                                          (drafting.ANSWERS, bool(self.answers_needed(row)))) if wanted and row.get('jd_path')]
             if not kinds:

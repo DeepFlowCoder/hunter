@@ -58,7 +58,7 @@ def test_list_actions_are_tinted_and_application_has_three_distinct_steps(runnin
         assert ('value=Applied' in body) == (step == '3')
         assert _db(running, 'SELECT status FROM opportunities WHERE key=?', (key,)) == [('To Apply',)]
     assert not re.search(r'class=(?:p\b|"btn p")', _main(b.get('/decidir?vista=sin-descripcion')[2]))
-    assert len(re.findall(r'class=(?:p\b|"btn p")', _main(b.get('/proceso')[2]))) <= 1  # Te toca fills only its first
+    assert len(re.findall(r'class=(?:p\b|"btn p")', _main(b.get('/?carril=curso')[2]))) <= 1  # the open case fills only its first
     from tooling import bank
     rec = bank.candidate('story', 'Cierre', 'Situación · Acción · Resultado')
     bank.accept([rec], {rec['id']})

@@ -1,12 +1,14 @@
-"""«Tu copiloto» with a key (approved plan: hunter-copiloto-clave): the two wire formats of a tool call (Anthropic and the
-OpenAI-compatible one DeepSeek speaks), checked against recorded-shape replies through a fake opener, no network."""
+"""A tool loop with a key (approved plan: hunter-copiloto-clave): the two wire formats of a tool call (Anthropic and the
+OpenAI-compatible one DeepSeek speaks), checked against recorded-shape replies through a fake opener, no network, and
+the loop's spend guard (`agente_key.reserve`)."""
 import io
 import json
+import threading
 import urllib.error
 
 import pytest
 
-from tooling import interview_coach as coach, providers
+from tooling import agente_key, claude_code, interview_coach as coach, providers, second_reader as sr
 from tests.test_providers import KEY
 
 TOOLS = [{"name": "counts", "description": "Counts by stage.", "inputSchema": {"type": "object", "properties": {},
@@ -129,3 +131,17 @@ def test_an_unknown_provider_is_refused_before_anything_is_built():
     with pytest.raises(ValueError, match="Proveedor desconocido"):
         providers.call_tools([{"role": "user", "text": "x"}], TOOLS, KEY, provider="otro", model="m", system="s",
                              max_tokens=10)
+
+
+def test_a_loop_whose_worst_case_the_budget_cannot_cover_is_refused_and_a_covered_one_holds_it_until_released():
+    """Policy: the whole loop's worst case is reserved against the daily money budget before any key is read."""
+    lock = threading.RLock()
+    sr.set_daily_budget("0.01")
+    with pytest.raises(claude_code.Failed, match="presupuesto diario no alcanza"):
+        agente_key.reserve("pregunta", "claude-haiku-5-5", lock, tools=TOOLS)
+    assert sr.daily_usage()["reserved_usd"] == 0
+    sr.set_daily_budget("5.00")
+    token = agente_key.reserve("pregunta", "claude-haiku-5-5", lock, tools=TOOLS)
+    assert sr.daily_usage()["reserved_usd"] > 0
+    sr._release_call(token)
+    assert sr.daily_usage()["reserved_usd"] == 0

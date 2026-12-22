@@ -12,16 +12,15 @@ from pathlib import Path
 
 import yaml
 
-from tooling import agente_ui, app_core, cards_html, icono, prep_ui, second_reader, ui_base, workflow
+from tooling import app_core, cards_html, icono, prep_ui, ui_base, workflow
 from tests.test_app import _contrast, _key, running  # noqa: F401 (fixture)
 from tests.test_discover import TODAY, env  # noqa: F401 (fixture)
-from tests.test_triage import GOOD_JD, make_profile
 from tests.test_ventana import _palettes
 
 POPUP = Path(__file__).resolve().parents[1] / "extension" / "popup.html"
-RULED_OUT = "Customer service representative needed."  # one of make_profile()'s disqualifiers
+RULED_OUT = "Customer service representative needed."  # one of the test profile's disqualifiers
 
-SHEETS = {"ui_base.CSS": ui_base.CSS, "prep_ui.FOCUS_CSS": prep_ui.FOCUS_CSS, "agente_ui.CSS": agente_ui.CSS}  # the map's sheet is part of ui_base.CSS
+SHEETS = {"ui_base.CSS": ui_base.CSS, "prep_ui.FOCUS_CSS": prep_ui.FOCUS_CSS}  # the map's sheet is part of ui_base.CSS
 
 
 def _declared(css, *properties):
@@ -57,26 +56,23 @@ def test_every_rule_takes_its_type_size_gaps_and_corners_from_the_scale():
             assert all(re.fullmatch(r"0|auto|[12]px|-?[12]", atom) for atom in rest.split()), (name, value)
 
 
-def test_a_moments_views_hang_under_it_with_how_many_roles_wait_in_each(running):
+def test_a_moments_views_hang_under_it_without_counters(running):
+    """Intent (approved plan of the card home): Oportunidades' lanes hang under it with no count of pending roles."""
     b = running.browser
-    # The fixture leaves two roles to decide (one to apply, one to consider) and nothing under way.
-    for path in ("/decidir", "/proceso"):
+    lanes = ('<a href="/?carril=decidir">Por decidir</a>', '<a href="/?carril=curso">En curso</a>',
+             '<a href="/?carril=despues">Después</a>', '<a href="/decidir">Todas</a>')
+    for path, current in (("/?carril=decidir", 0), ("/decidir", 3)):
         page = b.get(path)[2]
         side = page.split("<nav class=side aria-label=Principal>")[1].split("</nav>")[0]
-        assert '">En marcha<span class=n>0</span></a>' in side and '">Decidir<span class=n>2</span></a>' in side, path
+        views = side.split('Oportunidades</a><div class=views>')[1].split("</div>")[0]
+        assert views == "".join(lane.replace("<a ", "<a aria-current=page ") if i == current else lane
+                                for i, lane in enumerate(lanes)), path
+        # the phone has no sidebar: the same lanes are a compact segmented control on the screen
+        phone = page.split('<nav class="segmented views" aria-label="Oportunidades">')[1].split("</nav>")[0]
+        assert phone == "".join(lane.replace('">', '" aria-current=page>', 1) if i == current else lane
+                                for i, lane in enumerate(lanes)), path
     side = b.get("/embudo")[2].split("<nav class=side aria-label=Principal>")[1].split("</nav>")[0]
     assert 'href="/embudo">Tu semana</a>' in side  # a view that counts nothing shows no number
-    assert b.get("/decidir?vista=todas")[2].count(" data-row>") == 2  # the number beside Decidir is its list's rows
-    token = b.csrf()
-    assert b.post("/disposicion", {"csrf": token, "k": _key(running, "Senior Program Manager, Operations"), "d": "aplicar"})[0] == 303
-    # a role you discard leaves Decidir too, but nothing about it is under way
-    assert b.post("/disposicion", {"csrf": token, "k": _key(running, "Operations Manager"), "d": "descartar"})[0] == 303
-    page = b.get("/proceso")[2]
-    side = page.split("<nav class=side aria-label=Principal>")[1].split("</nav>")[0]
-    assert '">En marcha<span class=n>1</span></a>' in side and '">Decidir<span class=n>0</span></a>' in side
-    # the phone has no sidebar: the same views and counts are a compact segmented control on the screen
-    assert ('<nav class="segmented views" aria-label="Proceso"><a href="/proceso" aria-current=page>En marcha <span class=n>1</span></a>'
-            '<a href="/decidir">Decidir <span class=n>0</span></a></nav>') in page
 
 
 def test_a_role_page_has_a_way_back_and_the_phone_hides_its_views_strip(running):
@@ -86,25 +82,25 @@ def test_a_role_page_has_a_way_back_and_the_phone_hides_its_views_strip(running)
     page = b.get("/vacante?k=" + key)[2]
     main = page.split("<main", 1)[1].split("</main>", 1)[0]
     # the Mac shows a quiet link above the h1; the phone's top bar carries the back link and the page title
-    assert '<p class=parent-link><a href="/decidir">‹ Decidir</a></p>' in main
+    assert '<p class=parent-link><a href="/decidir">‹ Todas</a></p>' in main
     assert main.index("<p class=parent-link>") < main.index("<h1")
     top = page.split("<header ", 1)[1].split("</header>", 1)[0]
-    assert 'class="topbar has-parent"' in top and '<a class=back href="/decidir">‹ Decidir</a>' in top
+    assert 'class="topbar has-parent"' in top and '<a class=back href="/decidir">‹ Todas</a>' in top
     assert '<b class=top-title>' in top and "segmented views" not in page
-    # once it is under way, the way back is En marcha
+    # once it is under way, the way back is the En curso lane
     workflow.decide(raw, "To Apply", TODAY)
     page = b.get("/vacante?k=" + key)[2]
     main = page.split("<main", 1)[1].split("</main>", 1)[0]
-    assert '<p class=parent-link><a href="/proceso">‹ En marcha</a></p>' in main
-    assert '<a class=back href="/proceso">‹ En marcha</a>' in page and "segmented views" not in page
+    assert '<p class=parent-link><a href="/?carril=curso">‹ En curso</a></p>' in main
+    assert '<a class=back href="/?carril=curso">‹ En curso</a>' in page and "segmented views" not in page
 
 
-def test_the_count_beside_decidir_follows_a_posting_and_a_profile_saved_again(running):
+def test_the_count_beside_todas_follows_a_posting_and_a_profile_saved_again(running):
     b = running.browser
 
-    def beside_decidir():  # read on Proceso, which counts Decidir for its strip
-        side = b.get("/proceso")[2].split("<nav class=side aria-label=Principal>")[1].split("</nav>")[0]
-        return int(re.search(r'">Decidir<span class=n>(\d+)</span>', side).group(1))
+    def beside_decidir():
+        tabs = b.get("/decidir?vista=todas")[2].split('<nav class="tabs" aria-label="Vistas de Decidir">')[1]
+        return int(re.search(r'">Todas <span class=n>(\d+)</span>', tabs).group(1))
 
     def listed():
         return b.get("/decidir?vista=todas")[2].count(" data-row>")
@@ -122,46 +118,12 @@ def test_the_count_beside_decidir_follows_a_posting_and_a_profile_saved_again(ru
     assert beside_decidir() == 0 and listed() == 0
 
 
-def test_the_count_beside_decidir_scores_only_the_roles_whose_inputs_were_saved_again(tmp_path, monkeypatch):
-    def role(key, text, **more):
-        (tmp_path / f"{key}.md").write_text(text, encoding="utf-8")
-        return {"key": key, "jd_path": str(tmp_path / f"{key}.md"), "captured": False, "company": "Example Co",
-                "title": "Program Manager", "location": "Remote US", **more}
-    rows = [role("a", GOOD_JD), role("b", GOOD_JD), role("c", RULED_OUT), role("sent", RULED_OUT, captured=True),
-            {"key": "bare", "jd_path": "", "captured": False}]
-    scored = []
-    real = app_core.score_row
-    monkeypatch.setattr(app_core, "score_row", lambda row, *a, **kw: scored.append(row["key"]) or real(row, *a, **kw))
-    profiles, memo, seen = [("test", make_profile())], {}, {}
-
-    def count(rows):
-        scored.clear()
-        return app_core.decide_count(profiles, rows, memo, seen), sorted(scored)
-    # a and b pass the gate, c does not, the one you sent is listed whatever it scored, one without a posting is not
-    assert count(rows) == (3, ["a", "b", "c", "sent"])
-    assert count(rows) == (3, [])
-    assert count(rows[1:]) == (2, [])  # a role you decided leaves; nothing about the others was saved again
-    (tmp_path / "b.md").write_text(RULED_OUT, encoding="utf-8")
-    assert count(rows[1:]) == (1, ["b"])
-    assert count([{**rows[1], "contacts": [{"name": "Fictional"}]}] + rows[2:]) == (1, ["b"])  # someone you know there
-    second_reader.set_enabled(False)  # the reader's switch (estado.json) is read by every score
-    assert count(rows[1:]) == (1, ["b", "c", "sent"])
-    second_reader._store("c", {"id": "x", "profiles": {}})  # a new saved reading
-    assert count(rows[1:]) == (1, ["b", "c", "sent"])
-    second_reader._store("c", {"id": "y", "profiles": {}}, "encaje")  # a new saved fit reading
-    assert count(rows[1:]) == (1, ["b", "c", "sent"])
-    edited = make_profile()
-    edited["aim"]["title_points"]["project manager"] = 1
-    profiles[:] = [("test", edited)]
-    assert count(rows[1:]) == (1, ["b", "c", "sent"])
-
-
 def test_tabs_mark_the_view_you_are_in_and_carry_a_count_only_when_there_is_one():
-    html = ui_base.tabs_html("Vistas de Decidir", [("/decidir?vista=nuevas", "Nuevas", 0), ("/decidir?vista=todas", "Todas", 41),
-                                                   ("/decidir?vista=mapa", "Mapa", None)], "/decidir?vista=todas")
-    assert html == ('<nav class="tabs" aria-label="Vistas de Decidir"><a href="/decidir?vista=nuevas">Nuevas <span class=n>0</span></a>'
-                    '<a aria-current=page href="/decidir?vista=todas">Todas <span class=n>41</span></a>'
-                    '<a href="/decidir?vista=mapa">Mapa</a></nav>')
+    html = ui_base.tabs_html("Vistas de Decidir", [("/decidir?vista=todas", "Todas", 41), ("/decidir?vista=mapa", "Mapa", None),
+                                                   ("/decidir?vista=sin-descripcion", "Sin descripción", 0)], "/decidir?vista=todas")
+    assert html == ('<nav class="tabs" aria-label="Vistas de Decidir"><a aria-current=page href="/decidir?vista=todas">Todas <span class=n>41</span></a>'
+                    '<a href="/decidir?vista=mapa">Mapa</a>'
+                    '<a href="/decidir?vista=sin-descripcion">Sin descripción <span class=n>0</span></a></nav>')
 
 
 def test_the_ruler_keeps_its_fill_marks_and_marker_on_the_track():
@@ -298,15 +260,15 @@ def test_the_shared_switcher_empty_head_and_focus_bar_are_the_one_pieces():
     assert seg == ('<nav class=segmented aria-label="Agrupar por">'
                    '<a href="/decidir?vista=todas&amp;agrupar=empresa">Empresa</a>'
                    '<a href="/decidir?vista=todas&amp;agrupar=puesto" aria-current=page>Tipo de puesto</a></nav>')
-    views = ui_base.segmented_html("Proceso", [("/proceso", "En marcha", 1), ("/decidir", "Decidir", 0)], "/decidir",
+    views = ui_base.segmented_html("Biblioteca", [("/banco", "Historias", 3), ("/documentos", "Documentos", 0)], "/documentos",
                                    cls="segmented views")
-    assert views == ('<nav class="segmented views" aria-label="Proceso"><a href="/proceso">En marcha <span class=n>1</span></a>'
-                     '<a href="/decidir" aria-current=page>Decidir <span class=n>0</span></a></nav>')
-    radios = ui_base.segmented_html("Cómo ver", [("urgencia", "Por urgencia"), ("etapa", "Por etapa")], "etapa",
-                                    name="orden")
-    assert radios == ('<div class=segmented role=radiogroup aria-label="Cómo ver">'
-                      '<label><input type=radio name=orden value=urgencia><span>Por urgencia</span></label>'
-                      '<label><input type=radio name=orden value=etapa checked><span>Por etapa</span></label></div>')
+    assert views == ('<nav class="segmented views" aria-label="Biblioteca"><a href="/banco">Historias <span class=n>3</span></a>'
+                     '<a href="/documentos" aria-current=page>Documentos <span class=n>0</span></a></nav>')
+    radios = ui_base.segmented_html("Historial", [("vacante", "Por vacante"), ("semana", "Por semana")], "semana",
+                                    name="agrupar")
+    assert radios == ('<div class=segmented role=radiogroup aria-label="Historial">'
+                      '<label><input type=radio name=agrupar value=vacante><span>Por vacante</span></label>'
+                      '<label><input type=radio name=agrupar value=semana checked><span>Por semana</span></label></div>')
     empty = ui_base.empty_html("/documentos", "Aún no hay documentos",
                                "Cuando prepares una postulación, sus documentos aparecerán aquí.",
                                ("/decidir", "Ir a Decidir"))
@@ -324,7 +286,7 @@ def test_the_shared_switcher_empty_head_and_focus_bar_are_the_one_pieces():
 def test_every_screen_has_one_eyebrow_above_its_title(running):
     """Intent (one voice audit, screen type): one uppercase mono eyebrow above each screen's title."""
     b = running.browser
-    for path in ("/proceso", "/decidir", "/historial", "/embudo", "/biblioteca", "/documentos", "/banco",
+    for path in ("/?carril=curso", "/?carril=despues", "/decidir", "/historial", "/embudo", "/biblioteca", "/documentos", "/banco",
                  "/contactos", "/ajustes", "/perfil", "/fuentes", "/capturar", "/por-enviar"):
         page = b.get(path)[2]
         if "<main" not in page:

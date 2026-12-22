@@ -85,7 +85,7 @@ class Views:
             links.append(f"<a href=\"{_e(li_url or href)}\" target=_blank rel=\"noopener noreferrer\">"
                          f"Abrir en LinkedIn ↗</a>")
         decided = r.get("status") or ""
-        parent = ("/proceso", "En marcha") if decided else ("/decidir", "Decidir")
+        parent = ("/?carril=curso", "En curso") if decided else ("/decidir", "Todas")
         disp = stage_html(r, csrf, workflow.history(), core._today()) if decided else ""
         log = "".join(f"<li>{_e(ui_text.date(x.get('snapshot_date')))} · {_e(workflow.STAGES.get(x.get('status')) or closed_label(x.get('status') or '') or 'Descubierta')}</li>" for x in workflow.history() if x["key"] == r["key"])
         where = " · ".join(x for x in (r.get("company"), r.get("location"), r.get("type")) if x)
@@ -275,8 +275,8 @@ class Views:
         return changed
 
     def _stage_note(self, form):
-        """What the Conversación's card said it would do, in its own words; any other form keeps the general line."""
-        role = core.find_row(form.get("k", ""), self.app.targets_path) if form.get("volver") == "/" else None
+        """What the home's card said it would do, in its own words; any other form keeps the general line."""
+        role = core.find_row(form.get("k", ""), self.app.targets_path) if (form.get("volver") or "").split("?")[0] == "/" else None
         company = (role or {}).get("company")
         return {"Applied": f"Anotado: la enviaste a {company}.",
                 "Withdrawn": f"Anotado: ya no postulas a {company}."}.get(form.get("etapa", ""), "Etapa guardada.") if company else "Etapa guardada."

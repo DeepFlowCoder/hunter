@@ -283,6 +283,27 @@ def return_holds(today=None):
     db.commit_back(con)
 
 
+def resume_hold(key, today=None):
+    """«Decidir ahora»: the person takes a paused role back before its day, and it waits for a decision again."""
+    today = (date(today) or dt.date.today()).isoformat()
+    con = db.connect()
+    con.row_factory = sqlite3.Row
+    try:
+        row = con.execute("SELECT * FROM opportunities WHERE key=?", (key,)).fetchone()
+        if row is None:
+            raise ValueError("No encuentro esa vacante.")
+        if row["status"] != "Hold":
+            raise ValueError("Esa vacante ya no está en pausa; recarga la página.")
+        run_id = db._new_run(con, "app-hold-resume")
+        _change(con, row, "", today, run_id)
+        db._finish_run(con, run_id, 1)
+        db.commit_back(con)
+        con = None
+    finally:
+        if con is not None:
+            con.close()
+
+
 def expire_missing(rows, today=None):
     """Only the app knows which private folders still lack a description. -> how many expired."""
     today = date(today) or dt.date.today()

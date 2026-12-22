@@ -1,5 +1,5 @@
-"""Facts Hunter reads by fixed rules from the person's free text, for Tu copiloto: a posting, the notes on a role, the
-reason of a decision, the master CV, the interview bank and a contact's position. No model.
+"""Facts Hunter reads by fixed rules from the person's free text, for a model that reads the search: a posting, the
+notes on a role, the reason of a decision, the master CV, the interview bank and a contact's position. No model.
 
 Nothing of the text is copied. Every fact is the label of a catalog written here (or of the bank's themes, the discard
 reasons, the known currencies), a whole number the rules read, or this module's own wording, so every word a fact can

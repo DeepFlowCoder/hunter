@@ -7,8 +7,10 @@ gmail_alerts.py — read your LinkedIn job-alert emails from Gmail, read-only.
     A grant that comes back with any other scope is refused and not stored.
   - Only alert mail is read in full: each message's From header is checked
     before its body is downloaded. With the replies hook (mail_replies.py,
-    D3), mail from pipeline companies and ATS senders is also classified —
-    and only its resulting state (reply / rejection / invite + time) is kept.
+    D3), mail from pipeline companies and ATS senders that is about an
+    application is also classified — and only its resulting state (reply /
+    rejection / invite + time, and an interview or deadline day it names) is
+    kept.
   - Secrets live in the macOS Keychain (service "job-search-as-a-process.gmail":
     client id, client secret, refresh token), written and read with the
     system `security` tool. Never in a file, never in the repo, never printed.
@@ -526,7 +528,8 @@ def main(argv=None):
     s.add_argument("--label", help="only read alerts under this Gmail label (remembered)")
     s.add_argument("--replies", action="store_true",
                    help="also detect replies, rejections and invites from pipeline companies "
-                        "and ATS senders (tooling/mail_replies.py; D3)")
+                        "and ATS senders (tooling/mail_replies.py; D3), unless the app's switch "
+                        "«Leer correos de empresas» is off")
     s.add_argument("--targets", help="targets YAML (default: data/targets.yaml)")
     s.add_argument("--dry-run", action="store_true", help="read and resolve, but write nothing")
     s.add_argument("--json", action="store_true")
@@ -557,7 +560,7 @@ def main(argv=None):
                     import mail_replies
                 except ImportError:  # pragma: no cover - imported as a package
                     from tooling import mail_replies
-                on_other = mail_replies.handler()
+                on_other = mail_replies.handler() if mail_replies.reads_company_mail(st) else None
             summary = sync(days=a.days, label=a.label, targets_path=a.targets, dry_run=a.dry_run,
                            on_other=on_other)
             if a.json:

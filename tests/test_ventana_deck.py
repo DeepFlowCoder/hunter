@@ -1,4 +1,4 @@
-"""Quitting Hunter's own window while Nuevas still holds decisions: the real Ventana (tests/ventana_harness, a real
+"""Quitting Hunter's own window while Por decidir still holds decisions: the real Ventana (tests/ventana_harness, a real
 WKWebView placed off every display) against the real server on synthetic data.
 
 Intent source: the deck waits 8 s before it sends a decision and sends what waits as its page goes away, but quitting

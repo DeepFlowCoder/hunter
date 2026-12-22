@@ -125,11 +125,11 @@ def export(phase, out=None):
                'vacante-confirma': '/vacante?paso=3&k=' + urllib.parse.quote(keys[60], safe=''),
                'vacante-entrevista': '/vacante?k=' + urllib.parse.quote(keys[61], safe=''),
                'ajustes': '/ajustes', 'perfil': '/perfil', 'comparar': '/comparar',
-               'sin-descripcion': '/decidir?vista=sin-descripcion', 'proceso-pausa': '/proceso?ver=toca,espera,pausa', 'banco': '/banco',
+               'sin-descripcion': '/decidir?vista=sin-descripcion', 'despues': '/?carril=despues', 'banco': '/banco',
                'bienvenida-paso-1': '/bienvenida', 'bienvenida-paso-2': '/bienvenida?paso=2&base=ai-fde',
                'bienvenida-paso-3': '/bienvenida?paso=3&base=ai-fde&pais=CO',
-               'conversacion': '/', 'conversacion-historial': '/?panel=historial', 'proceso': '/proceso', 'proceso-etapa': '/proceso?etapa=entrevista', 'historial': '/historial', 'historial-descartes': '/historial?filtro=desc',
-               'biblioteca': '/biblioteca', 'tu-semana': '/embudo', 'decidir-nuevas': '/decidir', 'decidir-todas': '/decidir?vista=todas'}
+               'inicio': '/', 'en-curso': '/?carril=curso', 'historial': '/historial', 'historial-descartes': '/historial?filtro=desc',
+               'biblioteca': '/biblioteca', 'tu-semana': '/embudo', 'por-decidir': '/?carril=decidir', 'decidir-todas': '/decidir'}
     try:
         # Enable only the UI laboratory, when that independent setting exists.
         if hasattr(second_reader, 'set_laboratory'):

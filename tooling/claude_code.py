@@ -1,8 +1,8 @@
 """The person's own Claude plan, reached only through the unmodified Claude Code program on their Mac.
 
 Hunter launches `claude -p` with every built-in tool off and one MCP server, its own: `ToolServer` listens on
-127.0.0.1 for the length of one question and answers only with the closed lookups of agente.py, which therefore
-always run inside Hunter. Hunter never asks for, reads or stores a sign-in and never limits how the program signs
+127.0.0.1 for the length of one send and lists no lookup (`ask_plain`), so only the reviewed text reaches the
+program. Hunter never asks for, reads or stores a sign-in and never limits how the program signs
 in: the environment goes through as it is and the program uses whatever session its own `claude auth` holds.
 Models are Claude Code's aliases (MODELS), never Fable, which `-p` can bill as
 credits without asking.
@@ -30,8 +30,9 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
 # without joining the import cycles of providers; providers.PROVIDERS["claude_plan"] lists these.
 MODELS = ("sonnet", "opus", "haiku")
 SERVER = "hunter"
-TIMEOUT = 120  # seconds for one question, lookups included
+TIMEOUT = 120  # seconds for one send, the account check included
 STATUS_TIMEOUT = 15
+STATUS_TTL = 60  # seconds a `claude auth status` reading is reused by the screens
 # A Mac app launched from the Dock has a minimal PATH, so the usual install places are tried after it.
 # Claude Code bills `-p` to an API key or a cloud account whenever one is in its environment, even with a plan session,
 # and an alias override can route sonnet/opus/haiku to another model. Hunter leaves the environment alone and
@@ -44,7 +45,7 @@ PLACES = ("~/.local/bin/claude", "~/.claude/local/claude", "/opt/homebrew/bin/cl
 
 
 ACCOUNT_CHANGED = ("La cuenta de Claude Code no es la que confirmaste o no pude identificarla. No envío nada; "
-                   "vuelve a encender Tu copiloto y confirma que el uso adicional de esta cuenta está apagado.")
+                   "en Ajustes → Claude y gastos, «Tu plan de Claude», confirma que el uso adicional de esta cuenta está apagado.")
 
 
 # Claude Code exposes no signal that a send would use only the plan's included limit, so none goes while this is set.
@@ -52,11 +53,6 @@ ACCOUNT_CHANGED = ("La cuenta de Claude Code no es la que confirmaste o no pude 
 QUOTA_BLOCK = ("Hunter no puede comprobar que tu cuenta use solo el límite incluido de tu plan: Claude Code no muestra si el "
                "«uso adicional» está encendido, y de estarlo una pregunta podría cobrarte créditos. Por eso no envío preguntas "
                "con tu suscripción por ahora; tu pregunta no salió de tu Mac.")
-
-
-class NotSent(OSError):
-    """A reply none of whose bytes was accepted: the reader certainly did not get it."""
-    not_sent = True
 
 
 class Failed(ValueError):
@@ -129,6 +125,36 @@ def status():
             "account": identity(auth) if signed else "",
             "detail": "Claude Code está instalado y con sesión." if signed else
                       "Claude Code está instalado pero sin sesión. Ábrelo en Terminal con `claude` e inicia sesión."}
+
+
+_status = {"at": 0.0, "value": None}
+_probe = threading.Lock()  # one `claude auth status` at a time, never under the app lock
+
+
+def claude_status() -> dict:
+    """The last `claude auth status`. It is read before the app lock is taken (`warm_status`), so a slow program never
+    holds every other request; a cold cache is read here as a last resort. While the quota block stands the program is
+    not asked, and the answer is the block."""
+    if _status["value"] is None:
+        warm_status()
+    return _status["value"] or {"installed": False, "signed_in": False, "blocked": QUOTA_BLOCK, "account": "",
+                                "detail": QUOTA_BLOCK}
+
+
+def warm_status():
+    """Refresh the status when it is more than a minute old, on its own lock and never under the app lock.
+    While the quota block stands nothing is sent, so the program is not asked about the account at all."""
+    if QUOTA_BLOCK:
+        return
+    if _status["value"] is not None and time.time() - _status["at"] <= STATUS_TTL:
+        return
+    with _probe:
+        if _status["value"] is None or time.time() - _status["at"] > STATUS_TTL:
+            _status.update(at=time.time(), value=status())
+
+
+def forget_status():
+    _status["value"] = None
 
 
 def command(exe, model, config_path, tool_names, system):
@@ -286,17 +312,15 @@ def run(prompt, system, model, url, secret, tool_names, timeout=TIMEOUT, gate=No
 
 
 class ToolServer:
-    """A minimal MCP server over HTTP (JSON-RPC) for one question: 127.0.0.1 only, one fresh secret."""
+    """A minimal MCP server over HTTP (JSON-RPC) for one send: 127.0.0.1 only, one fresh secret."""
 
-    def __init__(self, tools, call, serve=None):
-        """`tools`: [{"name", "description", "inputSchema"}]; `call(name, arguments)` -> text, may raise ValueError.
-        With `serve(name, arguments, write)` a lookup answers through `write(text, is_error)` itself, so it decides when
-        its reply leaves; it must call `write` once."""
+    def __init__(self, tools, call):
+        """`tools`: [{"name", "description", "inputSchema"}]; `call(name, arguments)` -> text, may raise ValueError."""
         self.secret = secrets.token_urlsafe(24)
         outer = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
-            timeout = 1  # a result is written while holding the delivery lock: a reader that stalls cannot hold it
+            timeout = 1  # a stalled connection cannot hold a handler thread past the send
 
             def log_message(self, *args):  # the program's own log is the only one
                 pass
@@ -320,45 +344,13 @@ class ToolServer:
                     return self._send(400, {"error": "bad request"})
                 if not isinstance(message, dict):
                     return self._send(400, {"error": "bad request"})
-                if outer._serve and message.get("method") == "tools/call" and message.get("id") is not None:
-                    params = message.get("params") if isinstance(message.get("params"), dict) else {}
-                    sent = []
-
-                    def write(text, error):
-                        sent.append(1)
-                        self._send_now({"jsonrpc": "2.0", "id": message["id"], "result": {
-                            "content": [{"type": "text", "text": text}], "isError": error}})
-                    try:
-                        outer._serve(str(params.get("name")), params.get("arguments") or {}, write)
-                    except OSError:  # the program stopped reading: `serve` recorded the delivery as uncertain
-                        pass
-                    except Exception:
-                        if not sent:
-                            write("No pude leer esa consulta ahora; contesta con lo que ya tienes.", True)
-                    return
                 reply = outer.handle(message)
                 self._send(202 if reply is None else 200, reply)
-
-            def _send_now(self, body):
-                """The whole reply in one send that never waits for the reader: it goes out whole or raises, so the
-                switch's lock is never held by a stalled reader."""
-                try:  # everything before the one send fails with no byte written
-                    data = json.dumps(body).encode()
-                    raw = (b"HTTP/1.0 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
-                           + str(len(data)).encode() + b"\r\n\r\n" + data)
-                    self.connection.setblocking(False)
-                    wrote = self.connection.send(raw)
-                except Exception as exc:  # nothing was accepted: the reader never got a byte
-                    raise NotSent(str(exc)) from None
-                if wrote == 0:
-                    raise NotSent("nothing was written")
-                if wrote != len(raw):
-                    raise OSError("the reply was only partly written")
 
             def do_GET(self):
                 self._send(405, {"error": "post only"})
 
-        self._tools, self._call, self._serve = tools, call, serve
+        self._tools, self._call = tools, call
         self.httpd = loopback.Server(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}/mcp"
         # serve_forever polls every 0.5 s by default and shutdown() waits for that poll, so each answer paid up to half a second.

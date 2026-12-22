@@ -1,6 +1,6 @@
-"""Tu copiloto (approved plan, part «hunter-copiloto»; Vision: a question may go to a model, with the person's
-own key, as a summary with each job's public company beside a label and contacts as labels, never notes, CV, emails, salary or people's names).
-Everything runs on a synthetic search, fake transports and the stub Keychain: no network, no real data."""
+"""The data of the cards (copiloto.situation, Labels, verify_free) and the «asistente» use the retired Tu copiloto tab
+leaves priced and budgeted with no screen. Everything runs on a synthetic search, fake transports and the stub
+Keychain: no network, no real data."""
 import os
 import time
 
@@ -70,9 +70,11 @@ def test_the_assistant_is_a_use_with_a_price_a_budgeted_via_and_the_company_name
     assert "nunca correos, nombres de personas ni grabaciones" in providers.USES["asistente"]["data"]
 
 
-def test_settings_lists_the_assistant_next_to_the_other_uses_with_its_company_and_data(running):
+def test_settings_offers_no_model_choice_for_the_retired_tab(running):
+    """Intent: the Tu copiloto tab is retired, so Claude y gastos lists no row for a use no screen asks with."""
     page = running.browser.get("/ajustes/claude")[2]
-    assert "Tu copiloto" in page and "Preguntas en la pestaña Tu copiloto." in page and "frases de Hunter" in page
+    assert providers.USES["asistente"]["does"] not in page and "name=uso value=\"asistente\"" not in page
+    assert providers.USES["preparacion"]["does"] in page
 
 
 def test_a_role_still_preparing_is_not_called_an_application_waiting_for_an_answer(env):

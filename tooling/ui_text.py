@@ -9,6 +9,7 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import providers
 
 MONTHS = ('ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic')
+WEEKDAYS = ('lun', 'mar', 'mié', 'jue', 'vie', 'sáb', 'dom')
 LANES = {'strategy-ops': 'Estrategia y operaciones', 'program-ops': 'Gestión de programas',
          'ai-adjacent': 'Tecnología aplicada', 'ai-fde': 'Inteligencia artificial aplicada',
          'program-strategy-ops': 'Programas y operaciones', 'adjacent': 'Puestos afines',
@@ -51,6 +52,19 @@ def date(value):
     except (ValueError, TypeError):
         return 'sin fecha'
     return f'{day.day} {MONTHS[day.month - 1]} {day.year}'
+
+
+def mail_date(entry):
+    """«entrevista el jue 3 dic, 10:00 CST» or «plazo el jue 10 dic»: a date a mail named, its hour as written.
+
+    A day that close says more by its weekday than by its year; the hour keeps the mail's own zone, never converted."""
+    try:
+        day = datetime.date.fromisoformat(str(entry.get('date'))[:10])
+    except (ValueError, TypeError):
+        return 'sin fecha'
+    what = {'interview': 'entrevista', 'deadline': 'plazo'}.get(entry.get('on'), 'fecha')
+    return (f"{what} el {WEEKDAYS[day.weekday()]} {day.day} {MONTHS[day.month - 1]}"
+            + (f", {entry['time']}" if entry.get('time') else ''))
 
 
 def related_cap(result):

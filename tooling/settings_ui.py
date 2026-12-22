@@ -15,14 +15,18 @@ try:
     import paquete
     import cv_gen
     import cv_ui
-    import agente_ui
+    import app_core as core
     import datos_ui
+    import datos_zip
+    import decision_cards
+    import decision_cards_html
     from version import VERSION
     from cards_html import models_box_html, second_box_html
     from targets_edit import read_targets
     from ui_base import CSS, _e, _hidden, head_html, segmented_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import claude_code, phone, qrcode_min, providers, second_reader, grouping, vistas, actualizaciones, canal, paquete, cv_gen, cv_ui, datos_ui, voz, agente_ui
+    from tooling import app_core as core
+    from tooling import claude_code, phone, qrcode_min, providers, second_reader, grouping, vistas, actualizaciones, canal, paquete, cv_gen, cv_ui, datos_ui, datos_zip, decision_cards, decision_cards_html, voz
     from tooling.version import VERSION
     from tooling.cards_html import models_box_html, second_box_html
     from tooling.targets_edit import read_targets
@@ -56,7 +60,6 @@ class Views:
                 f'aria-describedby=dias-h></label><span id=dias-h class=hint>Entre 0 y {grouping.MAX_WINDOW}; '
                 f'de inicio, {grouping.DEFAULT_WINDOW}.</span><div class=row><button>Guardar</button></div></form>')
         view = (f'<form method=post action=/ajustes/vistas>{_hidden(h.sess["csrf"])}<h3>Cómo ver tu búsqueda</h3>'
-                f'<fieldset><legend>Proceso</legend>{segmented_html("Proceso", vistas.PROCESO_ORDEN, vistas.proceso_orden(), name="orden")}</fieldset>'
                 f'<fieldset><legend>Historial</legend>{segmented_html("Historial", vistas.HISTORIAL_AGRUPAR, vistas.historial_agrupar(), name="agrupar")}</fieldset>'
                 '<div class=row><button>Guardar</button></div></form>')
         lab = (f'<details><summary>Opciones de prueba</summary>'
@@ -64,8 +67,11 @@ class Views:
                f'<form method=post action=/ajustes/laboratorio/mostrar>{_hidden(h.sess["csrf"], estado="off" if second_reader.laboratory() else "on")}'
                f'<button role=switch aria-checked={str(second_reader.laboratory()).lower()}>'
                f'{"Ocultar" if second_reader.laboratory() else "Mostrar"} Laboratorio</button></form></details>')
-        off = ""
+        off = missing = ""
         if h.sess.get("via") != "phone":
+            # After an import, what the .zip does not carry and each Mac sets up again, until the person closes it.
+            missing = "".join(decision_cards_html.card_html(card, h.sess["csrf"], core._today(), n)
+                              for n, card in enumerate(decision_cards.setup_cards({"record": datos_zip.import_record(self.app.data_root)}), 1))
             # Only on this Mac, and only after a second, explicit tap.
             off = (f"<details class=box><summary>Apagar Hunter</summary>"
                    f"<p>Se cierra en esta Mac. Para volver, sal de la ventana con Cmd+Q y abre Hunter otra vez.</p>"
@@ -74,7 +80,7 @@ class Views:
                    f'Tus datos</h2>{datos_ui.section(h.sess["csrf"])}</section>' + off)
             off += self._quitar_box(h)
         h.page("/ajustes", "Ajustes", head_html("Ajustes", h._schedule_status()[1])
-                                         + f"<nav class=box aria-label=\"Secciones de Ajustes\">{rows}</nav>"
+                                         + missing + f"<nav class=box aria-label=\"Secciones de Ajustes\">{rows}</nav>"
                                          f"<section class=box aria-labelledby=mas-opciones><h2 id=mas-opciones class=group>"
                                          f"Más opciones</h2>{view}{same}{lab}</section>{off}"
                                          f"<p class=hint id=version>Hunter {_e(VERSION)}</p>"
@@ -187,9 +193,30 @@ class Views:
         budget = second_reader.shown_usage()  # one read of uso.jsonl for both boxes
         h.page("/ajustes/claude", "Claude y gastos", head_html("Claude y gastos", "Elige quién recibe tus datos y cuánto gastar.")
                   + models_box_html(csrf, budget)
-                  + agente_ui.switch_html(csrf)
+                  + plan_html(csrf)
                   + "<details class=box><summary>Evaluación de vacantes y presupuesto diario</summary>" + second_box_html(csrf, budget) + "</details>"
                   + "<details class=box><summary>Generador de CV: páginas e instrucciones</summary>" + cv_ui.settings_html(csrf) + "</details>")
+
+    def plan(self, h, form):
+        """«Tu plan de Claude»: one confirmation, for the account Claude Code has now, covers every Claude-plan send."""
+        try:
+            if form.get("quitar"):
+                with self.app.lock:
+                    second_reader.set_confirmed_account("")
+                h._flash("ok", "Quité la confirmación: Hunter no envía nada con tu plan de Claude hasta que confirmes otra vez.")
+            elif claude_code.QUOTA_BLOCK:  # nothing is saved for a plan that stays blocked
+                h._flash("err", claude_code.QUOTA_BLOCK)
+            elif form.get("extra_off") != "1":
+                h._flash("err", "Confirma que el uso adicional de tu cuenta de Claude está apagado.")
+            elif not (account := claude_code.claude_status()["account"]):
+                h._flash("err", "No pude identificar la cuenta de Claude Code con sesión; no guardé nada.")
+            else:
+                with self.app.lock:
+                    second_reader.set_confirmed_account(account)
+                h._flash("ok", "Confirmado para la cuenta que tiene sesión en Claude Code. Si cambias de cuenta, te lo pido otra vez.")
+        except OSError as exc:
+            h._flash("err", str(exc))
+        h._redirect("/ajustes/claude")
 
     def misma_empresa(self, h, form):
         try:
@@ -201,8 +228,8 @@ class Views:
 
     def vistas(self, h, form):
         try:
-            vistas.save(form.get("orden", ""), form.get("agrupar", ""))
-            h._flash("ok", "Guardado: Proceso e Historial se ordenan como elegiste.")
+            vistas.save(form.get("agrupar", ""))
+            h._flash("ok", "Guardado: Historial se ordena como elegiste.")
         except (ValueError, OSError) as error:
             h._flash("err", str(error))
         h._redirect("/ajustes")
@@ -363,3 +390,28 @@ class Views:
                         f"<main><h1>Apagada</h1><p class=sub>La app se apagó. Sal de la ventana con Cmd+Q "
                         f"(o cierra esta pestaña) y abre Hunter otra vez para volver.</p></main>")
         self.app.shutdown_soon()
+
+
+def plan_html(csrf):
+    """Ajustes → Claude y gastos: the person's word that their Claude account has extra usage off. Claude Code cannot
+    show that setting, so without it a plan send could be billed past the plan's included limit; it covers one account."""
+    confirmed = second_reader.confirmed_account()
+    forget = (f"<form method=post action=/ajustes/claude/plan class=row>{_hidden(csrf, quitar=1)}"
+              "<button>Quitar la confirmación</button></form>" if confirmed else "")
+    if claude_code.QUOTA_BLOCK:  # the program is not asked about the account while nothing can be sent
+        return f"<div class=box><h3>Tu plan de Claude</h3><p>{_e(claude_code.QUOTA_BLOCK)}</p>{forget}</div>"
+    status = claude_code.claude_status()
+    if not (status["installed"] and status["signed_in"] and status["account"]):
+        detail = status["detail"] if not status["signed_in"] else "No pude identificar la cuenta de Claude Code con sesión."
+        return f"<div class=box><h3>Tu plan de Claude</h3><p>{_e(detail)}</p>{forget}</div>"
+    if confirmed and confirmed == status["account"]:
+        return ("<div class=box><h3>Tu plan de Claude</h3><p><b>Confirmado.</b> La cuenta con sesión en Claude Code tiene el "
+                f"uso adicional apagado, según tu confirmación; los usos que elijas con tu plan pueden enviar.</p>{forget}</div>")
+    again = "<p class=warn>La cuenta con sesión cambió desde tu confirmación; confírmala otra vez.</p>" if confirmed else ""
+    return ("<div class=box><h3>Tu plan de Claude</h3>"
+            "<p>Claude Code está instalado y con sesión. Tu suscripción incluye un límite de uso; si en tu cuenta está "
+            "encendido el «uso adicional», Claude Code puede cobrarte créditos cuando ese límite se acaba, y Hunter no puede "
+            "leer ese ajuste. Por eso nada sale con tu plan hasta que confirmes que lo apagaste.</p>" + again
+            + f"<form method=post action=/ajustes/claude/plan>{_hidden(csrf)}"
+            "<label><input type=checkbox name=extra_off value=1 required> Confirmo que el uso adicional de mi cuenta de "
+            "Claude está apagado.</label><div class=row><button class=t>Confirmar</button></div></form></div>")

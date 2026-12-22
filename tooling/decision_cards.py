@@ -1,9 +1,10 @@
-"""Decision cards of the Conversación: which decisions wait for the person and in what order, with no model.
+"""Decision cards: which decisions wait for the person and in what order, with no model. The home draws a role's
+cards inside its case in En curso and the set-up cards above the lanes; Ajustes draws «Lo que falta».
 
-Every card comes from a rule the app already has: the apply threshold and its confirmed-referral exception, the
-same-company note, the stage clocks, booked interviews, the mail states (never a body) and this Mac's import
-record. Nothing here writes or sends: `decision_cards_html` draws each card with buttons that post to the handler
-its own screen already uses, so a card can do nothing its screen refuses.
+Every card comes from a rule the app already has: the stage clocks, booked interviews, the mail states (never a
+body) and this Mac's import record. Deciding a new role is the deck's (`deck_ui`), not a card. Nothing here writes
+or sends: `decision_cards_html` draws each card with buttons that post to the handler its own screen already uses,
+so a card can do nothing its screen refuses.
 """
 try:
     import grouping
@@ -21,27 +22,14 @@ def _day_word(n, one, many):
     return f"{n} {one if n == 1 else many}"
 
 
-def _setup(setup):
+def setup_cards(setup):
+    """«Empecemos» on a first start (`bring`) and «Lo que falta» after an import (`record`, datos_zip.import_record)."""
     cards = []
     if setup.get("bring"):
         cards.append({"id": "bring", "kind": "bring"})
     record = setup.get("record") or {}
     if record.get("imported_on") and not record.get("done_on"):
         cards.append({"id": "setup", "kind": "setup", "imported_on": record["imported_on"]})
-    return cards
-
-
-def _apply(sit, rows, hist):
-    """One «¿Postulas…?» per role that may be applied to: APPLY roles, then CONSIDER roles with a confirmed referral.
-
-    A CONSIDER role (under the threshold, or a related role the profile caps) is in `sit["referral"]` only with a
-    confirmed referral; without one it gets no card."""
-    earlier = grouping.applied([r for r in rows if r.get("status")], hist, sit["today"])
-    cards = []
-    for c, referral in [(c, False) for c in sit["apply"]] + [(c, True) for c in sit["referral"]]:
-        same = earlier.get(grouping.company_key(c.get("company")))
-        cards.append({"id": "apply:" + c["key"], "kind": "apply", "row": c, "referral": referral,
-                      "same": same if same and same["key"] != c["key"] else None})
     return cards
 
 
@@ -109,15 +97,14 @@ def _search(sit):
 
 
 def build(sit, rows, hist, mails=(), receipts=(), setup=None):
-    """-> every waiting card, in the order the Conversación shows them three at a time.
+    """-> every waiting card, set-up first, then the roles' cards, then the search reminder.
 
     `sit` is copiloto.situation, `rows` every role in the pipeline, `hist` workflow.history(), `mails`
-    mail_replies.load_events(), `receipts` outreach.records() and `setup` {"bring": first start on this Mac,
-    "record": datos_zip.import_record}. The families (set-up, applying, mail, next step) take turns, so the
-    first three cards are of different kinds and none starves the others; the search reminder is no decision
+    mail_replies.load_events(), `receipts` outreach.records() and `setup` as `setup_cards` takes it. The families
+    (set-up, mail, next step) take turns, so a role with a mail opens with it; the search reminder is no decision
     about a role and comes after all of them.
     """
     replies = _replies(mails, rows, hist, sit["today"])
-    families = [_setup(setup or {}), _apply(sit, rows, hist), replies,
+    families = [setup_cards(setup or {}), replies,
                 _next(sit, rows, hist, receipts, {c["row"]["key"] for c in replies})]
     return [f[i] for i in range(max(map(len, families))) for f in families if i < len(f)] + _search(sit)

@@ -408,7 +408,7 @@ def test_vacante_and_perfil_show_the_evaluation_quotes_spend_and_switch(running,
     assert len(calls) == 1 and len(stub_credential_store.calls()) == reads  # views never call nor read the key
 
     perfil = b.get("/ajustes/claude")[2]
-    assert "<b>Encendida.</b>" in perfil and "preguntas del copiloto): 1 consulta" in perfil
+    assert "<b>Encendida.</b>" in perfil and "revisión de entrevistas): 1 consulta" in perfil
     assert "gasto estimado <b>US$0.01</b>" in perfil
     assert "nunca tu CV, contactos, notas ni grabaciones" in perfil
     assert b.post("/perfil/segundo-lector", {"estado": "off"})[0] == 403  # CSRF still required
