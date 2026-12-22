@@ -95,12 +95,19 @@ def _plain_titles(rows):
     return "".join(out)
 
 
+def _group_legend(name):
+    """A skill group's name as words: a file key's underscores become spaces and the first letter is raised, but no
+    letter is lowered, so «Del CV» and «SQL y BI» keep the capitals they were written with."""
+    words = name.replace("_", " ")
+    return words[:1].upper() + words[1:] or "Habilidades"
+
+
 def _plain_skills(groups):
     """Each skill is a pill the person keeps or drops; the group names are shown as words, never as file keys."""
     out = ["<h3 class=sec>Tus habilidades</h3><p class=hint>Quita las que no te describen. Están en inglés porque así "
            f"aparecen en las vacantes.</p><input type=hidden name=n_grupos value={len(groups)}>"]
     for g, (name, kws) in enumerate(groups):
-        out.append(f"<fieldset><legend>{_e(name.replace('_', ' ').capitalize() or 'Habilidades')}</legend>"
+        out.append(f"<fieldset><legend>{_e(_group_legend(name))}</legend>"
                    f"<input type=hidden name=grupo_{g} value=\"{_e(name)}\"><input type=hidden name=n_hab_{g} value={len(kws)}>"
                    "<div class=choices>" + "".join(
                        f'<label><input type=checkbox name=hab_{g}_{j} value="{_e(kw)}" checked><span>{_e(kw)}</span></label>'

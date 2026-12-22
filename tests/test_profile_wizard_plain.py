@@ -82,6 +82,14 @@ def test_a_refused_salary_comes_back_with_the_choices_the_person_made(running):
     assert not os.path.exists(os.path.join(running.profiles, "datos-y-analitica.yaml"))
 
 
+def test_a_skill_group_the_person_names_under_afinar_keeps_its_capitals_on_step_3(running):
+    """Intent: step 3 draws a group name with the capitals it was written with; «SQL y BI» used to read «Sql y bi»."""
+    form = _plain(running.browser, skills="SQL y BI: power bi, tableau", hard_floor="480,000 MXN")
+    status, _, page = running.browser.post("/bienvenida", form)
+    assert status == 200 and "Escribe solo el número" in page  # the refused salary brings step 3 back
+    assert re.findall(r"<fieldset><legend>([^<]*)</legend>", page) == ["SQL y BI"]
+
+
 def test_the_name_the_person_typed_is_what_every_screen_calls_the_profile(running):
     b = running.browser
     assert b.post("/bienvenida", _plain(b))[0] == 303

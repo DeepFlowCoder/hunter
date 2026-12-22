@@ -278,6 +278,14 @@ def test_bienvenida_with_cv_fills_the_form_and_saves_nothing_until_crear_perfil(
     assert saved["aim"]["title_points"] == {"gerente de operaciones": 25}
 
 
+def test_step_3_names_the_cv_skill_group_del_cv_with_its_capitals(running):
+    """Intent: step 3 of a grouped example shows the CV's skills under «Del CV», not «Del cv»."""
+    b = running.browser
+    assert _upload(b, "cv.md", CV.encode())[0] == 200
+    page = b.get("/bienvenida?paso=3&base=ai-fde&pais=CO&ciudades=Bogot%C3%A1")[2]
+    assert re.findall(r"<fieldset><legend>([^<]*)</legend>", page) == ["Del CV"]
+
+
 def test_a_grouped_markdown_cv_offers_each_group_skill_as_a_pill_and_no_group_heading(running):
     b = running.browser
     cv = "## Experiencia\nGerente de Operaciones\n\n## Habilidades\n\n### Técnicas\n- SQL, Python\n\n### Blandas\n- liderazgo\n"
