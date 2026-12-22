@@ -136,6 +136,7 @@ def test_each_chosen_role_meets_the_gate_and_only_the_batch_is_drafted_approved_
     page = b.get("/por-enviar")[2]
     spm = urllib.parse.quote(readings[SPM], safe="")
     assert f'1 borrador por revisar, uno por uno. <a href="/borrador?k={spm}">Revisar Example Co</a>' in page
+    assert f'1 CV para la vacante por revisar, uno por uno. <a href="/cv?k={spm}">Revisar el CV de Example Co</a>' in page
     assert "Siguiente formulario" not in page  # nothing opens before the CV and note are approved
     draft = drafting.drafts(app_core.find_row(readings[SPM], running.targets), "application")[0]["id"]
     b.post("/borrador/cv", dict(csrf=b.csrf(), k=readings[SPM], id=draft, cambio_0="si"))
@@ -145,6 +146,7 @@ def test_each_chosen_role_meets_the_gate_and_only_the_batch_is_drafted_approved_
     form = re.search(r"<h3>Siguiente formulario: Example Co · Senior Program Manager, Operations</h3>.*?</form></div>",
                      page, re.S)[0]
     assert form.count("data-llenar-clave=") == 1 and f'data-llenar-clave="{readings[SPM]}"' in form  # one form at a time
+    assert f'Su CV para la vacante sigue por revisar: <a href="/cv?k={spm}">Revisar el CV</a>.' in form
     assert _db(running, "SELECT status FROM opportunities WHERE key=?", (readings[SPM],))[0][0] == "To Apply"  # not on load
     yes = re.search(r'<form method=post action=/etapa class=row>(.*?)</form>', form, re.S)[1]
     fields = dict(re.findall(r'name="?(\w+)"? value="([^"]*)"', yes))

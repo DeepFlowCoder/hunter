@@ -344,8 +344,10 @@ at once and leaves sending to the person:
 3. *Prepare.* While the batch has roles being prepared, the page's only preparing form is the batch's
    (**Preparar N vacantes de la tanda**, `tanda=1`): the review and the case harness cover only those roles, never
    the ones being prepared by hand.
-4. *Approve.* One by one on `/borrador`, as always.
-5. *Send.* **Siguiente formulario** names the first batch role whose CV and note are approved. On the Mac in Hunter's
+4. *Approve.* One by one, as always: the note and the changes to the variant on `/borrador`, the tailored CV on
+   `/cv`; the batch box links the first of each still to review.
+5. *Send.* **Siguiente formulario** names the first batch role whose note and variant changes are approved; while its
+   tailored CV is still to review it says so with its `/cv` link, without holding the form back. On the Mac in Hunter's
    window it opens that company's form (`ui_base.fill_here_html`, one pass per role, only when `prefill.apply_url`
    finds one); everywhere it links the role's Borrador, whose copy panel copies the note and opens the official page. Hunter
    never presses Submit and never moves on by itself: only **Sí, la envié** (`POST /etapa`, to Applied) does, and the

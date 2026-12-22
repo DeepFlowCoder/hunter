@@ -349,15 +349,19 @@ class Views:
         if not rows:
             out.append('<p>Ya no queda ninguna de la tanda por enviar.</p>')
         else:
-            states = [(row, self.drafts_state(h, row)[1]) for row in rows]
+            states = [(row, self.drafts_state(h, row)[1], self.cv_state(h, row)[1]) for row in rows]
             pending = self.pending(h, rows)
             if pending:
                 out.append(self.draft_form(h, pending, batch=True))
-            review = [row for row, kind in states if kind == 'review']
+            review = [row for row, kind, _ in states if kind == 'review']
             if review:
                 out.append(f'<p>{ui_text.n(len(review), "borrador por revisar", "borradores por revisar")}, uno por uno. '
                            f'<a href="/borrador?k={_key(review[0])}">Revisar {e(review[0].get("company"))}</a></p>')
-            ready = next((row for row, kind in states if kind == 'approved'), None)
+            cvs = [row for row, _, made in states if made == 'review']
+            if cvs:
+                out.append(f'<p>{ui_text.n(len(cvs), "CV para la vacante por revisar", "CV para sus vacantes por revisar")}, '
+                           f'uno por uno. <a href="/cv?k={_key(cvs[0])}">Revisar el CV de {e(cvs[0].get("company"))}</a></p>')
+            ready = next((row for row, kind, _ in states if kind == 'approved'), None)
             if ready:
                 out.append(self.next_form_html(h, ready, mac))
         out.append(f'<form method=post action=/por-enviar/cerrar-tanda>{hidden(h)}<button>Cerrar la tanda</button>'
@@ -368,8 +372,11 @@ class Views:
         """Step 5, one role at a time: its form opens in Hunter's window on the Mac (one pass per role) and the screen
         moves on only when the person says they sent it. On the phone, the copy panel of its Borrador."""
         opens = fill_here_html(row['key'], h.nonce) if mac and prefill.apply_url(row) else ''
+        waiting = (f' Su CV para la vacante sigue por revisar: <a href="/cv?k={_key(row)}">Revisar el CV</a>.'
+                   if self.cv_state(h, row)[1] == 'review' else '')
         return (f'<div class=box><h3>Siguiente formulario: {e(row.get("company"))} · {e(row.get("title"))}</h3>'
-                '<p>CV y nota aprobados. Revisa la página de la empresa y presiona Enviar tú; Hunter nunca la envía.</p>'
+                f'<p>Nota y cambios a tu variante aprobados.{waiting} Revisa la página de la empresa y presiona Enviar tú; '
+                'Hunter nunca la envía.</p>'
                 f'{opens}<p><a href="/borrador?k={_key(row)}">Abrir su borrador para copiar la nota</a></p>'
                 f'<form method=post action=/etapa class=row>{hidden(h, k=row["key"], etapa="Applied", actual=row["status"], volver="/por-enviar")}'
                 '<b>¿Ya la enviaste?</b> <button class=t>Sí, la envié</button></form></div>')
