@@ -1,5 +1,5 @@
-"""Intent (the UX audit's approved part `primer-vistazo`): the role page and the roles in motion open with what comes
-next. A role chosen for Postular opens with its three steps, each named once, done marked, anchored to #postular and
+"""Intent (the UX audit's approved part `primer-vistazo`): the home, the role page and the roles in motion open with what
+comes next. The home keeps the value-profile offer as one quiet row under its lane while its condition holds. A role chosen for Postular opens with its three steps, each named once, done marked, anchored to #postular and
 with an honest filled button; its verdict shrinks to one line behind «Ver por qué la elegiste», while an undecided
 role keeps its verdict header first. A role in motion writes lateness as a chip with sign and words, deadlines
 relative to today, single stage names and an offer's chip. Synthetic search of tests/test_app.py, today Wednesday
@@ -13,11 +13,29 @@ import pytest
 from tests.chrome_pipe import Chrome, needs_chrome, settle_page
 from tests.test_app import _key, running  # noqa: F401 (fixture)
 from tests.test_discover import TODAY, env  # noqa: F401 (fixture)
-from tooling import proceso_ui, workflow
+from tooling import inicio_ui, proceso_ui, role_fit, workflow
 
 
 def _main(page):
     return page.split("<main")[1].split("</main>")[0]
+
+
+def test_the_value_profile_offer_stays_one_row_under_the_lane_while_its_condition_holds(monkeypatch):
+    class H:
+        def __init__(self, profiles):
+            self.profiles = profiles
+
+        def _profiles(self):
+            return self.profiles
+
+    monkeypatch.setattr(role_fit, "enabled", lambda: True)
+    without_lists = H([("test", {"fit": {}})])
+    shown = inicio_ui.Views._offer(without_lists, False)
+    assert shown.startswith('<div class="box offer-row" data-offer=valor>') and "btn" not in shown
+    assert "<a href=/perfil/encuesta><b>Crea tu perfil de valor con IA</b></a>" in shown
+    assert inicio_ui.Views._offer(without_lists, True) == ""  # a first start offers the profile in its own «Empecemos» card
+    with_lists = H([("test", {"fit": {"do": ["Program Manager"], "strengths": ["SQL"]}})])
+    assert inicio_ui.Views._offer(with_lists, False) == ""  # condition met: the row goes
 
 
 def test_a_role_chosen_for_postular_opens_with_its_three_steps_and_a_folded_verdict(running):

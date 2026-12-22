@@ -26,6 +26,7 @@ try:
     import mail_replies
     import outreach
     import proceso_ui
+    import survey
     import ui_text
     import workflow
     from app_core import db_rows
@@ -37,7 +38,8 @@ try:
     from ui_base import _e, _hidden, empty_html, is_new
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import (app_core as core, datos_zip, decision_cards, decision_cards_html, deck_ui, documents,
-                         funnel_metrics, grouping, interviews, mail_replies, outreach, proceso_ui, ui_text, workflow)
+                         funnel_metrics, grouping, interviews, mail_replies, outreach, proceso_ui, survey, ui_text,
+                         workflow)
     from tooling.app_core import db_rows
     from tooling.bank_ui import pdf_actions
     from tooling.cards_html import verdict_html, verdict_summary_html
@@ -165,6 +167,15 @@ class Views:
                 "</span></p>" if s["submitted"] else "")
         return (f"<div class=home-head>{eyebrow}<h1 class=voice><a href=/embudo>{_e(week_sentence(hist, today))}</a></h1>"
                 f"{rate}</div>")
+
+    @staticmethod
+    def _offer(h, fresh):
+        """«Crea tu perfil de valor con IA»: one quiet offer row under the lane while its condition holds."""
+        if fresh or all(survey.value_state(h._profiles())):
+            return ""
+        return ('<div class="box offer-row" data-offer=valor><p><a href=/perfil/encuesta>'
+                '<b>Crea tu perfil de valor con IA</b></a> · Habla con Hunter, revisa tus listas y deja que el '
+                'modelo lea tus vacantes con ellas.</p></div>')
 
     # ---- the lanes ----
     @staticmethod
@@ -387,7 +398,8 @@ class Views:
         warning = "" if fresh and "data-card=bring" in above else h._example_warning()
         st = self.app.search.status
         h.page(lane_href(lane), "Oportunidades",
-               h._gmail_reconnect() + warning + self._head(rows, hist, today, fresh) + above + body,
+               h._gmail_reconnect() + warning + self._head(rows, hist, today, fresh) + above + body
+               + self._offer(h, fresh),
                script=SEARCH_SCRIPT if st["running"] else "")
 
     def ahora(self, h, form):
