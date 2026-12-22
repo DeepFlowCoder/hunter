@@ -106,6 +106,33 @@ def test_a_skill_written_in_bold_stays_a_skill(tmp_path):
         "Python", "SQL", "Tableau", "Excel"]
 
 
+JOBS = """
+Experiencia
+Gerente de Operaciones - Ejemplo S.A.
+Consultora en Muestra Inc. (2018 - 2020)
+
+Habilidades
+SQL, Python
+"""
+
+
+def test_a_summary_sentence_starting_with_a_role_word_is_never_a_title_or_the_name(tmp_path):
+    # No heading above them: each line ends a sentence, one with its period after a year.
+    cv = "Lucía Prueba\nAnalista con experiencia en operaciones y datos.\nAnalista de datos desde 2015.\n" + JOBS
+    d = cv_profile.draft(_write(tmp_path, cv))
+    assert d["titles"].splitlines() == ["Gerente de Operaciones: 25", "Consultora: 25"]
+    assert d["name"] == "gerente-de-operaciones"
+
+
+def test_a_summary_paragraph_wrapped_without_periods_proposes_no_title(tmp_path):
+    # pdftotext wraps a paragraph over lines that each lack a period; «Resumen: …» keeps it on the heading's line.
+    for summary in ("Perfil profesional\n\nAnalista con experiencia en operaciones y\nlogística, con foco en tableros\n",
+                    "## Resumen\nGerente con experiencia en equipos de\nventas y servicio\n",
+                    "Resumen: Analista con experiencia en datos\n"):
+        d = cv_profile.draft(_write(tmp_path, "Lucía Prueba\n" + summary + JOBS))
+        assert d["titles"].splitlines() == ["Gerente de Operaciones: 25", "Consultora: 25"], summary
+
+
 def test_a_cv_with_no_titles_or_skills_is_refused_with_the_fallback(tmp_path):
     with pytest.raises(ValueError, match="llena las preguntas"):
         cv_profile.draft(_write(tmp_path, "Solo un párrafo sin nada reconocible\n"))
@@ -172,3 +199,12 @@ def test_a_cv_that_cannot_be_read_says_why_and_keeps_the_other_ways_in(running):
     assert status == 400 and "llena las preguntas a mano" in json.loads(answer)["error"]
     page = b.get("/bienvenida")[2]
     assert "Elegir mi CV…" in page and "O empieza de un ejemplo" in page
+
+
+def test_bienvenida_step_3_proposes_the_cv_jobs_and_not_its_summary_sentence(running):
+    b = running.browser
+    cv = "# Lucía Prueba\n\n## Resumen\n\nAnalista con experiencia en operaciones y datos.\n" + JOBS
+    assert _upload(b, "cv.md", cv.encode())[0] == 200
+    page = b.get("/bienvenida?paso=3&base=ai-fde&pais=CO&ciudades=Bogot%C3%A1")[2]
+    assert '<input name=name required value="gerente-de-operaciones">' in page
+    assert "Gerente de Operaciones: 25" in page and "Analista con experiencia" not in page
