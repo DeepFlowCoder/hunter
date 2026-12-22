@@ -1,7 +1,7 @@
 {
- "id": "nota-corta",
+ "id": "nota-presentacion",
  "role": "tailspin",
- "request": "Acorta mi nota de presentación para esta vacante a tres frases.",
+ "request": "¿Me ayudas a empezar la nota de presentación para esta vacante?",
  "must_use": [],
  "must_not_use": [
   "proponer_fecha",

@@ -214,14 +214,14 @@ The request box of an opportunity card answers through any provider that has a k
   visit (session only), and only what the model asks to read: the posting with its company and title, the master CV and the
   bank's matching stories, as real text. Everything goes through `datos.scrub` and `agente.scrub`: Mis datos values, emails,
   links, phone numbers and the names of the person's contacts and their own name never leave. Emails, notes about people
-  and interview recordings have no tool. A name nobody saved cannot be recognised; the activation screen says so and asks
-  the person not to type names of people. The exact text of every send is shown as «Ver lo que recibió el modelo».
+  and interview recordings have no tool. A name nobody saved cannot be recognised: one in the request, the posting or the
+  stories goes as written, the activation screen says so and the box's hint asks for no names of people. The exact text of every send is shown as «Ver lo que recibió el modelo».
 - **The reply is never trusted**: each sentence goes through `copiloto.verify_free` against what was sent, so a figure,
   «vacante X» label or link that was not sent is dropped and the count shown. The model proposes through six proposal
   tools whose only effect is a button on the card; each button opens the route that owns the step (`/cv`, `/borrador`,
   `/preparar`, `/preparar/agenda`), which keeps its own gate, review and spend line. Nothing is saved, approved or sent
   because the model asked. A proposal is refused where its own step does not allow it (a draft that exists, no open
-  question left, an invalid or past date, a screen outside the list).
+  question left, an invalid or past date, a day, hour or minute nobody sent, a screen outside the list).
 - **Limits**: at most eight tool calls per request and six model calls (`agente_key.MAX_CALLS`), a read cut at 6,000
   characters, a request of at most 1,000 characters, 150 s for the loop. The thread lives in the session only (six turns, 60
   idle minutes) and is never written.

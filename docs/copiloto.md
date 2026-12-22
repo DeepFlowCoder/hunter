@@ -7,15 +7,15 @@ card (below); what the tab built that other parts reuse stays here.
 ## The agent in the card (`agente_tarjeta.py`, `agente_tarjeta_ui.py`)
 
 A box in a role's case (the home's En curso and Después, and Decidir's Todas; not the swipe deck or the phone's rows)
-takes a request in the person's own words about that role: a shorter note, which story fits leadership, the technical
-round. The agent answers and proposes through nine tools only, fixed in code:
+takes a request in the person's own words about that role: which story fits leadership, the technical
+round. Drafting a document or shortening one happens on its own screen, where the agent only proposes the step. The agent answers and proposes through nine tools only, fixed in code:
 
 | Tool | What it does |
 |---|---|
 | `leer_vacante`, `leer_cv_maestro`, `leer_banco` | Read: the posting with its company and title, the master CV with Mis datos masked, the bank's stories that fit the role (optionally by a theme). Real text, cut at `agente_key.MAX_TEXT` characters. |
 | `proponer_cv`, `proponer_nota`, `proponer_respuestas` | Propose: a button to `/cv`, `/borrador` or its answers section, where the step keeps its own review, its own gate and its own spend line. Refused where a draft already exists (answers: where no open question is left). |
 | `proponer_paquete` | Propose: a button to `/preparar` (the study pack of the round). |
-| `proponer_fecha` | Propose: a form to `/preparar/agenda` prefilled with a valid, not-past round, date, time and zone (`prep.check_agenda`); the date is saved only when the person presses its button. |
+| `proponer_fecha` | Propose: a form to `/preparar/agenda` prefilled with a valid, not-past round, date, time and zone (`prep.check_agenda`); the date is saved only when the person presses its button, and only when its day, hour and minute (a whole hour needs no minutes) appear in what was sent: the request, earlier turns or a read, never HOY. |
 | `proponer_pantalla` | Propose: a link to one of a fixed list of screens (`agente_tarjeta.SCREENS`). |
 
 A proposal never writes: its button opens the route that already owns the step, which asks again. At most eight tool
@@ -26,8 +26,9 @@ fixed instructions, the request and every text a tool returned.
 
 What leaves goes through `datos.scrub` and `agente.scrub` whole (`agente_tarjeta.clean`): emails, links and phone
 numbers, Mis datos values, the names of the person's contacts and their own name. No tool reaches emails, notes about
-people or interview recordings. A name nobody saved cannot be recognised, so the activation screen asks the person not
-to type names of people; the typed request is real text, not a closed vocabulary.
+people or interview recordings. A name nobody saved cannot be recognised: one in the request, the posting or the
+stories goes as written, the activation screen says so and the box's hint asks for no names of people; the typed
+request is real text, not a closed vocabulary.
 
 **Engine.** The person's own key (Anthropic or DeepSeek) through `providers.call_tools`; the loop's worst case is
 reserved by `agente_key.reserve` before the key is read, and each call logs its tokens as use `asistente` (named «Agente

@@ -68,8 +68,9 @@ def box_html(h, row, lane):
     k = urllib.parse.quote(key, safe="")
     if not agent.activated(sel["provider"], sel["model"]):
         return (f"<details class=fold><summary>Pedirle algo a Hunter</summary>{head}"
-                "<p>Escribes una petición sobre esta vacante (acortar una nota, qué historia sirve para liderazgo, preparar "
-                "la ronda técnica) y Hunter te contesta y te propone el siguiente paso. Antes de empezar, activas el agente "
+                "<p>Escribes una petición sobre esta vacante (qué historia sirve para liderazgo, preparar la ronda técnica) y "
+                "Hunter te contesta y te propone el siguiente paso; cada documento se redacta en su propia pantalla. "
+                "Antes de empezar, activas el agente "
                 "una vez y ves qué lee y quién lo recibe.</p>"
                 f"<div class=acts><a class=\"btn t\" href=\"/agente/activar?k={k}&amp;carril={_e(lane)}\">Revisar y activar el agente</a></div></details>")
     thread = agent.thread_for(h.sess, key)

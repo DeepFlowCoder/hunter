@@ -120,18 +120,18 @@ package checks and release probes.
 
 | Rule | Test | Limit today |
 |---|---|---|
-| A screen is imported only by `app` or another screen | `tests/test_module_boundaries.py` | 34 modules in `SCREENS`; 7 exceptions, shrink-only |
+| A screen is imported only by `app` or another screen | `tests/test_module_boundaries.py` | 35 modules in `SCREENS`; 7 exceptions, shrink-only |
 | No tooling module imports `app` | `tests/test_module_boundaries.py` | none |
 | Module-level imports have no cycles | `tests/test_module_boundaries.py` | none |
 | Function-level cycles do not grow | `tests/test_module_boundaries.py` | 2 listed sets, shrink-only |
 | No tooling file passes the line cap | `tests/test_file_length.py` | 1,000 lines; `discover.py` allowed 1,100, shrink-only |
-| pyright checks every module not listed as failing | `pyrightconfig.json`, `tests/test_type_gate.py` | 83 of 130 modules checked; 47 excluded, shrink-only |
+| pyright checks every module not listed as failing | `pyrightconfig.json`, `tests/test_type_gate.py` | 85 of 132 modules checked; 47 excluded, shrink-only |
 | Both arms of a dual import bind the same names | `tests/test_import_arms.py` | every dual block |
 
 Notes on the counts:
 
-- The screen group has 37 modules, while `SCREENS` in `tests/test_module_boundaries.py`
-  names 34. `formulario_ui`, `ui_text` and `vistas` sit in the screen group but are not
+- The screen group has 38 modules, while `SCREENS` in `tests/test_module_boundaries.py`
+  names 35. `formulario_ui`, `ui_text` and `vistas` sit in the screen group but are not
   in that set.
 - The screen test allows seven logic-to-screen imports: `app_core` → `ui_base`,
   `copiloto` → `flow_html`, `llm_jobs` → `bank_ui`, `profile_edit` → `fit_ui` and

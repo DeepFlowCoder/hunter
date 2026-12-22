@@ -320,7 +320,7 @@ class Views:
 
     def _curso_case(self, h, i, close, asks, today):
         r = i["row"]
-        full = r  # its folder and posting, for the folds
+        full = core.find_row(r["key"], self.app.targets_path) or r  # its folder and posting, for the folds
         back = lane_href("curso", r["key"])
         mine = [c for c in asks if c["row"]["key"] == r["key"]]
         skip = "Applied" if any(c["kind"] == "sent" for c in mine) else ""
@@ -337,7 +337,7 @@ class Views:
                 + f"<div class=acts><form method=post action=/decidir/ahora>{_hidden(h.sess['csrf'], k=r['key'])}"
                   "<button class=p>Decidir ahora</button></form>"
                   f"<a class=btn href=\"/vacante?k={k}\">Abrir la vacante</a></div>"
-                + agente_tarjeta_ui.box_html(h, core.find_row(r["key"], self.app.targets_path) or r, "despues"))
+                + agente_tarjeta_ui.box_html(h, r, "despues"))
 
     def _phone_rows(self, shown):
         """On the phone a lane is Proceso's rows: each opens the role's page, the first one's step is filled."""

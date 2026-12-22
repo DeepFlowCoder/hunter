@@ -405,6 +405,7 @@ def test_booked_interview_leads_the_role_and_hides_the_score_headline(running, m
     home = b.get(lane)[2]  # in En curso the role's case asks for the interview: its hour, prepare or practice
     card = home[home.index("<article class=ask data-card=interview"):].split("</article>")[0]
     assert "Siguiente paso: entrevista con Example Co, mañana, 10:00" in card
+    assert "<summary>Por qué la elegiste</summary>" in home  # the case reads the role's posting through its folder
     # Approved plan of the card home: the case's first ask holds the screen's one filled button.
     assert f'<a class="btn p" href="/preparar?k={k}">Preparar entrevista</a>' in card
     assert f'<a class=btn href="/preparar?k={k}&amp;vista=practicar">Practicar</a>' in card

@@ -167,7 +167,7 @@ def test_proposals_are_buttons_to_the_screens_that_own_each_step_and_save_nothin
         ("proponer_fecha", {"ronda": "Technical", "fecha": "2026-12-28", "hora": "10:30", "zona": "Europe/Madrid"})]},
         {"text": "Te dejé los pasos."})
     before = sorted(str(p) for p in tmp_path.rglob("*") if p.is_file())
-    turn, _ = ask(world, "Prepara todo para la ronda técnica", api=api)
+    turn, _ = ask(world, "Prepara todo para la ronda técnica del 28 de diciembre a las 10:30", api=api)
     assert [(p["kind"], p.get("href")) for p in turn["proposals"]] == [
         ("cv", "/cv"), ("nota", "/borrador"), ("respuestas", "/borrador"), ("fecha", None)]
     assert turn["proposals"][3] == {"kind": "fecha", "label": "Guardar 2026-12-28 10:30 (Europe/Madrid)",
@@ -192,6 +192,31 @@ def test_a_date_that_is_invalid_or_already_passed_and_a_step_already_drafted_are
     assert [r["error"] for r in results] == [True, True, True, True, True, False]
     assert "ya pasó" in results[0]["text"] and "ya tiene un CV" in results[5]["text"]
     assert turn["proposals"] == []
+
+
+def test_a_proposed_date_needs_its_day_hour_and_minute_in_what_was_sent(world):
+    """Intent: a date saved with one click may only carry numbers the person or a read sent."""
+    on()
+    fecha = lambda day, hour: ("proponer_fecha", {"ronda": "Technical", "fecha": f"2026-12-{day}", "hora": hour, "zona": "Europe/Madrid"})
+    api = script({"calls": [fecha("28", "10:30"), fecha("29", "15:00"), fecha("27", "10:00")]}, {"text": "Dime la fecha."})
+    turn, _ = ask(world, "Agenda la técnica el lunes a las 10:30 o el 29 a las 3 pm", api=api)
+    results = api.sent[1]["history"][-1]["results"]
+    assert [r["error"] for r in results] == [True, False, True]
+    assert "El día (28)" in results[0]["text"] and "pregúntale" in results[0]["text"]
+    assert "El día (27)" in results[2]["text"]
+    assert [p["label"] for p in turn["proposals"]] == ["Guardar 2026-12-29 15:00 (Europe/Madrid)"]
+
+
+def test_a_whole_hour_needs_no_minutes_and_today_s_date_does_not_count_as_sent(world):
+    on()
+    day = "2026-12-" + TODAY[-2:]
+    api = script({"calls": [("proponer_fecha", {"ronda": "Technical", "fecha": "2026-12-30", "hora": "10:00", "zona": "Europe/Madrid"}),
+                            ("proponer_fecha", {"ronda": "Technical", "fecha": day, "hora": "23:00", "zona": "Europe/Madrid"})]},
+                 {"text": "Listo."})
+    turn, _ = ask(world, "La técnica es el día 30 a las 10", api=api)
+    results = api.sent[1]["history"][-1]["results"]
+    assert [r["error"] for r in results] == [False, True]  # the 23 was nowhere in the request; HOY is not a source
+    assert [p["fecha"] for p in turn["proposals"]] == ["2026-12-30"]
 
 
 def test_the_thread_keeps_six_turns_in_memory_and_forgets_after_sixty_idle_minutes(world, tmp_path):
