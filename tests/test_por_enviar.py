@@ -138,11 +138,12 @@ def test_a_failing_role_shows_its_cause_while_the_others_save(batch, monkeypatch
     env, keys = batch
     b = env.browser
     _, token = review(b)
-    monkeypatch.setattr(drafting.coach, "call_api", FakeApi(fail_for="Operations Manager"))
+    # DemoOrg's role: Por enviar sorts by company, so the batch runs it first and both roles after it must still run.
+    monkeypatch.setattr(drafting.coach, "call_api", FakeApi(fail_for="Head of Operations"))
     lote = confirm(env, token)
-    assert sorted(drafts_of(env, keys)) == [0, 1, 1] and sorted(drafts_of(env, keys, "cv")) == [0, 1, 1]
+    assert drafts_of(env, keys) == [1, 1, 0] and drafts_of(env, keys, "cv") == [1, 1, 0]
     failed = [k for k, r in outcomes(lote).items() if r == {"cv": "error", "nota": "error"}]
-    assert len(failed) == 1 and drafts_of(env, failed) == [0]
+    assert failed == [keys[2]] and lote["order"][0] == keys[2]
     assert "No pude conectar" in lote["results"][failed[0]]["steps"]["nota"]["error"]
     page = b.get("/por-enviar")[2]
     assert page.count("No pude redactar: No pude consultar Claude. No pude conectar con Claude.") == 2  # CV and note
