@@ -1,7 +1,7 @@
-"""The one gate of a decision, for every door: Decidir and its deck, and the Chrome extension's Postular.
+"""The one gate of a decision, for every door: Decidir and its deck, the Chrome extension's Postular and Por enviar's batch.
 
-Decidir (`decidir_ui`) and the extension (`prefill_ui`) both call `decide`, so the same-company confirmation, the
-referral rule for CONSIDER and the hard stop for SKIP are written once.
+Decidir (`decidir_ui`), the extension (`prefill_ui`) and the batch (`por_enviar_ui`) all call `decide`, so the
+same-company confirmation, the referral rule for CONSIDER and the hard stop for SKIP are written once.
 """
 try:
     import app_core as core
@@ -27,7 +27,7 @@ def same_company(row, today):
 
 
 def decide(app, profiles, form, source="decision"):
-    """Every gate of a decision, for every door (Decidir, its deck, the extension's Postular):
+    """Every gate of a decision, for every door (Decidir, its deck, the extension's Postular, Por enviar's batch):
     (ok, the sentence, the role or None, aviso). `source` names the request in the private failure log."""
     code = form.get("d")
     if code not in core.DISPOSITIONS:

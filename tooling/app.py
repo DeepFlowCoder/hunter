@@ -884,6 +884,7 @@ def make_handler(app):
             "/preparar/consejos": prep_views.tips, "/preparar/empresa": prep_views.company_page,
             "/preparar/pdf": prep_views.study_pdf,
             "/por-enviar/revisar": por_enviar_views.review, "/por-enviar/redactar": por_enviar_views.create,
+            "/por-enviar/postular": por_enviar_views.apply_chosen, "/por-enviar/cerrar-tanda": por_enviar_views.close_batch,
             "/por-enviar/enviado": por_enviar_views.sent, "/borrador/revisar": draft_views.review, "/borrador/redactar": draft_views.create,
             "/cv/revisar": cv_views.review, "/cv/redactar": cv_views.create, "/cv/editar": cv_views.edit, "/cv/medir": cv_views.count, "/cv/guardar": cv_views.save, "/perfil/cv": settings_views.cv, "/borrador/editar": draft_views.edit, "/borrador/cv": draft_views.save_cv, "/borrador/nota": draft_views.save_note, "/borrador/respuestas": draft_views.save_answers, "/etapa": vacante_views.etapa, "/disposicion": decidir_views.disposicion, "/pegar": intake_views.pegar, "/vacante/leer": vacante_views.leer, "/buscar": intake_views.buscar,
             "/capturar": intake_views.guardar_captura, "/capturar/navegador": intake_views.navegador,
