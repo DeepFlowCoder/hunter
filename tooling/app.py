@@ -26,7 +26,11 @@ Phone access (D1, off by default): the person runs `tailscale serve` themself
 once (docs/telefono.md); the server keeps listening on 127.0.0.1 and, only
 while enabled in Fuentes, also answers requests whose Host is exactly the
 paired tailnet hostname. The phone joins with a single-use pairing link (5
-minutes, QR on screen), minted only from an authenticated session.
+minutes, QR on screen) or the 8-digit code beside it typed in the home-screen
+app (POST /emparejar, 5 tries), both minted only from an authenticated session.
+Pairing gives that phone its own credential: only its SHA-256 is stored, and the
+phone's HttpOnly Secure cookie (90 days) opens a fresh session on the tailnet
+Host after a restart (tooling/phone_ui.py).
 
 Usage (tooling/app.sh does this for you):
   python3 tooling/app.py --app --puerto 18094 --entrada PATH
@@ -101,8 +105,10 @@ try:
     import survey_ui
     import memoria_ui
     import perfil_publico_ui
+    import phone_ui
+    from phone_pairing import PairingMixin, tokens_match
     import app_core as core
-    from app_core import ENTRY_TTL, PAIR_TTL, _now_iso, _sources, capture_one, db_rows
+    from app_core import ENTRY_TTL, _sources, capture_one, db_rows
     from cards_html import capture_form_html
     from decision_cards_html import day_words
     from profile_edit import private_profiles
@@ -110,9 +116,10 @@ try:
     from daily_schedule import Schedule
     from process_lock import ProcessLock
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import claude_code, discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, caso_auto, caso_ui, llm_jobs, loopback, prefill, prefill_ui, formulario_ui, paquete, ui_text, icono, uploads, home_ui, inicio_ui, copiloto_ui, agente_tarjeta_ui, decidir_ui, intake_ui, vacante_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources, sources_ui, gmail_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui
+    from tooling import claude_code, discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, caso_auto, caso_ui, llm_jobs, loopback, prefill, prefill_ui, formulario_ui, paquete, ui_text, icono, uploads, home_ui, inicio_ui, copiloto_ui, agente_tarjeta_ui, decidir_ui, intake_ui, vacante_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources, sources_ui, gmail_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui, phone_ui
+    from tooling.phone_pairing import PairingMixin, tokens_match
     from tooling import app_core as core
-    from tooling.app_core import ENTRY_TTL, PAIR_TTL, _now_iso, _sources, capture_one, db_rows
+    from tooling.app_core import ENTRY_TTL, _sources, capture_one, db_rows
     from tooling.cards_html import capture_form_html
     from tooling.decision_cards_html import day_words
     from tooling.profile_edit import private_profiles
@@ -142,11 +149,6 @@ ERROR_TITLES = {400: "No se pudo completar", 403: "Sin permiso", 404: "No lo enc
 SCREEN_LABEL = {"/": "Oportunidades", "/historial": "Historial",
                 "/biblioteca": "Biblioteca", "/ajustes": "Ajustes", "/capturar": "Mandar una vacante"}
 FAILURE_TEXT = "Algo falló al abrir esta pantalla. Hunter lo guardó en su registro privado; vuelve a intentarlo."
-
-
-def tokens_match(a, b):
-    """Constant-time token comparison; both sides encoded so a non-ASCII value is a mismatch, not a TypeError."""
-    return secrets.compare_digest(a.encode("utf-8", "surrogatepass"), b.encode("utf-8", "surrogatepass"))
 
 
 # ---------- "Buscar ahora" ----------
@@ -271,7 +273,7 @@ class Search:
 
 
 # ---------- the app ----------
-class App:
+class App(PairingMixin):
     def __init__(self, port=PORT, entry_path=None, *, targets_path=None, gmail_state=None, inbox_dir=None,
                  keychain=None, gmail_http=None, client_factory=None, schedule=None, phone_state=None):
         self.port, self.entry_path = port, entry_path
@@ -293,6 +295,7 @@ class App:
         self.entries = {}             # launcher's one-time links: token -> expiry; each lives until its own redemption
         self.entry_file_token = None  # the token currently written in the entry file
         self.pairing = None           # (token, expires_at) for the phone's single-use QR link
+        self.pairing_code = None      # [code, expires_at, wrong_tries]: the same pairing, typed where no camera helps
         self.passes = prefill.Passes()  # «Llenar en Hunter»: one fill per role and page load
         self.window_credentials = []  # what the launcher handed the Mac window next to its entry link; newest last
         self.oauth = {}               # state -> (pending, expires_at)
@@ -303,6 +306,7 @@ class App:
         self.scores = {}              # page-view scoring memo (score_row)
         self.server = None
         self.cookie = f"busqueda_{port}"
+        self.device_cookie = f"busqueda_dispositivo_{port}"
 
     # entry link
     def mint_entry(self):
@@ -382,27 +386,6 @@ class App:
     def phone_cfg(self):
         return phone.shown(self.phone_state)
 
-    # phone pairing (single-use QR link; only while phone access is on)
-    def mint_pairing(self):
-        token = secrets.token_urlsafe(24)
-        self.pairing = (token, datetime.datetime.now().timestamp() + PAIR_TTL)
-        return token
-
-    def take_pairing(self, token):
-        """Single use: any attempt spends the current pairing link."""
-        cur, self.pairing = self.pairing, None
-        return bool(cur and token and tokens_match(cur[0], token)
-                    and datetime.datetime.now().timestamp() < cur[1])
-
-    def live_pairing(self):
-        if self.pairing and datetime.datetime.now().timestamp() < self.pairing[1]:
-            return self.pairing[0]
-        return None
-
-    def drop_phone_sessions(self):
-        for sid in [s for s, v in self.sessions.items() if v.get("via") == "phone"]:
-            del self.sessions[sid]
-
     @property
     def redirect_uri(self):
         return f"http://127.0.0.1:{self.port}/"
@@ -472,6 +455,7 @@ def make_handler(app):
     survey_views = survey_ui.Views(app, jobs)
     memoria_views = memoria_ui.Views(app)
     publico_views = perfil_publico_ui.Views(app)
+    phone_views = phone_ui.Views(app)
 
     class Handler(http.server.BaseHTTPRequestHandler):
         server_version = "busqueda"
@@ -502,7 +486,7 @@ def make_handler(app):
                              "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; media-src 'self'; manifest-src 'self'; "
                              f"script-src 'nonce-{nonce}'; form-action 'self'; frame-ancestors 'none'; "
                              "base-uri 'none'")
-            for k, v in headers:
+            for k, v in (*headers, *getattr(self, "set_cookies", ())):
                 self.send_header(k, v)
             self.end_headers()
             if self.command != "HEAD":
@@ -547,13 +531,16 @@ def make_handler(app):
         def _host_ok(self):
             return self.headers.get("Host", "") in phone.allowed_hosts(app.phone_cfg(), app.port)
 
-        def _session(self):
+        def _cookie(self, name):
             c = http.cookies.SimpleCookie()
             try:
                 c.load(self.headers.get("Cookie", ""))
             except http.cookies.CookieError:
-                return None, None
-            sid = c[app.cookie].value if app.cookie in c else ""
+                return ""
+            return c[name].value if name in c else ""
+
+        def _session(self):
+            sid = self._cookie(app.cookie)
             return (sid, app.sessions[sid]) if sid in app.sessions else (None, None)
 
         def send_error(self, code, message=None, explain=None):
@@ -586,6 +573,7 @@ def make_handler(app):
         def _dispatch(self, method):
             self.nonce = secrets.token_urlsafe(16)
             self.responded = False
+            self.set_cookies = []
             try:
                 return self._route(method)
             except (Exception, SystemExit) as error:  # SystemExit too: library code may call sys.exit
@@ -628,7 +616,9 @@ def make_handler(app):
             if method == "GET" and u.path == "/entrar":
                 return self.entrar(q)
             if method == "GET" and u.path == "/emparejar":
-                return self.emparejar(q)
+                return phone_views.qr(self, q)
+            if method == "POST" and u.path == "/emparejar":
+                return phone_views.code(self)
             if method == "GET" and u.path == "/" and q.get("state") in app.oauth:
                 return sources_views.gmail_callback(self, q)
             if u.path.startswith("/llenar/ventana/"):
@@ -640,6 +630,7 @@ def make_handler(app):
                 self.sess = None
                 return prefill_views.api(self, u.path)
             self.sid, self.sess = self._session()
+            phone_views.session(self)
             if self.sess is None:
                 if method == "GET" and u.path == "/capturar":
                     # Strict cookies do not accompany the first cross-site
@@ -649,6 +640,8 @@ def make_handler(app):
                                       f'<style>{CSS}</style><main><h1>Mandar una vacante</h1>'
                                       '<p>Este navegador no tiene sesión de Hunter. En la ventana de Hunter, abre <b>Mandar vacante</b> y pulsa <b>Abrir Hunter en mi navegador</b>; luego continúa aquí, tu enlace sigue precargado.</p>'
                                       f'<a class=btn href="{_e(self.path)}">Continuar con mi sesión</a></main>')
+                if method == "GET" and phone_views.on_tailnet(self):
+                    return phone_views.page(self)
                 return self._plain(403, "Este navegador no tiene sesión de Hunter. Ábrela desde la ventana de Hunter (Mandar vacante → Abrir Hunter en mi navegador) o con tooling/app.sh abrir.")
             routes = GET if method == "GET" else POST
             fn = routes.get(u.path)
@@ -734,23 +727,6 @@ def make_handler(app):
             self._redirect("/", headers=[("Set-Cookie", cookie)])
 
         # ---- phone pairing ----
-        def emparejar(self, q):
-            """The QR link: redeems the single-use pairing token into a phone session."""
-            cfg = app.phone_cfg()
-            if not (cfg.get("enabled") and cfg.get("host")):
-                return self._plain(403, "El acceso desde el teléfono está apagado.")
-            if not app.take_pairing(q.get("t", "")):
-                return self._plain(403, "Ese enlace ya se usó o venció. Pide uno nuevo en Fuentes → teléfono.")
-            try:
-                st = phone.load_for_write(app.phone_state)
-            except phone.state_file.Unreadable:
-                return self._plain(500, "No pude leer el archivo del teléfono; no lo sobrescribí.")
-            st["paired_at"] = _now_iso()
-            phone.save(st, app.phone_state)
-            sid = app.new_session(via="phone")
-            cookie = f"{app.cookie}={sid}; HttpOnly; SameSite=Strict; Path=/"
-            self._redirect("/", headers=[("Set-Cookie", cookie)])
-
         # ---- layout ----
         def page(self, active, title, body, status=200, script="", parent=None):
             section = SECTION.get(active, active)

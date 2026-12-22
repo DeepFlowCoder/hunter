@@ -7,15 +7,24 @@ checking what else is already served first) so the tailnet hostname reaches
 that same loopback port. This module only decides which hostname the app
 then accepts, and that decision is exact-match, never a suffix or wildcard.
 
-State is non-secret and lives in data/phone.json (gitignored):
-  {"enabled": bool, "host": "mac-ejemplo.colas-alfa.ts.net", "paired_at": "..."}
+State lives in data/phone.json (gitignored, per Mac: datos_zip.MACHINE_FILES):
+  {"enabled": bool, "host": "mac-ejemplo.colas-alfa.ts.net",
+   "devices": [{"id", "label", "hash", "paired_at", "last_seen"}]}
 
-Pairing tokens are NOT here: like the desktop entry link they live in the
-server's memory, single-use and short-lived (tooling/app.py).
+A device's credential (secrets.token_urlsafe(32)) leaves the Mac once, as the
+phone's own cookie; only its SHA-256 is stored, so this file alone cannot sign
+anyone in. A device that goes DEVICE_DAYS without use expires.
+
+Pairing tokens and codes are NOT here: like the desktop entry link they live in the
+server's memory, single-use and short-lived (tooling/phone_pairing.py).
 """
+import datetime
+import hashlib
 import json
 import os
 import re
+import secrets
+import threading
 
 try:
     import discover
@@ -24,6 +33,12 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import discover, state_file
 
 STATE_PATH = os.environ.get("PHONE_STATE") or os.path.join(discover.ROOT, "data", "phone.json")
+
+DEVICE_DAYS = 90
+DEVICE_MAX_AGE = DEVICE_DAYS * 86400
+LABEL_MAX = 40
+# Every read-modify-write of the state takes this; touch() runs on requests that hold no other lock.
+LOCK = threading.RLock()
 
 _HOST_RX = re.compile(r"^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?"
                       r"(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$")
@@ -73,17 +88,113 @@ def valid_host(text):
 
 
 def enable(host, path=None):
-    state = load_for_write(path)
-    state.update({"enabled": True, "host": valid_host(host)})
-    save(state, path)
-    return state
+    with LOCK:
+        state = load_for_write(path)
+        state.update({"enabled": True, "host": valid_host(host)})
+        save(state, path)
+        return state
 
 
 def disable(path=None):
-    state = load_for_write(path)
-    state["enabled"] = False
-    save(state, path)
-    return state
+    """Access off: every paired device goes too, so turning it on again needs a new pairing."""
+    with LOCK:
+        state = load_for_write(path)
+        state["enabled"] = False
+        state["devices"] = []
+        state.pop("paired_at", None)
+        save(state, path)
+        return state
+
+
+# ---- paired devices ----
+
+def digest(credential):
+    return hashlib.sha256(credential.encode("utf-8", "surrogatepass")).hexdigest()
+
+
+def label_for(user_agent):
+    """A coarse name from the browser's own User-Agent; nothing else of it is kept."""
+    ua = user_agent or ""
+    for needle, name in (("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android")):
+        if needle in ua:
+            return name
+    return "Teléfono"
+
+
+def _day(text):
+    try:
+        return datetime.datetime.fromisoformat(text)
+    except (TypeError, ValueError):
+        return None
+
+
+def expired(device, now):
+    """A device with no readable last_seen counts as expired: nothing proves it was used."""
+    seen = _day(device.get("last_seen") or device.get("paired_at"))
+    return seen is None or (now - seen).total_seconds() > DEVICE_MAX_AGE
+
+
+def devices(state, now=None):
+    """The paired devices still within their 90 days, as stored."""
+    now = now or datetime.datetime.now()
+    return [d for d in state.get("devices") or [] if isinstance(d, dict) and d.get("hash") and not expired(d, now)]
+
+
+def add_device(label, path=None, now=None):
+    """Pairs one device: returns (credential, device). The credential is not kept anywhere on the Mac."""
+    now = now or datetime.datetime.now()
+    credential = secrets.token_urlsafe(32)
+    stamp = now.isoformat(timespec="seconds")
+    device = {"id": secrets.token_urlsafe(6), "label": (label or "Teléfono")[:LABEL_MAX], "hash": digest(credential),
+              "paired_at": stamp, "last_seen": stamp}
+    with LOCK:
+        state = load_for_write(path)
+        state["devices"] = devices(state, now) + [device]
+        state.pop("paired_at", None)
+        save(state, path)
+    return credential, device
+
+
+def remove_device(device_id, path=None):
+    """Unlinks one device; returns whether it was there."""
+    with LOCK:
+        state = load_for_write(path)
+        rest = [d for d in state.get("devices") or [] if isinstance(d, dict) and d.get("id") != device_id]
+        found = len(rest) != len(state.get("devices") or [])
+        if found:
+            state["devices"] = rest
+            save(state, path)
+        return found
+
+
+def remove_all_devices(path=None):
+    with LOCK:
+        state = load_for_write(path)
+        state["devices"] = []
+        state.pop("paired_at", None)
+        save(state, path)
+
+
+def touch(device_id, path=None, now=None):
+    """Writes last_seen at most once a day; returns True when it wrote, so the cookie's 90 days can slide with it."""
+    now = now or datetime.datetime.now()
+    with LOCK:
+        try:
+            state = load_for_write(path)
+        except state_file.Unreadable:
+            return False
+        for device in state.get("devices") or []:
+            if isinstance(device, dict) and device.get("id") == device_id:
+                seen = _day(device.get("last_seen"))
+                if seen is not None and seen.date() == now.date():
+                    return False
+                device["last_seen"] = now.isoformat(timespec="seconds")
+                try:
+                    save(state, path)
+                except OSError:
+                    return False  # a stamp that cannot be written must not become a phone outage; it retries next request
+                return True
+    return False
 
 
 def allowed_hosts(state, port):

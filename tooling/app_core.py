@@ -43,6 +43,8 @@ OAUTH_TTL = 600          # seconds a Google sign-in may take
 
 
 PAIR_TTL = 300           # seconds a phone-pairing link stays valid
+PAIR_CODE_DIGITS = 8     # typed in the iPhone home-screen app, which cannot share Safari's cookies
+PAIR_CODE_TRIES = 5      # wrong codes tolerated before the pairing is spent: 5 in 10^8 stays out of reach
 
 
 ENTRY_TTL = 120          # seconds an entry link stays valid

@@ -256,9 +256,14 @@ class Views:
             return h._plain(400, "No hay un enlace de emparejamiento vigente. "
                                     "Pídelo desde Fuentes → Desde tu teléfono.")
         url = phone.pairing_url(cfg, token)
+        code = self.app.live_code()
+        by_code = (f"<h3>O escribe el código en la app de inicio</h3>"
+                   f"<p class=sub>Safari y la app de la pantalla de inicio no comparten sesión. Abre {_e(cfg['host'])} "
+                   f"en la app de inicio y escribe este código de un solo uso:</p>"
+                   f"<p style=\"font-size:var(--t-xl);letter-spacing:.2em\"><b>{_e(code)}</b></p>" if code else "")
         body = (head_html("Emparejar tu teléfono", "Apunta la cámara de tu teléfono al código. El enlace es de un solo uso y vence en cinco minutos.")
                 + f"<div class=box style=\"text-align:center\">{qrcode_min.svg(url, scale=5)}"
-                f"<p><code>{_e(url)}</code></p>"
+                f"<p><code>{_e(url)}</code></p>{by_code}"
                 f"<p class=hint>Solo funciona con el teléfono en tu tailnet. Si no lo abre, revisa que "
                 f"Tailscale esté encendido en ambos. Nadie más ve este enlace: sale de tu Mac solo por "
                 f"tu red privada.</p></div>"
@@ -275,7 +280,7 @@ class Views:
 
     def telefono_apagar(self, h, form):
         self.app.drop_phone_sessions()
-        self.app.pairing = None
+        self.app.drop_pairing()
         try:
             phone.disable(self.app.phone_state)
         except (ValueError, OSError) as e:
@@ -299,16 +304,24 @@ class Views:
         h._redirect("/telefono")
 
     def telefono_desvincular(self, h, form):
-        self.app.drop_phone_sessions()
+        """One device when the form names it (`id`), every device otherwise."""
+        device_id = form.get("id", "")
+        self.app.drop_phone_sessions(device_id or None)
         try:
-            st = phone.load_for_write(self.app.phone_state)
-            st.pop("paired_at", None)
-            phone.save(st, self.app.phone_state)
+            if device_id:
+                found = phone.remove_device(device_id, self.app.phone_state)
+            else:
+                phone.remove_all_devices(self.app.phone_state)
         except (ValueError, OSError) as e:
             h._flash("err", str(e))
             return h._redirect("/ajustes/telefono")
-        h._flash("ok", "Teléfono desvinculado: sus sesiones dejaron de abrir la app. "
-                          "Para volver a usarlo, empareja de nuevo.")
+        if device_id and not found:
+            h._flash("err", "Ese teléfono ya no estaba emparejado.")
+        elif device_id:
+            h._flash("ok", "Teléfono desvinculado: dejó de abrir la app. Para volver a usarlo, empareja de nuevo.")
+        else:
+            h._flash("ok", "Teléfonos desvinculados: sus sesiones dejaron de abrir la app. "
+                           "Para volver a usarlos, empareja de nuevo.")
         h._redirect("/ajustes/telefono")
 
     def presupuesto_lector(self, h, form):

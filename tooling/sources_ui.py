@@ -7,6 +7,7 @@ try:
     import gmail_alerts
     import linkedin_connections
     import mail_replies
+    import phone
     import ui_text
     import uploads
     import sources
@@ -14,7 +15,7 @@ try:
     from targets_edit import add_target, apply_filters, filters_html, read_location, read_targets, remove_target, source_filters, target_defaults, update_target
     from ui_base import CSS, _e, _hidden, head_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, gmail_alerts, linkedin_connections, mail_replies, ui_text, uploads, sources
+    from tooling import discover, gmail_alerts, linkedin_connections, mail_replies, phone, ui_text, uploads, sources
     from tooling.app_core import OAUTH_TTL
     from tooling.targets_edit import add_target, apply_filters, filters_html, read_location, read_targets, remove_target, source_filters, target_defaults, update_target
     from tooling.ui_base import CSS, _e, _hidden, head_html
@@ -37,15 +38,23 @@ class Views:
         targets = read_targets(self.app.targets_path)
         phone_cfg = self.app.phone_cfg()
         if phone_cfg.get("enabled"):
-            paired = (f"Emparejado desde {ui_text.date(phone_cfg['paired_at'])}" if phone_cfg.get("paired_at")
-                      else "Sin teléfono emparejado todavía")
+            paired_devices = phone.devices(phone_cfg)
+            rows = "".join(
+                f"<li class=row><span><b>{_e(d.get('label') or 'Teléfono')}</b> "
+                f"<span class=hint>emparejado el {_e(ui_text.date(d.get('paired_at', '')))} · "
+                f"último uso el {_e(ui_text.date(d.get('last_seen', '')))}</span></span>"
+                f"<form method=post action=/telefono/desvincular>{_hidden(csrf)}"
+                f"<input type=hidden name=id value=\"{_e(d.get('id', ''))}\">"
+                f"<button>Desvincular</button></form></li>" for d in paired_devices)
+            paired = (f"<ul class=plain>{rows}</ul>" if paired_devices
+                      else "<span class=hint>Sin teléfono emparejado todavía</span>")
             phone_box = (f"<div class=box><h3>Desde tu teléfono</h3>"
-                         f"<p>Encendido. Solo tu red privada: <b>{_e(phone_cfg.get('host') or '')}</b><br>"
-                         f"<span class=hint>{_e(paired)}</span></p>"
+                         f"<p>Encendido. Solo tu red privada: <b>{_e(phone_cfg.get('host') or '')}</b></p>"
+                         f"{paired}"
                          f"<form method=post action=/telefono/emparejar class=row>{_hidden(csrf)}"
-                         f"<button class=p>Emparejar teléfono (QR de un solo uso)</button></form>"
+                         f"<button class=p>Emparejar teléfono (QR y código de un solo uso)</button></form>"
                          f"<div class=row><form method=post action=/telefono/desvincular>{_hidden(csrf)}"
-                         f"<button>Desvincular teléfono</button></form>"
+                         f"<button>Desvincular todos</button></form>"
                          f"<form method=post action=/telefono/apagar>{_hidden(csrf)}"
                          f"<button>Apagar acceso</button></form></div>"
                          f"<p class=hint>La app sigue escuchando solo en tu Mac; Tailscale la alcanza dentro "
@@ -54,7 +63,7 @@ class Views:
         else:
             phone_box = (f"<div class=box><h3>Desde tu teléfono</h3>"
                          f"<p class=hint>Apagado. Tu teléfono abre la app por Tailscale: solo tus "
-                         f"dispositivos la ven, y el teléfono entra con un QR de un solo uso. "
+                         f"dispositivos la ven, y el teléfono entra con un QR o un código de un solo uso. "
                          f"Primero completa la conexión de Tailscale en tu Mac y luego "
                          f"escribe aquí el nombre de tu Mac en tu red privada.</p>"
                          f"<form method=post action=/telefono/activar>{_hidden(csrf)}"
