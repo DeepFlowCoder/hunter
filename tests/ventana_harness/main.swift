@@ -706,7 +706,10 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
     case "quit-no-answer", "quit-no-answer-signal":
         // A page whose hook never answers: Cmd+Q, or a stop signal, still ends the app, after the window's deadline.
         registro["cargo"] = await cargada("Inicio")
-        _ = await js("window.hunterBeforeQuit = () => new Promise(() => {}); 1")
+        // The page keeps the promise's resolver, as a pending fetch keeps its promise. When the promise it awaits is
+        // garbage collected, WebKit ends callAsyncJavaScript at once ("Completion handler for function call is no longer
+        // reachable"), so a promise nothing holds let the quit go on in under a second on the hosted runner.
+        _ = await js("window.hunterBeforeQuit = () => new Promise(settle => { window.quitHeld = settle }); 1")
         printRecord()
         markQuit()
         if escenario == "quit-no-answer-signal" { kill(getpid(), SIGTERM) } else { _ = tecla("q", 12) }
