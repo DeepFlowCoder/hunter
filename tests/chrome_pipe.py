@@ -44,9 +44,14 @@ class Chrome:
         # Without --use-mock-keychain the first HTTPS page makes Chrome fetch its encryption key from
         # the macOS Keychain through the system framework, past the conftest `security` stub: under a
         # HOME with no keychain that opens a «keychain not found» dialog and the page never loads.
+        # Without --force-prefers-no-reduced-motion, Chrome on a Mac takes prefers-reduced-motion from the system's
+        # Reduce Motion setting, which the hosted macOS runner has on, so every test would run the reduced-motion
+        # paths there and the full-motion ones on Linux. Chrome checks the switch before the system setting; a test
+        # of a reduced-motion path sets it with Emulation.setEmulatedMedia, which wins over the switch.
         args = [CHROME, "--headless=new", f"--user-data-dir={profile}", "--remote-debugging-pipe",
                 "--no-first-run", "--no-default-browser-check", "--disable-sync", "--use-mock-keychain",
-                "--disable-background-networking", "--disable-component-update", *extra, "about:blank"]
+                "--disable-background-networking", "--disable-component-update", "--force-prefers-no-reduced-motion",
+                *extra, "about:blank"]
         # Its own session gives Chrome a private process group, so close() can signal every helper it
         # starts without touching the test runner or the person's own browser.
         self.pid = os.posix_spawn(CHROME, args, dict(os.environ), file_actions=actions, setsid=True)
