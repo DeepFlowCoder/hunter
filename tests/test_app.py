@@ -1521,6 +1521,26 @@ def test_search_fatal_triage_error_is_logged_and_finishes(running, monkeypatch):
     assert "triage_crash" in (running.tmp_path / "search-errors.log").read_text()
 
 
+def test_after_buscar_ahora_the_sidebar_says_the_day_and_hour_of_the_last_search(running, monkeypatch):
+    """Intent: after «Buscar ahora» the sidebar of every screen names when the last search ended, day and hour, as the
+    Conversación names its hour; it used to read the stored hour as a date and say «Última búsqueda: sin fecha»."""
+    monkeypatch.setattr(app_core, "_today", lambda: datetime.date.today().isoformat())  # the clock the search reads
+    b = running.browser
+    b.post("/buscar", {"csrf": b.csrf()})
+    running.app.search.thread.join(30)
+    st = running.app.search.status
+    assert not st["running"] and st["finished"]
+    for path in ("/", "/decidir", "/fuentes"):
+        page = b.get(path)[2]
+        assert f"<p>Última búsqueda: hoy, {st['finished']}</p>" in page and "sin fecha" not in page
+    assert f"Búsqueda de las {st['finished']}." in b.get("/")[2]
+    # The server can stay up for days: an older search says its day, not «hoy».
+    st["finished_on"] = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
+    assert f"<p>Última búsqueda: ayer, {st['finished']}</p>" in b.get("/decidir")[2]
+    st["finished_on"] = "2025-03-02"
+    assert f"<p>Última búsqueda: el 2 mar 2025, {st['finished']}</p>" in b.get("/decidir")[2]
+
+
 def test_search_log_io_failure_still_reaches_scoring(running, monkeypatch):
     def broken_inbox(*args, **kwargs):
         raise ValueError("synthetic inbox failure")
