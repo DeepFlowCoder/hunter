@@ -330,7 +330,8 @@ at once and leaves sending to the person:
 
 1. *Choose.* It lists the undecided roles the score sends to Postular (APPLY) with their posting saved; CONSIDER needs
    its own reason and a confirmed referral and SKIP never goes, so neither is listed. Each row shows the score and,
-   only with a verified reading, «Aprendizaje x de y» (the `learning` criterion against the profile's maximum).
+   only when a verified reading counts the `learning` criterion (its quote is in the posting), «Aprendizaje x de y»
+   against the profile's maximum.
    Nothing comes ticked; **Marcar las de poco aprendizaje** (`&marcar=poco`) ticks the ones whose verified learning is
    under half its maximum, so the roles that teach the most are left to do by hand. A role at a company you already
    chose shows `grouping.warning` and its own «Sí, postular también a esta» box.

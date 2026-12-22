@@ -83,6 +83,21 @@ def test_the_batch_lists_only_apply_roles_with_a_posting_and_ticks_only_what_the
     assert _db(running, "SELECT COUNT(*) FROM opportunities WHERE status IS NOT NULL AND status != ''")[0][0] == 0
 
 
+def test_learning_points_whose_quote_is_not_in_the_posting_are_neither_shown_nor_ticked(running, monkeypatch):
+    # The reading still passes without its learning points (29 + 24 + 14 + 14 = 81), so the role stays in the list.
+    monkeypatch.setitem(READINGS, OPS, [
+        ("role", 29, "Own the operations roadmap"), ("strengths", 24, "5+ years in operations"),
+        ("level", 14, "5+ years in operations"), ("learning", 2, "You will learn a new programming language every year"),
+        ("sector", 14, "SampleCorp is a fintech.")])
+    keys = {title: _read(running, title) for title in (SPM, OPS)}
+    _, res = app_core.score_row(app_core.find_row(keys[OPS], running.targets), triage.load_profiles())
+    assert res["fit"]["criteria"]["learning"]["counted"] is False  # the evaluator dropped the unquoted points
+    page = running.browser.get("/por-enviar?elegir=1&marcar=poco")[2]
+    assert _boxes(page) == {keys[SPM]: True, keys[OPS]: False}
+    ops = re.search(r"<b>SampleCorp · Operations Manager</b>.*?</label>", page)[0]
+    assert "Puntaje" in ops and "Aprendizaje" not in ops
+
+
 def test_each_chosen_role_meets_the_gate_and_only_the_batch_is_drafted_approved_and_sent_by_the_person(
         running, readings, monkeypatch, tmp_path, stub_credential_store):
     b = running.browser

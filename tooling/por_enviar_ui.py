@@ -57,12 +57,14 @@ def _key(row):
 
 
 def learning(row):
-    """(points, maximum) of the learning criterion in a verified reading, or None: the rules give no such points."""
+    """(points, maximum) of the learning criterion when a verified reading counts it, or None: the rules give no
+    such points, and points whose quote is not in the posting say nothing about what the role teaches."""
     fit = row['result'].get('fit') or {}
-    if fit.get('status') != 'ok':
+    got = (fit.get('criteria') or {}).get('learning') or {}
+    if fit.get('status') != 'ok' or not got.get('counted'):
         return None
     top = (fit.get('maxima') or evaluator.POINTS)['learning']
-    return float((fit['criteria'].get('learning') or {}).get('points', 0)), float(top)
+    return float(got.get('points', 0)), float(top)
 
 
 def little_learning(row):
