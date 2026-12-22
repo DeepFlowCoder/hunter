@@ -113,18 +113,35 @@ def test_a_label_alone_on_its_line_is_never_a_skill_and_its_group_keeps_its_skil
 
 
 # Bug: a skill written with its level, such as «- **SQL**: avanzado», lost the skill and offered the level as a pill:
-# the «Grupo: a, b» rule read the skill as a group's name.
+# the «Grupo: a, b» rule read the skill as a group's name. Bug: a level in brackets or after a spaced dash, such as
+# «- SQL (avanzado)» or «- Excel - intermedio», stayed inside the skill's pill.
 @pytest.mark.parametrize("line, skill", [
     ("- **SQL**: avanzado", "SQL"), ("- SQL: avanzado", "SQL"), ("- **SQL:** Avanzado", "SQL"),
     ("- Python: nivel intermedio", "Python"), ("- Inglés: B2", "Inglés"), ("- Excel: 4/5", "Excel"),
     ("- Power BI: 3+ años", "Power BI"), ("- English: upper intermediate", "English"),
+    ("- SQL (avanzado)", "SQL"), ("- **SQL** (Avanzado)", "SQL"), ("- Inglés (nivel C1)", "Inglés"),
+    ("- Python (avanzado, 5 años)", "Python"), ("- Excel - intermedio", "Excel"), ("- Excel – Intermedio", "Excel"),
+    ("- Inglés — B2", "Inglés"), ("- **SQL** - avanzado", "SQL"), ("- Excel - intermedio - 4/5", "Excel"),
 ])
 def test_a_skill_with_its_level_keeps_the_skill_and_never_offers_the_level(tmp_path, line, skill):
     assert _skills_of(tmp_path, "## Habilidades", line) == [skill]
 
 
-@pytest.mark.parametrize("line", ["SQL: avanzado, Python: intermedio", "Técnicas: SQL: avanzado, Python: intermedio"],
-                         ids=["pairs", "pairs-after-a-group-label"])
+# A spaced dash also joins the parts of one skill's name and brackets hold its short name: only a level is cut.
+@pytest.mark.parametrize("line, skill", [
+    ("- Power BI - DAX", "Power BI - DAX"), ("- Google Cloud (GCP)", "Google Cloud (GCP)"),
+    ("- Power BI - DAX - avanzado", "Power BI - DAX"), ("- Google Cloud (GCP) (intermedio)", "Google Cloud (GCP)"),
+    ("- Front-end - avanzado", "Front-end"),
+])
+def test_a_dash_or_brackets_that_hold_no_level_stay_in_the_skill(tmp_path, line, skill):
+    assert _skills_of(tmp_path, "## Habilidades", line) == [skill]
+
+
+@pytest.mark.parametrize("line", ["SQL: avanzado, Python: intermedio", "Técnicas: SQL: avanzado, Python: intermedio",
+                                  "SQL (avanzado), Python - intermedio",
+                                  "Técnicas: SQL (avanzado, 5 años); Python - intermedio"],
+                         ids=["pairs", "pairs-after-a-group-label", "brackets-and-dash",
+                              "brackets-and-dash-after-a-group-label"])
 def test_several_skills_with_their_levels_on_one_line_keep_every_skill(tmp_path, line):
     assert _skills_of(tmp_path, "Habilidades", line) == ["SQL", "Python"]
 
