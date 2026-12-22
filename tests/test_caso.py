@@ -9,12 +9,14 @@ recorded run (tests/fixtures/caso/replies/) k times. Prices are typed from Anthr
 """
 import copy
 import json
+from pathlib import Path
 import threading
 
 import pytest
 
 from tests import eval_caso as ev
-from tooling import caso, cv_gen, drafting, interview_coach as coach, providers, second_reader as sr, state_file, vacante_ui
+from tooling import (caso, cv_gen, drafting, failures, interview_coach as coach, pipeline_db, providers,
+                     second_reader as sr, state_file, vacante_ui)
 
 K = 3  # replays of the recorded run; each is about a second
 SECRET = "synthetic-test-credential"
@@ -151,6 +153,19 @@ def test_an_unreadable_trajectory_shows_unavailable_and_is_set_aside_not_overwri
     run_batch({"lucerne": world["lucerne"]})
     assert len(caso.runs(world["lucerne"])) == 1
     assert [p.read_text(encoding="utf-8") for p in path.parent.glob(path.name + ".corrupt-*")] == ["{"]
+
+
+def test_a_trajectory_that_cannot_be_written_keeps_the_run_and_goes_to_the_failures_log(world):
+    # A bug found in review: the trajectory was written in run()'s finally, so a failed write after the drafts were
+    # saved raised past them, and Por enviar showed the whole role as not prepared and left out what it spent.
+    folder = caso._path(world["lucerne"]).parent
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    folder.write_text("", encoding="utf-8")  # a file where the trajectories' folder goes, so the write fails
+    done, _, _ = run_batch({"lucerne": world["lucerne"]})
+    (_, trajectory, _), = done
+    assert outcomes(trajectory) == RECORDED["trials"][0]["lucerne"]["outcomes"] and trajectory["spent_usd"] > 0
+    assert len(cv_gen.drafts(ev.row(world["lucerne"]))) == 1
+    assert "worker case trajectory" in (Path(pipeline_db.DB).parent / failures.LOG_NAME).read_text(encoding="utf-8")
 
 
 def test_the_role_page_section_lists_each_step_and_holds_no_form(world):

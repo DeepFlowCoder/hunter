@@ -27,13 +27,14 @@ try:
     import datos
     import documents
     import drafting
+    import failures
     import providers
     import recordings as rec
     import second_reader as sr
     import state_file
 except ImportError:
-    from tooling import (applications as a, cv_gen, datos, documents, drafting, providers, recordings as rec,
-                         second_reader as sr, state_file)
+    from tooling import (applications as a, cv_gen, datos, documents, drafting, failures, providers,
+                         recordings as rec, second_reader as sr, state_file)
 
 STEPS = ("cv", "nota", "respuestas")
 KIND = {"nota": "application", "respuestas": drafting.ANSWERS}
@@ -221,7 +222,7 @@ def run(row, result, snapshots, today, *, keys, lock, hist=(), api=None, trigger
         for step in ordered:
             trajectory["steps"].append({"step": step, "tool": TOOL[step], "outcome": "budget", "reason": reason,
                                         "error": REASONS[reason]})
-        record(row, trajectory, lock)
+        _keep(row, trajectory, lock)
         return trajectory
     trajectory["reserved_usd"] = estimate
     try:
@@ -231,7 +232,7 @@ def run(row, result, snapshots, today, *, keys, lock, hist=(), api=None, trigger
     finally:
         sr._release_call(token)
         trajectory["spent_usd"] = sum(s.get("usd") or 0.0 for s in trajectory["steps"])
-        record(row, trajectory, lock)
+        _keep(row, trajectory, lock)
     return trajectory
 
 
@@ -246,6 +247,15 @@ def record(row, trajectory, lock):
         runs = (saved.get("runs") if saved.get("key") == row["key"] else None) or []
         state_file.write(_path(row["key"]), json.dumps({"key": row["key"], "runs": (runs + [trajectory])[-KEEP:]},
                                                        ensure_ascii=False, indent=2))
+
+
+def _keep(row, trajectory, lock):
+    """record() at the end of a run: its drafts are already saved and its spend logged, so a trajectory file that
+    cannot be read or written goes to the failures log and the run's results still reach the caller."""
+    try:
+        record(row, trajectory, lock)
+    except OSError as exc:  # state_file.Unreadable included
+        failures.record("worker case trajectory", exc)
 
 
 def runs(key):

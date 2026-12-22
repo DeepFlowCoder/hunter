@@ -258,7 +258,8 @@ CV, the note and the answers, each a reviewed call of its own use, in a fixed or
   view; a refused step saves nothing and the rest go on. The trajectory file (`SECOND_READER_DIR/casos/`, 0600 through
   `state_file.write`) holds hashes, gate counts, model, tokens, cost and outcome; never a prompt, the model's text or a
   key. An unreadable trajectory is shown as unreadable and a later run moves a corrupt one aside, like every private
-  state file.
+  state file; a trajectory that cannot be written goes to the failures log, and the run's saved drafts and spend
+  still reach Por enviar.
 - **Money.** The whole run's worst case is reserved under the budget lock before the Keychain is read, as
   `agente_key.reserve` does; an unpriced model or an unreadable budget file reserves nothing and sends nothing. The
   reservation is released after every step logged its tokens (`interview_coach.logged_call` with `budget_day`). A
