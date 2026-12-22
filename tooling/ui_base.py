@@ -519,7 +519,8 @@ details.stage-menu{margin-top:var(--sp-2)}details.stage-menu summary{color:var(-
    other, each the same card body the decision cards use. Hunter's voice (profile conversation) keeps its bubbles. */
 .voice{margin:2px 0 0;font:var(--type-title);line-height:1.3;letter-spacing:-.01em}.voice a{color:inherit;text-decoration-thickness:1px}
 .home-head{margin:0 0 var(--sp-4)}.home-head .hint{margin:var(--sp-1) 0 0}
-.offer-row p{margin:0}.offer-row b{color:var(--bar)}
+/* A lane's list and case end with no margin of their own, so the row keeps its own gap above it. */
+.offer-row{margin-top:var(--sp-3)}.offer-row p{margin:0}.offer-row b{color:var(--bar)}
 .item.plain{grid-template-columns:minmax(0,1fr)}.case .ask+.ask{margin-top:var(--sp-4);padding-top:var(--sp-4);border-top:1px solid var(--line)}
 .case .ask h3{margin:0 0 var(--sp-2);font:var(--type-group)}.case .ask p{margin:0 0 var(--sp-2)}
 .say-hunter{max-width:88%}.say-hunter .who{margin:0 0 2px;font-size:var(--t-xs);color:var(--muted)}
