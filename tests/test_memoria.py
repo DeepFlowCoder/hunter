@@ -129,7 +129,21 @@ def test_confirmed_notes_make_the_answers_the_borrador_reads():
     assert a["do"] == "Analizar datos para decidir mejor\nMejorar procesos"
     assert a["level"] == "senior\nlead" and a["learn"] == "Producto"
     assert (a["new"], a["salary"], a["currency"], a["mode"]) == (40, 540000, "USD", "")
-    assert a["places"] == "Híbrido en CDMX\nremoto desde México"
+    assert a["places"] == "CDMX\nMéxico"
+
+
+@pytest.mark.parametrize("topic,words,items", [
+    ("places", "Híbrido en CDMX o remoto desde México", "CDMX\nMéxico"),
+    ("places", "Ciudad de México y Monterrey", "Ciudad de México\nMonterrey"),
+    ("places", "híbrido o remoto", ""),
+    ("level", "Senior, analista de operaciones o analista de datos", "Senior\nanalista de operaciones\nanalista de datos"),
+    ("level", "Senior/Lead", "Senior\nLead"),
+    ("level", "Analista de compras y abastecimiento", "Analista de compras y abastecimiento"),
+])
+def test_level_and_places_become_one_item_per_line_from_the_persons_own_words(topic, words, items):
+    # The profile's place and level lists are matched item by item against a posting, so a sentence never is one.
+    say(topic, words)
+    assert memoria.answers(memoria.load())[topic] == items
 
 
 def test_with_no_notes_there_are_no_answers_to_pass_on():

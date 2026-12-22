@@ -74,8 +74,9 @@ class Views:
             own = {name for name in lists if sent["form"].get(f"fit_{name}_perfil")}
             ideal = sent["form"].get("fit_ideal", "")
 
-        def checked(name):
-            return " checked" if not sent or sent["form"].get(name) else ""
+        def checked(name, first=True):
+            # As the refused send left it, else `first`: a filter change replaces a whole list, so it arrives unticked.
+            return " checked" if (sent["form"].get(name) if sent else first) else ""
         ideal_attrs, ideal_note = field_mark(sent, "fit_ideal")
         rows = []
         for change in survey.CHANGES:
@@ -83,12 +84,13 @@ class Views:
             per = {label: v for label, v in per.items() if v}
             if not per:
                 continue
-            rows.append(f"<li><label style=\"display:flex;align-items:center;gap:8px;font-weight:600\"><input type=checkbox name=cambio_{change} value=1{checked(f'cambio_{change}')} style=\"width:auto\"> "
+            rows.append(f"<li><label style=\"display:flex;align-items:center;gap:8px;font-weight:600\"><input type=checkbox name=cambio_{change} value=1{checked(f'cambio_{change}', first=False)} style=\"width:auto\"> "
                         f"<b>{_e(survey.CHANGE_ES[change])}</b></label><ul>"
                         + "".join(f"<li>{_e(label)}: {_e(_show(change, cur))} → <mark>{_e(_show(change, new))}</mark></li>"
                                   for label, (cur, new) in per.items()) + "</ul></li>")
         currency = f" (en {_e(a.get('currency'))}, sin convertir)" if a.get("salary") else ""
-        changes = (f"<h3 style=\"margin-top:20px\">Cambios propuestos a tus filtros</h3><p class=hint>Acepta cada uno por separado{currency}.</p>"
+        changes = (f"<h3 style=\"margin-top:20px\">Cambios propuestos a tus filtros</h3><p class=hint>Acepta cada uno por separado{currency}; "
+                   "lo que no marques se queda como está.</p>"
                    f"<ul style=\"list-style:none;padding:0\">{''.join(rows)}</ul>" if rows else
                    "<p class=hint>Tus filtros de lugar, sueldo y nivel ya coinciden con tus respuestas.</p>")
 
