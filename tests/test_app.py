@@ -1530,15 +1530,18 @@ def test_after_buscar_ahora_the_sidebar_says_the_day_and_hour_of_the_last_search
     running.app.search.thread.join(30)
     st = running.app.search.status
     assert not st["running"] and st["finished"]
+    def foot(when):
+        return "<p>Última búsqueda: " + f"{when}, {st['finished']}".replace(" ", "\u00a0") + "</p>"
+
     for path in ("/", "/decidir", "/fuentes"):
         page = b.get(path)[2]
-        assert f"<p>Última búsqueda: hoy, {st['finished']}</p>" in page and "sin fecha" not in page
+        assert foot("hoy") in page and "sin fecha" not in page
     assert f"Búsqueda de las {st['finished']}." in b.get("/")[2]
     # The server can stay up for days: an older search says its day, not «hoy».
     st["finished_on"] = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
-    assert f"<p>Última búsqueda: ayer, {st['finished']}</p>" in b.get("/decidir")[2]
+    assert foot("ayer") in b.get("/decidir")[2]
     st["finished_on"] = "2025-03-02"
-    assert f"<p>Última búsqueda: el 2 mar 2025, {st['finished']}</p>" in b.get("/decidir")[2]
+    assert foot("el 2 mar 2025") in b.get("/decidir")[2]
 
 
 def test_search_log_io_failure_still_reaches_scoring(running, monkeypatch):

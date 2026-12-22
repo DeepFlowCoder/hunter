@@ -771,9 +771,9 @@ def make_handler(app):
             links = "".join(moment(href, label) for href, label in NAV)
             gm = gmail_alerts.shown_state(app.gmail_state)
             st = app.search.status
-            last = ("Buscando…" if st["running"]
-                    else f"Última búsqueda: {day_words(st['finished_on'], core._today())}, {st['finished']}"
-                    if st["finished"] else "")
+            # No-break spaces keep «hoy, 14:53» or «el 2 mar 2025, 14:53» whole on one line of the narrow sidebar.
+            when = f"{day_words(st['finished_on'], core._today())}, {st['finished']}".replace(" ", "\u00a0")
+            last = "Buscando…" if st["running"] else f"Última búsqueda: {when}" if st["finished"] else ""
             dot, gmail = (("", "conectado") if gm.get("connected") else (" consider", "por reconectar")
                           if gm.get("needs_reconnect") else (" idle", "sin conectar"))
             foot = (f"<div class=foot>{f'<p>{_e(last)}</p>' if last else ''}"
