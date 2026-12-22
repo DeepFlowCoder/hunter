@@ -1,0 +1,67 @@
+# The Xcode project is generated from this file (`xcodegen generate` in ios/); the .xcodeproj is never committed.
+name: Hunter
+options:
+  bundleIdPrefix: io.github.deepflowcoder
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: false
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+packages:
+  HunterCore:
+    path: HunterCore
+targets:
+  Hunter:
+    type: application
+    platform: iOS
+    sources: [Hunter]
+    dependencies:
+      - package: HunterCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.deepflowcoder.hunter
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: NO
+    info:
+      path: Generated/Info.plist
+      properties:
+        CFBundleDisplayName: Hunter
+        CFBundleDevelopmentRegion: es
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        ITSAppUsesNonExemptEncryption: false
+        NSCameraUsageDescription: Hunter usa la cámara solo para leer el código QR con el que emparejas tu iPhone con tu Mac.
+        NSFaceIDUsageDescription: Hunter usa Face ID para abrir tus vacantes y tus decisiones.
+        # Hunter's own pages are https on the tailnet host. This exception names one reserved test host that the
+        # app's debug build alone ever builds an http address for (TestMode); it opens nothing else.
+        NSAppTransportSecurity:
+          NSExceptionDomains:
+            hunter-ci.test:
+              NSExceptionAllowsInsecureHTTPLoads: true
+    entitlements:
+      path: Generated/Hunter.entitlements
+      properties:
+        com.apple.security.application-groups: [group.io.github.deepflowcoder.hunter]
+  HunterUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [HunterUITests]
+    dependencies:
+      - target: Hunter
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.deepflowcoder.hunter.uitests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Hunter:
+    build:
+      targets:
+        Hunter: all
+    test:
+      targets: [HunterUITests]

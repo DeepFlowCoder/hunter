@@ -1,0 +1,121 @@
+# The iPhone app (ios/): HunterCore's XCTest suite, an unsigned simulator build, and one XCUITest journey against
+# Hunter's real server on the runner over a synthetic search (tests/ios_server.py): pair by typed code, answer the
+# simulated Face ID, open Decidir. A pull request runs it only when it touches ios/ or the phone routes; a push to
+# main always runs it. The screenshots of the journey are kept as artifacts.
+name: ios
+
+on:
+  pull_request:
+    paths:
+      - "ios/**"
+      - "tooling/phone.py"
+      - "tooling/phone_pairing.py"
+      - "tooling/phone_ui.py"
+      - "tooling/daily_notice.py"
+      - "tests/ios_server.py"
+      - "tests/measure_ux.py"
+      - ".github/workflows/ios.yml"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # A reserved test host: the debug build alone builds an http address for it (ios/Hunter/TestMode.swift).
+  TEST_HOST: hunter-ci.test
+
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r requirements.txt
+
+      - name: HunterCore unit tests
+        run: swift test --package-path ios/HunterCore
+
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          cd ios && xcodegen generate
+
+      - name: Pick and boot an iPhone simulator
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          phones = [d for runtime, ds in json.load(sys.stdin)["devices"].items() if "iOS" in runtime
+                    for d in ds if d["name"].startswith("iPhone") and d["isAvailable"]]
+          print(phones[-1]["udid"])')
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          # Face ID enrolled, so the Keychain item behind biometry can be read.
+          xcrun simctl spawn "$UDID" notifyutil -s com.apple.BiometricKit.enrollmentChanged 1
+          xcrun simctl spawn "$UDID" notifyutil -p com.apple.BiometricKit.enrollmentChanged
+
+      - name: Build for the simulator, unsigned
+        # Ad hoc signed ("-"): no account, certificate or profile, but the simulator keeps the entitlements the
+        # Keychain group and App Group need. A build with signing off drops them.
+        run: |
+          xcodebuild build-for-testing -project ios/Hunter.xcodeproj -scheme Hunter \
+            -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES DEVELOPMENT_TEAM= \
+            | tail -n 40
+
+      - name: Start Hunter on the runner
+        # Port 80 and a root server: Hunter answers a paired phone only on its exact tailnet Host, which for
+        # http://hunter-ci.test carries no port.
+        run: |
+          echo "127.0.0.1 $TEST_HOST" | sudo tee -a /etc/hosts
+          sudo -E nohup python3 tests/ios_server.py --home "$RUNNER_TEMP/hunter-home" \
+            --out "$RUNNER_TEMP/pair.json" --host "$TEST_HOST" --port 80 > "$RUNNER_TEMP/server.log" 2>&1 &
+          for _ in $(seq 120); do [ -s "$RUNNER_TEMP/pair.json" ] && break; sleep 1; done
+          test -s "$RUNNER_TEMP/pair.json" || { cat "$RUNNER_TEMP/server.log"; exit 1; }
+          curl -s -o /dev/null -w "home without a session: %{http_code}\n" "http://$TEST_HOST/"
+
+      - name: Journey - pair, simulated Face ID, open Decidir
+        run: |
+          # The simulator's matching face, posted every second: a prompt that is not showing ignores it.
+          (while true; do xcrun simctl spawn "$UDID" notifyutil -p com.apple.BiometricKit_Sim.pearl.match; sleep 1; done) &
+          MATCHER=$!
+          export TEST_RUNNER_HUNTER_HOST="$TEST_HOST"
+          export TEST_RUNNER_HUNTER_CODE=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['code'])" "$RUNNER_TEMP/pair.json")
+          set +e
+          xcodebuild test-without-building -project ios/Hunter.xcodeproj -scheme Hunter \
+            -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd" \
+            -resultBundlePath "$RUNNER_TEMP/Journey.xcresult" | tail -n 40
+          STATUS=${PIPESTATUS[0]}
+          kill $MATCHER
+          exit $STATUS
+
+      - name: Collect the screenshots
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/screens"
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Journey.xcresult" \
+            --output-path "$RUNNER_TEMP/screens" || true
+          xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/screens/final.png" || true
+          tail -n 40 "$RUNNER_TEMP/server.log" || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-journey
+          path: |
+            ${{ runner.temp }}/screens
+            ${{ runner.temp }}/Journey.xcresult
+          if-no-files-found: warn
+
+      - name: Stop Hunter
+        if: always()
+        run: sudo pkill -f tests/ios_server.py || true

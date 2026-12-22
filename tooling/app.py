@@ -626,6 +626,10 @@ def make_handler(app):
                 return phone_views.qr(self, q)
             if method == "POST" and u.path == "/emparejar":
                 return phone_views.code(self)
+            if u.path.startswith("/api/"):
+                # The iPhone app's own door: its credentials, never a cookie session.
+                self.sess = None
+                return phone_views.api(self, method, u.path)
             if method == "GET" and u.path == "/" and q.get("state") in app.oauth:
                 return sources_views.gmail_callback(self, q)
             if u.path.startswith("/llenar/ventana/"):

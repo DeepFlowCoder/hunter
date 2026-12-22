@@ -91,6 +91,47 @@ shows beside the QR (Ajustes → Teléfono → Emparejar teléfono). The QR and 
 code are the same single-use pairing: either one spends both, the code is also
 spent after 5 wrong tries, and both expire after five minutes.
 
+## The iPhone app (`ios/`)
+
+Besides the browser, Hunter has a native iPhone app (SwiftUI, iOS 18 or later, bundle id
+`io.github.deepflowcoder.hunter`, no third-party packages and no analytics). It shows Hunter's
+phone pages in a web view and draws only what must be native: pairing, the lock, and the
+«Tu Mac no contesta» screen. Text on screen is Spanish.
+
+- **Pairing.** In the app, scan the QR of Ajustes → Teléfono → Emparejar teléfono with its own
+  camera view, or type the Mac's tailnet name and the 8-digit code that appears beside the QR.
+  Either one calls `POST /api/emparejar` (JSON, tailnet Host only) and spends the same
+  single-use pairing as the browser does. The answer carries two credentials; the Mac stores
+  only their SHA-256 in the device's record of `data/phone.json` (label «iPhone (app)»).
+- **Device credential.** The same credential the browser keeps in its cookie. The app keeps it
+  in the Keychain with an access control of `biometryCurrentSet` or the device passcode, this
+  device only, and reads it (which asks Face ID) when it opens and when it comes back after
+  five minutes away. It then puts it as the `busqueda_dispositivo_<port>` cookie in a web view
+  with a non-persistent store, so nothing the pages keep outlives the view.
+- **Extensions credential.** A second random value for the same device, kept in the App Group's
+  Keychain group (`group.io.github.deepflowcoder.hunter`) so a widget or notification extension
+  can read it without Face ID. It is never a session: it opens no screen, only the routes marked
+  for extensions (`phone_ui.EXTENSION_ROUTES`), sent as `Authorization: Bearer`. It is listed,
+  revoked and expired with its device: Desvincular, Apagar acceso and the 90 days apply to both.
+  The first such route is `GET /api/extensiones/frase`: `{"frase", "hecha"}`, today's sentence of
+  the weekday notice and the time the Mac made it (ISO 8601), or both `null` until it went out
+  today (never on Saturday or Sunday).
+- **Links.** `HunterCore.LinkPolicy` is the port of `tooling/ventana/Destino.swift`: Hunter's own
+  address stays in the app, everything else opens in Safari, and linkedin.com never opens in the
+  app. `javascript:`, `file:` and custom schemes open nothing.
+- **When the Mac does not answer** (timeout, Tailscale off, or 502/503/504 from `tailscale serve`)
+  the app shows «Tu Mac no contesta» with what to check.
+- **Leaving the app.** Going to the background calls the page's `hunterBeforeQuit`, so the deck's
+  waiting decisions are sent; coming back reloads the page.
+
+The Xcode project is generated from `ios/project.yml` with XcodeGen and never committed;
+`ios/HunterCore` holds the pure logic with XCTest tests (`swift test --package-path ios/HunterCore`).
+`.github/workflows/ios.yml` runs them on `macos-26`, builds for the simulator without a signing
+identity, and runs one XCUITest journey (pair by code, simulated Face ID, open Decidir) against
+Hunter's real server on the runner over a synthetic search (`tests/ios_server.py`); the journey's
+screenshots are kept as artifacts. Nothing here installs the app on a phone: that needs an Apple
+developer account and is a later step.
+
 ## Apagar o desvincular
 
 - **Desvincular** next to a device (Ajustes → Teléfono): that phone's sessions and

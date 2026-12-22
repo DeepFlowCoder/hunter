@@ -107,7 +107,21 @@ def _notify(text, runner=None):
                   capture_output=True, text=True, check=False).returncode == 0
 
 
-def send(today=None, *, runner=None, state_path=None, events_path=None, force=False, out=sys.stdout):
+def today_sentence(today=None, state_path=None):
+    """The sentence of today's notice and when it was made, from what `send` recorded; None until it went out today.
+    `hecha` is None for a notice recorded before the time was kept."""
+    today = workflow.date(today) or datetime.date.today()
+    try:
+        with open(state_path or STATE_PATH, encoding="utf-8") as f:
+            state = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(state, dict) or state.get("last_sent") != today.isoformat() or not state.get("last_text"):
+        return None
+    return {"frase": state["last_text"], "hecha": state.get("last_at")}
+
+
+def send(today=None, *, runner=None, state_path=None, events_path=None, force=False, out=sys.stdout, now=None):
     """At most one notice a day, never on weekends. -> True when a notice went out."""
     today = workflow.date(today) or datetime.date.today()
     state_path = state_path or STATE_PATH
@@ -130,7 +144,9 @@ def send(today=None, *, runner=None, state_path=None, events_path=None, force=Fa
         print(f"aviso: no pude mostrar la notificación: {text}", file=out)
         return False
     discover._write_atomic(state_path, json.dumps({**state, "last_sent": today.isoformat(),
-                                                   "last_text": text}, ensure_ascii=False, indent=2))
+                                                   "last_text": text,
+                                                   "last_at": (now or datetime.datetime.now().astimezone()).isoformat(timespec="seconds")},
+                                                  ensure_ascii=False, indent=2))
     print(f"aviso: {text}", file=out)
     return True
 

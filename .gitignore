@@ -17,3 +17,8 @@ __pycache__/
 
 # a .zip of the previous search that an import saves first
 antes-de-importar/
+
+# The iPhone app's Xcode project and the plist/entitlements XcodeGen writes are generated from ios/project.yml.
+ios/*.xcodeproj/
+ios/Generated/
+ios/HunterCore/.build/
