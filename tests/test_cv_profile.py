@@ -101,6 +101,17 @@ def test_a_bold_group_label_with_its_skills_on_the_same_line_keeps_only_the_skil
                       "- __Herramientas:__ Excel") == ["SQL", "Python", "liderazgo", "Excel"]
 
 
+# Bug: a label alone on its line with a colon, such as «Técnicas:», was offered as the skill pill «Técnicas:», in a
+# Markdown CV and in the text of a plain-text or PDF one alike.
+@pytest.mark.parametrize("lines", [
+    ("## Habilidades", "Técnicas:", "- SQL, Python", "Blandas:", "- liderazgo"),
+    ("Habilidades", "Técnicas:", "SQL, Python", "Blandas:", "liderazgo"),
+    ("## Habilidades", "- Técnicas:", "  - SQL, Python", "- Blandas:", "  - liderazgo"),
+], ids=["markdown", "plain-text", "bulleted-label"])
+def test_a_label_alone_on_its_line_is_never_a_skill_and_its_group_keeps_its_skills(tmp_path, lines):
+    assert _skills_of(tmp_path, *lines) == ["SQL", "Python", "liderazgo"]
+
+
 def test_a_skill_written_in_bold_stays_a_skill(tmp_path):
     assert _skills_of(tmp_path, "## Habilidades", "- **Python**", "- **SQL**", "**Tableau, Excel**") == [
         "Python", "SQL", "Tableau", "Excel"]
