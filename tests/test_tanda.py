@@ -1,0 +1,161 @@
+"""Preparing several roles at once, with sending kept in the person's hands.
+
+Intent (the approved plan for batch prepare): Por enviar's «Preparar varias en tanda» lists only the undecided roles
+the score sends to Postular with their posting saved, ticks nothing until asked, and «Marcar las de poco aprendizaje»
+ticks the ones whose verified reading gives learning under half its maximum. Each chosen role meets the same gate as
+Postular in Decidir, the drafts cover only the chosen roles, approval stays one by one, and the next company form opens
+one at a time and moves to Applied only when the person says they sent it. Also: a missing master CV is said once,
+without its internal path.
+
+Worked through the running app over the synthetic search. The verified readings are bought through the evaluator as the
+daily search buys them, from typed model answers whose quotes are taken from each role's own posting; no network.
+"""
+import json
+import re
+import urllib.parse
+
+import pytest
+
+from tooling import app_core, documents, drafting, recordings as rec, second_reader as sr, triage
+from tests import test_second_reader
+from tests.test_app import running, _db, _key  # noqa: F401 (fixture)
+from tests.test_discover import env, TODAY  # noqa: F401 (fixture)
+from tests.test_drafting import VARIANT, setup_material
+from tests.test_por_enviar import wait_batch
+
+SPM, OPS, HEAD = "Senior Program Manager, Operations", "Operations Manager", "Head of Operations"
+# (criterion, points, a quote from that role's posting): learning 3 of 15 is under half its maximum, 12 of 15 is not.
+READINGS = {
+    SPM: [("role", 28, "Lead continuous improvement across operations"),
+          ("strengths", 22, "Run Lean Six Sigma projects with SQL and Python"),
+          ("level", 13, "Strong stakeholder management required."),
+          ("learning", 3, "Lead continuous improvement across operations"),
+          ("sector", 14, "Example Co builds SaaS for logistics teams.")],
+    OPS: [("role", 27, "Own the operations roadmap"), ("strengths", 20, "5+ years in operations"),
+          ("level", 12, "5+ years in operations"), ("learning", 12, "Partner with finance"),
+          ("sector", 13, "SampleCorp is a fintech.")],
+    # 65 points: between the consider floor (60) and the apply threshold (75), so CONSIDER
+    HEAD: [("role", 25, "Build the operations function"), ("strengths", 10, "Build the operations function"),
+           ("level", 10, "Build the operations function"), ("learning", 10, "Build the operations function"),
+           ("sector", 10, "DemoOrg is an AI-native SaaS.")],
+}
+DRAFT = {  # the drafting model's answer for Example Co: one traced CV change and a note whose fact is in the master
+    "cv_changes": [{"before": "Built synthetic evaluation tools.",
+                    "after": "Deployed an LLM support agent that resolved 40% of tickets.", "move_up": True,
+                    "jd_quote": "Run Lean Six Sigma projects with SQL and Python", "why": "Automatización medible."}],
+    "cover_note": "Hola equipo: me interesa la vacante. Built a capacity model in SQL that cut waiting times by 12%.",
+    "likely_questions": [],
+}
+
+
+def _read(running, title):
+    """One verified reading for the role, bought through the evaluator."""
+    row = app_core.find_row(_key(running, title), running.targets)
+    answer = {"profiles": [{"profile": "test", "confidence": "alta", "disqualifiers": [], "place": "", "pay": "",
+                            "criteria": [{"criterion": c, "points": p, "quote": q, "why": "Lo dice la vacante."}
+                                         for c, p, q in READINGS[title]]}]}
+    caller = sr.Caller(keychain=test_second_reader.Store(), api=test_second_reader.fake_api([], raw=json.dumps(answer)))
+    _, res = app_core.score_row(row, triage.load_profiles(), caller=caller)
+    assert res["fit"]["status"] == "ok"
+    return row["key"]
+
+
+@pytest.fixture
+def readings(running):
+    return {title: _read(running, title) for title in READINGS}
+
+
+def _boxes(page):
+    """{key: ticked} of the role boxes in the choose form."""
+    return {urllib.parse.unquote(v): bool(c) for v, c in
+            re.findall(r'<input type=checkbox name=k\d+ value="([^"]+)"( checked)?>', page)}
+
+
+def test_the_batch_lists_only_apply_roles_with_a_posting_and_ticks_only_what_the_person_asks(running, readings):
+    b = running.browser
+    page = b.get("/por-enviar?elegir=1")[2]
+    assert set(_boxes(page)) == {readings[SPM], readings[OPS]}  # CONSIDER, SKIP and roles without a posting stay out
+    assert not any(_boxes(page).values())  # nothing comes ticked
+    assert "Aprendizaje 3 de 15" in page and "Aprendizaje 12 de 15" in page
+    marked = b.get("/por-enviar?elegir=1&marcar=poco")[2]
+    assert "Buen fit pero sin crecimiento" in page
+    assert _boxes(marked) == {readings[SPM]: True, readings[OPS]: False}
+    assert _db(running, "SELECT COUNT(*) FROM opportunities WHERE status IS NOT NULL AND status != ''")[0][0] == 0
+
+
+def test_each_chosen_role_meets_the_gate_and_only_the_batch_is_drafted_approved_and_sent_by_the_person(
+        running, readings, monkeypatch, tmp_path, stub_credential_store):
+    b = running.browser
+    # An earlier application at SampleCorp, made when that role still passed: Operations Manager now asks first.
+    earlier = app_core.find_row(_key(running, "Customer Service Representative"), running.targets)
+    with running.app.lock:
+        app_core.set_disposition(earlier, "aplicar")
+    page = b.get("/por-enviar?elegir=1")[2]
+    index = {urllib.parse.unquote(k): i for i, k in re.findall(r'name=k(\d+) value="([^"]+)"', page)}
+    assert f"name=misma{index[readings[OPS]]} value=1> Sí, postular también a esta" in page
+    assert "Ya elegiste postular a Customer Service Representative en SampleCorp" in page
+
+    form = {f"k{index[readings[SPM]]}": readings[SPM], f"k{index[readings[OPS]]}": readings[OPS]}
+    assert b.post("/por-enviar/postular", dict(csrf=b.csrf(), **form))[0] == 303
+    status = dict(_db(running, "SELECT key, status FROM opportunities WHERE key IN (?,?)", (readings[SPM], readings[OPS])))
+    assert status == {readings[SPM]: "To Apply", readings[OPS]: ""}  # the same-company guard held, unticked
+    setup_material(app_core.find_row(readings[SPM], running.targets))
+    (tmp_path / "cv-variants").mkdir(exist_ok=True)
+    (tmp_path / "cv-variants" / "Program-Regulated.md").write_text(VARIANT)
+    page = b.get("/por-enviar")[2]
+    assert "Entró: Example Co · Senior Program Manager, Operations." in page
+    assert "No entró: SampleCorp · Operations Manager. Ya elegiste postular" in page
+    # The earlier SampleCorp role is being prepared too, outside the batch: the only draft form is the batch's.
+    assert "Redactar las 1 de la tanda" in page and "Redactar las 2" not in page
+    review = b.post("/por-enviar/revisar", dict(csrf=b.csrf(), tanda="1"))[2]
+    assert "Revisar antes de redactar 1" in review and "Customer Service Representative" not in review
+    sent = []
+
+    def api(text, key, **kw):
+        sent.append(text)
+        kw["usage"].update(input_tokens=19, output_tokens=13)
+        return json.dumps(DRAFT)
+    monkeypatch.setattr(drafting.coach, "call_api", api)
+    rec.gmail_alerts.Keychain(service=rec.KEYCHAIN_SERVICE).set(rec.KEYCHAIN_ACCOUNT, "synthetic-test-credential")
+    token = re.search(r'name="revision" value="([^"]+)"', review)[1]
+    assert b.post("/por-enviar/redactar", dict(csrf=b.csrf(), revision=token, confirmo="si"))[0] == 303
+    wait_batch(running)
+    assert len(sent) == 1 and drafting.drafts(earlier, "application") == []
+
+    page = b.get("/por-enviar")[2]
+    spm = urllib.parse.quote(readings[SPM], safe="")
+    assert f'1 borrador por revisar, uno por uno. <a href="/borrador?k={spm}">Revisar Example Co</a>' in page
+    assert "Siguiente formulario" not in page  # nothing opens before the CV and note are approved
+    draft = drafting.drafts(app_core.find_row(readings[SPM], running.targets))[0]["id"]
+    b.post("/borrador/cv", dict(csrf=b.csrf(), k=readings[SPM], id=draft, cambio_0="si"))
+    b.post("/borrador/nota", dict(csrf=b.csrf(), k=readings[SPM], id=draft))
+
+    page = b.get("/por-enviar")[2]
+    form = re.search(r"<h3>Siguiente formulario: Example Co · Senior Program Manager, Operations</h3>.*?</form></div>",
+                     page, re.S)[0]
+    assert form.count("data-llenar-clave=") == 1 and f'data-llenar-clave="{readings[SPM]}"' in form  # one form at a time
+    assert _db(running, "SELECT status FROM opportunities WHERE key=?", (readings[SPM],))[0][0] == "To Apply"  # not on load
+    yes = re.search(r'<form method=post action=/etapa class=row>(.*?)</form>', form, re.S)[1]
+    fields = dict(re.findall(r'name="?(\w+)"? value="([^"]*)"', yes))
+    assert fields["etapa"] == "Applied" and fields["actual"] == "To Apply" and "Sí, la envié" in yes
+    assert b.post("/etapa", dict(csrf=b.csrf(), k=readings[SPM], etapa="Applied", actual="To Apply",
+                                 volver="/por-enviar"))[1]["Location"] == "/por-enviar"
+    assert _db(running, "SELECT status FROM opportunities WHERE key=?", (readings[SPM],))[0][0] == "Applied"
+    page = b.get("/por-enviar")[2]
+    assert "Ya no queda ninguna de la tanda por enviar." in page and "Siguiente formulario" not in page
+
+    assert b.post("/por-enviar/cerrar-tanda", dict(csrf=b.csrf()))[0] == 303
+    assert "Tu tanda" not in b.get("/por-enviar")[2]
+
+
+def test_a_missing_master_cv_is_said_once_without_its_path(running, readings, monkeypatch):
+    b = running.browser
+    page = b.get("/por-enviar?elegir=1")[2]
+    index = dict((urllib.parse.unquote(k), i) for i, k in re.findall(r'name=k(\d+) value="([^"]+)"', page))
+    b.post("/por-enviar/postular", dict(csrf=b.csrf(), **{f"k{index[readings[SPM]]}": readings[SPM]}))
+    b.post("/por-enviar/cerrar-tanda", dict(csrf=b.csrf()))
+    assert not (documents.CV_ROOT / "maestro.md").exists()
+    page = b.get("/por-enviar")[2]
+    assert page.count("Falta tu CV maestro") == 1 and "maestro.md" not in page and "Redactar las" not in page
+    assert b.post("/por-enviar/revisar", dict(csrf=b.csrf()))[1]["Location"] == "/por-enviar"
+    assert b.get("/por-enviar")[2].count("Falta tu CV maestro") == 1
