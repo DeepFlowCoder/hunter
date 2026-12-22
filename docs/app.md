@@ -311,7 +311,8 @@ Para acordarse de a quién pediste sin guardar nombres, cada petición guarda un
 
 `/por-enviar` (Oportunidades → Por enviar, `por_enviar_ui.py`) lists the roles in `prefill.PREPARING` stages: those past
 your minimum score or with a confirmed referral. Each row gives the state of the **CV para la vacante** (the tailored
-CV of `cv_gen`), the **Borradores** (none, being prepared, to review with the count of unbacked claims, approved),
+CV of `cv_gen`), the **Borradores** (the note and the changes to the variant: none, being prepared, to review with
+the count of unbacked claims, approved),
 the **Preguntas abiertas** when the form left some, the **Formulario** (the system and the last receipt of
 `.prellenado.json`: how many fields it filled and how many are left) and the **Conocidos** (people in
 `Connections.csv` and `data/contactos.yaml` at that company).

@@ -142,12 +142,13 @@ class Views:
             return 'Por revisar', 'review'
         approved = saved[-1]['approved']
         if approved.get('cv') and approved.get('note'):
-            return 'Aprobado: CV y nota', 'approved'
+            return 'Aprobado: nota y cambios a tu variante', 'approved'
         untraced = (sum(not c['ok'] for c in state['changes']) + sum(c['status'] == 'flag' for c in state['note'])
                     + sum(not q['ok'] for q in state['questions']))
         label = 'Por revisar' + (f' · {ui_text.n(untraced, "afirmación sin respaldo", "afirmaciones sin respaldo")}'
                                  if untraced else '')
-        return (label + ('' if not approved else ' · falta ' + ('el CV' if approved.get('note') else 'la nota')), 'review')
+        return (label + ('' if not approved else ' · falta aprobar '
+                         + ('los cambios a tu variante' if approved.get('note') else 'la nota')), 'review')
 
     def answers_state(self, h, row):
         """(label, kind) of the open-questions line, or None when the role has none."""
