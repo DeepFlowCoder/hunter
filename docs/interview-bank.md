@@ -82,21 +82,26 @@ temas no aparece, y las preguntas salen genéricas. Por eso la página ofrece
 ocho preguntas, las más probables en esa ronda y en orden, y para cada una elige la
 historia (o el caso) que mejor la responde.
 
-**Qué sale del Mac.** Antes verás el texto exacto y qué empresa lo recibe: empresa,
-puesto y descripción de la vacante; la ronda; y cada historia, caso y pregunta del
-banco con su título, su texto y su pista. No salen los usos (dónde y cuándo contaste
-cada historia), temas, fuentes, rutas, notas, resúmenes de cinco toques, grabaciones
-ni tu CV. La clave del Llavero se lee solo al pulsar **Enviar y preparar**, después
-de marcar que revisaste el texto; si el banco, la vacante o el proveedor cambiaron
-desde la revisión, se pide revisar de nuevo. La consulta corre en segundo plano
-(«Preparando la entrevista con Claude...»): puedes seguir usando la app.
+**What leaves the Mac.** First you see the exact text and which company receives it:
+the role's company, title and description; the round; every story, case and question
+of the bank with its title, text and hint; and, when you added them, the tips you
+pasted and the company page Hunter read (see «What you read about the company»
+below). Uses (where and when you told each story), themes, sources, paths, notes,
+five-tap debriefs, recordings and your CV never leave. The Keychain key is read only
+when you press **Enviar y preparar**, after ticking that you reviewed the text; if the
+bank, the posting, the tips, the page or the provider changed since the review, you
+are asked to review again. The request runs in the background («Preparando la
+entrevista con Claude...»): you can keep using the app.
 
 **Cada cita se verifica en código, cada vez que abres la página** (como
 `tooling/claims.py`, nunca el modelo a sí mismo):
 
-- La pregunta cita literalmente, con al menos tres palabras, la línea de la vacante
-  que la motiva. Si esa línea no aparece en la vacante, la pregunta se descarta y
-  la página dice cuántas se descartaron.
+- The question quotes word for word, with at least three words, the line that
+  motivates it, and names where that line comes from: the posting, the tips you
+  pasted or the company page. If the line is not in that text as it is now, the
+  question is dropped and the page says how many were dropped; clearing the tips or
+  the page drops the questions that cited them. A preparation saved before questions
+  named their source cites the posting.
 - La historia se cita por su etiqueta (H para historias, C para casos) y con la
   frase que responde la pregunta, copiada de esa historia. Si la etiqueta no está en
   tu banco o la frase ya no aparece en esa historia, se descarta la cita y la
@@ -129,6 +134,35 @@ solo de las lecturas automáticas de la evaluación.
 terminar cuenta los tokens que informe el proveedor (`via: preparacion` en
 `uso.jsonl`, también si falla). Mi perfil muestra el costo estimado por consulta de
 cada modelo. Detalles y barreras: [llm-safety.md](llm-safety.md).
+
+## What you read about the company
+
+Review sites (Glassdoor, Indeed, Blind and the like) forbid automated reading in
+their terms, so Hunter never reads them. Below the questions, the Plan has **Lo que
+leíste de la empresa**, shown once the role has its posting:
+
+- **Pega lo que leíste:** a box for what you read on those sites yourself (questions
+  they asked, how the process went), up to 20,000 characters. **Guardar** keeps it;
+  **Borrar** removes it.
+- **Página de la empresa:** Hunter reads one public `https` page of the company's own
+  site (the label before the site's ending must match the company's name: `exampleco` in
+  `careers.exampleco.com.mx` for Example Co), only when the site's `robots.txt` allows
+  it, with no redirects and never linkedin.com or a review site. It keeps the text a
+  visitor sees, between 200 and 20,000 characters. The page is read outside the app
+  lock. **Quitar la página** removes it.
+
+Both stay only in the role's private `Prep/` folder (`.consejos.json`,
+`.empresa.json`, mode 0600) and leave the Mac only inside the next reviewed request,
+marked as data: your pasted text as yours, the page with its address. Each question
+then says where its line comes from («De lo que pegaste», or «De la página de la
+empresa» linking to the address), and the saved copy says the same. Code:
+`tooling/prep_sources.py`; offline tests: `tests/test_prep_sources.py`.
+
+**Exportar PDF para estudiar**, on the Plan beside **Practicar una por una**, prints the
+current plan (what they will assess, what to prepare, the questions with their
+quotes, your chosen stories and what to ask them) through `documents.render_pdf` and
+downloads it. It writes nothing into the role's folder; **Guardar copia en la
+carpeta** in the ⋯ menu still keeps a dated copy there.
 
 La respuesta validada y el motivo del último fallo se guardan en privado en
 `Prep/.preguntas_<ronda>.json` de la carpeta de la vacante (`screen`, `tecnica` o

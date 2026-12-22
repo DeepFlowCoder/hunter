@@ -130,12 +130,14 @@ muestran sin inventar un coste.
 
 ## Amenaza: instrucciones maliciosas dentro de una vacante
 
-El texto de una vacante proviene de terceros. Puede incluir instrucciones como
-«ignora tus reglas», pedir un puntaje perfecto, insertar hechos falsos sobre el
-candidato, intentar obtener contexto privado o producir HTML/script. También el
-texto importado al banco o la entrevista puede contener instrucciones hostiles.
-Todo ello se trata como datos. El atacante controla ese texto, no los perfiles,
-la clave, el código ni la confirmación del usuario en esta app local.
+A posting's text comes from third parties. It can carry instructions such as
+«ignore your rules», ask for a perfect score, insert false facts about the
+candidate, try to obtain private context or produce HTML/script. Text imported into
+the bank or an interview, the tips the person pastes for interview prep (copied from
+review sites) and the company page Hunter reads for it can carry hostile
+instructions too. All of it is treated as data, and the prep request labels the
+pasted text and the page as data in the text sent. The attacker controls that text,
+not the profiles, the key, the code or the person's confirmation in this local app.
 
 | Barrera | Qué protege | Límite que permanece |
 | --- | --- | --- |
@@ -144,7 +146,8 @@ la clave, el código ni la confirmación del usuario en esta app local.
 | Evaluación: puntos con cita literal comprobada por código en cada lectura; lugar y sueldo citados y comparados en tu Mac; ninguna palabra suelta descarta | Los puntos sin cita no cuentan; el modelo no envía un total ni lee el lugar ni el sueldo de tu perfil | Una vacante hostil puede inflar puntos con una cita verdadera pero engañosa, dentro de cada máximo |
 | Reglas y razones visibles; persona decide y envía | Mantiene una base auditable y la decisión humana | Requiere que la persona revise el resultado |
 | `claims.py`, verificación de anclas y citas de `drafting.py` | Impide aprobar, guardar como CV/nota final o copiar afirmaciones sin respaldo del maestro/banco | Rastreo conservador por texto, no prueba universal de verdad; la respuesta original queda solo como borrador privado para revisión |
-| `prep_llm.review`: cita de la vacante y frase de la historia comprobadas cada vez | Descarta preguntas sin línea real de la vacante e historias que no existen o no dicen lo citado; la abstención se muestra como tal | Una cita verdadera no prueba que la pregunta sea probable ni que la historia sea la mejor; la persona decide qué ensaya |
+| `prep_llm.review`: each question's quote checked on every view against the text it names (posting, pasted tips or company page, as they are now), and the story's sentence against the bank | Drops questions with no real line in their source and stories that do not exist or do not say what is quoted; an abstention shows as one | A true quote does not prove the question is likely or the story the best; pasted tips are the person's own reading of a third party; the person decides what to rehearse |
+| `prep_sources`: review sites never read; one company page only from the company's own site, `https`, no redirects, where its `robots.txt` allows, through the public-address client | No automated reading where the terms forbid it; no page outside the company's site, private network or linkedin.com | The page's text is still third-party text and goes out only after the review |
 | Redacción local revisada, contexto mínimo por tarea | Limita qué datos puede intentar revelar una instrucción hostil | Los datos autorizados enviados al proveedor siguen visibles para ese proveedor |
 | Escape HTML en las vistas; prosa de coaching nunca ejecutada | Impide ejecutar HTML/script generado dentro de la app | El consejo puede ser erróneo: sigue siendo prosa no confiable |
 | Transporte fijo, sin redirects, sin herramientas para el modelo | El modelo no puede abrir enlaces, leer archivos/Llavero, ejecutar comandos ni enviar postulaciones | El proceso local sí hace las operaciones explícitas que el usuario autorizó |

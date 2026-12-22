@@ -68,8 +68,10 @@ organized files without deleting the old packet or changing its source.
 interview date when recorded, else today) and never overwrites it. The private
 `Prep/.agenda.json` holds each round's date, time and time zone, and
 `Prep/.preguntas_<round>.json` the latest reviewed Claude answer for that round
-(likely questions with their cited job line and story) or why the last request
-failed (see `docs/interview-bank.md`). Recording
+(likely questions with their cited line, its source and story) or why the last
+request failed; `Prep/.consejos.json` the tips the person pasted and
+`Prep/.empresa.json` the one company page Hunter read for the preparation (see
+`docs/interview-bank.md`). Recording
 feedback lives in `Entrevistas/` (see `docs/interview-recordings.md`). Audio remains in
 `recordings/<Company>/` and is never moved into an application folder.
 
