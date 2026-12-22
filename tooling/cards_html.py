@@ -363,7 +363,7 @@ def notice_html(deck=False):
     reasons = "".join(f"<option>{_e(x)}</option>" for x in workflow.DISCARD_REASONS)
     shortcut = " aria-keyshortcuts=z" if deck else ""
     return ("<div class=deck-notice role=status aria-live=polite><span class=deck-say></span>"
-            "<label class=\"hint deck-why\" hidden>¿Por qué? (opcional)<select><option value=''>Sin indicar</option>"
+            "<label class=\"hint deck-why\" hidden>¿Por qué? (opcional)<select><option value='' selected>Sin indicar</option>"
             f"{reasons}</select></label>"
             f"<button type=button class=t data-undo hidden{shortcut}>Deshacer</button>"
             "<a class=deck-open hidden>Abrir ahora</a><a class=deck-recover hidden>Retomar la preparación</a></div>")
