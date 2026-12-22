@@ -308,21 +308,45 @@ Para acordarse de a quién pediste sin guardar nombres, cada petición guarda un
 
 ### Por enviar
 
-`/por-enviar` (Oportunidades → Por enviar, `por_enviar_ui.py`) lista las vacantes en etapas de
-`prefill.PREPARING`, es decir, las que ya pasaron tu puntaje mínimo o tienen una referencia confirmada.
-Cada fila dice el estado de los **Borradores** (sin borrador, redactando, por revisar con el número de
-afirmaciones sin respaldo, aprobado), del **Formulario** (el sistema y el último recibo de
-`.prellenado.json`: cuántos campos llenó y cuántos faltan) y los **Conocidos** (personas del
-`Connections.csv` y de `data/contactos.yaml` en esa empresa).
+`/por-enviar` (Oportunidades → Por enviar, `por_enviar_ui.py`) lists the roles in the `prefill.PREPARING`
+stages, that is, those that passed your minimum score or have a confirmed referral. Each row gives the state of
+its **Borradores** (none, drafting, to review with the number of unsupported claims, approved), its
+**Formulario** (the system and the last receipt in `.prellenado.json`: how many fields were filled and how many are
+left) and its **Conocidos** (people from `Connections.csv` and `data/contactos.yaml` at that company).
 
-**Redactar las N** abre una sola pantalla de revisión: tu CV maestro y las historias del banco una vez,
-la descripción y la variante de cada vacante, la empresa que recibe y el costo estimado
-(`providers.USES["borradores"]` × N). Al confirmar se lee el Llavero una vez y los borradores corren uno
-tras otro (`llm_jobs.Jobs.start(after=...)`) con `drafting.draft` y un `second_reader.RunCap` igual al
-estimado: cada llamada reserva su estimado antes de salir y se liquida con los tokens reales, y un
-fallo guarda su causa sin detener a los demás. Una llamada puede costar más que su estimado, de modo
-que el tope se respeta entre llamadas, no dentro de una. No hay «aprobar todo»: cada borrador se aprueba
-en `/borrador`, con el enlace **Siguiente vacante** (`/por-enviar/siguiente`).
+**Redactar las N** opens one review screen: your master CV and the bank's stories once, each role's description and
+variant, the company that receives them and the estimated cost (`providers.USES["borradores"]` × N). On confirm the
+Keychain is read once and the drafts run one after another (`llm_jobs.Jobs.start(after=...)`) through
+`drafting.draft` under a `second_reader.RunCap` equal to the estimate: each call reserves its estimate before it
+leaves and settles with the real tokens, and a failure keeps its cause without stopping the others. One call can cost
+more than its estimate, so the cap holds between calls, not within one. There is no «approve all»: each draft is
+approved on `/borrador`, with the **Siguiente vacante** link (`/por-enviar/siguiente`). Without the master CV the
+page says so once, in place of the form and without its path (`drafting.NO_MASTER`), since every draft is checked
+against it.
+
+**Preparar varias en tanda** (`/por-enviar?elegir=1`, also linked from the end of the deck) prepares several roles
+at once and leaves sending to the person:
+
+1. *Choose.* It lists the undecided roles the score sends to Postular (APPLY) with their posting saved; CONSIDER needs
+   its own reason and a confirmed referral and SKIP never goes, so neither is listed. Each row shows the score and,
+   only with a verified reading, «Aprendizaje x de y» (the `learning` criterion against the profile's maximum).
+   Nothing comes ticked; **Marcar las de poco aprendizaje** (`&marcar=poco`) ticks the ones whose verified learning is
+   under half its maximum, so the roles that teach the most are left to do by hand. A role at a company you already
+   chose shows `grouping.warning` and its own «Sí, postular también a esta» box.
+2. *Apply.* `POST /por-enviar/postular` runs `decision.decide` with `d=aplicar` for each ticked role, in the order
+   listed, so each one meets every gate of Postular in Decidir (of two roles at one company, the second needs its box)
+   and the batch box says which went in and why the others did not. The roles that went in are the session's batch
+   (`tanda`).
+3. *Draft.* While the batch has roles being prepared, the page's only draft form is the batch's
+   (**Redactar las N de la tanda**, `tanda=1`): the review and the drafts cover only those roles, never the ones
+   being prepared by hand.
+4. *Approve.* One by one on `/borrador`, as always.
+5. *Send.* **Siguiente formulario** names the first batch role whose CV and note are approved. On the Mac in Hunter's
+   window it opens that company's form (`ui_base.fill_here_html`, one pass per role, only when `prefill.apply_url`
+   finds one); everywhere it links the role's Borrador, whose copy panel copies the note and opens the official page. Hunter
+   never presses Submit and never moves on by itself: only **Sí, la envié** (`POST /etapa`, to Applied) does, and the
+   next approved role takes its place. **Cerrar la tanda** (`/por-enviar/cerrar-tanda`) forgets the grouping; the
+   roles stay in Por enviar.
 
 Si una vacante tiene preguntas abiertas pendientes (`prefill.pending`, filtradas por `drafting.open_questions`),
 **Redactar las N** suma un segundo trabajo de tipo `answers` por esa vacante (mismo tope y misma revisión;
