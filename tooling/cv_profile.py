@@ -28,6 +28,8 @@ _DATES = re.compile(r"(\(?\b(?:19|20)\d{2}\b.*|\b(?:ene|feb|mar|abr|may|jun|jul|
 _BULLET = re.compile(r"^[\s\-–—•·*▪◦>]+")
 # A Markdown heading's «#» marks. A closing run needs a space before it, so «Desarrollador C#» keeps its «#».
 _HEADING = re.compile(r"^#+\s*|\s+#+$")
+# A Markdown heading line and its level, the number of «#»; a run glued to a word («#SQL») is not a heading.
+_MD_HEAD = re.compile(r"^ {0,3}(#{1,6})(?=\s|$)")
 
 
 def _head(line):
@@ -58,21 +60,31 @@ def _titles(lines):
 
 
 def _skills(lines):
-    out, seen, active, taken = [], set(), False, 0
+    """The skills section ends at a known heading, at a Markdown heading of its own level or above, or at two blank
+    lines in a row once it holds a skill. A deeper Markdown heading («### Técnicas» under «## Habilidades») names
+    a group: it is never a skill, and the section goes on past it."""
+    out, seen, blanks = [], set(), 0
+    level = None  # the skills heading's number of «#», 0 for a plain one; None outside the section
     for raw in lines:
+        mark = _MD_HEAD.match(raw)
+        depth = len(mark.group(1)) if mark else 0
         head = _head(raw.split(":")[0]) if ":" in raw and len(raw.split(":")[0]) <= 40 else _head(raw)
-        if head in _SKILL_HEADS:
-            active, taken = True, 0
-            raw = raw.partition(":")[2] if ":" in raw else ""
-        elif head in _OTHER_HEADS:
-            active = False
-        if not active:
+        if level is not None and depth and (not level or depth > level) and head not in _OTHER_HEADS:
+            raw = raw.partition(":")[2]
+        elif head in _SKILL_HEADS:
+            if level is None or depth:  # «Herramientas: Excel» inside «## Habilidades» keeps the section's level
+                level = depth
+            raw = raw.partition(":")[2]
+        elif head in _OTHER_HEADS or (level is not None and depth):
+            level = None
+        elif level is not None and not raw.strip():
+            blanks += 1
+            if blanks >= 2 and out:
+                level = None
             continue
-        if not raw.strip():
-            taken += 1
-            if taken > 2 and out:
-                active = False
+        if level is None:
             continue
+        blanks = 0
         text = _BULLET.sub("", raw)
         if re.match(r"^[^,;|•·/]{1,30}:\s", text):  # a «Grupo: a, b» line: the group name is not a skill
             text = text.partition(":")[2]
