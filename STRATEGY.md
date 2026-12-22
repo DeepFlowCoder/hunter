@@ -4,7 +4,7 @@ Hunter is the product's name, and the name of the repository that builds it.
 
 ## Vision
 
-<!-- vision: author-approved 2026-12-17 -->
+<!-- vision: author-approved 2026-12-21 -->
 
 Hunter exists so that a person looking for work has a private copilot that finds the right jobs, prepares them for every step, and shows how the search is going.
 It serves one job seeker at a time, with their own data on a computer they trust, and anyone they share it with gets the same deal.
@@ -58,8 +58,10 @@ When the model reads a posting, it writes each criterion's points, from zero up 
 Outside reading a posting, the model never produces a number, such as a score, a percentage or a weight.
 Nothing the model proposes is saved until the person chooses it, and writing the lists keeps the previous copy.
 An online AI model may be Anthropic or another provider the person chooses per use, with their own key, or, for Anthropic, with their own Claude subscription run through the unmodified Claude Code program on their computer, with all its own tools off; Hunter never asks for, reads or stores a sign-in and never limits how that program signs in, and the choice screen always says which company receives which data and under whose terms.
-The copilot runs at most eight lookups per question and answers in free text; the code drops any number that was not in the text it was sent, labels become company and title only on the person's screen, and the conversation lives in memory only, for six turns and at most 60 idle minutes, never on disk.
-The copilot reads only its closed lookups: never emails, the names of people or recordings of real interviews.
+The copilot is the agent inside each opportunity card: the person types a request in their own words, and the agent answers from the role's posting with its company and title, the master CV with contact details masked, and the person's bank stories.
+It runs at most eight tool calls per request, answers in free text, and proposes but never sends; the code drops any number that was not in what it was sent.
+The conversation lives in memory only, for six turns and at most 60 idle minutes, never on disk.
+The copilot never reads emails, the names of people or recordings of real interviews.
 The person turns the copilot on once, on a screen that names what it reads and who receives it, can switch it off in Ajustes, and can read the exact text of every send.
 Recordings of real interviews never leave the computer.
 Only transcripts of real interviews may go to an online AI model, under the same per-use rule.
