@@ -433,7 +433,9 @@ padding:var(--sp-2) var(--sp-4);border-bottom:1px solid var(--line);color:var(--
 .item-t{font-weight:600}.item-s{font-size:var(--t-sm);color:var(--muted)}
 .item-t>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .item-s>span:first-child{flex:0 0 auto;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.item .ojo,.item .chip{flex:none}
+/* The second line wraps: what does not fit moves under it, and a long caution wraps inside the row. A caution that
+   cannot shrink overflows the row and, with main's overflow-wrap:anywhere, squeezes the reason to a letter a line. */
+.item-s{flex-wrap:wrap;gap:0 var(--sp-2)}.item .chip{flex:none}
 .ttl{font-weight:600;color:var(--fg);text-decoration:none}.ttl:hover{text-decoration:underline}
 .co{color:var(--muted);font-size:var(--t-sm)}
 .warm{color:var(--apply);font-size:var(--t-sm);margin-top:var(--sp-1)}
@@ -444,6 +446,9 @@ padding:var(--sp-2) var(--sp-4);border-bottom:1px solid var(--line);color:var(--
 .case{min-width:0;background:var(--card);border:1px solid var(--line);border-radius:var(--r-3);padding:var(--sp-4) var(--sp-5)}
 .case .sheet-head{align-items:start}.case h2{font:var(--type-section);letter-spacing:-.01em;margin:0}
 .case .btns{flex-direction:row;flex-wrap:wrap;align-items:end}.case .btns label{flex-basis:100%;margin:0}
+/* «Postular de todos modos» folds under the gate's own buttons, on a line of its own. */
+.btns>details.anyway{flex-basis:100%;margin:0}details.anyway>summary{color:var(--bar);font-weight:600;font-size:var(--t-sm);display:flex;align-items:center;padding:0}
+details.anyway>:not(summary){margin:0 0 var(--sp-2)}details.anyway>.hint{margin-top:var(--sp-1)}
 .case .actions{margin:var(--sp-3) 0;padding:var(--sp-3) 0 0;border-top:1px solid var(--line)}
 .case .actions .hint,.case .actions .warn{margin:0 0 var(--sp-2)}.case .actions :is(form+.hint,.deck-notice+.hint){margin:var(--sp-2) 0 0}
 .case:focus{outline:0}.case-dim{display:none}
@@ -617,7 +622,7 @@ background:var(--card);color:var(--fg);font:500 var(--t-sm) var(--font-ui);curso
 .groupby-phone>summary::after{content:"";position:absolute;inset:min(0px,calc(50% - 22px)) 0}
 .groupby-list{display:flex;flex-direction:column;margin:var(--sp-2) 0 0;padding:var(--sp-1) var(--sp-2);background:var(--card);border:1px solid var(--line);border-radius:var(--r-2)}
 .groupby-list a{display:flex;align-items:center;min-height:44px;color:var(--fg);text-decoration:none}.groupby-list a[aria-current]{color:var(--bar);font-weight:600}
-.item{gap:var(--sp-3);padding:var(--sp-3) 0}.item-s{flex-wrap:wrap;gap:0 var(--sp-2)}
+.item{gap:var(--sp-3);padding:var(--sp-3) 0}
 .item-t>span:first-child,.item-s>span:first-child{white-space:normal}.item-s>span:first-child{flex:0 1 auto;max-width:none}.cohead,details.more>summary{padding-left:0;padding-right:0}
 p>a:only-child:not(.btn),h3>a:only-child:not(.btn),li>a:first-child:not(.btn){display:inline-flex;align-items:center;min-height:44px}
 .two,.grid3,.grid4,.shelves{grid-template-columns:minmax(0,1fr)}

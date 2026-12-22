@@ -1,7 +1,8 @@
 """The one gate of a decision, for every door: Decidir and its deck, the Chrome extension's Postular and Por enviar's batch.
 
 Decidir (`decidir_ui`), the extension (`prefill_ui`) and the batch (`por_enviar_ui`) all call `decide`, so the
-same-company confirmation, the referral rule for CONSIDER and the hard stop for SKIP are written once.
+same-company confirmation, the referral rule for CONSIDER, the stop for SKIP and the person's way past both
+(«Postular de todos modos») are written once.
 """
 try:
     import app_core as core
@@ -28,7 +29,11 @@ def same_company(row, today):
 
 def decide(app, profiles, form, source="decision"):
     """Every gate of a decision, for every door (Decidir, its deck, the extension's Postular, Por enviar's batch):
-    (ok, the sentence, the role or None, aviso). `source` names the request in the private failure log."""
+    (ok, the sentence, the role or None, aviso). `source` names the request in the private failure log.
+
+    `contra=1` with Postular is the person applying on purpose against a SKIP verdict, or a CONSIDER one without a
+    confirmed referral: it needs the one-line reason and is saved as going against that verdict. Only Decidir's
+    form sends it; the extension and the batch build their own forms without it."""
     code = form.get("d")
     if code not in core.DISPOSITIONS:
         return False, "No encontré esa vacante.", None, False
@@ -39,18 +44,28 @@ def decide(app, profiles, form, source="decision"):
             if r is None:
                 raise ValueError("No encontré esa vacante.")
             res = None
-            motivo = ""
+            motivo = against = ""
             if code == "aplicar":
                 if not r.get("jd_path"):
                     raise ValueError("Pega la descripción antes de preparar la postulación.")
                 _, res = core.score_row(r, profiles)
-                if res["recommendation"] == "SKIP":
-                    raise ValueError("No pasa tu puntaje mínimo; ajusta tu perfil antes de postular. "
-                                     "Una referencia confirmada no salta los descalificadores duros.")
-                if res["recommendation"] == "CONSIDER":
+                verdict = res["recommendation"]
+                referred = False
+                if verdict == "CONSIDER":
                     ask = outreach.receipt(r, "referral", workflow.history())
-                    if not ask or ask["state"] != "confirmed":
-                        raise ValueError(ui_text.referral_requirement(res) + " Pídela desde la página de la vacante.")
+                    referred = bool(ask) and ask["state"] == "confirmed"
+                if verdict in ("SKIP", "CONSIDER") and not referred and form.get("contra") == "1":
+                    motivo, against = form.get("motivo", ""), verdict
+                    if not motivo.strip():
+                        raise ValueError("Escribe una razón de una línea para postular de todos modos; "
+                                         "sale en la carta del domingo.")
+                elif verdict == "SKIP":
+                    raise ValueError("No pasa tu puntaje mínimo: ajusta tu perfil, o usa «Postular de todos modos» "
+                                     "con una razón de una línea.")
+                elif verdict == "CONSIDER" and not referred:
+                    raise ValueError(ui_text.referral_requirement(res) + " Pídela desde la página de la vacante, "
+                                     "o usa «Postular de todos modos» con una razón de una línea.")
+                elif verdict == "CONSIDER":
                     motivo = form.get("motivo", "")
                     if not motivo.strip():
                         raise ValueError("Escribe una razón de una línea para postular con tu referencia; "
@@ -59,7 +74,8 @@ def decide(app, profiles, form, source="decision"):
             if same and form.get("misma_empresa") != "1":
                 raise ValueError(grouping.warning(same) + " Marca «Sí, postular también a esta» para seguir.")
             back_on = form.get("vuelve", "") if code == "despues" else ""
-            label = core.set_disposition(r, code, reason=form.get("razon", ""), referral_reason=motivo, return_on=back_on)
+            label = core.set_disposition(r, code, reason=form.get("razon", ""), referral_reason=motivo, return_on=back_on,
+                                         against=against)
             if back_on:
                 label = f"Vuelve el {ui_text.date(back_on)}"
             if res is not None:

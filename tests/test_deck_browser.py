@@ -220,9 +220,10 @@ def test_a_refused_card_comes_back_as_the_server_deals_it_now(deck, running, mon
     drag(running, 260, 0)
     page.wait("document.querySelector('.deck-msg')", timeout=5)
     assert top_title(page) == APPLY_ROLE and "No pasa tu puntaje mínimo" in page.eval("document.querySelector('.deck-msg').textContent")
-    # the card is the server's new one: its verdict and form changed with the gate, so there is no Postular to retry
+    # the card is the server's new one: its verdict and form changed with the gate, so its only Postular is the fold's
     assert "No pasa tu puntaje mínimo" in page.eval("document.querySelector('.deck-card .deck-form').textContent")
-    assert page.eval("document.querySelector('.deck-card .deck-form button[value=aplicar]')") is None
+    assert page.eval("[...document.querySelector('.deck-card .deck-form').querySelectorAll('button[value=aplicar]')]"
+                     ".map(b => b.closest('details.anyway') !== null)") == [True]
     assert status(running, APPLY_ROLE) is None
 
 

@@ -435,9 +435,10 @@ function askBefore(card) {
     const post = document.createElement('button'); post.type = 'button'; post.className = 't'; post.textContent = go.textContent;
     post.addEventListener('click', () => {
       if (top() !== card || gate.dataset.k !== card.dataset.k) return closeGate();
-      if (motivo && !motivo.value.trim()) { msg.textContent = 'Escribe la razón de una línea para postular con tu referencia.'; motivo.focus(); return; }
+      if (motivo && !motivo.value.trim()) { msg.textContent = 'Escribe la razón de una línea para postular.'; motivo.focus(); return; }
       if (again && !again.checked) { msg.textContent = 'Marca «Sí, postular también a esta» para seguir.'; again.focus(); return; }
-      leave(card, 'aplicar', {motivo: motivo ? motivo.value : '', misma_empresa: again ? '1' : ''});
+      leave(card, 'aplicar', {motivo: motivo ? motivo.value : '', misma_empresa: again ? '1' : '',
+                              contra: f.elements.contra ? f.elements.contra.value : ''});
     });
     actions.append(post);
   }
@@ -640,13 +641,15 @@ function decide(st, d) {
   const f = st.form;
   const motivo = f.querySelector('input[name=motivo]');
   const same = f.querySelector('input[name=misma_empresa]');
+  const contra = f.querySelector('input[name=contra]');
   if (d === 'aplicar' && motivo && !motivo.value.trim()) {
-    nota(st, 'Escribe la razón de una línea para postular con tu referencia.'); motivo.focus(); return;
+    nota(st, 'Escribe la razón de una línea para postular.'); motivo.focus(); return;
   }
   if (d === 'aplicar' && same && !same.checked) {
     nota(st, 'Marca «Sí, postular también a esta» para seguir.'); same.focus(); return;
   }
-  leave(st, d, {motivo: d === 'aplicar' && motivo ? motivo.value : '', misma_empresa: d === 'aplicar' && same ? '1' : ''});
+  leave(st, d, {motivo: d === 'aplicar' && motivo ? motivo.value : '', misma_empresa: d === 'aplicar' && same ? '1' : '',
+                contra: d === 'aplicar' && contra ? contra.value : ''});
 }
 
 for (const root of roots) {

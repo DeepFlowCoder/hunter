@@ -138,7 +138,7 @@
         {
           "from": "Undecided",
           "to": "To Apply",
-          "why": "application passes the score or referral gate",
+          "why": "application passes the score or referral gate, or the person applies anyway with a reason",
           "by": "Local app"
         },
         {

@@ -46,7 +46,8 @@ class Views:
             return h._plain(400, "Elige un domingo que ya haya llegado.")
         decisions = db_rows("SELECT * FROM app_decisions") if os.path.isfile(pipeline_db.DB) else []
         weekly = funnel_metrics.weekly(rows, hist, outreach.records(), decisions, selected)
-        if not s["submitted"] and not sum(weekly["discard_reasons"].values()) and not weekly["referral_reasons"]:
+        if (not s["submitted"] and not sum(weekly["discard_reasons"].values()) and not weekly["referral_reasons"]
+                and not weekly["against_reasons"]):
             return h.page("/embudo", "Tu semana", empty_html(
                 "/historial", "Tu semana",
                 "Tu primera carta llega el domingo después de tu primera postulación.", heading="h1"))

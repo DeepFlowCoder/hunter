@@ -10,7 +10,7 @@ import pytest
 from tooling import capture, discover, pipeline_db, second_reader
 from tooling import app_core
 from tests.test_discover import env, fake_client, fixture_opener, TODAY  # noqa: F401
-from tests.test_app import running, _db  # noqa: F401
+from tests.test_app import running, _db, _unfolded  # noqa: F401
 from tests.test_triage import make_two_profiles
 
 
@@ -160,7 +160,7 @@ def test_self_submitted_skip_stays_visible_after_decisions_and_cannot_apply(runn
     _, headers, _ = b.post("/capturar", form)
     page = b.get(headers["Location"])[2]
     assert "la mandaste tú" in page and "¿Seguirla?" in page and "No pasa" in page
-    assert "value=aplicar" not in page and "Abrir página oficial" not in page
+    assert "value=aplicar" not in _unfolded(page) and "Abrir página oficial" not in page
     key = _db(e, "SELECT key FROM opportunities WHERE company='Fictional Bakery'")[0][0]
     b.post("/disposicion", dict(csrf=token, k=key, d="aplicar"))
     assert _db(e, "SELECT status FROM opportunities WHERE key=?", (key,)) == [("",)]
