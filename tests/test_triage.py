@@ -417,6 +417,41 @@ def test_skills_flat_keywords_still_supported():
     assert r["fractions"]["skills"] == 12.0
 
 
+# Profiles can hold the skills R and C (the CV reader offers them): each counts only the language itself, never a
+# longer name it is one letter of.
+@pytest.mark.parametrize("skill, jd", [
+    ("R", "We lead R&D for the region."),
+    ("R", "The R & D team owns the roadmap."),
+    ("C", "You will advise C-level clients."),
+    ("C", "Our platform is written in C++."),
+    ("C", "Backend services in C# and .NET."),
+    ("C", "Experience with Objective-C on iOS."),
+    ("C", "Envía tu C.V. actualizado."),
+    ("C", "Ejemplo Datos, S.A. de C.V."),
+    ("C", "Despacho Fiscal, S.C."),
+    ("C", "Escribirás código limpio."),
+    ("R", "Send your résumé."),
+])
+def test_a_one_letter_skill_ignores_a_name_it_is_part_of(skill, jd):
+    profile = {"skills": {"max_points": 20, "keywords": [skill]}}
+    assert triage.score_jd(jd, profile=profile)["fractions"]["skills"] == 0.0
+
+
+@pytest.mark.parametrize("skill, jd", [
+    ("R", "Statistical modelling in R and Python."),
+    ("R", "Tools: Python, R, SQL."),
+    ("R", "Experience with R."),
+    ("R", "R/Python for analysis."),
+    ("R", "Python & R for analysis."),
+    ("C", "Firmware in C/C++."),
+    ("C", "Strong C (embedded) skills."),
+    ("C", "Languages: C, Go."),
+])
+def test_a_one_letter_skill_counts_the_language(skill, jd):
+    profile = {"skills": {"max_points": 20, "keywords": [skill]}}
+    assert triage.score_jd(jd, profile=profile)["fractions"]["skills"] == 20.0
+
+
 # ---- multi-profile scoring ----
 
 def make_two_profiles():
@@ -517,7 +552,7 @@ def test_daily_records_the_winning_profile(pipeline, tmp_path, monkeypatch):
     ("c++ and go", "c++"), ("c++x", "c++"), ("ai", "ai"), ("ai1", "ai"), ("é ai é", "ai"),
     ("strategy & operations", "strategy & operations"), ("", "ai"), ("program  manager", "program manager")])
 def test_term_match_is_the_word_boundary_regex(text, term):
-    """_has_term replaced a regex search with find + boundary checks; both must agree."""
+    """_has_term replaced a regex search with find + boundary checks; past one letter both must agree."""
     t = term.lower().strip()
     regex = bool(re.search(r"(?<![a-z0-9])" + re.escape(t) + r"(?![a-z0-9])", text.lower()))
     assert triage._has_term(text.lower(), term) is regex

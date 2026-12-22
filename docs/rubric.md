@@ -53,6 +53,10 @@ evenly across groups, so a role blending several skill families — say
 consulting + marketplace expertise + AI building — scores near full marks
 while a single-family role earns only its own family's share.
 
+A keyword counts as a whole word. A one-letter keyword such as R or C counts
+only standing alone, so R never matches R&D and C never matches C-level, C++,
+C# or C.V.
+
 You can also keep **one profile per target role family** (e.g. an AI/FDE
 profile and a Program/Strategy & Operations profile) in `data/profiles/`.
 Every role is scored against every profile and the best fit wins; the report

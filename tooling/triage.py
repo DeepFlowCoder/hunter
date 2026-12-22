@@ -92,6 +92,7 @@ _WARM_RE = re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, WARM_HINTS)) + r")
 REMOTE_HINTS = ("remote", "remoto", "anywhere", "worldwide", "work from home", "teletrabajo")
 
 _ALNUM = frozenset("abcdefghijklmnopqrstuvwxyz0123456789")  # the regex class [a-z0-9]
+_JOINERS = frozenset("&+#-")  # a letter touching one is part of a name: R&D, C++, C#, C-level, Objective-C
 
 
 # ---------- pure matching helpers (deterministic) ----------
@@ -110,22 +111,50 @@ def _contains(lowered, term):
     return bool(t) and t in lowered
 
 
+def _char(lowered, i):
+    return lowered[i] if 0 <= i < len(lowered) else ""
+
+
+def _joined(lowered, at, step):
+    """Whether the one-letter term at `at` belongs to a longer name on its side `step` (1 after it, -1 before it).
+
+    It does when the next character is a letter or digit of any alphabet
+    (código, résumé), one of _JOINERS (R&D, C++, C#, C-level), or a dot with a
+    letter or digit past it (C.V., S.A. de C.V., S.C.), and when a spaced &
+    leads to another lone letter (R & D).
+    """
+    near, past = _char(lowered, at + step), _char(lowered, at + 2 * step)
+    if near.isalnum() or near in _JOINERS:
+        return True
+    if near == ".":
+        return past.isalnum()
+    if near == " " and past == "&" and _char(lowered, at + 3 * step) == " ":
+        return (_char(lowered, at + 4 * step).isalnum()
+                and not _char(lowered, at + 5 * step).isalnum())
+    return False
+
+
 def _has_term(lowered, term):
     """Word-boundary match so a keyword like 'ai' does not match 'email'.
 
     Uses alphanumeric lookarounds instead of \\b so terms with punctuation
-    (e.g. 'C++', 'ai-native') still match sensibly. The haystack must already
-    be _norm'ed (score_jd lowers each one once).
+    (e.g. 'C++', 'ai-native') still match sensibly. A one-letter term, such as
+    the skills R and C, counts only standing alone (see _joined). The haystack
+    must already be _norm'ed (score_jd lowers each one once).
     """
     t = _norm(term).strip()
     if not t:
         return False
-    # Same as re.search(r"(?<![a-z0-9])" + re.escape(t) + r"(?![a-z0-9])"), but
-    # only the occurrences str.find reports are checked (overlapping included).
+    # Past one letter, the same as re.search(r"(?<![a-z0-9])" + re.escape(t) + r"(?![a-z0-9])"),
+    # but only the occurrences str.find reports are checked (overlapping included).
+    one_letter = len(t) == 1
     at = lowered.find(t)
     while at != -1:
         end = at + len(t)
-        if ((at == 0 or lowered[at - 1] not in _ALNUM)
+        if one_letter:
+            if not (_joined(lowered, at, -1) or _joined(lowered, at, 1)):
+                return True
+        elif ((at == 0 or lowered[at - 1] not in _ALNUM)
                 and (end == len(lowered) or lowered[end] not in _ALNUM)):
             return True
         at = lowered.find(t, at + 1)
