@@ -19,12 +19,10 @@ import pytest
 
 from tests.test_app import _db, _key, running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
-from tests.test_ventana import (  # noqa: F401 (fixtures and helpers)
-    HOSTED_MACOS_NO_SCREEN, _remove_harness_plist, harness, run_harness, write_vive)
+from tests.test_ventana import _remove_harness_plist, harness, run_harness, write_vive  # noqa: F401 (fixtures and helpers)
 from tooling import decidir_ui, deck_ui
 
-pytestmark = [pytest.mark.skipif(not (sys.platform == "darwin" and shutil.which("swiftc")), reason="needs macOS and swiftc"),
-              HOSTED_MACOS_NO_SCREEN]
+pytestmark = pytest.mark.skipif(not (sys.platform == "darwin" and shutil.which("swiftc")), reason="needs macOS and swiftc")
 
 
 @pytest.mark.parametrize("way", ["deck-quit", "deck-close-quit", "deck-signal", "deck-update"])

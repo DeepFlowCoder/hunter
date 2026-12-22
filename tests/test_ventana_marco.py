@@ -14,10 +14,9 @@ import pytest
 
 from tests.test_app import running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
-from tests.test_ventana import HOSTED_MACOS_NO_SCREEN, _remove_harness_plist, harness, run_harness, write_vive  # noqa: F401 (fixture and helpers)
+from tests.test_ventana import _remove_harness_plist, harness, run_harness, write_vive  # noqa: F401 (fixture and helpers)
 
-pytestmark = [pytest.mark.skipif(not (sys.platform == "darwin" and shutil.which("swiftc")), reason="needs macOS and swiftc"),
-              HOSTED_MACOS_NO_SCREEN]
+pytestmark = pytest.mark.skipif(not (sys.platform == "darwin" and shutil.which("swiftc")), reason="needs macOS and swiftc")
 
 
 def _run(harness, running, tmp_path, monkeypatch, nombre=None):  # noqa: A002
