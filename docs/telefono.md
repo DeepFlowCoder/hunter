@@ -125,7 +125,7 @@ iOS share sheet for files. Text on screen is Spanish.
 - **Leaving the app.** Going to the background calls the page's `hunterBeforeQuit`, so the deck's
   waiting decisions are sent, and closes any share sheet or page dialog (they sit above the cover
   and the lock screen, so they must be opened again). Coming back after less than five minutes
-  keeps the page as it was; after five minutes (or if the clock moved back) the credential is read
+  reloads the page without Face ID; after five minutes (or if the clock moved back) the credential is read
   again, which asks Face ID. Opening the app always asks Face ID. While the app is not active
   (app switcher, Control Center) a plain cover hides the pages.
 - **Files.** A page that answers with `Content-Disposition: attachment`, or a type the web view

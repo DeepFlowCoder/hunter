@@ -18,7 +18,7 @@ final class WebBridge {
         if let folder = sharedFolder { try? FileManager.default.removeItem(at: folder) }
         sharedFolder = nil
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-        scene?.keyWindow?.rootViewController?.presentedViewController?.dismiss(animated: false)
+        scene?.keyWindow?.rootViewController?.dismiss(animated: false)
     }
 
     /// Hunter's deck holds decisions for eight seconds before sending them. Leaving the app calls the page's own
