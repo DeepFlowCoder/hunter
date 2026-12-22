@@ -5,10 +5,13 @@ import Foundation
 public struct Endpoint: Equatable {
     public let host: String
     public let secure: Bool
+    public let port: Int?
 
-    public init(host: String, secure: Bool = true) {
+    /// `port` exists for the test build too: it aims the app at a port where nothing listens.
+    public init(host: String, secure: Bool = true, port: Int? = nil) {
         self.host = host
         self.secure = secure
+        self.port = port
     }
 
     public var home: URL { url("/") }
@@ -19,6 +22,7 @@ public struct Endpoint: Equatable {
         var parts = URLComponents()
         parts.scheme = secure ? "https" : "http"
         parts.host = host
+        parts.port = port
         parts.path = path
         return parts.url!
     }

@@ -1,7 +1,7 @@
 import XCTest
 @testable import HunterCore
 
-/// Source: the brief: "Opening the app, and coming back after 5 minutes away, asks Face ID",
+/// Face ID is asked when the app opens and after five minutes away;
 /// the «Tu Mac no contesta» triggers, the https tailnet host with the device cookie, and the daily sentence route.
 final class SessionTests: XCTestCase {
     let t0 = Date(timeIntervalSince1970: 1_800_000_000)
@@ -38,6 +38,7 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(e.pairing.absoluteString, "https://mac-ejemplo.colas-alfa.ts.net/api/emparejar")
         XCTAssertEqual(e.sentence.absoluteString, "https://mac-ejemplo.colas-alfa.ts.net/api/extensiones/frase")
         XCTAssertEqual(Endpoint(host: "hunter-ci.test", secure: false).home.absoluteString, "http://hunter-ci.test/")
+        XCTAssertEqual(Endpoint(host: "hunter-ci.test", secure: false, port: 9).home.absoluteString, "http://hunter-ci.test:9/")
     }
 
     func testTheDeviceCookieIsSecureHTTPOnlyStrictAndForTheHostAlone() throws {

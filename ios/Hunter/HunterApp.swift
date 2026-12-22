@@ -24,8 +24,19 @@ struct HunterApp: App {
 
 struct RootView: View {
     let model: AppModel
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
+        // iOS snapshots the screen for the app switcher when the app leaves the front: the snapshot must not show
+        // a role or a company, however long ago Face ID was passed.
+        ZStack {
+            content
+            if scenePhase != .active { PrivacyCover() }
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
         switch model.phase {
         case .pairing(let message):
             PairView(model: model, message: message)
@@ -40,5 +51,15 @@ struct RootView: View {
         case .outage:
             OutageView(model: model)
         }
+    }
+}
+
+struct PrivacyCover: View {
+    var body: some View {
+        ZStack {
+            Color(.systemBackground).ignoresSafeArea()
+            Image(systemName: "lock.fill").font(.system(size: 44)).foregroundStyle(.secondary)
+        }
+        .accessibilityIdentifier("privacy-cover")
     }
 }

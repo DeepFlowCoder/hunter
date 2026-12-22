@@ -37,7 +37,7 @@ struct HunterWebView: UIViewRepresentable {
     func updateUIView(_ view: WKWebView, context: Context) {}
 
     @MainActor
-    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
         let model: AppModel
         let endpoint: Endpoint
         private var firstLoadDone = false
@@ -78,7 +78,49 @@ struct HunterWebView: UIViewRepresentable {
                 }
             }
             firstLoadDone = true
+            let disposition = (response.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition")
+            if response.isForMainFrame && (LinkPolicy.isAttachment(contentDisposition: disposition) || !response.canShowMIMEType) {
+                return decisionHandler(.download)
+            }
             decisionHandler(.allow)
+        }
+
+        // MARK: attachments: saved to a temporary file, then handed to the share sheet (save, AirDrop, print)
+
+        func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+            download.delegate = self
+        }
+
+        func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+            download.delegate = self
+        }
+
+        private var downloaded: [ObjectIdentifier: URL] = [:]
+
+        func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
+                      suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let file = folder.appendingPathComponent(LinkPolicy.downloadName(suggestedFilename))
+            downloaded[ObjectIdentifier(download)] = file
+            completionHandler(file)
+        }
+
+        func downloadDidFinish(_ download: WKDownload) {
+            guard let file = downloaded.removeValue(forKey: ObjectIdentifier(download)) else { return }
+            let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+            sheet.completionWithItemsHandler = { _, _, _, _ in
+                try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+            }
+            let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+            scene?.keyWindow?.rootViewController?.present(sheet, animated: true)
+        }
+
+        func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+            if let file = downloaded.removeValue(forKey: ObjectIdentifier(download)) {
+                try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+            }
+            if MacOutage.isOutage(error) { model.phase = .outage }
         }
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {

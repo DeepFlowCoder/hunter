@@ -1,8 +1,8 @@
 import XCTest
 @testable import HunterCore
 
-/// Source: the brief, "port tooling/ventana/Destino.swift's link policy ... linkedin.com never
-/// opens in the app". The expectations mirror tests/test_ventana.py's cases for Destino.
+/// Hunter's own address stays in the app, every other address leaves it, and linkedin.com never opens in the app.
+/// The expectations mirror tests/test_ventana.py's cases for Destino.
 final class LinkPolicyTests: XCTestCase {
     let home = URL(string: "https://mac-ejemplo.colas-alfa.ts.net/")!
 
@@ -36,5 +36,20 @@ final class LinkPolicyTests: XCTestCase {
         for s in ["javascript:alert(1)", "file:///etc/passwd", "tel:5551234", "hunter://x", "itms-apps://x"] {
             XCTAssertEqual(dest(s), .ignore, s)
         }
+    }
+
+    // Mirrors tests/test_ventana.py's cases for Destino.esAdjunto.
+    func testAttachmentsAreRecognisedByTheirDisposition() {
+        XCTAssertTrue(LinkPolicy.isAttachment(contentDisposition: "attachment; filename=\"cv.pdf\""))
+        XCTAssertTrue(LinkPolicy.isAttachment(contentDisposition: "  ATTACHMENT"))
+        XCTAssertFalse(LinkPolicy.isAttachment(contentDisposition: "inline"))
+        XCTAssertFalse(LinkPolicy.isAttachment(contentDisposition: nil))
+    }
+
+    func testADownloadNameKeepsNoPathAndIsNeverEmpty() {
+        XCTAssertEqual(LinkPolicy.downloadName("CV Ana.pdf"), "CV Ana.pdf")
+        XCTAssertEqual(LinkPolicy.downloadName("../../Library/x.zip"), "x.zip")
+        XCTAssertEqual(LinkPolicy.downloadName(".."), "Hunter")
+        XCTAssertEqual(LinkPolicy.downloadName(""), "Hunter")
     }
 }

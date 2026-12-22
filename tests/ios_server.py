@@ -4,7 +4,7 @@
     python3 tests/ios_server.py --home DIR --out FILE [--host hunter-ci.test] [--port 80]
 
 Builds the synthetic search of tests/measure_ux.py under DIR (isolated like tests/bench_screens.py: never real data,
-the Keychain or the network), turns phone access on for HOST, mints one pairing, writes {"host", "code"} to FILE
+the Keychain or the network), turns phone access on for HOST, mints one pairing, writes {"host", "code", "db"} to FILE (db: the pipeline file, to count decisions)
 and serves until it is stopped. Not collected by pytest (no test_ prefix).
 """
 import argparse
@@ -31,7 +31,9 @@ def main(argv=None):
     from tooling import phone
     phone.enable(args.host, app.phone_state)
     app.mint_pairing()
-    pathlib.Path(args.out).write_text(json.dumps({"host": args.host, "code": app.pairing_code[0]}), encoding="utf-8")
+    from tooling import pipeline_db
+    pathlib.Path(args.out).write_text(json.dumps({"host": args.host, "code": app.pairing_code[0], "db": pipeline_db.DB}),
+                                      encoding="utf-8")
     print(f"ios_server: Hunter on 127.0.0.1:{app.port} for {args.host}", flush=True)
     while True:
         time.sleep(3600)

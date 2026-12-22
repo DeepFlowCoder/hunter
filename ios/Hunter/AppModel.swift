@@ -28,7 +28,7 @@ final class AppModel {
     }
 
     var endpoint: Endpoint? {
-        UserDefaults.standard.string(forKey: Self.hostKey).map { Endpoint(host: $0, secure: !TestMode.on) }
+        UserDefaults.standard.string(forKey: Self.hostKey).map { Endpoint(host: $0, secure: !TestMode.on, port: TestMode.port) }
     }
 
     // MARK: pairing

@@ -64,6 +64,7 @@ jobs:
           xcrun simctl spawn "$UDID" notifyutil -p com.apple.BiometricKit.enrollmentChanged
 
       - name: Build for the simulator, unsigned
+        shell: bash
         # Ad hoc signed ("-"): no account, certificate or profile, but the simulator keeps the entitlements the
         # Keychain group and App Group need. A build with signing off drops them.
         run: |
@@ -82,6 +83,12 @@ jobs:
           for _ in $(seq 120); do [ -s "$RUNNER_TEMP/pair.json" ] && break; sleep 1; done
           test -s "$RUNNER_TEMP/pair.json" || { cat "$RUNNER_TEMP/server.log"; exit 1; }
           curl -s -o /dev/null -w "home without a session: %{http_code}\n" "http://$TEST_HOST/"
+          python3 - "$RUNNER_TEMP/pair.json" > "$RUNNER_TEMP/decisions-before" <<'PY'
+          import json, sqlite3, sys
+          db = json.load(open(sys.argv[1]))["db"]
+          print(sqlite3.connect(f"file:{db}?mode=ro", uri=True).execute("SELECT COUNT(*) FROM app_decisions").fetchone()[0])
+          PY
+          cat "$RUNNER_TEMP/decisions-before"
 
       - name: Journey - pair, simulated Face ID, open Decidir
         run: |
@@ -97,6 +104,16 @@ jobs:
           STATUS=${PIPESTATUS[0]}
           kill $MATCHER
           exit $STATUS
+
+      - name: The deck's waiting decision reached the Mac when the app left
+        run: |
+          python3 - "$RUNNER_TEMP/pair.json" "$(cat "$RUNNER_TEMP/decisions-before")" <<'PY'
+          import json, sqlite3, sys
+          db, before = json.load(open(sys.argv[1]))["db"], int(sys.argv[2])
+          after = sqlite3.connect(f"file:{db}?mode=ro", uri=True).execute("SELECT COUNT(*) FROM app_decisions").fetchone()[0]
+          print(f"decisions: {before} before the journey, {after} after")
+          sys.exit(0 if after == before + 1 else 1)
+          PY
 
       - name: Collect the screenshots
         if: always()

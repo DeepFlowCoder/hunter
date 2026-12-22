@@ -33,4 +33,17 @@ public enum LinkPolicy {
     }
 
     private static func defaultPort(_ url: URL) -> Int { url.scheme?.lowercased() == "https" ? 443 : 80 }
+
+    /// Hunter serves CVs, notes, study PDFs and the data export with `Content-Disposition: attachment`; a web view
+    /// would otherwise fill the screen with the file or do nothing. Port of Destino.esAdjunto.
+    public static func isAttachment(contentDisposition: String?) -> Bool {
+        guard let value = contentDisposition?.trimmingCharacters(in: .whitespaces).lowercased() else { return false }
+        return value.hasPrefix("attachment")
+    }
+
+    /// A file name safe to write in the temporary folder: the server's suggestion with any path stripped.
+    public static func downloadName(_ suggested: String) -> String {
+        let name = (suggested as NSString).lastPathComponent.trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+        return name.isEmpty ? "Hunter" : name
+    }
 }
