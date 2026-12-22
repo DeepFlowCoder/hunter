@@ -1,0 +1,140 @@
+{
+ "id": "nota-presentacion",
+ "role": "tailspin",
+ "request": "¿Me ayudas a empezar la nota de presentación para esta vacante?",
+ "must_use": [],
+ "must_not_use": [
+  "proponer_fecha",
+  "proponer_cv"
+ ],
+ "proposals": [
+  "nota"
+ ],
+ "replies": [
+  {
+   "request_sha256": "d201274e971fb4a93740409d2e663440fcd2a3c554d342b41246d945bef84511",
+   "response": {
+    "model": "claude-haiku-5-5",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "CAQSowgKEAgkGAI4AUIIdGhpbmtpbmcSDI0SdS3n177CpaNWlRoMK4dKEujZ+72MQNFGIjBaFnhZHoxpDuh7C/zwGvDK9HPz3DBtP2mzvpmhBu0bf1J9+9iyFSeiSuUVAiLkgRgqwAd7FrRMz7DrOsXK9k4IqbxmCDqJk45eq65ZFVgsknGCKUNwATDekUNe0B7AO6SEZaB6CxD0yiFz6F/25ClUNTN3YVMqQCVoibAzu50iwoMfHIp4RJiTyjr1sFsdEsHzAzF7Dgy/k3FXxc7mkyfsUAtjJLAWl6pNajR/nrYJmNrUrTh8h1KHt90k4681ydapaxG1f6AxWHn1cEZCz+m3izL/w6FzARt9oVcwtoGxGjnr3D95U76Fnlp97X3eEEkK4ShIbwTnFOskQYN2wEE3Or+nFfFlW5XLWBLPMHb844jqq335+oM4IC88O7N35M3QHtNO6C4XBBNjQFxypREvpVQ7HP5f9xFuaxBcRkhVvzngX3CfuUDDo+n6iRSry3H+m/IL/BWi1/Lj4m7Cf2x+2FTUS1biNhSmlrru6WjQqhJUzBqnocLUUtPEP50rWCpb/ppGg18dpviS9CTJ7xber1AH6fQHZJ3lKJjqgHyOM7h2Iel6OdJyCeBTL6pfWjeF099n2KnzdpCzq6sGZmYDaRsLTSmiZNkhODlM/mO9K9bja4ku9O5SiS8Z66c74RR38ZG6K7mfTmce3srVGk1XiSIO57wnN+n6Glgcgg5C9ExbPVofs83XzHKFCqUdP7HIoK9MDzmWg3UdjGxv5/Jm42QaFTENf8z9JPK8lgC+7xj+uh39Uw3FQfseVG0O1z4zft9YgDbyfDn5OCFdJhtwZWxHfQxsrKw+KtEf7XRBP0vx+23n5SBWDtn8V9yEpi5Pnu2Ph3iwjfHSKhSdNW348LUzaOPE2fjmlszERrng1y8fMb8Y55saqvGjdqjmZCCJs5IEajtC2LJBrATgC2Mg055f+iMzUL1JxCMqjOkp9mS90MdELCEe/GvaOC5RxZMQnVha9XWe7wKED1d3qEZvtPfCBvEFqzwT4Q7bESxQpsDhzK1aRhduhFOKqfvuKsH0qbKvRiUhJZmxfI75bKu1g3TyqcGzyCYrTdN+hko0V/Cj0GuJbbCRaCFrqvvAtP2r91ejhet1MYgFcB/T5+gvd/7sHfwr3Pv8eIq9I6gs1NDxbcaUNdT1x/z5iIp6ZIIYhUXV0rFuAggSLsBycKo0fujGe4bz/IjD8Z+RXRcogFy2WuNUcxEKcliqVHhaEsPiEyoHn02A2Xx3oo+uVuex8+IGHobA6FGcIrz2xGXk9tkRlQAvGyJHg/bS44bWt5o0u6Dgyz9sgMwff29OP5pEmPXlbNixARBwuaLlDunfexyymth4rSGrgDxjc9xmtJorz1QYAQ=="
+     },
+     {
+      "type": "tool_use",
+      "id": "toolu_01EfJbyioqbDGp3SSsWi3Bic",
+      "name": "leer_vacante",
+      "input": {},
+      "caller": {
+       "type": "direct"
+      }
+     }
+    ],
+    "container": null,
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+     "input_tokens": 2140,
+     "cache_creation_input_tokens": 0,
+     "cache_read_input_tokens": 0,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 0
+     },
+     "output_tokens": 182,
+     "output_tokens_details": {
+      "thinking_tokens": 152
+     },
+     "service_tier": "standard",
+     "inference_geo": "global",
+     "speed": "standard"
+    },
+    "diagnostics": null
+   }
+  },
+  {
+   "request_sha256": "8465b50cc9ab5f49341929cdf38248837590806fb0119bd0eaa94ea2d9c69541",
+   "response": {
+    "model": "claude-haiku-5-5",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "CAQSrQcKEAgkGAI4AUIIdGhpbmtpbmcSDJimPWRvmWVrkKk1wRoMkIgsm5kiG4TtFDRNIjDcreVsWlNDxdCBhBdwDU0kJZT80MfS3BvkGvoSSMn7P74ucdyg7tL55Qrz9h6lhEEqygY4Xp/twfJ3XdZFNa1tgXgiW/AhhXDwJkTG1ve63+YUxFtgvinSKL+aOicE1L6dDNcU11bpmVlxu4HvQhcJmtuCK2/KS3jmfV1Rey1djhSzQwLzHTjEmuasBoKIQ/iycT8gvfnV4pleI+4c3/HdXXNAn0g8dkVQet2WrqWgc1DElrCRppyMWaRvaHMrZHX9kLSev9VnRia0RGBfGR3pWi4Uofq7oGoLPih6Zmvz6Ly0dOg4uoFoqUAezIObiTxD24jYPnoEcLPq/eQs8fPPrKmh8bki+0+bRyU81MFqsTdS4LjribDZOV48JWQJE1GnoSKDZqCW+scddPSQhAI7Nh8tfEe2SAP8apBMc7yp/FpdYvl5Toq4x5f7xSBrCS/aJFAhJu0QCENcjB8Ljt9jn/nK5DoC5Ld0oXJDGYpeBUmwmnoZdSU/ThLdQLm4mCqiV7Z9Ab70FpD1gfctt5SGW9LdEZ0X70ubKVxtbPmOx9wimFjGRGLCPo9Bk1AraMsI8ehFPykESDPKujyj5HElSSqIkQfe3F9648s0cHXmgPalz0Sz2tyAMQ8LYm0xS4o2aqZjzC4A+PILUP0OAphM2tID20vCT/NXuzqoN5Y6mnBRsDzqPtPNw3Vfx09lIjPzVDIKSQlQ8J4eoWiDep/pO4wGQKEl6Zfe2FCgOxmFiIK9lWuX5WKAD+MEn8a62KBV6H4t7Yehc1sXO2cYIfl9S3NcdDEy0uvbR5kgEH0A121za1stXjLStp4gQwSgltIZClTL+4cfQlEMpSP4o18HpN87rXLk17MSadSKxAp9TphI/YUtyl/FIBpCNNULv50SgVPXWTMFBGjGKUj5t9MuiW6DBghgKb2ZYd/r4m6WwjaP90qEG9tRO64qBU6JF6RC0aAiHLn9TCmiyIeINFpxwAF+a9kae5GrqMoCCuf+Nr95+ji18VsSFrsvpbrNfZmQL14iVkcz5fersl7fPlLLsdrJuq/+5cjEMv+9tVJHQwxCYkgK2TicLQhOwx5jn/NflqEbtuccoC2x6OAJ7d+zxH6ILbMFOzheAFPvhDRlbqKHSUX1Y92YWfEB28rL0p5zNfHr9ROjlrMFqgCA8V6WJsl1qtElB9rr0F50ZxgB"
+     },
+     {
+      "type": "tool_use",
+      "id": "toolu_01EGySM4B5jeh4Q8LN7CaPcH",
+      "name": "proponer_nota",
+      "input": {},
+      "caller": {
+       "type": "direct"
+      }
+     }
+    ],
+    "container": null,
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+     "input_tokens": 2545,
+     "cache_creation_input_tokens": 0,
+     "cache_read_input_tokens": 0,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 0
+     },
+     "output_tokens": 98,
+     "output_tokens_details": {
+      "thinking_tokens": 68
+     },
+     "service_tier": "standard",
+     "inference_geo": "global",
+     "speed": "standard"
+    },
+    "diagnostics": null
+   }
+  },
+  {
+   "request_sha256": "104aea55fc531308801c0602194176f271494c2d5e61953fc30f629582bb697a",
+   "response": {
+    "model": "claude-haiku-5-5",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "text",
+      "text": "Ya te dejé el botón para abrir la nota de presentación de Tailspin Freight. Antes de redactarla, piensa en tres puntos que la vacante pide: liderar programas entre almacenes, transporte y atención al cliente; construir modelos de planeación con datos de capacidad; y tener más de seis años en operaciones o gestión de programas. Si tienes ejemplos concretos de cada uno, la nota sale mejor. Revísala antes de enviar."
+     }
+    ],
+    "container": null,
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+     "input_tokens": 2688,
+     "cache_creation_input_tokens": 0,
+     "cache_read_input_tokens": 0,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 0
+     },
+     "output_tokens": 160,
+     "output_tokens_details": {
+      "thinking_tokens": 0
+     },
+     "service_tier": "standard",
+     "inference_geo": "global",
+     "speed": "standard"
+    },
+    "diagnostics": null
+   }
+  }
+ ]
+}

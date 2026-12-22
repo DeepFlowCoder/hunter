@@ -410,6 +410,8 @@ def main(argv=None):
     parser.add_argument("--live", action="store_true", help="run the real model on the invented fixtures")
     parser.add_argument("--k", type=int, default=1, help="trials (each one is a paid batch)")
     parser.add_argument("--save", help="folder for the replies and the report")
+    parser.add_argument("--requests", action="store_true",
+                        help="evaluate the card agent's request trajectories (tests/eval_peticiones.py) instead of the case harness")
     args = parser.parse_args(argv)
     if not args.live:
         parser.error("only --live runs from here; the replay runs in pytest (tests/test_caso.py)")
@@ -422,6 +424,8 @@ def main(argv=None):
         from tooling import second_reader as sr
         sr.set_daily_budget(LIVE_LIMIT_USD)
         keys = build_world(TODAY)
+        if args.requests:
+            return _requests(keys, args, secret)
         report = evaluate(keys, args.k, lambda events: Wire(events), secret, TODAY)
         print(summary(report))
         if args.save:
@@ -435,6 +439,24 @@ def main(argv=None):
         return 0 if report["pass_k"] == 1.0 else 1
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _requests(keys, args, secret):
+    from tests import eval_peticiones as ask
+    from tooling import agente_tarjeta as agent, second_reader as sr
+    agent.activate(*ask.MODEL, TODAY)
+    sr.set_selection(agent.USE, *ask.MODEL)
+    report = ask.evaluate(keys, args.k, secret, TODAY, live=True)
+    print(ask.summary(report))
+    if args.save:
+        folder = Path(args.save)
+        folder.mkdir(parents=True, exist_ok=True)
+        cases = {c["id"]: c for c in ask.load_cases()}
+        for cid, replies in report.pop("recorded").items():
+            case = {k: v for k, v in cases[cid].items() if k not in ("replies", "scripted")}
+            (folder / f"{cid}.json").write_text(json.dumps({**case, "replies": replies},
+                                                           ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    return 0 if report["pass_k"] == 1.0 else 1
 
 
 if __name__ == "__main__":

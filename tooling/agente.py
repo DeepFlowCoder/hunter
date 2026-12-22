@@ -2,8 +2,8 @@
 
 `scrub` takes out emails, links and phone numbers and replaces every known name (contacts and the person's own,
 `name_pattern`) by «una persona»; `omit_typed` keeps a typed fragment only when every word in it is recognised
-(vocabulario), so a name nobody saved cannot leave either. `USE` is the «asistente» use, still priced and budgeted
-without a screen.
+(vocabulario), so a name nobody saved cannot leave either. `USE` is the «asistente» use, the agent in each card
+(`agente_tarjeta`).
 """
 import re
 

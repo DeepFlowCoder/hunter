@@ -1,0 +1,186 @@
+{
+ "id": "que-sigue",
+ "role": "tailspin",
+ "request": "Dime qué sigue con esta vacante.",
+ "must_use": [],
+ "must_not_use": [],
+ "proposals": [
+  "cv"
+ ],
+ "replies": [
+  {
+   "request_sha256": "2be799c4e8a69cce40e9e37d87372503b8fdda04c8943cce54b3697ab640961e",
+   "response": {
+    "model": "claude-haiku-5-5",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "CAQS7wcKEAgkGAI4AUIIdGhpbmtpbmcSDIAZMZxhPmknWKlXWBoM7qJImN1Vh+qR7iuRIjDRzkt/pB9nh8xwMR11KtpdRrzlJk0v2vM3jhYXKxUi8pgXkbRMO9FVEywuspSyzdEqjAeFRiESX7DR4VTrll9gu16BetGaSAekU9waxV0u2QXMcVIdGELrUztToddXKL4I02il2fcJXlblX62hF5Q8LgFDDaiNzrBdJ0cu2Q8HX5RJ3Su6kRpF/zfiLR3V966F9sugD5erAdlgDJh7kmqIXjZLA8QnRc6KXdor1jL+Oa2OS945ZEf1oJyAh01qXwz9H2XzDtewJK7lSpBr3nEvOFZ3in2HqMivgDp2/bKChS4Rm/HDyTpSuLty4TvX81OfANNU2z8uctg6AJ0tONHcSFqJ7yODgDnnj3amC9MTj9lASJTB8Jr072OMl/J9c67X4jSMqvcl3sc321kLAr7Qn9QPoFqSx/qou1QUWpxfT9XTyqgHavBm8Kiv5b1FSQr71AU7qtILttVEGW6q2TbyFtjkTFGIJP3bfTwinYUYG5yorv2MPLXW/Z9lp9XvVdmrXLuHJSOZrbysNy31GDLKefftR6YXp+dD5YoRyOw9Xmv7F6VmLWDgjgushp4wo0wOkBwhQUkLa9f+BysTXSOtiJnpBHKwqgCoV+wzZyZEoDV/iIbUS3hnNIqfRmTMLMnKOkI2BcvK35SftvPKSRcyiMHRyRzpv5CWJJxWED5WxTiOUPFjwe6CRokICJsQ/2YY3wnmFEwY/i8gNMuqzAKeOlFwNkJTuPXlXhYJSu3pe2bA8DROcc6sPJlpa1bJfEi9gLZjJDaeitMTY4OsYGCHCiWiC/EZCrws1WvmuyVbqcgoaJBhI9eiZTAjuxgIGsspiJS1OEDR7taQ2fQadCkWdP+eBYiVqFCLnmQhxG2IN88I9+HTq3iTm77zmBZ7nRQQNx5ONFoXkhLTlasYhjwnaiUFgqkufA2nLbes45ETRl7drilhq4RP+ce77Yw3PJ/zqVB12X1zWdxwFQa58Q5sxPyQFv05fwJQfmdn4MzYdtArSND5MpLCeF2WaL2UZX4guRUKAK9YCc37tAEkTEgTY3oPOk0tAkCeEHforMF9dV5MuqGd/NmK83pBSglrFuFxZlyyn/PdRFKdTRqGwjkKvh9f1+ACwQ08ZFMpVavN/nfQs0vmnEiPu+xXSbX+9lR6uQ1dpA2xnq9DJ+Wce3RFk/XBclDKOjsfuUIOKvalgIe86x60P0MUd+8L8arY/SgghbJy8FJ7Jc6N0xHBysM1pu2okCl396DAvX4AJ4O8yIlvaNR7pQxqWo4SbP8XYRgB"
+     },
+     {
+      "type": "tool_use",
+      "id": "toolu_01Qj3hMDN1irs1f4MW8yAmcV",
+      "name": "leer_vacante",
+      "input": {},
+      "caller": {
+       "type": "direct"
+      }
+     }
+    ],
+    "container": null,
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+     "input_tokens": 2129,
+     "cache_creation_input_tokens": 0,
+     "cache_read_input_tokens": 0,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 0
+     },
+     "output_tokens": 159,
+     "output_tokens_details": {
+      "thinking_tokens": 129
+     },
+     "service_tier": "standard",
+     "inference_geo": "global",
+     "speed": "standard"
+    },
+    "diagnostics": null
+   }
+  },
+  {
+   "request_sha256": "d303613a30b04513ab5016efb3ee46f72d4b0b449a8710d5e99c6c48d74d1c48",
+   "response": {
+    "model": "claude-haiku-5-5",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "CAQStgkKEAgkGAI4AUIIdGhpbmtpbmcSDDMBcf7PvvvqeETTiRoMWy2qUoyGDF6a918GIjBj2HEGsezU3HUR55RlI7ut5Jb0RumOU7jDtt/EAPqNay7RYYGC6p94zWSZ/uccmNUq0wjn+ZYngYA6t7ClhTSZP0QenkE7FJsDFaHaJthipV+OeNAlIM/Ugs7O0ylrRBNx7lkdQnjNU04V9mgfN69zkM/sz5lfVAw/3UaMdalIbaZ5mtqr/YbUP6kHdnZ1Ag+HQexDEiVN2oZO79uV+zoJIB/Es1YY04zzE6N6tsb7Fy3CCJJA5KtzBy5nRVb80A76pZ49Xr8O5M/LgyISXIHtyAfSh43vWV79+iV0cuiToDwqZVTXRKP/Dpf941hn34OJ+hMzKGivq3zd78nZbTSs/P1zVqretqn+EQe2lzfhpvvTTqc6SA7ULcMRhT96MOYWTANRMmWTo3PhKygmwWgggohwmcFou4bjnzpJuqAt92bx+jaMvQht5uB7WiVS3oH2iJs+gceZS0hfnNMLeqa/HqjLlvszzyGeepCmGh8m9Jqqwj18uWI9fb/HFhUtyS6Y05wxB539ctmnn039i2+I2+V+Fk57hq/OwBNXqNreNcq63snOlsh2bBqMcKHesG9ynB3CbtyM5dUUL3YKL8UqmHJlEkcSShMEqUVs9Iymxg6oUSm0ZiVETrKmLlhWopNSfTD9LPcBdLHuQWWhaSR3Q07XScl8tJ9ovm9glrSCPp6mDKFrTp7S3jjK2uPJmxGGHUARIVm2HHEZvLQRgBnEC2W8csbGU82T1hmvUzTYSM1etF9RJyke6NHKzpkkCijaFVI9aRH3nlYESW2ugCAY+jyZ8O2jbAZPn+hz4Gm2J8/Nozc2Sm1ZrXBT9STbJ6FPEiP5TM9ZQao/rJ5bQXCj3ShfKCpYRTzzTN49HGCmcbpPPmLVe/Oewb2imSpUlCaJQU+tcTL9X57KDQqaPyJohziV3Hz7XlfwswfXQ1IUD1Olm0cpW0rLWleVvQJmo28Syxsxil6SxVpksVsXHbWjjSJWecWRwSxqnzkmkNU5a2bgK6uaIAH9ekV6dOfzIkgUG5OLcIgdLcaZWiX6bIZe6r7qSiW9Y41e+ujDpSeyVRUDz1SU9AI6MZfBlQJhQ/eRfqMgCjSKiDJb2jxDLjnXGlqIy4YqIuQXmmcofQZOTu7fjwDvX/mz/0k9pj0mmXodvdihr0zXgT8v3swqMNKZyRX2+0VssaFb8EkpURZ27/nYhiEQT7I6y1avEckBYXs0RmxjhP5xRBDtK3K2eyapcdKFxvWcZcFUoh01iocRlJRSyBy6954+HEoQxR+21WRiaDl7YHap2h8pjhX4gfkHYNOsp7GE5ykpSdrmxiPUhAOOagsDvxHO+716mFXhkt6eSkg59S0K7U5SrXosjZYgQHq9W639th7K9Xy393KDfdWO3IIGVzLPhg5JXzGp8Unb83PuHOyGpp/55OBdVvGsLtZH1MBieS9Z8SbLTPNCDI1dgbhVAZXiEaJVkKthPCpO9NVPJuQ1CNAZMsq24FY2jpBI4pT4tV0NBjxjV4JxOeadhpZI4H2CVNjd7Jvj3erRaqjDbmMYAQ=="
+     },
+     {
+      "type": "tool_use",
+      "id": "toolu_01L3QhmHujeXVKzK76gVJ5ef",
+      "name": "leer_cv_maestro",
+      "input": {},
+      "caller": {
+       "type": "direct"
+      }
+     }
+    ],
+    "container": null,
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+     "input_tokens": 2511,
+     "cache_creation_input_tokens": 0,
+     "cache_read_input_tokens": 0,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 0
+     },
+     "output_tokens": 196,
+     "output_tokens_details": {
+      "thinking_tokens": 163
+     },
+     "service_tier": "standard",
+     "inference_geo": "global",
+     "speed": "standard"
+    },
+    "diagnostics": null
+   }
+  },
+  {
+   "request_sha256": "253802b0b648ad1236b488f2436b8f3ad524b6bffebd2fab21ef7c440c3a008c",
+   "response": {
+    "model": "claude-haiku-5-5",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "CAQS+AgKEAgkGAI4AUIIdGhpbmtpbmcSDFY91xeEtMKETNrQaRoMNPIdPEinymriDGmwIjCebS8YoD9kQ0PW99CwagnOLXJBKbR9lvJD5r16+1xRQwATttfe9QJzXEMIYxAoIWgqlQhjC95d6s0ucg99wlrP6rEnOD8IMlo1AEJDNWE5RBiSGO8qvDC1LhhL1BFLv9rHTB4vS7RSxwXziql/eii77RJw5NtDjLNLLtoUKc+CvU1pQaLkpjwAm1O6b9pnfvnah4BfsX0CcXTkPcBO2dg70cjZpNEMK/XZ7Qaym3LaHRu2M5Pqoa8MdU0igjyuv5y2nhTyL0xxkjNkrm01GUDTXRRwl7tSJPmk2RDPziUPrq0hTVtEQoMSVoST+eO7W7aAILR4BotX6RVvNXwpgzCDWzAe2p7N9uSYmSWv1YmPyqhPvOKSIAwKgPsa/kLnbP4BdrkkBOQLceWXBQlz4SxAp1lLKb1rV0kJtffXTaRpuDxdqNTXmSFRnLe+IhIa9Txu7WSFEbFMSxsqcXBDasN7uL49wbuXaGHZJ9EA52okBEAjVtvoNMWuU68gHxh6NngRtJkjFEpzMV31MXmuQsWhmcjctzwU5SuY6usWKsuEZsGsYO3cFels2e0RqUsGgd3RlAPpSkzFSYCBGlG8a5YL11d0oREkfR1nSG5Zg8p1O0kxvqTSnF86R9D2w2d0f+SdHulsUh8laknRCaYut4ue+4zzBRodC2re87SJ+qe33kDROCsYISJ37BjhWiLbn1VPF0O+HRXuE+l2T2ervFhvKXohLOwmwY8qZKvgWltIT2Mo9MgbjwGgtuYRdGuiVKRAjaVNaqDcDfjrIy/2zgijDzy2WlHsw0ojEi6UQXvD7ZzYdGQmS31GGcG1I2Y7pml/Td6cSNz+/9dfk+deGgBUj4sn/UqUdlycxst/f4vn+unAylb4imovZeM2gc+fQrJRTh+/2mHJTahSZlsmyCtOfe3Dh+Y+xw4TVSddWj6MayxS0AqNBi9a7ddvh3T0J0CFbc9uaf642/u3kx4EdFrjerp4REGCfShdu+vQZB/NVZ1OCU+a6QYctohgh+XaFAyW1HEZwJTG+MytMyMEhSAUrziqK6MCBRqwdVCA8hk5LKZjUTDuwI3x0GYadbQZGZCleoeaHtTdP2e7ISriWpqmzVT23QhKnzK+bM8r8HM5PKcYaEpra8ycsEEdcPzKtZRFolxd2rnx3Jd3wbIWNnsxzWKvJTx2mWF8ygRydzHLF7nJ9ITvIqjxp03rpSrmKVcxK7Qu0IDVcJ0fkkZaGVb6NP2RpFIQ/PKrNpnBGAMy5JW1uTRgjr5U7IPXVRmuQfllTlvD2S4/jBdYfEKlWJmjUmVwu5kzPj7he2V2qaukslOCP3Zo05WwXgUO6ZORIyUDaH7h+B8F3ZcFxwcVm1zab4BIgbXRGV5JKzlWdMUe9f5nFke2bLrQjb8Je20YDNl4oErBIMhUlw+LudW7x07dEAIyOvP+C2i4veOKOVZFfQIC646GyedDGAE="
+     },
+     {
+      "type": "text",
+      "text": "Lo siguiente es ajustar el CV a esta vacante. Tu CV maestro ya cubre lo que piden: SQL y tableros, cambios en un entorno regulado (el rollout en Contoso Health con checklist de auditoría) y liderazgo de analistas en varias regiones. El requisito de seis años en operaciones o gestión de programas es justo: tus roles de programa y operaciones suman desde 2018, así que conviene que el CV lo deje claro.\n\nTe propongo el botón para escribir el CV completo ajustado. Después, la nota de presentación."
+     },
+     {
+      "type": "tool_use",
+      "id": "toolu_015EdpbGKJMrJ9mBPUKpJmDU",
+      "name": "proponer_cv",
+      "input": {},
+      "caller": {
+       "type": "direct"
+      }
+     }
+    ],
+    "container": null,
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+     "input_tokens": 3642,
+     "cache_creation_input_tokens": 0,
+     "cache_read_input_tokens": 0,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 0
+     },
+     "output_tokens": 387,
+     "output_tokens_details": {
+      "thinking_tokens": 164
+     },
+     "service_tier": "standard",
+     "inference_geo": "global",
+     "speed": "standard"
+    },
+    "diagnostics": null
+   }
+  },
+  {
+   "request_sha256": "dfdf6e4910d7d6c0d42f911be9f09c4c8ae84d67150bb0bdcc9abb7ef6760af3",
+   "response": {
+    "model": "claude-haiku-5-5",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "text",
+      "text": "Ya tienes el botón para el CV ajustado. Revísalo antes de usarlo. Cuando lo tengas, seguimos con la nota de presentación."
+     }
+    ],
+    "container": null,
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+     "input_tokens": 4075,
+     "cache_creation_input_tokens": 0,
+     "cache_read_input_tokens": 0,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 0
+     },
+     "output_tokens": 56,
+     "output_tokens_details": {
+      "thinking_tokens": 0
+     },
+     "service_tier": "standard",
+     "inference_geo": "global",
+     "speed": "standard"
+    },
+    "diagnostics": null
+   }
+  }
+ ]
+}

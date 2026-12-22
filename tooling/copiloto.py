@@ -4,8 +4,8 @@
 interviews with the stories prep chose, confirmed referrals); `decision_cards` turns it into cards with no model.
 For a model's answer, `Labels` gives each role a label («vacante A») and each contact «persona 1», so no name of a
 person leaves, and `verify_free` drops any sentence with a figure or a label that was not sent (Hunter's voice uses
-its figure check too). Labels become company and title only when the screen is drawn. `USE` («asistente») stays
-priced and budgeted with no screen since the Tu copiloto tab was retired.
+its figure check too). Labels become company and title only when the screen is drawn. `USE` («asistente») is the agent in each
+card's use (`agente_tarjeta`), priced and budgeted.
 """
 import os
 import re

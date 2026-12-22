@@ -9,6 +9,7 @@ try:
     import facts
     import providers
     import second_reader
+    import agente_tarjeta
     import voz
     import triage
     import workflow
@@ -18,7 +19,7 @@ try:
     import grouping
     from ui_base import DIM_ES, NEW_CHIP, REC_ES, _e, _fmt, _hidden, is_new, ruler_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import claude_code, copiloto, evaluator, facts, providers, second_reader, triage, workflow, applications, fit_ui, ui_text, grouping, voz
+    from tooling import claude_code, copiloto, evaluator, facts, providers, second_reader, triage, workflow, applications, fit_ui, ui_text, grouping, voz, agente_tarjeta
     from tooling.ui_base import DIM_ES, NEW_CHIP, REC_ES, _e, _fmt, _hidden, is_new, ruler_html
 
 
@@ -443,12 +444,12 @@ def row_html(r, today, href, chosen="", new=True):
             f"<span class=item-s><span>{where}</span>{why}{ojo}</span></span></a>")
 
 
-def case_html(r, csrf, today, back, *, profiles=(), jd="", follow="", close=True, new=True):
+def case_html(r, csrf, today, back, *, profiles=(), jd="", follow="", close=True, new=True, extra=""):
     """A role's whole case: the pane beside the list on the desktop, a sheet over it on the phone.
 
     `jd` is the posting's text and `follow` the role's «Referencias y seguimiento», both folded. `close` draws the
     way back to the list, which a case the person did not ask for has no use for. `new` is the list's: where
-    every role is new, none is marked.
+    every role is new, none is marked. `extra` is a block drawn under the folds (the request box).
     """
     res = r["result"]
     k = urllib.parse.quote(r["key"], safe="")
@@ -475,7 +476,7 @@ def case_html(r, csrf, today, back, *, profiles=(), jd="", follow="", close=True
             + f"<div class=chips>{_chips(r, res, today, new)}{same_badge(r)}</div>"
             f"<div class=actions>{_gate(r, csrf, back)}{notice_html()}{variant}</div>{posting}"
             + (f"<details class=fold><summary>Referencias y seguimiento</summary>{people}</details>" if people else "")
-            + f"<p><a href=\"/vacante?k={k}\">Abrir la vacante completa</a></p></section>")
+            + extra + f"<p><a href=\"/vacante?k={k}\">Abrir la vacante completa</a></p></section>")
 
 
 def _usd(amount):
@@ -604,8 +605,6 @@ def models_box_html(csrf, budget=None):
     """Claude y gastos: one row per use with its model, tradeoff and cost; «Cambiar» opens the grouped options."""
     uses = []
     for use, meta in providers.USES.items():
-        if use == copiloto.USE:  # the use stays priced and budgeted, but no screen asks with it since Tu copiloto was retired
-            continue
         sel = second_reader.selection(use)
         info = providers.CATALOG.get(sel["model"], {})  # empty for a model set only through the environment
         chosen = providers.PROVIDERS[sel["provider"]]
@@ -624,6 +623,10 @@ def models_box_html(csrf, budget=None):
             + (f"<form method=post action=/perfil/modelo>{_hidden(csrf, uso=use, apagar_voz=1)}"
                "<div class=row><button>Apagar la voz de Hunter</button><span class=hint>Hunter sigue con las preguntas fijas y "
                "no envía nada; tu memoria no se toca.</span></div></form>" if use == "perfil" and voz.any_activated() else "")
+            + (f"<form method=post action=/perfil/modelo>{_hidden(csrf, uso=use, apagar_agente=1)}"
+               "<div class=row><button>Apagar el agente de las tarjetas</button><span class=hint>Las tarjetas dejan de "
+               "ofrecer la caja de peticiones y no se envía nada; tus datos no se tocan.</span></div></form>"
+               if use == copiloto.USE and agente_tarjeta.any_activated() else "")
             + f"<details class=msend><summary>Qué se envía</summary><p class=hint>Con lo que tienes guardado lo recibe <b>{_e(chosen['company'])}</b>: "
             f"{_e(meta['data'])}. {_e(chosen['policy'])}</p></details></div></div>")
     keys = []

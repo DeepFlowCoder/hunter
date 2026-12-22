@@ -82,6 +82,7 @@ try:
     import uploads
     import home_ui
     import inicio_ui
+    import agente_tarjeta_ui
     import copiloto_ui
     import decidir_ui
     import intake_ui
@@ -107,7 +108,7 @@ try:
     from daily_schedule import Schedule
     from process_lock import ProcessLock
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import claude_code, discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, llm_jobs, loopback, prefill, prefill_ui, formulario_ui, paquete, ui_text, icono, uploads, home_ui, inicio_ui, copiloto_ui, decidir_ui, intake_ui, vacante_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources, sources_ui, gmail_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui
+    from tooling import claude_code, discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, llm_jobs, loopback, prefill, prefill_ui, formulario_ui, paquete, ui_text, icono, uploads, home_ui, inicio_ui, copiloto_ui, agente_tarjeta_ui, decidir_ui, intake_ui, vacante_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources, sources_ui, gmail_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui
     from tooling import app_core as core
     from tooling.app_core import ENTRY_TTL, PAIR_TTL, _now_iso, _sources, capture_one, db_rows
     from tooling.cards_html import capture_form_html
@@ -449,6 +450,7 @@ def make_handler(app):
     intake_views = intake_ui.Views(app, jobs)
     vacante_views = vacante_ui.Views(app, draft_views, jobs)
     historial_views = historial_ui.Views(app)
+    agent_views = agente_tarjeta_ui.Views(app)
     home_lanes = inicio_ui.Views(app, copilot_views, vacante_views.move_stage)
     documents_views = documents_ui.Views(app)
     settings_views = settings_ui.Views(app)
@@ -695,7 +697,7 @@ def make_handler(app):
                 # during an intake or company page fetch, a PDF print or a model call (voz.answer locks only to
                 # review, reserve and log; the profile conversation locks its own memory writes). The other
                 # model reads run in the background (llm_jobs).
-                if u.path in {"/capturar", "/pegar", "/fuentes/revisar", "/perfil/encuesta", "/perfil/publico",
+                if u.path in {"/capturar", "/pegar", "/fuentes/revisar", "/perfil/encuesta", "/perfil/publico", "/tarjeta/pedir",
                               "/alerta", "/ajustes/buscar-version", "/preparar/empresa", "/preparar/pdf"}:
                     return fn(self, form)
                 with app.lock:
@@ -864,7 +866,7 @@ def make_handler(app):
            "/perfil/publico/pagina": publico_views.pagina_html, "/perfil/publico/md": publico_views.markdown, "/perfil/valor": fit_review_views.valor,
            "/perfil/borrador": survey_views.borrador, "/fuentes": sources_views.fuentes,
            "/fuentes/nueva": sources_views.fuentes_nueva, "/fuentes/empresa": sources_views.fuentes_empresa,
-           "/gmail/conectar": sources_views.gmail_conectar, "/gmail/guia": gmail_guide_views.guia, "/bienvenida": profile_views.bienvenida,
+           "/gmail/conectar": sources_views.gmail_conectar, "/agente/activar": agent_views.activar, "/gmail/guia": gmail_guide_views.guia, "/bienvenida": profile_views.bienvenida,
            "/telefono": settings_views.telefono, "/prellenado": prefill_views.show,
            "/por-enviar": por_enviar_views.show, "/por-enviar/conocidos": por_enviar_views.conocidos,
            "/por-enviar/siguiente": por_enviar_views.next_role}
@@ -894,7 +896,7 @@ def make_handler(app):
             "/postulacion": vacante_views.preparar_postulacion, "/mensaje/confirmar": vacante_views.confirmar_mensaje,
             "/resumen": home_views.guardar_resumen,
             "/conversacion/correo": home_lanes.correo, "/conversacion/pendientes": home_lanes.pendientes,
-            "/decidir/ahora": home_lanes.ahora,
+            "/decidir/ahora": home_lanes.ahora, "/agente/activar": agent_views.activate, "/tarjeta/pedir": agent_views.pedir,
             "/alerta": intake_views.alerta, "/fuentes/agregar": sources_views.fuentes_agregar,
             "/fuentes/revisar": sources_views.fuentes_revisar, "/fuentes/empresa": sources_views.fuentes_empresa_guardar,
             "/fuentes/horario": sources_views.fuentes_horario, "/fuentes/getonboard": sources_views.fuentes_getonboard,

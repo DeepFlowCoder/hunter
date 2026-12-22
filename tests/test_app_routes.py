@@ -41,6 +41,8 @@ GET_EXPECTED = {
     '/biblioteca?k': (200, 'Biblioteca'),
     '/bienvenida': (200, 'Agregar un perfil'),
     '/bienvenida?k': (200, 'Agregar un perfil'),
+    '/agente/activar': (404, 'No lo encuentro'),
+    '/agente/activar?k': (200, 'Agente en la tarjeta'),
     '/borrador': (404, 'No lo encuentro'),
     '/busqueda/estado': (200, None),
     '/busqueda/estado?k': (200, None),
@@ -127,6 +129,10 @@ GET_EXPECTED = {
 
 # POST answers with a valid CSRF token and an empty form: status and Location.
 POST_EXPECTED = {
+    '/agente/activar': (404, None),
+    '/agente/activar?k': (303, '/?carril=curso&k=https%3A%2F%2Fjob-boards.greenhouse.io%2Fexampleco%2Fjobs%2F4001001'),
+    '/tarjeta/pedir': (404, None),
+    '/tarjeta/pedir?k': (303, '/?carril=curso&k=https%3A%2F%2Fjob-boards.greenhouse.io%2Fexampleco%2Fjobs%2F4001001#agente'),
     '/ajustes/buscar-version': (200, None),
     '/ajustes/buscar-version?k': (200, None),
     '/ajustes/exportar': (200, None),

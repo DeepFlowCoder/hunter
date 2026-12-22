@@ -156,14 +156,13 @@ USES = {
                      "nunca tu correo ni tu teléfono. Va sin consultas: el programa no puede pedir nada más a Hunter",
     },
     "asistente": {
-        "name": "Tu copiloto", "does": "Preguntas en la pestaña Tu copiloto.", "unit": "por pregunta",
-        "data": "lo que tu pregunta pide, dicho con frases de Hunter (tus palabras no salen), y lo que devuelve cada "
-                "consulta: tus vacantes (empresa, puesto, ciudad), puntajes, etapas, fechas, conteos, el historial de "
-                "etapas, tu perfil con el sueldo mínimo y su moneda y tus contactos como «persona 1» con su tipo de "
-                "puesto; de los anuncios, tus notas, los motivos, tu CV y tus historias de entrevista solo hechos "
-                "de la lista de Hunter (habilidades, temas, idiomas, años, sueldo publicado, historias por tema), "
-                "nunca su texto; nunca correos, nombres de personas ni grabaciones",
-        # A typical question is three calls (15,000 tokens in, 2,000 out, reasoning included); see agente_key.py.
+        "name": "Agente en la tarjeta", "does": "Contesta tus peticiones sobre una vacante y propone el siguiente paso.",
+        "unit": "por petición",
+        "data": "lo que escribes en la tarjeta, los últimos turnos de esa conversación y, solo si el agente lo pide, el "
+                "texto de esa vacante con su empresa y puesto, tu CV maestro sin tu nombre completo ni tus datos de "
+                "contacto (van como [phone], [email]…) y las historias de tu banco que encajan; nunca correos, notas sobre "
+                "personas, grabaciones de entrevistas ni los nombres de tus contactos",
+        # A typical request is three calls (15,000 tokens in, 2,000 out, reasoning included); see agente_key.py.
         "tokens": (15000, 2000),
     },
     "preparacion": {

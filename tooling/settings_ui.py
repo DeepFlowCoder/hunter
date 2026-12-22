@@ -7,6 +7,7 @@ try:
     import qrcode_min
     import providers
     import second_reader
+    import agente_tarjeta
     import voz
     import grouping
     import vistas
@@ -26,7 +27,7 @@ try:
     from ui_base import CSS, _e, _hidden, head_html, segmented_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import app_core as core
-    from tooling import claude_code, phone, qrcode_min, providers, second_reader, grouping, vistas, actualizaciones, canal, paquete, cv_gen, cv_ui, datos_ui, datos_zip, decision_cards, decision_cards_html, voz
+    from tooling import claude_code, phone, qrcode_min, providers, second_reader, grouping, vistas, actualizaciones, canal, paquete, cv_gen, cv_ui, datos_ui, datos_zip, decision_cards, decision_cards_html, voz, agente_tarjeta
     from tooling.version import VERSION
     from tooling.cards_html import models_box_html, second_box_html
     from tooling.targets_edit import read_targets
@@ -331,6 +332,11 @@ class Views:
                 with self.app.lock:
                     voz.deactivate()
                 h._flash("ok", "Hunter ya no envía nada a ninguna IA. Tu memoria sigue en tu Mac.")
+                return h._redirect("/ajustes/claude")
+            if form.get("apagar_agente"):
+                with self.app.lock:
+                    agente_tarjeta.deactivate()
+                h._flash("ok", "El agente de las tarjetas quedó apagado. No se envía nada a ninguna IA con él.")
                 return h._redirect("/ajustes/claude")
             with self.app.lock:
                 second_reader.set_selection(form.get("uso", ""), provider, model)

@@ -7,6 +7,7 @@ import json
 import urllib.parse
 try:
     import deck_ui
+    import agente_tarjeta_ui
     import failures
     from decision import applied_companies, decide
     import workflow
@@ -20,7 +21,7 @@ try:
     from ui_base import NEW_CHIP, _e, empty_html, head_html, is_new, segmented_html, tabs_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling.decision import applied_companies, decide
-    from tooling import deck_ui, failures, workflow, grouping, quadrant, paging, role_fit
+    from tooling import agente_tarjeta_ui, deck_ui, failures, workflow, grouping, quadrant, paging, role_fit
     from tooling import app_core as core
     from tooling.cards_html import _signals, case_html, row_html
     from tooling.flow_html import _n, _paste_box, outreach_html
@@ -137,7 +138,8 @@ class Views:
             follow = outreach_html(shown, h.sess["csrf"], workflow.history(), today,
                                    referral=shown["result"]["recommendation"] != "CONSIDER")
             case = case_html(shown, h.sess["csrf"], today, back, profiles=profiles, jd=_posting(shown),
-                             follow=follow, close=bool(chosen), new=rows.new)
+                             follow=follow, close=bool(chosen), new=rows.new,
+                             extra=agente_tarjeta_ui.box_html(h, shown, "todas"))
         state = (" has-case" if case else "") + (" open" if chosen else "")
         body.append(f"<div class=\"decide{state}\"><div class=list>{''.join(cards)}</div>{case}</div>")
         h.page("/decidir", chosen.get("title") if chosen else "Decidir", "".join(body), script=deck_ui.CASE_SCRIPT)

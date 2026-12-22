@@ -102,7 +102,8 @@ def agenda(row):
     return data if isinstance(data, dict) else {}
 
 
-def set_agenda(row, round_name, day, time, zone):
+def check_agenda(round_name, day, time, zone):
+    """Raise ValueError, with what to fix, unless these are a real round, date, time and zone; writes nothing."""
     if round_name not in ROUNDS:
         raise ValueError("Elige la ronda de la entrevista.")
     try:
@@ -113,6 +114,10 @@ def set_agenda(row, round_name, day, time, zone):
         raise ValueError("Revisa la fecha, la hora y la zona horaria (por ejemplo Europe/Madrid).") from None
     if zone not in zoneinfo.available_timezones():
         raise ValueError("Esa zona horaria no existe en este Mac.")
+
+
+def set_agenda(row, round_name, day, time, zone):
+    check_agenda(round_name, day, time, zone)
     data = agenda(row)
     data[round_name] = {"date": day, "time": time[:5], "zone": zone}
     bank.private_write(_agenda_path(row), json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True))

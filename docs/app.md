@@ -62,6 +62,8 @@ nothing its own screen refuses: `decision_cards.build` decides which asks exist 
 Nothing is sent for you: Hunter copies, opens or records, and you send. A role that waits for a decision is not asked
 here: it is a card of the Por decidir deck. Todas and each role's screen keep working as before.
 
+A request box sits under the asks of each case in En curso, Después and Todas (not the Por decidir deck or the phone's rows): the agent of `docs/copiloto.md` answers a typed request about that role and proposes steps as buttons to the screens above, saving nothing itself. It stays off until activated once per provider and model (`/agente/activar`).
+
 | Ask | When it appears, and where | Buttons and the gate each one goes through |
 |---|---|---|
 | **¿Enviaste tu postulación a …?** | In the case of a role you chose to apply to and have not marked as sent. | **Sí, la envié** → `POST /etapa` to `Applied`; **Continuar postulación** opens the role; **Ya no voy a postular** → `POST /etapa` to `Withdrawn`. |

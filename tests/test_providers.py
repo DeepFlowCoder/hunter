@@ -248,8 +248,9 @@ def test_catalog_names_and_prices_every_selectable_model_and_older_ones_have_a_c
 def test_ajustes_lists_one_row_per_use_with_name_tag_and_cents(running):
     page = running.browser.get("/ajustes/claude")[2]
     assert "¢ = centavos de dólar, estimados por cada vez" in page
-    assert len(providers.USES) == 7  # «asistente» stays priced with no row since the Tu copiloto tab was retired
-    assert page.count("<div class=mrow>") == 6 and page.count("action=/perfil/modelo") == 6
+    assert len(providers.USES) == 7  # «asistente» is the agent in each card and has its own row
+    assert page.count("<div class=mrow>") == 7 and page.count("action=/perfil/modelo") == 7
+    assert "Agente en la tarjeta" in page
     row = _row(page, "Calificar vacantes")
     summary = _summary(row)
     assert "Haiku 5.5" in summary and "Rápido y barato" in summary and "&lt; 1 ¢" in summary and "por vacante" in summary
@@ -270,7 +271,7 @@ def test_models_come_first_and_the_secondary_boxes_are_folded(running):
 def test_each_row_has_no_filled_button_so_the_screen_keeps_its_single_primary_action(running):
     page = running.browser.get("/ajustes/claude")[2]
     models = page.split("Modelos de IA</h3>")[1].split("Claves de Anthropic")[0]
-    assert "<button class=p>" not in models and models.count("<button class=t>Guardar</button>") == len(providers.USES) - 1  # every use but the retired tab's
+    assert "<button class=p>" not in models and models.count("<button class=t>Guardar</button>") == len(providers.USES)
 
 
 def test_each_use_says_what_it_sends_and_to_whom(running):
@@ -278,6 +279,7 @@ def test_each_use_says_what_it_sends_and_to_whom(running):
     for name, text in [("Calificar vacantes", "la descripción de la vacante y lo que dicen tus perfiles"),
                        ("Borradores", "tu CV maestro y tus historias del banco"),
                        ("Conversación de perfil con Hunter", "lo que escribes en la conversación"),
+                       ("Agente en la tarjeta", "tu CV maestro sin tu nombre completo ni tus datos de contacto"),
                        ("Preparar entrevistas", "tu banco completo (historias, preguntas y casos)")]:
         sent = _sent(_row(page, name))
         assert text in sent and "lo recibe <b>Anthropic (EE. UU.)</b>" in sent and "no usa lo que envías para entrenar" in sent
@@ -332,7 +334,7 @@ def test_a_model_set_only_through_the_environment_still_opens_the_page(running, 
     page = running.browser.get("/ajustes/claude")[2]
     row = _row(page, "Calificar vacantes")
     assert "claude-haiku-9-9" in _summary(row) and "sin precio" in _summary(row)
-    assert "checked" not in row and page.count("<div class=mrow>") == len(providers.USES) - 1  # all but the retired tab's
+    assert "checked" not in row and page.count("<div class=mrow>") == len(providers.USES)
 
 
 def test_modelo_post_needs_csrf_and_saves_the_choice(running):

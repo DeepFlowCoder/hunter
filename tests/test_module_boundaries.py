@@ -13,7 +13,7 @@ import os
 TOOLING = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tooling")
 
 SCREENS = {
-    "bank_ui", "cards_html", "copiloto_ui", "cv_ui", "datos_ui", "deck_ui", "decidir_ui", "decision_cards_html",
+    "agente_tarjeta_ui", "bank_ui", "cards_html", "copiloto_ui", "cv_ui", "datos_ui", "deck_ui", "decidir_ui", "decision_cards_html",
     "documents_ui", "drafting_ui",
     "fit_review_ui", "fit_ui", "flow_html", "gmail_guide_ui", "home_ui", "inicio_ui", "intake_ui", "memoria_ui", "perfil_publico_ui",
     "historial_ui", "panels_html", "por_enviar_ui", "prefill_ui", "prep_ui", "proceso_ui", "profile_ui", "recordings_ui",
