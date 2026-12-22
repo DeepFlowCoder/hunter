@@ -6,6 +6,7 @@ import re
 import time
 
 
+from tooling import discover
 from tests.chrome_pipe import Chrome, needs_chrome
 from tests.test_app import Browser, _db, running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
@@ -64,6 +65,51 @@ def test_the_closing_card_names_what_was_found_and_leads_to_the_roles_for_half_a
     assert '<a class="btn p" href=/decidir>Ver las que pasan</a>' in page
     running.app.search.status["ended"] = time.monotonic() - 31 * 60
     assert "id=primera-busqueda" not in _open(running).get("/")[2]
+
+
+def _first_search_with_boards(running, monkeypatch, answering=()):
+    """A real search where every board but `answering` fails as a page that will not answer, shown as the first one."""
+    original = discover.fetch_target
+
+    def fetch_board(client, target):
+        if target["company"] in answering:
+            return original(client, target)
+        raise discover.FetchError(f"https://boards.example.test/{target['company']}/jobs", "HTTP 500 after 4 attempts", 500)
+
+    monkeypatch.setattr(discover, "fetch_target", fetch_board)
+    running.app.search._run()
+    running.app.search.status.update(first=True, ended=time.monotonic())
+    return _open(running)
+
+
+def test_when_no_source_answers_the_card_blames_the_sources_not_the_profile(running, monkeypatch):
+    b = _first_search_with_boards(running, monkeypatch)
+    page = b.get("/")[2]
+    card = page[page.index("id=primera-busqueda"):page.index("</article>", page.index("id=primera-busqueda"))]
+    assert "<h2>Ninguna de tus fuentes respondió</h2>" in card and "no es por lo que buscas" in card
+    assert '<a class="btn t" href=/fuentes>Revisar mis fuentes</a>' in card
+    assert '<a class="btn p" href=/decidir>Ver las que pasan</a>' in card  # the fixture's earlier roles stay one click away
+    assert "pasan tu filtro" not in card and "href=/perfil" not in card  # no advice to change the profile
+    assert json.loads(b.get("/busqueda/estado")[2])["html"].startswith("<h2>Ninguna de tus fuentes respondió</h2>")
+    assert running.app.search.status["read"] == 0 and running.app.search.status["unread"] == 3
+
+
+def test_a_page_that_does_not_answer_reads_in_words_without_its_address(running, monkeypatch):
+    b = _first_search_with_boards(running, monkeypatch)
+    plain = "La página falló de su lado; Hunter lo intenta de nuevo en la próxima búsqueda."
+    assert ("Bolsa · Example Co", plain, False) in running.app.search.status["lines"]
+    for page in (b.get("/")[2], b.get("/decidir")[2]):  # Decidir's search box shows the same lines
+        assert f"Bolsa · Example Co: {plain}" in page
+        assert "FetchError" not in page and "after 4 attempts" not in page and "boards.example.test" not in page
+    log = (running.tmp_path / "search-errors.log").read_text()  # the raw reason stays in the private log
+    assert "HTTP 500 after 4 attempts (https://boards.example.test/Example Co/jobs)" in log
+
+
+def test_when_a_source_answers_the_card_keeps_what_passed_the_filter(running, monkeypatch):
+    b = _first_search_with_boards(running, monkeypatch, answering={"Example Co"})
+    page = b.get("/")[2]
+    assert "Ninguna de tus fuentes respondió" not in page and "pasan tu filtro</h2>" in page
+    assert running.app.search.status["read"] == 1 and running.app.search.status["unread"] == 2
 
 
 @needs_chrome
