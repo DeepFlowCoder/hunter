@@ -70,11 +70,35 @@ buttons, five tabs at the bottom (no Apagar: Hunter shuts down only from the Mac
 exacto que configuraste; cualquier otro encabezado `Host` se rechaza igual que
 antes.
 
+## Staying paired, and pairing inside the home-screen app
+
+Pairing gives the phone its own credential: a random 32-byte value kept only
+in the phone's cookie (`HttpOnly; Secure; SameSite=Strict`, 90 days). The Mac
+stores only its SHA-256 with an id, a label (iPhone, iPad…), the pairing date
+and the last day it was used, in `data/phone.json`. Hunter restarting or
+updating loses the in-memory sessions, but the next request from the phone
+presents its credential on the paired tailnet Host and gets a new session with
+the same CSRF and Origin rules. A device not used for 90 days expires;
+`last_seen` is written at most once a day, and that write also renews the
+cookie's 90 days. The credential is accepted only on the tailnet Host, never
+on the Mac's own address. The device list stays on this Mac: `phone.json` is
+one of `datos_zip.MACHINE_FILES`, so Tus datos never exports or imports it.
+
+Safari and the iPhone's home-screen app keep **separate cookies**, so each must
+be paired on its own. In Safari the QR does it. In the home-screen app, open
+the app (it shows «Emparejar este teléfono») and type the 8-digit code the Mac
+shows beside the QR (Ajustes → Teléfono → Emparejar teléfono). The QR and the
+code are the same single-use pairing: either one spends both, the code is also
+spent after 5 wrong tries, and both expire after five minutes.
+
 ## Apagar o desvincular
 
-- **Desvincular teléfono** (Ajustes → Teléfono): sus sesiones dejan de abrir la app;
+- **Desvincular** next to a device (Ajustes → Teléfono): that phone's sessions and
+  credential stop working; the others stay.
+- **Desvincular teléfono** (Ajustes → Teléfono): every paired device is dropped;
   empareja de nuevo cuando quieras.
-- **Apagar acceso** (Ajustes → Teléfono): la app vuelve a responder solo en esta Mac.
+- **Apagar acceso** (Ajustes → Teléfono): the app answers only on this Mac again
+  and every paired device is dropped, so turning it on again needs a new pairing.
 - Para dejar de servir el puerto en la tailnet: `tailscale serve --https=443 off`.
 
 ## El aviso diario

@@ -90,11 +90,73 @@ def _fuentes_csrf(browser):
     return browser.csrf("/fuentes")
 
 
+HOST = "mac-ejemplo.colas-alfa.ts.net"
+ORIGIN = f"https://{HOST}"
+IPHONE = {"User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15"}
+
+
+class Phone:
+    """A phone's own cookie jar: keeps every Set-Cookie (a session cookie and the device cookie), like Safari or the
+    home-screen app, each of which owns a separate jar. `Set-Cookie` lines of the last answer stay in `.set`."""
+
+    def __init__(self, port, host=HOST):
+        self.port, self.host, self.jar, self.set = port, host, {}, []
+
+    def req(self, method, path, form=None, host=None, headers=None, cookies=True):
+        import http.client
+        import urllib.parse
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        h = {"Host": host or self.host, **IPHONE, **(headers or {})}
+        if cookies and self.jar:
+            h["Cookie"] = "; ".join(f"{k}={v}" for k, v in self.jar.items())
+        body = None
+        if form is not None:
+            body = urllib.parse.urlencode(form)
+            h["Content-Type"] = "application/x-www-form-urlencoded"
+        c.request(method, path, body=body, headers=h)
+        r = c.getresponse()
+        text = r.read().decode("utf-8", errors="replace")
+        self.set = [v for k, v in r.getheaders() if k.lower() == "set-cookie"]
+        c.close()
+        for line in self.set:
+            name, _, value = line.split(";", 1)[0].partition("=")
+            self.jar[name] = value
+        return r.status, dict(r.getheaders()), text
+
+    def get(self, path, **kw):
+        return self.req("GET", path, **kw)
+
+    def post(self, path, form, **kw):
+        return self.req("POST", path, form=form, headers={"Origin": ORIGIN, **kw.pop("headers", {})}, **kw)
+
+    def csrf(self, path="/fuentes"):
+        return re.search(r'name=csrf value="([^"]+)"', self.get(path)[2]).group(1)
+
+
+def _mac_on(running):
+    b = running.browser
+    csrf = b.csrf("/fuentes")
+    b.post("/telefono/activar", dict(csrf=csrf, host=HOST))
+    return b, csrf
+
+
+def _pair_by_qr(running, b, csrf, phone_client=None):
+    b.post("/telefono/emparejar", dict(csrf=csrf))
+    phone_client = phone_client or Phone(running.app.port)
+    status, _, _ = phone_client.get(f"/emparejar?t={running.app.pairing[0]}")
+    assert status == 303
+    return phone_client
+
+
+def _cookie(phone_client, name):
+    return next(line for line in phone_client.set if line.startswith(name + "="))
+
+
 def test_phone_pairing_end_to_end(running, tmp_path):
     b = running.browser
     # off by default: the paired host is refused even before any session
-    assert b.get("/", host="mac-ejemplo.colas-alfa.ts.net")[0] == 403
-    assert b.get("/emparejar?t=x", host="mac-ejemplo.colas-alfa.ts.net")[0] == 403
+    assert b.get("/", host=HOST)[0] == 403
+    assert b.get("/emparejar?t=x", host=HOST)[0] == 403
 
     csrf = _fuentes_csrf(b)
     # host validation happens in the form
@@ -103,7 +165,7 @@ def test_phone_pairing_end_to_end(running, tmp_path):
 
     b.post("/telefono/activar", dict(csrf=csrf, host="Mac-Ejemplo.Colas-Alfa.TS.net"))
     page = b.get("/ajustes/telefono")[2]
-    assert "mac-ejemplo.colas-alfa.ts.net" in page and "Emparejar teléfono" in page
+    assert HOST in page and "Emparejar teléfono" in page
 
     # minting requires the session + CSRF token
     assert b.post("/telefono/emparejar", dict())[0] == 403
@@ -111,36 +173,221 @@ def test_phone_pairing_end_to_end(running, tmp_path):
     qr = b.get("/telefono")[2]
     assert "<svg" in qr and "emparejar?t=" in qr
     token = running.app.pairing[0]
-    url = f"/emparejar?t={token}"
 
     # a wrong Host or a wrong token reaches nothing; a wrong token also spends the link
-    assert b.get(url, host="evil.example.com")[0] == 403
-    phone_browser = type(b)(running.app.port)
-    assert phone_browser.get("/emparejar?t=wrong", host="mac-ejemplo.colas-alfa.ts.net")[0] == 403
+    assert b.get(f"/emparejar?t={token}", host="evil.example.com")[0] == 403
+    phone_browser = Phone(running.app.port)
+    assert phone_browser.get("/emparejar?t=wrong")[0] == 403
     assert b.get("/telefono")[0] == 400  # spent by the wrong attempt: mint a fresh one
 
-    # the real link works once, from the tailnet host, and pairs a phone session
+    # the real link works once and pairs a device with a session
     b.post("/telefono/emparejar", dict(csrf=csrf))
-    token = running.app.pairing[0]
-    url = f"/emparejar?t={token}"
-    status, hdrs, _ = phone_browser.get(url, host="mac-ejemplo.colas-alfa.ts.net")
-    assert status == 303 and "Set-Cookie" in hdrs
-    assert phone_browser.get("/", host="mac-ejemplo.colas-alfa.ts.net")[0] == 200
-    assert phone.load(running.app.phone_state)["paired_at"]
+    status, _, _ = phone_browser.get(f"/emparejar?t={running.app.pairing[0]}")
+    assert status == 303 and len(phone_browser.set) == 2
+    assert phone_browser.get("/")[0] == 200
+    device, = phone.load(running.app.phone_state)["devices"]
+    assert device["label"] == "iPhone"
     assert b.get("/telefono")[0] == 400  # the link is spent
 
     # the paired phone can post with its own CSRF and tailnet Origin
-    phone_csrf = phone_browser.csrf("/fuentes")
-    assert phone_browser.post("/telefono/desvincular", dict(csrf=phone_csrf), host="mac-ejemplo.colas-alfa.ts.net",
-                              headers={"Origin": "https://mac-ejemplo.colas-alfa.ts.net"})[0] == 303
-    assert phone_browser.get("/", host="mac-ejemplo.colas-alfa.ts.net")[0] == 403  # sessions dropped
-    assert phone.load(running.app.phone_state).get("paired_at") is None
+    assert phone_browser.post("/telefono/desvincular", dict(csrf=phone_browser.csrf()))[0] == 303
+    assert phone_browser.get("/")[0] == 403  # device and sessions dropped
+    assert phone.load(running.app.phone_state)["devices"] == []
 
     # turning access off closes the host again
     b.post("/telefono/apagar", dict(csrf=csrf))
-    assert b.get("/", host="mac-ejemplo.colas-alfa.ts.net")[0] == 403
+    assert b.get("/", host=HOST)[0] == 403
     assert "Apagado" in b.get("/ajustes/telefono")[2]
     assert json.loads(open(running.app.phone_state).read())["enabled"] is False
+
+
+# ---- the per-device credential (a paired phone stays signed in) ----
+
+def test_a_restart_keeps_the_device_and_only_its_hash_is_stored(running):
+    b, csrf = _mac_on(running)
+    p = _pair_by_qr(running, b, csrf)
+    device_cookie = _cookie(p, running.app.device_cookie)
+    # The cookie the phone keeps: its own, 90 days, never readable by page script, only over https, never cross-site.
+    assert device_cookie.split("; ")[1:] == ["HttpOnly", "Secure", "SameSite=Strict", "Path=/", "Max-Age=7776000"]
+    credential = p.jar[running.app.device_cookie]
+    stored = open(running.app.phone_state).read()
+    assert credential not in stored and phone.digest(credential) in stored
+
+    # What a restart loses is every in-memory session; the device list lives in the state file.
+    running.app.drop_phone_sessions()
+    p.jar.pop(running.app.cookie)
+    status, _, page = p.get("/")
+    assert status == 200 and "<h1" in page
+    assert len(p.set) == 1 and p.set[0].startswith(running.app.cookie + "=")  # a fresh session, not a new device
+    assert len(phone.load(running.app.phone_state)["devices"]) == 1
+    assert p.post("/telefono/emparejar", dict(csrf=p.csrf()))[0] == 303  # same CSRF and Origin rules as any session
+    assert p.post("/telefono/emparejar", dict(csrf="forged"))[0] == 403
+    assert p.post("/telefono/emparejar", dict(csrf=p.csrf()), headers={"Origin": "https://evil.example.com"})[0] == 403
+
+
+def test_a_forged_cookie_or_one_on_another_host_opens_nothing(running):
+    b, csrf = _mac_on(running)
+    p = _pair_by_qr(running, b, csrf)
+    credential = p.jar[running.app.device_cookie]
+    running.app.drop_phone_sessions()
+
+    forged = Phone(running.app.port)
+    forged.jar[running.app.device_cookie] = credential[:-1] + ("A" if credential[-1] != "A" else "B")
+    assert forged.get("/")[0] == 403
+    assert Phone(running.app.port, host="evil.example.com").req("GET", "/", cookies=True)[0] == 403
+
+    stolen = Phone(running.app.port)
+    stolen.jar[running.app.device_cookie] = credential
+    # The loopback Host is the Mac's own door: a device credential never opens it, and an unknown Host is refused outright.
+    assert stolen.get("/", host=f"127.0.0.1:{running.app.port}")[0] == 403
+    assert stolen.get("/", host="evil.example.com")[0] == 403
+    assert stolen.get("/")[0] == 200  # the paired tailnet Host still does
+
+    # With access off the same cookie opens nothing, even for a device still in the file.
+    phone.disable(running.app.phone_state)
+    assert Phone(running.app.port).req("GET", "/")[0] == 403
+    assert phone.load(running.app.phone_state)["devices"] == []
+
+
+def test_unlinking_one_device_ends_only_that_one(running):
+    b, csrf = _mac_on(running)
+    first = _pair_by_qr(running, b, csrf)
+    second = _pair_by_qr(running, b, csrf)
+    page = b.get("/ajustes/telefono")[2]
+    assert page.count("Desvincular</button>") == 2 and "iPhone" in page
+    first_id = next(d["id"] for d in phone.load(running.app.phone_state)["devices"]
+                    if d["hash"] == phone.digest(first.jar[running.app.device_cookie]))
+
+    assert b.post("/telefono/desvincular", dict(csrf=csrf, id=first_id))[0] == 303
+    assert first.get("/")[0] == 403
+    assert second.get("/")[0] == 200
+    # The unlinked credential is dead for good, also after a restart.
+    running.app.drop_phone_sessions()
+    first.jar.pop(running.app.cookie, None)
+    assert first.get("/")[0] == 403
+    assert b.get("/ajustes/telefono")[2].count("Desvincular</button>") == 1
+    # Unlinking a device that is already gone says so and changes nothing.
+    b.post("/telefono/desvincular", dict(csrf=csrf, id=first_id))
+    assert "ya no estaba emparejado" in b.get("/ajustes/telefono")[2]
+    assert second.get("/")[0] == 200
+
+
+def test_unlink_all_and_turning_access_off_drop_every_device(running):
+    b, csrf = _mac_on(running)
+    phones = [_pair_by_qr(running, b, csrf) for _ in range(2)]
+    b.post("/telefono/desvincular", dict(csrf=csrf))
+    assert [p.get("/")[0] for p in phones] == [403, 403]
+    assert phone.load(running.app.phone_state)["devices"] == []
+
+    phones = [_pair_by_qr(running, b, csrf) for _ in range(2)]
+    b.post("/telefono/apagar", dict(csrf=csrf))
+    assert [p.get("/")[0] for p in phones] == [403, 403]
+    b.post("/telefono/activar", dict(csrf=csrf, host=HOST))
+    assert [p.get("/")[0] for p in phones] == [403, 403]  # turning it on again does not bring them back
+
+
+def test_a_device_expires_after_90_days_without_use(running):
+    import datetime
+    b, csrf = _mac_on(running)
+    p = _pair_by_qr(running, b, csrf)
+    state = phone.load(running.app.phone_state)
+
+    def age(days):
+        when = (datetime.datetime.now() - datetime.timedelta(days=days)).isoformat(timespec="seconds")
+        state["devices"][0]["last_seen"] = when
+        phone.save(state, running.app.phone_state)
+
+    age(89)
+    running.app.drop_phone_sessions()
+    p.jar.pop(running.app.cookie)
+    assert p.get("/")[0] == 200
+    age(91)
+    assert p.get("/")[0] == 403  # the live session ends with its device
+    running.app.drop_phone_sessions()
+    p.jar.pop(running.app.cookie, None)
+    assert p.get("/")[0] == 403
+    assert "Sin teléfono emparejado todavía" in b.get("/ajustes/telefono")[2]
+
+
+def test_last_seen_is_written_at_most_once_a_day_and_slides_the_cookie(running):
+    import datetime
+    b, csrf = _mac_on(running)
+    p = _pair_by_qr(running, b, csrf)
+    stamp = lambda: phone.load(running.app.phone_state)["devices"][0]["last_seen"]  # noqa: E731
+    first = stamp()
+    for _ in range(3):
+        assert p.get("/")[0] == 200
+    assert stamp() == first and p.set == []  # same day: nothing written, nothing re-sent
+
+    state = phone.load(running.app.phone_state)
+    yesterday = (datetime.datetime.now() - datetime.timedelta(days=1)).isoformat(timespec="seconds")
+    state["devices"][0]["last_seen"] = yesterday
+    phone.save(state, running.app.phone_state)
+    assert p.get("/")[0] == 200
+    assert stamp() != yesterday and datetime.datetime.fromisoformat(stamp()).date() == datetime.date.today()
+    assert _cookie(p, running.app.device_cookie).endswith("Max-Age=7776000")
+    assert p.get("/")[0] == 200 and p.set == []
+
+
+def test_a_device_session_is_still_a_phone_session_and_cannot_export_the_data(running):
+    b, csrf = _mac_on(running)
+    p = _pair_by_qr(running, b, csrf)
+    running.app.drop_phone_sessions()
+    p.jar.pop(running.app.cookie)
+    status, _, text = p.post("/ajustes/exportar", dict(csrf=p.csrf()))
+    assert status == 403 and "solo desde la Mac" in text
+    assert [v.get("via") for v in running.app.sessions.values()].count("phone") == 1
+
+
+# ---- pairing inside the home-screen app: the typed code ----
+
+def test_the_home_screen_app_pairs_with_the_code_shown_beside_the_qr(running):
+    b, csrf = _mac_on(running)
+    b.post("/telefono/emparejar", dict(csrf=csrf))
+    shown = b.get("/telefono")[2]
+    code = running.app.pairing_code[0]
+    assert len(code) == 8 and code.isdigit() and f"{code[:4]} {code[4:]}" in shown
+
+    app_jar = Phone(running.app.port)  # the home-screen app: a jar of its own, no cookie from Safari
+    status, _, page = app_jar.get("/")
+    assert status == 403 and "name=codigo" in page and "Emparejar este teléfono" in page
+    assert app_jar.post("/emparejar", dict(codigo="00000000"))[0] == 403
+    status, hdrs, _ = app_jar.post("/emparejar", dict(codigo=f"{code[:4]} {code[4:]}"))
+    assert status == 303 and hdrs["Location"] == "/" and len(app_jar.set) == 2
+    assert app_jar.get("/")[0] == 200
+    assert app_jar.post("/emparejar", dict(codigo=code))[0] == 403  # single use
+    device, = phone.load(running.app.phone_state)["devices"]
+    assert device["hash"] == phone.digest(app_jar.jar[running.app.device_cookie])
+
+
+def test_a_code_is_spent_after_five_wrong_tries_and_by_the_qr_link(running):
+    b, csrf = _mac_on(running)
+    b.post("/telefono/emparejar", dict(csrf=csrf))
+    code = running.app.pairing_code[0]
+    wrong = "0" * 8 if code != "0" * 8 else "1" * 8
+    attacker = Phone(running.app.port)
+    for _ in range(5):
+        assert attacker.post("/emparejar", dict(codigo=wrong))[0] == 403
+    assert attacker.post("/emparejar", dict(codigo=code))[0] == 403  # the right code, too late
+    assert running.app.pairing is None and running.app.pairing_code is None
+
+    b.post("/telefono/emparejar", dict(csrf=csrf))
+    code = running.app.pairing_code[0]
+    assert attacker.get(f"/emparejar?t={running.app.pairing[0]}")[0] == 303
+    assert attacker.post("/emparejar", dict(codigo=code))[0] == 403  # redeeming the QR spent the code
+
+
+def test_the_code_is_refused_on_the_mac_host_with_a_foreign_origin_or_when_expired(running):
+    b, csrf = _mac_on(running)
+    b.post("/telefono/emparejar", dict(csrf=csrf))
+    code = running.app.pairing_code[0]
+    p = Phone(running.app.port)
+    assert p.post("/emparejar", dict(codigo=code), host=f"127.0.0.1:{running.app.port}")[0] == 403
+    assert p.post("/emparejar", dict(codigo=code), headers={"Origin": "https://evil.example.com"})[0] == 403
+    running.app.pairing_code[1] -= 400
+    assert p.post("/emparejar", dict(codigo=code))[0] == 403
+    assert running.app.pairing_code is None
+    assert p.get("/")[0] == 403 and p.jar == {}
 
 
 @contextlib.contextmanager
@@ -156,29 +403,22 @@ def unreadable(path):
 
 def test_phone_off_switch_and_unlink_drop_sessions_when_the_state_is_unreadable(running):
     from pathlib import Path
-    b = running.browser
-    csrf = b.csrf("/fuentes")
-    host = "mac-ejemplo.colas-alfa.ts.net"
-    b.post("/telefono/activar", dict(csrf=csrf, host=host))
-    b.post("/telefono/emparejar", dict(csrf=csrf))
-    phone_browser = type(b)(running.app.port)
-    assert phone_browser.get(f"/emparejar?t={running.app.pairing[0]}", host=host)[0] == 303
-    assert phone_browser.get("/", host=host)[0] == 200
+    b, csrf = _mac_on(running)
+    phone_browser = _pair_by_qr(running, b, csrf)
+    assert phone_browser.get("/")[0] == 200
     path = Path(running.app.phone_state)
     with unreadable(path):
         status, _, _ = b.post("/telefono/desvincular", dict(csrf=csrf))
         assert status == 303
-        assert phone_browser.get("/", host=host)[0] == 403
+        assert phone_browser.get("/")[0] == 403
     assert "No pude leer phone.json; no lo sobrescribí." in b.get("/ajustes/telefono")[2]
-    b.post("/telefono/emparejar", dict(csrf=csrf))
-    phone_browser2 = type(b)(running.app.port)
-    assert phone_browser2.get(f"/emparejar?t={running.app.pairing[0]}", host=host)[0] == 303
-    assert phone_browser2.get("/", host=host)[0] == 200
+    phone_browser2 = _pair_by_qr(running, b, csrf)
+    assert phone_browser2.get("/")[0] == 200
     b.post("/telefono/emparejar", dict(csrf=csrf))
     assert running.app.pairing
     with unreadable(path):
         assert b.post("/telefono/apagar", dict(csrf=csrf))[0] == 303
-        assert phone_browser2.get("/", host=host)[0] == 403
+        assert phone_browser2.get("/")[0] == 403
         assert running.app.pairing is None
     assert "No pude leer phone.json; no lo sobrescribí." in b.get("/ajustes/telefono")[2]
 
