@@ -40,10 +40,11 @@ READINGS = {
            ("sector", 10, "DemoOrg is an AI-native SaaS.")],
 }
 DRAFT = {  # the drafting model's answer for Example Co: one traced CV change and a note whose fact is in the master
-    "cv_changes": [{"before": "Built synthetic evaluation tools.",
+    "cv_changes": [{"before": "Built synthetic evaluation tools.", "source": "M5",
                     "after": "Deployed an LLM support agent that resolved 40% of tickets.", "move_up": True,
                     "jd_quote": "Run Lean Six Sigma projects with SQL and Python", "why": "Automatización medible."}],
-    "cover_note": "Hola equipo: me interesa la vacante. Built a capacity model in SQL that cut waiting times by 12%.",
+    "cover_note": [{"source": "", "text": "Hola equipo: me interesa la vacante."},
+                   {"source": "M3", "text": "Built a capacity model in SQL that cut waiting times by 12%."}],
     "likely_questions": [],
 }
 

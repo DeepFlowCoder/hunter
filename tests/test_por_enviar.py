@@ -29,8 +29,8 @@ CV = {"headings": {"summary": "Summary", "skills": "Skills", "experience": "Expe
       "skills": [], "education": [], "courses": [],
       "roles": [{"title": "Operations Lead", "company": "Northwind Logistics", "place": "", "dates": "2021-2024",
                  "bullets": [{"label": "", "text": "Led a team of 6 analysts across 3 regions."}]}]}
-NOTE = {"cv_changes": [], "cover_note": "Deployed an LLM support agent that resolved 40% of tickets.",
-        "likely_questions": []}
+NOTE = {"cv_changes": [], "likely_questions": [],
+        "cover_note": [{"source": "M5", "text": "Deployed an LLM support agent that resolved 40% of tickets."}]}
 
 
 @pytest.fixture
@@ -183,7 +183,8 @@ def test_a_note_with_an_untraced_sentence_is_saved_with_its_mark_and_its_row_say
     env, keys = batch
     b = env.browser
     _, token = review(b)
-    untraced = {**NOTE, "cover_note": NOTE["cover_note"] + " I also led a team of 40 engineers at Initech."}
+    untraced = {**NOTE, "cover_note": [*NOTE["cover_note"],
+                                       {"source": "M4", "text": "I also led a team of 40 engineers at Initech."}]}
     monkeypatch.setattr(drafting.coach, "call_api", FakeApi(replies={"application": untraced}))
     lote = confirm(env, token)
     assert outcomes(lote) == {k: {"cv": "saved", "nota": "marked"} for k in keys} and drafts_of(env, keys) == [1, 1, 1]

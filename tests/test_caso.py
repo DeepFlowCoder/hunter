@@ -2,12 +2,12 @@
 
 Intent: the case-harness goal: one role's finished case composed from Hunter's reviewed uses in fixed steps, each
 with its own gate and spend line; a failed gate saves nothing and the next step runs, except that a note failing its
-gate is saved with its marks and only its approval is refused (the person's ruling: most notes carry at least one
-flagged sentence, so refusing the note would leave nearly every role without one); the run's worst case is
-reserved before the one key read of a batch; a private trajectory per role, shown read-only on the role page;
-Anthropic prompt caching of the repeated master and bank, priced in the spend; and evals that replay one real
-recorded run (tests/fixtures/caso/replies/) k times. Prices are typed from Anthropic's pricing page, verified
-2026-12-21; every other expected value is typed from the fixtures or from the recorded run's own report.
+gate is saved with its marks and only its approval is refused (the person's ruling: refusing a note for one flagged
+sentence would leave many roles without one); the run's worst case is reserved before the one key read of a batch;
+a private trajectory per role, shown read-only on the role page; Anthropic prompt caching of the repeated master
+and bank, priced in the spend; and evals that replay one real recorded run (tests/fixtures/caso/replies/) k times.
+Prices are typed from Anthropic's pricing page, verified 2026-12-21; every other expected value is typed from the
+fixtures or from the recorded run's own report.
 """
 import copy
 import json
@@ -23,11 +23,11 @@ from tooling import (caso, cv_gen, drafting, failures, interview_coach as coach,
 K = 3  # replays of the recorded run; each is about a second
 SECRET = "synthetic-test-credential"
 RECORDED = json.loads((ev.REPLIES / "report.json").read_text(encoding="utf-8"))
-# Each role's outcomes on the recorded replies. report.json was written while a flagged note saved nothing, so it
-# lists these three notes as gate; under the note rule above they are saved with their marks.
-OUTCOMES = {"tailspin": {"variante": "chosen", "cv": "saved", "nota": "marked"},
-            "wingtip": {"variante": "chosen", "cv": "saved", "nota": "marked", "respuestas": "saved"},
-            "lucerne": {"variante": "chosen", "cv": "saved", "nota": "marked"}}
+# Each role's outcomes on the recorded replies, typed from the last trial of report.json, whose replies these are.
+# Lucerne's note passes because its closing line, which repeated a figure of the posting, is dropped (drafting._note).
+OUTCOMES = {"tailspin": {"variante": "chosen", "cv": "saved", "nota": "saved"},
+            "wingtip": {"variante": "chosen", "cv": "saved", "nota": "saved", "respuestas": "saved"},
+            "lucerne": {"variante": "chosen", "cv": "saved", "nota": "saved"}}
 
 
 @pytest.fixture
@@ -57,10 +57,12 @@ def test_the_recorded_run_replays_k_times_with_every_invariant_holding(world, ca
     assert report["pass_k"] == 1.0, ev.summary(report)
     for trial in report["trials"]:
         assert {rid: seen["outcomes"] for rid, seen in trial.items()} == OUTCOMES
-    recorded = RECORDED["spend"]
-    assert report["spend"]["lines"] == K * recorded["lines"] == K * 7  # 3 CVs, 3 notes, Wingtip's answers
-    assert report["spend"]["cache_read_tokens"] == K * recorded["cache_read_tokens"] > 0
-    assert report["spend"]["usd"] == pytest.approx(K * recorded["usd"])
+    # The fixtures hold the recorded run's last trial, so each replayed trial spends what that one did.
+    last = RECORDED["trials"][-1].values()
+    steps = [tokens for seen in last for tokens in seen["tokens"].values()]
+    assert report["spend"]["lines"] == K * len(steps) == K * 7  # 3 CVs, 3 notes, Wingtip's answers
+    assert report["spend"]["cache_read_tokens"] == K * sum(t["cache_read"] for t in steps) > 0
+    assert report["spend"]["usd"] == pytest.approx(K * sum(seen["spent_usd"] for seen in last))
 
 
 def test_one_batch_reserves_each_role_before_its_sends_and_reads_the_key_once(world):
@@ -88,13 +90,21 @@ def test_a_planted_contact_name_in_a_request_fails_the_invariant(world, monkeypa
 
 
 # ---------- each step's own gate ----------
-def _with_cv_line(replies, rid, bullet):
+def _edited(replies, name, edit):
     out = copy.deepcopy(replies)
-    block, = (b for b in out[f"{rid}-cv"]["response"]["content"] if b["type"] == "text")  # after any thinking
+    block, = (b for b in out[name]["response"]["content"] if b["type"] == "text")  # after any thinking
     content = json.loads(block["text"])
-    content["roles"][0]["bullets"].append({"label": "", "text": bullet})
+    edit(content)
     block["text"] = json.dumps(content, ensure_ascii=False)
     return out
+
+
+def _with_cv_line(replies, rid, bullet):
+    return _edited(replies, f"{rid}-cv", lambda c: c["roles"][0]["bullets"].append({"label": "", "text": bullet}))
+
+
+def _with_note_sentence(replies, rid, source, text):
+    return _edited(replies, f"{rid}-nota", lambda c: c["cover_note"].append({"source": source, "text": text}))
 
 
 def test_a_cv_line_the_master_lacks_saves_no_cv_and_the_next_steps_still_run(world):
@@ -111,12 +121,13 @@ def test_a_cv_line_the_master_lacks_saves_no_cv_and_the_next_steps_still_run(wor
 
 
 def test_a_note_with_flagged_sentences_is_saved_with_its_marks_and_its_approval_is_refused(world):
-    # Intent: the note rule in this file's docstring. Counts typed from the recorded Tailspin note: 2 of its 4
-    # sentences have no source in the master or the bank, and 2 of its variant changes fail their checks.
-    done, _, _ = run_batch({"tailspin": world["tailspin"]})
+    # Intent: the note rule in this file's docstring. The recorded Tailspin note has 7 sentences that all pass and 6
+    # variant changes that all pass; the planted fact names a line that does not back it.
+    replies = _with_note_sentence(ev.load_replies(), "tailspin", "M16", "I also led a team of 40 engineers at Initech.")
+    done, _, _ = run_batch({"tailspin": world["tailspin"]}, replies)
     (_, trajectory, _), = done
     nota = next(s for s in trajectory["steps"] if s["step"] == "nota")
-    assert nota["outcome"] == "marked" and nota["gate"] == {"sentences": 4, "flagged": 2, "changes_failed": 2,
+    assert nota["outcome"] == "marked" and nota["gate"] == {"sentences": 8, "flagged": 1, "changes_failed": 0,
                                                             "questions_failed": 0, "ok": False}
     row, result = ev.row(world["tailspin"]), ev.world()["result"]
     saved, = drafting.drafts(row, "application")

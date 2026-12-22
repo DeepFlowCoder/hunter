@@ -3,11 +3,15 @@
 En una vacante con carpeta preparada, **Redactar con Claude** abre la pantalla
 de postulación. Claude propone:
 
-- **CV ajustado:** hasta seis cambios a la variante elegida por el perfil
-  ganador. Cada cambio muestra la línea de la variante (antes), la nueva
-  redacción (después), si sube al inicio de su lista, y la línea de la vacante
-  que lo motiva.
-- **Nota de presentación** de 60 a 120 palabras.
+- **CV ajustado** (tailored CV): up to six changes to the variant chosen by the
+  winning profile. Each change replaces or removes a bullet (never adds one) and
+  shows the variant's line (before), the new wording (after), whether it moves to
+  the top of its list, and the posting's line behind it.
+- **Nota de presentación** (cover note) of 60 to 120 words. Claude writes it
+  sentence by sentence: each sentence with a fact tells one line of your master
+  CV or of a story, and Hunter joins the sentences into one paragraph. A greeting
+  or closing that Hunter cannot back, such as one repeating a figure from the
+  posting, is left out of the note instead of marking it.
 - **Preguntas probables**, cada una con la línea de la vacante y la historia de tu
   banco que mejor la responde. Las rastreadas aparecen también en la página de
   preparación de entrevista mientras esa ronda no tenga sus propias preguntas
@@ -168,6 +172,16 @@ per role, and the run sends exactly those texts (`validate_preview` re-checks ea
 The fact rules in `cv_gen.SYSTEM` and `drafting.SYSTEM` tell the model how the tracer reads: back each sentence with
 one master line, in its words and figures, never join figures from different lines, write in the variant's language,
 and anchor a change on a bullet, never a title. The tracer reads words, so a translation can never be verified.
+The application request (`drafting.APPLICATION`) asks for the note as a list of sentences, each naming the one
+source line it tells (`source`: `M12` for master line 12, `H2` for a line of story H2, empty for the greeting, the
+interest and the closing) before its text, and for each change the line behind its new wording: asked for a whole
+note at once, the model joined facts of several lines in one sentence, which the tracer refuses. Code joins the
+sentences into one paragraph, ending each with its own stop so the tracer checks every sentence alone, and keeps no
+label: the tracer decides, never the model's label. The label only sorts what a flag does. A sentence with no source
+(greeting, interest, closing) that the tracer flags is dropped before the note is saved: in the recorded runs the
+model kept repeating the posting's own figures there, which marked notes whose every fact traced. A fact sentence the
+tracer flags stays in the note, marked, because dropping it would change what the note claims. A reply left with no
+sentence is invalid and saves nothing.
 
 **Evals.** `tests/fixtures/caso/` holds an invented search (master CV, variant, bank, three roles, contacts) and the
 model's replies recorded once from a real run on it. `tests/test_caso.py` replays them k times without network and

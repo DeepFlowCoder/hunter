@@ -26,18 +26,23 @@ VARIANT = """# Ana Ficticia · AI Builder
 """
 JD = ("# Synthetic\n---\nPartner with enterprise clients to deploy LLM agents.\n"
       "Design evaluation harnesses for support agents.\nRemote, Latin America.\n")
-OUTPUT = {
+OUTPUT = {  # each "source" is the line the model names; the invented change and sentence name one that lacks them
     "cv_changes": [
-        {"before": "Built synthetic evaluation tools.", "after": "Deployed an LLM support agent that resolved 40% of tickets.",
+        {"before": "Built synthetic evaluation tools.", "source": "M5",
+         "after": "Deployed an LLM support agent that resolved 40% of tickets.",
          "move_up": True, "jd_quote": "Partner with enterprise clients to deploy LLM agents.", "why": "Matches deployment."},
-        {"before": "Led a team of 6 analysts across 3 regions.", "after": "Led a team of 9 analysts at Google across 3 regions.",
+        {"before": "Led a team of 6 analysts across 3 regions.", "source": "M4",
+         "after": "Led a team of 9 analysts at Google across 3 regions.",
          "move_up": False, "jd_quote": "Design evaluation harnesses for support agents.", "why": "Invented on purpose."},
-        {"before": "A line that is not in the variant.", "after": "Built a capacity model in SQL that cut waiting times by 12%.",
+        {"before": "A line that is not in the variant.", "source": "M3",
+         "after": "Built a capacity model in SQL that cut waiting times by 12%.",
          "move_up": False, "jd_quote": "Remote, Latin America.", "why": "Wrong anchor."},
     ],
-    "cover_note": ("Hola equipo de Fictional: la vacante pide desplegar agentes LLM con clientes. "
-                   "Deployed an LLM support agent that resolved 40% of tickets. Llevo 10 años liderando equipos. "
-                   "Me encantaría conversar."),
+    "cover_note": [
+        {"source": "", "text": "Hola equipo de Fictional: la vacante pide desplegar agentes LLM con clientes."},
+        {"source": "M5", "text": "Deployed an LLM support agent that resolved 40% of tickets."},
+        {"source": "M4", "text": "Llevo 10 años liderando equipos."},
+        {"source": "", "text": "Me encantaría conversar."}],
     "likely_questions": [
         {"question": "How would you evaluate a support agent?", "jd_quote": "Design evaluation harnesses for support agents.", "story": "H1"},
         {"question": "An invented question?", "jd_quote": "Not in the description at all.", "story": "H9"},
@@ -155,7 +160,8 @@ def test_untraced_claims_are_flagged_and_never_saved(drafted):
     with pytest.raises(ValueError, match="sin respaldo"):
         drafting.approve_note(row, result, saved["id"], TODAY)
     cover = (root / "CoverLetter_Fictional.md").read_text()
-    drafting.edit(row, result, saved["id"], "note", OUTPUT["cover_note"].replace(" Llevo 10 años liderando equipos.", ""))
+    traced = saved["output"]["cover_note"].replace(" Llevo 10 años liderando equipos.", "")
+    drafting.edit(row, result, saved["id"], "note", traced)
     assert drafting.approve_note(row, result, saved["id"], TODAY) == "CoverLetter_Fictional_v2.md"
     assert (root / "CoverLetter_Fictional.md").read_text() == cover
     with pytest.raises(ValueError, match="Ya guardaste"):
@@ -167,6 +173,41 @@ def test_untraced_claims_are_flagged_and_never_saved(drafted):
     twice = [OUTPUT["cv_changes"][0], {**OUTPUT["cv_changes"][0], "after": "Built a capacity model in SQL that cut waiting times by 12%."}]
     with pytest.raises(ValueError, match="misma línea"):
         drafting.apply_changes(VARIANT, twice)
+
+
+def test_each_note_sentence_reaches_the_gate_alone_even_without_its_stop(drafted):
+    # Intent: most real cover notes should pass the one-fact-per-sentence gate, so the model writes the note
+    # sentence by sentence and the gate must check each of them alone, never two run together.
+    _, row, result = drafted
+    snapshot = drafting.preview(row, result, "application")
+    reply = {**OUTPUT, "cover_note": [
+        {"source": "", "text": "Hola equipo de Fictional:"},
+        {"source": "M5", "text": "Deployed an LLM support agent that resolved 40% of tickets"},
+        {"source": "M4", "text": "Led a team of 6 analysts across 3 regions."}]}
+    saved = drafting.draft(row, result, "application", snapshot, True, TODAY, keychain=Store(), api=fake_api(reply, []))
+    assert saved["output"]["cover_note"] == ("Hola equipo de Fictional. Deployed an LLM support agent that resolved "
+                                             "40% of tickets. Led a team of 6 analysts across 3 regions.")
+    assert [c["status"] for c in drafting.review(row, result, saved)["note"]] == ["free", "ok", "ok"]
+
+
+def test_a_courtesy_line_the_tracer_flags_leaves_the_note_and_a_flagged_fact_stays_marked(drafted):
+    # Intent: most real cover notes should pass the strict gate without loosening it. In the recorded runs the model
+    # put the posting's figures in its greeting or closing, which marked notes whose every fact traced.
+    _, row, result = drafted
+    snapshot = drafting.preview(row, result, "application")
+    reply = {**OUTPUT, "cover_note": [
+        {"source": "", "text": "I am applying for the role at Fictional."},
+        {"source": "M5", "text": "I deployed an LLM support agent that resolved 40% of tickets."},
+        {"source": "M4", "text": "I led a team of 9 analysts across 3 regions."},
+        {"source": "", "text": "I would welcome the chance to bring that work to Fictional's 300 clients."}]}
+    saved = drafting.draft(row, result, "application", snapshot, True, TODAY, keychain=Store(), api=fake_api(reply, []))
+    assert saved["output"]["cover_note"] == ("I am applying for the role at Fictional. I deployed an LLM support agent "
+                                             "that resolved 40% of tickets. I led a team of 9 analysts across 3 regions.")
+    assert [c["status"] for c in drafting.review(row, result, saved)["note"]] == ["free", "ok", "flag"]
+    unbacked = {**OUTPUT, "cover_note": [{"source": "", "text": "Fictional's 300 clients need this work."}]}
+    with pytest.raises(ValueError, match="No se guardó nada"):
+        drafting.draft(row, result, "application", snapshot, True, TODAY, keychain=Store(), api=fake_api(unbacked, []))
+    assert [d["id"] for d in drafting.drafts(row)] == [saved["id"]]
 
 
 def test_invalid_or_refused_answers_save_nothing(drafted):
