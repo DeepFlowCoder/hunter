@@ -87,7 +87,8 @@ without an ask the case offers the role's next step. No number of pending items 
   or a colleague's note from the company's domain records nothing) may name an interview or a deadline;
   `mail_replies.read_date` keeps the first such day from the mail's own day on (with its hour and zone as written)
   in the mail's event. The case's head and the role's page say «del correo: entrevista el jue 3 dic, 10:00 CST»
-  while the day is ahead (`mail_replies.dates_for`), and the daily notice names the ones in the coming week.
+  while the day is ahead and the role is still open (`mail_replies.dates_for`; a rejected, withdrawn or closed role
+  announces nothing), and the daily notice names the ones in the coming week.
 - *The handled mark.* `mail_replies.settle` adds `handled` (the day) and `how` (`answered` or `closed`) to the mail's
   event in the private events file; the text of the mail is never read or stored. `POST /conversacion/correo`
   (`id`, `que=respondido|cerrar`, `actual`) refuses a mail it does not know and «cerrar» on anything but a

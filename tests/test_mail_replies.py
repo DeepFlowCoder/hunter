@@ -376,6 +376,20 @@ def test_the_dates_a_mail_names_are_kept_without_its_text(pipeline_with_applied,
     assert mr.dates_for(env.applied_key, "2026-12-11") == []  # once past, a date is no longer shown
 
 
+@pytest.mark.parametrize("closing", ["rejection mail", "withdrawn"])
+def test_a_closed_role_announces_no_date_its_mail_named(pipeline_with_applied, stub_credential_store, tmp_path, closing):
+    env = pipeline_with_applied
+    mail = dict(invite=ATS_INVITE, deadline=DEADLINE, **({"rejection": ATS_REJECTION} if closing == "rejection mail" else {}))
+    _sync(_mailbox(**mail), tmp_path)
+    if closing == "withdrawn":
+        stage = _db(env, "SELECT status FROM opportunities WHERE key=?", (env.applied_key,))[0][0]
+        workflow.transition(env.applied_key, "Withdrawn", stage, TODAY)
+    assert _db(env, "SELECT status FROM opportunities WHERE key=?", (env.applied_key,))[0][0] in ("Rejected", "Withdrawn")
+    assert [e["on"] for e in json.loads(env.events.read_text()) if e.get("on")] == ["interview", "deadline"]  # still kept
+    assert mr.dates_for(env.applied_key, TODAY) == []
+    assert "entrevista el" not in daily_notice.summary("2026-12-01", str(env.events))
+
+
 @pytest.mark.parametrize("text,kind,expected", [
     # the day the mail was sent, 24 Nov 2026, is the earliest date it can mean
     ("Te invitamos a una entrevista el jueves 3 de diciembre a las 15:30 h.", "invite",

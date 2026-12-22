@@ -273,14 +273,28 @@ def events_for(key, path=None):
 
 
 def upcoming(today=None, path=None):
-    """Every date read from mail that is still ahead: [{key, company, date, time, on}], soonest first, once each."""
+    """Every date read from mail that is still ahead for a role still open: [{key, company, date, time, on}],
+    soonest first, once each. Once the role is rejected, withdrawn or closed, its interview or deadline is gone."""
     today = (workflow.date(today) or datetime.date.today()).isoformat()
     out = {}
     for e in load_events(path):
         if e.get("on") in DATE_KINDS and str(e.get("date") or "") >= today and e.get("key"):
             entry = {k: e.get(k) or "" for k in ("key", "company", "date", "time", "on")}
             out.setdefault((entry["key"], entry["date"], entry["time"], entry["on"]), entry)
-    return sorted(out.values(), key=lambda x: (x["date"], x["time"]))
+    live = _open_keys() if out else set()
+    return sorted((e for e in out.values() if e["key"] in live), key=lambda x: (x["date"], x["time"]))
+
+
+def _open_keys():
+    """Keys of the roles whose stage is not closed (workflow.CLOSED)."""
+    if not os.path.isfile(db.DB):
+        return set()
+    con = sqlite3.connect(f"file:{db.DB}?mode=ro", uri=True)
+    try:
+        return {key for key, status in con.execute("SELECT key, status FROM opportunities")
+                if (status or "") not in workflow.CLOSED}
+    finally:
+        con.close()
 
 
 def dates_for(key, today=None, path=None):
