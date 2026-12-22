@@ -96,10 +96,12 @@ def test_when_no_source_answers_the_card_blames_the_sources_not_the_profile(runn
 
 def test_a_page_that_does_not_answer_reads_in_words_without_its_address(running, monkeypatch):
     b = _first_search_with_boards(running, monkeypatch)
-    plain = "La página falló de su lado; Hunter lo intenta de nuevo en la próxima búsqueda."
-    assert ("Bolsa · Example Co", plain, False) in running.app.search.status["lines"]
-    for page in (b.get("/")[2], b.get("/decidir")[2]):  # Decidir's search box shows the same lines
-        assert f"Bolsa · Example Co: {plain}" in page
+    plain = "La página falló de su lado; Hunter lo intenta de nuevo en la próxima búsqueda"
+    assert ("Bolsa · Example Co", plain + ".", False) in running.app.search.status["lines"]
+    conversation, decide = b.get("/")[2], b.get("/decidir")[2]
+    assert f"<li>Bolsa · Example Co: {plain} · con aviso</li>" in conversation  # the sentence's period gives way to the tag
+    assert f"Bolsa · Example Co: {plain}. ⚠</li>" in decide  # Decidir's search box shows the same lines
+    for page in (conversation, decide):
         assert "FetchError" not in page and "after 4 attempts" not in page and "boards.example.test" not in page
     log = (running.tmp_path / "search-errors.log").read_text()  # the raw reason stays in the private log
     assert "HTTP 500 after 4 attempts (https://boards.example.test/Example Co/jobs)" in log

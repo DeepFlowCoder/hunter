@@ -150,7 +150,8 @@ class Views:
         when no source answered (`read`, `unread`), that the sources failed and a way to them.
         `found`: roles in the pipeline; `passing`: those Decidir offers because they pass the person's filter."""
         st = self.app.search.status
-        lines = "".join(f"<li>{_e(label)}: {_e(text)}{'' if ok else ' · con aviso'}</li>" for label, text, ok in st["lines"])
+        lines = "".join(f"<li>{_e(label)}: {_e(text if ok else text.removesuffix('.') + ' · con aviso')}</li>"
+                        for label, text, ok in st["lines"])
         if st["running"]:
             return ("<h2>Tu primera búsqueda</h2><p>Busco en tus fuentes. Puedes seguir aquí; te aviso cuando termine.</p>"
                     f"<ul>{lines}<li class=hint>Sigo buscando…</li></ul>")
