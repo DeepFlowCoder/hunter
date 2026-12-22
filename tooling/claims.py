@@ -77,11 +77,13 @@ _passages = {}  # (master, stories as JSON) -> passages: a home view checks many
 def sources(master, stories):
     """Passages: each line, short runs of lines, and a line under its heading."""
     key = (master, json.dumps(stories, sort_keys=True, default=str))
-    if key not in _passages:
+    built = _passages.get(key)
+    if built is None:
+        built = _build_sources(master, stories)
         if len(_passages) >= 4:  # the CV's and the drafts' material, as of now and one edit ago
             _passages.clear()
-        _passages[key] = _build_sources(master, stories)
-    return list(_passages[key])
+        _passages[key] = built
+    return list(built)
 
 
 def _build_sources(master, stories):

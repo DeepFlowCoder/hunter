@@ -80,11 +80,13 @@ def library():
             text = path(candidate.relative_to(ROOT)).read_text(encoding='utf-8')
             if text.startswith('---\n'):
                 _, header, body = text.split('---\n', 2)
-                if header not in _headers:
+                parsed = _headers.get(header)
+                if parsed is None:
+                    parsed = yaml.safe_load(header)
                     if len(_headers) > 500:
                         _headers.clear()
-                    _headers[header] = yaml.safe_load(header)
-                record = copy.deepcopy(_headers[header])
+                    _headers[header] = parsed
+                record = copy.deepcopy(parsed)
                 out.append({**record, 'kind': kind, 'body': body.strip()})
     questions = path('preguntas.yaml')
     if questions.exists():
