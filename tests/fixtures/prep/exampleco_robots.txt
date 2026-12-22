@@ -1,0 +1,9 @@
+# robots.txt for www.exampleco.com
+User-agent: *
+Disallow: /internal/
+Disallow: /search
+
+User-agent: GPTBot
+Disallow: /
+
+Sitemap: https://www.exampleco.com/sitemap.xml
