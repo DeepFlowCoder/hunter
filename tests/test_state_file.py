@@ -204,7 +204,7 @@ def test_grouping_phone_and_gmail_never_overwrite_an_unreadable_state(tmp_path, 
             with pytest.raises(state_file.Unreadable):
                 write()
             result = shown()
-            assert result in ({}, "urgencia") or (result.get("draft") is None and result.get("approved") is None), (name, result)
+            assert result in ({}, "vacante") or (result.get("draft") is None and result.get("approved") is None), (name, result)
         assert path.read_bytes() == original, name
 
 
