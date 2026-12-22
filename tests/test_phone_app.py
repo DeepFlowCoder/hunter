@@ -117,6 +117,7 @@ def test_the_extensions_credential_opens_only_extension_routes_and_the_device_cr
     # The device credential is not the extensions one.
     assert call(running, "GET", "/api/extensiones/frase", headers={"Authorization": f"Bearer {got['credencial']}"})[0] == 401
     assert call(running, "GET", "/api/extensiones/frase")[0] == 401
+    assert call(running, "GET", "/api/extensiones/frase", headers={"Authorization": f"Token {got['extensiones']}"})[0] == 401
     assert call(running, "GET", "/api/extensiones/frase", headers=ext, host=f"127.0.0.1:{running.app.port}")[0] == 403
 
 
