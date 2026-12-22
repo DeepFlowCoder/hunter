@@ -71,8 +71,9 @@ class Views:
                 f"(<i>Advanced</i>) → <b>Ir a {APP_NAME} (no seguro)</b>.</li>"
                 f"<li>Marca el permiso de ver tus mensajes → <b>Continuar</b>. Google regresa a una página de Hunter: pulsa <b>Volver a la app</b> (o vuelve a la ventana de Hunter y recarga con ⌘R) y Fuentes muestra <i>Conectado</i>.</li>"
                 f"<li><b>Borra el JSON de Descargas</b>: Hunter ya lo guardó en el Llavero.</li></ul></li></ol></div>"
-                f"<p class=hint>Qué lee Hunter: alertas de LinkedIn, correos tuyos con asunto «Vacante» y el estado "
-                f"(respuesta, rechazo, invitación) de las empresas de tu embudo; nunca guarda el texto de un correo. "
+                f"<p class=hint>Qué lee Hunter: alertas de LinkedIn, correos tuyos con asunto «Vacante» y, de los "
+                f"correos de las empresas de tu embudo que hablan de una postulación, el estado (respuesta, rechazo, "
+                f"invitación) y la fecha de una entrevista o un plazo; nunca guarda el texto de un correo. "
                 f"Para quitar el acceso: Fuentes → Desconectar Gmail, y "
                 f"<a href=\"https://myaccount.google.com/connections\" target=_blank rel=noopener>myaccount.google.com/connections</a>.</p>"
                 f"<p><a href=/fuentes#gmail>← Volver a Fuentes</a></p>")

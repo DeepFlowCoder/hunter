@@ -200,7 +200,8 @@ class Search:
                     try:
                         s = gmail_alerts.sync(a.keychain, http=a.gmail_http, client=a.client_factory(),
                                               targets_path=a.targets_path, state_path=a.gmail_state,
-                                              lock=a.lock, on_other=mail_replies.handler(lock=a.lock))
+                                              lock=a.lock, on_other=mail_replies.handler(lock=a.lock)
+                                              if mail_replies.reads_company_mail(gm) else None)
                         self._line("Gmail", f"{ui_text.n(s['messages'], 'alerta', 'alertas')}, {ui_text.n(len(s['new']), 'vacante nueva', 'vacantes nuevas')}")
                         self.status["read"] += 1
                         for e in s.get("mail_events") or []:
@@ -910,7 +911,8 @@ def make_handler(app):
             "/perfil/encaje/listas": fit_review_views.lists, "/perfil/encaje/restaurar": fit_review_views.restore,
             "/comparar/leer": fit_views.read,
             "/gmail/cliente": sources_views.gmail_cliente, "/gmail/etiqueta": sources_views.gmail_etiqueta,
-            "/gmail/desconectar": sources_views.gmail_desconectar, "/apagar": settings_views.apagar,
+            "/gmail/desconectar": sources_views.gmail_desconectar, "/gmail/empresas": sources_views.gmail_empresas,
+            "/apagar": settings_views.apagar,
             "/bienvenida": profile_views.crear_perfil, "/bienvenida/cv/subir": profile_views.cv_subir, "/perfil/ubicacion": profile_views.guardar_ubicacion,
             "/telefono/activar": settings_views.telefono_activar, "/telefono/apagar": settings_views.telefono_apagar,
             "/telefono/emparejar": settings_views.telefono_emparejar, "/telefono/desvincular": settings_views.telefono_desvincular,

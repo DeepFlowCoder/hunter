@@ -241,7 +241,7 @@ class Views:
 
     @staticmethod
     def _dates(i, today):
-        """The stage as a chip and its dates: the booked interview, since when, the deadline."""
+        """The stage as a chip and its dates: the booked interview, since when, the deadline, the dates its mail named."""
         c = i["clock"]
         stage = proceso_ui.STAGE_ONE.get(i["stage"], "")
         chip = ('<span class="chip is-ok">Oferta</span>' if i["stage"] == "oferta" else
@@ -253,6 +253,7 @@ class Views:
             parts.append(f"desde el {_e(ui_text.date(c['since']))}")
         if c.get("due") and c.get("state") != "closed":
             parts.append(f"plazo {_e(ui_text.date(c['due']))}")
+        parts += [f"del correo: {_e(ui_text.mail_date(d))}" for d in mail_replies.dates_for(i["row"]["key"], today)]
         return " · ".join(parts)
 
     def _asks_html(self, h, i, asks, back, today):

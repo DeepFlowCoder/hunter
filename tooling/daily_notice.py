@@ -3,8 +3,9 @@
 
 «Va bien · 2 decisiones · 1 respuesta · Entrevista: Kiln» — health first
 (stuck roles), then today's decision count, replies detected by the mail
-reader (item 13's data/mail_events.json; absent file = no replies), and open
-interviews. Never on Saturday or Sunday. Sent as a macOS notification by the
+reader (item 13's data/mail_events.json; absent file = no replies), open
+interviews, and the interviews and deadlines the mail named for the coming
+week («Kiln: entrevista el jue 3 dic, 10:00»). Never on Saturday or Sunday. Sent as a macOS notification by the
 scheduled daily run (through the window program, so it carries Hunter's name and icon and opens Decidir;
 the AppleScript notice is the fallback).
 
@@ -20,12 +21,14 @@ import sys
 
 try:
     import discover
+    import mail_replies
     import pipeline_db as db
+    import ui_text
     import workflow
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover
+    from tooling import discover, mail_replies
     from tooling import pipeline_db as db
-    from tooling import workflow
+    from tooling import ui_text, workflow
 
 STATE_PATH = os.environ.get("DAILY_NOTICE_STATE") or os.path.join(discover.ROOT, "data", "daily_notice.json")
 EVENTS_PATH = os.environ.get("MAIL_EVENTS") or os.path.join(discover.ROOT, "data", "mail_events.json")
@@ -77,6 +80,9 @@ def summary(today=None, events_path=None):
         parts.append(f"invitación de {e.get('company') or 'tu embudo'}")
     if interviews:
         parts.append("Entrevista: " + ", ".join(r.get("company") or "?" for r in interviews[:2]))
+    week = (today + datetime.timedelta(days=7)).isoformat()
+    soon = [e for e in mail_replies.upcoming(today, events_path or EVENTS_PATH) if e["date"] <= week]
+    parts += [f"{e['company'] or 'tu embudo'}: {ui_text.mail_date(e)}" for e in soon[:2]]
     return " · ".join(parts)
 
 

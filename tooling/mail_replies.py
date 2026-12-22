@@ -4,20 +4,26 @@
 Reads mail only from (a) the companies already in the pipeline and (b) the ATS
 senders (Greenhouse, Lever, Ashby), over the existing gmail.readonly grant —
 no new credential. The body is classified in memory and discarded; only the
-resulting state (reply / rejection / invite), the company and the time are
-stored, in data/mail_events.json (gitignored), plus the day the person marked
-it as dealt with (`settle`). Stages move on their own from
-those states (workflow.apply_mail): a rejection closes the role, an invite to
-a just-applied role opens the screen stage. The Fuentes screen says exactly
-this.
+resulting state (reply / rejection / invite), the company, the time and a
+date the mail names (an interview or a deadline) are stored, in
+data/mail_events.json (gitignored), plus the day the person marked it as
+dealt with (`settle`). Stages move on their own from those states
+(workflow.apply_mail): a rejection closes the role, an invite to a
+just-applied role opens the screen stage. The Fuentes screen says exactly
+this, and its switch «Leer correos de empresas» (`reads_company_mail`) stops
+these reads altogether.
+
+A shared domain is not enough: a message is kept only when it is about an
+application (`about_an_application`), so a receipt, a newsletter or a
+colleague's note from a pipeline company's domain records nothing.
 
 Nothing is ever sent (D4): drafts remain copy-and-send.
 
 A company is matched by the domain label before the TLD, prefix-related to
 the folded company name (wren.ai ~ 'Wren AI'). Known limit: a short public
 domain that prefixes the folded name also matches (example.com ~ 'Example
-Co'); the cost is one extra body read in memory and a mislabeled event, never
-a stored body.
+Co'); the cost is one extra body read in memory and, only when that mail is
+about an application, a mislabeled event, never a stored body.
 
 Wired in by `gmail_alerts.py sync --replies` (daily.sh) and the app's
 "Buscar ahora"; there is no separate CLI run of its own to schedule.
@@ -52,6 +58,22 @@ _REJECTION = ("unfortunately", "lamentamos", "not moving forward", "not move for
 _INVITE = ("interview", "entrevista", "schedule", "agendar", "availability",
            "disponibilidad", "invitacion", "invitation", "calendar", "videollamada",
            "video call", "llamada")
+# Words of mail about an application, folded. Each also appears in the mail it
+# should keep: a recruiter's reply, an ATS notice, an invitation or a rejection.
+_RECRUITING = ("application", "applied", "applying", "candidat", "interview", "recruit", "hiring",
+               "position", "your resume", "curriculum", "postulacion", "postulaste", "vacante",
+               "entrevista", "proceso de seleccion", "reclut", "puesto", "job offer", "offer letter",
+               "oferta laboral", "oferta de trabajo")
+# Subjects of receipts, orders, bills and promotions: never about an application,
+# whoever sends them (the trip receipt from a company that also has a role open).
+_RECEIPT = ("receipt", "recibo", "your order", "tu pedido", "order confirmation", "invoice", "factura",
+            "billing", "payment", "pago", "trip with", "tu viaje", "subscription", "suscripcion",
+            "statement", "estado de cuenta", "newsletter", "boletin", "promo", "% off", "descuento")
+# A company's own automated senders write receipts, notices and marketing; a
+# recruiting team's mailbox writes about applications.
+_AUTOMATED = re.compile(r"(no-?reply|do-?not-?reply|notifications?|newsletters?|news|marketing|billing|"
+                        r"receipts?|invoices?|orders?|support|info)([-_.+]|$)")
+_RECRUITING_SENDER = re.compile(r"recruit|talent|career|hiring|reclut|seleccion|^(jobs?|hr|rrhh|people|empleos?)([-_.+]|$)")
 
 
 def _fold(text):
@@ -106,10 +128,14 @@ def is_ats(sender):
     return any(domain == d or domain.endswith("." + d) for d in ATS_DOMAINS)
 
 
+def _subject(msg):
+    return str(email.header.make_header(email.header.decode_header(msg.get("Subject", ""))))
+
+
 def _text(raw):
     """Subject + a bounded slice of the body, folded. In memory only."""
     msg = email.message_from_bytes(raw)
-    subject = str(email.header.make_header(email.header.decode_header(msg.get("Subject", ""))))
+    subject = _subject(msg)
     body = b""  # multipart mail may have no text/plain part (HTML/attachments only)
     if msg.is_multipart():
         for part in msg.walk():
@@ -124,6 +150,98 @@ def _text(raw):
     except (LookupError, ValueError):
         text = body.decode("utf-8", errors="replace")
     return _fold(subject + "\n" + text[:MAX_BODY])
+
+
+def about_an_application(raw, sender, ats, text):
+    """Whether this message is about an application, so its state may be kept.
+
+    A receipt, order, bill or promotion never is. ATS mail is: the system only
+    writes to candidates, from no-reply addresses. From a company's own domain,
+    a list's mail (newsletters, marketing) never is; a recruiting mailbox
+    (talent@, jobs@) is; an automated one (no-reply@) only when its subject
+    speaks of an application; anyone else only when the subject or the body
+    does, since sharing the company's domain says nothing on its own.
+    """
+    msg = email.message_from_bytes(raw)
+    subject = _fold(_subject(msg))
+    if any(p in subject for p in _RECEIPT):
+        return False
+    if ats:
+        return True
+    if (msg.get("List-Unsubscribe") or msg.get("List-Id")
+            or (msg.get("Precedence") or "").strip().lower() in ("bulk", "list", "junk")):
+        return False
+    local = sender.rsplit("@", 1)[0]
+    if _RECRUITING_SENDER.search(local):
+        return True
+    words = subject if _AUTOMATED.match(local) else text
+    return any(p in words for p in _RECRUITING)
+
+
+_MONTHS = {"enero": 1, "ene": 1, "january": 1, "jan": 1, "febrero": 2, "february": 2, "feb": 2,
+           "marzo": 3, "march": 3, "abril": 4, "april": 4, "abr": 4, "apr": 4, "mayo": 5, "may": 5,
+           "junio": 6, "june": 6, "jun": 6, "julio": 7, "july": 7, "jul": 7, "agosto": 8, "august": 8,
+           "ago": 8, "aug": 8, "septiembre": 9, "setiembre": 9, "september": 9, "sept": 9, "sep": 9,
+           "octubre": 10, "october": 10, "oct": 10, "noviembre": 11, "november": 11, "nov": 11,
+           "diciembre": 12, "december": 12, "dic": 12, "dec": 12}
+# No "mar" for March: in Spanish mail «mar 3 dic» is a Tuesday, and the month that follows is the date.
+_MONTH = "|".join(sorted(_MONTHS, key=len, reverse=True))
+_DATE = re.compile(rf"\b(?:(\d{{4}})-(\d{{2}})-(\d{{2}})"
+                   rf"|(\d{{1,2}})(?:st|nd|rd|th)?(?: de)? ({_MONTH})\b\.?(?:,? (?:de |del )?(\d{{4}}))?"
+                   rf"|({_MONTH})\.? (\d{{1,2}})(?:st|nd|rd|th)?\b(?:,? (\d{{4}}))?)")
+_TIME = re.compile(r"\b(\d{1,2})(?::(\d{2}))?\s*(a\.?\s?m\b\.?|p\.?\s?m\b\.?|h(?:rs?)?\b)?"
+                   r"(?:\s*\(?(cst|cdt|est|edt|pst|pdt|mst|mdt|et|pt|ct|mt|cet|cest|bst|gmt|utc)\b([+-]\d{1,2})?\)?)?")
+_DEADLINE = re.compile(r"\b(deadline|fecha limite|a mas tardar|no later than|antes del|plazo|due(?! to)|"
+                       r"complete by|submit by|vence|expira|expires|hasta el)\b")
+DATE_KINDS = ("interview", "deadline")
+AHEAD_DAYS = 180  # a date further than this from the mail is not the next step of a process
+
+
+def _time_after(text):
+    """«10:00» or «15:30 CST» when the words right after a date give an hour; "" otherwise."""
+    for m in _TIME.finditer(text[:40]):
+        mark = (m.group(3) or "")[:1]
+        if not (m.group(2) or mark in ("a", "p")):
+            continue  # a lone number is a day or a count, not an hour
+        hour, minute = int(m.group(1)), int(m.group(2) or 0)
+        hour = hour % 12 + (12 if mark == "p" else 0) if mark in ("a", "p") else hour
+        if hour > 23 or minute > 59:
+            continue
+        zone = (m.group(4) or "").upper() + (m.group(5) or "")
+        return f"{hour:02d}:{minute:02d}" + (f" {zone}" if zone else "")
+    return ""
+
+
+def read_date(text, kind, received):
+    """The date a mail names for what comes next, as {date, time, on}, or None.
+
+    The first day written from the mail's own day on, within AHEAD_DAYS: a
+    deadline when a deadline word stands just before it, an interview when the
+    mail is an invite. A reply's date with no deadline word and any date in a
+    rejection mean nothing to keep. A day without a year takes the next one.
+    """
+    if kind == "rejection":
+        return None
+    sent = datetime.date.fromisoformat(received)
+    for m in _DATE.finditer(text):
+        g = m.groups()
+        try:
+            if g[0]:
+                day = datetime.date(int(g[0]), int(g[1]), int(g[2]))
+            else:
+                number, month, year = (g[3], g[4], g[5]) if g[3] else (g[7], g[6], g[8])
+                day = datetime.date(int(year) if year else sent.year, _MONTHS[month], int(number))
+                if not year and day < sent:
+                    day = day.replace(year=sent.year + 1)
+        except ValueError:
+            continue
+        if not sent <= day <= sent + datetime.timedelta(days=AHEAD_DAYS):
+            continue
+        on = "deadline" if _DEADLINE.search(text[max(0, m.start() - 60):m.start()]) else "interview" if kind == "invite" else ""
+        if not on:
+            continue
+        return {"date": day.isoformat(), "time": _time_after(text[m.end():]), "on": on}
+    return None
 
 
 def classify(text):
@@ -151,6 +269,27 @@ def save_events(events, path=None):
 
 def events_for(key, path=None):
     return [e for e in load_events(path) if e.get("key") == key]
+
+
+def upcoming(today=None, path=None):
+    """Every date read from mail that is still ahead: [{key, company, date, time, on}], soonest first, once each."""
+    today = (workflow.date(today) or datetime.date.today()).isoformat()
+    out = {}
+    for e in load_events(path):
+        if e.get("on") in DATE_KINDS and str(e.get("date") or "") >= today and e.get("key"):
+            entry = {k: e.get(k) or "" for k in ("key", "company", "date", "time", "on")}
+            out.setdefault((entry["key"], entry["date"], entry["time"], entry["on"]), entry)
+    return sorted(out.values(), key=lambda x: (x["date"], x["time"]))
+
+
+def dates_for(key, today=None, path=None):
+    """The dates a role's mail named that are still ahead, soonest first."""
+    return [e for e in upcoming(today, path) if e["key"] == key]
+
+
+def reads_company_mail(state):
+    """The Fuentes switch «Leer correos de empresas», kept in the Gmail state; on until the person turns it off."""
+    return state.get("company_mail") is not False
 
 
 HANDLED = ("answered", "closed")
@@ -215,6 +354,8 @@ def process(msg_id, sender, fetch_raw, *, companies, events_path=None, today=Non
         return None
     raw = fetch_raw()
     text = _text(raw)
+    if not about_an_application(raw, sender, ats=not direct, text=text):
+        return None
     company = direct
     if not company:
         matches = [name for token, name in companies.items()
@@ -225,7 +366,8 @@ def process(msg_id, sender, fetch_raw, *, companies, events_path=None, today=Non
     kind = classify(text)
     received = _received_at(raw, today)
     key = _key_for(company)
-    event = {"id": msg_id, "company": company, "kind": kind, "at": received, "key": key}
+    event = {"id": msg_id, "company": company, "kind": kind, "at": received, "key": key,
+             **(read_date(text, kind, received) or {})}
 
     def write():
         events = load_events(events_path)

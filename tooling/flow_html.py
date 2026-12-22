@@ -289,6 +289,7 @@ def stage_html(row, csrf, hist, today):
     for e in mail_replies.events_for(row["key"])[-3:]:
         out.append(f"<p class=hint>✉ {_e(MAIL_ES.get(e.get('kind'), e.get('kind')))} · "
                    f"{_e(ui_text.date(e.get('at')))} <span class=ev>(solo se guarda el estado, no el texto)</span></p>")
+    out += [f"<p class=hint>✉ Del correo: {_e(ui_text.mail_date(d))}</p>" for d in mail_replies.dates_for(row["key"], today)]
     status = row.get("status") or ""
     nxt = workflow.NEXT.get(status)
     k = urllib.parse.quote(row["key"], safe="")
