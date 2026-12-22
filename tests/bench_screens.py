@@ -31,7 +31,7 @@ from tests import private_env
 
 N_ROLES, N_TARGETS, N_CONTACTS, N_CONTACT_COMPANIES = 675, 47, 857, 635
 TODAY = "2026-12-01"
-SCREENS = [("Conversación", "/"), ("Proceso", "/proceso"), ("Historial", "/historial"), ("Decidir", "/decidir"), ("Sin descripción", "/decidir?vista=sin-descripcion"),
+SCREENS = [("Oportunidades", "/"), ("En curso", "/?carril=curso"), ("Historial", "/historial"), ("Decidir", "/decidir"), ("Sin descripción", "/decidir?vista=sin-descripcion"),
            ("Vacante", None), ("Mi embudo", "/embudo"),
            ("Fuentes", "/fuentes"), ("Mis contactos", "/contactos")]
 

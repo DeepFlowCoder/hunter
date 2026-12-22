@@ -1,0 +1,96 @@
+"""Intent: Oportunidades, the home of the approved plan of the card home: «Decidir ahora» takes a paused role back to
+Por decidir without archiving it, the home names the sources the last search could not read, the deck's end says how
+many roles are in motion and when the next paused one returns, and on the phone a lane is only rows that open each
+role's page. Worked from the synthetic search of tests/test_app.py, whose today is Wednesday 25 Nov 2026."""
+import re
+import urllib.parse
+
+import pytest
+
+from tooling import discover, phone, workflow
+from tests.test_app import Browser, _db, _key, running  # noqa: F401 (fixture)
+from tests.test_discover import TODAY, env  # noqa: F401 (fixture)
+
+
+def _main(page):
+    return page.split("<main")[1].split("</main>")[0]
+
+
+def _q(key):
+    return urllib.parse.quote(key, safe="")
+
+
+def _send(key, day):
+    workflow.decide(key, "To Apply", day)
+    workflow.transition(key, "Applied", "To Apply", day)
+
+
+def _search(running):
+    """«Buscar ahora», as the person presses it, to its end."""
+    assert running.browser.post("/buscar", {"csrf": running.browser.csrf()})[0] == 303
+    running.app.search.thread.join(30)
+
+
+def test_decidir_ahora_brings_a_paused_role_back_and_deals_it_alone(running):
+    b = running.browser
+    key = _key(running, "Operations Manager")
+    workflow.decide(key, "Hold", TODAY, return_on="2026-12-05")
+    status, hdrs, _ = b.post("/decidir/ahora", {"csrf": b.csrf(), "k": key})
+    assert status == 303 and hdrs["Location"] == "/?carril=decidir&k=" + _q(key)
+    page = _main(b.get(hdrs["Location"])[2])
+    assert "Volvió a Por decidir." in page
+    cards = re.findall(r"<article class=deck-card.*?<h2[^>]*>(.*?)</h2>", page, re.S)
+    assert len(cards) == 1 and "Operations Manager" in cards[0]
+    assert (_db(running, "SELECT status FROM opportunities WHERE key=?", (key,))[0][0] or "") == ""  # waiting, never Skipped
+    assert "Nada para después" in b.get("/?carril=despues")[2]
+    # pressed again from a page left open: the role is no longer paused and nothing changes
+    status, hdrs, _ = b.post("/decidir/ahora", {"csrf": b.csrf(), "k": key})
+    assert status == 303 and hdrs["Location"] == "/?carril=despues"
+    assert "Esa vacante ya no está en pausa; recarga la página." in b.get("/?carril=despues")[2]
+
+
+def test_the_home_names_the_sources_the_last_search_could_not_read(running, monkeypatch):
+    original = discover.fetch_target
+
+    def fetch_board(client, target):
+        if target["company"] == "Example Co":
+            raise TypeError("synthetic board parser failure")
+        return original(client, target)
+
+    monkeypatch.setattr(discover, "fetch_target", fetch_board)
+    _search(running)
+    page = _main(running.browser.get("/")[2])
+    # the failed board by its own name, never the boards' summary line beside it
+    assert re.search(r"<p class=warn role=status>La búsqueda de las \d\d:\d\d no pudo leer Bolsa · Example Co\. "
+                     r"<a href=/fuentes>Ver fuentes</a></p>", page)
+    monkeypatch.setattr(discover, "fetch_target", original)
+    _search(running)
+    assert "no pudo leer" not in running.browser.get("/")[2]
+
+
+def test_the_decks_end_says_what_is_in_motion_and_when_the_next_paused_role_returns(running):
+    _send(_key(running, "Senior Program Manager, Operations"), "2026-11-20")
+    _send(_key(running, "Head of Operations"), "2026-11-23")
+    workflow.decide(_key(running, "Operations Manager"), "Hold", TODAY, return_on="2026-12-05")
+    page = _main(running.browser.get("/?carril=decidir")[2])
+    end = page.split("<div class=\"deck-end")[1].split("<div class=deck-gate")[0]
+    assert ('<p class=hint><a href="/?carril=curso">2 siguen en curso</a> · '
+            '<a href="/?carril=despues">la próxima en pausa vuelve el 5 dic</a>.</p>') in end
+    assert "<a href=/decidir>Ver todas</a>" in end
+
+
+def test_on_the_phone_a_lane_is_rows_that_open_each_roles_page(running):
+    late, fresh = _key(running, "Senior Program Manager, Operations"), _key(running, "Head of Operations")
+    _send(late, "2026-11-02")
+    _send(fresh, "2026-11-23")
+    a = running.app
+    sid = a.new_session(via="phone")
+    b = Browser(a.port)
+    b.cookie = f"{a.cookie}={sid}"
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(phone, "allowed_hosts", lambda cfg, port: {f"127.0.0.1:{port}"})
+        page = _main(b.get("/?carril=curso")[2])
+    assert "<section class=case" not in page
+    # the overdue one first, as its own lane orders them, and only its step is filled
+    assert re.findall(r'<div class=paso-role><a href="([^"]+)">', page) == [f"/vacante?k={_q(late)}", f"/vacante?k={_q(fresh)}"]
+    assert len(re.findall(r'class="btn p"', page)) == 1

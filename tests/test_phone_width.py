@@ -55,7 +55,7 @@ BUTTONS = """(() => {
 })()"""
 
 
-# What the phone frame shows on the first view: the mark or a back link and title in the top bar, the five bottom
+# What the phone frame shows on the first view: the mark or a back link and title in the top bar, the three bottom
 # labels with their 22 px icons, the moment's views as one compact segmented control (never another underline strip),
 # and the screen's own chrome folded away where it repeats the frame.
 FRAME = """(() => {
@@ -181,27 +181,27 @@ def test_the_phone_frame_has_the_mark_icons_and_one_strip_of_views(phone):
     assert len(shells) > 10
     for name, frame in shells.items():
         assert frame["topMark"] or frame["topBack"], name
-        assert frame["barIcons"] == [[22, 22]] * 5, (name, frame["barIcons"])
-        assert frame["barLabels"] == ["Conversación", "Proceso", "Historial", "Biblioteca"], name
+        assert frame["barIcons"] == [[22, 22]] * 3, (name, frame["barIcons"])
+        assert frame["barLabels"] == ["Oportunidades", "Historial", "Biblioteca"], name
         assert frame["topActRight"] is None or frame["topActRight"] <= 12, name
         assert 56 <= frame["barHeight"] <= 58, (name, frame["barHeight"])
         assert frame["viewsTabs"] == 0, name
     # the moment's views are one compact segmented control; the screen's own filter stays underline tabs
-    assert shells["decidir-todas"]["viewsSegments"] == ["Decidir"]
-    assert shells["decidir-todas"]["viewsGap"] >= 4  # the count sits off its label
-    assert shells["proceso"]["viewsSegments"] == ["En marcha"]
+    assert shells["decidir-todas"]["viewsSegments"] == ["Todas"]
+    assert shells["decidir-todas"]["viewsGap"] >= 4  # a count sits off its label
+    assert shells["inicio"]["viewsSegments"] == ["Por decidir"]  # the home opens on the lane that has cards
+    assert shells["en-curso"]["viewsSegments"] == ["En curso"]
     assert shells["historial"]["viewsSegments"] == ["Historial"]
     assert shells["banco"]["viewsSegments"] == ["Historias"]
-    assert shells["conversacion"]["viewsSegments"] == []
-    assert shells["conversacion"]["barCurrent"] == "Conversación"
-    assert shells["conversacion"]["barCurrentBg"] == "rgba(0, 0, 0, 0)"  # current item in --bar, no filled pill
+    assert shells["inicio"]["barCurrent"] == "Oportunidades"
+    assert shells["inicio"]["barCurrentBg"] == "rgba(0, 0, 0, 0)"  # current item in --bar, no filled pill
 
 
 def test_the_phone_answers_its_inner_pages_with_a_way_back_and_less_chrome(phone):
     shells = {name: seen["frame"] for name, seen in phone.items() if seen["frame"]["shell"]}
-    assert shells["vacante-decidir"]["topBack"] == "‹ Decidir"
+    assert shells["vacante-decidir"]["topBack"] == "‹ Todas"
     for name in ("vacante-preparando", "vacante-abre", "vacante-confirma", "vacante-entrevista"):
-        assert shells[name]["topBack"] == "‹ En marcha", name
+        assert shells[name]["topBack"] == "‹ En curso", name
     for name in ("vacante-decidir", "vacante-preparando", "vacante-abre", "vacante-confirma", "vacante-entrevista"):
         frame = shells[name]
         assert frame["topTitle"], name
@@ -209,11 +209,11 @@ def test_the_phone_answers_its_inner_pages_with_a_way_back_and_less_chrome(phone
         assert frame["topActRight"] is not None and frame["topActRight"] <= 12, name  # actions keep the right edge
         assert frame["viewsSegments"] == [], name  # an inner page hides the views strip
     assert not shells["vacante-preparando"]["topTitleShown"]  # the title leaves the bar when it does not fit
-    # Decidir drops its repeated heading and folds its grouping into one control; Nuevas has no grouping
-    assert not shells["decidir-todas"]["decideHead"] and not shells["decidir-nuevas"]["decideHead"]
+    # Decidir drops its repeated heading and folds its grouping into one control; the deck has no grouping
+    assert not shells["decidir-todas"]["decideHead"] and not shells["por-decidir"]["decideHead"]
     assert shells["decidir-todas"]["groupbyPhone"] and not shells["decidir-todas"]["groupbySegmented"]
     assert shells["decidir-todas"]["groupbyLabel"] == "Agrupar: Empresa ▾"
-    assert not shells["decidir-nuevas"]["groupbyPhone"]
+    assert not shells["por-decidir"]["groupbyPhone"]
 
 
 def test_a_button_is_slim_to_the_eye_and_44_px_to_a_finger(phone):

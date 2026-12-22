@@ -8,6 +8,7 @@ real app and a headless Chrome over the synthetic search; skips without Chrome.
 """
 import threading
 import time
+import urllib.parse
 
 import pytest
 
@@ -93,7 +94,7 @@ def test_a_press_has_a_hover_fill_and_a_pressed_scale_and_stays_still_under_redu
 
 def test_the_frame_keeps_its_layer_in_a_page_change_and_the_cross_fade_stops_under_reduced_motion(chrome_page):
     chrome, page = chrome_page
-    go(page, "/proceso")
+    go(page, "/?carril=curso")
     names = "[...document.querySelectorAll('nav.side, .topbar, .mobile-tabs')].map(e => getComputedStyle(e).viewTransitionName)"
     assert page.eval(names) == ["frame-side", "frame-top", "frame-tabs"]
     walk = ("(function walk(rules) { return [...rules].some(r => r.cssText.startsWith('@view-transition') || "
@@ -125,8 +126,8 @@ def test_a_form_goes_once_shows_it_is_working_and_comes_back_where_it_was_with_i
     chrome, page = chrome_page
     sent, release = [], threading.Event()
 
-    def save(order, group):
-        sent.append((order, group))
+    def save(group, path=None):
+        sent.append(group)
         release.wait(5)
 
     monkeypatch.setattr(settings_ui.vistas, "save", save)
@@ -152,27 +153,25 @@ def test_a_form_goes_once_shows_it_is_working_and_comes_back_where_it_was_with_i
     assert page.eval("document.querySelector('main > .flash')") is None  # the note is no longer at the top
 
 
-def test_an_answered_conversacion_card_says_its_result_in_its_own_words_where_the_card_was(running, chrome_page):
+def test_an_answered_ask_says_its_result_in_its_own_words_inside_the_case(running, chrome_page):
     chrome, page = chrome_page
     b = running.browser
     key = _key(running, APPLY_ROLE)
     assert b.post("/disposicion", {"csrf": b.csrf(), "k": key, "d": "aplicar"})[0] == 303
-    go(page, "/")
-    card = "article[data-card=sent]"
+    go(page, f"/?carril=curso&k={urllib.parse.quote(key, safe='')}")
+    card = "#caso article[data-card=sent]"
     assert page.eval(f"Boolean(document.querySelector({card!r}))")
     show(page, card)
     x, y = centre(page, f"{card} form[action='/etapa'] button")
     mouse(chrome, page, "mouseMoved", x, y)
     mouse(chrome, page, "mousePressed", x, y)
     mouse(chrome, page, "mouseReleased", x, y)
-    page.wait("document.querySelector('main > .flash, .dcard ~ .flash, .flash + .dcard')")
-    note = page.eval("(() => { const n = document.querySelector('.flash'); return [n.textContent, n.getAttribute('role'), "
-                     "n.parentElement.tagName]; })()")
+    page.wait("document.querySelector('#caso .flash')")
+    note = page.eval("(() => { const n = document.querySelector('#caso .flash'); return [n.textContent, n.getAttribute('role'), "
+                     "Boolean(document.querySelector('main > .flash'))]; })()")
     company = _db(running, "SELECT company FROM opportunities WHERE title=?", (APPLY_ROLE,))[0][0]
-    assert note[0] == f"Anotado: la enviaste a {company}." and note[1] == "status"
-    # the note stands in the cards' own column, beside the next card, not above everything
-    assert page.eval("(() => { const n = document.querySelector('.flash'); "
-                     "return [n.previousElementSibling, n.nextElementSibling].some(e => e && e.classList.contains('dcard')); })()")
+    # the note stands in the case the press was in, where a sheet over the page cannot cover it, and only there
+    assert note == [f"Anotado: la enviaste a {company}.", "status", False]
 
 
 def test_a_checkbox_and_a_radio_draw_the_green_ring_when_focused_by_keyboard(chrome_page):
@@ -192,7 +191,7 @@ def test_a_checkbox_and_a_radio_draw_the_green_ring_when_focused_by_keyboard(chr
 
 @pytest.mark.parametrize("path,link", [("/ajustes", "nav.side a:not([aria-current]):not(.add)"),
                                        ("/decidir?vista=todas", ".tabs:not(.views) a:not([aria-current])"),
-                                       ("/", "a.row-link")])
+                                       ("/ajustes", "a.row-link")])
 def test_a_press_on_a_tab_is_answered_with_a_flat_fill_even_under_reduced_motion(chrome_page, path, link):
     chrome, page = chrome_page
     chrome.send("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion", "value": "reduce"}]}, page.session)
@@ -227,7 +226,7 @@ def test_a_full_screen_page_refuses_a_second_send_of_its_form(chrome_page, path)
 
 def test_a_note_that_cannot_go_beside_its_form_stays_at_the_top_in_view(running, chrome_page, monkeypatch):
     chrome, page = chrome_page
-    monkeypatch.setattr(settings_ui.vistas, "save", lambda order, group: None)
+    monkeypatch.setattr(settings_ui.vistas, "save", lambda group, path=None: None)
     go(page, "/ajustes")
     button = "form[action='/ajustes/vistas'] button"
     show(page, button)

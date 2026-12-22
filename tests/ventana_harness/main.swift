@@ -637,12 +637,12 @@ Task { @MainActor in
         }.map { $0.title }
         imprimirYSalir()
     case "ir":
-        // ⌘1 to ⌘4 through the real key-equivalent path land on the four moments.
+        // ⌘1 to ⌘3 through the real key-equivalent path land on the three moments.
         registro["cargo"] = await cargada("Inicio")
         var rutas: [String] = []
-        for (c, code) in [("2", UInt16(19)), ("3", 20), ("4", 21), ("1", 18)] {
+        for (c, code) in [("2", UInt16(19)), ("3", 20), ("1", 18)] {
             registro["tecla" + c] = tecla(c, code)
-            let ruta = ["1": "/", "2": "/proceso", "3": "/historial", "4": "/biblioteca"][c]!
+            let ruta = ["1": "/", "2": "/historial", "3": "/biblioteca"][c]!
             _ = await esperar(5) { rutaActual() == ruta }
             rutas.append(rutaActual())
         }
@@ -841,11 +841,11 @@ Task { @MainActor in
         registro["guardada"] = v.ajustes.dictionary(forKey: AvisoDeVersion.clave) != nil
         imprimirYSalir()
     case "deck-quit", "deck-close-quit", "deck-signal", "deck-update":
-        // Against the real server: Decidir → Nuevas, Postular then Descartar with the deck's own buttons, and a second
+        // Against the real server: Por decidir, Postular then Descartar with the deck's own buttons, and a second
         // later, inside their 8 s wait, the way out the name says. The record is printed before it, since the app may
         // end at any point after; what reached the server, and when, is read on the server's side.
         registro["home"] = await esperar(30) { await js("location.pathname + ' ' + document.readyState") == "/ complete" }
-        v.ir("/decidir?vista=nuevas")
+        v.ir("/?carril=decidir")
         registro["deckLive"] = await esperar(30) {
             await js("String(document.readyState === 'complete' && !!document.querySelector('#deck.live'))") == "true"
         }

@@ -20,7 +20,7 @@ import pytest
 
 from tests.test_app import TODAY, running  # noqa: F401
 from tests.test_datos_zip import make_search, tree
-from tests.test_decision_cards import card, cards_of, press, said
+from tests.test_decision_cards import card, cards_of, press
 from tests.test_discover import env  # noqa: F401
 from tests.test_recordings import raw_upload
 from tooling import datos_zip, pipeline_db
@@ -132,8 +132,9 @@ def test_zip_upload_preview_confirm_and_screens_show_it_without_restart(two_macs
     assert b.req("POST", "/ajustes/importar/confirmar", form={"csrf": csrf})[0] == 303  # nothing left to import
 
 
-def test_after_an_import_the_conversation_lists_what_is_missing_until_the_person_says_it_is_in_place(two_macs, monkeypatch):
-    """Intent (approved plan «Hunter como usuario», part tarjetas-de-decision): «Lo que falta» tras importar, as a card."""
+def test_after_an_import_ajustes_lists_what_is_missing_until_the_person_says_it_is_in_place(two_macs, monkeypatch):
+    """Intent (approved plan «Hunter como usuario», part tarjetas-de-decision): «Lo que falta» tras importar, as a card;
+    the card home moved it to Ajustes, beside the settings it names."""
     env = two_macs
     b = env.browser
     zipped = export_bytes(env)
@@ -142,20 +143,16 @@ def test_after_an_import_the_conversation_lists_what_is_missing_until_the_person
     raw_upload(b, "/ajustes/importar/zip", zipped, csrf)
     assert b.req("POST", "/ajustes/importar/confirmar", form={"csrf": csrf})[0] == 200
     assert json.loads((env.new / "data" / "import_record.json").read_text(encoding="utf-8")) == {"imported_on": TODAY}
-    home = b.get("/")[2]
-    missing = card(home, "Lo que falta")
+    assert "Lo que falta" not in [c["title"] for c in cards_of(b.get("/")[2])]
+    settings = b.get("/ajustes")[2]
+    missing = card(settings, "Lo que falta")
     for item in ("Llave de IA", "Gmail", "Extensión de Chrome", "Búsqueda diaria", "Teléfono"):
         assert item in missing["text"], item
-    assert said(home) == ["Importé mis datos"]
-    assert press(b, missing, "Ya quedó")[1]["Location"] == "/"
+    assert press(b, missing, "Ya quedó")[1]["Location"] == "/ajustes"
     assert json.loads((env.new / "data" / "import_record.json").read_text(encoding="utf-8")) == {"imported_on": TODAY, "done_on": TODAY}
-    home = b.get("/")[2]
-    assert "Lo que falta" not in [c["title"] for c in cards_of(home)]
-    assert said(home) == ["Importé mis datos", "Ya puse lo que faltaba en esta Mac"]
-    history = b.get("/?panel=historial")[2]
-    assert "Datos importados en esta Mac" in history and "Lo que faltaba en esta Mac, listo" in history
+    assert "Lo que falta" not in [c["title"] for c in cards_of(b.get("/ajustes")[2])]
     b.post("/conversacion/pendientes", {"csrf": b.csrf()})  # nothing waits any more
-    assert "No hay una importación pendiente en esta Mac." in b.get("/")[2]
+    assert "No hay una importación pendiente en esta Mac." in b.get("/ajustes")[2]
     with zipfile.ZipFile(io.BytesIO(export_bytes(env))) as z:  # the note describes this Mac: it does not travel
         assert "data/import_record.json" not in z.namelist() and "data/pipeline.sqlite" in z.namelist()
 
