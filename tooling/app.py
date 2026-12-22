@@ -93,6 +93,7 @@ try:
     import settings_ui
     import datos_ui
     import datos_zip
+    import sources
     import sources_ui
     import gmail_guide_ui
     import profile_ui
@@ -107,7 +108,7 @@ try:
     from daily_schedule import Schedule
     from process_lock import ProcessLock
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, llm_jobs, loopback, prefill, prefill_ui, formulario_ui, paquete, ui_text, icono, uploads, home_ui, conversacion_ui, copiloto_ui, agente_ui, decidir_ui, intake_ui, vacante_ui, proceso_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources_ui, gmail_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui
+    from tooling import discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, llm_jobs, loopback, prefill, prefill_ui, formulario_ui, paquete, ui_text, icono, uploads, home_ui, conversacion_ui, copiloto_ui, agente_ui, decidir_ui, intake_ui, vacante_ui, proceso_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources, sources_ui, gmail_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui
     from tooling import app_core as core
     from tooling.app_core import ENTRY_TTL, PAIR_TTL, _now_iso, _sources, capture_one, db_rows
     from tooling.cards_html import capture_form_html
@@ -146,18 +147,20 @@ def tokens_match(a, b):
 # ---------- "Buscar ahora" ----------
 class Search:
     """One background search at a time: Gmail, inbox, boards (network without
-    the lock), then triage (network outside it). Status lives in memory for the page."""
+    the lock), then triage (network outside it). Status lives in memory for the page;
+    `read` and `unread` count the sources that answered and those that did not."""
 
     def __init__(self, app):
         self.app, self.thread = app, None
-        self.status = {"running": False, "started": "", "finished": "", "lines": [], "first": False, "ended": None}
+        self.status = {"running": False, "started": "", "finished": "", "lines": [], "first": False, "ended": None,
+                       "read": 0, "unread": 0}
 
     def start(self, first=False):
         """`first`: the search «Crear perfil y buscar» starts; the Conversación shows its progress as a card."""
         if self.thread and self.thread.is_alive():
             return False
         self.status = {"running": True, "started": datetime.datetime.now().strftime("%H:%M"),
-                       "finished": "", "lines": [], "first": first, "ended": None}
+                       "finished": "", "lines": [], "first": first, "ended": None, "read": 0, "unread": 0}
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
         return True
@@ -165,8 +168,12 @@ class Search:
     def _line(self, label, text, ok=True):
         self.status["lines"].append((label, text, ok))
 
-    def _error(self, label, error, text=None):
-        self._line(label, text or f"{type(error).__name__}: {error}", False)
+    def _error(self, label, error, text=None, source=True):
+        """A source that did not answer (`source`), or the search itself failing. A page that would not answer reads in
+        the person's words, without its address; the raw reason goes to the private log."""
+        self.status["unread"] += source
+        plain = sources.plain_failure(error.reason) if isinstance(error, discover.FetchError) else None
+        self._line(label, text or plain or f"{type(error).__name__}: {error}", False)
         if not failures.record(label, error):
             self._line("Diagnóstico", "No pude guardar la traza privada de la búsqueda", False)
 
@@ -192,6 +199,7 @@ class Search:
                                               targets_path=a.targets_path, state_path=a.gmail_state,
                                               lock=a.lock, on_other=mail_replies.handler(lock=a.lock))
                         self._line("Gmail", f"{ui_text.n(s['messages'], 'alerta', 'alertas')}, {ui_text.n(len(s['new']), 'vacante nueva', 'vacantes nuevas')}")
+                        self.status["read"] += 1
                         for e in s.get("mail_events") or []:
                             label = {"reply": "respondió", "rejection": "rechazo", "invite": "invitación"}[e["kind"]]
                             self._line("Correo", f"{e['company']}: {label}")
@@ -205,11 +213,13 @@ class Search:
                     mailed = capture_mail.sync(submit, keychain=a.keychain, http=a.gmail_http,
                                                 state_path=a.gmail_state, lock=a.lock)
                     self._line("Tus correos Vacante", f"{ui_text.n(mailed['captured'], 'capturada', 'capturadas')}, {ui_text.n(mailed['pending'], 'pendiente', 'pendientes')}")
+                    self.status["read"] += 1
             with self._source("Correos guardados"):
                 raws = linkedin_alerts.read_inputs(inbox=a.inbox_dir)
                 if raws:
                     s = linkedin_alerts.run(raws, targets_path=a.targets_path, client=a.client_factory(), lock=a.lock)
                     self._line("Correos guardados", ui_text.n(len(s['new']), 'vacante nueva', 'vacantes nuevas'))
+                    self.status["read"] += 1
             if os.path.isfile(a.targets_path):
                 with self._source("Bolsas"):
                     s = discover.run(a.targets_path, client=a.client_factory(), lock=a.lock,
@@ -217,6 +227,7 @@ class Search:
                                      on_error=lambda target, error: self._error(f"Bolsa · {target['company']}", error))
                     self._line("Bolsas", f"{ui_text.n(len(s['new']), 'nueva', 'nuevas')}, {len(s['failed'])} con error",
                                not s["failed"])
+                    self.status["read"] += len(s["targets"])
                     for r in s.get("retried") or []:
                         if r["recovered"]:  # an unrecovered one already has its error line
                             self._line(f"Bolsa · {r['company']}",
@@ -240,7 +251,7 @@ class Search:
                     if sr["calls"] else "")
             self._line("Puntaje", f"{ui_text.n(len(d['scored']), 'calificada', 'calificadas')}, {len(d['needs_jd'])} sin descripción{read}")
         except Exception as e:  # the page must say it failed, never hang on "buscando"
-            self._error("Error", e)
+            self._error("Error", e, source=False)
         finally:
             self.status["running"] = False
             self.status["finished"] = datetime.datetime.now().strftime("%H:%M")

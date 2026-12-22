@@ -146,18 +146,27 @@ class Views:
 
     def _first_search(self, found, passing):
         """The card of the first search, inside the box the page's script keeps current: one line per source the
-        search has finished with (`Search.status["lines"]`), and when it ends what it found and a way to the roles.
+        search has finished with (`Search.status["lines"]`), and when it ends what it found and a way to the roles, or,
+        when no source answered (`read`, `unread`), that the sources failed and a way to them.
         `found`: roles in the pipeline; `passing`: those Decidir offers because they pass the person's filter."""
         st = self.app.search.status
-        lines = "".join(f"<li>{_e(label)}: {_e(text)}{'' if ok else ' · con aviso'}</li>" for label, text, ok in st["lines"])
+        lines = "".join(f"<li>{_e(label)}: {_e(text if ok else text.removesuffix('.') + ' · con aviso')}</li>"
+                        for label, text, ok in st["lines"])
         if st["running"]:
             return ("<h2>Tu primera búsqueda</h2><p>Busco en tus fuentes. Puedes seguir aquí; te aviso cuando termine.</p>"
                     f"<ul>{lines}<li class=hint>Sigo buscando…</li></ul>")
-        names = f"{found} {'vacante' if found == 1 else 'vacantes'}"
-        done = (f"<h2>Encontré {names}; {passing} {'pasa' if passing == 1 else 'pasan'} tu filtro</h2>"
-                + ("<div class=acts><a class=\"btn p\" href=/decidir>Ver las que pasan</a></div>" if passing else
-                   "<p>Ninguna pasa tu filtro todavía. Puedes ajustar lo que buscas.</p>"
-                   "<div class=acts><a class=\"btn t\" href=/perfil>Lo que busco</a></div>"))
+        if st.get("unread") and not st.get("read"):  # nothing reached the filter, so changing the profile would not help
+            done = ("<h2>Ninguna de tus fuentes respondió</h2>"
+                    "<p>Por eso esta búsqueda no trajo vacantes; no es por lo que buscas. "
+                    "En «Qué hice en cada fuente» está qué pasó con cada una.</p><div class=acts>"
+                    + ("<a class=\"btn p\" href=/decidir>Ver las que pasan</a>" if passing else "")
+                    + "<a class=\"btn t\" href=/fuentes>Revisar mis fuentes</a></div>")
+        else:
+            names = f"{found} {'vacante' if found == 1 else 'vacantes'}"
+            done = (f"<h2>Encontré {names}; {passing} {'pasa' if passing == 1 else 'pasan'} tu filtro</h2>"
+                    + ("<div class=acts><a class=\"btn p\" href=/decidir>Ver las que pasan</a></div>" if passing else
+                       "<p>Ninguna pasa tu filtro todavía. Puedes ajustar lo que buscas.</p>"
+                       "<div class=acts><a class=\"btn t\" href=/perfil>Lo que busco</a></div>"))
         return done + (f"<details><summary>Qué hice en cada fuente</summary><ul>{lines}</ul></details>" if lines else "")
 
     def _showing_first_search(self):

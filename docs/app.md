@@ -99,7 +99,10 @@ number of pending items is shown.
   comes back to the Conversación.
 - *The first search.* «Crear perfil y buscar» starts the search with `Search.start(first=True)`; while it runs, and for
   30 minutes after, the Conversación shows the card «Tu primera búsqueda»: one line per finished source from
-  `Search.status["lines"]`, then «Encontré N vacantes; M pasan tu filtro» with «Ver las que pasan». The page's script
+  `Search.status["lines"]`, then «Encontré N vacantes; M pasan tu filtro» with «Ver las que pasan». When no source
+  answered (`Search.status` counts `read` and `unread` sources) the card says «Ninguna de tus fuentes respondió» and leads
+  to Fuentes, never to «Lo que busco». A page that did not answer reads in `sources.plain_failure` words, without its
+  address, on this card and in Decidir's search box; the raw reason stays in the private search log. The page's script
   asks `GET /busqueda/estado` ({running, html}) every two seconds and swaps the card in place; the page's
   `<meta http-equiv=refresh>` stays inside `<noscript>` as the fallback.
 - *After an import.* The importer writes `data/import_record.json` (`datos_zip.record_import`: the day it happened),
