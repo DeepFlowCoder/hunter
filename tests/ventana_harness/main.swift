@@ -182,9 +182,8 @@ let valoresDelFormulario = "JSON.stringify(Object.fromEntries([...document.query
 let ofertaEstable = OfertaDeVersion(version: "1.5", mostrada: "1.5", canal: "")
 let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-prueba.1", canal: "prueba")
 
-Task { @MainActor in
+@MainActor func correrEscenario() async {
     if escenario.hasPrefix("version") {
-        _ = await esperar(5) { v.window != nil }
         // What Actualizador.buscar does with the control; its session guard is tested with the real Sparkle (tests/test_canal_sparkle.py).
         v.buscarActualizacion = { busquedas += 1; anotar("busquedas", "si"); v.aviso!.empezarBusqueda() }
         v.instalarControlDeVersion(instalada: ["version-anterior-guardado": "1.5", "version-igual-guardado": "1.6-prueba.1", "version-superada-guardado": "1.6"][escenario] ?? "1.4", canal: { canalDeLaPersona })
@@ -976,5 +975,12 @@ Task { @MainActor in
     default:
         imprimirYSalir(2)
     }
+}
+// A scenario starts only once Ventana has finished launching. AppKit delivers didFinishLaunching from the run loop when
+// the launch event arrives, so a task started before app.run() sometimes ran first on a slow Mac, while the window, its
+// web view and the menu were still nil: an implicitly unwrapped one trapped, and the harness died with SIGTRAP, printing
+// nothing. A task made here runs after every observer of the notification, Ventana's own included.
+NotificationCenter.default.addObserver(forName: NSApplication.didFinishLaunchingNotification, object: nil, queue: nil) { _ in
+    Task { @MainActor in await correrEscenario() }
 }
 app.run()
