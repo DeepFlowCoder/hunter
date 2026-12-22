@@ -46,7 +46,7 @@
   "outside": [
     {
       "name": "Career sites",
-      "about": "Public job boards and employer application pages."
+      "about": "Public job boards, employer application pages and employers' own sites."
     },
     {
       "name": "Gmail",
@@ -74,7 +74,7 @@
     {
       "from": "Local app",
       "to": "Career sites",
-      "why": "discovers postings and retrieves job descriptions"
+      "why": "discovers postings, retrieves job descriptions and reads one company page for interview prep where robots.txt allows"
     },
     {
       "from": "Local app",

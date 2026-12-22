@@ -433,7 +433,8 @@ def make_handler(app):
         except (ValueError, OSError, KeyError):
             return []
 
-    prep_views = prep_ui.Views(lambda key: core.find_row(key, app.targets_path), core._today, result, likely, jobs)
+    prep_views = prep_ui.Views(lambda key: core.find_row(key, app.targets_path), core._today, result, likely, jobs,
+                               http=lambda: app.capture_client_factory())
     draft_views = drafting_ui.Views(lambda key: core.find_row(key, app.targets_path), core._today, result, workflow.history, jobs)
     cv_views = cv_ui.Views(lambda key: core.find_row(key, app.targets_path), core._today, result, jobs)
     por_enviar_views = por_enviar_ui.Views(
@@ -691,11 +692,11 @@ def make_handler(app):
                         or (origin and origin not in phone.allowed_origins(app.phone_cfg(), app.port))):
                     return self._plain(403, "Formulario vencido: recarga la página e inténtalo de nuevo.")
                 # These own their short write scopes; an outer lock here would keep every page waiting
-                # during an intake page fetch or a model call (voz.answer locks only to
+                # during an intake or company page fetch, a PDF print or a model call (voz.answer locks only to
                 # review, reserve and log; the profile conversation locks its own memory writes). The other
                 # model reads run in the background (llm_jobs).
                 if u.path in {"/capturar", "/pegar", "/fuentes/revisar", "/perfil/encuesta", "/perfil/publico",
-                              "/alerta", "/ajustes/buscar-version"}:
+                              "/alerta", "/ajustes/buscar-version", "/preparar/empresa", "/preparar/pdf"}:
                     return fn(self, form)
                 with app.lock:
                     return fn(self, form)
@@ -880,6 +881,8 @@ def make_handler(app):
             "/banco/editar": bank_views.save, "/banco/borrar": bank_views.remove,
             "/preparar/agenda": prep_views.agenda, "/preparar/guardar": prep_views.save,
             "/preparar/revisar": prep_views.review, "/preparar/claude": prep_views.create,
+            "/preparar/consejos": prep_views.tips, "/preparar/empresa": prep_views.company_page,
+            "/preparar/pdf": prep_views.study_pdf,
             "/por-enviar/revisar": por_enviar_views.review, "/por-enviar/redactar": por_enviar_views.create,
             "/por-enviar/enviado": por_enviar_views.sent, "/borrador/revisar": draft_views.review, "/borrador/redactar": draft_views.create,
             "/cv/revisar": cv_views.review, "/cv/redactar": cv_views.create, "/cv/editar": cv_views.edit, "/cv/medir": cv_views.count, "/cv/guardar": cv_views.save, "/perfil/cv": settings_views.cv, "/borrador/editar": draft_views.edit, "/borrador/cv": draft_views.save_cv, "/borrador/nota": draft_views.save_note, "/borrador/respuestas": draft_views.save_answers, "/etapa": vacante_views.etapa, "/disposicion": decidir_views.disposicion, "/pegar": intake_views.pegar, "/vacante/leer": vacante_views.leer, "/buscar": intake_views.buscar,
