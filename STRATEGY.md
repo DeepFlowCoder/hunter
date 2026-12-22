@@ -4,7 +4,7 @@ Hunter is the product's name, and the name of the repository that builds it.
 
 ## Vision
 
-<!-- vision: author-approved 2026-12-21 -->
+<!-- vision: author-approved 2026-12-22 -->
 
 Hunter exists so that a person looking for work has a private copilot that finds the right jobs, prepares them for every step, and shows how the search is going.
 It serves one job seeker at a time, with their own data on a computer they trust, and anyone they share it with gets the same deal.
@@ -14,7 +14,8 @@ It owns exactly one thing: the person's private job search, from the first posti
 ### Effort goes only where the fit is real
 
 Every job, wherever it comes from, gets a score against the person's own profiles before anything else happens, and the best-matching profile wins.
-Below the score needed to apply (75 by default), the tool gives no way to apply, with one exception: a confirmed referral, with a one-line reason that is saved and shown in the weekly summary.
+Below the score needed to apply (75 by default), the tool does not offer to apply, with one exception: a confirmed referral, with a one-line reason that is saved and shown in the weekly summary.
+The person can still apply anyway, on purpose, with a one-line reason that is saved, marked as going against the recommendation and shown in the weekly summary.
 An introduction from someone inside the company beats a cold application, and it counts only once it is confirmed, not just because the person knows someone there.
 The tool keeps a map of who the person knows at each company and suggests whom to ask for an introduction.
 A new job source is welcome when it is official and polite and goes through the same score; the score, not a short list of sources, keeps the search from turning into a numbers game.
@@ -86,4 +87,4 @@ It does not push for more applications, streaks or quotas.
 Its tests never use the internet, real passwords or real personal data.
 
 A change fits when it puts effort where the fit and the introductions are, leaves the person as the only one who sends, keeps personal data on the computer it runs on, and makes the search clearer with fewer decisions.
-A change should be pushed back on when it sends or submits anything for the person, lets a low-scoring job through without a confirmed referral, opens linkedin.com, saves emails other than offers, sends real interview recordings off the computer, puts an unconfirmed claim in a CV, lets one account see another's data, lets the copilot read emails, names of people or real interview recordings, keeps a copilot conversation on disk, publishes anything the person did not approve at that moment, or turns the home screen back into a to-do list.
+A change should be pushed back on when it sends or submits anything for the person, lets a low-scoring job through without a confirmed referral or the person's own recorded choice, opens linkedin.com, saves emails other than offers, sends real interview recordings off the computer, puts an unconfirmed claim in a CV, lets one account see another's data, lets the copilot read emails, names of people or real interview recordings, keeps a copilot conversation on disk, publishes anything the person did not approve at that moment, or turns the home screen back into a to-do list.
