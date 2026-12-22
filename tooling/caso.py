@@ -3,7 +3,7 @@
 Steps, always in this order: `variante` (applications.variant: the winning profile's CV variant, no model), `cv`
 (cv_gen.draft: the tailored CV), `nota` (drafting.draft, kind application: the cover note and the variant's changes)
 and `respuestas` (drafting.draft, kind answers) only when the extension recorded open questions no draft answers yet.
-A step whose draft already exists is not planned again.
+A step whose draft already exists, or that another run of the same role is preparing, is not planned again.
 
 Each model step keeps its own gate and its own spend line in uso.jsonl (`via` caso_cv, caso_nota, caso_respuestas,
 all in second_reader.BUDGET_VIAS). The gate runs on the model's answer before anything is saved: the CV with no
@@ -17,11 +17,16 @@ it still holds a Mis datos value (datos.mask would change it).
 The whole run's worst case is reserved against the daily money budget before the Keychain is read, as
 agente_key.reserve does, and released after every step logged what it spent; a batch reads each provider's key at
 most once (`Keys`). Each run leaves its trajectory in a private file per role (state_file.write, 0600): step,
-tool, input hashes, gate result, model, tokens and cost; never the prompt, the model's text or a key.
+tool, input hashes, gate result, model, tokens and cost; never the prompt, the model's text or a key. The text each
+step sends is kept apart as a receipt (private file per step, named by the trajectory, pruned with its run) before
+the key is used, so the person can open exactly what the model received; a step whose receipt cannot be kept sends
+nothing.
 """
 import datetime as dt
 import json
+import re
 import secrets
+import threading
 
 try:
     import applications as a
@@ -154,13 +159,34 @@ def _draft_gate(row, result, step):
 
 
 # ---------- one run ----------
+_flight, _flight_lock = set(), threading.Lock()  # (role, step) pairs some run is preparing right now
+
+
+def _claim(row, snapshots):
+    """The planned steps this run may still take: those the role lacks and no other run is preparing. With
+    "al postular" on, Postular starts a worker for a role while Por enviar's batch plans the same one; whichever
+    claims a step first pays for it once and the other leaves it."""
+    with _flight_lock:
+        stale = set(snapshots) - set(needed(row))
+        taken = {step for step in snapshots if (row["key"], step) in _flight}
+        mine = [step for step in snapshots if step not in stale and step not in taken]
+        _flight.update((row["key"], step) for step in mine)
+    return mine
+
+
+def sent(step):
+    """True when a step's request reached the model and was answered: it spent tokens or reached its gate. A step the
+    provider refused (revoked key, no credit, no network) kept a receipt but spent nothing."""
+    return step.get("outcome") in (*SAVED, "gate") or any((step.get("tokens") or {}).values())
+
+
 def _tokens(usage):
     return {"input": int(usage.get("input_tokens") or 0), "output": int(usage.get("output_tokens") or 0),
             "cache_write": int(usage.get("cache_creation_input_tokens") or 0),
             "cache_read": int(usage.get("cache_read_input_tokens") or 0)}
 
 
-def _step(row, result, step, snapshot, today, *, keys, lock, hist, api, budget_day):
+def _step(row, result, step, snapshot, today, *, keys, lock, hist, api, budget_day, receipts=None):
     sel = sr.strict_selection(USE[step])
     entry = {"step": step, "tool": TOOL[step], "model": sel["model"], "provider": sel["provider"],
              "inputs": {"request": snapshot["text_hash"], "system": rec.digest(_call_shape(step)[0])},
@@ -173,6 +199,13 @@ def _step(row, result, step, snapshot, today, *, keys, lock, hist, api, budget_d
     except (ValueError, OSError) as exc:
         entry.update(outcome="error", error=str(exc))
         return entry
+    if receipts is not None:  # the exact text that goes out, kept before the send so a failed send still shows it
+        try:
+            entry["receipt"] = receipts(step, snapshot["text"])
+        except OSError as exc:
+            failures.record("worker case receipt", exc)
+            entry.update(outcome="error", error="No pude guardar el recibo de lo que saldría; no salió nada.")
+            return entry
     spent, seen = {}, {}
 
     def send(text, secret, *, usage, **kw):  # logged_call logs `usage`; the trajectory keeps its own copy
@@ -216,7 +249,18 @@ def run(row, result, snapshots, today, *, keys, lock, hist=(), api=None, trigger
     trajectory["steps"].append({"step": "variante", "tool": TOOL["variante"], "inputs": {
         "profile": rec.digest(str(result.get("profile") or "")), "lane": rec.digest(str(result.get("lane") or ""))},
         "gate": {"ok": True}, "variant_hash": rec.digest(variant), "outcome": "chosen"})
-    ordered = {step: snapshots[step] for step in STEPS if step in snapshots}
+    mine = _claim(row, snapshots)
+    try:
+        return _run(row, result, trajectory, {step: snapshots[step] for step in STEPS if step in mine}, today,
+                    keys=keys, lock=lock, hist=hist, api=api)
+    finally:
+        with _flight_lock:
+            _flight.difference_update((row["key"], step) for step in mine)
+
+
+def _run(row, result, trajectory, ordered, today, *, keys, lock, hist, api):
+    if not ordered:  # every planned step is already saved or in another run's hands
+        return trajectory
     estimate = worst_case(ordered)
     with lock:
         token, reason = (None, "unpriced") if estimate is None else sr.reserve_usd(estimate)
@@ -231,7 +275,8 @@ def run(row, result, snapshots, today, *, keys, lock, hist=(), api=None, trigger
     try:
         for step, snapshot in ordered.items():
             trajectory["steps"].append(_step(row, result, step, snapshot, today, keys=keys, lock=lock, hist=hist,
-                                             api=api, budget_day=token[:10]))
+                                             api=api, budget_day=token[:10],
+                                             receipts=lambda name, text: _receipt(row, trajectory["id"], name, text)))
     finally:
         sr._release_call(token)
         trajectory["spent_usd"] = sum(s.get("usd") or 0.0 for s in trajectory["steps"])
@@ -248,8 +293,39 @@ def record(row, trajectory, lock):
     with lock:
         saved = state_file.read_for_write(_path(row["key"]), {})
         runs = (saved.get("runs") if saved.get("key") == row["key"] else None) or []
-        state_file.write(_path(row["key"]), json.dumps({"key": row["key"], "runs": (runs + [trajectory])[-KEEP:]},
-                                                       ensure_ascii=False, indent=2))
+        kept = (runs + [trajectory])[-KEEP:]
+        state_file.write(_path(row["key"]), json.dumps({"key": row["key"], "runs": kept}, ensure_ascii=False, indent=2))
+        _prune_receipts(row["key"], {run["id"] for run in kept})
+
+
+# ---------- the receipts: what each send carried, in a file of its own beside the trajectory ----------
+def _receipts_dir(key):
+    return sr.DIR / "casos" / (sr.digest(key)[:32] + ".recibos")
+
+
+def _receipt(row, run_id, step, text):
+    """Keep `text`, exactly what the step sends (Mis datos values already refused), for «Ver lo que recibió el
+    modelo»; -> the receipt's name. The trajectory names it and never holds the text itself."""
+    name = f"{run_id}-{step}.txt"
+    state_file.write(_receipts_dir(row["key"]) / name, text)
+    return name
+
+
+def _prune_receipts(key, run_ids):
+    folder = _receipts_dir(key)
+    for path in folder.glob("*.txt") if folder.is_dir() else []:
+        if path.name.split("-", 1)[0] not in run_ids:
+            path.unlink(missing_ok=True)
+
+
+def receipt(key, name):
+    """The text a step sent, or None when the name is not one of this role's receipts."""
+    if not re.fullmatch(r"[0-9a-f]{12}-(?:cv|nota|respuestas)\.txt", name or ""):
+        return None
+    try:
+        return (_receipts_dir(key) / name).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
 
 
 def _keep(row, trajectory, lock):

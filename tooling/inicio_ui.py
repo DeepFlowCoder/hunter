@@ -16,11 +16,13 @@ import urllib.parse
 try:
     import agente_tarjeta_ui
     import app_core as core
+    import caso_ui
     import datos_zip
     import decision_cards
     import decision_cards_html
     import deck_ui
     import documents
+    import failures
     import funnel_metrics
     import grouping
     import interviews
@@ -38,8 +40,8 @@ try:
     from profile_edit import private_profiles
     from ui_base import _e, _hidden, empty_html, is_new
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import (agente_tarjeta_ui, app_core as core, datos_zip, decision_cards, decision_cards_html, deck_ui, documents,
-                         funnel_metrics, grouping, interviews, mail_replies, outreach, proceso_ui, survey, ui_text,
+    from tooling import (agente_tarjeta_ui, app_core as core, caso_ui, datos_zip, decision_cards, decision_cards_html, deck_ui, documents,
+                         failures, funnel_metrics, grouping, interviews, mail_replies, outreach, proceso_ui, survey, ui_text,
                          workflow)
     from tooling.app_core import db_rows
     from tooling.bank_ui import pdf_actions
@@ -318,6 +320,14 @@ class Views:
                           f"<button>{_e(label)}</button></form>" for to, label in forms)
         return f"<details class=fold><summary>Otros pasos</summary><div class=acts>{buttons}</div></details>"
 
+    def _prepared(self, h, row, back):
+        """The role's finished case, when Hunter prepared one; its own page leads with «Llenar en Hunter»."""
+        try:
+            result = core.score_row(row, h._profiles(), memo=self.app.scores)[1] if row.get("jd_path") else None
+        except (OSError, ValueError, KeyError):
+            return ""
+        return caso_ui.block(row, result, h.sess["csrf"], h.nonce, back, h.sess.get("via") != "phone") if result else ""
+
     def _curso_case(self, h, i, close, asks, today):
         r = i["row"]
         full = core.find_row(r["key"], self.app.targets_path) or r  # its folder and posting, for the folds
@@ -325,7 +335,7 @@ class Views:
         mine = [c for c in asks if c["row"]["key"] == r["key"]]
         skip = "Applied" if any(c["kind"] == "sent" for c in mine) else ""
         return (self._case_head(h, i, "curso", close, self._dates(i, today))
-                + self._asks_html(h, i, mine, back, today)
+                + self._asks_html(h, i, mine, back, today) + self._prepared(h, full, back)
                 + agente_tarjeta_ui.box_html(h, full, "curso")
                 + self._documents(h, full) + self._why_chosen(h, full) + self._other_steps(h.sess["csrf"], r, back, skip)
                 + f"<p><a href=\"/vacante?k={urllib.parse.quote(r['key'], safe='')}\">Abrir la vacante completa</a></p>")
@@ -375,6 +385,10 @@ class Views:
 
     # ---- the page ----
     def inicio(self, h):
+        try:
+            self.app.caso_auto.after_scheduled()  # cheap: reads the state and the reports folder's names
+        except Exception as exc:  # an unwritable state must not take the home down
+            failures.record("Caso listo", exc)
         today, profiles = core._today(), h._profiles()
         rows, hist = db_rows("SELECT * FROM opportunities"), workflow.history()
         candidates, _ = core.queues(profiles, self.app.targets_path, self.app.scores, getattr(h, "pending", None))

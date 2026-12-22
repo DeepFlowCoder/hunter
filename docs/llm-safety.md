@@ -61,7 +61,7 @@ priced at their own rates (`providers.CACHE_PRICES`, through `providers.cost`). 
 llamadas se imputan al día local en que empieza cada intento (`budget_day`),
 incluso si terminan después de medianoche. Las
 entradas antiguas sin `via` se interpretan como segundo lector. Drafts and coaching asked for from their own
-screens add to the month but not to this budget (a role prepared from Por enviar does, above); tampoco «Armar mis listas con IA» ni la voz de Hunter en la conversación de perfil (`via: "perfil"`). The «asistente» use (`via: "asistente"`, the agent in each card, `docs/copiloto.md`) is in this budget; each request reserves its worst case first. A send with the Claude subscription is included in the plan's own usage limit (Hunter charges nothing per send; if the account has extra usage on, Claude Code may bill past that limit, a setting Hunter cannot read, so every plan send needs the person's confirmation in Ajustes → Claude y gastos, «Tu plan de Claude», and `claude_code.QUOTA_BLOCK` sends nothing with the subscription until the program shows the setting). Revisar `PRICES` cada
+screens add to the month but not to this budget (a role prepared from Por enviar or on its own through «El caso, listo» does, above); tampoco «Armar mis listas con IA» ni la voz de Hunter en la conversación de perfil (`via: "perfil"`). The «asistente» use (`via: "asistente"`, the agent in each card, `docs/copiloto.md`) is in this budget; each request reserves its worst case first. A send with the Claude subscription is included in the plan's own usage limit (Hunter charges nothing per send; if the account has extra usage on, Claude Code may bill past that limit, a setting Hunter cannot read, so every plan send needs the person's confirmation in Ajustes → Claude y gastos, «Tu plan de Claude», and `claude_code.QUOTA_BLOCK` sends nothing with the subscription until the program shows the setting). Revisar `PRICES` cada
 vez que se cambie de modelo; un modelo sin precio conocido impide nuevas
 lecturas automáticas hasta conocer su coste, sin adivinar un precio.
 
@@ -286,9 +286,15 @@ written as a private draft (`Borradores/` or `data/cv/borradores/`). Tests: `tes
 Por enviar prepares each role through `tooling/caso.py` ([drafting.md](drafting.md), «Preparing a role's case»): the
 CV, the note and the answers, each a reviewed call of its own use, in a fixed order no model chooses.
 
-- **What leaves.** Exactly the texts the review screen showed, re-checked against their sources on confirming. A
+- **What leaves.** From Por enviar, exactly the texts the review screen showed, re-checked against their sources on
+  confirming. With «El caso, listo» on (`caso_auto.py`), the person's one-time activation (company, model and what
+  each step reads) is the review: the same texts are built by the same code with no screen before each send. A
   request that still holds a Mis datos value is refused before the key is read, and contact names, notes, paths and
   recordings never enter the material (`drafting.material`, `cv_gen.context`).
+- **Receipts.** Each send's exact request text (masked CV, bank stories, posting; never the fixed instructions) is kept
+  before the key is used in a private file per step (`SECOND_READER_DIR/casos/<role>.recibos/`, 0600, pruned with its
+  run) and opened from «Ver lo que recibió el modelo»; a receipt that cannot be kept sends nothing. A run that
+  stops before any send (budget, key) keeps none.
 - **What is kept.** A CV or answers step is saved only when its answer passes its gate, by the rules its own screen
   re-checks on every view; a refused step saves nothing and the rest go on. A note that fails its gate is saved with
   its marks, and `drafting.approve_note` refuses it while a sentence stays flagged, so no untraced sentence leaves

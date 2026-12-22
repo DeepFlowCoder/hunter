@@ -71,6 +71,8 @@ try:
     import drafting_ui
     import cv_ui
     import por_enviar_ui
+    import caso_auto
+    import caso_ui
     import llm_jobs
     import loopback
     import prefill
@@ -108,7 +110,7 @@ try:
     from daily_schedule import Schedule
     from process_lock import ProcessLock
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import claude_code, discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, llm_jobs, loopback, prefill, prefill_ui, formulario_ui, paquete, ui_text, icono, uploads, home_ui, inicio_ui, copiloto_ui, agente_tarjeta_ui, decidir_ui, intake_ui, vacante_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources, sources_ui, gmail_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui
+    from tooling import claude_code, discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, caso_auto, caso_ui, llm_jobs, loopback, prefill, prefill_ui, formulario_ui, paquete, ui_text, icono, uploads, home_ui, inicio_ui, copiloto_ui, agente_tarjeta_ui, decidir_ui, intake_ui, vacante_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources, sources_ui, gmail_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui
     from tooling import app_core as core
     from tooling.app_core import ENTRY_TTL, PAIR_TTL, _now_iso, _sources, capture_one, db_rows
     from tooling.cards_html import capture_form_html
@@ -255,6 +257,8 @@ class Search:
                     + (f", {ui_text.n(sr['failed'], 'consulta fallida', 'consultas fallidas')} (ver Claude y gastos)" if sr["failed"] else "")
                     if sr["calls"] else "")
             self._line("Puntaje", f"{ui_text.n(len(d['scored']), 'calificada', 'calificadas')}, {len(d['needs_jd'])} sin descripción{read}")
+            with self._source("Caso listo"):
+                a.caso_auto.after_search()
         except Exception as e:  # the page must say it failed, never hang on "buscando"
             self._error("Error", e, source=False)
         finally:
@@ -293,6 +297,7 @@ class App:
         self.window_credentials = []  # what the launcher handed the Mac window next to its entry link; newest last
         self.oauth = {}               # state -> (pending, expires_at)
         self.search = Search(self)
+        self.caso_auto = caso_auto.Runner(self)  # the finished case, prepared in the background once activated
         self.fit_run = fit_ui.Run()   # «Leer con el modelo» on /comparar
         self.fit_caller = second_reader.Caller  # tests swap in a Caller with a simulated transport
         self.scores = {}              # page-view scoring memo (score_row)
@@ -407,6 +412,10 @@ class App:
         self.port = self.server.server_address[1]
         self.cookie = f"busqueda_{self.port}"
         failures.install_thread_hook()
+        try:
+            self.caso_auto.after_scheduled()  # a daily search that finished while the app was closed
+        except Exception as exc:
+            failures.record("Caso listo", exc)
         return self.server
 
     def shutdown_soon(self):
@@ -444,6 +453,7 @@ def make_handler(app):
     prefill_views = prefill_ui.Views(app, lambda: db_rows("SELECT key, url, status, company, title FROM opportunities"),
                                      _sources, lambda key: core.find_row(key, app.targets_path), core._today, result)
     form_window_views = formulario_ui.Views(app, prefill_views)
+    caso_views = caso_ui.Views(app)
     copilot_views = copiloto_ui.Views(app, prep_views)
     home_views = home_ui.Views(app, prep_views)
     decidir_views = decidir_ui.Views(app)
@@ -860,7 +870,7 @@ def make_handler(app):
            "/postulacion/archivo": vacante_views.archivo_postulacion, "/mensaje": vacante_views.mensaje,
            "/resumen": home_views.resumen, "/entrevistas": lambda h: h._redirect("/?carril=curso"),
            "/biblioteca": home_views.biblioteca, "/ajustes": settings_views.ajustes, "/ajustes/importar/vista": datos_views.vista,
-           "/ajustes/claude": settings_views.claude_ajustes, "/ajustes/laboratorio": settings_views.laboratorio,
+           "/ajustes/claude": settings_views.claude_ajustes, "/ajustes/caso-listo": caso_views.pantalla, "/caso/recibo": caso_views.recibo, "/ajustes/laboratorio": settings_views.laboratorio,
            "/ajustes/telefono": sources_views.telefono_ajustes,
            "/embudo": home_views.embudo, "/perfil": profile_views.perfil, "/perfil/encuesta": memoria_views.conversacion, "/perfil/memoria": memoria_views.saber, "/perfil/publico": publico_views.vista,
            "/perfil/publico/pagina": publico_views.pagina_html, "/perfil/publico/md": publico_views.markdown, "/perfil/valor": fit_review_views.valor,
@@ -904,7 +914,7 @@ def make_handler(app):
             "/perfil/encuesta": memoria_views.responder, "/perfil/memoria": memoria_views.guardar_saber, "/perfil/publico": publico_views.responder, "/perfil/borrador": survey_views.guardar_borrador,
             "/perfil/borrador/ia": survey_views.ia_revisar, "/perfil/borrador/ia-armar": survey_views.ia_armar,
             "/perfil/presupuesto": settings_views.presupuesto_lector, "/perfil/segundo-lector": settings_views.segundo_lector,
-            "/perfil/modelo": settings_views.modelo, "/perfil/clave": settings_views.clave, "/ajustes/claude/plan": settings_views.plan,
+            "/perfil/modelo": settings_views.modelo, "/perfil/clave": settings_views.clave, "/ajustes/claude/plan": settings_views.plan, "/ajustes/caso-listo": caso_views.guardar,
             "/ajustes/laboratorio/mostrar": settings_views.laboratorio_mostrar,
             "/ajustes/misma-empresa": settings_views.misma_empresa, "/ajustes/vistas": settings_views.vistas,
             "/ajustes/buscar-version": settings_views.buscar_version,

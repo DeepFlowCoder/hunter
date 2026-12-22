@@ -6,6 +6,7 @@ first-person experience) must be supported by one source passage: all of its
 numbers and names appear there and at least half of its content words share a
 stem with it. Anything else is flagged; flagged text is never approved.
 """
+import json
 import re
 
 try:
@@ -70,8 +71,22 @@ def sentences(text):
     return out
 
 
+_passages = {}  # (master, stories as JSON) -> passages: a home view checks many cases against the same master and bank
+
+
 def sources(master, stories):
     """Passages: each line, short runs of lines, and a line under its heading."""
+    key = (master, json.dumps(stories, sort_keys=True, default=str))
+    built = _passages.get(key)
+    if built is None:
+        built = _build_sources(master, stories)
+        if len(_passages) >= 4:  # the CV's and the drafts' material, as of now and one edit ago
+            _passages.clear()
+        _passages[key] = built
+    return list(built)
+
+
+def _build_sources(master, stories):
     docs = [("maestro", "CV maestro", True, master.splitlines())]
     docs += [(s["label"], f"Historia «{s['title']}»", bool(s.get("numbers_verified")),
               [s["title"], *s.get("body", "").splitlines()]) for s in stories]

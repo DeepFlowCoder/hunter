@@ -2,6 +2,7 @@
 
 Import is preview -> explicit acceptance; source files are never modified.
 """
+import copy
 import csv
 import hashlib
 import io
@@ -66,6 +67,9 @@ def private_write(target, text):
     state_file.write(target, text)
 
 
+_headers = {}  # a story's YAML header -> its parsed record: PyYAML dominates a screen that reads the bank many times
+
+
 def library():
     out = []
     for kind in ('story', 'case'):
@@ -76,7 +80,13 @@ def library():
             text = path(candidate.relative_to(ROOT)).read_text(encoding='utf-8')
             if text.startswith('---\n'):
                 _, header, body = text.split('---\n', 2)
-                record = yaml.safe_load(header)
+                parsed = _headers.get(header)
+                if parsed is None:
+                    parsed = yaml.safe_load(header)
+                    if len(_headers) > 500:
+                        _headers.clear()
+                    _headers[header] = parsed
+                record = copy.deepcopy(parsed)
                 out.append({**record, 'kind': kind, 'body': body.strip()})
     questions = path('preguntas.yaml')
     if questions.exists():

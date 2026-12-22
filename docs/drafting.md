@@ -27,6 +27,8 @@ before you paste it.
 
 ## Qué sale del Mac y cuándo
 
+(When the person switches on «El caso, listo», the text of a role prepared on its own is not reviewed one by one: the one-time activation is the review, and each send keeps a receipt. See «Preparing a case on its own» below.)
+
 Antes de redactar verás **el texto exacto** que saldrá, y a qué empresa (por
 defecto Anthropic): la vacante, tu variante, tu CV maestro
 (`data/cv/maestro.md`, con números de línea) y hasta doce historias de tu
@@ -164,6 +166,10 @@ per role, and the run sends exactly those texts (`validate_preview` re-checks ea
   `state_file.write`, the last ten runs): step, tool, hashes of the request and of the system prompt, the gate's
   counts, model, tokens (including cache writes and reads), cost and outcome. Never the prompt, the model's text or a
   key. The role page shows it read-only under «Cómo la preparó Hunter».
+- **Receipts.** The exact text each step sends is kept before the key is used, in its own 0600 file beside the
+  trajectory (`SECOND_READER_DIR/casos/<role>.recibos/<run>-<step>.txt`, pruned with the run) and opened from the
+  role's card under «Ver lo que recibió el modelo» (`/caso/recibo`). The trajectory only names it. A step whose receipt
+  cannot be kept sends nothing.
 - **Prompt caching.** The master CV (and, for notes and answers, the bank stories) comes first in every request and
   is marked as a cached prefix (`interview_coach.call_api`, `cache=`), so the second and later roles of a batch read
   it from Anthropic's cache instead of paying full input price. What is sent does not change. Cache writes and reads
@@ -192,3 +198,28 @@ saving nothing, nothing sent or submitted, and a private trajectory; it reports 
 (a prompt edit, a fixture edit) no longer matches its recorded reply, so the replay asks for a new recording:
 `python3 -m tests.eval_caso --live --save tests/fixtures/caso/replies` runs the real model on the invented data with
 `ANTHROPIC_API_KEY`, in a scratch folder with its own US$1.50 budget, and prints what it cost.
+
+### Preparing a case on its own (`caso_auto.py`, `caso_ui.py`)
+
+Ajustes → **El caso, listo** (`/ajustes/caso-listo`) is a one-time activation, with its switch, for the same harness
+to run without Por enviar's button. It names the company that receives each step, the model of each step, what each
+step reads and the daily cap, and chooses one of two moments:
+
+- **`antes`**: after every search (`Search._run`, or, for the 06:30 search that runs in its own process, the app seeing
+  its new `data/reports/<day>.html` when it starts and when the home opens: `caso_auto.Runner.after_scheduled`), roles that are not decided and whose verdict is APPLY (at or above the
+  winning profile's apply threshold, the gate Decidir uses) are prepared in the background, best score first, up to the
+  cap (default 5, 1 to 30) per day. A role decided, sent or closed never runs; neither does a role below the
+  threshold, even with a confirmed referral (a referral only changes what Postular accepts). A role the automatic
+  trigger already sent to a model (a request that spent tokens or reached its gate) is not tried again on its own: a failed step is repeated from its reviewed screen.
+  A run that stopped before any send (the budget cannot hold it, the key is missing or unreadable, or the provider refused the request and nothing was spent: a revoked key, no credit, no network) stops the batch,
+  does not use the cap and leaves the role for the next search.
+- **`al_postular`**: right after a saved Postular (`decision.decide`: Decidir, its deck, the extension, a
+  confirmed-referral Postular included) that one role runs. The activation is the review; there is no screen before.
+
+The activation records which provider and model serves each step and is void as soon as Ajustes → Claude y gastos
+chooses another. Nothing is approved, sent or submitted: the drafts wait for the person's approval one by one, and
+the role's card (`caso_ui.block`: the deck card's «Ver por qué» fold, with no Aplicar of its own, Decidir's case, the role page, En curso) shows the CV, the changes to the variant,
+the note and the answers, each marked by the gate that checks them on that view, a failed step with its reason and the
+link to its reviewed screen, the receipts, and «Aplicar» (Postular for an undecided role; «Llenar en Hunter» for a
+role being prepared, where the person presses Enviar). The trigger rules are tested in `tests/test_caso_auto.py`
+on the recorded replies of `tests/fixtures/caso/`.

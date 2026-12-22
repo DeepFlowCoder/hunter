@@ -44,6 +44,7 @@ class Views:
         sections = [
             ("/perfil", "Lo que busco", "Tipos de puesto, habilidades, ubicación y sueldo."),
             ("/ajustes/claude", "Claude y gastos", "Quién recibe tus datos, claves y presupuesto."),
+            ("/ajustes/caso-listo", "El caso, listo", "Que Hunter prepare tu CV y tu nota antes de que los pidas."),
             ("/prellenado", "Mis datos", "Lo que Hunter llena por ti en tu CV y en la página de la empresa."),
             ("/fuentes", "Fuentes y conexiones", f"{n_targets} empresas, Gmail y búsqueda diaria."),
             ("/ajustes/telefono", "Teléfono", "Tu acceso por la red privada.")]

@@ -2,6 +2,7 @@
 import urllib.parse
 try:
     import caso
+    import caso_ui
     import deck_ui
     import failures
     import state_file
@@ -22,7 +23,7 @@ try:
     from flow_html import PREPARING, _paste_box, apply_steps_html, closed_label, outreach_html, packet_html, stage_html
     from ui_base import APPLIED, REC_ES, _e, _fmt, _hidden, _is_linkedin, _safe_href
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import caso, deck_ui, failures, state_file, linkedin_alerts, mail_replies, second_reader, workflow, applications, outreach, referrals, fit_ui, evaluator, ui_text
+    from tooling import caso, caso_ui, deck_ui, failures, state_file, linkedin_alerts, mail_replies, second_reader, workflow, applications, outreach, referrals, fit_ui, evaluator, ui_text
     from tooling import app_core as core
     from tooling.app_core import append_decision
     from tooling.cards_html import _gate, contacts_html, criteria_html, notice_html, role_ref, rules_details_html, verdict_html, verdict_summary_html
@@ -227,7 +228,8 @@ class Views:
                 next_step = f"<section class=box{tag}><h2>Siguiente paso</h2>{disp}{notice_html()}</section>"
             headline, lead, after = verdict_html(res, h._profiles()), why, ""
         body = (f"<h1>{_e(r.get('title'))}</h1><p class=sub>{_e(where)}</p>{headline}{lead}"
-                f"{next_step}{after}{self._capture_context(h, r)}{fit}{rules_box}"
+                f"{next_step}{caso_ui.block(r, res, csrf, h.nonce, vol, h.sess.get('via') != 'phone', fill=decided not in PREPARING)}"
+                f"{after}{self._capture_context(h, r)}{fit}{rules_box}"
                 f"<details class=box><summary>Descripción del puesto{', con las citas marcadas' if quotes else ''}"
                 f"</summary><pre>{fit_ui.mark_quotes(jd_body, quotes)}</pre></details>{context}{trajectory_html(r['key'])}")
         h.page("/en-curso" if decided else "/decidir", r.get("title") or "Vacante", body,
