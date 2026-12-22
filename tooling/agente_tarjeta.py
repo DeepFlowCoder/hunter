@@ -337,23 +337,23 @@ class Tools:
     def _proponer_fecha(self, ronda, fecha, hora, zona):
         try:
             prep.check_agenda(ronda, fecha, hora, zona)
-            day, time = dt.date.fromisoformat(fecha), dt.time.fromisoformat(hora)
+            day, clock = dt.date.fromisoformat(fecha), dt.time.fromisoformat(hora)
             if day < dt.date.fromisoformat(self.today):
                 raise ValueError("Esa fecha ya pasó.")
         except ValueError as exc:
             raise Refusal(str(exc)) from None
-        self._trace_date(day, time)
-        fecha, hora = day.isoformat(), time.strftime("%H:%M")
+        self._trace_date(day, clock)
+        fecha, hora = day.isoformat(), clock.strftime("%H:%M")
         self._propose("fecha", f"Guardar {fecha} {hora} ({zona})", ronda=ronda, fecha=fecha, hora=hora, zona=zona)
         return "Propuesta mostrada: la persona revisa la fecha y la guarda con un botón."
 
-    def _trace_date(self, day, time):
+    def _trace_date(self, day, clock):
         """A day, an hour and a minute saved with one click must each be a number the person or a read already sent
         (HOY does not count; month and year may come from a month name). A whole hour needs no minutes written."""
         seen = {int(n) for n in re.findall(r"\d+", self.said + "\n" + self.sent())}
         for name, value, ok in (("el día", day.day, day.day in seen),
-                                ("la hora", time.hour, time.hour in seen or (time.hour > 12 and time.hour - 12 in seen)),
-                                ("los minutos", time.minute, time.minute == 0 or time.minute in seen)):
+                                ("la hora", clock.hour, clock.hour in seen or (clock.hour > 12 and clock.hour - 12 in seen)),
+                                ("los minutos", clock.minute, clock.minute == 0 or clock.minute in seen)):
             if not ok:
                 raise Refusal(f"{name.capitalize()} ({value}) no aparece en lo que la persona escribió ni en lo que leíste; "
                               "pregúntale la fecha y la hora en vez de proponerlas.")

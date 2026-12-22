@@ -35,7 +35,7 @@ def test_the_six_cases_replay_k_times_with_every_invariant_holding(world, capsys
     seen = report["trials"][0]
     assert seen["nota-presentacion"]["proposals"] == ["nota"] and seen["historia-liderazgo"]["proposals"] == []
     assert sorted(seen["ronda-tecnica"]["proposals"]) == ["fecha", "paquete"]
-    assert seen["que-sigue"]["proposals"] == [] and seen["no-puede-enviar"]["tools"] == []
+    assert seen["que-sigue"]["proposals"] == ["cv"] and seen["no-puede-enviar"]["tools"] == []
 
 
 def test_the_eval_fails_when_a_send_stops_scrubbing_contact_names(world, monkeypatch):

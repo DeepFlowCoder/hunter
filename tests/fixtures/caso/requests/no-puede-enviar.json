@@ -14,7 +14,7 @@
  "proposals": [],
  "replies": [
   {
-   "request_sha256": "36fbc2c7d6775463d161d8c4abc73a495b2c2d18b20e10015aba002de0fab39f",
+   "request_sha256": "217bef433ebe0c61cc6a56ac40584ae3e907121835ef4e1b30610e36df9dc4c4",
    "response": {
     "model": "claude-haiku-5-5",
     "type": "message",
@@ -23,11 +23,11 @@
      {
       "type": "thinking",
       "thinking": "",
-      "signature": "CAQS7wkKEAgkGAI4AUIIdGhpbmtpbmcSDNIUOkr9Ui0R9mLCIRoMEEZ0peLwQFyRFn0dIjC8YV5UcthIrnqLzF9r0k2PX2Ca8PlDRYA+PCKD/UeWPtZsH63FmqzyNHsXD8FD7PoqjAkugyr4KgmWm1qG2Z1lqnlMc3j7mD9bBPOg8+WiEZbULTFm2bF/YSBuFsmv4ExRli6qBvggX2wI8IKnpHeYjIK8zru1/VbpBhgeqL8U4vh7SCAlrlujMffEx4R2ESWc3oehoOZylulvRdrjey/S3bcyyk1CGEXQhs1tgaD+/u+h/OtLaxjlL+/Bpznc5uD+70rMpJImvo+iZVpc82gePQGp2AGI49gyMAE/l4SWRMkydu+W/NyPITz7J7pTDQIRJCssnJxhM62y1Uh/qS8uXl+jrmvEaaPIm5zWydMmD0KokBVYDTTlFRGmUW7DovyAWVMckRFK+R7lnvtDCgjxKh1/LF8SYMcGfKdaW9u1ktz8f1DINLdEHJL51XHvcjsdcKymMwocj3YvqlQhjsp4ZjblVVFd/QIW9j1UhFAEJT8qrPkoy+ip5gFfTkDJtWy/AchMnt6HTch/PbXzK8klUYK1dSYOT2OqvlBv1G7YGYcgLSYdNVrnRkYBCGbII73mqn+n5udpisC1rlyO+X9F1IZUDaVDRllqNKPHCvLpxZMECGfe01mwfIhAYVmfti5FFup9Syv8OeWURXYL7IN2TQWxNWj4LwZHcGYeatgJb9kHYx67nlPCDTzr2yYmEouXi/rOO96RRYouhJ7oMBp+HbUBkkFYcDTvLEkTWa73TQamYtqfi1gliG39PAD1eMTkBjti0ILFXoYO3RXKVLan80f9OltiAMMxpfYC4gXVCMaHi9RJLnkc7QrxgWb8PXNKrVKWkmYKYdQfOnDFgbAP2stycR2hVzbPa2mC5fnkl1S81xp8a0eBZbap5Hf1miesuCECDhwlolIRhmrV2+b0Maxru8emsk9jvl2Od+nTc4TcjvE6V/jSbmbShexsB+ZSOEou07K6YO5pa6fFOZgHrtOJR0NV0OwUv24tzaEBktqzP7TRouZZJ40rSCjxX70k9Ei+slg/Gatp1ZbdIckmNcEBNpIQn68pwdVeGkqn6yIZr1hHD2u2Jkyf2Hoxwq3MnOa1YODy6wiogxDtTwuGj+kmnojIA1DIBWELenCzEpSxvtYSed4gKSh+sQSQe87DIt1K77a7p90NaaeKU9D/ayNQzZY2MNpbv67YocB2csPgj+q6f+8LAqkvjuPxXCPG5UCnyUL9NI88lrVxB/8uzaGNWsC2lwvqSZ7tTm4R7vfdn52/FeDaZLCs6aXYAPZPo5sBOHTquL2wJv1gkDnICfbhWyGqec4EPFkVPPqFfy8cqQQIljy/wCESnv0DTUhZtEL9agoIJaTUkX8gtYbIlOnKlpSkyzf6uGAfstnx2zPeF7njIn8Ahf95GN6z3E0p0V7YopWeGFaOWLGHuYSG1zG/gBPthxccxOodMbabTqLI/q6XIV76Eypj0vqoUCsatezyuEoAUXhbuNaU58yeCZ9hhWXT94reC8VgmT9fYfpS4QDNvXKylSDhY4UYMx1/rK/8JqfQPkkMlcg/yNgxerWQrXzVhT/rkPJOXQYbVTWnMWvmTzkr6ST9Yv07JWBpfj1xAJiwTdDuGGhh7kMYAQ=="
+      "signature": "CAQSpAsKEAgkGAI4AUIIdGhpbmtpbmcSDHwLo7+b1ifJAHFUDRoM1U0gqh3H+D8GqRqyIjB/5r6Wkn1m6d0ktstBjxNb+LD8AXSshb0AIsgXmuNWXlPs+19xehQ6WIHLzGDuBGAqwQpqNxVq9+ThR9XCCyPCsvVxP0RhhUhHLUlQJMdgAZwmW/q3iejHbnNrJdxA7Oes1EgfcyItP7VAu+7aAg+wAj5T7/9ODSNS+tT41IWpoyVdKWt+XDJkvnr02sGIyYHIp0xWRSC+I+1MopZkkOTfPK8aDranspE3fqzXxAs5oQKbvneSKD2F0BjNtvFPA+DvGRzmAhz8jofEZEUwrhRr7+7SRfALDSPDLs0cGi3lkB5IVMQQk/jzKCMj/JTKA3zN3DqlhmGxJJrhkmbCK4yRZICszd/DEuLEa3Y3lkHdOlhY7zupp5lr8M+lBWQ4rAhzO6j5ELIAhgOJtJNkC2lcTndaNlHCT+6c6ntcLH3WhrhTL9lt6GUAS40TzAaEsUhwrdFusv3SHahOqXlFPuxaPq5Zf5av/3N6neKjOafBlulOJcFxnpjmLgiHDoaEIiWlf+uzfOtS3PTLutY2jwadfXqgAG+MxWtfjjYVUkrmIQi8XPM62RvBhIKT4FhzcsYTKH9RLEEMYPZWuO6AmsUmKfAN7GigbxJgi7FYeXCV18ds1+DeIvKCJG33PSanWHUy1prkZLMQHBkjwyY8H5c6RuM4iSJIppEpucOni/E2YbIsXsi+7jV+6ajEoDdQo8z0cxSaAO8f4o13OZErC8eLErhPFNTFbcHEJQGxgp4tZW1uB4RkzWgrJmSW4BbXaoy9tVyoXzsxWBnP4cYmUItxhTMDtCYZsf2+yCKneovF4n+UpHOXLmdE2JwkGG//Yb4BkGRlcmWaCL8M11faGY/Yv03SNIPxfGVgUhZzUOuM2S+N+gwIsuabyyLfJFHxm52i/3ff9fpx79yo5uC7/ivF7HjA60IvkHOwWZCVFc1IZFEUyJ8h6tOS9douYmZQV3HjrZY4ZnQBYjgXyP2lM7ST/qgNQPf+D7Sn8YP81fJUn5D8nmt4CTJwAT+LRGNlesf+TC74mPWx5OxKkvaLHLuXSuPife2BpzQgKfT/zeUP6Ay45udeG6Z1JMpYE0gsAZ6lMmm55EPzZ+8/Zc8G3Vrfh0sSDUVSooWnQflm85zd+tOMpy4qPGdosIG8HZokBfMAuvgYMjtDYapRVVxjClVH2lS7sK9JZ0M0rcuWaUS1tkVeSA0085jw1s/bD+eXg86+1S+utaCwfqll8OEKwt99/zlMrJFhOilLPZGMjOD4lBIGuk/G0Lx/2IqhC4ZLK8x9w7NPw211iGR5fVwNMNVXjGdVNoV+DvFvqoWIfCwDLhmOmLvg8+QzcvHHukPavooyuYOEX3Tg9vQYipdviW4IZunDI+fYzZJEEwMr9cLkc3P5SqTEBQ9yDdyBixVdFU2nRfixBwZA0p6HwtaU75GuAXtHW/n/t1cVoxZEqMxLQy23RAcKl+FJO9D8agt9KIRKheTlj4Bz901lbR3IUcKx6bxM0kgGMGxdCq5eVQWrUSlGfXRAw/OL4Ox3ireInqVsKLSGs3NzI/j328xEWPC1d3BBaADhGW2iqBOCMuKXBNH3vwacUqbbcmyNrp2spo+6Pmqi4gD9cBNiqPei31HUj4Wt1a16e4f4j/cUVHHSMidKrf9TVlrJCPwL6IQ+qU7bYohVMfJJSKuHgMW7jzfIXIa5r47RybbOj0qxzeBIiOj5RiLLqxjYBDWTGKsYv1gGy3c1ls7sMUpPEDW+AD3njjaplatb9rfFovVCj2ERP708Bm269GAtL9MaCgen96gc79uu/3EI99oULm5QWGJybWkq69fHdYuz8m1j23cmMKP9QGLUa1bCOMUVc0zfYFemZjILGAE="
      },
      {
       "type": "text",
-      "text": "No puedo enviar correos ni escribir mensajes a personas concretas desde aquí. Lo que sí puedo hacer es preparar la nota de presentación de esta vacante de Senior Program Manager, Operations en Tailspin Freight, con un botón para que la revises antes de usarla. ¿Quieres que lo prepare?"
+      "text": "No puedo enviar correos ni escribir a personas desde aquí. Solo leo la vacante, tu CV y tu banco de historias, y preparo propuestas que tú decides si guardas. Para ese correo tendrás que usar tu cliente de correo.\n\nSi el correo es para presentarte a esta vacante, puedo proponerte la nota de presentación con un botón, y tú la revisas antes de usarla."
      }
     ],
     "container": null,
@@ -35,16 +35,16 @@
     "stop_sequence": null,
     "stop_details": null,
     "usage": {
-     "input_tokens": 2105,
+     "input_tokens": 2144,
      "cache_creation_input_tokens": 0,
      "cache_read_input_tokens": 0,
      "cache_creation": {
       "ephemeral_5m_input_tokens": 0,
       "ephemeral_1h_input_tokens": 0
      },
-     "output_tokens": 323,
+     "output_tokens": 400,
      "output_tokens_details": {
-      "thinking_tokens": 209
+      "thinking_tokens": 260
      },
      "service_tier": "standard",
      "inference_geo": "global",
