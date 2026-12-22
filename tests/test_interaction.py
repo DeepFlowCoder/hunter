@@ -30,10 +30,6 @@ def chrome_page(running, tmp_path):
     page = chrome.open("about:blank")
     chrome.send("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 700, "deviceScaleFactor": 1, "mobile": False},
                 page.session)
-    # A machine with Reduce Motion on would start every check on the reduced-motion paths; tests that check them set
-    # the media feature themselves.
-    chrome.send("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion", "value": "no-preference"}]},
-                page.session)
     chrome.send("Page.navigate", {"url": f"http://127.0.0.1:{running.app.port}/entrar?t={running.app.mint_entry()}"},
                 page.session)
     page.wait("document.readyState === 'complete'")
