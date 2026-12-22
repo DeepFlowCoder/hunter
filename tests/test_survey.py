@@ -9,7 +9,7 @@ import html.parser
 import yaml
 import pytest
 
-from tooling import fit_ui, profile_edit, role_fit, survey, triage
+from tooling import fit_ui, memoria, profile_edit, role_fit, survey, triage
 from tests.test_app import running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
 from tests.test_role_fit import profile
@@ -205,8 +205,9 @@ def test_a_refused_draft_comes_back_with_its_lists_ideal_and_ticks(running):
     b = running.browser
     _answered()
     before = (running.profiles / "test.yaml").read_bytes()
-    drawn = _Form.read(b.get("/perfil/borrador")[2], "/perfil/borrador").sends
-    assert {"cambio_places", "cambio_salary", "cambio_level", "perfil_test.yaml"} <= set(drawn)  # ticked at first
+    drawn = _Form.read(b.get("/perfil/borrador")[2], "/perfil/borrador")
+    assert "perfil_test.yaml" in drawn.sends  # ticked at first
+    assert {"cambio_places", "cambio_salary", "cambio_level"} <= set(drawn.attrs) - set(drawn.sends)  # unticked
     sent = {"fit_do": "* Diseñar tableros para dirección\nmejora de procesos", "fit_avoid": "ventas en frío\nguardias",
             "fit_strengths": "* SQL\nPython", "fit_learn": "pronósticos con aprendizaje automático",
             "fit_ideal": "200", "cambio_salary": "1", "perfil_test.yaml": "1"}
@@ -220,6 +221,37 @@ def test_a_refused_draft_comes_back_with_its_lists_ideal_and_ticks(running):
     assert page.order[page.order.index("fit_ideal") + 1] == note
     assert page.notes[note] == "Escribe un porcentaje entre 5 y 95."
     assert "Corrige la pregunta «Cuánto debe ser nuevo (%)», marcada abajo. No se guardó nada" in page.text
+
+
+def test_a_filter_changes_only_when_ticked_and_places_and_levels_are_saved_as_lists(running):
+    # From the conversation as the person meets it: each filter change replaces a whole list, so none arrives
+    # ticked, and a ticked place or level list holds items a posting can contain, never the sentence said.
+    b = running.browser
+    for topic, step, words in (("level", "text", "Senior, analista de operaciones o analista de datos"),
+                               ("salary", "salary", "45 mil al mes"),
+                               ("places", "text", "Híbrido en CDMX o remoto desde México")):
+        said = memoria.add_message(topic, step, words, "2026-12-15")
+        memoria.confirm(memoria.load(), topic, said)  # «Sí, anótalo»
+    assert b.post("/perfil/encuesta", {"csrf": b.csrf("/perfil"), "accion": "pasar"})[1]["Location"] == "/perfil/borrador"
+    path = running.profiles / "test.yaml"
+    before = triage.load_profile(str(path))
+    html, page, pressed = _drawn(b)
+    assert {"cambio_places", "cambio_salary", "cambio_level"} <= set(page.attrs) - set(pressed)
+    assert "remote us, mexico → <mark>CDMX, México</mark>" in html
+    assert "→ <mark>Senior, analista de operaciones, analista de datos</mark>" in html
+
+    _post(b, "/perfil/borrador", pressed)
+    saved = triage.load_profile(str(path))
+    assert [saved[k] for k in ("geography", "comp", "seniority")] == [before[k] for k in ("geography", "comp", "seniority")]
+
+    _post(b, "/perfil/borrador", {**pressed, "cambio_places": "1", "cambio_level": "1"})
+    saved = triage.load_profile(str(path))
+    assert saved["geography"]["tier1"] == ["CDMX", "México"]
+    assert saved["seniority"]["points"] == {"Senior": 10, "analista de operaciones": 10, "analista de datos": 10}
+    assert saved["comp"] == before["comp"]
+    scored = triage.score_jd("Buscamos analista de operaciones Sr.", title="Analista de operaciones Sr",
+                             location="Ciudad de México, CDMX", profile=saved)
+    assert (scored["fractions"]["seniority"], scored["fractions"]["geography"]) == (10, 15)
 
 
 # Saving the Borrador never erases a profile's fit lists, also after a conversation whose notes hold no list.

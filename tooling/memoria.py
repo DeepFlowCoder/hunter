@@ -47,7 +47,10 @@ _YEARLY = re.compile(r"\b(al año|anual(?:es)?|por año|yearly)\b")
 _USD = re.compile(r"\b(usd|dólares|dolares|dlls|dls)\b|us\$")
 _MXN = re.compile(r"\b(mxn|pesos|mx)\b")
 _NO_MINIMUM = re.compile(r"\b(sin mínimo|sin minimo|no importa|ninguno|ninguna|no tengo)\b")
-_SPLIT = re.compile(r"[\n,;]+")
+# The rules look for each level and place item, as written, inside a posting, so «Senior o lead» is two items.
+_SPLIT = re.compile(r"[\n,;/]+|\s+[oyue]\s+", re.I)
+# «Híbrido en CDMX»: how they want to work and the word tying it to the place come before the place, never in it.
+_PLACE_LEAD = re.compile(r"^(?:(?:" + "|".join(MODE_WORDS) + r"|en|desde)\s+)+", re.I)
 SUFFIX = {"mil": 1_000, "k": 1_000, "millón": 1_000_000, "millon": 1_000_000, "millones": 1_000_000}
 
 
@@ -334,10 +337,13 @@ def erase_all():
             pass
 
 
-def _items(text, split):
+def _items(text, topic):
+    split = topic in ("level", "places")
     out, seen = [], set()
     for raw in (_SPLIT if split else re.compile(r"\n+")).split(text):
         item = raw.strip()
+        if topic == "places":
+            item = _PLACE_LEAD.sub("", item)
         if split and item.lower() in MODE_WORDS:
             continue
         if item and item.lower() not in seen:
@@ -352,10 +358,11 @@ def answers(mem):
         return None
     out = {}
     for name in survey.TEXT_FIELDS:
-        # Level and places are split on commas into titles and cities: the person's own words, never Hunter's wording.
+        # Level and places become one title, level or place per line, as the profile's lists hold them: pieces of the
+        # person's own words, never Hunter's wording.
         field = "quote" if name in ("level", "places") else "text"
         texts = [n.get(field) or n["text"] for n in mem["topics"][name]["notes"] if n["kind"] == "text"]
-        out[name] = "\n".join(i for t in texts for i in _items(t, name in ("level", "places")))
+        out[name] = "\n".join(i for t in texts for i in _items(t, name))
     values = [n["value"] or {} for t, n in notes(mem)]
     out["new"] = next((v["new"] for v in reversed(values) if "new" in v), None)
     out["salary"] = next((v["yearly"] for v in reversed(values) if "yearly" in v), 0)
