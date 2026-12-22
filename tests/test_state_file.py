@@ -187,7 +187,7 @@ def test_grouping_phone_and_gmail_never_overwrite_an_unreadable_state(tmp_path, 
     monkeypatch.setattr(memoria, "PATH", str(tmp_path / "perfil.json"))
     cases = [
         (grouping.STATE_PATH, b'{"window_days": 7}', lambda: grouping.read_state(),
-         lambda: grouping.write_state({"window_days": 3}), lambda: vistas.proceso_orden()),
+         lambda: grouping.write_state({"window_days": 3}), lambda: vistas.historial_agrupar()),
         (phone.STATE_PATH, b'{"enabled": true}', lambda: phone.load(),
          lambda: phone.enable("mac-ejemplo.colas-alfa.ts.net"), lambda: phone.shown()),
         (gmail_alerts.STATE_PATH, b'{"connected": true}', lambda: gmail_alerts.load_state(),

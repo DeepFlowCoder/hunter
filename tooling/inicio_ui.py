@@ -1,0 +1,427 @@
+"""Oportunidades, the home: one sentence on the week, then one lane of roles. `Views` is built and routed in
+app.make_handler.
+
+Por decidir is the deck (`deck_ui`) over every role that waits for a decision. En curso and Después are Decidir's
+list beside one open card. A role in motion opens with what it asks for, as `decision_cards.build` decides it (a
+mail to deal with, an application to confirm, an interview, a passed deadline), else with the step
+`flow_html.next_step` offers; every button posts to the route its own screen uses. On the phone those lanes are
+Proceso's rows, each opening the role's page. Nothing here calls a model or moves a stage on its own: «Decidir
+ahora» is the one route of its own, and takes a paused role back through `workflow.resume_hold`.
+"""
+import datetime
+import json
+import time
+import urllib.parse
+
+try:
+    import app_core as core
+    import datos_zip
+    import decision_cards
+    import decision_cards_html
+    import deck_ui
+    import documents
+    import funnel_metrics
+    import grouping
+    import interviews
+    import mail_replies
+    import outreach
+    import proceso_ui
+    import ui_text
+    import workflow
+    from app_core import db_rows
+    from bank_ui import pdf_actions
+    from cards_html import verdict_html, verdict_summary_html
+    from decision import applied_companies
+    from flow_html import interview_when, next_step, week_sentence
+    from profile_edit import private_profiles
+    from ui_base import _e, _hidden, empty_html, is_new
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import (app_core as core, datos_zip, decision_cards, decision_cards_html, deck_ui, documents,
+                         funnel_metrics, grouping, interviews, mail_replies, outreach, proceso_ui, ui_text, workflow)
+    from tooling.app_core import db_rows
+    from tooling.bank_ui import pdf_actions
+    from tooling.cards_html import verdict_html, verdict_summary_html
+    from tooling.decision import applied_companies
+    from tooling.flow_html import interview_when, next_step, week_sentence
+    from tooling.profile_edit import private_profiles
+    from tooling.ui_base import _e, _hidden, empty_html, is_new
+
+LANES = (("decidir", "Por decidir"), ("curso", "En curso"), ("despues", "Después"))
+ASKS = ("reply", "sent", "interview", "stuck")  # the cards of decision_cards.build a role in motion opens with
+NEXT_LABELS = {"Applied": "Ya la envié", "Phone Screen": "Tengo entrevista", "Technical": "Pasé a técnica",
+               "Onsite": "Pasé a final", "Offer": "Tengo oferta"}
+FIRST_SEARCH_MINUTES = 30  # the card that closes the first search stays this long, then the lanes carry on alone
+# While a search runs the page asks for the first-search card every two seconds and swaps it in place. Without that
+# card (another search) the page reloads every five seconds as it always did.
+SEARCH_SCRIPT = """(function(){var box=document.getElementById('primera-busqueda');
+if(!box){setTimeout(function(){location.reload()},5000);return}
+var failed=0,last=null;function tick(){fetch('/busqueda/estado',{credentials:'same-origin',headers:{Accept:'application/json'}})
+.then(function(r){if(!r.ok)throw 0;return r.json()})
+.then(function(d){failed=0;if(d.html!==last){last=d.html;box.innerHTML=d.html}if(d.running)setTimeout(tick,2000)})
+.catch(function(){if(++failed<5)setTimeout(tick,5000)})}
+setTimeout(tick,2000)})();"""
+WELCOME = "Hola, soy Hunter. Te ayudo a decidir a qué vacantes postular y a no perder el hilo de ninguna."
+NOT_A_SOURCE = {"Diagnóstico"}  # a failure line about Hunter's own log, not a place the search reads
+
+
+def lane_href(lane, key=""):
+    return f"/?carril={lane}" + (f"&k={urllib.parse.quote(key, safe='')}" if key else "")
+
+
+def _role_name(row):
+    return " · ".join(x for x in (row.get("company"), row.get("title") or "(sin título)") if x)
+
+
+class Views:
+    def __init__(self, app, copilot, move_stage):
+        """`copilot` reads the situation the cards come from (copiloto_ui); `move_stage(key, to, expected)` is the role
+        screen's own stage change (vacante_ui), which closing a rejection uses."""
+        self.app, self.copilot, self.move_stage = app, copilot, move_stage
+
+    # ---- above the lane ----
+    def _first_search(self, found, passing, filled=True):
+        """The card of the first search, inside the box the page's script keeps current: one line per source the
+        search has finished with (`Search.status["lines"]`), and when it ends what it found and a way to the roles, or,
+        when no source answered (`read`, `unread`), that the sources failed and a way to them.
+        `found`: roles in the pipeline; `passing`: those that pass the person's filter. `filled`: its button is the
+        screen's one filled button (not while the deck below holds its own)."""
+        st = self.app.search.status
+        lines = "".join(f"<li>{_e(label)}: {_e(text if ok else text.removesuffix('.') + ' · con aviso')}</li>"
+                        for label, text, ok in st["lines"])
+        if st["running"]:
+            return ("<h2>Tu primera búsqueda</h2><p>Busco en tus fuentes. Puedes seguir aquí; te aviso cuando termine.</p>"
+                    f"<ul>{lines}<li class=hint>Sigo buscando…</li></ul>")
+        see = f"<a class=\"btn {'p' if filled else 't'}\" href=\"/?carril=decidir\">Ver las que pasan</a>"
+        if st.get("unread") and not st.get("read"):  # nothing reached the filter, so changing the profile would not help
+            done = ("<h2>Ninguna de tus fuentes respondió</h2>"
+                    "<p>Por eso esta búsqueda no trajo vacantes; no es por lo que buscas. "
+                    "En «Qué hice en cada fuente» está qué pasó con cada una.</p><div class=acts>"
+                    + (see if passing else "") + "<a class=\"btn t\" href=/fuentes>Revisar mis fuentes</a></div>")
+        else:
+            names = f"{found} {'vacante' if found == 1 else 'vacantes'}"
+            done = (f"<h2>Encontré {names}; {passing} {'pasa' if passing == 1 else 'pasan'} tu filtro</h2>"
+                    + (f"<div class=acts>{see}</div>" if passing else
+                       "<p>Ninguna pasa tu filtro todavía. Puedes ajustar lo que buscas.</p>"
+                       "<div class=acts><a class=\"btn t\" href=/perfil>Lo que busco</a></div>"))
+        return done + (f"<details><summary>Qué hice en cada fuente</summary><ul>{lines}</ul></details>" if lines else "")
+
+    def _showing_first_search(self):
+        st = self.app.search.status
+        return bool(st.get("first")) and (st["running"] or (st.get("ended") is not None
+                                                            and time.monotonic() - st["ended"] < FIRST_SEARCH_MINUTES * 60))
+
+    @staticmethod
+    def _passing(candidates):
+        return sum(c["result"]["recommendation"] in ("APPLY", "CONSIDER") for c in candidates)
+
+    def busqueda(self, h):
+        """The first search's card as the page's script asks for it: {running, html}, nothing else of the search."""
+        running = bool(self.app.search.status["running"])
+        html = ""
+        if self._showing_first_search():
+            candidates, _ = core.queues(h._profiles(), self.app.targets_path, self.app.scores, getattr(h, "pending", None))
+            html = self._first_search(len(db_rows("SELECT key FROM opportunities")), self._passing(candidates))
+        h._send(200, json.dumps({"running": running, "html": html}), ctype="application/json; charset=utf-8")
+
+    def _failed_sources(self):
+        """After a search that is over: the sources that failed, by name, and the way to Fuentes."""
+        st = self.app.search.status
+        if st["running"] or not st["finished"]:
+            return ""
+        names = [label for label, _, ok in st["lines"] if not ok and label not in NOT_A_SOURCE]
+        if any(n.startswith("Bolsa · ") for n in names):
+            names = [n for n in names if n != "Bolsas"]  # the boards' summary line; each failed board has its own
+        names = ["la búsqueda misma" if n == "Error" else n for n in dict.fromkeys(names)]
+        if not names:
+            return ""
+        return (f"<p class=warn role=status>La búsqueda de las {_e(st['finished'])} no pudo leer "
+                f"{_e(', '.join(names))}. <a href=/fuentes>Ver fuentes</a></p>")
+
+    def _above(self, h, cards, rows, candidates, filled):
+        """At most one card above the lane: the first search, «Empecemos» before a profile, the sources that failed,
+        or the reminder to search when no search ran for days."""
+        if self._showing_first_search():
+            return ("<article class=\"box dcard\" id=primera-busqueda aria-live=polite>"
+                    f"{self._first_search(len(rows), self._passing(candidates), filled)}</article>")
+        today, csrf = core._today(), h.sess["csrf"]
+        bring = next((c for c in cards if c["kind"] == "bring"), None)
+        if bring:
+            h.sess["desde"] = "conversacion"  # a cancelled or refused import comes back here (datos_ui)
+            return decision_cards_html.card_html(bring, csrf, today, 1, main="p" if filled else "t")
+        failed = self._failed_sources()
+        if failed:
+            return failed
+        search = next((c for c in cards if c["kind"] == "search"), None)
+        return decision_cards_html.card_html(search, csrf, today, 1) if search else ""
+
+    def _head(self, rows, hist, today, fresh):
+        day = workflow.date(today) or datetime.date.today()
+        when = f"{decision_cards_html.WEEKDAYS[day.weekday()]} {day.day} {ui_text.MONTHS[day.month - 1]}"
+        eyebrow = f"<p class=screen-eyebrow>Oportunidades · {when}</p>"
+        if fresh:  # a first start has no week to tell
+            return f"<div class=home-head>{eyebrow}<h1 class=voice>{_e(WELCOME)}</h1></div>"
+        s = funnel_metrics.summarize(rows, hist)
+        rate = (f"<p class=hint>Llegan a primera llamada: <span class=num>{_e(ui_text.rate(s['screened'], s['submitted']))}"
+                "</span></p>" if s["submitted"] else "")
+        return (f"<div class=home-head>{eyebrow}<h1 class=voice><a href=/embudo>{_e(week_sentence(hist, today))}</a></h1>"
+                f"{rate}</div>")
+
+    # ---- the lanes ----
+    @staticmethod
+    def _to_decide(candidates, today):
+        """Every role that waits for a decision, as the deck deals them: the new ones first, each part in the order
+        Nuevas always had."""
+        done = applied_companies(today)
+        for r in candidates:
+            r["same"] = done.get(grouping.company_key(r.get("company")))
+        fresh = [r for r in candidates if is_new(r, today)]
+        return deck_ui.order(fresh) + deck_ui.order([r for r in candidates if r not in fresh])
+
+    @staticmethod
+    def _deck_after(moving, held):
+        """The line under the deck's end: how many roles are in motion and when the next paused one comes back."""
+        parts = []
+        if moving:
+            n = len(moving)
+            parts.append(f'<a href="/?carril=curso">{n} {"sigue" if n == 1 else "siguen"} en curso</a>')
+        if held:
+            why = held[0]["why"]
+            parts.append(f'<a href="/?carril=despues">la próxima en pausa {_e(why[:1].lower() + why[1:])}</a>')
+        return f"<p class=hint>{' · '.join(parts)}.</p>" if parts else ""
+
+    def _decide_lane(self, h, deck, moving, held, profiles):
+        # `k` asks for one role's card as the lane deals it now (the deck's re-read after a refusal, «Decidir
+        # ahora»); an empty deck means that role is no longer listed.
+        k = h.q.get("k")
+        roles = [r for r in deck if r["key"] == k] if k else deck
+        return deck_ui.deck_html(roles, h.sess["csrf"], "/?carril=decidir", profiles, h.nonce,
+                                 after=self._deck_after(moving, held))
+
+    @staticmethod
+    def _row(i, lane, mark):
+        """One role in motion as a row of the list: the answer first, then company and title. `mark` is "current" for
+        the row the person opened and "default" for the one the case shows on its own."""
+        r = i["row"]
+        state = {"current": "class=\"item plain\" aria-current=true", "default": "class=\"item plain on\""}.get(mark, "class=\"item plain\"")
+        return (f"<a {state} href=\"{_e(lane_href(lane, r['key']))}#caso\" data-row><span class=item-main>"
+                f"<span class=item-t><span>{proceso_ui._why(i)}</span></span>"
+                f"<span class=item-s><span>{_e(_role_name(r))}</span></span></span></a>")
+
+    def _list_case(self, h, lane, groups, case_of):
+        """Decidir's list and case: rows by group, the chosen one's case beside them (the first row without a
+        choice, so the pane is never empty)."""
+        listed = [i for _, group in groups for i in group]
+        chosen = next((i for i in listed if i["row"]["key"] == h.q.get("k")), None)
+        shown = chosen or listed[0]
+        rows = []
+        for title, group in groups:
+            if group:
+                rows.append(f"<h2 class=cohead>{_e(title)}</h2>" if title else "")
+                rows += [self._row(i, lane, "current" if i is chosen else "default" if i is shown else "") for i in group]
+        case = (f"<a class=case-dim href=\"{_e(lane_href(lane))}\" tabindex=-1 aria-hidden=true></a>"
+                f"<section class=case id=caso tabindex=-1 aria-labelledby=caso-t>{case_of(shown, bool(chosen))}</section>")
+        return f"<div class=\"decide has-case{' open' if chosen else ''}\"><div class=list>{''.join(rows)}</div>{case}</div>"
+
+    @staticmethod
+    def _note(h):
+        """The result of a press in the case, taken from the page's top: on a narrow window the case is a sheet over
+        the page, which would cover it there."""
+        kind, text = h.sess.get("flash") or (None, "")
+        if not kind:
+            return ""
+        h.sess["flash"] = None
+        return f"<p class=\"flash{' err' if kind == 'err' else ''}\" role=status>{_e(text)}</p>"
+
+    def _case_head(self, h, i, lane, close, meta):
+        """The role's name, its dates and, in a case the person opened, the result of their last press there."""
+        r = i["row"]
+        closer = f"<a class=btn href=\"{_e(lane_href(lane))}\" data-close-case>Cerrar</a>" if close else ""
+        return (f"<div class=sheet-head><div><h2 id=caso-t>{_e(_role_name(r))}</h2>"
+                f"<p class=hint>{meta}</p></div>{closer}</div>" + (self._note(h) if close else ""))
+
+    @staticmethod
+    def _dates(i, today):
+        """The stage as a chip and its dates: the booked interview, since when, the deadline."""
+        c = i["clock"]
+        stage = proceso_ui.STAGE_ONE.get(i["stage"], "")
+        chip = ('<span class="chip is-ok">Oferta</span>' if i["stage"] == "oferta" else
+                f"<b class=stage>{_e(stage)}</b>" if stage else "")
+        parts = [chip] if chip else []
+        if c.get("booking"):
+            parts.append("Entrevista " + _e(interview_when(c["booking"], today)[0]))
+        if c.get("since"):
+            parts.append(f"desde el {_e(ui_text.date(c['since']))}")
+        if c.get("due") and c.get("state") != "closed":
+            parts.append(f"plazo {_e(ui_text.date(c['due']))}")
+        return " · ".join(parts)
+
+    def _asks_html(self, h, i, asks, back, today):
+        """What the role asks for, as the cards of decision_cards.build drew it, in their order; the first holds the
+        screen's one filled button. Without one, the role's next step is that button."""
+        csrf, r = h.sess["csrf"], i["row"]
+        out = []
+        for n, card in enumerate(asks):
+            body = decision_cards_html.BODIES[card["kind"]]({**card, "back": back}, csrf, today, "p" if n == 0 else "t")
+            out.append(f"<article class=ask data-card={card['kind']} aria-labelledby=pide-{n}><h3 id=pide-{n}>"
+                       f"{_e(decision_cards_html.title_of(card, today))}</h3>{body}</article>")
+        if not out:
+            label, href = i["label"], i["href"]
+            if not label:
+                label, href = next_step(r, i["clock"], workflow.history(), today, outreach.records())
+            out.append(f"<div class=acts><a class=\"btn p\" href=\"{_e(href)}\">{_e(label)}</a></div>")
+        return "".join(out)
+
+    def _documents(self, h, row):
+        try:
+            root = documents.role_root(row)
+            pdfs = [(documents.current_pdf(root, "cv"), "del CV"), (documents.current_pdf(root, "nota"), "de la nota")]
+        except (OSError, ValueError, KeyError):
+            pdfs = []
+        shown = "".join(pdf_actions(row, entry, h.sess["csrf"], what) for entry, what in pdfs if entry)
+        k = urllib.parse.quote(row["key"], safe="")
+        return ("<details class=fold><summary>Documentos</summary>"
+                + (shown or "<p class=hint>Aún no hay CV ni nota en PDF para esta vacante.</p>")
+                + f"<p><a href=\"/documentos?k={k}\">Revisar documentos y copias enviadas</a></p></details>")
+
+    def _why_chosen(self, h, row):
+        if not row.get("jd_path"):
+            return ""
+        try:
+            res = core.score_row(row, h._profiles(), memo=self.app.scores)[1]
+        except (OSError, ValueError, KeyError):  # the posting is gone since: the case is drawn without its verdict
+            return ""
+        return (f"<details class=fold><summary>Por qué la elegiste</summary>{verdict_summary_html(res)}"
+                f"{verdict_html(res, h._profiles())}</details>")
+
+    @staticmethod
+    def _other_steps(csrf, row, back, skip=""):
+        """The stage menu: the next stage and closing, through the stage route the role's page posts to. `skip` is a
+        stage the case already offers."""
+        status = row.get("status") or ""
+        nxt = workflow.NEXT.get(status)
+        forms = [(nxt, NEXT_LABELS[nxt])] if nxt and nxt != skip else []
+        forms.append(("Withdrawn", "Ya no voy a postular" if status in proceso_ui.PREPARING else "Cerrar"))
+        buttons = "".join(f"<form method=post action=/etapa>{_hidden(csrf, k=row['key'], etapa=to, actual=status, volver=back)}"
+                          f"<button>{_e(label)}</button></form>" for to, label in forms)
+        return f"<details class=fold><summary>Otros pasos</summary><div class=acts>{buttons}</div></details>"
+
+    def _curso_case(self, h, i, close, asks, today):
+        r = i["row"]
+        full = core.find_row(r["key"], self.app.targets_path) or r  # its folder and posting, for the folds
+        back = lane_href("curso", r["key"])
+        mine = [c for c in asks if c["row"]["key"] == r["key"]]
+        skip = "Applied" if any(c["kind"] == "sent" for c in mine) else ""
+        return (self._case_head(h, i, "curso", close, self._dates(i, today))
+                + self._asks_html(h, i, mine, back, today)
+                + self._documents(h, full) + self._why_chosen(h, full) + self._other_steps(h.sess["csrf"], r, back, skip)
+                + f"<p><a href=\"/vacante?k={urllib.parse.quote(r['key'], safe='')}\">Abrir la vacante completa</a></p>")
+
+    def _despues_case(self, h, i, close, today):
+        r = i["row"]
+        k = urllib.parse.quote(r["key"], safe="")
+        return (self._case_head(h, i, "despues", close, _e(i["why"]))
+                + f"<div class=acts><form method=post action=/decidir/ahora>{_hidden(h.sess['csrf'], k=r['key'])}"
+                  "<button class=p>Decidir ahora</button></form>"
+                  f"<a class=btn href=\"/vacante?k={k}\">Abrir la vacante</a></div>")
+
+    def _phone_rows(self, shown):
+        """On the phone a lane is Proceso's rows: each opens the role's page, the first one's step is filled."""
+        return "<div class=rows>" + "".join(proceso_ui.row_html(i, n == 0) for n, i in enumerate(shown)) + "</div>"
+
+    def _curso_lane(self, h, moving, asks, today):
+        # Interview transcripts that wait for their evaluation lead the lane, folded, only when there are some.
+        retro = proceso_ui.retro_notice()
+        if not moving:
+            return retro + empty_html("/", "Nada en curso", "Lo que decidas postular aparece aquí con su siguiente paso.",
+                                      ("/decidir", "Ver todas"))
+        toca = [i for i in moving if i["group"] == "toca"]
+        espera = [i for i in moving if i["group"] == "espera"]
+        if h.sess.get("via") == "phone":
+            return retro + self._phone_rows(toca + espera)
+        return retro + self._list_case(h, "curso", (("Te toca", toca), ("Esperando respuesta", espera)),
+                                       lambda i, close: self._curso_case(h, i, close, asks, today))
+
+    def _despues_lane(self, h, held, today):
+        if not held:
+            return empty_html("/", "Nada para después",
+                              "Lo que dejes para dentro de 7 días o para otra fecha vuelve aquí con su día.")
+        if h.sess.get("via") == "phone":
+            return self._phone_rows(held)
+        return self._list_case(h, "despues", (("", held),), lambda i, close: self._despues_case(h, i, close, today))
+
+    # ---- the page ----
+    def inicio(self, h):
+        today, profiles = core._today(), h._profiles()
+        rows, hist = db_rows("SELECT * FROM opportunities"), workflow.history()
+        candidates, _ = core.queues(profiles, self.app.targets_path, self.app.scores, getattr(h, "pending", None))
+        deck = self._to_decide(candidates, today)
+        listed = proceso_ui.items(core.in_progress(), hist, today, outreach.records(), interviews.records())
+        moving = [i for i in listed if i["group"] != "pausa"]
+        held = [i for i in listed if i["group"] == "pausa"]
+        lane = h.q.get("carril") if h.q.get("carril") in dict(LANES) else ("decidir" if deck else "curso")
+        profiled = bool(private_profiles())
+        sit = self.copilot.situation(h, candidates, rows, hist)
+        if not profiled:  # a search before the person's own profile would score with the example one
+            sit = {**sit, "search": None}
+        cards = decision_cards.build(sit, rows, hist, mail_replies.load_events(), outreach.records(),
+                                     {"bring": not profiled and h.sess.get("via") != "phone"})
+        fresh = not rows and not profiled
+        if lane == "decidir":
+            body = self._decide_lane(h, deck, moving, held, profiles)
+        elif lane == "curso":
+            body = self._curso_lane(h, moving, [c for c in cards if c["kind"] in ASKS], today)
+        else:
+            body = self._despues_lane(h, held, today)
+        above = self._above(h, cards, rows, candidates, filled=not (lane == "decidir" and deck))
+        # On a first start the «Empecemos» card already offers the profile; the example warning waits for real roles.
+        warning = "" if fresh and "data-card=bring" in above else h._example_warning()
+        st = self.app.search.status
+        h.page(lane_href(lane), "Oportunidades",
+               h._gmail_reconnect() + warning + self._head(rows, hist, today, fresh) + above + body,
+               script=SEARCH_SCRIPT if st["running"] else "")
+
+    def ahora(self, h, form):
+        """«Decidir ahora»: a paused role back among the ones to decide, dealt on its own."""
+        key = form.get("k", "")
+        try:
+            workflow.resume_hold(key, core._today())
+        except ValueError as e:
+            h._flash("err", str(e))
+            return h._redirect(lane_href("despues"))
+        h._flash("ok", "Volvió a Por decidir.")
+        h._redirect(lane_href("decidir", key))
+
+    # ---- choices that only mark something as dealt with ----
+    def correo(self, h, form):
+        """«Ya respondí» and a rejection's «Cerrar»: the mail gets its handled mark; Cerrar also archives a role still open."""
+        how = {"respondido": "answered", "cerrar": "closed"}.get(form.get("que", ""))
+        try:
+            if how is None:
+                raise ValueError("No reconozco esa respuesta.")
+            with self.app.lock:
+                mail = next((e for e in mail_replies.load_events() if e.get("id") == form.get("id") and e.get("key")), None)
+                if mail is None:
+                    raise ValueError("No encuentro ese correo; recarga la página.")
+                if (how == "closed") != (mail.get("kind") == "rejection"):
+                    raise ValueError("Esa respuesta no corresponde a este correo.")
+                role = db_rows("SELECT status FROM opportunities WHERE key=?", (mail["key"],))
+                if how == "closed" and role and (role[0]["status"] or "") in workflow.STAGES:
+                    self.move_stage(mail["key"], "Withdrawn", form.get("actual", ""))
+                mail_replies.settle(mail["id"], how, core._today())
+            h._flash("ok", "Anotado: ya respondiste." if how == "answered" else "Cerrado.")
+        except ValueError as e:
+            h._flash("err", str(e))
+        h._redirect(h._back(form))
+
+    def pendientes(self, h, form):
+        """«Ya quedó» on «Lo que falta» (Ajustes): this Mac's import record gets its done day."""
+        if h.sess.get("via") == "phone":
+            return h._plain(403, "Esto se marca solo desde la Mac.")
+        try:
+            with self.app.lock:
+                if not datos_zip.finish_setup(self.app.data_root, core._today()):
+                    raise ValueError("No hay una importación pendiente en esta Mac.")
+            h._flash("ok", "Listo: esta Mac ya tiene lo que faltaba.")
+        except (OSError, ValueError) as e:
+            h._flash("err", str(e))
+        h._redirect("/ajustes")

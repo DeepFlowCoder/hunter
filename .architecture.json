@@ -167,6 +167,12 @@
         },
         {
           "from": "Hold",
+          "to": "Undecided",
+          "why": "person chooses to decide now",
+          "by": "Local app"
+        },
+        {
+          "from": "Hold",
           "to": "Skipped",
           "why": "a repeated pause reaches its return date",
           "by": "Local app"

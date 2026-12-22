@@ -184,7 +184,7 @@ def settle(event_id, how, today=None, path=None):
     events = load_events(path)
     found = next((e for e in events if e.get("id") == event_id and e.get("key")), None)
     if found is None:
-        raise ValueError("No encuentro ese correo; recarga la Conversación.")
+        raise ValueError("No encuentro ese correo; recarga la página.")
     if found.get("handled"):
         return None
     for e in events:

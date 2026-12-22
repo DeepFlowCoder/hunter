@@ -1,42 +1,27 @@
-"""Proceso, «En marcha»: what is in motion, first what is yours to do. `Views` is built and routed in app.make_handler.
+"""What is in motion, as the home's En curso and Después lanes read it (`inicio_ui`): each role's group, reason
+and next step, first what is yours to do.
 
-One compact line counts the roles by stage (each count filters with `?etapa=`), a second line says how
-many applications reached an interview, and below it the roles in motion come grouped by urgency («Te toca»,
-«Esperando respuesta», «En pausa») or, when Ajustes says so, in one column per stage. Lateness is a caution chip with
-sign and words, deadlines read relative to today, and the roles still being prepared fold into one row. Each role
-keeps the next step and the clock `flow_html.next_step` and `workflow.clock` give the role's own page; nothing here
-decides a stage.
+`classify` sorts a role into «Te toca», «Esperando respuesta» or «En pausa» with its reason: lateness is a caution chip
+with sign and words, deadlines read relative to today. Each role keeps the next step and the clock
+`flow_html.next_step` and `workflow.clock` give the role's own page; nothing here decides a stage.
 """
 import urllib.parse
 
 try:
-    import app_core as core
     import applications
     import documents
-    import funnel_metrics
-    import interviews
-    import outreach
     import retro_watch
     import ui_text
-    import vistas
     import workflow
     from app_core import db_rows
-    from flow_html import PREPARING, _day, closed_label, folded_html, interview_sort, interview_when, next_step
-    from ui_base import _e, empty_html, head_html
+    from flow_html import PREPARING, _day, interview_sort, interview_when, next_step
+    from ui_base import _e
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import (app_core as core, applications, documents, funnel_metrics, interviews, outreach, retro_watch,
-                         ui_text, vistas, workflow)
+    from tooling import applications, documents, retro_watch, ui_text, workflow
     from tooling.app_core import db_rows
-    from tooling.flow_html import PREPARING, _day, closed_label, folded_html, interview_sort, interview_when, next_step
-    from tooling.ui_base import _e, empty_html, head_html
+    from tooling.flow_html import PREPARING, _day, interview_sort, interview_when, next_step
+    from tooling.ui_base import _e
 
-GROUP_ROWS = 3
-TOCA_ROWS = 8  # «Te toca» shows every remaining row (six fit on the Mac); its link appears only beyond eight
-GROUPS = (("toca", "Te toca"), ("espera", "Esperando respuesta"), ("pausa", "En pausa"))
-STAGES = (("preparando", "Preparando"), ("postulada", "Postuladas"), ("entrevista", "Entrevistas"), ("oferta", "Ofertas"))
-STAGE_NAMES = dict(STAGES)
-STAGE_COUNTS = (("preparando", "preparando", "preparando"), ("postulada", "postulada", "postuladas"),
-                ("entrevista", "entrevista", "entrevistas"), ("oferta", "oferta", "ofertas"))
 STAGE_ONE = {"preparando": "Preparando", "postulada": "Postulada", "entrevista": "Entrevista", "oferta": "Oferta"}
 
 
@@ -155,132 +140,35 @@ def items(rows, hist, today, saved, debriefs):
     return sorted(out, key=lambda i: (i["order"], i["row"].get("company") or ""))
 
 
-class Views:
-    def __init__(self, app):
-        self.app = app
+def retro_notice():
+    """Transcripts waiting for their evaluation: a notice, folded, only when there are some."""
+    scan = retro_watch.scan()
+    labels = {"ready": "Lista para evaluar", "short": "Muy corta; usa tu resumen", "undated": "Sin fecha; revisa el nombre"}
+    if not any(scan[x] for x in labels):
+        return ""
+    rows = db_rows("SELECT key, company, title FROM opportunities")
+    out = [f'<details class=box><summary>Retro pendiente · {scan["retro_lag"]}</summary>'
+           '<p class=hint>Las evaluadas ya no aparecen. Adjunta la transcripción a su vacante para revisarla y evaluarla localmente.</p>']
+    for bucket, label in labels.items():
+        for rec in scan[bucket]:
+            links = [f'<a href="/grabaciones?k={urllib.parse.quote(r["key"], safe="")}">{_e(r["title"])}</a>'
+                     for r in rows if retro_watch.norm(r["company"]) == retro_watch.norm(rec["company"])]
+            out.append(f'<p><b>{_e(rec["company"])}</b> · {_e(ui_text.date(rec.get("date")))}<br>{rec["words"]} palabras<br>'
+                       f'{label}<br>{" · ".join(links)}</p>')
+    return "".join(out) + "</details>"
 
-    def _strip(self, counts, chosen):
-        """One compact line of stage counts, each a filter link; «Por decidir» stays in the frame's tabs."""
-        def link(key, one, many):
-            n = counts.get(key, 0)
-            href = "/proceso" if chosen == key else f"/proceso?etapa={key}"
-            return (f'<a href="{href}"' + (" aria-current=true" if chosen == key else "")
-                    + f'>{n} {one if n == 1 else many}</a>')
-        parts = [link(key, one, many) for key, one, many in STAGE_COUNTS]
-        return '<nav class=strip-line aria-label=Etapas>' + "".join(parts) + "</nav>"
 
-    def _rate(self, rows, hist, chosen):
-        s = funnel_metrics.summarize(rows, hist)
-        said = (f"Llegan a primera llamada: <span class=num>{_e(ui_text.rate(s['screened'], s['submitted']))}</span> · "
-                if s["submitted"] else "Aún no hay postulaciones enviadas. ")
-        clear = ' · <a href=/proceso>Quitar filtro</a>' if chosen else ""
-        return f'<p class=hint>{said}<a href=/embudo>Ver tu semana</a>{clear}</p>'
-
-    @staticmethod
-    def _row(i, first):
-        r, k = i["row"], urllib.parse.quote(i["row"]["key"], safe="")
-        stage = STAGE_ONE.get(i["stage"], "")
-        if i["stage"] == "oferta":
-            chip = '<span class="chip is-ok">Oferta</span>'
-        elif stage:
-            chip = f"<b class=stage>{_e(stage)}</b>"
-        else:
-            chip = ""
-        button = (f'<a class="btn{" p" if first else " t"}" href="{_e(i["href"])}">{_e(i["label"])}</a>' if i["label"] else "")
-        return (f'<div class=paso><div class=paso-role><a href="/vacante?k={k}"><b>{_e(r.get("title") or "(sin título)")}</b> '
-                f'<span>· {_e(r.get("company"))}</span></a><p>{chip + " · " if chip else ""}{_why(i)}</p></div>'
-                f'{button}<span class=chev aria-hidden=true>›</span></div>')
-
-    def _preparing_row(self, prep, today, first=True):
-        """The roles still being prepared, folded into one row with one way forward."""
-        if not prep:
-            return ""
-        n = len(prep)
-        title = f"{n} {'postulación' if n == 1 else 'postulaciones'} por preparar"
-        since = min((i["clock"].get("since") for i in prep if i["clock"].get("since")), default="")
-        oldest = f" · la más antigua desde el {_day(since, today)}" if since else ""
-        button = f'<a class="btn{" p" if first else " t"}" href=/por-enviar>Preparar en orden</a>'
-        return (f'<div class=paso data-preparando><div class=paso-role><p><b>{_e(title)}</b> '
-                f'<span>{_e(oldest)}</span></p></div>{button}</div>')
-
-    def _group(self, key, title, shown, expand, chosen, first, extra=""):
-        if not shown:
-            return ""
-        folded = [i for i in shown if key == "toca" and i["stage"] == "preparando"]
-        rows_all = [i for i in shown if i not in folded]
-        more = key in expand
-        cap = TOCA_ROWS if key == "toca" else GROUP_ROWS
-        rows = rows_all if more else rows_all[:cap]
-        body = extra + "".join(self._row(i, first and n == 0 and not extra) for n, i in enumerate(rows))
-        rest = len(rows_all) - cap
-        if rest > 0:
-            now = [x for x in expand if x != key] if more else sorted(expand | {key})
-            q = {**({"etapa": chosen} if chosen else {}), **({"ver": ",".join(now)} if now else {})}
-            href = "/proceso" + ("?" + urllib.parse.urlencode(q) if q else "")
-            body += f'<div class=paso><a href="{_e(href)}">{"Ver menos" if more else f"Ver {rest} más"}</a></div>'
-        return f'<div class=group-head><h2>{_e(title)}</h2><span class=hint>{len(shown)}</span></div><div class=rows>{body}</div>'
-
-    def _columns(self, listed):
-        cols = []
-        for key, name in STAGES:
-            mine = [i for i in listed if i["stage"] == key and i["group"] != "pausa"]
-            body = "".join(
-                f'<a class=mini href="/vacante?k={urllib.parse.quote(i["row"]["key"], safe="")}"><b>{_e(i["row"].get("title") or "(sin título)")}</b>'
-                f'<span>{_e(i["row"].get("company"))}</span><span>{"<mark>Te toca</mark> " if i["group"] == "toca" else ""}{_why(i)}</span></a>'
-                for i in mine) or "<p class=hint>Ninguna.</p>"
-            cols.append(f'<section class=col aria-label="{_e(name)}"><h3>{_e(name)} <span class=hint>{len(mine)}</span></h3>{body}</section>')
-        return '<div class=cols>' + "".join(cols) + "</div>"
-
-    def _retro_notice(self):
-        """Transcripts waiting for their evaluation: a notice, folded, only when there are some."""
-        scan = retro_watch.scan()
-        labels = {"ready": "Lista para evaluar", "short": "Muy corta; usa tu resumen", "undated": "Sin fecha; revisa el nombre"}
-        if not any(scan[x] for x in labels):
-            return ""
-        rows = db_rows("SELECT key, company, title FROM opportunities")
-        out = [f'<details class=box><summary>Retro pendiente · {scan["retro_lag"]}</summary>'
-               '<p class=hint>Las evaluadas ya no aparecen. Adjunta la transcripción a su vacante para revisarla y evaluarla localmente.</p>']
-        for bucket, label in labels.items():
-            for rec in scan[bucket]:
-                links = [f'<a href="/grabaciones?k={urllib.parse.quote(r["key"], safe="")}">{_e(r["title"])}</a>'
-                         for r in rows if retro_watch.norm(r["company"]) == retro_watch.norm(rec["company"])]
-                out.append(f'<p><b>{_e(rec["company"])}</b> · {_e(ui_text.date(rec.get("date")))}<br>{rec["words"]} palabras<br>'
-                           f'{label}<br>{" · ".join(links)}</p>')
-        return "".join(out) + "</details>"
-
-    def proceso(self, h):
-        hist, today = workflow.history(), core._today()
-        rows, _ = core.in_progress()
-        listed = items(rows, hist, today, outreach.records(), interviews.records())
-        counts = {}
-        for i in listed:
-            if i["stage"] and i["group"] != "pausa":
-                counts[i["stage"]] = counts.get(i["stage"], 0) + 1
-        chosen = h.q.get("etapa") if h.q.get("etapa") in STAGE_NAMES else ""
-        shown = [i for i in listed if not chosen or i["stage"] == chosen]
-        expand = {x for x in (h.q.get("ver") or "").split(",") if x in dict(GROUPS)}
-        h.counts = {"/proceso": sum(i["group"] != "pausa" for i in listed)}
-        closed = [r for r in rows if r.get("status") and r["status"] not in workflow.STAGES and r["status"] != "Hold"]
-        body = [head_html("Proceso", "Lo que está en marcha. Primero lo que te toca."), self._retro_notice()]
-        if not listed:
-            body.append(empty_html("/proceso", "Nada en marcha",
-                                   "Aquí sigues cada postulación: qué te toca, qué espera respuesta y qué está en pausa.",
-                                   ("/decidir", "Ir a Decidir")))
-        else:
-            if any(counts.values()):
-                body.append(self._strip(counts, chosen))
-            body.append(self._rate(rows, hist, chosen))
-            if not shown:
-                body.append('<div class=box>Nada en esta etapa por ahora.</div>')
-            elif vistas.proceso_orden() == "etapa":
-                body.append(self._columns(shown))
-                body.append(self._group("pausa", "En pausa", [i for i in shown if i["group"] == "pausa"], expand, chosen, False))
-            else:
-                for key, title in GROUPS:
-                    group = [i for i in shown if i["group"] == key]
-                    extra = (self._preparing_row([i for i in group if i["stage"] == "preparando"], today)
-                             if key == "toca" and not chosen else "")
-                    body.append(self._group(key, title, group, expand, chosen, key == "toca", extra))
-        body.append(folded_html("Cerradas", closed, lambda r: f"{closed_label(r.get('status') or '')} · "
-                                f"{ui_text.date(workflow.clock(r, hist, today)['since'])}"))
-        h.page("/proceso", "Proceso", "".join(body))
+def row_html(i, first):
+    """A role in motion as one row that opens its page, with its next step as a button (filled for the `first`)."""
+    r, k = i["row"], urllib.parse.quote(i["row"]["key"], safe="")
+    stage = STAGE_ONE.get(i["stage"], "")
+    if i["stage"] == "oferta":
+        chip = '<span class="chip is-ok">Oferta</span>'
+    elif stage:
+        chip = f"<b class=stage>{_e(stage)}</b>"
+    else:
+        chip = ""
+    button = (f'<a class="btn{" p" if first else " t"}" href="{_e(i["href"])}">{_e(i["label"])}</a>' if i["label"] else "")
+    return (f'<div class=paso><div class=paso-role><a href="/vacante?k={k}"><b>{_e(r.get("title") or "(sin título)")}</b> '
+            f'<span>· {_e(r.get("company"))}</span></a><p>{chip + " · " if chip else ""}{_why(i)}</p></div>'
+            f'{button}<span class=chev aria-hidden=true>›</span></div>')

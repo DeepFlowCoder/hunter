@@ -6,8 +6,7 @@
 reader (item 13's data/mail_events.json; absent file = no replies), and open
 interviews. Never on Saturday or Sunday. Sent as a macOS notification by the
 scheduled daily run (through the window program, so it carries Hunter's name and icon and opens Decidir;
-the AppleScript notice is the fallback); the same facts are the Conversación status sentence, so the
-phone sees them on opening the app.
+the AppleScript notice is the fallback).
 
   python3 tooling/daily_notice.py summary        # print today's line
   python3 tooling/daily_notice.py send [--force] # notify once per day (weekdays)

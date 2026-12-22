@@ -282,7 +282,7 @@ dialog.sheet::backdrop{background:rgb(0 0 0 / .45)}
 
 /* Controls: one filled button (.p) per screen, the rest outlined or tinted (.t). A button, like Decidir's group-by
    pills, is 32 px tall to the eye and 44 px to the touch: its ::after reaches 6 px past its top and bottom. Rows
-   that wrap buttons (.row, .btnrow, .btns, .acts, .sug) keep 12 px between lines so the two touches meet
+   that wrap buttons (.row, .btnrow, .btns, .acts) keep 12 px between lines so the two touches meet
    without overlapping, and a strip that scrolls sideways keeps 8 px above and below, or it would clip them. */
 .btn,button,.acts summary{position:relative;border:1px solid var(--field);background:transparent;color:var(--fg);
 border-radius:var(--r-2);padding:var(--sp-1) var(--sp-3);font:500 var(--t-sm) var(--font-ui);cursor:pointer;white-space:nowrap;
@@ -396,7 +396,7 @@ align-items:center;justify-content:center;margin:0 auto var(--sp-4)}
 .empty p{margin:0 auto var(--sp-4);color:var(--muted)}
 .empty ol{text-align:left;margin:0 auto var(--sp-4);max-width:24rem;font-size:var(--t-sm);color:var(--muted)}
 /* A role's score: a 44 px square in its verdict's tint, bien or ojo, neutral when it does not pass. On the
-   Conversación a card that asks about something else carries its kind's icon in the same square. */
+   home a card that asks about something else carries its kind's icon in the same square. */
 .score{flex:none;width:44px;height:44px;border-radius:var(--r-2);display:flex;align-items:center;justify-content:center;
 background:var(--raised);color:var(--muted);font:600 var(--t-lg)/1 var(--font-ui);font-variant-numeric:tabular-nums}
 .score.a{background:var(--chip);color:var(--bar)}.score.c{background:var(--consider-soft);color:var(--consider-ink)}
@@ -515,19 +515,16 @@ details.stage-menu{margin-top:var(--sp-2)}details.stage-menu summary{color:var(-
 .plabel{flex:1;min-width:0}.pval{font:500 var(--t-sm) var(--font-ui);font-variant-numeric:tabular-nums}
 @media (min-width:1000px){.home{max-width:72rem;display:grid;grid-template-columns:minmax(0,46rem) minmax(15rem,1fr);column-gap:var(--sp-6);align-items:start}
 .home>*{grid-column:1}.home>.panels{grid-column:2;grid-row:1/span 4}}
-/* Conversación: Hunter's voice and the decisions it asks for, the person's own lines on the right, and a view of
-   the search beside them when there is room. */
-.conv{display:grid;grid-template-columns:minmax(0,1fr) 22.5rem;gap:var(--sp-6);align-items:start;max-width:76rem}
-.conv.alone{grid-template-columns:minmax(0,1fr);max-width:44rem}
-.chat{display:flex;flex-direction:column;gap:var(--sp-4);min-width:0}
-.voice{margin:2px 0 0;font:var(--type-title);line-height:1.3;letter-spacing:-.01em}
+/* Oportunidades: the week's sentence on top, then one lane. A lane's case draws the role's asks one after the
+   other, each the same card body the decision cards use. Hunter's voice (profile conversation) keeps its bubbles. */
+.voice{margin:2px 0 0;font:var(--type-title);line-height:1.3;letter-spacing:-.01em}.voice a{color:inherit;text-decoration-thickness:1px}
+.home-head{margin:0 0 var(--sp-4)}.home-head .hint{margin:var(--sp-1) 0 0}
+.item.plain{grid-template-columns:minmax(0,1fr)}.case .ask+.ask{margin-top:var(--sp-4);padding-top:var(--sp-4);border-top:1px solid var(--line)}
+.case .ask h3{margin:0 0 var(--sp-2);font:var(--type-group)}.case .ask p{margin:0 0 var(--sp-2)}
 .say-hunter{max-width:88%}.say-hunter .who{margin:0 0 2px;font-size:var(--t-xs);color:var(--muted)}
 .say-hunter .say{margin:0;background:var(--card);border:1px solid var(--line);border-radius:var(--r-3);padding:var(--sp-3) var(--sp-4)}
 .say-hunter .reply{background:var(--card);border:1px solid var(--line);border-radius:var(--r-3);padding:var(--sp-2) var(--sp-4)}
-.chat .say.me{align-self:flex-end;max-width:88%;margin:0}.chat .say.me p{margin:0;background:var(--sunken);border-radius:var(--r-3);padding:var(--sp-2) var(--sp-4)}
-.mine{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--sp-2)}.mine .say.me{max-width:100%;font-size:var(--t-sm)}
-.chat .mine .say.me p{padding:0 var(--sp-4)}
-.chat .box{margin:0}.dcard{padding:var(--sp-4) var(--sp-5)}.dcard p{margin:0 0 var(--sp-2)}
+.dcard{padding:var(--sp-4) var(--sp-5)}.dcard p{margin:0 0 var(--sp-2)}
 .dhead{display:flex;gap:var(--sp-4);align-items:flex-start;margin-bottom:var(--sp-2)}.dhead>div{min-width:0}
 .dcard h2{margin:0;min-height:44px;display:flex;align-items:center;font:var(--type-section)}.dhead .why{margin:0}
 .dcard .ruler{padding:var(--sp-4) 0 var(--sp-6)}
@@ -536,38 +533,6 @@ details.stage-menu{margin-top:var(--sp-2)}details.stage-menu summary{color:var(-
 .acts form{display:flex;flex-wrap:wrap;gap:var(--sp-3) var(--sp-2);align-items:end;margin:0}.acts label{margin:0}.acts>form:has(>label){display:contents}.acts>form>label{flex-basis:100%}
 .acts details[open]{flex-basis:100%}.acts details form{margin-top:var(--sp-2)}.acts input[type=date]{display:block;width:auto}
 .acts summary{list-style:none}.acts summary::-webkit-details-marker{display:none}
-/* The composer: one sticky row. Its four phrases and its note show only while the person has focus in it, so at rest
-   it is one row tall and a card's buttons scroll clear above it. */
-.composer{position:sticky;bottom:0;background:var(--bg);padding:var(--sp-2) 0;border-top:1px solid var(--line)}
-.sug{display:none;flex-wrap:wrap;gap:var(--sp-3) var(--sp-2);margin:0 0 var(--sp-2)}
-.composer:focus-within .sug{display:flex}
-.sug button{flex:none;padding:0 var(--sp-3);border-radius:999px;color:var(--muted);font-weight:400}
-.composer .row{margin-top:0;flex-wrap:nowrap}
-.composer .hint{display:none;margin:var(--sp-1) 0 0}.composer:focus-within .hint{display:block}
-.dcard,.chat .reply{scroll-margin-bottom:calc(var(--sp-7) + var(--sp-5))}
-/* The past stays one closed fold under the cards until the person opens it. */
-details.past>summary{color:var(--muted);font-weight:500;font-size:var(--t-sm)}
-details.past .mine{margin-top:var(--sp-2)}
-.offer-row p{margin:0}.offer-row b{color:var(--bar)}
-/* The view beside the conversation: the search's one figure with its eight weeks, then each stage and each kind of role as rows. */
-.panel{position:sticky;top:var(--sp-4);min-width:0;max-height:calc(100vh - 2*var(--sp-4));overflow-y:auto}.panel h2{margin:var(--sp-1) 0 var(--sp-2)}
-.panel .eyebrow{margin:0 0 var(--sp-1)}.panel .datum-num{margin:0}
-.panel .datum-num span{font-size:var(--t-lg);color:var(--muted);letter-spacing:0}
-.weeks{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:var(--sp-2);align-items:end;height:84px;margin:var(--sp-5) 0 0}
-.weeks span{position:relative;min-height:3px;border-radius:3px 3px 0 0;background:var(--field)}
-.weeks i{position:absolute;left:0;right:0;bottom:0;border-radius:3px 3px 0 0;background:var(--bar)}
-.weeks b{position:absolute;top:-1.125rem;left:0;right:0;text-align:center;font:500 var(--t-xs)/1 var(--font-mono);color:var(--muted)}
-.weeks-axis{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:var(--sp-2);margin:var(--sp-1) 0 0;text-align:center;
-font:500 var(--t-xs)/1.25 var(--font-mono);color:var(--muted)}.weeks-axis em{display:block;font-style:normal}
-.legend{display:flex;flex-wrap:wrap;gap:var(--sp-1) var(--sp-4);margin:var(--sp-2) 0;font-size:var(--t-xs);color:var(--muted)}
-.legend span{display:inline-flex;align-items:center;gap:var(--sp-1)}
-.legend i{width:9px;height:9px;border-radius:2px;background:var(--field)}.legend i.on{background:var(--bar)}
-.stage-row{display:grid;grid-template-columns:6rem minmax(0,1fr) 1.75rem;gap:var(--sp-2);align-items:center;margin:var(--sp-1) 0;color:var(--muted)}
-.stage-row .num{font-family:var(--font-mono);text-align:right;color:var(--fg)}
-.lane-row{display:flex;justify-content:space-between;align-items:baseline;gap:var(--sp-3);padding:var(--sp-2) 0;border-top:1px solid var(--line);font-size:var(--t-sm)}
-.eyebrow+.lane-row{border-top:0}.lane-row .num{flex:none;font:500 var(--t-sm)/1.3 var(--font-mono);font-variant-numeric:tabular-nums}
-.timeline{list-style:none;padding:0;margin:0 0 var(--sp-2)}.timeline li{padding:var(--sp-2) 0;border-top:1px solid var(--line)}
-.timeline li:first-child{border-top:0}.day{margin:var(--sp-3) 0 2px;font-size:var(--t-sm);color:var(--muted)}
 .count,td.n{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
 
 /* Nuevas as a deck (deck_ui.py): the cards stack in one grid cell, the top one follows the pointer. Without the
@@ -616,9 +581,7 @@ margin:0;padding:var(--sp-2) 0;background:var(--bg)}
 .deck.live .deck-notice,.deck-gate:not([hidden]){position:fixed;left:var(--sp-4);right:var(--sp-4);bottom:calc(128px + env(safe-area-inset-bottom));
 z-index:15;margin:0;background:var(--card);border:1px solid var(--line);border-radius:var(--r-2);padding:var(--sp-2) var(--sp-3);box-shadow:0 2px 12px rgb(0 0 0 / .2)}
 .deck.live .deck-notice:has(.deck-say:empty){display:none}.deck-gate:not([hidden]){z-index:16;max-height:50vh;overflow:auto}}
-@media (max-width:1000px){.conv{display:block}.panel{position:static;max-height:none;margin-top:var(--sp-4)}
-.chat .composer{bottom:calc(var(--sp-7) + var(--sp-2) + var(--sp-1) + env(safe-area-inset-bottom))}
-.decide:not(.open) .case{display:none}
+@media (max-width:1000px){.decide:not(.open) .case{display:none}
 .case{position:fixed;left:0;right:0;bottom:0;z-index:30;width:min(100%,40rem);max-height:88vh;margin:0 auto;overflow:auto;
 border-radius:var(--r-3) var(--r-3) 0 0;padding-bottom:calc(var(--sp-4) + env(safe-area-inset-bottom))}
 .decide.open .case-dim{display:block;position:fixed;inset:0;z-index:25;background:rgb(0 0 0 / .45)}
@@ -636,7 +599,7 @@ min-width:44px;min-height:44px;color:var(--bar);font:500 var(--t-sm)/1.2 var(--f
 .topbar .icon[aria-current]{background:var(--chip)}
 .tabs{column-gap:var(--sp-4)}.segmented.views{display:inline-flex;margin:0 0 var(--sp-3)}
 dialog.sheet{margin:auto 0 0;width:100%;max-width:100%;border-radius:var(--r-3) var(--r-3) 0 0}
-.mobile-tabs{display:grid;position:fixed;bottom:0;left:0;right:0;z-index:10;grid-template-columns:1.25fr 1.1fr .9fr .95fr 1fr;
+.mobile-tabs{display:grid;position:fixed;bottom:0;left:0;right:0;z-index:10;grid-template-columns:repeat(3,minmax(0,1fr));
 padding:0 var(--sp-1) env(safe-area-inset-bottom);background:var(--card);border-top:1px solid var(--line)}
 .mobile-tabs a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:56px;padding:0 1px;border-radius:var(--r-2);
 color:var(--fg);font:500 var(--t-xs)/1.2 var(--font-ui);text-decoration:none;text-align:center}
@@ -653,7 +616,6 @@ background:var(--card);color:var(--fg);font:500 var(--t-sm) var(--font-ui);curso
 .groupby-list a{display:flex;align-items:center;min-height:44px;color:var(--fg);text-decoration:none}.groupby-list a[aria-current]{color:var(--bar);font-weight:600}
 .item{gap:var(--sp-3);padding:var(--sp-3) 0}.item-s{flex-wrap:wrap;gap:0 var(--sp-2)}
 .item-t>span:first-child,.item-s>span:first-child{white-space:normal}.item-s>span:first-child{flex:0 1 auto;max-width:none}.cohead,details.more>summary{padding-left:0;padding-right:0}
-.sug{flex-wrap:nowrap;overflow-x:auto;padding:var(--sp-2) 0;margin:calc(-1*var(--sp-2)) 0 0}
 p>a:only-child:not(.btn),h3>a:only-child:not(.btn),li>a:first-child:not(.btn){display:inline-flex;align-items:center;min-height:44px}
 .two,.grid3,.grid4,.shelves{grid-template-columns:minmax(0,1fr)}
 .kv{grid-template-columns:100px minmax(0,1fr)}table{font-size:var(--t-xs);table-layout:fixed}td,th{padding:var(--sp-1);overflow-wrap:anywhere}
@@ -762,19 +724,19 @@ HEAD_ICONS = (f'<link rel=icon type=image/png sizes=32x32 href={ICON_PATH}pestan
               f'<link rel=manifest href=/manifest.webmanifest>'
               f'<meta name=theme-color content="{PHONE_COLORS["theme_color"]}" media="(prefers-color-scheme: light)">'
               f'<meta name=theme-color content="{PHONE_COLORS["theme_color_dark"]}" media="(prefers-color-scheme: dark)">')
-# Four moments of the search; every other screen lives inside one of them (SECTION),
-# behind ＋ (send a vacancy, a sheet) or behind ⚙︎ Ajustes. The home is the conversation; Proceso, Historial and
-# Biblioteca are views beside it.
-NAV = (("/", "Conversación"), ("/proceso", "Proceso"), ("/historial", "Historial"),
-       ("/biblioteca", "Biblioteca"))
+# Three moments of the search; every other screen lives inside one of them (SECTION),
+# behind ＋ (send a vacancy, a sheet) or behind ⚙︎ Ajustes. The home is Oportunidades, one lane per kind of
+# opportunity; Historial and Biblioteca are moments beside it.
+NAV = (("/", "Oportunidades"), ("/historial", "Historial"), ("/biblioteca", "Biblioteca"))
+LANES = (("/?carril=decidir", "Por decidir"), ("/?carril=curso", "En curso"), ("/?carril=despues", "Después"),
+         ("/decidir", "Todas"))
 LIBRARY = (("/banco", "Historias"), ("/documentos", "Documentos"), ("/contactos", "Contactos"))
-PROCESO = (("/proceso", "En marcha"), ("/decidir", "Decidir"))
 HISTORIAL = (("/historial", "Historial"), ("/embudo", "Tu semana"))
 # Moments with views of their own: (aria label, links). The sidebar lists them under the moment; the phone,
 # which has no sidebar, shows them as tabs on each of those screens.
-SUBVIEWS = {"/biblioteca": ("Biblioteca", LIBRARY), "/proceso": ("Proceso", PROCESO), "/historial": ("Historial", HISTORIAL)}
-SECTION = {"/embudo": "/historial", "/decidir": "/proceso", "/en-curso": "/proceso", "/por-enviar": "/proceso",
-           "/por-enviar/conocidos": "/proceso", "/banco": "/biblioteca", "/documentos": "/biblioteca", "/contactos": "/biblioteca",
+SUBVIEWS = {"/": ("Oportunidades", LANES), "/biblioteca": ("Biblioteca", LIBRARY), "/historial": ("Historial", HISTORIAL)}
+SECTION = {**{to: "/" for to, _ in LANES}, "/en-curso": "/", "/embudo": "/historial", "/por-enviar": "/",
+           "/por-enviar/conocidos": "/", "/banco": "/biblioteca", "/documentos": "/biblioteca", "/contactos": "/biblioteca",
            "/perfil": "/ajustes", "/fuentes": "/ajustes", "/fuentes/nueva": "/ajustes",
            "/fuentes/empresa": "/ajustes", "/prellenado": "/ajustes",
            "/comparar": "/ajustes", "/ajustes/claude": "/ajustes",
@@ -792,7 +754,7 @@ const release = form => {
 };
 // A saved form keeps the person's place and says its result beside the button they pressed: the page after the
 // redirect is the same path, so the scroll comes back, the <details> that held the form reopen (a menu of next steps stays closed) and the note moves
-// next to the form, or, on the Conversación, to where the answered card was. An error stays at the top, where it is
+// next to the form, or, on the home, to where the answered card was. An error stays at the top, where it is
 // read first. Decidir keeps its own place below.
 const PLACE = 'lugar';
 const slots = () => [...document.querySelectorAll('.dcard')];
@@ -851,7 +813,8 @@ document.querySelectorAll('[data-sheet]').forEach(link => link.addEventListener(
 // leaves for the role's page and an error is said at the top, so neither keeps the place.
 const decide = document.querySelector('.decide');
 if (decide) {
-  const place = 'decidir:' + (new URLSearchParams(location.search).get('vista') || 'nuevas');
+  const query = new URLSearchParams(location.search);
+  const place = 'decidir:' + (query.get('vista') || query.get('carril') || 'todas');
   const kept = sessionStorage.getItem(place);
   sessionStorage.removeItem(place);
   if (kept !== null && !document.querySelector('.flash.err')) scrollTo(0, Number(kept));
@@ -875,11 +838,6 @@ if (closeCase) {
     if (event.key === 'Escape' && !document.querySelector('dialog[open]')) closeCase.click();
   });
 }
-document.querySelectorAll('[data-fill]').forEach(chip => chip.addEventListener('click', () => {
-  const field = document.getElementById('escribe');
-  field.value = chip.dataset.fill;
-  field.focus();
-}));
 """
 ICON_PLUS = ('<svg aria-hidden=true viewBox="0 0 24 24" width=22 height=22 fill=none stroke=currentColor '
              'stroke-width=2 stroke-linecap=round><path d="M12 5v14M5 12h14"/></svg>')
@@ -900,8 +858,7 @@ def _icon(paths):
 
 # The line icon the sidebar draws beside each moment.
 NAV_ICONS = {
-    "/": _icon('<path d="M4 5h16v11H9l-5 4z"/>'),
-    "/proceso": _icon('<path d="M4 6h9M4 12h16M4 18h6"/><circle cx=16 cy=6 r=1.6 /><circle cx=13 cy=18 r=1.6 />'),
+    "/": _icon('<rect x=4 y=8 width=13 height=12 rx=2 /><path d="M8 4h10a2 2 0 0 1 2 2v10"/>'),
     "/historial": _icon('<circle cx=12 cy=12 r=8 /><path d="M12 8v4l3 2"/>'),
     "/biblioteca": _icon('<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/>'),
     "/documentos": _icon('<path d="M7 3h8l4 4v14H7z"/><path d="M15 3v4h4M10 12h6M10 16h6"/>'),

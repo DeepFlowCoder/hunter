@@ -15,13 +15,18 @@ try:
     import paquete
     import cv_gen
     import cv_ui
+    import app_core as core
     import datos_ui
+    import datos_zip
+    import decision_cards
+    import decision_cards_html
     from version import VERSION
     from cards_html import models_box_html, second_box_html
     from targets_edit import read_targets
     from ui_base import CSS, _e, _hidden, head_html, segmented_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import claude_code, phone, qrcode_min, providers, second_reader, grouping, vistas, actualizaciones, canal, paquete, cv_gen, cv_ui, datos_ui, voz
+    from tooling import app_core as core
+    from tooling import claude_code, phone, qrcode_min, providers, second_reader, grouping, vistas, actualizaciones, canal, paquete, cv_gen, cv_ui, datos_ui, datos_zip, decision_cards, decision_cards_html, voz
     from tooling.version import VERSION
     from tooling.cards_html import models_box_html, second_box_html
     from tooling.targets_edit import read_targets
@@ -55,7 +60,6 @@ class Views:
                 f'aria-describedby=dias-h></label><span id=dias-h class=hint>Entre 0 y {grouping.MAX_WINDOW}; '
                 f'de inicio, {grouping.DEFAULT_WINDOW}.</span><div class=row><button>Guardar</button></div></form>')
         view = (f'<form method=post action=/ajustes/vistas>{_hidden(h.sess["csrf"])}<h3>Cómo ver tu búsqueda</h3>'
-                f'<fieldset><legend>Proceso</legend>{segmented_html("Proceso", vistas.PROCESO_ORDEN, vistas.proceso_orden(), name="orden")}</fieldset>'
                 f'<fieldset><legend>Historial</legend>{segmented_html("Historial", vistas.HISTORIAL_AGRUPAR, vistas.historial_agrupar(), name="agrupar")}</fieldset>'
                 '<div class=row><button>Guardar</button></div></form>')
         lab = (f'<details><summary>Opciones de prueba</summary>'
@@ -63,8 +67,11 @@ class Views:
                f'<form method=post action=/ajustes/laboratorio/mostrar>{_hidden(h.sess["csrf"], estado="off" if second_reader.laboratory() else "on")}'
                f'<button role=switch aria-checked={str(second_reader.laboratory()).lower()}>'
                f'{"Ocultar" if second_reader.laboratory() else "Mostrar"} Laboratorio</button></form></details>')
-        off = ""
+        off = missing = ""
         if h.sess.get("via") != "phone":
+            # After an import, what the .zip does not carry and each Mac sets up again, until the person closes it.
+            missing = "".join(decision_cards_html.card_html(card, h.sess["csrf"], core._today(), n)
+                              for n, card in enumerate(decision_cards.setup_cards({"record": datos_zip.import_record(self.app.data_root)}), 1))
             # Only on this Mac, and only after a second, explicit tap.
             off = (f"<details class=box><summary>Apagar Hunter</summary>"
                    f"<p>Se cierra en esta Mac. Para volver, sal de la ventana con Cmd+Q y abre Hunter otra vez.</p>"
@@ -73,7 +80,7 @@ class Views:
                    f'Tus datos</h2>{datos_ui.section(h.sess["csrf"])}</section>' + off)
             off += self._quitar_box(h)
         h.page("/ajustes", "Ajustes", head_html("Ajustes", h._schedule_status()[1])
-                                         + f"<nav class=box aria-label=\"Secciones de Ajustes\">{rows}</nav>"
+                                         + missing + f"<nav class=box aria-label=\"Secciones de Ajustes\">{rows}</nav>"
                                          f"<section class=box aria-labelledby=mas-opciones><h2 id=mas-opciones class=group>"
                                          f"Más opciones</h2>{view}{same}{lab}</section>{off}"
                                          f"<p class=hint id=version>Hunter {_e(VERSION)}</p>"
@@ -221,8 +228,8 @@ class Views:
 
     def vistas(self, h, form):
         try:
-            vistas.save(form.get("orden", ""), form.get("agrupar", ""))
-            h._flash("ok", "Guardado: Proceso e Historial se ordenan como elegiste.")
+            vistas.save(form.get("agrupar", ""))
+            h._flash("ok", "Guardado: Historial se ordena como elegiste.")
         except (ValueError, OSError) as error:
             h._flash("err", str(error))
         h._redirect("/ajustes")

@@ -45,7 +45,7 @@ def last_search(reports_dir):
 
 
 def situation(candidates, rows, hist, today, stories_for=lambda row: [], search=None):
-    """What the Conversación's cards (decision_cards) and the envelope are both drawn from.
+    """What the home's cards (decision_cards) and the envelope are both drawn from.
 
     `candidates` are core.queues' scored undecided roles, `rows` every role in the pipeline and
     `stories_for(row)` the titles of the stories prep chose for its next interview. `search` is

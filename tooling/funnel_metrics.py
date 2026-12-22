@@ -89,31 +89,6 @@ def sunday(today=None):
     return today - datetime.timedelta(days=(today.weekday() + 1) % 7)
 
 
-def screen_by_week(rows, history, today=None, weeks=8):
-    """[(monday, submitted, screened)] for the last `weeks` submission weeks, oldest first.
-
-    A role belongs to the week of its first recorded submission and counts as
-    screened once it reached a screen at any time. Undated submissions stay
-    out, as in weekly(). Recent weeks are still open: their rates can only grow.
-    """
-    today = _date(today) or datetime.date.today()
-    first, screened = {}, {r["key"] for r in rows if reached_screen(str(r.get("status") or ""))}
-    for h in history:
-        day, status = _date(h.get("snapshot_date")), h.get("status") or ""
-        if day and status.lower() in {"applied", "submitted"}:
-            first[h["key"]] = min(day, first.get(h["key"], day))
-        if reached_screen(status):
-            screened.add(h["key"])
-    monday = today - datetime.timedelta(days=today.weekday())
-    weeks = {monday - datetime.timedelta(weeks=i): [0, 0] for i in reversed(range(weeks))}
-    for key, day in first.items():
-        week = weeks.get(day - datetime.timedelta(days=day.weekday()))
-        if week:
-            week[0] += 1
-            week[1] += key in screened
-    return [(m, n, scr) for m, (n, scr) in weeks.items()]
-
-
 def weekly(rows, history, receipts=(), decisions=(), as_of=None):
     """Submission cohorts through a Sunday; no discovery-date or current-state guesses.
 

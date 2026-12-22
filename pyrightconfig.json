@@ -8,8 +8,6 @@
     "tooling/cards_html.py",
     "tooling/career_sites.py",
     "tooling/claude_code.py",
-    "tooling/conversacion.py",
-    "tooling/conversacion_ui.py",
     "tooling/copiloto.py",
     "tooling/datos.py",
     "tooling/datos_zip.py",

@@ -131,12 +131,14 @@ _status = {"at": 0.0, "value": None}
 _probe = threading.Lock()  # one `claude auth status` at a time, never under the app lock
 
 
-def claude_status():
+def claude_status() -> dict:
     """The last `claude auth status`. It is read before the app lock is taken (`warm_status`), so a slow program never
-    holds every other request; a cold cache is read here as a last resort."""
+    holds every other request; a cold cache is read here as a last resort. While the quota block stands the program is
+    not asked, and the answer is the block."""
     if _status["value"] is None:
         warm_status()
-    return _status["value"]
+    return _status["value"] or {"installed": False, "signed_in": False, "blocked": QUOTA_BLOCK, "account": "",
+                                "detail": QUOTA_BLOCK}
 
 
 def warm_status():

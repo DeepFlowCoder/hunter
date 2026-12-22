@@ -2,10 +2,9 @@
 """
 app.py — the local app: the whole daily loop in a browser, no terminal.
 
-Screens: Conversación (flow and clocks), Decidir (all eligible decisions),
-En curso (confirmed application and interview stages), Vacante (score, JD,
-private application packet), Tu semana, Lo que busco and Fuentes (including an
-opt-in daily schedule). workflow.py owns stage clocks and decision history;
+Screens: Oportunidades (the lanes Por decidir, En curso and Después), Todas (all eligible
+decisions), Vacante (score, JD, private application packet), Tu semana, Lo que busco and
+Fuentes (including an opt-in daily schedule). workflow.py owns stage clocks and decision history;
 applications.py copies the winning profile/lane's CV and a note template.
 Discovery and scoring still use the CLI's modules and rubric.
 
@@ -82,12 +81,11 @@ try:
     import icono
     import uploads
     import home_ui
-    import conversacion_ui
+    import inicio_ui
     import copiloto_ui
     import decidir_ui
     import intake_ui
     import vacante_ui
-    import proceso_ui
     import historial_ui
     import documents_ui
     import settings_ui
@@ -109,7 +107,7 @@ try:
     from daily_schedule import Schedule
     from process_lock import ProcessLock
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import claude_code, discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, llm_jobs, loopback, prefill, prefill_ui, formulario_ui, paquete, ui_text, icono, uploads, home_ui, conversacion_ui, copiloto_ui, decidir_ui, intake_ui, vacante_ui, proceso_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources, sources_ui, gmail_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui
+    from tooling import claude_code, discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, llm_jobs, loopback, prefill, prefill_ui, formulario_ui, paquete, ui_text, icono, uploads, home_ui, inicio_ui, copiloto_ui, decidir_ui, intake_ui, vacante_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources, sources_ui, gmail_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui
     from tooling import app_core as core
     from tooling.app_core import ENTRY_TTL, PAIR_TTL, _now_iso, _sources, capture_one, db_rows
     from tooling.cards_html import capture_form_html
@@ -138,7 +136,7 @@ SOCKET_TIMEOUT = 30      # bounds request reads: a stalled request ends by itsel
                          # forever; _send lifts it while streaming a file, so a paused reader never cuts a download
 ERROR_TITLES = {400: "No se pudo completar", 403: "Sin permiso", 404: "No lo encuentro",
                 413: "Demasiado texto", 500: "Algo falló"}
-SCREEN_LABEL = {"/": "Conversación", "/proceso": "Proceso", "/historial": "Historial",
+SCREEN_LABEL = {"/": "Oportunidades", "/historial": "Historial",
                 "/biblioteca": "Biblioteca", "/ajustes": "Ajustes", "/capturar": "Mandar una vacante"}
 FAILURE_TEXT = "Algo falló al abrir esta pantalla. Hunter lo guardó en su registro privado; vuelve a intentarlo."
 
@@ -160,7 +158,7 @@ class Search:
                        "ended": None, "read": 0, "unread": 0}
 
     def start(self, first=False):
-        """`first`: the search «Crear perfil y buscar» starts; the Conversación shows its progress as a card."""
+        """`first`: the search «Crear perfil y buscar» starts; the home shows its progress as a card."""
         if self.thread and self.thread.is_alive():
             return False
         self.status = {"running": True, "started": datetime.datetime.now().strftime("%H:%M"),
@@ -296,7 +294,6 @@ class App:
         self.fit_run = fit_ui.Run()   # «Leer con el modelo» on /comparar
         self.fit_caller = second_reader.Caller  # tests swap in a Caller with a simulated transport
         self.scores = {}              # page-view scoring memo (score_row)
-        self.listed = {}              # each role's place in Decidir, for the frame's count (decide_count)
         self.server = None
         self.cookie = f"busqueda_{port}"
 
@@ -449,9 +446,8 @@ def make_handler(app):
     decidir_views = decidir_ui.Views(app)
     intake_views = intake_ui.Views(app, jobs)
     vacante_views = vacante_ui.Views(app, draft_views, jobs)
-    proceso_views = proceso_ui.Views(app)
     historial_views = historial_ui.Views(app)
-    conversation_views = conversacion_ui.Views(app, copilot_views, vacante_views.move_stage)
+    home_lanes = inicio_ui.Views(app, copilot_views, vacante_views.move_stage)
     documents_views = documents_ui.Views(app)
     settings_views = settings_ui.Views(app)
     datos_views = datos_ui.Views(app)
@@ -508,13 +504,13 @@ def make_handler(app):
             self._send(303, "", headers=[("Location", location), *headers])
 
         def _plain(self, status, text):
-            """An error or notice with a title, a way back to the Conversación and, inside a session, the usual menu."""
+            """An error or notice with a title, a way back to Oportunidades and, inside a session, the usual menu."""
             title = ERROR_TITLES.get(status, "Aviso")
             if status == 404:
-                body = empty_html("/", title, f"{text} Vuelve a la Conversación para seguir.",
-                                  ("/", "Volver a la Conversación"), heading="h1")
+                body = empty_html("/", title, f"{text} Vuelve a Oportunidades para seguir.",
+                                  ("/", "Volver a Oportunidades"), heading="h1")
             else:
-                back = '<p><a class="btn t" href="/">Volver a la Conversación</a></p>'
+                back = '<p><a class="btn t" href="/">Volver a Oportunidades</a></p>'
                 body = f"<h1>{_e(title)}</h1><p class=sub>{_e(text)}</p>{back}"
             if getattr(self, "sess", None) is not None:
                 return self.page("/", title, body, status=status)
@@ -790,8 +786,9 @@ def make_handler(app):
             if views and not parent and (active != section or section == views[1][0][0]):
                 library = segmented_html(views[0], [(to, name, counts.get(to)) for to, name in views[1]], active,
                                          cls="segmented views")
-            # With scripts on, the Conversación follows a running search itself (conversacion_ui.SEARCH_SCRIPT).
-            refresh = "<noscript><meta http-equiv=refresh content=5></noscript>" if st["running"] and active == "/" and status == 200 else ""
+            # With scripts on, the home follows a running search itself (inicio_ui.SEARCH_SCRIPT).
+            home = active.split("?")[0] == "/"
+            refresh = "<noscript><meta http-equiv=refresh content=5></noscript>" if st["running"] and home and status == 200 else ""
             job = self.sess.get('llm_job')
             claude_link = ('<p><a href=/claude>' + _e(job['label'] if job['running'] else 'Ver resultado de Claude') + '</a></p>') if job and not getattr(self, 'quiet_claude_link', False) else ''
             if parent:
@@ -816,20 +813,10 @@ def make_handler(app):
                             + f"</nav>{sheet}<script nonce=\"{self.nonce}\">{COPY_SCRIPT + GUARD_SCRIPT + SHEET_SCRIPT + recordings_ui.SCRIPT + uploads.SCRIPT + uploads.CARPETA_SCRIPT + script}</script></body></html>")
 
         def _view_counts(self, section):
-            """How many roles wait in each view of Proceso, by route: what the frame draws beside its name.
-            The screen that already listed one hands it in through `self.counts`."""
+            """How many items each view of Biblioteca holds, by route: what the frame draws beside its name. The
+            lanes of Oportunidades carry none. The screen that already listed one hands it in through `self.counts`."""
             counts = dict(getattr(self, "counts", None) or {})
-            if section == "/proceso":
-                # The pipeline's readers are serialized by this lock; a GET already holds it and it is reentrant.
-                with app.lock:
-                    if "/proceso" not in counts:
-                        counts["/proceso"] = core.en_marcha_count()
-                    if "/decidir" not in counts:
-                        rows = getattr(self, "pending", None)
-                        counts["/decidir"] = core.decide_count(
-                            self._profiles(), core.undispositioned(app.targets_path) if rows is None else rows,
-                            app.scores, app.listed)
-            elif section == "/biblioteca" and not counts:
+            if section == "/biblioteca" and not counts:
                 with app.lock:
                     counts = home_views.library_counts()
             return counts
@@ -861,13 +848,13 @@ def make_handler(app):
                     f"<a href=\"{link}\">Crea tu perfil</a> para que los puntajes sean tuyos.</p>")
 
 
-    GET = {"/claude": jobs.show, "/grabaciones": recording_views.show, "/grabaciones/audio": recording_views.audio, "/banco": bank_views.show, "/banco/revisar": bank_views.revisar, "/banco/editar": bank_views.editar, "/preparar": prep_views.show, "/borrador": draft_views.show, "/cv": cv_views.show, "/": conversation_views.inicio, "/busqueda/estado": conversation_views.busqueda, "/proceso": proceso_views.proceso, "/historial": historial_views.historial, "/decidir": decidir_views.decidir, "/en-curso": lambda h: h._redirect("/proceso"), "/por-completar": lambda h: h._redirect("/decidir?vista=sin-descripcion"), "/vacante": vacante_views.vacante,
+    GET = {"/claude": jobs.show, "/grabaciones": recording_views.show, "/grabaciones/audio": recording_views.audio, "/banco": bank_views.show, "/banco/revisar": bank_views.revisar, "/banco/editar": bank_views.editar, "/preparar": prep_views.show, "/borrador": draft_views.show, "/cv": cv_views.show, "/": home_lanes.inicio, "/busqueda/estado": home_lanes.busqueda, "/proceso": lambda h: h._redirect("/?carril=curso"), "/historial": historial_views.historial, "/decidir": decidir_views.decidir, "/en-curso": lambda h: h._redirect("/?carril=curso"), "/por-completar": lambda h: h._redirect("/decidir?vista=sin-descripcion"), "/vacante": vacante_views.vacante,
            "/contactos": referral_views.show, "/comparar": fit_views.show,
            "/capturar": intake_views.capturar,
            "/documentos": documents_views.documentos, "/documentos/archivo": documents_views.documento_archivo,
            "/documentos/comparar": documents_views.comparar_documento, "/documentos/maestro": documents_views.maestro,
            "/postulacion/archivo": vacante_views.archivo_postulacion, "/mensaje": vacante_views.mensaje,
-           "/resumen": home_views.resumen, "/entrevistas": lambda h: h._redirect("/proceso"),
+           "/resumen": home_views.resumen, "/entrevistas": lambda h: h._redirect("/?carril=curso"),
            "/biblioteca": home_views.biblioteca, "/ajustes": settings_views.ajustes, "/ajustes/importar/vista": datos_views.vista,
            "/ajustes/claude": settings_views.claude_ajustes, "/ajustes/laboratorio": settings_views.laboratorio,
            "/ajustes/telefono": sources_views.telefono_ajustes,
@@ -901,8 +888,8 @@ def make_handler(app):
             "/documentos/maestro/subir": documents_views.maestro_subir,
             "/postulacion": vacante_views.preparar_postulacion, "/mensaje/confirmar": vacante_views.confirmar_mensaje,
             "/resumen": home_views.guardar_resumen,
-            "/conversacion": conversation_views.escribir, "/conversacion/correo": conversation_views.correo,
-            "/conversacion/pendientes": conversation_views.pendientes,
+            "/conversacion/correo": home_lanes.correo, "/conversacion/pendientes": home_lanes.pendientes,
+            "/decidir/ahora": home_lanes.ahora,
             "/alerta": intake_views.alerta, "/fuentes/agregar": sources_views.fuentes_agregar,
             "/fuentes/revisar": sources_views.fuentes_revisar, "/fuentes/empresa": sources_views.fuentes_empresa_guardar,
             "/fuentes/horario": sources_views.fuentes_horario, "/fuentes/getonboard": sources_views.fuentes_getonboard,

@@ -27,7 +27,7 @@ class Views:
             built = self.prep_views.assemble(full, prep.round_for(full)) if full else {"stories": []}
             return [s["title"] for s in built["stories"]]
         except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError):
-            return []  # the story count is optional: a hand-edited bank must never stop the Conversación
+            return []  # the story count is optional: a hand-edited bank must never stop the home
 
     def situation(self, h, candidates=None, rows=None, hist=None):
         with self.app.lock:

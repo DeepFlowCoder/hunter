@@ -303,7 +303,7 @@ class Views:
                 + ('<input type=hidden name=ejemplo_empresas value=1>' if (values.get("ejemplo_empresas") or h.q.get("ejemplo_empresas")) else "")
                 + f"<div class=row><button class=p>Crear perfil y buscar</button>"
                   f"<a class=btn href=\"/bienvenida?paso=2&base={_e(sel)}\">Atrás</a>"
-                  f"<span class=hint>Corre la primera búsqueda y te lleva a la Conversación.</span></div></form>")
+                  f"<span class=hint>Corre la primera búsqueda y te lleva a Oportunidades.</span></div></form>")
         h.focus(title, bar, body)
 
     def cv_subir(self, h):

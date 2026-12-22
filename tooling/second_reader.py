@@ -524,29 +524,6 @@ def cache_state(key):
     return tuple(out)
 
 
-def saved(path):
-    """A file's saved state without reading it (None: no such file). Saving it again moves its inode, its
-    size or one of its times, and no program sets the change time back."""
-    try:
-        st = os.stat(path)
-    except OSError:
-        return None
-    return st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
-
-
-def state_stamp():
-    """What cache_state reads, for every role at once and by `saved` instead of by bytes: cheap enough for
-    the frame of every screen (app_core.decide_count). Scoring itself keeps cache_state."""
-    out = [saved(DIR / "estado.json")]
-    for sub in ("encaje", "evaluacion"):
-        try:
-            with os.scandir(DIR / sub) as entries:
-                out.append(tuple(sorted((e.name, saved(e.path)) for e in entries)))
-        except OSError:
-            out.append(None)
-    return tuple(out)
-
-
 def _store(key, entry, sub="evaluacion"):
     entries = [e for e in _entries(key, sub) if e.get("id") != entry["id"]] + [entry]
     state_file.write(_role_file(key, sub), json.dumps({"key": key, "entries": entries[-KEEP:]},
