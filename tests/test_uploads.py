@@ -16,7 +16,7 @@ from tests.test_app import running  # noqa: F401
 from tests.test_cv_profile import CV
 from tests.test_discover import env  # noqa: F401
 from tests.test_recordings import raw_upload
-from tooling import cv_profile, linkedin_connections, uploads
+from tooling import cv_master, cv_profile, linkedin_connections, uploads
 
 CONNECTIONS = ("First Name,Last Name,URL,Email Address,Company,Position,Connected On\n"
                "Ana,Ficticia,,,Example Co,Program Manager,01 Jan 2026\n")
@@ -41,6 +41,7 @@ def test_a_cv_proposes_what_the_path_route_proposed_and_leaves_no_file(running, 
     path = tmp_path / "cv.md"
     path.write_text(CV, encoding="utf-8")
     expected = cv_profile.draft(str(path), True)  # ai-fde groups its skills
+    expected["maestro"] = cv_master.from_file(path)  # with no master yet, step 3 offers the CV's text as one
     status, _ = _cv(b)
     assert status == 200
     stored = [s["cv_draft"] for s in running.app.sessions.values() if "cv_draft" in s]

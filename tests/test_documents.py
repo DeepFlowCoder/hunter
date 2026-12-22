@@ -166,7 +166,7 @@ def test_library_empty_and_master_preview_do_not_write(running):
     b = running.browser
     root = Path(d.CV_ROOT)
     assert not root.exists()
-    assert "Sin documentos todavía" in b.get("/documentos?seccion=maestro")[2]
+    assert "Crea tu CV maestro" in b.get("/documentos?seccion=maestro")[2]
     assert not root.exists()
     root.mkdir()
     (root / "maestro.md").write_text("Synthetic master")
