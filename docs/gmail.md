@@ -7,10 +7,16 @@ La app lee tres cosas, y nada más:
 2. **Los correos de ti para ti** cuyo asunto empieza por **Vacante** (captura
    aprobada en D6; detalles en `docs/app.md`).
 3. **Los correos de las empresas de tu embudo y de las bolsas (ATS:**
-   Greenhouse, Lever, Ashby): detecta respuestas, rechazos e invitaciones y
-   guarda **solo el estado y su fecha** («rechazo · 1 dic»), nunca el texto
-   del correo. Los rechazos cierran la vacante y las invitaciones abren la
-   etapa de screen por sí solos; una respuesta solo se anota.
+   Greenhouse, Lever, Ashby) **que hablan de una postulación**: detecta
+   respuestas, rechazos e invitaciones y guarda **solo el estado, su fecha y
+   la de una entrevista o un plazo que el correo nombre** («rechazo · 1 dic»,
+   «entrevista el jue 3 dic, 10:00 CST»), nunca el texto del correo. Los
+   rechazos cierran la vacante y las invitaciones abren la etapa de screen por
+   sí solos; una respuesta solo se anota. Compartir el dominio de la empresa no
+   basta: un recibo, un boletín, una promoción o el correo de alguien que
+   trabaja ahí sin hablar de tu postulación no se anotan. En **Fuentes**,
+   **Dejar de leer correos de empresas** apaga este punto; las alertas y tus
+   correos «Vacante» se siguen leyendo.
 
 El permiso que pide es `gmail.readonly`: puede leer correo, pero no enviar,
 borrar, mover ni etiquetar. Si Google devolviera un permiso más amplio, la
@@ -119,7 +125,9 @@ alertas de los últimos 14 días y revisa los correos recientes de empresas de
 tu embudo. Después lee solo los correos nuevos desde la última vez (historial
 de Gmail). Por cada correo nuevo revisa primero el remitente y solo descarga
 el cuerpo si es de LinkedIn, tuyo con asunto «Vacante», de una empresa de tu
-embudo o de un ATS; el cuerpo se clasifica en memoria y se descarta. Si
+embudo o de un ATS; el cuerpo se clasifica en memoria y se descarta. Con los
+correos de empresas apagados, no descarga ninguno de esos cuerpos; al volver a
+encenderlos lee los que lleguen desde entonces. Si
 Google revocó el permiso, el paso anota *reconectar* en el estado, lo dice en
 una línea y termina sin error; las demás fuentes corren igual.
 
