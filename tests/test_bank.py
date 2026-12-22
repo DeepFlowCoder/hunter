@@ -130,3 +130,92 @@ def test_bank_import_takes_no_path_from_the_browser(running, tmp_path, monkeypat
     with pytest.raises(ValueError, match='Elige un archivo o carpeta'):
         bank.preview('')
     assert not read
+
+
+STORY = ('S: El cierre mensual tardaba 12 días. A: Automaticé conciliaciones con SQL y Python y coordiné a finanzas. '
+         'R: Bajó a 5 días y se redujeron errores 40%.')
+
+
+def _edit_link(page, title):
+    import re
+    found = re.search(r'<b>' + re.escape(title) + r'</b>.*?href="(/banco/editar\?id=[^"]+)">Editar o borrar</a>', page, re.S)
+    return found and found.group(1)
+
+
+def test_a_story_keeps_only_the_themes_the_person_wrote(running):
+    # «errores» used to add fracaso and «Automaticé» automatizacion to a story saved with «datos».
+    b = running.browser
+    csrf = b.csrf('/banco')
+    page = b.get('/banco')[2]
+    assert 'name="temas" value=""' in page and 'Hunter usa estos: liderazgo' in page
+    b.post('/banco/agregar', dict(csrf=csrf, tipo='story', titulo='Reduje el tiempo de cierre mensual', texto=STORY, temas='Datos, datos'))
+    saved, = bank.library()
+    assert saved['themes'] == ['datos']
+    assert '<p class=hint>datos</p>' in b.get('/banco')[2]
+    assert bank.coverage()['fracaso']['story'] == 0
+    b.post('/banco/agregar', dict(csrf=csrf, tipo='story', titulo='Otra', texto='Otra historia', temas=' , '))
+    assert len(bank.library()) == 1
+    assert 'Escribe al menos un tema' in b.get('/banco')[2]
+    # An import still guesses themes from the text; the person corrects them with Editar.
+    assert 'fracaso' in bank.candidate('story', 'Cierre', STORY)['themes']
+
+
+def test_each_saved_item_can_be_edited_and_deleted(running):
+    b = running.browser
+    csrf = b.csrf('/banco')
+    b.post('/banco/agregar', dict(csrf=csrf, tipo='story', titulo='Reduje el tiempo de cierre mensual', texto=STORY, temas='datos'))
+    b.post('/banco/agregar', dict(csrf=csrf, tipo='question', titulo='¿Cómo usas datos para decidir?', texto='', temas='datos'))
+    story = next(r for r in bank.library() if r['kind'] == 'story')
+    bank.record_use(story['id'], 'Synthetic Co', '2026-12-01', 'Bien')
+    page = b.get('/banco')[2]
+    link = _edit_link(page, 'Reduje el tiempo de cierre mensual')
+    assert link and _edit_link(page, '¿Cómo usas datos para decidir?')
+
+    status, _, form = b.get(link)
+    assert status == 200 and 'Editar historia' in form and 'value="datos"' in form and 'Bajó a 5 días' in form
+    assert 'Sí, borrar «Reduje el tiempo de cierre mensual»' in form
+
+    # A refused edit keeps what the person typed and changes nothing.
+    status, _, refused = b.post('/banco/editar', dict(csrf=csrf, id=story['id'], titulo='Nuevo título', texto='Texto nuevo', temas=''))
+    assert status == 200 and 'Escribe al menos un tema' in refused and 'Texto nuevo' in refused
+    assert bank.find(story['id'])['title'] == 'Reduje el tiempo de cierre mensual'
+
+    status, headers, _ = b.post('/banco/editar', dict(csrf=csrf, id=story['id'], titulo='Cierre mensual en 5 días',
+                                                       texto=STORY + ' Lo usé en dos equipos.', temas='datos, Automatización'))
+    assert (status, headers['Location']) == (303, '/banco')
+    edited = bank.find(story['id'])
+    assert edited['title'] == 'Cierre mensual en 5 días' and edited['body'].endswith('dos equipos.')
+    assert edited['themes'] == ['datos', 'automatizacion'] and edited['uses'] == story['uses'] + [
+        {'company': 'Synthetic Co', 'date': '2026-12-01', 'outcome': 'Bien'}]
+    assert not edited['numbers_verified']
+    # The same text added again is still known by its first id: no duplicate, and the edit stays.
+    assert bank.accept([story], {story['id']}) == 0 and bank.find(story['id'])['title'] == 'Cierre mensual en 5 días'
+
+    question = next(r for r in bank.library() if r['kind'] == 'question')
+    b.post('/banco/editar', dict(csrf=csrf, id=question['id'], titulo='¿Cómo decides con datos?', texto='', temas='datos, influencia'))
+    assert bank.find(question['id'])['title'] == '¿Cómo decides con datos?'
+    assert bank.find(question['id'])['themes'] == ['datos', 'influencia']
+
+    status, headers, _ = b.post('/banco/borrar', dict(csrf=csrf, id=story['id']))
+    assert (status, headers['Location']) == (303, '/banco')
+    assert 'Borrado: «Cierre mensual en 5 días»' in b.get('/banco')[2]
+    assert not bank.path('historias/' + story['id'] + '.md').exists()
+    b.post('/banco/borrar', dict(csrf=csrf, id=question['id']))
+    assert bank.library() == []
+    assert b.get(link)[0] == 303
+    assert 'ya lo borraste' in b.get('/banco')[2]
+    assert b.post('/banco/borrar', dict(id=question['id']))[0] == 403  # no CSRF token, no delete
+
+
+def test_editing_an_imported_case_keeps_its_hint_field():
+    case = bank.candidate('case', 'Size a fictional market', 'State assumptions', 'Notion.csv', hint='State assumptions')
+    bank.accept([case], {case['id']})
+    bank.update(case['id'], 'Size a market', 'State assumptions first', ['datos'], 'Assumptions, then math')
+    saved = bank.find(case['id'])
+    assert (saved['hint'], saved['source'], saved['themes']) == ('Assumptions, then math', 'Notion.csv', ['datos'])
+    bank.update(case['id'], 'Size a market', 'State assumptions first', ['datos'])
+    assert bank.find(case['id'])['hint'] == 'Assumptions, then math'
+    with pytest.raises(ValueError, match='No encuentro'):
+        bank.update('missing', 'x', 'y', ['datos'])
+    with pytest.raises(ValueError, match='No encuentro'):
+        bank.remove('missing')

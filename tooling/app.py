@@ -855,7 +855,7 @@ def make_handler(app):
                     f"<a href=\"{link}\">Crea tu perfil</a> para que los puntajes sean tuyos.</p>")
 
 
-    GET = {"/claude": jobs.show, "/grabaciones": recording_views.show, "/grabaciones/audio": recording_views.audio, "/banco": bank_views.show, "/banco/revisar": bank_views.revisar, "/preparar": prep_views.show, "/borrador": draft_views.show, "/cv": cv_views.show, "/": conversation_views.inicio, "/busqueda/estado": conversation_views.busqueda, "/proceso": proceso_views.proceso, "/historial": historial_views.historial, "/decidir": decidir_views.decidir, "/en-curso": lambda h: h._redirect("/proceso"), "/por-completar": lambda h: h._redirect("/decidir?vista=sin-descripcion"), "/vacante": vacante_views.vacante, "/copiloto": agent_views.tab,
+    GET = {"/claude": jobs.show, "/grabaciones": recording_views.show, "/grabaciones/audio": recording_views.audio, "/banco": bank_views.show, "/banco/revisar": bank_views.revisar, "/banco/editar": bank_views.editar, "/preparar": prep_views.show, "/borrador": draft_views.show, "/cv": cv_views.show, "/": conversation_views.inicio, "/busqueda/estado": conversation_views.busqueda, "/proceso": proceso_views.proceso, "/historial": historial_views.historial, "/decidir": decidir_views.decidir, "/en-curso": lambda h: h._redirect("/proceso"), "/por-completar": lambda h: h._redirect("/decidir?vista=sin-descripcion"), "/vacante": vacante_views.vacante, "/copiloto": agent_views.tab,
            "/contactos": referral_views.show, "/comparar": fit_views.show,
            "/capturar": intake_views.capturar,
            "/documentos": documents_views.documentos, "/documentos/archivo": documents_views.documento_archivo,
@@ -883,6 +883,7 @@ def make_handler(app):
             "/grabaciones/privacidad": recording_views.privacy, "/grabaciones/coaching": recording_views.coaching,
             "/banco/agregar": bank_views.add, "/banco/subir": bank_views.subir, "/fuentes/conexiones": sources_views.conexiones,
             "/banco/aceptar": bank_views.accept, "/banco/uso": bank_views.use,
+            "/banco/editar": bank_views.save, "/banco/borrar": bank_views.remove,
             "/preparar/agenda": prep_views.agenda, "/preparar/guardar": prep_views.save,
             "/preparar/revisar": prep_views.review, "/preparar/claude": prep_views.create,
             "/por-enviar/revisar": por_enviar_views.review, "/por-enviar/redactar": por_enviar_views.create,
