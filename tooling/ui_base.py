@@ -503,7 +503,7 @@ border:1px solid var(--field);border-radius:var(--r-2);color:var(--fg);text-deco
 height:1.5rem;border-radius:50%;background:var(--track);font:600 var(--t-xs) var(--font-ui)}
 .apply-steps [aria-current=step]{border-color:var(--bar);background:var(--chip);color:var(--bar);font-weight:700}
 .apply-steps [aria-current=step]::before{background:var(--apply);color:var(--on-apply)}
-.apply-steps a.done::before{content:"\2713";background:var(--chip);color:var(--bar)}
+.apply-steps a.is-done::before{content:"\\2713";background:var(--chip);color:var(--bar)}
 details.stage-menu{margin-top:var(--sp-2)}details.stage-menu summary{color:var(--bar)}
 
 /* The home figure and the panels beside it. */

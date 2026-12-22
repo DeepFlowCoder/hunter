@@ -101,7 +101,7 @@ def apply_steps_html(row, res, csrf, step="1", nonce=None):
     out = ['<section class=box id=postular><h2>Postular en 3 pasos</h2><ol class=apply-steps>']
     for n, label in names:
         mark = '<span class=visually-hidden> (hecho)</span>' if done[n] else ""
-        out.append(f'<li><a href="{base}{n}#postular"' + (' class=done' if done[n] else '')
+        out.append(f'<li><a href="{base}{n}#postular"' + (' class=is-done' if done[n] else '')
                    + (' aria-current=step' if n == step else '') + f'>{label}{mark}</a></li>')
     out.append('</ol>')
     if step == "1":

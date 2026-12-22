@@ -6,6 +6,7 @@ anchored to #postular and with an honest filled button; its verdict shrinks to o
 elegiste», while an undecided role keeps its verdict header first. En marcha writes lateness as a chip with sign and
 words, deadlines relative to today, single stage names and an offer's chip, and folds the roles still being prepared
 into one row. Synthetic search of tests/test_app.py, today Wednesday 25 Nov 2026."""
+import json
 import re
 import urllib.parse
 
@@ -133,7 +134,7 @@ def test_each_step_is_named_once_done_is_marked_links_land_on_the_step_and_the_b
     url = "/vacante?k=" + urllib.parse.quote(key, safe="")
     main = _main(b.get(url)[2])
     section = main[main.index('<section class=box id=postular>'):main.index("</section>", main.index('<section class=box id=postular>'))]
-    tabs = re.findall(r'<li><a href="([^"]+)"( class=done)?( aria-current=step)?>([^<]+)', section)
+    tabs = re.findall(r'<li><a href="([^"]+)"( class=is-done)?( aria-current=step)?>([^<]+)', section)
     headings = re.findall(r"<h3>([^<]+)</h3>", section)
     assert [label for *_, label in tabs] == ["Revisa tu CV", "Abre y llena", "Confírmala"]
     assert headings == ["Revisa tu CV"]  # the current step's heading carries the same name as its tab
@@ -143,20 +144,21 @@ def test_each_step_is_named_once_done_is_marked_links_land_on_the_step_and_the_b
         page_n = _main(b.get(url + "&paso=" + n)[2])
         sec_n = page_n[page_n.index('<section class=box id=postular>'):page_n.index("</section>", page_n.index('<section class=box id=postular>'))]
         assert re.findall(r"<h3>([^<]+)</h3>", sec_n) == [name]
-        cur = re.findall(r'<li><a href="([^"]+)"( class=done)?( aria-current=step)?>([^<]+)', sec_n)
+        cur = re.findall(r'<li><a href="([^"]+)"( class=is-done)?( aria-current=step)?>([^<]+)', sec_n)
         assert [(bool(c), label) for _, _, c, label in cur if c] == [(True, name)]
     # without a packet the filled button is the one that prepares it
     assert "<button class=p>Preparar carpeta y CV</button>" in section
     assert "Listo, abrir la vacante" not in section
-    assert "class=done" not in section  # no step is done while no packet exists
+    assert "class=is-done" not in section  # no step is done while no packet exists
     page = b.get(url + "&paso=3")[2]
     main3 = _main(page)
     section3 = main3[main3.index('<section class=box id=postular>'):main3.index("</section>", main3.index('<section class=box id=postular>'))]
-    assert [bool(cur) for _, _, cur, _ in re.findall(r'<li><a href="([^"]+)"( class=done)?( aria-current=step)?>([^<]+)', section3)] == [False, False, True]
+    assert [bool(cur) for _, _, cur, _ in re.findall(r'<li><a href="([^"]+)"( class=is-done)?( aria-current=step)?>([^<]+)', section3)] == [False, False, True]
     assert "<button class=p name=etapa value=Applied>Sí, hoy</button>" in section3
 
 
-def test_a_ready_packet_marks_step_one_done_and_moves_the_filled_button_forward(running):
+def _ready_role(running):
+    """A role chosen for Postular whose packet is ready, so its first step is done."""
     from pathlib import Path
     from tooling import applications
     variants = Path(applications.VARIANTS_DIR)
@@ -165,14 +167,49 @@ def test_a_ready_packet_marks_step_one_done_and_moves_the_filled_button_forward(
     b = running.browser
     key = _key(running, "Senior Program Manager, Operations")
     b.post("/disposicion", {"csrf": b.csrf(), "k": key, "d": "aplicar"})
-    url = "/vacante?k=" + urllib.parse.quote(key, safe="")
-    main = _main(b.get(url)[2])
+    return key
+
+
+def test_a_ready_packet_marks_step_one_done_and_moves_the_filled_button_forward(running):
+    url = "/vacante?k=" + urllib.parse.quote(_ready_role(running), safe="")
+    main = _main(running.browser.get(url)[2])
     section = main[main.index('<section class=box id=postular>'):main.index("</section>", main.index('<section class=box id=postular>'))]
-    tabs = re.findall(r'<li><a href="([^"]+)"( class=done)?( aria-current=step)?>([^<]+)', section)
+    tabs = re.findall(r'<li><a href="([^"]+)"( class=is-done)?( aria-current=step)?>([^<]+)', section)
     assert [(bool(done), bool(cur)) for _, done, cur, _ in tabs] == [(True, True), (False, False), (False, False)]
     assert " (hecho)" in section
     assert '<a class="btn p" href="/vacante?k=' in section and "&amp;paso=2#postular\">Listo, abrir la vacante</a>" in section
     assert "Preparar carpeta y CV" not in section and "Volver a preparar" in section
+
+
+@needs_chrome
+@pytest.mark.parametrize("width,height", [(1280, 800), (390, 844)])
+def test_a_done_step_shows_a_check_and_its_tab_lines_up_with_the_others(running, tmp_path, width, height):
+    key = _ready_role(running)
+    chrome = Chrome(tmp_path / "profile")
+    try:
+        page = chrome.open("about:blank")
+        chrome.send("Emulation.setDeviceMetricsOverride", {"width": width, "height": height, "deviceScaleFactor": 1,
+                                                           "mobile": width < 500}, page.session)
+        origin = f"http://127.0.0.1:{running.app.port}"
+        chrome.send("Page.navigate", {"url": f"{origin}/entrar?t={running.app.mint_entry()}"}, page.session)
+        page.wait("document.readyState === 'complete' && location.pathname === '/'")
+        for step, marks in (("1", ['"✓"', "counter(paso)", "counter(paso)"]), ("3", ['"✓"', '"✓"', "counter(paso)"])):
+            url = f"{origin}/vacante?k={urllib.parse.quote(key, safe='')}&paso={step}"
+            chrome.send("Page.navigate", {"url": url}, page.session)
+            page.wait(f"location.href === {json.dumps(url)} && document.readyState === 'complete'")
+            page.eval("document.fonts.ready.then(() => null)", wait=True)
+            settle_page(page)
+            tabs = page.eval("""[...document.querySelectorAll('#postular .apply-steps a')].map(a => {
+                const r = a.getBoundingClientRect(), li = a.parentElement.getBoundingClientRect();
+                return {mark: getComputedStyle(a, '::before').content, top: r.top, height: r.height,
+                        left: r.left - li.left, right: li.right - r.right};
+            })""")
+            assert [t["mark"] for t in tabs] == marks, step
+            for t in tabs:
+                assert abs(t["top"] - tabs[0]["top"]) < .5 and abs(t["height"] - tabs[0]["height"]) < .5, (step, tabs)
+                assert abs(t["left"]) < .5 and abs(t["right"]) < .5, (step, tabs)  # each tab fills its column
+    finally:
+        chrome.close()
 
 
 def test_an_undecided_roles_page_keeps_its_verdict_header_first(running):
