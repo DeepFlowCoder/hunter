@@ -329,9 +329,18 @@ class Views:
         """On the phone a lane is Proceso's rows: each opens the role's page, the first one's step is filled."""
         return "<div class=rows>" + "".join(proceso_ui.row_html(i, n == 0) for n, i in enumerate(shown)) + "</div>"
 
+    @staticmethod
+    def _prepare_door(moving):
+        """Por enviar prepares the roles still to send in order, batch included; this is its door."""
+        n = sum(1 for i in moving if i["stage"] == "preparando")
+        if not n:
+            return ""
+        return (f"<div class=acts><span>{n} {'postulación' if n == 1 else 'postulaciones'} por preparar</span>"
+                "<a class=\"btn t\" href=/por-enviar>Preparar en orden</a></div>")
+
     def _curso_lane(self, h, moving, asks, today):
         # Interview transcripts that wait for their evaluation lead the lane, folded, only when there are some.
-        retro = proceso_ui.retro_notice()
+        retro = proceso_ui.retro_notice() + self._prepare_door(moving)
         if not moving:
             return retro + empty_html("/", "Nada en curso", "Lo que decidas postular aparece aquí con su siguiente paso.",
                                       ("/decidir", "Ver todas"))
