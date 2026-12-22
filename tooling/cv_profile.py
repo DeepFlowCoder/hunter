@@ -24,6 +24,10 @@ _SKILL_HEADS = ("skills", "technical skills", "habilidades", "competencias", "te
 _OTHER_HEADS = ("experience", "experiencia", "education", "educacion", "formacion", "idiomas", "languages",
                 "certifications", "certificaciones", "projects", "proyectos", "summary", "resumen", "perfil",
                 "profile", "contact", "contacto", "publications", "awards", "premios", "referencias")
+_SUMMARY_HEADS = ("summary", "resumen", "perfil", "profile", "professional summary", "resumen profesional",
+                  "perfil profesional", "about me", "sobre mi", "acerca de mi", "extracto", "objetivo", "objective")
+# The period of a company's abbreviation («Ejemplo S.A.», «Muestra Inc.») does not end a sentence.
+_ABBREVIATION = re.compile(r"(?:\w\.){2,}|(?:inc|ltd|ltda|corp|co|cia)\.")
 _DATES = re.compile(r"(\(?\b(?:19|20)\d{2}\b.*|\b(?:ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic|jan|apr|aug|dec)[a-z]*\.?\s+\d{4}.*)$", re.I)
 # A line wholly in bold, such as «**Técnicas**» or «__Blandas:__», names the group of skills below it. A list item in
 # bold («- **Python**») is not matched: there the bold marks a skill. A label holds no list separator, so a bold line
@@ -44,9 +48,42 @@ def _head(line):
     return geography.fold(line).strip(" :*#|-_").strip()
 
 
+def _sentence(line):
+    """Prose, not a title: the line ends a sentence, unless its last period closes a company's abbreviation."""
+    if line.endswith(("!", "?", "…")):
+        return True
+    return line.endswith(".") and not _ABBREVIATION.fullmatch(geography.fold(line.split()[-1]))
+
+
+def _in_summary(lines):
+    """Per line, whether it belongs to the paragraph under a «Resumen», «Perfil» or «Summary» heading.
+
+    The paragraph ends at the first blank line after its text, at a known heading or at a Markdown heading, so a
+    summary that pdftotext wraps over lines with no period of their own proposes none of them as a title.
+    """
+    flags, state = [], None  # None outside the summary, "head" before its first words, "text" inside them
+    for raw in lines:
+        line = raw.strip()
+        lead, _, rest = line.partition(":")
+        if _head(lead) in _SUMMARY_HEADS:
+            # «Resumen: Analista con…» is only its own line: «Perfil: linkedin.com/in/…» sits in a contact header.
+            flags.append(True)
+            state = None if rest.strip() else "head"
+            continue
+        if state and (raw.lstrip().startswith("#") or _head(line) in _SKILL_HEADS + _OTHER_HEADS
+                      or (state == "text" and not line)):
+            state = None
+        elif state and line:
+            state = "text"
+        flags.append(state is not None)
+    return flags
+
+
 def _titles(lines):
     out, seen = [], set()
-    for raw in lines:
+    for raw, summary in zip(lines, _in_summary(lines)):
+        if summary:  # the summary describes the person; a job's title heads an entry
+            continue
         if _BULLET.match(raw.lstrip()[:1] or "x") and raw.strip():  # bullets describe work, titles head an entry
             continue
         line = _HEADING.sub("", raw.strip())
@@ -54,11 +91,12 @@ def _titles(lines):
             continue
         if _head(line) in _SKILL_HEADS + _OTHER_HEADS:
             continue
+        # Whole, before dates and «Title en Company» are cut off: «Analista con experiencia en datos.» is a sentence.
+        if _sentence(line):
+            continue
         line = _DATES.sub("", line).strip(" ,;|-–—(")
         # "Title - Company", "Title at Company", "Title | Company": the title is the first part.
         line = re.split(r"\s+(?:[-–—|@]|at|en)\s+|\s*\|\s*", line, maxsplit=1)[0].strip(" ,;")
-        if line.endswith("."):  # a sentence, not a title
-            continue
         folded = geography.fold(line)
         if (3 <= len(line) <= 60 and len(line.split()) <= 7 and "," not in line
                 and any(w in folded for w in _ROLE_WORDS) and folded not in seen):
