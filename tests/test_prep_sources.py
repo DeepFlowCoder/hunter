@@ -97,7 +97,7 @@ def test_the_company_page_is_read_only_from_its_own_site_and_only_where_robots_a
 
 # RFC 9309 (section 2.2.2) and the examples of Google's robots.txt documentation: the longest matching rule wins
 # and an Allow wins a tie; `*` matches any run of characters and `$` ends the path. A site's own group for Hunter
-# takes the place of «*».
+# takes the place of «*», and a byte-order mark before the first line is skipped.
 @pytest.mark.parametrize("rules,path,allowed", [
     ("User-agent: *\nAllow: /\nDisallow: /demos/", "/demos/tour", False),
     ("User-agent: *\nAllow: /\nDisallow: /demos/", "/about", True),
@@ -108,6 +108,7 @@ def test_the_company_page_is_read_only_from_its_own_site_and_only_where_robots_a
     ("User-agent: *\nAllow: /$\nDisallow: /", "/page.htm", False),
     (f"User-agent: *\nAllow: /\n\nUser-agent: {discover.USER_AGENT.split('/')[0]}\nDisallow: /careers", "/careers/x", False),
     ("User-agent: *\nDisallow:", "/careers", True),
+    ("\ufeffUser-agent: *\nDisallow: /careers", "/careers/x", False),
 ])
 def test_robots_rules_are_read_as_the_standard_says(rules, path, allowed):
     assert prep_sources.robots_allows(rules, "https://www.exampleco.com" + path) is allowed

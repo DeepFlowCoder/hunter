@@ -121,7 +121,9 @@ def robots_allows(text, url, agent=discover.USER_AGENT):
     «Disallow: /demos/» would open every page to it."""
     token = agent.split("/", 1)[0].strip().lower()
     groups, agents, after_rules = {}, [], False
-    for line in text.splitlines():
+    # The text is decoded as plain UTF-8, so a byte-order mark would hide the first «User-agent» and every rule
+    # under it; Google's reader skips one too.
+    for line in text.removeprefix("\ufeff").splitlines():
         field, _, value = line.split("#", 1)[0].partition(":")
         field, value = field.strip().lower(), value.strip()
         if field == "user-agent":
