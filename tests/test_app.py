@@ -120,7 +120,27 @@ def running(env, tmp_path, monkeypatch, stub_credential_store):
     server.shutdown()
     server.server_close()
     a.agent_views.close()  # the tab's cleanup thread must not outlive its server
+    # A model reading copies the database pipeline_db names when it opens and saves to the one it names when
+    # it saves: one that outlives the test lays this test's rows over the next test's database before that
+    # test's discovery run, which then takes every fixture role for a duplicate and maps no folder for it.
+    settle_jobs(a)
     assert not lock_violations, f"fetches under the app lock: {lock_violations}"
+
+
+def settle_jobs(app, timeout=30):
+    """Wait for every session's model job (llm_jobs) to end, including one a finished job starts in its place."""
+    deadline = time.monotonic() + timeout
+    while True:
+        # A job ends and starts the next one in a single step under this lock. Only llm_jobs' own jobs carry
+        # `done`: a stand-in a test puts in the session to keep it busy has no worker to wait for.
+        with app.lock:
+            waiting = [job for s in app.sessions.values()
+                       if (job := s.get("llm_job")) and "done" in job and not job["done"].is_set()]
+        if not waiting:
+            return
+        for job in waiting:
+            if not job["done"].wait(deadline - time.monotonic()):
+                raise AssertionError(f"a model job outlived its test: {job['label']}")
 
 
 def wait_reading(b):
