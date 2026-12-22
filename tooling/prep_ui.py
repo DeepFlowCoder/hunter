@@ -222,7 +222,9 @@ class Views:
         if x['source'] == 'consejos':
             return 'De lo que pegaste: '
         if x['source'] == 'empresa':
-            return f'De <a href="{e(x["url"])}" rel=noreferrer target=_blank>la página de la empresa</a>: '
+            # Not a link: every link is a 44 px touch target, taller than this line. The address is linked once,
+            # under «Lo que leíste de la empresa».
+            return 'De la página de la empresa: '
         return ''
 
     def answer(self, x):

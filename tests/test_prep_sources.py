@@ -112,6 +112,7 @@ def test_the_company_page_is_read_only_from_its_own_site_and_only_where_robots_a
 def test_robots_rules_are_read_as_the_standard_says(rules, path, allowed):
     assert prep_sources.robots_allows(rules, "https://www.exampleco.com" + path) is allowed
 
+
 def _answer(row):
     """The model's answer: a question from each source, and one whose quote is not in the tips it names."""
     labels = {r["title"]: name for name, r in prep_llm.labelled(prep_llm.bank.library()).items()}
@@ -154,8 +155,7 @@ def test_tips_and_page_leave_only_after_review_and_each_quote_is_checked_against
 
     plan = _plan(running, key)
     assert "De lo que pegaste: «the recruiter asked why I was leaving my current job»" in plan
-    assert (f'De <a href="{PAGE}" rel=noreferrer target=_blank>la página de la empresa</a>: '
-            "«you walk us through a real process you improved»") in plan
+    assert "De la página de la empresa: «you walk us through a real process you improved»" in plan
     assert "«Rebuild trust with a key partner after a missed deadline.»" in plan
     assert "How would you cut costs by half?" not in plan and "1 pregunta descartada" in plan
     assert "Porque lo que pegaste dice: «the recruiter asked why I was leaving my current job»" in _plan(running, key, "practicar")
