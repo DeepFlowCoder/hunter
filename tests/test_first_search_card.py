@@ -9,14 +9,14 @@ import time
 from tooling import discover
 from tests.chrome_pipe import Chrome, needs_chrome
 from tests.test_app import Browser, _db, running  # noqa: F401 (fixture)
-from tests.test_discover import env  # noqa: F401 (fixture)
+from tests.test_discover import TODAY, env  # noqa: F401 (fixture)
 
 LINES = [("Gmail", "sin conectar", True), ("Bolsas", "3 nuevas, 1 con error", False)]
 
 
 def _searching(env, **status):
-    env.app.search.status = {"running": True, "started": "09:00", "finished": "", "lines": list(LINES),
-                             "first": True, "ended": None, **status}
+    env.app.search.status = {"running": True, "started": "09:00", "finished": "", "finished_on": "",
+                             "lines": list(LINES), "first": True, "ended": None, **status}
 
 
 def _open(running):
@@ -59,7 +59,7 @@ def test_a_search_that_is_not_the_first_keeps_the_hint_and_the_reload(running):
 
 
 def test_the_closing_card_names_what_was_found_and_leads_to_the_roles_for_half_an_hour(running):
-    _searching(running, **{"running": False, "finished": "09:04", "ended": time.monotonic()})
+    _searching(running, **{"running": False, "finished": "09:04", "finished_on": TODAY, "ended": time.monotonic()})
     page = _open(running).get("/")[2]
     assert f"Encontré {_db(running, 'SELECT count(*) FROM opportunities')[0][0]} vacantes; 2 pasan tu filtro" in page  # 2: the recorded roles over the threshold
     assert '<a class="btn p" href=/decidir>Ver las que pasan</a>' in page

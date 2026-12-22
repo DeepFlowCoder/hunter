@@ -103,6 +103,7 @@ try:
     import app_core as core
     from app_core import ENTRY_TTL, PAIR_TTL, _now_iso, _sources, capture_one, db_rows
     from cards_html import capture_form_html
+    from decision_cards_html import day_words
     from profile_edit import private_profiles
     from ui_base import BRAND_MARK, COPY_SCRIPT, CSS, GUARD_SCRIPT, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, NAV, NAV_ICONS, PHONE_COLORS, SECTION, SUBVIEWS, SHEET_SCRIPT, _e, _hidden, empty_html, segmented_html
     from daily_schedule import Schedule
@@ -112,6 +113,7 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import app_core as core
     from tooling.app_core import ENTRY_TTL, PAIR_TTL, _now_iso, _sources, capture_one, db_rows
     from tooling.cards_html import capture_form_html
+    from tooling.decision_cards_html import day_words
     from tooling.profile_edit import private_profiles
     from tooling.ui_base import BRAND_MARK, COPY_SCRIPT, CSS, GUARD_SCRIPT, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, NAV, NAV_ICONS, PHONE_COLORS, SECTION, SUBVIEWS, SHEET_SCRIPT, _e, _hidden, empty_html, segmented_html
     from tooling.daily_schedule import Schedule
@@ -154,15 +156,16 @@ class Search:
 
     def __init__(self, app):
         self.app, self.thread = app, None
-        self.status = {"running": False, "started": "", "finished": "", "lines": [], "first": False, "ended": None,
-                       "read": 0, "unread": 0}
+        self.status = {"running": False, "started": "", "finished": "", "finished_on": "", "lines": [], "first": False,
+                       "ended": None, "read": 0, "unread": 0}
 
     def start(self, first=False):
         """`first`: the search «Crear perfil y buscar» starts; the Conversación shows its progress as a card."""
         if self.thread and self.thread.is_alive():
             return False
         self.status = {"running": True, "started": datetime.datetime.now().strftime("%H:%M"),
-                       "finished": "", "lines": [], "first": first, "ended": None, "read": 0, "unread": 0}
+                       "finished": "", "finished_on": "", "lines": [], "first": first, "ended": None, "read": 0,
+                       "unread": 0}
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
         return True
@@ -255,8 +258,11 @@ class Search:
         except Exception as e:  # the page must say it failed, never hang on "buscando"
             self._error("Error", e, source=False)
         finally:
+            now = datetime.datetime.now()
             self.status["running"] = False
-            self.status["finished"] = datetime.datetime.now().strftime("%H:%M")
+            # The hour alone is what the Conversación and Decidir say; the sidebar names the day too, since the
+            # server can stay up past midnight.
+            self.status["finished"], self.status["finished_on"] = now.strftime("%H:%M"), now.date().isoformat()
             self.status["ended"] = time.monotonic()
 
 
@@ -765,8 +771,9 @@ def make_handler(app):
             links = "".join(moment(href, label) for href, label in NAV)
             gm = gmail_alerts.shown_state(app.gmail_state)
             st = app.search.status
-            last = ("Buscando…" if st["running"]
-                    else f"Última búsqueda: {ui_text.date(st['finished'])}" if st["finished"] else "")
+            # No-break spaces keep «hoy, 14:53» or «el 2 mar 2025, 14:53» whole on one line of the narrow sidebar.
+            when = f"{day_words(st['finished_on'], core._today())}, {st['finished']}".replace(" ", "\u00a0")
+            last = "Buscando…" if st["running"] else f"Última búsqueda: {when}" if st["finished"] else ""
             dot, gmail = (("", "conectado") if gm.get("connected") else (" consider", "por reconectar")
                           if gm.get("needs_reconnect") else (" idle", "sin conectar"))
             foot = (f"<div class=foot>{f'<p>{_e(last)}</p>' if last else ''}"
