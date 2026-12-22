@@ -16,7 +16,7 @@ from tooling import cv_master, documents, drafting, providers
 from tests.test_app import running, _wizard_form  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
 from tests.test_drafting import MASTER
-from tests.test_por_enviar import FakeApi, batch, confirm, drafts_of, review  # noqa: F401 (fixture)
+from tests.test_por_enviar import FakeApi, batch, confirm, drafts_of, outcomes, review  # noqa: F401 (fixture)
 from tests.test_recordings import raw_upload
 
 # pdftotext -layout output of a synthetic one-page CV: centred name, padded columns, a bullet glyph.
@@ -142,12 +142,12 @@ def test_drafts_refused_for_a_missing_master_go_through_once_it_is_made_in_hunte
                                                   "Escríbela con Claude desde tu CV maestro en Biblioteca → Documentos → Maestro.") in page
     variant.write_text(written, encoding="utf-8")  # what «Escribir una variante con Claude» saves (tests/test_cv_gen.py)
     text, token = review(b)
-    assert "Revisar antes de redactar 3" in text and "Built a capacity model in SQL" in text
+    assert "Revisar antes de preparar 3 vacantes" in text and "Built a capacity model in SQL" in text
     api = FakeApi()
     monkeypatch.setattr(drafting.coach, "call_api", api)
     lote = confirm(env, token)
-    assert len(api.requests) == 3 and drafts_of(env, keys) == [1, 1, 1]
-    assert all(r.get("ok") for r in lote["results"].values())
+    assert len(api.requests) == 6 and drafts_of(env, keys) == [1, 1, 1] and drafts_of(env, keys, "cv") == [1, 1, 1]
+    assert outcomes(lote) == {k: {"cv": "saved", "nota": "saved"} for k in keys}
 
 
 def test_bienvenida_keeps_the_cv_read_as_the_master_when_the_person_leaves_it_ticked(running, monkeypatch):
