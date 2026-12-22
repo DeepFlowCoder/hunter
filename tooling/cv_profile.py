@@ -133,6 +133,18 @@ def _level(text):
             and all(w in _LEVEL_WORDS or w in _LEVEL_FILLERS or _GRADE.fullmatch(w) for w in words))
 
 
+def _bracket(match):
+    """What a skills line's bracket becomes before the line is split at its separators, so a separator inside it never
+    cuts a name in two. Every item that names a level goes: «(avanzado, 5 años)» leaves nothing. Two or more items
+    left become parts of the line, each a skill of its own («Python (Pandas, NumPy)» -> Python, Pandas, NumPy),
+    because a grouped profile keeps a group's skills split at their commas, where a whole «Python (Pandas, NumPy)»
+    cannot last. One item left stays in its skill: «Google Cloud (GCP, avanzado)» -> «Google Cloud (GCP)»."""
+    items = [item.strip() for item in _SEPARATORS.split(match.group(1)) if not _level(item)]
+    if len(items) == 1:
+        return f" ({items[0]})"
+    return "".join(", " + item for item in items)
+
+
 def _without_level(part):
     """The skill of «SQL: avanzado» or «Excel - intermedio - 5 años»: the words before the first colon or spaced dash
     after which every word names a level. «Power BI - DAX - avanzado» keeps «Power BI - DAX»."""
@@ -171,9 +183,7 @@ def _skills(lines):
         text = _BULLET.sub("", raw)
         if _BOLD_LABEL.match(raw):
             continue
-        # Brackets that hold a level go before the line is split at its separators, so a comma inside them («Python
-        # (avanzado, 5 años)») splits nothing.
-        text = _BRACKETS.sub(lambda m: "" if _level(m.group(1)) else m.group(0), text)
+        text = _BRACKETS.sub(_bracket, text)
         # The group name is not a skill; a line that starts with a skill and its level («SQL: avanzado, Python:
         # intermedio») names no group.
         if _GROUP.match(text) and not _level(_SEPARATORS.split(text.partition(":")[2])[0]):

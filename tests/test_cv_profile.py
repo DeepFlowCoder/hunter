@@ -148,6 +148,35 @@ def test_a_one_letter_language_and_a_name_starting_with_a_dot_keep_their_names(t
     assert _skills_of(tmp_path, "## Habilidades", line) == skills
 
 
+# Bug: brackets that list several skills split at their commas: «- Python (Pandas, NumPy)» gave the pills «Python
+# (Pandas» and «NumPy)». Each listed skill is a pill of its own, because a grouped profile keeps a group's skills split
+# at their commas and a skill counts only where a posting names it, so one «Python (Pandas, NumPy)» pill cannot last.
+@pytest.mark.parametrize("line, skills", [
+    ("- Python (Pandas, NumPy)", ["Python", "Pandas", "NumPy"]),
+    ("- Cloud (AWS; GCP / Azure)", ["Cloud", "AWS", "GCP", "Azure"]),
+    ("- Python (Pandas, NumPy) - avanzado", ["Python", "Pandas", "NumPy"]),
+    ("- **Python** (Pandas, NumPy): avanzado", ["Python", "Pandas", "NumPy"]),
+    ("- Python (Pandas, NumPy) (avanzado)", ["Python", "Pandas", "NumPy"]),
+    ("- Python (Pandas, NumPy, avanzado)", ["Python", "Pandas", "NumPy"]),
+    ("- Python (Pandas - avanzado, NumPy)", ["Python", "Pandas", "NumPy"]),
+    ("- Python (Pandas, NumPy), SQL, Pandas", ["Python", "Pandas", "NumPy", "SQL"]),
+    ("Técnicas: Python (Pandas, NumPy), SQL", ["Python", "Pandas", "NumPy", "SQL"]),
+    ("- Ofimática (Word, Excel, PowerPoint, Outlook, Access)", ["Ofimática", "Word", "Excel", "PowerPoint", "Outlook",
+                                                              "Access"]),
+])
+def test_brackets_that_list_skills_give_each_listed_skill_whole(tmp_path, line, skills):
+    assert _skills_of(tmp_path, "## Habilidades", line) == skills
+
+
+# Brackets that name one thing stay in the skill, also when a level beside it goes.
+@pytest.mark.parametrize("line, skill", [
+    ("- Google Cloud (GCP, avanzado)", "Google Cloud (GCP)"), ("- Cloud (AWS/GCP)", "Cloud (AWS/GCP)"),
+    ("- Python (Pandas y NumPy)", "Python (Pandas y NumPy)"),
+])
+def test_brackets_that_name_one_thing_stay_in_the_skill(tmp_path, line, skill):
+    assert _skills_of(tmp_path, "## Habilidades", line) == [skill]
+
+
 @pytest.mark.parametrize("line", ["SQL: avanzado, Python: intermedio", "Técnicas: SQL: avanzado, Python: intermedio",
                                   "SQL (avanzado), Python - intermedio",
                                   "Técnicas: SQL (avanzado, 5 años); Python - intermedio"],
@@ -245,6 +274,16 @@ def test_a_grouped_markdown_cv_offers_each_group_skill_as_a_pill_and_no_group_he
     page = b.get("/bienvenida?paso=3&base=ai-fde&pais=CO&ciudades=Bogot%C3%A1")[2]
     pills = re.findall(r'name=hab_\d+_\d+ value="([^"]*)"', page)
     assert pills == ["SQL", "Python", "liderazgo"]
+
+
+def test_step_3_offers_each_skill_a_bracket_lists_as_its_own_pill(running):
+    # The example is grouped: the draft reaches step 3 as «Del CV: a, b», split again at its commas.
+    b = running.browser
+    cv = "## Experiencia\nGerente de Operaciones\n\n## Habilidades\n- Python (Pandas, NumPy)\n- Google Cloud (GCP)\n"
+    assert _upload(b, "cv.md", cv.encode())[0] == 200
+    page = b.get("/bienvenida?paso=3&base=ai-fde&pais=CO&ciudades=Bogot%C3%A1")[2]
+    pills = re.findall(r'name=hab_\d+_\d+ value="([^"]*)"', page)
+    assert pills == ["Python", "Pandas", "NumPy", "Google Cloud (GCP)"]
 
 
 def test_a_cv_that_cannot_be_read_says_why_and_keeps_the_other_ways_in(running):
