@@ -101,10 +101,17 @@ final class JourneyTests: XCTestCase {
     private func matchFace(until element: XCUIElement, timeout: TimeInterval) -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
-            notify_post("com.apple.BiometricKit_Sim.pearl.match")
+            Self.postMatchingFace()
             if element.waitForExistence(timeout: 1) { return true }
         }
         return false
+    }
+
+    /// The iOS SDK's Swift modules do not export notify.h, so notify_post is looked up in libSystem by name.
+    private static func postMatchingFace() {
+        typealias NotifyPost = @convention(c) (UnsafePointer<CChar>) -> UInt32
+        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "notify_post") else { return }
+        _ = unsafeBitCast(symbol, to: NotifyPost.self)("com.apple.BiometricKit_Sim.pearl.match")
     }
 
     private func keep(_ app: XCUIApplication, _ name: String) {
