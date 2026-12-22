@@ -128,7 +128,7 @@ def test_apply_steps_markup_keeps_three_list_items_and_marks_the_current_one(run
     from tooling import flow_html
     row = {"key": "k", "status": "To Apply"}
     html = flow_html.apply_steps_html(row, {}, "t", "2")
-    items = re.findall(r'<li><a href="([^"]+)"(?: class=done)?( aria-current=step)?>([^<]+)', html)
+    items = re.findall(r'<li><a href="([^"]+)"(?: class=is-done)?( aria-current=step)?>([^<]+)', html)
     assert [label for *_, label in items] == ["Revisa tu CV", "Abre y llena", "Confírmala"]
     assert [bool(cur) for _, cur, _ in items] == [False, True, False]
     assert all(href.endswith("#postular") for href, *_ in items)
