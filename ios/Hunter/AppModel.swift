@@ -102,6 +102,7 @@ final class AppModel {
     }
 
     func didEnterBackground(now: Date = Date()) async {
+        bridge.closePresented()
         // The outage screen keeps the credential in memory too, so leaving it counts as leaving.
         guard phase == .web || phase == .outage else { return }
         leftAt = now

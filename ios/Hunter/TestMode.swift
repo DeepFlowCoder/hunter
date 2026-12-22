@@ -14,6 +14,17 @@ enum TestMode {
         #endif
     }
 
+    /// `-HunterUITestStartPath /x?k=1` opens that page of the Mac instead of the home, to reach a download.
+    static var startPath: String? {
+        #if DEBUG
+        let args = ProcessInfo.processInfo.arguments
+        guard let index = args.firstIndex(of: "-HunterUITestStartPath"), index + 1 < args.count else { return nil }
+        return args[index + 1]
+        #else
+        return nil
+        #endif
+    }
+
     static var on: Bool {
         #if DEBUG
         return ProcessInfo.processInfo.arguments.contains("-HunterUITest")

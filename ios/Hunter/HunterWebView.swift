@@ -20,7 +20,7 @@ struct HunterWebView: UIViewRepresentable {
         view.allowsBackForwardNavigationGestures = true
         view.accessibilityIdentifier = "hunter-web"
         model.bridge.webView = view
-        let home = endpoint.home
+        let home = TestMode.startPath.flatMap { URL(string: $0, relativeTo: endpoint.home)?.absoluteURL } ?? endpoint.home
         let load = {
             var request = URLRequest(url: home, timeoutInterval: 15)
             request.httpMethod = "GET"
@@ -109,8 +109,10 @@ struct HunterWebView: UIViewRepresentable {
         func downloadDidFinish(_ download: WKDownload) {
             guard let file = downloaded.removeValue(forKey: ObjectIdentifier(download)) else { return }
             let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
-            sheet.completionWithItemsHandler = { _, _, _, _ in
+            model.bridge.sharedFolder = file.deletingLastPathComponent()
+            sheet.completionWithItemsHandler = { [bridge = model.bridge] _, _, _, _ in
                 try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+                bridge.sharedFolder = nil
             }
             let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
             scene?.keyWindow?.rootViewController?.present(sheet, animated: true)
@@ -134,19 +136,25 @@ struct HunterWebView: UIViewRepresentable {
         // Hunter's pages ask with confirm() before destructive steps; without these WebKit answers "no" silently.
         func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
                      initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
-            present(message, actions: [(Copy.ok, .default, { completionHandler() })])
+            present(message, actions: [(Copy.ok, .default, { completionHandler() })], onClose: completionHandler)
         }
 
         func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
                      initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
             present(message, actions: [(Copy.cancel, .cancel, { completionHandler(false) }),
-                                       (Copy.ok, .default, { completionHandler(true) })])
+                                       (Copy.ok, .default, { completionHandler(true) })],
+                    onClose: { completionHandler(false) })
         }
 
-        private func present(_ message: String, actions: [(String, UIAlertAction.Style, () -> Void)]) {
+        private func present(_ message: String, actions: [(String, UIAlertAction.Style, () -> Void)],
+                             onClose: @escaping () -> Void) {
             let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+            model.bridge.cancelDialog = onClose
             for (title, style, handler) in actions {
-                alert.addAction(UIAlertAction(title: title, style: style) { _ in handler() })
+                alert.addAction(UIAlertAction(title: title, style: style) { [bridge = model.bridge] _ in
+                    bridge.cancelDialog = nil
+                    handler()
+                })
             }
             let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
             scene?.keyWindow?.rootViewController?.present(alert, animated: true)

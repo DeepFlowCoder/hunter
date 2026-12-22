@@ -1,6 +1,7 @@
 # The iPhone app (ios/): HunterCore's XCTest suite, an unsigned simulator build, and one XCUITest journey against
 # Hunter's real server on the runner over a synthetic search (tests/ios_server.py): pair by typed code, answer the
-# simulated Face ID, open Decidir. A pull request runs it only when it touches ios/ or the phone routes; a push to
+# simulated Face ID, send a waiting deck decision by leaving, the five-minute Face ID rule, a download's share
+# sheet and the Mac-not-answering screen. A pull request runs it only when it touches ios/ or the phone routes; a push to
 # main always runs it. The screenshots of the journey are kept as artifacts.
 name: ios
 
@@ -90,20 +91,17 @@ jobs:
           PY
           cat "$RUNNER_TEMP/decisions-before"
 
-      - name: Journey - pair, simulated Face ID, open Decidir
+      - name: Journey - pair, Face ID rules, deck flush, download, outage
+        shell: bash
         run: |
-          # The simulator's matching face, posted every second: a prompt that is not showing ignores it.
-          (while true; do xcrun simctl spawn "$UDID" notifyutil -p com.apple.BiometricKit_Sim.pearl.match; sleep 1; done) &
-          MATCHER=$!
+          export TEST_RUNNER_HUNTER_DOWNLOAD=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['download'])" "$RUNNER_TEMP/pair.json")
           export TEST_RUNNER_HUNTER_HOST="$TEST_HOST"
           export TEST_RUNNER_HUNTER_CODE=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['code'])" "$RUNNER_TEMP/pair.json")
           set +e
           xcodebuild test-without-building -project ios/Hunter.xcodeproj -scheme Hunter \
             -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd" \
             -resultBundlePath "$RUNNER_TEMP/Journey.xcresult" | tail -n 40
-          STATUS=${PIPESTATUS[0]}
-          kill $MATCHER
-          exit $STATUS
+          exit ${PIPESTATUS[0]}
 
       - name: The deck's waiting decision reached the Mac when the app left
         run: |

@@ -12,9 +12,24 @@ import json
 import pathlib
 import sys
 import time
+import urllib.parse
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+
+
+def prepared_download(home, key, app, core, applications):
+    """Prepare one role's packet with a synthetic CV so its file route answers an attachment; returns that route."""
+    variants = home / "cv-variants"
+    variants.mkdir(exist_ok=True)
+    (variants / "AI-Builder.pdf").write_bytes(b"%PDF-1.4\nsynthetic CV for the iPhone journey\n")
+    applications.VARIANTS_DIR = variants
+    template = home / "cover-letter.md"
+    template.write_text("Synthetic cover note.\n", encoding="utf-8")
+    applications.COVER_TEMPLATE = template
+    row = core.find_row(key, app.targets_path)
+    applications.prepare(row, {"cv_variant": "AI-Builder"}, "2026-12-01")
+    return "/postulacion/archivo?tipo=cv&k=" + urllib.parse.quote(key, safe="")
 
 
 def main(argv=None):
@@ -27,12 +42,14 @@ def main(argv=None):
     home = pathlib.Path(args.home)
     home.mkdir(parents=True, exist_ok=True)
     from tests import measure_ux
-    app, _, _, _ = measure_ux.start(home, port=args.port)
-    from tooling import phone
+    app, _, keys, _ = measure_ux.start(home, port=args.port)
+    from tooling import app_core, applications, phone
     phone.enable(args.host, app.phone_state)
     app.mint_pairing()
+    download = prepared_download(home, keys[60], app, app_core, applications)
     from tooling import pipeline_db
-    pathlib.Path(args.out).write_text(json.dumps({"host": args.host, "code": app.pairing_code[0], "db": pipeline_db.DB}),
+    pathlib.Path(args.out).write_text(json.dumps({"host": args.host, "code": app.pairing_code[0], "db": pipeline_db.DB,
+                                                  "download": download}),
                                       encoding="utf-8")
     print(f"ios_server: Hunter on 127.0.0.1:{app.port} for {args.host}", flush=True)
     while True:

@@ -7,7 +7,7 @@ public struct Endpoint: Equatable {
     public let secure: Bool
     public let port: Int?
 
-    /// `port` exists for the test build too: it aims the app at a port where nothing listens.
+    /// `port` is set only by the app's test build, to aim it at a port where nothing listens.
     public init(host: String, secure: Bool = true, port: Int? = nil) {
         self.host = host
         self.secure = secure

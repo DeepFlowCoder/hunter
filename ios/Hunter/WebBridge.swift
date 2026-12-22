@@ -5,6 +5,21 @@ import WebKit
 @MainActor
 final class WebBridge {
     weak var webView: WKWebView?
+    /// Answers the page's waiting alert or confirm as cancelled; WebKit needs every dialog's handler called.
+    var cancelDialog: (() -> Void)?
+    /// The temporary folder of a downloaded file while its share sheet is open.
+    var sharedFolder: URL?
+
+    /// Sheets and dialogs are presented above the app's own views, so neither the privacy cover nor the lock screen
+    /// hides them. Leaving the app closes them: a file shared or a dialog answered after Face ID must be asked again.
+    func closePresented() {
+        cancelDialog?()
+        cancelDialog = nil
+        if let folder = sharedFolder { try? FileManager.default.removeItem(at: folder) }
+        sharedFolder = nil
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        scene?.keyWindow?.rootViewController?.presentedViewController?.dismiss(animated: false)
+    }
 
     /// Hunter's deck holds decisions for eight seconds before sending them. Leaving the app calls the page's own
     /// `hunterBeforeQuit`, which sends the waiting ones now and takes no more; the caller reloads the page on return.

@@ -95,8 +95,9 @@ spent after 5 wrong tries, and both expire after five minutes.
 
 Besides the browser, Hunter has a native iPhone app (SwiftUI, iOS 18 or later, bundle id
 `io.github.deepflowcoder.hunter`, no third-party packages and no analytics). It shows Hunter's
-phone pages in a web view and draws only what must be native: pairing, the lock, and the
-«Tu Mac no contesta» screen. Text on screen is Spanish.
+phone pages in a web view and draws only what must be native: pairing, the lock, the
+«Tu Mac no contesta» screen, a plain cover over the pages whenever the app is not in front, and the
+iOS share sheet for files. Text on screen is Spanish.
 
 - **Pairing.** In the app, scan the QR of Ajustes → Teléfono → Emparejar teléfono with its own
   camera view, or type the Mac's tailnet name and the 8-digit code that appears beside the QR.
@@ -122,14 +123,24 @@ phone pages in a web view and draws only what must be native: pairing, the lock,
 - **When the Mac does not answer** (timeout, Tailscale off, or 502/503/504 from `tailscale serve`)
   the app shows «Tu Mac no contesta» with what to check.
 - **Leaving the app.** Going to the background calls the page's `hunterBeforeQuit`, so the deck's
-  waiting decisions are sent; coming back reloads the page.
+  waiting decisions are sent, and closes any share sheet or page dialog (they sit above the cover
+  and the lock screen, so they must be opened again). Coming back after less than five minutes
+  keeps the page as it was; after five minutes (or if the clock moved back) the credential is read
+  again, which asks Face ID. Opening the app always asks Face ID. While the app is not active
+  (app switcher, Control Center) a plain cover hides the pages.
+- **Files.** A page that answers with `Content-Disposition: attachment`, or a type the web view
+  cannot show (the CV or note on Vacante, a study PDF), downloads to a private temporary file and
+  opens the iOS share sheet to save or send it; the file is deleted afterwards
+  (`LinkPolicy.isAttachment`, the port of `Destino.esAdjunto`).
 
 The Xcode project is generated from `ios/project.yml` with XcodeGen and never committed;
 `ios/HunterCore` holds the pure logic with XCTest tests (`swift test --package-path ios/HunterCore`).
 `.github/workflows/ios.yml` runs them on `macos-26`, builds for the simulator without a signing
-identity, and runs one XCUITest journey (pair by code, simulated Face ID, open Decidir) against
-Hunter's real server on the runner over a synthetic search (`tests/ios_server.py`); the journey's
-screenshots are kept as artifacts. Nothing here installs the app on a phone: that needs an Apple
+identity, and runs one XCUITest journey against Hunter's real server on the runner over a synthetic
+search (`tests/ios_server.py`): pair by code, simulated Face ID, open Decidir, discard a card and leave
+(the Mac must have the decision), a short trip (no Face ID) and a five-minute trip (Face ID), a CV
+download reaching the share sheet and closing when the app leaves, and the outage screen. The
+journey answers Face ID only where it expects the prompt; its screenshots are kept as artifacts. Nothing here installs the app on a phone: that needs an Apple
 developer account and is a later step.
 
 ## Apagar o desvincular
