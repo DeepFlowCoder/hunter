@@ -272,7 +272,8 @@ def test_note_is_offered_only_when_approved_and_still_traced(drafted):
     assert prefill.approved_note(row, result)[0] is None
     snapshot = drafting.preview(row, result, "application")
     saved = drafting.draft(row, result, "application", snapshot, True, TODAY, keychain=Store(), api=fake_api(OUTPUT, []))
-    drafting.edit(row, result, saved["id"], "note", OUTPUT["cover_note"].replace(" Llevo 10 años liderando equipos.", ""))
+    traced = saved["output"]["cover_note"].replace(" Llevo 10 años liderando equipos.", "")
+    drafting.edit(row, result, saved["id"], "note", traced)
     relative = drafting.approve_note(row, result, saved["id"], TODAY)
     text, reason = prefill.approved_note(row, result)
     assert reason is None and "resolved 40% of tickets" in text

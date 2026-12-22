@@ -118,7 +118,8 @@ def test_claude_drafts_and_interview_prep_come_with_their_pdf(chrome, drafted):
     saved = drafting.draft(row, result, "application", snapshot, True, TODAY, keychain=Store(), api=fake_api(OUTPUT, []))
     relative = drafting.approve_cv(row, result, saved["id"], {"0"}, TODAY)
     assert b"Deployed an LLM support agent" in (root / relative.replace(".md", ".pdf")).read_bytes()
-    drafting.edit(row, result, saved["id"], "note", OUTPUT["cover_note"].replace(" Llevo 10 años liderando equipos.", ""))
+    traced = saved["output"]["cover_note"].replace(" Llevo 10 años liderando equipos.", "")
+    drafting.edit(row, result, saved["id"], "note", traced)
     note = drafting.approve_note(row, result, saved["id"], TODAY)
     assert (root / note.replace(".md", ".pdf")).read_bytes().startswith(b"%PDF-")
     assert d.current_pdf(root, "cv")["source"] == relative

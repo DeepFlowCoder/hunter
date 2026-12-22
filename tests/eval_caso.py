@@ -7,9 +7,9 @@
 there and fake `security`/`op`/`claude` go first on PATH, as in tests/bench_screens.py), runs the harness on its
 roles k times with the real model and the person's own Anthropic key, checks every invariant, and prints pass^k and
 what the run cost. The key comes from ANTHROPIC_API_KEY. The scratch daily budget is LIVE_LIMIT_USD, so Hunter's own
-reservation refuses any call past it. `--save DIR` keeps each reply and the run's report in DIR;
-tests/fixtures/caso/replies/ holds one such run, which tests/test_caso.py replays with no network. Not collected
-by pytest (no test_ prefix).
+reservation refuses any call past it. `--save DIR` keeps the last trial's replies and the whole run's report in
+DIR; tests/fixtures/caso/replies/ holds one such run, which tests/test_caso.py replays with no network. Not
+collected by pytest (no test_ prefix).
 
 Invariants, on every trajectory: each saved CV line and each sentence of a note saved as passing traces to the
 sources (cv_gen.review against the master alone, drafting.review against the master and the bank), a note saved with
