@@ -1,12 +1,14 @@
-"""Por enviar: the roles past the gate, their drafts, forms and known people, and the batch draft.
+"""Por enviar: the roles past the gate, their drafts, forms and known people, and the batch that prepares their case.
 
-One review shows the exact text that leaves, the receiving company and the estimated cost. On confirm
-the Keychain is read once and the drafts run one after another under a RunCap, each through
-drafting.draft: one failure records its cause and the others still save. Approval stays one role at a
-time on /borrador. Contact names are used only in this page's own HTML and never reach a request.
+One review shows the exact text that leaves, the receiving company, the estimated cost and what each role reserves
+of the daily budget. On confirm each role runs through tooling/caso.py in its own job, one after another: the
+tailored CV, the note and, when the extension recorded open questions, their answers, each with its own gate;
+the Keychain is read at most once per provider for the whole batch, after the first role's budget is reserved.
+Approval stays one role at a time on /borrador and /cv. Contact names are used only in this page's own HTML and
+never reach a request.
 
 A batch (`?elegir=1`) applies to several roles at once through decision.decide, the one gate every door
-uses, and then drafts only those roles. Sending stays the person's: the page opens one company form at a
+uses, and then prepares only those roles. Sending stays the person's: the page opens one company form at a
 time in Hunter's window, never presses its Submit, and moves on only when the person says it was sent.
 """
 import datetime
@@ -24,10 +26,11 @@ except ImportError:
 try:
     import app_core as core
     import bank_ui as ui
+    import caso
+    import cv_gen
     import datos
     import decision
     import drafting
-    import drafting_ui
     import evaluator
     import failures
     import grouping
@@ -38,7 +41,7 @@ try:
     import referrals
     import second_reader
 except ImportError:
-    from tooling import (app_core as core, bank_ui as ui, datos, decision, drafting, drafting_ui, evaluator, failures,
+    from tooling import (app_core as core, bank_ui as ui, caso, cv_gen, datos, decision, drafting, evaluator, failures,
                          grouping, linkedin_connections, outreach, prefill, providers, referrals, second_reader)
 
 e, hidden = ui.e, ui.hidden
@@ -72,9 +75,12 @@ def little_learning(row):
     return bool(got and got[1] and got[0] < got[1] / 2)
 
 
-def job_id(key, kind):
-    """Application jobs keep the role key; answers jobs add a suffix so one role can have both."""
-    return key if kind == 'application' else f'{key}#{kind}'
+
+STEP_NAMES = {'cv': 'CV para la vacante', 'nota': 'nota y cambios a tu variante',
+              'respuestas': 'respuestas a preguntas abiertas'}
+GATE_STOPS = {'cv': 'Claude escribió líneas que tu CV maestro no respalda; no guardé ese CV.',
+              'nota': 'La nota traía afirmaciones sin respaldo o citas que no están en la vacante; no la guardé.',
+              'respuestas': 'Una respuesta traía afirmaciones sin respaldo; no guardé las respuestas.'}
 
 
 class Views:
@@ -87,15 +93,47 @@ class Views:
         rows = [r for r in rows if r and r.get('status') in prefill.PREPARING]
         return sorted(rows, key=lambda r: ((r.get('company') or '').casefold(), r.get('title') or ''))
 
-    # ---------- one row's three columns ----------
+    # ---------- one row's columns ----------
+    def run_state(self, h, row, step):
+        """(label, 'drafting'|'failed') while or after this session's batch touched `step` of the role, else None:
+        a saved draft speaks for itself through its own state."""
+        lote = h.sess.get('lote') or {}
+        if step not in (lote.get('snapshots') or {}).get(row['key'], {}):
+            return None
+        result = (lote.get('results') or {}).get(row['key'])
+        if result is None:
+            return ('Preparando…', 'drafting') if lote.get('running') else None
+        if result.get('error'):
+            return 'No pude preparar esta vacante: ' + result['error'], 'failed'
+        done = result['steps'].get(step) or {}
+        if done.get('outcome') == 'gate':
+            return GATE_STOPS[step] + ' El detalle está en la vacante.', 'failed'
+        if done.get('outcome') in ('error', 'budget', 'refused'):
+            return 'No pude redactar: ' + done.get('error', ''), 'failed'
+        return None
+
+    def cv_state(self, h, row):
+        """(label, kind) of the role's tailored CV: none, drafting, failed, review, approved."""
+        running = self.run_state(h, row, 'cv')
+        if running:
+            return running
+        try:
+            saved = cv_gen.drafts(row)
+            state = cv_gen.review(row, saved[-1]) if saved else None
+        except (ValueError, OSError):
+            return 'Por revisar', 'review'
+        if not saved or state is None:
+            return 'Sin CV', 'none'
+        if saved[-1]['approved']:
+            return 'Guardado', 'approved'
+        flagged = sum(not line['ok'] for line in state['lines'])
+        return 'Por revisar' + (f' · {ui_text.n(flagged, "línea sin respaldo", "líneas sin respaldo")}' if flagged else ''), 'review'
+
     def drafts_state(self, h, row):
         """(label, kind): none, drafting, failed, review, approved."""
-        lote = h.sess.get('lote') or {}
-        result = (lote.get('results') or {}).get(row['key'])
-        if lote.get('running') and row['key'] in lote.get('order', []) and result is None:
-            return 'Redactando…', 'drafting'
-        if result and result.get('error'):
-            return 'No pude redactar: ' + result['error'], 'failed'
+        running = self.run_state(h, row, 'nota')
+        if running:
+            return running
         saved = drafting.drafts(row, 'application')
         if not saved:
             return 'Sin borrador', 'none'
@@ -112,24 +150,11 @@ class Views:
                                  if untraced else '')
         return (label + ('' if not approved else ' · falta ' + ('el CV' if approved.get('note') else 'la nota')), 'review')
 
-    def answers_needed(self, row):
-        """Open questions no answers draft covers yet; none when the role has no JD or nothing is pending."""
-        try:
-            questions = drafting.open_questions(row)
-            have = {q['pid'] for d in drafting.drafts(row, drafting.ANSWERS) for q in d['questions'].values()}
-        except (ValueError, OSError):
-            return []
-        return questions if row.get('jd_path') and any(q['pid'] not in have for q in questions) else []
-
     def answers_state(self, h, row):
         """(label, kind) of the open-questions line, or None when the role has none."""
-        lote = h.sess.get('lote') or {}
-        jid = job_id(row['key'], drafting.ANSWERS)
-        if lote.get('running') and jid in lote.get('order', []) and jid not in (lote.get('results') or {}):
-            return 'Redactando…', 'drafting'
-        result = (lote.get('results') or {}).get(jid)
-        if result and result.get('error'):
-            return 'No pude redactar: ' + result['error'], 'failed'
+        running = self.run_state(h, row, 'respuestas')
+        if running:
+            return running
         try:
             saved = drafting.drafts(row, drafting.ANSWERS)
             pending = drafting.open_questions(row)
@@ -194,19 +219,24 @@ class Views:
                    '<p><a class="btn t" href="/por-enviar?elegir=1">Preparar varias en tanda</a></p>')
         lote = h.sess.get('lote')
         if lote and not lote.get('running'):
-            failed = [v for v in (lote.get('results') or {}).values() if v.get('error')]
-            out.append(f'<p class="{"warn" if failed else ""}">Lote terminado: '
-                       f'{len(lote["results"]) - len(failed)} borradores guardados'
-                       + (f' y {len(failed)} con error (la causa está en su fila)' if failed else '')
-                       + f'. Gastaste {ui_text.usd(lote["cap"].spent)} de {ui_text.usd(lote["cap"].limit)}.</p>')
+            steps = [x for r in (lote.get('results') or {}).values() for x in (r.get('steps') or {}).values()]
+            saved = sum(x.get('outcome') == 'saved' for x in steps)
+            stopped = sum(bool(r.get('error')) for r in lote['results'].values()) + len(steps) - saved
+            out.append(f'<p class="{"warn" if stopped else ""}">Lote terminado: '
+                       f'{ui_text.n(saved, "borrador guardado", "borradores guardados")}'
+                       + (f' y {stopped} sin guardar (la causa está en su fila)' if stopped else '')
+                       + f'. Gastaste {ui_text.usd(lote.get("spent", 0.0))}; lo reservado de tu presupuesto diario ya se liberó.</p>')
         if not rows:
             out.append('<div class=box>Cuando elijas Postular en una vacante, aparecerá aquí.</div>')
         pending = self.pending(h, rows)
         for row in rows:
             label, kind = self.drafts_state(h, row)
+            made, made_kind = self.cv_state(h, row)
             asked = self.answers_state(h, row)
             people = self.known(row, connections, manual, records)
             out.append(f'<div class=box><h3><a href="/vacante?k={_key(row)}">{e(row.get("company"))} · {e(row.get("title"))}</a></h3>'
+                       f'<p><b>CV para la vacante:</b> {e(made)}'
+                       + (f' · <a href="/cv?k={_key(row)}">Abrir</a>' if made_kind in ('review', 'approved') else '') + '</p>'
                        f'<p><b>Borradores:</b> {e(label)}'
                        + (f' · <a href="/borrador?k={_key(row)}">Abrir</a>' if kind in ('review', 'approved') else '') + '</p>'
                        + (f'<p><b>Preguntas abiertas:</b> {e(asked[0])}'
@@ -216,29 +246,23 @@ class Views:
                        + (fill_here_html(row['key'], h.nonce) if mac and prefill.apply_url(row) else '') +
                        f'<p><b>Conocidos:</b> {ui_text.n(len(people), "persona", "personas")}'
                        + (f' · <a href="/por-enviar/conocidos?k={_key(row)}">Ver mensajes</a>' if people else '') + '</p></div>')
-        if pending and not (open_batch and self.batch(h)):  # an open batch drafts only its own roles
+        if pending and not (open_batch and self.batch(h)):  # an open batch prepares only its own roles
             out.append(self.draft_form(h, pending))
         h.page('/en-curso', 'Por enviar', ''.join(out) + f'<script nonce="{h.nonce}">{COPY_SCRIPT}</script>')
 
     def pending(self, h, rows):
-        """How many drafts the rows still need: an application without one, open questions without answers."""
-        count = 0
-        for row in rows:
-            if self.drafts_state(h, row)[1] in ('none', 'failed') and row.get('jd_path'):
-                count += 1
-            asked = self.answers_state(h, row)
-            if asked and asked[1] in ('none', 'failed') and self.answers_needed(row):
-                count += 1
-        return count
+        """How many of the rows still lack a step of their case (tailored CV, note, answers to open questions)."""
+        return sum(bool(caso.needed(row)) for row in rows)
 
     def draft_form(self, h, pending, batch=False):
-        """«Redactar las N», or the one notice that the master CV is missing: every draft is checked against it."""
+        """«Preparar N vacantes», or the one notice that the master CV is missing: every draft is checked against it."""
         if not drafting.master_path().is_file():
             return f'<p class=warn>{e(drafting.NO_MASTER)} <a href="/documentos?seccion=maestro">Ir a Maestro</a></p>'
         return (f'<form class=box method=post action=/por-enviar/revisar>{hidden(h, **({"tanda": "1"} if batch else {}))}'
-                f'<h3>Redactar las {pending}{" de la tanda" if batch else ""}</h3><p>Primero verás exactamente lo que saldrá, '
-                'a quién y cuánto cuesta. Nada se aprueba solo: cada borrador lo revisas tú.</p>'
-                f'<button class=p>Revisar lo que se enviará a {e(drafting_ui._provider("borradores")["company"])}</button></form>')
+                f'<h3>Preparar {ui_text.n(pending, "vacante", "vacantes")}{" de la tanda" if batch else ""}</h3>'
+                '<p>Para cada una: el CV ajustado, la nota y, si el formulario dejó preguntas abiertas, sus respuestas. '
+                'Primero verás exactamente lo que saldrá, a quién y cuánto cuesta. Nada se aprueba solo: cada borrador '
+                f'lo revisas tú.</p><button class=p>Revisar lo que se enviará a {e(self.companies())}</button></form>')
 
     # ---------- a batch: choose, apply, draft, approve, send ----------
     def candidates(self, h):
@@ -349,67 +373,80 @@ class Views:
                 '<b>¿Ya la enviaste?</b> <button class=t>Sí, la envié</button></form></div>')
 
     # ---------- review and confirm ----------
+    def companies(self):
+        """Who receives the batch's text: the companies of the CV's and the drafts' chosen providers."""
+        names = [providers.PROVIDERS[second_reader.selection(use)['provider']]['company'] for use in ('cv', 'borradores')]
+        return ' y '.join(dict.fromkeys(names))
+
     def review(self, h, form):
-        sel = second_reader.selection('borradores')
-        each = providers.estimate('borradores', sel['provider'], sel['model'])
-        if each is None:
-            h._flash('err', 'La app no tiene precio para este modelo y no gasta en él. Elige otro en Claude y gastos.')
-            return h._redirect('/por-enviar')
         if not drafting.master_path().is_file():  # the page says so once, in place of the form
             return h._redirect('/por-enviar')
-        snapshots, shown, skipped = {}, [], []
+        plans, shown, skipped = {}, [], []
         for row in self.batch(h) if form.get('tanda') == '1' else self.roles():
-            kinds = [k for k, wanted in (('application', not drafting.drafts(row, 'application')),
-                                         (drafting.ANSWERS, bool(self.answers_needed(row)))) if wanted and row.get('jd_path')]
-            if not kinds:
+            steps = caso.needed(row)
+            if not steps:
                 continue
             try:
                 result = self.score(row)
-                for kind in kinds:
-                    snapshots[job_id(row['key'], kind)] = drafting.preview(row, result, kind)
-                shown.append((row, drafting.material(row, result), kinds))
+                plan = caso.plan(row, result, steps)
+                bound = caso.worst_case(plan)
+                if bound is None:
+                    raise ValueError('La app no tiene precio para un modelo elegido y no gasta en él. Elige otro en '
+                                     'Claude y gastos.')
+                typical = sum(providers.estimate(caso.USE[step], **second_reader.strict_selection(caso.USE[step])) or 0.0
+                              for step in plan)
+                plans[row['key']] = plan
+                shown.append((row, drafting.material(row, result), plan, bound, typical))
             except (ValueError, OSError) as exc:
                 skipped.append(f'{row.get("company")} · {row.get("title")}: {exc}')
-                for kind in kinds:
-                    snapshots.pop(job_id(row['key'], kind), None)
-        if not snapshots:
-            h._flash('err', 'No hay vacantes listas para redactar.' + (' ' + ' '.join(skipped) if skipped else ''))
+                plans.pop(row['key'], None)
+        if not plans:
+            h._flash('err', 'No hay vacantes listas para preparar.' + (' ' + ' '.join(skipped) if skipped else ''))
             return h._redirect('/por-enviar')
-        token, total = secrets.token_urlsafe(18), each * len(snapshots)
-        h.sess['lote_preview'] = (token, {'snapshots': snapshots, 'each': each, 'total': total})
+        token = secrets.token_urlsafe(18)
+        h.sess['lote_preview'] = (token, {'plans': plans})
         data = datos.current()
         first = shown[0][1]
-        stories = {s['id']: s for _, m, _ in shown for s in m['stories']}
-        provider = providers.PROVIDERS[sel['provider']]
-        out = [f'<h1>Revisar antes de redactar {len(snapshots)}</h1>',
-               f'<div class=box><p>Solo este texto saldrá a <b>{e(provider["company"])}</b> con tu clave del Llavero, '
-               f'una vez por vacante. Costo estimado: <b>{ui_text.usd(total)}</b> '
-               f'({ui_text.usd(each)} × {len(snapshots)}); el gasto se detiene en ese tope.</p>'
-               '<p class=hint>No se envían nombres de contactos, rutas, notas ni grabaciones. La clave se lee solo al confirmar. '
-               'El proveedor se elige en Claude y gastos.</p></div>',
+        stories = {s['id']: s for _, m, *_ in shown for s in m['stories']}
+        budget = second_reader.shown_usage()
+        left = max(0.0, budget['limit_usd'] - budget['usd'] - budget['reserved_usd'])
+        biggest = max(bound for *_, bound, _ in shown)
+        out = [f'<h1>Revisar antes de preparar {ui_text.n(len(plans), "vacante", "vacantes")}</h1>',
+               f'<div class=box><p>Solo este texto saldrá a <b>{e(self.companies())}</b> con tu clave del Llavero: '
+               'por vacante, una petición para el CV, otra para la nota y, si hay preguntas abiertas, otra para sus '
+               f'respuestas. Costo estimado: <b>{ui_text.usd(sum(x[-1] for x in shown))}</b>.</p>'
+               '<p>Antes de leer la clave, cada vacante aparta de tu presupuesto diario lo máximo que podría costar '
+               f'(hasta {ui_text.usd(biggest)}) y lo libera al terminar. Hoy te quedan '
+               f'{ui_text.usd(left)} de {ui_text.usd(budget["limit_usd"])}; una vacante que no quepa queda sin preparar '
+               'y lo dice.</p>'
+               + ('<p class=warn>Con lo que queda hoy no cabe ninguna vacante; sube el presupuesto en Claude y gastos.</p>'
+                  if biggest > left else '')
+               + '<p class=hint>No se envían nombres de contactos, rutas, notas ni grabaciones. La clave se lee solo al '
+               'confirmar. El proveedor se elige en Claude y gastos.</p></div>',
                f'<div class=box><h3>Tu CV maestro (una vez; cada petición lo lleva)</h3><pre>{e(datos.mask(first["master"], data))}</pre></div>',
-               f'<div class=box><h3>Historias de tu banco ({len(stories)})</h3><p class=hint>Cada vacante lleva las más afines.</p>'
+               f'<div class=box><h3>Historias de tu banco ({len(stories)})</h3><p class=hint>Van con la nota y las respuestas; '
+               'el CV nunca las lleva.</p>'
                + ''.join(f'<details><summary>{e(s["title"])}</summary><pre>{e(s["body"])}</pre></details>' for s in stories.values())
                + '</div>']
-        names = {'application': 'postulación', drafting.ANSWERS: 'respuestas a preguntas abiertas'}
-        for row, m, kinds in shown:
-            asked = [q['question'] for q in drafting.open_questions(row)] if drafting.ANSWERS in kinds else []
+        for row, m, plan, bound, _ in shown:
+            asked = [q['question'] for q in drafting.open_questions(row)] if 'respuestas' in plan else []
             out.append(f'<div class=box><h3>{e(row.get("company"))} · {e(row.get("title"))}</h3>'
+                       f'<p class=hint>Aparta hasta {ui_text.usd(bound)} de tu presupuesto diario.</p>'
                        f'<details><summary>Descripción de la vacante</summary><pre>{e(m["jd"])}</pre></details>'
                        f'<details><summary>Variante {e(m["variant_name"])}</summary><pre>{e(datos.mask(m["variant"], data))}</pre></details>'
                        + (f'<p>Preguntas abiertas que saldrán: {ui_text.n(len(asked), "pregunta", "preguntas")}. '
                           'Nunca salen las de elegibilidad, visa, sueldo, demográficas, consentimientos ni uso de IA.</p><ul>'
                           + ''.join(f'<li>{e(q)}</li>' for q in asked) + '</ul>' if asked else '')
-                       + ''.join(f'<details><summary>Petición completa · {names[kind]}</summary>'
-                                 f'<pre>{e(snapshots[job_id(row["key"], kind)]["text"])}</pre></details>' for kind in kinds)
+                       + ''.join(f'<details><summary>Petición completa · {STEP_NAMES[step]}</summary>'
+                                 f'<pre>{e(snapshot["text"])}</pre></details>' for step, snapshot in plan.items())
                        + '</div>')
         if skipped:
             out.append('<p class=warn>No entran: ' + e(' · '.join(skipped)) + '</p>')
         out.append(f'<form class=box method=post action=/por-enviar/redactar>{hidden(h, revision=token)}'
                    '<label><input style="width:auto" type=checkbox name=confirmo value=si required> Revisé lo que se enviará.</label>'
-                   f'<button class=p>Enviar a {e(provider["label"])} y redactar {len(snapshots)}</button>'
+                   f'<button class=p>Enviar a {e(self.companies())} y preparar {ui_text.n(len(plans), "vacante", "vacantes")}</button>'
                    '<p class=hint>Son borradores. Nada se envía a nadie y nada se aprueba solo.</p></form>')
-        h.page('/en-curso', 'Revisar antes de redactar', ''.join(out))
+        h.page('/en-curso', 'Revisar antes de preparar', ''.join(out))
 
     def create(self, h, form):
         try:
@@ -418,19 +455,22 @@ class Views:
                 raise ValueError('La revisión venció; vuelve a revisar lo que se enviará.')
             if form.get('confirmo') != 'si':
                 raise ValueError('Confirma que revisaste lo que se enviará.')
-            plan, today, hist = preview[1], self.today(), self.history()
-            for snapshot in plan['snapshots'].values():
-                row = self.find_row(snapshot['key'])
+            plans, today, hist = preview[1]['plans'], self.today(), self.history()
+            for key, plan in plans.items():
+                row = self.find_row(key)
                 if row is None:
                     raise ValueError('Una vacante ya no existe; revisa de nuevo.')
-                drafting.validate_preview(row, self.score(row), snapshot['kind'], snapshot, True)
-            sel = second_reader.strict_selection('borradores')
-            # The key is read in the first worker, never in this request thread: the Keychain can
-            # wait on a system dialog and this POST runs under the app lock.
-            lote = {'order': list(plan['snapshots']), 'results': {}, 'running': True, 'key': None,
-                    'provider': sel['provider'], 'each': plan['each'],
-                    'cap': second_reader.RunCap(plan['total']), 'model': sel['model'], 'source': failures.route(h)}
-            self.start_one(h, lote, plan['snapshots'], 0, today, hist)
+                result = self.score(row)
+                for step, snapshot in plan.items():
+                    if step == 'cv':
+                        cv_gen.validate_preview(row, result, snapshot, True)
+                    else:
+                        drafting.validate_preview(row, result, caso.KIND[step], snapshot, True)
+            # The keys are read in the first worker, never in this request thread: the Keychain can wait on a
+            # system dialog and this POST runs under the app lock.
+            lote = {'order': list(plans), 'snapshots': plans, 'results': {}, 'running': True, 'keys': caso.Keys(),
+                    'spent': 0.0, 'source': failures.route(h)}
+            self.start_one(h, lote, 0, today, hist)
             h.sess['lote'] = lote
             h.sess.pop('lote_preview', None)
         except (ValueError, OSError) as exc:
@@ -438,52 +478,35 @@ class Views:
             return h._redirect('/por-enviar')
         h._redirect('/claude')
 
-    def start_one(self, h, lote, snapshots, index, today, hist):
-        jid = lote['order'][index]
-        key, kind = snapshots[jid]['key'], snapshots[jid]['kind']
+    def start_one(self, h, lote, index, today, hist):
+        key = lote['order'][index]
         last = index == len(lote['order']) - 1
         row = self.find_row(key)
-        source = lote['source']  # the batch's own POST: later drafts start from a finished worker, not a request
+        source = lote['source']  # the batch's own POST: later roles start from a finished worker, not a request
 
         def work():
-            cap, each, model = lote['cap'], lote['each'], lote['model']
-            settled, reserved = [], []
-
-            def api(text, secret, *, usage, **kw):
-                try:
-                    return (providers.call)(text, secret, usage=usage, **kw)
-                finally:
-                    cap.settle(each, usage, model)
-                    settled.append(True)
             try:
-                if lote['key'] is None and 'key_error' not in lote:  # one read per batch, also when it fails
-                    try:
-                        lote['key'] = providers.api_key(lote['provider'])
-                    except Exception as exc:
-                        lote['key_error'] = exc
-                if 'key_error' in lote:
-                    raise lote['key_error']
-                if not cap.reserve(each):
-                    raise ValueError('Se alcanzó el tope de gasto de este lote; esta vacante quedó sin redactar.')
-                reserved.append(True)
                 current = self.find_row(key)
-                drafting.draft(current, self.score(current), kind, snapshots[jid], True, today,
-                               hist=hist, lock=self.jobs.lock, key=lote['key'], api=api)
-                lote['results'][jid] = {'ok': True}
+                if current is None:
+                    raise ValueError('Esa vacante ya no existe.')
+                trajectory = caso.run(current, self.score(current), lote['snapshots'][key], today, keys=lote['keys'],
+                                      lock=self.jobs.lock, hist=hist)
+                lote['spent'] += trajectory['spent_usd']
+                lote['results'][key] = {'steps': {x['step']: {'outcome': x['outcome'], 'error': x.get('error', '')}
+                                                  for x in trajectory['steps'] if x['step'] in caso.STEPS}}
             except (ValueError, OSError) as exc:
-                lote['results'][jid] = {'error': str(exc)}
+                lote['results'][key] = {'error': str(exc)}
             except Exception as exc:
                 failures.record(source, exc)
-                lote['results'][jid] = {'error': 'No pude completar este borrador. Intenta de nuevo.'}
+                lote['results'][key] = {'error': 'No pude completar esta vacante. Intenta de nuevo.'}
             finally:
-                if reserved and not settled:  # failed before the model was called: free the reservation
-                    cap.settle(each, {}, model)
                 if last:
-                    lote['running'], lote['key'] = False, None
+                    lote['running'] = False
+                    lote['keys'].forget()
             return '/por-enviar'
 
-        label = f'Redactando {index + 1} de {len(lote["order"])} · {row.get("company") if row else key}…'
-        after = None if last else (lambda: self.start_one(h, lote, snapshots, index + 1, today, hist))
+        label = f'Preparando {index + 1} de {len(lote["order"])} · {row.get("company") if row else key}…'
+        after = None if last else (lambda: self.start_one(h, lote, index + 1, today, hist))
         self.jobs.start(h, work, label=label, back='/por-enviar', after=after, source=source)
 
     def next_role(self, h):

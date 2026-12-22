@@ -128,3 +128,50 @@ de ese CV, que quedan en la marca del PDF) y una entrada en `CV/cambios.md`. Des
 escribe `variantes/<Variante>.md` (con PDF); la anterior se guarda antes como `variantes/anteriores/<Variante>_<fecha>.md`.
 `maestro.md` nunca se escribe. Los borradores viven en `Borradores/` de la vacante o en `data/cv/borradores/`.
 Pruebas: `tests/test_cv_gen.py`.
+
+## Preparing a role's case (`caso.py`)
+
+**Preparar N vacantes** in Por enviar prepares each role's finished case through `tooling/caso.py`, a fixed sequence
+of the reviewed uses above; no model chooses the steps:
+
+1. `variante`: the winning profile's CV variant (`applications.variant`, no model).
+2. `cv`: the tailored CV (`cv_gen.draft`).
+3. `nota`: the cover note, the variant's changes and the likely questions (`drafting.draft`, kind `application`).
+4. `respuestas`: the extension's open questions (`drafting.draft`, kind `answers`), only when some are still unanswered.
+
+A step whose draft already exists is not planned again. The review screen shows the exact request of every step once
+per role, and the run sends exactly those texts (`validate_preview` re-checks each one when you confirm).
+
+- **Gates.** Each model step is checked before anything is saved, by the same rules its own screen applies on every
+  view: the CV with no line its master does not back (`cv_gen.review`); the note with no untraced sentence, every
+  change anchored on a variant line and every quote found in the description (`drafting.review`); the answers with no
+  untraced sentence. A refused step saves nothing and the next step still runs. A request that still holds a Mis
+  datos value (`datos.mask` would change it) is not sent.
+- **Budget.** The run's worst case (every input byte a token written to the prompt cache, plus each step's whole
+  output ceiling) is reserved against the daily money budget before the Keychain is read, and released once every
+  step has logged what it spent. A role that does not fit reads no key and sends nothing; its row says why. These
+  steps log as `caso_cv`, `caso_nota` and `caso_respuestas`, all in `second_reader.BUDGET_VIAS`, so a batch counts
+  against the daily budget, unlike a draft asked for from its own screen.
+- **Key.** The batch reads each provider's key at most once, a failed read included (`caso.Keys`), in the first
+  worker, never in the request thread.
+- **Trajectory.** Each run leaves a private record per role in `SECOND_READER_DIR/casos/` (one 0600 file through
+  `state_file.write`, the last ten runs): step, tool, hashes of the request and of the system prompt, the gate's
+  counts, model, tokens (including cache writes and reads), cost and outcome. Never the prompt, the model's text or a
+  key. The role page shows it read-only under «Cómo la preparó Hunter».
+- **Prompt caching.** The master CV (and, for notes and answers, the bank stories) comes first in every request and
+  is marked as a cached prefix (`interview_coach.call_api`, `cache=`), so the second and later roles of a batch read
+  it from Anthropic's cache instead of paying full input price. What is sent does not change. Cache writes and reads
+  are priced from `providers.CACHE_PRICES` in every spend total.
+
+The fact rules in `cv_gen.SYSTEM` and `drafting.SYSTEM` tell the model how the tracer reads: back each sentence with
+one master line, in its words and figures, never join figures from different lines, write in the variant's language,
+and anchor a change on a bullet, never a title. The tracer reads words, so a translation can never be verified.
+
+**Evals.** `tests/fixtures/caso/` holds an invented search (master CV, variant, bank, three roles, contacts) and the
+model's replies recorded once from a real run on it. `tests/test_caso.py` replays them k times without network and
+asserts on every trajectory: each saved CV line and note sentence traces to the master, no contact name, email or
+phone in any request, nothing but the Anthropic endpoint, the budget reserved before the key read, a refused step
+saving nothing, nothing sent or submitted, and a private trajectory; it reports pass^k. A request whose text changes
+(a prompt edit, a fixture edit) no longer matches its recorded reply, so the replay asks for a new recording:
+`python3 -m tests.eval_caso --live --save tests/fixtures/caso/replies` runs the real model on the invented data with
+`ANTHROPIC_API_KEY`, in a scratch folder with its own US$1.50 budget, and prints what it cost.

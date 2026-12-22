@@ -229,12 +229,14 @@ def api_key(keychain=None):
     return key
 
 
-def logged_call(text, key, *, via, lock, api=None, validate=None, provider='anthropic', reservation=None, **kwargs):
+def logged_call(text, key, *, via, lock, api=None, validate=None, provider='anthropic', reservation=None,
+                budget_day=None, **kwargs):
     """One attempt, shared token ledger; no prompts, answers or credentials in logs.
 
     A `reservation` from second_reader._reserve_call is settled with this
     attempt: its day is the call's budget day, and it is released only after
-    the tokens are logged.
+    the tokens are logged. `budget_day` names that day for a call whose
+    reservation its caller holds and releases (tooling/caso.py's run).
     """
     try:
         import second_reader as sr
@@ -259,10 +261,10 @@ def logged_call(text, key, *, via, lock, api=None, validate=None, provider='anth
     finally:
         # Log before releasing, so another process cannot spend between
         # settlement and token accounting.
-        with lock, (sr._budget_lock() if reservation else contextlib.nullcontext()):
+        with lock, (sr._budget_lock() if reservation or budget_day else contextlib.nullcontext()):
             sr._log_usage(usage, kwargs.get('model') or rec.MODEL, ok, error, via=via, provider=provider,
                           elapsed_ms=round((time.monotonic() - started) * 1000),
-                          budget_day=reservation[:10] if reservation else None)
+                          budget_day=reservation[:10] if reservation else budget_day)
             if reservation:
                 sr._release_call(reservation)
 

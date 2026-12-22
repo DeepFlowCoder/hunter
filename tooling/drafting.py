@@ -76,6 +76,11 @@ ANSWERS_SCHEMA = {"type": "object", "additionalProperties": False, "required": [
                   "properties": {"answers": _ARRAY({"id": {"type": "string"}, "answer": {"type": "string"}})}}
 NUDGE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["message"],
                 "properties": {"message": {"type": "string"}}}
+MAX_OUTPUT = 8000
+
+
+def schema(kind):
+    return {"application": APPLICATION_SCHEMA, ANSWERS: ANSWERS_SCHEMA}.get(kind, NUDGE_SCHEMA)
 
 
 def master_path():
@@ -91,8 +96,10 @@ def _jd(row):
 def _stories(row, jd):
     required = set(bank.themes(str(row.get("title", "")) + " " + jd))
     stories = [r for r in bank.library() if r["kind"] == "story" and len(r.get("body", "")) <= MAX_STORY]
-    stories.sort(key=lambda r: -len(required & set(r.get("themes", []))))
-    return [{**s, "label": f"H{i}"} for i, s in enumerate(stories[:MAX_STORIES], 1)]
+    chosen = {id(r) for r in sorted(stories, key=lambda r: -len(required & set(r.get("themes", []))))[:MAX_STORIES]}
+    # Labelled in the bank's own order, not by fit: with up to MAX_STORIES stories every role sends the same
+    # block, which Anthropic's prompt cache then serves (see context()).
+    return [{**s, "label": f"H{i}"} for i, s in enumerate((r for r in stories if id(r) in chosen), 1)]
 
 
 NO_MASTER = ("Falta tu CV maestro: sin él no hay contra qué verificar un borrador. "
@@ -146,12 +153,15 @@ def context(row, result, kind):
     # Contact data stays on the Mac: Claude sees [phone]-style markers instead.
     data = datos.current()
     variant, master = datos.mask(m["variant"], data), datos.mask(m["master"], data)
-    parts = [f"VACANTE\nEmpresa: {row.get('company') or ''}\nPuesto: {row.get('title') or ''}\n\n{m['jd']}",
-             f"VARIANTE {m['variant_name']}\n{variant}",
-             "FUENTES · CV MAESTRO\n" + "\n".join(f"M{n}: {line}" for n, line in enumerate(master.splitlines(), 1) if line.strip())]
-    parts.append("FUENTES · BANCO DE HISTORIAS\n" + ("\n\n".join(
-        f"{s['label']} · {s['title']} ({'cifras verificadas' if s.get('numbers_verified') else 'cifras pendientes'})\n{s['body']}"
-        for s in m["stories"]) or "Sin historias."))
+    # The sources every draft repeats go first, each closing a prompt-cache cut (`m["cache"]`): drafts for other
+    # roles, and other kinds, then read them from Anthropic's cache instead of paying for them again.
+    parts = ["FUENTES · CV MAESTRO\n" + "\n".join(f"M{n}: {line}" for n, line in enumerate(master.splitlines(), 1) if line.strip()),
+             "FUENTES · BANCO DE HISTORIAS\n" + ("\n\n".join(
+                 f"{s['label']} · {s['title']} ({'cifras verificadas' if s.get('numbers_verified') else 'cifras pendientes'})\n{s['body']}"
+                 for s in m["stories"]) or "Sin historias.")]
+    m["cache"] = (len(parts[0]), len(parts[0]) + 2 + len(parts[1]))
+    parts += [f"VACANTE\nEmpresa: {row.get('company') or ''}\nPuesto: {row.get('title') or ''}\n\n{m['jd']}",
+              f"VARIANTE {m['variant_name']}\n{variant}"]
     if kind == "application":
         parts.append(APPLICATION)
     elif kind == ANSWERS:
@@ -252,7 +262,10 @@ def validate_preview(row, result, kind, snapshot, confirmed):
     return text, m
 
 
-def draft(row, result, kind, snapshot, confirmed, today, *, keychain=None, api=None, hist=(), lock=None, key=None):
+def draft(row, result, kind, snapshot, confirmed, today, *, keychain=None, api=None, hist=(), lock=None, key=None,
+          via="borrador", budget_day=None, gate=None):
+    """One reviewed call and its saved draft. `gate(saved)` runs under the lock before saving: when it returns
+    False nothing is saved and this returns None (tooling/caso.py's steps); `via` and `budget_day` name its spend."""
     try:
         import second_reader as sr
     except ImportError:
@@ -263,8 +276,8 @@ def draft(row, result, kind, snapshot, confirmed, today, *, keychain=None, api=N
     sel = sr.strict_selection("borradores")
     # A batch reads the Keychain once and hands the key to each draft.
     key = key or coach.providers.api_key(sel["provider"], keychain)
-    output = coach.logged_call(text, key, via="borrador", lock=lock, api=api, system=SYSTEM, max_tokens=8000,
-                               schema={"application": APPLICATION_SCHEMA, ANSWERS: ANSWERS_SCHEMA}.get(kind, NUDGE_SCHEMA), timeout=240,
+    output = coach.logged_call(text, key, via=via, lock=lock, api=api, system=SYSTEM, max_tokens=MAX_OUTPUT,
+                               schema=schema(kind), timeout=240, cache=m["cache"], budget_day=budget_day,
                                provider=sel["provider"], model=sel["model"],
                                validate=lambda answer: _validate(kind, answer, tuple(m.get("questions", ()))))
     saved = {"id": f"{today}_{kind}_{secrets.token_hex(3)}", "key": row["key"], "kind": kind, "created": today,
@@ -279,6 +292,8 @@ def draft(row, result, kind, snapshot, confirmed, today, *, keychain=None, api=N
         saved["stage"], saved["since"] = outreach.scope(row, kind, hist)
     with lock:
         validate_preview(row, result, kind, snapshot, confirmed)
+        if gate is not None and not gate(saved):
+            return None
         _store(row, saved)
     return saved
 

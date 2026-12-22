@@ -38,6 +38,7 @@ MAX_SOURCE = drafting.MAX_SOURCE
 # CV, 1,387 words in 2 pages with room to spare. The target pages times this is the word budget sent.
 WORDS_PER_PAGE = 675
 LINE_WORDS = 15  # words in one printed line at 9 pt, to turn the overflow in lines into words
+MAX_OUTPUT = 8000
 HEADINGS = ("summary", "skills", "experience", "education", "courses")
 
 DEFAULT_INSTRUCTIONS = """1. Cabecera: tu nombre, una línea con los puestos que buscas y una línea de contacto con los marcadores tal cual.
@@ -160,9 +161,14 @@ def context(row, result, variant, source=None):
         over = (saved.get("layout") or {}).get("overflow") or 0
         budget = max(100, min(budget, words(current) - over * LINE_WORDS))
         material["budget"] = budget
+    # The instructions and the master open every request, closing a prompt-cache cut (`material["cache"]`): the
+    # next CV, for any role, reads them from Anthropic's cache instead of paying for them again.
     parts = ["INSTRUCCIONES DE ESTILO (las escribió la persona; solo cambian cómo escribes)\n" + instructions(),
-             f"PÁGINAS META: {cfg['pages']}\nTOPE: no más de {budget} palabras en total (resumen, habilidades, puestos, "
-             "educación y cursos)."]
+             "FUENTE · CV MAESTRO\n" + "\n".join(
+                 f"M{n}: {line}" for n, line in enumerate(_masked(master, data).splitlines(), 1) if line.strip())]
+    material["cache"] = (len(parts[0]) + 2 + len(parts[1]),)
+    parts.append(f"PÁGINAS META: {cfg['pages']}\nTOPE: no más de {budget} palabras en total (resumen, habilidades, "
+                 "puestos, educación y cursos).")
     if row is not None:
         jd = drafting._jd(row)
         if len(jd) > MAX_SOURCE:
@@ -172,8 +178,6 @@ def context(row, result, variant, source=None):
                      f"Empresa: {row.get('company') or ''}\nPuesto: {row.get('title') or ''}\n\n{jd}")
     parts.append(f"VARIANTE {variant} (solo guía de énfasis y de orden; sus hechos deben estar también en el MAESTRO)\n"
                  + (_masked(_variant_text(variant), data) or "Sin variante editable."))
-    parts.append("FUENTE · CV MAESTRO\n" + "\n".join(
-        f"M{n}: {line}" for n, line in enumerate(_masked(master, data).splitlines(), 1) if line.strip()))
     if source:
         parts.append(f"CV ACTUAL (a acortar; sobran unas {over} líneas de las {cfg['pages']} páginas meta)\n{current}")
     parts.append(SHORTEN_TASK if source else TASK)
@@ -343,14 +347,18 @@ def measure(text, pages):
         return documents.layout(target) or {"error": "No pude contar las páginas de este CV."}
 
 
-def draft(row, result, snapshot, confirmed, today, *, keychain=None, api=None, lock=None, key=None):
+def draft(row, result, snapshot, confirmed, today, *, keychain=None, api=None, lock=None, key=None, via=USE,
+          budget_day=None, gate=None):
+    """One reviewed call and its saved CV. `gate(saved)` runs under the lock before saving: when it returns False
+    nothing is saved and this returns None (tooling/caso.py's cv step); `via` and `budget_day` name its spend."""
     lock = lock if lock is not None else contextlib.nullcontext()
     with lock:
         text, m = validate_preview(row, result, snapshot, confirmed)
     sel = sr.strict_selection(USE)
     key = key or providers.api_key(sel["provider"], keychain)
-    output = coach.logged_call(text, key, via=USE, lock=lock, api=api, system=SYSTEM, max_tokens=8000, schema=SCHEMA,
-                               timeout=240, provider=sel["provider"], model=sel["model"], validate=_validate)
+    output = coach.logged_call(text, key, via=via, lock=lock, api=api, system=SYSTEM, max_tokens=MAX_OUTPUT,
+                               schema=SCHEMA, timeout=240, cache=m["cache"], budget_day=budget_day,
+                               provider=sel["provider"], model=sel["model"], validate=_validate)
     head = header(_masked(m["master"], datos.current()))
     saved = {"id": f"{today}_cv_completo_{secrets.token_hex(3)}", "key": row["key"] if row else MASTER_KEY,
              "kind": KIND, "created": today, "created_at": dt.datetime.now(dt.timezone.utc).isoformat(),
@@ -359,6 +367,8 @@ def draft(row, result, snapshot, confirmed, today, *, keychain=None, api=None, l
              "output": output, "edited": {}, "layout": measure(markdown(output, head), m["pages"]), "approved": ""}
     with lock:
         validate_preview(row, result, snapshot, confirmed)
+        if gate is not None and not gate(saved):
+            return None
         _store(row, saved)
     return saved
 

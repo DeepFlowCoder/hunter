@@ -37,7 +37,8 @@ KEEP = 10  # cached answers kept per role
 DEFAULT_DAILY_USD = 1.0
 MAX_OUTPUT_TOKENS = 8000
 # Calls that spend the daily money budget. The two retired reading labels stay so their earlier spend still counts.
-BUDGET_VIAS = ("segundo_lector", "preparacion", "encaje", "evaluador", "extraer", "asistente")
+BUDGET_VIAS = ("segundo_lector", "preparacion", "encaje", "evaluador", "extraer", "asistente",
+               "caso_cv", "caso_nota", "caso_respuestas")  # the last three: tooling/caso.py's steps
 # The person's own Claude plan costs no money, so its evaluations are held back by a count a day instead: one reading
 # takes about 16 s of the plan's included limit, which Hunter cannot read.
 PLAN_DAILY_READINGS = 40
@@ -353,6 +354,12 @@ def _reserve_call(text, model=None, *, system, schema, max_output=MAX_OUTPUT_TOK
     estimate = reservation_estimate(text, model, system=system, schema=schema, max_output=max_output)
     if estimate is None:
         return None, "unpriced"
+    return reserve_usd(estimate)
+
+
+def reserve_usd(estimate):
+    """-> (token, None) once `estimate` US$ is held against today's budget, else (None, "budget"|"unpriced"|
+    "unreadable"). The holder releases the token with _release_call after logging what it spent."""
     with _budget_lock():
         try:
             state_file.read(DIR / "estado.json", {})

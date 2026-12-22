@@ -16,12 +16,12 @@ import urllib.parse
 
 import pytest
 
-from tooling import app_core, documents, drafting, recordings as rec, second_reader as sr, triage
+from tooling import app_core, cv_gen, documents, drafting, recordings as rec, second_reader as sr, triage
 from tests import test_second_reader
 from tests.test_app import running, _db, _key  # noqa: F401 (fixture)
 from tests.test_discover import env, TODAY  # noqa: F401 (fixture)
 from tests.test_drafting import VARIANT, setup_material
-from tests.test_por_enviar import wait_batch
+from tests.test_por_enviar import FakeApi, wait_batch
 
 SPM, OPS, HEAD = "Senior Program Manager, Operations", "Operations Manager", "Head of Operations"
 # (criterion, points, a quote from that role's posting): learning 3 of 15 is under half its maximum, 12 of 15 is not.
@@ -120,28 +120,24 @@ def test_each_chosen_role_meets_the_gate_and_only_the_batch_is_drafted_approved_
     page = b.get("/por-enviar")[2]
     assert "Entró: Example Co · Senior Program Manager, Operations." in page
     assert "No entró: SampleCorp · Operations Manager. Ya elegiste postular" in page
-    # The earlier SampleCorp role is being prepared too, outside the batch: the only draft form is the batch's.
-    assert "Redactar las 1 de la tanda" in page and "Redactar las 2" not in page
+    # The earlier SampleCorp role is being prepared too, outside the batch: the only preparing form is the batch's.
+    assert "Preparar 1 vacante de la tanda" in page and "Preparar 2 vacantes" not in page
     review = b.post("/por-enviar/revisar", dict(csrf=b.csrf(), tanda="1"))[2]
-    assert "Revisar antes de redactar 1" in review and "Customer Service Representative" not in review
-    sent = []
-
-    def api(text, key, **kw):
-        sent.append(text)
-        kw["usage"].update(input_tokens=19, output_tokens=13)
-        return json.dumps(DRAFT)
+    assert "Revisar antes de preparar 1 vacante" in review and "Customer Service Representative" not in review
+    api = FakeApi(replies={"application": DRAFT})
     monkeypatch.setattr(drafting.coach, "call_api", api)
     rec.gmail_alerts.Keychain(service=rec.KEYCHAIN_SERVICE).set(rec.KEYCHAIN_ACCOUNT, "synthetic-test-credential")
     token = re.search(r'name="revision" value="([^"]+)"', review)[1]
     assert b.post("/por-enviar/redactar", dict(csrf=b.csrf(), revision=token, confirmo="si"))[0] == 303
     wait_batch(running)
-    assert len(sent) == 1 and drafting.drafts(earlier, "application") == []
+    # The batch role's case is two requests, its tailored CV and its note; the earlier role's case sends nothing.
+    assert len(api.requests) == 2 and drafting.drafts(earlier, "application") == [] and cv_gen.drafts(earlier) == []
 
     page = b.get("/por-enviar")[2]
     spm = urllib.parse.quote(readings[SPM], safe="")
     assert f'1 borrador por revisar, uno por uno. <a href="/borrador?k={spm}">Revisar Example Co</a>' in page
     assert "Siguiente formulario" not in page  # nothing opens before the CV and note are approved
-    draft = drafting.drafts(app_core.find_row(readings[SPM], running.targets))[0]["id"]
+    draft = drafting.drafts(app_core.find_row(readings[SPM], running.targets), "application")[0]["id"]
     b.post("/borrador/cv", dict(csrf=b.csrf(), k=readings[SPM], id=draft, cambio_0="si"))
     b.post("/borrador/nota", dict(csrf=b.csrf(), k=readings[SPM], id=draft))
 
@@ -171,6 +167,6 @@ def test_a_missing_master_cv_is_said_once_without_its_path(running, readings, mo
     b.post("/por-enviar/cerrar-tanda", dict(csrf=b.csrf()))
     assert not (documents.CV_ROOT / "maestro.md").exists()
     page = b.get("/por-enviar")[2]
-    assert page.count("Falta tu CV maestro") == 1 and "maestro.md" not in page and "Redactar las" not in page
+    assert page.count("Falta tu CV maestro") == 1 and "maestro.md" not in page and "action=/por-enviar/revisar" not in page
     assert b.post("/por-enviar/revisar", dict(csrf=b.csrf()))[1]["Location"] == "/por-enviar"
     assert b.get("/por-enviar")[2].count("Falta tu CV maestro") == 1

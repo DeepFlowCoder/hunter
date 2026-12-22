@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tooling import drafting, failures, fit_compare, fit_ui, llm_jobs, por_enviar_ui, recordings, second_reader
+from tooling import caso, failures, fit_compare, fit_ui, llm_jobs, por_enviar_ui, recordings
 from tests.test_app import Browser, running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
 
@@ -159,21 +159,20 @@ def test_record_reports_whether_the_trace_reached_the_file(running, monkeypatch)
     assert failures.record("GET /x", RuntimeError("second")) is False
 
 
-def test_a_later_batch_draft_records_the_batches_own_route(running, monkeypatch):
+def test_a_later_batch_role_records_the_batches_own_route(running, monkeypatch):
     def fail(*args, **kwargs):
-        raise RuntimeError("draft failed")
+        raise RuntimeError("case failed")
 
-    monkeypatch.setattr(drafting, "draft", fail)
+    monkeypatch.setattr(caso, "run", fail)
     jobs = llm_jobs.Jobs(running.app.lock)
     reviews = por_enviar_ui.Views(SimpleNamespace(), lambda: ["k"], lambda key: {"key": key, "company": "C"},
                                   lambda: None, lambda row: {}, lambda: None, jobs, "")
-    jid = por_enviar_ui.job_id("k", "application")
-    lote = {"order": [jid], "results": {}, "running": True, "key": None, "each": 1,
-            "cap": second_reader.RunCap(10), "model": "claude-haiku-5-5", "source": "POST /por-enviar/redactar"}
+    lote = {"order": ["k"], "snapshots": {"k": {}}, "results": {}, "running": True, "keys": caso.Keys(),
+            "spent": 0.0, "source": "POST /por-enviar/redactar"}
     h = SimpleNamespace(sess={}, command="GET", path="/claude")  # the handler already serves a later request
-    reviews.start_one(h, lote, {jid: {"key": "k", "kind": "application"}}, 0, None, None)
+    reviews.start_one(h, lote, 0, None, None)
     assert h.sess["llm_job"]["done"].wait(5)
-    assert lote["results"][jid]["error"] == "No pude completar este borrador. Intenta de nuevo."
+    assert lote["results"]["k"]["error"] == "No pude completar esta vacante. Intenta de nuevo."
     log = _log(running)
     assert "[POST /por-enviar/redactar]" in log and "[GET /claude]" not in log
 

@@ -47,27 +47,29 @@ Los clientes, la espera y la fluctuación se inyectan en pruebas.
 
 ## Presupuesto diario: evaluación y preparación
 
-Mi perfil permite configurar un **importe en USD por día local**, inicial 1 USD,
-con hasta dos decimales. Lo consumen las lecturas de la evaluación (con una clave; tu suscripción no gasta dinero y tiene su tope diario de envíos), la extracción de una vacante desde una página (`extraer`) y la preparación de entrevistas (`second_reader.BUDGET_VIAS`). Cero pausa nuevas
-lecturas y preparaciones; apagar la evaluación sigue dejando solo reglas.
-Una preparación sin presupuesto no lee la clave ni envía nada: la página dice que
-sigue con la selección por temas fijos. No hay límite de cantidad de llamadas. **Buscar
-ahora** intenta leer todas las vacantes elegibles sin caché que quepan en el
-presupuesto restante. No vuelve a pedir las lecturas ya guardadas.
+Mi perfil sets an **amount in USD per local day**, 1 USD at first, with up to two decimals. It is spent by the
+evaluation's readings (with a key; your subscription spends no money and has its own daily cap on sends), the
+extraction of a role from a page (`extraer`), interview prep and the roles prepared from Por enviar (`caso_cv`,
+`caso_nota`, `caso_respuestas`): `second_reader.BUDGET_VIAS`. Zero pauses new readings and preparations; turning the
+evaluation off still leaves rules only. A preparation without budget reads no key and sends nothing: the page says it
+goes on with the fixed-topic selection. There is no limit on the number of calls. **Buscar ahora** tries to read every
+eligible role without a cached reading that fits in the budget left, and never asks again for readings already saved.
 
 El consumo del día se estima con los tokens registrados en `uso.jsonl` y la
-tabla `second_reader.PRICES`, también para respuestas fallidas con tokens. Las
+tabla `second_reader.PRICES`, también para respuestas fallidas con tokens. Prompt-cache writes and reads are
+priced at their own rates (`providers.CACHE_PRICES`, through `providers.cost`). Las
 llamadas se imputan al día local en que empieza cada intento (`budget_day`),
 incluso si terminan después de medianoche. Las
-entradas antiguas sin `via` se interpretan como segundo lector. Los borradores y
-el coaching se suman al mes, pero no a este presupuesto; tampoco «Armar mis listas con IA» ni la voz de Hunter en la conversación de perfil (`via: "perfil"`). The «asistente» use (`via: "asistente"`, `docs/copiloto.md`) stays in this budget with no screen since the Tu copiloto tab was retired; its old lines still count. A send with the Claude subscription is included in the plan's own usage limit (Hunter charges nothing per send; if the account has extra usage on, Claude Code may bill past that limit, a setting Hunter cannot read, so every plan send needs the person's confirmation in Ajustes → Claude y gastos, «Tu plan de Claude», and `claude_code.QUOTA_BLOCK` sends nothing with the subscription until the program shows the setting). Revisar `PRICES` cada
+entradas antiguas sin `via` se interpretan como segundo lector. Drafts and coaching asked for from their own
+screens add to the month but not to this budget (a role prepared from Por enviar does, above); tampoco «Armar mis listas con IA» ni la voz de Hunter en la conversación de perfil (`via: "perfil"`). The «asistente» use (`via: "asistente"`, `docs/copiloto.md`) stays in this budget with no screen since the Tu copiloto tab was retired; its old lines still count. A send with the Claude subscription is included in the plan's own usage limit (Hunter charges nothing per send; if the account has extra usage on, Claude Code may bill past that limit, a setting Hunter cannot read, so every plan send needs the person's confirmation in Ajustes → Claude y gastos, «Tu plan de Claude», and `claude_code.QUOTA_BLOCK` sends nothing with the subscription until the program shows the setting). Revisar `PRICES` cada
 vez que se cambie de modelo; un modelo sin precio conocido impide nuevas
 lecturas automáticas hasta conocer su coste, sin adivinar un precio.
 
 Before each attempt a conservative estimate is reserved
 (`second_reader.reservation_estimate`): the UTF-8 bytes of the text, the system
 prompt and the schema, plus a framing allowance, as the input-token bound; and
-the call's output ceiling (8000 tokens for the evaluation, 4000 for prep).
+the call's output ceiling (8000 tokens for the evaluation, 4000 for prep). A request that marks a cached
+prefix bounds its input at the cache-write rate, the dearer one (`reservation_estimate(..., cached=True)`).
 The prep review screen shows that bound and today's spend. This reservation can
 postpone a reading that would have ended up cheaper: deliberate, so the cap is
 never exceeded by assuming a short answer. When the call ends, the reported
@@ -118,15 +120,14 @@ La lectura de encaje con fórmula (`role_fit.read`, `via: "encaje"`) y su pantal
 
 ## Registro compartido
 
-Los caminos escriben en `SECOND_READER_DIR/uso.jsonl`: `via` es
-`segundo_lector`, `evaluador`, `encaje`, `extraer`, `borrador`, `coaching` o `preparacion`; cada intento registra modelo, fecha,
-tokens de entrada/salida, `ok`, duración `elapsed_ms` y diagnóstico saneado de
-fallo cuando lo hay, incluso con cero tokens. La validación de la respuesta
-también puede marcarla fallida aunque haya consumido tokens. No se registran
-prompts, respuestas, claves, nombres ni cuerpos HTTP. Una respuesta descartada
-por una corrección concurrente sigue contando los tokens que consumió.
-Mi perfil estima el total del mes para **todo Claude**; modelos sin precio se
-muestran sin inventar un coste.
+Every path writes to `SECOND_READER_DIR/uso.jsonl`: `via` is `segundo_lector`, `evaluador`, `encaje`, `extraer`,
+`borrador`, `coaching`, `preparacion`, `caso_cv`, `caso_nota` or `caso_respuestas` (among others above); each attempt
+records the model, the date, input and output tokens, the prompt-cache tokens written and read when there are any
+(`cache_creation_input_tokens`, `cache_read_input_tokens`), `ok`, its duration `elapsed_ms` and a sanitized failure
+diagnosis when there is one, even with zero tokens. Validating the answer can also mark it failed although it used
+tokens. Prompts, answers, keys, names and HTTP bodies are never recorded. An answer dropped because of a concurrent
+correction still counts the tokens it used. Mi perfil estimates the month's total for **all of Claude**; models
+without a price are shown without inventing a cost.
 
 ## Amenaza: instrucciones maliciosas dentro de una vacante
 
@@ -241,6 +242,32 @@ lo que se guarda: cada frase del resumen y cada viñeta pasa `claims.check` estr
 las habilidades y el empleador deben aparecer como palabras completas del maestro; las fechas, el puesto, la ciudad y la
 línea de puestos no pueden traer cifras ni palabras que el maestro no tenga; los títulos de sección y las etiquetas de
 habilidades pasan `claims.check` (cifras y nombres propios; los títulos conservan sus mayúsculas y no cuentan las palabras de sección habituales); la educación y los cursos pasan el rastreo estricto. Una línea marcada no se guarda. Límite que permanece: el rastreo es por texto, así que una reordenación
-engañosa de hechos verdaderos puede pasar; la persona revisa antes de enviar. Un solo intento, gasto con `via: "cv"` fuera
-de `BUDGET_VIAS` (el costo estimado se muestra en la revisión), y la salida solo se escribe como borrador privado
-(`Borradores/` o `data/cv/borradores/`). Pruebas: `tests/test_cv_gen.py`.
+engañosa de hechos verdaderos puede pasar; la persona revisa antes de enviar. One attempt; spend logs as `via: "cv"`, outside
+`BUDGET_VIAS` (the review shows the estimated cost), or as `caso_cv`, inside it, from Por enviar; the output is only
+written as a private draft (`Borradores/` or `data/cv/borradores/`). Tests: `tests/test_cv_gen.py`.
+
+## A role's case (`caso.py`)
+
+Por enviar prepares each role through `tooling/caso.py` ([drafting.md](drafting.md), «Preparing a role's case»): the
+CV, the note and the answers, each a reviewed call of its own use, in a fixed order no model chooses.
+
+- **What leaves.** Exactly the texts the review screen showed, re-checked against their sources on confirming. A
+  request that still holds a Mis datos value is refused before the key is read, and contact names, notes, paths and
+  recordings never enter the material (`drafting.material`, `cv_gen.context`).
+- **What is kept.** Only a step whose answer passes its gate is saved, by the rules its own screen re-checks on every
+  view; a refused step saves nothing and the rest go on. The trajectory file (`SECOND_READER_DIR/casos/`, 0600 through
+  `state_file.write`) holds hashes, gate counts, model, tokens, cost and outcome; never a prompt, the model's text or a
+  key. An unreadable trajectory is shown as unreadable and a later run moves a corrupt one aside, like every private
+  state file.
+- **Money.** The whole run's worst case is reserved under the budget lock before the Keychain is read, as
+  `agente_key.reserve` does; an unpriced model or an unreadable budget file reserves nothing and sends nothing. The
+  reservation is released after every step logged its tokens (`interview_coach.logged_call` with `budget_day`). A
+  batch reads each provider's key once, in its first worker, so a missing or locked Keychain is one wait.
+- **Prompt caching.** `interview_coach.call_api(..., cache=offsets)` cuts the text into content blocks at up to four
+  offsets and marks every block but the last with `cache_control: {"type": "ephemeral"}`. The cuts fall after the
+  master CV and, for notes and answers, after the bank, which every role of a batch shares; the bytes sent are the
+  same as without cuts. DeepSeek ignores the cuts.
+- **Evals.** `tests/test_caso.py` replays recorded real replies on invented data and fails if any trajectory breaks
+  an invariant (untraced line saved, contact data or another host in a request, key read before the reservation,
+  anything sent, submitted or approved, a trajectory that is not private). `python3 -m tests.eval_caso --live` is the
+  on-demand probe with the person's own key, in a scratch folder with its own US$1.50 budget.
