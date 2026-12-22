@@ -124,9 +124,9 @@ class Views:
                 f"<div class=box><p>Lo recibe <b>{_e(provider['company'])}</b>, con el modelo <b>{_e(name)}</b> y tu clave del Llavero. "
                 f"{_e(provider['policy'])}</p>"
                 f"<p><b>Qué lee:</b> {_e(providers.USES[agent.USE]['data'])}.</p>"
-                "<p><b>Qué nunca lee:</b> tus correos, los nombres de personas ni las grabaciones de tus entrevistas. "
+                "<p><b>Qué nunca lee:</b> tus correos ni las grabaciones de tus entrevistas. "
                 "Los correos, enlaces, teléfonos y los nombres de tus contactos y el tuyo se quitan de todo lo que sale. "
-                "Un nombre que Hunter no conoce no se puede reconocer: no escribas nombres de personas en tu petición.</p>"
+                "Un nombre que Hunter no conoce, en tu petición, en la vacante o en tus historias, sale tal como está escrito.</p>"
                 f"<p class=hint>La clave se lee solo después de activar y en cada petición. Tope: {agent.MAX_TOOL_CALLS} herramientas por petición; "
                 f"{_e(cost)}. Lo apagas en Ajustes → Claude y gastos, y cada respuesta trae «Ver lo que recibió el modelo».</p>"
                 f"{form}</div>")

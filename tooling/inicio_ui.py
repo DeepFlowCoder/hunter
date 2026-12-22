@@ -320,7 +320,7 @@ class Views:
 
     def _curso_case(self, h, i, close, asks, today):
         r = i["row"]
-        full = core.find_row(r["key"], self.app.targets_path) or r  # its folder and posting, for the folds
+        full = r  # its folder and posting, for the folds
         back = lane_href("curso", r["key"])
         mine = [c for c in asks if c["row"]["key"] == r["key"]]
         skip = "Applied" if any(c["kind"] == "sent" for c in mine) else ""

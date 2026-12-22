@@ -1,9 +1,8 @@
 """Facts Hunter reads by fixed rules from the free text it still never sends as words: the notes on a role, the reason
 of a decision and a contact's position, plus a posting's published pay. No model.
 
-The agent inside a card (`agente_tarjeta`) reads a posting, the master CV and the bank's stories as real text, which the
-Vision now allows, so the catalog facts that once stood in for them (skills, themes, languages, modality, studies,
-years, the CV and the bank as counts) are gone. Notes, reasons and positions can name people, so they stay closed.
+The posting, the master CV and the bank's stories go to the agent inside a card (`agente_tarjeta`) as real text, so this
+module covers only what can name people: notes, reasons and positions, which stay closed, plus a posting's published pay.
 
 Nothing of those texts is copied. Every fact is the label of a catalog written here (or a discard reason, a known
 currency), a whole number the rules read, or this module's own wording, so every word a fact can hold is known before

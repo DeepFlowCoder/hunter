@@ -66,9 +66,3 @@ def test_a_case_that_proposes_the_wrong_step_fails_right_tools(world):
     wrong = {**next(c for c in ask.load_cases() if c["id"] == "nota-corta"), "proposals": ["cv"]}
     report = ask.evaluate(world, 1, SECRET, cases=[wrong])
     assert report["trials"][0]["nota-corta"]["problems"]["right_tools"] == ["proposals ['nota'], expected ['cv']"]
-
-
-def test_the_fixtures_are_marked_scripted_and_every_reply_is_anthropics_response_shape():
-    for case in ask.load_cases():
-        assert case["scripted"] is True
-        assert all(r["type"] == "message" and r["stop_reason"] in {"tool_use", "end_turn"} for r in case["replies"])

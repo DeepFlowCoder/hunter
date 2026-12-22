@@ -99,7 +99,6 @@ TOOLS = (
           pantalla={"type": "string", "enum": sorted(SCREENS)}),
 )
 NAMES = tuple(t["name"] for t in TOOLS)
-LABEL_OF = {"leer_vacante": "la vacante", "leer_cv_maestro": "tu CV maestro", "leer_banco": "tu banco de historias"}
 
 
 class Refusal(ValueError):
@@ -229,11 +228,10 @@ def _cut(text):
 class Tools:
     """The nine tools of one request over one role: -> the text a tool returns, or a `Refusal`."""
 
-    def __init__(self, row, today, names, *, records=None):
+    def __init__(self, row, today, names):
         self.row, self.today, self.names = row, today, names
-        self.records = records
         self.calls = []  # (name, args) of every call that ran
-        self.received = []  # (label, text) of every text a read tool handed back
+        self.received = []  # every text a read tool handed back
         self.proposals = []
 
     def call(self, name, args):
@@ -259,9 +257,9 @@ class Tools:
         return args
 
     # -- reads --
-    def _give(self, label, text):
+    def _give(self, text):
         text = _cut(clean(text, self.names))
-        self.received.append((label, text))
+        self.received.append(text)
         return text
 
     def _leer_vacante(self):
@@ -272,18 +270,18 @@ class Tools:
         except (OSError, TypeError):
             raise Refusal("Esta vacante no tiene descripción guardada.") from None
         head = f"Empresa: {self.row.get('company') or '(sin empresa)'}\nPuesto: {self.row.get('title') or '(sin puesto)'}\n\n"
-        return self._give("la vacante", head + body)
+        return self._give(head + body)
 
     def _leer_cv_maestro(self):
         try:
             text = (documents.CV_ROOT / "maestro.md").read_text(encoding="utf-8")
         except OSError:
             raise Refusal("No hay CV maestro guardado.") from None
-        return self._give("tu CV maestro", text)
+        return self._give(text)
 
     def _leer_banco(self, tema=""):
         try:
-            records = bank.library() if self.records is None else self.records
+            records = bank.library()
             jd = ""
             if self.row.get("jd_path"):
                 with open(self.row["jd_path"], encoding="utf-8", errors="replace") as f:
@@ -297,7 +295,7 @@ class Tools:
                 want in bank.norm(s.get("title", "")) or any(want in bank.norm(t) for t in s.get("themes", [])))][:4]
         if not stories:
             raise Refusal("El banco no tiene historias que encajen con esto.")
-        return self._give("tu banco de historias", "\n\n".join(
+        return self._give("\n\n".join(
             f"Historia: {s.get('title', '')}\nTemas: {', '.join(s.get('themes', []))}\n{s.get('body', '')}" for s in stories))
 
     # -- proposals: each points at the screen that owns the step, so its own gate stays --
@@ -352,7 +350,7 @@ class Tools:
         return "Propuesta mostrada: la persona verá un botón."
 
     def sent(self):
-        return "\n".join(text for _, text in self.received)
+        return "\n".join(self.received)
 
 
 # ---------- the request ----------
@@ -436,19 +434,3 @@ def ask(row, request, thread, today, *, lock=None, keychain=None, api=None, name
             "company": sel["company"], "short": sel["short"], "model": sel["model"]}
     thread.add(turn)
     return turn
-
-
-def today_usage(today=None):
-    """-> (model calls today, US$ spent today) of this use, from the shared spend log; a request makes one call per
-    step of its loop."""
-    day = today or dt.date.today().isoformat()
-    calls, spent = 0, 0.0
-    for entry in sr._usage_entries():
-        if entry.get("via") != USE or str(entry.get("at", ""))[:10] != day:
-            continue
-        calls += 1
-        try:
-            spent += providers.cost(entry.get("model"), entry) or 0.0
-        except (TypeError, ValueError):
-            continue
-    return calls, spent
