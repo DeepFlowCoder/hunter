@@ -248,7 +248,8 @@ def test_catalog_names_and_prices_every_selectable_model_and_older_ones_have_a_c
 def test_ajustes_lists_one_row_per_use_with_name_tag_and_cents(running):
     page = running.browser.get("/ajustes/claude")[2]
     assert "¢ = centavos de dólar, estimados por cada vez" in page
-    assert page.count("<div class=mrow>") == len(providers.USES) == 7 and page.count("action=/perfil/modelo") == 7
+    assert len(providers.USES) == 7  # «asistente» stays priced with no row since the Tu copiloto tab was retired
+    assert page.count("<div class=mrow>") == 6 and page.count("action=/perfil/modelo") == 6
     row = _row(page, "Calificar vacantes")
     summary = _summary(row)
     assert "Haiku 5.5" in summary and "Rápido y barato" in summary and "&lt; 1 ¢" in summary and "por vacante" in summary
@@ -331,7 +332,7 @@ def test_a_model_set_only_through_the_environment_still_opens_the_page(running, 
     page = running.browser.get("/ajustes/claude")[2]
     row = _row(page, "Calificar vacantes")
     assert "claude-haiku-9-9" in _summary(row) and "sin precio" in _summary(row)
-    assert "checked" not in row and page.count("<div class=mrow>") == 7
+    assert "checked" not in row and page.count("<div class=mrow>") == len(providers.USES) - 1  # all but the retired tab's
 
 
 def test_modelo_post_needs_csrf_and_saves_the_choice(running):

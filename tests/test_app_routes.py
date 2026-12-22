@@ -145,6 +145,8 @@ POST_EXPECTED = {
     '/ajustes/importar/zip?k': (403, None),
     '/ajustes/canal': (403, None),
     '/ajustes/canal?k': (403, None),
+    '/ajustes/claude/plan': (303, '/ajustes/claude'),
+    '/ajustes/claude/plan?k': (303, '/ajustes/claude'),
     '/ajustes/laboratorio/mostrar': (303, '/ajustes'),
     '/ajustes/laboratorio/mostrar?k': (303, '/ajustes'),
     '/ajustes/misma-empresa': (303, '/ajustes'),
