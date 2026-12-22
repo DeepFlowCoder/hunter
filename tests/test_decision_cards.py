@@ -554,6 +554,12 @@ def test_a_search_card_appears_when_the_daily_search_is_off_even_if_the_last_one
     assert _build(search={"last": DAY, "daily": "on"}) == []
 
 
+def test_a_search_that_ended_today_is_named_today_on_the_search_card():
+    # Bug: with the daily search off, a search that ended today read «La última búsqueda terminó hace 0 días».
+    found = _build(search={"last": DAY, "daily": "off"})
+    assert found[0]["text"].startswith("La última búsqueda terminó hoy y la búsqueda diaria está apagada: ")
+
+
 def test_set_up_cards_lead_on_a_first_start_and_after_an_import_until_it_is_closed():
     apply = [_scored("a", "Marfil SA", "Analista de planeación", 82, "APPLY")]
     assert _ids(_build(apply, setup={"bring": True, "record": {}})) == ["bring", "apply:a"]
