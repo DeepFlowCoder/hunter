@@ -25,6 +25,12 @@ _OTHER_HEADS = ("experience", "experiencia", "education", "educacion", "formacio
                 "certifications", "certificaciones", "projects", "proyectos", "summary", "resumen", "perfil",
                 "profile", "contact", "contacto", "publications", "awards", "premios", "referencias")
 _DATES = re.compile(r"(\(?\b(?:19|20)\d{2}\b.*|\b(?:ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic|jan|apr|aug|dec)[a-z]*\.?\s+\d{4}.*)$", re.I)
+# A line wholly in bold, such as «**Técnicas**» or «__Blandas:__», names the group of skills below it. A list item in
+# bold («- **Python**») is not matched: there the bold marks a skill. A label holds no list separator, so a bold line
+# of several skills («**SQL, Python**») is not matched either.
+_BOLD_LABEL = re.compile(r"^ {0,3}(\*\*|__)(?=\S)[^,;|•·/]{1,30}?(?<=\S)\1:?\s*$")
+# A «Grupo: a, b» line's group name, its colon inside bold or outside it («**Técnicas:** SQL», «**Técnicas**: SQL»).
+_GROUP = re.compile(r"^[^,;|•·/]{1,30}:[*_]*\s")
 _BULLET = re.compile(r"^[\s\-–—•·*▪◦>]+")
 # A Markdown heading's «#» marks. A closing run needs a space before it, so «Desarrollador C#» keeps its «#».
 _HEADING = re.compile(r"^#+\s*|\s+#+$")
@@ -86,10 +92,12 @@ def _skills(lines):
             continue
         blanks = 0
         text = _BULLET.sub("", raw)
-        if re.match(r"^[^,;|•·/]{1,30}:\s", text):  # a «Grupo: a, b» line: the group name is not a skill
+        if _BOLD_LABEL.match(raw):
+            continue
+        if _GROUP.match(text):  # the group name is not a skill
             text = text.partition(":")[2]
         for part in re.split(r"[,;|•·]|\s/\s", text):
-            word = part.strip(" .-–—*")
+            word = part.strip(" .-–—*_")
             if 2 <= len(word) <= 40 and geography.fold(word) not in seen:
                 seen.add(geography.fold(word))
                 out.append(word)

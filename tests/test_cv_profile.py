@@ -88,6 +88,24 @@ def test_one_blank_line_between_plain_groups_goes_on_and_two_in_a_row_end_the_se
         "SQL", "Python", "Tableau"]
 
 
+# Bug: a group label written only in bold, such as «**Técnicas**», was offered as a skill pill, and «**Técnicas:** SQL»
+# gave the pill «Técnicas:** SQL» instead of SQL.
+@pytest.mark.parametrize("label", ["**Técnicas**", "**Técnicas:**", "**Técnicas**:", "__Técnicas__"])
+def test_a_bold_group_label_is_never_a_skill_and_its_group_keeps_its_skills(tmp_path, label):
+    assert _skills_of(tmp_path, "## Habilidades", label, "- SQL, Python", "**Blandas**", "- liderazgo") == [
+        "SQL", "Python", "liderazgo"]
+
+
+def test_a_bold_group_label_with_its_skills_on_the_same_line_keeps_only_the_skills(tmp_path):
+    assert _skills_of(tmp_path, "## Habilidades", "**Técnicas:** SQL, Python", "**Blandas**: liderazgo",
+                      "- __Herramientas:__ Excel") == ["SQL", "Python", "liderazgo", "Excel"]
+
+
+def test_a_skill_written_in_bold_stays_a_skill(tmp_path):
+    assert _skills_of(tmp_path, "## Habilidades", "- **Python**", "- **SQL**", "**Tableau, Excel**") == [
+        "Python", "SQL", "Tableau", "Excel"]
+
+
 def test_a_cv_with_no_titles_or_skills_is_refused_with_the_fallback(tmp_path):
     with pytest.raises(ValueError, match="llena las preguntas"):
         cv_profile.draft(_write(tmp_path, "Solo un párrafo sin nada reconocible\n"))
