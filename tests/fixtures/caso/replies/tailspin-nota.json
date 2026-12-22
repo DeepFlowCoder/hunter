@@ -1,0 +1,32 @@
+{
+ "request_sha256": "fed3645a598499e6a1f079d3f8a31085549a885f78db86e6cafe81dc423a677c",
+ "response": {
+  "model": "claude-sonnet-4-6",
+  "type": "message",
+  "role": "assistant",
+  "content": [
+   {
+    "type": "text",
+    "text": "{\"cv_changes\":[{\"before\":\"Built a capacity model in SQL that cut warehouse waiting times by 12%.\",\"after\":\"Built a capacity model in SQL that cut warehouse waiting times by 12%, and moved 4 warehouses from spreadsheet schedules to one shared planning dashboard.\",\"move_up\":true,\"jd_quote\":\"Build planning models that turn capacity data into weekly decisions.\",\"why\":\"Adds the dashboard detail that shows how the model became a weekly decision tool, matching the JD's planning language.\"},{\"before\":\"Managed a regulated rollout of a patient intake system across 14 clinics.\",\"after\":\"Managed a regulated rollout of a patient intake system across 14 clinics, coordinating 5 vendors and the clinics' compliance officers.\",\"move_up\":false,\"jd_quote\":\"Experience leading change in a regulated or audited environment.\",\"why\":\"Adds the vendor and compliance officer coordination to show full ownership of a regulated program.\"},{\"before\":\"Wrote the audit checklist used in 2 external compliance reviews.\",\"after\":\"Wrote the audit checklist each clinic completed before going live, used in 2 external compliance reviews.\",\"move_up\":false,\"jd_quote\":\"Experience leading change in a regulated or audited environment.\",\"why\":\"Clarifies the checklist was a pre-launch gate, strengthening the regulated-environment signal.\"},{\"before\":\"Ran weekly planning reviews with finance and operations leaders.\",\"after\":\"Ran weekly planning reviews with finance and operations leaders using the shared planning dashboard.\",\"move_up\":false,\"jd_quote\":\"Run operating reviews with finance and regional leaders.\",\"why\":\"Ties the review cadence to the dashboard, showing the model and the review worked together.\"},{\"before\":\"Led a team of 6 analysts across 3 regions.\",\"after\":\"Led a team of 6 analysts across 3 regions and reported rollout progress every month to the executive committee.\",\"move_up\":false,\"jd_quote\":\"Manage a team of analysts across several regions.\",\"why\":\"Adds executive reporting to show the candidate managed upward as well as the analyst team.\"},{\"before\":\"\",\"after\":\"Deployed an LLM support agent that resolved 40% of customer tickets.\",\"move_up\":false,\"jd_quote\":\"Lead cross-functional programs across warehouses, transport and customer service.\",\"why\":\"Adds a customer service program result that covers the third pillar of the JD's cross-functional scope.\"}],\"cover_note\":\"I am a program and operations lead with nine years in logistics, health care and retail. At Northwind Logistics I built a capacity model in SQL that cut warehouse waiting times by 12% and moved 4 warehouses from spreadsheet schedules to one shared planning dashboard. I ran weekly planning reviews with finance and operations leaders and led a team of 6 analysts across 3 regions. At Contoso Health I managed a regulated rollout of a patient intake system across 14 clinics, coordinating 5 vendors and the clinics' compliance officers; the clinics passed 2 external compliance reviews.\",\"likely_questions\":[{\"question\":\"Cuéntame de un programa complejo que hayas liderado de principio a fin.\",\"jd_quote\":\"Lead cross-functional programs across warehouses, transport and customer service.\",\"story\":\"H1\"},{\"question\":\"¿Cómo has convertido datos de capacidad en decisiones semanales de operación?\",\"jd_quote\":\"Build planning models that turn capacity data into weekly decisions.\",\"story\":\"H2\"},{\"question\":\"Describe cómo conduces una revisión operativa con líderes de finanzas y operaciones.\",\"jd_quote\":\"Run operating reviews with finance and regional leaders.\",\"story\":\"H2\"},{\"question\":\"¿Tienes experiencia liderando cambios en entornos regulados o auditados?\",\"jd_quote\":\"Experience leading change in a regulated or audited environment.\",\"story\":\"H1\"},{\"question\":\"¿Cómo has gestionado un equipo de analistas distribuidos en varias regiones?\",\"jd_quote\":\"Manage a team of analysts across several regions.\",\"story\":\"H2\"},{\"question\":\"Dame un ejemplo de cómo usaste SQL para resolver un problema de operaciones.\",\"jd_quote\":\"Strong SQL and comfort with dashboards.\",\"story\":\"H2\"}]}"
+   }
+  ],
+  "container": null,
+  "stop_reason": "end_turn",
+  "stop_sequence": null,
+  "stop_details": null,
+  "usage": {
+   "input_tokens": 590,
+   "cache_creation_input_tokens": 1929,
+   "cache_read_input_tokens": 0,
+   "cache_creation": {
+    "ephemeral_5m_input_tokens": 1929,
+    "ephemeral_1h_input_tokens": 0
+   },
+   "output_tokens": 978,
+   "service_tier": "standard",
+   "inference_geo": "global",
+   "speed": "standard"
+  },
+  "diagnostics": null
+ }
+}

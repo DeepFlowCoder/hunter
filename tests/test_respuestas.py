@@ -12,7 +12,7 @@ from tooling import app_core, drafting, prefill
 from tests.test_app import running, _db, _key  # noqa: F401 (fixture)
 from tests.test_discover import env, TODAY  # noqa: F401 (fixture)
 from tests.test_documents import prepared  # noqa: F401 (fixture)
-from tests.test_drafting import MASTER, OUTPUT, Store, drafted, fake_api  # noqa: F401 (fixture)
+from tests.test_drafting import MASTER, Store, drafted, fake_api  # noqa: F401 (fixture)
 from tests.test_por_enviar import FakeApi, batch, confirm, review, reads  # noqa: F401 (fixture)
 
 SENT = ("Describe an automation you deployed for support teams.",
@@ -130,32 +130,27 @@ def test_questions_changing_after_review_invalidate_the_snapshot(drafted):
         drafting.draft(row, result, "answers", snapshot, True, TODAY, keychain=Store(), api=fake_api(answers_output(TRACED), []))
 
 
-class BatchApi(FakeApi):
-    def __call__(self, text, key, **kw):
-        self.requests.append((text, key))
-        kw["usage"].update(input_tokens=19, output_tokens=13)
-        return json.dumps(answers_output(TRACED) if "PREGUNTAS ABIERTAS" in text else OUTPUT)
-
-
-def test_redactar_las_n_adds_the_answers_job_of_a_role_with_open_questions(batch, monkeypatch, stub_credential_store):
+def test_preparar_adds_the_answers_step_of_a_role_with_open_questions(batch, monkeypatch, stub_credential_store):
     env, keys = batch
     b = env.browser
     row = app_core.find_row(keys[0], env.targets)
     pend(row, SENT[:1] + NEVER[:2])
     page = b.get("/por-enviar")[2]
-    assert "Redactar las 4" in page and "1 pregunta sin responder" in page
+    assert "Preparar 3 vacantes" in page and "1 pregunta sin responder" in page
     text, token = review(b)
-    assert "Revisar antes de redactar 4" in text and "US$0.39" in text and "US$0.10 × 4" in text
+    # 3 roles × US$0.188 (tests/test_por_enviar.py) plus one more borradores call, US$0.096: 0.66.
+    assert "Revisar antes de preparar 3 vacantes" in text and "Costo estimado: <b>US$0.66</b>" in text
+    assert text.count("Petición completa · respuestas a preguntas abiertas") == 1
     assert SENT[0] in text and "salary expectations" not in text and "visa sponsorship" not in text
-    api = BatchApi()
+    api = FakeApi(replies={"answers": answers_output(TRACED)})
     monkeypatch.setattr(drafting.coach, "call_api", api)
     lote = confirm(env, token)
-    assert len(api.requests) == 4 and sum("PREGUNTAS ABIERTAS" in t for t, _ in api.requests) == 1
+    assert len(api.requests) == 7 and sum("PREGUNTAS ABIERTAS" in t for t, _ in api.requests) == 1
     assert not any(q in t for q in NEVER for t, _ in api.requests)
-    assert all(r.get("ok") for r in lote["results"].values()) and len(reads(stub_credential_store)) == 1
-    assert len(drafting.drafts(row, "answers")) == 1
+    assert lote["results"][keys[0]]["steps"]["respuestas"]["outcome"] == "saved"
+    assert len(reads(stub_credential_store)) == 1 and len(drafting.drafts(row, "answers")) == 1
     page = b.get("/por-enviar")[2]
-    assert "Preguntas abiertas:</b> Por revisar · 1 respuesta" in page and "Redactar las" not in page
+    assert "Preguntas abiertas:</b> Por revisar · 1 respuesta" in page and "Preparar 3 vacantes" not in page
     detail = b.get("/borrador?k=" + urllib.parse.quote(keys[0], safe=""))[2]
     assert SENT[0] in detail and "Guardar las marcadas" in detail
     k = keys[0]

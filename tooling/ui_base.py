@@ -379,6 +379,7 @@ td,th{padding:var(--sp-1) var(--sp-2);vertical-align:top;border-top:1px solid va
 td.n{white-space:nowrap;text-align:right;width:70px}td.d{width:90px}.ev{color:var(--muted)}
 caption{text-align:left;font-weight:600;padding:var(--sp-2) 0}
 .review-table{table-layout:auto}.review-table td,.review-table th{overflow-wrap:anywhere;white-space:normal;width:auto}
+.case-steps td,.case-steps th{overflow-wrap:normal}
 .review-table a{display:inline-flex;align-items:center;min-height:44px;min-width:44px}
 @media(max-width:760px){.review-table,.review-table tbody,.review-table tr,.review-table td{display:block;width:100%}
 .review-table thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}

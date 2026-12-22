@@ -1,8 +1,10 @@
 """Vacante, the application packet, outreach messages and stage changes. `Views` is built and routed in app.make_handler."""
 import urllib.parse
 try:
+    import caso
     import deck_ui
     import failures
+    import state_file
     import linkedin_alerts
     import mail_replies
     import second_reader
@@ -20,13 +22,78 @@ try:
     from flow_html import PREPARING, _paste_box, apply_steps_html, closed_label, outreach_html, packet_html, stage_html
     from ui_base import APPLIED, REC_ES, _e, _fmt, _hidden, _is_linkedin, _safe_href
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import deck_ui, failures, linkedin_alerts, mail_replies, second_reader, workflow, applications, outreach, referrals, fit_ui, evaluator, ui_text
+    from tooling import caso, deck_ui, failures, state_file, linkedin_alerts, mail_replies, second_reader, workflow, applications, outreach, referrals, fit_ui, evaluator, ui_text
     from tooling import app_core as core
     from tooling.app_core import append_decision
     from tooling.cards_html import _gate, contacts_html, criteria_html, notice_html, role_ref, rules_details_html, verdict_html, verdict_summary_html
     from tooling.decision import same_company
     from tooling.flow_html import PREPARING, _paste_box, apply_steps_html, closed_label, outreach_html, packet_html, stage_html
     from tooling.ui_base import APPLIED, REC_ES, _e, _fmt, _hidden, _is_linkedin, _safe_href
+
+
+STEP_LABELS = {"variante": "Variante", "cv": "CV", "nota": "Nota", "respuestas": "Respuestas"}
+
+
+def _gate_text(step, gate):
+    """The gate's counts in words; the counts are all the trajectory keeps of what the model wrote."""
+    if not gate:
+        return ""
+    if step == "cv":
+        return f"{gate.get('flagged', 0)} de {ui_text.n(gate.get('lines', 0), 'línea', 'líneas')} sin respaldo"
+    if step == "nota":
+        return (f"{gate.get('flagged', 0)} de {ui_text.n(gate.get('sentences', 0), 'frase', 'frases')} sin respaldo · "
+                f"{gate.get('changes_failed', 0)} cambios y {gate.get('questions_failed', 0)} preguntas con problemas")
+    if step == "respuestas":
+        return (f"{gate.get('flagged', 0)} de {ui_text.n(gate.get('answers', 0), 'respuesta', 'respuestas')} sin "
+                f"respaldo · {gate.get('empty', 0)} sin responder")
+    return ""
+
+
+def _outcome_text(entry):
+    outcome = entry.get("outcome")
+    if outcome == "chosen":
+        return "Elegida"
+    if outcome == "saved":
+        return "Guardado · pasó su revisión"
+    if outcome == "marked":
+        return "Guardado con marcas: corrige lo marcado para poder aprobarlo"
+    if outcome == "gate":
+        return "No pasó su revisión: no se guardó nada"
+    return {"budget": "Sin presupuesto", "refused": "No salió", "error": "Error"}.get(outcome, "—") + (
+        f": {entry['error']}" if entry.get("error") else "")
+
+
+def trajectory_html(key):
+    """Read-only: how tooling/caso.py prepared this role, run by run, newest first; "" before any run."""
+    try:
+        runs = caso.runs(key)
+    except state_file.Unreadable:
+        return ("<details class=box><summary>Cómo la preparó Hunter</summary><p class=warn>No pude leer el registro "
+                "de cómo se preparó esta vacante.</p></details>")
+    if not runs:
+        return ""
+    out = [f"<details class=box><summary>Cómo la preparó Hunter ({ui_text.n(len(runs), 'vez', 'veces')})</summary>"
+           "<p class=hint>Cada paso con su revisión, modelo, tokens y costo. No se guarda lo que se envió ni lo que "
+           "escribió el modelo, solo sus huellas.</p>"]
+    for run in reversed(runs):
+        out.append(f"<h3>{_e(ui_text.date(str(run.get('at', ''))[:10]))} · variante {_e(run.get('variant'))} · "
+                   f"apartó hasta {ui_text.usd(run.get('reserved_usd') or 0)}, gastó {ui_text.usd(run.get('spent_usd') or 0)}</h3>"
+                   "<table class='review-table case-steps'><thead><tr><th>Paso</th><th>Herramienta</th><th>Modelo</th><th>Resultado</th>"
+                   "<th>Tokens</th><th>Costo</th></tr></thead><tbody>")
+        for entry in run.get("steps") or []:
+            step, tokens = entry.get("step"), entry.get("tokens") or {}
+            counts = (f"{tokens.get('input', 0):,} entrada · {tokens.get('output', 0):,} salida · "
+                      f"{tokens.get('cache_write', 0):,} a caché · {tokens.get('cache_read', 0):,} de caché") if tokens else "—"
+            result = _e(_outcome_text(entry)) + (f"<br><span class=hint>{_e(_gate_text(step, entry.get('gate')))}</span>"
+                                                 if entry.get("gate") and step != "variante" else "")
+            out.append(f"<tr><td data-label=Paso>{_e(STEP_LABELS.get(step, step))}</td>"
+                       f"<td data-label=Herramienta><code>{_e(entry.get('tool'))}</code></td>"
+                       f"<td data-label=Modelo>{_e(entry.get('model') or '—')}</td>"
+                       f"<td data-label=Resultado>{result}</td>"
+                       f"<td data-label=Tokens>{counts}</td>"
+                       f"<td data-label=Costo>{ui_text.usd(entry['usd']) if 'usd' in entry else '—'}</td></tr>")
+        out.append("</tbody></table>")
+    return "".join(out) + "</details>"
 
 
 class Views:
@@ -162,7 +229,7 @@ class Views:
         body = (f"<h1>{_e(r.get('title'))}</h1><p class=sub>{_e(where)}</p>{headline}{lead}"
                 f"{next_step}{after}{self._capture_context(h, r)}{fit}{rules_box}"
                 f"<details class=box><summary>Descripción del puesto{', con las citas marcadas' if quotes else ''}"
-                f"</summary><pre>{fit_ui.mark_quotes(jd_body, quotes)}</pre></details>{context}")
+                f"</summary><pre>{fit_ui.mark_quotes(jd_body, quotes)}</pre></details>{context}{trajectory_html(r['key'])}")
         h.page("/en-curso" if decided else "/decidir", r.get("title") or "Vacante", body,
                script="" if decided else deck_ui.CASE_SCRIPT, parent=parent)
 

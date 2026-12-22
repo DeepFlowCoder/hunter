@@ -134,13 +134,10 @@ def today_usage(today=None):
         if entry.get("via") != USE or str(entry.get("at", ""))[:10] != day:
             continue
         count += 1
-        price = providers.PRICES.get(entry.get("model"))
         try:
-            tokens = int(entry["input_tokens"]), int(entry["output_tokens"])
-        except (KeyError, TypeError, ValueError):
+            spent += providers.cost(entry.get("model"), entry) or 0.0
+        except (TypeError, ValueError):
             continue
-        if price:
-            spent += sum(n * p for n, p in zip(tokens, price)) / 1e6
     return count, spent
 
 

@@ -12,7 +12,6 @@ import json
 import math
 import secrets
 import os
-import threading
 import random
 import time
 from pathlib import Path
@@ -37,7 +36,8 @@ KEEP = 10  # cached answers kept per role
 DEFAULT_DAILY_USD = 1.0
 MAX_OUTPUT_TOKENS = 8000
 # Calls that spend the daily money budget. The two retired reading labels stay so their earlier spend still counts.
-BUDGET_VIAS = ("segundo_lector", "preparacion", "encaje", "evaluador", "extraer", "asistente")
+BUDGET_VIAS = ("segundo_lector", "preparacion", "encaje", "evaluador", "extraer", "asistente",
+               "caso_cv", "caso_nota", "caso_respuestas")  # the last three: tooling/caso.py's steps
 # The person's own Claude plan costs no money, so its evaluations are held back by a count a day instead: one reading
 # takes about 16 s of the plan's included limit, which Hunter cannot read.
 PLAN_DAILY_READINGS = 40
@@ -232,6 +232,9 @@ def _log_usage(usage, model, ok, error=None, *, via, elapsed_ms=0, budget_day=No
             "via": via, "elapsed_ms": elapsed_ms,
             "input_tokens": int(usage.get("input_tokens") or 0),
             "output_tokens": int(usage.get("output_tokens") or 0)}
+    for name in providers.CACHE_FIELDS:  # only on calls that wrote or read Anthropic's prompt cache
+        if int(usage.get(name) or 0):
+            line[name] = int(usage[name])
     if provider:
         line["provider"] = provider
     if error:
@@ -310,34 +313,38 @@ def daily_usage():
         if (entry.get("budget_day", str(entry.get("at", ""))[:10]) != day or entry.get("provider") == "claude_plan"
                 or entry.get("via", "segundo_lector") not in BUDGET_VIAS):
             continue
+        if not {"input_tokens", "output_tokens"} <= entry.keys():
+            continue
         try:
-            tokens = int(entry["input_tokens"]), int(entry["output_tokens"])
-        except (KeyError, ValueError, TypeError):
+            cost = providers.cost(entry.get("model"), entry)
+        except (ValueError, TypeError):
             continue
         calls += 1
-        price = PRICES.get(entry.get("model"))
-        if price:
-            spent += sum(n * p for n, p in zip(tokens, price)) / 1e6
-        else:
+        if cost is None:
             unpriced = True
+        else:
+            spent += cost
     reservations = saved.get("reserved", {}) if saved.get("day") == day else {}
     return {"day": day, "calls": calls, "usd": spent, "reserved_usd": sum(reservations.values()),
             "limit_usd": saved.get("limit_usd", DEFAULT_DAILY_USD), "unpriced": unpriced,
             "pending": saved.get("pending", {})}
 
 
-def reservation_estimate(text, model=None, *, system, schema, max_output=MAX_OUTPUT_TOKENS):
+def reservation_estimate(text, model=None, *, system, schema, max_output=MAX_OUTPUT_TOKENS, cached=False):
     """Conservative US$ bound of one budgeted call, or None for an unpriced model.
 
     The byte bound includes system/schema plus framing allowance; one UTF-8
     byte per input token deliberately overestimates, and the output is the
-    full max_output ceiling.
+    full max_output ceiling. A `cached` call may write all of its input to
+    the prompt cache, so its input is bounded at the cache-write rate.
     """
-    price = PRICES.get(model or MODEL)
+    model = model or MODEL
+    price = PRICES.get(model)
     if not price:
         return None
+    rate = max(price[0], providers.CACHE_PRICES.get(model, (2 * price[0],))[0]) if cached else price[0]
     input_bound = len((system + text + json.dumps(schema)).encode("utf-8")) + 4096
-    return (input_bound * price[0] + max_output * price[1]) / 1e6
+    return (input_bound * rate + max_output * price[1]) / 1e6
 
 
 def _reserve_call(text, model=None, *, system, schema, max_output=MAX_OUTPUT_TOKENS):
@@ -346,6 +353,12 @@ def _reserve_call(text, model=None, *, system, schema, max_output=MAX_OUTPUT_TOK
     estimate = reservation_estimate(text, model, system=system, schema=schema, max_output=max_output)
     if estimate is None:
         return None, "unpriced"
+    return reserve_usd(estimate)
+
+
+def reserve_usd(estimate):
+    """-> (token, None) once `estimate` US$ is held against today's budget, else (None, "budget"|"unpriced"|
+    "unreadable"). The holder releases the token with _release_call after logging what it spent."""
     with _budget_lock():
         try:
             state_file.read(DIR / "estado.json", {})
@@ -466,9 +479,12 @@ def month_usage(month=None):
         out["failed"] += not entry.get("ok")
         out["input_tokens"] += tokens_in
         out["output_tokens"] += tokens_out
-        price = PRICES.get(entry.get("model"))
-        if price:
-            out["usd"] += (tokens_in * price[0] + tokens_out * price[1]) / 1e6
+        try:
+            cost = providers.cost(entry.get("model"), entry)
+        except (ValueError, TypeError):
+            cost = None
+        if cost is not None:
+            out["usd"] += cost
         elif entry.get("provider") != "claude_plan" and entry.get("model") not in out["unpriced"]:
             out["unpriced"].append(entry.get("model"))
     return out
@@ -530,41 +546,11 @@ def _store(key, entry, sub="evaluacion"):
                                                       ensure_ascii=False, indent=2))
 
 
-class RunCap:
-    """A manual run's own US$ ceiling, apart from the daily budget. A call is reserved at its
-    worst-case bound before the network and settled from the tokens the API reports, so the
-    sum of settled and in-flight calls never passes `limit`."""
-
-    def __init__(self, limit):
-        self.limit, self.spent, self.reserved = float(limit), 0.0, 0.0
-        self._lock = threading.Lock()
-
-    def reserve(self, estimate):
-        with self._lock:
-            if self.spent + self.reserved + estimate > self.limit + 1e-12:
-                return False
-            self.reserved += estimate
-            return True
-
-    def settle(self, estimate, usage, model):
-        price = PRICES.get(model) or (0, 0)
-        cost = (int(usage.get("input_tokens") or 0) * price[0] + int(usage.get("output_tokens") or 0) * price[1]) / 1e6
-        with self._lock:
-            self.reserved -= estimate
-            self.spent += cost
-
-
 class Caller:
-    """The only path that spends money: reads the key at most once, then asks the chosen model.
-
-    With `cap` (a RunCap) the calls are a manual, approved run: they count against the cap
-    instead of the daily budget, are logged as `<via>_manual` (outside BUDGET_VIAS), and leave
-    no pending marks."""
+    """The only path that spends money: reads the key at most once, then asks the chosen model."""
 
     def __init__(self, keychain=None, api=None, *, timeout=30, lock=None, automatic=False,
-                 sleep=time.sleep, jitter=random.random, cap=None):
-        self.cap = cap
-        self.track_pending = cap is None
+                 sleep=time.sleep, jitter=random.random):
         self.keychain, self.api = keychain, api
         self.key, self.key_state = None, None
         self.key_state_saved = False
@@ -654,10 +640,10 @@ class Caller:
                     # Log before releasing, so another process cannot spend
                     # between settlement and token accounting.
                     _log_usage(usage, self.model, answer is not None, error,
-                               via=via + "_manual" if self.cap else via, provider=self.provider,
+                               via=via, provider=self.provider,
                                elapsed_ms=round((time.monotonic() - started) * 1000),
-                               budget_day=None if self.cap else reservation[:10])
-                    self._release(reservation, usage)
+                               budget_day=reservation[:10])
+                    self._release(reservation)
                     if error:
                         try:
                             _save_state(last_error={**error, "at": dt.datetime.now().isoformat(timespec="seconds")})
@@ -699,7 +685,7 @@ class Caller:
             self.budget_reason = "plan_unavailable"
         finally:
             with self.lock:
-                _log_usage({}, self.model, answer is not None, error, via=via + "_manual" if self.cap else via,
+                _log_usage({}, self.model, answer is not None, error, via=via,
                            provider=self.provider, elapsed_ms=round((time.monotonic() - started) * 1000),
                            budget_day=dt.date.today().isoformat())
                 if error:
@@ -715,18 +701,10 @@ class Caller:
         return answer
 
     def _reserve(self, text, system, schema):
-        if self.cap is None:
-            return _reserve_call(text, self.model, system=system, schema=schema)
-        estimate = reservation_estimate(text, self.model, system=system, schema=schema)
-        if estimate is None:
-            return None, "unpriced"
-        return ((estimate, estimate), None) if self.cap.reserve(estimate) else (None, "cap")
+        return _reserve_call(text, self.model, system=system, schema=schema)
 
-    def _release(self, reservation, usage=None):
-        if self.cap is None:
-            _release_call(reservation)
-        else:
-            self.cap.settle(reservation[0], usage or {}, self.model)
+    def _release(self, reservation):
+        _release_call(reservation)
 
     def summary(self):
         return {"calls": self.calls, "failed": self.failed, "key": self.key_state}

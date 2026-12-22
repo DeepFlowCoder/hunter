@@ -23,8 +23,8 @@ except ImportError:
     from tooling import claude_code, gmail_alerts, recordings as rec
 
 # US$ per million tokens (input, output).
-# Anthropic: verified 2026-12-01 against https://docs.anthropic.com/en/docs/about-claude/pricing
-#   (base input for prompts up to 100K tokens on Haiku 5.5, standard output).
+# Anthropic: verified 2026-12-21 against https://platform.claude.com/docs/en/about-claude/pricing
+#   (base input for prompts up to 100K tokens on Haiku 5.5, standard output; CACHE_PRICES below from the same page).
 # DeepSeek: verified 2026-12-01 against https://api-docs.deepseek.com/quick_start/pricing
 #   (peak cache-miss input and peak output: the conservative rate, so the daily
 #   budget never underestimates; off-peak and cache hits bill less).
@@ -32,6 +32,12 @@ except ImportError:
 PRICES = {"claude-haiku-5-5": (0.10, 0.50), "claude-sonnet-5-5": (2.00, 10.00), "claude-opus-5-5": (4.00, 20.00),
           "claude-haiku-4-5": (1.00, 5.00), "claude-sonnet-4-6": (3.00, 15.00),
           "deepseek-flash": (0.30, 1.20), "deepseek-v4-pro": (1.32, 3.96)}
+# Anthropic prompt caching, US$ per million tokens (5-minute cache write, cache read): Opus 5.5 and Sonnet 5.5 read at
+# 0.05x input, the others at 0.1x; every 5-minute write is 1.25x input. Models absent here bill cache writes at
+# twice their input rate (the 1-hour write, the dearest) and reads at their input rate, so spend never runs low.
+CACHE_PRICES = {"claude-haiku-5-5": (0.125, 0.01), "claude-sonnet-5-5": (2.50, 0.10), "claude-opus-5-5": (5.00, 0.20),
+                "claude-haiku-4-5": (1.25, 0.10), "claude-sonnet-4-6": (3.75, 0.30)}
+CACHE_FIELDS = ("cache_creation_input_tokens", "cache_read_input_tokens")
 
 DEEPSEEK_KEYCHAIN_SERVICE = "job-search-as-a-process.deepseek"
 DEEPSEEK_URL = "https://api.deepseek.com/chat/completions"
@@ -185,6 +191,17 @@ def uses_key(provider):
 
 def known(provider, model):
     return provider in PROVIDERS and model in PROVIDERS[provider]["models"]
+
+
+def cost(model, usage):
+    """US$ of one call from the tokens its answer reported (a usage dict or a uso.jsonl line): uncached input,
+    output, cache writes and cache reads. None when the model is unpriced."""
+    price = PRICES.get(model)
+    if price is None:
+        return None
+    write, read = CACHE_PRICES.get(model, (2 * price[0], price[0]))
+    tokens = [int(usage.get(name) or 0) for name in ("input_tokens", "output_tokens", *CACHE_FIELDS)]
+    return sum(n * rate for n, rate in zip(tokens, (*price, write, read))) / 1e6
 
 
 def estimate(use, provider, model):
@@ -395,8 +412,10 @@ def call(text, key, opener=None, *, provider="anthropic", **kwargs):
 
 
 def _call_deepseek(text, key, opener=None, *, system, max_tokens, schema=None, timeout=90,
-                   model=None, usage=None):
+                   model=None, usage=None, cache=()):
     """DeepSeek's OpenAI-compatible chat endpoint, with call_api's hardening.
+
+    `cache` (call_api's prompt-cache cuts) is ignored: DeepSeek caches repeated prefixes on its own.
 
     There is no server-side JSON-schema mode: with a schema the answer is asked
     for as a JSON object and the schema travels inside the system prompt; the

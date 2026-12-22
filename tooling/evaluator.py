@@ -313,7 +313,7 @@ def read(key, *, company, title, location, jd_text, candidates, caller=None, pro
             if getattr(caller, "persist", True):  # role_fit.Recorded answers a comparison and stores nothing
                 with caller.lock:
                     second_reader._store(key, entry, SUB)
-    if caller is not None and getattr(caller, "persist", True) and getattr(caller, "track_pending", True):
+    if caller is not None and getattr(caller, "persist", True):
         with caller.lock:
             second_reader.budget_pending(key, caller.budget_reason if entry is None else None)
     if entry is None:

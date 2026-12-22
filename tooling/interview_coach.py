@@ -135,16 +135,30 @@ def _safe_error_field(value, text, key):
     return ' '.join(value.split())[:600]
 
 
-def call_api(text, key, opener=None, *, system=SYSTEM, max_tokens=1800, schema=None, timeout=90, model=None, usage=None):
+def call_api(text, key, opener=None, *, system=SYSTEM, max_tokens=1800, schema=None, timeout=90, model=None, usage=None,
+             cache=()):
     """The one Anthropic transport: fixed endpoint, no redirects, text only.
 
     With a JSON schema, the answer is constrained to it and a truncated or
     refused answer is an error rather than a partial result. A `usage` dict
     receives the response's token counts even when the answer is rejected,
     because a rejected answer was still billed.
+
+    `cache` lists offsets in `text` where a prefix that later calls repeat
+    ends (the master CV, the bank). The message then goes as text blocks cut
+    there, the same bytes in the same order, each cut marked for Anthropic's
+    prompt cache; the API allows four marks. A prefix shorter than the
+    model's minimum (512 tokens on the 5.5 models) is silently not cached.
     """
+    content = text
+    cuts = sorted({cut for cut in cache if 0 < cut < len(text)})[:4]
+    if cuts:
+        bounds = [0, *cuts, len(text)]
+        content = [{'type': 'text', 'text': text[start:end]} for start, end in zip(bounds, bounds[1:])]
+        for block in content[:-1]:
+            block['cache_control'] = {'type': 'ephemeral'}
     payload = {'model': model or rec.MODEL, 'max_tokens': max_tokens, 'system': system,
-               'messages': [{'role': 'user', 'content': text}]}
+               'messages': [{'role': 'user', 'content': content}]}
     if schema:
         payload['output_config'] = {'format': {'type': 'json_schema', 'schema': schema}}
     request = urllib.request.Request('https://api.anthropic.com/v1/messages', data=json.dumps(payload).encode(), method='POST',
@@ -215,12 +229,14 @@ def api_key(keychain=None):
     return key
 
 
-def logged_call(text, key, *, via, lock, api=None, validate=None, provider='anthropic', reservation=None, **kwargs):
+def logged_call(text, key, *, via, lock, api=None, validate=None, provider='anthropic', reservation=None,
+                budget_day=None, **kwargs):
     """One attempt, shared token ledger; no prompts, answers or credentials in logs.
 
     A `reservation` from second_reader._reserve_call is settled with this
     attempt: its day is the call's budget day, and it is released only after
-    the tokens are logged.
+    the tokens are logged. `budget_day` names that day for a call whose
+    reservation its caller holds and releases (tooling/caso.py's run).
     """
     try:
         import second_reader as sr
@@ -245,10 +261,10 @@ def logged_call(text, key, *, via, lock, api=None, validate=None, provider='anth
     finally:
         # Log before releasing, so another process cannot spend between
         # settlement and token accounting.
-        with lock, (sr._budget_lock() if reservation else contextlib.nullcontext()):
+        with lock, (sr._budget_lock() if reservation or budget_day else contextlib.nullcontext()):
             sr._log_usage(usage, kwargs.get('model') or rec.MODEL, ok, error, via=via, provider=provider,
                           elapsed_ms=round((time.monotonic() - started) * 1000),
-                          budget_day=reservation[:10] if reservation else None)
+                          budget_day=reservation[:10] if reservation else budget_day)
             if reservation:
                 sr._release_call(reservation)
 

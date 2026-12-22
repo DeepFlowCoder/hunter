@@ -505,7 +505,8 @@ def second_box_html(csrf, budget=None):
     spend = ("No pude leer tu archivo de presupuesto diario; hasta que se pueda leer no se hará ninguna llamada."
              if budget.get("unreadable") else
              f"Hoy llevas un gasto estimado de {_usd_exact(budget['usd'])} de tu tope de {_usd_exact(budget['limit_usd'])} "
-             "(evaluación y preparación de entrevistas). " + _pending_sentence(budget["pending"]))
+             "(evaluación, preparación de entrevistas y lo que preparas en Por enviar). "
+             + _pending_sentence(budget["pending"]))
     return (f"<div class=box><h3>Evaluación de vacantes · {_e(providers.credit(sel['provider']))}</h3>" + block +
             f"<p><b>{'Encendida' if on else 'Apagada'}.</b> {_e(providers.credit(sel['provider']))} lee cada vacante nueva con "
             "descripción, empezando por la más reciente, y califica cinco criterios contra tus perfiles: nivel y sector valen hasta 15 puntos cada uno y los otros "
@@ -525,7 +526,7 @@ def second_box_html(csrf, budget=None):
                f"{_e(second_reader.error_message(last_error))}</p>" if last_error else "")
             + f"<form class=box method=post action=/perfil/presupuesto>{_hidden(csrf)}"
             f"<label for=usd>Presupuesto diario, en dólares (US$)</label><input id=usd type=number inputmode=decimal name=usd min=0 step=0.01 value=\"{budget['limit_usd']:.2f}\" required>"
-            "<button>Guardar presupuesto</button><p class=hint>Cero pausa nuevas lecturas y preparaciones. Borradores y revisión de entrevistas se cuentan en el gasto del mes, pero no consumen este presupuesto.</p></form>"
+            "<button>Guardar presupuesto</button><p class=hint>Cero pausa nuevas lecturas, preparaciones y lo que preparas en Por enviar. Los borradores y CV que pides uno por uno y la revisión de entrevistas se cuentan en el gasto del mes, pero no consumen este presupuesto.</p></form>"
             + f"<form method=post action=/perfil/segundo-lector class=row>{_hidden(csrf, estado='off' if on else 'on')}"
             f"<button>{'Apagar' if on else 'Encender'} la evaluación</button>"
             "<span class=hint>Apagada: solo reglas por palabras clave.</span></form></div>")

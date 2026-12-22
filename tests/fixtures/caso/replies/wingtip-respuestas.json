@@ -1,0 +1,32 @@
+{
+ "request_sha256": "33378dea5803523b422aecd521b2a68d85f1ba28765ebbf4031323c126b139ec",
+ "response": {
+  "model": "claude-sonnet-4-6",
+  "type": "message",
+  "role": "assistant",
+  "content": [
+   {
+    "type": "text",
+    "text": "{\"answers\":[{\"id\":\"P1\",\"answer\":\"At Northwind Logistics, I deployed an LLM support agent for the most common ticket types after customer tickets doubled in one quarter. Before launch, I designed the evaluation of its answers: every week the support leads and I reviewed 300 graded tickets, and the agent only took a new ticket type once its answers passed that review. I trained the 45 support agents on the new ticket workflow so they could hand a ticket back to a person in one step. The agent resolved 40% of customer tickets, and the weekly review kept running after launch.\"},{\"id\":\"P2\",\"answer\":\"At Contoso Health, I was the program manager for a regulated rollout of a patient intake system across 14 clinics. I planned the rollout in waves, wrote the audit checklist each clinic completed before going live, and coordinated 5 vendors and the clinics' compliance officers throughout. I wrote the training guides used by 200 clinic staff and reported progress every month to the executive committee. The clinics passed 2 external compliance reviews, and onboarding time for new clinic staff fell from 10 days to 6.\"}]}"
+   }
+  ],
+  "container": null,
+  "stop_reason": "end_turn",
+  "stop_sequence": null,
+  "stop_details": null,
+  "usage": {
+   "input_tokens": 465,
+   "cache_creation_input_tokens": 1682,
+   "cache_read_input_tokens": 0,
+   "cache_creation": {
+    "ephemeral_5m_input_tokens": 1682,
+    "ephemeral_1h_input_tokens": 0
+   },
+   "output_tokens": 259,
+   "service_tier": "standard",
+   "inference_geo": "global",
+   "speed": "standard"
+  },
+  "diagnostics": null
+ }
+}
