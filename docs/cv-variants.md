@@ -40,7 +40,9 @@ can't, the variant overstated it — fix the variant.
 ## Application packets in the app
 
 Store the master at private, gitignored `data/cv/maestro.md` and variants at
-`data/cv/variantes/`, named `AI-Builder.docx`, `AI-Change.docx`, `Data-GTM.docx`,
+`data/cv/variantes/`. **Documentos → Maestro** creates the master from your
+current CV or from text you type, and edits it; Bienvenida offers the CV it read.
+Variants are named `AI-Builder.docx`, `AI-Change.docx`, `Data-GTM.docx`,
 `Program-Regulated.docx` or `Process-Improvement.docx`, with accuracy notes beside
 them. DOCX is preferred, then Markdown, then PDF. Markdown also produces a
 plain editable DOCX from its exact text; no content is invented. A PDF-only
