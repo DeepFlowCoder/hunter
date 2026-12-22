@@ -9,7 +9,6 @@ the Mac only inside prep_llm's reviewed send, where each question names which of
 import json
 import re
 import urllib.parse
-import urllib.robotparser
 
 try:
     import applications as a
@@ -104,17 +103,54 @@ def company_url(url, company):
     return urllib.parse.urlunsplit(("https", host, parts.path or "/", parts.query, ""))
 
 
+def _normal(path):
+    # RFC 9309 compares paths percent-encoded the same way; `*` and `$` stay as written, since rules use them.
+    return urllib.parse.quote(urllib.parse.unquote(path), safe="/:@!$&'()*+,;=?~")
+
+
+def _rule_matches(rule, path):
+    anchored = rule.endswith("$")
+    pattern = ".*".join(re.escape(part) for part in (rule[:-1] if anchored else rule).split("*"))
+    return (re.fullmatch if anchored else re.match)(pattern, path) is not None
+
+
+def robots_allows(text, url, agent=discover.USER_AGENT):
+    """Whether robots.txt `text` lets `agent` read `url`, as RFC 9309 says: the groups naming the agent's product
+    token, else those of «*», and of their rules the longest that matches wins, an Allow winning a tie.
+    urllib.robotparser takes the first rule that matches instead, so a site's «Allow: /» written above its
+    «Disallow: /demos/» would open every page to it."""
+    token = agent.split("/", 1)[0].strip().lower()
+    groups, agents, after_rules = {}, [], False
+    for line in text.splitlines():
+        field, _, value = line.split("#", 1)[0].partition(":")
+        field, value = field.strip().lower(), value.strip()
+        if field == "user-agent":
+            if after_rules:
+                agents, after_rules = [], False
+            agents.append(value.lower())
+            groups.setdefault(value.lower(), [])
+        elif field in ("allow", "disallow") and agents:
+            after_rules = True
+            for name in agents:
+                if value:  # an empty Disallow forbids nothing
+                    groups[name].append((field == "allow", _normal(value)))
+    rules = groups[token] if token in groups else groups.get("*", [])
+    parts = urllib.parse.urlsplit(url)
+    path = _normal((parts.path or "/") + (f"?{parts.query}" if parts.query else ""))
+    best = max(((len(rule), allow) for allow, rule in rules if _rule_matches(rule, path)), default=(0, True))
+    return best[1]
+
+
 def _robots_allow(http, url):
     """Whether the site's robots.txt lets Hunter read `url`. No robots.txt (a 4xx other than 401/403) sets no
     rule, as the robots convention says; one that cannot be read refuses, since nothing then says yes."""
-    robots = urllib.robotparser.RobotFileParser()
     try:
-        robots.parse(http.get_text(f"https://{urllib.parse.urlsplit(url).netloc}/robots.txt").splitlines())
+        text = http.get_text(f"https://{urllib.parse.urlsplit(url).netloc}/robots.txt")
     except discover.FetchError as exc:
         if exc.status is not None and 400 <= exc.status < 500 and exc.status not in (401, 403):
             return True
         raise ValueError("No pude leer las reglas para programas (robots.txt) de ese sitio; sin ellas no leo la página.") from None
-    return robots.can_fetch(discover.USER_AGENT, url)
+    return robots_allows(text, url)
 
 
 def read_page(row, url, today, http, *, lock):

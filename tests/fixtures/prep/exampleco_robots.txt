@@ -1,5 +1,6 @@
 # robots.txt for www.exampleco.com
 User-agent: *
+Allow: /
 Disallow: /internal/
 Disallow: /search
 

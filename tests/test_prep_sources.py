@@ -9,7 +9,9 @@ import re
 import stat
 import urllib.parse
 
-from tooling import app_core, documents, interview_coach as coach, prep_llm, prep_sources, recordings as rec
+import pytest
+
+from tooling import app_core, discover, documents, interview_coach as coach, prep_llm, prep_sources, recordings as rec
 from tests import test_discover
 from tests.test_app import running, _key  # noqa: F401 (fixture)
 from tests.test_discover import env, TODAY  # noqa: F401 (fixture)
@@ -91,6 +93,24 @@ def test_the_company_page_is_read_only_from_its_own_site_and_only_where_robots_a
     _post(running, "/preparar/empresa", key, olvidar="1")
     assert prep_sources.page(row) == {} and "Quité la página de la empresa" in _plan(running, key)
 
+
+
+# RFC 9309 (section 2.2.2) and the examples of Google's robots.txt documentation: the longest matching rule wins
+# and an Allow wins a tie; `*` matches any run of characters and `$` ends the path. A site's own group for Hunter
+# takes the place of «*».
+@pytest.mark.parametrize("rules,path,allowed", [
+    ("User-agent: *\nAllow: /\nDisallow: /demos/", "/demos/tour", False),
+    ("User-agent: *\nAllow: /\nDisallow: /demos/", "/about", True),
+    ("User-agent: *\nAllow: /p\nDisallow: /", "/page", True),
+    ("User-agent: *\nAllow: /folder\nDisallow: /folder", "/folder/page", True),
+    ("User-agent: *\nAllow: /page\nDisallow: /*.htm", "/page.htm", False),
+    ("User-agent: *\nAllow: /$\nDisallow: /", "/", True),
+    ("User-agent: *\nAllow: /$\nDisallow: /", "/page.htm", False),
+    (f"User-agent: *\nAllow: /\n\nUser-agent: {discover.USER_AGENT.split('/')[0]}\nDisallow: /careers", "/careers/x", False),
+    ("User-agent: *\nDisallow:", "/careers", True),
+])
+def test_robots_rules_are_read_as_the_standard_says(rules, path, allowed):
+    assert prep_sources.robots_allows(rules, "https://www.exampleco.com" + path) is allowed
 
 def _answer(row):
     """The model's answer: a question from each source, and one whose quote is not in the tips it names."""
