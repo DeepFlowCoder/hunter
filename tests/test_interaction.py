@@ -12,7 +12,7 @@ import urllib.parse
 
 import pytest
 
-from tests.chrome_pipe import Chrome, needs_chrome
+from tests.chrome_pipe import Chrome, needs_chrome, settle_page
 from tests.test_app import _db, _key, running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
 from tooling import settings_ui
@@ -42,6 +42,9 @@ def go(page, path):
     # The navigation starts after this eval's answer, so Chrome cannot abort the reply with "target navigated".
     page.eval(f"setTimeout(() => {{ location.href = {path!r}; }}, 0)")
     page.wait("!window.stale && document.readyState === 'complete'")
+    # The page change's cross-fade can outlast the load: a mouse event during it lands on the transition's snapshot,
+    # and Chrome does not hover the element under the pointer again when the transition ends.
+    settle_page(page)
 
 
 def mouse(chrome, page, kind, x, y):
