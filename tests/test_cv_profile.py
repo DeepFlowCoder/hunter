@@ -50,6 +50,14 @@ def test_draft_reads_titles_skills_and_place_from_the_cv_words(tmp_path):
     assert (d["pais"], d["ciudades"], d["name"]) == ("CO", "Bogotá", "gerente-de-operaciones")
 
 
+def test_markdown_heading_marks_stay_out_of_the_titles(tmp_path):
+    md = ("# Ana Prueba\n\n## Experiencia\n\n### Analista Senior de Operaciones\nEjemplo S.A. · 2021 - 2024\n\n"
+          "### Analista de Datos ###\n\n#### Desarrollador C#\n\n## Habilidades\n- SQL, Python\n")
+    d = cv_profile.draft(_write(tmp_path, md))
+    assert d["titles"].splitlines() == ["Analista Senior de Operaciones: 25", "Analista de Datos: 25", "Desarrollador C#: 25"]
+    assert d["name"] == "analista-senior-de-operaciones"
+
+
 def test_grouped_example_gets_one_group_of_cv_skills(tmp_path):
     assert cv_profile.draft(_write(tmp_path), True)["skills"] == "Del CV: SQL, Python, Excel, Gestión de proyectos, Tableau"
 

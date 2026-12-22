@@ -26,6 +26,8 @@ _OTHER_HEADS = ("experience", "experiencia", "education", "educacion", "formacio
                 "profile", "contact", "contacto", "publications", "awards", "premios", "referencias")
 _DATES = re.compile(r"(\(?\b(?:19|20)\d{2}\b.*|\b(?:ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic|jan|apr|aug|dec)[a-z]*\.?\s+\d{4}.*)$", re.I)
 _BULLET = re.compile(r"^[\s\-–—•·*▪◦>]+")
+# A Markdown heading's «#» marks. A closing run needs a space before it, so «Desarrollador C#» keeps its «#».
+_HEADING = re.compile(r"^#+\s*|\s+#+$")
 
 
 def _head(line):
@@ -37,7 +39,7 @@ def _titles(lines):
     for raw in lines:
         if _BULLET.match(raw.lstrip()[:1] or "x") and raw.strip():  # bullets describe work, titles head an entry
             continue
-        line = raw.strip()
+        line = _HEADING.sub("", raw.strip())
         if not 3 <= len(line) <= 80 or "@" in line or "http" in line.lower():
             continue
         if _head(line) in _SKILL_HEADS + _OTHER_HEADS:
