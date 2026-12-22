@@ -346,7 +346,7 @@ class Views:
         n = sum(1 for i in moving if i["stage"] == "preparando")
         if not n:
             return ""
-        return (f"<div class=acts><span>{n} {'postulación' if n == 1 else 'postulaciones'} por preparar</span>"
+        return (f"<div class=row><span>{n} {'postulación' if n == 1 else 'postulaciones'} por preparar</span>"
                 "<a class=\"btn t\" href=/por-enviar>Preparar en orden</a></div>")
 
     def _curso_lane(self, h, moving, asks, today):
