@@ -471,7 +471,11 @@ both rules instead of one per role.
   una vez (`docs/telefono.md`) y activas el acceso en Fuentes con el nombre
   exacto de tu Mac en la tailnet. Solo entonces la app acepta ese `Host`
   además de 127.0.0.1, y el teléfono entra con un enlace de emparejamiento de
-  un solo uso (QR, 5 minutos) que solo se crea desde una sesión ya abierta.
+  un solo uso (QR, 5 minutos) o con el código de 8 dígitos que lo acompaña
+  (5 intentos), que solo se crean desde una sesión ya abierta. Cada teléfono
+  recibe su propia credencial: la Mac guarda solo su SHA-256 y el teléfono la
+  lleva en una cookie `HttpOnly; Secure` de 90 días que, en el `Host` de la
+  tailnet, abre una sesión nueva tras reiniciar; caduca sin uso en 90 días.
 - Database reads and writes go through one reentrant lock across threads and
   processes. The schedule uses `tooling/scheduled_daily.py`: it holds that lock
   through the cycle and uses its own TMPDIR. While it runs, the app waits to

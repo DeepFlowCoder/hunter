@@ -54,7 +54,7 @@ class Views:
                          f"<form method=post action=/telefono/emparejar class=row>{_hidden(csrf)}"
                          f"<button class=p>Emparejar teléfono (QR y código de un solo uso)</button></form>"
                          f"<div class=row><form method=post action=/telefono/desvincular>{_hidden(csrf)}"
-                         f"<button>Desvincular teléfono</button></form>"
+                         f"<button>Desvincular todos</button></form>"
                          f"<form method=post action=/telefono/apagar>{_hidden(csrf)}"
                          f"<button>Apagar acceso</button></form></div>"
                          f"<p class=hint>La app sigue escuchando solo en tu Mac; Tailscale la alcanza dentro "

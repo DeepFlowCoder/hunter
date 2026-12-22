@@ -59,6 +59,10 @@ class PairingMixin:
             self.pairing = self.pairing_code = None
         return False
 
+    def drop_pairing(self):
+        """Forgets the QR token and the typed code together."""
+        self.pairing = self.pairing_code = None
+
     def live_pairing(self):
         if self.pairing and datetime.datetime.now().timestamp() < self.pairing[1]:
             return self.pairing[0]

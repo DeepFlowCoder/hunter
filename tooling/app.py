@@ -26,7 +26,11 @@ Phone access (D1, off by default): the person runs `tailscale serve` themself
 once (docs/telefono.md); the server keeps listening on 127.0.0.1 and, only
 while enabled in Fuentes, also answers requests whose Host is exactly the
 paired tailnet hostname. The phone joins with a single-use pairing link (5
-minutes, QR on screen), minted only from an authenticated session.
+minutes, QR on screen) or the 8-digit code beside it typed in the home-screen
+app (POST /emparejar, 5 tries), both minted only from an authenticated session.
+Pairing gives that phone its own credential: only its SHA-256 is stored, and the
+phone's HttpOnly Secure cookie (90 days) opens a fresh session on the tailnet
+Host after a restart (tooling/phone_ui.py).
 
 Usage (tooling/app.sh does this for you):
   python3 tooling/app.py --app --puerto 18094 --entrada PATH

@@ -260,7 +260,7 @@ class Views:
         by_code = (f"<h3>O escribe el código en la app de inicio</h3>"
                    f"<p class=sub>Safari y la app de la pantalla de inicio no comparten sesión. Abre {_e(cfg['host'])} "
                    f"en la app de inicio y escribe este código de un solo uso:</p>"
-                   f"<p style=\"font-size:2rem;letter-spacing:.2em\"><b>{_e(code)}</b></p>" if code else "")
+                   f"<p style=\"font-size:var(--t-xl);letter-spacing:.2em\"><b>{_e(code)}</b></p>" if code else "")
         body = (head_html("Emparejar tu teléfono", "Apunta la cámara de tu teléfono al código. El enlace es de un solo uso y vence en cinco minutos.")
                 + f"<div class=box style=\"text-align:center\">{qrcode_min.svg(url, scale=5)}"
                 f"<p><code>{_e(url)}</code></p>{by_code}"
@@ -280,7 +280,7 @@ class Views:
 
     def telefono_apagar(self, h, form):
         self.app.drop_phone_sessions()
-        self.app.pairing = None
+        self.app.drop_pairing()
         try:
             phone.disable(self.app.phone_state)
         except (ValueError, OSError) as e:

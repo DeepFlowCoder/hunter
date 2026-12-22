@@ -61,14 +61,13 @@ página no abre, empareja de nuevo desde Ajustes → Teléfono.
    printed in step 2 without `https://` (`mac-ejemplo.colas-alfa.ts.net`), and
    press **Encender**. The tailnet's name alone (`colas-alfa.ts.net`) is
    refused: no device answers there, so its QR would open nothing.
-3. **Emparejar teléfono (QR de un solo uso)**: point the phone's camera at the
+3. **Emparejar teléfono (QR y código de un solo uso)**: point the phone's camera at the
    code. The link expires after five minutes and is spent on first use, right
    or wrong; if it fails, ask for another.
 
-The phone is paired with a session like your browser's: same screens, same
-buttons, five tabs at the bottom (no Apagar: Hunter shuts down only from the Mac). La app solo acepta el nombre
-exacto que configuraste; cualquier otro encabezado `Host` se rechaza igual que
-antes.
+A paired phone gets the same screens and buttons as the browser, with five
+tabs at the bottom (no Apagar: Hunter shuts down only from the Mac). The app
+accepts only the exact name you configured; any other `Host` header is refused.
 
 ## Staying paired, and pairing inside the home-screen app
 
@@ -95,11 +94,11 @@ spent after 5 wrong tries, and both expire after five minutes.
 
 - **Desvincular** next to a device (Ajustes → Teléfono): that phone's sessions and
   credential stop working; the others stay.
-- **Desvincular teléfono** (Ajustes → Teléfono): every paired device is dropped;
-  empareja de nuevo cuando quieras.
+- **Desvincular todos** (Ajustes → Teléfono): every paired device is dropped;
+  pair again whenever you like.
 - **Apagar acceso** (Ajustes → Teléfono): the app answers only on this Mac again
   and every paired device is dropped, so turning it on again needs a new pairing.
-- Para dejar de servir el puerto en la tailnet: `tailscale serve --https=443 off`.
+- To stop serving the port on the tailnet: `tailscale serve --https=443 off`.
 
 ## El aviso diario
 

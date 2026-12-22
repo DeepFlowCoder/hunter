@@ -16,7 +16,7 @@ phone's own cookie; only its SHA-256 is stored, so this file alone cannot sign
 anyone in. A device that goes DEVICE_DAYS without use expires.
 
 Pairing tokens and codes are NOT here: like the desktop entry link they live in the
-server's memory, single-use and short-lived (tooling/app.py).
+server's memory, single-use and short-lived (tooling/phone_pairing.py).
 """
 import datetime
 import hashlib
@@ -189,7 +189,10 @@ def touch(device_id, path=None, now=None):
                 if seen is not None and seen.date() == now.date():
                     return False
                 device["last_seen"] = now.isoformat(timespec="seconds")
-                save(state, path)
+                try:
+                    save(state, path)
+                except OSError:
+                    return False  # a stamp that cannot be written must not become a phone outage; it retries next request
                 return True
     return False
 

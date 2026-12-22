@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-from tooling import phone
+from tooling import phone, ui_text
 from tooling.app import PORT
 from tooling import qrcode_min
 from tests.test_discover import env  # noqa: F401 (fixture used by running)
@@ -234,7 +234,6 @@ def test_a_forged_cookie_or_one_on_another_host_opens_nothing(running):
     forged = Phone(running.app.port)
     forged.jar[running.app.device_cookie] = credential[:-1] + ("A" if credential[-1] != "A" else "B")
     assert forged.get("/")[0] == 403
-    assert Phone(running.app.port, host="evil.example.com").req("GET", "/", cookies=True)[0] == 403
 
     stolen = Phone(running.app.port)
     stolen.jar[running.app.device_cookie] = credential
@@ -243,9 +242,9 @@ def test_a_forged_cookie_or_one_on_another_host_opens_nothing(running):
     assert stolen.get("/", host="evil.example.com")[0] == 403
     assert stolen.get("/")[0] == 200  # the paired tailnet Host still does
 
-    # With access off the same cookie opens nothing, even for a device still in the file.
+    # With access off the same cookie opens nothing: turning access off also empties the device list.
     phone.disable(running.app.phone_state)
-    assert Phone(running.app.port).req("GET", "/")[0] == 403
+    assert stolen.get("/")[0] == 403
     assert phone.load(running.app.phone_state)["devices"] == []
 
 
@@ -255,6 +254,9 @@ def test_unlinking_one_device_ends_only_that_one(running):
     second = _pair_by_qr(running, b, csrf)
     page = b.get("/ajustes/telefono")[2]
     assert page.count("Desvincular</button>") == 2 and "iPhone" in page
+    devices = phone.load(running.app.phone_state)["devices"]
+    for d in devices:  # the dates the list shows: when each was paired and last used
+        assert ui_text.date(d["paired_at"]) in page and ui_text.date(d["last_seen"]) in page
     first_id = next(d["id"] for d in phone.load(running.app.phone_state)["devices"]
                     if d["hash"] == phone.digest(first.jar[running.app.device_cookie]))
 
@@ -284,6 +286,33 @@ def test_unlink_all_and_turning_access_off_drop_every_device(running):
     assert [p.get("/")[0] for p in phones] == [403, 403]
     b.post("/telefono/activar", dict(csrf=csrf, host=HOST))
     assert [p.get("/")[0] for p in phones] == [403, 403]  # turning it on again does not bring them back
+
+
+def test_a_code_minted_before_apagar_acceso_does_not_pair_after_turning_access_on_again(running):
+    b, csrf = _mac_on(running)
+    b.post("/telefono/emparejar", dict(csrf=csrf))
+    code = running.app.pairing_code[0]
+    b.post("/telefono/apagar", dict(csrf=csrf))
+    b.post("/telefono/activar", dict(csrf=csrf, host=HOST))
+    assert Phone(running.app.port).post("/emparejar", dict(codigo=code))[0] == 403
+    assert phone.load(running.app.phone_state)["devices"] == []
+
+
+def test_a_last_seen_that_cannot_be_written_does_not_stop_the_phone(running, monkeypatch):
+    import datetime
+    b, csrf = _mac_on(running)
+    p = _pair_by_qr(running, b, csrf)
+    state = phone.load(running.app.phone_state)
+    state["devices"][0]["last_seen"] = (datetime.datetime.now() - datetime.timedelta(days=2)).isoformat(timespec="seconds")
+    phone.save(state, running.app.phone_state)
+    real = phone.save
+
+    def full_disk(state, path=None):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(phone, "save", full_disk)
+    assert p.get("/")[0] == 200 and p.set == []  # served, and no renewed cookie for a stamp that did not land
+    monkeypatch.setattr(phone, "save", real)
+    assert p.get("/")[0] == 200 and p.set and p.set[0].startswith(running.app.device_cookie)  # retried next request
 
 
 def test_a_device_expires_after_90_days_without_use(running):
@@ -419,7 +448,7 @@ def test_phone_off_switch_and_unlink_drop_sessions_when_the_state_is_unreadable(
     with unreadable(path):
         assert b.post("/telefono/apagar", dict(csrf=csrf))[0] == 303
         assert phone_browser2.get("/")[0] == 403
-        assert running.app.pairing is None
+        assert running.app.pairing is None and running.app.pairing_code is None
     assert "No pude leer phone.json; no lo sobrescribí." in b.get("/ajustes/telefono")[2]
 
 
