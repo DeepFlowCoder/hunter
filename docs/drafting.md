@@ -205,12 +205,14 @@ Ajustes → **El caso, listo** (`/ajustes/caso-listo`) is a one-time activation,
 to run without Por enviar's button. It names the company that receives each step, the model of each step, what each
 step reads and the daily cap, and chooses one of two moments:
 
-- **`antes`**: after every search (`Search._run`), roles that are not decided and whose verdict is APPLY (at or above the
+- **`antes`**: after every search (`Search._run`, or, for the 06:30 search that runs in its own process, the app seeing
+  its new `data/reports/<day>.html` when it starts and when the home opens: `caso_auto.Runner.after_scheduled`), roles that are not decided and whose verdict is APPLY (at or above the
   winning profile's apply threshold, the gate Decidir uses) are prepared in the background, best score first, up to the
   cap (default 5, 1 to 30) per day. A role decided, sent or closed never runs; neither does a role below the
   threshold, even with a confirmed referral (a referral only changes what Postular accepts). A role the automatic
-  trigger already tried is not tried again on its own: a failed step is repeated from its reviewed screen. A role
-  the budget cannot hold stops the batch before any key is read and does not use the cap.
+  trigger already sent to a model is not tried again on its own: a failed step is repeated from its reviewed screen.
+  A run that stopped before any send (the budget cannot hold it, the key is missing or unreadable) stops the batch,
+  does not use the cap and leaves the role for the next search.
 - **`al_postular`**: right after a saved Postular (`decision.decide`: Decidir, its deck, the extension, a
   confirmed-referral Postular included) that one role runs. The activation is the review; there is no screen before.
 

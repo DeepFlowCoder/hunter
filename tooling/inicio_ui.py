@@ -384,6 +384,7 @@ class Views:
 
     # ---- the page ----
     def inicio(self, h):
+        self.app.caso_auto.after_scheduled()  # cheap: reads the state and the reports folder's names
         today, profiles = core._today(), h._profiles()
         rows, hist = db_rows("SELECT * FROM opportunities"), workflow.history()
         candidates, _ = core.queues(profiles, self.app.targets_path, self.app.scores, getattr(h, "pending", None))

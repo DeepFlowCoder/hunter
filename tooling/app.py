@@ -412,6 +412,10 @@ class App:
         self.port = self.server.server_address[1]
         self.cookie = f"busqueda_{self.port}"
         failures.install_thread_hook()
+        try:
+            self.caso_auto.after_scheduled()  # a daily search that finished while the app was closed
+        except Exception as exc:
+            failures.record("Caso listo", exc)
         return self.server
 
     def shutdown_soon(self):

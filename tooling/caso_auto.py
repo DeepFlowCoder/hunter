@@ -16,24 +16,26 @@ trajectory are one engine. Nothing runs without an activation that still matches
 activation records which provider and model serves each step, and choosing another in Ajustes voids it. Nothing
 is sent to anyone, approved or submitted: the drafts stay drafts until the person approves each one.
 """
+import pathlib
 import threading
 
 try:
     import app_core as core
     import caso
     import failures
+    import report
     import second_reader as sr
     import state_file
     import triage
 except ImportError:
-    from tooling import app_core as core, caso, failures, second_reader as sr, state_file, triage
+    from tooling import app_core as core, caso, failures, report, second_reader as sr, state_file, triage
 
 MODES = ("antes", "al_postular")
-AUTO = ("antes", "al_postular")  # the triggers a trajectory can name that were not the person's own batch
 DEFAULT_CAP = 5
 MAX_CAP = 30  # keeps one search from spending the whole budget on roles the person has not looked at
 STATE = "caso_listo"
 LEDGER = "caso_listo_hoy"
+SEEN = "caso_listo_vista"  # the newest daily report whose search this app already handed to the worker
 
 
 # ---------- the person's activation ----------
@@ -68,14 +70,18 @@ def cap_of(value):
 def activate(mode, cap, today):
     if mode not in MODES:
         raise ValueError("Elige cuándo preparar el caso.")
-    sr._save_state(**{STATE: {"modo": mode, "tope": cap_of(cap), "desde": today, "firma": signature()}})
+    # Searches that finished before the person turned this on never prepare anything.
+    sr._save_state(**{STATE: {"modo": mode, "tope": cap_of(cap), "desde": today, "firma": signature()},
+                      SEEN: scheduled_report()})
 
 
-def set_cap(cap):
-    saved = config()
-    if not saved:
-        raise ValueError("Primero activa el caso listo.")
-    sr._save_state(**{STATE: {**saved, "tope": cap_of(cap)}})
+def scheduled_report():
+    """The newest day with a daily report: the 06:30 search runs in its own process (scheduled_daily.py) and leaves
+    data/reports/<day>.html as its last act, the only thing this app can read of it."""
+    try:
+        return max((p.stem for p in pathlib.Path(report.REPORTS_DIR).glob("????-??-??.html")), default="")
+    except OSError:
+        return ""
 
 
 def switch_off():
@@ -93,10 +99,12 @@ def count_today(key, today):
 
 
 def tried(key):
-    """True when an automatic run already looked at this role. An unreadable record counts as tried: nothing is
-    spent again on a role whose history cannot be read."""
+    """True when an automatic run already sent this role's case to a model. A run that stopped before any send (budget
+    refused, no key, no receipt) leaves it free for the next search. An unreadable record counts as tried: nothing
+    is spent again on a role whose history cannot be read."""
     try:
-        return any(run.get("trigger") in AUTO for run in caso.runs(key))
+        return any(run.get("trigger") in MODES and any(s.get("receipt") for s in run.get("steps") or [])
+                   for run in caso.runs(key))
     except state_file.Unreadable:
         return True
 
@@ -118,8 +126,8 @@ class Runner:
 
     def __init__(self, app, api=None, keychain=None):
         self.app, self.api, self.keychain = app, api, keychain
-        self.thread, self._jobs, self._mutex = None, [], threading.Lock()
-        self.last = {"trigger": "", "keys": [], "stopped": ""}
+        self._jobs, self._mutex, self._running = [], threading.Lock(), False
+        self.thread = None
 
     # the doors
     def after_search(self):
@@ -128,13 +136,23 @@ class Runner:
     def after_postular(self, key):
         return self._submit("al_postular", key)
 
+    def after_scheduled(self):
+        """A daily search the 06:30 process finished since this app last looked: start the same job as after a search
+        started here. Called when the app starts and when the home is opened."""
+        saved, day = active(), scheduled_report()
+        if not saved or saved["modo"] != "antes" or not day or day == sr._shown_state().get(SEEN):
+            return False
+        sr._save_state(**{SEEN: day})
+        return self._submit("antes", "")
+
     def _submit(self, mode, key):
         saved = active()
         if not saved or saved["modo"] != mode:
             return False
         with self._mutex:
             self._jobs.append((mode, key))
-            if not (self.thread and self.thread.is_alive()):
+            if not self._running:  # is_alive() is still true for a worker that has decided to leave
+                self._running = True
                 self.thread = threading.Thread(target=self._work, daemon=True)
                 self.thread.start()
         return True
@@ -142,8 +160,8 @@ class Runner:
     def wait(self):
         while True:
             with self._mutex:
-                thread = self.thread
-            if thread is None or not thread.is_alive():
+                thread, running = self.thread, self._running
+            if thread is None or not running:
                 return
             thread.join()
 
@@ -151,6 +169,7 @@ class Runner:
         while True:
             with self._mutex:
                 if not self._jobs:
+                    self._running = False
                     return
                 mode, key = self._jobs.pop(0)
             try:
@@ -175,15 +194,12 @@ class Runner:
                         continue  # an unreadable posting is not a role to prepare
             chosen = choose(scored, saved["tope"], done_today(today))
         keys, ran = caso.Keys(self.keychain), []
-        self.last = {"trigger": "antes", "keys": ran, "stopped": ""}
         try:
             for row in chosen:
                 if not active():  # switched off or re-modelled while the batch ran
-                    self.last["stopped"] = "off"
                     break
                 outcome = self._prepare(row["key"], "antes", keys, today, profiles)
-                if outcome == "budget":
-                    self.last["stopped"] = "budget"
+                if outcome == "stopped":  # no budget or no key: every role after this one would meet the same
                     break
                 if outcome == "ran":
                     ran.append(row["key"])
@@ -203,7 +219,8 @@ class Runner:
             keys.forget()
 
     def _prepare(self, key, trigger, keys, today, profiles):
-        """-> "ran", "budget" (the daily budget cannot hold it: the caller stops), or why the role was left alone."""
+        """-> "ran", "stopped" (the daily budget or the key refused every step before anything was sent: the caller
+        stops and the role stays free for the next search), or why the role was left alone."""
         with self.app.lock:
             row = core.find_row(key, self.app.targets_path)
             if row is None or not row.get("jd_path"):
@@ -223,8 +240,8 @@ class Runner:
                 return "error"
         trajectory = caso.run(row, result, plan, today, keys=keys, lock=self.app.lock, trigger=trigger, api=self.api)
         steps = [s for s in trajectory["steps"] if s["step"] in caso.STEPS]
-        if steps and all(s["outcome"] == "budget" for s in steps):
-            return "budget"
+        if not any(s.get("receipt") for s in steps):
+            return "stopped" if any(s["outcome"] in ("budget", "error") for s in steps) else "unsent"
         if trigger == "antes":
             with self.app.lock:
                 count_today(key, today)

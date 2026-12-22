@@ -8,6 +8,7 @@ activation, and an exhausted budget stops the batch before any key is read. Ever
 replaying the recorded real replies of tests/fixtures/caso/replies/, so no network is touched. Expected values are
 typed from the fixtures' scores and the goal's rules.
 """
+import pathlib
 import sqlite3
 import threading
 from types import SimpleNamespace
@@ -15,6 +16,7 @@ from types import SimpleNamespace
 import pytest
 
 from tests import eval_caso as ev
+from tooling import app as app_mod, report
 from tooling import (app_core, caso, caso_auto, cv_gen, decision, drafting, outreach, pipeline_db, providers,
                      second_reader as sr, triage)
 
@@ -88,16 +90,23 @@ def test_antes_prepares_undecided_apply_roles_best_first_up_to_the_cap(world, sc
     assert app.caso_auto.run_antes(NEXT_DAY) == [world["wingtip"]]
 
 
-def test_antes_leaves_decided_sent_and_closed_roles_and_those_below_the_threshold(world, scores):
-    # Three roles of the search stand for the person's decisions; the one undecided APPLY role is the only one prepared.
+def test_antes_leaves_decided_sent_and_closed_roles_alone(world, scores):
     set_status(world["tailspin"], "To Apply")
     set_status(world["wingtip"], "Applied")
     set_status(world["lucerne"], "Withdrawn")
+    scores.update({world["tailspin"]: ("APPLY", 99), world["wingtip"]: ("APPLY", 98), world["lucerne"]: ("APPLY", 97)})
+    caso_auto.activate("antes", 5, DAY)
+    app, events = runner()
+    assert app.caso_auto.run_antes(DAY) == []
+    assert events == [] and all(caso.runs(key) == [] for key in world.values())
+
+
+def test_antes_leaves_roles_below_the_threshold_even_with_a_confirmed_referral(world, scores):
     undecided(world, "lucerne")
-    scores.update({world["tailspin"]: ("APPLY", 99), world["wingtip"]: ("APPLY", 98), world["lucerne"]: ("CONSIDER", 70)})
+    scores[world["lucerne"]] = ("CONSIDER", 70)
     caso_auto.activate("antes", 5, DAY)
     app, _ = runner()
-    assert app.caso_auto.run_antes(DAY) == []  # lucerne is undecided but below the threshold
+    assert app.caso_auto.run_antes(DAY) == []
     # A confirmed referral lets Postular accept a CONSIDER role; it does not make the trigger prepare it.
     outreach.confirm(world["lucerne"], "referral", "", "", action="sent", today=DAY)
     outreach.confirm(world["lucerne"], "referral", "", "", action="confirmed", today=DAY)
@@ -136,11 +145,29 @@ def test_an_exhausted_budget_stops_the_batch_before_any_key_is_read(world, score
     caso_auto.activate("antes", 5, DAY)
     app, events = runner()
     assert app.caso_auto.run_antes(DAY) == []
-    assert app.caso_auto.last["stopped"] == "budget"
     assert not any(e[0] in ("key", "send") for e in events)
     # Equal scores go by company: Lucerne is first, says why, and the others were not tried.
     assert len(caso.runs(world["lucerne"])) == 1
     assert caso.runs(world["tailspin"]) == [] and caso.runs(world["wingtip"]) == [] and caso_auto.done_today(DAY) == []  # a refused role does not use the cap
+    # The refusal sent nothing, so the role is not burnt: once the budget holds it, the next search prepares it.
+    sr.set_daily_budget(5.0)
+    assert app.caso_auto.run_antes(NEXT_DAY) == [world["lucerne"], world["tailspin"], world["wingtip"]]
+
+
+def test_a_missing_key_stops_the_batch_and_leaves_every_role_for_the_next_search(world, scores):
+    undecided(world, "tailspin", "wingtip", "lucerne")
+    caso_auto.activate("antes", 5, DAY)
+    events = []
+    app = SimpleNamespace(lock=threading.RLock(), targets_path=None)
+    app.caso_auto = caso_auto.Runner(app, api=lambda *a, **kw: pytest.fail("nothing may be sent"),
+                                     keychain=ev.Store(events, ""))
+    assert app.caso_auto.run_antes(DAY) == []
+    assert sum(e[0] == "key" for e in events) == 1  # the first role met it; the others never asked
+    assert sum(len(caso.runs(key)) for key in world.values()) == 1
+    assert caso_auto.done_today(DAY) == []
+    app.caso_auto.keychain = ev.Store(events, SECRET)
+    app.caso_auto.api = lambda text, k, **kw: providers.call(text, k, ev.Wire(events, ev.load_replies()), **kw)
+    assert len(app.caso_auto.run_antes(DAY)) == 3
 
 
 def test_nothing_runs_without_an_activation_that_still_matches_the_chosen_models(world, scores, monkeypatch):
@@ -155,13 +182,37 @@ def test_nothing_runs_without_an_activation_that_still_matches_the_chosen_models
     assert events == [] and caso.runs(world["tailspin"]) == []
 
 
-def test_the_search_hands_the_worker_its_job_once_activated(world, scores):
+def test_the_search_hands_the_worker_its_job_once_activated(world, scores, monkeypatch, tmp_path):
+    """The app's own Search, with its sources stubbed, ends by starting the worker."""
     undecided(world, "tailspin")
     caso_auto.activate("antes", 5, DAY)
     app, _ = runner()
-    assert app.caso_auto.after_search() is True
+    app.gmail_state, app.inbox_dir, app.targets_path = None, None, str(tmp_path / "no-targets.yaml")
+    monkeypatch.setattr(app_mod.gmail_alerts, "load_state", lambda path: {})
+    monkeypatch.setattr(app_mod.linkedin_alerts, "read_inputs", lambda inbox=None: [])
+    monkeypatch.setattr(triage, "run_daily", lambda *a, **kw: {
+        "scored": [], "needs_jd": [], "second_reader": {"calls": 0, "failed": 0}})
+    search = app_mod.Search(app)
+    assert search.start() is True
+    search.thread.join()
+    app.caso_auto.wait()
+    assert "Error" not in [label for label, _, _ in search.status["lines"]] and has_case(world["tailspin"])
+
+
+def test_a_daily_search_finished_by_the_06_30_process_starts_the_worker_once(world, scores, tmp_path):
+    """scheduled_daily.py runs in its own process and leaves data/reports/<day>.html; the app picks that up."""
+    reports = pathlib.Path(report.REPORTS_DIR)
+    reports.mkdir(parents=True, exist_ok=True)
+    (reports / "2026-12-20.html").write_text("<html></html>")  # an old search, before the person's activation
+    undecided(world, "tailspin")
+    caso_auto.activate("antes", 5, DAY)
+    app, _ = runner()
+    assert app.caso_auto.after_scheduled() is False and not has_case(world["tailspin"])
+    (reports / "2026-12-21.html").write_text("<html></html>")  # tonight's search
+    assert app.caso_auto.after_scheduled() is True
     app.caso_auto.wait()
     assert has_case(world["tailspin"])
+    assert app.caso_auto.after_scheduled() is False  # the same report is handled once
 
 
 def postular(app, key, **extra):
@@ -212,3 +263,36 @@ def test_the_other_mode_and_a_refused_postular_run_nothing(world, scores):
     assert ok
     app.caso_auto.wait()
     assert events == [] and all(caso.runs(key) == [] for key in world.values())
+
+
+def test_a_batch_that_planned_a_role_before_the_worker_prepared_it_pays_nothing_twice(world, scores):
+    """«Al postular» starts the worker on Postular while Por enviar's batch is still holding its own plan."""
+    undecided(world, "lucerne")
+    caso_auto.activate("al_postular", 5, DAY)
+    app, events = runner()
+    row = ev.row(world["lucerne"])
+    planned = caso.plan(row, ev.world()["result"])
+    assert postular(app, world["lucerne"])[0]
+    app.caso_auto.wait()
+    spent = len(events)
+    keys = caso.Keys(ev.Store(events, SECRET))
+    wire = ev.Wire(events, ev.load_replies())
+    late = caso.run(ev.row(world["lucerne"]), ev.world()["result"], planned, DAY, keys=keys, lock=app.lock,
+                    api=lambda text, k, **kw: providers.call(text, k, wire, **kw))
+    assert len(events) == spent and [s["step"] for s in late["steps"] if s["step"] in caso.STEPS] == []
+    assert len(drafting.drafts(ev.row(world["lucerne"]), "application")) == 1
+
+
+def test_a_step_another_run_is_preparing_is_left_to_it(world, scores):
+    undecided(world, "lucerne")
+    app, events = runner()
+    row = ev.row(world["lucerne"])
+    planned = caso.plan(row, ev.world()["result"])
+    caso._flight.add((world["lucerne"], "cv"))
+    try:
+        run = caso.run(row, ev.world()["result"], planned, DAY, keys=caso.Keys(ev.Store(events, SECRET)), lock=app.lock,
+                       api=lambda text, k, **kw: providers.call(text, k, ev.Wire(events, ev.load_replies()), **kw))
+    finally:
+        caso._flight.discard((world["lucerne"], "cv"))
+    assert [s["step"] for s in run["steps"] if s["step"] in caso.STEPS] == ["nota"]
+    assert caso._flight == set()

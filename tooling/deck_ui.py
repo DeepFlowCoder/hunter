@@ -7,12 +7,13 @@ notice and the same `lote` also decide in place in Todas' case and on the role p
 """
 import urllib.parse
 try:
+    import caso_ui
     import grouping
     from cards_html import (adjustments_html, criteria_html, notice_html, posting_meta, posting_text, role_ref,
                             same_badge, score_html, score_ruler_html, short_why, verdict_badge_html, _gate)
     from ui_base import _e
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import grouping
+    from tooling import caso_ui, grouping
     from tooling.cards_html import (adjustments_html, criteria_html, notice_html, posting_meta, posting_text, role_ref,
                                     same_badge, score_html, score_ruler_html, short_why, verdict_badge_html, _gate)
     from tooling.ui_base import _e
@@ -70,6 +71,7 @@ def card_html(r, csrf, back, profiles=()):
             f"<div class=chips>{verdict_badge_html(res)}{_chips(r)}</div>"
             f"<details class=deck-more><summary>Ver por qué</summary>{score_ruler_html(res, profiles)}"
             f"{criteria_html(res)}{adjustments_html(res)}"
+            f"{caso_ui.block(r, res, csrf, '', back, False, fill=False, apply=False)}"
             f"<p><a href=\"/vacante?k={k}\">Abrir la vacante completa</a></p></details>"
             f"<div class=deck-form>{_gate(r, csrf, back)}</div></article>")
 

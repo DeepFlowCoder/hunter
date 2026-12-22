@@ -3,7 +3,7 @@
 Steps, always in this order: `variante` (applications.variant: the winning profile's CV variant, no model), `cv`
 (cv_gen.draft: the tailored CV), `nota` (drafting.draft, kind application: the cover note and the variant's changes)
 and `respuestas` (drafting.draft, kind answers) only when the extension recorded open questions no draft answers yet.
-A step whose draft already exists is not planned again.
+A step whose draft already exists, or that another run of the same role is preparing, is not planned again.
 
 Each model step keeps its own gate and its own spend line in uso.jsonl (`via` caso_cv, caso_nota, caso_respuestas,
 all in second_reader.BUDGET_VIAS). The gate runs on the model's answer before anything is saved: the CV with no
@@ -26,6 +26,7 @@ import datetime as dt
 import json
 import re
 import secrets
+import threading
 
 try:
     import applications as a
@@ -158,6 +159,21 @@ def _draft_gate(row, result, step):
 
 
 # ---------- one run ----------
+_flight, _flight_lock = set(), threading.Lock()  # (role, step) pairs some run is preparing right now
+
+
+def _claim(row, snapshots):
+    """The planned steps this run may still take: those the role lacks and no other run is preparing. With
+    "al postular" on, Postular starts a worker for a role while Por enviar's batch plans the same one; whichever
+    claims a step first pays for it once and the other leaves it."""
+    with _flight_lock:
+        stale = set(snapshots) - set(needed(row))
+        taken = {step for step in snapshots if (row["key"], step) in _flight}
+        mine = [step for step in snapshots if step not in stale and step not in taken]
+        _flight.update((row["key"], step) for step in mine)
+    return mine
+
+
 def _tokens(usage):
     return {"input": int(usage.get("input_tokens") or 0), "output": int(usage.get("output_tokens") or 0),
             "cache_write": int(usage.get("cache_creation_input_tokens") or 0),
@@ -227,7 +243,18 @@ def run(row, result, snapshots, today, *, keys, lock, hist=(), api=None, trigger
     trajectory["steps"].append({"step": "variante", "tool": TOOL["variante"], "inputs": {
         "profile": rec.digest(str(result.get("profile") or "")), "lane": rec.digest(str(result.get("lane") or ""))},
         "gate": {"ok": True}, "variant_hash": rec.digest(variant), "outcome": "chosen"})
-    ordered = {step: snapshots[step] for step in STEPS if step in snapshots}
+    mine = _claim(row, snapshots)
+    try:
+        return _run(row, result, trajectory, {step: snapshots[step] for step in STEPS if step in mine}, today,
+                    keys=keys, lock=lock, hist=hist, api=api)
+    finally:
+        with _flight_lock:
+            _flight.difference_update((row["key"], step) for step in mine)
+
+
+def _run(row, result, trajectory, ordered, today, *, keys, lock, hist, api):
+    if not ordered:  # every planned step is already saved or in another run's hands
+        return trajectory
     estimate = worst_case(ordered)
     with lock:
         token, reason = (None, "unpriced") if estimate is None else sr.reserve_usd(estimate)

@@ -14,7 +14,7 @@ from tests import eval_caso as ev
 from tests.test_app import running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
 from tests.test_caso_auto import DAY, SECRET, scores, set_status, undecided, world  # noqa: F401 (fixtures and helpers)
-from tooling import caso, caso_auto, caso_ui, drafting, providers, second_reader as sr
+from tooling import caso, caso_auto, caso_ui, deck_ui, drafting, providers, second_reader as sr
 
 CSRF_PAGE = "/ajustes/caso-listo"
 
@@ -103,6 +103,17 @@ def test_aplicar_goes_through_postular_for_an_undecided_role_and_opens_the_form_
     assert "data-llenar-clave" not in phone
 
 
+def test_the_deck_card_carries_the_prepared_case_inside_its_fold_with_no_second_postular(world, scores):
+    key = prepared(world, "lucerne")
+    role = {**ev.row(key), "result": {**ev.world()["result"], "recommendation": "APPLY", "final_score": 95, "deltas": []}}
+    html = deck_ui.card_html(role, "tok", "/", [])
+    fold = html[html.index("<details class=deck-more>"):html.index("<div class=deck-form>")]
+    assert "Su caso, listo" in fold and "Nota de presentación" in fold
+    assert html.count("value=aplicar") == 1  # the deck's own Postular; the case adds no Aplicar form
+    bare = {**ev.row(world["tailspin"]), "result": role["result"]}
+    assert "Su caso, listo" not in deck_ui.card_html(bare, "tok", "/", [])
+
+
 def test_a_role_nothing_was_prepared_for_draws_nothing(world, scores):
     assert card(world, world["tailspin"]) == ""
 
@@ -130,3 +141,10 @@ def test_the_activation_screen_names_the_company_models_reads_and_cap_and_switch
     b.post(CSRF_PAGE, {"csrf": csrf, "accion": "apagar"})
     assert caso_auto.config() is None
     assert CSRF_PAGE in b.get("/ajustes")[2]  # the switch lives in Ajustes
+
+
+def test_opening_the_home_looks_for_a_search_the_scheduled_process_finished(running, monkeypatch):
+    seen = []
+    monkeypatch.setattr(running.app.caso_auto, "after_scheduled", lambda: seen.append(1))
+    assert running.browser.get("/")[0] == 200
+    assert seen == [1]

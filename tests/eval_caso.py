@@ -177,6 +177,15 @@ class Store:
 
 
 # ---------- one batch, as Por enviar runs it ----------
+def _forget_drafts(found):
+    """A trial prepares the whole case again, but the harness leaves a step whose draft exists alone."""
+    from tooling import cv_gen, drafting
+    for saved in cv_gen.drafts(found):
+        cv_gen._folder(found).joinpath(saved["id"] + ".json").unlink(missing_ok=True)
+    for saved in drafting.drafts(found):
+        (drafting._root(found) / "Borradores" / (saved["id"] + ".json")).unlink(missing_ok=True)
+
+
 def batch(keys, events, wire, secret, today=TODAY, lock=None):
     """One harness run per role, the batch sharing one Keys; -> [(role id, trajectory, drafts before)]."""
     from tooling import caso, cv_gen, drafting, providers, second_reader as sr
@@ -192,6 +201,7 @@ def batch(keys, events, wire, secret, today=TODAY, lock=None):
     try:
         out = []
         for rid, key in keys.items():
+            _forget_drafts(row(key))
             found = row(key)
             before = {"cv": {d["id"] for d in cv_gen.drafts(found)},
                       "nota": {d["id"] for d in drafting.drafts(found, "application")},

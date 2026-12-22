@@ -126,11 +126,12 @@ def _receipts(row, run):
             links.append(f"<li><a href=\"/caso/recibo?k={_k(row)}&amp;n={_e(step['receipt'])}\">Ver lo que recibió el modelo</a> · "
                          f"{_e(STEP_LABELS[step['step']])} · {_e(company)}</li>")
     return (f"<details class=ver><summary>Ver lo que recibió el modelo</summary><ul>{''.join(links)}</ul>"
-            "<p class=hint>Es el texto exacto de cada petición, guardado en tu Mac junto con las instrucciones fijas de Hunter.</p></details>"
+            "<p class=hint>Es el texto exacto de cada petición, guardado en tu Mac; las instrucciones fijas de Hunter van aparte y "
+            "no cambian. Si un paso falló, es lo que iba a salir.</p></details>"
             if links else "")
 
 
-def _apply(row, result, csrf, nonce, back, mac, fill):
+def _apply(row, result, csrf, nonce, back, mac, fill, apply=True):
     """Aplicar: an undecided role goes through Postular's own gate; a role already being prepared opens its form in
     Hunter's window, where the person presses Enviar."""
     status = row.get("status") or ""
@@ -139,15 +140,16 @@ def _apply(row, result, csrf, nonce, back, mac, fill):
             return ""
         opens = fill_here_html(row["key"], nonce) if mac and prefill.apply_url(row) else ""
         return opens or f"<p><a class=\"btn t\" href=\"/vacante?k={_k(row)}\">Abrir la vacante para aplicar</a></p>"
-    if not status and result.get("recommendation") == "APPLY":
+    if apply and not status and result.get("recommendation") == "APPLY":
         return (f"<form method=post action=/disposicion class=row>{_hidden(csrf, k=row['key'], volver=back)}"
                 "<button name=d value=aplicar class=\"btn t\">Aplicar</button>"
-                "<span class=hint>Es Postular: después se abre el formulario con tus datos en «Llenar en Hunter».</span></form>")
+                "<span class=hint>Es Postular: después abre la vacante, donde «Llenar en Hunter» abre el formulario con tus datos.</span></form>")
     return ""
 
 
-def block(row, result, csrf, nonce, back, mac, fill=True):
-    """The role's finished case, or "" when Hunter prepared nothing for it."""
+def block(row, result, csrf, nonce, back, mac, fill=True, apply=True):
+    """The role's finished case, or "" when Hunter prepared nothing for it. `apply=False` leaves out Aplicar where the
+    page already has its own Postular (the deck's card)."""
     try:
         run = (caso.runs(row["key"]) or [None])[-1]
     except state_file.Unreadable:
@@ -157,7 +159,7 @@ def block(row, result, csrf, nonce, back, mac, fill=True):
     answers = _latest(drafting.drafts(row, drafting.ANSWERS))
     if not (cv or note or answers or run):
         return ""
-    out = ["<section class=\"box caso-listo\" id=caso-listo aria-labelledby=caso-listo-t><h3 id=caso-listo-t>Su caso, listo</h3>"
+    out = ["<section class=\"box caso-listo\" aria-label=\"Su caso, listo\"><h3>Su caso, listo</h3>"
            "<p class=hint>Son borradores: Hunter no envió nada ni aprobó nada. Cada uno se aprueba en su propia pantalla "
            "y tú presionas Enviar.</p>"]
     if cv:
@@ -169,7 +171,7 @@ def block(row, result, csrf, nonce, back, mac, fill=True):
         out.append(f"<h4>{STEP_LABELS['respuestas']}</h4>{_answers_part(row, result, answers)}")
     out.append(_failures(row, run))
     out.append(_receipts(row, run))
-    out.append(_apply(row, result, csrf, nonce, back, mac, fill))
+    out.append(_apply(row, result, csrf, nonce, back, mac, fill, apply))
     return "".join(out) + "</section>"
 
 
@@ -271,8 +273,8 @@ class Views:
             return h._plain(404, "No encuentro ese recibo.")
         step = h.q["n"].rsplit("-", 1)[1].removesuffix(".txt")
         body = (head_html("Lo que recibió el modelo", f"{STEP_LABELS[step]} · {row.get('company')} — {row.get('title')}")
-                + "<p class=hint>Este es el texto exacto de la petición, sin tus datos de contacto, más las instrucciones fijas "
-                  "de Hunter. No se envió nada más.</p>"
+                + "<p class=hint>Este es el texto exacto de la petición, sin tus datos de contacto. Las instrucciones fijas de "
+                  "Hunter van aparte y no cambian. Si el paso falló, es lo que iba a salir.</p>"
                 + f"<pre style=\"white-space:pre-wrap\">{_e(text)}</pre>")
         h.page("/ajustes/caso-listo", "Lo que recibió el modelo", body,
                parent=(f"/vacante?k={_k(row)}", f"{row.get('company')} — {row.get('title')}"))
