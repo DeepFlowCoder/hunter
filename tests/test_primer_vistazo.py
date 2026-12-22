@@ -20,7 +20,7 @@ def _main(page):
     return page.split("<main")[1].split("</main>")[0]
 
 
-def test_the_value_profile_offer_stays_one_row_under_the_lane_while_its_condition_holds(monkeypatch):
+def test_the_value_profile_offer_stays_one_row_under_the_lane_while_its_condition_holds(running, monkeypatch):
     class H:
         def __init__(self, profiles):
             self.profiles = profiles
@@ -36,6 +36,8 @@ def test_the_value_profile_offer_stays_one_row_under_the_lane_while_its_conditio
     assert inicio_ui.Views._offer(without_lists, True) == ""  # a first start offers the profile in its own «Empecemos» card
     with_lists = H([("test", {"fit": {"do": ["Program Manager"], "strengths": ["SQL"]}})])
     assert inicio_ui.Views._offer(with_lists, False) == ""  # condition met: the row goes
+    main = _main(running.browser.get("/")[2])  # the synthetic search's profile has no lists yet
+    assert main.count("data-offer=valor") == 1 and main.index("id=deck") < main.index(shown) and main.endswith(shown)
 
 
 def test_a_role_chosen_for_postular_opens_with_its_three_steps_and_a_folded_verdict(running):
