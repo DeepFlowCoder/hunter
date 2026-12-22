@@ -1,6 +1,6 @@
 # Architecture
 
-All 131 Python modules of Hunter live directly in `tooling/`, in one flat folder
+All 129 Python modules of Hunter live directly in `tooling/`, in one flat folder
 (alongside the Swift window in `tooling/ventana/`, the shell scripts and the fonts).
 This page groups those modules by function, describes the layers between them, and
 states the rules the test suite already enforces. It describes the files as they are;
@@ -11,15 +11,15 @@ no folder has moved to fit the groups.
 Each module is `tooling/<name>.py`. The groups are a reading guide, not folders: a
 module belongs to the group that matches what it does.
 
-### Screens and text (38)
+### Screens and text (37)
 
 Views, HTML builders and shared rendering: every screen the person sees, plus the
 labels, CSS, navigation tables and presentation-only wording behind them.
 
-`agente_ui`, `bank_ui`, `cards_html`, `conversacion_ui`, `copiloto_ui`, `cv_ui`,
+`bank_ui`, `cards_html`, `copiloto_ui`, `cv_ui`,
 `datos_ui`, `decidir_ui`, `decision_cards_html`, `deck_ui`, `documents_ui`,
 `drafting_ui`, `fit_review_ui`, `fit_ui`, `flow_html`, `formulario_ui`,
-`gmail_guide_ui`, `historial_ui`, `home_ui`, `intake_ui`, `memoria_ui`,
+`gmail_guide_ui`, `historial_ui`, `home_ui`, `inicio_ui`, `intake_ui`, `memoria_ui`,
 `panels_html`, `perfil_publico_ui`, `por_enviar_ui`, `prefill_ui`, `prep_ui`,
 `proceso_ui`, `profile_ui`, `recordings_ui`, `referrals_ui`, `settings_ui`,
 `sources_ui`, `survey_ui`, `ui_base`, `ui_text`, `vacante_ui`, `vistas`, `voz_ui`.
@@ -67,13 +67,14 @@ markers, the interview bank and preparation, recordings, and the form-prefill ru
 `bank`, `claims`, `cv_gen`, `cv_profile`, `datos`, `documents`, `drafting`,
 `interview_coach`, `prep`, `prep_llm`, `prefill`, `recordings`, `role_render`.
 
-### Copilot, memory and profile (14)
+### Copilot, memory and profile (13)
 
-The copilot agent and its plan and key engines, Hunter's memory of the person, the
-survey and public profile, the conversation rules and closed vocabulary, and reviewed
-LLM sends.
+What the retired copilot tab left for a model that reads the search (the cleaning, the
+key engine's tool loop and the cards' situation), the Claude plan's launcher, Hunter's
+memory of the person, the survey and public profile, the closed vocabulary, and
+reviewed LLM sends.
 
-`agente`, `agente_key`, `claude_code`, `conversacion`, `copiloto`, `facts`,
+`agente`, `agente_key`, `claude_code`, `copiloto`, `facts`,
 `llm_jobs`, `llm_send`, `memoria`, `perfil_publico`, `survey`, `survey_ai`,
 `vocabulario`, `voz`.
 
@@ -119,18 +120,18 @@ package checks and release probes.
 
 | Rule | Test | Limit today |
 |---|---|---|
-| A screen is imported only by `app` or another screen | `tests/test_module_boundaries.py` | 35 modules in `SCREENS`; 7 exceptions, shrink-only |
+| A screen is imported only by `app` or another screen | `tests/test_module_boundaries.py` | 34 modules in `SCREENS`; 7 exceptions, shrink-only |
 | No tooling module imports `app` | `tests/test_module_boundaries.py` | none |
 | Module-level imports have no cycles | `tests/test_module_boundaries.py` | none |
 | Function-level cycles do not grow | `tests/test_module_boundaries.py` | 2 listed sets, shrink-only |
 | No tooling file passes the line cap | `tests/test_file_length.py` | 1,000 lines; `discover.py` allowed 1,100, shrink-only |
-| pyright checks every module not listed as failing | `pyrightconfig.json`, `tests/test_type_gate.py` | 81 of 131 modules checked; 50 excluded, shrink-only |
+| pyright checks every module not listed as failing | `pyrightconfig.json`, `tests/test_type_gate.py` | 82 of 129 modules checked; 47 excluded, shrink-only |
 | Both arms of a dual import bind the same names | `tests/test_import_arms.py` | every dual block |
 
 Notes on the counts:
 
-- The screen group has 38 modules, while `SCREENS` in `tests/test_module_boundaries.py`
-  names 35. `formulario_ui`, `ui_text` and `vistas` sit in the screen group but are not
+- The screen group has 37 modules, while `SCREENS` in `tests/test_module_boundaries.py`
+  names 34. `formulario_ui`, `ui_text` and `vistas` sit in the screen group but are not
   in that set.
 - The screen test allows seven logic-to-screen imports: `app_core` → `ui_base`,
   `copiloto` → `flow_html`, `llm_jobs` → `bank_ui`, `profile_edit` → `fit_ui` and
