@@ -119,14 +119,16 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
 
 PORT = 18094     # el 8094 es de finco; tooling/app.sh y extension/manifest.json repiten este número
 # Raw-body POSTs (a file the person picked): CSRF in a header, and the body is read only after both checks pass.
-UPLOADS = {"/grabaciones/subir", "/bienvenida/cv/subir", "/banco/subir", "/fuentes/conexiones",
-           "/ajustes/importar/zip", "/ajustes/importar/empezar", "/ajustes/importar/archivo", "/ajustes/importar/listo"}
+UPLOADS = {"/grabaciones/subir", "/bienvenida/cv/subir", "/documentos/maestro/subir", "/banco/subir",
+           "/fuentes/conexiones", "/ajustes/importar/zip", "/ajustes/importar/empezar", "/ajustes/importar/archivo",
+           "/ajustes/importar/listo"}
 MAX_BODY = 1_000_000     # bytes per POST
 # Per-route spool ceilings, captured once: the handlers re-validate the length with their own
 # (test-patchable) constants, so these stay the product's real ceilings. Empty bodies are legal
 # for the folder import's empty files and its begin/finish calls.
 UPLOAD_LIMITS = {"/grabaciones/subir": recordings_ui.rec.MAX_AUDIO, "/bienvenida/cv/subir": uploads.MAX_UPLOAD,
-                 "/banco/subir": uploads.MAX_UPLOAD, "/fuentes/conexiones": uploads.MAX_UPLOAD,
+                 "/documentos/maestro/subir": uploads.MAX_UPLOAD, "/banco/subir": uploads.MAX_UPLOAD,
+                 "/fuentes/conexiones": uploads.MAX_UPLOAD,
                  "/ajustes/importar/zip": datos_zip.MAX_BYTES, "/ajustes/importar/archivo": datos_zip.MAX_BYTES,
                  "/ajustes/importar/empezar": MAX_BODY, "/ajustes/importar/listo": MAX_BODY}
 UPLOAD_EMPTY = {"/ajustes/importar/empezar", "/ajustes/importar/archivo", "/ajustes/importar/listo"}
@@ -857,7 +859,7 @@ def make_handler(app):
            "/contactos": referral_views.show, "/comparar": fit_views.show,
            "/capturar": intake_views.capturar,
            "/documentos": documents_views.documentos, "/documentos/archivo": documents_views.documento_archivo,
-           "/documentos/comparar": documents_views.comparar_documento,
+           "/documentos/comparar": documents_views.comparar_documento, "/documentos/maestro": documents_views.maestro,
            "/postulacion/archivo": vacante_views.archivo_postulacion, "/mensaje": vacante_views.mensaje,
            "/resumen": home_views.resumen, "/entrevistas": lambda h: h._redirect("/proceso"),
            "/biblioteca": home_views.biblioteca, "/ajustes": settings_views.ajustes, "/ajustes/importar/vista": datos_views.vista,
@@ -888,7 +890,8 @@ def make_handler(app):
             "/cv/revisar": cv_views.review, "/cv/redactar": cv_views.create, "/cv/editar": cv_views.edit, "/cv/medir": cv_views.count, "/cv/guardar": cv_views.save, "/perfil/cv": settings_views.cv, "/borrador/editar": draft_views.edit, "/borrador/cv": draft_views.save_cv, "/borrador/nota": draft_views.save_note, "/borrador/respuestas": draft_views.save_answers, "/etapa": vacante_views.etapa, "/disposicion": decidir_views.disposicion, "/pegar": intake_views.pegar, "/vacante/leer": vacante_views.leer, "/buscar": intake_views.buscar,
             "/capturar": intake_views.guardar_captura, "/capturar/navegador": intake_views.navegador,
             "/documentos/pdf": documents_views.guardar_pdf, "/documentos/finder": documents_views.documentos_finder,
-            "/documentos/regenerar": documents_views.regenerar_pdfs,
+            "/documentos/regenerar": documents_views.regenerar_pdfs, "/documentos/maestro": documents_views.guardar_maestro,
+            "/documentos/maestro/subir": documents_views.maestro_subir,
             "/postulacion": vacante_views.preparar_postulacion, "/mensaje/confirmar": vacante_views.confirmar_mensaje,
             "/resumen": home_views.guardar_resumen,
             "/conversacion": conversation_views.escribir, "/conversacion/correo": conversation_views.correo,

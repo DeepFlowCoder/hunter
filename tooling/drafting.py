@@ -99,10 +99,17 @@ def material(row, result):
     """Everything a draft may use and everything it is checked against."""
     path = master_path()
     if not path.is_file():
-        raise ValueError("Falta tu CV maestro en data/cv/maestro.md: sin él no hay contra qué verificar un borrador.")
+        raise ValueError("Falta tu CV maestro: sin él no hay contra qué verificar un borrador. "
+                         "Créalo en Biblioteca → Documentos → Maestro.")
     master = path.read_text(encoding="utf-8")
     chosen = a.variant(row, result)
-    variant = documents.text(documents._variant_editable(chosen, ".md"))
+    try:
+        source = documents._variant_editable(chosen, ".md")
+    except ValueError:
+        # Someone who started in Bienvenida has a master and no variants yet; CV completo writes one from the master.
+        raise ValueError(f"Falta tu variante {chosen} del CV, la que usa esta vacante. Escríbela con Claude desde tu CV "
+                         "maestro en Biblioteca → Documentos → Maestro.") from None
+    variant = documents.text(source)
     jd = _jd(row)
     for text, label, limit in ((master, "Tu CV maestro", MAX_MASTER), (variant, "La variante", MAX_SOURCE), (jd, "La vacante", MAX_SOURCE)):
         if len(text) > limit:

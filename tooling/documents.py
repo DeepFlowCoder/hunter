@@ -752,6 +752,8 @@ def reprint_changed(runner=None, chrome=None):
 
 
 def open_finder(row=None, runner=None):
+    if row is None:  # the CV folder is the person's to fill, so a new search gets it empty and private
+        Path(CV_ROOT).mkdir(parents=True, exist_ok=True, mode=0o700)
     root = role_root(row) if row is not None else Path(CV_ROOT).resolve()
     if not root.is_dir():
         raise ValueError("La carpeta aún no existe. Agrega primero tus documentos privados.")

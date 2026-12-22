@@ -97,7 +97,8 @@ def words(text):
 def master_text():
     path = drafting.master_path()
     if not path.is_file():
-        raise ValueError("Falta tu CV maestro en data/cv/maestro.md: sin él no hay contra qué verificar un CV.")
+        raise ValueError("Falta tu CV maestro: sin él no hay contra qué verificar un CV. "
+                         "Créalo en Biblioteca → Documentos → Maestro.")
     text = path.read_text(encoding="utf-8")
     if len(text) > drafting.MAX_MASTER:
         raise ValueError("Tu CV maestro es demasiado largo para generar un CV; acórtalo en lugar de enviarlo cortado.")
@@ -123,7 +124,8 @@ def header(master):
     lines = master.splitlines()
     name = next((line[2:].strip() for line in lines if line.startswith("# ")), "")
     if not name:
-        raise ValueError("Tu CV maestro necesita su nombre como título («# Nombre») para armar la cabecera.")
+        raise ValueError("Tu CV maestro necesita su nombre como título («# Nombre») para armar la cabecera. "
+                         "Corrígelo en Biblioteca → Documentos → Maestro.")
     before = []
     for line in lines:
         if line.startswith("## "):

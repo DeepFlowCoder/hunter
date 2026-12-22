@@ -7,15 +7,17 @@ try:
     import pipeline_db
     import workflow
     import applications
+    import cv_master
     import documents
     import ui_text
     import second_reader
+    import uploads
     import app_core as core
     from app_core import _enrich, db_rows
     from flow_html import _sent_documents, closed_label, folded_html
     from ui_base import PDF_SCRIPT, _e, _hidden, empty_html, head_html, segmented_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import pipeline_db, workflow, applications, documents, ui_text, second_reader
+    from tooling import pipeline_db, workflow, applications, cv_master, documents, ui_text, second_reader, uploads
     from tooling import app_core as core
     from tooling.app_core import _enrich, db_rows
     from tooling.flow_html import _sent_documents, closed_label, folded_html
@@ -39,7 +41,11 @@ class Views:
                                                            ("/documentos?seccion=variantes", "Variantes"),
                                                            ("/documentos?seccion=maestro", "Maestro")], current)
         body = [head_html("Documentos", "Qué preparaste y qué enviaste a cada empresa."), tabs]
-        if section in {"variantes", "maestro"}:
+        script = ""
+        if section == "maestro" and not cv_master.exists():
+            body.append(self._create_master(h))
+            script = uploads.SCRIPT
+        elif section in {"variantes", "maestro"}:
             names = documents.files()
             if section == "maestro":
                 names = [n for n in names if n in {"maestro.md", "maestro.pdf"}]
@@ -54,9 +60,12 @@ class Views:
                             '. Usa Regenerar PDF en la pestaña Maestro.</p>')
                 if any(documents.old_style(documents.CV_ROOT / p) for p in stale):
                     body.append('<p class=warn>Algunos se imprimieron con el formato anterior del CV.</p>')
-            body.append('<p class=hint>Agrega o edita tus documentos en la carpeta de CV. Solo en tu Mac.</p>')
-            if section == "maestro":
-                body.append(f'<form method=post action=/documentos/regenerar>{_hidden(h.sess["csrf"])}'
+            if section == "variantes":
+                body.append('<p class=hint>Agrega o edita tus documentos en la carpeta de CV. Solo en tu Mac.</p>')
+            else:
+                body.append('<p><a class=btn href=/documentos/maestro>Editar tu CV maestro</a></p>'
+                            '<p class=hint>Lo editas aquí o en la carpeta de CV. Solo en tu Mac.</p>'
+                            f'<form method=post action=/documentos/regenerar>{_hidden(h.sess["csrf"])}'
                             '<button class=p>Regenerar PDF</button></form>'
                             '<p class=hint>Actualiza el PDF del CV maestro y de las variantes editables. '
                             'Se conservan los documentos que solo tienen PDF.</p>'
@@ -122,7 +131,74 @@ class Views:
             body.append(folded_html("Cerradas", [r for r in rows if r.get("status") and r["status"] not in workflow.STAGES
                                                  and r["status"] != "Hold"],
                                     lambda r: closed_label(r.get("status") or "")))
-        h.page("/documentos", "Documentos", ''.join(body))
+        h.page("/documentos", "Documentos", ''.join(body), script=script)
+
+    def _create_master(self, h):
+        """Maestro with no master yet: the person's CV file read on this Mac, or the text typed here, reviewed in the
+        editor before anything is saved. Regenerar PDF stays for variants with a .md."""
+        names = documents.files()
+        variants = [n for n in names if n.startswith("variantes/") and n.endswith(".md")]
+        return ('<div class=box><h3>Crea tu CV maestro</h3>'
+                '<p>Los borradores, las cartas y el CV completo solo usan hechos de tu CV maestro. Aún no tienes uno.</p>'
+                + (self._document_links(h, None, ["maestro.pdf"]) if "maestro.pdf" in names else '')
+                + uploads.zone(h.sess["csrf"], "/documentos/maestro/subir", "Elegir mi CV…",
+                               "o arrástralo aquí. PDF, DOCX, Markdown o TXT.", ".pdf,.docx,.md,.txt", primary=True)
+                + '<p class=hint>Hunter lo lee solo en tu Mac, sin ninguna IA, y te muestra el texto para revisarlo '
+                  'antes de guardarlo.</p>'
+                  '<p><a class="btn t" href=/documentos/maestro>Escribirlo aquí</a></p>'
+                + (f'<form method=post action=/documentos/regenerar>{_hidden(h.sess["csrf"])}'
+                   '<button>Regenerar PDF</button></form>'
+                   '<p class=hint>Actualiza el PDF de las variantes editables.</p>' if variants else '')
+                + f'<form method=post action=/documentos/finder>{_hidden(h.sess["csrf"])}'
+                  '<button>Abrir en Finder</button></form></div>')
+
+    def maestro(self, h, text=None, error=None):
+        """The master's editor: what the person typed, the CV they just picked (read, never saved yet) or the
+        master as it is. Nothing is written until «Guardar CV maestro»."""
+        picked = h.sess.get("maestro_leido")
+        if text is None:
+            text = picked if picked is not None else (
+                cv_master.path().read_text(encoding="utf-8") if cv_master.exists() else "")
+        note = ('<p class=flash>Leí tu CV en este Mac, sin ninguna IA. Revisa que el texto esté completo y en orden '
+                'antes de guardarlo.</p>' if picked is not None else '')
+        body = ((f'<p class="flash err">{_e(error)}</p>' if error else '')
+                + head_html("Tu CV maestro", "Todo lo que Hunter redacta por ti sale de este texto, y cada afirmación "
+                                             "se verifica contra él.")
+                + note
+                + f'<form method=post action=/documentos/maestro class=box>{_hidden(h.sess["csrf"])}'
+                  '<label for=texto>Texto de tu CV</label>'
+                  f'<textarea id=texto name=texto rows=24 spellcheck=false>{_e(text)}</textarea>'
+                  '<details><summary>Cómo darle formato</summary><p class=hint>«# » antes de tu nombre en la primera '
+                  'línea; «## » antes de cada sección, como Experiencia o Educación; «### Puesto — Empresa» para '
+                  'cada puesto, con la ciudad y las fechas en la línea de abajo; «- » al inicio de cada viñeta. '
+                  'Si escribes [email] o [phone] en lugar de tus datos, Hunter los llena con Mis datos al imprimir '
+                  'y no los manda a la IA.</p></details>'
+                  '<div class=row><button class=p>Guardar CV maestro</button>'
+                  '<a class=btn href="/documentos?seccion=maestro">Cancelar</a></div>'
+                + ('<p class=hint>Se guarda antes una copia del actual, con su fecha, en la carpeta anteriores.</p>'
+                   if cv_master.exists() else '')
+                + '</form>')
+        h.page("/documentos", "Tu CV maestro", body, parent=("/documentos?seccion=maestro", "Documentos"))
+
+    def guardar_maestro(self, h, form):
+        text = form.get("texto", "")
+        try:
+            changed = cv_master.save(text, core._today())
+        except (ValueError, OSError) as exc:
+            return self.maestro(h, text, str(exc))
+        h.sess.pop("maestro_leido", None)
+        h._flash("ok", "CV maestro guardado." if changed
+                 else "Sin cambios: tu CV maestro ya decía eso.")
+        h._redirect("/documentos?seccion=maestro")
+
+    def maestro_subir(self, h):
+        """The CV picked or dropped for the master: read from a scratch file that is gone before the reply, and
+        held in the session until the person saves it from the editor."""
+        def work(h):
+            with uploads.scratch(uploads.read_body(h), h.q.get("nombre", ""), cv_master.TYPES) as cv:
+                h.sess["maestro_leido"] = cv_master.from_file(cv)
+            return "/documentos/maestro"
+        uploads.answer(h, work)
 
     def _document_links(self, h, row, names):
         """One line per document: its PDF first, then the editable source."""

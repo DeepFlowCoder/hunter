@@ -1,7 +1,7 @@
 """«Arma tu perfil»: the person asked for a CV-first start with the questions as fallback.
 
 Intent: the Bienvenida can propose a profile from the person's current CV, read only on this Mac, by fixed
-rules with no model, saving nothing until «Crear perfil» and never touching data/cv/maestro.md.
+rules with no model, saving nothing until «Crear perfil» and never touching an existing data/cv/maestro.md.
 All CVs here are synthetic.
 """
 import json

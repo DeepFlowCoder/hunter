@@ -2,6 +2,7 @@
 import os
 import urllib.parse
 try:
+    import cv_master
     import cv_profile
     import role_fit
     import salary_text
@@ -10,12 +11,14 @@ try:
     import geography
     import triage
     import uploads
+    import app_core as core
     from targets_edit import read_location, write_location
     from profile_edit import (WEIGHTS, apply_profile_form, create_profile, from_plain, private_profiles, profile_form, profile_label,
                               save_profile, skill_groups, strip_placeholders, title_rows, wizard_bases)
     from ui_base import _e, _hidden, field_mark, focus_bar_html, head_html, refused_html, tabs_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import cv_profile, datos_ui, fit_ui, geography, role_fit, salary_text, triage, uploads
+    from tooling import cv_master, cv_profile, datos_ui, fit_ui, geography, role_fit, salary_text, triage, uploads
+    from tooling import app_core as core
     from tooling.targets_edit import read_location, write_location
     from tooling.profile_edit import (WEIGHTS, apply_profile_form, create_profile, from_plain, private_profiles, profile_form,
                                       profile_label, save_profile, skill_groups, strip_placeholders, title_rows, wizard_bases)
@@ -140,6 +143,21 @@ def _where_fields(home):
             f"Cada empresa puede acotarlas en Fuentes.</p>")
 
 
+def _master_offer(draft, values):
+    """Step 3's offer to keep the text of the CV just read as the master, while there is none. Checked until the person
+    unticks it; a refused send redraws their choice."""
+    text = draft.get("maestro")
+    if not text or cv_master.exists():
+        return ""
+    keep = not values.get("plain") or bool(values.get("guardar_maestro"))
+    return ("<h3 class=sec>Tu CV maestro</h3>"
+            f"<label><input type=checkbox name=guardar_maestro value=1{' checked' if keep else ''} style=\"width:auto\"> "
+            "Guardar el texto de mi CV como mi CV maestro</label>"
+            "<p class=hint>Los borradores, las cartas y el CV completo solo usan hechos de tu CV maestro. "
+            "Queda en tu Mac y lo corriges cuando quieras en Biblioteca → Documentos → Maestro.</p>"
+            f"<details><summary>Ver el texto</summary><pre>{_e(text)}</pre></details>")
+
+
 class Views:
     def __init__(self, app, fit_views):
         self.app, self.fit_views = app, fit_views
@@ -228,7 +246,9 @@ class Views:
                     + uploads.zone(csrf, "/bienvenida/cv/subir", "Elegir mi CV…",
                                    "o arrástralo aquí. PDF, DOCX, Markdown o TXT.", ".pdf,.docx,.md,.txt", base=sel)
                     + "<p class=hint>Hunter lo lee solo en tu Mac, sin ninguna IA, y no guarda el archivo: "
-                      "propone puestos y habilidades y tú los corriges antes de crear el perfil.</p>"
+                      "propone puestos y habilidades y tú los corriges antes de crear el perfil."
+                    + (" En el paso 3 eliges si su texto queda como tu CV maestro." if not cv_master.exists() else "")
+                    + "</p>"
                     + ("<p class=ok>Ya leí tu CV. <a class=\"btn t\" href=\"/bienvenida?paso=2&base=" + _e(sel) + "\">Seguir con esa propuesta</a></p>" if draft else "")
                     + f"</div><div class=box><h3>O empieza de un ejemplo</h3><div class=btnrow>{examples}</div>"
                       f"<p class=hint>Trae puestos, niveles y sectores de muestra para corregir en el paso 3.</p></div>"
@@ -279,6 +299,7 @@ class Views:
                   f"<label>Nombre del perfil <span class=hint>por ejemplo «operaciones» o «datos»</span></label>"
                   f"<input name=name required value=\"{_e(name)}\">"
                   f"{_step3_fields(f, area, num, geography.CURRENCY.get(home.get('country', ''), ''), sent)}"
+                + _master_offer(draft, values)
                 + ('<input type=hidden name=ejemplo_empresas value=1>' if (values.get("ejemplo_empresas") or h.q.get("ejemplo_empresas")) else "")
                 + f"<div class=row><button class=p>Crear perfil y buscar</button>"
                   f"<a class=btn href=\"/bienvenida?paso=2&base={_e(sel)}\">Atrás</a>"
@@ -294,6 +315,8 @@ class Views:
             grouped = bool(path) and profile_form(strip_placeholders(triage.load_profile(path)))["skills_grouped"]
             with uploads.scratch(data, h.q.get("nombre", ""), CV_TYPES) as cv:
                 draft = cv_profile.draft(cv, grouped)
+                if not cv_master.exists():
+                    draft["maestro"] = cv_master.from_file(cv)
             h.sess["cv_draft"] = draft
             return "/bienvenida?paso=2&base=" + urllib.parse.quote(h.q.get("base") or "")
         uploads.answer(h, work)
@@ -307,10 +330,19 @@ class Views:
             field = getattr(e, "field", None)
             error = str(e) if field else str(e)[:1].upper() + str(e)[1:] + "."
             return self.bienvenida(h, {**form, "paso": "3"}, {"error": error, "field": field})
-        h.sess.pop("cv_draft", None)
+        master = (h.sess.pop("cv_draft", None) or {}).get("maestro")
+        kind, note = "ok", ""
+        if master and form.get("guardar_maestro") and not cv_master.exists():
+            try:
+                with self.app.lock:
+                    cv_master.save(master, core._today())
+                note = " Guardé tu CV maestro; lo corriges en Biblioteca → Documentos → Maestro."
+            except (ValueError, OSError) as e:
+                kind, note = "err", f" No pude guardar tu CV maestro ({e}); créalo en Biblioteca → Documentos → Maestro."
         started = self.app.search.start(first=first)
-        h._flash("ok", "Perfil creado. Estoy haciendo tu primera búsqueda; tus empresas y Gmail están en Fuentes."
-                       if started else "Perfil creado. Ya hay una búsqueda en curso; tus empresas y Gmail están en Fuentes.")
+        h._flash(kind, ("Perfil creado. Estoy haciendo tu primera búsqueda; tus empresas y Gmail están en Fuentes."
+                        if started else "Perfil creado. Ya hay una búsqueda en curso; tus empresas y Gmail están en Fuentes.")
+                 + note)
         h._redirect("/")
 
     def guardar_ubicacion(self, h, form):
