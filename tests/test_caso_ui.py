@@ -148,3 +148,10 @@ def test_opening_the_home_looks_for_a_search_the_scheduled_process_finished(runn
     monkeypatch.setattr(running.app.caso_auto, "after_scheduled", lambda: seen.append(1))
     assert running.browser.get("/")[0] == 200
     assert seen == [1]
+
+
+def test_a_scheduled_check_that_cannot_write_its_state_does_not_take_the_home_down(running, monkeypatch):
+    def broken():
+        raise OSError("disk full")
+    monkeypatch.setattr(running.app.caso_auto, "after_scheduled", broken)
+    assert running.browser.get("/")[0] == 200

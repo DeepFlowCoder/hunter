@@ -626,7 +626,7 @@ Por decidir shows every role that waits for a decision, the new ones first, as a
 (`tooling/deck_ui.py`). Each card leads with the
 title and the 44 px score square, then «empresa · lugar · modalidad · sueldo» as far as the posting gives them, two
 lines of what the role does from the posting's own text, the reason with its caution and the chips, and «Ver por qué»
-with the ruler, the six criteria and the adjustments. Pay is the posting's published compensation field; failing
+with the ruler, the six criteria, the adjustments and, when «El caso, listo» prepared one, the role's finished case (`caso_ui.block`, without an Aplicar of its own: the deck has Postular). Pay is the posting's published compensation field; failing
 that, only one body amount that Hunter's salary reader finds, never several mentions. Drag or flick a card right to
 Postular, left to Descartar, up for En 7 días; the three buttons and the arrow keys at page level (while no field has
 focus) do the same, and a trackpad's sideways scroll decides nothing. On the Mac each button shows its key; on the

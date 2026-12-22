@@ -174,6 +174,12 @@ def _claim(row, snapshots):
     return mine
 
 
+def sent(step):
+    """True when a step's request reached the model and was answered: it spent tokens or reached its gate. A step the
+    provider refused (revoked key, no credit, no network) kept a receipt but spent nothing."""
+    return step.get("outcome") in (*SAVED, "gate") or any((step.get("tokens") or {}).values())
+
+
 def _tokens(usage):
     return {"input": int(usage.get("input_tokens") or 0), "output": int(usage.get("output_tokens") or 0),
             "cache_write": int(usage.get("cache_creation_input_tokens") or 0),

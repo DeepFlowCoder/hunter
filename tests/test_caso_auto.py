@@ -124,19 +124,32 @@ def test_a_role_decided_after_the_list_was_read_is_left_alone(world, scores):
     assert events == [] and caso.runs(world["tailspin"]) == []
 
 
-def test_a_role_already_tried_is_not_tried_again_by_itself(world, scores):
-    undecided(world, "lucerne")
+def test_a_provider_that_refuses_and_spends_nothing_stops_the_batch_and_burns_no_role(world, scores):
+    undecided(world, "tailspin", "wingtip", "lucerne")
     caso_auto.activate("antes", 5, DAY)
     events = []
     app = SimpleNamespace(lock=threading.RLock(), targets_path=None)
 
-    def down(text, key, **kw):
-        raise ValueError("Sin conexión.")
-    app.caso_auto = caso_auto.Runner(app, api=down, keychain=ev.Store(events, SECRET))
-    assert app.caso_auto.run_antes(DAY) == [world["lucerne"]]
-    assert [s["outcome"] for s in caso.runs(world["lucerne"])[0]["steps"]] == ["chosen", "error", "error"]
-    assert caso.needed(ev.row(world["lucerne"])) == ["cv", "nota"]  # nothing saved, still wanting its steps
-    assert app.caso_auto.run_antes(NEXT_DAY) == []  # the person repeats a failed step from its reviewed screen
+    def refused(text, key, **kw):
+        raise ValueError("Tu cuenta no tiene crédito.")
+    app.caso_auto = caso_auto.Runner(app, api=refused, keychain=ev.Store(events, SECRET))
+    assert app.caso_auto.run_antes(DAY) == []
+    assert sum(len(caso.runs(key)) for key in world.values()) == 1  # the first role met it; the others never tried
+    assert caso_auto.done_today(DAY) == []
+    wire = ev.Wire(events, ev.load_replies())
+    app.caso_auto.api = lambda text, k, **kw: providers.call(text, k, wire, **kw)
+    assert len(app.caso_auto.run_antes(NEXT_DAY)) == 3  # the account works again: nothing was burnt
+
+
+def test_only_a_run_that_reached_the_model_keeps_a_role_from_being_tried_again(world, scores):
+    key = world["lucerne"]
+    row = ev.row(key)
+
+    def keep(step):
+        caso.record(row, {"id": "0123456789ab", "trigger": "antes", "steps": [step]}, threading.RLock())
+        return caso_auto.tried(key)
+    assert keep({"step": "cv", "outcome": "error", "tokens": {"input": 0, "output": 0}, "receipt": "x"}) is False
+    assert keep({"step": "cv", "outcome": "gate", "tokens": {"input": 900, "output": 200}}) is True
 
 
 def test_an_exhausted_budget_stops_the_batch_before_any_key_is_read(world, scores):

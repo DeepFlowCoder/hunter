@@ -76,8 +76,8 @@ def activate(mode, cap, today):
 
 
 def scheduled_report():
-    """The newest day with a daily report: the 06:30 search runs in its own process (scheduled_daily.py) and leaves
-    data/reports/<day>.html as its last act, the only thing this app can read of it."""
+    """The newest day with a daily report: the 06:30 search runs in its own process (scheduled_daily.py) and writes
+    data/reports/<day>.html when its scoring ends, the only thing this app can read of it."""
     try:
         return max((p.stem for p in pathlib.Path(report.REPORTS_DIR).glob("????-??-??.html")), default="")
     except OSError:
@@ -100,10 +100,10 @@ def count_today(key, today):
 
 def tried(key):
     """True when an automatic run already sent this role's case to a model. A run that stopped before any send (budget
-    refused, no key, no receipt) leaves it free for the next search. An unreadable record counts as tried: nothing
+    refused, no key, a provider that refused it and spent nothing) leaves it free for the next search. An unreadable record counts as tried: nothing
     is spent again on a role whose history cannot be read."""
     try:
-        return any(run.get("trigger") in MODES and any(s.get("receipt") for s in run.get("steps") or [])
+        return any(run.get("trigger") in MODES and any(caso.sent(s) for s in run.get("steps") or [])
                    for run in caso.runs(key))
     except state_file.Unreadable:
         return True
@@ -240,7 +240,7 @@ class Runner:
                 return "error"
         trajectory = caso.run(row, result, plan, today, keys=keys, lock=self.app.lock, trigger=trigger, api=self.api)
         steps = [s for s in trajectory["steps"] if s["step"] in caso.STEPS]
-        if not any(s.get("receipt") for s in steps):
+        if not any(caso.sent(s) for s in steps):
             return "stopped" if any(s["outcome"] in ("budget", "error") for s in steps) else "unsent"
         if trigger == "antes":
             with self.app.lock:

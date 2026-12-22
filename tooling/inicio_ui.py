@@ -22,6 +22,7 @@ try:
     import decision_cards_html
     import deck_ui
     import documents
+    import failures
     import funnel_metrics
     import grouping
     import interviews
@@ -40,7 +41,7 @@ try:
     from ui_base import _e, _hidden, empty_html, is_new
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import (agente_tarjeta_ui, app_core as core, caso_ui, datos_zip, decision_cards, decision_cards_html, deck_ui, documents,
-                         funnel_metrics, grouping, interviews, mail_replies, outreach, proceso_ui, survey, ui_text,
+                         failures, funnel_metrics, grouping, interviews, mail_replies, outreach, proceso_ui, survey, ui_text,
                          workflow)
     from tooling.app_core import db_rows
     from tooling.bank_ui import pdf_actions
@@ -384,7 +385,10 @@ class Views:
 
     # ---- the page ----
     def inicio(self, h):
-        self.app.caso_auto.after_scheduled()  # cheap: reads the state and the reports folder's names
+        try:
+            self.app.caso_auto.after_scheduled()  # cheap: reads the state and the reports folder's names
+        except Exception as exc:  # an unwritable state must not take the home down
+            failures.record("Caso listo", exc)
         today, profiles = core._today(), h._profiles()
         rows, hist = db_rows("SELECT * FROM opportunities"), workflow.history()
         candidates, _ = core.queues(profiles, self.app.targets_path, self.app.scores, getattr(h, "pending", None))

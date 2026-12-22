@@ -218,7 +218,7 @@ step reads and the daily cap, and chooses one of two moments:
 
 The activation records which provider and model serves each step and is void as soon as Ajustes → Claude y gastos
 chooses another. Nothing is approved, sent or submitted: the drafts wait for the person's approval one by one, and
-the role's card (`caso_ui.block`: Decidir's case, the role page, En curso) shows the CV, the changes to the variant,
+the role's card (`caso_ui.block`: the deck card's «Ver por qué» fold, with no Aplicar of its own, Decidir's case, the role page, En curso) shows the CV, the changes to the variant,
 the note and the answers, each marked by the gate that checks them on that view, a failed step with its reason and the
 link to its reviewed screen, the receipts, and «Aplicar» (Postular for an undecided role; «Llenar en Hunter» for a
 role being prepared, where the person presses Enviar). The trigger rules are tested in `tests/test_caso_auto.py`
