@@ -78,7 +78,7 @@ def trajectory_html(key):
     for run in reversed(runs):
         out.append(f"<h3>{_e(ui_text.date(str(run.get('at', ''))[:10]))} · variante {_e(run.get('variant'))} · "
                    f"apartó hasta {ui_text.usd(run.get('reserved_usd') or 0)}, gastó {ui_text.usd(run.get('spent_usd') or 0)}</h3>"
-                   "<table class=review-table><thead><tr><th>Paso</th><th>Herramienta</th><th>Modelo</th><th>Resultado</th>"
+                   "<table class='review-table case-steps'><thead><tr><th>Paso</th><th>Herramienta</th><th>Modelo</th><th>Resultado</th>"
                    "<th>Tokens</th><th>Costo</th></tr></thead><tbody>")
         for entry in run.get("steps") or []:
             step, tokens = entry.get("step"), entry.get("tokens") or {}
