@@ -12,7 +12,6 @@ import json
 import math
 import secrets
 import os
-import threading
 import random
 import time
 from pathlib import Path
@@ -547,40 +546,11 @@ def _store(key, entry, sub="evaluacion"):
                                                       ensure_ascii=False, indent=2))
 
 
-class RunCap:
-    """A manual run's own US$ ceiling, apart from the daily budget. A call is reserved at its
-    worst-case bound before the network and settled from the tokens the API reports, so the
-    sum of settled and in-flight calls never passes `limit`."""
-
-    def __init__(self, limit):
-        self.limit, self.spent, self.reserved = float(limit), 0.0, 0.0
-        self._lock = threading.Lock()
-
-    def reserve(self, estimate):
-        with self._lock:
-            if self.spent + self.reserved + estimate > self.limit + 1e-12:
-                return False
-            self.reserved += estimate
-            return True
-
-    def settle(self, estimate, usage, model):
-        cost = providers.cost(model, usage) or 0.0
-        with self._lock:
-            self.reserved -= estimate
-            self.spent += cost
-
-
 class Caller:
-    """The only path that spends money: reads the key at most once, then asks the chosen model.
-
-    With `cap` (a RunCap) the calls are a manual, approved run: they count against the cap
-    instead of the daily budget, are logged as `<via>_manual` (outside BUDGET_VIAS), and leave
-    no pending marks."""
+    """The only path that spends money: reads the key at most once, then asks the chosen model."""
 
     def __init__(self, keychain=None, api=None, *, timeout=30, lock=None, automatic=False,
-                 sleep=time.sleep, jitter=random.random, cap=None):
-        self.cap = cap
-        self.track_pending = cap is None
+                 sleep=time.sleep, jitter=random.random):
         self.keychain, self.api = keychain, api
         self.key, self.key_state = None, None
         self.key_state_saved = False
@@ -670,10 +640,10 @@ class Caller:
                     # Log before releasing, so another process cannot spend
                     # between settlement and token accounting.
                     _log_usage(usage, self.model, answer is not None, error,
-                               via=via + "_manual" if self.cap else via, provider=self.provider,
+                               via=via, provider=self.provider,
                                elapsed_ms=round((time.monotonic() - started) * 1000),
-                               budget_day=None if self.cap else reservation[:10])
-                    self._release(reservation, usage)
+                               budget_day=reservation[:10])
+                    self._release(reservation)
                     if error:
                         try:
                             _save_state(last_error={**error, "at": dt.datetime.now().isoformat(timespec="seconds")})
@@ -715,7 +685,7 @@ class Caller:
             self.budget_reason = "plan_unavailable"
         finally:
             with self.lock:
-                _log_usage({}, self.model, answer is not None, error, via=via + "_manual" if self.cap else via,
+                _log_usage({}, self.model, answer is not None, error, via=via,
                            provider=self.provider, elapsed_ms=round((time.monotonic() - started) * 1000),
                            budget_day=dt.date.today().isoformat())
                 if error:
@@ -731,18 +701,10 @@ class Caller:
         return answer
 
     def _reserve(self, text, system, schema):
-        if self.cap is None:
-            return _reserve_call(text, self.model, system=system, schema=schema)
-        estimate = reservation_estimate(text, self.model, system=system, schema=schema)
-        if estimate is None:
-            return None, "unpriced"
-        return ((estimate, estimate), None) if self.cap.reserve(estimate) else (None, "cap")
+        return _reserve_call(text, self.model, system=system, schema=schema)
 
-    def _release(self, reservation, usage=None):
-        if self.cap is None:
-            _release_call(reservation)
-        else:
-            self.cap.settle(reservation[0], usage or {}, self.model)
+    def _release(self, reservation):
+        _release_call(reservation)
 
     def summary(self):
         return {"calls": self.calls, "failed": self.failed, "key": self.key_state}
