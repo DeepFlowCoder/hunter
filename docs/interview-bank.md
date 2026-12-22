@@ -7,6 +7,14 @@ con front matter para temas, perfiles, fuente, cifras verificadas y usos.
 Puedes editar los Markdown en tu Mac. Los importados conservan las cifras
 como pendientes: revisa evidencia y marcadores `‹PH›` antes de ensayar.
 
+Material added with **Agregar material** keeps exactly the themes the person types
+(`bank.named_themes`); Hunter guesses themes from the text (`bank.themes`) only for
+imported material, where a keyword can misfire («errores» reads as *fracaso*). Every
+saved story, case and question opens **Editar o borrar** (`/banco/editar`): editing
+replaces the title, text, hint and themes and keeps the id, source, uses and the
+pending-figures mark, so citations still resolve and a repeated import neither
+duplicates nor overwrites it; deleting asks for a confirmation and cannot be undone.
+
 **Importar tu material** recibe un archivo que eliges con el selector de archivos de
 tu Mac (o arrastras a la página); viaja solo a Hunter en `127.0.0.1`, se lee y se borra, y no
 se guarda nada hasta que aceptas. No busca en otras carpetas, abre bóvedas ni consulta servicios.

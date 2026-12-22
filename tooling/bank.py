@@ -84,12 +84,59 @@ def library():
     return out
 
 
-def candidate(kind, title, body='', source='', tags=(), hint=''):
+def named_themes(text):
+    """The themes a person wrote, comma separated, in the stored spelling (no accents, lowercase)."""
+    return list(dict.fromkeys(norm(x) for x in str(text).split(',') if norm(x)))
+
+
+def candidate(kind, title, body='', source='', tags=(), hint='', detect=True):
+    # detect=False keeps exactly `tags`: keyword detection is a guess («errores» reads as fracaso),
+    # fine for an import the person reviews, wrong for themes the person typed.
     title, body = title.strip(), body.strip()
+    found = themes(title + ' ' + body) if detect else []
     return {'id': identity(kind, title if kind == 'question' else body), 'kind': kind,
-            'title': title[:300], 'body': body, 'themes': list(dict.fromkeys([*tags, *themes(title + ' ' + body)])),
+            'title': title[:300], 'body': body, 'themes': list(dict.fromkeys([*tags, *found])),
             'source': source, 'hint': hint, 'profiles': [], 'uses': [],
             'numbers_verified': False}
+
+
+def _markdown(record, body):
+    return '---\n' + yaml.safe_dump(record, allow_unicode=True, sort_keys=False) + '---\n\n' + body + '\n'
+
+
+def find(record_id):
+    return next((r for r in library() if r['id'] == record_id), None)
+
+
+def update(record_id, title, body, tags, hint=None):
+    """Replace what the person wrote in one saved item; `hint` changes only when given.
+
+    The id, source, uses and pending-figures mark stay: citations and a repeated import still find it by its first id."""
+    record = find(record_id)
+    if record is None:
+        raise ValueError('No encuentro ese material; quizá ya lo borraste.')
+    changes = {'title': title.strip()[:300], 'body': body.strip(), 'themes': list(tags)}
+    if hint is not None:
+        changes['hint'] = hint.strip()
+    if record['kind'] == 'question':
+        questions = [{**r, **changes} if r['id'] == record_id else r for r in library() if r['kind'] == 'question']
+        write('preguntas.yaml', yaml.safe_dump(questions, allow_unicode=True, sort_keys=False))
+        return
+    record.update(changes)
+    kind, text = record.pop('kind'), record.pop('body')
+    write(KINDS[kind] + '/' + record_id + '.md', _markdown(record, text))
+
+
+def remove(record_id):
+    record = find(record_id)
+    if record is None:
+        raise ValueError('No encuentro ese material; quizá ya lo borraste.')
+    if record['kind'] == 'question':
+        questions = [r for r in library() if r['kind'] == 'question' and r['id'] != record_id]
+        write('preguntas.yaml', yaml.safe_dump(questions, allow_unicode=True, sort_keys=False))
+    else:
+        path(KINDS[record['kind']] + '/' + record_id + '.md').unlink()
+    return record
 
 
 def accept(records, selected):
@@ -110,7 +157,7 @@ def accept(records, selected):
             body = record.pop('body')
             relative = KINDS[kind] + '/' + record['id'] + '.md'
             target = path(relative)
-            content = '---\n' + yaml.safe_dump(record, allow_unicode=True, sort_keys=False) + '---\n\n' + body + '\n'
+            content = _markdown(record, body)
             # Stable content identity prevents retries from replacing human edits.
             if target.exists():
                 continue
@@ -279,6 +326,6 @@ def record_use(story_id, company, date, outcome):
             record['uses'].append(use)
             body = record.pop('body')
             record.pop('kind')
-            write('historias/' + story_id + '.md', '---\n' + yaml.safe_dump(record, allow_unicode=True, sort_keys=False) + '---\n\n' + body + '\n')
+            write('historias/' + story_id + '.md', _markdown(record, body))
             return
     raise ValueError('No encuentro esa historia.')
