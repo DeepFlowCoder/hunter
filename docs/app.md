@@ -467,15 +467,15 @@ both rules instead of one per role.
   externo (CSP `default-src 'none'`) y no mandan `Referer` a otros sitios.
 - La única ruta sin cookie es la vuelta de Google al conectar Gmail, y se
   acepta solo con el `state` de un solo uso que emitió este servidor.
-- Acceso desde el teléfono (apagado por defecto): tú corres `tailscale serve`
-  una vez (`docs/telefono.md`) y activas el acceso en Fuentes con el nombre
-  exacto de tu Mac en la tailnet. Solo entonces la app acepta ese `Host`
-  además de 127.0.0.1, y el teléfono entra con un enlace de emparejamiento de
-  un solo uso (QR, 5 minutos) o con el código de 8 dígitos que lo acompaña
-  (5 intentos), que solo se crean desde una sesión ya abierta. Cada teléfono
-  recibe su propia credencial: la Mac guarda solo su SHA-256 y el teléfono la
-  lleva en una cookie `HttpOnly; Secure` de 90 días que, en el `Host` de la
-  tailnet, abre una sesión nueva tras reiniciar; caduca sin uso en 90 días.
+- Phone access (off by default): you run `tailscale serve` once
+  (`docs/telefono.md`) and turn access on in Fuentes with your Mac's exact
+  tailnet name. Only then does the app accept that `Host` besides 127.0.0.1.
+  The phone joins with a single-use pairing link (QR, 5 minutes) or the
+  8-digit code beside it (5 tries), both created only from an open session.
+  Each phone then gets its own credential: the Mac stores only its SHA-256,
+  and the phone keeps it in an `HttpOnly; Secure` cookie for 90 days that
+  opens a fresh session on the tailnet `Host` after a restart. A device
+  unused for 90 days expires.
 - Database reads and writes go through one reentrant lock across threads and
   processes. The schedule uses `tooling/scheduled_daily.py`: it holds that lock
   through the cycle and uses its own TMPDIR. While it runs, the app waits to
