@@ -187,10 +187,12 @@ def _step(row, result, step, snapshot, today, *, keys, lock, hist, api, budget_d
         else:
             saved = drafting.draft(row, result, KIND[step], snapshot, True, today, hist=hist, key=key, api=send,
                                    lock=lock, via=VIA[step], budget_day=budget_day, gate=passes)
+    except drafting.Refused:
+        entry["outcome"] = "gate"
     except (ValueError, OSError) as exc:  # transport, answer shape and changed-source failures say why themselves
         entry.update(outcome="error", error=str(exc))
     else:
-        entry.update(outcome="saved" if saved else "gate", draft=saved["id"] if saved else "")
+        entry.update(outcome="saved", draft=saved["id"])
     finally:
         entry["tokens"] = _tokens(spent)
         entry["usd"] = providers.cost(sel["model"], spent) or 0.0

@@ -85,6 +85,10 @@ NUDGE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["m
 MAX_OUTPUT = 8000
 
 
+class Refused(Exception):
+    """draft(gate=...) or cv_gen.draft(gate=...): the gate refused the model's answer and nothing was saved."""
+
+
 def schema(kind):
     return {"application": APPLICATION_SCHEMA, ANSWERS: ANSWERS_SCHEMA}.get(kind, NUDGE_SCHEMA)
 
@@ -271,7 +275,7 @@ def validate_preview(row, result, kind, snapshot, confirmed):
 def draft(row, result, kind, snapshot, confirmed, today, *, keychain=None, api=None, hist=(), lock=None, key=None,
           via="borrador", budget_day=None, gate=None):
     """One reviewed call and its saved draft. `gate(saved)` runs under the lock before saving: when it returns
-    False nothing is saved and this returns None (tooling/caso.py's steps); `via` and `budget_day` name its spend."""
+    False nothing is saved and this raises Refused (tooling/caso.py's steps); `via` and `budget_day` name its spend."""
     try:
         import second_reader as sr
     except ImportError:
@@ -299,7 +303,7 @@ def draft(row, result, kind, snapshot, confirmed, today, *, keychain=None, api=N
     with lock:
         validate_preview(row, result, kind, snapshot, confirmed)
         if gate is not None and not gate(saved):
-            return None
+            raise Refused(kind)
         _store(row, saved)
     return saved
 

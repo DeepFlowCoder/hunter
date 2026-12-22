@@ -353,7 +353,8 @@ def measure(text, pages):
 def draft(row, result, snapshot, confirmed, today, *, keychain=None, api=None, lock=None, key=None, via=USE,
           budget_day=None, gate=None):
     """One reviewed call and its saved CV. `gate(saved)` runs under the lock before saving: when it returns False
-    nothing is saved and this returns None (tooling/caso.py's cv step); `via` and `budget_day` name its spend."""
+    nothing is saved and this raises drafting.Refused (tooling/caso.py's cv step); `via` and `budget_day` name
+    its spend."""
     lock = lock if lock is not None else contextlib.nullcontext()
     with lock:
         text, m = validate_preview(row, result, snapshot, confirmed)
@@ -371,7 +372,7 @@ def draft(row, result, snapshot, confirmed, today, *, keychain=None, api=None, l
     with lock:
         validate_preview(row, result, snapshot, confirmed)
         if gate is not None and not gate(saved):
-            return None
+            raise drafting.Refused(KIND)
         _store(row, saved)
     return saved
 
