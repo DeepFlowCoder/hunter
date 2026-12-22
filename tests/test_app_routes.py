@@ -244,6 +244,8 @@ POST_EXPECTED = {
     '/gmail/cliente?k': (303, '/fuentes'),
     '/gmail/desconectar': (303, '/fuentes'),
     '/gmail/desconectar?k': (303, '/fuentes'),
+    '/gmail/empresas': (303, '/fuentes'),
+    '/gmail/empresas?k': (303, '/fuentes'),
     '/gmail/etiqueta': (303, '/fuentes'),
     '/gmail/etiqueta?k': (303, '/fuentes'),
     '/grabaciones/adjuntar': (303, '/grabaciones?k=&sesion='),
