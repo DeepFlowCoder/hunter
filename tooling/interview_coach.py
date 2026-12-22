@@ -135,16 +135,30 @@ def _safe_error_field(value, text, key):
     return ' '.join(value.split())[:600]
 
 
-def call_api(text, key, opener=None, *, system=SYSTEM, max_tokens=1800, schema=None, timeout=90, model=None, usage=None):
+def call_api(text, key, opener=None, *, system=SYSTEM, max_tokens=1800, schema=None, timeout=90, model=None, usage=None,
+             cache=()):
     """The one Anthropic transport: fixed endpoint, no redirects, text only.
 
     With a JSON schema, the answer is constrained to it and a truncated or
     refused answer is an error rather than a partial result. A `usage` dict
     receives the response's token counts even when the answer is rejected,
     because a rejected answer was still billed.
+
+    `cache` lists offsets in `text` where a prefix that later calls repeat
+    ends (the master CV, the bank). The message then goes as text blocks cut
+    there, the same bytes in the same order, each cut marked for Anthropic's
+    prompt cache; the API allows four marks. A prefix shorter than the
+    model's minimum (512 tokens on the 5.5 models) is silently not cached.
     """
+    content = text
+    cuts = sorted({cut for cut in cache if 0 < cut < len(text)})[:4]
+    if cuts:
+        bounds = [0, *cuts, len(text)]
+        content = [{'type': 'text', 'text': text[start:end]} for start, end in zip(bounds, bounds[1:])]
+        for block in content[:-1]:
+            block['cache_control'] = {'type': 'ephemeral'}
     payload = {'model': model or rec.MODEL, 'max_tokens': max_tokens, 'system': system,
-               'messages': [{'role': 'user', 'content': text}]}
+               'messages': [{'role': 'user', 'content': content}]}
     if schema:
         payload['output_config'] = {'format': {'type': 'json_schema', 'schema': schema}}
     request = urllib.request.Request('https://api.anthropic.com/v1/messages', data=json.dumps(payload).encode(), method='POST',

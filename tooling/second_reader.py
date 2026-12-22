@@ -232,6 +232,9 @@ def _log_usage(usage, model, ok, error=None, *, via, elapsed_ms=0, budget_day=No
             "via": via, "elapsed_ms": elapsed_ms,
             "input_tokens": int(usage.get("input_tokens") or 0),
             "output_tokens": int(usage.get("output_tokens") or 0)}
+    for name in providers.CACHE_FIELDS:  # only on calls that wrote or read Anthropic's prompt cache
+        if int(usage.get(name) or 0):
+            line[name] = int(usage[name])
     if provider:
         line["provider"] = provider
     if error:
@@ -310,34 +313,38 @@ def daily_usage():
         if (entry.get("budget_day", str(entry.get("at", ""))[:10]) != day or entry.get("provider") == "claude_plan"
                 or entry.get("via", "segundo_lector") not in BUDGET_VIAS):
             continue
+        if not {"input_tokens", "output_tokens"} <= entry.keys():
+            continue
         try:
-            tokens = int(entry["input_tokens"]), int(entry["output_tokens"])
-        except (KeyError, ValueError, TypeError):
+            cost = providers.cost(entry.get("model"), entry)
+        except (ValueError, TypeError):
             continue
         calls += 1
-        price = PRICES.get(entry.get("model"))
-        if price:
-            spent += sum(n * p for n, p in zip(tokens, price)) / 1e6
-        else:
+        if cost is None:
             unpriced = True
+        else:
+            spent += cost
     reservations = saved.get("reserved", {}) if saved.get("day") == day else {}
     return {"day": day, "calls": calls, "usd": spent, "reserved_usd": sum(reservations.values()),
             "limit_usd": saved.get("limit_usd", DEFAULT_DAILY_USD), "unpriced": unpriced,
             "pending": saved.get("pending", {})}
 
 
-def reservation_estimate(text, model=None, *, system, schema, max_output=MAX_OUTPUT_TOKENS):
+def reservation_estimate(text, model=None, *, system, schema, max_output=MAX_OUTPUT_TOKENS, cached=False):
     """Conservative US$ bound of one budgeted call, or None for an unpriced model.
 
     The byte bound includes system/schema plus framing allowance; one UTF-8
     byte per input token deliberately overestimates, and the output is the
-    full max_output ceiling.
+    full max_output ceiling. A `cached` call may write all of its input to
+    the prompt cache, so its input is bounded at the cache-write rate.
     """
-    price = PRICES.get(model or MODEL)
+    model = model or MODEL
+    price = PRICES.get(model)
     if not price:
         return None
+    rate = max(price[0], providers.CACHE_PRICES.get(model, (2 * price[0],))[0]) if cached else price[0]
     input_bound = len((system + text + json.dumps(schema)).encode("utf-8")) + 4096
-    return (input_bound * price[0] + max_output * price[1]) / 1e6
+    return (input_bound * rate + max_output * price[1]) / 1e6
 
 
 def _reserve_call(text, model=None, *, system, schema, max_output=MAX_OUTPUT_TOKENS):
@@ -466,9 +473,12 @@ def month_usage(month=None):
         out["failed"] += not entry.get("ok")
         out["input_tokens"] += tokens_in
         out["output_tokens"] += tokens_out
-        price = PRICES.get(entry.get("model"))
-        if price:
-            out["usd"] += (tokens_in * price[0] + tokens_out * price[1]) / 1e6
+        try:
+            cost = providers.cost(entry.get("model"), entry)
+        except (ValueError, TypeError):
+            cost = None
+        if cost is not None:
+            out["usd"] += cost
         elif entry.get("provider") != "claude_plan" and entry.get("model") not in out["unpriced"]:
             out["unpriced"].append(entry.get("model"))
     return out
@@ -547,8 +557,7 @@ class RunCap:
             return True
 
     def settle(self, estimate, usage, model):
-        price = PRICES.get(model) or (0, 0)
-        cost = (int(usage.get("input_tokens") or 0) * price[0] + int(usage.get("output_tokens") or 0) * price[1]) / 1e6
+        cost = providers.cost(model, usage) or 0.0
         with self._lock:
             self.reserved -= estimate
             self.spent += cost
