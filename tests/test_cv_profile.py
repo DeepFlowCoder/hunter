@@ -207,4 +207,4 @@ def test_bienvenida_step_3_proposes_the_cv_jobs_and_not_its_summary_sentence(run
     assert _upload(b, "cv.md", cv.encode())[0] == 200
     page = b.get("/bienvenida?paso=3&base=ai-fde&pais=CO&ciudades=Bogot%C3%A1")[2]
     assert '<input name=name required value="gerente-de-operaciones">' in page
-    assert "Gerente de Operaciones: 25" in page and "Analista con experiencia" not in page
+    assert re.findall(r'name=puesto_\d+ value="([^"]*)"', page) == ["Gerente de Operaciones", "Consultora"]
