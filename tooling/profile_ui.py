@@ -334,8 +334,7 @@ class Views:
         kind, note = "ok", ""
         if master and form.get("guardar_maestro") and not cv_master.exists():
             try:
-                with self.app.lock:
-                    cv_master.save(master, core._today())
+                cv_master.save(master, core._today())
                 note = " Guardé tu CV maestro; lo corriges en Biblioteca → Documentos → Maestro."
             except (ValueError, OSError) as e:
                 kind, note = "err", f" No pude guardar tu CV maestro ({e}); créalo en Biblioteca → Documentos → Maestro."
