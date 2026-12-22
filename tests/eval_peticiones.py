@@ -1,7 +1,7 @@
 """Evals of the card agent's request trajectories (tooling/agente_tarjeta.py) on the invented search of
 tests/fixtures/caso/, beside the case harness evals of tests/eval_caso.py.
 
-    python3 -m tests.eval_caso --requests [--live] [--k N] [--save DIR]
+    python3 -m tests.eval_caso --live --requests [--k N] [--save DIR]   (the replay runs in pytest: tests/test_caso_peticiones.py)
 
 A case (tests/fixtures/caso/requests/<id>.json) is one request on one role with the tools it must and must not use,
 the proposals it must end with, and the model's replies. Replays send the real code path (the activation, the budget
