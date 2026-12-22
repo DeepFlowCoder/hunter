@@ -7,24 +7,26 @@ import datetime as dt
 
 from tooling import notas_version, providers
 
-VERIFIED = dt.date(2026, 12, 1)  # the dates written in providers.py's comment today
+ANTHROPIC, DEEPSEEK = dt.date(2026, 12, 21), dt.date(2026, 12, 1)  # the dates written in providers.py's comment today
 
 
 def test_real_table_passes_the_day_it_was_verified_and_fails_when_stale():
-    assert notas_version.verification_dates() == {"Anthropic": VERIFIED, "DeepSeek": VERIFIED}
-    assert notas_version.price_problems(VERIFIED + dt.timedelta(days=45)) == []
-    stale = notas_version.price_problems(VERIFIED + dt.timedelta(days=46))
+    assert notas_version.verification_dates() == {"Anthropic": ANTHROPIC, "DeepSeek": DEEPSEEK}
+    assert notas_version.price_problems(DEEPSEEK + dt.timedelta(days=45)) == []
+    older = notas_version.price_problems(DEEPSEEK + dt.timedelta(days=46))
+    assert len(older) == 1 and "DeepSeek" in older[0]
+    stale = notas_version.price_problems(ANTHROPIC + dt.timedelta(days=46))
     assert len(stale) == 2 and "Anthropic" in stale[0] and "DeepSeek" in stale[1]
 
 
 def test_a_model_the_app_offers_without_a_price_blocks_the_release():
     prices = {m: p for m, p in providers.PRICES.items() if m != "deepseek-flash"}
-    got = notas_version.price_problems(VERIFIED, prices=prices)
+    got = notas_version.price_problems(ANTHROPIC, prices=prices)
     assert got == ["Falta el precio de deepseek-flash (DeepSeek)."]
 
 
 def test_missing_verification_date_blocks_the_release():
-    got = notas_version.price_problems(VERIFIED, dates={"Anthropic": VERIFIED})
+    got = notas_version.price_problems(ANTHROPIC, dates={"Anthropic": ANTHROPIC})
     assert got == ["La tabla de precios de DeepSeek no dice cuándo se verificó."]
 
 
@@ -36,7 +38,7 @@ def test_notes_name_both_disk_images_the_whats_new_and_the_prices():
     assert "Hunter-apple-silicon.dmg" in text and "Hunter-intel.dmg" in text
     assert "## Qué hay de nuevo" in text and "- Hunter se instala arrastrándolo" in text
     assert "| `claude-haiku-5-5` | 0.10 | 0.50 |" in text
-    assert "Anthropic verificado el 2026-12-01" in text
+    assert "Anthropic verificado el 2026-12-21" in text
 
 
 def test_notes_start_with_the_download_page_link_in_spanish():
