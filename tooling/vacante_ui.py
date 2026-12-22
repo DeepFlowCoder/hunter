@@ -55,6 +55,8 @@ def _outcome_text(entry):
         return "Elegida"
     if outcome == "saved":
         return "Guardado · pasó su revisión"
+    if outcome == "marked":
+        return "Guardado con marcas: corrige lo marcado para poder aprobarlo"
     if outcome == "gate":
         return "No pasó su revisión: no se guardó nada"
     return {"budget": "Sin presupuesto", "refused": "No salió", "error": "Error"}.get(outcome, "—") + (

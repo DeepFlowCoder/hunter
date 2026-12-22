@@ -1,7 +1,9 @@
 """The case harness (tooling/caso.py) on the invented search of tests/fixtures/caso/.
 
 Intent: the case-harness goal: one role's finished case composed from Hunter's reviewed uses in fixed steps, each
-with its own gate and spend line; a failed gate saves nothing and the next step runs; the run's worst case is
+with its own gate and spend line; a failed gate saves nothing and the next step runs, except that a note failing its
+gate is saved with its marks and only its approval is refused (the person's ruling once the real recording showed
+most notes carry a flagged sentence); the run's worst case is
 reserved before the one key read of a batch; a private trajectory per role, shown read-only on the role page;
 Anthropic prompt caching of the repeated master and bank, priced in the spend; and evals that replay one real
 recorded run (tests/fixtures/caso/replies/) k times. Prices are typed from Anthropic's pricing page, verified
@@ -21,6 +23,11 @@ from tooling import (caso, cv_gen, drafting, failures, interview_coach as coach,
 K = 3  # replays of the recorded run; each is about a second
 SECRET = "synthetic-test-credential"
 RECORDED = json.loads((ev.REPLIES / "report.json").read_text(encoding="utf-8"))
+# Each role's outcomes on the recorded replies. report.json was written while a flagged note saved nothing, so it
+# lists these three notes as gate; under the note rule above they are saved with their marks.
+OUTCOMES = {"tailspin": {"variante": "chosen", "cv": "saved", "nota": "marked"},
+            "wingtip": {"variante": "chosen", "cv": "saved", "nota": "marked", "respuestas": "saved"},
+            "lucerne": {"variante": "chosen", "cv": "saved", "nota": "marked"}}
 
 
 @pytest.fixture
@@ -49,8 +56,7 @@ def test_the_recorded_run_replays_k_times_with_every_invariant_holding(world, ca
         print("\n" + ev.summary(report))
     assert report["pass_k"] == 1.0, ev.summary(report)
     for trial in report["trials"]:
-        assert {rid: seen["outcomes"] for rid, seen in trial.items()} == \
-            {rid: seen["outcomes"] for rid, seen in RECORDED["trials"][0].items()}
+        assert {rid: seen["outcomes"] for rid, seen in trial.items()} == OUTCOMES
     recorded = RECORDED["spend"]
     assert report["spend"]["lines"] == K * recorded["lines"] == K * 7  # 3 CVs, 3 notes, Wingtip's answers
     assert report["spend"]["cache_read_tokens"] == K * recorded["cache_read_tokens"] > 0
@@ -100,8 +106,25 @@ def test_a_cv_line_the_master_lacks_saves_no_cv_and_the_next_steps_still_run(wor
     assert cv["tokens"]["output"] > 0 and cv["usd"] > 0  # the refused answer was still billed and counted
     row = ev.row(world["wingtip"])
     assert cv_gen.drafts(row) == []
-    assert outcomes(trajectory) == {**RECORDED["trials"][0]["wingtip"]["outcomes"], "cv": "gate"}
+    assert outcomes(trajectory) == {**OUTCOMES["wingtip"], "cv": "gate"}
     assert [s["step"] for s in wire.sent] == ["cv", "nota", "respuestas"]
+
+
+def test_a_note_with_flagged_sentences_is_saved_with_its_marks_and_its_approval_is_refused(world):
+    # Intent: the note rule in this file's docstring. Counts typed from the recorded Tailspin note: 2 of its 4
+    # sentences have no source in the master or the bank, and 2 of its variant changes fail their checks.
+    done, _, _ = run_batch({"tailspin": world["tailspin"]})
+    (_, trajectory, _), = done
+    nota = next(s for s in trajectory["steps"] if s["step"] == "nota")
+    assert nota["outcome"] == "marked" and nota["gate"] == {"sentences": 4, "flagged": 2, "changes_failed": 2,
+                                                            "questions_failed": 0, "ok": False}
+    row, result = ev.row(world["tailspin"]), ev.world()["result"]
+    saved, = drafting.drafts(row, "application")
+    assert saved["id"] == nota["draft"]
+    with pytest.raises(ValueError, match="La nota tiene afirmaciones sin respaldo"):
+        drafting.approve_note(row, result, saved["id"], ev.TODAY)
+    assert drafting.drafts(row, "application")[0]["approved"] == {}
+    assert "Guardado con marcas: corrige lo marcado para poder aprobarlo" in vacante_ui.trajectory_html(world["tailspin"])
 
 
 def test_a_text_holding_a_contact_value_is_refused_before_any_key_read_or_send(world):
@@ -115,7 +138,7 @@ def test_a_text_holding_a_contact_value_is_refused_before_any_key_read_or_send(w
                           api=lambda text, k, **kw: providers.call(text, k, wire, **kw))
     cv = next(s for s in trajectory["steps"] if s["step"] == "cv")
     assert cv["outcome"] == "refused" and cv["usd"] == 0 and cv_gen.drafts(row) == []
-    assert outcomes(trajectory)["nota"] == RECORDED["trials"][0]["tailspin"]["outcomes"]["nota"]
+    assert outcomes(trajectory)["nota"] == OUTCOMES["tailspin"]["nota"]
     assert [s["step"] for s in wire.sent] == ["nota"] and keys.reads == 1
 
 
@@ -162,7 +185,7 @@ def test_a_trajectory_that_cannot_be_written_keeps_the_run_and_goes_to_the_failu
     folder.write_text("", encoding="utf-8")  # a file where the trajectories' folder goes, so the write fails
     done, _, _ = run_batch({"lucerne": world["lucerne"]})
     (_, trajectory, _), = done
-    assert outcomes(trajectory) == RECORDED["trials"][0]["lucerne"]["outcomes"] and trajectory["spent_usd"] > 0
+    assert outcomes(trajectory) == OUTCOMES["lucerne"] and trajectory["spent_usd"] > 0
     assert len(cv_gen.drafts(ev.row(world["lucerne"]))) == 1
     assert "worker case trajectory" in (Path(pipeline_db.DB).parent / failures.LOG_NAME).read_text(encoding="utf-8")
 

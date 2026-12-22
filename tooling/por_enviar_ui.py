@@ -79,7 +79,6 @@ def little_learning(row):
 STEP_NAMES = {'cv': 'CV para la vacante', 'nota': 'nota y cambios a tu variante',
               'respuestas': 'respuestas a preguntas abiertas'}
 GATE_STOPS = {'cv': 'Claude escribió líneas que tu CV maestro no respalda; no guardé ese CV.',
-              'nota': 'La nota traía afirmaciones sin respaldo o citas que no están en la vacante; no la guardé.',
               'respuestas': 'Una respuesta traía afirmaciones sin respaldo; no guardé las respuestas.'}
 
 
@@ -220,10 +219,13 @@ class Views:
         lote = h.sess.get('lote')
         if lote and not lote.get('running'):
             steps = [x for r in (lote.get('results') or {}).values() for x in (r.get('steps') or {}).values()]
-            saved = sum(x.get('outcome') == 'saved' for x in steps)
+            saved = sum(x.get('outcome') in caso.SAVED for x in steps)
+            marked = sum(x.get('outcome') == 'marked' for x in steps)
             stopped = sum(bool(r.get('error')) for r in lote['results'].values()) + len(steps) - saved
-            out.append(f'<p class="{"warn" if stopped else ""}">Lote terminado: '
+            out.append(f'<p class="{"warn" if stopped or marked else ""}">Lote terminado: '
                        f'{ui_text.n(saved, "borrador guardado", "borradores guardados")}'
+                       + (f' ({ui_text.n(marked, "nota", "notas")} con afirmaciones sin respaldo que corregir antes de aprobar)'
+                          if marked else '')
                        + (f' y {stopped} sin guardar (la causa está en su fila)' if stopped else '')
                        + f'. Gastaste {ui_text.usd(lote.get("spent", 0.0))}; lo reservado de tu presupuesto diario ya se liberó.</p>')
         if not rows:

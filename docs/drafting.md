@@ -145,7 +145,9 @@ per role, and the run sends exactly those texts (`validate_preview` re-checks ea
 - **Gates.** Each model step is checked before anything is saved, by the same rules its own screen applies on every
   view: the CV with no line its master does not back (`cv_gen.review`); the note with no untraced sentence, every
   change anchored on a variant line and every quote found in the description (`drafting.review`); the answers with no
-  untraced sentence. A refused step saves nothing and the next step still runs. A request that still holds a Mis
+  untraced sentence. A refused CV or answers step saves nothing. A note that fails its gate is saved with its marks,
+  as a note drafted from its own screen is: its row reads «Por revisar» with the count, and `drafting.approve_note`
+  refuses it until no sentence is flagged. Either way the next step still runs. A request that still holds a Mis
   datos value (`datos.mask` would change it) is not sent.
 - **Budget.** The run's worst case (every input byte a token written to the prompt cache, plus each step's whole
   output ceiling) is reserved against the daily money budget before the Keychain is read, and released once every
@@ -169,7 +171,8 @@ and anchor a change on a bullet, never a title. The tracer reads words, so a tra
 
 **Evals.** `tests/fixtures/caso/` holds an invented search (master CV, variant, bank, three roles, contacts) and the
 model's replies recorded once from a real run on it. `tests/test_caso.py` replays them k times without network and
-asserts on every trajectory: each saved CV line and note sentence traces to the master, no contact name, email or
+asserts on every trajectory: each saved CV line and each sentence of a note saved as passing traces to the master,
+a note saved with marks carries exactly the flags its review finds and cannot be approved, no contact name, email or
 phone in any request, nothing but the Anthropic endpoint, the budget reserved before the key read, a refused step
 saving nothing, nothing sent or submitted, and a private trajectory; it reports pass^k. A request whose text changes
 (a prompt edit, a fixture edit) no longer matches its recorded reply, so the replay asks for a new recording:

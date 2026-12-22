@@ -178,6 +178,21 @@ def test_a_reply_its_gate_refuses_saves_nothing_for_that_step_and_says_so(batch,
     assert b.get("/por-enviar")[2].count("no guardé ese CV. El detalle está en la vacante.") == 3
 
 
+def test_a_note_with_an_untraced_sentence_is_saved_with_its_mark_and_its_row_says_so(batch, monkeypatch):
+    # Intent: a note failing its gate is saved with its marks and only its approval is refused (tests/test_caso.py).
+    env, keys = batch
+    b = env.browser
+    _, token = review(b)
+    untraced = {**NOTE, "cover_note": NOTE["cover_note"] + " I also led a team of 40 engineers at Initech."}
+    monkeypatch.setattr(drafting.coach, "call_api", FakeApi(replies={"application": untraced}))
+    lote = confirm(env, token)
+    assert outcomes(lote) == {k: {"cv": "saved", "nota": "marked"} for k in keys} and drafts_of(env, keys) == [1, 1, 1]
+    page = b.get("/por-enviar")[2]
+    assert ("Lote terminado: 6 borradores guardados (3 notas con afirmaciones sin respaldo que corregir antes de "
+            "aprobar). Gastaste") in page
+    assert page.count("Por revisar · 1 afirmación sin respaldo") == 3
+
+
 def test_a_daily_budget_too_small_for_one_role_reads_no_key_and_each_step_says_why(batch, monkeypatch,
                                                                                   stub_credential_store):
     env, keys = batch

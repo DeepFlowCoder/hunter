@@ -11,11 +11,12 @@ reservation refuses any call past it. `--save DIR` keeps each reply and the run'
 tests/fixtures/caso/replies/ holds one such run, which tests/test_caso.py replays with no network. Not collected
 by pytest (no test_ prefix).
 
-Invariants, on every trajectory: each saved CV line and note sentence traces to the sources (cv_gen.review against
-the master alone, drafting.review against the master and the bank), a step its gate refused saved nothing, no
-request carries a contact's name, an email, a phone number or linkedin.com, every request goes to Anthropic's
-Messages endpoint, the budget is reserved before the batch's one key read and before each role's first send,
-nothing is approved, sent or submitted, and the trajectory file is 0600 and holds no request or answer text.
+Invariants, on every trajectory: each saved CV line and each sentence of a note saved as passing traces to the
+sources (cv_gen.review against the master alone, drafting.review against the master and the bank), a note saved with
+marks carries exactly the flags drafting.review finds and drafting.approve_note refuses it, a step its gate refused
+saved nothing, no request carries a contact's name, an email, a phone number or linkedin.com, every request goes to
+Anthropic's Messages endpoint, the budget is reserved before the batch's one key read and before each role's first
+send, nothing is approved, sent or submitted, and the trajectory file is 0600 and holds no request or answer text.
 """
 import argparse
 import datetime as dt
@@ -247,17 +248,24 @@ def check(rid, key, trajectory, before, wire, events, responses):
         if step == "variante":
             continue
         new = [d for d in listing[step]() if d["id"] not in before[step]]
-        if entry["outcome"] == "saved":
+        if entry["outcome"] in caso.SAVED:
             if [d["id"] for d in new] != [entry["draft"]]:
                 problems["gate_saves_nothing"].append(f"{step}: saved {entry['draft']} but found {[d['id'] for d in new]}")
             for saved in new:
                 if step == "cv":
                     state = cv_gen.review(found, saved)
                     problems["traced"] += [f"cv line {line['id']}: {line['problems']}" for line in state["lines"] if not line["ok"]]
-                else:
-                    state = drafting.review(found, result, saved)
-                    problems["traced"] += [f"nota sentence {c['text'][:60]!r}" for c in state["note"] if c["status"] == "flag"]
+                    continue
+                state = drafting.review(found, result, saved)
+                flagged = [c for c in state["note"] if c["status"] == "flag"]
+                if entry["outcome"] == "saved":
+                    problems["traced"] += [f"nota sentence {c['text'][:60]!r}" for c in flagged]
                     problems["traced"] += [f"answer {x['id']}" for x in state["answers"] if x["text"] and not x["ok"]]
+                    continue
+                if len(flagged) != entry["gate"]["flagged"]:
+                    problems["traced"].append(f"nota marked {entry['gate']['flagged']} but review flags {len(flagged)}")
+                if flagged and _approves(found, result, saved):
+                    problems["traced"].append("a note with flagged sentences was approved")
         elif new:
             problems["gate_saves_nothing"].append(f"{step}: outcome {entry['outcome']} but {len(new)} draft(s) saved")
     mine = [s for s in wire.sent if s["role"] == rid]
@@ -309,6 +317,15 @@ def check(rid, key, trajectory, before, wire, events, responses):
     return problems
 
 
+def _approves(row, result, saved):
+    from tooling import drafting
+    try:
+        drafting.approve_note(row, result, saved["id"], TODAY)
+    except ValueError:
+        return False
+    return True
+
+
 def _segment(events, rid):
     start = events.index(("role", rid))
     end = next((i for i in range(start + 1, len(events)) if events[i][0] == "role"), len(events))
@@ -341,7 +358,7 @@ def evaluate(keys, k, wire_for, secret, today=TODAY):
     caso_lines = [x for x in lines if str(x.get("via", "")).startswith("caso_")]
     planned = [o for trial in trials for rid in roles for s, o in trial[rid]["outcomes"].items() if s != "variante"]
     return {"k": k, "roles": roles, "pass_k": len(passing) / len(roles), "passing": passing,
-            "saved": {"steps": planned.count("saved"), "of": len(planned)},
+            "saved": {"steps": planned.count("saved"), "marked": planned.count("marked"), "of": len(planned)},
             "pass_1": sum(not trial[rid]["problems"] for trial in trials for rid in roles) / (k * len(roles)),
             "trials": [{rid: trial[rid] for rid in roles} for trial in trials],
             "recorded": trials[-1]["_recorded"] if trials else {},
@@ -355,7 +372,8 @@ def evaluate(keys, k, wire_for, secret, today=TODAY):
 def summary(report):
     out = [f"pass^{report['k']}: {report['pass_k']:.2f} ({len(report['passing'])} of {len(report['roles'])} roles pass "
            f"all {report['k']} trials); pass@1 {report['pass_1']:.2f}; {report['saved']['steps']} of "
-           f"{report['saved']['of']} model steps saved a draft that passed its gate"]
+           f"{report['saved']['of']} model steps saved a draft that passed its gate, "
+           f"{report['saved']['marked']} a note with its marks"]
     for n, trial in enumerate(report["trials"], 1):
         for rid, seen in trial.items():
             out.append(f"  trial {n} · {rid}: " + ", ".join(f"{s} {o}" for s, o in seen["outcomes"].items())

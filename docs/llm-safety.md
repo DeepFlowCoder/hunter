@@ -254,8 +254,10 @@ CV, the note and the answers, each a reviewed call of its own use, in a fixed or
 - **What leaves.** Exactly the texts the review screen showed, re-checked against their sources on confirming. A
   request that still holds a Mis datos value is refused before the key is read, and contact names, notes, paths and
   recordings never enter the material (`drafting.material`, `cv_gen.context`).
-- **What is kept.** Only a step whose answer passes its gate is saved, by the rules its own screen re-checks on every
-  view; a refused step saves nothing and the rest go on. The trajectory file (`SECOND_READER_DIR/casos/`, 0600 through
+- **What is kept.** A CV or answers step is saved only when its answer passes its gate, by the rules its own screen
+  re-checks on every view; a refused step saves nothing and the rest go on. A note that fails its gate is saved with
+  its marks, and `drafting.approve_note` refuses it while a sentence stays flagged, so no untraced sentence leaves
+  Hunter. The trajectory file (`SECOND_READER_DIR/casos/`, 0600 through
   `state_file.write`) holds hashes, gate counts, model, tokens, cost and outcome; never a prompt, the model's text or a
   key. An unreadable trajectory is shown as unreadable and a later run moves a corrupt one aside, like every private
   state file; a trajectory that cannot be written goes to the failures log, and the run's saved drafts and spend
@@ -269,6 +271,7 @@ CV, the note and the answers, each a reviewed call of its own use, in a fixed or
   master CV and, for notes and answers, after the bank, which every role of a batch shares; the bytes sent are the
   same as without cuts. DeepSeek ignores the cuts.
 - **Evals.** `tests/test_caso.py` replays recorded real replies on invented data and fails if any trajectory breaks
-  an invariant (untraced line saved, contact data or another host in a request, key read before the reservation,
-  anything sent, submitted or approved, a trajectory that is not private). `python3 -m tests.eval_caso --live` is the
+  an invariant (untraced line saved as passing, a marked note that could be approved, contact data or another host
+  in a request, key read before the reservation, anything sent, submitted or approved, a trajectory that is not
+  private). `python3 -m tests.eval_caso --live` is the
   on-demand probe with the person's own key, in a scratch folder with its own US$1.50 budget.

@@ -9,8 +9,10 @@ Each model step keeps its own gate and its own spend line in uso.jsonl (`via` ca
 all in second_reader.BUDGET_VIAS). The gate runs on the model's answer before anything is saved: the CV with no
 line its master does not back (cv_gen.review, claims.check strict), the note with no untraced sentence and every
 change and question quoting the posting verbatim (drafting.review), the answers with no untraced sentence. A
-failed gate saves nothing for that step and the next step still runs. Before any send the exact reviewed text is
-refused if it still holds a Mis datos value (datos.mask would change it).
+failed CV or answers gate saves nothing for that step; a note that fails its gate is saved with its marks
+(outcome `marked`), as a note drafted from its own screen is, and drafting.approve_note refuses it while a
+sentence stays flagged. Either way the next step still runs. Before any send the exact reviewed text is refused if
+it still holds a Mis datos value (datos.mask would change it).
 
 The whole run's worst case is reserved against the daily money budget before the Keychain is read, as
 agente_key.reserve does, and released after every step logged what it spent; a batch reads each provider's key at
@@ -42,6 +44,7 @@ USE = {"cv": cv_gen.USE, "nota": "borradores", "respuestas": "borradores"}
 VIA = {step: f"caso_{step}" for step in STEPS}
 TOOL = {"variante": "applications.variant", "cv": "cv_gen.draft", "nota": "drafting.draft",
         "respuestas": "drafting.draft"}
+SAVED = ("saved", "marked")
 KEEP = 10  # runs kept per role
 REASONS = {"budget": "El presupuesto diario no alcanza para la reserva de esta vacante; puedes subirlo en "
                      "Ajustes → Claude y gastos.",
@@ -142,10 +145,10 @@ def _draft_gate(row, result, step):
                         changes_failed=sum(not c["ok"] for c in state["changes"]),
                         questions_failed=sum(not q["ok"] for q in state["questions"]))
             seen["ok"] = not (seen["flagged"] or seen["changes_failed"] or seen["questions_failed"])
-        else:
-            seen.update(answers=len(state["answers"]), empty=sum(not x["text"] for x in state["answers"]),
-                        flagged=sum(bool(x["text"]) and not x["ok"] for x in state["answers"]))
-            seen["ok"] = not seen["flagged"]
+            return True  # saved with its marks: approval, not saving, is where a flagged note stops
+        seen.update(answers=len(state["answers"]), empty=sum(not x["text"] for x in state["answers"]),
+                    flagged=sum(bool(x["text"]) and not x["ok"] for x in state["answers"]))
+        seen["ok"] = not seen["flagged"]
         return seen["ok"]
     return gate
 
@@ -193,7 +196,7 @@ def _step(row, result, step, snapshot, today, *, keys, lock, hist, api, budget_d
     except (ValueError, OSError) as exc:  # transport, answer shape and changed-source failures say why themselves
         entry.update(outcome="error", error=str(exc))
     else:
-        entry.update(outcome="saved", draft=saved["id"])
+        entry.update(outcome="saved" if seen["ok"] else "marked", draft=saved["id"])
     finally:
         entry["tokens"] = _tokens(spent)
         entry["usd"] = providers.cost(sel["model"], spent) or 0.0
