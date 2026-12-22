@@ -52,7 +52,11 @@ _LEVEL_FILLERS = frozenset(("nivel", "level", "muy", "very", "de", "y", "and", "
                             "conocimientos", "knowledge", "ano", "anos", "year", "years", "experiencia", "experience"))
 _GRADE = re.compile(r"[abc][12]|\d+[+%]?")
 _BEFORE_LEVEL = re.compile(r":|\s+[-–—]\s+")
-_BRACKETS = re.compile(r"\s*\(([^()]*)\)")
+# A bracket with no bracket inside; one still open at the line's end closes there, as on a line a PDF wraps inside it.
+_BRACKETS = re.compile(r"\s*\(([^()]*)(?:\)|$)")
+# A bracket kept in its skill is marked while the line is read: the bracket around it is read next, the reading ends,
+# and a bracket left unmarked afterwards is half of one.
+_UNMARK = str.maketrans("\x01\x02", "()")
 # A skill's edges: spaces, Markdown emphasis, dashes and the period that ends a list. A dot directly before a letter
 # or digit starts the name itself («.NET»), so it stays.
 _EDGES = re.compile(r"^(?:[ *_–—-]|\.(?![^\W_]))+|[ .*_–—-]+$")
@@ -133,6 +137,18 @@ def _level(text):
             and all(w in _LEVEL_WORDS or w in _LEVEL_FILLERS or _GRADE.fullmatch(w) for w in words))
 
 
+def _bracket(match):
+    """What a skills line's bracket becomes before the line is split at its separators, so a separator inside it never
+    cuts a name in two. Every item that names a level goes: «(avanzado, 5 años)» leaves nothing. Two or more items
+    left become parts of the line, each a skill of its own («Python (Pandas, NumPy)» -> Python, Pandas, NumPy),
+    because a grouped profile keeps a group's skills split at their commas, where a whole «Python (Pandas, NumPy)»
+    cannot last. One item left stays in its skill: «Google Cloud (GCP, avanzado)» -> «Google Cloud (GCP)»."""
+    items = [item.strip() for item in _SEPARATORS.split(match.group(1)) if not _level(item)]
+    if len(items) == 1:
+        return f" \x01{items[0]}\x02"
+    return "".join(", " + item for item in items)
+
+
 def _without_level(part):
     """The skill of «SQL: avanzado» or «Excel - intermedio - 5 años»: the words before the first colon or spaced dash
     after which every word names a level. «Power BI - DAX - avanzado» keeps «Power BI - DAX»."""
@@ -171,9 +187,11 @@ def _skills(lines):
         text = _BULLET.sub("", raw)
         if _BOLD_LABEL.match(raw):
             continue
-        # Brackets that hold a level go before the line is split at its separators, so a comma inside them («Python
-        # (avanzado, 5 años)») splits nothing.
-        text = _BRACKETS.sub(lambda m: "" if _level(m.group(1)) else m.group(0), text)
+        found = True
+        while found:  # innermost first: «Python (Pandas (avanzado), NumPy)»
+            text, found = _BRACKETS.subn(_bracket, text)
+        # A closing bracket left over opened on the line before, which a PDF wrapped inside its bracket.
+        text = text.replace(")", "").translate(_UNMARK)
         # The group name is not a skill; a line that starts with a skill and its level («SQL: avanzado, Python:
         # intermedio») names no group.
         if _GROUP.match(text) and not _level(_SEPARATORS.split(text.partition(":")[2])[0]):
