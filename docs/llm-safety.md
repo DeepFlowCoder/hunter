@@ -45,11 +45,11 @@ reinicia la racha. Por eso hoy una lectura puede tener como máximo un reintento
 más, se deja pendiente para otra búsqueda. Capturas manuales no reintentan.
 Los clientes, la espera y la fluctuación se inyectan en pruebas.
 
-## Presupuesto diario: evaluación, preparación y copiloto
+## Presupuesto diario: evaluación y preparación
 
 Mi perfil permite configurar un **importe en USD por día local**, inicial 1 USD,
-con hasta dos decimales. Lo consumen las lecturas de la evaluación (con una clave; tu suscripción no gasta dinero y tiene su tope diario de envíos), la extracción de una vacante desde una página (`extraer`) y la preparación de entrevistas y las preguntas del copiloto (`second_reader.BUDGET_VIAS`). Cero pausa nuevas
-lecturas, preparaciones y preguntas; apagar la evaluación sigue dejando solo reglas.
+con hasta dos decimales. Lo consumen las lecturas de la evaluación (con una clave; tu suscripción no gasta dinero y tiene su tope diario de envíos), la extracción de una vacante desde una página (`extraer`) y la preparación de entrevistas (`second_reader.BUDGET_VIAS`). Cero pausa nuevas
+lecturas y preparaciones; apagar la evaluación sigue dejando solo reglas.
 Una preparación sin presupuesto no lee la clave ni envía nada: la página dice que
 sigue con la selección por temas fijos. No hay límite de cantidad de llamadas. **Buscar
 ahora** intenta leer todas las vacantes elegibles sin caché que quepan en el
@@ -60,7 +60,7 @@ tabla `second_reader.PRICES`, también para respuestas fallidas con tokens. Las
 llamadas se imputan al día local en que empieza cada intento (`budget_day`),
 incluso si terminan después de medianoche. Las
 entradas antiguas sin `via` se interpretan como segundo lector. Los borradores y
-el coaching se suman al mes, pero no a este presupuesto; tampoco «Armar mis listas con IA» ni la voz de Hunter en la conversación de perfil (`via: "perfil"`). The questions of the Conversación's copilot with a key (`via: "asistente"`, `docs/copiloto.md`) do use this budget; Tu copiloto with the Claude subscription is included in the plan's own usage limit (Hunter charges nothing per question; if the account has extra usage on, Claude Code may bill past that limit, a setting Hunter cannot read, so `claude_code.QUOTA_BLOCK` keeps the tab visible with that explanation and sends no question with the subscription until the program shows the setting) and has its own brake of 50 questions a day (`agente.DAILY_QUESTIONS`), checked and spent in one step under the app lock. Revisar `PRICES` cada
+el coaching se suman al mes, pero no a este presupuesto; tampoco «Armar mis listas con IA» ni la voz de Hunter en la conversación de perfil (`via: "perfil"`). The «asistente» use (`via: "asistente"`, `docs/copiloto.md`) stays in this budget with no screen since the Tu copiloto tab was retired; its old lines still count. A send with the Claude subscription is included in the plan's own usage limit (Hunter charges nothing per send; if the account has extra usage on, Claude Code may bill past that limit, a setting Hunter cannot read, so every plan send needs the person's confirmation in Ajustes → Claude y gastos, «Tu plan de Claude», and `claude_code.QUOTA_BLOCK` sends nothing with the subscription until the program shows the setting). Revisar `PRICES` cada
 vez que se cambie de modelo; un modelo sin precio conocido impide nuevas
 lecturas automáticas hasta conocer su coste, sin adivinar un precio.
 

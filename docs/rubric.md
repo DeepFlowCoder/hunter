@@ -118,7 +118,7 @@ The switch is the old «Segundo lector» one, now «Evaluación» in Ajustes →
   stand in and the role says «Reglas · sin lectura · motivo».
 - **Model:** the person picks it for «Calificar vacantes»: Anthropic with their key (Haiku 5.5 by default) or their own
   Claude plan through the unmodified Claude Code program, with no tools, no key and no money (`second_reader.Caller._ask_plan`,
-  at most `PLAN_DAILY_READINGS` a day). The plan path needs the confirmation of Tu copiloto and, while
+  at most `PLAN_DAILY_READINGS` a day). The plan path needs the confirmation in Ajustes → Claude y gastos («Tu plan de Claude») and, while
   `claude_code.QUOTA_BLOCK` is set because Hunter cannot read whether extra usage is on, nothing is launched.
 - **Cache and re-reading:** `segundo_lector/evaluacion/`, keyed by posting text, what the request says about the profiles,
   provider and model. A change to any of them (the lists and weights included) is read again by the next search, within the daily budget, without asking. Roles
