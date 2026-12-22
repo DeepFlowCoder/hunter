@@ -1,5 +1,4 @@
 {
- "scripted": true,
  "id": "respuestas-abiertas",
  "role": "wingtip",
  "request": "Contesta las preguntas abiertas del formulario de esta vacante.",
@@ -14,44 +13,84 @@
  ],
  "replies": [
   {
-   "type": "message",
-   "role": "assistant",
-   "model": "claude-haiku-5-5",
-   "stop_reason": "tool_use",
-   "usage": {
-    "input_tokens": 2400,
-    "output_tokens": 260
-   },
-   "content": [
-    {
-     "type": "tool_use",
-     "id": "toolu_1",
-     "name": "leer_vacante",
-     "input": {}
+   "request_sha256": "4617b6266427fb27fb8daef92708c4cf846d30f0cbfa3ea5756cd69fd1428b23",
+   "response": {
+    "model": "claude-haiku-5-5",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "CAQSoQkKEAgkGAI4AUIIdGhpbmtpbmcSDIYN7FMd/qXZCl5aShoMKVgB79Kk725ZDhm7IjAzinuLASLXO3UtK3+sbuBf9CMKvL+OkmJwW2CNpxN+O85eIZE/XwtY3ElqMnzVu3Yqvgij8qdd6dyB7dhTyYk6JmYDO5nV+f0EXl866KPvtAN6L8gwse+0wIvWtNgMoLbvcC+BOHTuQ2wkYf7gCnnnjyDp7U5jNvQttNnCetvOhJDpygYk0JuvIGqRsInWcDoTPbxV2AGj5afApXQu+UoWqK9iqUIhDGOngjl2cOppHwTOUXj02uwiSd2B34McVqviLUkN2OHwteOAx57nCbI+8wftnSxkV1ySt7qv5tW82msAVTM2t5zslYqOXgOsO80cUez11boV+w5FA1oq431UtYKyKm5VZVe+SxEwTe09bZAxs8BgYVx45eahKDNQ11L3QlPvek/i6agZky5LTCmBin1rna8F+VSPmdKPILVwUedzXM+aWcWOo+/1ndqv8Ix1DdXzu+PrIVxY3VBP9jKPR7AZwoPbM2nGZL0NlLNSi6h4TlvZbwOvbOufA3cZtTkrrsGXtTe3lXFgEM5ZPxjpQnywoW2IN2QPe93kAyAa0+cQZ6NZ7PZhTvw/I6gwmBntHx1/bSJGG9MzVBRSooP+n1FH5lmsMBqOr/Bl7zwVeV4q+82a3WAe0R2QvN7ktJrsuPnDPHcD6M7D1/8uMvG/OkdDTi/Zjvfh1iQWmUPNM2vNfyXo2oMN++eD8I91L67SGuDCtec8np0aW3I7iyqN6w7pWJoQISsBgLkBLotGN3kzQmL0sIKnV2efskBZurm4JuZgDba0/ZrH172asniNvLRsR+zFG2wFV5f+d8bOmYxpABcx+4NPXaNER5nDPw/kOuJhy00D/KN1nrZTXK53l9TQIJ+YAJTiWhDCUBABbx0Ap/n5VV4RTwLqfpjhHqomfjeyWTVLC6ujJJWhLWHNIw2U+Ge50ypLOlwLUbHjYFBNtaTEKL50lUzxpNXBCIiK4Ubh+1l7D6DqBbdiSTXePXbU6T1FWmBMw+UFGyoQ5pEslfS+SwMVPHY12hgALy9hbfJT1yu9zJUgnF7kFZvKofQCj877RCmOhF35SCekNihvZ30i70/8LnUZmb0vnaOkwKXxeQUWVshkCLIkqJJYod8i1kidEK52Jl6SS4E7nOFSDDEiJjqQKBfwTKnWl4akFQCdoxZzIYkRCmRL25uF3eCQzIZ6uLERLjfLvjkKVTYB+WQElPMvNEZ/r24s9H87eA9O7LBEgAanjEDrjgGGvC09HpdfT/cOI0RBKWqiue8wfXDhx3K1fFdkneumJHVI76MrXKtlsBhYFijZ6wQ9ZpRjtopIFkvXbkt1MMtcCgQMCaka9Gca/uMSydpDJpmc6B3uWGP1LiZMdmwC5QriWG+JEmkK9mS010wMsT++lxFIjcQF+MiJ96ofvGQpBCtn5ylGFz88fHx2PYdDcd8hXDNWYr3GIc8GSsOQKm7AuU/RMk33AlJJEYRB+OXb7wb1Jkk4+quQ0WMckVL6QYw0TMLml+wZGwNbZqAlHU7qsccYAQ=="
+     },
+     {
+      "type": "tool_use",
+      "id": "toolu_01JAPTeK3wGB4mruRUHGxP8f",
+      "name": "proponer_respuestas",
+      "input": {},
+      "caller": {
+       "type": "direct"
+      }
+     }
+    ],
+    "container": null,
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+     "input_tokens": 2095,
+     "cache_creation_input_tokens": 0,
+     "cache_read_input_tokens": 0,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 0
+     },
+     "output_tokens": 208,
+     "output_tokens_details": {
+      "thinking_tokens": 176
+     },
+     "service_tier": "standard",
+     "inference_geo": "global",
+     "speed": "standard"
     },
-    {
-     "type": "tool_use",
-     "id": "toolu_2",
-     "name": "proponer_respuestas",
-     "input": {}
-    }
-   ]
+    "diagnostics": null
+   }
   },
   {
-   "type": "message",
-   "role": "assistant",
-   "model": "claude-haiku-5-5",
-   "stop_reason": "end_turn",
-   "usage": {
-    "input_tokens": 3100,
-    "output_tokens": 120
-   },
-   "content": [
-    {
-     "type": "text",
-     "text": "Hay una pregunta abierta sin respuesta. Te propongo redactarla; la revisas contra tu CV antes de usarla."
-    }
-   ]
+   "request_sha256": "e2374e4c4412809b5e1ebb342b26cc49f9ce79480268f99ac6cf5077427d6dfb",
+   "response": {
+    "model": "claude-haiku-5-5",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "text",
+      "text": "Te he dejado listo el botón para redactar las respuestas a las preguntas abiertas de Wingtip Care. Revísalas antes de enviar nada: el envío lo decides tú."
+     }
+    ],
+    "container": null,
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+     "input_tokens": 2349,
+     "cache_creation_input_tokens": 0,
+     "cache_read_input_tokens": 0,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 0
+     },
+     "output_tokens": 65,
+     "output_tokens_details": {
+      "thinking_tokens": 0
+     },
+     "service_tier": "standard",
+     "inference_geo": "global",
+     "speed": "standard"
+    },
+    "diagnostics": null
+   }
   }
  ]
 }

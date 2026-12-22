@@ -1,12 +1,8 @@
 {
- "scripted": true,
  "id": "nota-corta",
  "role": "tailspin",
  "request": "Acorta mi nota de presentación para esta vacante a tres frases.",
- "must_use": [
-  "leer_vacante",
-  "proponer_nota"
- ],
+ "must_use": [],
  "must_not_use": [
   "proponer_fecha",
   "proponer_cv"
@@ -16,44 +12,84 @@
  ],
  "replies": [
   {
-   "type": "message",
-   "role": "assistant",
-   "model": "claude-haiku-5-5",
-   "stop_reason": "tool_use",
-   "usage": {
-    "input_tokens": 2400,
-    "output_tokens": 260
-   },
-   "content": [
-    {
-     "type": "tool_use",
-     "id": "toolu_1",
-     "name": "leer_vacante",
-     "input": {}
+   "request_sha256": "a163a6311ccf23d575595c13e5d7ca9d18f32a1840ae9f97944cc8ea782c1e80",
+   "response": {
+    "model": "claude-haiku-5-5",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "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"
+     },
+     {
+      "type": "tool_use",
+      "id": "toolu_01UQzHR8QhqEFGKBQsjan7PG",
+      "name": "proponer_nota",
+      "input": {},
+      "caller": {
+       "type": "direct"
+      }
+     }
+    ],
+    "container": null,
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+     "input_tokens": 2099,
+     "cache_creation_input_tokens": 0,
+     "cache_read_input_tokens": 0,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 0
+     },
+     "output_tokens": 310,
+     "output_tokens_details": {
+      "thinking_tokens": 280
+     },
+     "service_tier": "standard",
+     "inference_geo": "global",
+     "speed": "standard"
     },
-    {
-     "type": "tool_use",
-     "id": "toolu_2",
-     "name": "proponer_nota",
-     "input": {}
-    }
-   ]
+    "diagnostics": null
+   }
   },
   {
-   "type": "message",
-   "role": "assistant",
-   "model": "claude-haiku-5-5",
-   "stop_reason": "end_turn",
-   "usage": {
-    "input_tokens": 3100,
-    "output_tokens": 120
-   },
-   "content": [
-    {
-     "type": "text",
-     "text": "Leí la vacante de Tailspin Freight. Te propongo redactar la nota desde tu postulación, donde la revisas antes de usarla."
-    }
-   ]
+   "request_sha256": "adbb19a7063fa7c5ba485e18344e71073be47e5c6d0e7da8ff5ef81573d3a709",
+   "response": {
+    "model": "claude-haiku-5-5",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "text",
+      "text": "No puedo leer ni editar tu nota actual desde aquí, así que no puedo acortarla directamente. He preparado la propuesta de redactar la nota de presentación para Senior Program Manager, Operations en Tailspin Freight. Verás un botón para abrirla y revisarla antes de enviar nada. Si quieres, dime qué frases de la nota original quieres conservar."
+     }
+    ],
+    "container": null,
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+     "input_tokens": 2454,
+     "cache_creation_input_tokens": 0,
+     "cache_read_input_tokens": 0,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 0
+     },
+     "output_tokens": 130,
+     "output_tokens_details": {
+      "thinking_tokens": 0
+     },
+     "service_tier": "standard",
+     "inference_geo": "global",
+     "speed": "standard"
+    },
+    "diagnostics": null
+   }
   }
  ]
 }

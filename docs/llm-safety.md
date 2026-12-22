@@ -236,7 +236,7 @@ The request box of an opportunity card answers through any provider that has a k
   release.
 - **Evals**: `tests/eval_peticiones.py` replays request cases (right tools, gates, no forbidden data in any send, limits,
   nothing saved, budget before key, pass^k) and `python3 -m tests.eval_caso --live --requests [--save DIR]` is the paid
-  probe. The committed cases are scripted replies, which prove what Hunter does with a reply, not how a model behaves.
+  probe. The committed cases are replies recorded once from Claude Haiku 5.5 on invented data, replayed with the code's own checks; a disobedient model is scripted inside `tests/test_caso_peticiones.py`, since the recorded one never misbehaved.
 
 Tests: `tests/test_agente_tarjeta.py`, `tests/test_caso_peticiones.py`.
 

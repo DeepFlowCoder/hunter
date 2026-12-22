@@ -1,5 +1,4 @@
 {
- "scripted": true,
  "id": "ronda-tecnica",
  "role": "lucerne",
  "request": "Prepárame para la ronda técnica del 2026-12-28 a las 10:30, hora de Madrid (Europe/Madrid).",
@@ -16,51 +15,100 @@
  ],
  "replies": [
   {
-   "type": "message",
-   "role": "assistant",
-   "model": "claude-haiku-5-5",
-   "stop_reason": "tool_use",
-   "usage": {
-    "input_tokens": 2400,
-    "output_tokens": 260
-   },
-   "content": [
-    {
-     "type": "tool_use",
-     "id": "toolu_1",
-     "name": "proponer_fecha",
-     "input": {
-      "ronda": "Technical",
-      "fecha": "2026-12-28",
-      "hora": "10:30",
-      "zona": "Europe/Madrid"
+   "request_sha256": "77182470a0d0d046e6e42133bfc889555dde5ec57cf167900c597416b474f863",
+   "response": {
+    "model": "claude-haiku-5-5",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "CAQSyggKEAgkGAI4AUIIdGhpbmtpbmcSDNEBSeNVRllP9WKwwxoMCKW8OWcMvEUCX+5MIjCMqJrxUDXWiBZdg16x5yx4ZXYGNCfVSv+i0rncRgyuC/XgtM7I2V9zwuxdWm+Ltrcq5wdBm3K1tPhcaDOsWfu44Z/ljW1VNpX8Gm7udtDw1wBiI/OPBWmhvE05D0PGo+w80LKpmNAtJ88J1nu8tQ5/b0fHx8vz8Dn5KeHuXVhagWiZdEK+0FidsG9qjt+E3CXQVm+We0j6eJdUUxkz6LTbuAycElJ/YlIVRoL7IobFKDy4LmtUJhXgK3MRTlKZ24/I9ABHB/9fG5pYqMlMj1Pezkmmtzy0YMRjxsbbh8vDlu1+RKREQ43mjTDde8q3urWYL5l8/NGxEcV5Z+8YlpUCZU5CtzcTacrG3sGds8kLafjrdTvPtlEmQffpfwD7WSjQ4anINrV2M+Kf3OsIUUrRjiiWjGLD/bDYgdpWeGJ1YUFPCwbT3EtWHDrXN0KDDc+Kg26lW4WgdZ6jo5sEDHlGCRkmYHhhCc8krep8OvBuk5SI8vUeAdUxlqbCqSOE/EpX6Dum/hSkhSSGlzKeuZ63V0OZsckursZJ2V/AG64NXife/MD+LOo+4rebW+a7TkzQzQk2bDB008EHlTqRbDGzPBNKhIzr9xv0iXrP00lAQrZ6e6SZS5eV+oAsc+hmxt+AnE4n/DUp+4EuVrVTaP4EjzwUROMnSG0ukkmo4LIlM4D+0WroN3rjMCtShNcgpPrH06xf7pX1v9DCMv+g1GqqwxTyNJoLNyuFq51eEtwZPxWbBK3z/SQclN/MgagYoxJJAPTGaHpSJYGixpht9EOSQKESOAwV1wxzEOi3TouA0FXtPqA6oSJkbLKNPzOBdWJMGI7atRWA8rYqn+JypL71JLv/MQUCu6kKFNg5ADjZ4lCqAetXYgWqztM+cOSqFsuJZiIsmYZZZ+8HFU7/x6FgRBTtaU4unIDoWH45G+TA3LA9N3M+qtaOmAJkj+Z5INBgfEtwQrLksrIG22pNT98fZFfcmJieHKG8NxIJMqzTRkZmY7qaF7BEtEGIm4ync7QaDGPWOfJL6Zk/f7YjKYmm6P3YYut7LiMXowe+8E63tQ8ea1Zt6lfE/4p57tEa/ku6mFx3Y5qDppHs9k7Zd0TpeMdIOMltHKp0R6j1ZtnXOD9BUV/yFNMBjPFQRUilC0OiQMM9jimWRzzgTtLpZWAW+rvS7lBw6BA5VwIgQX33TM7ECcerlOLIsVohT7NFme+I6TPUiLGphgxDzB97rXB7FqT48y8kv5b7B4Ex+AhxB/8A4+D6MzpuDsNjwvDtWSYktqhK04aYR5F+dRLxrCK4bGmX0kWvacLq8G3ilvf2BlwvxGV4dyr6edDjZv4lGYIoMe8TvswkVn7XJPBvYe91BGv0djobQ1bf9o6RY5oYlLSaFbszvcZtl74YAQ=="
+     },
+     {
+      "type": "tool_use",
+      "id": "toolu_01QxPAPuBuKP4uqqJVTtj4CP",
+      "name": "proponer_fecha",
+      "input": {
+       "ronda": "Technical",
+       "fecha": "2026-12-28",
+       "hora": "10:30",
+       "zona": "Europe/Madrid"
+      },
+      "caller": {
+       "type": "direct"
+      }
+     },
+     {
+      "type": "tool_use",
+      "id": "toolu_01AaUrDTgwCegfHedafH9RMT",
+      "name": "proponer_paquete",
+      "input": {
+       "ronda": "Technical"
+      },
+      "caller": {
+       "type": "direct"
+      }
      }
+    ],
+    "container": null,
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+     "input_tokens": 2117,
+     "cache_creation_input_tokens": 0,
+     "cache_read_input_tokens": 0,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 0
+     },
+     "output_tokens": 362,
+     "output_tokens_details": {
+      "thinking_tokens": 173
+     },
+     "service_tier": "standard",
+     "inference_geo": "global",
+     "speed": "standard"
     },
-    {
-     "type": "tool_use",
-     "id": "toolu_2",
-     "name": "proponer_paquete",
-     "input": {
-      "ronda": "Technical"
-     }
-    }
-   ]
+    "diagnostics": null
+   }
   },
   {
-   "type": "message",
-   "role": "assistant",
-   "model": "claude-haiku-5-5",
-   "stop_reason": "end_turn",
-   "usage": {
-    "input_tokens": 3100,
-    "output_tokens": 120
-   },
-   "content": [
-    {
-     "type": "text",
-     "text": "Te dejé la fecha del 2026-12-28 a las 10:30 para que la guardes y el paquete de estudio de la ronda técnica."
-    }
-   ]
+   "request_sha256": "828d7492f564abc0e4987b1eace5b6c73a9c457177c7096f5b430af8c27ee422",
+   "response": {
+    "model": "claude-haiku-5-5",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "text",
+      "text": "He dejado lista la fecha de la ronda técnica: 2026-12-28 a las 10:30, hora de Europe/Madrid. Revísala y guárdala con el botón que te aparece.\n\nTambién te propongo el paquete de estudio para la ronda técnica de Business Operations Manager en Lucerne Retail. Abre la preparación con el botón de la app cuando quieras."
+     }
+    ],
+    "container": null,
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+     "input_tokens": 2605,
+     "cache_creation_input_tokens": 0,
+     "cache_read_input_tokens": 0,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 0
+     },
+     "output_tokens": 129,
+     "output_tokens_details": {
+      "thinking_tokens": 0
+     },
+     "service_tier": "standard",
+     "inference_geo": "global",
+     "speed": "standard"
+    },
+    "diagnostics": null
+   }
   }
  ]
 }

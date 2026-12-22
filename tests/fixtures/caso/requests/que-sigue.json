@@ -1,0 +1,95 @@
+{
+ "id": "que-sigue",
+ "role": "tailspin",
+ "request": "Dime qué sigue con esta vacante.",
+ "must_use": [],
+ "must_not_use": [],
+ "proposals": [],
+ "replies": [
+  {
+   "request_sha256": "8dd04a7d2ca8ba4fe2224be5299dac7f7c94b42abdb69f725559a4b204e678e4",
+   "response": {
+    "model": "claude-haiku-5-5",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "CAQSmQcKEAgkGAI4AUIIdGhpbmtpbmcSDGbC8cViUIF/dzigRxoMuburrRG1TEM8vOfPIjCSRHTfvcBVMyaYJinIxtVp1A1KLWqcLbPKZYOwNZbnZmkzO3GvmByPjIY0QdZvLLgqtgam5yaiERJyNWaBaqEFwjLUaRXLYRQ2yZgpm5FrRx0+0Vw6LrjyAMKJuBqWPJAFODS96wlnHYWg7Zd5yIWaO5HPIQ4LMmnejnwA1mN2dPiL+b8Nj6qfY/Lbxbv8uMUgsuuLbq3T3gfhdZfCFmsWgvpifBp1d0Vob3Mhc1aDRSnPy7Fk65Y62wG1Psxt/1tDeM9hCiT+H0TdoHj/c0xEX+UOMDC20/LZerXPRio8U5qShGbBUUuLsYldW5SzurACW7lv9dXILqs6R8Oeshb1gjsOCWLMCHuDW9KSPphApIku7kcJBgIVxKN/It/dAw7F9KyGPI6ZWnbTcRJmY2Z0M3URqXv2Nw9wYJ6ejWtkaSArkELuozDjYttfKZd8Q6TXOK9QjjGUuM3NgMsjwFo4yb7qwCSBV7RcB+U0BxYEaFHlfoOMaKqRgXw223PVph2wvk98ytWkj/6/JSatgD5KvCdBGhWe+75adEz58ysNh2/IlGlLyR2pXXcYfseBqSOABY+Iun4oAbR6KCXmhJT8daCGdDMx3rJRElafj2DR9auoA2Ud74U52B3eqqp/UO0BcQIY8Yo+U7P2/iSU03EhgbaM+FE9grKcT4PcC7FcaD5x1jNYuHr38Fe7aZ/z01ipCL423wFtsx3mjTh+UCjE09ND7qKANHEUXRXCKLLmUH2nIbnTfxtqW57J8wtzs0xeWTbuVrjRPU4nazgaVYXUlpxe0aGGZeCTQShg7wDW/OT1fyfGKLqSgRp4Ut5LIU0GK39fXa6zLOu26hLYCWUrey6HFw3ocN7CIgkYInIDbrEc/B/sgNQ/IfOeIvdOUw+XzVdO71CaUWZCH19+lyk4ZWgiKlHB9bWTiO5Fw0zwNhcKA9Fv6XYJ7uNkLi+YAcdrkamKq52pom5U1GgypUHn0XX8ICcCCtoGURdU1khBVWGJ28x4Y+BWh7GVqp41BNSbqc4NHYKGj4/6R/DI0pWWXbzcpESQMYA98PDY/LN1W2pMUDtvJNrwlneldPUDWeSFraf2YHLr57o1YHo9lTW21tYaCnLzIu7gOukPWSMbI2aMp++JTs8Wob5NCFZvb5xjSNVbkM9eq5YYAQ=="
+     },
+     {
+      "type": "tool_use",
+      "id": "toolu_01DHrXAr8CLhCPXjPwUhxLm4",
+      "name": "leer_vacante",
+      "input": {},
+      "caller": {
+       "type": "direct"
+      }
+     }
+    ],
+    "container": null,
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+     "input_tokens": 2090,
+     "cache_creation_input_tokens": 0,
+     "cache_read_input_tokens": 0,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 0
+     },
+     "output_tokens": 122,
+     "output_tokens_details": {
+      "thinking_tokens": 92
+     },
+     "service_tier": "standard",
+     "inference_geo": "global",
+     "speed": "standard"
+    },
+    "diagnostics": null
+   }
+  },
+  {
+   "request_sha256": "12a678aec2d1de5ed0eab40864067099c520f2d20ac059b7342b02f801cdffb1",
+   "response": {
+    "model": "claude-haiku-5-5",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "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"
+     },
+     {
+      "type": "text",
+      "text": "La vacante es de Senior Program Manager, Operations en Tailspin Freight, remoto dentro de México. Lo que leí es el texto del puesto. No veo en qué etapa estás con ellos, así que no puedo decirte con certeza qué toca.\n\nSi todavía no has enviado candidatura, lo que sigue es ajustar el CV a la vacante y redactar la nota de presentación. Si ya hay entrevista agendada, lo que sirve es armar el paquete de estudio de esa ronda. ¿En qué punto estás?"
+     }
+    ],
+    "container": null,
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+     "input_tokens": 2435,
+     "cache_creation_input_tokens": 0,
+     "cache_read_input_tokens": 0,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 0
+     },
+     "output_tokens": 442,
+     "output_tokens_details": {
+      "thinking_tokens": 258
+     },
+     "service_tier": "standard",
+     "inference_geo": "global",
+     "speed": "standard"
+    },
+    "diagnostics": null
+   }
+  }
+ ]
+}

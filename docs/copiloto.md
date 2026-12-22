@@ -85,6 +85,6 @@ program is not asked about the account. `claude_code.claude_status` caches `clau
 
 ## Pruebas
 
-`tests/test_copiloto.py` uses a synthetic search; `tests/test_agente.py` checks the scrub; `tests/test_agente_tarjeta.py` drives the agent with a scripted model; `tests/test_agente_key.py`
+`tests/test_copiloto.py` uses a synthetic search; `tests/test_agente.py` checks the scrub; `tests/test_agente_tarjeta.py` drives the agent with a scripted model; `tests/test_caso_peticiones.py` replays recorded requests; `tests/test_agente_key.py`
 checks both wire formats of `call_tools` with fake openers; `tests/test_claude_plan_confirmation.py` drives «Tu plan de
 Claude» with a stand-in `claude` (`tests/claude_standin.py`). No test opens the private data or reaches the network.
