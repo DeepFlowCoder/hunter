@@ -125,7 +125,8 @@ class Views:
             return h._redirect(h._back(form, "/decidir?vista=sin-descripcion"))
         h._flash("ok", f"Calificada por reglas: {round(res['final_score'])} · "
                        f"{REC_ES.get(res['recommendation'], res['recommendation'])}." + self._read_later(h, r["key"]))
-        h._redirect("/vacante?k=" + urllib.parse.quote(r["key"], safe=""))
+        # Decidir's «Sin descripción» hands over to its next row; every other door lands on the role it qualified.
+        h._redirect(h._back({"volver": form.get("siguiente")}, "/vacante?k=" + urllib.parse.quote(r["key"], safe="")))
 
     def buscar(self, h, form):
         if not self.app.search.start():

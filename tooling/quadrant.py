@@ -15,6 +15,11 @@ medians would move whenever roles arrive or leave. 50 on X means half the
 points for what the person wants to do with their strengths; 50 on Y means half
 of the learning points the profile can give.
 
+Only the best roles of «Ve por ella» carry a name (the farthest into that corner), not the highest final scores.
+Pointing at a dot, or focusing it, opens a small card with its title, company, score and «Abrir»; decided squares
+are dimmed and a switch, «Mostrar decididas», hides them, all in CSS. The legend sits beside the plot, and the
+lists by quadrant, which open one at a time, fill the half beside it.
+
 Point size is the published salary's midpoint over the winning profile's
 minimum (comp.hard_floor), when both are known, compared as written, like the
 salary filter does. A circle's color is the recommendation, grey at companies
@@ -39,7 +44,7 @@ QUADRANTS = (("tr", "Ve por ella", "Encaja con el rol y te hace crecer."),
 STATUS_ES = {"a": "Postular", "c": "Considerar", "s": "No pasa, la mandaste tú", "g": "Ya postulaste en esa empresa",
              "y": "Decidiste postular", "p": "En pausa", "x": "Descartada"}
 DECIDED = ("y", "p", "x")
-LABELS = 3  # direct labels: only the best few, so the cloud stays readable at 360 px
+LABELS = 3  # direct labels: only the best few of «Ve por ella», so the cloud stays readable at 360 px
 
 
 def e(value):
@@ -137,8 +142,10 @@ def html_map(rows, applied, company_key, case_href, fit_on=None, decided=()):
     shapes = ("" if not done else f"Los círculos están por decidir; los cuadros son {yours}. " if todo else
               f"Los cuadros son {yours}. ")
     score = lambda p: p["row"]["result"]["final_score"]  # noqa: E731
-    # The names go to the best roles still to decide; once none is left, to the best decided ones.
-    labelled = {id(p) for p in sorted(todo or done, key=lambda p: -score(p))[:LABELS]}
+    # The names go to the best roles of «Ve por ella» still to decide (the farthest into the corner); once none is left,
+    # to the best decided ones there.
+    pool = [p for p in (todo or done) if p["q"] == "tr"]
+    labelled = {id(p) for p in sorted(pool, key=lambda p: (-(p["x"] + p["y"]), -score(p)))[:LABELS]}
     marks = []
     # Decided squares first, so the circles still to decide lie on top of them; within each, the best drawn last.
     for p in sorted(pts, key=lambda p: (not p["decided"], score(p))):
@@ -153,9 +160,12 @@ def html_map(rows, applied, company_key, case_href, fit_on=None, decided=()):
         lbl = f"<span class=\"lbl{side}\" aria-hidden=true>{e(r.get('company'))}</span>" if id(p) in labelled else ""
         cls = p["status"] + (" decided" if p["decided"] else "") + (" ring" if p["ring"] else "") \
             + (" top" if id(p) in labelled else "")
+        edge = " izq" if p["x"] > 60 else " der" if p["x"] < 40 else ""
+        tip = (f"<span class=\"tip{edge}\" aria-hidden=true><b>{e(r.get('title'))}</b><span>{e(r.get('company'))}</span>"
+               f"<span>Puntaje {round(score(p))}</span><u>Abrir</u></span>")
         marks.append(f"<a class=\"pt {cls}\" href=\"{_href(p, case_href)}\" "
                      f"style=\"left:{p['x']:.1f}%;bottom:{p['y']:.1f}%;--d:{_size(p['salary'])}px\" "
-                     f"aria-label=\"{e(aria)}\">{lbl}</a>")
+                     f"aria-label=\"{e(aria)}\">{lbl}{tip}</a>")
     quads = "".join(f"<span class=\"qq {q}\">{e(name)}</span>" for q, name, _ in QUADRANTS)
     ticks = ("<span class=\"tk x0\">0</span><span class=\"tk x5\">50</span><span class=\"tk x1\">100</span>"
              "<span class=\"tk y5\">50</span><span class=\"tk y1\">100</span>")
@@ -180,7 +190,7 @@ def html_map(rows, applied, company_key, case_href, fit_on=None, decided=()):
         n_done = sum(p["decided"] for p in mine)
         count = " · ".join(([f"{len(mine) - n_done}" + (" por decidir" if done else "")] if todo else [])
                            + ([f"{n_done} {'decidida' if n_done == 1 else 'decididas'}"] if done else []))
-        lists.append(f"<details class=box{' open' if q == 'tr' else ''}><summary>{e(name)} · {count}"
+        lists.append(f"<details class=box name=qlist{' open' if q == 'tr' else ''}><summary>{e(name)} · {count}"
                      f" <span class=hint>{e(gloss)}</span></summary>{'<ul>' + items + '</ul>' if items else ''}</details>")
     off = (f"<p class=hint>{len(missing)} {'vacante no aparece' if len(missing) == 1 else 'vacantes no aparecen'}: "
            "les falta la evaluación de Claude. Están en <a href=\"/decidir?vista=todas\">Todas</a>.</p>"
@@ -189,14 +199,15 @@ def html_map(rows, applied, company_key, case_href, fit_on=None, decided=()):
     off += ("<p class=hint>1 vacante que ya decidiste no aparece: le falta la evaluación de Claude.</p>" if n == 1
             else f"<p class=hint>{n} vacantes que ya decidiste no aparecen: les falta la evaluación de Claude.</p>"
             if n else "")
+    switch = ("<label class=qswitch><input type=checkbox checked> Mostrar decididas</label>" if done else "")
     return (f"<figure class=qmap aria-labelledby=qmap-t><figcaption><h2 id=qmap-t>{e(head)}</h2>"
             f"<p class=hint>Encaje con el rol (rol y fortalezas, según tus pesos) contra aprendizaje, de 0 a 100. "
-            f"Las líneas están a la mitad de cada escala, en {LINE}. {shapes}Toca un punto para ver el detalle.</p></figcaption>"
-            f"<div class=qplot><span class=qy aria-hidden=true>↑ Aprendizaje</span>"
+            f"Las líneas están a la mitad de cada escala, en {LINE}. {shapes}Toca un punto para ver el detalle.</p>"
+            f"{switch}</figcaption><div class=qwrap><div class=qplot><span class=qy aria-hidden=true>↑ Aprendizaje</span>"
             f"<div class=qarea>{quads}<span class=\"ql v\"></span><span class=\"ql h\"></span>{''.join(marks)}</div>"
             f"<div class=qticks aria-hidden=true>{ticks}</div>"
-            f"<span class=qx aria-hidden=true>Encaje con el rol →</span></div>{legend}</figure>{off}"
-            f"<h2 class=group>Las mismas, por cuadrante</h2>{''.join(lists)}")
+            f"<span class=qx aria-hidden=true>Encaje con el rol →</span></div>"
+            f"<div class=qside>{legend}<h2 class=group>Las mismas, por cuadrante</h2>{''.join(lists)}</div></div></figure>{off}")
 
 
 def _href(p, case_href):
@@ -235,6 +246,19 @@ border-radius:50%;background:var(--apply);opacity:.9;box-shadow:0 0 0 1px var(--
 .pt .lbl{position:absolute;top:50%;left:calc(50% + var(--d) / 2 + 4px);transform:translateY(-50%);white-space:nowrap;
 max-width:8rem;overflow:hidden;text-overflow:ellipsis;font-size:var(--t-xs);font-weight:600;color:var(--fg);
 text-shadow:0 0 3px var(--card),0 0 3px var(--card),0 0 3px var(--card)}
+.pt:hover,.pt:focus-visible{z-index:5}
+.tip{display:none;position:absolute;bottom:calc(50% + var(--d));left:50%;transform:translateX(-50%);width:max-content;max-width:14rem;
+background:var(--card);border:1px solid var(--line);border-radius:var(--r-2);padding:var(--sp-2) var(--sp-3);box-shadow:0 2px 12px rgb(0 0 0 / .2);
+text-align:left;font-size:var(--t-xs);line-height:1.3;color:var(--muted);white-space:normal}
+.tip b{display:block;color:var(--fg);font-weight:600}.tip span{display:block}.tip u{color:var(--bar);font-weight:600}
+.tip.izq{left:auto;right:50%;transform:none}.tip.der{left:50%;transform:none}
+.pt:hover .tip,.pt:focus-visible .tip{display:block}.pt:hover .lbl,.pt:focus-visible .lbl{visibility:hidden}
+.pt.decided{opacity:.45}.pt.decided:hover,.pt.decided:focus-visible{opacity:1}
+.qmap:has(.qswitch input:not(:checked)) .pt.decided{display:none}
+.qswitch{display:inline-flex;align-items:center;gap:var(--sp-2);min-height:44px;font-size:var(--t-sm)}
+.qwrap{display:grid;grid-template-columns:minmax(0,560px) minmax(0,1fr);column-gap:var(--sp-6);align-items:start}
+.qwrap .qplot{margin-right:var(--sp-5)}.qside{min-width:0}.qside .group{margin-top:var(--sp-4)}
+@media (max-width:1000px){.qwrap{grid-template-columns:minmax(0,1fr)}.qside .qkey{margin-top:var(--sp-4)}}
 .pt .lbl.izq{left:auto;right:calc(50% + var(--d) / 2 + 4px);text-align:right}
 /* The ticks cover the plot's own area: the same insets as .qplot's padding. */
 .qticks{position:absolute;inset:var(--sp-5) 0 var(--sp-7);pointer-events:none;font-size:var(--t-xs);font-family:var(--font-mono);

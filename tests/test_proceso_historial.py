@@ -104,8 +104,9 @@ def test_historial_by_role_gives_each_role_one_dated_path_and_one_row_each_for_d
     assert re.findall(r"<li>([^<]+)<time>([^<]+)</time></li>", page) == [
         ("Decidiste postular", "20 nov"), ("Postulada", "21 nov"), ("Primera llamada", "24 nov")]
     assert '<span class="chip is-ok">Primera llamada</span>' in page
-    assert '<b>1 descartada en 30 días</b><p><span class=chip>Sueldo 1</span></p>' in page
-    assert "<b>Sueldo:</b> SampleCorp · Operations Manager" in page
+    assert "<b>1 descartada en 30 días</b>" in page and "<b>Sueldo · 1</b>" in page
+    discarded = _key(running, "Operations Manager")
+    assert f'<a href="/vacante?k={urllib.parse.quote(discarded, safe="")}">SampleCorp · Operations Manager</a>' in page
     assert "<b>1 para después</b><p>DemoOrg (Head of Operations) vuelve el 5 dic</p>" in page
 
 
@@ -119,17 +120,49 @@ def test_historial_filters_show_only_what_they_name(running):
     assert b.get("/historial?filtro=otra")[0] == 200
 
 
-def test_historial_by_week_gives_one_block_per_week_with_its_numbers_and_sentences(running):
-    _history(running)
+def test_historial_by_week_is_an_event_book_with_one_linked_line_per_event_newest_first(running):
+    applied, discarded, held = _history(running)
     vistas.save("semana")
     page = _main(running.browser.get("/historial")[2])
-    this, before = page.split("<h2>Esta semana · desde el 23 nov</h2>")[1].split("<h2>Semana del 16 nov al 22 nov</h2>")
-    assert "<b>1 llamada · 1 descarte</b>" in this
-    for line in ("Te llamaron de Example Co (24 nov).", "Descartaste 1: sueldo 1."):
-        assert f"<p class=hint>{line}</p>" in this
-    assert "<b>1 postulación · 1 para después</b>" in before
-    for line in ("Postulaste a Example Co.", "Decidiste postular a Example Co.", "Dejaste DemoOrg para el 5 dic."):
-        assert f"<p class=hint>{line}</p>" in before
+    this, before = page.split("<h2>Esta semana</h2>")[1].split("<h2>Semana del 16 al 22 nov</h2>")
+    assert "<p class=hint>1 llamada · 1 descarte</p>" in this
+    call = f'<a class=ev href="/vacante?k={urllib.parse.quote(applied, safe="")}"><time datetime=2026-11-24>24 nov</time>' \
+           '<span>Te llamaron de Example Co <span>· Senior Program Manager, Operations</span></span></a>'
+    assert call in this
+    skip = this.split("<time datetime=2026-11-23>23 nov</time>")[1].split("</div>")[0]
+    assert "Descartaste 1 · sueldo" in skip and f'<a href="/vacante?k={urllib.parse.quote(discarded, safe="")}">SampleCorp · Operations Manager</a>' in skip
+    assert this.index("24 nov") < this.index("23 nov")  # newest first
+    assert "<p class=hint>1 postulación · 1 para después</p>" in before
+    for line in ("Postulaste a Example Co", "Decidiste postular a Example Co", "Dejaste DemoOrg para el 5 dic"):
+        assert line in before
+    assert before.index("22 nov") < before.index("21 nov") < before.index("20 nov")
+
+
+def test_a_page_can_ask_for_either_view_whatever_ajustes_chose(running):
+    _history(running)
+    b = running.browser
+    assert vistas.historial_agrupar() == "vacante"
+    book = _main(b.get("/historial?vista=semana")[2])
+    assert "<h2>Esta semana</h2>" in book and "<div class=paso-role>" not in book
+    assert '<a href="/historial?vista=semana" aria-current=page>Por semana</a>' in book
+    vistas.save("semana")
+    roles = _main(b.get("/historial?vista=vacante")[2])
+    assert "<div class=paso-role>" in roles and "<h2>Esta semana</h2>" not in roles
+    assert '<a href="/historial?vista=vacante" aria-current=page>Por vacante</a>' in roles
+    assert 'href="/historial?vista=vacante&amp;filtro=desc"' in roles  # a filter keeps the view the page asked for
+
+
+def test_historial_and_en_curso_write_lateness_the_same_way_and_a_role_in_preparation_is_never_late(running):
+    late, fresh, talk = _apply(running)
+    chip = '<span class="chip is-warn" title="16 nov 2026">Plazo vencido hace 9 días</span>'
+    assert chip in _main(running.browser.get("/?carril=curso")[2])
+    assert chip in _main(running.browser.get("/historial")[2])
+    # a role decided to apply two weeks ago and still not sent is being prepared: no overdue chip, its stage instead
+    other = _key(running, "Product Designer")
+    workflow.decide(other, "To Apply", "2026-11-05")
+    page = _main(running.browser.get("/historial")[2])
+    assert "Plazo vencido" in page and page.count("Plazo vencido") == 1
+    assert "Decidiste postular" in page
 
 
 def test_this_week_runs_from_monday_with_the_same_numbers_on_the_home_and_in_historial(running):

@@ -136,7 +136,7 @@ def test_preparar_adds_the_answers_step_of_a_role_with_open_questions(batch, mon
     row = app_core.find_row(keys[0], env.targets)
     pend(row, SENT[:1] + NEVER[:2])
     page = b.get("/por-enviar")[2]
-    assert "Preparar 3 vacantes" in page and "1 pregunta sin responder" in page
+    assert "Preparar borradores con Claude (3)" in page and "1 pregunta sin responder" in page
     text, token = review(b)
     # 3 roles × US$0.156 (tests/test_por_enviar.py) plus one more borradores call, US$0.064: 0.532, rounded up.
     assert "Revisar antes de preparar 3 vacantes" in text and "Costo estimado: <b>US$0.54</b>" in text
@@ -150,7 +150,7 @@ def test_preparar_adds_the_answers_step_of_a_role_with_open_questions(batch, mon
     assert lote["results"][keys[0]]["steps"]["respuestas"]["outcome"] == "saved"
     assert len(reads(stub_credential_store)) == 1 and len(drafting.drafts(row, "answers")) == 1
     page = b.get("/por-enviar")[2]
-    assert "Preguntas abiertas:</b> Por revisar · 1 respuesta" in page and "Preparar 3 vacantes" not in page
+    assert "Preguntas abiertas:</b> Por revisar · 1 respuesta" in page and "Preparar borradores con Claude (3)" not in page
     detail = b.get("/borrador?k=" + urllib.parse.quote(keys[0], safe=""))[2]
     assert SENT[0] in detail and "Guardar las marcadas" in detail
     k = keys[0]

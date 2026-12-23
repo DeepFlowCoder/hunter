@@ -291,7 +291,9 @@ def test_consider_applies_only_with_confirmed_referral_and_one_line_reason(runni
     # the profile's threshold or the role's verdict. The decision keeps no verdict, so the box names both rules.
     box = re.search(r"<h3>Postulaciones que necesitaron una referencia confirmada</h3>(.*?)</div>", letter, re.S)[1]
     assert reason in box and "60" not in box
-    assert "por debajo del umbral de postular de tu perfil" in box and "tu perfil la lista como puesto afín" in box
+    how = letter.split("<summary>Cómo se cuenta</summary>")[1]
+    assert "por debajo del umbral de postular de tu perfil" in how and "tu perfil las lista como puesto afín" in how
+    assert "entre 60 y 74" not in letter
 
 
 def test_referral_never_skips_hard_disqualifiers(running, monkeypatch):
@@ -477,8 +479,8 @@ def test_sunday_letter_has_weekly_rates_confirmed_referrals_and_discard_reasons(
     other = _key(running, "Operations Manager")
     workflow.decide(other, "Skipped", "2026-11-20", "nivel")
     page = b.get("/embudo")[2]
-    assert "Carta del domingo" in page and ui_text.date("2026-11-22") in page
-    assert ui_text.date("2026-11-16") in page and "1 de 1 (100\u00a0%)" in page
+    assert "Carta del domingo" in page and "22 nov" in page
+    assert "16 nov" in page and "1 de 1 (100\u00a0%)" in page
     assert "Con referencia confirmada: <b>1 de 1 (100\u00a0%)" in page
     assert "Sin referencia confirmada: <b>sin postulaciones" in page
     assert "nivel: 1" in page and page.count("Una sugerencia:") == 1
@@ -1067,7 +1069,7 @@ def test_por_completar_links_to_linkedin_and_scores_a_pasted_jd(running):
     k = "https://www.linkedin.com/jobs/view/4100000004/"
     assert "Program Manager, Marketplace" in page
     assert ('href="https://www.linkedin.com/jobs/view/4100000004/" target=_blank '
-            'rel="noopener noreferrer">Abrir en LinkedIn') in page
+            'rel="noopener noreferrer">Abrir ↗') in page
 
     status, _, _ = b.post("/pegar", {"csrf": b.csrf(), "k": k, "jd": "too short"})
     assert status == 303 and "muy corta" in b.get("/decidir?vista=sin-descripcion")[2]
@@ -1092,7 +1094,7 @@ def test_por_completar_links_to_linkedin_and_scores_a_pasted_jd(running):
 def test_descartar_sin_leer_from_por_completar(running):
     b = running.browser
     k = "https://www.linkedin.com/jobs/view/4100000005/"
-    assert "formaction=/disposicion" in b.get("/decidir?vista=sin-descripcion")[2]
+    assert "formaction=/disposicion" in b.get("/decidir?vista=sin-descripcion&caso=" + urllib.parse.quote(k, safe=""))[2]
 
     b.post("/disposicion", {"csrf": b.csrf(), "k": k, "d": "descartar", "jd": "", "volver": "/decidir?vista=sin-descripcion"})
 

@@ -249,6 +249,10 @@ screen holds and, at its end, its one action. `page()` puts the single uppercase
 bar with «‹ exit» on the left, the title centred at `--t-md` 600 and an optional ⋯ menu on the right. Use it for
 Preparar, the Conversación de perfil and Bienvenida.
 
+**Week stepper** (`.stepper`; `flow_html.week_stepper_html`): «‹ previous week · this week · next ›» as links to `?domingo=`; the forward arrow is a disabled span on the latest Sunday.
+
+**Event book** (`.book`, `.ev`; `historial_ui`): a card per week of one-line events, the day in a 4 rem margin and the whole line a link to its role.
+
 **Columns by week** (`.weeks`, `.weeks-axis`, `.legend`; `flow_html.first_call_figure_html`): eight columns,
 each a week's whole with its counted part filled, the count above it and its Monday below, the month named
 where it changes, and a legend. The drawing is one image for a screen reader, named with every week's counts.
@@ -264,6 +268,7 @@ rest the composer is one sticky row.
 |---|---|
 | `ui_base.CSS` | every screen |
 | `quadrant.CSS` | Decidir's map; appended to `ui_base.CSS` |
+| `week_css.CSS` | Tu semana's stepper and columns, Historial's event book, Por enviar's and Sin descripción's rows; appended to `ui_base.CSS` |
 | `prep_ui.FOCUS_CSS` | the full-screen interview mode, added on top |
 | `tooling/ventana/Estados.swift` | the window's state pages, which repeat the palette |
 | `extension/popup.html` | the extension's popup, which repeats the palette's roles it uses |

@@ -21,14 +21,14 @@ try:
     import ui_text
     import app_core as core
     from app_core import db_rows
-    from flow_html import first_calls_html, leading_interview, sunday_html
+    from flow_html import first_calls_html, leading_interview, sunday_html, week_stepper_html
     from ui_base import _e, _hidden, datum_html, empty_html, head_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import funnel_metrics, pipeline_db, workflow, outreach, interviews, ui_text
     from tooling import bank, documents, linkedin_connections, prep, referrals, referrals_ui
     from tooling import app_core as core
     from tooling.app_core import db_rows
-    from tooling.flow_html import first_calls_html, leading_interview, sunday_html
+    from tooling.flow_html import first_calls_html, leading_interview, sunday_html, week_stepper_html
     from tooling.ui_base import _e, _hidden, datum_html, empty_html, head_html
 
 
@@ -51,9 +51,8 @@ class Views:
             return h.page("/embudo", "Tu semana", empty_html(
                 "/historial", "Tu semana",
                 "Tu primera carta llega el domingo después de tu primera postulación.", heading="h1"))
-        letter = (f'<form method=get action=/embudo class="box row"><label for=domingo>Domingo del resumen</label>'
-                  f'<input id=domingo type=date name=domingo value="{selected}" max="{funnel_metrics.sunday(core._today()).isoformat()}">'
-                  '<button>Ver semana</button></form>' + sunday_html(weekly))
+        latest = funnel_metrics.sunday(core._today()).isoformat()
+        letter = sunday_html(weekly)
         labels = (("applied", "Aplicadas"), ("interview", "Entrevistas"),
                   ("offer", "Ofertas"), ("closed", "Cerradas"))
         boxes = "".join(f'<div class="box stat">{datum_html(label, s["stages"][k], "Vacantes en esta etapa", stamp="actual")}</div>'
@@ -61,7 +60,8 @@ class Views:
         metric = first_calls_html(s)
         h.page("/embudo", "Tu semana",
                head_html("Tu semana", f"De {ui_text.n(s['discovered'], 'vacante descubierta', 'vacantes descubiertas')}, "
-                                f"lo que ya aplicaste y dónde está ahora: aplicada → entrevista → oferta → cerrada.")
+                                f"lo que ya aplicaste y dónde está ahora: aplicada → entrevista → oferta → cerrada.",
+                         action=week_stepper_html(selected, latest))
                + f"{letter}<details><summary>Todo el embudo · estado actual</summary><div class=grid4>{boxes}</div>{metric}</details>")
 
     def resumen(self, h):
