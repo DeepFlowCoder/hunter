@@ -224,6 +224,7 @@ struct DeckCardView: View {
             chips
             if let note {
                 Text(note).font(Typeface.ui(14)).foregroundStyle(Palette.errInk)
+                    .fixedSize(horizontal: false, vertical: true)
                     .padding(10).frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: 6).fill(Palette.errSoft))
                     .accessibilityIdentifier("deck-card-note")
@@ -259,6 +260,7 @@ struct DeckCardView: View {
             }
             ForEach(Array(role.chips.enumerated()), id: \.offset) { entry in
                 Text(entry.element).font(Typeface.ui(13)).foregroundStyle(Palette.fg)
+                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 8).padding(.vertical, 3)
                     .background(RoundedRectangle(cornerRadius: 6).fill(Palette.sunken))
             }

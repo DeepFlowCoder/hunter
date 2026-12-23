@@ -193,7 +193,7 @@ final class DeckModel {
         }
         queue.restore(role)
         notes[role.ref] = refusal.message
-        notice = refusal.message
+        notice = Copy.deckRefused
         Haptics.refused()
     }
 }

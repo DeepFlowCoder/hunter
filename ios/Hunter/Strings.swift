@@ -40,6 +40,7 @@ enum Copy {
     static let deckUnreachable = "No pude confirmar con tu Mac. Sigo intentando; tus decisiones esperan."
     static let deckUndo = "Deshacer"
     static let deckUndone = "Deshecho."
+    static let deckRefused = "La Mac no aceptó esa decisión: la vacante vuelve."
     static let deckDiscard = "Descartar"
     static let deckLater = "En 7 días"
     static let deckApply = "Postular"
