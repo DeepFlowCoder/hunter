@@ -159,16 +159,16 @@ class Search:
 
     def __init__(self, app):
         self.app, self.thread = app, None
-        self.status = {"running": False, "started": "", "finished": "", "finished_on": "", "lines": [], "first": False,
-                       "ended": None, "read": 0, "unread": 0}
+        self.status = {"running": False, "started": "", "finished": "", "finished_on": "", "finished_at": "", "lines": [],
+                       "first": False, "ended": None, "read": 0, "unread": 0}
 
     def start(self, first=False):
         """`first`: the search «Crear perfil y buscar» starts; the home shows its progress as a card."""
         if self.thread and self.thread.is_alive():
             return False
         self.status = {"running": True, "started": datetime.datetime.now().strftime("%H:%M"),
-                       "finished": "", "finished_on": "", "lines": [], "first": first, "ended": None, "read": 0,
-                       "unread": 0}
+                       "finished": "", "finished_on": "", "finished_at": "", "lines": [], "first": first, "ended": None,
+                       "read": 0, "unread": 0}
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
         return True
@@ -269,6 +269,9 @@ class Search:
             # The hour alone is what Decidir's search box says; the sidebar names the day too, since the server
             # can stay up past midnight.
             self.status["finished"], self.status["finished_on"] = now.strftime("%H:%M"), now.date().isoformat()
+            # To the second, so the home can tell this search's own board report (written before this) from the
+            # daily search's, written by another process after it (inicio_ui.Views._last_search).
+            self.status["finished_at"] = now.isoformat(timespec="seconds")
             self.status["ended"] = time.monotonic()
 
 

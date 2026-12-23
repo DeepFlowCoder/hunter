@@ -1053,9 +1053,9 @@ def run(targets_path=None, client=None, today=None, dry_run=False, log=sys.stder
     with lock or contextlib.nullcontext():
         stats = ingest(roles, today=today, dry_run=dry_run)
         retired = 0 if dry_run else _getonboard().retire(targets, today)
-    summary = {"date": today, "dry_run": dry_run, "targets": per_target, "failed": failed,
-               "retried": retried, "skipped": skipped, "new": stats["new"], "dup_id": stats["dup_id"],
-               "dup_url": stats["dup_url"], "dup_title": stats["dup_title"], "retired": retired}
+    summary = {"date": today, "time": datetime.datetime.now().strftime("%H:%M:%S"), "dry_run": dry_run,
+               "targets": per_target, "failed": failed, "retried": retried, "skipped": skipped, "new": stats["new"],
+               "dup_id": stats["dup_id"], "dup_url": stats["dup_url"], "dup_title": stats["dup_title"], "retired": retired}
     if not dry_run:
         _write_atomic(os.path.join(REPORTS_DIR, f"{today}-discovery.json"),
                       json.dumps(summary, ensure_ascii=False, indent=2))
