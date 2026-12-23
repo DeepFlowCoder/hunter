@@ -60,6 +60,11 @@ def main(argv=None):
         if name in sys.modules:
             module = sys.modules[name]
             module.allowed_origins = _with_http(module.allowed_origins, args.host)
+    # A Secure session cookie is never stored or sent over http, so each page request would start a new session and
+    # the deck's POST would carry a token from another one.
+    for name in ("phone_ui", "tooling.phone_ui"):
+        if name in sys.modules:
+            sys.modules[name].SESSION_FLAGS = "HttpOnly; SameSite=Strict; Path=/"
     app.mint_pairing()
     download = prepared_download(home, keys[60], app, app_core, applications)
     from tooling import pipeline_db
