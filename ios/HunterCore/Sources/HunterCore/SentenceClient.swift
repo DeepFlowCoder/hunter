@@ -11,5 +11,5 @@ public enum SentenceClient {
         return SentenceFetch.from(status: status, body: body, at: now)
     }
 
-    static let session = URLSession(configuration: .ephemeral)
+    public static let session = URLSession(configuration: .ephemeral)
 }
