@@ -4,10 +4,11 @@ import json
 try:
     import bank
     import ensayo
+    import interviews
     import prep
     import uploads
 except ImportError:
-    from tooling import bank, ensayo, prep, uploads
+    from tooling import bank, ensayo, interviews, prep, uploads
 
 from html import escape as e
 
@@ -71,12 +72,21 @@ def result_html(done):
 
 
 class Views:
-    def __init__(self, app, find_row, today, assemble, jobs=None):
+    def __init__(self, app, find_row, today, assemble, jobs=None, roles=lambda: [], debriefs=interviews.records):
         self.app, self.find_row, self.today, self.assemble = app, find_row, today, assemble
+        self.rows, self.debriefs = roles, debriefs
         self.jobs = jobs or ensayo.Jobs()
 
     def usable(self, h):
         return ensayo.available() and (h.sess or {}).get('via') != 'phone'
+
+    def focus_html(self, rows, debriefs):
+        top = ensayo.weakest(ensayo.weak_spots(rows, debriefs))
+        if not top:
+            return ''
+        return (f'<section class=box data-weakest="{e(top["mark"])}"><p class=eyebrow>Lo que más te falla</p>'
+                f'<p><b>{e(ensayo.LABELS[top["mark"]])}</b>: faltó en {top["misses"]} de {top["total"]} respuestas '
+                f'entre tus entrevistas reales y tus ensayos.</p><p>{e(ensayo.ADVICE[top["mark"]])}</p></section>')
 
     def block(self, h, row, round_name, n):
         if not self.usable(h):

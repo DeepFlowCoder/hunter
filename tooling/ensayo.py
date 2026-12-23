@@ -157,3 +157,45 @@ class Jobs:
 def clean_extension(value):
     value = (value or '').lower()
     return value if re.fullmatch(r'\.[a-z0-9]{2,5}', value) else ''
+
+
+# A debrief's «what failed» answer, as the checklist item it points to (interviews.WEAKNESSES).
+DEBRIEF_MARK = {'Me faltaron cifras': 'number', 'Respuesta muy larga': 'short', 'Explicar mi impacto': 'result'}
+ADVICE = {'short': 'Responde en dos minutos o menos y deja espacio para preguntas.',
+          'result': 'Cierra la historia con un resultado explícito.',
+          'number': 'Elige una historia que traiga una cifra verificable y dila.',
+          'story': 'Apóyate en una de tus historias del banco en vez de improvisar.'}
+MIN_SAMPLE = 3  # fewer answers than this say nothing about a habit
+
+
+def weak_spots(rows, debriefs):
+    """Checklist items ranked by how often they fail, across real interviews, their debriefs and practice.
+
+    Code only, no model: every count is a tally of marks already computed. An item with fewer than
+    MIN_SAMPLE observations is listed but never named as the weakest.
+    """
+    lines = list(recordings.real_answers(rows))
+    for row in rows:
+        try:
+            lines += [x['marks'] for x in attempts(row)]
+        except (ValueError, OSError, state_file.Unreadable):
+            continue
+    counts = {m: [0, 0] for m in MARKS}
+    for line in lines:
+        for m in MARKS:
+            counts[m][1] += 1
+            counts[m][0] += 0 if line[m] else 1
+    for d in debriefs:
+        m = DEBRIEF_MARK.get(d.get('weakness', ''))
+        if m:
+            counts[m][0] += 1
+            counts[m][1] += 1
+    ranked = [{'mark': m, 'misses': c[0], 'total': c[1], 'rate': c[0] / c[1] if c[1] else 0.0} for m, c in counts.items()]
+    ranked.sort(key=lambda x: (-x['rate'], -x['misses'], MARKS.index(x['mark'])))
+    return ranked
+
+
+def weakest(ranked):
+    """The one item to open the next practice with, or None while nothing has failed often enough."""
+    top = next((x for x in ranked if x['total'] >= MIN_SAMPLE and x['misses']), None)
+    return top

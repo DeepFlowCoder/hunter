@@ -189,3 +189,34 @@ def test_the_practice_block_appears_on_the_mac_window_only(prepared, monkeypatch
     assert v.block(Handler({}, via='phone'), row, 'Phone Screen', 2) == ''
     monkeypatch.setattr(ensayo, 'available', lambda: False)
     assert v.block(Handler({}), row, 'Phone Screen', 2) == ''
+
+
+def real_feedback(row, session, answers):
+    """A saved feedback file of a real interview, shaped like recordings.evaluate writes it."""
+    questions = [{'answer': text, 'duration': secs, 'number': rec.has_number(text), 'result': rec.has_result(text), 'story_id': sid}
+                 for text, secs, sid in answers]
+    saved = {'revision': rec.revision(row, session), 'questions': questions, 'next': [], 'date': TODAY}
+    rec.bank.private_write(rec.file(row, session, 'feedback.json'), json.dumps(saved))
+
+
+def test_the_item_that_fails_most_across_real_interviews_debriefs_and_practice_opens_the_next_practice(prepared):
+    _, row, _ = prepared
+    session = rec.receive(row, io.BytesIO(b'a'), 1, '.m4a', TODAY, 'technical', TODAY)
+    rec.save_segments(row, session, segments())
+    # Real interview: three answers; every one lacks a figure, one lacks a result, one runs past two minutes, one tells no story.
+    real_feedback(row, session, [('Reduje la espera con el equipo', 100, 'r1'), ('Expliqué mi acción al equipo', 150, 'r2'),
+                                 ('Logramos mejorar el proceso', 80, None)])
+    ensayo.record(row, 'Cuéntame de un conflicto.', GOOD, 90, TODAY, STORIES)  # practice: passes all four checks
+    debriefs = [{'weakness': 'Me faltaron cifras'}, {'weakness': 'Nada por ahora'}]
+    ranked = ensayo.weak_spots([row], debriefs)
+    assert {x['mark']: (x['misses'], x['total']) for x in ranked} == {
+        'number': (4, 5), 'result': (1, 4), 'short': (1, 4), 'story': (1, 4)}
+    assert ranked[0]['mark'] == 'number' and ensayo.weakest(ranked)['mark'] == 'number'
+    v, _, _ = views(row, None)
+    v.rows, v.debriefs = (lambda: [row]), (lambda: debriefs)
+    assert 'data-weakest="number"' in v.focus_html([row], debriefs) and 'faltó en 4 de 5' in v.focus_html([row], debriefs)
+
+
+def test_with_too_few_answers_nothing_is_named_the_weakest():
+    ranked = ensayo.weak_spots([], [{'weakness': 'Me faltaron cifras'}, {'weakness': 'Respuesta muy larga'}])
+    assert ensayo.weakest(ranked) is None

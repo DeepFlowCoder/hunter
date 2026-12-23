@@ -437,7 +437,7 @@ def make_handler(app):
 
     prep_views = prep_ui.Views(lambda key: core.find_row(key, app.targets_path), core._today, result, likely, jobs,
                                http=lambda: app.capture_client_factory())
-    rehearsal_views = ensayo_ui.Views(app, lambda key: core.find_row(key, app.targets_path), core._today, prep_views.assemble)
+    rehearsal_views = ensayo_ui.Views(app, lambda key: core.find_row(key, app.targets_path), core._today, prep_views.assemble, roles=core.in_progress)
     prep_views.rehearsal = rehearsal_views
     draft_views = drafting_ui.Views(lambda key: core.find_row(key, app.targets_path), core._today, result, workflow.history, jobs)
     cv_views = cv_ui.Views(lambda key: core.find_row(key, app.targets_path), core._today, result, jobs)

@@ -346,6 +346,8 @@ class Views:
         nxt = (f'<a class="btn p wide" href="{e(self.url(row, round_name, "practicar", n + 1))}">Siguiente pregunta</a>'
                if n < len(items) else f'<a class="btn p wide" href="{e(self.url(row, round_name, "repaso"))}">Terminar y ver el repaso</a>')
         if self.rehearsal:
+            if n == 1:
+                out.insert(0, self.rehearsal.focus_html(self.rehearsal.rows(), self.rehearsal.debriefs()))
             out.append(self.rehearsal.block(h, row, round_name, n))
         out.append(f'<div class=steps>{back}{nxt}</div>')
         return ''.join(out)

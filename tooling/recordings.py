@@ -510,6 +510,23 @@ def next_lessons(row):
     return value['next'] + ([value['coaching']] if value.get('coaching') else [])
 
 
+def real_answers(rows):
+    """One checklist line per answer in every real interview with saved feedback, across the given roles."""
+    out = []
+    for row in rows:
+        try:
+            found = sessions(row)
+        except (ValueError, OSError):
+            continue
+        for session in found:
+            value = feedback(row, session)
+            for q in (value or {}).get('questions', []):
+                if q.get('answer', '').strip():
+                    out.append({'short': 0 < q.get('duration', 0) <= 120, 'result': q['result'], 'number': q['number'],
+                                'story': bool(q.get('story_id'))})
+    return out
+
+
 def cleanup(row, today):
     """Delete only expired app-uploaded audio with a preserved local transcript."""
     for session in sessions(row):
