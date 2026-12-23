@@ -119,6 +119,8 @@ jobs:
           export TEST_RUNNER_HUNTER_PAGE=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['page'])" "$RUNNER_TEMP/pair.json")
           export TEST_RUNNER_HUNTER_HOST="$TEST_HOST"
           export TEST_RUNNER_HUNTER_CODE=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['code'])" "$RUNNER_TEMP/pair.json")
+          # The share journey starts from this address already open in Safari (it cannot load: DNS has no such host).
+          xcrun simctl openurl "$UDID" "$TEST_RUNNER_HUNTER_PAGE"
           set +e
           xcodebuild test-without-building -project ios/Hunter.xcodeproj -scheme Hunter \
             -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd" -only-testing:HunterUITests \
