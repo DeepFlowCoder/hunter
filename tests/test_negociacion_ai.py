@@ -4,11 +4,10 @@ Intent sources: the approved plan's part 5 (use «negociacion», wording only, c
 every answer, activation before any key read, about US$0.02 a draft with Sonnet 5.5) and the Vision's rule that a model
 never writes a number outside scoring a role. Transports are stand-ins and the Keychain is a stub: no network."""
 import json
-import threading
 
 import pytest
 
-from tooling import negociacion as ng, negociacion_ai as nai, ofertas, oferta_ui, providers, second_reader as sr
+from tooling import negociacion as ng, negociacion_ai as nai, ofertas, providers, second_reader as sr
 from tests.test_discover import env, TODAY  # noqa: F401
 from tests.test_documents import prepared  # noqa: F401
 from tests.test_negociacion import good_form, make_views
