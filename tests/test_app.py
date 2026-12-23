@@ -631,7 +631,7 @@ def test_the_home_deals_every_undecided_role_as_cards_and_todas_ends_calmly(runn
         mp.setattr(app_core, "queues", lambda *a, **k: ([], []))  # nothing waits for a decision
         assert '<a href="/?carril=curso" aria-current=page>En curso</a>' in b.get("/")[2]
         page = b.get("/?carril=decidir")[2]
-    assert "No hay vacantes por decidir." in page and " data-row>" not in page
+    assert "Al día: no hay vacantes por decidir." in page and " data-row>" not in page
     page = b.get("/decidir?vista=todas")[2]
     assert "Llegaste al final. Por hoy, deja que avance." in page and " data-row>" in page
 

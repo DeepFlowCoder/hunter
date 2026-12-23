@@ -82,7 +82,7 @@ def deck_html(roles, csrf, back, profiles, nonce, after=""):
     shown = roles[:MAX_CARDS]
     cards = "".join(card_html(r, csrf, back, profiles) for r in shown)
     if not roles:
-        end = "No hay vacantes por decidir."
+        end = "Al día: no hay vacantes por decidir."
     elif len(roles) > len(shown):
         end = ""
     else:
@@ -97,9 +97,9 @@ def deck_html(roles, csrf, back, profiles, nonce, after=""):
             f"{f'<p class=done><span aria-hidden=true>✓</span> {end}</p>' if end else ''}{more}{links}{after}</div>"
             "<div class=deck-gate role=group aria-label=\"Antes de postular\" hidden></div>"
             "<div class=deck-bar>"
-            "<button type=button data-act=descartar aria-keyshortcuts=ArrowLeft><kbd aria-hidden=true>←</kbd> Descartar</button>"
-            "<button type=button data-act=despues aria-keyshortcuts=ArrowUp><kbd aria-hidden=true>↑</kbd> En 7 días</button>"
-            "<button type=button class=p data-act=aplicar aria-keyshortcuts=ArrowRight><kbd aria-hidden=true>→</kbd> Postular</button></div>"
+            "<button type=button data-act=descartar aria-keyshortcuts='ArrowLeft d'><kbd aria-hidden=true>←</kbd> Descartar</button>"
+            "<button type=button data-act=despues aria-keyshortcuts='ArrowUp g'><kbd aria-hidden=true>↑</kbd> En 7 días</button>"
+            "<button type=button class=p data-act=aplicar aria-keyshortcuts='ArrowRight a'><kbd aria-hidden=true>→</kbd> Postular</button></div>"
             f"{notice_html(deck=True)}"
             "<p class=\"hint deck-touch\" hidden>Desliza a la derecha para postular, a la izquierda para descartar.</p>"
             f"<script nonce=\"{nonce}\">{SCRIPT}</script></div>")
@@ -264,6 +264,9 @@ const stage = deck.querySelector('.deck-stage'), gate = deck.querySelector('.dec
 const say = deck.querySelector('.deck-say'), undoBtn = deck.querySelector('[data-undo]');
 const openLink = deck.querySelector('.deck-open'), recover = deck.querySelector('.deck-recover');
 const why = deck.querySelector('.deck-why'), whySel = why.querySelector('select');
+const when = deck.querySelector('.deck-when'), whenSel = when.querySelector('select');
+// The pause's return day as the server takes it: a date between tomorrow and workflow.HOLD_MAX_DAYS, in the person's own day.
+function returnOn(days) { const d = new Date(); d.setDate(d.getDate() + Number(days)); const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; }
 const end = deck.querySelector('.deck-end'), bar = deck.querySelector('.deck-bar');
 const touchHint = deck.querySelector('.deck-touch');
 const VERB = {aplicar: 'Postular', descartar: 'Descartada', despues: 'En 7 días'};
@@ -316,6 +319,8 @@ function refreshNotice() {
   gate.querySelectorAll('[data-gate-undo]').forEach(b => { b.hidden = !newest; });
   why.hidden = !newest || newest.d !== 'descartar';
   if (newest) whySel.value = newest.extra.razon || '';
+  when.hidden = !newest || newest.d !== 'despues';
+  if (newest) whenSel.value = newest.dias || '';
   // «Abrir ahora» is the Postular that waits; «Retomar la preparación» is the role of the warning, never another.
   const k = newest ? (newest.d === 'aplicar' ? newest.card.dataset.k : '') : (info && info.k) || '';
   openLink.hidden = !k || !!(warn && warn.k === k);
@@ -475,6 +480,7 @@ function undoLast() {
 deck.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => decide(b.dataset.act)));
 undoBtn.addEventListener('click', undoLast);
 whySel.addEventListener('change', () => { const newest = outbox.newest(); if (newest) newest.extra.razon = whySel.value; });
+whenSel.addEventListener('change', () => { const newest = outbox.newest(); if (newest) { newest.dias = whenSel.value; newest.extra.vuelve = whenSel.value ? returnOn(whenSel.value) : ''; } });
 // The keys work at page level while no field has focus, never from the menu, a dialog or an open question, and one
 // press is one decision. A field keeps its arrows for the cursor.
 document.addEventListener('keydown', e => {
@@ -482,7 +488,7 @@ document.addEventListener('keydown', e => {
   const t = e.target;
   if (t instanceof Element && t.closest('input,select,textarea,[contenteditable],nav')) return;
   if (!gate.hidden || document.querySelector('dialog[open]')) return;
-  const act = {ArrowRight: 'aplicar', ArrowLeft: 'descartar', ArrowUp: 'despues'}[e.key];
+  const act = {ArrowRight: 'aplicar', ArrowLeft: 'descartar', ArrowUp: 'despues', a: 'aplicar', d: 'descartar', g: 'despues'}[e.key.toLowerCase()] || ({ArrowRight: 'aplicar', ArrowLeft: 'descartar', ArrowUp: 'despues'})[e.key];
   if (act) { e.preventDefault(); decide(act); }
   else if (e.key === 'z' || e.key === 'Z') { e.preventDefault(); undoLast(); }
 });
