@@ -192,7 +192,10 @@ final class JourneyTests: XCTestCase {
                               "Avisos activados en este iPhone, pero tu Mac aún no tiene la llave")).firstMatch
                               .waitForExistence(timeout: 90), "the page says the Mac has the address but no key")
             keep(app, "7-notices-on")
-            let probe = app.webViews.buttons["Probar aviso"].firstMatch
+            // Once the Mac holds an address the device's own row also lists a «Probar aviso» (a Mac form post); the
+            // box's button, the one the app answers, is the last of them on the page.
+            let probes = app.webViews.buttons.matching(NSPredicate(format: "label == %@", "Probar aviso"))
+            let probe = probes.element(boundBy: max(probes.count - 1, 0))
             XCTAssertTrue(probe.waitForExistence(timeout: 30), "the page offers Probar aviso")
             probe.tap()
             let sentence = app.webViews.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@",
