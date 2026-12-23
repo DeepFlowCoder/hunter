@@ -198,6 +198,11 @@ def test_a_form_that_appears_late_on_a_page_that_keeps_changing_still_fills(harn
     assert len(calls) == 1
 
 
+def test_an_employer_page_in_the_window_is_refused_the_microphone(harness, running, role, employer, tmp_path, monkeypatch):
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "formulario-microfono")
+    assert got["microfono"] == "NotAllowedError", got
+
+
 def test_closing_the_window_asks_whether_you_sent_it_and_changes_no_stage(harness, running, role, employer, tmp_path, monkeypatch):
     got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "formulario-cierra")
     assert got["ventanas"] == 0 and got["despues"][0] == "/vacante", got

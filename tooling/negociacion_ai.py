@@ -31,6 +31,12 @@ Unavailable = llm_send.Unavailable
 
 PLACEHOLDERS = ('{empresa}', '{puesto}', '{sueldo_oferta}', '{sueldo_pedido}', '{vacaciones_oferta}', '{vacaciones_pedidas}', '{fecha_pedida}')
 _ANY = re.compile(r'\{[^{}]*\}')
+# A figure spelled out is still a figure the model chose; the articles un/una/one stay, they are rarely a quantity.
+_NUMBER_WORDS = re.compile(
+    r'(?<!\w)(dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|veinte\w*|treinta|cuarenta|'
+    r'cincuenta|sesenta|setenta|ochenta|noventa|cien|ciento|mil|millon\w*|medio|media|mitad|doble|porcentaje|por\s+ciento|'
+    r'two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|twenty\w*|thirty|forty|fifty|'
+    r'sixty|seventy|eighty|ninety|hundred|thousand|million|half|double|percent|percentage)(?!\w)|%', re.I)
 ASK_MARK = {'base': '{sueldo_pedido}', 'vacation': '{vacaciones_pedidas}', 'time': '{fecha_pedida}'}
 
 SYSTEM = (
@@ -114,7 +120,7 @@ def compose(paragraphs, terms, ask, *, company, title):
     figures = _figures(terms, ask)
     names = {'{empresa}': company, '{puesto}': title}
     sent = ' '.join([*negociacion.ask_figures(terms, ask), company, title])
-    kept, dropped, states = [], 0, False
+    kept, dropped = [], 0
     for paragraph in paragraphs:
         sentences = []
         for sentence in re.split(r'(?<=[.!?…])\s+', paragraph):
@@ -122,18 +128,18 @@ def compose(paragraphs, terms, ask, *, company, title):
             bare = _ANY.sub('', sentence)
             if not sentence.strip():
                 continue
-            if re.search(r'\d', bare) or any(m not in PLACEHOLDERS or (m not in figures and m not in names) for m in marks):
+            if re.search(r'\d', bare) or _NUMBER_WORDS.search(bare) or any(m not in PLACEHOLDERS or (m not in figures and m not in names) for m in marks):
                 dropped += 1
                 continue
             filled = sentence
             for mark in marks:
                 filled = filled.replace(mark, figures.get(mark) or names[mark])
-            states = states or ASK_MARK[ask['kind']] in marks
             sentences.append(filled)
         checked, lost = copiloto.verify_free(' '.join(sentences), sent)
         dropped += lost
         kept += checked
-    if not states or not kept:
+    stated = figures.get(ASK_MARK[ask['kind']])
+    if not kept or not stated or stated not in ' '.join(kept):
         raise Unavailable('El modelo no redactó el mensaje que pediste; usa la plantilla de Hunter.')
     return kept, dropped
 

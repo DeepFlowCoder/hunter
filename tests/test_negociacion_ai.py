@@ -118,3 +118,16 @@ def test_the_role_page_turns_it_on_drafts_and_forgets_a_draft_when_the_ask_chang
     again._profiles = lambda: []
     views.show(again)
     assert 'las cifras las puso Hunter' not in again.pages[0][1]
+
+
+def test_a_figure_spelled_out_in_words_is_dropped_like_a_digit():
+    words = GOOD + ['¿Sería posible un diez por ciento más?', 'Dos semanas más me ayudarían.', 'Could you add ten percent?', 'Un día para pensarlo.']
+    kept, dropped = nai.compose(words, TERMS, ASK, company='Example Co', title='Senior Planner')
+    assert dropped == 3 and 'diez' not in ' '.join(kept) and 'Dos semanas' not in ' '.join(kept) and 'ten percent' not in ' '.join(kept)
+    assert 'Un día para pensarlo.' in kept
+
+
+def test_a_draft_whose_only_sentence_with_the_ask_is_dropped_by_the_checks_is_refused():
+    with pytest.raises(nai.Unavailable, match='no redactó el mensaje que pediste'):
+        nai.compose(['Gracias por la oferta de {sueldo_oferta}.', 'Mira https://example.com y sube a {sueldo_pedido}.'],
+                    TERMS, ASK, company='Example Co', title='Senior Planner')
