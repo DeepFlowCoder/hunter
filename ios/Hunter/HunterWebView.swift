@@ -80,6 +80,7 @@ struct HunterWebView: UIViewRepresentable {
             firstLoadDone = true
             let disposition = (response.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition")
             if response.isForMainFrame && (LinkPolicy.isAttachment(contentDisposition: disposition) || !response.canShowMIMEType) {
+                model.bridge.downloadSource = response.response.url
                 return decisionHandler(.download)
             }
             decisionHandler(.allow)

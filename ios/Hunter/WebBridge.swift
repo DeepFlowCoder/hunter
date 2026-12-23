@@ -9,6 +9,8 @@ final class WebBridge {
     var cancelDialog: (() -> Void)?
     /// The temporary folder of a downloaded file while its share sheet is open.
     var sharedFolder: URL?
+    /// The address that last turned into a download: when it is the page's own address, reloading would download and share the file again.
+    var downloadSource: URL?
 
     /// Sheets and dialogs are presented above the app's own views, so neither the privacy cover nor the lock screen
     /// hides them. Leaving the app closes them: a file shared or a dialog answered after Face ID must be asked again.
@@ -50,6 +52,6 @@ final class WebBridge {
 
     func reload() {
         guard let webView else { return }
-        if webView.url != nil { webView.reload() }
+        if let url = webView.url, url != downloadSource { webView.reload() }
     }
 }
