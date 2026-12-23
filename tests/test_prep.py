@@ -241,6 +241,19 @@ def test_review_offers_itself_two_hours_before_and_never_calls_a_model(running, 
     assert "Quién eres, qué problema resuelves y una cifra" in b.get(url)[2]
 
 
+def test_review_without_a_chosen_story_does_not_say_it_is_prepared(running):
+    b = running.browser
+    key = _key(running, "Senior Program Manager, Operations")
+    row = _with_jd(running, key)
+    prep.set_agenda(row, "Technical", "2030-06-20", "16:00", "Europe/Madrid")
+    url = "/preparar?" + urllib.parse.urlencode({"k": key, "ronda": "Technical", "vista": "repaso"})
+    page = b.get(url)[2]
+    assert "Todavía no hay historias elegidas para esta ronda." in page and "Ya lo preparaste" not in page
+    assert "Para preguntarles" in page
+    seed_bank(row["company"])
+    assert "Ya lo preparaste. Esto es solo un repaso." in b.get(url)[2]
+
+
 @needs_chrome
 def test_the_review_page_ticks_the_same_countdown_the_server_draws(running, tmp_path):
     key = _key(running, "Senior Program Manager, Operations")

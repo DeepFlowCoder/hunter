@@ -341,7 +341,8 @@ class Views:
             out.append(f'<p class=count data-start="{start}" role=timer aria-live=off>'
                        f'{e(prep.countdown(prep.minutes_until(p["schedule"], now)))}</p>'
                        f'<p class=sub>{e(prep.relative(p["schedule"], now))}</p>')
-        out.append('<p class=say>Ya lo preparaste. Esto es solo un repaso.</p>')
+        if r['stories']:  # with no story chosen there is nothing prepared to reassure about
+            out.append('<p class=say>Ya lo preparaste. Esto es solo un repaso.</p>')
         out.append('<section class=box><p class=eyebrow>Abre con esto (30 s)</p>'
                    + (f'<p class=say>{e(r["opening"])}</p>' if r['opening'] else
                       '<p class=say>Quién eres, qué problema resuelves y una cifra que lo pruebe, en tres frases.</p>'
