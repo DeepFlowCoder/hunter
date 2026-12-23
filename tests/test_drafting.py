@@ -7,10 +7,11 @@ import urllib.parse
 import pytest
 
 from tooling import applications as a, bank, claims, documents, drafting, interview_coach as coach, prep, recordings as rec
-from tooling import app_core
+from tooling import app_core, workflow
 from tests.test_discover import env, TODAY  # noqa: F401
 from tests.test_documents import prepared  # noqa: F401
 from tests.test_app import running, _db, _key  # noqa: F401
+from tests.test_decision_cards import button, press, read
 
 MASTER = """# Ana Ficticia
 ## Northwind Logistics · Operations Lead · 2021-2024
@@ -288,3 +289,36 @@ def test_http_drafts_copy_open_and_ask_without_sending(running, monkeypatch, stu
     page = b.get(destination)[2]
     assert "Borrador de Claude, verificado" in page and "me gustaría saber si puedes referirme" in page
     assert _db(running, "SELECT * FROM outreach") == []
+
+
+def test_a_message_says_what_a_draft_lacks_and_a_refused_review_stays_on_it(running, tmp_path):
+    """The follow-up's «Redactar con Claude» box names what a draft still needs instead of offering a button that
+    leads elsewhere; once offered, a review that fails returns to the same message with the reason."""
+    b = running.browser
+    key = _key(running, "Senior Program Manager, Operations")
+    workflow.decide(key, "To Apply", "2026-11-18")
+    workflow.transition(key, "Applied", "To Apply", "2026-11-18")
+    message = "/mensaje?" + urllib.parse.urlencode({"k": key, "tipo": "followup"}, quote_via=urllib.parse.quote)
+    page = b.get(message)[2]
+    assert "Sigo interesado" not in page and "El puesto me sigue interesando" in page
+    assert f'{drafting.NO_MASTER} <a href="/documentos?seccion=maestro">Ir a Maestro</a>' in page
+    assert not [f for f in read(page).forms if f["action"] == "/borrador/revisar"]
+    setup_material(app_core.find_row(key, running.targets))
+    page = b.get(message)[2]
+    assert "Falta tu variante Program-Regulated del CV" in page and "Ir a Maestro" not in page
+    assert not [f for f in read(page).forms if f["action"] == "/borrador/revisar"]
+    (tmp_path / "cv-variants").mkdir(exist_ok=True)
+    (tmp_path / "cv-variants" / "Program-Regulated.md").write_text(VARIANT)
+    page = read(b.get(message)[2])
+    form, _ = button(page, "Revisar lo que se enviará")
+    assert form["fields"]["volver"] == message
+    drafting.master_path().unlink()  # gone between drawing the message and pressing its button
+    status, headers, _ = press(b, page, "Revisar lo que se enviará")
+    assert (status, headers["Location"]) == (303, message)
+    assert f'<p class="flash err">{drafting.NO_MASTER}</p>' in b.get(message)[2]
+    drafting.master_path().write_text(MASTER)
+    status, _, shown = press(b, read(b.get(message)[2]), "Revisar lo que se enviará")
+    assert status == 200 and "Revisar antes de redactar" in shown and "seguimiento de la postulación" in shown
+    drafting.master_path().unlink()
+    status, headers, _ = b.post("/borrador/revisar", dict(csrf=b.csrf(), k=key, tipo="application"))
+    assert (status, headers["Location"]) == (303, "/vacante?k=" + urllib.parse.quote(key, safe=""))  # no message to return to

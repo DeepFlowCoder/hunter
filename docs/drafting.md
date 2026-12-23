@@ -23,7 +23,10 @@ follow-up, a thank-you, a referral ask or its reminder, and a reply to a company
 mail. The greeting is added on this Mac, with the contact's name only in a referral
 message; contact names are never sent. A reply is drafted without the company's
 mail, because Hunter never stores its text: read it in Gmail and adjust the draft
-before you paste it.
+before you paste it. While a draft still lacks its sources (your master CV, the
+role's CV variant or its description), the message's box names the missing one,
+with a link to Maestro when it is the master CV, instead of offering the review;
+a review that fails anyway returns to the same message with the reason.
 
 ## Qué sale del Mac y cuándo
 
