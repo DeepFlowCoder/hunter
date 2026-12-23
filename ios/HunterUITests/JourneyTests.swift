@@ -88,7 +88,7 @@ final class JourneyTests: XCTestCase {
 
         XCTContext.runActivity(named: "A Mac that does not answer shows «Tu Mac no contesta»") { _ in
             app.terminate()
-            app.launchArguments = ["-HunterUITest", "-HunterUITestPort", "9"]
+            app.launchArguments = ["-HunterUITest", "-HunterUITestPort", "59999"]
             app.launch()
             XCTAssertTrue(lock.waitForExistence(timeout: 30))
             XCTAssertTrue(matchFace(until: app.staticTexts["outage-title"], timeout: 120), "the outage screen shows")

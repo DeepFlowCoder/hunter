@@ -3,7 +3,7 @@ import Foundation
 /// The CI journey's switch. Only a debug build honours it, so a release build can never build an http address or
 /// skip the device passcode requirement of its Keychain item.
 enum TestMode {
-    /// `-HunterUITestPort 9` aims the app at a port where nothing listens, to show «Tu Mac no contesta».
+    /// `-HunterUITestPort 59999` aims the app at a port where nothing listens, to show «Tu Mac no contesta».
     static var port: Int? {
         #if DEBUG
         let args = ProcessInfo.processInfo.arguments

@@ -32,6 +32,10 @@ def prepared_download(home, key, app, core, applications):
     return "/postulacion/archivo?tipo=cv&k=" + urllib.parse.quote(key, safe="")
 
 
+def _with_http(allowed, host):
+    return lambda state, port: allowed(state, port) | {f"http://{host}"}
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--home", required=True)
@@ -50,6 +54,12 @@ def main(argv=None):
     for name in ("phone_pairing", "tooling.phone_pairing"):
         if name in sys.modules:
             sys.modules[name].PAIR_TTL = 3600
+    # The CI host is served over http, so the page's POSTs carry an http origin that phone.allowed_origins (https only,
+    # right for the real tailnet) refuses.
+    for name in ("phone", "tooling.phone"):
+        if name in sys.modules:
+            module = sys.modules[name]
+            module.allowed_origins = _with_http(module.allowed_origins, args.host)
     app.mint_pairing()
     download = prepared_download(home, keys[60], app, app_core, applications)
     from tooling import pipeline_db
