@@ -34,8 +34,8 @@ final class JourneyTests: XCTestCase {
             app.buttons["pair-button"].tap()
             XCTAssertTrue(waitAsks(app, 1, timeout: 30), "reading the credential back asks Face ID")
             XCTAssertTrue(matchFace(until: week, timeout: 90), "the deck opens after Face ID, the week's sentence above it")
-            XCTAssertFalse(week.label.isEmpty)
             XCTAssertTrue(card(app).waitForExistence(timeout: 60), "the first role is on top")
+            XCTAssertFalse(week.label.isEmpty, "the week's sentence is above the deck once it has loaded")
             XCTAssertTrue(app.buttons["deck-apply"].exists, "the first role is above the apply threshold: Postular is offered")
             keep(app, "2-deck")
         }

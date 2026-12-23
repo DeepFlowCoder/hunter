@@ -250,16 +250,17 @@ struct DeckCardView: View {
         return role.caution.isEmpty ? reason : reason + ". " + Copy.deckCaution + ": " + role.caution + "."
     }
 
+    // Stacked, never a horizontal scroll: a scroll view under the finger would take the swipe away from the card.
     private var chips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
                 VerdictChip(verdict: role.verdict, label: role.verdictLabel)
                 Text(Copy.deckOutOf100 + " · " + role.source).font(Typeface.ui(13)).foregroundStyle(Palette.muted)
-                ForEach(Array(role.chips.enumerated()), id: \.offset) { entry in
-                    Text(entry.element).font(Typeface.ui(13)).foregroundStyle(Palette.fg)
-                        .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(Palette.sunken))
-                }
+            }
+            ForEach(Array(role.chips.enumerated()), id: \.offset) { entry in
+                Text(entry.element).font(Typeface.ui(13)).foregroundStyle(Palette.fg)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Palette.sunken))
             }
         }
     }
