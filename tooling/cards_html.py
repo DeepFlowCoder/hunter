@@ -77,11 +77,11 @@ DELTA_ES = {"warm_path_bonus": "Contacto en la empresa", "brand_gate": "Empresa 
             "adjacent_lane_cap": "Puesto afín: requiere una referencia"}
 
 
-def criteria_html(res):
-    """Each criterion's points out of its maximum, as rows: the evaluation's five, or the six of the rules without
-    a verified reading. A criterion under half of its maximum takes the caution tone."""
+def criteria_data(res):
+    """What `criteria_html` draws, as data: the section's title, one (label, points, maximum, shown points, shown
+    maximum) per criterion, the quotes that back a model reading's points and its notes."""
     fit = res.get("fit") or {}
-    quotes = ""
+    quotes, notes = [], []
     shown = round  # the rules' points show rounded; the model's keep their decimals, as /vacante shows them
     if fit.get("status") == "ok":
         shown = _fmt
@@ -89,23 +89,30 @@ def criteria_html(res):
         top = fit.get("maxima") or evaluator.POINTS
         rows = [(evaluator.CRITERION_ES[name] + (f" · {got[name]['level']}" if name in got else ""),
                  float((got.get(name) or {}).get("points", 0)), float(top[name])) for name in evaluator.POINTS]
-        cited = [f"<li><b>{evaluator.CRITERION_ES[n]}</b>: «{_e(got[n]['quote'])}»</li>" for n in evaluator.POINTS
-                 if n in got and got[n]["quote"]]
-        quotes = f"<ul class=hint>{''.join(cited)}</ul>" if cited else ""
+        quotes = [(evaluator.CRITERION_ES[n], got[n]["quote"]) for n in evaluator.POINTS if n in got and got[n]["quote"]]
         if fit.get("no_lists"):
-            quotes += "<p class=hint>Tu perfil no tiene listas: Rol, Fortalezas y Aprendizaje se calificaron con los puestos, habilidades y sectores de tu perfil.</p>"
+            notes.append("Tu perfil no tiene listas: Rol, Fortalezas y Aprendizaje se calificaron con los puestos, habilidades y sectores de tu perfil.")
         title = "Encaje según la lectura"
     else:
         fr, dm = res.get("fractions") or {}, res.get("dim_max") or triage.DIM_MAX
         rows = [(DIM_ES[d], float(fr.get(d, 0)), float(dm[d])) for d in triage.DIMENSIONS]
         title = "Encaje con tus preferencias"
+    return title, [(label, points, most, shown(points), shown(most)) for label, points, most in rows], quotes, notes
+
+
+def criteria_html(res):
+    """Each criterion's points out of its maximum, as rows. A criterion under half of its maximum takes the caution tone."""
+    title, rows, quotes, notes = criteria_data(res)
+    cited = [f"<li><b>{label}</b>: «{_e(quote)}»</li>" for label, quote in quotes]
+    extra = f"<ul class=hint>{''.join(cited)}</ul>" if cited else ""
+    extra += "".join(f"<p class=hint>{note}</p>" for note in notes)
     out = []
-    for label, points, most in rows:
+    for label, points, most, got, top in rows:
         pct = max(0.0, min(100.0, 100.0 * points / most)) if most else 0.0
         weak = points < most / 2
         out.append(f"<span>{_e(label)}</span><div class=bar><i{' class=is-warn' if weak else ''} style=\"width:{pct:.0f}%\"></i></div>"
-                   f"<span class=\"num{' ojo' if weak else ''}\">{shown(points)} de {shown(most)}</span>")
-    return f"<p class=eyebrow>{title}</p><div class=criteria>{''.join(out)}</div>{quotes}"
+                   f"<span class=\"num{' ojo' if weak else ''}\">{got} de {top}</span>")
+    return f"<p class=eyebrow>{title}</p><div class=criteria>{''.join(out)}</div>{extra}"
 
 
 def rules_details_html(res):
@@ -160,18 +167,24 @@ def score_ruler_html(res, profiles=()):
                       marks=_marks(consider, apply_at), here="", tone=tone)
 
 
-def adjustments_html(res):
-    """What the app changed after the criteria, named: the points it added to or took from their sum, so the rows and
-    the score above them agree, and a related role's cap, which holds the verdict at considerar without moving a
-    point. Nothing when no adjustment changed the score or the verdict."""
+def adjustment_names(res):
+    """What the app changed after the criteria, named in plain text: the points it added to or took from their sum,
+    so the rows and the score above them agree, and a related role's cap, which holds the verdict at considerar
+    without moving a point. Empty when no adjustment changed the score or the verdict."""
     named = []
     for d in res.get("deltas") or []:
-        label = _e(DELTA_ES.get(d["name"], "Ajuste de tus preferencias"))
+        label = DELTA_ES.get(d["name"], "Ajuste de tus preferencias")
         if round(d["points"]):
             named.append(f"{label} {round(d['points']):+d}")
         elif d["name"] == "adjacent_lane_cap":
             named.append(label)
-    return f"<p class=hint>Ajustes: {' · '.join(named)}</p>" if named else ""
+    return named
+
+
+def adjustments_html(res):
+    """`adjustment_names` as the hint under the criteria; nothing when there are none."""
+    named = adjustment_names(res)
+    return f"<p class=hint>Ajustes: {' · '.join(_e(n) for n in named)}</p>" if named else ""
 
 
 def verdict_head_html(res, profiles=()):

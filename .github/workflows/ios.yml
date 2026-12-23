@@ -1,7 +1,8 @@
 # The iPhone app (ios/): HunterCore's XCTest suite, an unsigned simulator build, and one XCUITest journey against
 # Hunter's real server on the runner over a synthetic search (tests/ios_server.py): pair by typed code, answer the
-# simulated Face ID, send a waiting deck decision by leaving, the five-minute Face ID rule, a download's share
-# sheet and the Mac-not-answering screen. A pull request runs it only when it touches ios/ or the phone routes; a push to
+# simulated Face ID, Por decidir as the native deck (swipes, Deshacer, the send on leaving, a refused card coming back,
+# a role below the threshold opening its case), the five-minute Face ID rule, a download's share sheet and the
+# Mac-not-answering screen. A pull request runs it only when it touches ios/ or the phone routes; a push to
 # main always runs it. The screenshots of the journey are kept as artifacts, and so are the widget's snapshots
 # (HunterWidgetSnapshots: each size, as the home screen draws it and with the redaction of a locked phone).
 name: ios
@@ -14,6 +15,11 @@ on:
       - "tooling/phone_pairing.py"
       - "tooling/phone_ui.py"
       - "tooling/daily_notice.py"
+      - "tooling/deck_ui.py"
+      - "tooling/inicio_ui.py"
+      - "tooling/cards_html.py"
+      - "tooling/decidir_ui.py"
+      - "tooling/fonts/**"
       - "tests/ios_server.py"
       - "tests/measure_ux.py"
       - ".github/workflows/ios.yml"
@@ -98,10 +104,12 @@ jobs:
           PY
           cat "$RUNNER_TEMP/decisions-before"
 
-      - name: Journey - pair, Face ID rules, deck flush, download, outage
+      - name: Journey - pair, native deck, Face ID rules, download, outage
         shell: bash
         run: |
           export TEST_RUNNER_HUNTER_DOWNLOAD=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['download'])" "$RUNNER_TEMP/pair.json")
+          export TEST_RUNNER_HUNTER_PAIR_A=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['pair'][0])" "$RUNNER_TEMP/pair.json")
+          export TEST_RUNNER_HUNTER_PAIR_B=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['pair'][1])" "$RUNNER_TEMP/pair.json")
           export TEST_RUNNER_HUNTER_HOST="$TEST_HOST"
           export TEST_RUNNER_HUNTER_CODE=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['code'])" "$RUNNER_TEMP/pair.json")
           set +e
@@ -139,14 +147,16 @@ jobs:
               walk(node, [])
           ' || true
 
-      - name: The deck's waiting decision reached the Mac when the app left
+      - name: The deck's decisions reached the Mac
         run: |
           sudo "$(which python3)" - "$RUNNER_TEMP/pair.json" "$(cat "$RUNNER_TEMP/decisions-before")" <<'PY'
           import json, sqlite3, sys
           db, before = json.load(open(sys.argv[1]))["db"], int(sys.argv[2])
           after = sqlite3.connect(f"file:{db}?mode=ro", uri=True).execute("SELECT COUNT(*) FROM app_decisions").fetchone()[0]
           print(f"decisions: {before} before the journey, {after} after")
-          sys.exit(0 if after == before + 1 else 1)
+          # The journey sends one by leaving (3 s before the app ends, so only the send on leaving can have recorded
+          # it), one up, discards and one Postular; what the Mac holds is read through its pages in the journey itself.
+          sys.exit(0 if after >= before + 4 else 1)
           PY
 
       - name: Collect the screenshots

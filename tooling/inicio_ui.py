@@ -453,6 +453,23 @@ class Views:
                + self._offer(h, fresh),
                script=SEARCH_SCRIPT if st["running"] else "")
 
+    def deck_json(self, h):
+        """GET /telefono/decidir.json: Por decidir as the iPhone app's native deck reads it, from the same roles, in
+        the same order and with the same scores as the home's lane (`_to_decide` over `core.queues`), plus the week's
+        sentence and the session's token its decisions carry to /disposicion. `k` asks for one role's card as the
+        lane deals it now, which is how the app brings a refused card back; no card means the role is no longer
+        listed. Only a paired phone's session opens it."""
+        if h.sess.get("via") != "phone":
+            return h._send(403, json.dumps({"error": "Esto se abre solo desde la app del teléfono."}, ensure_ascii=False),
+                           "application/json; charset=utf-8")
+        today, profiles = core._today(), h._profiles()
+        candidates, _ = core.queues(profiles, self.app.targets_path, self.app.scores, getattr(h, "pending", None))
+        deck = self._to_decide(candidates, today)
+        k = h.q.get("k")
+        roles = [r for r in deck if r["key"] == k] if k else deck
+        data = deck_ui.deck_data(roles, profiles, h.sess["csrf"], week_sentence(workflow.history(), today))
+        h._send(200, json.dumps(data, ensure_ascii=False), "application/json; charset=utf-8")
+
     def ahora(self, h, form):
         """«Decidir ahora»: a paused role back among the ones to decide, dealt on its own."""
         key = form.get("k", "")

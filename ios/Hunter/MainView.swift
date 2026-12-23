@@ -1,0 +1,60 @@
+import HunterCore
+import SwiftUI
+
+/// Where the person is once Face ID has opened the app: Por decidir as the native deck, and Hunter's own pages for the
+/// rest, behind one bar. Both stay alive while the other shows, so a card half dealt and a page half read are still
+/// there on return.
+struct MainView: View {
+    let model: AppModel
+    let endpoint: Endpoint
+    let secret: DeviceSecret
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                if let deck = model.deck {
+                    DeckView(model: deck, openCase: { model.openCase($0) })
+                        .opacity(model.tab == .decide ? 1 : 0)
+                        .allowsHitTesting(model.tab == .decide)
+                        .accessibilityHidden(model.tab != .decide)
+                }
+                if model.webStarted {
+                    HunterWebView(model: model, endpoint: endpoint, secret: secret, initialPath: model.webPath)
+                        .id(model.webEpoch)
+                        .opacity(model.tab == .decide ? 0 : 1)
+                        .allowsHitTesting(model.tab != .decide)
+                        .accessibilityHidden(model.tab == .decide)
+                }
+            }
+            TabBar(model: model)
+        }
+    }
+}
+
+struct TabBar: View {
+    let model: AppModel
+
+    var body: some View {
+        HStack(spacing: 0) {
+            item(.decide, Copy.tabDecide, "rectangle.stack", "tab-decide")
+            item(.curso, Copy.tabCurso, "arrow.triangle.2.circlepath", "tab-curso")
+            item(.despues, Copy.tabDespues, "clock", "tab-despues")
+            item(.historial, Copy.tabHistorial, "chart.bar", "tab-historial")
+        }
+        .background(Palette.card.overlay(alignment: .top) { Rectangle().fill(Palette.line).frame(height: 1) })
+    }
+
+    private func item(_ tab: MainTab, _ title: String, _ icon: String, _ id: String) -> some View {
+        let selected = model.tab == tab
+        return Button { model.select(tab) } label: {
+            VStack(spacing: 2) {
+                Image(systemName: icon).font(.system(size: 18))
+                Text(title).font(Typeface.ui(13, .medium))
+            }
+            .frame(maxWidth: .infinity, minHeight: 49)
+            .foregroundStyle(selected ? Palette.bar : Palette.muted)
+        }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier(id)
+    }
+}

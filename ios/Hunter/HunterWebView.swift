@@ -8,20 +8,25 @@ struct HunterWebView: UIViewRepresentable {
     let model: AppModel
     let endpoint: Endpoint
     let secret: DeviceSecret
+    /// The page the view opens first: the tab asked for, or the test build's start address.
+    let initialPath: String
 
     func makeCoordinator() -> Coordinator { Coordinator(model: model, endpoint: endpoint) }
 
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
+        // The app has its own tab bar: the page's phone tabs (.mobile-tabs, tooling/ui_base.py) would be a second one.
+        let hideTabs = "var s=document.createElement('style');s.textContent='.mobile-tabs{display:none!important}body{padding-bottom:0!important}';document.documentElement.appendChild(s);"
+        configuration.userContentController.addUserScript(
+            WKUserScript(source: hideTabs, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
         view.uiDelegate = context.coordinator
         view.allowsBackForwardNavigationGestures = true
         view.accessibilityIdentifier = "hunter-web"
         model.bridge.webView = view
-        let start = TestMode.startPath ?? model.takePendingPath()
-        let home = start.flatMap { URL(string: $0, relativeTo: endpoint.home)?.absoluteURL } ?? endpoint.home
+        let home = endpoint.page(initialPath) ?? endpoint.home
         let load = {
             var request = URLRequest(url: home, timeoutInterval: 15)
             request.httpMethod = "GET"

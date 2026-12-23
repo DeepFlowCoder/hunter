@@ -17,6 +17,21 @@ public struct Endpoint: Equatable {
     public var home: URL { url("/") }
     public var pairing: URL { url("/api/emparejar") }
     public var sentence: URL { url("/api/extensiones/frase") }
+    public var decisions: URL { url("/disposicion") }
+
+    /// Por decidir as JSON; `key` asks for that one role's card as the lane deals it now.
+    public func deck(key: String? = nil) -> URL {
+        guard let key else { return url("/telefono/decidir.json") }
+        var parts = URLComponents(url: url("/telefono/decidir.json"), resolvingAgainstBaseURL: false)!
+        // `+` and `&` in a key would otherwise be read by the Mac as a space and a new field.
+        parts.percentEncodedQuery = "k=" + (key.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")
+        return parts.url!
+    }
+
+    /// A page of the Mac by its path and query, as the web tabs open it.
+    public func page(_ path: String) -> URL? {
+        URL(string: path, relativeTo: home)?.absoluteURL
+    }
 
     func url(_ path: String) -> URL {
         var parts = URLComponents()

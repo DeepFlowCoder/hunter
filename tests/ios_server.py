@@ -4,7 +4,7 @@
     python3 tests/ios_server.py --home DIR --out FILE [--host hunter-ci.test] [--port 80]
 
 Builds the synthetic search of tests/measure_ux.py under DIR (isolated like tests/bench_screens.py: never real data,
-the Keychain or the network), turns phone access on for HOST, mints one pairing, writes {"host", "code", "db"} to FILE (db: the pipeline file, to count decisions)
+the Keychain or the network), turns phone access on for HOST, mints one pairing, writes {"host", "code", "db", "download", "pair"} to FILE (db: the pipeline file, to count decisions; pair: two roles of one company that both pass)
 and serves until it is stopped. Not collected by pytest (no test_ prefix).
 """
 import argparse
@@ -32,6 +32,26 @@ def prepared_download(home, key, app, core, applications):
     return "/postulacion/archivo?tipo=cv&k=" + urllib.parse.quote(key, safe="")
 
 
+def same_company_pair(browser, skip=2):
+    """The titles of two roles of one company that both pass, in the order the deck deals them, past its first `skip`
+    cards (the journey spends those on other steps): Postular on both is how the journey makes the Mac refuse one."""
+    import html
+    import re
+    page = browser.get("/?carril=decidir")[2]
+    seen = {}
+    for n, card in enumerate(page.split("<article class=deck-card")[1:]):
+        if '<span class="score a">' not in card:
+            continue
+        name = html.unescape(re.search(r'data-name="([^"]*)"', card).group(1))
+        title = html.unescape(re.search(r"<h2 class=deck-title>(.*?)</h2>", card).group(1))
+        company = name[:-len(title)].rstrip(" —")
+        if n >= skip and company in seen:
+            return seen[company], title
+        if n >= skip:
+            seen[company] = title
+    raise SystemExit("no two roles of one company pass in the synthetic search")
+
+
 def _with_http(allowed, host):
     return lambda state, port: allowed(state, port) | {f"http://{host}"}
 
@@ -46,7 +66,7 @@ def main(argv=None):
     home = pathlib.Path(args.home)
     home.mkdir(parents=True, exist_ok=True)
     from tests import measure_ux
-    app, _, keys, _ = measure_ux.start(home, port=args.port)
+    app, browser, keys, _ = measure_ux.start(home, port=args.port)
     from tooling import app_core, applications, phone
     phone.enable(args.host, app.phone_state)
     # The simulator test runner can take more than the usual five minutes to start; the pairing minted here must
@@ -68,8 +88,9 @@ def main(argv=None):
     app.mint_pairing()
     download = prepared_download(home, keys[60], app, app_core, applications)
     from tooling import pipeline_db
+    pair = same_company_pair(browser)
     pathlib.Path(args.out).write_text(json.dumps({"host": args.host, "code": app.pairing_code[0], "db": pipeline_db.DB,
-                                                  "download": download}),
+                                                  "download": download, "pair": list(pair)}),
                                       encoding="utf-8")
     print(f"ios_server: Hunter on 127.0.0.1:{app.port} for {args.host}, pairing valid for {int(app.pairing_code[1] - time.time())} s", flush=True)
     while True:

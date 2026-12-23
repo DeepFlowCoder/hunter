@@ -51,9 +51,7 @@ struct RootView: View {
             LockView(model: model, message: message)
         case .web:
             if let endpoint = model.endpoint, let secret = model.secret {
-                HunterWebView(model: model, endpoint: endpoint, secret: secret)
-                    .id(model.webEpoch)
-                    .ignoresSafeArea(.container, edges: .bottom)
+                MainView(model: model, endpoint: endpoint, secret: secret)
             }
         case .outage:
             OutageView(model: model)

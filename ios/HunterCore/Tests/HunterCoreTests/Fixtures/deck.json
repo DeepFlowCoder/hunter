@@ -1,0 +1,263 @@
+{
+ "week": "Vas bien. Esta semana mandaste 1 postulación y tuviste 1 llamada.",
+ "csrf": "token-de-ejemplo",
+ "wait_ms": 8000,
+ "total": 3,
+ "roles": [
+  {
+   "ref": "36ad3be45ca31ec0",
+   "key": "https://example.invalid/jobs/168",
+   "title": "Strategy & Operations Lead 168",
+   "company": "Synth Target 27",
+   "meta": [
+    "Synth Target 27 · CDMX"
+   ],
+   "what": "saas spain supply fintech improvement pricing analytics operations improvement executive saas operations executive mexico saas delivery saas management improvement program sql fintech roadmap improvement budget supply operations metrics…",
+   "score": 76,
+   "verdict": "APPLY",
+   "verdict_label": "Postular",
+   "source": "por reglas",
+   "thresholds": {
+    "consider": 60.0,
+    "apply": 75.0
+   },
+   "reason": "Encaja por título y nivel",
+   "caution": "geografía",
+   "criteria": {
+    "title": "Encaje con tus preferencias",
+    "notes": [],
+    "quotes": [],
+    "rows": [
+     {
+      "label": "Título",
+      "points": 25.0,
+      "max": 25.0,
+      "points_text": "25",
+      "max_text": "25",
+      "weak": false
+     },
+     {
+      "label": "Nivel",
+      "points": 10.0,
+      "max": 10.0,
+      "points_text": "10",
+      "max_text": "10",
+      "weak": false
+     },
+     {
+      "label": "Geografía",
+      "points": 0.0,
+      "max": 15.0,
+      "points_text": "0",
+      "max_text": "15",
+      "weak": true
+     },
+     {
+      "label": "Sueldo",
+      "points": 10.0,
+      "max": 15.0,
+      "points_text": "10",
+      "max_text": "15",
+      "weak": false
+     },
+     {
+      "label": "Habilidades",
+      "points": 11.11,
+      "max": 20.0,
+      "points_text": "11",
+      "max_text": "20",
+      "weak": false
+     },
+     {
+      "label": "Sector",
+      "points": 15.0,
+      "max": 15.0,
+      "points_text": "15",
+      "max_text": "15",
+      "weak": false
+     }
+    ]
+   },
+   "adjustments": [
+    "Contacto en la empresa +5"
+   ],
+   "chips": [
+    "Bolsa oficial",
+    "Conoces a 2 · Person58 Synth58 (Account Executive)"
+   ],
+   "same_warning": "",
+   "can_apply": true,
+   "gate": ""
+  },
+  {
+   "ref": "4d943b55079662eb",
+   "key": "https://example.invalid/jobs/512",
+   "title": "Strategy & Operations Lead 512",
+   "company": "Alert Company 050",
+   "meta": [
+    "Alert Company 050 · Madrid"
+   ],
+   "what": "process pricing leadership strategy executive budget leadership consulting fintech executive stakeholders fintech fintech mexico analytics cross-functional manager change saas spain saas consulting sql improvement dashboards leadership…",
+   "score": 75,
+   "verdict": "APPLY",
+   "verdict_label": "Postular",
+   "source": "por reglas",
+   "thresholds": {
+    "consider": 60.0,
+    "apply": 75.0
+   },
+   "reason": "Encaja por título y nivel",
+   "caution": "geografía",
+   "criteria": {
+    "title": "Encaje con tus preferencias",
+    "notes": [],
+    "quotes": [],
+    "rows": [
+     {
+      "label": "Título",
+      "points": 25.0,
+      "max": 25.0,
+      "points_text": "25",
+      "max_text": "25",
+      "weak": false
+     },
+     {
+      "label": "Nivel",
+      "points": 10.0,
+      "max": 10.0,
+      "points_text": "10",
+      "max_text": "10",
+      "weak": false
+     },
+     {
+      "label": "Geografía",
+      "points": 0.0,
+      "max": 15.0,
+      "points_text": "0",
+      "max_text": "15",
+      "weak": true
+     },
+     {
+      "label": "Sueldo",
+      "points": 10.0,
+      "max": 15.0,
+      "points_text": "10",
+      "max_text": "15",
+      "weak": false
+     },
+     {
+      "label": "Habilidades",
+      "points": 10.0,
+      "max": 20.0,
+      "points_text": "10",
+      "max_text": "20",
+      "weak": false
+     },
+     {
+      "label": "Sector",
+      "points": 15.0,
+      "max": 15.0,
+      "points_text": "15",
+      "max_text": "15",
+      "weak": false
+     }
+    ]
+   },
+   "adjustments": [
+    "Contacto en la empresa +5"
+   ],
+   "chips": [
+    "LinkedIn",
+    "Conoces a 1 · Person44 Synth44 (Data Scientist)"
+   ],
+   "same_warning": "",
+   "can_apply": true,
+   "gate": ""
+  },
+  {
+   "ref": "896c3feeaa18c009",
+   "key": "https://example.invalid/jobs/653",
+   "title": "BizOps Analyst 653",
+   "company": "Alert Company 131",
+   "meta": [
+    "Alert Company 131 · Remote - Mexico"
+   ],
+   "what": "marketplace saas strategy marketplace fintech spain supply planning program leadership automation planning program improvement mexico strategy agentic change marketplace remote spain demand delivery okrs genai agentic manager process…",
+   "score": 74,
+   "verdict": "CONSIDER",
+   "verdict_label": "Considerar",
+   "source": "por reglas",
+   "thresholds": {
+    "consider": 60.0,
+    "apply": 75.0
+   },
+   "reason": "Encaja por nivel y sector",
+   "caution": "geografía",
+   "criteria": {
+    "title": "Encaje con tus preferencias",
+    "notes": [],
+    "quotes": [],
+    "rows": [
+     {
+      "label": "Título",
+      "points": 22.0,
+      "max": 25.0,
+      "points_text": "22",
+      "max_text": "25",
+      "weak": false
+     },
+     {
+      "label": "Nivel",
+      "points": 10.0,
+      "max": 10.0,
+      "points_text": "10",
+      "max_text": "10",
+      "weak": false
+     },
+     {
+      "label": "Geografía",
+      "points": 0.0,
+      "max": 15.0,
+      "points_text": "0",
+      "max_text": "15",
+      "weak": true
+     },
+     {
+      "label": "Sueldo",
+      "points": 10.0,
+      "max": 15.0,
+      "points_text": "10",
+      "max_text": "15",
+      "weak": false
+     },
+     {
+      "label": "Habilidades",
+      "points": 12.22,
+      "max": 20.0,
+      "points_text": "12",
+      "max_text": "20",
+      "weak": false
+     },
+     {
+      "label": "Sector",
+      "points": 15.0,
+      "max": 15.0,
+      "points_text": "15",
+      "max_text": "15",
+      "weak": false
+     }
+    ]
+   },
+   "adjustments": [
+    "Contacto en la empresa +5"
+   ],
+   "chips": [
+    "LinkedIn",
+    "Conoces a 1 · Person23 Synth23 (Program Manager)"
+   ],
+   "same_warning": "",
+   "can_apply": false,
+   "gate": "Necesitas una referencia confirmada para postular porque este puntaje está por debajo del umbral de postular de tu perfil. Una referencia nunca anula los descalificadores duros."
+  }
+ ]
+}
