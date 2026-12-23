@@ -23,6 +23,9 @@ enum WidgetCopy {
 struct SentenceWidgetContent: View {
     let content: WidgetContent
     let family: WidgetFamily
+    @Environment(\.redactionReasons) private var redaction
+
+    private var locked: Bool { redaction.contains(.privacy) }
 
     var body: some View {
         Group {
@@ -81,16 +84,18 @@ struct SentenceWidgetContent: View {
     private var rectangular: some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(WidgetCopy.name).font(.caption2.weight(.semibold)).widgetAccentable()
-            ForEach(Array(parts.prefix(3).enumerated()), id: \.offset) { _, part in
-                Text(part.text).font(.caption).lineLimit(1).privacySensitive(part.sensitive)
-            }
+            // Counts on one line and names on another, so a locked phone shows the counts and a bar where the names are.
+            let counts = parts.filter { !$0.sensitive }.map(\.text).joined(separator: " · ")
+            let names = parts.filter { $0.sensitive }.map(\.text).joined(separator: " · ")
+            if !counts.isEmpty { Text(counts).font(.caption).lineLimit(1).minimumScaleFactor(0.8) }
+            if !names.isEmpty { Text(names).font(.caption).lineLimit(1).minimumScaleFactor(0.8).privacySensitive() }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// One line of text cannot be redacted in part, so a locked phone gets the counts alone.
     private var inline: some View {
-        Text(parts.map(\.text).joined(separator: " · "))
-            .privacySensitive(parts.contains { $0.sensitive })
+        Text(parts.filter { !locked || !$0.sensitive }.map(\.text).joined(separator: " · "))
     }
 }
 

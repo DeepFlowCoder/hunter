@@ -27,6 +27,7 @@ final class WidgetSnapshotTests: XCTestCase {
             .frame(width: size.width, height: size.height)
             .background(isLock ? Color.black : Color(white: 0.92))
             .environment(\.colorScheme, isLock ? .dark : .light)
+            .environment(\.timeZone, TimeZone(identifier: "America/Monterrey")!)
         let renderer = ImageRenderer(content: view)
         renderer.scale = 3
         let image = try XCTUnwrap(renderer.uiImage, "\(name) did not render")
