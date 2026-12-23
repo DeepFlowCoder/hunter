@@ -25,12 +25,16 @@ final class ShareTests: XCTestCase {
             if tip.waitForExistence(timeout: 5) { tip.tap() }
             let share = safari.buttons["ShareButton"].firstMatch
             if !share.waitForExistence(timeout: 30) {
-                // The compact bar keeps Share inside a menu: the page menu, or «More».
-                let shareItem = safari.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'share' OR label CONTAINS[c] 'compartir'")).firstMatch
-                for opener in ["Page Menu", "More"] where !shareItem.exists {
+                // The compact bar keeps Share in «More»; the page menu only holds page actions. Menu rows come as
+                // cells or buttons, so look at every element type, and close a menu that has no Share before the next.
+                let shareItem = safari.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'share' OR label CONTAINS[c] 'compartir' OR identifier CONTAINS[c] 'share'")).firstMatch
+                for opener in ["More", "Page Menu"] where !shareItem.exists {
                     let button = safari.buttons[opener].firstMatch
-                    if button.exists { button.tap() }
-                    _ = shareItem.waitForExistence(timeout: 5)
+                    guard button.exists else { continue }
+                    button.tap()
+                    if shareItem.waitForExistence(timeout: 5) { break }
+                    let dismiss = safari.otherElements["PopoverDismissRegion"].firstMatch
+                    if dismiss.exists { dismiss.tap() }
                 }
                 XCTAssertTrue(shareItem.exists, "Safari offers Share\n" + safari.debugDescription)
                 shareItem.tap()
