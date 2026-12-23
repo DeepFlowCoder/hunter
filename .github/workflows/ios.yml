@@ -74,7 +74,11 @@ jobs:
           xcodebuild build-for-testing -project ios/Hunter.xcodeproj -scheme Hunter \
             -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd" \
             CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES DEVELOPMENT_TEAM= \
-            | tail -n 40
+            | tee "$RUNNER_TEMP/build.log" | tail -n 40
+
+      - name: Name the compiler errors of the build
+        if: failure()
+        run: grep -E "error:" -A4 "$RUNNER_TEMP/build.log" | head -n 120 || true
 
       - name: Start Hunter on the runner
         # Port 80 and a root server: Hunter answers a paired phone only on its exact tailnet Host, which for
