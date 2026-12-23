@@ -188,9 +188,18 @@ final class JourneyTests: XCTestCase {
             XCTAssertNotNil(allow, "the prompt offers to allow")
             allow?.tap()
             // The CI Mac holds no Apple key, so the app says the address was kept but the key is still missing.
-            XCTAssertTrue(app.webViews.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@",
-                              "Avisos activados en este iPhone, pero tu Mac aún no tiene la llave")).firstMatch
-                              .waitForExistence(timeout: 90), "the page says the Mac has the address but no key")
+            // The simulator sometimes gives no push address within the app's 20 s; the page then says so and the
+            // person presses the button again, which is what this does (at most twice more).
+            let activated = app.webViews.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@",
+                                "Avisos activados en este iPhone, pero tu Mac aún no tiene la llave")).firstMatch
+            let noAddress = app.webViews.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@",
+                                "Apple no le dio a este iPhone una dirección")).firstMatch
+            var retries = 0
+            while !activated.waitForExistence(timeout: 40), noAddress.exists, retries < 2 {
+                retries += 1
+                button.tap()
+            }
+            XCTAssertTrue(activated.exists, "the page says the Mac has the address but no key")
             keep(app, "7-notices-on")
             let probe = app.webViews.buttons["Probar aviso"].firstMatch
             XCTAssertTrue(probe.waitForExistence(timeout: 30), "the page offers Probar aviso")
