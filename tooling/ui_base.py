@@ -577,7 +577,7 @@ background:var(--card);font:700 var(--t-md)/1.2 var(--font-ui);opacity:0;pointer
 .deck-gate{margin:0 0 var(--sp-3);padding:var(--sp-3) var(--sp-4);background:var(--card);border:1px solid var(--line);border-radius:var(--r-2)}
 .deck-gate>*{margin:var(--sp-1) 0}.deck-gate input:not([type=checkbox]){width:100%}
 .deck-notice{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2) var(--sp-3);min-height:44px;margin-top:var(--sp-3)}
-.deck-notice .deck-why{display:flex;align-items:center;gap:var(--sp-2);margin:0}
+.deck-notice .deck-why,.deck-notice .deck-when{display:flex;align-items:center;gap:var(--sp-2);margin:0}
 .deck-touch{display:none;text-align:center;margin:var(--sp-2) 0 0}
 .deck-gate-actions{display:flex;flex-wrap:wrap;gap:var(--sp-2);margin-top:var(--sp-2)}.deck-msg{margin:var(--sp-3) 0 0}.deck-end .done{margin:var(--sp-4) 0}
 @media (prefers-reduced-motion:reduce){.deck.live .deck-card{transition:none}}

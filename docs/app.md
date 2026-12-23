@@ -633,7 +633,7 @@ lines of what the role does from the posting's own text, the reason with its cau
 with the ruler, the six criteria, the adjustments and, when «El caso, listo» prepared one, the role's finished case (`caso_ui.block`, without an Aplicar of its own: the deck has Postular). Pay is the posting's published compensation field; failing
 that, only one body amount that Hunter's salary reader finds, never several mentions. Drag or flick a card right to
 Postular, left to Descartar, up for En 7 días; the three buttons and the arrow keys at page level (while no field has
-focus) do the same, as do the letters A (Postular), D (Descartar) and G (guardar, the up swipe); after a pause the notice asks «¿Cuándo vuelve?» (3, 7, 14 or 27 days, sent as the lote's `vuelve` date), and an emptied deck says «Al día», and a trackpad's sideways scroll decides nothing. On the Mac each button shows its key; on the
+focus) do the same, as do the letters A (Postular), D (Descartar) and G (guardar, the up swipe); after a pause the notice asks «¿Cuándo vuelve?» (3, 7, 14 or 27 days, sent as the lote's `vuelve` date), and a deck that starts empty says «Al día», and a trackpad's sideways scroll decides nothing. On the Mac each button shows its key; on the
 phone a one-time hint replaces the
 keyboard sentence. The exit, Deshacer and the card underneath move together, and `prefers-reduced-motion` turns the
 movement off. Every decision goes to the existing `/disposicion` route; the deck, the case in Todas and the role page
