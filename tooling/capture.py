@@ -305,11 +305,12 @@ def _read_link(http, url, source, board, job_id, company, targets, extract):
 
 
 def resolve(text, *, title="", company="", location="", description="", targets_path=None, http=None,
-            extract=None, notes=None):
+            extract=None, unanswered=None, notes=None):
     """Return a role plus its intake route; network failures need a JD paste.
 
     `extract(html) -> (fields, why)` is the model fallback for a page without structured data
-    (page_extract.read); `notes` collects what was read, for the person."""
+    (page_extract.read); `unanswered()` says why its model gave no answer (second_reader.Caller.unanswered);
+    `notes` collects what was read, for the person."""
     url, title, company = fields(text, title, company)
     source, board, job_id = route(url)
     entries, _ = li.read_config(targets_path)
@@ -342,13 +343,14 @@ def resolve(text, *, title="", company="", location="", description="", targets_
     if not title or not company or why or (read and not description.strip()):
         message = {"js": "Esa página parece cargarse solo con JavaScript, así que no pude leerla: "
                          "pega la descripción de la vacante.",
-                   "model": "No pude leer la página con el modelo (sin clave, sin presupuesto o sin respuesta): "
-                            "pega la descripción de la vacante y completa el puesto y la empresa.",
                    "short": "Esa página trae muy poco texto para ser una vacante: pega la descripción de la vacante.",
                    "none": "Leí la página pero no trae datos de la vacante que pueda leer sin el modelo: "
                            "pega la descripción de la vacante y completa el puesto y la empresa.",
                    "cut": "Leí la página pero no pude confirmar la descripción tal cual aparece en ella: "
                           "pégala y completa lo que falte."}.get(why)
+        if why == "model":
+            message = ("No pude leer la página con el modelo. " + (unanswered() if unanswered else "El modelo no respondió.")
+                       + " Pega la descripción de la vacante y completa el puesto y la empresa.")
         raise NeedsMore(message or "Completa el puesto y la empresa. Si no se pudo leer el enlace, pega también su descripción.",
                         {"title": title, "company": company, "location": location, "jd": description})
     if description.strip() and len(description.strip()) < 80:

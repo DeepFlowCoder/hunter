@@ -9,12 +9,16 @@ import urllib.parse
 try:
     import fit_ui
     import profile_edit
+    import second_reader
     import survey
     import triage
     from ui_base import _e, _hidden
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import fit_ui, profile_edit, survey, triage
+    from tooling import fit_ui, profile_edit, second_reader, survey, triage
     from tooling.ui_base import _e, _hidden
+
+FIX = ("Guarda tu clave o elige otro modelo en <a href=/ajustes/claude>Claude y gastos</a>; mientras, cuentan solo "
+       "las reglas.")
 
 
 def _back(sel, step=""):
@@ -31,6 +35,9 @@ class Views:
         return triage.load_profiles()
 
     def _head(self, on):
+        why = second_reader.unavailable("calificacion") if on else ""
+        if why:
+            return f"<div class=box><p><b>Encendida, pero ninguna IA lee tus vacantes.</b> {_e(why)} {FIX}</p></div>"
         return (f"<div class=box><p><b>{'Encendida' if on else 'Apagada'}.</b> {'Claude' if on else 'La evaluación'} "
                 "lee qué harías de verdad en cada vacante y la app suma los criterios con tus listas; sin lectura "
                 "cuentan las reglas por palabras clave. Se enciende y se apaga en "
@@ -56,11 +63,14 @@ class Views:
     def box(self, sel):
         """The «Crea tu perfil de valor con IA» box that opens Lo que busco."""
         on, ready = survey.value_state(self._profiles())
+        why = second_reader.unavailable("calificacion") if on else ""
         state = ("Claude lee tus vacantes con tus listas." if on and ready else
                  "Claude lee tus vacantes, pero ningún perfil tiene todavía sus listas." if on else
                  "La evaluación está apagada: cuentan solo las reglas.")
-        return (f"<div class=box><h3>Crea tu perfil de valor con IA</h3><p><b>{_e(state)}</b> Habla con Hunter, "
-                "revisa tus listas y deja que el modelo lea tus vacantes con ellas.</p>"
+        invite = "Habla con Hunter, revisa tus listas y deja que el modelo lea tus vacantes con ellas."
+        said = (f"<p><b>Ninguna IA lee tus vacantes.</b> {_e(why)} {FIX}</p><p>{invite}</p>" if why
+                else f"<p><b>{_e(state)}</b> {invite}</p>")
+        return (f"<div class=box><h3>Crea tu perfil de valor con IA</h3>{said}"
                 f"<div class=row><a class=\"btn t\" href=/perfil/encuesta>Hablar con Hunter</a><a class=btn href=/perfil/memoria>Lo que Hunter sabe de ti</a>"
                 f"<a class=btn href=\"/perfil?p={_e(urllib.parse.quote(sel))}#encaje\">Escribir las listas yo</a></div></div>")
 

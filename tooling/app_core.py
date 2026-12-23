@@ -309,13 +309,12 @@ def capture_one(form, profiles, *, targets_path, http, lock, today=None, read=Tr
     `notes` collects what reading the link found. The model extracts a page without structured data
     here, outside the lock, as the reading does."""
     today = today or _today()
-    extract = None
-    if second_reader.enabled():
-        extract = lambda html: page_extract.read(html, second_reader.Caller(lock=lock))  # noqa: E731
+    caller = second_reader.Caller(lock=lock) if second_reader.enabled() else None
+    extract = (lambda html: page_extract.read(html, caller)) if caller else None
     role, route = capture.resolve(form.get("texto", ""), title=form.get("title", ""),
                                   company=form.get("company", ""), location=form.get("location", ""),
                                   description=form.get("jd", ""), targets_path=targets_path, http=http,
-                                  extract=extract, notes=notes)
+                                  extract=extract, unanswered=caller.unanswered if caller else None, notes=notes)
     key = capture.save(role, route, today, targets_path=targets_path, http=http, lock=lock)
     with lock:
         row = find_row(key, targets_path)
