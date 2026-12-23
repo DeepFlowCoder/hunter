@@ -44,20 +44,23 @@ def _packet_html(row, res, csrf, primary=False):
     out = []
     if saved:
         _, manifest = saved
-        if manifest.get("variant") != applications.variant(row, res):
+        chosen = applications.variant(row, res)
+        if manifest.get("variant") != chosen:
             out.append('<p class=warn>El CV preparado corresponde a otro tipo de puesto. Vuelve a preparar antes de continuar.</p>')
         root = documents.role_root(row)
-        cv, note = documents.current_pdf(root, "cv"), documents.current_pdf(root, "nota")
-        if cv and cv["state"] != "por_completar":
+        cv, note = _cv_pdf(root), documents.current_pdf(root, "nota")
+        if cv:
             out.append(bank_ui.pdf_actions(row, cv, csrf, "del CV") +
                        f'<p class=hint><a href="/postulacion/archivo?k={k}&amp;tipo=cv">Descargar el editable</a> '
                        'si quieres cambiar algo antes de enviarlo.</p>')
-        elif manifest.get("cv") and applications.attachment(row, "cv").is_file():
+        elif _cv_file(row, manifest):
             out.append(f'<a class=btn href="/postulacion/archivo?k={k}&amp;tipo=cv">Descargar CV</a> '
                        '<p class=hint>Tu variante no tiene versión en Markdown, así que Hunter no puede generar su PDF; '
                        'expórtalo desde Word o Pages.</p>')
         else:
-            out.append('<p class=warn>Falta tu CV para este tipo de puesto. Agrégalo en Biblioteca → CV y vuelve a preparar.</p>')
+            out.append(f'<p class=warn>Falta tu CV para este tipo de puesto: tu variante «{_e(chosen)}». Agrégala en '
+                       '<a href="/documentos?seccion=variantes">Biblioteca → Documentos → Variantes</a> '
+                       'y vuelve a preparar.</p>')
         if note and note["state"] != "por_completar":
             out.append(bank_ui.pdf_actions(row, note, csrf, "de la nota"))
         else:
@@ -77,13 +80,31 @@ def _reprepare_html(row, csrf, saved, primary=False):
             '<p class=hint>Se conservan tus cambios en los documentos ya preparados.</p></form>')
 
 
+def _cv_pdf(root):
+    """The role's newest generated CV, unless it is still a template to complete."""
+    cv = documents.current_pdf(root, "cv")
+    return cv if cv and cv["state"] != "por_completar" else None
+
+
+def _cv_file(row, manifest):
+    """The packet still holds its copy of the variant: the role's only CV when no Markdown lets Hunter print one."""
+    return bool(manifest.get("cv")) and applications.attachment(row, "cv").is_file()
+
+
 def _packet_ready(row, res):
-    """True when the role already has a prepared packet for the CV variant it scores with."""
+    """(prepared, with_cv): the role has a packet for the CV variant it scores with, and that packet has a CV to send.
+
+    Step 1 is done only with both: the packet view warns «Falta tu CV» on the same two checks."""
     try:
         saved = applications.packet(row)
-        return bool(saved) and saved[1].get("variant") == applications.variant(row, res)
+        if not saved or saved[1].get("variant") != applications.variant(row, res):
+            return False, False
     except (OSError, ValueError, KeyError):
-        return False
+        return False, False
+    try:
+        return True, bool(_cv_pdf(documents.role_root(row))) or _cv_file(row, saved[1])
+    except (OSError, ValueError, KeyError):
+        return True, False
 
 
 def apply_steps_html(row, res, csrf, step="1", nonce=None):
@@ -94,8 +115,8 @@ def apply_steps_html(row, res, csrf, step="1", nonce=None):
     step = step if step in {"1", "2", "3"} else "1"
     k = urllib.parse.quote(row["key"], safe="")
     base = f"/vacante?k={k}&amp;paso="
-    ready = _packet_ready(row, res)
-    done = {"1": ready, "2": ready and step == "3", "3": False}
+    prepared, with_cv = _packet_ready(row, res)
+    done = {"1": with_cv, "2": prepared and step == "3", "3": False}
     names = (("1", "Revisa tu CV"), ("2", "Abre y llena"), ("3", "Confírmala"))
     out = ['<section class=box id=postular><h2>Postular en 3 pasos</h2><ol class=apply-steps>']
     for n, label in names:
@@ -104,9 +125,9 @@ def apply_steps_html(row, res, csrf, step="1", nonce=None):
                    + (' aria-current=step' if n == step else '') + f'>{label}{mark}</a></li>')
     out.append('</ol>')
     if step == "1":
-        out.append('<h3>Revisa tu CV</h3>' + packet_html(row, res, csrf, primary=not ready))
-        if ready:
-            out.append(f'<p><a class="btn p" href="{base}2#postular">Listo, abrir la vacante</a></p>')
+        out.append('<h3>Revisa tu CV</h3>' + packet_html(row, res, csrf, primary=not with_cv))
+        if prepared:
+            out.append(f'<p><a class="btn {"p" if with_cv else "t"}" href="{base}2#postular">Listo, abrir la vacante</a></p>')
     elif step == "2":
         out.append('<h3>Abre y llena</h3>')
         href = applications.official_url(row)
