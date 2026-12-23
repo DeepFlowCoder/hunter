@@ -31,7 +31,7 @@ def _plan_send(text, sel, *, system, schema, validate, timeout):
     return validate(raw)
 
 
-def send(text, sel, *, system, schema, validate, max_tokens, timeout, lock, api=None, keychain=None):
+def send(text, sel, *, system, schema, validate, max_tokens, timeout, lock, api=None, keychain=None, use=USE):
     """One reviewed send through the chosen provider -> `validate`'s result. A key is read only for providers that use
     one, after the caller's `check`; the plan's send is logged without tokens (it costs no money). Raises
     Unavailable with what to do."""
@@ -53,7 +53,7 @@ def send(text, sel, *, system, schema, validate, max_tokens, timeout, lock, api=
             raise Unavailable(error["message"]) from None
         finally:
             with lock:
-                sr._log_usage({}, sel["model"], ok, error, via=USE, provider=sel["provider"],
+                sr._log_usage({}, sel["model"], ok, error, via=use, provider=sel["provider"],
                               elapsed_ms=round((time.monotonic() - started) * 1000))
     try:
         key = providers.api_key(sel["provider"], keychain)
@@ -62,7 +62,7 @@ def send(text, sel, *, system, schema, validate, max_tokens, timeout, lock, api=
     except ValueError:
         raise Unavailable(f"No pude leer tu clave de {sel['company']} del Llavero. No se envió texto.") from None
     try:
-        return coach.logged_call(text, key, via=USE, lock=lock, api=api, system=system, max_tokens=max_tokens,
+        return coach.logged_call(text, key, via=use, lock=lock, api=api, system=system, max_tokens=max_tokens,
                                  schema=schema, timeout=timeout, provider=sel["provider"], model=sel["model"],
                                  validate=validate)
     except coach.APIError as exc:

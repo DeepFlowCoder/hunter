@@ -248,8 +248,8 @@ def test_catalog_names_and_prices_every_selectable_model_and_older_ones_have_a_c
 def test_ajustes_lists_one_row_per_use_with_name_tag_and_cents(running):
     page = running.browser.get("/ajustes/claude")[2]
     assert "¢ = centavos de dólar, estimados por cada vez" in page
-    assert len(providers.USES) == 7  # «asistente» is the agent in each card and has its own row
-    assert page.count("<div class=mrow>") == 7 and page.count("action=/perfil/modelo") == 7
+    assert len(providers.USES) == 8  # «asistente» is the agent in each card and has its own row; «negociacion» drafts the counteroffer wording
+    assert page.count("<div class=mrow>") == 8 and page.count("action=/perfil/modelo") == 8
     assert "Agente en la tarjeta" in page
     row = _row(page, "Calificar vacantes")
     summary = _summary(row)

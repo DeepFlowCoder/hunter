@@ -165,6 +165,14 @@ USES = {
         # A typical request is three calls (15,000 tokens in, 2,000 out, reasoning included); see agente_key.py.
         "tokens": (15000, 2000),
     },
+    "negociacion": {
+        "name": "Redactar la contraoferta", "does": "Pone en palabras el mensaje; las cifras las pone Hunter.",
+        "unit": "por borrador",
+        "data": "qué términos de la oferta confirmaste (sueldo base, bono, aguinaldo, vacaciones) y qué eliges pedir, sin ninguna "
+                "cifra: el modelo escribe el texto con marcas y tu Mac pone cada cifra; nunca el correo de la oferta, el nombre "
+                "de la empresa o del puesto, tu nombre, CV, contactos ni notas",
+        "tokens": (3500, 1300),
+    },
     "preparacion": {
         "name": "Preparar entrevistas", "does": "Preguntas probables e historias.", "unit": "por preparación",
         "data": "la descripción de la vacante y tu banco completo (historias, preguntas y casos); nunca tu CV, "

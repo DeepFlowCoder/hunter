@@ -8,12 +8,13 @@ try:
     import mail_replies
     import memoria
     import negociacion
+    import negociacion_ai
     import ofertas
     import salary_text
     import ui_text
     from ui_base import _e
 except ImportError:
-    from tooling import app_core as core, gmail_alerts, mail_replies, memoria, negociacion, ofertas, salary_text, ui_text
+    from tooling import app_core as core, gmail_alerts, mail_replies, memoria, negociacion, negociacion_ai, ofertas, salary_text, ui_text
     from tooling.ui_base import _e
 
 PATH = '/oferta'
@@ -134,7 +135,31 @@ class Views:
                 body = negociacion.message(terms, ask, company=row.get('company') or '', title=row.get('title') or '', lang=lang)
                 out.append(f'<details><summary>{label}</summary><div data-inf-copy class=copy><pre>{_e(body)}</pre></div></details>')
             out.append('<p class=hint>Hunter no envía nada: copia el mensaje y mándalo tú.</p>')
+            out.append(self.model_box(hidden, saved))
         return ''.join(out)
+
+    def model_box(self, hidden, saved):
+        """The optional model wording: off until the person turns it on for the chosen provider and model."""
+        try:
+            sel = negociacion_ai.selection()
+        except (ValueError, OSError) as exc:
+            return f'<p class=warn>{_e(str(exc))}</p>'
+        cost = negociacion_ai.per_draft(sel['provider'], sel['model'])
+        spend = f'unos US${cost:.2f} por borrador' if cost is not None else 'sin precio conocido'
+        draft = saved.get('draft')
+        shown = ''
+        if draft:
+            shown = ('<div data-inf-copy class=copy>' + ''.join(f'<p>{_e(p)}</p>' for p in draft['paragraphs']) + '</div>'
+                     f'<p class=hint>Redactado por {_e(draft["short"])}; las cifras las puso Hunter'
+                     + (f' y descartó {draft["dropped"]} frase(s) con cifras que no eran tuyas' if draft['dropped'] else '') + '.</p>')
+        if not negociacion_ai.activated(sel['provider'], sel['model']):
+            return (f'<details><summary>Que un modelo redacte el mensaje</summary>{shown}<form method=post action="{PATH}/redaccion/encender">{hidden}'
+                    f'<p>Enviaría a {_e(sel["company"])} solo esto: {_e(negociacion_ai.providers.USES[negociacion_ai.USE]["data"])}. Cuesta {_e(spend)} de tu clave.</p>'
+                    f'<button class=btn>Encender con {_e(sel["short"])}</button></form></details>')
+        return (f'<details open><summary>Redactar con {_e(sel["short"])}</summary>{shown}<form method=post action="{PATH}/redactar">{hidden}'
+                f'<p>Envía solo tus términos confirmados y lo que pides ({_e(spend)}).</p>'
+                '<label><input type=radio name=lang value=es checked> Español</label> <label><input type=radio name=lang value=en> English</label> '
+                '<button class="btn p">Redactar</button></form></details>')
 
     def confirm_form(self, hidden, found):
         def val(field, default=''):
@@ -179,6 +204,43 @@ class Views:
             h._flash('err', str(exc))
         h._redirect(url(row) if row else PATH)
 
+    def turn_on(self, h, form):
+        row = None
+        try:
+            row = self._row(form.get('k', ''))
+            sel = negociacion_ai.selection()
+            with self.app.lock:
+                negociacion_ai.activate(sel['provider'], sel['model'], core._today())
+            h._flash('ok', f'Encendí la redacción con {sel["short"]}.')
+        except (ValueError, OSError) as exc:
+            h._flash('err', str(exc))
+        h._redirect(url(row) if row else PATH)
+
+    def write(self, h, form):
+        """The model call runs outside the app lock; only the sealed save is inside it."""
+        row = None
+        try:
+            row = self._row(form.get('k', ''))
+            mail_id = form.get('id', '')
+            if (ofertas.index().get(mail_id) or {}).get('key') != row['key']:
+                raise ValueError('Esa oferta no es de esta vacante.')
+            keychain = self.keychain()
+            saved = ofertas.load_terms(mail_id, keychain)
+            if not saved.get('terms') or not saved.get('ask'):
+                raise ValueError('Confirma los términos y elige qué pedir antes de redactar.')
+            lang = 'en' if form.get('lang') == 'en' else 'es'
+            try:
+                result = negociacion_ai.draft(saved['terms'], saved['ask'], lang, company=row.get('company') or '', title=row.get('title') or '',
+                                              lock=self.app.lock, today=core._today())
+            except negociacion_ai.Unavailable as exc:
+                raise ValueError(str(exc)) from None
+            with self.app.lock:
+                ofertas.save_terms(mail_id, {**saved, 'draft': {k: result[k] for k in ('paragraphs', 'dropped', 'short')}}, keychain)
+            h._flash('ok', 'El borrador está listo; revísalo antes de copiarlo.')
+        except (ValueError, OSError) as exc:
+            h._flash('err', str(exc))
+        h._redirect(url(row) if row else PATH)
+
     def confirm(self, h, form):
         self._saved(h, form, lambda saved: {'terms': negociacion.confirm(form)})
 
@@ -186,7 +248,7 @@ class Views:
         def work(saved):
             if not saved.get('terms'):
                 raise ValueError('Confirma primero los términos de la oferta.')
-            return {**saved, 'ask': negociacion.ask_from(form, saved['terms'])}
+            return {'terms': saved['terms'], 'ask': negociacion.ask_from(form, saved['terms'])}
         self._saved(h, form, work)
 
     def show(self, h):

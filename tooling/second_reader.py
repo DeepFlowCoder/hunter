@@ -148,7 +148,7 @@ def key_saved_at(provider):
 
 
 # ---------- model selection per use (Mi perfil) ----------
-_FIXED = {"perfil": "claude-haiku-5-5", "asistente": "claude-haiku-5-5", "cv": "claude-opus-5-5"}
+_FIXED = {"perfil": "claude-haiku-5-5", "asistente": "claude-haiku-5-5", "cv": "claude-opus-5-5", "negociacion": "claude-sonnet-5-5"}
 
 
 def default_model(use):
