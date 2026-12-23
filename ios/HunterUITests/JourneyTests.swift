@@ -248,15 +248,16 @@ final class JourneyTests: XCTestCase {
         Int(app.staticTexts["unlock-asks"].label) ?? -1
     }
 
-    /// The page's bottom tab bar is fixed over the content; a button that wraps below its top edge would be tapped
+    /// The app's own tab bar sits over the bottom of the page; a button that wraps below its top edge would be tapped
     /// through it, so scroll until the button's frame ends above the bar.
     private func scrollClearOfTabBar(_ app: XCUIApplication, _ element: XCUIElement) -> Bool {
-        let bar = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Oportunidades")).firstMatch
+        let bar = app.buttons["tab-decide"].firstMatch
+        func clear() -> Bool { element.exists && bar.exists && element.frame.maxY < bar.frame.minY }
         for _ in 0..<6 {
-            if element.exists, bar.exists, element.frame.maxY < bar.frame.minY { return true }
+            if clear() { return true }
             app.webViews.firstMatch.swipeUp()
         }
-        return element.exists && bar.exists && element.frame.maxY < bar.frame.minY
+        return clear()
     }
 
     private func waitAsks(_ app: XCUIApplication, _ count: Int, timeout: TimeInterval) -> Bool {
