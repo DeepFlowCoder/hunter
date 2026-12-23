@@ -48,13 +48,14 @@ class Views:
                 f"<button>Desvincular</button></form></li>" for d in paired_devices)
             paired = (f"<ul class=plain>{rows}</ul>" if paired_devices
                       else "<span class=hint>Sin teléfono emparejado todavía</span>")
+            unlink_all = (f"<form method=post action=/telefono/desvincular>{_hidden(csrf)}"
+                          f"<button>Desvincular todos</button></form>" if paired_devices else "")
             phone_box = (f"<div class=box><h3>Desde tu teléfono</h3>"
                          f"<p>Encendido. Solo tu red privada: <b>{_e(phone_cfg.get('host') or '')}</b></p>"
                          f"{paired}"
                          f"<form method=post action=/telefono/emparejar class=row>{_hidden(csrf)}"
                          f"<button class=p>Emparejar teléfono (QR y código de un solo uso)</button></form>"
-                         f"<div class=row><form method=post action=/telefono/desvincular>{_hidden(csrf)}"
-                         f"<button>Desvincular todos</button></form>"
+                         f"<div class=row>{unlink_all}"
                          f"<form method=post action=/telefono/apagar>{_hidden(csrf)}"
                          f"<button>Apagar acceso</button></form></div>"
                          f"<p class=hint>La app sigue escuchando solo en tu Mac; Tailscale la alcanza dentro "
@@ -67,9 +68,10 @@ class Views:
                          f"Primero completa la conexión de Tailscale en tu Mac y luego "
                          f"escribe aquí el nombre de tu Mac en tu red privada.</p>"
                          f"<form method=post action=/telefono/activar>{_hidden(csrf)}"
-                         f"<label>Nombre completo de tu Mac en tu red privada <span class=hint>el de tu Mac, "
-                         f"un punto y el de tu red, por ejemplo mac-ejemplo.colas-alfa.ts.net; sale en "
-                         f"tailscale serve status</span></label><input name=host>"
+                         f"<label for=telefono-host>Nombre completo de tu Mac en tu red privada</label>"
+                         f"<input id=telefono-host name=host aria-describedby=telefono-host-h>"
+                         f"<p class=hint id=telefono-host-h>El de tu Mac, un punto y el de tu red, por ejemplo "
+                         f"mac-ejemplo.colas-alfa.ts.net; sale en tailscale serve status.</p>"
                          f"<div class=row><button class=p>Encender acceso desde el teléfono</button></div>"
                          f"</form></div>")
         if phone_only:

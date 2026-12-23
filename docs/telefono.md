@@ -63,7 +63,8 @@ página no abre, empareja de nuevo desde Ajustes → Teléfono.
    refused: no device answers there, so its QR would open nothing.
 3. **Emparejar teléfono (QR y código de un solo uso)**: point the phone's camera at the
    code. The link expires after five minutes and is spent on first use, right
-   or wrong; if it fails, ask for another.
+   or wrong; if it fails, ask for another. **Volver a Teléfono** goes back to
+   Ajustes → Teléfono, which lists the paired phone.
 
 A paired phone gets the same screens and buttons as the browser, with five
 tabs at the bottom (no Apagar: Hunter shuts down only from the Mac). The app
@@ -94,8 +95,8 @@ spent after 5 wrong tries, and both expire after five minutes.
 
 - **Desvincular** next to a device (Ajustes → Teléfono): that phone's sessions and
   credential stop working; the others stay.
-- **Desvincular todos** (Ajustes → Teléfono): every paired device is dropped;
-  pair again whenever you like.
+- **Desvincular todos** (Ajustes → Teléfono, shown once a phone is paired): every
+  paired device is dropped; pair again whenever you like.
 - **Apagar acceso** (Ajustes → Teléfono): the app answers only on this Mac again
   and every paired device is dropped, so turning it on again needs a new pairing.
 - To stop serving the port on the tailnet: `tailscale serve --https=443 off`.

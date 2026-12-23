@@ -254,7 +254,7 @@ class Views:
         cfg = self.app.phone_cfg()
         if not token or not cfg.get("host"):
             return h._plain(400, "No hay un enlace de emparejamiento vigente. "
-                                    "Pídelo desde Fuentes → Desde tu teléfono.")
+                                    "Pídelo en Ajustes → Teléfono.")
         url = phone.pairing_url(cfg, token)
         code = self.app.live_code()
         by_code = (f"<h3>O escribe el código en la app de inicio</h3>"
@@ -267,8 +267,8 @@ class Views:
                 f"<p class=hint>Solo funciona con el teléfono en tu tailnet. Si no lo abre, revisa que "
                 f"Tailscale esté encendido en ambos. Nadie más ve este enlace: sale de tu Mac solo por "
                 f"tu red privada.</p></div>"
-                f"<p><a class=btn href=/fuentes>Volver a Fuentes</a></p>")
-        h.page("/fuentes", "Emparejar teléfono", body)
+                f"<p><a class=btn href=/ajustes/telefono>Volver a Teléfono</a></p>")
+        h.page("/ajustes/telefono", "Emparejar teléfono", body)
 
     def telefono_activar(self, h, form):
         try:
