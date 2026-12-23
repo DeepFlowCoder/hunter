@@ -4,6 +4,7 @@ from pathlib import Path
 import stat
 import sys
 import threading
+import time
 
 import pytest
 
@@ -132,13 +133,23 @@ def test_two_first_keeps_on_a_mac_without_a_key_share_one_key(sealed_env, env): 
                 self.gate.wait()
             return found
 
-    keychain, lock, keys = Racing(), threading.RLock(), []
-    workers = [threading.Thread(target=lambda: keys.append(ofertas.mac_key(keychain, lock))) for _ in range(2)]
+    keychain, lock = Racing(), threading.RLock()
+    held = []
+    real_set = keychain.set
+
+    def set_outside_the_app_lock(account, secret):
+        held.append(lock._is_owned())  # the Keychain can wait on a dialog: the app lock must be free
+        time.sleep(0.3)  # a Keychain dialog: the other keep reaches its second read meanwhile
+        real_set(account, secret)
+    keychain.set = set_outside_the_app_lock
+    events = [{**EVENT, 'id': 'aaaa00000001'}, {**EVENT, 'id': 'aaaa00000002'}]
+    workers = [threading.Thread(target=lambda e=e: ofertas.keep(e, OFFER, keychain, TODAY, lock=lock)) for e in events]
     for worker in workers:
         worker.start()
     for worker in workers:
         worker.join(10)
-    assert len(keys) == 2 and keys[0] == keys[1] == keychain.items[ofertas.ACCOUNT]
+    assert held == [False]
+    assert [ofertas.read(e['id'], keychain) for e in events] == [mr.readable_text(OFFER)] * 2
 
 
 def test_a_kept_or_dismissed_mail_is_not_offered_again(sealed_env, env):  # noqa: F811

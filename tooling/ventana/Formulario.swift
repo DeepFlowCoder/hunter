@@ -38,7 +38,7 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
     static let sinMicrofono = """
     (function () {
       var no = function () { return Promise.reject(new DOMException('Hunter no deja que una página de una empresa use el micrófono ni la cámara.', 'NotAllowedError')); };
-      try { if (navigator.mediaDevices) { Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: no, configurable: false, writable: false }); } } catch (e) {}
+      try { if (navigator.mediaDevices) { [navigator.mediaDevices, Object.getPrototypeOf(navigator.mediaDevices)].forEach(function (o) { Object.defineProperty(o, 'getUserMedia', { value: no, configurable: false, writable: false }); }); } } catch (e) {}
     })();
     """
     let servidor: ServidorDeVentana

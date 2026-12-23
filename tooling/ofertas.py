@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 import secrets
 import subprocess
+import threading
 
 try:
     import documents
@@ -29,6 +30,7 @@ ACCOUNT = 'clave'
 FOLDER = 'ofertas-cifradas'  # datos_zip.EXCLUDED_DIRS: per Mac, never exported
 KEEP_DAYS = 30
 STAGE = 'Offer'
+_first_key = threading.Lock()  # only this process keeps offers; never the app lock, a Keychain dialog can wait 30 s
 _LOCKED = 'El Llavero de este Mac no dejó leer la llave de las ofertas; desbloquéalo e inténtalo de nuevo.'
 
 
@@ -107,15 +109,15 @@ def kept(key):
     return sorted(mine, key=lambda v: v['saved_on'], reverse=True)
 
 
-def mac_key(keychain, lock=None):
-    """This Mac's offer key: read from the Keychain outside `lock`, made there on first use. 64 hex characters, never
-    printed. The first key is made under `lock` after reading again: two first keeps must not each make one, or the
+def mac_key(keychain):
+    """This Mac's offer key: read from the Keychain, made there on first use. 64 hex characters, never printed. The
+    first key is made under a lock of this module after reading again: two first keeps must not each make one, or the
     offer sealed with the overwritten key would never open."""
     try:
         found = keychain.get(ACCOUNT)
         if found:
             return found
-        with lock or contextlib.nullcontext():
+        with _first_key:
             found = keychain.get(ACCOUNT)
             if found:
                 return found
@@ -158,7 +160,7 @@ def keep(event, raw, keychain, today, *, runner=None, lock=None):
     """Keeps the flagged message's text sealed (`raw` is the message Gmail returned, or the text the person pasted). The Keychain and the window
     program run outside `lock`; only the file and the index are written inside it. Returns the index entry."""
     message_id = event['id']
-    sealed = _apply('--cifrar', mac_key(keychain, lock), (raw[:mail_replies.MAX_OFFER] if isinstance(raw, str) else mail_replies.readable_text(raw)).encode('utf-8'), runner)
+    sealed = _apply('--cifrar', mac_key(keychain), (raw[:mail_replies.MAX_OFFER] if isinstance(raw, str) else mail_replies.readable_text(raw)).encode('utf-8'), runner)
     with lock or contextlib.nullcontext():
         saved = _index_for_write()
         if message_id in saved:
