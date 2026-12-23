@@ -204,24 +204,41 @@ def _skills(lines):
     return out[:MAX_SKILLS]
 
 
+# A contact line's pieces: «Analista · Ciudad de México · correo · teléfono» is read piece by piece.
+_PIECES = re.compile(r"[|·•]")
+
+
+def _city(part):
+    return (bool(part) and len(part) <= 40 and "@" not in part and not re.search(r"\d", part)
+            and not geography.has(geography.fold(part), geography.REMOTE_WORDS))
+
+
 def _place(lines):
-    """Country and cities from a header line such as «Bogotá, Colombia»; empty when the CV names none."""
+    """Country and city from a header line, the city as the CV writes it; empty when the CV names none.
+
+    A line is read between its «|», «·» and «•», so a long contact line still gives its place, and a piece longer than
+    60 characters is prose, not a place. A city Hunter knows by name («Ciudad de México», «CDMX», «Monterrey») names
+    its country, and is matched first because its name may hold a country's word. Otherwise a piece that names a
+    country gives the first city-like part before it: «Guadalajara, Jalisco, México» proposes Guadalajara.
+    """
     for raw in lines[:15]:
-        folded = geography.fold(raw)
-        if len(raw) > 60:
-            continue
-        for code in geography.COUNTRY_NAMES_ES:
-            # Two-letter country words ("es", "co") are ordinary Spanish words in a CV header.
-            words = tuple(w for w in geography.country_words(code) if len(w) > 2)
-            if geography.has(folded, words):
-                parts = [p.strip() for p in re.split(r"[|,·•]", raw)]
-                cities = []
-                for i, part in enumerate(parts):
-                    if geography.has(geography.fold(part), words) and i:
-                        cities = [parts[i - 1]]
-                        break
-                cities = [c for c in cities if c and "@" not in c and not re.search(r"\d", c) and len(c) <= 40]
-                return code, cities
+        for piece in _PIECES.split(raw):
+            label, colon, rest = piece.partition(":")
+            if colon and len(label) <= 20 and "http" not in label.lower():  # «Ubicación: Bogotá, Colombia»
+                piece = rest
+            if len(piece.strip()) > 60 or "@" in piece or "http" in piece.lower():
+                continue
+            parts = [p.strip(" *_#") for p in piece.split(",")]
+            for part in parts:
+                for code, aliases in geography.CITY_ALIASES.values():
+                    if geography.fold(part) in aliases:
+                        return code, [part]
+            for code in geography.COUNTRY_NAMES_ES:
+                # Two-letter country words ("es", "co") are ordinary Spanish words in a CV header.
+                words = tuple(w for w in geography.country_words(code) if len(w) > 2)
+                at = next((i for i, part in enumerate(parts) if geography.has(geography.fold(part), words)), None)
+                if at is not None:
+                    return code, [part for part in parts[:at] if _city(part)][:1]
     return "", []
 
 

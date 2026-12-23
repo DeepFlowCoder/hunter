@@ -51,6 +51,21 @@ def test_draft_reads_titles_skills_and_place_from_the_cv_words(tmp_path):
     assert (d["pais"], d["ciudades"], d["name"]) == ("CO", "Bogotá", "gerente-de-operaciones")
 
 
+@pytest.mark.parametrize("header, place", [
+    ("Analista de Operaciones · Ciudad de México · ana@example.test · +52 55 0000 0000", ("MX", "Ciudad de México")),
+    ("Monterrey, Nuevo León, México | ana@example.test", ("MX", "Monterrey")),
+    ("Guadalajara, Jalisco, México | ana@example.test | +52 33 0000 0000", ("MX", "Guadalajara")),
+    ("**Ubicación:** Bogotá, Colombia", ("CO", "Bogotá")),
+    ("Remoto, Colombia", ("CO", "")),
+    ("Lideré la apertura de oficinas en México, Colombia y Perú con equipos regionales.", ("", "")),
+])
+def test_step_2_gets_the_country_and_city_of_the_cv_header(tmp_path, header, place):
+    """Intent (Bienvenida, step 2 proposes country and cities): the place comes from the CV's header, read between its
+    «|», «·» and «•» however long the contact line; a prose sentence naming countries is not a place."""
+    d = cv_profile.draft(_write(tmp_path, "Ana Prueba\n" + header + "\n" + JOBS))
+    assert (d["pais"], d["ciudades"]) == place
+
+
 def test_markdown_heading_marks_stay_out_of_the_titles(tmp_path):
     md = ("# Ana Prueba\n\n## Experiencia\n\n### Analista Senior de Operaciones\nEjemplo S.A. · 2021 - 2024\n\n"
           "### Analista de Datos ###\n\n#### Desarrollador C#\n\n## Habilidades\n- SQL, Python\n")
