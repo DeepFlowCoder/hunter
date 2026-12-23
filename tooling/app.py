@@ -112,7 +112,7 @@ try:
     from cards_html import capture_form_html
     from decision_cards_html import day_words
     from profile_edit import private_profiles
-    from ui_base import BRAND_MARK, COPY_SCRIPT, CSS, GUARD_SCRIPT, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, NAV, NAV_ICONS, PHONE_COLORS, SECTION, SUBVIEWS, SHEET_SCRIPT, _e, _hidden, empty_html, segmented_html
+    from ui_base import BRAND_MARK, COPY_SCRIPT, CSS, GUARD_SCRIPT, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, NAV, NAV_ICONS, PHONE_COLORS, SECTION, SUBVIEWS, SHEET_SCRIPT, UNDO_STAGE_SCRIPT, _e, _hidden, empty_html, segmented_html
     from daily_schedule import Schedule
     from process_lock import ProcessLock
 except ImportError:  # pragma: no cover - exercised when imported as a package
@@ -123,7 +123,7 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling.cards_html import capture_form_html
     from tooling.decision_cards_html import day_words
     from tooling.profile_edit import private_profiles
-    from tooling.ui_base import BRAND_MARK, COPY_SCRIPT, CSS, GUARD_SCRIPT, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, NAV, NAV_ICONS, PHONE_COLORS, SECTION, SUBVIEWS, SHEET_SCRIPT, _e, _hidden, empty_html, segmented_html
+    from tooling.ui_base import BRAND_MARK, COPY_SCRIPT, CSS, GUARD_SCRIPT, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, NAV, NAV_ICONS, PHONE_COLORS, SECTION, SUBVIEWS, SHEET_SCRIPT, UNDO_STAGE_SCRIPT, _e, _hidden, empty_html, segmented_html
     from tooling.daily_schedule import Schedule
     from tooling.process_lock import ProcessLock
 
@@ -800,7 +800,7 @@ def make_handler(app):
                             f"<main id=contenido tabindex=-1>{library}{flash}{claude_link}{body}</main></div>"
                             f"<nav class=mobile-tabs aria-label=Pestañas>"
                             + "".join(f'<a{current(href, section)} href="{href}">{NAV_ICONS[href]}<span>{label}</span></a>' for href, label in NAV)
-                            + f"</nav>{sheet}<script nonce=\"{self.nonce}\">{COPY_SCRIPT + GUARD_SCRIPT + SHEET_SCRIPT + recordings_ui.SCRIPT + uploads.SCRIPT + uploads.CARPETA_SCRIPT + script}</script></body></html>")
+                            + f"</nav>{sheet}<script nonce=\"{self.nonce}\">{COPY_SCRIPT + GUARD_SCRIPT + SHEET_SCRIPT + UNDO_STAGE_SCRIPT + recordings_ui.SCRIPT + uploads.SCRIPT + uploads.CARPETA_SCRIPT + script}</script></body></html>")
 
         def _view_counts(self, section):
             """How many items each view of Biblioteca holds, by route: what the frame draws beside its name. The

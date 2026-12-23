@@ -810,6 +810,35 @@ addEventListener('pageshow', event => {
   }
 })();
 """
+# A stage form marked data-undo (the En curso card's «Sí, la envié» and «Ya no voy a postular») waits data-undo
+# milliseconds with a Deshacer button before it posts, because no screen moves a role back to a stage it left.
+# Without scripts the form posts as always. A page that goes while one waits sends it first (keepalive), so a tap
+# is never lost; `done` keeps the timer and pagehide from sending it twice.
+UNDO_STAGE_SCRIPT = """
+document.querySelectorAll('form[data-undo]').forEach(form => {
+  form.addEventListener('submit', e => {
+    const acts = form.closest('.acts');
+    if (!acts || acts.dataset.waiting) return;
+    e.preventDefault();
+    acts.dataset.waiting = '1'; acts.style.display = 'none';
+    const note = document.createElement('div');
+    note.className = 'acts'; note.setAttribute('role', 'status');
+    const say = document.createElement('span'); say.textContent = form.dataset.say;
+    const undo = document.createElement('button'); undo.type = 'button'; undo.textContent = 'Deshacer'; undo.dataset.undoStage = '';
+    note.append(say, undo); acts.after(note);
+    let done = false;
+    const claim = () => { if (done) return false; done = true; clearTimeout(timer); removeEventListener('pagehide', onHide); return true; };
+    const onHide = () => { if (claim()) fetch(form.action, {method: 'POST', keepalive: true, credentials: 'same-origin', body: new URLSearchParams(new FormData(form))}); };
+    const timer = setTimeout(() => { if (claim()) form.submit(); }, Number(form.dataset.undo));
+    addEventListener('pagehide', onHide);
+    undo.addEventListener('click', () => {
+      if (!claim()) return;
+      note.remove(); acts.style.display = ''; delete acts.dataset.waiting;
+    });
+    undo.focus();
+  });
+});
+"""
 SHEET_SCRIPT = """
 document.querySelectorAll('[data-sheet]').forEach(link => link.addEventListener('click', event => {
   const sheet = document.getElementById(link.dataset.sheet);
