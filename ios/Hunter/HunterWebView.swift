@@ -16,6 +16,10 @@ struct HunterWebView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
+        // The app has its own tab bar: the page's phone tabs (.mobile-tabs, tooling/ui_base.py) would be a second one.
+        let hideTabs = "var s=document.createElement('style');s.textContent='.mobile-tabs{display:none!important}body{padding-bottom:0!important}';document.documentElement.appendChild(s);"
+        configuration.userContentController.addUserScript(
+            WKUserScript(source: hideTabs, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
         view.uiDelegate = context.coordinator

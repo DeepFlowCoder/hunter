@@ -70,7 +70,13 @@ final class JourneyTests: XCTestCase {
             XCTAssertFalse(app.buttons["deck-undo"].exists, "Deshacer is gone once the decision was sent")
             app.buttons["tab-despues"].tap()
             let row = pages.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", later)).firstMatch
-            XCTAssertTrue(row.waitForExistence(timeout: 60), "Después, Hunter's own page, lists \(later)")
+            // The page draws only the rows near the screen, so the list is scrolled until the role shows.
+            var scrolls = 0
+            while !row.waitForExistence(timeout: 8) && scrolls < 12 {
+                pages.swipeUp()
+                scrolls += 1
+            }
+            XCTAssertTrue(row.exists, "Después, Hunter's own page, lists \(later)")
             keep(app, "3-despues")
             app.buttons["tab-decide"].tap()
             XCTAssertTrue(card(app).waitForExistence(timeout: 10))
@@ -99,7 +105,7 @@ final class JourneyTests: XCTestCase {
                 XCTAssertNotNil(waitTitle(app, notEqualTo: title))
             }
             XCTAssertEqual(chosen, 2, "both roles of the pair were dealt")
-            let note = app.staticTexts["deck-card-note"]
+            let note = card(app).staticTexts["deck-card-note"]
             XCTAssertTrue(note.waitForExistence(timeout: 40), "the refused card comes back with the Mac's sentence")
             XCTAssertEqual(topTitle(app), pairB)
             XCTAssertTrue(note.label.contains("Sí, postular también a esta"), note.label)
@@ -119,7 +125,7 @@ final class JourneyTests: XCTestCase {
             card(app).swipeRight()
             Thread.sleep(forTimeInterval: 2)
             XCTAssertEqual(topTitle(app), title, "the card stays")
-            XCTAssertTrue(app.staticTexts["deck-card-note"].exists, "and says why")
+            XCTAssertTrue(card(app).staticTexts["deck-card-note"].exists, "and says why")
             keep(app, "5-below-threshold")
             app.buttons["deck-case"].tap()
             let page = pages.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
@@ -178,7 +184,7 @@ final class JourneyTests: XCTestCase {
     }
 
     private func topTitle(_ app: XCUIApplication) -> String {
-        app.staticTexts["deck-title"].firstMatch.label
+        card(app).staticTexts["deck-title"].firstMatch.label
     }
 
     /// The title of the top card once it is not `old`, or nil when it never changes.
