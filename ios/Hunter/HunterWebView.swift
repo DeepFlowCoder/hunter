@@ -20,7 +20,8 @@ struct HunterWebView: UIViewRepresentable {
         view.allowsBackForwardNavigationGestures = true
         view.accessibilityIdentifier = "hunter-web"
         model.bridge.webView = view
-        let home = TestMode.startPath.flatMap { URL(string: $0, relativeTo: endpoint.home)?.absoluteURL } ?? endpoint.home
+        let start = TestMode.startPath ?? model.takePendingPath()
+        let home = start.flatMap { URL(string: $0, relativeTo: endpoint.home)?.absoluteURL } ?? endpoint.home
         let load = {
             var request = URLRequest(url: home, timeoutInterval: 15)
             request.httpMethod = "GET"

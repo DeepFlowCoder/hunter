@@ -21,6 +21,7 @@ targets:
     sources: [Hunter]
     dependencies:
       - package: HunterCore
+      - target: HunterWidget
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.deepflowcoder.hunter
@@ -32,6 +33,10 @@ targets:
         CFBundleDisplayName: Hunter
         CFBundleDevelopmentRegion: es
         UILaunchScreen: {}
+        # The widget opens hunter://decidir; the app reads only that one address and never takes a path from it.
+        CFBundleURLTypes:
+          - CFBundleURLName: io.github.deepflowcoder.hunter
+            CFBundleURLSchemes: [hunter]
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
@@ -48,6 +53,41 @@ targets:
       path: Generated/Hunter.entitlements
       properties:
         com.apple.security.application-groups: [group.io.github.deepflowcoder.hunter]
+  HunterWidget:
+    type: app-extension
+    platform: iOS
+    sources: [HunterWidget]
+    dependencies:
+      - package: HunterCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.deepflowcoder.hunter.widget
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: NO
+    info:
+      path: Generated/WidgetInfo.plist
+      properties:
+        CFBundleDisplayName: Hunter
+        CFBundleDevelopmentRegion: es
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Generated/HunterWidget.entitlements
+      properties:
+        com.apple.security.application-groups: [group.io.github.deepflowcoder.hunter]
+  HunterWidgetSnapshots:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - HunterWidgetSnapshots
+      - HunterWidget/WidgetViews.swift
+    dependencies:
+      - package: HunterCore
+      - target: Hunter
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.deepflowcoder.hunter.widgetsnapshots
+        GENERATE_INFOPLIST_FILE: YES
   HunterUITests:
     type: bundle.ui-testing
     platform: iOS
@@ -64,4 +104,4 @@ schemes:
       targets:
         Hunter: all
     test:
-      targets: [HunterUITests]
+      targets: [HunterUITests, HunterWidgetSnapshots]

@@ -8,6 +8,7 @@ struct HunterApp: App {
     var body: some Scene {
         WindowGroup {
             RootView(model: model)
+                .onOpenURL { model.open($0) }
                 .task { await model.didBecomeActive() }
                 .onChange(of: scenePhase) { _, phase in
                     Task {
