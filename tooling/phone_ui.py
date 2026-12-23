@@ -2,15 +2,20 @@
 
 `Views` is built and routed in app.make_handler. Every function takes the request handler `h`.
 """
+import json
+
 try:
+    import daily_notice
     import phone
     import uploads
     from ui_base import CSS, HEAD_ICONS, _e
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import phone, uploads
+    from tooling import daily_notice, phone, uploads
     from tooling.ui_base import CSS, HEAD_ICONS, _e
 
 SESSION_FLAGS = "HttpOnly; Secure; SameSite=Strict; Path=/"
+MAX_JSON = 4096
+APP_LABEL = "iPhone (app)"
 
 
 class Views:
@@ -106,3 +111,63 @@ class Views:
             except phone.state_file.Unreadable:
                 return h._plain(500, "No pude leer el archivo del teléfono; no lo sobrescribí.")
         h._redirect("/", headers=cookies)
+
+    # ---- the iPhone app's door: JSON, no cookie, tailnet Host only ----
+    def _json(self, h, status, **data):
+        h._send(status, json.dumps(data, ensure_ascii=False), "application/json; charset=utf-8")
+
+    def sentence(self, h, device):
+        """GET /api/extensiones/frase: today's sentence of the weekday notice and when it was made, or nulls."""
+        found = daily_notice.today_sentence() or {"frase": None, "hecha": None}
+        self._json(h, 200, **found)
+
+    def api(self, h, method, path):
+        """/api/*: the app has no browser session. Pairing redeems the QR token or the typed code for credentials;
+        every other route here is marked for extensions and opens only with that credential (a Bearer header,
+        never the device cookie, so it opens no screen)."""
+        app = self.app
+        if not self.on_tailnet(h):
+            return self._json(h, 403, error="El acceso desde el teléfono está apagado.")
+        if path == "/api/emparejar":
+            return self.pair_app(h) if method == "POST" else self._json(h, 405, error="Usa la app de Hunter.")
+        route = self.EXTENSION_ROUTES.get(path)
+        if route is None:
+            return self._json(h, 404, error="No existe esa dirección.")
+        if method != "GET":
+            return self._json(h, 405, error="Usa la app de Hunter.")
+        scheme, _, credential = h.headers.get("Authorization", "").partition(" ")
+        device = phone.extension_device(app.phone_cfg(), credential.strip()) if scheme.lower() == "bearer" else None
+        if device is None:
+            return self._json(h, 401, error="Esta app ya no está emparejada con tu Mac.")
+        phone.touch(device["id"], app.phone_state)
+        return route(self, h, device)
+
+    EXTENSION_ROUTES = {"/api/extensiones/frase": sentence}
+
+    def pair_app(self, h):
+        app = self.app
+        if (h.headers.get("Content-Type") or "").split(";")[0].strip().lower() != "application/json":
+            return self._json(h, 415, error="Petición no válida.")
+        origin = h.headers.get("Origin")
+        if origin and origin not in phone.allowed_origins(app.phone_cfg(), app.port):
+            return self._json(h, 403, error="Petición no válida.")
+        try:
+            size = uploads.read_length(h, MAX_JSON, name="La petición", allow_empty=False)
+            body = json.loads(h.rfile.read(size))
+            if not isinstance(body, dict):
+                raise ValueError
+        except (uploads.TooBig, ValueError):
+            return self._json(h, 400, error="Petición no válida.")
+        token, code = body.get("t"), body.get("codigo")
+        with app.lock:
+            ok = (app.take_pairing(token) if isinstance(token, str) and token
+                  else app.take_code(code) if isinstance(code, str) else False)
+            if not ok:
+                return self._json(h, 403, error="Ese código no coincide o ya venció. Pide uno nuevo en tu Mac: "
+                                                "Ajustes → Teléfono → Emparejar teléfono.")
+            try:
+                credential, extensions, _ = phone.add_app_device(APP_LABEL, app.phone_state)
+            except phone.state_file.Unreadable:
+                return self._json(h, 500, error="No pude leer el archivo del teléfono; no lo sobrescribí.")
+        self._json(h, 200, credencial=credential, extensiones=extensions, cookie=app.device_cookie,
+                   segundos=phone.DEVICE_MAX_AGE)

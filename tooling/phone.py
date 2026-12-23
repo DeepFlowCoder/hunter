@@ -9,11 +9,15 @@ then accepts, and that decision is exact-match, never a suffix or wildcard.
 
 State lives in data/phone.json (gitignored, per Mac: datos_zip.MACHINE_FILES):
   {"enabled": bool, "host": "mac-ejemplo.colas-alfa.ts.net",
-   "devices": [{"id", "label", "hash", "paired_at", "last_seen"}]}
+   "devices": [{"id", "label", "hash", "ext_hash"?, "paired_at", "last_seen"}]}
 
 A device's credential (secrets.token_urlsafe(32)) leaves the Mac once, as the
 phone's own cookie; only its SHA-256 is stored, so this file alone cannot sign
 anyone in. A device that goes DEVICE_DAYS without use expires.
+
+The iPhone app's pairing also mints an extensions credential for the same device (`ext_hash`, again only the
+SHA-256). It is not a session: it opens only the routes phone_ui.EXTENSION_ROUTES lists, and it is listed, revoked
+and expired with its device because it lives in the device's record.
 
 Pairing tokens and codes are NOT here: like the desktop entry link they live in the
 server's memory, single-use and short-lived (tooling/phone_pairing.py).
@@ -140,19 +144,45 @@ def devices(state, now=None):
     return [d for d in state.get("devices") or [] if isinstance(d, dict) and d.get("hash") and not expired(d, now)]
 
 
-def add_device(label, path=None, now=None):
-    """Pairs one device: returns (credential, device). The credential is not kept anywhere on the Mac."""
+def _new_device(label, extensions, path, now):
     now = now or datetime.datetime.now()
     credential = secrets.token_urlsafe(32)
     stamp = now.isoformat(timespec="seconds")
     device = {"id": secrets.token_urlsafe(6), "label": (label or "Teléfono")[:LABEL_MAX], "hash": digest(credential),
               "paired_at": stamp, "last_seen": stamp}
+    ext_credential = None
+    if extensions:
+        ext_credential = secrets.token_urlsafe(32)
+        device["ext_hash"] = digest(ext_credential)
     with LOCK:
         state = load_for_write(path)
         state["devices"] = devices(state, now) + [device]
         state.pop("paired_at", None)
         save(state, path)
+    return credential, ext_credential, device
+
+
+def add_device(label, path=None, now=None):
+    """Pairs one device: returns (credential, device). The credential is not kept anywhere on the Mac."""
+    credential, _, device = _new_device(label, False, path, now)
     return credential, device
+
+
+def add_app_device(label, path=None, now=None):
+    """Pairs the iPhone app: returns (credential, extensions_credential, device); neither credential is kept."""
+    return _new_device(label, True, path, now)
+
+
+def extension_device(state, credential, now=None):
+    """The live device an extensions credential belongs to, or None. Compared on SHA-256, with no early exit."""
+    if not credential:
+        return None
+    wanted = digest(credential)
+    found = None
+    for device in devices(state, now):
+        if device.get("ext_hash") and secrets.compare_digest(device["ext_hash"], wanted):
+            found = device
+    return found
 
 
 def remove_device(device_id, path=None):

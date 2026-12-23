@@ -80,8 +80,8 @@ def in_motion(keys, workflow, app_core):
         workflow.decide(key, 'Hold', ago(i), return_on=(today + datetime.timedelta(days=14 - i)).isoformat())
 
 
-def start(home):
-    """Build the synthetic search under `home` and serve the app over it on loopback.
+def start(home, port=0):
+    """Build the synthetic search under `home` and serve the app over it on loopback (any free port unless `port`).
 
     Returns the app, a signed-in client, the role keys and the server, which the caller shuts down.
     tests/site_pictures.py photographs the public page's pictures from the same start."""
@@ -103,7 +103,7 @@ def start(home):
     in_motion(keys, workflow, app_core)
     entry = home / 'entry'
     entry.mkdir(mode=0o700)
-    a = app.App(0, str(entry / 'entrada'), targets_path=os.environ['DISCOVER_TARGETS'],
+    a = app.App(port, str(entry / 'entrada'), targets_path=os.environ['DISCOVER_TARGETS'],
                 schedule=Schedule(str(home / 'repo'), str(home / 'LA'), FakeLaunchd()))
     server = a.serve()
     threading.Thread(target=server.serve_forever, daemon=True).start()
