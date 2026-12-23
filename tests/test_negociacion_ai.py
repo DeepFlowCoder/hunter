@@ -136,3 +136,9 @@ def test_a_draft_whose_only_sentence_with_the_ask_is_dropped_by_the_checks_is_re
     with pytest.raises(nai.Unavailable, match='no redactó el mensaje que pediste'):
         nai.compose(['Gracias por la oferta de {sueldo_oferta}.', 'Mira https://example.com y sube a {sueldo_pedido}.'],
                     TERMS, ASK, company='Example Co', title='Senior Planner')
+
+
+def test_a_digit_the_model_wrote_is_dropped_even_when_it_matches_a_figure_code_would_insert():
+    typed = GOOD + ['Pido MXN 90,000 al mes por esa razón.']
+    kept, dropped = nai.compose(typed, TERMS, ASK, company='Example Co', title='Senior Planner')
+    assert dropped == 1 and 'por esa razón' not in ' '.join(kept)
