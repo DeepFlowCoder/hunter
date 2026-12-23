@@ -109,6 +109,44 @@ def test_a_ready_packet_marks_step_one_done_and_moves_the_filled_button_forward(
     assert "Preparar carpeta y CV" not in section and "Volver a preparar" in section
 
 
+def _steps(page):
+    main = _main(page)
+    start = main.index('<section class=box id=postular>')
+    section = main[start:main.index("</section>", start)]
+    tabs = re.findall(r'<li><a href="([^"]+)"( class=is-done)?( aria-current=step)?>([^<]+)', section)
+    return section, [(bool(done), bool(cur)) for _, done, cur, _ in tabs]
+
+
+def test_a_packet_without_a_cv_leaves_step_one_undone_and_its_warning_links_to_the_variants(running):
+    """The packet exists but holds no CV for the role's variant: the step is not done, its warning names that variant
+    and links to the section where variants live, the filled button prepares again, and once the person adds the
+    variant and prepares again the step is done."""
+    from pathlib import Path
+    from tooling import applications
+    b = running.browser
+    key = _key(running, "Senior Program Manager, Operations")
+    b.post("/disposicion", {"csrf": b.csrf(), "k": key, "d": "aplicar"})
+    url = "/vacante?k=" + urllib.parse.quote(key, safe="")
+    section, tabs = _steps(b.get(url)[2])
+    assert tabs == [(False, True), (False, False), (False, False)] and " (hecho)" not in section
+    warning = re.search(r"<p class=warn>Falta tu CV para este tipo de puesto.*?</p>", section).group(0)
+    assert "tu variante «Program-Regulated»" in warning
+    link = re.search(r'<a href="([^"]+)">Biblioteca → Documentos → Variantes</a>', warning).group(1)
+    status, _, variants = b.get(link)
+    assert status == 200 and "<h3>Variantes y notas de precisión</h3>" in variants
+    assert f'<a href="{link}" aria-current=page>Variantes</a>' in variants
+    assert "<button class=p>Volver a preparar</button>" in section
+    assert '<a class="btn t" href="/vacante?k=' in section and "&amp;paso=2#postular\">Listo, abrir la vacante</a>" in section
+
+    variants_dir = Path(applications.VARIANTS_DIR)
+    variants_dir.mkdir()
+    (variants_dir / "Program-Regulated.pdf").write_bytes(b"%PDF-synthetic-only")
+    b.post("/postulacion", {"csrf": b.csrf(), "k": key})
+    section, tabs = _steps(b.get(url)[2])
+    assert tabs == [(True, True), (False, False), (False, False)] and "Falta tu CV" not in section
+    assert "<button>Volver a preparar</button>" in section and '<a class="btn p" href="/vacante?k=' in section
+
+
 @needs_chrome
 @pytest.mark.parametrize("width,height", [(1280, 800), (390, 844)])
 def test_a_done_step_shows_a_check_and_its_tab_lines_up_with_the_others(running, tmp_path, width, height):
