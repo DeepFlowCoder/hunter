@@ -6,8 +6,8 @@ import XCTest
 /// share sheet of a download and the Mac-not-answering screen. One journey, because pairing is single-use and the
 /// later steps need the paired phone.
 ///
-/// Face ID is answered here, and only where the step expects its prompt: the lock screen is checked before the
-/// simulator's matching face is posted, so a prompt nobody should have raised stays up and fails the step.
+/// Face ID is answered here, and only where the step expects its prompt. Whether it was asked is read from the
+/// app's own request count, because the simulator answers a prompt faster than the lock screen can be seen.
 final class JourneyTests: XCTestCase {
     func testPairThenLeaveAndComeBack() throws {
         let env = ProcessInfo.processInfo.environment
@@ -16,7 +16,6 @@ final class JourneyTests: XCTestCase {
         let download = try XCTUnwrap(env["HUNTER_DOWNLOAD"], "the CI step passes HUNTER_DOWNLOAD")
         let app = XCUIApplication()
         app.launchArguments = ["-HunterUITest"]
-        let lock = app.descendants(matching: .any).matching(identifier: "lock-screen").firstMatch
         let pages = app.webViews.firstMatch
 
         XCTContext.runActivity(named: "Pair by code, pass Face ID, open Decidir") { _ in
@@ -30,7 +29,7 @@ final class JourneyTests: XCTestCase {
             codeField.typeText(code)
             keep(app, "1-pairing")
             app.buttons["pair-button"].tap()
-            XCTAssertTrue(lock.waitForExistence(timeout: 30), "reading the credential back asks Face ID")
+            XCTAssertTrue(waitAsks(app, 1, timeout: 30), "reading the credential back asks Face ID")
             XCTAssertTrue(matchFace(until: pages, timeout: 90), "Decidir opens after Face ID")
             XCTAssertTrue(app.webViews.staticTexts["Por decidir"].firstMatch.waitForExistence(timeout: 60),
                           "the home's first lane is Decidir's deck")
@@ -51,14 +50,14 @@ final class JourneyTests: XCTestCase {
 
         XCTContext.runActivity(named: "A new start asks Face ID; a short trip does not") { _ in
             app.launch()
-            XCTAssertTrue(lock.waitForExistence(timeout: 30), "opening the app asks Face ID")
+            XCTAssertTrue(waitAsks(app, 1, timeout: 30), "opening the app asks Face ID")
             XCTAssertTrue(matchFace(until: pages, timeout: 90))
             XCUIDevice.shared.press(.home)
             Thread.sleep(forTimeInterval: 15)
             app.activate()
             XCTAssertTrue(pages.waitForExistence(timeout: 15), "back inside five minutes shows the pages")
             Thread.sleep(forTimeInterval: 5)
-            XCTAssertFalse(lock.exists, "no Face ID after a short trip")
+            XCTAssertEqual(asks(app), 1, "no Face ID after a short trip")
             keep(app, "3-short-trip")
         }
 
@@ -66,7 +65,7 @@ final class JourneyTests: XCTestCase {
             XCUIDevice.shared.press(.home)
             Thread.sleep(forTimeInterval: 305)
             app.activate()
-            XCTAssertTrue(lock.waitForExistence(timeout: 20), "the lock screen shows and stays until Face ID answers")
+            XCTAssertTrue(waitAsks(app, 2, timeout: 20), "coming back after five minutes asks Face ID again")
             keep(app, "4-locked")
             XCTAssertTrue(matchFace(until: pages, timeout: 90), "Face ID opens the pages again")
         }
@@ -75,7 +74,7 @@ final class JourneyTests: XCTestCase {
             app.terminate()
             app.launchArguments = ["-HunterUITest", "-HunterUITestStartPath", download]
             app.launch()
-            XCTAssertTrue(lock.waitForExistence(timeout: 30))
+            XCTAssertTrue(waitAsks(app, 1, timeout: 30))
             XCTAssertTrue(matchFace(until: pages, timeout: 90))
             let sheet = app.otherElements["ActivityListView"]
             XCTAssertTrue(sheet.waitForExistence(timeout: 60), "the CV goes to the share sheet")
@@ -96,6 +95,20 @@ final class JourneyTests: XCTestCase {
             XCTAssertTrue(app.buttons["retry-button"].waitForExistence(timeout: 10), "the screen offers Reintentar")
             keep(app, "6-outage")
         }
+    }
+
+    /// The app's own count of Face ID requests this launch (the test build draws it invisibly).
+    private func asks(_ app: XCUIApplication) -> Int {
+        Int(app.staticTexts["unlock-asks"].label) ?? -1
+    }
+
+    private func waitAsks(_ app: XCUIApplication, _ count: Int, timeout: TimeInterval) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if asks(app) == count { return true }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        return false
     }
 
     /// Posts the simulator's matching face once a second until `element` shows.

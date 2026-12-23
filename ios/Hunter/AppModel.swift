@@ -16,6 +16,8 @@ final class AppModel {
 
     var phase: Phase
     var webEpoch = 0
+    /// How many times this launch asked for Face ID; the test build shows it, because the simulator can answer a prompt faster than a UI test can see the lock screen.
+    var unlockAsks = 0
     private(set) var secret: DeviceSecret?
     private(set) var leftAt: Date?
     let bridge = WebBridge()
@@ -82,6 +84,7 @@ final class AppModel {
     func unlock() async {
         guard !unlocking, endpoint != nil else { return }
         unlocking = true
+        unlockAsks += 1
         defer { unlocking = false }
         phase = .locked(message: nil)
         let vault = vault

@@ -33,6 +33,12 @@ struct RootView: View {
             content
             if scenePhase != .active { PrivacyCover() }
         }
+        .overlay(alignment: .topLeading) {
+            if TestMode.on {
+                Text("\(model.unlockAsks)").font(.system(size: 1)).opacity(0.01).allowsHitTesting(false)
+                    .accessibilityIdentifier("unlock-asks")
+            }
+        }
     }
 
     @ViewBuilder
