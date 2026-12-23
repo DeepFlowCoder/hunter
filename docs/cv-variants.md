@@ -80,8 +80,10 @@ tree documented in `docs/opportunity-folder.md`. The organized editable CV and
 cover letter become the downloads from the role page. Old packets stay intact.
 
 **Documentos** browses each application plus the master and variants, previews
-text and opens Finder. The Maestro tab also lists `maestro.pdf` with inline
-view and download, and warns when a `.md` is newer than its `.pdf`.
+text and opens Finder. Its **Variantes** tab lists the five file names, each with
+the kind of role it serves, and its button opens `data/cv/variantes/`. The
+Maestro tab also lists `maestro.pdf` with inline view and download, and warns
+when a `.md` is newer than its `.pdf`.
 **Regenerar PDF** rebuilds `maestro.pdf` and the PDF of every variant with a
 sibling `.md` through headless Chrome, or the window program's WebKit printer when Chrome is
 absent (`documents.regenerate_pdfs`, stdlib-only minimal Markdown → HTML),

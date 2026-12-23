@@ -136,15 +136,17 @@ def sentence(text):
     return text.replace('al carril ', 'a los puestos de ').replace('Mi perfil', 'Lo que busco')
 
 
+VARIANTS = {'Program-Regulated': 'CV para programas y operaciones',
+            'Process-Improvement': 'CV para mejora de procesos',
+            'AI-Change': 'CV para transformación con inteligencia artificial',
+            'AI-Builder': 'CV para tecnología aplicada', 'Data-GTM': 'CV para datos y negocio'}
+
+
 def document(value):
     """Describe generated files; preserve a person's own filenames without folders."""
     name = str(value).rsplit('/', 1)[-1]
     stem, _, extension = name.rpartition('.')
     kind = 'PDF' if extension.lower() == 'pdf' else 'editable'
-    variants = {'Program-Regulated': 'CV para programas y operaciones',
-                'Process-Improvement': 'CV para mejora de procesos',
-                'AI-Change': 'CV para transformación con inteligencia artificial',
-                'AI-Builder': 'CV para tecnología aplicada', 'Data-GTM': 'CV para datos y negocio'}
     version = re.search(r'_v([0-9]+)$', stem)
     suffix = f' · versión {version[1]}' if version else ''
     sent = re.search(r'_enviado(_v[0-9]+)?$', stem)
@@ -158,8 +160,8 @@ def document(value):
         return f'Preparación de entrevista · {date(stem[:10])} · {kind}'
     if stem == 'maestro':
         return f'CV maestro · {kind}'
-    if stem in variants:
-        return f'{variants[stem]} · {kind}'
+    if stem in VARIANTS:
+        return f'{VARIANTS[stem]} · {kind}'
     if len(name) > 10 and date(name[:10]) != 'sin fecha':
         return f'Documento enviado · {date(name[:10])} · {kind}'
     return name
