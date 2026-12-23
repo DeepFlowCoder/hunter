@@ -68,7 +68,7 @@ lecturas automáticas hasta conocer su coste, sin adivinar un precio.
 Before each attempt a conservative estimate is reserved
 (`second_reader.reservation_estimate`): the UTF-8 bytes of the text, the system
 prompt and the schema, plus a framing allowance, as the input-token bound; and
-the call's output ceiling (8000 tokens for the evaluation, 4000 for prep). A request that marks a cached
+the call's output ceiling (8000 tokens for the evaluation and for prep). A request that marks a cached
 prefix bounds its input at the cache-write rate, the dearer one (`reservation_estimate(..., cached=True)`).
 The prep review screen shows that bound and today's spend. This reservation can
 postpone a reading that would have ended up cheaper: deliberate, so the cap is

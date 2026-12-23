@@ -30,7 +30,7 @@ AUDIO = {'.m4a', '.mp3', '.wav', '.mp4', '.webm', '.ogg', '.flac'}
 MAX_AUDIO = 256 * 1024 * 1024
 KEYCHAIN_SERVICE = 'job-search-as-a-process.anthropic'
 KEYCHAIN_ACCOUNT = 'api-key'
-FACTORY_MODEL = 'claude-sonnet-4-6'
+FACTORY_MODEL = 'claude-sonnet-5-5'
 MODEL = os.environ.get('INTERVIEW_COACH_MODEL', FACTORY_MODEL)
 
 

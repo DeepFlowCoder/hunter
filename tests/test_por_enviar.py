@@ -115,8 +115,8 @@ def test_one_confirm_prepares_three_roles_with_one_key_read_and_no_contact_name(
     text, token = review(b)
     assert "Revisar antes de preparar 3 vacantes" in text and "Anthropic" in text
     # One role: the cv use's typical 8000 in and 3000 out tokens at claude-opus-5-5 prices (US$0.092) plus the
-    # borradores use's 12000 and 4000 at claude-sonnet-4-6 prices (US$0.096); 3 × 0.188 = 0.564, rounded up.
-    assert "Costo estimado: <b>US$0.57</b>" in text
+    # borradores use's 12000 and 4000 at claude-sonnet-5-5 prices (US$0.064); 3 × 0.156 = 0.468, rounded up.
+    assert "Costo estimado: <b>US$0.47</b>" in text
     assert text.count("Petición completa · CV para la vacante") == 3 and reads(stub_credential_store) == []
     assert text.count("Tu CV maestro (una vez") == 1 and "Built a capacity model in SQL" in text
     api = FakeApi()
