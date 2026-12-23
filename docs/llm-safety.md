@@ -328,7 +328,10 @@ CV, the note and the answers, each a reviewed call of its own use, in a fixed or
 An optional use, off until the person turns it on for the chosen provider and model. A draft sends no figure and no name:
 only which confirmed terms exist (base salary period, bonus, aguinaldo, vacation) and the ask chosen, through
 `datos.scrub`. The model writes paragraphs with fixed placeholders (`{sueldo_oferta}`, `{sueldo_pedido}`, …); the code
-replaces them with figures the person confirmed or chose, drops any sentence with a digit the model wrote, an unknown
-placeholder or a link, runs `copiloto.verify_free` on what remains and refuses a draft that does not state the ask. The
-offer mail itself never leaves the Mac. Spend is `via: "negociacion"`, outside `BUDGET_VIAS`, capped at 10 drafts a day;
-`tests/test_negociacion_ai.py` pins each rule.
+replaces them with figures the person confirmed or chose, drops any sentence with a digit or a number word («diez»,
+«two», «por ciento») the model wrote, an unknown placeholder or a link, runs `copiloto.verify_free` on what remains and
+refuses a draft whose kept text no longer states the ask. The offer mail itself never leaves the Mac. Spend is
+`via: "negociacion"`, inside `BUDGET_VIAS`: `llm_send.send` reserves the call's worst case against the daily money budget
+before the key is read and settles it with the logged tokens. The turn-on screen names the company and model, each draft
+keeps a receipt of what was sent (`draft["sent"]`, «Ver lo que recibió el modelo»), and Ajustes → Claude y gastos turns
+it off (`negociacion_ai.deactivate`). `tests/test_negociacion_ai.py` pins each rule.

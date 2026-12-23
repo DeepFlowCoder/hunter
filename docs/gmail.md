@@ -10,7 +10,7 @@ La app lee tres cosas, y nada más:
    Greenhouse, Lever, Ashby) **que hablan de una postulación**: detecta
    respuestas, rechazos e invitaciones y guarda **solo el estado, su fecha y
    la de una entrevista o un plazo que el correo nombre** («rechazo · 1 dic»,
-   «entrevista el jue 3 dic, 10:00 CST»), nunca el texto del correo. Los
+   «entrevista el jue 3 dic, 10:00 CST»), nunca el texto del correo, con una excepción que tú decides: si uno parece una oferta, Hunter guarda solo su id y, únicamente si dices que sí, guarda ese texto cifrado en este Mac (ver `docs/interview-recordings.md`). Los
    rechazos cierran la vacante y las invitaciones abren la etapa de screen por
    sí solos; una respuesta solo se anota. Compartir el dominio de la empresa no
    basta: un recibo, un boletín, una promoción o el correo de alguien que

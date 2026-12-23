@@ -309,3 +309,33 @@ def test_an_unanswered_offer_mail_asks_is_it_an_offer_in_the_roles_case_and_stop
     html = decision_cards_html.BODIES['offer'](asks[0], 'tok', TODAY, 'p')
     assert 'action=/oferta/guardar' in html and 'action=/oferta/descartar' in html
     assert not [c for c in decision_cards.build(sit, [row], {}, mails, answered={'abc123def456'}) if c['kind'] == 'offer']
+
+
+class CountingLock:
+    """An RLock that counts how deep its owner holds it, so a test can see what runs outside it."""
+
+    def __init__(self):
+        self.inner, self.depth = threading.RLock(), 0
+
+    def __enter__(self):
+        self.inner.acquire()
+        self.depth += 1
+
+    def __exit__(self, *exc):
+        self.depth -= 1
+        self.inner.release()
+
+
+def test_sealing_and_opening_run_outside_the_app_lock(sealed_env, prepared, monkeypatch):  # noqa: F811
+    _, row, _ = prepared
+    event = {**EVENT, 'key': row['key']}
+    keychain = Keychain()
+    views = stub_views(row, event, keychain, monkeypatch)
+    views.app.lock = CountingLock()
+    monkeypatch.setattr(oferta_ui.gmail_alerts, 'fetch_message', lambda kc, mid, http=None: OFFER)
+    depths = []
+    real = ofertas._apply
+    monkeypatch.setattr(ofertas, '_apply', lambda *a, **kw: depths.append(views.app.lock.depth) or real(*a, **kw))
+    views.keep(Handler(), {'k': row['key'], 'id': event['id']})
+    views.show(Handler(q={'k': row['key']}))
+    assert len(depths) == 2 and depths == [0, 0]

@@ -140,7 +140,7 @@ class Views:
                    "empieza por «Vacante» y los correos de las empresas de tu embudo y de las bolsas "
                    "(ATS) que hablan de una postulación. De estos últimos solo guarda el estado — respuesta, "
                    "rechazo o invitación —, su fecha y la de una entrevista o un plazo que nombren; nunca el "
-                   "texto del correo. Permiso de solo lectura. "
+                   "texto del correo, salvo una oferta que tú decidas guardar: solo con tu sí, cifrada en este Mac. Permiso de solo lectura. "
                    "Conecta tu cuenta una vez desde aquí.</p>"
                  + ("<p><a class=\"btn t\" href=/gmail/conectar>Conectar Gmail</a></p>" if gm.get("client_saved")
                     else "<p><a class=\"btn t\" href=/gmail/guia>Guía paso a paso: crea tu proyecto de Google</a></p>")

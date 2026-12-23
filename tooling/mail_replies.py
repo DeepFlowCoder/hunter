@@ -4,8 +4,9 @@
 Reads mail only from (a) the companies already in the pipeline and (b) the ATS
 senders (Greenhouse, Lever, Ashby), over the existing gmail.readonly grant —
 no new credential. The body is classified in memory and discarded; only the
-resulting state (reply / rejection / invite), the company, the time and a
-date the mail names (an interview or a deadline) are stored, in
+resulting state (reply / rejection / invite), the company, the time, a
+date the mail names (an interview or a deadline) and, for a message that reads
+like an offer, only the flag `offer` and its id are stored, in
 data/mail_events.json (gitignored), plus the day the person marked it as
 dealt with (`settle`). Stages move on their own from those states
 (workflow.apply_mail): a rejection closes the role, an invite to a

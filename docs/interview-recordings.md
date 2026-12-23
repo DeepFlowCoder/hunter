@@ -152,24 +152,33 @@ texto y credenciales sintéticos, con transcriptor, detección y API simulados;
 `security` y `op` son stubs en toda la suite. No hay prueba que use una clave real.
 
 
-## Ensayar en voz alta (Preparar → Practicar)
+## Spoken practice («Ensayar en voz alta», Preparar → Practicar)
 
-Solo en la ventana de Hunter en la Mac. La voz de macOS (`say`, Paulina) dice la pregunta, tu respuesta se graba en la
-ventana y se pasa a texto en este Mac con el modelo chico Cohere Nano (0,8 GB), que se instala como el resto de esta
-guía, solo después de tu OK:
+Only in Hunter's window on the Mac. macOS `say` (voice Paulina) speaks the question, the window records your answer, and
+the small Cohere Nano model (0.8 GB) turns it into text on this Mac. Nano is installed like the rest of this guide, only
+after your OK:
 
 ```sh
 data/transcription-env/bin/python -c "from huggingface_hub import snapshot_download; snapshot_download('mlx-community/cohere-transcribe-2.0-nano-8bit', local_dir='data/models/cohere-transcribe-2.0-nano-8bit')"
 ```
 
-Sin Nano, el ensayo usa el modelo de 2 mil millones si ya está instalado. El audio del ensayo se borra al terminar de
-transcribirlo; solo quedan el texto, los segundos y la lista de cuatro revisiones (menos de dos minutos, resultado,
-cifra, una de tus historias), la misma que usa la revisión de entrevistas reales. La primera vez macOS pide permiso para
-el micrófono; Hunter solo lo pide para su propia ventana.
+Without Nano, practice uses the 2B model if it is already installed; with neither, the block lists the missing step
+instead of offering to record. The practice audio is deleted when its transcription ends, success or failure; only the
+text, the seconds and the four-check list stay (under two minutes, a result, a figure, one of your stories), the same list
+real interviews use. «Lo que más te falla» tallies the four checks across real interviews, debriefs and practice. The first
+time, macOS asks for the microphone; Hunter's own window grants it only to Hunter's own address, and the «Llenar en Hunter»
+window refuses it for every employer page.
 
-## Ofertas guardadas cifradas
+Not measured yet: if loading the model makes you wait more than 10 s per answer, practice should transcribe at the end of
+the session instead and say so. That rule waits for one real run on a Mac.
 
-Hunter marca un correo que parece una oferta (solo guarda su id). Si dices que sí, lo lee una vez en tu Gmail y guarda su
-texto cifrado con AES-GCM en este Mac; la llave está en tu Llavero y la carpeta nunca viaja en «Tus datos». Se borra 30
-días después de que la vacante sale de Oferta, o cuando tú lo pidas. El coach de negociación lee los términos con reglas,
-tú los confirmas y compara con tus cifras; las cifras del mensaje las pone el código.
+## Sealed offers («Oferta»)
+
+Hunter flags a mail that reads like an offer and stores only its id. If you say yes (on the role's card or on `/oferta`),
+it reads that one message from your Gmail once, or takes the text you paste or drop, and keeps it sealed with AES-GCM on
+this Mac. The key is in your Keychain and the folder never travels in «Tus datos». The text is deleted 30 days after the
+role leaves Oferta, or when you ask. The negotiation coach reads the terms (base pay, bonus, aguinaldo, vacation, equity,
+start date, reply-by date) with rules and you confirm them; your confirmed terms and chosen ask are your own data and do
+travel in «Tus datos». Hunter compares the base pay with your figures per year in the offer's currency, never converting,
+and writes a message and a call outline in which code inserts every figure. The confirmed reply-by date becomes the role's
+deadline.
