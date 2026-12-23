@@ -75,9 +75,9 @@ final class DeckTests: XCTestCase {
         let b = try XCTUnwrap(q.decide(.discard, now: t0.addingTimeInterval(5), id: "b"))
         XCTAssertEqual(q.due(now: t0.addingTimeInterval(9)), [a])
         XCTAssertEqual(q.due(now: t0.addingTimeInterval(14)), [a, b])
-        q.send([a])
+        q.send([a, b])
         XCTAssertEqual(q.due(now: t0.addingTimeInterval(14)), [], "nothing else goes while a request is on its way")
-        XCTAssertNil(q.undoable(now: t0.addingTimeInterval(1)), "a decision on its way cannot be taken back")
+        XCTAssertNil(q.undoable(now: t0.addingTimeInterval(6)), "a decision on its way cannot be taken back")
         q.lost()
         XCTAssertEqual(q.due(now: t0.addingTimeInterval(14)), [a, b], "a lost answer leaves them due, to be sent again")
     }
