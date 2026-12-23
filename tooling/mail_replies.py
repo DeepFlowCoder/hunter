@@ -4,8 +4,9 @@
 Reads mail only from (a) the companies already in the pipeline and (b) the ATS
 senders (Greenhouse, Lever, Ashby), over the existing gmail.readonly grant —
 no new credential. The body is classified in memory and discarded; only the
-resulting state (reply / rejection / invite), the company, the time and a
-date the mail names (an interview or a deadline) are stored, in
+resulting state (reply / rejection / invite), the company, the time, a
+date the mail names (an interview or a deadline) and, for a message that reads
+like an offer, only the flag `offer` and its id are stored, in
 data/mail_events.json (gitignored), plus the day the person marked it as
 dealt with (`settle`). Stages move on their own from those states
 (workflow.apply_mail): a rejection closes the role, an invite to a
@@ -133,8 +134,8 @@ def _subject(msg):
     return str(email.header.make_header(email.header.decode_header(msg.get("Subject", ""))))
 
 
-def _text(raw):
-    """Subject + a bounded slice of the body, folded. In memory only."""
+def _plain(raw, limit):
+    """Subject + a bounded slice of the body, as written."""
     msg = email.message_from_bytes(raw)
     subject = _subject(msg)
     body = b""  # multipart mail may have no text/plain part (HTML/attachments only)
@@ -150,7 +151,20 @@ def _text(raw):
         text = body.decode(charset, errors="replace")
     except (LookupError, ValueError):
         text = body.decode("utf-8", errors="replace")
-    return _fold(subject + "\n" + text[:MAX_BODY])
+    return subject + "\n" + text[:limit]
+
+
+def _text(raw):
+    """Subject + a bounded slice of the body, folded. In memory only."""
+    return _fold(_plain(raw, MAX_BODY))
+
+
+MAX_OFFER = 30000  # characters of an offer kept once the person says yes; a letter is never longer
+
+
+def readable_text(raw):
+    """The mail as the person wrote it to read, for the one place that keeps an offer (ofertas.py, encrypted)."""
+    return _plain(raw, MAX_OFFER)
 
 
 def about_an_application(raw, sender, ats, text):
@@ -245,6 +259,17 @@ def read_date(text, kind, received):
     return None
 
 
+_OFFER = ("pleased to offer", "excited to offer", "offer letter", "letter of offer", "extend an offer",
+          "extend you an offer", "carta oferta", "carta de oferta", "oferta de trabajo", "oferta laboral",
+          "te ofrecemos", "nos complace ofrecerte", "base salary", "salario base", "compensation package",
+          "paquete de compensacion")
+
+
+def possible_offer(text):
+    """Folded subject+body -> whether it reads like a job offer. Only a hint: the person decides to keep it."""
+    return classify(text) != "rejection" and any(p in text for p in _OFFER)
+
+
 def classify(text):
     """subject+body, folded -> rejection | invite | reply. Rejection wins ties:
     a process email often names the interview it is closing."""
@@ -270,6 +295,15 @@ def save_events(events, path=None):
 
 def events_for(key, path=None):
     return [e for e in load_events(path) if e.get("key") == key]
+
+
+def set_offer_deadline(key, company, date, at, path=None):
+    """The reply-by date the person confirmed on an offer becomes the role's deadline, the date its clocks and cards read
+    from mail. One such event per role: confirming again replaces it. It has no `kind`, so no reply card comes of it."""
+    event_id = "fecha-oferta:" + key
+    events = [e for e in load_events(path) if e.get("id") != event_id]
+    events.append({"id": event_id, "key": key, "company": company, "at": at, "on": "deadline", "date": date, "time": ""})
+    save_events(events, path)
 
 
 def upcoming(today=None, path=None):
@@ -382,7 +416,7 @@ def process(msg_id, sender, fetch_raw, *, companies, events_path=None, today=Non
     received = _received_at(raw, today)
     key = _key_for(company)
     event = {"id": msg_id, "company": company, "kind": kind, "at": received, "key": key,
-             **(read_date(text, kind, received) or {})}
+             **(read_date(text, kind, received) or {}), **({"offer": True} if possible_offer(text) else {})}
 
     def write():
         events = load_events(events_path)

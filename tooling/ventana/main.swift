@@ -2,11 +2,14 @@
 // busqueda --pdf in.html out.pdf [margin-v-mm margin-h-mm [height-mm]]
 //                                  print one file, no window (tooling/documents.py)
 // busqueda --texto in.pdf out.txt  read a PDF's text, no window (tooling/bank.py)
+// busqueda --cifrar | --descifrar  AES-GCM over stdin, no window (tooling/ofertas.py)
 // busqueda --aviso "texto"         post the daily notice as Hunter and exit (tooling/daily_notice.py)
 import AppKit
 
 let args = CommandLine.arguments
-if args.count == 4 && args[1] == "--texto" {
+if args.count == 2 && (args[1] == "--cifrar" || args[1] == "--descifrar") {
+    exit(Cifrado.ejecutar(descifrando: args[1] == "--descifrar"))
+} else if args.count == 4 && args[1] == "--texto" {
     exit(extraerTexto(entrada: URL(fileURLWithPath: args[2]), salida: URL(fileURLWithPath: args[3])))
 } else if [4, 6, 7].contains(args.count) && args[1] == "--pdf" {
     let app = NSApplication.shared

@@ -188,16 +188,30 @@ def _paths():
     return data, model, python
 
 
-def missing():
+NANO_NAME = 'cohere-transcribe-2.0-nano-8bit'
+NANO_STEPS = ('"{data}/transcription-env/bin/python" -c "from huggingface_hub import snapshot_download; '
+              'snapshot_download(\'mlx-community/' + NANO_NAME + '\', local_dir=\'{model}\')"')
+
+
+def nano_model():
+    """The small model that practice answers use; the 2B stays the choice for real interviews."""
+    data, _, _ = _paths()
+    return data / 'models' / NANO_NAME
+
+
+def missing(model=None):
     """What local transcription still lacks, each with the exact step; the app installs nothing."""
-    data, model, python = _paths()
+    data, default, python = _paths()
+    steps = MODEL_STEPS if model is None else NANO_STEPS
+    size = 'unos 2,6 GB' if model is None else 'unos 0,8 GB'
+    model = default if model is None else Path(model)
     out = []
     if not find_ffmpeg():
         out.append(('ffmpeg', 'brew install ffmpeg'))
     if not (python and shutil.which(python)):
         out.append(('el entorno mlx-audio (con Python 3.11 o más)', ENV_STEPS.format(data=data)))
     if not (model / 'config.json').is_file():
-        out.append(('el modelo Cohere (unos 2,6 GB)', MODEL_STEPS.format(data=data, model=model)))
+        out.append((f'el modelo Cohere ({size})', steps.format(data=data, model=model)))
     return out
 
 
@@ -226,13 +240,13 @@ def _env():
             'PATH': os.pathsep.join([str(Path(find_ffmpeg()).parent), env.get('PATH', '')])}
 
 
-def dependencies():
-    lacking = missing()
+def dependencies(model=None):
+    lacking = missing(model)
     if lacking:
         raise ValueError('Transcripción local pendiente de instalar: ' + ', '.join(n for n, _ in lacking)
                          + '. Puedes adjuntar un TXT; consulta docs/interview-recordings.md.')
-    _, model, python = _paths()
-    return shutil.which(python), model.resolve()
+    _, default, python = _paths()
+    return shutil.which(python), Path(model or default).resolve()
 
 
 def group_words(content):
@@ -252,8 +266,8 @@ def group_words(content):
              'text': ' '.join(w['word'].strip() for w in g)} for g in segments]
 
 
-def local_transcribe(audio, runner=None):
-    python, model = dependencies()
+def local_transcribe(audio, runner=None, model=None):
+    python, model = dependencies(model)
     with tempfile.TemporaryDirectory(prefix='interview-local-') as temporary:
         os.chmod(temporary, 0o700)
         result = (runner or subprocess.run)([python, '-m', 'mlx_audio.stt.generate', '--model', str(model),
@@ -390,6 +404,14 @@ def transcribe(row, session, transcriber=None):
     return True
 
 
+def has_number(answer):
+    return bool(re.search(r'\d', answer))
+
+
+def has_result(answer):
+    return bool(re.search(r'(?i)\b(result|resultado|logramos|logr[eé]|reduj|improv|reduc|increas|aument|consegu)', answer))
+
+
 def analyze(segments, timed, records):
     if any(s['speaker'] == '?' for s in segments):
         raise ValueError('Confirma tu voz en cada tramo antes de evaluar.')
@@ -402,8 +424,7 @@ def analyze(segments, timed, records):
             active['answer'] += ' ' + s['text']
             active['duration'] += s['end'] - s['start']
     for q in questions:
-        q['number'] = bool(re.search(r'\d', q['answer']))
-        q['result'] = bool(re.search(r'(?i)\b(result|resultado|logramos|logr[eé]|reduj|improv|reduc|increas|aument|consegu)', q['answer']))
+        q['number'], q['result'] = has_number(q['answer']), has_result(q['answer'])
         q['bank_id'] = next((r['id'] for r in records if r['kind'] == 'question' and bank.norm(r['title']) == bank.norm(q['question'])), None)
         answer_words = set(bank.norm(q['answer']).split())
         matches = [(len(set(bank.norm(r['title']).split()) & answer_words), r['id']) for r in records if r['kind'] == 'story']
@@ -487,6 +508,24 @@ def next_lessons(row):
         return []
     value = max(values, key=lambda item: (item['date'], item.get('evaluated_at', '')))
     return value['next'] + ([value['coaching']] if value.get('coaching') else [])
+
+
+def real_answers(rows):
+    """One checklist line per answer in every real interview with saved feedback, across the given roles."""
+    out = []
+    for row in rows:
+        try:
+            found = sessions(row)
+        except (ValueError, OSError):
+            continue
+        for session in found:
+            value = feedback(row, session)
+            for q in (value or {}).get('questions', []):
+                if q.get('answer', '').strip():
+                    # short is None for an untimed transcript: `analyze` never judges its length
+                    out.append({'short': (q['duration'] <= 120 if q.get('duration', 0) > 0 else None),
+                                'result': q['result'], 'number': q['number'], 'story': bool(q.get('story_id'))})
+    return out
 
 
 def cleanup(row, today):

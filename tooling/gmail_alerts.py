@@ -436,6 +436,12 @@ def _raw(http, token, msg_id):
     return base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4))
 
 
+def fetch_message(keychain, msg_id, *, http=None):
+    """One message's raw bytes, read once and on request (ofertas.py); never part of a sync."""
+    http = http or Http()
+    return _raw(http, access_token(keychain, http), msg_id)
+
+
 def fetch_alerts(keychain, *, http=None, days=DEFAULT_DAYS, label=None, state_path=None, on_other=None):
     """New messages since the last read. -> (alert raws, other events, new_state).
 

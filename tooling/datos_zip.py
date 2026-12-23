@@ -31,9 +31,10 @@ MAX_FILES = 50_000
 MAX_BYTES = 2 * 1024 ** 3
 ANTES = "antes-de-importar"
 DB_REL = "data/pipeline.sqlite"
-# Never exported and never replaced by an import: copies, models and caches that a Mac rebuilds, plus the state tied to
-# this Mac's own connections (Gmail, phone, paired Chrome), which would claim a link whose key is not in this Keychain.
-EXCLUDED_DIRS = {"respaldos", "models", "transcription-env", "tmp", "__pycache__", ANTES}
+# Never exported and never replaced by an import: copies, models and caches that a Mac rebuilds, the state tied to
+# this Mac's own connections (Gmail, phone, paired Chrome), which would claim a link whose key is not in this Keychain,
+# and `ofertas-cifradas`, sealed offer mail that opens only with this Mac's Keychain key and is deleted on a schedule.
+EXCLUDED_DIRS = {"respaldos", "models", "transcription-env", "tmp", "__pycache__", "ofertas-cifradas", ANTES}
 EXCLUDED_SUFFIXES = (".lock", ".log", ".tmp", ".saving")
 # What this Mac imported and when the person finished setting it up again: it describes this Mac, so it never travels.
 RECORD_REL = "data/import_record.json"

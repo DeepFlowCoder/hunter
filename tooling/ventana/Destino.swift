@@ -31,6 +31,13 @@ enum Destino {
         linea.replacingOccurrences(of: #"([?&]t=)[A-Za-z0-9_\-]+"#, with: "$1…", options: .regularExpression)
     }
 
+    /// The microphone is for Hunter's own pages only (spoken practice): same scheme, host and port as the entry
+    /// link, and audio alone. A page from anywhere else, or a camera request, gets nothing.
+    static func permiteMicrofono(esquema: String, host: String, puerto: Int, soloAudio: Bool, inicio: URL) -> Bool {
+        guard soloAudio, esquema.lowercased() == "http", inicio.scheme?.lowercased() == "http" else { return false }
+        return host.lowercased() == inicio.host?.lowercased() && puerto == (inicio.port ?? 80)
+    }
+
     private static func defecto(_ url: URL) -> Int { url.scheme?.lowercased() == "https" ? 443 : 80 }
 
     /// Hunter serves CVs and exports with `Content-Disposition: attachment`; WebKit would

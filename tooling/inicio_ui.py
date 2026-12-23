@@ -27,8 +27,10 @@ try:
     import grouping
     import interviews
     import mail_replies
+    import ofertas
     import outreach
     import proceso_ui
+    import state_file
     import survey
     import ui_text
     import workflow
@@ -40,9 +42,9 @@ try:
     from profile_edit import private_profiles
     from ui_base import _e, _hidden, empty_html, is_new
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import (agente_tarjeta_ui, app_core as core, caso_ui, datos_zip, decision_cards, decision_cards_html, deck_ui, documents,
-                         failures, funnel_metrics, grouping, interviews, mail_replies, outreach, proceso_ui, survey, ui_text,
-                         workflow)
+    from tooling import (agente_tarjeta_ui, app_core as core, caso_ui, datos_zip, decision_cards, decision_cards_html, deck_ui,
+                         documents, failures, funnel_metrics, grouping, interviews, mail_replies,
+                         ofertas, outreach, proceso_ui, state_file, survey, ui_text, workflow)
     from tooling.app_core import db_rows
     from tooling.bank_ui import pdf_actions
     from tooling.cards_html import verdict_html, verdict_summary_html
@@ -52,7 +54,7 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling.ui_base import _e, _hidden, empty_html, is_new
 
 LANES = (("decidir", "Por decidir"), ("curso", "En curso"), ("despues", "Después"))
-ASKS = ("reply", "sent", "interview", "stuck")  # the cards of decision_cards.build a role in motion opens with
+ASKS = ("reply", "offer", "sent", "interview", "stuck")  # the cards of decision_cards.build a role in motion opens with
 NEXT_LABELS = {"Applied": "Ya la envié", "Phone Screen": "Tengo entrevista", "Technical": "Pasé a técnica",
                "Onsite": "Pasé a final", "Offer": "Tengo oferta"}
 FIRST_SEARCH_MINUTES = 30  # the card that closes the first search stays this long, then the lanes carry on alone
@@ -296,6 +298,12 @@ class Views:
         parts += [f"del correo: {_e(ui_text.mail_date(d))}" for d in mail_replies.dates_for(i["row"]["key"], today)]
         return " · ".join(parts)
 
+    def _answered_offers(self):
+        try:
+            return set(ofertas.index())
+        except state_file.Unreadable:
+            return set()
+
     def _asks_html(self, h, i, asks, back, today):
         """What the role asks for, as the cards of decision_cards.build drew it, in their order; the first holds the
         screen's one filled button. Without one, the role's next step is that button."""
@@ -428,7 +436,7 @@ class Views:
         if not profiled:  # a search before the person's own profile would score with the example one
             sit = {**sit, "search": None}
         cards = decision_cards.build(sit, rows, hist, mail_replies.load_events(), outreach.records(),
-                                     {"bring": not profiled and h.sess.get("via") != "phone"})
+                                     {"bring": not profiled and h.sess.get("via") != "phone"}, self._answered_offers())
         fresh = not rows and not profiled
         if lane == "decidir":
             body = self._decide_lane(h, deck, moving, held, profiles)

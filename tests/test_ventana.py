@@ -41,6 +41,14 @@ DESTINOS = [
     ("x-apple.systempreferences:com.apple.preference.security", "ignorar"),
     ("about:blank", "dentro"),
 ]
+MICROFONO = [  # (scheme, host, port, audio only, expected): Hunter's own origin, audio alone
+    ("http", "127.0.0.1", PORT, True, "true"),
+    ("http", "127.0.0.1", PORT, False, "false"),   # a camera request
+    ("http", "localhost", PORT, True, "false"),
+    ("http", "127.0.0.1", 9999, True, "false"),
+    ("https", "127.0.0.1", PORT, True, "false"),
+    ("https", "boards.greenhouse.io", 443, True, "false"),
+]
 ADJUNTOS = [("attachment; filename=\"CV.pdf\"", "true"), ("Attachment", "true"),
             ("inline; filename*=UTF-8''CV.pdf", "false"), (None, "false")]
 
@@ -51,26 +59,34 @@ def decidir(tmp_path_factory):
     cases = "\n".join(f'print("{url}", Destino.para(URL(string: "{url}")!, inicio: inicio))' for url, _ in DESTINOS)
     cabeceras = "\n".join(f'print(Destino.esAdjunto({"nil" if c is None else "#" + chr(34) + c + chr(34) + "#"}))'
                           for c, _ in ADJUNTOS)
+    micro = "\n".join(f'print(Destino.permiteMicrofono(esquema: "{e}", host: "{h}", puerto: {p}, soloAudio: {str(a).lower()}, inicio: inicio))'
+                      for e, h, p, a, _ in MICROFONO)
     (work / "main.swift").write_text(
-        f'import Foundation\nlet inicio = URL(string: "http://127.0.0.1:{PORT}/entrar?t=x")!\n{cases}\n{cabeceras}\n')
+        f'import Foundation\nlet inicio = URL(string: "http://127.0.0.1:{PORT}/entrar?t=x")!\n{cases}\n{cabeceras}\n{micro}\n')
     binary = work / "destino"
     built = subprocess.run(["swiftc", "-swift-version", "5", os.path.join(VENTANA, "Destino.swift"),
                             str(work / "main.swift"), "-o", str(binary)], capture_output=True, text=True)
     assert built.returncode == 0, built.stderr
     out = subprocess.run([str(binary)], capture_output=True, text=True, check=True).stdout.splitlines()
-    return out[:len(DESTINOS)], out[len(DESTINOS):]
+    return out[:len(DESTINOS)], out[len(DESTINOS):len(DESTINOS) + len(ADJUNTOS)], out[len(DESTINOS) + len(ADJUNTOS):]
 
 
 @NEEDS_SWIFT
 def test_each_link_goes_where_the_person_expects(decidir):
-    got, _ = decidir
+    got, _, _ = decidir
     assert [line.rsplit(" ", 1)[1] for line in got] == [expected for _, expected in DESTINOS]
 
 
 @NEEDS_SWIFT
 def test_content_disposition_classifies_attachments_for_download(decidir):
-    _, got = decidir
+    _, got, _ = decidir
     assert got == [expected for _, expected in ADJUNTOS]
+
+
+@NEEDS_SWIFT
+def test_only_hunters_own_origin_gets_the_microphone_and_audio_alone(decidir):
+    _, _, got = decidir
+    assert got == [expected for *_, expected in MICROFONO]
 
 
 # `busqueda --pdf` prints the same HTML documents.py gives Chrome.

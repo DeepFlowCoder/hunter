@@ -32,6 +32,15 @@ final class ServidorDeVentana {
 
 final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply {
     static let mundo = WKContentWorld.world(name: "hunter-llenado")
+    /// WebKit asks macOS about the microphone before it asks the UI delegate, so an employer's page could raise Hunter's own
+    /// «quiere acceder al micrófono» prompt. This page-world script, in every frame from the first moment, rejects the
+    /// request first; the delegate's `.deny` stays as the hard guard.
+    static let sinMicrofono = """
+    (function () {
+      var no = function () { return Promise.reject(new DOMException('Hunter no deja que una página de una empresa use el micrófono ni la cámara.', 'NotAllowedError')); };
+      try { if (navigator.mediaDevices) { [navigator.mediaDevices, Object.getPrototypeOf(navigator.mediaDevices)].forEach(function (o) { Object.defineProperty(o, 'getUserMedia', { value: no, configurable: false, writable: false }); }); } } catch (e) {}
+    })();
+    """
     let servidor: ServidorDeVentana
     let clave: String          // the role's key
     let window: NSWindow
@@ -64,6 +73,7 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
         self.clave = clave
         let c = WKWebViewConfiguration()
         c.websiteDataStore = almacen
+        c.userContentController.addUserScript(WKUserScript(source: VentanaFormulario.sinMicrofono, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         for fuente in scripts {
             c.userContentController.addUserScript(WKUserScript(source: fuente, injectionTime: .atDocumentEnd,
                                                                forMainFrameOnly: false, in: VentanaFormulario.mundo))
@@ -167,6 +177,10 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
     func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures f: WKWindowFeatures) -> WKWebView? {
         if let u = a.request.url, permitir(u) { w.load(a.request) }
         return nil
+    }
+    // An employer's page never gets the microphone or camera: only the main window's own origin records spoken practice.
+    func webView(_ w: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame f: WKFrameInfo, type: WKMediaCaptureType, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+        decisionHandler(.deny)
     }
     func webView(_ w: WKWebView, runOpenPanelWith o: WKOpenPanelParameters, initiatedByFrame f: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
         completionHandler(elegirArchivos(o))

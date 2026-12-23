@@ -905,7 +905,7 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
         try? await Task.sleep(nanoseconds: 30_000_000_000)
         exit(9)  // the way out did not end the app
     case "formulario-llena", "formulario-sin-pase", "formulario-recarga", "formulario-mundos", "formulario-enlaces",
-         "formulario-marcos", "formulario-tarde", "formulario-cierra", "formulario-cierra-con-texto", "formulario-dos-veces":
+         "formulario-marcos", "formulario-tarde", "formulario-cierra", "formulario-cierra-con-texto", "formulario-dos-veces", "formulario-microfono":
         // «Llenar en Hunter» against the real server: the fixture page stands in for the employer's address (loopback, http),
         // so the window's address rule lets loopback through and reports the employer address the server knows the role by.
         let entorno = ProcessInfo.processInfo.environment
@@ -979,6 +979,14 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
             _ = await esperar(60) { await jsF("[...document.querySelectorAll('iframe')].some(f => { const d = f.contentDocument; return !!d && !!d.getElementById('mi-busqueda-panel'); })") == "1" }
             try? await Task.sleep(nanoseconds: 3_000_000_000)
             registro["marcos"] = await jsF("document.querySelectorAll('iframe').length")
+        case "formulario-microfono":
+            registro["lleno"] = await esperar(15) { await panel() }
+            // The page asks for the microphone itself. This binary has no microphone usage text, so WebKit would deny the
+            // request by itself: only Hunter's own message proves the page script rejected it before any system prompt.
+            _ = await jsF("(window.micro = 'esperando', navigator.mediaDevices.getUserMedia({audio: true}).then(() => { window.micro = 'concedido' }, e => { window.micro = e.name + ': ' + e.message }), 1)")
+            _ = await esperar(15) { await jsF("window.micro") != "esperando" }
+            registro["microfono"] = await jsF("window.micro")
+            registro["delegado"] = f.responds(to: #selector(WKUIDelegate.webView(_:requestMediaCapturePermissionFor:initiatedByFrame:type:decisionHandler:)))
         case "formulario-tarde":
             registro["lleno"] = await esperar(20) { await panel() }
             await mirar("alCargar")

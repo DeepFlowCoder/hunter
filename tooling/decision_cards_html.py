@@ -24,6 +24,7 @@ HOME = "/"
 # What stands where a vacancy's score would: a line icon for the kind of thing the card asks about.
 ICONS = {"sent": _icon('<path d="M4 12l16-7-6 16-3-6z"/>'),
          "reply": _icon('<path d="M4 6h16v12H4z"/><path d="M4 7l8 6 8-6"/>'),
+         "offer": _icon('<path d="M6 4h9l3 3v13H6z"/><path d="M9 12h6M9 16h6"/>'),
          "interview": _icon('<path d="M5 6h14v14H5z"/><path d="M5 10h14M9 4v4M15 4v4"/>'),
          "stuck": _icon('<circle cx=12 cy=12 r=8 /><path d="M12 8v4l3 2"/>'),
          "bring": _icon('<path d="M12 4v10M8 10l4 4 4-4M5 19h14"/>'),
@@ -75,6 +76,8 @@ def title_of(card, today):
         return f"¿Enviaste tu postulación a {_role(row)}?"
     if kind == "reply":
         return f"{row.get('company') or card['mail'].get('company') or 'Una empresa'} respondió {day_words(card['mail'].get('at'), today)}"
+    if kind == "offer":
+        return f"¿Es una oferta? Un correo de {row.get('company') or card['mail'].get('company') or 'una empresa'} lo parece"
     if kind == "interview":
         return f"Siguiente paso: entrevista con {row.get('company') or 'la empresa'}, {card['when']}"
     if kind == "stuck":
@@ -135,6 +138,16 @@ def _reply(card, csrf, today, main):
             f"<div class=acts>{buttons}</div>")
 
 
+def _offer(card, csrf, today, main):
+    row = card["row"]
+    form = lambda action, label, tone: (f"<form method=post action=/oferta/{action}>{_hidden(csrf)}"  # noqa: E731
+                                        f"<input type=hidden name=k value=\"{_e(row['key'])}\"><input type=hidden name=id value=\"{_e(card['mail']['id'])}\">"
+                                        f"<button class=\"btn {tone}\">{label}</button></form>")
+    return (f"<p>Es del {_e(ui_text.date(card['mail'].get('at')))}. Si dices que sí, Hunter lo lee una vez en tu Gmail y lo guarda "
+            f"cifrado en este Mac y la vacante pasa a Oferta. <a href=\"/oferta?k={_k(row)}\">Ver cómo se guarda</a></p>"
+            f"<div class=acts>{form('guardar', 'Sí, guardarla cifrada', main)}{form('descartar', 'No es una oferta', '')}</div>")
+
+
 def _interview(card, csrf, today, main):
     row, n = card["row"], len(card["stories"])
     stories = ("Tus historias para esta ronda están listas." if n else "Aún no hay historias elegidas para esta ronda.")
@@ -177,7 +190,7 @@ def _search(card, csrf, today, main):
     return f"<p>{_e(card['text'])}</p><div class=acts><a class=\"btn {main}\" href=/fuentes>Ir a Fuentes y conexiones</a></div>"
 
 
-BODIES = {"sent": _sent, "reply": _reply, "interview": _interview, "stuck": _stuck,
+BODIES = {"sent": _sent, "reply": _reply, "offer": _offer, "interview": _interview, "stuck": _stuck,
           "bring": _bring, "setup": _setup, "search": _search}
 
 
