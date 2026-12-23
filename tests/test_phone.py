@@ -248,6 +248,70 @@ def test_a_forged_cookie_or_one_on_another_host_opens_nothing(running):
     assert phone.load(running.app.phone_state)["devices"] == []
 
 
+VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+
+
+def _field(page, name):
+    """(label, description) of the input named `name` as a screen reader resolves them: the text of the <label>
+    whose `for` is its id, and the text of the element its aria-describedby names."""
+    from html.parser import HTMLParser
+    inputs, labels, texts = [], {}, {}
+
+    class Reader(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.open = []  # (tag, id, the id a label is for)
+
+        def handle_starttag(self, tag, attrs):
+            a = dict(attrs)
+            if tag == "input":
+                inputs.append(a)
+            if tag not in VOID:
+                self.open.append((tag, a.get("id"), a.get("for") if tag == "label" else None))
+
+        def handle_endtag(self, tag):
+            while self.open and self.open.pop()[0] != tag:
+                pass
+
+        def handle_data(self, data):
+            for _, ident, bound in self.open:
+                if ident:
+                    texts[ident] = texts.get(ident, "") + data
+                if bound:
+                    labels[bound] = labels.get(bound, "") + data
+
+    Reader().feed(page)
+    field = next(i for i in inputs if i.get("name") == name)
+    return labels.get(field.get("id")), texts.get(field.get("aria-describedby"))
+
+
+def test_the_phone_screen_names_its_field_asks_to_pair_first_and_returns_to_ajustes(running):
+    b = running.browser
+    # Turned off, the Mac's name field is named by its own label, and the example is its description.
+    label, hint = _field(b.get("/ajustes/telefono")[2], "host")
+    assert label == "Nombre completo de tu Mac en tu red privada"
+    assert hint and "mac-ejemplo.colas-alfa.ts.net" in hint and "tailscale serve status" in hint
+
+    # Turned on with no phone paired, the screen asks to pair and offers nothing to unlink.
+    b, csrf = _mac_on(running)
+    page = b.get("/ajustes/telefono")[2]
+    assert "Sin teléfono emparejado todavía" in page and "Emparejar teléfono" in page and "Apagar acceso" in page
+    assert "Desvincular" not in page
+    _pair_by_qr(running, b, csrf)
+    page = b.get("/ajustes/telefono")[2]
+    assert page.count("Desvincular</button>") == 1 and page.count("Desvincular todos</button>") == 1
+
+    # The QR screen lives in Ajustes and goes back to Teléfono, where the new phone is listed.
+    b.post("/telefono/emparejar", dict(csrf=csrf))
+    qr = b.get("/telefono")[2]
+    assert "<a class=btn href=/ajustes/telefono>Volver a Teléfono</a>" in qr and "Fuentes" not in qr
+    assert "<a aria-current=page href=/ajustes>" in qr
+    # A spent link, on the phone and on the Mac, says where to ask for a new one.
+    assert "Ajustes → Teléfono → Emparejar teléfono" in Phone(running.app.port).get("/emparejar?t=wrong")[2]
+    status, _, text = b.get("/telefono")
+    assert status == 400 and "Ajustes → Teléfono" in text and "Fuentes" not in text
+
+
 def test_unlinking_one_device_ends_only_that_one(running):
     b, csrf = _mac_on(running)
     first = _pair_by_qr(running, b, csrf)

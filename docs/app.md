@@ -468,8 +468,8 @@ both rules instead of one per role.
 - La única ruta sin cookie es la vuelta de Google al conectar Gmail, y se
   acepta solo con el `state` de un solo uso que emitió este servidor.
 - Phone access (off by default): you run `tailscale serve` once
-  (`docs/telefono.md`) and turn access on in Fuentes with your Mac's exact
-  tailnet name. Only then does the app accept that `Host` besides 127.0.0.1.
+  (`docs/telefono.md`) and turn access on in Ajustes → Teléfono with your Mac's
+  exact tailnet name. Only then does the app accept that `Host` besides 127.0.0.1.
   The phone joins with a single-use pairing link (QR, 5 minutes) or the
   8-digit code beside it (5 tries), both created only from an open session.
   Each phone then gets its own credential: the Mac stores only its SHA-256,

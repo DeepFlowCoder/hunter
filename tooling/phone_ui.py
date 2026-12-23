@@ -77,7 +77,8 @@ class Views:
         if not (cfg.get("enabled") and cfg.get("host")):
             return h._plain(403, "El acceso desde el teléfono está apagado.")
         if not app.take_pairing(q.get("t", "")):
-            return h._plain(403, "Ese enlace ya se usó o venció. Pide uno nuevo en Fuentes → teléfono.")
+            return h._plain(403, "Ese enlace ya se usó o venció. Pide uno nuevo en tu Mac: "
+                                    "Ajustes → Teléfono → Emparejar teléfono.")
         try:
             cookies = self._pair(h)
         except phone.state_file.Unreadable:
