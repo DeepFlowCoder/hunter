@@ -162,9 +162,10 @@ def draft(row, kind):
         raise ValueError("Tipo de mensaje inválido.")
     role = f"{row.get('title') or 'este puesto'} en {row.get('company') or 'la empresa'}"
     hello = greeting(row, kind)
+    # Hunter does not know the gender of whoever sends these, so no sentence agrees an adjective with them.
     text = {"referral": f"vi la vacante de {role}. ¿Me podrías referir o poner en contacto con quien lleva la contratación? Gracias.",
             "referral_followup": f"quería retomar mi mensaje sobre {role}. ¿Tuviste oportunidad de verlo? Gracias por tu ayuda.",
-            "followup": f"quería dar seguimiento a mi proceso para {role}. Sigo interesado y me gustaría saber si hay novedades sobre el siguiente paso. Gracias.",
+            "followup": f"quería dar seguimiento a mi proceso para {role}. El puesto me sigue interesando y me gustaría saber si hay novedades sobre el siguiente paso. Gracias.",
             "thanks": f"gracias por la conversación sobre {role}. Me dio mucho gusto conocer más del equipo. Quedo pendiente del siguiente paso.",
-            "reply": f"gracias por su mensaje sobre {role}. Sigo interesado y quedo pendiente para coordinar el siguiente paso."}[kind]
+            "reply": f"gracias por su mensaje sobre {role}. El puesto me sigue interesando y quedo pendiente para coordinar el siguiente paso."}[kind]
     return f"{hello} {text}"

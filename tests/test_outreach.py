@@ -1,3 +1,4 @@
+import re
 import sqlite3
 
 import pytest
@@ -78,3 +79,13 @@ def test_fingerprint_column_is_migrated_into_older_dbs(pipeline, tmp_path):
         pipeline_db.ensure_schema(con)
         cols = [c[1] for c in con.execute("PRAGMA table_info(outreach)")]
     assert "contact_fp" in cols
+
+
+def test_templates_never_assume_the_senders_gender():
+    r = {"title": "Analista de Operaciones", "company": "Ejemplo", "contacts": [{"name": "Alex"}]}
+    texts = {kind: outreach.draft(r, kind) for kind in outreach.KINDS}
+    for kind, text in texts.items():
+        found = re.findall(r"\b(?:interesad|agradecid|encantad|dispuest|emocionad|atent|segur|list)[oa]s?\b", text, re.I)
+        assert not found, (kind, found)
+    assert "El puesto me sigue interesando y me gustaría saber si hay novedades" in texts["followup"]
+    assert "El puesto me sigue interesando y quedo pendiente" in texts["reply"]
