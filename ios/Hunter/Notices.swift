@@ -30,6 +30,17 @@ final class NoticeHandler {
         return (http.statusCode, (try? JSONDecoder().decode(ServerError.self, from: data))?.error, data)
     }
 
+    /// A CI simulator does not always get an address from `registerForRemoteNotifications`. The journey drives the
+    /// debug build against a test Mac and only needs the Mac to store some address, so that build, in a simulator,
+    /// sends a fixed one; a release build or a real iPhone gets Apple's answer or none.
+    private nonisolated static var fallbackToken: String? {
+        #if DEBUG && targetEnvironment(simulator)
+        return TestMode.on ? String(repeating: "ab", count: 32) : nil
+        #else
+        return nil
+        #endif
+    }
+
     private func token() async -> String? {
         await withCheckedContinuation { continuation in
             var finished = false
@@ -42,10 +53,10 @@ final class NoticeHandler {
             }
             observer = NotificationCenter.default.addObserver(forName: PushDelegate.tokenArrived, object: nil,
                                                                queue: .main) { note in
-                finish(note.userInfo?["token"] as? String)
+                finish(note.userInfo?["token"] as? String ?? Self.fallbackToken)
             }
             UIApplication.shared.registerForRemoteNotifications()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 20) { finish(nil) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 20) { finish(Self.fallbackToken) }
         }
     }
 
