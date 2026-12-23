@@ -135,6 +135,8 @@ GET_EXPECTED = {
     '/resumen?k': (400, 'No se pudo completar'),
     '/telefono': (400, 'No se pudo completar'),
     '/telefono?k': (400, 'No se pudo completar'),
+    '/telefono/decidir.json': (403, None),
+    '/telefono/decidir.json?k': (403, None),
     '/vacante': (404, 'No lo encuentro'),
     '/vacante?k': (200, 'Senior Program Manager, Operations'),
 }

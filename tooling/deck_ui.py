@@ -9,14 +9,17 @@ import urllib.parse
 try:
     import caso_ui
     import grouping
-    from cards_html import (adjustments_html, criteria_html, notice_html, posting_meta, posting_text, role_ref,
-                            same_badge, score_html, score_ruler_html, short_why, verdict_badge_html, _gate)
-    from ui_base import _e
+    import fit_ui
+    from cards_html import (adjustment_names, adjustments_html, criteria_data, criteria_html, gate_sentence,
+                            notice_html, posting_meta, posting_text, role_ref, same_badge, score_html,
+                            score_ruler_html, short_why, thresholds, verdict_badge_html, why_parts, _gate)
+    from ui_base import REC_ES, _e
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import caso_ui, grouping
-    from tooling.cards_html import (adjustments_html, criteria_html, notice_html, posting_meta, posting_text, role_ref,
-                                    same_badge, score_html, score_ruler_html, short_why, verdict_badge_html, _gate)
-    from tooling.ui_base import _e
+    from tooling import caso_ui, fit_ui, grouping
+    from tooling.cards_html import (adjustment_names, adjustments_html, criteria_data, criteria_html, gate_sentence,
+                                    notice_html, posting_meta, posting_text, role_ref, same_badge, score_html,
+                                    score_ruler_html, short_why, thresholds, verdict_badge_html, why_parts, _gate)
+    from tooling.ui_base import REC_ES, _e
 
 # More than this many roles at once is more than anyone decides in one sitting; the rest wait behind the link.
 MAX_CARDS = 60
@@ -40,14 +43,61 @@ def order(shown):
     return flat + [r for r in passing if r.get("same")] + [r for r in shown if r not in passing]
 
 
-def _chips(r):
+def chip_texts(r):
+    """The chips of a card in plain text: where the role came from, who the person knows there and the referral's
+    state. The company badge of an application already sent is `same_badge`'s."""
     chips = [r.get("source_es") or ""]
     people = r.get("contacts") or []
     if people:
         chips.append(f"Conoces a {len(people)} · {people[0]['name']}"
                      + (f" ({people[0]['position']})" if people[0].get("position") else ""))
     chips.append({"confirmed": "Referencia confirmada", "sent": "Referencia pedida"}.get(r.get("ref_state"), ""))
-    return "".join(f"<span class=chip>{_e(c)}</span>" for c in chips if c) + same_badge(r)
+    return [c for c in chips if c]
+
+
+def _chips(r):
+    return "".join(f"<span class=chip>{_e(c)}</span>" for c in chip_texts(r)) + same_badge(r)
+
+
+def swipe_applies(r):
+    """Whether a right swipe may send Postular: only a role above the apply threshold, whose gate asks for nothing
+    but the button. A role below it needs a referral or the person's own reason, which only the case asks for."""
+    return r["result"]["recommendation"] == "APPLY"
+
+
+def card_data(r, profiles=()):
+    """One role of the deck as data for the iPhone app: the fields `card_html` draws, taken from the same row, result
+    and helpers, so no second scoring or reading of the posting exists. `can_apply` says whether Postular may go by a
+    swipe; `gate` is what stands in its way, in the sentence the web gate gives."""
+    res = r["result"]
+    meta, what = posting_meta(r, posting_text(r))
+    consider, apply_at = thresholds(res, profiles)
+    title, rows, quotes, notes = criteria_data(res)
+    reason, caution = why_parts(res)
+    return {
+        "ref": ref(r["key"]), "key": r["key"], "title": r.get("title") or "(sin título)",
+        "company": r.get("company") or "", "meta": meta.split("\n") if meta else [], "what": what,
+        "score": round(res["final_score"]), "verdict": res["recommendation"],
+        "verdict_label": REC_ES.get(res["recommendation"], res["recommendation"]),
+        "source": fit_ui.source_short(res),
+        "thresholds": {"consider": consider, "apply": apply_at},
+        "reason": reason, "caution": caution,
+        "criteria": {"title": title, "notes": notes, "quotes": [{"label": a, "quote": b} for a, b in quotes],
+                     "rows": [{"label": label, "points": points, "max": most, "points_text": str(got), "max_text": str(top),
+                               "weak": points < most / 2} for label, points, most, got, top in rows]},
+        "adjustments": adjustment_names(res),
+        "chips": chip_texts(r) + ([grouping.badge(r["same"])] if r.get("same") else []),
+        "same_warning": grouping.warning(r["same"]) if r.get("same") else "",
+        "can_apply": swipe_applies(r), "gate": gate_sentence(r),
+    }
+
+
+def deck_data(roles, profiles, csrf, sentence):
+    """The deck as the app reads it: the week's sentence, the session's token for /disposicion, the wait before a
+    decision is sent, and the first `MAX_CARDS` roles in the order the web deck deals them."""
+    shown = roles[:MAX_CARDS]
+    return {"week": sentence, "csrf": csrf, "wait_ms": WAIT_MS, "total": len(roles),
+            "roles": [card_data(r, profiles) for r in shown]}
 
 
 def card_html(r, csrf, back, profiles=()):

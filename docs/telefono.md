@@ -96,10 +96,10 @@ spent after 5 wrong tries, and both expire after five minutes.
 ## The iPhone app (`ios/`)
 
 Besides the browser, Hunter has a native iPhone app (SwiftUI, iOS 18 or later, bundle id
-`io.github.deepflowcoder.hunter`, no third-party packages and no analytics). It shows Hunter's
-phone pages in a web view and draws only what must be native: pairing, the lock, the
-«Tu Mac no contesta» screen, a plain cover over the pages whenever the app is not in front, and the
-iOS share sheet for files. Text on screen is Spanish.
+`io.github.deepflowcoder.hunter`, no third-party packages and no analytics). It draws Por decidir
+as a native deck and shows the rest of Hunter's phone pages in a web view; the other native pieces are
+pairing, the lock, the «Tu Mac no contesta» screen, a plain cover over the pages whenever the app is
+not in front, and the iOS share sheet for files. Text on screen is Spanish.
 
 - **Pairing.** In the app, scan the QR of Ajustes → Teléfono → Emparejar teléfono with its own
   camera view, or type the Mac's tailnet name and the 8-digit code that appears beside the QR.
@@ -129,6 +129,24 @@ iOS share sheet for files. Text on screen is Spanish.
   `privacySensitive`). When the Mac does not answer, the widget keeps the last sentence with the time the Mac made it,
   or says «Tu Mac no contesta» when it has none. It shows no badge, counter or streak. CI keeps a snapshot of every
   size, as the home screen and a locked phone draw it, as the artifact `ios-widget-snapshots`.
+- **Por decidir, native.** The app's first tab is the web deck redrawn in SwiftUI, fed by
+  `GET /telefono/decidir.json` (a phone session only; a Mac session gets 403). The route is
+  `inicio_ui.Views.deck_json`, which builds the roles with the same `_to_decide` ordering and
+  `deck_ui.card_data` that draws the web cards, so there is no second scoring path. It returns
+  `{week, csrf, wait_ms, total, roles}`: the week's sentence (no counters), the session's token, the
+  8 s wait and the first 60 roles with ref, title, company, place, score, verdict, the profile's
+  thresholds, criteria, chips and `can_apply`. `?k=<role key>` returns just that role (a refused
+  card comes back that way). Swipe right is Postular, left Descartar, up En 7 días, each with a
+  haptic and 8 s of Deshacer; the decisions then go in order as one `lote` to `POST /disposicion`
+  with `Accept: application/json` and their `envio` ids, so every gate, the same-company
+  confirmation and idempotency stay on the Mac (`HunterCore.DeckQueue`). A refusal returns the card
+  with the Mac's sentence. `can_apply` is true only for roles the Mac's plain Postular accepts, so
+  below the apply threshold the third button is «Ver el caso», which opens `/vacante` in the web
+  view, where «Postular de todos modos» and its reason live. Leaving the app sends every waiting
+  decision first. The tabs En curso, Después and Historial are Hunter's own pages in the web view.
+  Colours come from `ui_base`'s light and dark `:root` palettes (`Palette.swift`, pinned by
+  `tests/test_ios_palette.py`) and type from Space Grotesk and JetBrains Mono, bundled as variable
+  TTFs made from `tooling/fonts` (iOS cannot load woff2).
 - **Links.** `HunterCore.LinkPolicy` is the port of `tooling/ventana/Destino.swift`: Hunter's own
   address stays in the app, everything else opens in Safari, and linkedin.com never opens in the
   app. `javascript:`, `file:` and custom schemes open nothing.

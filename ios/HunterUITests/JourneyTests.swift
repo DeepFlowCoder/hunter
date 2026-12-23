@@ -2,23 +2,26 @@ import Darwin
 import XCTest
 
 /// The iPhone app against Hunter's real server on the CI runner, over a synthetic search (tests/ios_server.py):
-/// pair with the Mac's typed code, open Decidir, send a waiting decision by leaving, then the away rules, the
-/// share sheet of a download and the Mac-not-answering screen. One journey, because pairing is single-use and the
-/// later steps need the paired phone.
+/// pair with the Mac's typed code, deal Por decidir as the native deck by swiping, read what the Mac recorded, bring a
+/// refused card back, then the away rules, the share sheet of a download and the Mac-not-answering screen. One
+/// journey, because pairing is single-use and the later steps need the paired phone.
 ///
 /// Face ID is answered here, and only where the step expects its prompt. Whether it was asked is read from the
 /// app's own request count, because the simulator answers a prompt faster than the lock screen can be seen.
 final class JourneyTests: XCTestCase {
-    func testPairThenLeaveAndComeBack() throws {
+    func testPairThenDecideLeaveAndComeBack() throws {
         let env = ProcessInfo.processInfo.environment
         let host = try XCTUnwrap(env["HUNTER_HOST"], "the CI step passes HUNTER_HOST")
         let code = try XCTUnwrap(env["HUNTER_CODE"], "the CI step passes HUNTER_CODE")
         let download = try XCTUnwrap(env["HUNTER_DOWNLOAD"], "the CI step passes HUNTER_DOWNLOAD")
+        let pairA = try XCTUnwrap(env["HUNTER_PAIR_A"], "the CI step passes the two roles of one company")
+        let pairB = try XCTUnwrap(env["HUNTER_PAIR_B"], "the CI step passes the two roles of one company")
         let app = XCUIApplication()
         app.launchArguments = ["-HunterUITest"]
+        let week = app.staticTexts["deck-week"]
         let pages = app.webViews.firstMatch
 
-        XCTContext.runActivity(named: "Pair by code, pass Face ID, open Decidir") { _ in
+        XCTContext.runActivity(named: "Pair by code, pass Face ID, open Por decidir") { _ in
             app.launch()
             let hostField = app.textFields["host-field"]
             XCTAssertTrue(hostField.waitForExistence(timeout: 30), "the pairing screen shows first")
@@ -30,35 +33,108 @@ final class JourneyTests: XCTestCase {
             keep(app, "1-pairing")
             app.buttons["pair-button"].tap()
             XCTAssertTrue(waitAsks(app, 1, timeout: 30), "reading the credential back asks Face ID")
-            XCTAssertTrue(matchFace(until: pages, timeout: 90), "Decidir opens after Face ID")
-            XCTAssertTrue(app.webViews.staticTexts["Por decidir"].firstMatch.waitForExistence(timeout: 60),
-                          "the home's first lane is Decidir's deck")
-            keep(app, "2-decidir")
+            XCTAssertTrue(matchFace(until: week, timeout: 90), "the deck opens after Face ID, the week's sentence above it")
+            XCTAssertFalse(week.label.isEmpty)
+            XCTAssertTrue(card(app).waitForExistence(timeout: 60), "the first role is on top")
+            XCTAssertTrue(app.buttons["deck-apply"].exists, "the first role is above the apply threshold: Postular is offered")
+            keep(app, "2-deck")
         }
 
-        XCTContext.runActivity(named: "Leaving sends the deck's waiting decision") { _ in
-            let discard = app.webViews.buttons["Descartar"].firstMatch
-            XCTAssertTrue(discard.waitForExistence(timeout: 30), "the top card has its Descartar button")
-            discard.tap()
-            // The deck sends a decision after 8 s. Leaving the app calls hunterBeforeQuit at once; ending the app
-            // 3 s later leaves no time for the page's timer or a reload, so only hunterBeforeQuit can have sent it
-            // (the workflow compares the Mac's decisions with what they were before the journey).
+        let first = topTitle(app)
+        XCTContext.runActivity(named: "Leaving sends the waiting decision at once") { _ in
+            card(app).swipeLeft()
+            XCTAssertNotNil(waitTitle(app, notEqualTo: first), "the card leaves with the gesture")
+            XCTAssertTrue(app.staticTexts["deck-notice"].label.hasPrefix("Descartada"), app.staticTexts["deck-notice"].label)
+            // A decision goes after 8 s. Leaving the app sends it at once; ending the app 3 s later leaves no time
+            // for the timer, so only the send on leaving can have recorded it.
             XCUIDevice.shared.press(.home)
             Thread.sleep(forTimeInterval: 3)
             app.terminate()
         }
 
-        XCTContext.runActivity(named: "A new start asks Face ID; a short trip does not") { _ in
+        XCTContext.runActivity(named: "A new start asks Face ID, and the Mac no longer deals the role that was sent") { _ in
             app.launch()
             XCTAssertTrue(waitAsks(app, 1, timeout: 30), "opening the app asks Face ID")
-            XCTAssertTrue(matchFace(until: pages, timeout: 90))
+            XCTAssertTrue(matchFace(until: week, timeout: 90))
+            XCTAssertTrue(card(app).waitForExistence(timeout: 60))
+            XCTAssertNotEqual(topTitle(app), first, "the Mac recorded the decision the app sent when it left")
+        }
+
+        XCTContext.runActivity(named: "A swipe up waits eight seconds, then the Mac lists the role under Después") { _ in
+            let later = topTitle(app)
+            card(app).swipeUp()
+            XCTAssertNotNil(waitTitle(app, notEqualTo: later))
+            XCTAssertTrue(app.staticTexts["deck-notice"].label.hasPrefix("En 7 días"), app.staticTexts["deck-notice"].label)
+            XCTAssertTrue(app.buttons["deck-undo"].exists, "Deshacer shows while the decision waits")
+            Thread.sleep(forTimeInterval: 12)
+            XCTAssertFalse(app.buttons["deck-undo"].exists, "Deshacer is gone once the decision was sent")
+            app.buttons["tab-despues"].tap()
+            let row = pages.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", later)).firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 60), "Después, Hunter's own page, lists \(later)")
+            keep(app, "3-despues")
+            app.buttons["tab-decide"].tap()
+            XCTAssertTrue(card(app).waitForExistence(timeout: 10))
+        }
+
+        XCTContext.runActivity(named: "Deshacer brings the card back") { _ in
+            let title = topTitle(app)
+            card(app).swipeLeft()
+            XCTAssertNotNil(waitTitle(app, notEqualTo: title))
+            app.buttons["deck-undo"].tap()
+            XCTAssertEqual(waitTitle(app, equalTo: title), title, "the same card is back on top")
+        }
+
+        XCTContext.runActivity(named: "A second Postular at one company comes back with the Mac's sentence") { _ in
+            // Two roles of one company, both above the threshold (the CI step names them): the Mac prepares the first
+            // chosen and refuses the second with its same-company confirmation, which the app leaves to the Mac.
+            var chosen = 0
+            for _ in 0..<14 where chosen < 2 {
+                let title = topTitle(app)
+                if title == pairA || title == pairB {
+                    card(app).swipeRight()
+                    chosen += 1
+                } else {
+                    card(app).swipeLeft()
+                }
+                XCTAssertNotNil(waitTitle(app, notEqualTo: title))
+            }
+            XCTAssertEqual(chosen, 2, "both roles of the pair were dealt")
+            let note = app.staticTexts["deck-card-note"]
+            XCTAssertTrue(note.waitForExistence(timeout: 40), "the refused card comes back with the Mac's sentence")
+            XCTAssertEqual(topTitle(app), pairB)
+            XCTAssertTrue(note.label.contains("Sí, postular también a esta"), note.label)
+            keep(app, "4-refused")
+        }
+
+        XCTContext.runActivity(named: "A role below the apply threshold has no Postular by swipe; its case opens on the Mac's page") { _ in
+            var swipes = 0
+            while app.buttons["deck-apply"].exists && swipes < 10 {
+                let title = topTitle(app)
+                card(app).swipeLeft()
+                _ = waitTitle(app, notEqualTo: title)
+                swipes += 1
+            }
+            XCTAssertTrue(app.buttons["deck-case"].exists, "its third button is Ver el caso, not Postular")
+            let title = topTitle(app)
+            card(app).swipeRight()
+            Thread.sleep(forTimeInterval: 2)
+            XCTAssertEqual(topTitle(app), title, "the card stays")
+            XCTAssertTrue(app.staticTexts["deck-card-note"].exists, "and says why")
+            keep(app, "5-below-threshold")
+            app.buttons["deck-case"].tap()
+            let page = pages.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
+            XCTAssertTrue(page.waitForExistence(timeout: 60), "the role's page on the Mac, where Postular de todos modos lives")
+            app.buttons["tab-decide"].tap()
+        }
+
+        XCTContext.runActivity(named: "A short trip does not ask Face ID again") { _ in
             XCUIDevice.shared.press(.home)
             Thread.sleep(forTimeInterval: 15)
             app.activate()
-            XCTAssertTrue(pages.waitForExistence(timeout: 15), "back inside five minutes shows the pages")
+            XCTAssertTrue(week.waitForExistence(timeout: 15), "back inside five minutes shows the deck")
             Thread.sleep(forTimeInterval: 5)
             XCTAssertEqual(asks(app), 1, "no Face ID after a short trip")
-            keep(app, "3-short-trip")
+            keep(app, "6-short-trip")
         }
 
         XCTContext.runActivity(named: "Five minutes away asks Face ID again") { _ in
@@ -66,8 +142,8 @@ final class JourneyTests: XCTestCase {
             Thread.sleep(forTimeInterval: 305)
             app.activate()
             XCTAssertTrue(waitAsks(app, 2, timeout: 20), "coming back after five minutes asks Face ID again")
-            keep(app, "4-locked")
-            XCTAssertTrue(matchFace(until: pages, timeout: 90), "Face ID opens the pages again")
+            keep(app, "7-locked")
+            XCTAssertTrue(matchFace(until: week, timeout: 90), "Face ID opens the deck again")
         }
 
         XCTContext.runActivity(named: "A download opens the share sheet, and leaving closes it") { _ in
@@ -78,7 +154,7 @@ final class JourneyTests: XCTestCase {
             XCTAssertTrue(matchFace(until: pages, timeout: 90))
             let sheet = app.otherElements["ActivityListView"]
             XCTAssertTrue(sheet.waitForExistence(timeout: 60), "the CV goes to the share sheet")
-            keep(app, "5-share-sheet")
+            keep(app, "8-share-sheet")
             XCUIDevice.shared.press(.home)
             Thread.sleep(forTimeInterval: 3)
             app.activate()
@@ -93,8 +169,36 @@ final class JourneyTests: XCTestCase {
             app.launch()
             XCTAssertTrue(matchFace(until: app.staticTexts["outage-title"], timeout: 120), "the outage screen shows")
             XCTAssertTrue(app.buttons["retry-button"].waitForExistence(timeout: 10), "the screen offers Reintentar")
-            keep(app, "6-outage")
+            keep(app, "9-outage")
         }
+    }
+
+    private func card(_ app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: "deck-card").firstMatch
+    }
+
+    private func topTitle(_ app: XCUIApplication) -> String {
+        app.staticTexts["deck-title"].firstMatch.label
+    }
+
+    /// The title of the top card once it is not `old`, or nil when it never changes.
+    private func waitTitle(_ app: XCUIApplication, notEqualTo old: String, timeout: TimeInterval = 15) -> String? {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            let now = topTitle(app)
+            if now != old && !now.isEmpty { return now }
+            Thread.sleep(forTimeInterval: 0.3)
+        }
+        return nil
+    }
+
+    private func waitTitle(_ app: XCUIApplication, equalTo wanted: String, timeout: TimeInterval = 15) -> String? {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if topTitle(app) == wanted { return wanted }
+            Thread.sleep(forTimeInterval: 0.3)
+        }
+        return nil
     }
 
     /// The app's own count of Face ID requests this launch (the test build draws it invisibly).

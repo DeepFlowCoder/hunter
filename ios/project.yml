@@ -37,6 +37,7 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: io.github.deepflowcoder.hunter
             CFBundleURLSchemes: [hunter]
+        UIAppFonts: [SpaceGrotesk.ttf, JetBrainsMono.ttf]
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]

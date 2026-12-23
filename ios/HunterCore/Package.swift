@@ -7,6 +7,6 @@ let package = Package(
     products: [.library(name: "HunterCore", targets: ["HunterCore"])],
     targets: [
         .target(name: "HunterCore"),
-        .testTarget(name: "HunterCoreTests", dependencies: ["HunterCore"]),
+        .testTarget(name: "HunterCoreTests", dependencies: ["HunterCore"], resources: [.copy("Fixtures")]),
     ]
 )

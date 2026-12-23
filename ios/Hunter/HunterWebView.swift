@@ -8,6 +8,8 @@ struct HunterWebView: UIViewRepresentable {
     let model: AppModel
     let endpoint: Endpoint
     let secret: DeviceSecret
+    /// The page the view opens first: the tab asked for, or the test build's start address.
+    let initialPath: String
 
     func makeCoordinator() -> Coordinator { Coordinator(model: model, endpoint: endpoint) }
 
@@ -20,8 +22,7 @@ struct HunterWebView: UIViewRepresentable {
         view.allowsBackForwardNavigationGestures = true
         view.accessibilityIdentifier = "hunter-web"
         model.bridge.webView = view
-        let start = TestMode.startPath ?? model.takePendingPath()
-        let home = start.flatMap { URL(string: $0, relativeTo: endpoint.home)?.absoluteURL } ?? endpoint.home
+        let home = endpoint.page(initialPath) ?? endpoint.home
         let load = {
             var request = URLRequest(url: home, timeoutInterval: 15)
             request.httpMethod = "GET"

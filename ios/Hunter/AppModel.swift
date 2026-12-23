@@ -10,6 +10,22 @@ enum Phase: Equatable {
     case outage
 }
 
+/// The app's places. Por decidir is native; the lanes and pages after it are Hunter's own pages in the web view.
+enum MainTab: Equatable {
+    case decide, curso, despues, historial
+    /// A role's case, opened from the deck: no tab of its own.
+    case caso
+
+    var path: String? {
+        switch self {
+        case .curso: return "/?carril=curso"
+        case .despues: return "/?carril=despues"
+        case .historial: return "/historial"
+        case .decide, .caso: return nil
+        }
+    }
+}
+
 @MainActor
 @Observable
 final class AppModel {
@@ -21,11 +37,14 @@ final class AppModel {
     var unlockAsks = 0
     private(set) var secret: DeviceSecret?
     private(set) var leftAt: Date?
+    var tab: MainTab = .decide
+    /// The web view is made when the first page of the Mac is asked for, and kept after it.
+    private(set) var webStarted = false
+    private(set) var webPath = "/"
+    private(set) var deck: DeckModel?
     let bridge = WebBridge()
     private let vault = Vault()
     private var unlocking = false
-    /// The page a widget tap asked for, kept until the pages are in front and Face ID has been passed.
-    private var pendingPath: String?
 
     init() {
         let host = UserDefaults.standard.string(forKey: Self.hostKey)
@@ -79,7 +98,6 @@ final class AppModel {
         UserDefaults.standard.removeObject(forKey: Self.hostKey)
         SharedStore.clear()
         WidgetCenter.shared.reloadAllTimelines()
-        pendingPath = nil
         secret = nil
         phase = .pairing(message: nil)
     }
@@ -91,25 +109,11 @@ final class AppModel {
 
     // MARK: widget
 
-    /// The widget's tap, `hunter://decidir`: Decidir's lane of the home. Nothing else in the address is read, so a
-    /// link from outside cannot choose a page.
+    /// The widget's tap, `hunter://decidir`: Por decidir, the deck. Nothing else in the address is read, so a link from
+    /// outside cannot choose a page. Face ID has its say before the tab shows, as for every opening.
     func open(_ url: URL) {
         guard url.scheme == "hunter", url.host == "decidir" else { return }
-        pendingPath = "/?carril=decidir"
-        // The app was in front: show it now. Otherwise the return from the background or the unlock shows it.
-        if phase == .web && leftAt == nil { showPending() }
-    }
-
-    /// The first page of a new web view: Decidir after a widget tap, else the home.
-    func takePendingPath() -> String? {
-        defer { pendingPath = nil }
-        return pendingPath
-    }
-
-    private func showPending() {
-        if let path = takePendingPath(), let endpoint, let url = URL(string: path, relativeTo: endpoint.home)?.absoluteURL {
-            bridge.load(url)
-        }
+        tab = .decide
     }
 
     // MARK: opening and leaving
@@ -129,6 +133,15 @@ final class AppModel {
             secret = loaded
             leftAt = nil
             webEpoch += 1
+            makeDeck()
+            tab = .decide
+            webStarted = false
+            webPath = "/"
+            if let start = TestMode.startPath {
+                tab = .curso
+                webPath = start
+                webStarted = true
+            }
             phase = .web
         case .failure(VaultError.missing):
             unpaired()
@@ -142,6 +155,8 @@ final class AppModel {
         // The outage screen keeps the credential in memory too, so leaving it counts as leaving.
         guard phase == .web || phase == .outage else { return }
         leftAt = now
+        // The deck's decisions still waiting their eight seconds go now, in the order chosen.
+        await deck?.flushNow()
         await bridge.beforeQuit()
     }
 
@@ -161,7 +176,8 @@ final class AppModel {
             case .reload:
                 // The page took no decision after hunterBeforeQuit; start it again from the Mac's state.
                 if phase == .web {
-                    if pendingPath != nil { showPending() } else { bridge.reload() }
+                    bridge.reload()
+                    await deck?.load()
                 }
             }
         case .locked(let message) where message == nil:
@@ -178,6 +194,36 @@ final class AppModel {
             return
         }
         webEpoch += 1
+        makeDeck()
         phase = .web
+    }
+
+    // MARK: places
+
+    func select(_ new: MainTab) {
+        tab = new
+        if let path = new.path { show(path) }
+    }
+
+    /// A role's case, on the Mac's own page for it: where «Postular de todos modos» and its reason live.
+    func openCase(_ role: DeckRole) {
+        tab = .caso
+        show("/vacante?k=" + (role.key.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""))
+    }
+
+    private func show(_ path: String) {
+        if webStarted {
+            if let url = endpoint?.page(path) { bridge.load(url) }
+        } else {
+            webPath = path
+            webStarted = true
+        }
+    }
+
+    private func makeDeck() {
+        guard let endpoint, let secret else { return }
+        deck = DeckModel(client: DeckClient(endpoint: endpoint, secret: secret),
+                         onOutage: { [weak self] in self?.phase = .outage },
+                         onUnpaired: { [weak self] in self?.unpaired() })
     }
 }
