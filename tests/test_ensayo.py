@@ -184,6 +184,7 @@ def test_the_practice_block_appears_on_the_mac_window_only(prepared, monkeypatch
     _, row, _ = prepared
     v, _, _ = views(row, None)
     monkeypatch.setattr(ensayo, 'available', lambda: True)
+    monkeypatch.setattr(ensayo, 'lacking', lambda: [])
     block = v.block(Handler({}), row, 'Phone Screen', 2)
     assert 'Ensayar en voz alta' in block and 'data-n="2"' in block and 'data-csrf="c"' in block
     assert v.block(Handler({}, via='phone'), row, 'Phone Screen', 2) == ''
@@ -220,3 +221,39 @@ def test_the_item_that_fails_most_across_real_interviews_debriefs_and_practice_o
 def test_with_too_few_answers_nothing_is_named_the_weakest():
     ranked = ensayo.weak_spots([], [{'weakness': 'Me faltaron cifras'}, {'weakness': 'Respuesta muy larga'}])
     assert ensayo.weakest(ranked) is None
+
+
+def test_without_the_small_model_the_block_names_that_step_instead_of_recording(prepared, monkeypatch):
+    _, row, _ = prepared
+    v, _, _ = views(row, None)
+    monkeypatch.setattr(ensayo, 'available', lambda: True)
+    monkeypatch.setattr(ensayo.recordings, 'missing', lambda model=None: [('el modelo Cohere (unos 0,8 GB)', 'hf download x')] if model else [('el modelo Cohere (unos 2,6 GB)', 'y')])
+    block = v.block(Handler({}), row, 'Phone Screen', 1)
+    assert 'unos 0,8 GB' in block and '2,6 GB' not in block and 'data-say' not in block
+
+
+def test_an_untimed_transcript_never_counts_as_a_miss_of_the_two_minute_rule(prepared):
+    _, row, _ = prepared
+    session = rec.receive(row, io.BytesIO(b'a'), 1, '.m4a', TODAY, 'technical', TODAY)
+    rec.save_segments(row, session, segments())
+    real_feedback(row, session, [('Reduje la espera con el equipo', 0, 'r1'), ('Expliqué mi acción al equipo', 0, 'r2'),
+                                 ('Logramos mejorar el proceso', 0, None)])
+    ranked = {x['mark']: (x['misses'], x['total']) for x in ensayo.weak_spots([row], [])}
+    assert ranked['short'] == (0, 0) and ranked['number'] == (3, 3)
+
+
+def test_a_damaged_practice_file_is_set_aside_and_practice_goes_on(prepared):
+    _, row, _ = prepared
+    ensayo.record(row, 'Cuéntame de un conflicto.', GOOD, 90, TODAY, STORIES)
+    ensayo._store(row).write_text('{broken')
+    ensayo.record(row, 'Otra pregunta.', GOOD, 60, TODAY, STORIES)
+    assert [x['question'] for x in ensayo.attempts(row)] == ['Otra pregunta.']
+    assert list(ensayo._store(row).parent.glob('ensayos.json.corrupt-*'))
+
+
+def test_preparar_shows_the_four_tallies_even_before_one_is_named_the_weakest(prepared):
+    _, row, _ = prepared
+    v, _, _ = views(row, None)
+    html = v.focus_html([row], [{'weakness': 'Me faltaron cifras'}])
+    assert 'data-weakest' not in html and 'faltó en 1 de 1' in html and 'con tres o más' in html
+    assert v.focus_html([], []) == ''

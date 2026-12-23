@@ -303,7 +303,10 @@ class Views:
                 self.sweep()
         except _ERRORS as exc:
             return h._plain(404, str(exc))
-        body = self.page(h, row)
+        try:
+            body = self.page(h, row)
+        except _ERRORS as exc:
+            body = f'<h1>Oferta · {_e(row.get("company") or "")}</h1><p class=warn>{_e(str(exc))}</p>'
         with self.app.lock:
             h.pending = core.undispositioned(self.app.targets_path)
             h.page('/en-curso', 'Oferta', body, parent=('/vacante?k=' + urllib.parse.quote(row['key'], safe=''), 'Vacante'))
@@ -321,8 +324,6 @@ class Views:
         try:
             row = self._row(form.get('k', ''))
             event = self._event(row, form.get('id', ''))
-            if event['id'] in ofertas.index():
-                raise ValueError('Esa oferta ya está guardada o descartada.')
             raw = gmail_alerts.fetch_message(self.app.keychain, event['id'])
             ofertas.keep(event, raw, self.keychain(), core._today(), lock=self.app.lock)
             h._flash('ok', 'Guardé la oferta cifrada en este Mac.')

@@ -141,11 +141,11 @@ def keep(event, raw, keychain, today, *, runner=None, lock=None):
     """Keeps the flagged message's text sealed (`raw` is the message Gmail returned, or the text the person pasted). The Keychain and the window
     program run outside `lock`; only the file and the index are written inside it. Returns the index entry."""
     message_id = event['id']
-    if message_id in index():
-        raise ValueError('Esa oferta ya está guardada o descartada.')
     sealed = _apply('--cifrar', mac_key(keychain), (raw[:mail_replies.MAX_OFFER] if isinstance(raw, str) else mail_replies.readable_text(raw)).encode('utf-8'), runner)
     with lock or contextlib.nullcontext():
         saved = _index_for_write()
+        if message_id in saved:
+            raise ValueError('Esa oferta ya está guardada o descartada.')
         folder().mkdir(parents=True, exist_ok=True, mode=0o700)
         fd = os.open(_sealed(message_id), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, 'wb') as out:

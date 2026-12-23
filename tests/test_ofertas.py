@@ -226,3 +226,86 @@ def test_the_window_program_seals_with_aes_gcm_and_refuses_a_wrong_key_or_edited
     assert run('--descifrar', 'cd' * 32, sealed.stdout).returncode == 1
     assert run('--descifrar', key, sealed.stdout[:-1] + b'\x00').returncode == 1
     assert run('--cifrar', 'short', plain).returncode == 2
+
+
+class LockedKeychain(Keychain):
+    """A Keychain that refuses, as a locked login keychain or a denied dialog does."""
+
+    def get(self, account):
+        raise oferta_ui.gmail_alerts.GmailError('locked')
+
+    def set(self, account, secret):
+        raise oferta_ui.gmail_alerts.GmailError('locked')
+
+
+def stub_views(row, event, keychain, monkeypatch):
+    monkeypatch.setattr(oferta_ui.mail_replies, 'load_events', lambda path=None: [event])
+    monkeypatch.setattr(oferta_ui.core, 'find_row', lambda key, targets=None: row if key == row['key'] else None)
+    monkeypatch.setattr(oferta_ui.core, 'undispositioned', lambda targets: [])
+    app = type('A', (), {'lock': threading.RLock(), 'keychain': object(), 'targets_path': None})()
+    views = oferta_ui.Views(app)
+    monkeypatch.setattr(views, 'keychain', lambda: keychain)
+    return views
+
+
+def test_a_locked_keychain_gives_a_sentence_and_never_a_500(sealed_env, prepared, monkeypatch):  # noqa: F811
+    _, row, _ = prepared
+    event = {**EVENT, 'key': row['key']}
+    views = stub_views(row, event, LockedKeychain(), monkeypatch)
+    monkeypatch.setattr(oferta_ui.gmail_alerts, 'fetch_message', lambda kc, mid, http=None: OFFER)
+    h = Handler()
+    views.keep(h, {'k': row['key'], 'id': event['id']})
+    assert h.flashes == [('err', ofertas._LOCKED)] and ofertas.index() == {}
+    ofertas.keep(event, OFFER, Keychain(), TODAY)
+    page = Handler(q={'k': row['key']})
+    views.show(page)
+    assert page.pages[0][0] == 200 and ofertas._LOCKED in page.pages[0][1]
+
+
+def test_a_failing_daily_sweep_is_recorded_and_the_page_still_opens(sealed_env, prepared, monkeypatch):  # noqa: F811
+    _, row, _ = prepared
+    views = stub_views(row, {**EVENT, 'key': row['key']}, Keychain(), monkeypatch)
+    monkeypatch.setattr(oferta_ui.ofertas, 'sweep', lambda today, statuses: (_ for _ in ()).throw(OSError('disk')))
+    monkeypatch.setattr(oferta_ui.core, 'db_rows', lambda sql: [])
+    recorded = []
+    monkeypatch.setattr(oferta_ui.failures, 'record', lambda source, exc: recorded.append(source))
+    views.sweep()
+    assert recorded == ['oferta barrido']
+
+
+def test_a_damaged_index_is_set_aside_and_its_sealed_files_go_with_it(sealed_env, env):  # noqa: F811
+    keychain = Keychain()
+    ofertas.keep(EVENT, OFFER, keychain, TODAY)
+    ofertas._index_path().write_text('{not json')
+    ofertas.keep({**EVENT, 'id': 'fff000fff000'}, OFFER, keychain, TODAY)
+    assert set(ofertas.index()) == {'fff000fff000'}
+    assert [p.name for p in ofertas.folder().glob('*.enc')] == [ofertas._sealed('fff000fff000').name]
+    assert list(ofertas.folder().glob('indice.json.corrupt-*'))
+
+
+def test_a_pasted_offer_is_sealed_like_a_mail(sealed_env, prepared, monkeypatch):  # noqa: F811
+    _, row, _ = prepared
+    keychain = Keychain()
+    views = stub_views(row, {**EVENT, 'key': row['key']}, keychain, monkeypatch)
+    h = Handler()
+    views.paste(h, {'k': row['key'], 'text': 'Base salary: MXN 78,000 per month.'})
+    assert h.flashes == [('ok', 'Guardé la oferta cifrada en este Mac.')]
+    kept = ofertas.kept(row['key'])
+    assert len(kept) == 1 and ofertas.read(kept[0]['id'], keychain) == 'Base salary: MXN 78,000 per month.'
+    assert b'78,000' not in ofertas._sealed(kept[0]['id']).read_bytes()
+    empty = Handler()
+    views.paste(empty, {'k': row['key'], 'text': '  '})
+    assert empty.flashes[0][0] == 'err' and len(ofertas.kept(row['key'])) == 1
+
+
+def test_an_unanswered_offer_mail_asks_is_it_an_offer_in_the_roles_case_and_stops_once_answered():
+    from tooling import decision_cards, decision_cards_html
+    row = {'key': 'role-1', 'company': 'Example Co', 'title': 'Senior Planner', 'status': 'Applied'}
+    sit = {'today': TODAY, 'search': None, 'interviews': [], 'stuck': []}
+    mails = [EVENT, {**EVENT, 'id': 'plain', 'offer': False}]
+    cards = decision_cards.build(sit, [row], {}, mails)
+    asks = [c for c in cards if c['kind'] == 'offer']
+    assert len(asks) == 1 and decision_cards_html.title_of(asks[0], TODAY).startswith('¿Es una oferta?')
+    html = decision_cards_html.BODIES['offer'](asks[0], 'tok', TODAY, 'p')
+    assert 'action=/oferta/guardar' in html and 'action=/oferta/descartar' in html
+    assert not [c for c in decision_cards.build(sit, [row], {}, mails, answered={'abc123def456'}) if c['kind'] == 'offer']

@@ -78,10 +78,17 @@ def record(row, question, answer, seconds, today, records):
     done = {'date': today, 'question': question[:MAX_QUESTION], 'answer': answer, 'seconds': round(seconds),
             'marks': marks(answer, seconds, records)}
     target = _store(row)
-    saved = state_file.read(target, [])
+    saved = state_file.read_for_write(target, [])
     saved.append(done)
     bank.private_write(target, json.dumps(saved[-200:], ensure_ascii=False, indent=2))
     return done
+
+
+def lacking():
+    """What practice still lacks to transcribe: nothing when the small model, or failing that the 2B one, is complete."""
+    if not recordings.missing(recordings.nano_model()) or not recordings.missing():
+        return []
+    return recordings.missing(recordings.nano_model())
 
 
 def transcribe(audio, runner=None):
@@ -91,7 +98,7 @@ def transcribe(audio, runner=None):
     load 2.85 GB on a Mac that is already short of memory.
     """
     nano = recordings.nano_model()
-    model = nano if (nano / 'config.json').is_file() else None
+    model = None if (not (nano / 'config.json').is_file() and not recordings.missing()) else nano
     segments = recordings.local_transcribe(audio, runner, model)
     return ' '.join(s['text'] for s in segments).strip()
 
@@ -183,6 +190,8 @@ def weak_spots(rows, debriefs):
     counts = {m: [0, 0] for m in MARKS}
     for line in lines:
         for m in MARKS:
+            if line[m] is None:
+                continue
             counts[m][1] += 1
             counts[m][0] += 0 if line[m] else 1
     for d in debriefs:

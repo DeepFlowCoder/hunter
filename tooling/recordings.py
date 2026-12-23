@@ -522,8 +522,9 @@ def real_answers(rows):
             value = feedback(row, session)
             for q in (value or {}).get('questions', []):
                 if q.get('answer', '').strip():
-                    out.append({'short': 0 < q.get('duration', 0) <= 120, 'result': q['result'], 'number': q['number'],
-                                'story': bool(q.get('story_id'))})
+                    # short is None for an untimed transcript: `analyze` never judges its length
+                    out.append({'short': (q['duration'] <= 120 if q.get('duration', 0) > 0 else None),
+                                'result': q['result'], 'number': q['number'], 'story': bool(q.get('story_id'))})
     return out
 
 

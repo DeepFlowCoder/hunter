@@ -81,16 +81,27 @@ class Views:
         return ensayo.available() and (h.sess or {}).get('via') != 'phone'
 
     def focus_html(self, rows, debriefs):
-        top = ensayo.weakest(ensayo.weak_spots(rows, debriefs))
-        if not top:
+        """The four checklist tallies across real interviews, debriefs and practice; the weakest one is named in words."""
+        ranked = ensayo.weak_spots(rows, debriefs)
+        if not any(x['total'] for x in ranked):
             return ''
-        return (f'<section class=box data-weakest="{e(top["mark"])}"><p class=eyebrow>Lo que más te falla</p>'
-                f'<p><b>{e(ensayo.LABELS[top["mark"]])}</b>: faltó en {top["misses"]} de {top["total"]} respuestas '
-                f'entre tus entrevistas reales y tus ensayos.</p><p>{e(ensayo.ADVICE[top["mark"]])}</p></section>')
+        top = ensayo.weakest(ranked)
+        tallies = ''.join(f'<li>{e(ensayo.LABELS[x["mark"]])}: faltó en {x["misses"]} de {x["total"]}</li>' for x in ranked if x['total'])
+        words = (f'<p><b>{e(ensayo.LABELS[top["mark"]])}</b>: faltó en {top["misses"]} de {top["total"]} respuestas '
+                 f'entre tus entrevistas reales y tus ensayos.</p><p>{e(ensayo.ADVICE[top["mark"]])}</p>' if top else
+                 '<p class=hint>Aún hay pocas respuestas para decir qué te falla más; con tres o más lo digo.</p>')
+        mark = f' data-weakest="{e(top["mark"])}"' if top else ''
+        return f'<section class=box{mark}><p class=eyebrow>Lo que más te falla</p>{words}<ul>{tallies}</ul></section>'
 
     def block(self, h, row, round_name, n):
         if not self.usable(h):
             return ''
+        lacking = ensayo.lacking()
+        if lacking:
+            steps = ''.join(f'<li>{e(name)}: <code>{e(command)}</code></li>' for name, command in lacking)
+            return ('<section class=box><p class=eyebrow>Ensayar en voz alta</p><p>Antes de grabar, este Mac necesita pasar tu voz a texto '
+                    f'sin salir de él. Falta:</p><ul>{steps}</ul><p class=hint>Hunter no instala nada: corre esos pasos en tu terminal '
+                    'y vuelve a abrir esta página.</p></section>')
         data = {'k': row['key'], 'round': round_name, 'n': n, 'csrf': h.sess['csrf']}
         attrs = ' '.join(f'data-{k}="{e(str(v))}"' for k, v in data.items())
         return (f'<section class=box data-rehearsal {attrs}><p class=eyebrow>Ensayar en voz alta</p>'
