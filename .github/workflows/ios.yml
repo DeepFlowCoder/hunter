@@ -218,10 +218,20 @@ jobs:
           GROUP=$(xcrun simctl get_app_container "$UDID" "$APP" groups | awk -F'	' '/group.io.github.deepflowcoder.hunter/ {print $2}')
           echo "app group folder: $GROUP"
           test -n "$GROUP"
+          # A notice reaches an app that is not in front; the journey leaves it open.
+          xcrun simctl terminate "$UDID" "$APP" || true
+          diagnose() {
+            echo "--- group folder:"; ls -la "$GROUP" || true
+            echo "--- what the system logged about the extension and notifications:"
+            xcrun simctl spawn "$UDID" log show --last 3m --style compact \
+              --predicate 'process == "NotificationService" OR process == "usernotificationsd" OR process == "Hunter"' \
+              | tail -n 80 || true
+          }
           shown() {
             rm -f "$GROUP/last-notice.txt"
             xcrun simctl push "$UDID" "$APP" "$RUNNER_TEMP/push.json" >&2
-            for _ in $(seq 40); do [ -s "$GROUP/last-notice.txt" ] && break; sleep 1; done
+            for _ in $(seq 90); do [ -s "$GROUP/last-notice.txt" ] && break; sleep 1; done
+            [ -s "$GROUP/last-notice.txt" ] || { diagnose >&2; return 1; }
             cat "$GROUP/last-notice.txt"
           }
           GOT=$(shown)
