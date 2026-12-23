@@ -102,12 +102,14 @@ without an ask the case offers the role's next step. No number of pending items 
 - *The first search.* «Crear perfil y buscar» starts the search with `Search.start(first=True)`; while it runs, and for
   30 minutes after, the home shows the card «Tu primera búsqueda» above the lane: one line per finished source from
   `Search.status["lines"]`, then «Encontré N vacantes; M pasan tu filtro» with «Ver las que pasan» (tinted when the
-  deck below holds the filled button). When no source answered (`Search.status` counts `read` and `unread` sources)
-  the card says «Ninguna de tus fuentes respondió» and leads to Fuentes, never to «Lo que busco». A page that did not
-  answer reads in `sources.plain_failure` words, without its address, on this card and in Decidir's search box; the
-  raw reason stays in the private search log. The page's script asks `GET /busqueda/estado` ({running, html}) every
-  two seconds and swaps the card in place; the page's `<meta http-equiv=refresh>` stays inside `<noscript>` as the
-  fallback.
+  deck below holds the filled button). Sources that did not answer are named in the open under it («Esta búsqueda no
+  pudo leer …», with «Ver fuentes»), by the same rule as the notice above the lane after any other search
+  (`inicio_ui.failed_clause`; a search that stopped on its own error says «se detuvo por un error»). When no source
+  answered (`Search.status` counts `read` and `unread` sources) the card says «Ninguna de tus fuentes respondió» and
+  leads to Fuentes, never to «Lo que busco». A page that did not answer reads in `sources.plain_failure` words,
+  without its address, on this card and in Decidir's search box; the raw reason stays in the private search log. The
+  page's script asks `GET /busqueda/estado` ({running, html}) every two seconds and swaps the card in place; the
+  page's `<meta http-equiv=refresh>` stays inside `<noscript>` as the fallback.
 - *After an import.* The importer writes `data/import_record.json` (`datos_zip.record_import`: the day it happened),
   which belongs to this Mac: it is left out of an export and kept in place by an import. «Ya quedó» writes its
   `done_on` (`datos_zip.finish_setup`) and the card leaves; a phone session gets 403.
