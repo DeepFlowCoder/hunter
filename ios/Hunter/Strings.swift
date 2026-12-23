@@ -33,6 +33,7 @@ enum Copy {
     static let noticesDenied = "Los avisos están apagados para Hunter. Actívalos en Ajustes → Notificaciones → Hunter."
     static let noticesNoToken = "Apple no le dio a este iPhone una dirección de aviso. Inténtalo de nuevo en un momento."
     static let noticesNoMac = "Tu Mac no contesta: no pude dejarle esta dirección. Inténtalo cuando conteste."
+    static let noticesNoKey = "Avisos activados en este iPhone, pero tu Mac aún no tiene la llave de Apple: súbela en Ajustes → Teléfono."
     static let noticesNotPaired = "Esta app ya no está emparejada con tu Mac."
     static let ok = "Aceptar"
     static let cancel = "Cancelar"

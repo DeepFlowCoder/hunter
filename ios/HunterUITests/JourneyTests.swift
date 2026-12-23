@@ -187,9 +187,15 @@ final class JourneyTests: XCTestCase {
             let allow = prompt.buttons.allElementsBoundByIndex.first { ["Allow", "Permitir"].contains($0.label) }
             XCTAssertNotNil(allow, "the prompt offers to allow")
             allow?.tap()
-            XCTAssertTrue(app.webViews.staticTexts["Avisos activados en este iPhone."].waitForExistence(timeout: 90),
-                          "the page says the Mac has this iPhone's address")
+            // The CI Mac holds no Apple key, so the app says the address was kept but the key is still missing.
+            XCTAssertTrue(app.webViews.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@",
+                              "Avisos activados en este iPhone, pero tu Mac aún no tiene la llave")).firstMatch
+                              .waitForExistence(timeout: 90), "the page says the Mac has the address but no key")
             keep(app, "7-notices-on")
+            app.webViews.buttons["Probar aviso"].firstMatch.tap()
+            XCTAssertTrue(app.webViews.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@",
+                              "Falta la llave de avisos de Apple")).firstMatch.waitForExistence(timeout: 60),
+                          "pressing Probar aviso shows the Mac's own missing-key sentence")
         }
 
         XCTContext.runActivity(named: "A Mac that does not answer shows «Tu Mac no contesta»") { _ in

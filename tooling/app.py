@@ -722,7 +722,8 @@ def make_handler(app):
                 # review, reserve and log; the profile conversation locks its own memory writes). The other
                 # model reads run in the background (llm_jobs).
                 if u.path in {"/capturar", "/pegar", "/fuentes/revisar", "/perfil/encuesta", "/perfil/publico", "/tarjeta/pedir",
-                              "/alerta", "/oferta/guardar", "/oferta/redactar", "/oferta/terminos", "/oferta/pedir", "/oferta/pegar", "/ajustes/buscar-version", "/preparar/empresa", "/preparar/pdf"}:
+                              "/alerta", "/oferta/guardar", "/oferta/redactar", "/oferta/terminos", "/oferta/pedir", "/oferta/pegar", "/ajustes/buscar-version", "/preparar/empresa", "/preparar/pdf",
+                              "/telefono/aviso/probar"}:
                     return fn(self, form)
                 with app.lock:
                     return fn(self, form)

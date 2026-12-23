@@ -33,10 +33,10 @@ llave: califica solo con reglas. Si pones una, cada pantalla dice qué empresa r
 texto, y hay un tope diario de gasto. Las llaves viven en el Llavero de tu Mac, nunca en
 un archivo. Las grabaciones de entrevistas no salen de tu computadora.
 
-Si empareja un iPhone y sube tu propia llave de avisos de Apple (opcional, Ajustes → Teléfono), tu
-Mac le manda un aviso a `api.push.apple.com` cada día entre semana. Ese aviso solo dice «Hunter tiene
-algo para ti»: ni la frase del día ni nada de tu búsqueda viaja por Apple; el iPhone la pide a tu Mac
-por tu red privada de Tailscale. Lo que Apple recibe es la dirección de aviso del iPhone y ese texto.
+If you pair an iPhone and upload your own Apple notice key (optional, Ajustes → Teléfono, box «Avisos en el
+iPhone»), your Mac sends a notice to `api.push.apple.com` every weekday. That notice only says «Hunter tiene
+algo para ti»: neither the day's sentence nor anything from your search travels through Apple; the iPhone asks
+your Mac for it over your private Tailscale network. What Apple receives is the iPhone's notice address and that text.
 
 Gmail es opcional, de solo lectura y con tu propio proyecto de Google: la guía paso a paso
 está dentro de la app y en [`docs/gmail.md`](docs/gmail.md).

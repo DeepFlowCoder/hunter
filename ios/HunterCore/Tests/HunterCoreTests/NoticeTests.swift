@@ -2,22 +2,27 @@ import XCTest
 @testable import HunterCore
 
 final class NoticeTests: XCTestCase {
+    private let placeholder = "Hunter tiene algo para ti"
     private let mac = Endpoint(host: "mac-ejemplo.colas-alfa.ts.net")
 
     func testTheSentenceReplacesThePlaceholderOnlyWhenTheMacAnswersWithOne() {
         let answer = Data(#"{"frase":"Va bien · 2 decisiones · Entrevista: Kiln","hecha":"2026-12-01T06:31:00-06:00"}"#.utf8)
-        XCTAssertEqual(Notice.body(current: Notice.placeholder, status: 200, data: answer),
+        XCTAssertEqual(Notice.body(current: placeholder, status: 200, data: answer),
                        "Va bien · 2 decisiones · Entrevista: Kiln")
         let none = Data(#"{"frase":null,"hecha":null}"#.utf8)
         for (status, data) in [(200, none), (200, Data("{".utf8)), (401, answer), (503, answer), (nil, nil)] as [(Int?, Data?)] {
-            XCTAssertEqual(Notice.body(current: Notice.placeholder, status: status, data: data), Notice.placeholder)
+            XCTAssertEqual(Notice.body(current: placeholder, status: status, data: data), placeholder)
         }
-        XCTAssertEqual(Notice.body(current: Notice.placeholder, status: 200, data: Data(#"{"frase":"  ","hecha":null}"#.utf8)),
-                       Notice.placeholder)
+        XCTAssertEqual(Notice.body(current: placeholder, status: 200, data: Data(#"{"frase":"  ","hecha":null}"#.utf8)),
+                       placeholder)
     }
 
-    func testThePlaceholderIsTheMacsFixedBody() {
-        XCTAssertEqual(Notice.placeholder, "Hunter tiene algo para ti")
+    func testTheMacsAnswerToSwitchingNoticesOnSaysWhetherItHoldsAnAppleKey() {
+        XCTAssertTrue(Notice.hasKey(data: Data(#"{"llave":true,"activo":true}"#.utf8)))
+        for data in [#"{"llave":false,"activo":true}"#, "{", #"{"activo":true}"#] {
+            XCTAssertFalse(Notice.hasKey(data: Data(data.utf8)))
+        }
+        XCTAssertFalse(Notice.hasKey(data: nil))
     }
 
     func testTheSentenceRequestCarriesTheExtensionsCredentialAsABearerToTheSentenceRoute() {

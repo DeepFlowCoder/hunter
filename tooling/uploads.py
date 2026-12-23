@@ -38,7 +38,8 @@ def read_length(h, limit, name="Ese archivo", allow_empty=False, too_big=None):
         raise ValueError("No llegó ningún archivo.")
     if n > limit:
         if too_big is None:
-            size = f"{limit / 1024 ** 3:g} GB" if limit >= 1024 ** 3 else f"{limit // 1_000_000} MB"
+            size = (f"{limit / 1024 ** 3:g} GB" if limit >= 1024 ** 3 else f"{limit // 1_000_000} MB" if limit >= 1_000_000
+                    else f"{max(limit // 1000, 1)} KB")
             too_big = f"{name} pesa más de {size}; elige uno más pequeño."
         raise TooBig(too_big)
     return n
@@ -154,7 +155,7 @@ document.querySelectorAll('[data-subida]').forEach(zone => {
   async function send(file) {
     if (!file) return;
     const max = Number(zone.dataset.max || 8000000);
-    if (file.size > max) { status.textContent = 'Ese archivo pesa más de ' + (max >= 1024 ** 3 ? max / 1024 ** 3 + ' GB' : Math.round(max / 1000000) + ' MB') + '; elige uno más pequeño.'; return; }
+    if (file.size > max) { status.textContent = 'Ese archivo pesa más de ' + (max >= 1024 ** 3 ? max / 1024 ** 3 + ' GB' : max >= 1000000 ? Math.round(max / 1000000) + ' MB' : Math.max(1, Math.round(max / 1000)) + ' KB') + '; elige uno más pequeño.'; return; }
     status.textContent = 'Leyendo ' + file.name + ' en este Mac…';
     const query = new URLSearchParams({nombre: file.name});
     zone.querySelectorAll('[data-extra]').forEach(x => query.set(x.name, x.value));

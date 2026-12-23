@@ -152,10 +152,13 @@ def send(today=None, *, runner=None, push_runner=None, state_path=None, events_p
                                                    "last_text": text,
                                                    "last_at": (now or datetime.datetime.now().astimezone()).isoformat(timespec="seconds")},
                                                   ensure_ascii=False, indent=2))
-    if devices and apns.send_to(devices, runner=push_runner) == 0 and not shown:
-        discover._write_atomic(state_path, json.dumps(state, ensure_ascii=False, indent=2))
-        print(f"aviso: no pude avisar a ningún iPhone: {text}", file=out)
-        return False
+    if devices:
+        took, reasons = apns.send_to(devices, runner=push_runner)
+        if took == 0:
+            print(f"aviso: Apple no aceptó el aviso al iPhone ({', '.join(reasons) or 'sin respuesta'})", file=out)
+            if not shown:
+                discover._write_atomic(state_path, json.dumps(state, ensure_ascii=False, indent=2))
+                return False
     print(f"aviso: {text}", file=out)
     return True
 

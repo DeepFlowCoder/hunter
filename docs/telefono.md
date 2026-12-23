@@ -119,8 +119,8 @@ not in front, and the iOS share sheet for files. Text on screen is Spanish.
   The routes are `GET /api/extensiones/frase` and `POST /api/extensiones/compartir` (below), and the notice routes.
   `/api/extensiones/frase`: `{"frase", "hecha"}`, today's sentence of
   the weekday notice and the time the Mac made it (ISO 8601), or both `null` until it went out
-  today (never on Saturday or Sunday). The notice routes are `POST /api/extensiones/aviso/activar`,
-  `/desactivar` and `/probar` (see «iPhone notices»).
+  today (never on Saturday or Sunday). The notice routes are `POST /api/extensiones/aviso/activar` (the answer says whether
+  the Mac holds an APNs key), `/desactivar` and `/probar` (see «iPhone notices»).
 - **Widget** (`ios/HunterWidget`, «Frase del día»: small, medium and the Lock Screen's rectangular and inline
   sizes). It shows today's sentence of the weekday notice, read with the extensions credential from
   `GET /api/extensiones/frase`, and a tap opens the app on Decidir (`hunter://decidir`, after Face ID as always).
@@ -213,8 +213,10 @@ developer account and is a later step.
 Entre semana, al terminar la búsqueda de las 6:30 llega **una** notificación:
 «Va bien · 2 decisiones · 1 respondió · Entrevista: Kiln». Sábado y domingo no
 hay aviso. En el Mac no hay nada que configurar; vive en `tooling/daily_notice.py` y lo
-manda el horario diario. Con un iPhone emparejado que activó los avisos, el mismo día le llega
-también por Apple (abajo).
+manda el horario diario.
+
+On a weekday an iPhone that is paired, has switched notices on and whose Mac holds an Apple key also gets
+the day through Apple's push service; see «iPhone notices» below. That box is named «Avisos en el iPhone».
 
 ## iPhone notices (Apple's push service, straight from your Mac)
 
@@ -237,7 +239,7 @@ program accepts) and Apple talks to your iPhone.
   Keychain.
 - **No window program, no notices.** The window program (`busqueda --apns`) reads the key from the Keychain,
   signs the ES256 token with CryptoKit and sends over HTTP/2 with URLSession. Run Hunter without that window and
-  the switch says so and sends nothing.
+  the «Avisos en el iPhone» box says so and sends nothing.
 - **Turning it on in the iPhone.** In the app, Ajustes → Teléfono → **Avisarme en este iPhone**. Only there does
   the app ask for notification permission; the address Apple gives it is kept in that device's record on the Mac
   (`apns_token` in `data/phone.json`). **Probar aviso** sends one now, to that iPhone only (also on the Mac, next

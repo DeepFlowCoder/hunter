@@ -1,10 +1,15 @@
 import Foundation
 
-/// The daily notice on the phone. The push Apple delivers holds only `placeholder`; the notification extension asks
-/// the Mac for today's sentence and, when it gets one, puts it in the body. Pure so both targets and the tests share it.
+/// The daily notice on the phone. The push Apple delivers holds only a fixed placeholder body (tooling/apns.py BODY);
+/// the notification extension asks the Mac for today's sentence and, when it gets one, puts it in the body. Pure so
+/// both targets and the tests share it.
 public enum Notice {
-    /// What the Mac sends through Apple (tooling/apns.py BODY); it stays when the sentence cannot be fetched.
-    public static let placeholder = "Hunter tiene algo para ti"
+    /// Whether the Mac's answer to switching notices on says it holds an Apple key; false when it does not or the
+    /// answer cannot be read.
+    public static func hasKey(data: Data?) -> Bool {
+        guard let data, let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        return object["llave"] as? Bool == true
+    }
 
     /// The extension's request for the sentence: the extensions credential as a Bearer, a short wait because the
     /// system gives the extension about thirty seconds.

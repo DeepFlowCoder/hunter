@@ -34,6 +34,21 @@ def make_key(curve="P-256"):
     return done.stdout
 
 
+def apple_layout_key():
+    """A .p8 as Apple writes it: PKCS#8 whose ECPrivateKey also carries the curve parameters (outer length 0x93),
+    which openssl's own PKCS#8 writer leaves out (0x87). Built here from a made key, never a real one."""
+    import base64
+    sec1 = subprocess.run(["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout"], capture_output=True,
+                          check=True).stdout.decode()
+    der = base64.b64decode("".join(sec1.splitlines()[1:-1]))
+    algorithm = bytes.fromhex("301306072a8648ce3d020106082a8648ce3d030107")
+    inner = b"\x02\x01\x00" + algorithm + b"\x04" + bytes([len(der)]) + der
+    pkcs8 = b"\x30" + (b"\x81" + bytes([len(inner)]) if len(inner) >= 0x80 else bytes([len(inner)])) + inner
+    body = base64.b64encode(pkcs8).decode()
+    return ("-----BEGIN PRIVATE KEY-----\n" + "\n".join(body[i:i + 64] for i in range(0, len(body), 64))
+            + "\n-----END PRIVATE KEY-----\n").encode()
+
+
 def fake_window(tmp_path, monkeypatch, answers=None, status=200):
     """A window program that records its arguments and stdin and answers like `busqueda --apns`."""
     log = tmp_path / "apns-requests.log"
@@ -176,6 +191,23 @@ def test_the_key_goes_to_the_keychain_and_never_to_a_file(running, tmp_path, stu
                 assert b"BEGIN PRIVATE KEY" not in open(path, "rb").read(), path
 
 
+def test_a_key_laid_out_as_apple_writes_it_is_accepted():
+    pem = apple_layout_key()
+    import base64
+    assert base64.b64decode(b"".join(pem.splitlines()[1:-1]))[:3] == bytes.fromhex("308193")
+    assert apns.check_key(pem) == pem.strip()
+    openssl_pem = make_key()
+    assert apns.check_key(openssl_pem) == openssl_pem.strip()
+
+
+def test_an_oversize_body_is_refused_before_it_is_kept(running):
+    b, csrf = _mac_on(running)
+    query = urllib.parse.urlencode({"nombre": "k.p8", "id": KEY_ID, "equipo": TEAM_ID})
+    status, body = raw_upload(b, f"/telefono/aviso/llave?{query}", b"x" * (apns.MAX_KEY + 1), csrf=csrf)
+    assert status == 413 and "0 MB" not in body and "4 KB" in body
+    assert apns.configured() is False
+
+
 @pytest.mark.parametrize("data", [b"", b"not a key", None, b"-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n"])
 def test_a_file_that_is_not_a_p256_key_is_refused_and_stores_nothing(running, data):
     b, csrf = _mac_on(running)
@@ -185,6 +217,35 @@ def test_a_file_that_is_not_a_p256_key_is_refused_and_stores_nothing(running, da
     assert status in (400, 413)
     assert not os.path.exists(os.environ["STUB_KEYCHAIN"])
     assert apns.configured() is False
+
+
+def test_quitar_la_llave_empties_the_keychain_and_stops_the_push(running, tmp_path, monkeypatch, keyed, seeded):
+    log = fake_window(tmp_path, monkeypatch)
+    b, csrf = _mac_on(running)
+    assert os.path.exists(os.environ["STUB_KEYCHAIN"]) and apns.configured()
+    assert b.post("/telefono/aviso/quitar", {"csrf": csrf})[0] == 303
+    assert json.loads(open(os.environ["STUB_KEYCHAIN"]).read()) == {}
+    assert apns.configured() is False and apns.targets() == []
+    phone.add_app_device("iPhone (app)")
+    phone.set_token(phone.load()["devices"][0]["id"], TOKEN)
+    assert daily_notice.send("2026-12-01", runner=lambda *a, **k: subprocess.CompletedProcess(a, 0),
+                             state_path=str(tmp_path / "n.json"), events_path="/absent.json")
+    assert requests_sent(log) == []
+
+
+def test_apples_refusal_reason_reaches_the_person_and_the_run(seeded, tmp_path, monkeypatch, keyed):
+    import io
+    fake_window(tmp_path, monkeypatch, answers={TOKEN: {"status": 403, "reason": "InvalidProviderToken"}})
+    phone.save({"enabled": True, "host": HOST, "devices": []})
+    phone.add_app_device("iPhone (app)")
+    device_id = phone.load()["devices"][0]["id"]
+    phone.set_token(device_id, TOKEN)
+    assert apns.test_notice(device_id) == (False, "Apple no aceptó el aviso. Apple dijo: InvalidProviderToken. "
+                                                  "Revisa la llave y los identificadores en Ajustes → Teléfono.")
+    out = io.StringIO()
+    assert daily_notice.send("2026-12-01", runner=lambda *a, **k: subprocess.CompletedProcess(a, 0),
+                             state_path=str(tmp_path / "n.json"), events_path="/absent.json", out=out)
+    assert "InvalidProviderToken" in out.getvalue()
 
 
 def test_the_ids_must_be_ten_letters_or_digits(running):
@@ -226,7 +287,7 @@ def test_apple_410_drops_only_that_token(tmp_path, monkeypatch, keyed):
     phone.set_token(second, OTHER)
     fake_window(tmp_path, monkeypatch, answers={TOKEN: {"status": 410, "reason": "Unregistered"},
                                                 OTHER: {"status": 200, "reason": ""}})
-    assert apns.notify() == 1
+    assert apns.send_to(apns.targets()) == (1, ["Unregistered"])
     assert phone.tokens(phone.load()) == [(second, OTHER)]
 
 

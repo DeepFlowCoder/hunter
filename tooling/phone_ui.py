@@ -165,10 +165,6 @@ class Views:
         phone.touch(device["id"], app.phone_state)
         return route(self, h, device)
 
-    def notices(self, h, device):
-        """GET /api/extensiones/aviso: whether the Mac holds an APNs key and this iPhone's address is kept."""
-        self._json(h, 200, llave=apns.configured(), activo=bool(device.get("apns_token")))
-
     def notices_on(self, h, device):
         """POST /api/extensiones/aviso/activar {"token"}: the app got an address from Apple after the person allowed notices."""
         try:
@@ -197,7 +193,6 @@ class Views:
         self._json(h, 200 if ok else 409, **({"mensaje": message} if ok else {"error": message}))
 
     EXTENSION_ROUTES = {"/api/extensiones/frase": {"GET": sentence},
-                        "/api/extensiones/aviso": {"GET": notices},
                         "/api/extensiones/aviso/activar": {"POST": notices_on},
                         "/api/extensiones/aviso/desactivar": {"POST": notices_off},
                         "/api/extensiones/aviso/probar": {"POST": notices_test},

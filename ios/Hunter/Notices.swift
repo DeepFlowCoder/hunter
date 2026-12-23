@@ -24,10 +24,10 @@ final class NoticeHandler {
 
     private func credential() -> String? { vault.loadExtensions() }
 
-    private func send(_ request: URLRequest) async -> (status: Int, error: String?) {
+    private func send(_ request: URLRequest) async -> (status: Int, error: String?, data: Data?) {
         guard let (data, response) = try? await URLSession(configuration: .ephemeral).data(for: request),
-              let http = response as? HTTPURLResponse else { return (0, nil) }
-        return (http.statusCode, (try? JSONDecoder().decode(ServerError.self, from: data))?.error)
+              let http = response as? HTTPURLResponse else { return (0, nil, nil) }
+        return (http.statusCode, (try? JSONDecoder().decode(ServerError.self, from: data))?.error, data)
     }
 
     private func token() async -> String? {
@@ -57,7 +57,7 @@ final class NoticeHandler {
         guard let address = await token() else { return Copy.noticesNoToken }
         let answer = await send(Notice.post(endpoint.noticesOn, credential: credential, json: ["token": address]))
         switch answer.status {
-        case 200: return Copy.noticesOn
+        case 200: return Notice.hasKey(data: answer.data) ? Copy.noticesOn : Copy.noticesNoKey
         case 401: return Copy.noticesNotPaired
         case 0: return Copy.noticesNoMac
         default: return answer.error ?? Copy.noticesNoMac

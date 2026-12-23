@@ -24,6 +24,7 @@ on:
       - "tooling/prefill_ui.py"
       - "tooling/apns.py"
       - "tooling/ventana/Apns*.swift"
+      - "tooling/ventana/main.swift"
       - "tests/test_apns_swift.py"
       - "tests/ios_server.py"
       - "tests/measure_ux.py"
@@ -57,6 +58,20 @@ jobs:
 
       - name: The window program signs the APNs token (ES256) and reads only Apple's address
         run: python -m pytest -q tests/test_apns_swift.py
+
+      - name: The window program's --apns mode refuses a bad request and a missing key without any network
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/apnsbin"
+          cp tooling/ventana/Apns.swift tooling/ventana/ApnsFirma.swift tooling/ventana/ApnsPedido.swift "$RUNNER_TEMP/apnsbin/"
+          printf 'import Foundation\nexit(Apns.ejecutar())\n' > "$RUNNER_TEMP/apnsbin/main.swift"
+          swiftc -swift-version 5 "$RUNNER_TEMP"/apnsbin/*.swift -o "$RUNNER_TEMP/apns-run"
+          good='{"host":"api.push.apple.com","topic":"io.github.deepflowcoder.hunter","service":"hunter-ci-absent-service","account":"p8","key_id":"ABCDE12345","team_id":"ABCDE12345","tokens":["%s"],"payload":{"aps":{"alert":{"title":"Hunter","body":"x"},"mutable-content":1}}}'
+          token=$(printf 'a%.0s' $(seq 1 64))
+          # Any other address is refused (exit 2) before the Keychain is read.
+          printf '%s' "${good/api.push.apple.com/example.com}" | sed "s/%s/$token/" | "$RUNNER_TEMP/apns-run" && exit 1 || [ $? -eq 2 ]
+          # An unknown Keychain service has no key to sign with (exit 1).
+          printf '%s' "$good" | sed "s/%s/$token/" | "$RUNNER_TEMP/apns-run" && exit 1 || [ $? -eq 1 ]
 
       - name: HunterCore unit tests
         run: swift test --package-path ios/HunterCore

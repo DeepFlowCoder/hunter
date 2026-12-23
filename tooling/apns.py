@@ -42,8 +42,10 @@ TIMEOUT = 60
 
 # Apple's ids are ten letters or digits.
 _ID_RX = re.compile(r"^[A-Z0-9]{10}$")
-# PKCS#8 header of an elliptic-curve key on prime256v1 (P-256): the only curve APNs signs with.
-_P256_PKCS8 = bytes.fromhex("308187020100301306072a8648ce3d020106082a8648ce3d030107")
+# What follows a PKCS#8 key's outer length: version 0, then the algorithm id-ecPublicKey on prime256v1 (P-256), the
+# only curve APNs signs with. The outer length is not part of it: Apple's .p8 carries the curve parameters inside the
+# private key too (outer 0x93), where openssl's own writer leaves them out (outer 0x87).
+_P256_ALGORITHM = bytes.fromhex("020100301306072a8648ce3d020106082a8648ce3d030107")
 _PEM_RX = re.compile(rb"^-----BEGIN PRIVATE KEY-----\s*([A-Za-z0-9+/=\s]+?)\s*-----END PRIVATE KEY-----\s*$")
 
 
@@ -59,6 +61,14 @@ def valid_id(text, what):
     return value
 
 
+def _is_p256_pkcs8(der):
+    """A DER SEQUENCE (short or one-byte long-form length) whose first fields are version 0 and the P-256 algorithm."""
+    if len(der) < 4 or der[0] != 0x30:
+        return False
+    skip = 2 if der[1] < 0x80 else 3 if der[1] == 0x81 else 0
+    return bool(skip) and der[skip:skip + len(_P256_ALGORITHM)] == _P256_ALGORITHM
+
+
 def check_key(raw):
     """The .p8 bytes -> the same bytes when they are a P-256 private key in PEM; ValueError otherwise."""
     if not raw or len(raw) > MAX_KEY:
@@ -68,7 +78,7 @@ def check_key(raw):
         der = base64.b64decode(found.group(1), validate=False) if found else b""
     except ValueError:
         der = b""
-    if not der.startswith(_P256_PKCS8):
+    if not _is_p256_pkcs8(der):
         raise ValueError("Ese archivo no es una llave .p8 de Apple: debe ser una llave privada P-256.")
     return raw.strip()
 
@@ -148,26 +158,18 @@ def deliver(tokens, *, runner=None, path=None):
 
 
 def send_to(devices, *, runner=None, path=None, phone_path=None):
-    """Pushes the fixed notice to (device id, token) pairs; drops a token Apple says is gone (410). -> how many Apple took."""
+    """Pushes the fixed notice to (device id, token) pairs; drops a token Apple says is gone (410).
+    -> (how many Apple took, Apple's reasons for the ones it refused, such as BadDeviceToken)."""
     by_token = {token: device_id for device_id, token in devices}
-    took = 0
+    took, reasons = 0, []
     for answer in deliver(list(by_token), runner=runner, path=path):
         if answer["status"] == 200:
             took += 1
-        elif answer["status"] == 410:
+            continue
+        reasons.append(answer["reason"] or f"HTTP {answer['status']}")
+        if answer["status"] == 410:
             phone.drop_token(by_token[answer["token"]], answer["token"], phone_path)
-    return took
-
-
-def notify(*, runner=None, path=None, phone_path=None):
-    """The daily notice for every paired iPhone that allowed notices. -> how many Apple took; 0 with no key or no device."""
-    if not configured(path):
-        return 0
-    try:
-        found = phone.tokens(phone.load(phone_path))
-    except state_file.Unreadable:
-        return 0
-    return send_to(found, runner=runner, path=path, phone_path=phone_path)
+    return took, reasons
 
 
 def targets(path=None, phone_path=None):
@@ -195,6 +197,8 @@ def test_notice(device_id, *, runner=None, path=None, phone_path=None):
         return False, "No pude leer el archivo del teléfono."
     if not found:
         return False, "Este iPhone no tiene los avisos activados."
-    if send_to(found, runner=runner, path=path, phone_path=phone_path):
+    took, reasons = send_to(found, runner=runner, path=path, phone_path=phone_path)
+    if took:
         return True, "Listo: el aviso va en camino."
-    return False, "Apple no aceptó el aviso. Revisa la llave y los identificadores en Ajustes → Teléfono."
+    why = f" Apple dijo: {reasons[0]}." if reasons else " Apple no contestó."
+    return False, "Apple no aceptó el aviso." + why + " Revisa la llave y los identificadores en Ajustes → Teléfono."
