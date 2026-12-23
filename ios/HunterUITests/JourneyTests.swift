@@ -69,7 +69,7 @@ final class JourneyTests: XCTestCase {
             Thread.sleep(forTimeInterval: 12)
             XCTAssertFalse(app.buttons["deck-undo"].exists, "Deshacer is gone once the decision was sent")
             app.buttons["tab-despues"].tap()
-            let row = pages.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", later)).firstMatch
+            let row = pages.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", later)).firstMatch
             // The page draws only the rows near the screen, so the list is scrolled until the role shows.
             var scrolls = 0
             while !row.waitForExistence(timeout: 8) && scrolls < 12 {
