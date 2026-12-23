@@ -9,7 +9,7 @@ import re
 import pytest
 import yaml
 
-from tooling import fit_ui, memoria, second_reader, survey, triage
+from tooling import fit_ui, memoria, negociacion_ai, second_reader, survey, triage
 from tests.test_app import running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
 from tests.test_recordings import raw_upload
@@ -197,6 +197,19 @@ def test_turning_the_evaluation_off_stays_one_click_and_on_leads_to_its_screen(r
     assert 'href="/ajustes/claude?evaluacion=1">Encender' in page
     opened = b.get("/ajustes/claude?evaluacion=1")[2]
     assert "<details class=box open><summary>Evaluación de vacantes" in opened and "Encender la evaluación" in opened and "Apagar la evaluación" not in opened
+
+
+def test_the_counteroffer_row_shows_its_real_state_and_says_where_it_is_switched_on(running):
+    b = running.browser
+    row = lambda: [r for r in b.get("/ajustes/claude")[2].split("<div class=mrow>")[1:] if "Redactar la contraoferta" in r][0]  # noqa: E731
+    off = row()
+    assert "<span class=chip>Apagado</span>" in off and "Solo si lo pides" not in off
+    assert "Encender</a>" not in off and "Se enciende desde la página Oferta de una vacante." in off
+    assert "Apagar la redacción de la contraoferta" not in off
+    negociacion_ai.activate("anthropic", "claude-sonnet-5-5", "2026-01-01")
+    on = row()
+    assert "<span class=\"chip is-ok\">Encendido</span>" in on and "Solo si lo pides" not in on
+    assert "Apagar la redacción de la contraoferta" in on and "Se enciende desde" not in on
 
 
 def test_the_daily_cap_is_one_control_in_dollars_and_read_only_elsewhere(running):

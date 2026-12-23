@@ -111,8 +111,8 @@ class Handler:
 
 
 def views(row, app_lock):
-    ask = 'Cuéntame de una vez en que convenciste a un equipo de cambiar su forma de planear.'
-    plan = lambda p: [{'ask': ask}]  # noqa: E731
+    ask = 'Cuéntame de una vez que lideraste un cambio difícil.'  # what Practicar shows and says for the theme «Liderazgo»
+    plan = lambda p: [{'ask': 'Liderazgo', 'say': ask}, {'ask': 'Cuéntame de un error.'}]  # noqa: E731
     assemble = lambda r, round_name: {}  # noqa: E731
     v = ensayo_ui.Views(SimpleNamespace(lock=app_lock), lambda key: row if key == row['key'] else None, lambda: TODAY, assemble)
     return v, ask, plan
@@ -153,6 +153,22 @@ def test_an_answer_becomes_text_marks_and_a_saved_attempt_and_its_audio_is_delet
     saved = ensayo.attempts(row)
     assert saved == [{'date': TODAY, 'question': ask, 'answer': GOOD, 'seconds': 95,
                       'marks': {'short': True, 'result': True, 'number': True, 'story': False}}]
+
+
+def test_the_voice_speaks_the_on_screen_question_not_the_theme_label(prepared, monkeypatch):
+    import threading
+    _, row, _ = prepared
+    monkeypatch.setattr(ensayo, 'available', lambda: True)
+    v, ask, plan = views(row, threading.RLock())
+    monkeypatch.setattr(ensayo_ui.prep, 'plan', plan)
+    monkeypatch.setattr(ensayo_ui.prep, 'round_for', lambda r, chosen='': 'Phone Screen')
+    spoken = []
+    monkeypatch.setattr(ensayo, 'speak', lambda text, runner=None: (spoken.append(text), b'RIFFwav')[1])
+    for n, expected in (('1', ask), ('2', 'Cuéntame de un error.')):  # the second item has no `say`: it falls back to its `ask`
+        h = Handler({'k': row['key'], 'ronda': 'Phone Screen', 'n': n})
+        v.voice(h)
+        assert h.sent[0][0] == 200 and spoken[-1] == expected
+    assert spoken == [ask, 'Cuéntame de un error.']
 
 
 def test_a_failed_transcription_still_deletes_the_audio_and_says_why(prepared, monkeypatch):

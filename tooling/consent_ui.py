@@ -6,19 +6,22 @@ confirmation; «Apagar» is one click and posts to the routes that already exist
 """
 try:
     import agente_tarjeta
+    import negociacion_ai
     import providers
     import second_reader
     import ui_text
     import voz
     from ui_base import _e, _hidden
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import agente_tarjeta, providers, second_reader, ui_text, voz
+    from tooling import agente_tarjeta, negociacion_ai, providers, second_reader, ui_text, voz
     from tooling.ui_base import _e, _hidden
 
 CAP_STEPS = (0.5, 1.0, 2.0, 5.0)  # the dollars the daily cap offers as one tap; «Otro» takes any other amount
-# Where each use that has a switch is turned on: the screen with its own confirmation. Uses not listed here are asked
-# for one send at a time, at the button that sends.
+# Where each use that has a switch is turned on: the screen with its own confirmation. The counteroffer drafting has a
+# switch too, but it is turned on only from a role's Oferta page (no page without a role key), so it is not listed and
+# its row says where instead (ON_ROLE_PAGE). Uses not listed here are asked for one send at a time, at the button that sends.
 ON_SCREEN = {"calificacion": "/ajustes/claude?evaluacion=1", "perfil": "/perfil/encuesta", "asistente": "/decidir"}
+ON_ROLE_PAGE = {"negociacion": "Se enciende desde la página Oferta de una vacante."}
 
 
 def is_on(use):
@@ -29,6 +32,8 @@ def is_on(use):
         return voz.any_activated()
     if use == "asistente":
         return agente_tarjeta.any_activated()
+    if use == "negociacion":
+        return negociacion_ai.any_activated()
     return None
 
 
@@ -47,10 +52,13 @@ def consent_line(use, provider):
 
 def switch_html(csrf, use):
     """«Encender» (a link to its screen) while the use is off; while the evaluation is on, its one «Apagar» is here, in
-    one click. The voice and the card agent keep their own «Apagar» forms."""
+    one click. The voice, the card agent and the counteroffer drafting keep their own «Apagar» forms; the counteroffer
+    drafting is switched on only from a role's Oferta page, so while off its row shows a hint, not a link."""
     on = is_on(use)
     if on is None:
         return ""
+    if not on and use in ON_ROLE_PAGE:
+        return f"<span class=hint>{_e(ON_ROLE_PAGE[use])}</span>"
     if not on:
         return f"<a class=\"btn t\" href=\"{_e(ON_SCREEN[use])}\">Encender</a>"
     if use == "calificacion":
