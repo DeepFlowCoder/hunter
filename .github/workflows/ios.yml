@@ -142,6 +142,15 @@ jobs:
             -resultBundlePath "$RUNNER_TEMP/Journey.xcresult" | tail -n 40
           exit ${PIPESTATUS[0]}
 
+      - name: The notification extension replaces the placeholder with the Mac's sentence, and keeps it when the Mac is silent
+        shell: bash
+        run: |
+          export TEST_RUNNER_HUNTER_SENTENCE=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['sentence'])" "$RUNNER_TEMP/pair.json")
+          xcodebuild test-without-building -project ios/Hunter.xcodeproj -scheme Hunter \
+            -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd" -only-testing:NoticeExtensionTests \
+            -resultBundlePath "$RUNNER_TEMP/Extension.xcresult" | tail -n 40
+          exit ${PIPESTATUS[0]}
+
       - name: Widget snapshots - every size, as the home screen and the locked phone draw it
         if: always()
         shell: bash
@@ -207,7 +216,8 @@ jobs:
           sys.exit(0 if len(tokens) == 1 else 1)
           PY
 
-      - name: simctl push drives the notification extension - sentence, then placeholder
+      - name: simctl push to the notification extension - informational, the simulator may not launch extensions
+        continue-on-error: true
         shell: bash
         run: |
           APP=io.github.deepflowcoder.hunter
