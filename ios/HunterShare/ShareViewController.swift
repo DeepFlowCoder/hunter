@@ -76,6 +76,7 @@ struct ShareView: View {
 
     var body: some View {
         VStack(spacing: 16) {
+            Text("Mandar a Hunter").font(.headline).accessibilityIdentifier("share-title")
             switch model.state {
             case .sending:
                 ProgressView()

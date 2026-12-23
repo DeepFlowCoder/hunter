@@ -149,7 +149,7 @@ not in front, and the iOS share sheet for files. Text on screen is Spanish.
   `tests/test_ios_palette.py`) and type from Space Grotesk and JetBrains Mono, bundled as variable
   TTFs made from `tooling/fonts` (iOS cannot load woff2).
 - **Mandar a Hunter (share extension).** The iPhone's share sheet, from Safari, the LinkedIn app or any app,
-  lists «Mandar a Hunter» for a web address or shared text (`ios/HunterShare`). It sends `{url, text}` to
+  lists the Hunter extension (iOS names a share row after its app; its sheet is titled «Mandar a Hunter») for a web address or shared text (`ios/HunterShare`). It sends `{url, text}` to
   `POST /api/extensiones/compartir` with the extensions credential as Bearer and shows the Mac's own
   sentence, in Spanish: «Lista en Decidir.», «Ya estaba en Hunter.» or why it could not
   («Faltan datos de la vacante: abre Hunter y pega su descripción.», an address that is not a public

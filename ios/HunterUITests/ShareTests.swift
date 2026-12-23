@@ -32,7 +32,7 @@ final class ShareTests: XCTestCase {
             XCTAssertTrue(sheet.waitForExistence(timeout: 30), "the share sheet opens")
             let entry = findShareEntry(in: safari, sheet: sheet)
             keep(safari, "2-share-sheet")
-            XCTAssertTrue(entry.exists, "the sheet lists Mandar a Hunter")
+            XCTAssertTrue(entry.exists, "the sheet lists the Hunter extension")
             entry.tap()
         }
 
@@ -45,20 +45,12 @@ final class ShareTests: XCTestCase {
         }
     }
 
-    /// New share extensions sit at the end of the apps row, so the row is scrolled; if it is still not there it is
-    /// switched on under «Más».
+    /// The share sheet's apps row names an extension after its app, so the entry is the cell «Hunter»; the extension's
+    /// own sheet is the one titled «Mandar a Hunter». A row that does not show it yet is scrolled.
     private func findShareEntry(in app: XCUIApplication, sheet: XCUIElement) -> XCUIElement {
-        let entry = app.buttons["Mandar a Hunter"].firstMatch
+        let entry = app.cells.matching(NSPredicate(format: "identifier == 'shareCell' AND label == 'Hunter'")).firstMatch
         for _ in 0..<6 where !entry.exists {
-            app.collectionViews.firstMatch.swipeLeft()
-        }
-        if entry.exists { return entry }
-        let more = app.buttons["Más"].firstMatch
-        if more.exists {
-            more.tap()
-            let toggle = app.switches["Mandar a Hunter"].firstMatch
-            if toggle.waitForExistence(timeout: 10), toggle.value as? String == "0" { toggle.tap() }
-            app.buttons.matching(NSPredicate(format: "label == 'Done' OR label == 'OK' OR label == 'Aceptar'")).firstMatch.tap()
+            app.collectionViews["activityCollectionView"].swipeLeft()
         }
         return entry
     }
