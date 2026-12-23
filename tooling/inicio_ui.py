@@ -30,7 +30,6 @@ try:
     import ofertas
     import outreach
     import proceso_ui
-    import sources
     import state_file
     import survey
     import ui_text
@@ -44,8 +43,8 @@ try:
     from ui_base import _e, _hidden, empty_html, is_new
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import (agente_tarjeta_ui, app_core as core, caso_ui, datos_zip, decision_cards, decision_cards_html, deck_ui,
-                         discover, documents, failures, funnel_metrics, gmail_alerts, grouping, interviews, mail_replies,
-                         ofertas, outreach, proceso_ui, sources, state_file, survey, ui_text, workflow)
+                         documents, failures, funnel_metrics, grouping, interviews, mail_replies,
+                         ofertas, outreach, proceso_ui, state_file, survey, ui_text, workflow)
     from tooling.app_core import db_rows
     from tooling.bank_ui import pdf_actions
     from tooling.cards_html import verdict_html, verdict_summary_html
