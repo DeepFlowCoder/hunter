@@ -165,14 +165,19 @@ def test_document_ui_auth_upload_versioning_and_preview(running, monkeypatch):
 
 
 def test_variantes_names_each_file_and_opens_the_folder_preparation_reads(running, stub_credential_store):
-    # Intent: someone sent here because a role has no CV learns where a variant goes and what it is called, and
-    # the button opens that folder; a file saved there under the name the page gives is the CV a role gets.
+    # Intent: someone sent here by a role's «Falta tu CV» learns where its variant goes and what it is called, and
+    # the button opens that folder; a file saved there under the name the page gives is the CV the role gets.
     b = running.browser
-    page = b.get("/documentos?seccion=variantes")[2]
+    key = _key(running, "Senior Program Manager, Operations")  # the test profile picks Program-Regulated
+    b.post("/disposicion", {"csrf": b.csrf(), "k": key, "d": "aplicar"})
+    role = "/vacante?k=" + urllib.parse.quote(key, safe="")
+    warning = re.search(r'Falta tu CV[^<]*«([\w-]+)»[^<]*<a href="([^"]+)">', b.get(role)[2])
+    variant, link = warning[1], warning[2]
+    page = b.get(link.replace("&amp;", "&"))[2]
     assert "Cada variante va en la carpeta <b>variantes</b>" in page and "<code>Data-GTM.docx</code>" in page
-    for variant in pipeline_db.CV_VARIANTS:
-        assert f"<li><code>{variant}.docx</code> · {ui_text.VARIANTS[variant]}</li>" in page
-    name = re.search(r"<code>([\w-]+\.docx)</code> · CV para programas y operaciones", page)[1]
+    for each in pipeline_db.CV_VARIANTS:
+        assert f"<li><code>{each}.docx</code> · {ui_text.VARIANTS[each]}</li>" in page
+    name = re.search(rf"<code>({re.escape(variant)}\.docx)</code>", page)[1]
     variants = Path(a.VARIANTS_DIR)
     assert not variants.exists()
     status, headers, _ = b.post("/documentos/finder", {"csrf": b.csrf(), "seccion": "variantes"})
@@ -181,9 +186,8 @@ def test_variantes_names_each_file_and_opens_the_folder_preparation_reads(runnin
     assert stat.S_IMODE(variants.stat().st_mode) == 0o700
     assert "Carpeta variantes abierta en Finder." in b.get("/documentos?seccion=variantes")[2]
     (Path(stub_credential_store.shown()[0]) / name).write_bytes(d._docx("Synthetic programs variant"))
-    key = _key(running, "Senior Program Manager, Operations")  # the test profile picks Program-Regulated
-    b.post("/disposicion", {"csrf": b.csrf(), "k": key, "d": "aplicar"})
-    page = b.get("/vacante?k=" + urllib.parse.quote(key, safe=""))[2]
+    b.post("/postulacion", {"csrf": b.csrf(), "k": key})
+    page = b.get(role)[2]
     assert "Falta tu CV" not in page and "Descargar CV" in page
     assert "Synthetic programs variant" in d.text(a.attachment(app_core.find_row(key, running.targets), "cv"))
 
