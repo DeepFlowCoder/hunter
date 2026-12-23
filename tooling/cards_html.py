@@ -366,6 +366,9 @@ def notice_html(deck=False):
     return ("<div class=deck-notice role=status aria-live=polite><span class=deck-say></span>"
             "<label class=\"hint deck-why\" hidden>¿Por qué? (opcional)<select><option value='' selected>Sin indicar</option>"
             f"{reasons}</select></label>"
+            "<label class=\"hint deck-when\" hidden>¿Cuándo vuelve?<select><option value='' selected>En 7 días</option>"
+            "<option value=3>En 3 días</option><option value=14>En 14 días</option>"
+            "<option value=27>En 27 días</option></select></label>"
             f"<button type=button class=t data-undo hidden{shortcut}>Deshacer</button>"
             "<a class=deck-open hidden>Abrir ahora</a><a class=deck-recover hidden>Retomar la preparación</a></div>")
 

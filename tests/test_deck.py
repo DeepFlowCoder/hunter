@@ -67,7 +67,7 @@ def test_nuevas_deals_the_roles_as_cards_in_the_order_of_its_old_list(running):
     assert first.index("class=deck-title") < first.index("class=deck-meta") < first.index("class=deck-what") < first.index("class=chips")
     assert first.index("<details class=deck-more>") < first.index("class=ruler") < first.index("<div class=criteria>")
     assert "class=deck-keys" not in page and "8 segundos" not in deck
-    assert '<button type=button data-act=descartar aria-keyshortcuts=ArrowLeft><kbd aria-hidden=true>\u2190</kbd> Descartar</button>' in deck
+    assert "<button type=button data-act=descartar aria-keyshortcuts='ArrowLeft d'><kbd aria-hidden=true>\u2190</kbd> Descartar</button>" in deck
     assert "data-undo hidden aria-keyshortcuts=z>Deshacer</button>" in deck
     assert "class=deck-recover hidden>Retomar la preparación</a>" in deck
     assert "data-row>" not in page and "racha" not in page.lower()
@@ -85,7 +85,7 @@ def test_todas_keeps_the_list_with_its_case(running):
 def test_an_empty_deck_ends_calmly(running, monkeypatch):
     monkeypatch.setattr(app_core, "queues", lambda *a, **k: ([], []))
     page = running.browser.get("/?carril=decidir")[2]
-    assert "No hay vacantes por decidir." in page and "<article class=deck-card" not in page
+    assert "Al día: no hay vacantes por decidir." in page and "<article class=deck-card" not in page
 
 
 def test_the_deck_fetch_gets_json_and_postular_never_redirects_to_the_vacancy(running):

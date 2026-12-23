@@ -851,3 +851,20 @@ def test_the_windows_quit_hook_sends_what_waits_and_settles_once_the_server_has_
     page.eval("window.__release(0)")  # A's own answer arrives last: the server answers it from its receipt
     time.sleep(1)
     assert len(sent(page)) == 3 and _db(running, "SELECT COUNT(*) FROM app_decisions")[0][0] == 2
+
+
+def test_letter_keys_decide_and_a_saved_role_can_come_back_on_a_chosen_day(deck, running, monkeypatch):
+    """The deck's letter keys: A applies, G saves and D discards; saving asks when the role comes back."""
+    import datetime  # the fixtures pin the server's day; the page's own clock is the real one
+    monkeypatch.setattr(app_core, "_today", lambda: datetime.date.today().isoformat())
+    page = deck()
+    page.eval("document.getElementById('deck').dataset.wait = 3000")
+    page.eval("document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'g', bubbles: true}))")
+    assert top_title(page) == CONSIDER_ROLE
+    assert page.eval("document.querySelector('.deck-when').hidden") is False
+    page.eval("const s = document.querySelector('.deck-when select'); s.value = '14'; s.dispatchEvent(new Event('change'))")
+    assert settle(running, APPLY_ROLE, "Hold") == "Hold"
+    (due,) = _db(running, "SELECT due_on FROM status_history WHERE title=? AND status='Hold'", (APPLY_ROLE,))[-1]
+    assert due == (datetime.date.today() + datetime.timedelta(days=14)).isoformat()
+    page.eval("document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'D', bubbles: true}))")
+    assert settle(running, CONSIDER_ROLE, "Skipped") == "Skipped"
