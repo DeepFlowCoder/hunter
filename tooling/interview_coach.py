@@ -290,8 +290,10 @@ def coach(row, session, snapshot, confirmed, *, keychain=None, api=None, lock=No
         validate_preview(row, session, snapshot, confirmed)
     sel = sr.strict_selection('coaching')
     key = providers.api_key(sel['provider'], keychain)
-    answer = logged_call(snapshot['text'], key, via='coaching', lock=lock, api=api, timeout=90, max_tokens=MAX_OUTPUT,
-                         provider=sel['provider'], model=sel['model'])
+    # Only call_api defaults the instructions to SYSTEM; every other provider's transport requires them, so
+    # they go explicitly whichever provider the person picked.
+    answer = logged_call(snapshot['text'], key, via='coaching', lock=lock, api=api, timeout=90,
+                         system=SYSTEM, max_tokens=MAX_OUTPUT, provider=sel['provider'], model=sel['model'])
     with lock:
         # A user may have corrected the interview during the network wait.
         validate_preview(row, session, snapshot, confirmed)
