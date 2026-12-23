@@ -27,6 +27,7 @@ CSS = """
 .pd-row{display:flex;align-items:center;gap:var(--sp-3);min-height:68px;padding:var(--sp-2) var(--sp-4);border-top:1px solid var(--line)}
 .pd-row.on{background:var(--card);box-shadow:inset 3px 0 0 var(--bar)}.pd-pick{flex:1 1 auto;min-width:0;display:block;color:var(--fg);text-decoration:none}
 .pd-pick b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pd-pick>span{display:block;font-size:var(--t-sm);color:var(--muted)}
+main details.tap p a:not(.btn){white-space:normal}
 .paste{margin:0 0 var(--sp-3);padding:var(--sp-3) var(--sp-4);border-top:1px solid var(--line);background:var(--card)}
 @media (max-width:760px){.lane{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.lane .bar{grid-column:1/-1}
 .po-row{grid-template-columns:44px minmax(0,1fr)}.po-row>.po-go{grid-column:2}.po-more{margin-left:0}.ev{grid-template-columns:3.5rem minmax(0,1fr)}
