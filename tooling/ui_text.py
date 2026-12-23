@@ -136,12 +136,6 @@ def sentence(text):
     return text.replace('al carril ', 'a los puestos de ').replace('Mi perfil', 'Lo que busco')
 
 
-def zone(value):
-    city = str(value).rsplit('/', 1)[-1].replace('_', ' ')
-    return {'Mexico City': 'Ciudad de México', 'New York': 'Nueva York',
-            'Los Angeles': 'Los Ángeles', 'London': 'Londres', 'UTC': 'Tiempo universal'}.get(city, city)
-
-
 def document(value):
     """Describe generated files; preserve a person's own filenames without folders."""
     name = str(value).rsplit('/', 1)[-1]

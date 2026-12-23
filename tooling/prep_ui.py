@@ -24,6 +24,7 @@ try:
     import bank
     import bank_ui as ui
     import documents
+    import geography
     import prep
     import prep_llm
     import prep_sources
@@ -31,7 +32,7 @@ try:
     import recordings
     import second_reader
 except ImportError:
-    from tooling import (bank, bank_ui as ui, documents, prep, prep_llm, prep_sources, providers, recordings,
+    from tooling import (bank, bank_ui as ui, documents, geography, prep, prep_llm, prep_sources, providers, recordings,
                          second_reader)
 
 e, hidden = ui.e, ui.hidden
@@ -134,20 +135,33 @@ class Views:
         return focus_bar_html(f'/vacante?k={key}', 'Cerrar', p['company'],
                               f'<details class=menu><summary aria-label="Más opciones">⋯</summary><div>{"".join(menu)}</div></details>')
 
+    @staticmethod
+    def zone_options(chosen):
+        """The invitation's city by country (geography.TIME_ZONES, those this Mac knows), then UTC and a saved zone
+        outside the list, which stays chosen."""
+        known = prep.zoneinfo.available_timezones()
+        countries = sorted(((geography.COUNTRY_NAMES_ES[code], [z for z, _ in zones if z in known])
+                            for code, zones in geography.TIME_ZONES.items()), key=lambda c: geography.fold(c[0]))
+        listed = {'UTC'}.union(*(zones for _, zones in countries))
+        other = ['UTC'] + ([chosen] if chosen and chosen not in listed else [])
+
+        def option(z):
+            return f'<option value="{e(z)}"{" selected" if z == chosen else ""}>{e(geography.zone_name(z))}</option>'
+        return ('<option value="">Elige la ciudad de la invitación</option>'
+                + ''.join(f'<optgroup label="{e(country)}">{"".join(map(option, zones))}</optgroup>'
+                          for country, zones in countries if zones)
+                + f'<optgroup label="Otra">{"".join(map(option, other))}</optgroup>')
+
     def agenda_form(self, h, row, round_name, p, prefix=''):
         entry = p['schedule'] or {}
-        zones = {z for z in prep.zoneinfo.available_timezones() if '/' in z and not z.startswith(('Etc/', 'SystemV/', 'US/', 'Canada/'))} | {'UTC'}
-        if entry.get('zone'):
-            zones.add(entry['zone'])
-        options = '<option value="">Elige la ciudad de la invitación</option>' + ''.join(
-            f'<option value="{e(z)}"{" selected" if z == entry.get("zone") else ""}>{e(ui_text.zone(z))}</option>'
-            for z in sorted(zones, key=ui_text.zone))
+        options = self.zone_options(entry.get('zone', ''))
         return (f'<form method=post action=/preparar/agenda>{hidden(h, k=row["key"], ronda=round_name)}'
                 f'<p class=eyebrow>{"Cambiar fecha" if entry else "¿Cuándo es?"}</p>'
                 f'<label for={prefix}fecha>Fecha</label><input id={prefix}fecha type=date name=fecha value="{e(entry.get("date", ""))}" required>'
                 f'<label for={prefix}hora>Hora de la invitación</label><input id={prefix}hora type=time name=hora value="{e(entry.get("time", ""))}" required>'
                 f'<label for={prefix}zona>Ciudad de la invitación</label><select id={prefix}zona name=zona required>{options}</select>'
-                '<p class=hint>Se muestra también en tu hora local.</p><div class=row><button class=tint>Guardar fecha</button></div></form>')
+                '<p class=hint>Si la ciudad de la invitación no está, elige otra con la misma hora. Se muestra también '
+                'en tu hora local.</p><div class=row><button class=tint>Guardar fecha</button></div></form>')
 
     def heading(self, p, now):
         """The relative date on top ('Mañana · 10:00'); the invitation's own zone underneath."""

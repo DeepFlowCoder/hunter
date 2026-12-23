@@ -63,8 +63,11 @@ def test_agenda_shows_both_time_zones_and_validates(prepared):
     entry = prep.agenda(row)["Technical"]
     assert prep.when(entry, zoneinfo.ZoneInfo("America/Mexico_City")) == "jue 17 dic, 16:00 Madrid (09:00 tu hora)"
     assert prep.when(entry, zoneinfo.ZoneInfo("Europe/Madrid")) == "jue 17 dic, 16:00 Madrid"
-    assert "(06:30 tu hora, dom 20)" in prep.when({"date": "2026-12-19", "time": "23:30", "zone": "America/Mexico_City"},
-                                 zoneinfo.ZoneInfo("Europe/Madrid"))
+    assert prep.when({"date": "2026-12-19", "time": "23:30", "zone": "America/Mexico_City"},
+                     zoneinfo.ZoneInfo("Europe/Madrid")) == "sáb 19 dic, 23:30 Ciudad de México (06:30 tu hora, dom 20)"
+    assert prep.when({"date": "2026-12-19", "time": "23:30", "zone": "America/New_York"}, MX).startswith("sáb 19 dic, 23:30 Nueva York")
+    # The card's agent can save any zone; one outside the app's list keeps its own city word.
+    assert prep.when({"date": "2026-12-19", "time": "23:30", "zone": "Asia/Tokyo"}, MX).startswith("sáb 19 dic, 23:30 Tokyo")
     for bad in (("Technical", "2026-13-01", "16:00", "Europe/Madrid"), ("Technical", "2026-12-17", "16:00", "Mars/Base"),
                 ("Lunch", "2026-12-17", "16:00", "Europe/Madrid")):
         with pytest.raises(ValueError):
@@ -190,6 +193,12 @@ def test_interview_mode_is_full_screen_with_plan_practice_and_review(running, mo
     assert "jue 20 jun, 16:00 Madrid" in page and "Fecha guardada." in page
     assert page.index("<h1 class=when>") < page.index("Lo que van a evaluar")
     assert "Cambiar fecha" in page[page.index("<details class=menu>"):]
+    groups, options = zone_list(page)
+    assert groups[:3] == ["Alemania", "Argentina", "Brasil"] and groups[-1] == "Otra"
+    assert {"España", "Estados Unidos", "México"} <= set(groups)
+    assert ("Europe/Madrid", " selected", "Madrid") in options and ("America/Mexico_City", "", "Ciudad de México") in options
+    assert ("America/New_York", "", "Nueva York") in options and ("UTC", "", "UTC (tiempo universal)") in options
+    assert len(options) < 50 and not {"Mexico City", "New York", "Sao Paulo", "Bogota"} & {label for _, _, label in options}
     review = b.get(url + "&vista=repaso")[2]
     assert re.search(r"role=timer aria-live=off>En \d+ días( \d{1,2} h)?<", review)
 
@@ -241,6 +250,14 @@ def test_review_offers_itself_two_hours_before_and_never_calls_a_model(running, 
     assert "Quién eres, qué problema resuelves y una cifra" in b.get(url)[2]
 
 
+def zone_list(page):
+    """(country groups, [(zone, ' selected' or '', label)]) of the ⋯ menu's «Ciudad de la invitación»."""
+    start = page.index("<select id=menu-zona")
+    select = page[start:page.index("</select>", start)]
+    return (re.findall(r'<optgroup label="([^"]*)">', select),
+            re.findall(r'<option value="([^"]+)"( selected)?>([^<]*)</option>', select))
+
+
 def test_review_without_a_chosen_story_does_not_say_it_is_prepared(running):
     b = running.browser
     key = _key(running, "Senior Program Manager, Operations")
@@ -252,6 +269,10 @@ def test_review_without_a_chosen_story_does_not_say_it_is_prepared(running):
     assert "Para preguntarles" in page
     seed_bank(row["company"])
     assert "Ya lo preparaste. Esto es solo un repaso." in b.get(url)[2]
+    # The card's agent can save a zone outside the list; the form keeps it chosen.
+    prep.set_agenda(row, "Technical", "2030-06-20", "16:00", "Asia/Tokyo")
+    groups, options = zone_list(b.get(url)[2])
+    assert groups[-1] == "Otra" and options[-2:] == [("UTC", "", "UTC (tiempo universal)"), ("Asia/Tokyo", " selected", "Tokyo")]
 
 
 @needs_chrome

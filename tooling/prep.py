@@ -17,10 +17,11 @@ try:
     import applications as a
     import bank
     import documents
+    import geography
     import interviews
     import providers
 except ImportError:
-    from tooling import applications as a, bank, documents, interviews, providers
+    from tooling import applications as a, bank, documents, geography, interviews, providers
 
 ROUNDS = {"Phone Screen": "screen", "Technical": "tecnica", "Onsite": "final"}
 ROUND_ES = {"Phone Screen": "Primera llamada", "Technical": "Técnica", "Onsite": "Final"}
@@ -132,8 +133,7 @@ def when(entry, local=None):
     """'jue 17 dic, 16:00 Madrid (09:00 tu hora)' from an agenda entry."""
     if not entry:
         return ""
-    start = starts(entry)
-    city = entry["zone"].rsplit("/", 1)[-1].replace("_", " ")
+    start, city = starts(entry), geography.zone_name(entry["zone"])
     text = f"{WEEKDAYS[start.weekday()]} {start.day} {MONTHS[start.month - 1]}, {start:%H:%M} {city}"
     mine = start.astimezone(local) if local else start.astimezone()
     if mine.utcoffset() != start.utcoffset():
