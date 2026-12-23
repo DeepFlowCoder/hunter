@@ -51,6 +51,8 @@ def same_company_pair(browser, skip=2):
         if n >= skip:
             seen[company] = title
     raise SystemExit("no two roles of one company pass in the synthetic search")
+
+
 SHARE_PAGE = "https://careers.fictional.example/jobs/program-lead"
 SHARE_POSTING = {"@type": "JobPosting", "title": "Program Lead", "hiringOrganization": {"name": "Fictional Co"},
                  "jobLocation": {"address": {"addressLocality": "Remote US"}},
@@ -81,8 +83,6 @@ def main(argv=None):
     home.mkdir(parents=True, exist_ok=True)
     from tests import measure_ux
     app, browser, keys, _ = measure_ux.start(home, port=args.port)
-    from tooling import app_core, applications, phone
-    app, _, keys, _ = measure_ux.start(home, port=args.port)
     from tooling import app_core, applications, discover, phone
     app.capture_client_factory = synthetic_pages(discover)
     phone.enable(args.host, app.phone_state)
