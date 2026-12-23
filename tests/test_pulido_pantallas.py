@@ -82,7 +82,7 @@ def test_historial_and_contactos_list_25_at_a_time(running, monkeypatch):
                 "suggested": None, "contacts": []} for i in range(40)]
     monkeypatch.setattr(referrals, "company_map", lambda *a, **k: entries)
     page = b.get("/contactos")[2]
-    assert page.count("<div class=box><h3>Co ") == 25 and "25 de 40" in page and "Ver 15 más" in page
+    assert page.count("<div class=cx>") == 25 and "25 de 40" in page and "Ver 15 más" in page
 
 
 def test_error_pages_keep_the_menu_have_a_title_and_lead_back_to_the_home(running):

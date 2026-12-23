@@ -81,29 +81,27 @@ class Views:
             h._flash('err', str(exc))
             return h._redirect('/vacante?k=' + urllib.parse.quote(h.q.get('k', ''), safe=''))
         applications.variant(row, result)  # raises for an invalid CV variant before anything renders
+        k = urllib.parse.quote(row["key"], safe="")
         out = [f'<h1>Postulación · {e(row.get("title"))}</h1><p class=sub>{e(row.get("company"))} · '
                f'{e(ui_text.lane(result.get("lane")))}</p>',
-               f'<p><a href="/vacante?k={urllib.parse.quote(row["key"], safe="")}">Vacante</a> · '
-               f'<a href="/documentos?k={urllib.parse.quote(row["key"], safe="")}">Documentos</a>'
-               + (f' · <a href="/por-enviar/siguiente?k={urllib.parse.quote(row["key"], safe="")}">Siguiente vacante</a>'
-                  if row.get('status') in SENT_STAGES else '') + '</p>']
+               f'<p><a href="/documentos?k={k}">Documentos</a>'
+               + (f' · <a href="/por-enviar/siguiente?k={k}">Siguiente vacante</a>' if row.get('status') in SENT_STAGES else '') + '</p>']
         who, cv_who, firm = (second_reader.credit('borradores'), second_reader.credit('cv'),
                              _provider('borradores')['short'])
-        if state is None:
-            out.append(f'<div class=box><h3>Redactar con {who}</h3><p>{who} propone cambios a tu variante con la línea de la vacante que los motiva, '
-                       f'una nota de presentación y preguntas probables. Usa tu clave {firm} del Llavero.</p>'
-                       '<p class=hint>La app comprueba cada afirmación contra tu CV maestro y tu banco, y marca lo que no encuentra. '
-                       'Nada se envía: tú copias, abres la página oficial y la envías.</p></div>')
-        else:
+        selected = second_reader.selection('borradores')
+        out.append(f'<section class=box><h2>{"Otra versión con" if state else "Redactar con"} {who}</h2>'
+                   f'<p>{who} propone cambios a tu CV, una nota y preguntas probables; nada se guarda sin respaldo en tu CV maestro.</p>'
+                   f'<form method=post action=/borrador/revisar>{hidden(h, k=row["key"], tipo="application")}'
+                   f'<button{"" if state else " class=p"}>Revisar lo que se enviará</button></form>'
+                   f'<p class=hint>Primero ves el texto exacto que sale a {firm}. Modelo: '
+                   f'{e(providers.model_label(selected["provider"], selected["model"]))}.</p></section>')
+        if state is not None:
             out.append(self.application(h, row, saved[-1], state))
         out.append(self.answers(h, row))
         out.append(f'<section class=box><h3>CV completo</h3><p>{cv_who} escribe tu CV completo desde el maestro, ajustado a esta vacante y a las '
-                   'páginas que elegiste en Ajustes. Es aparte de los cambios a tu variante de arriba.</p>'
-                   f'<a class="btn t" href="/cv?k={urllib.parse.quote(row["key"], safe="")}">CV completo con {cv_who}</a></section>')
-        out.append(f'<form class=box method=post action=/borrador/revisar>{hidden(h, k=row["key"], tipo="application")}'
-                   f'<h3>{"Otra versión" if state else "Empezar"}</h3><p>Primero verás exactamente lo que saldrá a {firm}.</p>'
-                   '<button>Revisar lo que se enviará</button></form>')
-        h.page('/en-curso', 'Postulación', ''.join(out))
+                   'páginas que elegiste en Ajustes. Es aparte de los cambios a tu variante.</p>'
+                   f'<a class="btn t" href="/cv?k={k}">CV completo con {cv_who}</a></section>')
+        h.page('/proceso', 'Postulación', ''.join(out), parent=(f'/vacante?k={k}', 'Postulación'))
 
     def application(self, h, row, saved, state):
         base = dict(k=row['key'], id=saved['id'])
@@ -236,7 +234,7 @@ class Views:
                 f'<form class=box method=post action=/borrador/redactar>{hidden(h, k=row["key"], tipo=kind, revision=token)}'
                 '<label><input style="width:auto" type=checkbox name=confirmo value=si required> Revisé lo que se enviará.</label>'
                 f'<button class=p>Enviar a {e(provider["label"])} y redactar</button><p class=hint>El resultado es un borrador. Nada se envía a nadie.</p></form>')
-        h.page('/en-curso', 'Revisar antes de redactar', body)
+        h.page('/proceso', 'Revisar antes de redactar', body)
 
     def create(self, h, form):
         kind = form.get('tipo', '')

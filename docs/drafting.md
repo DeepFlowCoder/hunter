@@ -99,7 +99,7 @@ nada. Las pruebas usan datos sintéticos, una API simulada y un Llavero de prueb
 ## CV completo (tipo `cv`)
 
 Aparte de los seis cambios a la variante, **CV completo** escribe el CV entero desde tu CV maestro. Se pide desde
-**Redactar con Claude** de cada vacante (ajustado a su descripción) y desde Biblioteca → Documentos → Maestro, sin
+la página de cada vacante (`/borrador`: un solo panel «Redactar con Claude» arriba y «CV completo» debajo como opción secundaria; el modelo se nombra como «Claude Opus 5.5», nunca por su identificador; ajustado a su descripción) y desde Biblioteca → Documentos → Maestro, sin
 vacante. Vive en `tooling/cv_gen.py` (lógica) y `tooling/cv_ui.py` (pantalla `/cv` y su cuadro en Ajustes).
 
 **Ajustes → Claude y gastos:** the `cv` use has its own row in **Modelos de IA** («CV completo»; Anthropic

@@ -68,7 +68,7 @@ class Views:
         return self.score(row) if row else None
 
     def active(self, row):
-        return '/en-curso' if row else '/documentos'
+        return '/proceso' if row else '/documentos'
 
     def show(self, h):
         try:
@@ -98,7 +98,7 @@ class Views:
         return (f'<form class=box method=post action=/cv/revisar>{hidden(h, **({"k": row["key"]} if row else {}))}'
                 f'<h3>{"Otra versión" if again else "Escribir con " + who}</h3>'
                 f'<p>{who} escribe tu CV completo solo con hechos de tu CV maestro' + (' y lo ajusta a esta vacante' if row else '')
-                + f'. Usa {e(sel["model"])} con tu clave del Llavero; primero verás exactamente lo que saldrá. '
+                + f'. Usa {e(providers.model_label(sel["provider"], sel["model"]))} con tu clave del Llavero; primero verás exactamente lo que saldrá. '
                 'Cada línea se verifica contra tu maestro y nada se guarda con una línea sin respaldo.</p>'
                 + picker + f'<button{"" if again else " class=p"}>Revisar lo que se enviará</button></form>')
 
@@ -172,7 +172,7 @@ class Views:
         body = (f'<h1>Revisar antes de escribir tu CV</h1><p class=sub>{e(row.get("company") + " · " + row.get("title") if row else "desde tu CV maestro")}'
                 f' · {"acortar" if snapshot["source"] else "CV completo"}</p>'
                 f'<div class=box><p>Solo este texto sale a <b>{e(provider["company"])}</b> con tu clave del Llavero y el modelo '
-                f'<b>{e(sel["model"])}</b>: las instrucciones, un tope de {snapshot["budget"]} palabras para {snapshot["pages"]} páginas, '
+                f'<b>{e(providers.model_label(sel["provider"], sel["model"]))}</b>: las instrucciones, un tope de {snapshot["budget"]} palabras para {snapshot["pages"]} páginas, '
                 + ('la vacante, ' if row else '') + f'tu variante {e(snapshot["variant"])} y tu CV maestro ({sizes["maestro"]} caracteres) '
                 'con tu nombre y tu contacto como marcadores. No se envían historias del banco, contactos, notas ni rutas.</p>'
                 f'<p class=hint>Costo estimado: {e(cost)}. {e(provider["policy"])} La clave se lee solo al confirmar; '

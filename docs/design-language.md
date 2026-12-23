@@ -16,6 +16,10 @@ The screens are Spanish; this page names classes and tokens as the code does.
   the top card of the deck.
 - **A state never rests on colour alone.** A chip or a note that says good, look or bad carries a sign and a word.
 - **A figure says where it comes from.** A number that matters stands with a line naming its basis.
+- **A list opens with its rows; machinery folds.** Contactos draws one 68 px row per company in groups, Historias
+  starts with its story rows and a line of theme chips (a missing theme is a quiet chip that opens the add form),
+  and a form that is not the screen's point opens as a sheet (`bank_ui.sheet`: open in the page without scripts,
+  its Cerrar still closes it). The Biblioteca's shelves are each one link that opens with its answer.
 - **The home is not a to-do list.** No count stands beside the home's lanes; counts belong to Todas, Historial and
   Biblioteca.
 
@@ -269,6 +273,7 @@ rest the composer is one sticky row.
 | `ui_base.CSS` | every screen |
 | `quadrant.CSS` | Decidir's map; appended to `ui_base.CSS` |
 | `week_css.CSS` | Tu semana's stepper and columns, Historial's event book, Por enviar's and Sin descripción's rows; appended to `ui_base.CSS` |
+| `library_css.CSS` | Contactos' company rows and groups, Historias' story rows, theme chips and sheets, the Biblioteca's single-link shelves, Preparar's compact date row and the practice timer; appended to `ui_base.CSS` |
 | `prep_ui.FOCUS_CSS` | the full-screen interview mode, added on top |
 | `tooling/ventana/Estados.swift` | the window's state pages, which repeat the palette |
 | `extension/popup.html` | the extension's popup, which repeats the palette's roles it uses |

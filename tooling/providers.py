@@ -187,6 +187,12 @@ def credit(provider):
     return "Claude" if provider in (None, "", "anthropic") else PROVIDERS.get(provider, {}).get("short", "el modelo")
 
 
+def model_label(provider, model):
+    """«Claude Opus 5.5»: a model by its name and who makes it, never by its technical id."""
+    name, who = model_name(model), credit(provider)
+    return name if name.startswith(who) else f"{who} {name}"
+
+
 def accepts(provider, use):
     """Whether `provider` may serve `use`: a provider without a `uses` list serves every use."""
     return provider in PROVIDERS and use in PROVIDERS[provider].get("uses", USES)

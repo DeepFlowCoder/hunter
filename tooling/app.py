@@ -114,7 +114,7 @@ try:
     from cards_html import capture_form_html
     from decision_cards_html import day_words
     from profile_edit import private_profiles
-    from ui_base import BRAND_MARK, COPY_SCRIPT, CSS, GUARD_SCRIPT, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, NAV, NAV_ICONS, PHONE_COLORS, SECTION, SUBVIEWS, SHEET_SCRIPT, UNDO_STAGE_SCRIPT, _e, _hidden, empty_html, segmented_html
+    from ui_base import BRAND_MARK, COPY_SCRIPT, CSS, GUARD_SCRIPT, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, NAV, NAV_ICONS, PHONE_COLORS, SECTION, SUBVIEWS, SHEET_SCRIPT, UNDO_STAGE_SCRIPT, LANE_OF, _e, _hidden, empty_html, segmented_html
     from daily_schedule import Schedule
     from process_lock import ProcessLock
 except ImportError:  # pragma: no cover - exercised when imported as a package
@@ -125,7 +125,7 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling.cards_html import capture_form_html
     from tooling.decision_cards_html import day_words
     from tooling.profile_edit import private_profiles
-    from tooling.ui_base import BRAND_MARK, COPY_SCRIPT, CSS, GUARD_SCRIPT, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, NAV, NAV_ICONS, PHONE_COLORS, SECTION, SUBVIEWS, SHEET_SCRIPT, UNDO_STAGE_SCRIPT, _e, _hidden, empty_html, segmented_html
+    from tooling.ui_base import BRAND_MARK, COPY_SCRIPT, CSS, GUARD_SCRIPT, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, NAV, NAV_ICONS, PHONE_COLORS, SECTION, SUBVIEWS, SHEET_SCRIPT, UNDO_STAGE_SCRIPT, LANE_OF, _e, _hidden, empty_html, segmented_html
     from tooling.daily_schedule import Schedule
     from tooling.process_lock import ProcessLock
 
@@ -763,6 +763,7 @@ def make_handler(app):
                 flash = f"<p class=\"flash {'err' if kind == 'err' else ''}\">{_e(text)}</p>"
             views = SUBVIEWS.get(section)
             counts = self._view_counts(section)
+            lane = LANE_OF.get(active, active)
 
             def current(href, on):
                 return " aria-current=page" if href == on else ""
@@ -771,7 +772,7 @@ def make_handler(app):
                 sub = ""
                 if views and href == section:
                     sub = "<div class=views>" + "".join(
-                        f"<a{current(to, active)} href=\"{to}\">{name}"
+                        f"<a{current(to, lane)} href=\"{to}\">{name}"
                         f"{f'<span class=n>{counts[to]}</span>' if to in counts else ''}</a>" for to, name in views[1]) + "</div>"
                 return f"<a{current(href, section)} href=\"{href}\">{NAV_ICONS[href]}{_e(label)}</a>{sub}"
             links = "".join(moment(href, label) for href, label in NAV)
@@ -795,7 +796,7 @@ def make_handler(app):
             # moment's own page when that is the first view (Proceso, Historial); a parent page hides it.
             library = ""
             if views and not parent and (active != section or section == views[1][0][0]):
-                library = segmented_html(views[0], [(to, name, counts.get(to)) for to, name in views[1]], active,
+                library = segmented_html(views[0], [(to, name, counts.get(to)) for to, name in views[1]], lane,
                                          cls="segmented views")
             # With scripts on, the home follows a running search itself (inicio_ui.SEARCH_SCRIPT).
             home = active.split("?")[0] == "/"

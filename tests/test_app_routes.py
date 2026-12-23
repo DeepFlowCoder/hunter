@@ -124,7 +124,7 @@ GET_EXPECTED = {
     '/oferta': (404, 'No lo encuentro'),
     '/oferta?k': (200, 'Oferta · Example Co'),
     '/preparar': (404, 'No lo encuentro'),
-    '/preparar?k': (200, 'Sin fecha todavía'),
+    '/preparar?k': (200, 'Primera llamada · Example Co'),
     '/preparar/ensayo/estado': (403, None),
     '/preparar/ensayo/estado?k': (403, None),
     '/preparar/ensayo/voz': (403, None),

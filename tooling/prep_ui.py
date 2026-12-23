@@ -43,7 +43,7 @@ THEMES = 'liderazgo, conflicto, datos, fracaso, ambigüedad, influencia, cliente
 VIEWS = {'plan': 'Plan', 'practicar': 'Practicar', 'repaso': 'Repaso'}
 FOCUS_CSS = """
 .eyebrow{margin:0 0 var(--sp-1)}
-.focus h1.when{font:500 var(--t-2xl)/1.15 var(--font-ui);letter-spacing:-.02em;margin:0 0 var(--sp-1)}
+.focus h1.when{font:500 var(--t-xl)/1.15 var(--font-ui);letter-spacing:-.02em;margin:0 0 var(--sp-1)}
 .focus h2{margin:var(--sp-5) 0 var(--sp-2)}
 .plan{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr);gap:var(--sp-5);align-items:start}
 .qa{padding:var(--sp-3) 0;border-top:1px solid var(--line)}.qa:first-child{border-top:0}.qa>b{display:block}
@@ -60,7 +60,8 @@ border-radius:var(--r-3);font-size:var(--t-lg)!important;margin-top:var(--sp-3)}
 .steps{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:var(--sp-2);align-items:end}
 .steps>a{display:flex;align-items:center;justify-content:center;min-height:50px;border-radius:var(--r-3);font-size:var(--t-lg)}
 .added form+form{margin-top:var(--sp-4)}
-@media (max-width:760px){.plan{grid-template-columns:minmax(0,1fr)}.focus h1.when{font-size:var(--t-xl)}}
+@media (max-width:760px){.plan{grid-template-columns:minmax(0,1fr)}}
+@media (prefers-reduced-motion:no-preference){.practice{animation:fade .2s}}
 """
 SCRIPT = """
 function countdown(m) {
@@ -73,10 +74,46 @@ const count = document.querySelector('[data-start]');
 if (count) setInterval(() => {
   count.textContent = countdown(Math.ceil((Number(count.dataset.start) - Date.now()) / 60000));
 }, 30000);
+document.querySelectorAll('[data-sheet]').forEach(link => link.addEventListener('click', event => {
+  const sheet = document.getElementById(link.dataset.sheet);
+  if (sheet && sheet.showModal) { event.preventDefault(); sheet.showModal(); }
+}));
+// Practicar's silent timer: it only counts down from 2:00, never grades, and without scripts it is not there.
+const timer = document.querySelector('[data-timer]');
+let toggle = () => {};
+if (timer) {
+  timer.hidden = false;
+  const clock = timer.querySelector('[data-clock]'), button = timer.querySelector('[data-go]');
+  const TOTAL = 120;
+  let left = TOTAL, end = 0, ticking = null;
+  const show = () => { clock.textContent = Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0'); };
+  const stop = () => { clearInterval(ticking); ticking = null; };
+  toggle = () => {
+    if (ticking) { stop(); button.textContent = 'Seguir'; return; }
+    if (left <= 0) { left = TOTAL; show(); }
+    end = Date.now() + left * 1000;
+    button.textContent = 'Parar';
+    ticking = setInterval(() => {
+      left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+      show();
+      if (left <= 0) { stop(); button.textContent = 'Otra vez'; }
+    }, 250);
+  };
+  button.addEventListener('click', toggle);
+}
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape') document.querySelectorAll('details.menu[open]').forEach(menu => { menu.open = false; });
+  if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+  // Keys never take what a field or a focused control already does with them.
+  const typing = event.target.closest('input,textarea,select,[contenteditable]');
+  const control = event.target.closest('a,button,summary');
+  const go = name => { const link = document.querySelector('[data-' + name + ']'); if (link && !typing) { event.preventDefault(); link.click(); } };
+  if (event.key === 'ArrowRight') go('next');
+  else if (event.key === 'ArrowLeft') go('prev');
+  else if (event.key === 'Enter' && !control) go('next');
+  else if (event.key === ' ' && timer && !typing && !control) { event.preventDefault(); toggle(); }
 });
-"""
+""" + ui.REOPEN_JS
 
 
 def _usd(amount):
@@ -165,12 +202,22 @@ class Views:
                 '<p class=hint>Si la ciudad de la invitación no está, elige otra con la misma hora. Se muestra también '
                 'en tu hora local.</p><div class=row><button class=tint>Guardar fecha</button></div></form>')
 
-    def heading(self, p, now):
-        """The relative date on top ('Mañana · 10:00'); the invitation's own zone underneath."""
+    def agenda_row(self, h, row, round_name):
+        """The date asked for in one compact row beside the heading, while the interview has none."""
+        return (f'<form class=ag-row method=post action=/preparar/agenda>{hidden(h, k=row["key"], ronda=round_name)}'
+                '<b>¿Cuándo es?</b><input type=date name=fecha aria-label="Fecha" required>'
+                '<input type=time name=hora aria-label="Hora de la invitación" required>'
+                '<select name=zona aria-label="Ciudad de la invitación" required><option value="">Ciudad</option>'
+                f'{self.zone_options({})}</select><button class=tint>Guardar</button></form>')
+
+    def heading(self, h, row, round_name, p, now):
+        """The interview itself: its round and company as the title, the role above it, and the date under it, or
+        the one row that asks for it."""
+        title = f'<p class=eyebrow>{e(p["title"])}</p><h1 class=when>{e(p["round_label"])} · {e(p["company"])}</h1>'
         if not p['schedule']:
-            return f'<p class=eyebrow>{e(p["title"])} · {e(p["round_label"])}</p><h1 class=when>Sin fecha todavía</h1>'
-        return (f'<p class=eyebrow>{e(p["title"])} · {e(p["round_label"])}</p>'
-                f'<h1 class=when>{e(prep.relative(p["schedule"], now))}</h1><p class=sub>{e(prep.when(p["schedule"]))}</p>')
+            return f'<div class=head-line><div>{title}</div>{self.agenda_row(h, row, round_name)}</div>'
+        return (f'<div class=head-line><div>{title}<p class=sub>{e(prep.relative(p["schedule"], now))} · '
+                f'{e(prep.when(p["schedule"]))}</p></div></div>')
 
     def notices(self, p, claude):
         c, failure, out = p['claude'], claude['failure'], []
@@ -254,16 +301,16 @@ class Views:
             told = f' <span class=hint>· ya la contaste aquí el {e(x["told"])}</span>' if x['told'] else ''
             return f'<div class=st>→ {e(x["title"])}{kind}{told}</div>'
         if x['status'] == 'none':
-            return '<div class="st none">Sin historia que encaje: considera preparar una en <a href=/banco>Historias</a>.</div>'
+            return '<div class="st none">Sin historia que encaje.</div>'
         return f'<div class="st none">{e(x["problem"])}</div>'
 
     def plan(self, h, row, round_name, p, items, claude, now):
         """The day before: one list question -> story, what to prepare, what to ask them."""
         c = p['claude']
-        out = ['<div class=plan><div>', self.heading(p, now)]
-        if not p['schedule']:
-            out.append('<div class=box>' + self.agenda_form(h, row, round_name, p) + '</div>')
-        out.append(self.notices(p, claude))
+        back = self.url(row, round_name, 'plan')
+        out = [self.heading(h, row, round_name, p, now),
+               ui.sheet('hoja-historia', 'Preparar una historia', ui.add_form(h, back=back), h.q.get('hoja') == 'historia'),
+               '<div class=plan><div>', self.notices(p, claude)]
         out.append(f'<h2>Preguntas probables · {e(p["round_label"])}</h2><p class=hint>De la más a la menos probable, '
                    'cada una con la línea que la motiva y la historia que la responde.</p>' if c else
                    f'<h2>Lo que van a evaluar · {e(p["round_label"])}</h2><p class=hint>Sacado del texto de la vacante, '
@@ -278,6 +325,9 @@ class Views:
         if not items:
             out.append('<p>Tu banco aún no tiene preguntas ni historias para esta vacante. Agrégalas en <a href=/banco>Historias</a>.</p>')
         out.append('</div>')
+        missing = {x['ask'] for x in items if x['status'] == 'none'}  # each gap is said once, in the list
+        if missing or p['gaps']:
+            out.append(f'<p><a class="btn t" href="{e(back)}&amp;hoja=historia" data-sheet=hoja-historia>Preparar una historia</a></p>')
         if c and p['rehearse']:
             out.append('<h2>Ya te las hicieron en esta empresa</h2><div class=box>'
                        + ''.join(f'<div class=qa>{e(q["title"])}</div>' for q in p['rehearse']) + '</div>')
@@ -291,7 +341,7 @@ class Views:
         if p['weak']:
             w = p['weak']
             todo.append(f'Tu puntaje marcó {e(w["label"])} ({w["value"]:g}/{w["max"]:g}): la vacante lo pide; lleva un ejemplo concreto.')
-        todo += [f'Falta una historia de {e(gap)}. Prepara una en <a href=/banco>Historias</a>.' for gap in p['gaps']]
+        todo += [f'Falta una historia de {e(gap)}.' for gap in p['gaps'] if gap not in missing]
         if p['previous']:
             last = p['previous'][-1]
             todo.append(f'De tu {e(last["stage"].lower())} · {e(last["date"])}: {e(last["lesson"])}')
@@ -321,8 +371,13 @@ class Views:
         except ValueError:
             n = 1
         x = items[n - 1]
-        out = [f'<p class=eyebrow>Practicar: {n} de {len(items)}. {"Van a evaluar" if x["theme"] else "Te pueden preguntar"}</p>',
-               f'<h1 class=ask>{e(x["ask"])}</h1>']
+        out = ['<div class=practice>',
+               f'<p class=eyebrow>Practicar: {n} de {len(items)}. {"Van a evaluar" if x["theme"] else "Te pueden preguntar"}'
+               + (f' · {e(x["ask"])}' if x['theme'] else '') + '</p>',
+               f'<h1 class=ask>{e(x["say"])}</h1>',
+               '<div class=timer data-timer hidden><p class=count role=timer aria-live=off data-clock>2:00</p>'
+               '<button type=button class=tint data-go>Empezar</button>'
+               '<span class=hint>Solo cuenta; no califica. La barra espaciadora empieza y para.</span></div>']
         if x['quote']:
             where = {'consejos': 'lo que pegaste', 'empresa': 'la página de la empresa'}.get(x['source'], 'la vacante')
             out.append(f'<p class=ev>Porque {where} dice: «{e(x["quote"])}»</p>')
@@ -331,25 +386,27 @@ class Views:
         story = x['story'] or {}
         if x['status'] == 'ok':
             line = prep.figure(story)
-            out.append('<section class=box><p class=eyebrow>Tu historia</p>'
+            out.append('<p class=hint>Cuéntala en voz alta, unos 2 minutos: la situación, lo que hiciste tú y la cifra. '
+                       'Mira tu historia después de intentarlo.</p>'
+                       '<details class=gate><summary>Ver mi historia</summary><section class=box><p class=eyebrow>Tu historia</p>'
                        f'<p><b>{e(x["title"])}</b>' + (f'<br>{e(line)}' if line else '') + '</p>'
                        + (f'<p class=ev>«{e(x["story_quote"])}»</p>' if x['story_quote'] else '')
                        + (f'<details><summary>Ver la historia completa</summary><pre>{e(story["body"])}</pre></details>'
                           if story.get('body') else '')
                        + ('<p class=hint>Cifras por verificar antes de decirlas.</p>' if story and not story.get('numbers_verified') else '')
-                       + '</section><p class=hint>Cuéntala en voz alta, unos 2 minutos: la situación, lo que hiciste tú y la cifra.</p>')
+                       + '</section></details>')
         else:
             out.append('<section class=box><p class=warn>' + (e(x['problem']) if x['status'] == 'dropped' else 'Sin historia que encaje.')
                        + '</p><p>Piensa una en voz alta: la situación, lo que hiciste tú y una cifra. '
                        'Después guárdala en <a href=/banco>Historias</a>.</p></section>')
-        back = (f'<a class=btn href="{e(self.url(row, round_name, "practicar", n - 1))}">‹ Anterior</a>' if n > 1 else '<span></span>')
-        nxt = (f'<a class="btn p wide" href="{e(self.url(row, round_name, "practicar", n + 1))}">Siguiente pregunta</a>'
-               if n < len(items) else f'<a class="btn p wide" href="{e(self.url(row, round_name, "repaso"))}">Terminar y ver el repaso</a>')
+        back = (f'<a class=btn href="{e(self.url(row, round_name, "practicar", n - 1))}" data-prev>‹ Anterior</a>' if n > 1 else '<span></span>')
+        nxt = (f'<a class="btn p wide" href="{e(self.url(row, round_name, "practicar", n + 1))}" data-next>Siguiente pregunta</a>'
+               if n < len(items) else f'<a class="btn p wide" href="{e(self.url(row, round_name, "repaso"))}" data-next>Terminar y ver el repaso</a>')
         if self.rehearsal:
             if n == 1:
                 out.insert(0, self.rehearsal.focus_html(self.rehearsal.rows(), self.rehearsal.debriefs()))
             out.append(self.rehearsal.block(h, row, round_name, n))
-        out.append(f'<div class=steps>{back}{nxt}</div>')
+        out.append(f'<div class=steps>{back}{nxt}</div></div>')
         return ''.join(out)
 
     def review_screen(self, h, row, round_name, p, items, claude, now):
@@ -367,7 +424,8 @@ class Views:
                    + (f'<p class=say>{e(r["opening"])}</p>' if r['opening'] else
                       '<p class=say>Quién eres, qué problema resuelves y una cifra que lo pruebe, en tres frases.</p>'
                       '<p class=hint>Cuando tu CV maestro tiene un párrafo de resumen, aparece aquí.</p>') + '</section>')
-        out.append(f'<section class=box><p class=eyebrow>Tus {len(r["stories"])} historias</p>' if r['stories'] else
+        mine = "Tu historia" if len(r['stories']) == 1 else f"Tus {len(r['stories'])} historias"
+        out.append(f'<section class=box><p class=eyebrow>{mine}</p>' if r['stories'] else
                    '<section class=box><p class=eyebrow>Tus historias</p><p>Todavía no hay historias elegidas para esta ronda.</p>')
         out += [f'<div class=story><b>{e(s["title"])}</b><span>{e(s["figure"] or "Sin cifra: ciérrala con un resultado concreto.")}'
                 + (' · cifra por verificar' if s['figure'] and not s['verified'] else '') + '</span></div>' for s in r['stories']]
@@ -442,7 +500,7 @@ class Views:
         body = (f'<h1>Revisar antes de preparar</h1><p class=sub>{e(row.get("company"))} · {e(row.get("title"))} · '
                 f'{e(prep.ROUND_ES[round_name])}</p>'
                 f'<div class=box><p>Solo este texto saldrá a {e(provider["company"])} con tu clave del Llavero: la vacante y '
-                f'tu banco completo ({n["story"]} historias, {n["question"]} preguntas y {n["case"]} casos). No se envían '
+                f'tu banco completo ({ui_text.n(n["story"], "historia", "historias")}, {ui_text.n(n["question"], "pregunta", "preguntas")} y {ui_text.n(n["case"], "caso", "casos")}). No se envían '
                 'las empresas donde contaste cada historia, rutas, notas, resúmenes de cinco toques, grabaciones ni tu CV.'
                 f'{extra}</p>'
                 f'<p>{e(cost)}</p>'

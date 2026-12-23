@@ -62,5 +62,4 @@ def test_list_actions_are_tinted_and_application_has_three_distinct_steps(runnin
     from tooling import bank
     rec = bank.candidate('story', 'Cierre', 'Situación · Acción · Resultado')
     bank.accept([rec], {rec['id']})
-    assert 'class=review-table' in b.get('/banco')[2]
-    assert 'data-label="Historias"' in b.get('/banco')[2]
+    assert 'class=cover' in b.get('/banco')[2]  # the coverage is one line of theme chips, not a table

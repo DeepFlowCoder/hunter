@@ -36,6 +36,15 @@ ASK = {"datos": "¿Qué decisión de planeación les cuesta más hoy y con qué 
        "influencia": "¿Con qué directivos trabajaría más y cómo se toman las decisiones?",
        "cliente": "¿Cómo miden el éxito con los clientes en este puesto?",
        "automatizacion": "¿Qué procesos quieren automatizar primero y qué lo frena hoy?"}
+# Practicar asks each fixed theme as a spoken question, in these fixed words (no model writes them).
+SPOKEN = {"liderazgo": "Cuéntame de una vez que lideraste un cambio difícil.",
+          "conflicto": "Cuéntame de un desacuerdo serio con una persona o un área y cómo lo resolviste.",
+          "datos": "Cuéntame de una decisión que tomaste con datos y qué cambió gracias a ella.",
+          "fracaso": "Cuéntame de un error tuyo que tuvo consecuencias y qué aprendiste.",
+          "ambiguedad": "Cuéntame de una vez que tuviste que avanzar sin tener claro qué se esperaba de ti.",
+          "influencia": "Cuéntame de una vez que convenciste a un directivo que pensaba distinto.",
+          "cliente": "Cuéntame de una vez que atendiste a un cliente difícil y cómo terminó.",
+          "automatizacion": "Cuéntame de un proceso que automatizaste y qué resultado dio."}
 GENERIC_ASK = ("¿Cómo se ve el éxito a los 90 días?", "¿Cuál es el siguiente paso y cuándo esperan decidir?")
 # Score dimensions an interview can address; geography and pay are not rehearsed.
 PREPARABLE = {"skills": "Habilidades", "title": "Título", "seniority": "Nivel", "sector": "Sector"}
@@ -227,7 +236,8 @@ def plan(prep):
     Otherwise it is what the posting assesses (each fixed theme with its JD line
     and the first chosen story that covers it), then the bank questions to
     rehearse and the traced draft questions, each with the first chosen story
-    that shares a theme. `status`: ok | none (no story fits) | dropped.
+    that shares a theme. `status`: ok | none (no story fits) | dropped. `say` is the question as it is asked aloud in
+    Practicar: a fixed theme's spoken wording (SPOKEN), otherwise the question itself.
     """
     company = bank.norm(prep["company"])
 
@@ -235,7 +245,7 @@ def plan(prep):
         told = [u.get("date", "") for u in (story or {}).get("uses") or [] if bank.norm(u.get("company", "")) == company]
         return {"ask": ask, "quote": quote, "story": story, "title": title or (story or {}).get("title", ""),
                 "status": "ok" if story or title else "none", "story_quote": "", "problem": "", "bank": "",
-                "source": "vacante", "url": "",
+                "source": "vacante", "url": "", "say": ask,
                 "theme": False, "asked_here": False, "told": max(told, default=""), **extra}
     c = prep["claude"]
     if c:
@@ -252,7 +262,8 @@ def plan(prep):
         story = next((s for s in fitting if s["id"] not in used), fitting[0] if fitting else None)
         used.update([story["id"]] if story else [])
         return story
-    out = [item(x["label"], x["quote"], pick(lambda s: x["label"] in s["covers"]), theme=True) for x in prep["assess"]]
+    out = [item(x["label"], x["quote"], pick(lambda s: x["label"] in s["covers"]), theme=True,
+                 say=SPOKEN.get(x["theme"], x["label"])) for x in prep["assess"]]
     out += [item(q["title"], story=pick(lambda s: set(s.get("themes", [])) & set(q.get("themes", []))),
                  asked_here=i < prep["asked_here"]) for i, q in enumerate(prep["rehearse"])]
     out += [item(q["question"], q.get("jd_quote", ""), title=q.get("story_title", "")) for q in prep["likely"]]

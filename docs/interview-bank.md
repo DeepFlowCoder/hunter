@@ -54,8 +54,12 @@ selección por temas fijos (`prep.py`; vistas en `prep_ui.py`).
   queda bajo el 60 %, los temas sin historia, la lección de tu último resumen de cinco
   toques y «Para la próxima» de tu última grabación evaluada) y **Para preguntarles**. La
   procedencia (temas fijos o Claude) va al pie.
-- **Practicar una por una:** una pregunta por pantalla, con la línea de la vacante que la
-  motiva, tu historia sugerida, su cifra y la historia completa plegada.
+- **Practicar una por una:** una pregunta hablada por pantalla (un tema fijo se pregunta con la
+  redacción fija de `prep.SPOKEN`, p. ej. «Cuéntame de una vez que lideraste un cambio difícil.»;
+  nunca la escribe un modelo), con la línea de la vacante que la motiva. Tu historia sugerida, su
+  cifra y la historia completa quedan tras «Ver mi historia» hasta que lo intentes. Un temporizador
+  silencioso de 2:00 (solo con scripts) empieza con «Empezar» o la barra espaciadora y solo cuenta:
+  no califica. Teclas: → o Intro siguiente, ← anterior, espacio inicia o para, Esc cierra el menú.
 - **Repaso** (la hora antes): una pantalla con la cuenta regresiva, «Abre con esto (30 s)»
   (el párrafo de resumen de tu CV maestro, recortado a unas 75 palabras; sin resumen, una
   guía de tres frases), tus 3 historias con su cifra, la lección de tu última ronda y qué
@@ -64,7 +68,7 @@ selección por temas fijos (`prep.py`; vistas en `prep_ui.py`).
   Claude** ni lee el Llavero.
 
 **Cuándo es** guarda fecha, hora y zona horaria de la invitación (por ejemplo
-`Europe/Madrid`); sin fecha, el Plan la pide en la página. **Guardar copia en la
+`Europe/Madrid`); sin fecha, el Plan la pide en una fila compacta junto al título; con fecha, el formulario queda en el menú ⋯. **Guardar copia en la
 carpeta** crea `Prep/<fecha>_<ronda>.md` en la carpeta de la vacante una sola vez; si ya
 existe, conserva tu versión. Qué historias contaste se registra después, en el
 **Resumen de 5 toques** («¿Qué historias contaste?»), con tu respuesta a «¿Cómo te fue?»;
