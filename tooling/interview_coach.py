@@ -235,6 +235,12 @@ def api_key(keychain=None):
     return key
 
 
+def _provider_error(kind, message, provider):
+    """APIError names Anthropic and Claude unless told otherwise; a notice must name the provider chosen."""
+    return APIError(kind, message, company=providers.PROVIDERS.get(provider, {}).get('short', 'Anthropic'),
+                    service=providers.credit(provider))
+
+
 def logged_call(text, key, *, via, lock, api=None, validate=None, provider='anthropic', reservation=None,
                 budget_day=None, **kwargs):
     """One attempt, shared token ledger; no prompts, answers or credentials in logs.
@@ -263,9 +269,7 @@ def logged_call(text, key, *, via, lock, api=None, validate=None, provider='anth
             # code failing before an answer exists (such as a missing argument). It keeps its traceback in the
             # failure log and stays an APIError, so every caller still falls back as for a failed send.
             failures.record(f'model call {via}', exc)
-            raise APIError('internal', 'Hunter falló antes de recibir la respuesta.',
-                           company=providers.PROVIDERS.get(provider, {}).get('short', 'Anthropic'),
-                           service=providers.credit(provider)) from None
+            raise _provider_error('internal', 'Hunter falló antes de recibir la respuesta.', provider) from None
         answer = validate(answer) if validate else answer
         ok = True
         return answer
@@ -273,10 +277,7 @@ def logged_call(text, key, *, via, lock, api=None, validate=None, provider='anth
         error = exc.details
         raise
     except (ValueError, KeyError, TypeError, AttributeError):
-        # APIError names Anthropic and Claude unless told otherwise; the notice must name the provider chosen.
-        failure = APIError('invalid_response', 'El modelo devolvió una respuesta inválida.',
-                           company=providers.PROVIDERS.get(provider, {}).get('short', 'Anthropic'),
-                           service=providers.credit(provider))
+        failure = _provider_error('invalid_response', 'El modelo devolvió una respuesta inválida.', provider)
         error = failure.details
         raise failure from None
     finally:
