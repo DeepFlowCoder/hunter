@@ -45,13 +45,18 @@ def main(argv=None):
     app, _, keys, _ = measure_ux.start(home, port=args.port)
     from tooling import app_core, applications, phone
     phone.enable(args.host, app.phone_state)
+    # The simulator test runner can take more than the usual five minutes to start; the pairing minted here must
+    # still be valid when it types the code. Patched in the module that reads it, after the app's private paths are set.
+    for name in ("phone_pairing", "tooling.phone_pairing"):
+        if name in sys.modules:
+            sys.modules[name].PAIR_TTL = 3600
     app.mint_pairing()
     download = prepared_download(home, keys[60], app, app_core, applications)
     from tooling import pipeline_db
     pathlib.Path(args.out).write_text(json.dumps({"host": args.host, "code": app.pairing_code[0], "db": pipeline_db.DB,
                                                   "download": download}),
                                       encoding="utf-8")
-    print(f"ios_server: Hunter on 127.0.0.1:{app.port} for {args.host}", flush=True)
+    print(f"ios_server: Hunter on 127.0.0.1:{app.port} for {args.host}, pairing valid for {int(app.pairing_code[1] - time.time())} s", flush=True)
     while True:
         time.sleep(3600)
 
