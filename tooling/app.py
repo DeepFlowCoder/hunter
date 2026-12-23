@@ -173,6 +173,10 @@ class Search:
         self.thread.start()
         return True
 
+    def last(self):
+        """The newest search that is over: this one, or the daily one its boards' report speaks of."""
+        return sources.last_search(self.status, discover.REPORTS_DIR, self.app.gmail_state)
+
     def _line(self, label, text, ok=True):
         self.status["lines"].append((label, text, ok))
 
@@ -758,10 +762,10 @@ def make_handler(app):
                 return f"<a{current(href, section)} href=\"{href}\">{NAV_ICONS[href]}{_e(label)}</a>{sub}"
             links = "".join(moment(href, label) for href, label in NAV)
             gm = gmail_alerts.shown_state(app.gmail_state)
-            st = app.search.status
+            st, done = app.search.status, app.search.last()
             # No-break spaces keep «hoy, 14:53» or «el 2 mar 2025, 14:53» whole on one line of the narrow sidebar.
-            when = f"{day_words(st['finished_on'], core._today())}, {st['finished']}".replace(" ", "\u00a0")
-            last = "Buscando…" if st["running"] else f"Última búsqueda: {when}" if st["finished"] else ""
+            when = done and f"{day_words(done['finished_on'], core._today())}, {done['finished']}".replace(" ", "\u00a0")
+            last = "Buscando…" if st["running"] else f"Última búsqueda: {when}" if done else ""
             dot, gmail = (("", "conectado") if gm.get("connected") else (" consider", "por reconectar")
                           if gm.get("needs_reconnect") else (" idle", "sin conectar"))
             foot = (f"<div class=foot>{f'<p>{_e(last)}</p>' if last else ''}"

@@ -58,6 +58,16 @@ def day_words(day, today):
     return f"el {WEEKDAYS[at.weekday()]}" if ago is not None and 1 < ago < 7 else f"el {ui_text.date(day)}"
 
 
+def search_when(day, clock, today):
+    """«de las 06:31» for a search of today, else «de ayer a las 06:31», «del lunes a las 06:31» or «del 3 dic 2026 a las
+    06:31»: how the home's notice and Decidir's search box date a search. A day after today (a clock set back, or a
+    test's fixed today) reads as today."""
+    words = day_words(day, today) if day and day < today else "hoy"
+    if words == "hoy":
+        return f"de las {clock}"
+    return f"{'del ' + words[3:] if words.startswith('el ') else 'de ' + words} a las {clock}"
+
+
 def title_of(card, today):
     """The card's question or headline, as plain text."""
     kind, row = card["kind"], card.get("row") or {}
