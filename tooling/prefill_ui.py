@@ -29,6 +29,7 @@ try:
     import capture
     import datos
     import decision
+    import discover
     import documents
     import fit_ui
     import grouping
@@ -39,7 +40,7 @@ try:
     import triage
     import uploads
 except ImportError:
-    from tooling import app_core as core, applications, bank_ui as ui, capture, datos, decision, documents, fit_ui, grouping
+    from tooling import app_core as core, applications, bank_ui as ui, capture, datos, decision, discover, documents, fit_ui, grouping
     from tooling import linkedin_alerts as li, paquete, prefill, second_reader, triage, uploads
 
 e, hidden = ui.e, ui.hidden
@@ -50,6 +51,9 @@ SENT = prefill.SENT
 LINKEDIN_HOST = re.compile(r"(?:[a-z0-9-]+\.)*linkedin\.com")
 READERS = []                 # background model readings started by /llenar/capturar
 MAX_FIELD = 300              # characters of Puesto, Empresa and Ciudad
+MIN_SHARED_DESCRIPTION = 200  # characters of shared text that count as a posting's description
+SHARED_ADDRESS = re.compile(r"https?://[^\s<>]+")
+NEEDS_DESCRIPTION = "Faltan datos de la vacante: abre Hunter y pega su descripción."
 MAX_TEXT = 60_000            # characters of a posting's description sent back to the paste box
 
 
@@ -203,6 +207,38 @@ class Views:
         if out["outcome"] != "already-known" and out["score"] is not None and second_reader.enabled():
             out["reading"] = self._read_later(key, profiles)
         return out
+
+    def share(self, url, text):
+        """«Mandar a Hunter» from the iPhone's share sheet: (saved, sentence for the sheet).
+        The address goes through the same capture path as the extension's popup (so a linkedin.com one is only
+        recorded, never requested); the shared text becomes the description only when it is long enough to be one,
+        because LinkedIn's own share text is a one-line invitation."""
+        url, text = str(url or "").strip(), str(text or "").strip()
+        if not url:
+            found = SHARED_ADDRESS.search(text)
+            url = found.group(0).rstrip(".,;)") if found else ""
+        if not url:
+            return False, "No encontré una dirección web en lo que compartiste."
+        text = text.replace(url, " ").strip()
+        if discover.is_never_fetch(url) and not self.on_linkedin(url):
+            return False, "Ese es un enlace corto de LinkedIn. Abre la vacante y comparte su dirección completa."
+        long = len(text) >= MIN_SHARED_DESCRIPTION
+        # A first line such as «Backend Engineer en Nuevo Co» may name the role; capture.fields reads that shape only.
+        first = next((line.strip() for line in text.splitlines() if line.strip()), "")
+        _, title, company = capture.fields(first if len(first) <= MAX_FIELD else "")
+        try:
+            out = self.capture({"url": url, "texto": text if long else "", "title": title, "company": company})
+        except capture.NeedsMore:
+            return False, NEEDS_DESCRIPTION
+        except (ValueError, OSError) as exc:
+            return False, str(exc)
+        if out["outcome"] == "needs-more":
+            return False, NEEDS_DESCRIPTION
+        if not out["has_description"]:
+            return False, NEEDS_DESCRIPTION
+        if out["outcome"] == "already-known":
+            return True, "Ya estaba en Hunter."
+        return True, "Lista en Decidir."
 
     def _outcome(self, key, profiles, had=None):
         """What the popup shows for a role Hunter holds: score, verdict, ruler and whether Postular fits. `had` is the

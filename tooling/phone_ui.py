@@ -15,12 +15,14 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
 
 SESSION_FLAGS = "HttpOnly; Secure; SameSite=Strict; Path=/"
 MAX_JSON = 4096
+MAX_SHARE = 100_000  # bytes of one shared page's address and text
 APP_LABEL = "iPhone (app)"
 
 
 class Views:
-    def __init__(self, app):
+    def __init__(self, app, share):
         self.app = app
+        self.share_role = share  # (url, text) -> (saved, sentence); prefill_ui.Views.share
 
     def on_tailnet(self, h):
         """The paired tailnet Host, never loopback: device cookies and pairing codes open nothing on the Mac's own."""
@@ -121,6 +123,25 @@ class Views:
         found = daily_notice.today_sentence() or {"frase": None, "hecha": None}
         self._json(h, 200, **found)
 
+    def share(self, h, device):
+        """POST /api/extensiones/compartir {url, text}: the share sheet's «Mandar a Hunter». Answers
+        {ok, mensaje} (the sentence the sheet shows), 200 when the role is held and 422 when it could not be.
+        The route takes no app lock: the capture path locks only to read and write."""
+        try:
+            size = uploads.read_length(h, MAX_SHARE, name="Lo compartido", allow_empty=False)
+            body = json.loads(h.rfile.read(size))
+            if not isinstance(body, dict):
+                raise ValueError
+        except uploads.TooBig:
+            return self._json(h, 413, ok=False, mensaje="Lo compartido es demasiado grande.")
+        except ValueError:
+            return self._json(h, 400, ok=False, mensaje="Petición no válida.")
+        url, text = body.get("url"), body.get("text")
+        if not all(isinstance(x, (str, type(None))) for x in (url, text)):
+            return self._json(h, 400, ok=False, mensaje="Petición no válida.")
+        saved, sentence = self.share_role(url, text)
+        self._json(h, 200 if saved else 422, ok=saved, mensaje=sentence)
+
     def api(self, h, method, path):
         """/api/*: the app has no browser session. Pairing redeems the QR token or the typed code for credentials;
         every other route here is marked for extensions and opens only with that credential (a Bearer header,
@@ -133,16 +154,16 @@ class Views:
         route = self.EXTENSION_ROUTES.get(path)
         if route is None:
             return self._json(h, 404, error="No existe esa dirección.")
-        if method != "GET":
+        if method != route[0]:
             return self._json(h, 405, error="Usa la app de Hunter.")
         scheme, _, credential = h.headers.get("Authorization", "").partition(" ")
         device = phone.extension_device(app.phone_cfg(), credential.strip()) if scheme.lower() == "bearer" else None
         if device is None:
             return self._json(h, 401, error="Esta app ya no está emparejada con tu Mac.")
         phone.touch(device["id"], app.phone_state)
-        return route(self, h, device)
+        return route[1](self, h, device)
 
-    EXTENSION_ROUTES = {"/api/extensiones/frase": sentence}
+    EXTENSION_ROUTES = {"/api/extensiones/frase": ("GET", sentence), "/api/extensiones/compartir": ("POST", share)}
 
     def pair_app(self, h):
         app = self.app
