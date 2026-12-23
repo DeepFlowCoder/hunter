@@ -4,26 +4,22 @@ import XCTest
 /// Runs after JourneyTests (XCTest runs classes alphabetically) because the app is paired there: pairing is
 /// single-use, and the extension reads the Mac's host and the extensions credential that pairing left.
 ///
-/// The address is a synthetic posting that the workflow opens in Safari (HUNTER_PAGE) and that Safari cannot load: the server's page client answers it
+/// The address is a synthetic posting that the test opens in Safari (HUNTER_PAGE from the workflow) and that Safari cannot load: the server's page client answers it
 /// itself, so nothing leaves the runner, and an unloaded page still has its address in the share sheet.
 final class ShareTests: XCTestCase {
     func testShareFromSafari() throws {
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
-        // The workflow opened the address in Safari before the journey (xcrun simctl openurl), so Safari is brought
-        // forward as it is: launch() would restart it on its start page, and Safari's address bar has no stable
-        // accessibility name to type into across iOS versions.
+        // The address is opened through the system rather than typed: Safari's address bar has no stable
+        // accessibility name across iOS versions, and launch() would only show its start page.
         safari.activate()
         XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 30), "Safari comes to the front")
+        let page = try XCTUnwrap(ProcessInfo.processInfo.environment["HUNTER_PAGE"].flatMap(URL.init(string:)), "HUNTER_PAGE names the posting address")
+        XCUIDevice.shared.system.open(page)
+        safari.activate()
         keep(safari, "1-safari")
 
         XCTContext.runActivity(named: "Share it with Mandar a Hunter") { _ in
             let share = safari.buttons["ShareButton"].firstMatch
-            // The workflow's simctl openurl can land before Safari has launched, which leaves its start page (no Share
-            // button) in front; opening the address again from the test goes through the system once Safari is up.
-            if !share.waitForExistence(timeout: 20), let page = ProcessInfo.processInfo.environment["HUNTER_PAGE"], let url = URL(string: page) {
-                XCUIDevice.shared.system.open(url)
-                safari.activate()
-            }
             if !share.waitForExistence(timeout: 30) {
                 // Newer Safari keeps Share behind its page menu.
                 let menu = safari.buttons.matching(NSPredicate(format: "identifier CONTAINS[c] 'menu' OR label CONTAINS[c] 'menu' OR label CONTAINS[c] 'more'")).firstMatch
