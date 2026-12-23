@@ -714,10 +714,13 @@ def make_handler(app):
                 # review, reserve and log; the profile conversation locks its own memory writes). The other
                 # model reads run in the background (llm_jobs).
                 if u.path in {"/capturar", "/pegar", "/fuentes/revisar", "/perfil/encuesta", "/perfil/publico", "/tarjeta/pedir",
-                              "/alerta", "/oferta/guardar", "/oferta/redactar", "/ajustes/buscar-version", "/preparar/empresa", "/preparar/pdf"}:
+                              "/alerta", "/oferta/guardar", "/oferta/redactar", "/oferta/terminos", "/oferta/pedir", "/oferta/pegar", "/ajustes/buscar-version", "/preparar/empresa", "/preparar/pdf"}:
                     return fn(self, form)
                 with app.lock:
                     return fn(self, form)
+            if u.path in {"/oferta", "/preparar/ensayo/voz"}:
+                # The Keychain, the window program and `say` can wait on a dialog or a process: these two lock only their own reads.
+                return fn(self)
             with app.lock:
                 workflow.auto_close(core._today())
                 workflow.return_holds(core._today())
@@ -881,7 +884,7 @@ def make_handler(app):
             "/banco/agregar": bank_views.add, "/banco/subir": bank_views.subir, "/fuentes/conexiones": sources_views.conexiones,
             "/banco/aceptar": bank_views.accept, "/banco/uso": bank_views.use,
             "/banco/editar": bank_views.save, "/banco/borrar": bank_views.remove,
-            "/oferta/guardar": offer_views.keep, "/oferta/terminos": offer_views.confirm, "/oferta/pedir": offer_views.choose, "/oferta/redaccion/encender": offer_views.turn_on, "/oferta/redactar": offer_views.write, "/oferta/descartar": offer_views.dismiss, "/oferta/borrar": offer_views.delete,
+            "/oferta/guardar": offer_views.keep, "/oferta/terminos": offer_views.confirm, "/oferta/pedir": offer_views.choose, "/oferta/redaccion/encender": offer_views.turn_on, "/oferta/redactar": offer_views.write, "/oferta/pegar": offer_views.paste, "/oferta/descartar": offer_views.dismiss, "/oferta/borrar": offer_views.delete,
             "/preparar/ensayo/subir": rehearsal_views.upload, "/preparar/agenda": prep_views.agenda, "/preparar/guardar": prep_views.save,
             "/preparar/revisar": prep_views.review, "/preparar/claude": prep_views.create,
             "/preparar/consejos": prep_views.tips, "/preparar/empresa": prep_views.company_page,

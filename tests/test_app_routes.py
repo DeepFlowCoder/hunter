@@ -354,6 +354,8 @@ POST_EXPECTED = {
     '/oferta/descartar?k': (303, '/oferta'),
     '/oferta/guardar': (303, '/oferta'),
     '/oferta/guardar?k': (303, '/oferta?k=https%3A%2F%2Fjob-boards.greenhouse.io%2Fexampleco%2Fjobs%2F4001001'),
+    '/oferta/pegar': (303, '/oferta'),
+    '/oferta/pegar?k': (303, '/oferta?k=https%3A%2F%2Fjob-boards.greenhouse.io%2Fexampleco%2Fjobs%2F4001001'),
     '/oferta/pedir': (303, '/oferta'),
     '/oferta/pedir?k': (303, '/oferta?k=https%3A%2F%2Fjob-boards.greenhouse.io%2Fexampleco%2Fjobs%2F4001001'),
     '/oferta/terminos': (303, '/oferta'),

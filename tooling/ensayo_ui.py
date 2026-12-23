@@ -123,7 +123,8 @@ class Views:
         if self._refuse(h):
             return
         try:
-            _, _, ask = self._question(h)
+            with self.app.lock:  # this route is unlocked in the dispatcher: `say` must not hold every screen
+                _, _, ask = self._question(h)
             wav = ensayo.speak(ask)
         except (ValueError, OSError) as exc:
             return h._send(400, json.dumps({'error': str(exc)}), 'application/json')

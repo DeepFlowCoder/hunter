@@ -37,7 +37,8 @@ DEFAULT_DAILY_USD = 1.0
 MAX_OUTPUT_TOKENS = 8000
 # Calls that spend the daily money budget. The two retired reading labels stay so their earlier spend still counts.
 BUDGET_VIAS = ("segundo_lector", "preparacion", "encaje", "evaluador", "extraer", "asistente",
-               "caso_cv", "caso_nota", "caso_respuestas")  # the last three: tooling/caso.py's steps
+               "caso_cv", "caso_nota", "caso_respuestas",  # the three caso_*: tooling/caso.py's steps
+               "negociacion")
 # The person's own Claude plan costs no money, so its evaluations are held back by a count a day instead: one reading
 # takes about 16 s of the plan's included limit, which Hunter cannot read.
 PLAN_DAILY_READINGS = 40

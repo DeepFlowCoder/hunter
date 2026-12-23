@@ -11,6 +11,7 @@ try:
     import second_reader
     import agente_tarjeta
     import voz
+    import negociacion_ai
     import triage
     import workflow
     import applications
@@ -19,7 +20,7 @@ try:
     import grouping
     from ui_base import DIM_ES, NEW_CHIP, REC_ES, _e, _fmt, _hidden, is_new, ruler_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import claude_code, copiloto, evaluator, facts, providers, second_reader, triage, workflow, applications, fit_ui, ui_text, grouping, voz, agente_tarjeta
+    from tooling import claude_code, copiloto, evaluator, facts, providers, second_reader, triage, workflow, applications, fit_ui, ui_text, grouping, voz, agente_tarjeta, negociacion_ai
     from tooling.ui_base import DIM_ES, NEW_CHIP, REC_ES, _e, _fmt, _hidden, is_new, ruler_html
 
 
@@ -631,6 +632,10 @@ def models_box_html(csrf, budget=None):
                "<div class=row><button>Apagar el agente de las tarjetas</button><span class=hint>Las tarjetas dejan de "
                "ofrecer la caja de peticiones y no se envía nada; tus datos no se tocan.</span></div></form>"
                if use == copiloto.USE and agente_tarjeta.any_activated() else "")
+            + (f"<form method=post action=/perfil/modelo>{_hidden(csrf, uso=use, apagar_negociacion=1)}"
+               "<div class=row><button>Apagar la redacción de la contraoferta</button><span class=hint>Hunter sigue con la "
+               "plantilla y no envía nada; tus ofertas y términos no se tocan.</span></div></form>"
+               if use == negociacion_ai.USE and negociacion_ai.any_activated() else "")
             + f"<details class=msend><summary>Qué se envía</summary><p class=hint>Con lo que tienes guardado lo recibe <b>{_e(chosen['company'])}</b>: "
             f"{_e(meta['data'])}. {_e(chosen['policy'])}</p></details></div></div>")
     keys = []

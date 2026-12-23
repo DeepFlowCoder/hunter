@@ -4,8 +4,10 @@ mail_replies flags a message that reads like an offer and stores its id, nothing
 Hunter reads that one message from Gmail once, keeps its text sealed with AES-GCM (CryptoKit, in the window
 program's windowless `--cifrar` mode) and puts the key in the login Keychain. The sealed file and its small index
 stay in a folder that Tus datos never exports: without this Mac's Keychain they open for nobody. The text is
-deleted 30 days after the role leaves Oferta.
+deleted 30 days after the role leaves Oferta. The terms the person confirmed and the ask they chose are their own
+figures, not the mail: they sit in `ofertas-terminos.json` beside the mail events, travel in Tus datos and stay.
 """
+import contextlib
 import datetime as dt
 import hashlib
 import json
@@ -27,6 +29,7 @@ ACCOUNT = 'clave'
 FOLDER = 'ofertas-cifradas'  # datos_zip.EXCLUDED_DIRS: per Mac, never exported
 KEEP_DAYS = 30
 STAGE = 'Offer'
+_LOCKED = 'El Llavero de este Mac no dejó leer la llave de las ofertas; desbloquéalo e inténtalo de nuevo.'
 
 
 def folder():
@@ -41,6 +44,17 @@ def index():
     return state_file.read(_index_path(), {})
 
 
+def _index_for_write():
+    """The index for a writer. One that fails to parse is set aside by `read_for_write`; sealed files it no longer
+    names are removed then, or the 30-day deletion would silently never reach them."""
+    value = state_file.read_for_write(_index_path(), {})
+    known = {_name(i) for i in value}
+    for target in folder().glob('*.enc'):
+        if target.name.split('.')[0] not in known:
+            target.unlink(missing_ok=True)
+    return value
+
+
 def _save_index(value):
     state_file.write(_index_path(), json.dumps(value, ensure_ascii=False, indent=2))
 
@@ -53,29 +67,20 @@ def _sealed(message_id):
     return folder() / (_name(message_id) + '.enc')
 
 
-def _terms_file(message_id):
-    return folder() / (_name(message_id) + '.terminos.enc')
+def _terms_path():
+    return Path(mail_replies.EVENTS_PATH).parent / 'ofertas-terminos.json'
 
 
-def save_terms(message_id, value, keychain, runner=None):
-    """The person's confirmed terms and chosen ask, sealed beside the offer: figures are as private as the mail."""
-    if not (index().get(message_id) or {}).get('saved_on'):
+def save_terms(message_id, value):
+    """The person's confirmed terms, chosen ask and last model draft for one offer, in the private data that Tus datos exports."""
+    if not (index().get(message_id) or {}).get('key'):
         raise ValueError('Esa oferta no está guardada en este Mac.')
-    sealed = _apply('--cifrar', mac_key(keychain), json.dumps(value, ensure_ascii=False).encode('utf-8'), runner)
-    fd = os.open(_terms_file(message_id), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, 'wb') as out:
-        out.write(sealed)
+    state_file.update(_terms_path(), {message_id: value}, ensure_ascii=False, indent=2)
 
 
-def load_terms(message_id, keychain, runner=None):
+def load_terms(message_id):
     """What `save_terms` kept, or {} when nothing was confirmed yet."""
-    target = _terms_file(message_id)
-    if not target.is_file():
-        return {}
-    key = keychain.get(ACCOUNT)
-    if not key:
-        raise ValueError('Falta la llave de las ofertas en el Llavero de este Mac; la oferta no se puede abrir.')
-    return json.loads(_apply('--descifrar', key, target.read_bytes(), runner).decode('utf-8'))
+    return state_file.read(_terms_path(), {}).get(message_id) or {}
 
 
 def pending(events):
@@ -93,12 +98,25 @@ def kept(key):
 
 def mac_key(keychain):
     """This Mac's offer key: read from the Keychain, made there on first use. 64 hex characters, never printed."""
-    found = keychain.get(ACCOUNT)
-    if found:
-        return found
-    fresh = secrets.token_hex(32)
-    keychain.set(ACCOUNT, fresh)
+    try:
+        found = keychain.get(ACCOUNT)
+        if found:
+            return found
+        fresh = secrets.token_hex(32)
+        keychain.set(ACCOUNT, fresh)
+    except gmail_alerts.GmailError:
+        raise ValueError(_LOCKED) from None
     return fresh
+
+
+def _key(keychain):
+    try:
+        key = keychain.get(ACCOUNT)
+    except gmail_alerts.GmailError:
+        raise ValueError(_LOCKED) from None
+    if not key:
+        raise ValueError('Falta la llave de las ofertas en el Llavero de este Mac; la oferta no se puede abrir.')
+    return key
 
 
 def _window():
@@ -110,34 +128,36 @@ def _window():
 
 def _apply(mode, key, data, runner):
     """Runs the window program's cifrar/descifrar: the key and bytes travel on stdin, never in arguments."""
-    result = (runner or subprocess.run)([_window(), mode], input=key.encode() + b'\n' + data, capture_output=True, timeout=30)
+    try:
+        result = (runner or subprocess.run)([_window(), mode], input=key.encode() + b'\n' + data, capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        raise ValueError('No pude abrir la oferta guardada.' if mode == '--descifrar' else 'No pude cifrar la oferta.') from None
     if result.returncode:
         raise ValueError('No pude abrir la oferta guardada.' if mode == '--descifrar' else 'No pude cifrar la oferta.')
     return result.stdout
 
 
-def keep(event, keychain, today, *, http=None, runner=None, fetch=None):
-    """Reads the flagged message once and keeps its text sealed. Returns the index entry."""
+def keep(event, raw, keychain, today, *, runner=None, lock=None):
+    """Keeps the flagged message's text sealed (`raw` is the message Gmail returned, or the text the person pasted). The Keychain and the window
+    program run outside `lock`; only the file and the index are written inside it. Returns the index entry."""
     message_id = event['id']
     if message_id in index():
         raise ValueError('Esa oferta ya está guardada o descartada.')
-    raw = fetch(message_id) if fetch else gmail_alerts.fetch_message(keychain, message_id, http=http)
-    text = mail_replies.readable_text(raw)
-    sealed = _apply('--cifrar', mac_key(keychain), text.encode('utf-8'), runner)
-    target = _sealed(message_id)
-    folder().mkdir(parents=True, exist_ok=True, mode=0o700)
-    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, 'wb') as out:
-        out.write(sealed)
-    entry = {'key': event['key'], 'company': event.get('company', ''), 'saved_on': today, 'left_on': None}
-    saved = index()
-    saved[message_id] = entry
-    _save_index(saved)
+    sealed = _apply('--cifrar', mac_key(keychain), (raw[:mail_replies.MAX_OFFER] if isinstance(raw, str) else mail_replies.readable_text(raw)).encode('utf-8'), runner)
+    with lock or contextlib.nullcontext():
+        saved = _index_for_write()
+        folder().mkdir(parents=True, exist_ok=True, mode=0o700)
+        fd = os.open(_sealed(message_id), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, 'wb') as out:
+            out.write(sealed)
+        entry = {'key': event['key'], 'company': event.get('company', ''), 'saved_on': today, 'left_on': None}
+        saved[message_id] = entry
+        _save_index(saved)
     return entry
 
 
 def dismiss(message_id):
-    saved = index()
+    saved = _index_for_write()
     saved.setdefault(message_id, {'key': '', 'dismissed': True})
     _save_index(saved)
 
@@ -147,20 +167,16 @@ def read(message_id, keychain, runner=None):
     entry = index().get(message_id)
     if not entry or not entry.get('saved_on') or not _sealed(message_id).is_file():
         raise ValueError('Esa oferta no está guardada en este Mac.')
-    key = keychain.get(ACCOUNT)
-    if not key:
-        raise ValueError('Falta la llave de las ofertas en el Llavero de este Mac; la oferta no se puede abrir.')
-    return _apply('--descifrar', key, _sealed(message_id).read_bytes(), runner).decode('utf-8')
+    return _apply('--descifrar', _key(keychain), _sealed(message_id).read_bytes(), runner).decode('utf-8')
 
 
 def forget(message_id):
-    saved = index()
+    saved = _index_for_write()
     entry = saved.get(message_id)
     if entry is None:
         return
-    for target in (_sealed(message_id), _terms_file(message_id)):
-        target.unlink(missing_ok=True)
-    if _sealed(message_id).exists() or _terms_file(message_id).exists():
+    _sealed(message_id).unlink(missing_ok=True)
+    if _sealed(message_id).exists():
         raise OSError('No pude borrar la oferta guardada.')
     saved[message_id] = {'key': entry.get('key', ''), 'dismissed': True}
     _save_index(saved)
@@ -172,7 +188,7 @@ def sweep(today, statuses):
     The first sweep that finds a role out of Oferta dates its leaving; coming back clears the date.
     Returns the ids deleted.
     """
-    saved = index()
+    saved = _index_for_write()
     deleted, changed = [], False
     for message_id, entry in list(saved.items()):
         if not entry.get('saved_on'):

@@ -1,10 +1,11 @@
 """Negotiation coach, code only: terms are read by rules and confirmed by the person, compared with
 figures they already gave, and the message carries only figures code inserts."""
 import threading
+from pathlib import Path
 
 import pytest
 
-from tooling import negociacion as ng, ofertas, oferta_ui
+from tooling import datos_zip, negociacion as ng, ofertas, oferta_ui
 from tests.test_discover import env, TODAY  # noqa: F401
 from tests.test_documents import prepared  # noqa: F401
 from tests.test_ofertas import EVENT, Handler, Keychain, OFFER, sealed_env  # noqa: F401
@@ -89,6 +90,8 @@ def make_views(row, prep_keychain, monkeypatch):
     app = type('A', (), {'lock': threading.RLock(), 'keychain': object(), 'targets_path': None})()
     views = oferta_ui.Views(app)
     monkeypatch.setattr(views, 'keychain', lambda: prep_keychain)
+    monkeypatch.setattr(oferta_ui.core, 'score_row', lambda r, profiles, memo=None: ('', {'profile': 'p'}))
+    monkeypatch.setattr(oferta_ui.core, 'undispositioned', lambda targets: [])
     monkeypatch.setattr(oferta_ui.memoria, 'load', lambda: {})
     monkeypatch.setattr(oferta_ui.memoria, 'answers', lambda mem: {'salary': 1000000, 'currency': 'MXN'})
     return views
@@ -99,7 +102,7 @@ def test_from_a_kept_offer_to_a_message_the_person_copies(sealed_env, prepared, 
     keychain = Keychain()
     views = make_views(row, keychain, monkeypatch)
     event = {**EVENT, 'key': row['key']}
-    ofertas.keep(event, keychain, TODAY, fetch=lambda _id: OFFER)
+    ofertas.keep(event, OFFER, keychain, TODAY)
     h = Handler(q={'k': row['key']})
     h._profiles = lambda: [('p', {'comp': {'hard_floor': 800000, 'currency': 'MXN'}})]
     views.show(h)
@@ -117,10 +120,40 @@ def test_from_a_kept_offer_to_a_message_the_person_copies(sealed_env, prepared, 
     h3._profiles = h._profiles
     views.show(h3)
     assert 'MXN 78,000 al mes a MXN 90,000 al mes' in h3.pages[0][1] and 'Hunter no envía nada' in h3.pages[0][1]
-    # the figures the person confirmed are as private as the mail: sealed, deleted with it
+    # the terms are the person's own data and travel in Tus datos; only the mail's text is sealed and deleted with it
     assert b'90000' not in b''.join(p.read_bytes() for p in ofertas.folder().iterdir() if p.suffix == '.enc')
     ofertas.forget(event['id'])
-    assert not list(ofertas.folder().glob('*.enc'))
+    assert not list(ofertas.folder().glob('*.enc')) and ofertas.load_terms(event['id'])['ask'] == {'kind': 'base', 'amount': 90000.0}
+    assert not datos_zip.excluded('data/' + ofertas._terms_path().name)
+
+
+def test_tu_minimo_comes_from_the_profile_that_scored_the_role(sealed_env, prepared, monkeypatch):  # noqa: F811
+    _, row, _ = prepared
+    views = make_views(row, Keychain(), monkeypatch)
+    monkeypatch.setattr(oferta_ui.core, 'score_row', lambda r, profiles, memo=None: ('', {'profile': 'second'}))
+    h = Handler()
+    h._profiles = lambda: [('first', {'comp': {'hard_floor': 500000, 'currency': 'MXN'}}),
+                           ('second', {'comp': {'hard_floor': 900000, 'currency': 'MXN'}})]
+    floor, _, _ = views.references(h, row)
+    assert floor == {'yearly': 900000.0, 'currency': 'MXN'}
+
+
+def stored_events():
+    import json
+    return json.loads(Path(oferta_ui.mail_replies.EVENTS_PATH).read_text(encoding='utf-8'))
+
+
+def test_the_confirmed_reply_by_date_becomes_the_roles_deadline(sealed_env, prepared, monkeypatch):  # noqa: F811
+    _, row, _ = prepared
+    keychain = Keychain()
+    views = make_views(row, keychain, monkeypatch)
+    event = {**EVENT, 'key': row['key']}
+    ofertas.keep(event, OFFER, keychain, TODAY)
+    views.confirm(Handler(), {'k': row['key'], 'id': event['id'], **good_form(), 'reply_by': '2027-01-15'})
+    found = [e for e in stored_events() if e.get('id') == 'fecha-oferta:' + row['key']]
+    assert len(found) == 1 and found[0]['on'] == 'deadline' and found[0]['date'] == '2027-01-15'
+    views.confirm(Handler(), {'k': row['key'], 'id': event['id'], **good_form(), 'reply_by': '2027-01-20'})
+    assert [e['date'] for e in stored_events() if e.get('id') == 'fecha-oferta:' + row['key']] == ['2027-01-20']
 
 
 def test_an_ask_before_confirming_terms_is_refused(sealed_env, prepared, monkeypatch):  # noqa: F811
@@ -128,7 +161,7 @@ def test_an_ask_before_confirming_terms_is_refused(sealed_env, prepared, monkeyp
     keychain = Keychain()
     views = make_views(row, keychain, monkeypatch)
     event = {**EVENT, 'key': row['key']}
-    ofertas.keep(event, keychain, TODAY, fetch=lambda _id: OFFER)
+    ofertas.keep(event, OFFER, keychain, TODAY)
     h = Handler()
     views.choose(h, {'k': row['key'], 'id': event['id'], 'ask': 'base', 'ask_amount': '90000'})
     assert h.flashes == [('err', 'Confirma primero los términos de la oferta.')]

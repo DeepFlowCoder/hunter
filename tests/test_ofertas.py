@@ -87,7 +87,7 @@ def test_the_flag_stores_the_id_and_never_the_text(env, tmp_path):  # noqa: F811
 
 def test_the_offer_is_kept_sealed_with_a_keychain_key_and_opens_only_with_it(sealed_env, env):  # noqa: F811
     keychain = Keychain()
-    entry = ofertas.keep(EVENT, keychain, TODAY, fetch=lambda _id: OFFER)
+    entry = ofertas.keep(EVENT, OFFER, keychain, TODAY)
     assert entry == {'key': 'role-1', 'company': 'Example Co', 'saved_on': TODAY, 'left_on': None}
     key = keychain.items[ofertas.ACCOUNT]
     assert len(key) == 64 and int(key, 16) >= 0
@@ -119,24 +119,24 @@ def test_a_kept_or_dismissed_mail_is_not_offered_again(sealed_env, env):  # noqa
     other = {**EVENT, 'id': 'ffff00001111'}
     events = [EVENT, other, {**EVENT, 'id': 'eeee', 'offer': False}, {**EVENT, 'id': 'dddd', 'key': ''}]
     assert [e['id'] for e in ofertas.pending(events)] == ['abc123def456', 'ffff00001111']
-    ofertas.keep(EVENT, Keychain(), TODAY, fetch=lambda _id: OFFER)
+    ofertas.keep(EVENT, OFFER, Keychain(), TODAY)
     ofertas.dismiss('ffff00001111')
     assert ofertas.pending(events) == []
     with pytest.raises(ValueError, match='ya está guardada'):
-        ofertas.keep(EVENT, Keychain(), TODAY, fetch=lambda _id: OFFER)
+        ofertas.keep(EVENT, OFFER, Keychain(), TODAY)
 
 
 def test_a_missing_window_program_refuses_instead_of_keeping_plain_text(env, monkeypatch, tmp_path):  # noqa: F811
     monkeypatch.setenv('BUSQUEDA_VENTANA', str(tmp_path / 'nope'))
     monkeypatch.setattr(ofertas.documents, 'VENTANA_ARCHIVO', '')
     with pytest.raises(ValueError, match='programa de cifrado'):
-        ofertas.keep(EVENT, Keychain(), TODAY, fetch=lambda _id: OFFER)
+        ofertas.keep(EVENT, OFFER, Keychain(), TODAY)
     assert not any(ofertas.folder().glob('*.enc')) if ofertas.folder().exists() else True
 
 
 def test_the_offer_is_deleted_thirty_days_after_the_role_leaves_oferta(sealed_env, env):  # noqa: F811
     keychain = Keychain()
-    ofertas.keep(EVENT, keychain, '2026-11-24', fetch=lambda _id: OFFER)
+    ofertas.keep(EVENT, OFFER, keychain, '2026-11-24')
     sealed = next(ofertas.folder().glob('*.enc'))
     assert ofertas.sweep('2026-12-20', {'role-1': 'Offer'}) == [] and sealed.exists()
     assert ofertas.sweep('2026-12-21', {'role-1': 'Rejected'}) == [] and sealed.exists()  # leaving is dated today
@@ -148,7 +148,7 @@ def test_the_offer_is_deleted_thirty_days_after_the_role_leaves_oferta(sealed_en
 
 
 def test_going_back_to_oferta_stops_the_clock(sealed_env, env):  # noqa: F811
-    ofertas.keep(EVENT, Keychain(), '2026-11-24', fetch=lambda _id: OFFER)
+    ofertas.keep(EVENT, OFFER, Keychain(), '2026-11-24')
     ofertas.sweep('2026-12-21', {'role-1': 'Onsite'})
     ofertas.sweep('2026-12-25', {'role-1': 'Offer'})
     assert ofertas.sweep('2027-02-01', {'role-1': 'Offer'}) == []
@@ -156,7 +156,7 @@ def test_going_back_to_oferta_stops_the_clock(sealed_env, env):  # noqa: F811
 
 
 def test_the_sealed_folder_never_travels_in_tus_datos(sealed_env, env, tmp_path):  # noqa: F811
-    ofertas.keep(EVENT, Keychain(), TODAY, fetch=lambda _id: OFFER)
+    ofertas.keep(EVENT, OFFER, Keychain(), TODAY)
     assert datos_zip.excluded('data/' + ofertas.FOLDER + '/abc.enc') and datos_zip.excluded('data/ofertas-cifradas/indice.json')
 
 
@@ -202,7 +202,7 @@ def test_saving_from_the_role_page_reads_gmail_once_and_keeps_it_sealed(sealed_e
     views.delete(gone, {'k': row['key'], 'id': event['id']})
     assert not list(ofertas.folder().glob('*.enc')) and gone.flashes[0][0] == 'ok'
     # another role's offer cannot be deleted from this role's page
-    ofertas.keep({**event, 'id': 'beef0000beef', 'key': 'someone-else'}, keychain, TODAY, fetch=lambda _id: OFFER)
+    ofertas.keep({**event, 'id': 'beef0000beef', 'key': 'someone-else'}, OFFER, keychain, TODAY)
     wrong = Handler()
     views.delete(wrong, {'k': row['key'], 'id': 'beef0000beef'})
     assert wrong.flashes[0][0] == 'err' and list(ofertas.folder().glob('*.enc'))

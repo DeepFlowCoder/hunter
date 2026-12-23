@@ -38,10 +38,10 @@ def turn_on():
     nai.activate('anthropic', 'claude-sonnet-5-5', TODAY)
 
 
-def test_a_draft_costs_about_two_cents_with_sonnet_and_is_not_in_the_reading_budget():
+def test_a_draft_costs_about_two_cents_with_sonnet_and_spends_the_daily_budget():
     assert providers.estimate(nai.USE, 'anthropic', 'claude-sonnet-5-5') == pytest.approx(0.02)
     assert sr.selection(nai.USE) == {'provider': 'anthropic', 'model': 'claude-sonnet-5-5'}
-    assert nai.USE not in sr.BUDGET_VIAS
+    assert nai.USE in sr.BUDGET_VIAS
 
 
 def test_the_request_names_the_terms_and_the_ask_but_carries_no_figure_and_no_name():
@@ -79,16 +79,21 @@ def test_no_key_is_read_and_nothing_is_sent_before_the_person_turns_it_on():
     assert sum(1 for e in sr._usage_entries() if e.get('via') == 'negociacion') == 1
 
 
-def test_the_tenth_draft_of_the_day_is_the_last():
-    import datetime
-    today = datetime.date.today().isoformat()  # the spend log stamps real time
+def test_a_draft_the_daily_budget_cannot_cover_sends_nothing_and_reads_no_key():
     turn_on()
-    calls = []
-    for _ in range(nai.DAILY_CAP):
-        nai.draft(TERMS, ASK, 'es', company='Example Co', title='Senior Planner', keychain=Store(), api=api(calls), today=today)
-    with pytest.raises(nai.Unavailable, match='tope diario'):
-        nai.draft(TERMS, ASK, 'es', company='Example Co', title='Senior Planner', keychain=Store(), api=api(calls), today=today)
-    assert len(calls) == nai.DAILY_CAP
+    sr.set_daily_budget(0)
+    calls, reads = [], []
+
+    class Watching(Store):
+        def get(self, *a, **kw):
+            reads.append(a)
+            return super().get(*a, **kw)
+    with pytest.raises(nai.Unavailable, match='presupuesto diario'):
+        nai.draft(TERMS, ASK, 'es', company='Example Co', title='Senior Planner', keychain=Watching(), api=api(calls))
+    assert calls == [] and reads == []
+    sr.set_daily_budget(1.0)
+    nai.draft(TERMS, ASK, 'es', company='Example Co', title='Senior Planner', keychain=Store(), api=api(calls))
+    assert len(calls) == 1 and sr.daily_usage()['reserved_usd'] == 0
 
 
 def test_the_role_page_turns_it_on_drafts_and_forgets_a_draft_when_the_ask_changes(sealed_env, prepared, monkeypatch):  # noqa: F811
@@ -96,7 +101,7 @@ def test_the_role_page_turns_it_on_drafts_and_forgets_a_draft_when_the_ask_chang
     keychain = Keychain()
     views = make_views(row, keychain, monkeypatch)
     event = {**EVENT, 'key': row['key']}
-    ofertas.keep(event, keychain, TODAY, fetch=lambda _id: OFFER)
+    ofertas.keep(event, OFFER, keychain, TODAY)
     h = Handler(q={'k': row['key']})
     h._profiles = lambda: []
     ident = {'k': row['key'], 'id': event['id']}

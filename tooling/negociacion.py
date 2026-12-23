@@ -18,6 +18,8 @@ _BONUS = re.compile(r'(?i)(\d{1,3})\s*%\s*(?:annual\s+|target\s+)?bonus|bono[^.\
 _AGUINALDO = re.compile(r'(?i)(\d{1,2})\s*(?:d[ií]as\s+de\s+aguinaldo|days\s+(?:of\s+)?aguinaldo)')
 _VACATION = re.compile(r'(?i)(\d{1,2})\s*(?:d[ií]as\s+(?:de\s+)?vacaciones|vacation\s+days|days\s+of\s+(?:paid\s+)?(?:vacation|pto))')
 _REPLY = re.compile(r'(?i)(?:reply|respond|response|respuesta|responder|antes\s+del)[^.\n]{0,25}?(\d{4}-\d{2}-\d{2})')
+_START = re.compile(r'(?i)(?:start|starting|begin|inicio|iniciar|empezar|incorporaci[oó]n)[^.\n]{0,25}?(\d{4}-\d{2}-\d{2})')
+_EQUITY = re.compile(r'(?i)\d[\d,]*\s*(?:RSUs?|stock\s+options?|options?|shares|acciones|opciones)')
 
 
 def _sentence_around(text, match):
@@ -44,6 +46,12 @@ def extract_terms(text):
         if m:
             raw = next(g for g in m.groups() if g)
             found[field] = {'value': raw if field == 'reply_by' else int(raw), 'quote': _sentence_around(text, m)}
+    equity = _EQUITY.search(text)
+    if equity:
+        found['equity'] = {'value': ' '.join(equity.group(0).split()), 'quote': _sentence_around(text, equity)}
+    start = _START.search(text)
+    if start:
+        found['start_date'] = {'value': start.group(1), 'quote': _sentence_around(text, start)}
     return found
 
 
@@ -66,11 +74,17 @@ def confirm(form):
     for field, label, high in (('bonus_pct', 'Bono (%)', 200), ('aguinaldo_days', 'Aguinaldo (días)', 90), ('vacation_days', 'Vacaciones (días)', 90)):
         if form.get(field, '').strip():
             terms[field] = int(_number(form[field], label, 0, high))
-    reply = form.get('reply_by', '').strip()
-    if reply:
-        if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', reply):
-            raise ValueError('Fecha límite: usa el formato AAAA-MM-DD.')
-        terms['reply_by'] = reply
+    for field, label in (('reply_by', 'Fecha límite'), ('start_date', 'Fecha de inicio')):
+        value = form.get(field, '').strip()
+        if value:
+            if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', value):
+                raise ValueError(f'{label}: usa el formato AAAA-MM-DD.')
+            terms[field] = value
+    equity = ' '.join(form.get('equity', '').split())
+    if equity:
+        if len(equity) > 60:
+            raise ValueError('Acciones: descríbelas en pocas palabras.')
+        terms['equity'] = equity
     return terms
 
 
@@ -179,3 +193,29 @@ def message(terms, ask, *, company, title, lang='es'):
     else:
         body = f'To decide with care, could I have until {ask["until"]} to reply?'
     return f'{opening}\n\n{body}\n\nLooking forward to your reply. Thank you again.'
+
+
+def call_script(terms, ask, *, company, lang='es'):
+    """A short outline for the phone call, from the same figures as the message; code inserts every one."""
+    base = terms['base']
+    amount = money(base['amount'], base['currency'])
+    per = PERIODS[base['period']] if lang == 'es' else {'month': 'per month', 'year': 'per year'}[base['period']]
+    if lang == 'es':
+        want = {'base': f'subir el sueldo base de {amount} {per} a {money(ask.get("amount", 0), base["currency"])} {per}',
+                'vacation': f'llegar a {ask.get("days")} días de vacaciones al año',
+                'time': f'tener hasta el {ask.get("until")} para responder'}[ask['kind']]
+        return ('1. Agradece la oferta y di que te entusiasma sumarte a ' + company + '.\n'
+                f'2. Di lo que pides: {want}.\n'
+                '3. Explica en una frase por qué (tu experiencia, lo que ya cubres del puesto).\n'
+                '4. Calla y escucha: deja que respondan antes de ofrecer algo más.\n'
+                '5. Si dicen que no, pregunta qué sí pueden mover y cuándo te responden.\n'
+                '6. Cierra repitiendo lo acordado y que lo confirmas por escrito.')
+    want = {'base': f'raise the base salary from {amount} {per} to {money(ask.get("amount", 0), base["currency"])} {per}',
+            'vacation': f'reach {ask.get("days")} vacation days a year',
+            'time': f'have until {ask.get("until")} to reply'}[ask['kind']]
+    return ('1. Thank them for the offer and say you are excited to join ' + company + '.\n'
+            f'2. Say what you ask for: {want}.\n'
+            '3. Give one sentence of why (your experience, what you already cover of the role).\n'
+            '4. Stop and listen: let them answer before offering anything else.\n'
+            '5. If they say no, ask what they can move and when they will reply.\n'
+            '6. Close by repeating what was agreed and that you will confirm it in writing.')

@@ -296,6 +296,15 @@ def events_for(key, path=None):
     return [e for e in load_events(path) if e.get("key") == key]
 
 
+def set_offer_deadline(key, company, date, at, path=None):
+    """The reply-by date the person confirmed on an offer becomes the role's deadline, the date its clocks and cards read
+    from mail. One such event per role: confirming again replaces it. It has no `kind`, so no reply card comes of it."""
+    event_id = "fecha-oferta:" + key
+    events = [e for e in load_events(path) if e.get("id") != event_id]
+    events.append({"id": event_id, "key": key, "company": company, "at": at, "on": "deadline", "date": date, "time": ""})
+    save_events(events, path)
+
+
 def upcoming(today=None, path=None):
     """Every date read from mail that is still ahead for a role still open: [{key, company, date, time, on}],
     soonest first, once each. Once the role is rejected, withdrawn or closed, its interview or deadline is gone."""

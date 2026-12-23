@@ -1,4 +1,5 @@
-"""One reviewed send for Hunter's «perfil» use (voice, «Armar mis listas», public profile) through any provider.
+"""One reviewed send for a use that sends text and reads back a validated answer (the «perfil» use: voice, «Armar mis listas», public
+profile; the «negociacion» use: counteroffer wording), through any provider.
 
 A key is read only for providers that use one; the person's own Claude plan goes through the unmodified program with an
 MCP server that lists no tool (claude_code.py). Its own module so voz and survey_ai share it without importing each other."""
@@ -55,15 +56,27 @@ def send(text, sel, *, system, schema, validate, max_tokens, timeout, lock, api=
             with lock:
                 sr._log_usage({}, sel["model"], ok, error, via=use, provider=sel["provider"],
                               elapsed_ms=round((time.monotonic() - started) * 1000))
+    # A use inside the daily money budget reserves its worst case before the key is read; the call settles it.
+    reservation = None
+    if use in sr.BUDGET_VIAS:
+        with lock:
+            reservation, reason = sr._reserve_call(text, sel["model"], system=system, schema=schema, max_output=max_tokens)
+        if reservation is None:
+            raise Unavailable({"budget": "El presupuesto diario no alcanza para este borrador; puedes subirlo en Ajustes → Claude y gastos.",
+                               "unpriced": "Sin precio conocido para el modelo elegido o uno usado hoy; elige otro en Ajustes → Claude y gastos.",
+                               "unreadable": "No pude leer el archivo de estado; no llamé al modelo ni gasté nada."}[reason or "unreadable"])
     try:
         key = providers.api_key(sel["provider"], keychain)
-    except coach.NoKey:
-        raise Unavailable(f"Falta tu clave de {sel['company']} en el Llavero; guárdala en Ajustes → Claude y gastos.") from None
-    except ValueError:
+    except (coach.NoKey, ValueError) as exc:
+        if reservation:
+            with lock, sr._budget_lock():
+                sr._release_call(reservation)
+        if isinstance(exc, coach.NoKey):
+            raise Unavailable(f"Falta tu clave de {sel['company']} en el Llavero; guárdala en Ajustes → Claude y gastos.") from None
         raise Unavailable(f"No pude leer tu clave de {sel['company']} del Llavero. No se envió texto.") from None
     try:
         return coach.logged_call(text, key, via=use, lock=lock, api=api, system=system, max_tokens=max_tokens,
                                  schema=schema, timeout=timeout, provider=sel["provider"], model=sel["model"],
-                                 validate=validate)
+                                 validate=validate, reservation=reservation)
     except coach.APIError as exc:
         raise Unavailable(str(exc)) from None

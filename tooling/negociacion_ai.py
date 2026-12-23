@@ -5,10 +5,9 @@ offer mail, the company or role names, the person's name, CV, contacts or notes.
 fixed placeholders instead of numbers; code replaces them (`negociacion.ask_figures`), and `copiloto.verify_free` then
 drops every sentence with a figure code did not insert, a link, or an unknown placeholder. A draft that does not state
 the ask the person chose is refused whole. One activation per provider and model (kept in estado.json), the key is read
-only after it, spend is via «negociacion» (outside the daily reading budget) and capped at `DAILY_CAP` drafts a day.
+only after it, spend is via «negociacion» and counts toward the daily money budget, reserved before the key is read.
 """
 import contextlib
-import datetime as dt
 import json
 import re
 
@@ -23,7 +22,6 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import copiloto, datos, llm_send, negociacion, providers, second_reader as sr
 
 USE = 'negociacion'
-DAILY_CAP = 10
 MAX_OUTPUT_TOKENS = 1100
 MAX_PARAGRAPHS = 6
 MAX_PARAGRAPH = 600
@@ -64,6 +62,10 @@ def activated(provider, model):
     return _slot(provider, model) in (sr._shown_state().get('negociacion_activaciones') or {})
 
 
+def any_activated():
+    return bool(sr._shown_state().get('negociacion_activaciones'))
+
+
 def activate(provider, model, today):
     if not providers.known(provider, model) or not providers.accepts(provider, USE):
         raise ValueError('Ese modelo no sirve para redactar la contraoferta; elige otro en Ajustes → Claude y gastos.')
@@ -74,11 +76,6 @@ def activate(provider, model, today):
 
 def deactivate():
     sr._save_state(negociacion_activaciones={})
-
-
-def today_count(today=None):
-    day = today or dt.date.today().isoformat()
-    return sum(1 for e in sr._usage_entries() if e.get('via') == USE and str(e.get('at', ''))[:10] == day)
 
 
 def per_draft(provider, model):
@@ -154,8 +151,6 @@ def check(today=None):
         raise Unavailable(f'Todavía no enciendes la redacción con {sel["company"]} ({providers.model_name(sel["model"])}).')
     if per_draft(sel['provider'], sel['model']) is None:
         raise Unavailable('La app no tiene precio para el modelo elegido y no gasta en él. Elige otro en Ajustes → Claude y gastos.')
-    if today_count(today) >= DAILY_CAP:
-        raise Unavailable(f'Hoy ya van {DAILY_CAP} borradores con IA, el tope diario. La plantilla de Hunter sigue disponible.')
     return sel
 
 

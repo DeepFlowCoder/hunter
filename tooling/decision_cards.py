@@ -52,6 +52,15 @@ def _replies(mails, rows, hist, today):
     return cards
 
 
+def _offers(mails, rows, answered):
+    """«¿Es una oferta?»: one card per role with a mail flagged as a possible offer that the person has neither kept nor
+    dismissed (`answered`: the ids ofertas.index() already holds). Newest mail first."""
+    by_key = {r["key"]: r for r in rows}
+    found = [e for e in mails if e.get("offer") and e.get("key") in by_key and e.get("id") not in answered]
+    return [{"id": "offer:" + str(e["id"]), "kind": "offer", "mail": e, "row": by_key[e["key"]]}
+            for e in sorted(found, key=lambda e: str(e.get("at") or ""), reverse=True)]
+
+
 def _next(sit, rows, hist, receipts, answering):
     """«Siguiente paso»: did the application go out, interviews in the next seven days, what passed its stage's deadline.
 
@@ -96,15 +105,15 @@ def _search(sit):
                      "búsqueda cada mañana en Fuentes y conexiones."}]
 
 
-def build(sit, rows, hist, mails=(), receipts=(), setup=None):
+def build(sit, rows, hist, mails=(), receipts=(), setup=None, answered=()):
     """-> every waiting card, set-up first, then the roles' cards, then the search reminder.
 
     `sit` is copiloto.situation, `rows` every role in the pipeline, `hist` workflow.history(), `mails`
-    mail_replies.load_events(), `receipts` outreach.records() and `setup` as `setup_cards` takes it. The families
+    mail_replies.load_events(), `receipts` outreach.records() and `setup` as `setup_cards` takes it, `answered` the offer-mail ids already kept or dismissed. The families
     (set-up, mail, next step) take turns, so a role with a mail opens with it; the search reminder is no decision
     about a role and comes after all of them.
     """
     replies = _replies(mails, rows, hist, sit["today"])
-    families = [setup_cards(setup or {}), replies,
+    families = [setup_cards(setup or {}), replies, _offers(mails, rows, set(answered)),
                 _next(sit, rows, hist, receipts, {c["row"]["key"] for c in replies})]
     return [f[i] for i in range(max(map(len, families))) for f in families if i < len(f)] + _search(sit)
