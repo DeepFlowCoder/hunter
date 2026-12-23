@@ -189,8 +189,10 @@ identity, and runs one XCUITest journey against Hunter's real server on the runn
 search (`tests/ios_server.py`): pair by code, simulated Face ID, open Decidir, discard a card and leave
 (the Mac must have the decision), a short trip (no Face ID) and a five-minute trip (Face ID), a CV
 download reaching the share sheet and closing when the app leaves, and the outage screen. A second XCUITest
-(`ShareTests`, which needs the pairing the journey leaves) opens a synthetic posting address in Safari, shares it
-with «Mandar a Hunter» and expects «Lista en Decidir.»; the workflow then checks that the Mac holds the role. The server's page client
+(`ShareTests`, which needs the pairing the journey leaves) brings Safari forward on a synthetic posting address
+(the workflow opens it with `xcrun simctl openurl` first), shares it with the row «Hunter» (iOS names a share row
+after its app) and expects the extension's sheet, titled «Mandar a Hunter», to say «Lista en Decidir.»; the workflow
+then checks that the Mac holds the role. The server's page client
 answers only that address, so nothing leaves the runner. The
 journey answers Face ID only where it expects the prompt; its screenshots are kept as artifacts. Nothing here installs the app on a phone: that needs an Apple
 developer account and is a later step.
