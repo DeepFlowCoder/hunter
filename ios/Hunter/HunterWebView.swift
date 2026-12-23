@@ -126,7 +126,7 @@ struct HunterWebView: UIViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-            if MacOutage.isOutage(error) { model.phase = .outage }
+            if MacOutage.failsTheLoad(error) { model.phase = .outage }
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {

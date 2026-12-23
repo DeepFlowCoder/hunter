@@ -13,6 +13,16 @@ public enum MacOutage {
         NSURLErrorNetworkConnectionLost, NSURLErrorDNSLookupFailed, NSURLErrorNotConnectedToInternet,
     ]
 
+    /// A first load of Hunter's pages that failed for a reason of its own. Only a load the app itself cancelled
+    /// (a link sent to Safari, a download taking over) leaves the page as it is; any other failure would leave a blank
+    /// page, so it shows the same screen as an outage, which says what to check.
+    public static func failsTheLoad(_ error: Error) -> Bool {
+        let ns = error as NSError
+        if ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled { return false }
+        if ns.domain == "WebKitErrorDomain" && [101, 102].contains(ns.code) { return false }
+        return true
+    }
+
     public static func isOutage(_ error: Error) -> Bool {
         let ns = error as NSError
         return ns.domain == NSURLErrorDomain && unreachableCodes.contains(ns.code)

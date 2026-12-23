@@ -32,6 +32,14 @@ final class SessionTests: XCTestCase {
         XCTAssertFalse(MacOutage.isOutage(NSError(domain: "other", code: NSURLErrorTimedOut)))
     }
 
+    func testAFailedLoadShowsTheOutageScreenUnlessTheAppCancelledIt() {
+        XCTAssertTrue(MacOutage.failsTheLoad(NSError(domain: NSURLErrorDomain, code: NSURLErrorCannotConnectToHost)))
+        XCTAssertTrue(MacOutage.failsTheLoad(NSError(domain: NSURLErrorDomain, code: NSURLErrorSecureConnectionFailed)))
+        XCTAssertTrue(MacOutage.failsTheLoad(NSError(domain: "other", code: 1)))
+        XCTAssertFalse(MacOutage.failsTheLoad(NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled)))
+        XCTAssertFalse(MacOutage.failsTheLoad(NSError(domain: "WebKitErrorDomain", code: 102)))
+    }
+
     func testEndpointIsHTTPSOnTheTailnetHostAndHTTPOnlyWhenTheTestBuildAsks() {
         let e = Endpoint(host: "mac-ejemplo.colas-alfa.ts.net")
         XCTAssertEqual(e.home.absoluteString, "https://mac-ejemplo.colas-alfa.ts.net/")
