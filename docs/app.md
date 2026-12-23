@@ -13,7 +13,7 @@ apunta a otra ubicación. Tiene permisos `0600` y conserva los últimos 256 KiB;
 una traza individual que exceda ese límite se recorta con una marca explícita.
 El archivo está bajo los datos gitignorados y nunca se sirve al navegador.
 
-The same file keeps every unexpected failure (`failures.record`). A screen that fails answers the "Algo falló" page with status 500 and the server keeps serving; a background job or a thread that dies leaves its traceback before the screen shows its sentence. A request entry names only the method and path, and a worker, thread or search entry names its fixed source; never the query, body, model prompt or a key. `app.log` (Ayuda > Ver el registro) gets one line per failure naming the source and this file; when Hunter is opened again it is trimmed in place to its last 256 KiB, never emptied.
+The same file keeps every unexpected failure (`failures.record`). A screen that fails answers the "Algo falló" page with status 500 and the server keeps serving; a background job or a thread that dies leaves its traceback before the screen shows its sentence, and so does a model send that fails in Hunter's own code before an answer arrives (source `model call <via>`), whose screen goes on as after any failed send. A request entry names only the method and path, and a worker, thread or search entry names its fixed source; never the query, body, model prompt or a key. `app.log` (Ayuda > Ver el registro) gets one line per failure naming the source and this file; when Hunter is opened again it is trimmed in place to its last 256 KiB, never emptied.
 
 ## Pantallas
 

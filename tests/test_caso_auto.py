@@ -17,8 +17,8 @@ import pytest
 
 from tests import eval_caso as ev
 from tooling import app as app_mod, report
-from tooling import (app_core, caso, caso_auto, cv_gen, decision, drafting, outreach, pipeline_db, providers,
-                     second_reader as sr, triage)
+from tooling import (app_core, caso, caso_auto, cv_gen, decision, drafting, interview_coach as coach, outreach,
+                     pipeline_db, providers, second_reader as sr, triage)
 
 SECRET = "synthetic-test-credential"
 DAY = ev.TODAY
@@ -131,7 +131,7 @@ def test_a_provider_that_refuses_and_spends_nothing_stops_the_batch_and_burns_no
     app = SimpleNamespace(lock=threading.RLock(), targets_path=None)
 
     def refused(text, key, **kw):
-        raise ValueError("Tu cuenta no tiene crédito.")
+        raise coach.APIError("http", "Insufficient Balance", status=402)
     app.caso_auto = caso_auto.Runner(app, api=refused, keychain=ev.Store(events, SECRET))
     assert app.caso_auto.run_antes(DAY) == []
     assert sum(len(caso.runs(key)) for key in world.values()) == 1  # the first role met it; the others never tried

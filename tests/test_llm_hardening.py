@@ -3,6 +3,7 @@ import io
 import json
 import re
 import threading
+from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -10,6 +11,7 @@ import pytest
 from tooling import documents, drafting, evaluator, interview_coach as coach, recordings as rec, second_reader as sr, triage
 from tooling import app_core, cards_html, providers
 from tooling.process_lock import ProcessLock
+from tooling import failures, pipeline_db, providers
 from tests.test_app import running, _key, Browser  # noqa: F401
 from tests.test_discover import env, TODAY  # noqa: F401
 from tests.test_documents import prepared  # noqa: F401
@@ -255,6 +257,39 @@ def test_coaching_background_single_attempt_and_plain_failure(running, monkeypat
         assert entry['error']['status'] == 401 and entry['input_tokens'] == 0
     else:
         assert entry['input_tokens'] == 23
+
+
+def test_a_transport_called_without_an_argument_leaves_its_trace_and_never_reads_as_a_rejected_answer(drafted,
+                                                                                                    monkeypatch):
+    """Bug guard: a transport called without an argument it requires raised a TypeError that read as «La respuesta de
+    Claude no se pudo usar» and left no trace; it names Hunter's own failure and its traceback reaches the failure log."""
+    _, row, result = drafted
+    sr.set_selection('borradores', 'deepseek', 'deepseek-flash')
+    snapshot = drafting.preview(row, result, 'application')
+
+    def transport(text, key, opener=None, *, reasoning, **kw):  # an argument no caller sends
+        pytest.fail('a transport missing an argument never runs')
+    monkeypatch.setattr(providers, '_call_deepseek', transport)
+    with pytest.raises(coach.APIError) as failure:
+        drafting.draft(row, result, 'application', snapshot, True, TODAY, keychain=Store())
+    assert str(failure.value) == ('No pude consultar DeepSeek. Hunter falló antes de recibir la respuesta; '
+                                  'la falla quedó anotada en su registro. (internal) No se guardó nada.')
+    log = (Path(pipeline_db.DB).parent / failures.LOG_NAME).read_text(encoding='utf-8')
+    assert '[model call borrador]' in log and "missing 1 required keyword-only argument: 'reasoning'" in log
+    entry = list(sr._usage_entries())[-1]
+    assert entry['ok'] is False and entry['provider'] == 'deepseek' and entry['error']['kind'] == 'internal'
+    assert drafting.drafts(row) == []
+
+
+def test_an_answer_the_mac_rejects_stays_an_unusable_answer_with_no_trace(drafted):
+    _, row, result = drafted
+    snapshot = drafting.preview(row, result, 'application')
+    with pytest.raises(coach.APIError) as failure:
+        drafting.draft(row, result, 'application', snapshot, True, TODAY, keychain=Store(),
+                       api=lambda text, key, **kw: json.dumps({'cv_changes': [], 'cover_note': []}))
+    assert failure.value.details['kind'] == 'invalid_response' and 'no se pudo usar' in str(failure.value)
+    assert not (Path(pipeline_db.DB).parent / failures.LOG_NAME).exists()
+    assert drafting.drafts(row) == []
 
 
 def test_coaching_cannot_save_over_a_concurrent_transcript_correction(prepared, tmp_path):

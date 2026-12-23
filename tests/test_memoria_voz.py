@@ -177,6 +177,19 @@ def test_a_failed_call_says_why_and_loses_nothing(running, models):
     assert memoria.load()["topics"]["do"]["messages"][0]["text"] == SAID
 
 
+def test_a_code_error_in_the_transport_leaves_its_trace_and_hunter_goes_on_with_the_fixed_question(running, models):
+    b = running.browser
+    go(b, "deepseek", "deepseek-flash")
+    models.fail = TypeError("_call_deepseek() missing 1 required keyword-only argument: 'reasoning'")
+    page = say(b)
+    assert ("No pude consultar DeepSeek. Hunter falló antes de recibir la respuesta; la falla quedó anotada en su "
+            "registro. (internal)") in page
+    assert "no se pudo usar" not in page and "No se guardó nada" not in page and "no perdiste nada" in page
+    assert "Sí, anótalo" in page and memoria.load()["topics"]["do"]["messages"][0]["text"] == SAID
+    log = (running.tmp_path / "search-errors.log").read_text(encoding="utf-8")
+    assert "[model call perfil]" in log and "missing 1 required keyword-only argument: 'reasoning'" in log
+
+
 def test_after_forty_answers_today_hunter_goes_on_with_the_fixed_question_and_the_running_cost_shows(running, models):
     b = running.browser
     go(b)

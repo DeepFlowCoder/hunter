@@ -125,7 +125,13 @@ Every path writes to `SECOND_READER_DIR/uso.jsonl`: `via` is `segundo_lector`, `
 records the model, the date, input and output tokens, the prompt-cache tokens written and read when there are any
 (`cache_creation_input_tokens`, `cache_read_input_tokens`), `ok`, its duration `elapsed_ms` and a sanitized failure
 diagnosis when there is one, even with zero tokens. Validating the answer can also mark it failed although it used
-tokens. Prompts, answers, keys, names and HTTP bodies are never recorded. An answer dropped because of a concurrent
+tokens (`invalid_response`). Each transport turns whatever the provider sends into that same diagnosis, so a send
+through `interview_coach.logged_call` that fails with any other exception is Hunter's own code failing before an
+answer exists (such as a transport called without an argument it needs): it is logged as `internal`, its traceback
+goes to the private failure log (`failures.record`, source `model call <via>`), and the screen says Hunter failed,
+never that the provider's answer could not be used. It is still the same error type as a failed send, so every screen
+falls back as before: drafts save nothing, prep keeps its fixed themes and Hunter's voice goes on with the fixed
+question. Prompts, answers, keys, names and HTTP bodies are never recorded. An answer dropped because of a concurrent
 correction still counts the tokens it used. Mi perfil estimates the month's total for **all of Claude**; models
 without a price are shown without inventing a cost.
 
