@@ -107,8 +107,7 @@ def main(argv=None):
     from tooling import pipeline_db
     pair = same_company_pair(browser)
     pathlib.Path(args.out).write_text(json.dumps({"host": args.host, "code": app.pairing_code[0], "db": pipeline_db.DB,
-                                                  "download": download, "pair": list(pair)}),
-                                                  "download": download, "page": SHARE_PAGE}),
+                                                  "download": download, "pair": list(pair), "page": SHARE_PAGE}),
                                       encoding="utf-8")
     print(f"ios_server: Hunter on 127.0.0.1:{app.port} for {args.host}, pairing valid for {int(app.pairing_code[1] - time.time())} s", flush=True)
     while True:

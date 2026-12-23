@@ -112,10 +112,6 @@ jobs:
           export TEST_RUNNER_HUNTER_DOWNLOAD=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['download'])" "$RUNNER_TEMP/pair.json")
           export TEST_RUNNER_HUNTER_PAIR_A=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['pair'][0])" "$RUNNER_TEMP/pair.json")
           export TEST_RUNNER_HUNTER_PAIR_B=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['pair'][1])" "$RUNNER_TEMP/pair.json")
-      - name: Journey - pair, Face ID rules, deck flush, download, outage, share from Safari
-        shell: bash
-        run: |
-          export TEST_RUNNER_HUNTER_DOWNLOAD=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['download'])" "$RUNNER_TEMP/pair.json")
           export TEST_RUNNER_HUNTER_PAGE=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['page'])" "$RUNNER_TEMP/pair.json")
           export TEST_RUNNER_HUNTER_HOST="$TEST_HOST"
           export TEST_RUNNER_HUNTER_CODE=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['code'])" "$RUNNER_TEMP/pair.json")
