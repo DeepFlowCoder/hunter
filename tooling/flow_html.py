@@ -132,11 +132,11 @@ def apply_steps_html(row, res, csrf, step="1", nonce=None):
         out.append('<h3>Abre y llena</h3>')
         href = applications.official_url(row)
         if nonce is not None and prefill.apply_url(row):  # nonce is None where the Mac window cannot be (the phone)
-            out.append(fill_here_html(row["key"], nonce))
+            out.append(fill_here_html(row["key"], nonce, primary=True))
         if href:
-            out.append(f'<p><a class="btn p" href="{_e(href)}" target=_blank rel="noopener noreferrer">Abrir página oficial ↗</a></p>'
-                       '<p>En la página de la empresa, el icono Hunter de Chrome puede llenar tus datos y tu CV. '
-                       'Revisa todo y pulsa Enviar cuando estés listo. Hunter nunca envía por ti.</p>'
+            out.append(f'<p><a class="btn p" data-secundario-en-ventana href="{_e(href)}" target=_blank rel="noopener noreferrer">Abrir página oficial ↗</a></p>'
+                       '<p data-solo-navegador>En la página de la empresa, el icono Hunter de Chrome puede llenar tus datos y tu CV.</p>'
+                       '<p>Revisa todo y pulsa Enviar cuando estés listo. Hunter nunca envía por ti.</p>'
                        '<p><a href=/prellenado>Revisar mis datos</a></p>')
         else:
             out.append('<p class=warn>No hay un enlace oficial verificado. Abre la página de la empresa en tu navegador.</p>')

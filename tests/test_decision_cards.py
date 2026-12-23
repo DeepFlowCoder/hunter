@@ -162,6 +162,8 @@ def test_a_role_being_prepared_asks_if_it_was_sent_and_the_answer_goes_through_t
     sent = card(page, f"¿Enviaste tu postulación a {ROLE} en Example Co?")
     assert "<button class=p>Sí, la envié</button>" in page  # the role's first ask holds the screen's one filled button
     assert link(sent, "Continuar postulación")["href"] == "/vacante?k=" + k(key)
+    # Inside Hunter's window the stylesheet puts «Continuar postulación» first and filled, keyed on these two classes.
+    assert "acts acts-sent" in page and "btn continuar" in page
     assert press(b, sent, "Sí, la envié")[1]["Location"] == back(key)
     assert status_of(running, key) == "Applied"
     assert "Anotado: la enviaste a Example Co." in case(b, key)

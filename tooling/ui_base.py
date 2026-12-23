@@ -202,6 +202,10 @@ html.ventana::before{content:"";position:fixed;top:0;left:0;right:0;height:var(-
 background:linear-gradient(to right,var(--sunken) 212px,var(--bg) 212px)}
 html.ventana .app{margin-top:calc(var(--sp-6) + var(--sp-2));min-height:calc(100vh - var(--franja))}
 html.ventana nav.side{top:var(--franja);height:calc(100vh - var(--franja))}
+/* Inside the window, which fills forms itself: the Chrome-extension text goes, and the «sent» card leads with continuing. */
+[data-solo-ventana]{display:none}html.ventana [data-solo-ventana]{display:revert}html.ventana [data-solo-navegador]{display:none}
+html.ventana .acts-sent>.continuar{order:-1;background:var(--apply);border-color:var(--apply);color:var(--on-apply);font-weight:600}
+html.ventana .acts-sent>form:first-child>button{background:transparent;border-color:var(--field);color:var(--fg);font-weight:500}
 .logo{display:flex;align-items:center;gap:var(--sp-2);margin:0;padding:var(--sp-2) var(--sp-2) var(--sp-4);
 font:600 var(--t-lg)/1 var(--font-ui);letter-spacing:-.01em}nav.side .logo svg{flex:none;width:1.375rem;height:1.375rem}
 nav.side a{display:flex;align-items:center;gap:var(--sp-3);min-height:44px;padding:0 var(--sp-3);border-radius:var(--r-2);
@@ -670,12 +674,13 @@ if (pdfForm) {
   });
 }
 """
-def fill_here_html(key, nonce):
+def fill_here_html(key, nonce, primary=False):
     """«Llenar en Hunter»: hidden until Hunter's own window answers (it alone has the `llenar` message handler), so a
     browser or the phone never shows it. The window's only input is the role's key; the server picks the address."""
-    return (f'<div data-llenar-hunter hidden><button type=button class="btn t" data-llenar-clave="{_e(key)}">Llenar en Hunter</button> '
-            '<span class=hint>Abre la página de la empresa en una ventana de Hunter y llena tus datos al cargar. '
-            'Tú resuelves el captcha y pulsas Enviar.</span></div>'
+    return (f'<div data-llenar-hunter hidden><p><button type=button class="btn t" data-llenar-clave="{_e(key)}"'
+            f'{" data-primario" if primary else ""}>Llenar en Hunter</button></p>'
+            '<p class=hint>Abre la página de la empresa en una ventana de Hunter y llena tus datos al cargar. '
+            'Tú resuelves el captcha y pulsas Enviar.</p></div>'
             f'<script nonce="{_e(nonce)}">{FILL_SCRIPT}</script>')
 
 
@@ -686,6 +691,12 @@ FILL_SCRIPT = """
   document.querySelectorAll('[data-llenar-clave]:not([data-listo])').forEach(button => {
     button.dataset.listo = '1';
     button.closest('[data-llenar-hunter]').hidden = false;
+    if (button.hasAttribute('data-primario')) {
+      button.classList.replace('t', 'p');
+      // The script runs where the button is, before the rest of the page is parsed.
+      document.addEventListener('DOMContentLoaded', () =>
+        document.querySelectorAll('[data-secundario-en-ventana]').forEach(other => other.classList.replace('p', 't')));
+    }
     button.addEventListener('click', () => puente.postMessage({clave: button.dataset.llenarClave}));
   });
 })();
