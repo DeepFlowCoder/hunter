@@ -16,7 +16,7 @@ final class JourneyTests: XCTestCase {
         let download = try XCTUnwrap(env["HUNTER_DOWNLOAD"], "the CI step passes HUNTER_DOWNLOAD")
         let app = XCUIApplication()
         app.launchArguments = ["-HunterUITest"]
-        let lock = app.otherElements["lock-screen"]
+        let lock = app.descendants(matching: .any).matching(identifier: "lock-screen").firstMatch
         let pages = app.webViews.firstMatch
 
         XCTContext.runActivity(named: "Pair by code, pass Face ID, open Decidir") { _ in
