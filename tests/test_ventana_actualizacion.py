@@ -45,6 +45,8 @@ def test_each_state_of_the_control_says_what_the_updater_knows_and_a_click_runs_
     assert got["guardada"] == {"version": "1.5", "mostrada": "1.5", "canal": "", "elegido": ""}
     # the test channel adds its tag, and the label names the channel
     assert got["ofertaPrueba"]["titulo"].startswith("Actualizar a 1.6-prueba.1") and got["ofertaPrueba"]["titulo"].endswith("PRUEBA")
+    # «PRUEBA» keeps the label's dynamic colour: fixed while the bar was dark, it came out near white on light mode's soft fill
+    assert 0 <= got["ofertaPrueba"]["brilloDelFinalEnClaro"] < 0.3
     assert got["ofertaPrueba"]["voz"] == "Actualizar de 1.4 a 1.6-prueba.1, canal Prueba"
     # a failed check is never «up to date»
     assert got["fallo"]["titulo"] == "Volver a buscar" and got["fallo"]["activo"]
