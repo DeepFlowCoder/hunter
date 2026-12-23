@@ -105,6 +105,22 @@ jobs:
             -resultBundlePath "$RUNNER_TEMP/Journey.xcresult" | tail -n 40
           exit ${PIPESTATUS[0]}
 
+      - name: Name the failed checks of the journey
+        if: failure()
+        shell: bash
+        run: |
+          xcrun xcresulttool get test-results tests --path "$RUNNER_TEMP/Journey.xcresult" | python3 -c '
+          import json, sys
+          def walk(node, trail):
+              trail = trail + [node.get("name", "")]
+              if node.get("nodeType") == "Failure Message":
+                  print(" > ".join(trail[-4:]), "::", node.get("name"))
+              for child in node.get("children", []):
+                  walk(child, trail)
+          for node in json.load(sys.stdin).get("testNodes", []):
+              walk(node, [])
+          ' || true
+
       - name: The deck's waiting decision reached the Mac when the app left
         run: |
           sudo "$(which python3)" - "$RUNNER_TEMP/pair.json" "$(cat "$RUNNER_TEMP/decisions-before")" <<'PY'
