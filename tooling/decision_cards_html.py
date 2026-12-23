@@ -144,7 +144,7 @@ def _offer(card, csrf, today, main):
                                         f"<input type=hidden name=k value=\"{_e(row['key'])}\"><input type=hidden name=id value=\"{_e(card['mail']['id'])}\">"
                                         f"<button class=\"btn {tone}\">{label}</button></form>")
     return (f"<p>Es del {_e(ui_text.date(card['mail'].get('at')))}. Si dices que sí, Hunter lo lee una vez en tu Gmail y lo guarda "
-            f"cifrado en este Mac. <a href=\"/oferta?k={_k(row)}\">Ver cómo se guarda</a></p>"
+            f"cifrado en este Mac y la vacante pasa a Oferta. <a href=\"/oferta?k={_k(row)}\">Ver cómo se guarda</a></p>"
             f"<div class=acts>{form('guardar', 'Sí, guardarla cifrada', main)}{form('descartar', 'No es una oferta', '')}</div>")
 
 

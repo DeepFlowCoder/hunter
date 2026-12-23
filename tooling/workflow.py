@@ -250,6 +250,27 @@ def decide(key, status, today=None, reason="", referral_reason="", return_on="",
             con.close()
 
 
+def offer_received(key, today=None):
+    """The person kept an offer for this role: any stage still in progress becomes Offer, whichever it was, so the 30-day
+    deletion clock of the kept offer starts only when the role leaves Oferta. -> True when the stage moved."""
+    today = (date(today) or dt.date.today()).isoformat()
+    con = db.connect()
+    con.row_factory = sqlite3.Row
+    try:
+        row = con.execute("SELECT * FROM opportunities WHERE key=?", (key,)).fetchone()
+        if row is None or (row["status"] or "") not in STAGES or row["status"] == "Offer":
+            return False
+        run_id = db._new_run(con, "app-offer")
+        _change(con, row, "Offer", today, run_id)
+        db._finish_run(con, run_id, 1)
+        db.commit_back(con)
+        con = None
+        return True
+    finally:
+        if con is not None:
+            con.close()
+
+
 def apply_mail(key, kind, today=None):
     """A detected company/ATS mail moves the stage on its own (D3).
 

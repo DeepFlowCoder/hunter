@@ -5,6 +5,7 @@ import urllib.parse
 
 try:
     import app_core as core
+    from app_core import append_decision
     import failures
     import gmail_alerts
     import mail_replies
@@ -13,11 +14,13 @@ try:
     import negociacion_ai
     import ofertas
     import salary_text
+    import workflow
     import state_file
     import ui_text
     from ui_base import _e
 except ImportError:
-    from tooling import app_core as core, failures, gmail_alerts, mail_replies, memoria, negociacion, negociacion_ai, ofertas, salary_text, state_file, ui_text
+    from tooling import app_core as core, failures, gmail_alerts, mail_replies, memoria, negociacion, negociacion_ai, ofertas, salary_text, state_file, ui_text, workflow
+    from tooling.app_core import append_decision
     from tooling.ui_base import _e
 
 PATH = '/oferta'
@@ -71,7 +74,7 @@ class Views:
         for e in ofertas.pending(events):
             out.append(f'<section class=box><h2>Este correo parece una oferta</h2>'
                        f'<p>Es del {_e(ui_text.date(e.get("at")))}. Si quieres, Hunter lo lee una vez en tu Gmail y lo guarda '
-                       'cifrado en este Mac, con una llave de tu Llavero. Se borra 30 días después de que la vacante salga de Oferta. '
+                       'cifrado en este Mac, con una llave de tu Llavero. Al guardarla, la vacante pasa a Oferta. Se borra 30 días después de que la vacante salga de Oferta. '
                        'Nada sale de tu Mac.</p>' + form('guardar', e['id'], 'Guardar cifrada', 'btn p')
                        + form('descartar', e['id'], 'No es una oferta') + '</section>')
         for kept in ofertas.kept(row['key']):
@@ -317,6 +320,16 @@ class Views:
             raise ValueError('No encuentro ese correo; recarga la página.')
         return found
 
+    def _moved_to_offer(self, row):
+        """Keeping an offer moves the role to Oferta (the person's yes is the move), with its line in the role's log; the
+        sentence it returns is appended to the confirmation."""
+        with self.app.lock:
+            if not workflow.offer_received(row['key'], core._today()):
+                return ''
+            if row.get('folder'):
+                append_decision(row['folder'], f"{core._today()} — {row.get('status')} — Oferta guardada: la vacante pasa a Oferta")
+        return ' La vacante pasó a Oferta.'
+
     def keep(self, h, form):
         """Unlocked in the dispatcher: Gmail, the Keychain and the window program run outside the app lock; `ofertas.keep`
         takes it only to write the file and the index."""
@@ -326,7 +339,7 @@ class Views:
             event = self._event(row, form.get('id', ''))
             raw = gmail_alerts.fetch_message(self.app.keychain, event['id'])
             ofertas.keep(event, raw, self.keychain(), core._today(), lock=self.app.lock)
-            h._flash('ok', 'Guardé la oferta cifrada en este Mac.')
+            h._flash('ok', 'Guardé la oferta cifrada en este Mac.' + self._moved_to_offer(row))
         except _ERRORS as exc:
             h._flash('err', str(exc))
         h._redirect(url(row) if row else PATH)
@@ -342,7 +355,7 @@ class Views:
             event = {'id': 'pegada-' + hashlib.sha256((row['key'] + text).encode()).hexdigest()[:16], 'key': row['key'],
                      'company': row.get('company') or ''}
             ofertas.keep(event, text, self.keychain(), core._today(), lock=self.app.lock)
-            h._flash('ok', 'Guardé la oferta cifrada en este Mac.')
+            h._flash('ok', 'Guardé la oferta cifrada en este Mac.' + self._moved_to_offer(row))
         except _ERRORS as exc:
             h._flash('err', str(exc))
         h._redirect(url(row) if row else PATH)

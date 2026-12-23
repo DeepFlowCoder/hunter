@@ -155,3 +155,13 @@ def test_booking_from_before_the_current_stage_event_is_ignored(prepared):
     prep.set_agenda(row, "Onsite", "2026-12-20", "11:00", "America/Mexico_City")
     c = w.clock(row, w.history(), "2026-11-30")
     assert c["interview"] == "" and c["state"] == "stuck"
+
+
+@pytest.mark.parametrize("status,moves", [("Phone Screen", True), ("Technical", True), ("Applied", True), ("To Apply", True),
+                                          ("Offer", False), ("Rejected", False), ("Withdrawn", False)])
+def test_keeping_an_offer_moves_a_role_in_progress_to_oferta_and_never_a_closed_one(pipeline, status, moves):
+    key = seed(pipeline, status)
+    assert w.offer_received(key, "2026-12-01") is moves
+    with sqlite3.connect(pipeline.db) as con:
+        assert con.execute("SELECT status FROM opportunities WHERE key=?", (key,)).fetchone() == (("Offer",) if moves or status == "Offer" else (status,))
+    assert w.offer_received(key, "2026-12-01") is False

@@ -339,3 +339,18 @@ def test_sealing_and_opening_run_outside_the_app_lock(sealed_env, prepared, monk
     views.keep(Handler(), {'k': row['key'], 'id': event['id']})
     views.show(Handler(q={'k': row['key']}))
     assert len(depths) == 2 and depths == [0, 0]
+
+
+def test_keeping_an_offer_moves_the_role_to_oferta_and_says_so(sealed_env, prepared, monkeypatch):  # noqa: F811
+    _, row, _ = prepared
+    event = {**EVENT, 'key': row['key']}
+    views = stub_views(row, event, Keychain(), monkeypatch)
+    moved = []
+    monkeypatch.setattr(oferta_ui.workflow, 'offer_received', lambda key, today=None: moved.append(key) or True)
+    monkeypatch.setattr(oferta_ui.gmail_alerts, 'fetch_message', lambda kc, mid, http=None: OFFER)
+    h = Handler()
+    views.keep(h, {'k': row['key'], 'id': event['id']})
+    assert moved == [row['key']] and h.flashes == [('ok', 'Guardé la oferta cifrada en este Mac. La vacante pasó a Oferta.')]
+    pasted = Handler()
+    views.paste(pasted, {'k': row['key'], 'text': 'Base salary: MXN 78,000 per month.'})
+    assert moved == [row['key']] * 2 and 'pasó a Oferta' in pasted.flashes[0][1]
