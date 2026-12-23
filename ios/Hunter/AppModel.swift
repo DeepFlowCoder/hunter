@@ -2,6 +2,7 @@ import Foundation
 import HunterCore
 import Observation
 import WidgetKit
+import UIKit
 
 enum Phase: Equatable {
     case pairing(message: String?)
@@ -43,6 +44,7 @@ final class AppModel {
     private(set) var webPath = "/"
     private(set) var deck: DeckModel?
     let bridge = WebBridge()
+    let notices = NoticeHandler()
     private let vault = Vault()
     private var unlocking = false
 
@@ -85,6 +87,9 @@ final class AppModel {
             SharedStore.testHttp = TestMode.on
             #endif
             WidgetCenter.shared.reloadAllTimelines()
+            if let shared = UserDefaults(suiteName: Notice.Shared.group) {
+                Notice.Shared.save(Endpoint(host: host, secure: !TestMode.on, port: TestMode.port), in: shared)
+            }
             // Reading the credential back asks Face ID, as every later opening does.
             await unlock()
         } catch let error where MacOutage.isOutage(error) {
@@ -98,6 +103,8 @@ final class AppModel {
 
     func forget() {
         vault.clear()
+        if let shared = UserDefaults(suiteName: Notice.Shared.group) { Notice.Shared.clear(shared) }
+        UIApplication.shared.unregisterForRemoteNotifications()
         UserDefaults.standard.removeObject(forKey: Self.hostKey)
         SharedStore.clear()
         WidgetCenter.shared.reloadAllTimelines()

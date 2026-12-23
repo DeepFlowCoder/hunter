@@ -5,12 +5,13 @@
 import json
 
 try:
+    import apns
     import daily_notice
     import phone
     import uploads
     from ui_base import CSS, HEAD_ICONS, _e
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import daily_notice, phone, uploads
+    from tooling import apns, daily_notice, phone, uploads
     from tooling.ui_base import CSS, HEAD_ICONS, _e
 
 SESSION_FLAGS = "HttpOnly; Secure; SameSite=Strict; Path=/"
@@ -151,19 +152,56 @@ class Views:
             return self._json(h, 403, error="El acceso desde el teléfono está apagado.")
         if path == "/api/emparejar":
             return self.pair_app(h) if method == "POST" else self._json(h, 405, error="Usa la app de Hunter.")
-        route = self.EXTENSION_ROUTES.get(path)
-        if route is None:
+        routes = self.EXTENSION_ROUTES.get(path)
+        if routes is None:
             return self._json(h, 404, error="No existe esa dirección.")
-        if method != route[0]:
+        route = routes.get(method)
+        if route is None:
             return self._json(h, 405, error="Usa la app de Hunter.")
         scheme, _, credential = h.headers.get("Authorization", "").partition(" ")
         device = phone.extension_device(app.phone_cfg(), credential.strip()) if scheme.lower() == "bearer" else None
         if device is None:
             return self._json(h, 401, error="Esta app ya no está emparejada con tu Mac.")
         phone.touch(device["id"], app.phone_state)
-        return route[1](self, h, device)
+        return route(self, h, device)
 
-    EXTENSION_ROUTES = {"/api/extensiones/frase": ("GET", sentence), "/api/extensiones/compartir": ("POST", share)}
+    def notices(self, h, device):
+        """GET /api/extensiones/aviso: whether the Mac holds an APNs key and this iPhone's address is kept."""
+        self._json(h, 200, llave=apns.configured(), activo=bool(device.get("apns_token")))
+
+    def notices_on(self, h, device):
+        """POST /api/extensiones/aviso/activar {"token"}: the app got an address from Apple after the person allowed notices."""
+        try:
+            size = uploads.read_length(h, MAX_JSON, name="La petición", allow_empty=False)
+            body = json.loads(h.rfile.read(size))
+            token = body.get("token") if isinstance(body, dict) else None
+            if not isinstance(token, str):
+                raise ValueError
+            with self.app.lock:
+                phone.set_token(device["id"], token, self.app.phone_state)
+        except (uploads.TooBig, ValueError):
+            return self._json(h, 400, error="Petición no válida.")
+        except phone.state_file.Unreadable:
+            return self._json(h, 500, error="No pude leer el archivo del teléfono; no lo sobrescribí.")
+        self._json(h, 200, llave=apns.configured(), activo=True)
+
+    def notices_off(self, h, device):
+        """POST /api/extensiones/aviso/desactivar: the person turned notices off in the app."""
+        with self.app.lock:
+            phone.clear_token(device["id"], self.app.phone_state)
+        self._json(h, 200, llave=apns.configured(), activo=False)
+
+    def notices_test(self, h, device):
+        """POST /api/extensiones/aviso/probar: one notice now, to this iPhone only."""
+        ok, message = apns.test_notice(device["id"], phone_path=self.app.phone_state)
+        self._json(h, 200 if ok else 409, **({"mensaje": message} if ok else {"error": message}))
+
+    EXTENSION_ROUTES = {"/api/extensiones/frase": {"GET": sentence},
+                        "/api/extensiones/aviso": {"GET": notices},
+                        "/api/extensiones/aviso/activar": {"POST": notices_on},
+                        "/api/extensiones/aviso/desactivar": {"POST": notices_off},
+                        "/api/extensiones/aviso/probar": {"POST": notices_test},
+                        "/api/extensiones/compartir": {"POST": share}}
 
     def pair_app(self, h):
         app = self.app

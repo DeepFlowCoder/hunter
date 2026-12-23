@@ -23,6 +23,7 @@ targets:
       - package: HunterCore
       - target: HunterWidget
       - target: HunterShare
+      - target: NotificationService
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.deepflowcoder.hunter
@@ -55,6 +56,8 @@ targets:
       path: Generated/Hunter.entitlements
       properties:
         com.apple.security.application-groups: [group.io.github.deepflowcoder.hunter]
+        # The key the person uploads is production-only (tooling/apns.py), so the app asks Apple's production service.
+        aps-environment: production
   HunterWidget:
     type: app-extension
     platform: iOS
@@ -109,6 +112,32 @@ targets:
             NSExtensionActivationRule: SUBQUERY (extensionItems, $item, SUBQUERY ($item.attachments, $a, ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "public.url" OR ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "public.plain-text").@count > 0).@count > 0
     entitlements:
       path: Generated/HunterShare.entitlements
+      properties:
+        com.apple.security.application-groups: [group.io.github.deepflowcoder.hunter]
+  NotificationService:
+    type: app-extension
+    platform: iOS
+    sources: [NotificationService]
+    dependencies:
+      - package: HunterCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.deepflowcoder.hunter.notificationservice
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: NO
+    info:
+      path: Generated/NotificationService-Info.plist
+      properties:
+        CFBundleDisplayName: Hunter
+        NSAppTransportSecurity:
+          NSExceptionDomains:
+            hunter-ci.test:
+              NSExceptionAllowsInsecureHTTPLoads: true
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+    entitlements:
+      path: Generated/NotificationService.entitlements
       properties:
         com.apple.security.application-groups: [group.io.github.deepflowcoder.hunter]
   HunterWidgetSnapshots:

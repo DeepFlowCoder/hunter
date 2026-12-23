@@ -1,0 +1,50 @@
+import XCTest
+@testable import HunterCore
+
+final class NoticeTests: XCTestCase {
+    private let mac = Endpoint(host: "mac-ejemplo.colas-alfa.ts.net")
+
+    func testTheSentenceReplacesThePlaceholderOnlyWhenTheMacAnswersWithOne() {
+        let answer = Data(#"{"frase":"Va bien · 2 decisiones · Entrevista: Kiln","hecha":"2026-12-01T06:31:00-06:00"}"#.utf8)
+        XCTAssertEqual(Notice.body(current: Notice.placeholder, status: 200, data: answer),
+                       "Va bien · 2 decisiones · Entrevista: Kiln")
+        let none = Data(#"{"frase":null,"hecha":null}"#.utf8)
+        for (status, data) in [(200, none), (200, Data("{".utf8)), (401, answer), (503, answer), (nil, nil)] as [(Int?, Data?)] {
+            XCTAssertEqual(Notice.body(current: Notice.placeholder, status: status, data: data), Notice.placeholder)
+        }
+        XCTAssertEqual(Notice.body(current: Notice.placeholder, status: 200, data: Data(#"{"frase":"  ","hecha":null}"#.utf8)),
+                       Notice.placeholder)
+    }
+
+    func testThePlaceholderIsTheMacsFixedBody() {
+        XCTAssertEqual(Notice.placeholder, "Hunter tiene algo para ti")
+    }
+
+    func testTheSentenceRequestCarriesTheExtensionsCredentialAsABearerToTheSentenceRoute() {
+        let request = Notice.sentenceRequest(endpoint: mac, credential: "abc")
+        XCTAssertEqual(request.url?.absoluteString, "https://mac-ejemplo.colas-alfa.ts.net/api/extensiones/frase")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer abc")
+        XCTAssertEqual(request.httpMethod, "GET")
+    }
+
+    func testTheDeviceTokenIsLowercaseHex() {
+        XCTAssertEqual(Notice.hex(Data([0x00, 0xAB, 0x0F, 0xFF])), "00ab0fff")
+    }
+
+    func testTheAddressTravelsToTheExtensionThroughTheGroupDefaults() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "notice-tests-\(UUID().uuidString)"))
+        XCTAssertNil(Notice.Shared.endpoint(defaults))
+        Notice.Shared.save(Endpoint(host: "hunter-ci.test", secure: false, port: 8080), in: defaults)
+        XCTAssertEqual(Notice.Shared.endpoint(defaults), Endpoint(host: "hunter-ci.test", secure: false, port: 8080))
+        Notice.Shared.save(mac, in: defaults)
+        XCTAssertEqual(Notice.Shared.endpoint(defaults), mac)
+        Notice.Shared.clear(defaults)
+        XCTAssertNil(Notice.Shared.endpoint(defaults))
+    }
+
+    func testTheNoticeRoutesAreTheMacsExtensionRoutes() {
+        XCTAssertEqual(mac.noticesOn.path, "/api/extensiones/aviso/activar")
+        XCTAssertEqual(mac.noticesOff.path, "/api/extensiones/aviso/desactivar")
+        XCTAssertEqual(mac.noticesTest.path, "/api/extensiones/aviso/probar")
+    }
+}

@@ -79,6 +79,8 @@ struct Vault {
         guard status == errSecSuccess else { throw VaultError.status(status) }
     }
 
+    func loadExtensions() -> String? { SharedStore.loadExtensionsCredential() }
+
     private func extensionsQuery() -> [String: Any] { SharedStore.extensionsQuery() }
 
     func clear() {

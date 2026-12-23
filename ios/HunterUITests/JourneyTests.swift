@@ -38,6 +38,8 @@ final class JourneyTests: XCTestCase {
             XCTAssertFalse(week.label.isEmpty, "the week's sentence is above the deck once it has loaded")
             XCTAssertTrue(app.buttons["deck-apply"].exists, "the first role is above the apply threshold: Postular is offered")
             keep(app, "2-deck")
+            XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.exists,
+                           "no notification permission prompt before «Avisarme en este iPhone»")
         }
 
         let first = topTitle(app)
@@ -167,6 +169,27 @@ final class JourneyTests: XCTestCase {
             // Looked at once, right after returning: the test's start address is the download itself, so WebKit may
             // restart that load a few seconds later and present a new sheet, which is not this one outliving the trip.
             XCTAssertFalse(sheet.exists, "the sheet does not outlive leaving the app")
+        }
+
+        XCTContext.runActivity(named: "Avisarme en este iPhone asks permission, and the Mac keeps Apple's address") { _ in
+            app.terminate()
+            app.launchArguments = ["-HunterUITest", "-HunterUITestStartPath", "/ajustes/telefono"]
+            app.launch()
+            XCTAssertTrue(waitAsks(app, 1, timeout: 30))
+            XCTAssertTrue(matchFace(until: pages, timeout: 90))
+            let button = app.webViews.buttons["Avisarme en este iPhone"].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 60), "the page inside the app offers the notice button")
+            let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            XCTAssertFalse(springboard.alerts.firstMatch.exists, "no prompt until the button is pressed")
+            button.tap()
+            let prompt = springboard.alerts.firstMatch
+            XCTAssertTrue(prompt.waitForExistence(timeout: 30), "pressing the button asks notification permission")
+            let allow = prompt.buttons.allElementsBoundByIndex.first { ["Allow", "Permitir"].contains($0.label) }
+            XCTAssertNotNil(allow, "the prompt offers to allow")
+            allow?.tap()
+            XCTAssertTrue(app.webViews.staticTexts["Avisos activados en este iPhone."].waitForExistence(timeout: 90),
+                          "the page says the Mac has this iPhone's address")
+            keep(app, "7-notices-on")
         }
 
         XCTContext.runActivity(named: "A Mac that does not answer shows «Tu Mac no contesta»") { _ in

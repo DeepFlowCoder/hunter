@@ -19,6 +19,9 @@ The iPhone app's pairing also mints an extensions credential for the same device
 SHA-256). It is not a session: it opens only the routes phone_ui.EXTENSION_ROUTES lists, and it is listed, revoked
 and expired with its device because it lives in the device's record.
 
+`apns_token` is the iPhone app's push address (tooling/apns.py). It lives in the device's record, so unlinking,
+expiring or turning access off drops it with the device; Apple answering 410 drops it alone (`drop_token`).
+
 Pairing tokens and codes are NOT here: like the desktop entry link they live in the
 server's memory, single-use and short-lived (tooling/phone_pairing.py).
 """
@@ -183,6 +186,49 @@ def extension_device(state, credential, now=None):
         if device.get("ext_hash") and secrets.compare_digest(device["ext_hash"], wanted):
             found = device
     return found
+
+
+TOKEN_RX = re.compile(r"^[0-9a-f]{64,200}$")
+
+
+def _with_device(device_id, path, change):
+    """Applies `change(device)` to one live record under the lock and saves when it returned True."""
+    with LOCK:
+        state = load_for_write(path)
+        for device in state.get("devices") or []:
+            if isinstance(device, dict) and device.get("id") == device_id:
+                if change(device):
+                    save(state, path)
+                    return True
+                return False
+    return False
+
+
+def set_token(device_id, token, path=None):
+    """Keeps the push address Apple gave the app; ValueError when it is not a hex device token."""
+    token = (token or "").strip().lower()
+    if not TOKEN_RX.match(token):
+        raise ValueError("Dirección de aviso no válida.")
+
+    def change(device):
+        device["apns_token"] = token
+        return True
+    return _with_device(device_id, path, change)
+
+
+def clear_token(device_id, path=None):
+    """The person turned notices off on that iPhone."""
+    return _with_device(device_id, path, lambda d: d.pop("apns_token", None) is not None)
+
+
+def drop_token(device_id, token, path=None):
+    """Apple said the address is gone (410). Only that address: an app that already sent a fresh one keeps it."""
+    return _with_device(device_id, path, lambda d: d.get("apns_token") == token and bool(d.pop("apns_token")))
+
+
+def tokens(state, now=None):
+    """(device id, push address) of every live device that allowed notices."""
+    return [(d["id"], d["apns_token"]) for d in devices(state, now) if d.get("apns_token")]
 
 
 def remove_device(device_id, path=None):

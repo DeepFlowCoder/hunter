@@ -28,6 +28,12 @@ enum Copy {
     ]
     static let retry = "Reintentar"
     static let pairAgain = "Emparejar de nuevo"
+    static let noticesOn = "Avisos activados en este iPhone."
+    static let noticesOff = "Listo: este iPhone ya no recibe avisos."
+    static let noticesDenied = "Los avisos están apagados para Hunter. Actívalos en Ajustes → Notificaciones → Hunter."
+    static let noticesNoToken = "Apple no le dio a este iPhone una dirección de aviso. Inténtalo de nuevo en un momento."
+    static let noticesNoMac = "Tu Mac no contesta: no pude dejarle esta dirección. Inténtalo cuando conteste."
+    static let noticesNotPaired = "Esta app ya no está emparejada con tu Mac."
     static let ok = "Aceptar"
     static let cancel = "Cancelar"
 

@@ -116,10 +116,11 @@ not in front, and the iOS share sheet for files. Text on screen is Spanish.
   can read it without Face ID. It is never a session: it opens no screen, only the routes marked
   for extensions (`phone_ui.EXTENSION_ROUTES`), sent as `Authorization: Bearer`. It is listed,
   revoked and expired with its device: Desvincular, Apagar acceso and the 90 days apply to both.
-  The routes are `GET /api/extensiones/frase` and `POST /api/extensiones/compartir` (below).
+  The routes are `GET /api/extensiones/frase` and `POST /api/extensiones/compartir` (below), and the notice routes.
   `/api/extensiones/frase`: `{"frase", "hecha"}`, today's sentence of
   the weekday notice and the time the Mac made it (ISO 8601), or both `null` until it went out
-  today (never on Saturday or Sunday).
+  today (never on Saturday or Sunday). The notice routes are `POST /api/extensiones/aviso/activar`,
+  `/desactivar` and `/probar` (see «iPhone notices»).
 - **Widget** (`ios/HunterWidget`, «Frase del día»: small, medium and the Lock Screen's rectangular and inline
   sizes). It shows today's sentence of the weekday notice, read with the extensions credential from
   `GET /api/extensiones/frase`, and a tap opens the app on Decidir (`hunter://decidir`, after Face ID as always).
@@ -211,5 +212,37 @@ developer account and is a later step.
 
 Entre semana, al terminar la búsqueda de las 6:30 llega **una** notificación:
 «Va bien · 2 decisiones · 1 respondió · Entrevista: Kiln». Sábado y domingo no
-hay aviso. No hay nada que configurar; vive en `tooling/daily_notice.py` y lo
-manda el horario diario.
+hay aviso. En el Mac no hay nada que configurar; vive en `tooling/daily_notice.py` y lo
+manda el horario diario. Con un iPhone emparejado que activó los avisos, el mismo día le llega
+también por Apple (abajo).
+
+## iPhone notices (Apple's push service, straight from your Mac)
+
+No server sits between: your Mac talks to Apple (`api.push.apple.com`, the only address the window
+program accepts) and Apple talks to your iPhone.
+
+- **What goes through Apple.** Only the fixed notice: title «Hunter», body «Hunter tiene algo para ti» and
+  `mutable-content: 1`; no badge and no sound. The day's sentence never goes through Apple. Apple also
+  receives the iPhone's own push address. `tests/test_apns.py` checks that the request never contains the
+  sentence.
+- **The sentence.** When the notice arrives, an extension of the app (a Notification Service Extension) asks
+  your Mac for the sentence with the extensions credential (`GET /api/extensiones/frase`, over your tailnet) and
+  replaces the body. If the Mac does not answer, «Hunter tiene algo para ti» stays. The Mac records the day's
+  sentence before it sends the push, so the extension finds it.
+- **Your Apple key, once.** In your Apple developer account make an APNs key that is **production-only and
+  limited to one topic**, `io.github.deepflowcoder.hunter`, and download the `.p8`. In Ajustes → Teléfono →
+  «Avisos en el iPhone» pick it and type the key id and the team id (10 letters or digits each). The file goes
+  to your Mac's Keychain (service `job-search-as-a-process.apns`), never to a file; the two ids are not secret
+  and live in `data/apns.json` (per Mac: Tus datos never carries it). «Quitar la llave» deletes it from the
+  Keychain.
+- **No window program, no notices.** The window program (`busqueda --apns`) reads the key from the Keychain,
+  signs the ES256 token with CryptoKit and sends over HTTP/2 with URLSession. Run Hunter without that window and
+  the switch says so and sends nothing.
+- **Turning it on in the iPhone.** In the app, Ajustes → Teléfono → **Avisarme en este iPhone**. Only there does
+  the app ask for notification permission; the address Apple gives it is kept in that device's record on the Mac
+  (`apns_token` in `data/phone.json`). **Probar aviso** sends one now, to that iPhone only (also on the Mac, next
+  to the device). **Dejar de avisarme** deletes the address.
+- **When the address is dropped.** With the device (Desvincular, Apagar acceso, 90 days unused) or when Apple
+  answers 410 to a send.
+- The app asks Apple's production service, so a notice never reaches a development build. CI drives the
+  extension in the simulator with `xcrun simctl push`.

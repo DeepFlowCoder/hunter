@@ -20,6 +20,11 @@ struct HunterWebView: UIViewRepresentable {
         let hideTabs = "var s=document.createElement('style');s.textContent='.mobile-tabs{display:none!important}body{padding-bottom:0!important}';document.documentElement.appendChild(s);"
         configuration.userContentController.addUserScript(
             WKUserScript(source: hideTabs, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        // The page's notice buttons reach the app through this one handler: the permission prompt and the push
+        // address belong to the app. It answers only Hunter's own page in the main frame.
+        context.coordinator.notices = NoticeHandler.Bridge(handler: model.notices, endpoint: endpoint)
+        configuration.userContentController.addScriptMessageHandler(
+            context.coordinator.notices!, contentWorld: .page, name: "hunterAviso")
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
         view.uiDelegate = context.coordinator
@@ -47,6 +52,7 @@ struct HunterWebView: UIViewRepresentable {
         let model: AppModel
         let endpoint: Endpoint
         private var firstLoadDone = false
+        var notices: NoticeHandler.Bridge?
 
         init(model: AppModel, endpoint: Endpoint) {
             self.model = model
