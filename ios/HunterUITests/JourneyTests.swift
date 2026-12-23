@@ -181,6 +181,7 @@ final class JourneyTests: XCTestCase {
             XCTAssertTrue(button.waitForExistence(timeout: 60), "the page inside the app offers the notice button")
             let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
             XCTAssertFalse(springboard.alerts.firstMatch.exists, "no prompt until the button is pressed")
+            XCTAssertTrue(scrollClearOfTabBar(app, button), "the notice button is above the bottom tab bar before it is tapped")
             button.tap()
             let prompt = springboard.alerts.firstMatch
             XCTAssertTrue(prompt.waitForExistence(timeout: 30), "pressing the button asks notification permission")
@@ -192,11 +193,9 @@ final class JourneyTests: XCTestCase {
                               "Avisos activados en este iPhone, pero tu Mac aún no tiene la llave")).firstMatch
                               .waitForExistence(timeout: 90), "the page says the Mac has the address but no key")
             keep(app, "7-notices-on")
-            // Once the Mac holds an address the device's own row also lists a «Probar aviso» (a Mac form post); the
-            // box's button, the one the app answers, is the last of them on the page.
-            let probes = app.webViews.buttons.matching(NSPredicate(format: "label == %@", "Probar aviso"))
-            let probe = probes.element(boundBy: max(probes.count - 1, 0))
+            let probe = app.webViews.buttons["Probar aviso"].firstMatch
             XCTAssertTrue(probe.waitForExistence(timeout: 30), "the page offers Probar aviso")
+            XCTAssertTrue(scrollClearOfTabBar(app, probe), "Probar aviso is above the bottom tab bar before it is tapped")
             probe.tap()
             let sentence = app.webViews.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@",
                               "Falta la llave de avisos de Apple")).firstMatch
@@ -247,6 +246,17 @@ final class JourneyTests: XCTestCase {
     /// The app's own count of Face ID requests this launch (the test build draws it invisibly).
     private func asks(_ app: XCUIApplication) -> Int {
         Int(app.staticTexts["unlock-asks"].label) ?? -1
+    }
+
+    /// The page's bottom tab bar is fixed over the content; a button that wraps below its top edge would be tapped
+    /// through it, so scroll until the button's frame ends above the bar.
+    private func scrollClearOfTabBar(_ app: XCUIApplication, _ element: XCUIElement) -> Bool {
+        let bar = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Oportunidades")).firstMatch
+        for _ in 0..<6 {
+            if element.exists, bar.exists, element.frame.maxY < bar.frame.minY { return true }
+            app.webViews.firstMatch.swipeUp()
+        }
+        return element.exists && bar.exists && element.frame.maxY < bar.frame.minY
     }
 
     private func waitAsks(_ app: XCUIApplication, _ count: Int, timeout: TimeInterval) -> Bool {
