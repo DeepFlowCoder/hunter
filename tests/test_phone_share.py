@@ -100,14 +100,15 @@ def test_a_linkedin_job_is_saved_with_its_text_and_linkedin_is_never_requested(r
     assert LONG_TEXT in open(row["jd_path"], encoding="utf-8").read()
 
 
-def test_a_linkedin_address_with_no_description_asks_to_paste_it_in_hunter(running):
+@pytest.mark.parametrize("text", ["Backend Engineer en Nuevo Co", "Mira esta vacante en LinkedIn",
+                                  "Check out this job at Nuevo Co: Backend Engineer"])
+def test_a_short_linkedin_share_never_names_a_role_from_its_sentence_and_saves_nothing(running, text):
     _, _, got = pair(running)
     calls = serve(running, {})
-    status, answer = share(running, got, {"url": LINKEDIN, "text": "Backend Engineer en Nuevo Co"})
+    before = roles(running)
+    status, answer = share(running, got, {"url": LINKEDIN, "text": text})
     assert (status, answer) == (422, {"ok": False, "mensaje": "Faltan datos de la vacante: abre Hunter y pega su descripción."})
-    assert not asked_linkedin(calls)
-    # The role is held without a description, so pasting it in Hunter completes the same row.
-    assert "https://www.linkedin.com/jobs/view/7700000001/" in [k for (k,) in roles(running)]
+    assert not asked_linkedin(calls) and roles(running) == before
 
 
 def test_a_linkedin_address_that_names_no_role_asks_for_the_data_and_saves_nothing(running):

@@ -159,8 +159,9 @@ not in front, and the iOS share sheet for files. Text on screen is Spanish.
   (`discover.is_never_fetch`): only the address and the shared text are used, and a LinkedIn job that lacks its
   title, company or description answers «Faltan datos…», which asks the person to open Hunter and paste the
   description (a `lnkd.in` short link is refused with the same rule). Other public https pages are read like ＋.
-  Shared text counts as the description only from 200 characters; its first line may name the role
-  («Puesto en Empresa»). When the app sends only text, the first web address in it is used. The
+  Shared text counts as the description only from 200 characters, and only then may its first line name the role
+  («Puesto en Empresa»); a shorter share names nothing, so a LinkedIn job shared with a short sentence saves nothing and asks
+  the person to paste it in Hunter. When the app sends only text, the first web address in it is used. The
   extension is a separate process and reads only the Mac's host (App Group defaults) and the extensions
   credential (App Group Keychain group); the device credential, behind Face ID in the app's own Keychain
   item, is never readable from it, and the share route answers 401 to it. A revoked, expired or unknown credential

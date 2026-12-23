@@ -223,8 +223,9 @@ class Views:
         if discover.is_never_fetch(url) and not self.on_linkedin(url):
             return False, "Ese es un enlace corto de LinkedIn. Abre la vacante y comparte su dirección completa."
         long = len(text) >= MIN_SHARED_DESCRIPTION
-        # A first line such as «Backend Engineer en Nuevo Co» may name the role; capture.fields reads that shape only.
-        first = next((line.strip() for line in text.splitlines() if line.strip()), "")
+        # Only a share long enough to be the posting may name the role, by its first line («Puesto en Empresa»): a
+        # short invitation such as «Mira esta vacante en LinkedIn» fits the same shape and would misname it.
+        first = next((line.strip() for line in text.splitlines() if line.strip()), "") if long else ""
         _, title, company = capture.fields(first if len(first) <= MAX_FIELD else "")
         try:
             out = self.capture({"url": url, "texto": text if long else "", "title": title, "company": company})
