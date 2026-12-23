@@ -2,6 +2,7 @@
 
 Intent: Claude gives each vacancy its full score, with quotes the code verifies, and the person picks the model, their own
 Claude subscription included (the approved plan for the evaluator). Every model answer here is a typed fixture; no network."""
+import io
 import json
 
 import pytest
@@ -370,6 +371,48 @@ def test_every_send_through_the_plan_counts_against_its_daily_limit_whatever_its
     sr._log_usage({}, "sonnet", False, {"kind": "plan"}, via="evaluador_manual", provider="claude_plan", budget_day=today)
 
     assert sr.plan_readings_today() == 2  # the refused launch never reached the program
+
+
+# What a model that ignores "only a JSON object" sends: the object wrapped in a sentence, which json.loads refuses.
+PROSE = 'Claro, aquí tienes la evaluación en JSON: {"profiles": []}'
+WIRE = {"deepseek": {"choices": [{"finish_reason": "stop", "message": {"content": PROSE}}],
+                     "usage": {"prompt_tokens": 3120, "completion_tokens": 41}},
+        "anthropic": {"content": [{"type": "text", "text": PROSE}], "stop_reason": "end_turn",
+                      "usage": {"input_tokens": 3120, "output_tokens": 41}}}
+
+
+@pytest.mark.parametrize("provider, model, service", [("deepseek", "deepseek-flash", "DeepSeek"),
+                                                      ("claude_plan", "sonnet", "Anthropic (tu plan)"),
+                                                      ("anthropic", "claude-haiku-5-5", "Claude")])
+def test_an_answer_the_mac_rejects_names_the_provider_that_sent_it(provider, model, service, request, monkeypatch):
+    """Bug guard: an evaluation or page-extraction answer that failed the Mac's check named Claude whatever provider the
+    person chose (Último error, Leer con el modelo and Mandar vacante's message); it names the one that sent it."""
+    if provider == "claude_plan":
+        launches = request.getfixturevalue("plan")
+        monkeypatch.setenv("STANDIN_SCRIPT", json.dumps({"answer": PROSE}))
+        monkeypatch.setattr(claude_code, "QUOTA_BLOCK", "")
+        sr._save_state(copiloto={"on": True, "extra_off": True, "account": claude_code.status()["account"]})
+        caller = sr.Caller(keychain=Store(key=None))
+    else:
+        sent = []
+
+        def wire(req, timeout):
+            sent.append(req.full_url)
+            return io.BytesIO(json.dumps(WIRE[provider]).encode())
+        sr.set_selection("calificacion", provider, model)
+        caller = sr.Caller(keychain=Store(), api=lambda text, key, **kw: providers.call(text, key, wire, **kw))
+        launches = lambda: sent  # noqa: E731
+
+    res = score(caller)
+
+    assert len(launches()) == 1 and res["fit"]["status"] == "pending" and res["final_score"] == res["rules_score"]
+    told = f"La respuesta de {service} no se pudo usar."
+    assert caller.unanswered() == told  # Mandar vacante: «No pude leer la página con el modelo. » + this
+    assert (f"{told} Por ahora cuenta el puntaje de reglas. El modelo devolvió una lectura inválida."
+            in cards_html.second_box_html("csrf"))  # Último error, and the line Leer con el modelo leaves
+    line = json.loads((sr.DIR / "uso.jsonl").read_text().splitlines()[-1])
+    assert (line["provider"], line["error"]["kind"], line["error"].get("company")) == (
+        provider, "invalid_response", {"deepseek": "DeepSeek", "claude_plan": "Anthropic (tu plan)"}.get(provider))
 
 
 def test_the_profiles_weights_share_the_points_of_role_strengths_and_learning():
