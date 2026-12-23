@@ -57,7 +57,7 @@ struct SentenceWidgetContent: View {
         case .sentence(_, let made):
             Text("Aviso de las \(made, format: .dateTime.hour().minute())")
         case .lastKnown(_, let made):
-            Text("Último aviso: \(made, format: .dateTime.weekday(.abbreviated).hour().minute())")
+            Text("Aviso del \(made, format: .dateTime.weekday(.abbreviated).hour().minute())")
         default:
             EmptyView()
         }
@@ -76,7 +76,7 @@ struct SentenceWidgetContent: View {
                     .privacySensitive(part.sensitive)
             }
             Spacer(minLength: 0)
-            footer.font(.caption2).foregroundStyle(.secondary)
+            footer.font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
@@ -87,7 +87,7 @@ struct SentenceWidgetContent: View {
             // Counts on one line and names on another, so a locked phone shows the counts and a bar where the names are.
             let counts = parts.filter { !$0.sensitive }.map(\.text).joined(separator: " · ")
             let names = parts.filter { $0.sensitive }.map(\.text).joined(separator: " · ")
-            if !counts.isEmpty { Text(counts).font(.caption).lineLimit(1).minimumScaleFactor(0.8) }
+            if !counts.isEmpty { Text(counts).font(.caption).lineLimit(2) }
             if !names.isEmpty { Text(names).font(.caption).lineLimit(1).minimumScaleFactor(0.8).privacySensitive() }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -96,6 +96,7 @@ struct SentenceWidgetContent: View {
     /// One line of text cannot be redacted in part, so a locked phone gets the counts alone.
     private var inline: some View {
         Text(parts.filter { !locked || !$0.sensitive }.map(\.text).joined(separator: " · "))
+            .lineLimit(1).minimumScaleFactor(0.7)
     }
 }
 
