@@ -93,7 +93,7 @@ final class JourneyTests: XCTestCase {
             app.launchArguments = ["-HunterUITest", "-HunterUITestPort", "59999"]
             app.launch()
             XCTAssertTrue(matchFace(until: app.staticTexts["outage-title"], timeout: 120), "the outage screen shows")
-            XCTAssertTrue(app.buttons["retry-button"].exists)
+            XCTAssertTrue(app.buttons["retry-button"].waitForExistence(timeout: 10), "the screen offers Reintentar")
             keep(app, "6-outage")
         }
     }
