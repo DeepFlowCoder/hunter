@@ -19,13 +19,17 @@ final class ShareTests: XCTestCase {
         keep(safari, "1-safari")
 
         XCTContext.runActivity(named: "Share it with Mandar a Hunter") { _ in
+            // Safari shows a tip popover («View Bookmarks, Share Menu, and Open Tabs») over its toolbar on a fresh
+            // simulator; while it is up the first tap on the toolbar only dismisses it.
+            let tip = safari.buttons["xmark.circle.fill"].firstMatch
+            if tip.waitForExistence(timeout: 5) { tip.tap() }
             let share = safari.buttons["ShareButton"].firstMatch
             if !share.waitForExistence(timeout: 30) {
-                // Safari's compact bar keeps Share inside its «More» menu (the first match for "menu" is the page-format
-                // menu, which has none), so try «More» first and the page menu second.
-                let shareItem = safari.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] 'share' OR label ==[c] 'compartir'")).firstMatch
-                for opener in ["More", "Page Menu"] where !shareItem.exists {
-                    safari.buttons[opener].firstMatch.tap()
+                // The compact bar keeps Share inside a menu: the page menu, or «More».
+                let shareItem = safari.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'share' OR label CONTAINS[c] 'compartir'")).firstMatch
+                for opener in ["Page Menu", "More"] where !shareItem.exists {
+                    let button = safari.buttons[opener].firstMatch
+                    if button.exists { button.tap() }
                     _ = shareItem.waitForExistence(timeout: 5)
                 }
                 XCTAssertTrue(shareItem.exists, "Safari offers Share\n" + safari.debugDescription)
