@@ -116,7 +116,8 @@ not in front, and the iOS share sheet for files. Text on screen is Spanish.
   can read it without Face ID. It is never a session: it opens no screen, only the routes marked
   for extensions (`phone_ui.EXTENSION_ROUTES`), sent as `Authorization: Bearer`. It is listed,
   revoked and expired with its device: Desvincular, Apagar acceso and the 90 days apply to both.
-  The first such route is `GET /api/extensiones/frase`: `{"frase", "hecha"}`, today's sentence of
+  The routes are `GET /api/extensiones/frase` and `POST /api/extensiones/compartir` (below).
+  `/api/extensiones/frase`: `{"frase", "hecha"}`, today's sentence of
   the weekday notice and the time the Mac made it (ISO 8601), or both `null` until it went out
   today (never on Saturday or Sunday).
 - **Widget** (`ios/HunterWidget`, «Frase del día»: small, medium and the Lock Screen's rectangular and inline
@@ -147,6 +148,23 @@ not in front, and the iOS share sheet for files. Text on screen is Spanish.
   Colours come from `ui_base`'s light and dark `:root` palettes (`Palette.swift`, pinned by
   `tests/test_ios_palette.py`) and type from Space Grotesk and JetBrains Mono, bundled as variable
   TTFs made from `tooling/fonts` (iOS cannot load woff2).
+- **Mandar a Hunter (share extension).** The iPhone's share sheet, from Safari, the LinkedIn app or any app,
+  lists «Mandar a Hunter» for a web address or shared text (`ios/HunterShare`). It sends `{url, text}` to
+  `POST /api/extensiones/compartir` with the extensions credential as Bearer and shows the Mac's own
+  sentence, in Spanish: «Lista en Decidir.», «Ya estaba en Hunter.» or why it could not
+  («Faltan datos de la vacante: abre Hunter y pega su descripción.», an address that is not a public
+  https page, «Tu Mac no contesta»). The route (`phone_ui.Views.share`, tailnet Host only) hands the
+  address to `prefill_ui.Views.share`, which calls `app_core.capture_one` as the Chrome extension's
+  popup does, outside the app lock. A **linkedin.com address is never requested**
+  (`discover.is_never_fetch`): only the address and the shared text are used, and a LinkedIn job that lacks its
+  title, company or description answers «Faltan datos…», which asks the person to open Hunter and paste the
+  description (a `lnkd.in` short link is refused with the same rule). Other public https pages are read like ＋.
+  Shared text counts as the description only from 200 characters; its first line may name the role
+  («Puesto en Empresa»). When the app sends only text, the first web address in it is used. The
+  extension is a separate process and reads only the Mac's host (App Group defaults) and the extensions
+  credential (App Group Keychain group); the device credential, behind Face ID in the app's own Keychain
+  item, is never readable from it, and the share route answers 401 to it. A revoked, expired or unknown credential
+  gets the same 401 («Esta app ya no está emparejada con tu Mac…»).
 - **Links.** `HunterCore.LinkPolicy` is the port of `tooling/ventana/Destino.swift`: Hunter's own
   address stays in the app, everything else opens in Safari, and linkedin.com never opens in the
   app. `javascript:`, `file:` and custom schemes open nothing.
@@ -169,7 +187,10 @@ The Xcode project is generated from `ios/project.yml` with XcodeGen and never co
 identity, and runs one XCUITest journey against Hunter's real server on the runner over a synthetic
 search (`tests/ios_server.py`): pair by code, simulated Face ID, open Decidir, discard a card and leave
 (the Mac must have the decision), a short trip (no Face ID) and a five-minute trip (Face ID), a CV
-download reaching the share sheet and closing when the app leaves, and the outage screen. The
+download reaching the share sheet and closing when the app leaves, and the outage screen. A second XCUITest
+(`ShareTests`, which needs the pairing the journey leaves) opens a synthetic posting address in Safari, shares it
+with «Mandar a Hunter» and expects «Lista en Decidir.»; the workflow then checks that the Mac holds the role. The server's page client
+answers only that address, so nothing leaves the runner. The
 journey answers Face ID only where it expects the prompt; its screenshots are kept as artifacts. Nothing here installs the app on a phone: that needs an Apple
 developer account and is a later step.
 

@@ -2,9 +2,10 @@
 # Hunter's real server on the runner over a synthetic search (tests/ios_server.py): pair by typed code, answer the
 # simulated Face ID, Por decidir as the native deck (swipes, Deshacer, the send on leaving, a refused card coming back,
 # a role below the threshold opening its case), the five-minute Face ID rule, a download's share sheet and the
-# Mac-not-answering screen. A pull request runs it only when it touches ios/ or the phone routes; a push to
-# main always runs it. The screenshots of the journey are kept as artifacts, and so are the widget's snapshots
-# (HunterWidgetSnapshots: each size, as the home screen draws it and with the redaction of a locked phone).
+# Mac-not-answering screen, then «Mandar a Hunter» shared from Safari to a synthetic posting. A pull request runs it
+# only when it touches ios/ or the phone routes; a push to main always runs it. The screenshots of the journey are
+# kept as artifacts, and so are the widget's snapshots (HunterWidgetSnapshots: each size, as the home screen draws it
+# and with the redaction of a locked phone).
 name: ios
 
 on:
@@ -20,6 +21,7 @@ on:
       - "tooling/cards_html.py"
       - "tooling/decidir_ui.py"
       - "tooling/fonts/**"
+      - "tooling/prefill_ui.py"
       - "tests/ios_server.py"
       - "tests/measure_ux.py"
       - ".github/workflows/ios.yml"
@@ -110,6 +112,11 @@ jobs:
           export TEST_RUNNER_HUNTER_DOWNLOAD=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['download'])" "$RUNNER_TEMP/pair.json")
           export TEST_RUNNER_HUNTER_PAIR_A=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['pair'][0])" "$RUNNER_TEMP/pair.json")
           export TEST_RUNNER_HUNTER_PAIR_B=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['pair'][1])" "$RUNNER_TEMP/pair.json")
+      - name: Journey - pair, Face ID rules, deck flush, download, outage, share from Safari
+        shell: bash
+        run: |
+          export TEST_RUNNER_HUNTER_DOWNLOAD=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['download'])" "$RUNNER_TEMP/pair.json")
+          export TEST_RUNNER_HUNTER_PAGE=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['page'])" "$RUNNER_TEMP/pair.json")
           export TEST_RUNNER_HUNTER_HOST="$TEST_HOST"
           export TEST_RUNNER_HUNTER_CODE=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['code'])" "$RUNNER_TEMP/pair.json")
           set +e
@@ -157,6 +164,17 @@ jobs:
           # The journey sends one by leaving (3 s before the app ends, so only the send on leaving can have recorded
           # it), one up, discards and one Postular; what the Mac holds is read through its pages in the journey itself.
           sys.exit(0 if after >= before + 4 else 1)
+          PY
+
+      - name: The shared posting reached the Mac
+        run: |
+          sudo "$(which python3)" - "$RUNNER_TEMP/pair.json" <<'PY'
+          import json, sqlite3, sys
+          db = json.load(open(sys.argv[1]))["db"]
+          rows = sqlite3.connect(f"file:{db}?mode=ro", uri=True).execute(
+              "SELECT key, company, title FROM opportunities WHERE key LIKE '%program-lead%'").fetchall()
+          print("shared roles:", rows)
+          sys.exit(0 if len(rows) == 1 else 1)
           PY
 
       - name: Collect the screenshots

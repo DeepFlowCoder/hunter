@@ -32,6 +32,7 @@ public struct Endpoint: Equatable {
     public func page(_ path: String) -> URL? {
         URL(string: path, relativeTo: home)?.absoluteURL
     }
+    public var share: URL { url("/api/extensiones/compartir") }
 
     func url(_ path: String) -> URL {
         var parts = URLComponents()

@@ -81,6 +81,9 @@ final class AppModel {
             try vault.saveExtensions(answer.extensiones)
             UserDefaults.standard.set(host, forKey: Self.hostKey)
             SharedStore.host = host
+            #if DEBUG
+            SharedStore.testHttp = TestMode.on
+            #endif
             WidgetCenter.shared.reloadAllTimelines()
             // Reading the credential back asks Face ID, as every later opening does.
             await unlock()

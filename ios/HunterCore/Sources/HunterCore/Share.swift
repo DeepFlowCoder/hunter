@@ -1,0 +1,67 @@
+import Foundation
+
+/// What a share sheet handed over: the page's address, when there is one, and any text that came with it.
+public struct SharedItem: Equatable {
+    public let url: String?
+    public let text: String?
+
+    public init(url: String?, text: String?) {
+        self.url = url
+        self.text = text
+    }
+
+    /// The first web address among `urls` (a share can carry a file or an app link first) and every text, in order.
+    public static func choose(urls: [URL], texts: [String]) -> SharedItem {
+        let web = urls.first { ["http", "https"].contains($0.scheme?.lowercased() ?? "") }
+        let text = texts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        return SharedItem(url: web?.absoluteString, text: text.isEmpty ? nil : text.joined(separator: "\n"))
+    }
+
+    public var isEmpty: Bool { url == nil && text == nil }
+}
+
+public enum ShareRequest {
+    /// `POST /api/extensiones/compartir` with the extensions credential as Bearer and `{url, text}` as JSON.
+    public static func make(endpoint: Endpoint, credential: String, item: SharedItem) throws -> URLRequest {
+        var request = URLRequest(url: endpoint.share, timeoutInterval: 60)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(credential)", forHTTPHeaderField: "Authorization")
+        var body: [String: String] = [:]
+        if let url = item.url { body["url"] = url }
+        if let text = item.text { body["text"] = text }
+        request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
+        return request
+    }
+}
+
+/// The sentence the sheet shows, and whether the role is now in Hunter.
+public struct ShareOutcome: Equatable {
+    public let saved: Bool
+    public let sentence: String
+
+    public static let nothingToSend = ShareOutcome(saved: false, sentence: "No hay nada que mandar: comparte una dirección web.")
+    public static let notPaired = ShareOutcome(saved: false, sentence: "Hunter no está emparejado con tu Mac. Abre la app de Hunter y empareja.")
+    public static let unpaired = ShareOutcome(saved: false, sentence: "Esta app ya no está emparejada con tu Mac. Abre Hunter y empareja de nuevo.")
+    public static let outage = ShareOutcome(saved: false, sentence: "Tu Mac no contesta. Revisa que esté encendida, con Hunter abierto y Tailscale activo.")
+    public static let failed = ShareOutcome(saved: false, sentence: "No pude mandarlo a Hunter. Inténtalo de nuevo.")
+
+    private struct Answer: Decodable {
+        let ok: Bool
+        let mensaje: String
+    }
+
+    /// The Mac's own sentence when it gave one (200 saved, 422 and similar refused), else a fixed one by status.
+    public static func interpret(status: Int, data: Data) -> ShareOutcome {
+        if MacOutage.isOutage(status: status) { return .outage }
+        if status == 401 { return .unpaired }
+        if let answer = try? JSONDecoder().decode(Answer.self, from: data), !answer.mensaje.isEmpty {
+            return ShareOutcome(saved: status == 200 && answer.ok, sentence: answer.mensaje)
+        }
+        return .failed
+    }
+
+    public static func interpret(_ error: Error) -> ShareOutcome {
+        MacOutage.isOutage(error) ? .outage : .failed
+    }
+}

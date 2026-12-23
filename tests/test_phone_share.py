@@ -160,3 +160,13 @@ def test_a_revoked_or_expired_device_can_no_longer_share(running):
     phone.save(state, running.app.phone_state)
     b.post("/telefono/desvincular", dict(csrf=csrf, id=state["devices"][0]["id"]))
     assert share(running, got, {"url": PAGE})[0] == 401  # revoked with its device
+
+
+def test_the_ci_server_answers_the_share_journeys_posting_and_nothing_else(running):
+    """tests/ios_server.py feeds the XCUITest of ios.yml: its synthetic page client must make that address a role."""
+    from tests import ios_server
+    _, _, got = pair(running)
+    running.app.capture_client_factory = ios_server.synthetic_pages(discover)
+    assert share(running, got, {"url": ios_server.SHARE_PAGE}) == (200, {"ok": True, "mensaje": "Lista en Decidir."})
+    status, answer = share(running, got, {"url": "https://careers.fictional.example/jobs/other"})
+    assert status == 422 and answer["ok"] is False
