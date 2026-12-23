@@ -34,8 +34,12 @@ def _proposal(card, csrf, key):
     k = urllib.parse.quote(key, safe="")
     kind = card["kind"]
     if kind == "fecha":
+        # The person's own hour, «(03:30 tu hora)», stays on one line: a phone would otherwise leave «hora)» alone.
+        # No-break spaces, not a nowrap span: a button lays out each child as its own flex item.
+        head, paren, mine = card["label"].rpartition(" (")
+        label = _e(head + paren + mine.replace(" ", "\u00a0") if paren else card["label"])
         return (f"<form method=post action=/preparar/agenda>{_hidden(csrf, k=key, ronda=card['ronda'], fecha=card['fecha'], hora=card['hora'], zona=card['zona'])}"
-                f"<button class=t>{_e(card['label'])}</button></form>")
+                f"<button class=t>{label}</button></form>")
     query = f"?k={k}" + (f"&ronda={urllib.parse.quote(card['ronda'], safe='')}" if card.get("ronda") else "")
     href = card["href"] + ("" if card.get("plain") else query) + (f"#{card['anchor']}" if card.get("anchor") else "")
     return f"<a class=\"btn t\" href=\"{_e(href)}\">{_e(card['label'])}</a>"

@@ -9,6 +9,9 @@ claude_code.QUOTA_BLOCK left as it is. The model here is a scripted stand-in: th
 any reply, not how a real model follows its instructions. Every text is synthetic; the Keychain is the stub.
 """
 import json
+import os
+import re
+import time
 
 import pytest
 
@@ -53,6 +56,22 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(agent.caso, "open_questions_left", lambda row: [])
     return {"key": "https://boards.example/tailspin/1", "company": "Tailspin Toys", "title": "Analista de datos",
             "jd_path": str(jd)}
+
+
+@pytest.fixture
+def mac_zone():
+    """Set this Mac's zone: a date button adds the person's own hour when it differs from the invitation's (CI runs in UTC)."""
+    before = os.environ.get("TZ")
+
+    def at(zone):
+        os.environ["TZ"] = zone
+        time.tzset()
+    yield at
+    if before is None:
+        os.environ.pop("TZ", None)
+    else:
+        os.environ["TZ"] = before
+    time.tzset()
 
 
 def on(provider="anthropic", model="claude-haiku-5-5"):
@@ -159,7 +178,8 @@ def test_only_the_nine_harness_tools_exist_and_a_made_up_one_is_refused(world):
     assert not turn["proposals"]
 
 
-def test_proposals_are_buttons_to_the_screens_that_own_each_step_and_save_nothing(world, monkeypatch, tmp_path):
+def test_proposals_are_buttons_to_the_screens_that_own_each_step_and_save_nothing(world, monkeypatch, tmp_path, mac_zone):
+    mac_zone("Europe/Madrid")
     on()
     monkeypatch.setattr(agent.caso, "open_questions_left", lambda row: [{"pid": "p1"}])
     api = script({"calls": [
@@ -170,7 +190,7 @@ def test_proposals_are_buttons_to_the_screens_that_own_each_step_and_save_nothin
     turn, _ = ask(world, "Prepara todo para la ronda técnica del 28 de diciembre a las 10:30", api=api)
     assert [(p["kind"], p.get("href")) for p in turn["proposals"]] == [
         ("cv", "/cv"), ("nota", "/borrador"), ("respuestas", "/borrador"), ("fecha", None)]
-    assert turn["proposals"][3] == {"kind": "fecha", "label": "Guardar 2026-12-28 10:30 (Europe/Madrid)",
+    assert turn["proposals"][3] == {"kind": "fecha", "label": "Guardar lun 28 dic, 10:30 Madrid",
                                     "ronda": "Technical", "fecha": "2026-12-28", "hora": "10:30", "zona": "Europe/Madrid"}
     after = sorted(str(p) for p in tmp_path.rglob("*") if p.is_file())
     assert [p for p in after if p not in before and "uso.jsonl" not in p and "estado.json" not in p
@@ -194,8 +214,9 @@ def test_a_date_that_is_invalid_or_already_passed_and_a_step_already_drafted_are
     assert turn["proposals"] == []
 
 
-def test_a_proposed_date_needs_its_day_hour_and_minute_in_what_was_sent(world):
+def test_a_proposed_date_needs_its_day_hour_and_minute_in_what_was_sent(world, mac_zone):
     """Intent: a date saved with one click may only carry numbers the person or a read sent."""
+    mac_zone("Europe/Madrid")
     on()
     fecha = lambda day, hour: ("proponer_fecha", {"ronda": "Technical", "fecha": f"2026-12-{day}", "hora": hour, "zona": "Europe/Madrid"})
     api = script({"calls": [fecha("28", "10:30"), fecha("29", "15:00"), fecha("27", "10:00")]}, {"text": "Dime la fecha."})
@@ -204,7 +225,32 @@ def test_a_proposed_date_needs_its_day_hour_and_minute_in_what_was_sent(world):
     assert [r["error"] for r in results] == [True, False, True]
     assert "El día (28)" in results[0]["text"] and "pregúntale" in results[0]["text"]
     assert "El día (27)" in results[2]["text"]
-    assert [p["label"] for p in turn["proposals"]] == ["Guardar 2026-12-29 15:00 (Europe/Madrid)"]
+    assert [p["label"] for p in turn["proposals"]] == ["Guardar mar 29 dic, 15:00 Madrid"]
+
+
+def test_a_date_button_names_the_day_and_the_invitation_s_city_as_preparar_does(world, mac_zone, monkeypatch, tmp_path):
+    """Intent: the button reads like Preparar's heading, never an ISO date or a zone's code; the form still carries
+    the round, date, hour and zone that /preparar/agenda saves."""
+    mac_zone("America/Mexico_City")
+    (tmp_path / "rol").mkdir()
+    monkeypatch.setattr(prep.documents, "role_root", lambda row: tmp_path / "rol")  # the role's application folder
+    on()
+    api = script({"calls": [
+        ("proponer_fecha", {"ronda": "Technical", "fecha": "2026-12-28", "hora": "10:30", "zona": "Europe/Madrid"}),
+        ("proponer_fecha", {"ronda": "Onsite", "fecha": "2026-12-29", "hora": "09:00", "zona": "America/Mexico_City"})]},
+        {"text": "Guarda la que confirmen."})
+    page = Page()
+    turn = agent.ask(world, "La técnica el 28 a las 10:30 en Madrid; la final el 29 a las 9 en Ciudad de México",
+                     agent.thread_for(page.sess, world["key"]), TODAY, api=api, keychain=Reads())
+    assert [p["label"] for p in turn["proposals"]] == [
+        "Guardar lun 28 dic, 10:30 Madrid (03:30 tu hora)",  # a Mac in Mexico City: the person's own hour too
+        "Guardar mar 29 dic, 09:00 Ciudad de México"]  # the Mac's own clock: no second hour
+    buttons = re.findall(r'<form method=post action=/preparar/agenda>.*?<button class=t>(.*?)</button>', ui.box_html(page, world, "curso"))
+    assert [b.replace("\u00a0", " ") for b in buttons] == [p["label"] for p in turn["proposals"]]
+    assert buttons[0].endswith("Madrid (03:30\u00a0tu\u00a0hora)")  # never «hora)» alone on a phone
+    for p in turn["proposals"]:
+        prep.set_agenda(world, p["ronda"], p["fecha"], p["hora"], p["zona"])  # what /preparar/agenda does on the click
+        assert "Guardar " + prep.when(prep.agenda(world)[p["ronda"]]) == p["label"]
 
 
 def test_a_whole_hour_needs_no_minutes_and_today_s_date_does_not_count_as_sent(world):
