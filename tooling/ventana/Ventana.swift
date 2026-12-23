@@ -86,6 +86,8 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
     /// What the launcher handed over with the entry link (`&v=`) for the form windows' own door; never logged or shown.
     var servidorDeFormularios: ServidorDeVentana?
     var formularios: [VentanaFormulario] = []
+    /// Roles whose form window was asked of the server and has not opened yet.
+    var formulariosPedidos: Set<String> = []
 
     // What touches the person's Mac outside this window. The app uses the defaults;
     // tests/ventana_harness replaces them to observe the same code without panels or a browser.
@@ -330,11 +332,17 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
     }
 
     func abrirFormulario(clave: String) {
+        // One window per role: a second press brings the open one forward and fills nothing again. A press while the first
+        // one is still being asked of Hunter's server counts as open too.
+        if let abierta = formularios.first(where: { $0.clave == clave }) { abierta.traerAlFrente(traerAlFrente); return }
+        guard !formulariosPedidos.contains(clave) else { return }
         guard let servidor = servidorDeFormularios else {
             avisar("Esta ventana no tiene permiso para llenar formularios. Cierra Hunter y ábrelo de nuevo con su icono.")
             return
         }
+        formulariosPedidos.insert(clave)
         servidor.pedir("/llenar/ventana/abrir", ["key": clave]) { [self] estado, json in
+            formulariosPedidos.remove(clave)
             guard estado == 200, let texto = json["url"] as? String, let url = URL(string: texto),
                   let scripts = json["scripts"] as? [String] else {
                 avisar((json["error"] as? String) ?? "Hunter no pudo abrir el formulario.")

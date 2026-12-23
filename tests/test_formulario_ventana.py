@@ -155,6 +155,15 @@ def test_the_window_fills_the_page_on_load_with_the_pass_and_submits_nothing(har
     assert row["status"] == "To Apply"  # filling says nothing about sending
 
 
+def test_a_second_press_for_the_same_role_brings_the_open_window_forward_and_fills_nothing_again(harness, running, role, employer, tmp_path, monkeypatch):
+    """SCR-1162: two presses made 2 windows and one fill receipt each. A fresh form window also starts with both arrows dim."""
+    got, calls = window(harness, running, role, employer, tmp_path, monkeypatch, "formulario-dos-veces")
+    assert got["lleno"], got
+    assert got["flechasAlAbrir"] == [False, False], got  # no history yet: Atrás and Adelante are dimmed
+    assert got["ventanasTrasPulsar"] == 1 and got["mismaVentana"] and got["alFrente"], got
+    assert len(calls) == 1 and len(prefill.receipts(app_core.find_row(role, running.targets))) == 1
+
+
 def test_without_a_pass_the_page_stays_empty_and_nothing_is_recorded(harness, running, role, employer, tmp_path, monkeypatch):
     monkeypatch.setattr(running.app.passes, "grant", lambda key: None)  # the person never pressed the button
     got, calls = window(harness, running, role, employer, tmp_path, monkeypatch, "formulario-sin-pase")

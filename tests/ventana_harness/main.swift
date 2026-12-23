@@ -883,7 +883,7 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
         try? await Task.sleep(nanoseconds: 30_000_000_000)
         exit(9)  // the way out did not end the app
     case "formulario-llena", "formulario-sin-pase", "formulario-recarga", "formulario-mundos", "formulario-enlaces",
-         "formulario-marcos", "formulario-tarde", "formulario-cierra", "formulario-cierra-con-texto":
+         "formulario-marcos", "formulario-tarde", "formulario-cierra", "formulario-cierra-con-texto", "formulario-dos-veces":
         // «Llenar en Hunter» against the real server: the fixture page stands in for the employer's address (loopback, http),
         // so the window's address rule lets loopback through and reports the employer address the server knows the role by.
         let entorno = ProcessInfo.processInfo.environment
@@ -938,6 +938,16 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
                 registro["intentoDeLaPagina"] = await jsF("(() => { try { webkit.messageHandlers.hunter.postMessage({type: 'fill', fields: []}); return 'enviado'; } catch (e) { return 'sin-puente'; } })()")
                 registro["avisoDeLaPagina"] = await jsF("typeof window.webkit")
             }
+        case "formulario-dos-veces":
+            registro["lleno"] = await esperar(15) { await panel() }
+            registro["flechasAlAbrir"] = [f.botonAtras?.isEnabled ?? true, f.botonAdelante?.isEnabled ?? true]
+            f.window.orderOut(nil)
+            v.abrirFormulario(clave: entorno["HUNTER_FORM_KEY"]!)  // the second press, window hidden
+            v.abrirFormulario(clave: entorno["HUNTER_FORM_KEY"]!)  // and a third
+            try? await Task.sleep(nanoseconds: 4_000_000_000)  // time enough for a second window to open and fill
+            registro["ventanasTrasPulsar"] = v.formularios.count
+            registro["alFrente"] = f.window.isVisible
+            registro["mismaVentana"] = v.formularios.first === f
         case "formulario-sin-pase":
             try? await Task.sleep(nanoseconds: 4_000_000_000)
             await mirar("alCargar")
