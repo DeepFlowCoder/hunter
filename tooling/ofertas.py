@@ -53,6 +53,31 @@ def _sealed(message_id):
     return folder() / (_name(message_id) + '.enc')
 
 
+def _terms_file(message_id):
+    return folder() / (_name(message_id) + '.terminos.enc')
+
+
+def save_terms(message_id, value, keychain, runner=None):
+    """The person's confirmed terms and chosen ask, sealed beside the offer: figures are as private as the mail."""
+    if not (index().get(message_id) or {}).get('saved_on'):
+        raise ValueError('Esa oferta no está guardada en este Mac.')
+    sealed = _apply('--cifrar', mac_key(keychain), json.dumps(value, ensure_ascii=False).encode('utf-8'), runner)
+    fd = os.open(_terms_file(message_id), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, 'wb') as out:
+        out.write(sealed)
+
+
+def load_terms(message_id, keychain, runner=None):
+    """What `save_terms` kept, or {} when nothing was confirmed yet."""
+    target = _terms_file(message_id)
+    if not target.is_file():
+        return {}
+    key = keychain.get(ACCOUNT)
+    if not key:
+        raise ValueError('Falta la llave de las ofertas en el Llavero de este Mac; la oferta no se puede abrir.')
+    return json.loads(_apply('--descifrar', key, target.read_bytes(), runner).decode('utf-8'))
+
+
 def pending(events):
     """Mail flagged as a possible offer that the person has neither kept nor dismissed, newest first."""
     seen = index()
@@ -133,8 +158,9 @@ def forget(message_id):
     entry = saved.get(message_id)
     if entry is None:
         return
-    _sealed(message_id).unlink(missing_ok=True)
-    if _sealed(message_id).exists():
+    for target in (_sealed(message_id), _terms_file(message_id)):
+        target.unlink(missing_ok=True)
+    if _sealed(message_id).exists() or _terms_file(message_id).exists():
         raise OSError('No pude borrar la oferta guardada.')
     saved[message_id] = {'key': entry.get('key', ''), 'dismissed': True}
     _save_index(saved)

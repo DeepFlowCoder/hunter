@@ -1,18 +1,26 @@
 """«Oferta» of one role: keep a flagged offer mail encrypted on this Mac and (later parts) coach the negotiation."""
+from pathlib import Path
 import urllib.parse
 
 try:
     import app_core as core
     import gmail_alerts
     import mail_replies
+    import memoria
+    import negociacion
     import ofertas
+    import salary_text
     import ui_text
     from ui_base import _e
 except ImportError:
-    from tooling import app_core as core, gmail_alerts, mail_replies, ofertas, ui_text
+    from tooling import app_core as core, gmail_alerts, mail_replies, memoria, negociacion, ofertas, salary_text, ui_text
     from tooling.ui_base import _e
 
 PATH = '/oferta'
+
+
+def _profile_list(h):
+    return list(h._profiles())
 
 
 def url(row):
@@ -60,10 +68,126 @@ class Views:
         for kept in ofertas.kept(row['key']):
             out.append(f'<section class=box data-offer="{_e(kept["id"])}"><h2>Oferta guardada</h2>'
                        f'<p>Guardada el {_e(ui_text.date(kept["saved_on"]))}, cifrada en este Mac.</p>'
-                       + form('borrar', kept['id'], 'Borrar ahora') + '</section>')
+                       + self.coach(h, row, kept) + form('borrar', kept['id'], 'Borrar ahora') + '</section>')
         if len(out) == 1:
             out.append('<p class=hint>Todavía no hay una oferta en tu correo para esta vacante.</p>')
         return ''.join(out), back
+
+    def references(self, h, row):
+        """What the person already gave Hunter, as yearly figures: profile minimum, stated minimum, the posting's pay."""
+        floor = target = None
+        for _, profile in _profile_list(h):
+            hard = float(((profile or {}).get('comp') or {}).get('hard_floor', 0) or 0)
+            currency = salary_text.minimum_currency(profile)
+            if hard and currency:
+                floor = {'yearly': hard, 'currency': currency}
+                break
+        said = memoria.answers(memoria.load()) or {}
+        if said.get('salary'):
+            target = {'yearly': said['salary'], 'currency': said.get('currency') or 'MXN'}
+        posting = None
+        try:
+            posting = negociacion.posting_pay(Path(row['jd_path']).read_text(encoding='utf-8')) if row.get('jd_path') else None
+        except OSError:
+            posting = None
+        return floor, target, posting
+
+    def others(self, row, keychain):
+        out = []
+        for other_id, entry in ofertas.index().items():
+            if entry.get('saved_on') and entry.get('key') != row['key']:
+                try:
+                    terms = ofertas.load_terms(other_id, keychain).get('terms')
+                except (ValueError, OSError):
+                    continue
+                if terms:
+                    out.append((f'Otra oferta: {entry.get("company") or "otra empresa"}', {'yearly': negociacion.yearly(terms['base']), 'currency': terms['base']['currency']}))
+        return out
+
+    def coach(self, h, row, kept):
+        """Terms confirmation, then the comparison, the ask and the template message. Code only; a failure says why."""
+        keychain, csrf = self.keychain(), h.sess['csrf']
+        try:
+            text = ofertas.read(kept['id'], keychain)
+            saved = ofertas.load_terms(kept['id'], keychain)
+        except (ValueError, OSError) as exc:
+            return f'<p class=warn>{_e(str(exc))}</p>'
+        hidden = (f'<input type=hidden name=csrf value="{_e(csrf)}"><input type=hidden name=k value="{_e(row["key"])}">'
+                  f'<input type=hidden name=id value="{_e(kept["id"])}">')
+        terms = saved.get('terms')
+        if not terms:
+            return self.confirm_form(hidden, negociacion.extract_terms(text))
+        floor, target, posting = self.references(h, row)
+        rows = negociacion.comparison(terms, floor=floor, target=target, posting=posting, others=self.others(row, keychain))
+        base = terms['base']
+        table = ''.join(f'<tr><td>{_e(r["label"])}</td><td>{_e(negociacion.money(r["yearly"], r["currency"]))} al año</td>'
+                        f'<td>{("%+d%%" % r["gap_pct"]) if r["comparable"] else "otra moneda: no la convierto"}</td></tr>' for r in rows)
+        quote = f'<p class=hint>La vacante dijo: «{_e(posting["quote"])}»</p>' if posting else ''
+        out = [f'<h3>Tus términos confirmados</h3><p>Sueldo base: <b>{_e(negociacion.money(base["amount"], base["currency"]))} {_e(negociacion.PERIODS[base["period"]])}</b>'
+               f' · {_e(negociacion.money(negociacion.yearly(base), base["currency"]))} al año.</p>',
+               '<table class=ruler><thead><tr><th>Referencia</th><th>Cifra</th><th>La oferta frente a ella</th></tr></thead><tbody>'
+               + (table or '<tr><td colspan=3>Aún no hay cifras tuyas con qué comparar.</td></tr>') + '</tbody></table>' + quote]
+        ask = saved.get('ask')
+        out.append(self.ask_form(hidden, terms, ask))
+        if ask:
+            for lang, label in (('es', 'Mensaje en español'), ('en', 'Message in English')):
+                body = negociacion.message(terms, ask, company=row.get('company') or '', title=row.get('title') or '', lang=lang)
+                out.append(f'<details><summary>{label}</summary><div data-inf-copy class=copy><pre>{_e(body)}</pre></div></details>')
+            out.append('<p class=hint>Hunter no envía nada: copia el mensaje y mándalo tú.</p>')
+        return ''.join(out)
+
+    def confirm_form(self, hidden, found):
+        def val(field, default=''):
+            return _e(str((found.get(field) or {}).get('value', default)))
+        base = (found.get('base') or {}).get('value') or {}
+        quotes = ''.join(f'<li>{_e(x["quote"])}</li>' for x in {v['quote']: v for v in found.values()}.values())
+        options = lambda items, chosen: ''.join(f'<option value="{k}"{" selected" if k == chosen else ""}>{_e(v)}</option>' for k, v in items)  # noqa: E731
+        return (f'<form method=post action="{PATH}/terminos"><h3>Confirma los términos de la oferta</h3>'
+                '<p>Hunter los leyó con reglas, no con un modelo. Revisa cada uno y corrígelo si hace falta.</p>'
+                + (f'<ul class=ev>{quotes}</ul>' if quotes else '<p class=hint>No encontré cifras; escríbelas tú.</p>') + hidden
+                + f'<label>Sueldo base <input name=base_amount inputmode=decimal required value="{_e(str(int(base["amount"])) if base.get("amount") else "")}"></label>'
+                f'<label>Moneda <select name=base_currency>{options([(c, c) for c in negociacion.CURRENCIES], base.get("currency", "MXN"))}</select></label>'
+                f'<label>Periodo <select name=base_period>{options(negociacion.PERIODS.items(), base.get("period") or "month")}</select></label>'
+                f'<label>Bono (%) <input name=bonus_pct inputmode=numeric value="{val("bonus_pct")}"></label>'
+                f'<label>Aguinaldo (días) <input name=aguinaldo_days inputmode=numeric value="{val("aguinaldo_days")}"></label>'
+                f'<label>Vacaciones (días) <input name=vacation_days inputmode=numeric value="{val("vacation_days")}"></label>'
+                f'<label>Responder antes de <input name=reply_by placeholder=AAAA-MM-DD value="{val("reply_by")}"></label>'
+                '<button class="btn p">Confirmar términos</button></form>')
+
+    def ask_form(self, hidden, terms, ask):
+        ask = ask or {}
+        kinds = ''.join(f'<option value="{k}"{" selected" if k == ask.get("kind") else ""}>{_e(v)}</option>' for k, v in negociacion.ASKS.items())
+        return (f'<form method=post action="{PATH}/pedir"><h3>¿Qué vas a pedir?</h3>{hidden}'
+                f'<label>Pedir <select name=ask>{kinds}</select></label>'
+                f'<label>Sueldo base que pides, por {"mes" if terms["base"]["period"] == "month" else "año"} <input name=ask_amount inputmode=decimal value="{_e(str(int(ask["amount"])) if ask.get("amount") else "")}"></label>'
+                f'<label>Días de vacaciones que pides <input name=ask_days inputmode=numeric value="{_e(str(ask.get("days", "")))}"></label>'
+                f'<label>Nueva fecha para responder <input name=ask_until placeholder=AAAA-MM-DD value="{_e(ask.get("until", ""))}"></label>'
+                '<button class="btn p">Armar el mensaje</button></form>')
+
+    def _saved(self, h, form, work):
+        row = None
+        try:
+            row = self._row(form.get('k', ''))
+            mail_id = form.get('id', '')
+            if (ofertas.index().get(mail_id) or {}).get('key') != row['key']:
+                raise ValueError('Esa oferta no es de esta vacante.')
+            keychain = self.keychain()
+            saved = ofertas.load_terms(mail_id, keychain)
+            with self.app.lock:
+                ofertas.save_terms(mail_id, work(saved), keychain)
+        except (ValueError, OSError) as exc:
+            h._flash('err', str(exc))
+        h._redirect(url(row) if row else PATH)
+
+    def confirm(self, h, form):
+        self._saved(h, form, lambda saved: {'terms': negociacion.confirm(form)})
+
+    def choose(self, h, form):
+        def work(saved):
+            if not saved.get('terms'):
+                raise ValueError('Confirma primero los términos de la oferta.')
+            return {**saved, 'ask': negociacion.ask_from(form, saved['terms'])}
+        self._saved(h, form, work)
 
     def show(self, h):
         try:
