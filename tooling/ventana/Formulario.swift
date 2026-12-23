@@ -39,6 +39,10 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
     /// Which page load of this window is on screen: the server spends one pass per role and load.
     private(set) var carga = UUID().uuidString
     var alCerrar: ((VentanaFormulario) -> Void)?
+    /// The toolbar's arrows, kept so they can mirror WebKit's history: with nowhere to go they are dim, as in the main window.
+    private(set) var botonAtras: NSToolbarItem?
+    private(set) var botonAdelante: NSToolbarItem?
+    private var observadores: [NSKeyValueObservation] = []
 
     // What touches the person's Mac outside this window; tests/ventana_harness replaces them.
     var permitir: (URL) -> Bool = DestinoFormulario.permite
@@ -83,6 +87,17 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
         barra.allowsUserCustomization = false
         window.toolbar = barra
         window.toolbarStyle = .unifiedCompact
+        observadores = [
+            web.observe(\.canGoBack, options: [.initial, .new]) { [weak self] w, _ in self?.botonAtras?.isEnabled = w.canGoBack },
+            web.observe(\.canGoForward, options: [.initial, .new]) { [weak self] w, _ in self?.botonAdelante?.isEnabled = w.canGoForward },
+        ]
+    }
+
+    /// A second press of «Llenar en Hunter» for this role brings this window forward instead of opening another.
+    func traerAlFrente(_ traer: () -> Void) {
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+        traer()
     }
 
     func abrir(_ url: URL, colocar: (NSWindow) -> Void, traerAlFrente: () -> Void) {
@@ -118,6 +133,11 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
         i.toolTip = etiqueta
         i.target = self
         i.action = accion
+        if id.rawValue == "atras" || id.rawValue == "adelante" {
+            i.autovalidates = false  // otherwise the toolbar re-enables an item that has a target and action
+            i.isEnabled = id.rawValue == "atras" ? web.canGoBack : web.canGoForward
+            if id.rawValue == "atras" { botonAtras = i } else { botonAdelante = i }
+        }
         return i
     }
     @objc func atras() { web.goBack() }
