@@ -5,6 +5,11 @@ public struct SentencePart: Equatable {
     public let text: String
     /// Names a company or a date of one: hidden while the iPhone is locked.
     public let sensitive: Bool
+
+    public init(text: String, sensitive: Bool) {
+        self.text = text
+        self.sensitive = sensitive
+    }
 }
 
 public enum SentenceParts {
