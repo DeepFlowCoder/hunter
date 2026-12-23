@@ -188,9 +188,11 @@ def test_this_week_runs_from_monday_with_the_same_numbers_on_the_home_and_in_his
     vistas.save("semana")
     by_week = _main(b.get("/historial")[2])
     assert "Últimos 7 días" not in by_week
-    this = by_week.split("<h2>Esta semana · desde el 23 nov</h2>")[1].split("<h2>")[0]
-    assert "<b>1 postulación · 2 llamadas</b>" in this
-    assert "<p class=hint>Te llamaron de SampleCorp (24 nov) y DemoOrg (24 nov).</p>" in this
+    this = by_week.split("<h2>Esta semana</h2>")[1].split("<h2>")[0]
+    assert "<p class=hint>1 postulación · 2 llamadas</p>" in this
+    # the second interview of a role that called last week counts this week, as it does on the home
+    assert "Te llamaron de SampleCorp" in this and "Pasaste a técnica con DemoOrg" in this
+    assert this.count("Postulaste a") == 1 and "Postulaste a SampleCorp" in this
 
 
 def test_a_week_summary_counts_only_the_persons_own_moves():

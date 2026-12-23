@@ -117,10 +117,10 @@ def _row(entry, today):
     for role in entry["roles"]:
         score = f' · {e(role["score"])}' if role.get("score") is not None else ""
         asks = "".join(f'<br><span class=hint>{e(_ASK_ES.get(a["state"], a["state"]))}'
-                       f' · {e(ui_text.short_date(a.get("confirmed_on") if a["state"] == "confirmed" else a.get("sent_on")))}</span>'
+                       f'{f" · {e(ui_text.date(when))}" if (when := a.get("confirmed_on") if a["state"] == "confirmed" else a.get("sent_on")) else ""}</span>'
                        for a in role["asks"])
         roles.append(f'<li><a href="{_vacancy(role)}">{e(role["title"])}</a>{score}{asks}</li>')
-    more_html = ('<div class=cx-more><h3>Contactos</h3>'
+    more_html = (f'<div class=cx-more><p><b>{e(referrals.next_step(entry, today))}</b></p><h3>Contactos</h3>'
                  + (f"<ul>{contacts}</ul>" if contacts else "<p class=hint>Sin contactos conocidos aquí.</p>")
                  + f'<h3>Roles</h3><ul>{"".join(roles)}</ul></div>')
     return (f'<div class=cx><details><summary><span class=cx-main><b>{e(entry["company"])}</b><span>{role_line}</span></span>'

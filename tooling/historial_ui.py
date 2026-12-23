@@ -214,7 +214,7 @@ def _events(rows, hist, decisions, debriefs):
         for d in found:
             reason = (d.get("reason") or "").strip() or NO_REASON.lower()
             reasons[reason] = reasons.get(reason, 0) + 1
-        weeks.setdefault(monday(day), []).append({
+        weeks.setdefault(workflow.week_start(day), []).append({
             "day": day, "kind": "skip", "key": [d["key"] for d in found], "detail": "",
             "names": [(d["key"], labels.get(d["key"], d["key"])) for d in found],
             "text": f"Descartaste {len(found)} · " + ", ".join(r for r, _ in sorted(reasons.items(), key=lambda x: (-x[1], x[0])))})
