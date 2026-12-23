@@ -44,7 +44,8 @@ USE = "preparacion"
 MAX_QUESTIONS = 8
 MAX_JD = 20_000
 MAX_TEXT = 200_000
-MAX_OUTPUT_TOKENS = 4000
+# About 2,500 tokens of questions; the 5.5 models reason by default within the same cap, so it leaves them room.
+MAX_OUTPUT_TOKENS = 8000
 MIN_QUOTE_WORDS = 3
 PREFIXES = {"story": "H", "case": "C", "question": "Q"}
 # Where a question's quote may come from, as the screens name it. Answers saved before the

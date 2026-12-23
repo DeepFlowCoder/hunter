@@ -1,13 +1,13 @@
 {
- "request_sha256": "33378dea5803523b422aecd521b2a68d85f1ba28765ebbf4031323c126b139ec",
+ "request_sha256": "ead58865c065674bd4692747639b8cb2851af78e8d0cbf63c81fd5d04d18426a",
  "response": {
-  "model": "claude-sonnet-4-6",
+  "model": "claude-sonnet-5-5",
   "type": "message",
   "role": "assistant",
   "content": [
    {
     "type": "text",
-    "text": "{\"answers\":[{\"id\":\"P1\",\"answer\":\"At Northwind Logistics, customer tickets doubled in one quarter and the support team of 45 agents could not keep up. I deployed an LLM support agent for the most common ticket types. Before launch, I designed the evaluation of its answers: every week the support leads and I reviewed 300 graded tickets, and the agent only took a new ticket type once its answers passed that review. I trained the 45 support agents on the new ticket workflow so they could hand a ticket back to a person in one step. The agent resolved 40% of customer tickets, and the weekly review kept running after launch.\"},{\"id\":\"P2\",\"answer\":\"At Contoso Health, I was the program manager responsible for rolling out a new patient intake system across 14 clinics, each working under audit rules. I planned the rollout in waves, coordinated 5 vendors and the clinics' compliance officers, and wrote the audit checklist each clinic completed before going live. I also wrote the training guides used by 200 clinic staff and reported progress every month to the executive committee. The clinics passed 2 external compliance reviews, and onboarding time for new clinic staff fell from 10 days to 6.\"}]}"
+    "text": "{\"answers\":[{\"id\":\"P1\",\"answer\":\"At Northwind Logistics I deployed an LLM support agent for the most common ticket types. Before launch I designed the evaluation of its answers: every week the support leads and I reviewed 300 graded tickets, and the agent only took a new ticket type once its answers passed that review. I trained the 45 support agents on the new ticket workflow so they could hand a ticket back to a person in one step. It resolved 40% of customer tickets, and the weekly review kept running after launch.\"},{\"id\":\"P2\",\"answer\":\"At Contoso Health I was the program manager for a new patient intake system in 14 clinics, and every clinic worked under audit rules. I planned the rollout in waves, wrote the audit checklist each clinic completed before going live, and wrote the training guides used by 200 clinic staff. I reported progress every month to the executive committee. The clinics passed 2 external compliance reviews, and onboarding time for new clinic staff fell from 10 days to 6.\"}]}"
    }
   ],
   "container": null,
@@ -15,14 +15,17 @@
   "stop_sequence": null,
   "stop_details": null,
   "usage": {
-   "input_tokens": 465,
+   "input_tokens": 673,
    "cache_creation_input_tokens": 0,
-   "cache_read_input_tokens": 1682,
+   "cache_read_input_tokens": 2371,
    "cache_creation": {
     "ephemeral_5m_input_tokens": 0,
     "ephemeral_1h_input_tokens": 0
    },
-   "output_tokens": 277,
+   "output_tokens": 333,
+   "output_tokens_details": {
+    "thinking_tokens": 0
+   },
    "service_tier": "standard",
    "inference_geo": "global",
    "speed": "standard"

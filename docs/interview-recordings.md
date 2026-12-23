@@ -125,7 +125,7 @@ la transcripción, banco o JD invalida la revisión. Nunca se envía audio ni se
 sube el archivo de transcripción. La transcripción original y el audio permanecen
 locales; la copia de texto redactada sí sale a Anthropic para el coaching.
 Modelo configurable por `INTERVIEW_COACH_MODEL` (predeterminado
-`claude-sonnet-4-6`). Sin clave, detector local o conexión, conserva el feedback
+`claude-sonnet-5-5`). Sin clave, detector local o conexión, conserva el feedback
 local y explica qué falta. [API de mensajes](https://platform.claude.com/docs/en/api/messages),
 [IDs de modelos](https://platform.claude.com/docs/en/about-claude/models/model-ids-and-versions).
 

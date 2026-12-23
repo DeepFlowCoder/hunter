@@ -138,8 +138,8 @@ def test_preparar_adds_the_answers_step_of_a_role_with_open_questions(batch, mon
     page = b.get("/por-enviar")[2]
     assert "Preparar 3 vacantes" in page and "1 pregunta sin responder" in page
     text, token = review(b)
-    # 3 roles × US$0.188 (tests/test_por_enviar.py) plus one more borradores call, US$0.096: 0.66.
-    assert "Revisar antes de preparar 3 vacantes" in text and "Costo estimado: <b>US$0.66</b>" in text
+    # 3 roles × US$0.156 (tests/test_por_enviar.py) plus one more borradores call, US$0.064: 0.532, rounded up.
+    assert "Revisar antes de preparar 3 vacantes" in text and "Costo estimado: <b>US$0.54</b>" in text
     assert text.count("Petición completa · respuestas a preguntas abiertas") == 1
     assert SENT[0] in text and "salary expectations" not in text and "visa sponsorship" not in text
     api = FakeApi(replies={"answers": answers_output(TRACED)})

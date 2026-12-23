@@ -24,7 +24,6 @@ K = 3  # replays of the recorded run; each is about a second
 SECRET = "synthetic-test-credential"
 RECORDED = json.loads((ev.REPLIES / "report.json").read_text(encoding="utf-8"))
 # Each role's outcomes on the recorded replies, typed from the last trial of report.json, whose replies these are.
-# Lucerne's note passes because its closing line, which repeated a figure of the posting, is dropped (drafting._note).
 OUTCOMES = {"tailspin": {"variante": "chosen", "cv": "saved", "nota": "saved"},
             "wingtip": {"variante": "chosen", "cv": "saved", "nota": "saved", "respuestas": "saved"},
             "lucerne": {"variante": "chosen", "cv": "saved", "nota": "saved"}}
@@ -121,13 +120,13 @@ def test_a_cv_line_the_master_lacks_saves_no_cv_and_the_next_steps_still_run(wor
 
 
 def test_a_note_with_flagged_sentences_is_saved_with_its_marks_and_its_approval_is_refused(world):
-    # Intent: the note rule in this file's docstring. The recorded Tailspin note has 7 sentences that all pass and 6
+    # Intent: the note rule in this file's docstring. The recorded Tailspin note has 8 sentences that all pass and 4
     # variant changes that all pass; the planted fact names a line that does not back it.
     replies = _with_note_sentence(ev.load_replies(), "tailspin", "M16", "I also led a team of 40 engineers at Initech.")
     done, _, _ = run_batch({"tailspin": world["tailspin"]}, replies)
     (_, trajectory, _), = done
     nota = next(s for s in trajectory["steps"] if s["step"] == "nota")
-    assert nota["outcome"] == "marked" and nota["gate"] == {"sentences": 8, "flagged": 1, "changes_failed": 0,
+    assert nota["outcome"] == "marked" and nota["gate"] == {"sentences": 9, "flagged": 1, "changes_failed": 0,
                                                             "questions_failed": 0, "ok": False}
     row, result = ev.row(world["tailspin"]), ev.world()["result"]
     saved, = drafting.drafts(row, "application")

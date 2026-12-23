@@ -296,14 +296,28 @@ def test_each_option_group_states_its_own_company_conditions(running):
 
 
 def test_older_models_stay_folded_unless_the_chosen_one_is_older(running):
+    sr.set_selection("borradores", "anthropic", "claude-sonnet-4-6")
     page = running.browser.get("/ajustes/claude")[2]
     assert "<details class=older>" in _row(page, "Calificar vacantes")
-    drafts = _row(page, "Borradores")  # drafts still default to Sonnet 4.6, an older model
+    drafts = _row(page, "Borradores")
     summary = _summary(drafts)
     assert "<details class=older open>" in drafts and "Sonnet 4.6" in summary and "Anterior" in summary
-    assert _checked(drafts) == _factory(drafts) == "anthropic|claude-sonnet-4-6"
+    assert _checked(drafts) == "anthropic|claude-sonnet-4-6" and _factory(drafts) == "anthropic|claude-sonnet-5-5"
     assert "Sonnet 5.5, más nuevo, cuesta 7 ¢ por borrador." in drafts
     assert drafts.count("De fábrica") == 1
+
+
+def test_drafts_and_interviews_ship_with_the_newest_sonnet_the_screen_recommends(running):
+    # These three uses shipped with Sonnet 4.6, tagged «Anterior» at 10, 17 and 10 ¢, while this same screen offered
+    # Sonnet 5.5 for 7, 11 and 7 ¢: the typical tokens of each use at US$2 in and US$10 out per million, rounded up.
+    page = running.browser.get("/ajustes/claude")[2]
+    for name, cents in (("Borradores", "7 ¢"), ("Revisar entrevistas", "11 ¢"), ("Preparar entrevistas", "7 ¢")):
+        row = _row(page, name)
+        summary = _summary(row)
+        assert "<b>Sonnet 5.5</b>" in summary and "Equilibrado" in summary and cents in summary
+        assert "Anterior" not in summary and "<details class=older>" in row
+        assert _checked(row) == _factory(row) == "anthropic|claude-sonnet-5-5"
+    assert "más nuevo" not in page.split("Modelos de IA</h3>")[1].split("Claves de Anthropic")[0]
 
 
 def test_ajustes_shows_a_deepseek_choice_with_its_warning(running):
@@ -311,7 +325,7 @@ def test_ajustes_shows_a_deepseek_choice_with_its_warning(running):
     row = _row(running.browser.get("/ajustes/claude")[2], "Revisar entrevistas")
     summary = _summary(row)
     assert "DeepSeek Flash" in summary and "Muy barato" in summary and "China" in summary
-    assert _checked(row) == "deepseek|deepseek-flash" and _factory(row) == "anthropic|claude-sonnet-4-6"
+    assert _checked(row) == "deepseek|deepseek-flash" and _factory(row) == "anthropic|claude-sonnet-5-5"
     assert "lo recibe <b>DeepSeek (Hangzhou, China)</b>" in _sent(row)
 
 

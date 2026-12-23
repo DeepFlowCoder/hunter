@@ -12,8 +12,8 @@
   "lucerne"
  ],
  "saved": {
-  "steps": 20,
-  "marked": 1,
+  "steps": 21,
+  "marked": 0,
   "of": 21
  },
  "pass_1": 1.0,
@@ -26,19 +26,19 @@
      "nota": "saved"
     },
     "problems": {},
-    "spent_usd": 0.0684975,
-    "reserved_usd": 0.39029,
+    "spent_usd": 0.0930975,
+    "reserved_usd": 0.33339,
     "tokens": {
      "cv": {
       "input": 687,
-      "output": 1424,
+      "output": 1650,
       "cache_write": 2791,
       "cache_read": 0
      },
      "nota": {
-      "input": 859,
-      "output": 873,
-      "cache_write": 2038,
+      "input": 1141,
+      "output": 3424,
+      "cache_write": 2749,
       "cache_read": 0
      }
     }
@@ -51,8 +51,8 @@
      "respuestas": "saved"
     },
     "problems": {},
-    "spent_usd": 0.0653811,
-    "reserved_usd": 0.5533725,
+    "spent_usd": 0.0762526,
+    "reserved_usd": 0.442005,
     "tokens": {
      "cv": {
       "input": 683,
@@ -61,15 +61,15 @@
       "cache_read": 2791
      },
      "nota": {
-      "input": 859,
-      "output": 1004,
+      "input": 1137,
+      "output": 2740,
       "cache_write": 0,
-      "cache_read": 2038
+      "cache_read": 2749
      },
      "respuestas": {
-      "input": 465,
-      "output": 268,
-      "cache_write": 1682,
+      "input": 673,
+      "output": 362,
+      "cache_write": 2371,
       "cache_read": 0
      }
     }
@@ -81,101 +81,20 @@
      "nota": "saved"
     },
     "problems": {},
-    "spent_usd": 0.0604766,
-    "reserved_usd": 0.38965125,
+    "spent_usd": 0.0654471,
+    "reserved_usd": 0.3328425,
     "tokens": {
      "cv": {
       "input": 681,
-      "output": 2019,
+      "output": 1479,
       "cache_write": 0,
       "cache_read": 2791
      },
      "nota": {
-      "input": 851,
-      "output": 910,
+      "input": 1135,
+      "output": 3004,
       "cache_write": 0,
-      "cache_read": 2038
-     }
-    }
-   }
-  },
-  {
-   "tailspin": {
-    "outcomes": {
-     "variante": "chosen",
-     "cv": "saved",
-     "nota": "marked"
-    },
-    "problems": {},
-    "spent_usd": 0.0568496,
-    "reserved_usd": 0.39029,
-    "tokens": {
-     "cv": {
-      "input": 687,
-      "output": 1821,
-      "cache_write": 0,
-      "cache_read": 2791
-     },
-     "nota": {
-      "input": 859,
-      "output": 929,
-      "cache_write": 0,
-      "cache_read": 2038
-     }
-    }
-   },
-   "wingtip": {
-    "outcomes": {
-     "variante": "chosen",
-     "cv": "saved",
-     "nota": "saved",
-     "respuestas": "saved"
-    },
-    "problems": {},
-    "spent_usd": 0.0549532,
-    "reserved_usd": 0.5533725,
-    "tokens": {
-     "cv": {
-      "input": 683,
-      "output": 1398,
-      "cache_write": 0,
-      "cache_read": 2791
-     },
-     "nota": {
-      "input": 859,
-      "output": 973,
-      "cache_write": 0,
-      "cache_read": 2038
-     },
-     "respuestas": {
-      "input": 465,
-      "output": 268,
-      "cache_write": 0,
-      "cache_read": 1682
-     }
-    }
-   },
-   "lucerne": {
-    "outcomes": {
-     "variante": "chosen",
-     "cv": "saved",
-     "nota": "saved"
-    },
-    "problems": {},
-    "spent_usd": 0.0580716,
-    "reserved_usd": 0.38965125,
-    "tokens": {
-     "cv": {
-      "input": 681,
-      "output": 1892,
-      "cache_write": 0,
-      "cache_read": 2791
-     },
-     "nota": {
-      "input": 851,
-      "output": 919,
-      "cache_write": 0,
-      "cache_read": 2038
+      "cache_read": 2749
      }
     }
    }
@@ -188,20 +107,20 @@
      "nota": "saved"
     },
     "problems": {},
-    "spent_usd": 0.0480246,
-    "reserved_usd": 0.39029,
+    "spent_usd": 0.07270309999999999,
+    "reserved_usd": 0.33339,
     "tokens": {
      "cv": {
       "input": 687,
-      "output": 1349,
+      "output": 1776,
       "cache_write": 0,
       "cache_read": 2791
      },
      "nota": {
-      "input": 859,
-      "output": 970,
+      "input": 1141,
+      "output": 3132,
       "cache_write": 0,
-      "cache_read": 2038
+      "cache_read": 2749
      }
     }
    },
@@ -213,26 +132,26 @@
      "respuestas": "saved"
     },
     "problems": {},
-    "spent_usd": 0.05944819999999999,
-    "reserved_usd": 0.5533725,
+    "spent_usd": 0.0751622,
+    "reserved_usd": 0.442005,
     "tokens": {
      "cv": {
       "input": 683,
-      "output": 1658,
+      "output": 1756,
       "cache_write": 0,
       "cache_read": 2791
      },
      "nota": {
-      "input": 859,
-      "output": 917,
+      "input": 1137,
+      "output": 2910,
       "cache_write": 0,
-      "cache_read": 2038
+      "cache_read": 2749
      },
      "respuestas": {
-      "input": 465,
-      "output": 277,
+      "input": 673,
+      "output": 352,
       "cache_write": 0,
-      "cache_read": 1682
+      "cache_read": 2371
      }
     }
    },
@@ -243,20 +162,101 @@
      "nota": "saved"
     },
     "problems": {},
-    "spent_usd": 0.0522266,
-    "reserved_usd": 0.38965125,
+    "spent_usd": 0.0743871,
+    "reserved_usd": 0.3328425,
     "tokens": {
      "cv": {
       "input": 681,
-      "output": 1617,
+      "output": 1945,
       "cache_write": 0,
       "cache_read": 2791
      },
      "nota": {
-      "input": 851,
-      "output": 896,
+      "input": 1135,
+      "output": 2966,
       "cache_write": 0,
-      "cache_read": 2038
+      "cache_read": 2749
+     }
+    }
+   }
+  },
+  {
+   "tailspin": {
+    "outcomes": {
+     "variante": "chosen",
+     "cv": "saved",
+     "nota": "saved"
+    },
+    "problems": {},
+    "spent_usd": 0.0679931,
+    "reserved_usd": 0.33339,
+    "tokens": {
+     "cv": {
+      "input": 687,
+      "output": 1565,
+      "cache_write": 0,
+      "cache_read": 2791
+     },
+     "nota": {
+      "input": 1141,
+      "output": 3083,
+      "cache_write": 0,
+      "cache_read": 2749
+     }
+    }
+   },
+   "wingtip": {
+    "outcomes": {
+     "variante": "chosen",
+     "cv": "saved",
+     "nota": "saved",
+     "respuestas": "saved"
+    },
+    "problems": {},
+    "spent_usd": 0.0706022,
+    "reserved_usd": 0.442005,
+    "tokens": {
+     "cv": {
+      "input": 683,
+      "output": 1653,
+      "cache_write": 0,
+      "cache_read": 2791
+     },
+     "nota": {
+      "input": 1137,
+      "output": 2679,
+      "cache_write": 0,
+      "cache_read": 2749
+     },
+     "respuestas": {
+      "input": 673,
+      "output": 333,
+      "cache_write": 0,
+      "cache_read": 2371
+     }
+    }
+   },
+   "lucerne": {
+    "outcomes": {
+     "variante": "chosen",
+     "cv": "saved",
+     "nota": "saved"
+    },
+    "problems": {},
+    "spent_usd": 0.0714871,
+    "reserved_usd": 0.3328425,
+    "tokens": {
+     "cv": {
+      "input": 681,
+      "output": 1776,
+      "cache_write": 0,
+      "cache_read": 2791
+     },
+     "nota": {
+      "input": 1135,
+      "output": 3014,
+      "cache_write": 0,
+      "cache_read": 2749
      }
     }
    }
@@ -265,10 +265,10 @@
  "stale": [],
  "spend": {
   "lines": 21,
-  "usd": 0.523929,
-  "cache_write_tokens": 6511,
-  "cache_read_tokens": 41996
+  "usd": 0.667132,
+  "cache_write_tokens": 7911,
+  "cache_read_tokens": 49062
  },
  "day": "2026-12-21",
- "at": "2026-12-22T17:22:54.409220+00:00"
+ "at": "2026-12-23T01:12:01.541638+00:00"
 }
