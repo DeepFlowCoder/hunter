@@ -1,6 +1,8 @@
 import datetime as dt
 import os
 
+import pytest
+
 from tooling import linkedin_connections, referrals
 
 
@@ -11,6 +13,11 @@ def _connections(contacts, entries=()):
 def _ask(key, state, sent_on, fp="", confirmed_on=None):
     return {"key": key, "kind": "referral", "stage": "", "since": "", "state": state,
             "sent_on": sent_on, "confirmed_on": confirmed_on, "contact_fp": fp}
+
+
+def _reminder(key, sent_on):
+    return {"key": key, "kind": "referral_followup", "stage": "", "since": "", "state": "sent",
+            "sent_on": sent_on, "confirmed_on": None, "contact_fp": None}
 
 
 ROWS = [{"key": "k1", "company": "Example Co", "title": "Operations Manager", "status": "", "score": 80}]
@@ -64,12 +71,37 @@ def test_next_step_tracks_the_open_roles_asks():
                                [{"company": "Example Co"}])
     (entry,) = referrals.company_map(ROWS, connections, [_ask("k1", "sent", "2026-11-28")],
                                      today="2026-12-01")
-    assert referrals.next_step(entry).startswith("Petición enviada el 2026-11-28")
+    assert referrals.next_step(entry, "2026-12-01").startswith("Petición enviada el 28 nov 2026.")
     (entry,) = referrals.company_map(ROWS, connections,
                                      [_ask("k1", "confirmed", "2026-11-28", confirmed_on="2026-12-01")],
                                      today="2026-12-01")
     # the company's line covers each of its roles, related ones too, so it makes no claim about the threshold
     assert referrals.next_step(entry) == "Referencia confirmada: puedes postular con tu razón de una línea."
+
+
+@pytest.mark.parametrize("today,line", [
+    ("2026-12-01", "Petición enviada el 28 nov 2026. Si no responde, toca recordársela el 3 dic 2026."),
+    ("2026-12-03", "Petición enviada el 28 nov 2026. Si no ha respondido, hoy toca recordársela."),
+    ("2026-12-19", "Petición enviada el 28 nov 2026. Si no ha respondido, ya toca recordársela: "
+                   "el plazo venció el 3 dic 2026."),
+])
+def test_a_waiting_ask_names_its_day_in_words_and_whether_its_reminder_is_due(today, line):
+    (entry,) = referrals.company_map(ROWS, _connections([]), [_ask("k1", "sent", "2026-11-28")], today=today)
+    assert referrals.next_step(entry, today) == line
+
+
+def test_the_oldest_ask_not_yet_reminded_leads_and_a_reminded_one_says_so():
+    rows = [*ROWS, {"key": "k2", "company": "Example Co", "title": "Program Lead", "status": "", "score": 70}]
+    asks = [_ask("k1", "sent", "2026-11-10"), _ask("k2", "sent", "2026-11-28")]
+    (entry,) = referrals.company_map(rows, _connections([]), asks, today="2026-12-01")
+    assert referrals.next_step(entry, "2026-12-01") == ("Petición enviada el 10 nov 2026. Si no ha respondido, "
+                                                        "ya toca recordársela: el plazo venció el 15 nov 2026.")
+    (entry,) = referrals.company_map(rows, _connections([]), [*asks, _reminder("k1", "2026-11-16")], today="2026-12-01")
+    assert referrals.next_step(entry, "2026-12-01") == ("Petición enviada el 28 nov 2026. Si no responde, "
+                                                        "toca recordársela el 3 dic 2026.")
+    both = [*asks, _reminder("k1", "2026-11-16"), _reminder("k2", "2026-12-04")]
+    (entry,) = referrals.company_map(rows, _connections([]), both, today="2026-12-05")
+    assert referrals.next_step(entry, "2026-12-05") == "Petición enviada el 28 nov 2026 y recordada el 4 dic 2026."
 
 
 def test_manual_contacts_merge_and_dedupe_by_fingerprint():

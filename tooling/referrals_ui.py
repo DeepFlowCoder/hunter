@@ -13,10 +13,11 @@ try:
     import paging
     import pipeline_db
     import referrals
+    import ui_text
     import uploads
     from ui_base import empty_html, head_html
 except ImportError:  # pragma: no cover
-    from tooling import linkedin_connections, outreach, paging, pipeline_db, referrals, uploads
+    from tooling import linkedin_connections, outreach, paging, pipeline_db, referrals, ui_text, uploads
     from tooling.ui_base import empty_html, head_html
 
 
@@ -60,12 +61,12 @@ class Views:
         rows = [r for r in self.rows() if _counts(r)]
         rows.sort(key=lambda r: (-(r.get("score") or 0), (r.get("company") or "").casefold()))
         connections = linkedin_connections.load(targets_path=self.targets_path())
-        entries = referrals.company_map(rows, connections, outreach.records(),
-                                        referrals.load_manual(), self.today())
+        today = self.today()
+        entries = referrals.company_map(rows, connections, outreach.records(), referrals.load_manual(), today)
         out = [head_html('Contactos', 'Quién conoces en cada empresa, a quién pedir una referencia y en qué quedó cada petición.')]
         if connections.error:
             out.append(f'<p class=warn>{e(connections.error)}</p>')
-        age = referrals.csv_age_days(today=self.today())
+        age = referrals.csv_age_days(today=today)
         if age is None:
             steps = ('<ol><li>En LinkedIn abre Configuración → Privacidad de datos → Obtener una copia de tus datos → Conexiones.</li>'
                      '<li>Descarga el archivo Connections.csv cuando llegue el correo.</li>'
@@ -94,7 +95,7 @@ class Views:
                 for ask in role["asks"]:
                     when = ask.get("confirmed_on") if ask["state"] == "confirmed" else ask.get("sent_on")
                     ask_lines.append(f'{e(role["title"])}: {e(_ASK_ES.get(ask["state"], ask["state"]))}'
-                                     f' · {e(when or "")}')
+                                     + (f' · {e(ui_text.date(when))}' if when else ''))
                 if pending is None and not role["asks"] and entry["suggested"]:
                     pending = role
             contacts = "".join(_contact_line(c) for c in entry["contacts"])
@@ -106,7 +107,7 @@ class Views:
                           'sugerencia; no confirma que lleve esta vacante.</p>' if suggested else "")
             out.append(f'<div class=box><h3>{e(entry["company"])}</h3>'
                        f'<p>{" · ".join(roles)}</p>'
-                       f'<p><b>{e(referrals.next_step(entry))}</b></p>'
+                       f'<p><b>{e(referrals.next_step(entry, today))}</b></p>'
                        f'{suggestion}{ask_btn}'
                        f'{f"<ul>{contacts}</ul>" if contacts else "<p class=hint>Sin contactos conocidos aquí.</p>"}'
                        f'{ask_block}</div>')

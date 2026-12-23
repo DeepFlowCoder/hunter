@@ -13,9 +13,11 @@ import os
 try:
     import linkedin_alerts
     import linkedin_connections
+    import outreach
     import pipeline_db as db
+    import ui_text
 except ImportError:  # pragma: no cover
-    from tooling import linkedin_alerts, linkedin_connections, pipeline_db as db
+    from tooling import linkedin_alerts, linkedin_connections, outreach, pipeline_db as db, ui_text
 
 MANUAL_PATH = os.environ.get("CONTACTOS_PATH") or os.path.join(db.ROOT, "data", "contactos.yaml")
 CSV_MAX_AGE_DAYS = 90
@@ -92,10 +94,12 @@ def company_map(rows, connections, records, manual=(), today=None):
     hints "asked_days_ago" and "referred_before" derived from fingerprints.
     """
     today = _day(today) or dt.date.today()
-    by_key = {}
+    by_key, reminded = {}, {}
     for r in records:
         if r.get("kind") == "referral":
             by_key.setdefault(r["key"], []).append(r)
+        elif r.get("kind") == "referral_followup":
+            reminded[r["key"]] = r.get("sent_on")
     manual_by_company = {}
     for c in manual:
         manual_by_company.setdefault(linkedin_alerts.norm_company(c["company"]), []).append(c)
@@ -108,7 +112,7 @@ def company_map(rows, connections, records, manual=(), today=None):
         entry = companies.setdefault(norm, {"company": row.get("company") or "", "roles": []})
         entry["roles"].append({"key": row["key"], "title": row.get("title") or "",
                                "status": row.get("status") or "", "score": row.get("score"),
-                               "asks": by_key.get(row["key"], [])})
+                               "asks": by_key.get(row["key"], []), "reminded": reminded.get(row["key"])})
     out = []
     for norm, entry in companies.items():
         title = entry["roles"][0]["title"] if entry["roles"] else ""
@@ -129,14 +133,36 @@ def company_map(rows, connections, records, manual=(), today=None):
     return sorted(out, key=lambda e: (-max((r["score"] or 0) for r in e["roles"]), e["company"].casefold()))
 
 
-def next_step(entry):
+def next_step(entry, today=None):
     """One plain next move for the company; no counters, no quotas."""
     asks = [a for role in entry["roles"] for a in role["asks"]]
     if any(a["state"] == "confirmed" for a in asks):
         return "Referencia confirmada: puedes postular con tu razón de una línea."
-    sent = [_day(a["sent_on"]) for a in asks if a["state"] == "sent"]
-    if sent:
-        return f"Petición enviada el {max(sent).isoformat()}; si no hay respuesta, el recordatorio sale a los 5 días."
+    waiting = []
+    for role in entry["roles"]:
+        for a in role["asks"]:
+            day = _day(a["sent_on"])
+            if a["state"] == "sent" and day:
+                waiting.append((day, role.get("reminded") or ""))
+    if waiting:
+        return _waiting(sorted(waiting), _day(today) or dt.date.today())
     if entry["suggested"]:
         return f"Pide la intro a {entry['suggested']['name']}."
     return "Sin contactos en tu exportación para esta empresa."
+
+
+def _waiting(asks, today):
+    """The line for asks still unanswered, given as (day sent, day reminded or "") oldest first.
+
+    The oldest ask not yet reminded leads, since its reminder falls due first; with every one reminded, the latest.
+    Its due day comes from the rule the role's own page uses (outreach.answer_by)."""
+    open_ = [day for day, reminded in asks if not reminded]
+    if not open_:
+        day, reminded = asks[-1]
+        return f"Petición enviada el {ui_text.date(day)} y recordada el {ui_text.date(reminded)}."
+    sent, due = f"Petición enviada el {ui_text.date(open_[0])}.", outreach.answer_by(open_[0])
+    if due > today:
+        return f"{sent} Si no responde, toca recordársela el {ui_text.date(due)}."
+    if due == today:
+        return f"{sent} Si no ha respondido, hoy toca recordársela."
+    return f"{sent} Si no ha respondido, ya toca recordársela: el plazo venció el {ui_text.date(due)}."

@@ -299,15 +299,20 @@ correos y URLs de perfil se descartan al leer. Los nombres no se copian a la bas
 bitácoras ni reportes. Sustituye el CSV para actualizarlo o retíralo para dejar de
 usarlo: el siguiente cálculo ya refleja el cambio. No se consulta LinkedIn.
 
-**Mis contactos** junta el mapa por empresa: tus objetivos y las empresas del
-embudo con vacante abierta, los contactos del CSV más una lista manual opcional
-(`data/contactos.yaml`, gente que no está en LinkedIn, con `name`, `company` y
-`position` por persona), la mejor persona a quien pedir y el estado de cada
-petición. Si el CSV tiene más de 90 días, avisa para que lo vuelvas a exportar.
-Para acordarse de a quién pediste sin guardar nombres, cada petición guarda una
-**huella** irreversible (un resumen SHA-256 recortado de nombre + empresa,
-`referrals.fingerprint`): así el mapa puede decir «ya le pediste hace 3 días» o
-«te refirió antes» sin que ningún nombre toque la base.
+**Contactos** (Biblioteca → Contactos) gathers the map by company: your targets
+and the pipeline companies with an open role, the contacts of the CSV plus an
+optional manual list (`data/contactos.yaml`, people who are not on LinkedIn, with
+`name`, `company` and `position` per person), the best person to ask and the state
+of each request, its dates in words («24 nov 2026»). If the CSV is more than 90
+days old, it asks you to export it again. While a request waits for an answer, the
+company's line says on which day its reminder falls due, or that it already is and
+since when, counting the same five calendar days as the role's page
+(`outreach.answer_by`); once you send the reminder, it says so. With several
+requests waiting, the oldest one not yet reminded leads. To remember whom you
+asked without keeping names, each request keeps an irreversible **fingerprint** (a
+trimmed SHA-256 digest of name + company, `referrals.fingerprint`), so the map can
+say «ya le pediste hace 3 días» or «te refirió antes» without any name reaching the
+database.
 
 ### Por enviar
 

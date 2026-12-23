@@ -17,6 +17,12 @@ except ImportError:
 
 # `reply` answers a company's mail: it has no receipt row here; the mail's own handled mark (mail_replies.settle) is its receipt.
 KINDS = {"referral", "referral_followup", "followup", "thanks", "reply"}
+ANSWER_DAYS = 5  # calendar days, not business days (docs/app.md «Referencias y seguimientos»)
+
+
+def answer_by(sent_on):
+    """The day a request or follow-up sent on `sent_on` stops waiting: its reminder or review is due from then on."""
+    return workflow.deadline(workflow.date(sent_on), ANSWER_DAYS)
 
 
 def records():
@@ -49,11 +55,10 @@ def due(row, kind, hist, today=None, saved=None):
     saved = records() if saved is None else saved
     sent = receipt(row, kind, hist, saved)
     if sent:
-        return workflow.deadline(workflow.date(sent["sent_on"]), 5).isoformat()
+        return answer_by(sent["sent_on"]).isoformat()
     if kind == "referral_followup":
         ask = receipt(row, "referral", hist, saved)
-        return (workflow.deadline(workflow.date(ask["sent_on"]), 5).isoformat()
-                if ask and ask["state"] == "sent" else "")
+        return answer_by(ask["sent_on"]).isoformat() if ask and ask["state"] == "sent" else ""
     return workflow.clock(row, hist, today)["due"] if kind == "followup" else ""
 
 

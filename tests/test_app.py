@@ -331,6 +331,25 @@ def test_contactos_map_memory_uses_fingerprints_never_names(running, tmp_path, m
     assert "te refirió antes" in page and "ya le pediste hoy" in page
 
 
+def test_contactos_names_the_asks_day_in_words_and_when_its_reminder_is_due(running, monkeypatch):
+    b = running.browser
+    key = _key(running, "Senior Program Manager, Operations")
+    form = dict(k=key, tipo="referral", actual="", desde="", accion="sent")
+    monkeypatch.setattr(app_core, "_today", lambda: "2026-11-15")  # the ask goes out ten days before the page's day
+    b.post("/mensaje/confirmar", {**form, "csrf": b.csrf()})
+    monkeypatch.setattr(app_core, "_today", lambda: TODAY)
+
+    page = b.get("/contactos")[2]
+    assert ("Petición enviada el 15 nov 2026. Si no ha respondido, ya toca recordársela: "
+            "el plazo venció el 20 nov 2026.") in page
+    assert "referencia aún no confirmada · 15 nov 2026" in page and "2026-11-15" not in page
+    # the role's own page counts the same five days
+    assert "Plazo de respuesta: 20 nov 2026" in b.get("/vacante?k=" + urllib.parse.quote(key, safe=""))[2]
+
+    b.post("/mensaje/confirmar", {**form, "tipo": "referral_followup", "csrf": b.csrf()})
+    assert "Petición enviada el 15 nov 2026 y recordada el 25 nov 2026." in b.get("/contactos")[2]
+
+
 def test_followup_is_scoped_to_stage_and_only_opens_a_mail_draft(running):
     key = _key(running, "Senior Program Manager, Operations")
     workflow.decide(key, "To Apply", TODAY)
