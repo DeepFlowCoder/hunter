@@ -73,6 +73,20 @@ def lane_href(lane, key=""):
     return f"/?carril={lane}" + (f"&k={urllib.parse.quote(key, safe='')}" if key else "")
 
 
+def failed_clause(lines):
+    """What a search could not do, from its `Search.status["lines"]`, as the predicate of a sentence about it: the
+    sources it could not read, by name in the order it met them, and whether the search itself stopped on an error
+    (its "Error" line). Empty when nothing failed. The first search's card and the notice above the lane after any
+    other search share it, so both name the same sources."""
+    names = [label for label, _, ok in lines if not ok and label not in NOT_A_SOURCE]
+    if any(n.startswith("Bolsa · ") for n in names):
+        names = [n for n in names if n != "Bolsas"]  # the boards' summary line; each failed board has its own
+    names = list(dict.fromkeys(names))
+    read = [n for n in names if n != "Error"]
+    parts = ([f"no pudo leer {', '.join(read)}"] if read else []) + (["se detuvo por un error"] if "Error" in names else [])
+    return " y ".join(parts)
+
+
 def _role_name(row):
     return " · ".join(x for x in (row.get("company"), row.get("title") or "(sin título)") if x)
 
@@ -86,8 +100,9 @@ class Views:
     # ---- above the lane ----
     def _first_search(self, found, passing, filled=True):
         """The card of the first search, inside the box the page's script keeps current: one line per source the
-        search has finished with (`Search.status["lines"]`), and when it ends what it found and a way to the roles, or,
-        when no source answered (`read`, `unread`), that the sources failed and a way to them.
+        search has finished with (`Search.status["lines"]`), and when it ends what it found, the sources it could not
+        read by name, and a way to the roles, or, when no source answered (`read`, `unread`), that the sources failed
+        and a way to them.
         `found`: roles in the pipeline; `passing`: those that pass the person's filter. `filled`: its button is the
         screen's one filled button (not while the deck below holds its own)."""
         st = self.app.search.status
@@ -104,7 +119,9 @@ class Views:
                     + (see if passing else "") + "<a class=\"btn t\" href=/fuentes>Revisar mis fuentes</a></div>")
         else:
             names = f"{found} {'vacante' if found == 1 else 'vacantes'}"
+            failed = failed_clause(st["lines"])
             done = (f"<h2>Encontré {names}; {passing} {'pasa' if passing == 1 else 'pasan'} tu filtro</h2>"
+                    + (f"<p class=warn>Esta búsqueda {_e(failed)}. <a href=/fuentes>Ver fuentes</a></p>" if failed else "")
                     + (f"<div class=acts>{see}</div>" if passing else
                        "<p>Ninguna pasa tu filtro todavía. Puedes ajustar lo que buscas.</p>"
                        "<div class=acts><a class=\"btn t\" href=/perfil>Lo que busco</a></div>"))
@@ -133,14 +150,11 @@ class Views:
         st = self.app.search.status
         if st["running"] or not st["finished"]:
             return ""
-        names = [label for label, _, ok in st["lines"] if not ok and label not in NOT_A_SOURCE]
-        if any(n.startswith("Bolsa · ") for n in names):
-            names = [n for n in names if n != "Bolsas"]  # the boards' summary line; each failed board has its own
-        names = ["la búsqueda misma" if n == "Error" else n for n in dict.fromkeys(names)]
-        if not names:
+        failed = failed_clause(st["lines"])
+        if not failed:
             return ""
-        return (f"<p class=warn role=status>La búsqueda de las {_e(st['finished'])} no pudo leer "
-                f"{_e(', '.join(names))}. <a href=/fuentes>Ver fuentes</a></p>")
+        return (f"<p class=warn role=status>La búsqueda de las {_e(st['finished'])} {_e(failed)}. "
+                "<a href=/fuentes>Ver fuentes</a></p>")
 
     def _above(self, h, cards, rows, candidates, filled):
         """At most one card above the lane: the first search, «Empecemos» before a profile, the sources that failed,

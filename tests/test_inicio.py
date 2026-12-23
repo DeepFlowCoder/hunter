@@ -7,7 +7,7 @@ import urllib.parse
 
 import pytest
 
-from tooling import discover, phone, workflow
+from tooling import discover, phone, triage, workflow
 from tests.test_app import Browser, _db, _key, running  # noqa: F401 (fixture)
 from tests.test_discover import TODAY, env  # noqa: F401 (fixture)
 
@@ -66,6 +66,29 @@ def test_the_home_names_the_sources_the_last_search_could_not_read(running, monk
     monkeypatch.setattr(discover, "fetch_target", original)
     _search(running)
     assert "no pudo leer" not in running.browser.get("/")[2]
+
+
+def test_the_home_says_when_the_search_itself_stopped_on_an_error(running, monkeypatch):
+    original = discover.fetch_target
+
+    def fetch_board(client, target):
+        if target["company"] == "Example Co":
+            raise TypeError("synthetic board parser failure")
+        return original(client, target)
+
+    def scoring_fails(*args, **kwargs):
+        raise RuntimeError("synthetic scoring failure")
+
+    monkeypatch.setattr(discover, "fetch_target", fetch_board)
+    monkeypatch.setattr(triage, "run_daily", scoring_fails)
+    _search(running)
+    page = _main(running.browser.get("/")[2])
+    # the failed board by name and the stop in words, never «Error» read as if it were a source
+    assert re.search(r"<p class=warn role=status>La búsqueda de las \d\d:\d\d no pudo leer Bolsa · Example Co y se "
+                     r"detuvo por un error\. <a href=/fuentes>Ver fuentes</a></p>", page)
+    monkeypatch.setattr(discover, "fetch_target", original)
+    _search(running)
+    assert re.search(r"<p class=warn role=status>La búsqueda de las \d\d:\d\d se detuvo por un error\. ", _main(running.browser.get("/")[2]))
 
 
 def test_the_decks_end_says_what_is_in_motion_and_when_the_next_paused_role_returns(running):

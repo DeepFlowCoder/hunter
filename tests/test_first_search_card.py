@@ -111,6 +111,18 @@ def test_when_a_source_answers_the_card_keeps_what_passed_the_filter(running, mo
     page = b.get("/")[2]
     assert "Ninguna de tus fuentes respondió" not in page and "pasan tu filtro</h2>" in page
     assert running.app.search.status["read"] == 1 and running.app.search.status["unread"] == 2
+    # the boards that failed are named in the open, not only inside the fold, and the boards' summary line is not
+    card = page[page.index("id=primera-busqueda"):page.index("<details>", page.index("id=primera-busqueda"))]
+    assert ("pasan tu filtro</h2><p class=warn>Esta búsqueda no pudo leer Bolsa · SampleCorp, Bolsa · DemoOrg. "
+            "<a href=/fuentes>Ver fuentes</a></p>") in card  # in the order the targets file lists them
+    assert "Example Co" not in card and "Bolsas" not in card
+
+
+def test_a_first_search_where_every_source_answers_names_no_failure(running, monkeypatch):
+    b = _first_search_with_boards(running, monkeypatch, answering={"Example Co", "SampleCorp", "DemoOrg"})
+    page = b.get("/")[2]
+    card = page[page.index("id=primera-busqueda"):page.index("</article>", page.index("id=primera-busqueda"))]
+    assert "pasan tu filtro</h2>" in card and "no pudo leer" not in card and "class=warn" not in card
 
 
 @needs_chrome
