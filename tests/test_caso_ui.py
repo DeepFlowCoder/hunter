@@ -14,7 +14,7 @@ from tests import eval_caso as ev
 from tests.test_app import running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
 from tests.test_caso_auto import DAY, SECRET, scores, set_status, undecided, world  # noqa: F401 (fixtures and helpers)
-from tooling import caso, caso_auto, caso_ui, deck_ui, drafting, providers, second_reader as sr
+from tooling import caso, caso_auto, caso_ui, deck_ui, drafting, interview_coach as coach, providers, second_reader as sr
 
 CSRF_PAGE = "/ajustes/caso-listo"
 
@@ -65,7 +65,7 @@ def test_a_failed_step_says_why_and_offers_the_reviewed_path(world, scores):
     app = SimpleNamespace(lock=threading.RLock(), targets_path=None)
 
     def down(text, key, **kw):
-        raise ValueError("Sin conexión con Claude.")
+        raise coach.APIError("network", "No se pudo conectar con Anthropic (red, DNS o TLS).")
     app.caso_auto = caso_auto.Runner(app, api=down, keychain=ev.Store([], SECRET))
     app.caso_auto.run_antes(DAY)
     html = card(world, world["lucerne"])
