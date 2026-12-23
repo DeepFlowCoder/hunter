@@ -3,6 +3,7 @@ import os
 import re
 import copy
 import shutil
+from typing import Any
 try:
     import discover
     import geography
@@ -235,6 +236,44 @@ def wizard_bases():
         if os.path.isfile(path):
             out[os.path.basename(path).replace(".example", "").rsplit(".", 1)[0]] = path
     return out
+
+
+BLANK_BASE = "targeting_profile"  # the blank template's key in `wizard_bases`: placeholders only, no sample sectors
+# Words a Spanish CV uses for what each shipped example hunts, beside the English phrases of its own file: the
+# examples are written in English and many CVs are not. Each word is listed for one example only.
+EXAMPLE_WORDS_ES = {
+    "ai-fde": ("inteligencia artificial", "ia generativa", "aprendizaje automatico", "machine learning",
+               "modelos de lenguaje", "agentes de ia", "ingeniero de soluciones", "ingeniera de soluciones"),
+    "program-strategy-ops": ("operaciones", "estrategia", "gestion de programas", "gestion de proyectos",
+                             "gerente de proyectos", "mejora continua", "excelencia operacional", "logistica",
+                             "cadena de suministro", "planeacion"),
+}
+
+
+def example_words(bases):
+    """{base: phrases} that tie a CV to each `wizard_bases` example: its titles, lane keywords, skills and sectors, plus
+    `EXAMPLE_WORDS_ES`. The blank template's are all placeholders, so it has none and a CV never picks it."""
+    def part(d, *keys) -> Any:  # a YAML value: a mapping or a list, {} when missing
+        for key in keys:
+            d = d.get(key) if isinstance(d, dict) else None
+        return d or {}
+
+    out = {}
+    for base, path in bases.items():
+        prof = strip_placeholders(triage.load_profile(path))
+        out[base] = [*part(prof, "aim", "title_points"),
+                     *(kw for lane in part(prof, "lanes", "definitions").values() for kw in part(lane, "keywords")),
+                     *(kw for kws in part(prof, "skills", "groups").values() for kw in kws or []),
+                     *part(prof, "skills", "keywords"), *part(prof, "sector", "points"),
+                     *EXAMPLE_WORDS_ES.get(base, ())]
+    return out
+
+
+def cv_skills(text, grouped):
+    """A CV draft's skills (one per line) as a base's skills text: one «Del CV» group for an example that groups its
+    skills, one line each otherwise."""
+    kws = _lines(text)
+    return "Del CV: " + ", ".join(kws) if grouped and kws else "\n".join(kws)
 
 
 def strip_placeholders(obj):

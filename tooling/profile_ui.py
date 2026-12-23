@@ -13,15 +13,17 @@ try:
     import uploads
     import app_core as core
     from targets_edit import read_location, write_location
-    from profile_edit import (WEIGHTS, apply_profile_form, create_profile, from_plain, private_profiles, profile_form, profile_label,
-                              save_profile, skill_groups, strip_placeholders, title_rows, wizard_bases)
+    from profile_edit import (BLANK_BASE, WEIGHTS, apply_profile_form, create_profile, cv_skills, example_words, from_plain,
+                              private_profiles, profile_form, profile_label, save_profile, skill_groups, strip_placeholders,
+                              title_rows, wizard_bases)
     from ui_base import _e, _hidden, field_mark, focus_bar_html, head_html, refused_html, tabs_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import cv_master, cv_profile, datos_ui, fit_ui, geography, role_fit, salary_text, triage, uploads
     from tooling import app_core as core
     from tooling.targets_edit import read_location, write_location
-    from tooling.profile_edit import (WEIGHTS, apply_profile_form, create_profile, from_plain, private_profiles, profile_form,
-                                      profile_label, save_profile, skill_groups, strip_placeholders, title_rows, wizard_bases)
+    from tooling.profile_edit import (BLANK_BASE, WEIGHTS, apply_profile_form, create_profile, cv_skills, example_words,
+                                      from_plain, private_profiles, profile_form, profile_label, save_profile, skill_groups,
+                                      strip_placeholders, title_rows, wizard_bases)
     from tooling.ui_base import _e, _hidden, field_mark, focus_bar_html, head_html, refused_html, tabs_html
 
 
@@ -150,6 +152,28 @@ def _where_fields(home):
             f"Cada empresa puede acotarlas en Fuentes.</p>")
 
 
+def _base_label(base, path, index):
+    return "Plantilla en blanco" if base == BLANK_BASE else profile_label(triage.load_profile(path), index)
+
+
+def _base_note(bases, sel, draft, query):
+    """Step 3's sentence on the example a CV's draft starts from, with a link to each other one. The example brings
+    the levels and sectors that score, which step 3 does not show; a link keeps the draft and the step 2 answers in
+    `query`. A CV that shares no particular words with any example starts from the blank template (`draft["base"]` is
+    then "")."""
+    labels = {b: _base_label(b, path, i) for i, (b, path) in enumerate(bases.items())}
+    picked = sel != (draft.get("base") or BLANK_BASE)  # the person followed a link to another one
+    if sel == BLANK_BASE:
+        said = ("Empezaste de la plantilla en blanco" if picked else
+                "Empecé de la plantilla en blanco porque ningún ejemplo se parece a tu CV") + ": no trae niveles ni sectores de muestra."
+    else:
+        said = (f"Empezaste del ejemplo «{labels.get(sel, sel)}»" if picked else
+                f"Empecé del ejemplo «{labels.get(sel, sel)}», el que más se parece a tu CV") + ": de él vienen los niveles y sectores que suman puntos."
+    others = " · ".join(f'<a href="/bienvenida?{_e(urllib.parse.urlencode({**query, "paso": "3", "base": b}))}">{_e(label)}</a>'
+                        for b, label in labels.items() if b != sel)
+    return f"<p class=hint>{_e(said)}" + (f" Empezar de otro: {others}." if others else "") + "</p>"
+
+
 def _master_offer(draft, values):
     """Step 3's offer to keep the text of the CV just read as the master, while there is none. Checked until the person
     unticks it; a refused send redraws their choice."""
@@ -224,13 +248,13 @@ class Views:
         `values` and `sent` ({"error", "field"}) redraw step 3 as a refused «Crear perfil y buscar» sent it."""
         bases = wizard_bases()
         values = values or {}
-        base = values.get("base") or h.q.get("base")
-        sel = base if base in bases else next(iter(bases), "")
-        first = not private_profiles()
-        title = "Bienvenida" if first else "Agregar un perfil"
         if h.q.get("limpiar"):
             h.sess.pop("cv_draft", None)
         draft = h.sess.get("cv_draft") or {}
+        base = values.get("base") or h.q.get("base") or (draft.get("base") or BLANK_BASE if draft else "")
+        sel = base if base in bases else next(iter(bases), "")
+        first = not private_profiles()
+        title = "Bienvenida" if first else "Agregar un perfil"
         step = values.get("paso") or h.q.get("paso") or "1"
         step = step if step in ("1", "2", "3") else "1"
         csrf = h.sess["csrf"]
@@ -244,14 +268,13 @@ class Views:
         bar = focus_bar_html("/perfil" if not first else "/", "Lo que busco" if not first else "Cerrar",
                              f"Paso {step} de 3 · {step_label}")
         if step == "1":
-            examples = "".join(f'<a class=btn href="/bienvenida?paso=2&base={_e(b)}&limpiar=1">'
-                               f'{_e("Plantilla en blanco" if b == "targeting_profile" else profile_label(triage.load_profile(path), i))}</a>'
+            examples = "".join(f'<a class=btn href="/bienvenida?paso=2&base={_e(b)}&limpiar=1">{_e(_base_label(b, path, i))}</a>'
                                for i, (b, path) in enumerate(bases.items()))
             body = (f"<h1>{title}</h1><p class=sub>{'Antes de empezar: dime qué buscas. ' if first else ''}"
                     f"Todo queda en tu Mac, en tu carpeta privada.</p>"
                     f"<div class=box><h3>Con tu CV</h3>"
                     + uploads.zone(csrf, "/bienvenida/cv/subir", "Elegir mi CV…",
-                                   "o arrástralo aquí. PDF, DOCX, Markdown o TXT.", ".pdf,.docx,.md,.txt", base=sel)
+                                   "o arrástralo aquí. PDF, DOCX, Markdown o TXT.", ".pdf,.docx,.md,.txt")
                     + "<p class=hint>Hunter lo lee solo en tu Mac, sin ninguna IA, y no guarda el archivo: "
                       "propone puestos y habilidades y tú los corriges antes de crear el perfil."
                     + (" En el paso 3 eliges si su texto queda como tu CV maestro." if not cv_master.exists() else "")
@@ -282,7 +305,10 @@ class Views:
             return h.focus(title, bar, body)
         prof = strip_placeholders(triage.load_profile(bases[sel])) if sel else {}
         f = profile_form(prof)
-        f.update({k: v for k, v in draft.items() if k in ("titles", "skills") and v})
+        if draft.get("titles"):
+            f["titles"] = draft["titles"]
+        if draft.get("skills"):
+            f["skills"] = cv_skills(draft["skills"], f["skills_grouped"])
         f.update({k: v for k, v in values.items() if k in f and isinstance(v, str)})
         name = values.get("name") if "name" in values else draft.get("name") or ""
         if values.get("plain"):  # a refused send: draw again what its rows and pills stood for
@@ -300,14 +326,17 @@ class Views:
             attrs, note = field_mark(sent, nm)
             return f"<div><label>{_e(label)}</label><input name={nm} value=\"{_e(f[nm])}\" inputmode=decimal{attrs}>{note}</div>"
 
+        examples_too = values.get("ejemplo_empresas") or h.q.get("ejemplo_empresas")
+        query = {"pais": home.get("country", ""), "ciudades": "\n".join(home.get("cities") or []),
+                 **({"ejemplo_empresas": "1"} if examples_too else {})}
         body = (f"{refused_html(sent, QUESTIONS)}<h1>Revisa la propuesta</h1>"
-                + ("<p class=sub>Armé un borrador con tu CV: corrígelo.</p>" if draft else "")
+                + (f"<p class=sub>Armé un borrador con tu CV: corrígelo.</p>{_base_note(bases, sel, draft, query)}" if draft else "")
                 + f"<form method=post action=/bienvenida class=box>{_hidden(csrf, base=sel, pais=home.get('country', ''), ciudades=chr(10).join(home.get('cities') or []))}"
                   f"<label>Nombre del perfil <span class=hint>por ejemplo «operaciones» o «datos»</span></label>"
                   f"<input name=name required value=\"{_e(name)}\">"
                   f"{_step3_fields(f, area, num, geography.CURRENCY.get(home.get('country', ''), ''), sent)}"
                 + _master_offer(draft, values)
-                + ('<input type=hidden name=ejemplo_empresas value=1>' if (values.get("ejemplo_empresas") or h.q.get("ejemplo_empresas")) else "")
+                + ('<input type=hidden name=ejemplo_empresas value=1>' if examples_too else "")
                 + f"<div class=row><button class=p>Crear perfil y buscar</button>"
                   f"<a class=btn href=\"/bienvenida?paso=2&base={_e(sel)}\">Atrás</a>"
                   f"<span class=hint>Corre la primera búsqueda y te lleva a Oportunidades.</span></div></form>")
@@ -317,15 +346,12 @@ class Views:
         """The CV picked or dropped in the browser: read from a scratch file that is gone before the reply."""
         def work(h):
             data = uploads.read_body(h)
-            bases = wizard_bases()
-            path = bases.get(h.q.get("base")) or next(iter(bases.values()), None)
-            grouped = bool(path) and profile_form(strip_placeholders(triage.load_profile(path)))["skills_grouped"]
             with uploads.scratch(data, h.q.get("nombre", ""), CV_TYPES) as cv:
-                draft = cv_profile.draft(cv, grouped)
+                draft = cv_profile.draft(cv, examples=example_words(wizard_bases()))
                 if not cv_master.exists():
                     draft["maestro"] = cv_master.from_file(cv)
             h.sess["cv_draft"] = draft
-            return "/bienvenida?paso=2&base=" + urllib.parse.quote(h.q.get("base") or "")
+            return "/bienvenida?paso=2&base=" + urllib.parse.quote(draft["base"] or BLANK_BASE)
         uploads.answer(h, work)
 
     def crear_perfil(self, h, form):

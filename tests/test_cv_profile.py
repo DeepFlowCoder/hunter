@@ -14,7 +14,8 @@ import yaml
 
 from tests.test_app import running, _wizard_form  # noqa: F401
 from tests.test_discover import env  # noqa: F401
-from tooling import cv_profile, providers
+from tests.test_profile_wizard_plain import _profile, step_3_form
+from tooling import cv_profile, profile_edit, providers
 
 CV = """Lucía Prueba
 Bogotá, Colombia | lucia@example.com
@@ -51,6 +52,46 @@ def test_draft_reads_titles_skills_and_place_from_the_cv_words(tmp_path):
     assert (d["pais"], d["ciudades"], d["name"]) == ("CO", "Bogotá", "gerente-de-operaciones")
 
 
+# The CV of the walk-through that found step 2 empty: an operations analyst in Mexico City whose contact line is long.
+OPERATIONS_CV = """# Ana Prueba Inventada
+
+Analista de Operaciones · Ciudad de México · ana@example.test · +52 55 0000 0000
+
+## Resumen
+Analista de operaciones con 6 años mejorando procesos, construyendo tableros en SQL y Python y coordinando equipos multifuncionales.
+
+## Experiencia
+### Analista Senior de Operaciones — Empresa Ficticia S.A. (2021–hoy)
+- Automatizó reportes semanales con Python y SQL, ahorrando 10 horas por semana.
+- Coordinó la planeación trimestral con 4 equipos.
+
+### Analista de Datos — Compañía Ejemplo (2018–2021)
+- Construyó tableros de métricas de clientes en Looker.
+- Mejoró el proceso de cierre mensual.
+
+## Habilidades
+SQL, Python, Excel, Looker, mejora de procesos, gestión de proyectos, inglés avanzado
+
+## Educación
+Licenciatura en Ingeniería Industrial — Universidad Inventada
+"""
+
+
+@pytest.mark.parametrize("header, place", [
+    ("Analista de Operaciones · Ciudad de México · ana@example.test · +52 55 0000 0000", ("MX", "Ciudad de México")),
+    ("Monterrey, Nuevo León, México | ana@example.test", ("MX", "Monterrey")),
+    ("Guadalajara, Jalisco, México | ana@example.test | +52 33 0000 0000", ("MX", "Guadalajara")),
+    ("**Ubicación:** Bogotá, Colombia", ("CO", "Bogotá")),
+    ("Remoto, Colombia", ("CO", "")),
+    ("Lideré la apertura de oficinas en México, Colombia y Perú con equipos regionales.", ("", "")),
+])
+def test_step_2_gets_the_country_and_city_of_the_cv_header(tmp_path, header, place):
+    """Intent (Bienvenida, step 2 proposes country and cities): the place comes from the CV's header, read between its
+    «|», «·» and «•» however long the contact line; a prose sentence naming countries is not a place."""
+    d = cv_profile.draft(_write(tmp_path, "Ana Prueba\n" + header + "\n" + JOBS))
+    assert (d["pais"], d["ciudades"]) == place
+
+
 def test_markdown_heading_marks_stay_out_of_the_titles(tmp_path):
     md = ("# Ana Prueba\n\n## Experiencia\n\n### Analista Senior de Operaciones\nEjemplo S.A. · 2021 - 2024\n\n"
           "### Analista de Datos ###\n\n#### Desarrollador C#\n\n## Habilidades\n- SQL, Python\n")
@@ -60,7 +101,8 @@ def test_markdown_heading_marks_stay_out_of_the_titles(tmp_path):
 
 
 def test_grouped_example_gets_one_group_of_cv_skills(tmp_path):
-    assert cv_profile.draft(_write(tmp_path), True)["skills"] == "Del CV: SQL, Python, Excel, Gestión de proyectos, Tableau"
+    skills = cv_profile.draft(_write(tmp_path))["skills"]
+    assert profile_edit.cv_skills(skills, True) == "Del CV: SQL, Python, Excel, Gestión de proyectos, Tableau"
 
 
 def _skills_of(tmp_path, *lines):
@@ -251,9 +293,9 @@ def test_pdf_goes_through_pdftotext_runner(tmp_path):
     assert "Gerente de Operaciones: 25" in d["titles"]
 
 
-def _upload(b, name, data, base="ai-fde"):
+def _upload(b, name, data):
     from tests.test_recordings import raw_upload
-    return raw_upload(b, "/bienvenida/cv/subir?" + urllib.parse.urlencode({"nombre": name, "base": base}), data, b.csrf("/bienvenida"))
+    return raw_upload(b, "/bienvenida/cv/subir?" + urllib.parse.urlencode({"nombre": name}), data, b.csrf("/bienvenida"))
 
 
 def test_bienvenida_with_cv_fills_the_form_and_saves_nothing_until_crear_perfil(running, tmp_path, monkeypatch):
@@ -264,10 +306,10 @@ def test_bienvenida_with_cv_fills_the_form_and_saves_nothing_until_crear_perfil(
     monkeypatch.setattr(providers, "call", lambda *a, **k: pytest.fail("the CV must not call a model"))
     before = sorted(os.listdir(running.profiles)), open(running.targets, "rb").read()
     status, answer = _upload(b, "cv.md", CV.encode())
-    assert status == 200 and json.loads(answer)["url"] == "/bienvenida?paso=2&base=ai-fde"
-    place = b.get("/bienvenida?paso=2&base=ai-fde")[2]
+    assert status == 200 and json.loads(answer)["url"] == "/bienvenida?paso=2&base=program-strategy-ops"
+    place = b.get("/bienvenida?paso=2&base=program-strategy-ops")[2]
     assert 'value="CO" selected' in place and "Bogotá" in place
-    page = b.get("/bienvenida?paso=3&base=ai-fde&pais=CO&ciudades=Bogot%C3%A1")[2]
+    page = b.get("/bienvenida?paso=3&base=program-strategy-ops&pais=CO&ciudades=Bogot%C3%A1")[2]
     assert "Armé un borrador" in page and "Gerente de Operaciones: 25" in page and "Tableau" in page
     assert (sorted(os.listdir(running.profiles)), open(running.targets, "rb").read()) == before
     assert maestro.read_text(encoding="utf-8") == "MAESTRO SINTETICO"
@@ -322,3 +364,69 @@ def test_bienvenida_step_3_proposes_the_cv_jobs_and_not_its_summary_sentence(run
     page = b.get("/bienvenida?paso=3&base=ai-fde&pais=CO&ciudades=Bogot%C3%A1")[2]
     assert '<input name=name required value="gerente-de-operaciones">' in page
     assert re.findall(r'name=puesto_\d+ value="([^"]*)"', page) == ["Gerente de Operaciones", "Consultora"]
+
+
+AI_CV = """# Marta Prueba
+
+## Experiencia
+### Ingeniera de Soluciones — Ejemplo IA (2022–hoy)
+- Llevé agentes de IA y modelos de lenguaje a equipos de atención a clientes.
+
+## Habilidades
+Python, LLM, prompt engineering, evaluación de modelos, IA generativa
+"""
+UNRELATED_CV = """# Rosa Prueba
+
+## Experiencia
+### Jefa de Enfermería — Hospital Inventado (2015–hoy)
+- Coordiné turnos de un piso de 30 camas.
+
+## Habilidades
+Cuidados intensivos, administración de medicamentos, primeros auxilios
+"""
+
+
+@pytest.mark.parametrize("cv, base", [(OPERATIONS_CV, "program-strategy-ops"), (AI_CV, "ai-fde"), (UNRELATED_CV, "")],
+                         ids=["operations", "applied-ai", "neither"])
+def test_a_cv_starts_from_the_shipped_example_that_shares_its_words(tmp_path, cv, base):
+    """Intent (Bienvenida, the example a CV starts from matches that CV): the walk-through's operations CV started
+    from the applied-AI example and took its sectors; a CV that shares no particular words with any example starts
+    from none of them."""
+    examples = profile_edit.example_words(profile_edit.wizard_bases())
+    assert cv_profile.draft(_write(tmp_path, cv), examples=examples)["base"] == base
+
+
+def test_the_walk_through_cv_proposes_its_place_and_the_operations_example(running):
+    """Intent (Bienvenida, found with an operations CV from Mexico City): step 2 proposes México and the city, and the
+    profile carries the operations example's sectors, never the applied-AI example's."""
+    b = running.browser
+    status, answer = _upload(b, "cv.md", OPERATIONS_CV.encode())
+    url = json.loads(answer)["url"]
+    assert status == 200 and url == "/bienvenida?paso=2&base=program-strategy-ops"
+    place = b.get(url)[2]
+    assert 'value="MX" selected' in place and "<textarea id=ciudades name=ciudades>Ciudad de México</textarea>" in place
+    page = b.get("/bienvenida?paso=3&base=program-strategy-ops&pais=MX&ciudades=Ciudad+de+M%C3%A9xico")[2]
+    assert "Empecé del ejemplo «Programas y operaciones», el que más se parece a tu CV" in page
+    assert b.post("/bienvenida", step_3_form(b, page, name="Operaciones"))[0] == 303
+    sectors = _profile(running, "operaciones")["sector"]["points"]
+    assert "logistics" in sectors and "artificial intelligence" not in sectors
+
+
+def test_a_cv_like_no_example_starts_blank_and_the_person_can_pick_one(running):
+    """Intent (Bienvenida, the example matches the CV): with nothing in common Hunter starts from the blank template
+    and says so; the person's pick of another example keeps the CV's titles and skills."""
+    b = running.browser
+    assert json.loads(_upload(b, "cv.md", UNRELATED_CV.encode())[1])["url"] == "/bienvenida?paso=2&base=targeting_profile"
+    page = b.get("/bienvenida?paso=3&base=targeting_profile&pais=MX&ciudades=")[2]
+    assert "Empecé de la plantilla en blanco porque ningún ejemplo se parece a tu CV" in page
+    assert re.findall(r'name=hab_\d+_\d+ value="([^"]*)"', page) == [
+        "Cuidados intensivos", "administración de medicamentos", "primeros auxilios"]
+    link = re.search(r'<a href="(/bienvenida\?[^"]*base=program-strategy-ops[^"]*)">Programas y operaciones</a>', page)
+    page = b.get(link.group(1).replace("&amp;", "&"))[2]
+    assert "Empezaste del ejemplo «Programas y operaciones»" in page
+    assert re.findall(r'name=puesto_\d+ value="([^"]*)"', page) == ["Jefa de Enfermería"]
+    assert re.findall(r"<fieldset><legend>([^<]*)</legend>", page) == ["Del CV"]
+    assert b.post("/bienvenida", step_3_form(b, page, name="Enfermería"))[0] == 303
+    saved = _profile(running, "enfermeria")
+    assert saved["skills"]["groups"] == {"Del CV": ["Cuidados intensivos", "administración de medicamentos", "primeros auxilios"]}
+    assert "logistics" in saved["sector"]["points"]
