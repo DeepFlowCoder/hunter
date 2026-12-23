@@ -1,8 +1,9 @@
 import Foundation
 import Security
 
-/// What the app and its widget share through the App Group: the paired Mac's host, the extensions credential (in the
-/// group's Keychain access group, readable without Face ID) and the last sentence the widget showed.
+/// What the app, its widget and its notification extension share through the App Group: the paired Mac's address
+/// (host, plus the debug build's scheme and port), the extensions credential (in the group's Keychain access group,
+/// readable without Face ID) and the last sentence the widget showed. Both extensions read the one address here.
 public enum SharedStore {
     public static let appGroup = "group.io.github.deepflowcoder.hunter"
     public static let service = "io.github.deepflowcoder.hunter"
