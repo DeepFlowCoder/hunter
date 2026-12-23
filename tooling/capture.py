@@ -13,6 +13,7 @@ import re
 import socket
 import ssl
 import time
+import unicodedata
 import urllib.parse
 
 try:
@@ -251,6 +252,59 @@ def _json_ld(html):
             "location": "; ".join(labels), "description": discover.html_to_text(job.get("description") or "")}
 
 
+class _Title(HTMLParser):
+    """The document's first <title>. An <svg> holds <title> elements of its own: a picture's label, not the page's."""
+
+    def __init__(self):
+        super().__init__()
+        self.svg, self.inside, self.done, self.parts = 0, False, False, []
+
+    def handle_starttag(self, tag, attrs):
+        self.svg += tag == "svg"
+        self.inside = self.inside or (tag == "title" and not self.svg and not self.done)
+
+    def handle_endtag(self, tag):
+        self.svg -= tag == "svg" and self.svg > 0
+        if tag == "title" and self.inside:
+            self.inside, self.done = False, True
+
+    def handle_data(self, data):
+        if self.inside:
+            self.parts.append(data)
+
+
+# "Puesto - Empresa", "Puesto | Empresa": a separator needs a space on each side, so "e-commerce" stays whole.
+_SEPARATOR = re.compile(r"\s+[-\u2013\u2014|\u00b7\u2022]\s+")
+_SITE_WORDS = re.compile(r"(?i)careers?|jobs?|empleos?|vacantes?|bolsa de trabajo|trabaja con nosotros|job details")
+_SITE_SUFFIX = re.compile(r"(?i)\s+(?:careers|jobs|empleos|vacantes)$")
+
+
+def _names_site(part, host):
+    """True when the part is the site's own name: "Empresa Inventada" on empresainventada.com."""
+    name = re.sub(r"[^a-z0-9]", "", unicodedata.normalize("NFKD", part).encode("ascii", "ignore").decode().lower())
+    return bool(name) and name in host.lower().split(".")
+
+
+def title_fields(html, url=""):
+    """-> {title, company} read from the page's <title> without a model, or {} when it does not hold exactly one
+    of each. They only fill the form the person reviews, never a role saved on its own, since the order of the
+    two parts is a convention: the part that names the site is the company, otherwise the first is the title.
+    Three parts could be "puesto - lugar - empresa" or "puesto - empresa | bolsa", so nothing is filled.
+    A parser, not a regular expression: a page full of unclosed <title> tags would make a search quadratic."""
+    page = _Title()
+    page.feed(html or "")
+    page.close()
+    text = " ".join("".join(page.parts).split())
+    parts = [_SITE_SUFFIX.sub("", p) for p in _SEPARATOR.split(text) if p and not _SITE_WORDS.fullmatch(p)]
+    if len(parts) == 1:
+        parts = list(re.fullmatch(r"(.+?)\s+at\s+(.+)", parts[0]).groups()) if " at " in parts[0] else []
+    if len(parts) != 2 or any(_SITE_WORDS.fullmatch(p) or len(p) > 200 for p in parts):
+        return {}
+    host = urllib.parse.urlsplit(url).hostname or ""
+    title, company = reversed(parts) if [_names_site(p, host) for p in parts] == [True, False] else parts
+    return {"title": title, "company": company} if title.lower() != company.lower() else {}
+
+
 def _api_posting(http, source, board, job_id, url, company, targets):
     """(posting, company) from a known ATS or own-site route; posting is None when the id is absent."""
     if source in discover.ADAPTERS:
@@ -276,13 +330,14 @@ def _try(read, *args):
 
 
 def _read_link(http, url, source, board, job_id, company, targets, extract):
-    """What a link gives: (posting | None, fields, final url, route, why). `why` is "js", "short", "none", "model" or "cut" when
-    a page without structured data was sent for extraction and gave no verified description."""
+    """What a link gives: (posting | None, fields, final url, route, why, from the title). `why` is "js", "short",
+    "none", "model" or "cut" when a page without structured data was sent for extraction and gave no verified
+    description. The last is `title_fields` of the page that was read, for the form only."""
     if source != "page":
-        return _try(lambda: _api_posting(http, source, board, job_id, url, company, targets)[0]), {}, url, source, ""
+        return _try(lambda: _api_posting(http, source, board, job_id, url, company, targets)[0]), {}, url, source, "", {}
     posting = _try(career_sites.fetch_one, http, url, company)
     if posting:
-        return posting, {}, url, "own-site", ""
+        return posting, {}, url, "own-site", "", {}
     html = http.page(url) if hasattr(http, "page") else http.get_text(url)
     final = getattr(http, "final_url", "") or url
     if final != url:
@@ -293,15 +348,17 @@ def _read_link(http, url, source, board, job_id, company, targets, extract):
         else:
             posting, source = _try(career_sites.fetch_one, http, url, company), "own-site"
         if posting:
-            return posting, {}, url, source, ""
+            return posting, {}, url, source, "", {}
+    titled = title_fields(html, url)
     found = _json_ld(html)
     if found is not None and (found["description"].strip() or extract is None):
-        return None, found, url, "page", ""
+        return None, found, url, "page", "", titled
     if extract is None:
-        return None, {}, url, "page", "none"  # the page answered: that is not a network failure
+        return None, {}, url, "page", "none", titled  # the page answered: that is not a network failure
     # No structured data, or a JobPosting without its description: the model points at it on the page.
     read, why = extract(html)
-    return None, {**read, **{k: v for k, v in (found or {}).items() if v and k != "description"}}, url, "page", why
+    read = {**read, **{k: v for k, v in (found or {}).items() if v and k != "description"}}
+    return None, read, url, "page", why, titled
 
 
 def resolve(text, *, title="", company="", location="", description="", targets_path=None, http=None,
@@ -320,10 +377,11 @@ def resolve(text, *, title="", company="", location="", description="", targets_
     except SystemExit:
         targets = []
     http = http or client()
-    posting, why, read = None, "", {}
+    posting, why, read, titled = None, "", {}, {}
     if url and source not in {"linkedin", "text"} and not description.strip():
         try:
-            posting, read, url, source, why = _read_link(http, url, source, board, job_id, company, targets, extract)
+            posting, read, url, source, why, titled = _read_link(http, url, source, board, job_id, company, targets,
+                                                                extract)
         except (discover.FetchError, ValueError, TypeError, KeyError):
             read = {}  # the page itself could not be read: the form opens
         if posting and not (posting.title.strip() and posting.company.strip() and posting.description.strip()):
@@ -341,16 +399,25 @@ def resolve(text, *, title="", company="", location="", description="", targets_
         if description and notes is not None:
             notes.append(_notice(url, title, company, description))
     if not title or not company or why or (read and not description.strip()):
+        # The page's title fills only what nothing better gave, and only here, on the way to the form.
+        hinted = tuple(k for k, v in titled.items() if not {"title": title, "company": company}[k])
+        title, company = title or titled.get("title", ""), company or titled.get("company", "")
+        ask = "" if title and company else " y completa el puesto y la empresa"
         message = {"js": "Esa página parece cargarse solo con JavaScript, así que no pude leerla: "
                          "pega la descripción de la vacante.",
                    "short": "Esa página trae muy poco texto para ser una vacante: pega la descripción de la vacante.",
                    "none": "Leí la página pero no trae datos de la vacante que pueda leer sin el modelo: "
-                           "pega la descripción de la vacante y completa el puesto y la empresa.",
+                           f"pega la descripción de la vacante{ask}.",
                    "cut": "Leí la página pero no pude confirmar la descripción tal cual aparece en ella: "
                           "pégala y completa lo que falte."}.get(why)
         if why == "model":
             message = ("No pude leer la página con el modelo. " + (unanswered() if unanswered else "El modelo no respondió.")
-                       + " Pega la descripción de la vacante y completa el puesto y la empresa.")
+                       + f" Pega la descripción de la vacante{ask}.")
+        if hinted:
+            message = " ".join(filter(None, [message, {
+                ("title", "company"): "Llené «Puesto» y «Empresa» con el título de la página: revísalos.",
+                ("title",): "Llené «Puesto» con el título de la página: revísalo.",
+                ("company",): "Llené «Empresa» con el título de la página: revísala."}[hinted]]))
         raise NeedsMore(message or "Completa el puesto y la empresa. Si no se pudo leer el enlace, pega también su descripción.",
                         {"title": title, "company": company, "location": location, "jd": description})
     if description.strip() and len(description.strip()) < 80:

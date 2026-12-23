@@ -541,6 +541,98 @@ def test_a_short_static_page_gets_the_neutral_paste_message_not_the_javascript_o
     assert "muy poco texto" in str(caught.value) and "JavaScript" not in str(caught.value)
 
 
+# ---- no model reading: the page's own title fills Puesto and Empresa for the person to review ----
+# Intent: a walk-through with invented data pasted the link of a page titled «Analista de Operaciones - Empresa
+# Inventada» with no model key; the form came back with Puesto and Empresa empty although the title holds both.
+
+PAGINA = ("<html><body><header><a href=/>Empresa Inventada</a></header><main><h1>Analista de Operaciones</h1>"
+          "<p>Monterrey, Nuevo León · Híbrido</p><p>Buscamos una persona analista de operaciones que mida los "
+          "procesos de atención, arme tableros semanales con SQL y proponga mejoras con logística y finanzas.</p>"
+          "<p>Requisitos: tres años en operaciones, SQL intermedio y buena comunicación escrita.</p></main></body></html>")
+
+
+def titled(title, body=PAGINA):
+    return body.replace("<html>", f"<html><head><title>{title}</title></head>", 1)
+
+
+class Silent:
+    """No key, no budget or no answer: the caller gives nothing back."""
+
+    def ask(self, text, names, **kw):
+        return None
+
+
+@pytest.mark.parametrize("title, url, expected", [
+    ("Analista de Operaciones - Empresa Inventada", "https://empleo.ejemplo.org/v/1",
+     {"title": "Analista de Operaciones", "company": "Empresa Inventada"}),
+    ("Empresa Inventada | Analista de Operaciones", "https://www.empresainventada.com/v/1",  # the site names itself first
+     {"title": "Analista de Operaciones", "company": "Empresa Inventada"}),
+    ("Analista de Operaciones | Empresa Inventada Careers", "https://jobs.example/p/1",
+     {"title": "Analista de Operaciones", "company": "Empresa Inventada"}),
+    ("Senior Analyst at Fictional Co", "https://jobs.example/p/1", {"title": "Senior Analyst", "company": "Fictional Co"}),
+    ("Analista &amp; Datos \u2014 Telefónica", "https://www.telefonica.com/v/1",
+     {"title": "Analista & Datos", "company": "Telefónica"}),
+    ("Analista de Operaciones - Monterrey - Empresa Inventada", "https://jobs.example/p/1", {}),  # which is the company?
+    ("Empleos - Empresa Inventada", "https://jobs.example/p/1", {}),
+    ("Careers at Fictional Co", "https://jobs.example/p/1", {}),
+    ("Analista de Operaciones", "https://jobs.example/p/1", {}),
+])
+def test_the_page_title_gives_puesto_and_empresa_only_when_it_holds_exactly_one_of_each(title, url, expected):
+    assert capture.title_fields(titled(title), url) == expected
+
+
+@pytest.mark.parametrize("hostile", ["<title" * 200_000, "<title>" * 200_000, "<!--" * 200_000])
+def test_the_page_title_is_read_in_linear_time(hostile):
+    # Same CPU timer as the deeply nested page below: a search for <title>…</title> would rescan the rest of a
+    # 1.4 MB page from every unclosed tag and run for hours.
+    def over_limit(signum, frame):
+        raise AssertionError("reading the page title used more than 3 s of CPU")
+
+    previous = signal.signal(signal.SIGPROF, over_limit)
+    signal.setitimer(signal.ITIMER_PROF, 3)
+    try:
+        found = capture.title_fields(hostile, "https://jobs.example/p/1")
+    finally:
+        signal.setitimer(signal.ITIMER_PROF, 0)
+        signal.signal(signal.SIGPROF, previous)
+    assert found == {}
+
+
+@pytest.mark.parametrize("model, reason", [(None, "sin el modelo"),
+                                           (lambda html: page_extract.read(html, Silent()), "con el modelo")])
+def test_with_no_model_reading_the_form_gets_puesto_and_empresa_from_the_page_title(web, monkeypatch, env, model, reason):
+    page = titled("Analista de Operaciones - Empresa Inventada")
+    monkeypatch.setattr(capture, "_request", redirecting({"https://jobs.example/p/1": (200, {}, page.encode())}, []))
+    with pytest.raises(capture.NeedsMore) as caught:
+        capture.resolve("https://jobs.example/p/1", targets_path=env.targets, http=capture.client(), extract=model)
+    assert caught.value.found == {"title": "Analista de Operaciones", "company": "Empresa Inventada", "location": "", "jd": ""}
+    assert reason in str(caught.value) and "completa el puesto y la empresa" not in str(caught.value)
+    assert str(caught.value).endswith("Llené «Puesto» y «Empresa» con el título de la página: revísalos.")
+
+
+def test_the_page_title_never_completes_a_role_on_its_own(web, monkeypatch, env):
+    untitled = POSTING.replace('"title": "Program Manager", "hiringOrganization": {"name": "Fictional Co"}, ', "")
+    page = titled("Program Manager - Fictional Co", PAGE.replace("<html>", "<html>" + untitled))
+    monkeypatch.setattr(capture, "_request", redirecting({"https://jobs.example/p/1": (200, {}, page.encode())}, []))
+    with pytest.raises(capture.NeedsMore, match="con el título de la página") as caught:
+        capture.resolve("https://jobs.example/p/1", targets_path=env.targets, http=capture.client())
+    assert (caught.value.found["title"], caught.value.found["company"]) == ("Program Manager", "Fictional Co")
+    assert caught.value.found["jd"].startswith("We are hiring")  # the posting's own description, kept for the form
+
+
+@pytest.mark.parametrize("typed, model", [
+    ({"title": "Program Manager", "company": "Fictional Co"}, None),
+    ({}, extract({**GOOD, "end": "and a four day work week"})),  # verified title and company, unconfirmed description
+])
+def test_typed_or_verified_puesto_and_empresa_win_over_the_page_title(web, monkeypatch, env, typed, model):
+    page = titled("Program Manager, Operations - Fictional Company", PAGE)
+    monkeypatch.setattr(capture, "_request", redirecting({"https://jobs.example/p/1": (200, {}, page.encode())}, []))
+    with pytest.raises(capture.NeedsMore) as caught:
+        capture.resolve("https://jobs.example/p/1", targets_path=env.targets, http=capture.client(), extract=model, **typed)
+    assert (caught.value.found["title"], caught.value.found["company"]) == ("Program Manager", "Fictional Co")
+    assert "título de la página" not in str(caught.value)
+
+
 def test_a_deeply_nested_page_is_read_in_linear_time():
     # The 3 s are this process's CPU time (ITIMER_PROF), not the wall clock: on a busy Mac the wall clock
     # also counts other programs' turns. The timer also stops a parser that scans the open elements on every
@@ -711,3 +803,21 @@ def test_a_page_the_model_could_not_read_names_the_one_reason_that_stopped_it(ru
 
     sr.set_selection("calificacion", "claude_plan", "sonnet")
     assert lead + "Tu plan de Claude está en pausa: Hunter no puede comprobar" in sent()
+
+
+# ---- the app: with no key, Mandar vacante shows the page title's Puesto and Empresa (intent at «no model reading») ----
+
+def test_with_no_key_mandar_vacante_reopens_with_puesto_and_empresa_from_the_page_title_and_saves_nothing(
+        running, monkeypatch):
+    b = running.browser
+    monkeypatch.setattr(capture, "_check", lambda url: [A])
+    page = titled("Analista de Operaciones - Empresa Inventada")
+    monkeypatch.setattr(capture, "_request", redirecting({"https://jobs.example/p/5": (200, {}, page.encode())}, []))
+    running.app.capture_client_factory = capture.client
+    before = _db(running, "SELECT COUNT(*) FROM opportunities")
+    status, hdrs, _ = b.post("/capturar", {"csrf": b.csrf("/capturar"), "texto": "https://jobs.example/p/5"})
+    assert _opened(b, hdrs) == "/capturar"
+    form = b.get("/capturar")[2]
+    assert 'value="Analista de Operaciones"' in form and 'value="Empresa Inventada"' in form
+    assert "Llené «Puesto» y «Empresa» con el título de la página" in form
+    assert _db(running, "SELECT COUNT(*) FROM opportunities") == before
