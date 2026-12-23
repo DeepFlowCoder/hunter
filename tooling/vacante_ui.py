@@ -154,6 +154,8 @@ class Views:
             links.append(f"<a href=\"{_e(li_url or href)}\" target=_blank rel=\"noopener noreferrer\">"
                          f"Abrir en LinkedIn ↗</a>")
         decided = r.get("status") or ""
+        if decided == "Offer" or any(e.get("offer") and e.get("key") == r["key"] for e in mail_replies.load_events()):
+            links.insert(0, f'<a href="/oferta?k={urllib.parse.quote(r["key"], safe="")}">Oferta: guardarla y negociar</a>')
         parent = ("/?carril=curso", "En curso") if decided else ("/decidir", "Todas")
         disp = stage_html(r, csrf, workflow.history(), core._today()) if decided else ""
         log = "".join(f"<li>{_e(ui_text.date(x.get('snapshot_date')))} · {_e(workflow.STAGES.get(x.get('status')) or closed_label(x.get('status') or '') or 'Descubierta')}</li>" for x in workflow.history() if x["key"] == r["key"])

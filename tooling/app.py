@@ -72,6 +72,7 @@ try:
     import recordings_ui
     import prep_ui
     import ensayo_ui
+    import oferta_ui
     import drafting
     import drafting_ui
     import cv_ui
@@ -117,7 +118,7 @@ try:
     from daily_schedule import Schedule
     from process_lock import ProcessLock
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import claude_code, discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, ensayo_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, caso_auto, caso_ui, llm_jobs, loopback, prefill, prefill_ui, formulario_ui, paquete, ui_text, icono, uploads, home_ui, inicio_ui, copiloto_ui, agente_tarjeta_ui, decidir_ui, intake_ui, vacante_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources, sources_ui, gmail_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui, phone_ui
+    from tooling import claude_code, discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, ensayo_ui, oferta_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, caso_auto, caso_ui, llm_jobs, loopback, prefill, prefill_ui, formulario_ui, paquete, ui_text, icono, uploads, home_ui, inicio_ui, copiloto_ui, agente_tarjeta_ui, decidir_ui, intake_ui, vacante_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources, sources_ui, gmail_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui, phone_ui
     from tooling.phone_pairing import PairingMixin, tokens_match
     from tooling import app_core as core
     from tooling.app_core import ENTRY_TTL, _sources, capture_one, db_rows
@@ -439,6 +440,7 @@ def make_handler(app):
                                http=lambda: app.capture_client_factory())
     rehearsal_views = ensayo_ui.Views(app, lambda key: core.find_row(key, app.targets_path), core._today, prep_views.assemble, roles=core.in_progress)
     prep_views.rehearsal = rehearsal_views
+    offer_views = oferta_ui.Views(app)
     draft_views = drafting_ui.Views(lambda key: core.find_row(key, app.targets_path), core._today, result, workflow.history, jobs)
     cv_views = cv_ui.Views(lambda key: core.find_row(key, app.targets_path), core._today, result, jobs)
     por_enviar_views = por_enviar_ui.Views(
@@ -712,13 +714,14 @@ def make_handler(app):
                 # review, reserve and log; the profile conversation locks its own memory writes). The other
                 # model reads run in the background (llm_jobs).
                 if u.path in {"/capturar", "/pegar", "/fuentes/revisar", "/perfil/encuesta", "/perfil/publico", "/tarjeta/pedir",
-                              "/alerta", "/ajustes/buscar-version", "/preparar/empresa", "/preparar/pdf"}:
+                              "/alerta", "/oferta/guardar", "/ajustes/buscar-version", "/preparar/empresa", "/preparar/pdf"}:
                     return fn(self, form)
                 with app.lock:
                     return fn(self, form)
             with app.lock:
                 workflow.auto_close(core._today())
                 workflow.return_holds(core._today())
+                offer_views.sweep()
                 # One snapshot of the pending rows per request; re-read only if
                 # expiring changed it. Screens reuse it through self.pending.
                 self.pending = core.undispositioned(app.targets_path)
@@ -849,7 +852,7 @@ def make_handler(app):
                     f"<a href=\"{link}\">Crea tu perfil</a> para que los puntajes sean tuyos.</p>")
 
 
-    GET = {"/claude": jobs.show, "/grabaciones": recording_views.show, "/grabaciones/audio": recording_views.audio, "/banco": bank_views.show, "/banco/revisar": bank_views.revisar, "/banco/editar": bank_views.editar, "/preparar": prep_views.show, "/preparar/ensayo/voz": rehearsal_views.voice, "/preparar/ensayo/estado": rehearsal_views.state, "/borrador": draft_views.show, "/cv": cv_views.show, "/": home_lanes.inicio, "/busqueda/estado": home_lanes.busqueda, "/proceso": lambda h: h._redirect("/?carril=curso"), "/historial": historial_views.historial, "/decidir": decidir_views.decidir, "/en-curso": lambda h: h._redirect("/?carril=curso"), "/por-completar": lambda h: h._redirect("/decidir?vista=sin-descripcion"), "/vacante": vacante_views.vacante,
+    GET = {"/claude": jobs.show, "/grabaciones": recording_views.show, "/grabaciones/audio": recording_views.audio, "/banco": bank_views.show, "/banco/revisar": bank_views.revisar, "/banco/editar": bank_views.editar, "/preparar": prep_views.show, "/oferta": offer_views.show, "/preparar/ensayo/voz": rehearsal_views.voice, "/preparar/ensayo/estado": rehearsal_views.state, "/borrador": draft_views.show, "/cv": cv_views.show, "/": home_lanes.inicio, "/busqueda/estado": home_lanes.busqueda, "/proceso": lambda h: h._redirect("/?carril=curso"), "/historial": historial_views.historial, "/decidir": decidir_views.decidir, "/en-curso": lambda h: h._redirect("/?carril=curso"), "/por-completar": lambda h: h._redirect("/decidir?vista=sin-descripcion"), "/vacante": vacante_views.vacante,
            "/contactos": referral_views.show, "/comparar": fit_views.show,
            "/capturar": intake_views.capturar,
            "/documentos": documents_views.documentos, "/documentos/archivo": documents_views.documento_archivo,
@@ -878,6 +881,7 @@ def make_handler(app):
             "/banco/agregar": bank_views.add, "/banco/subir": bank_views.subir, "/fuentes/conexiones": sources_views.conexiones,
             "/banco/aceptar": bank_views.accept, "/banco/uso": bank_views.use,
             "/banco/editar": bank_views.save, "/banco/borrar": bank_views.remove,
+            "/oferta/guardar": offer_views.keep, "/oferta/descartar": offer_views.dismiss, "/oferta/borrar": offer_views.delete,
             "/preparar/ensayo/subir": rehearsal_views.upload, "/preparar/agenda": prep_views.agenda, "/preparar/guardar": prep_views.save,
             "/preparar/revisar": prep_views.review, "/preparar/claude": prep_views.create,
             "/preparar/consejos": prep_views.tips, "/preparar/empresa": prep_views.company_page,

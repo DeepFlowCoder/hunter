@@ -133,8 +133,8 @@ def _subject(msg):
     return str(email.header.make_header(email.header.decode_header(msg.get("Subject", ""))))
 
 
-def _text(raw):
-    """Subject + a bounded slice of the body, folded. In memory only."""
+def _plain(raw, limit):
+    """Subject + a bounded slice of the body, as written."""
     msg = email.message_from_bytes(raw)
     subject = _subject(msg)
     body = b""  # multipart mail may have no text/plain part (HTML/attachments only)
@@ -150,7 +150,20 @@ def _text(raw):
         text = body.decode(charset, errors="replace")
     except (LookupError, ValueError):
         text = body.decode("utf-8", errors="replace")
-    return _fold(subject + "\n" + text[:MAX_BODY])
+    return subject + "\n" + text[:limit]
+
+
+def _text(raw):
+    """Subject + a bounded slice of the body, folded. In memory only."""
+    return _fold(_plain(raw, MAX_BODY))
+
+
+MAX_OFFER = 30000  # characters of an offer kept once the person says yes; a letter is never longer
+
+
+def readable_text(raw):
+    """The mail as the person wrote it to read, for the one place that keeps an offer (ofertas.py, encrypted)."""
+    return _plain(raw, MAX_OFFER)
 
 
 def about_an_application(raw, sender, ats, text):
@@ -243,6 +256,17 @@ def read_date(text, kind, received):
             continue
         return {"date": day.isoformat(), "time": _time_after(text[m.end():]), "on": on}
     return None
+
+
+_OFFER = ("pleased to offer", "excited to offer", "offer letter", "letter of offer", "extend an offer",
+          "extend you an offer", "carta oferta", "carta de oferta", "oferta de trabajo", "oferta laboral",
+          "te ofrecemos", "nos complace ofrecerte", "base salary", "salario base", "compensation package",
+          "paquete de compensacion")
+
+
+def possible_offer(text):
+    """Folded subject+body -> whether it reads like a job offer. Only a hint: the person decides to keep it."""
+    return classify(text) != "rejection" and any(p in text for p in _OFFER)
 
 
 def classify(text):
@@ -382,7 +406,7 @@ def process(msg_id, sender, fetch_raw, *, companies, events_path=None, today=Non
     received = _received_at(raw, today)
     key = _key_for(company)
     event = {"id": msg_id, "company": company, "kind": kind, "at": received, "key": key,
-             **(read_date(text, kind, received) or {})}
+             **(read_date(text, kind, received) or {}), **({"offer": True} if possible_offer(text) else {})}
 
     def write():
         events = load_events(events_path)

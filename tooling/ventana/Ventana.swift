@@ -727,7 +727,7 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
         let tops: Set<String> = ["data", "Opportunities", "recordings"]
         // The same exclusions as datos_zip.py (tests/test_ventana.py builds this folder from its constants): what a
         // Mac rebuilds or keeps for itself is never sent, so its links (the transcription environment's bin/python) are no reason to refuse.
-        let carpetasFuera: Set<String> = ["respaldos", "models", "transcription-env", "tmp", "__pycache__", "antes-de-importar"]
+        let carpetasFuera: Set<String> = ["respaldos", "models", "transcription-env", "tmp", "__pycache__", "ofertas-cifradas", "antes-de-importar"]
         let sufijosFuera = [".lock", ".log", ".tmp", ".saving"]
         let deEstaMac: Set<String> = ["data/gmail_state.json", "data/phone.json", "data/prellenado/navegador.json", "data/import_record.json"]
         let fm = FileManager.default
