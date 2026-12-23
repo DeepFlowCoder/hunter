@@ -39,7 +39,7 @@ def test_the_window_draws_the_page_under_a_transparent_titlebar_and_pads_the_sid
     keep = os.environ.get("HUNTER_MARCO_FOTOS")
     got, run = _run(harness, running, tmp_path, monkeypatch, nombre="marco" if keep else None)
     if keep:
-        for sufijo in ("claro", "oscuro"):
+        for sufijo in ("claro", "oscuro", "angosto-claro", "angosto-oscuro"):
             shutil.copy(tmp_path / f"marco-{sufijo}.png", os.path.join(keep, f"ventana-marco-{sufijo}.png"))
     assert got["cargo"] is True
     ventana = got["ventana"]
@@ -48,8 +48,15 @@ def test_the_window_draws_the_page_under_a_transparent_titlebar_and_pads_the_sid
     assert "ventana" in got["claseRaiz"].split()
     # The window's user script adds the class and the page pads nav.side 28 px more on top, under the traffic lights;
     # without the class (the browser and the phone) the sidebar keeps its own padding.
-    assert got["lateralConClase"] == "44px"  # --sp-4 (16 px) + --sp-5 + --sp-1 (28 px)
-    assert got["lateralSinClase"] == "16px"
+    # The title strip (buttons, arrows, title, update control) floats over the page, so the page's own frame starts
+    # below its full height at 1280 wide and below 760 wide: nothing of the page sits under the strip.
+    import json
+    ancho, angosto = json.loads(got["arranqueAncho"]), json.loads(got["arranqueAngosto"])
+    assert got["franjaDeLaVentana"] == got["franjaAngosta"] == 38
+    assert ancho["lateralVisible"] and not ancho["barraVisible"] and angosto["barraVisible"] and not angosto["lateralVisible"]
+    assert ancho["app"] == ancho["lateral"] == ancho["desplazado"] >= got["franjaDeLaVentana"]
+    assert angosto["barra"] >= got["franjaAngosta"] and angosto["app"] >= got["franjaAngosta"]
+    assert got["lateralConClase"] == got["lateralSinClase"] == "16px"  # the strip is the frame's margin, not the sidebar's padding
     arrastre = got["arrastre"]
     assert arrastre["alto"] == 28 and arrastre["ancho"] == arrastre["anchoContenido"]
     assert arrastre["arriba"] is True and arrastre["abajoEsWeb"] is True

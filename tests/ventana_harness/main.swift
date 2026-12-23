@@ -151,15 +151,24 @@ func vistaConIdentificador(_ root: NSView?, _ id: String) -> NSView? {
 // state is reached through the same AvisoDeVersion calls Actualizador makes, and the control is read as the window draws it.
 nonisolated(unsafe) var canalDeLaPersona = ""
 nonisolated(unsafe) var busquedas = 0
+@MainActor func brilloEnClaro(_ c: NSColor?) -> Double {
+    var r = -1.0
+    NSAppearance(named: .aqua)!.performAsCurrentDrawingAppearance { r = Double(c?.usingColorSpace(.sRGB)?.brightnessComponent ?? -1) }
+    return r
+}
 @MainActor func leerControl() -> [String: Any] {
     let b = v.botonDeVersion!, i = v.itemDeVersion!
     return ["titulo": b.attributedTitle.string, "activo": b.isEnabled, "itemActivo": i.isEnabled, "ayuda": b.toolTip ?? "",
             "voz": b.accessibilityLabel() ?? "", "suave": b.suave, "lleno": b.lleno, "flecha": b.image != nil,
-            "ancho": Int(b.fittingSize.width), "alto": Int(b.fittingSize.height)]
+            "ancho": Int(b.fittingSize.width), "alto": Int(b.fittingSize.height),
+            // The last character belongs to the channel tag when there is one: its colour as light mode draws it.
+            "brilloDelFinalEnClaro": brilloEnClaro(b.attributedTitle.attribute(.foregroundColor, at: max(b.attributedTitle.length - 1, 0), effectiveRange: nil) as? NSColor)]
 }
 @MainActor func pulsarControl() { let b = v.botonDeVersion!; _ = NSApp.sendAction(b.action!, to: b.target, from: b) }
 @MainActor func fotoDeVentana(_ sufijo: String) async {
     guard args.count > 5 else { return }
+    // The offscreen draw paints the title bar in dark unless the window says light, so the proof shows light mode.
+    v.window.appearance = NSAppearance(named: .aqua)
     v.window.alphaValue = 1
     v.window.makeKeyAndOrderFront(nil)
     try? await Task.sleep(nanoseconds: 800_000_000)
@@ -274,6 +283,11 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
             "titulo": v.window.title,
         ] as [String: Any]
         registro["claseRaiz"] = await js("document.documentElement.className")
+        // The title strip's real height (window buttons, arrows, title, update control) against where the page's
+        // own frame starts, wide and narrow: the page must leave the whole strip free.
+        registro["franjaDeLaVentana"] = Double(v.window.frame.height) - Double(v.window.contentLayoutRect.height)
+        let arranque = "(() => { const e = document.querySelector('nav.side, .topbar'); const c = e ? getComputedStyle(e).display : 'none'; return JSON.stringify({ app: Math.round(document.querySelector('.app').getBoundingClientRect().top), lateral: Math.round(document.querySelector('nav.side').getBoundingClientRect().top), barra: Math.round(document.querySelector('.topbar').getBoundingClientRect().top), barraVisible: getComputedStyle(document.querySelector('.topbar')).display != 'none', lateralVisible: getComputedStyle(document.querySelector('nav.side')).display != 'none', desplazado: Math.round(document.querySelector('main').getBoundingClientRect().top) }); })()"
+        registro["arranqueAncho"] = await js(arranque)
         let lateral = "getComputedStyle(document.querySelector('nav.side')).paddingTop"
         registro["lateralConClase"] = await js("(() => { const h = document.documentElement; const tenía = h.classList.contains('ventana'); h.classList.add('ventana'); const p = \(lateral); if (!tenía) h.classList.remove('ventana'); return p; })()")
         registro["lateralSinClase"] = await js("(() => { const h = document.documentElement; const tenía = h.classList.contains('ventana'); h.classList.remove('ventana'); const p = \(lateral); if (tenía) h.classList.add('ventana'); return p; })()")
@@ -322,6 +336,14 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
         }
         await temaMarco(.aqua, "false", "claro")
         await temaMarco(.darkAqua, "true", "oscuro")
+        // Below 760 points the sidebar gives way to the top bar, which has to start under the strip too.
+        v.window.setContentSize(NSSize(width: 700, height: 700))
+        _ = await esperar(10) { await js("String(innerWidth)") == "700" }
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        registro["arranqueAngosto"] = await js(arranque)
+        registro["franjaAngosta"] = Double(v.window.frame.height) - Double(v.window.contentLayoutRect.height)
+        await temaMarco(.aqua, "false", "angosto-claro")
+        await temaMarco(.darkAqua, "true", "angosto-oscuro")
         imprimirYSalir()
     case "canal":
         // Ajustes of the real server: draws «Canal de versiones» (<carpeta>/<nombre>-antes.png), chooses Prueba and

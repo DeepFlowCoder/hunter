@@ -194,8 +194,14 @@ a{color:var(--bar)}main a{min-height:44px;min-width:44px;display:inline-flex;ali
 .app{display:grid;grid-template-columns:212px 1fr;min-height:100vh}
 nav.side{background:var(--sunken);border-right:1px solid var(--line);padding:var(--sp-4) var(--sp-3);display:flex;
 flex-direction:column;gap:var(--sp-1);position:sticky;top:0;height:100vh;overflow-y:auto}
-/* Hunter's Mac window adds the class: the sidebar starts 28 px lower, under the traffic lights (--sp-5 + --sp-1). */
-html.ventana nav.side{padding-top:calc(var(--sp-4) + var(--sp-5) + var(--sp-1))}
+/* Hunter's Mac window adds the class. Its title strip (window buttons, arrows, title, update control) floats over the
+   page, so the page leaves the top 40 px (--sp-6 + --sp-2; the bar measures 38) free at any width: the frame starts below a fixed band
+   that content scrolls under, and the sidebar and the phone-width top bar stick to its lower edge. */
+html.ventana{--franja:calc(var(--sp-6) + var(--sp-2))}
+html.ventana::before{content:"";position:fixed;top:0;left:0;right:0;height:var(--franja);z-index:40;pointer-events:none;
+background:linear-gradient(to right,var(--sunken) 212px,var(--bg) 212px)}
+html.ventana .app{margin-top:calc(var(--sp-6) + var(--sp-2));min-height:calc(100vh - var(--franja))}
+html.ventana nav.side{top:var(--franja);height:calc(100vh - var(--franja))}
 .logo{display:flex;align-items:center;gap:var(--sp-2);margin:0;padding:var(--sp-2) var(--sp-2) var(--sp-4);
 font:600 var(--t-lg)/1 var(--font-ui);letter-spacing:-.01em}nav.side .logo svg{flex:none;width:1.375rem;height:1.375rem}
 nav.side a{display:flex;align-items:center;gap:var(--sp-3);min-height:44px;padding:0 var(--sp-3);border-radius:var(--r-2);
@@ -594,7 +600,7 @@ z-index:15;margin:0;background:var(--card);border:1px solid var(--line);border-r
 border-radius:var(--r-3) var(--r-3) 0 0;padding-bottom:calc(var(--sp-4) + env(safe-area-inset-bottom))}
 .decide.open .case-dim{display:block;position:fixed;inset:0;z-index:25;background:rgb(0 0 0 / .45)}
 .paso{flex-wrap:wrap}.sum-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media (max-width:760px){.app{display:block}nav.side{display:none}main{padding:var(--sp-4) var(--sp-4) calc(2*var(--sp-7))}
+@media (max-width:760px){html.ventana::before{background:var(--card)}html.ventana .topbar{top:var(--franja)}.app{display:block}nav.side{display:none}main{padding:var(--sp-4) var(--sp-4) calc(2*var(--sp-7))}
 .topbar{display:flex;align-items:center;gap:var(--sp-1);position:sticky;top:0;z-index:10;background:var(--card);
 border-bottom:1px solid var(--line);padding:2px var(--sp-2) 2px var(--sp-4)}.topbar .logo{margin:0 auto 0 0;padding:0}
 .topbar .logo svg{flex:none;width:1.375rem;height:1.375rem}

@@ -147,9 +147,10 @@ extension Ventana {
         let fuente = NSFont.systemFont(ofSize: 12, weight: .medium)
         let color: NSColor = boton.lleno ? BotonDeVersion.sobreRelleno : boton.suave ? .labelColor : a.estado == .fallo ? BotonDeVersion.aviso : .secondaryLabelColor
         let titulo = NSMutableAttributedString(string: texto, attributes: [.font: fuente, .foregroundColor: color])
+        // Opaque, like the label: at 80 % the tag over the soft green fill read below AA in light mode.
         if !etiqueta.isEmpty {
             titulo.append(NSAttributedString(string: "  " + etiqueta.uppercased(), attributes: [
-                .font: NSFont.systemFont(ofSize: 9, weight: .bold), .foregroundColor: color.withAlphaComponent(0.8), .kern: 0.6]))
+                .font: NSFont.systemFont(ofSize: 9, weight: .bold), .foregroundColor: color, .kern: 0.6]))
         }
         boton.attributedTitle = titulo
         boton.image = simbolo.flatMap {
