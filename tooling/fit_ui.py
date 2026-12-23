@@ -360,8 +360,9 @@ def _filters_html(fit):
         for c in fit.get("filters") or []) + "</ul>"
 
 
-def breakdown_html(res, *, key_missing=False):
-    """The role page's «Por qué este puntaje» when a score has an evaluation, or None when it has none."""
+def breakdown_html(res, *, unavailable=""):
+    """The role page's «Por qué este puntaje» when a score has an evaluation, or None when it has none.
+    `unavailable` is second_reader.unavailable's sentence: why no model can read the role now."""
     fit = _fit(res)
     status = fit.get("status")
     if not status:
@@ -374,9 +375,8 @@ def breakdown_html(res, *, key_missing=False):
                                "Claude leyó la vacante y su cita lo confirma.</p>" for c in _failed(fit)))
     if status != "ok":
         message = STATUS_ES.get(status, STATUS_ES["pending"])
-        if status == "pending" and key_missing:
-            message = ("No hay una clave que la app pueda usar en el Llavero (ver Claude y gastos): cuenta el sistema "
-                       "actual de reglas.")
+        if status == "pending" and unavailable:
+            message = f"{unavailable} Mientras, cuenta el sistema actual de reglas (ver Claude y gastos)."
         return head + f"<p class=warn>Evaluación no disponible. {e(message)}</p>"
     return head
 

@@ -676,3 +676,38 @@ def test_a_failed_link_reopens_the_form_with_the_text_and_what_was_found_and_sav
     page = b.get("/capturar")[2]
     assert "JavaScript" in page and "https://jobs.example/p/2" in page and "Fictional Co" in page
     assert _db(running, "SELECT COUNT(*) FROM opportunities") == before
+
+
+# ---- a page the model could not read: the form names what stopped it ----
+# Intent: the owner's ask that with no key and no usable model the screens say why nothing reads, instead of the
+# old «sin clave, sin presupuesto o sin respuesta», which named three causes for one that happened.
+
+def test_a_page_the_model_could_not_read_names_the_one_reason_that_stopped_it(running, stub_credential_store, monkeypatch):
+    b = running.browser
+    monkeypatch.setattr(capture, "_check", lambda url: [A])
+    monkeypatch.setattr(capture, "_request", redirecting({"https://jobs.example/p/1": (200, {}, PAGE.encode())}, []))
+    running.app.capture_client_factory = capture.client
+
+    def sent():
+        status, hdrs, _ = b.post("/capturar", {"csrf": b.csrf("/capturar"), "texto": "https://jobs.example/p/1"})
+        assert _opened(b, hdrs) == "/capturar"
+        return b.get("/capturar")[2]
+
+    lead = "No pude leer la página con el modelo. "
+    assert lead + "Falta tu clave de Anthropic en el Llavero. Pega la descripción" in sent()
+
+    _set_key(stub_credential_store)
+    sr.key_saved("anthropic")
+    sr.set_daily_budget(0)
+    assert lead + "El tope diario de gasto ya se usó. Pega la descripción" in sent()
+
+    sr.set_daily_budget(1)
+
+    def refused(text, key, **kw):
+        raise sr.coach.APIError("http", "invalid x-api-key", status=401, error_type="authentication_error")
+
+    monkeypatch.setattr(sr.coach, "call_api", refused)
+    assert lead + "Anthropic rechazó la clave. Revisa tu clave en el Llavero. Pega la descripción" in sent()
+
+    sr.set_selection("calificacion", "claude_plan", "sonnet")
+    assert lead + "Tu plan de Claude está en pausa: Hunter no puede comprobar" in sent()

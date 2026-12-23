@@ -233,6 +233,35 @@ def test_without_budget_the_page_says_so_and_offers_no_button(running, stub_cred
     assert "Leer con el modelo" not in page
 
 
+# ---- no model can read: the role says so and why, and offers no button that cannot work ----
+# Intent: the owner's ask that with no key and no usable model the screens say the AI is not set up and why,
+# instead of talking as if a model read the roles.
+
+def test_with_no_key_the_role_says_no_model_reads_it_and_names_the_missing_key(running, stub_credential_store):
+    _enable(running)
+    b = running.browser
+    _paste(b)  # its reading looks for the key and finds none
+    wait_reading(b)
+
+    page = _vacante(b)
+
+    assert "<b>Ninguna IA lee esta vacante.</b> Falta tu clave de Anthropic en el Llavero." in page
+    assert "Leer con el modelo" not in page
+
+
+def test_with_the_claude_plan_paused_the_role_says_so_and_offers_no_reading_button(running, stub_credential_store):
+    _enable(running)
+    b = running.browser
+    sr.set_selection("calificacion", "claude_plan", "sonnet")
+    _paste(b)
+    wait_reading(b)
+
+    page = _vacante(b)
+
+    assert "<b>Ninguna IA lee esta vacante.</b> Tu plan de Claude está en pausa" in page
+    assert "Leer con el modelo" not in page
+
+
 def test_a_description_pasted_with_a_slow_model_is_no_longer_cut_at_three_seconds(
         running, stub_credential_store, monkeypatch):
     _enable(running)

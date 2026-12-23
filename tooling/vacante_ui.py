@@ -112,7 +112,7 @@ class Views:
                              "no-description": "Sin descripción no hay nada que leer: pégala primero."}[state])
         h._redirect("/vacante?k=" + urllib.parse.quote(r["key"], safe=""))
 
-    def _reading_status(self, h, r, res, key_missing):
+    def _reading_status(self, h, r, res, unavailable):
         """The line under the score: a running read, the button to start one, or why there is none."""
         job = self.jobs.reading(h, r["key"])
         if job and job["running"]:
@@ -127,14 +127,15 @@ class Views:
         if reason == "unreadable":
             return ('<p class=hint>No pude leer el archivo de estado, así que no llamé al modelo ni gasté nada. '
                     'Revisa tus <a href=/ajustes/claude>ajustes</a>; el archivo no se sobrescribió.</p>')
+        if unavailable:  # ahead of the budget: raising it would not help while no model can read
+            return (f'<p class=hint><b>Ninguna IA lee esta vacante.</b> {_e(unavailable)} Guarda tu clave o elige otro '
+                    'modelo en <a href=/ajustes/claude>Claude y gastos</a>; mientras, el puntaje es por reglas.</p>')
         if reason == "budget":
             return ('<p class=hint>El tope diario de gasto ya se usó. Súbelo en '
                     '<a href=/ajustes/claude>Claude y gastos</a> o espera a mañana.</p>')
         if reason == "unpriced":
             return ('<p class=hint>La app no tiene precio para este modelo y no gasta en él. Elige otro en '
                     '<a href=/ajustes/claude>Claude y gastos</a>.</p>')
-        if key_missing:
-            return '<p class=hint>Falta la clave del modelo: agrégala en <a href=/ajustes/claude>Claude y gastos</a>.</p>'
         return (f'<form method=post action=/vacante/leer class=row>{_hidden(h.sess["csrf"], k=r["key"])}'
                 '<button class=t>Leer con el modelo</button>'
                 '<span class=hint>Lee la descripción en segundo plano; cuenta contra tu tope diario.</span></form>')
@@ -177,9 +178,8 @@ class Views:
         current = res.get("current") or {}
         rules = {**res, "deltas": current.get("deltas", res["deltas"])}
         rules_html = rules_details_html(rules) + dqs
-        sel = second_reader.selection("calificacion")
-        key_missing = second_reader.key_missing(sel["provider"])
-        fit = fit_ui.breakdown_html(res, key_missing=key_missing)
+        unavailable = second_reader.unavailable("calificacion")
+        fit = fit_ui.breakdown_html(res, unavailable=unavailable)
         read_ok = (res.get("fit") or {}).get("status") == "ok"
         reading = ""
         if read_ok:
@@ -204,7 +204,7 @@ class Views:
         origin = fit_ui.source_text(res, r['key'])
         badge = (f"<p class=hint>{_e(origin)}</p>" if origin.startswith("Puntaje por reglas")
                  else f"<p><span class=chip>{_e(origin)}</span></p>")
-        why = (badge + f"{self._reading_status(h, r, res, key_missing)}{reading}{against}")
+        why = (badge + f"{self._reading_status(h, r, res, unavailable)}{reading}{against}")
         if decided in PREPARING:
             # After Postular the page leads with the three steps; the verdict shrinks to one line with its full
             # header behind «Ver por qué la elegiste».

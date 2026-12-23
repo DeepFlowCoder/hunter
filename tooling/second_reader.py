@@ -118,6 +118,25 @@ def key_missing(provider):
     return state in ("missing", "error") and not (saved and saved >= checked)
 
 
+PLAN_PAUSED = "Tu plan de Claude está en pausa: Hunter no puede comprobar que use solo el límite incluido de tu plan."
+
+
+def _no_key(provider, state):
+    short = providers.PROVIDERS[provider]["short"]
+    return (f"Falta tu clave de {short} en el Llavero." if state == "missing"
+            else f"No pude leer tu clave de {short} del Llavero.")
+
+
+def unavailable(use="calificacion"):
+    """Why the model chosen for `use` cannot read right now, as one sentence for the person, or "" when nothing the
+    app knows stops it. Taken from what is recorded, never from the Keychain: a key no call has looked for yet stops
+    nothing, because the next call looks for it."""
+    provider = selection(use)["provider"]
+    if not providers.uses_key(provider):
+        return PLAN_PAUSED if claude_code.QUOTA_BLOCK else ""
+    return _no_key(provider, key_status(provider)[0]) if key_missing(provider) else ""
+
+
 def key_saved(provider, at=None):
     """Record that a key was saved from the app (or cleared); the key itself stays in the Keychain."""
     _save_state(**{f"key_{provider}_saved_at": at if at is not None
@@ -439,10 +458,16 @@ def last_error():
 
 def error_message(error):
     """Plain-language explanation plus the safe API detail for diagnosis."""
+    detail = ": ".join(str(x) for x in (error.get("status"), error.get("type"), error.get("message")) if x)
+    return f"{error_explanation(error)} Por ahora cuenta el puntaje de reglas. {detail}"
+
+
+def error_explanation(error):
+    """What went wrong with a failed call, in one or two plain sentences."""
     status = error.get("status")
     company = error.get("company") or "Anthropic"
     service = "DeepSeek" if company == "DeepSeek" else "Claude"
-    explanation = {
+    return {
         400: f"{company} rechazó la petición. Revisa el modelo y el formato.",
         401: f"{company} rechazó la clave. Revisa tu clave en el Llavero.",
         402: f"Tu cuenta {company} no tiene saldo suficiente.",
@@ -454,8 +479,6 @@ def error_message(error):
                    "network": f"No pude conectar con {company}. Revisa tu conexión.",
                    "invalid_response": f"La respuesta de {service} no se pudo usar."}.get(error.get("kind"),
                           f"No pude completar la lectura de {service}."))
-    detail = ": ".join(str(x) for x in (status, error.get("type"), error.get("message")) if x)
-    return f"{explanation} Por ahora cuenta el puntaje de reglas. {detail}"
 
 
 def month_usage(month=None):
@@ -546,6 +569,12 @@ def _store(key, entry, sub="evaluacion"):
                                                       ensure_ascii=False, indent=2))
 
 
+UNANSWERED = {"unreadable": "No pude leer el archivo de estado de Hunter, así que no llamé al modelo.",
+              "budget": "El tope diario de gasto ya se usó.",
+              "unpriced": "La app no tiene precio para este modelo y no gasta en él.",
+              "plan_blocked": PLAN_PAUSED}
+
+
 class Caller:
     """The only path that spends money: reads the key at most once, then asks the chosen model."""
 
@@ -560,6 +589,7 @@ class Caller:
         self.lock = lock if lock is not None else contextlib.nullcontext()
         self.automatic, self.sleep, self.jitter = automatic, sleep, jitter
         self.budget_reason = None
+        self.error = None  # this caller's latest failed call; last_error() is shared with every other caller
         try:
             sel = selection("calificacion", state=_state())
             self.state_error = False
@@ -652,6 +682,7 @@ class Caller:
             if error:
                 self.failed += 1
                 self.consecutive_failed += 1
+                self.error = error
             else:
                 self.consecutive_failed = 0
             retryable = error and (error.get("status") in (429, 529) or error.get("kind") == "timeout")
@@ -696,9 +727,24 @@ class Caller:
         if error:
             self.failed += 1
             self.consecutive_failed += 1
+            self.error = error
         else:
             self.consecutive_failed = 0
         return answer
+
+    def unanswered(self):
+        """Why the latest ask returned no answer, as one or two sentences for the person."""
+        reason = self.budget_reason
+        if reason == "plan_cap":
+            return f"Ya se usaron las {PLAN_DAILY_READINGS} lecturas de hoy con tu plan de Claude."
+        if reason in UNANSWERED:
+            return UNANSWERED[reason]
+        if self.key_state in ("missing", "error"):
+            return _no_key(self.provider, self.key_state)
+        if self.error:
+            # claude_code.Failed already says what to do in the person's words
+            return self.error["message"] if self.error.get("kind") == "plan" else error_explanation(self.error)
+        return "El modelo no respondió."
 
     def _reserve(self, text, system, schema):
         return _reserve_call(text, self.model, system=system, schema=schema)

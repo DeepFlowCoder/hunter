@@ -9,10 +9,10 @@ import html.parser
 import yaml
 import pytest
 
-from tooling import fit_ui, memoria, profile_edit, role_fit, survey, triage
-from tests.test_app import running  # noqa: F401 (fixture)
+from tooling import fit_ui, memoria, profile_edit, role_fit, second_reader, survey, triage
+from tests.test_app import running, wait_reading  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
-from tests.test_role_fit import profile
+from tests.test_role_fit import JD, profile
 
 FORM = {
     "q_do": "* análisis de datos para decisiones\nmejora de procesos\n* análisis de datos para decisiones",
@@ -385,6 +385,26 @@ def test_lo_que_busco_opens_with_the_box_and_its_state(running):
     assert "Claude lee tus vacantes con tus listas." in b.get("/perfil")[2]
     (running.profiles / "test.yaml").write_text(yaml.safe_dump({"aim": {"title_points": {"analyst": 25}}}), encoding="utf-8")
     assert "ningún perfil tiene todavía sus listas" in b.get("/perfil")[2]
+
+
+# Intent: the owner's ask that with no key and no usable model the screens say the AI is not set up and why,
+# instead of «Claude lee tus vacantes».
+def test_lo_que_busco_says_no_model_reads_and_why_when_the_key_is_missing_or_the_plan_paused(running):
+    b = running.browser
+    _with_lists(running, True)
+    b.post("/pegar", {"csrf": b.csrf(), "k": "https://www.linkedin.com/jobs/view/4100000004/", "jd": JD})
+    wait_reading(b)  # the reading looked for the key and found none
+
+    no_key = b.get("/perfil")[2]
+    assert "<b>Ninguna IA lee tus vacantes.</b> Falta tu clave de Anthropic en el Llavero." in no_key
+    assert "Claude lee tus vacantes" not in no_key and "href=/ajustes/claude" in no_key
+
+    second_reader.set_selection("calificacion", "claude_plan", "sonnet")
+    plan = b.get("/perfil")[2]
+    assert "<b>Ninguna IA lee tus vacantes.</b> Tu plan de Claude está en pausa" in plan
+    step_3 = b.get("/perfil/valor?p=test.yaml")[2]
+    assert "<b>Encendida, pero ninguna IA lee tus vacantes.</b> Tu plan de Claude está en pausa" in step_3
+    assert "Claude lee qué harías" not in step_3
 
 
 def test_step_3_says_where_the_evaluation_is_switched_on_and_offers_no_review_run(running):
