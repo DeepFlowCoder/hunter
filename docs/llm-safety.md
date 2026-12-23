@@ -322,3 +322,13 @@ CV, the note and the answers, each a reviewed call of its own use, in a fixed or
   in a request, key read before the reservation, anything sent, submitted or approved, a trajectory that is not
   private). `python3 -m tests.eval_caso --live` is the
   on-demand probe with the person's own key, in a scratch folder with its own US$1.50 budget.
+
+## Counteroffer wording (`negociacion`)
+
+An optional use, off until the person turns it on for the chosen provider and model. A draft sends no figure and no name:
+only which confirmed terms exist (base salary period, bonus, aguinaldo, vacation) and the ask chosen, through
+`datos.scrub`. The model writes paragraphs with fixed placeholders (`{sueldo_oferta}`, `{sueldo_pedido}`, …); the code
+replaces them with figures the person confirmed or chose, drops any sentence with a digit the model wrote, an unknown
+placeholder or a link, runs `copiloto.verify_free` on what remains and refuses a draft that does not state the ask. The
+offer mail itself never leaves the Mac. Spend is `via: "negociacion"`, outside `BUDGET_VIAS`, capped at 10 drafts a day;
+`tests/test_negociacion_ai.py` pins each rule.

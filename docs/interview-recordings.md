@@ -150,3 +150,26 @@ Todas las escrituras se serializan con el lock compartido de la app, incluido el
 resultado del trabajo de transcripción. Las pruebas usan exclusivamente audio,
 texto y credenciales sintéticos, con transcriptor, detección y API simulados;
 `security` y `op` son stubs en toda la suite. No hay prueba que use una clave real.
+
+
+## Ensayar en voz alta (Preparar → Practicar)
+
+Solo en la ventana de Hunter en la Mac. La voz de macOS (`say`, Paulina) dice la pregunta, tu respuesta se graba en la
+ventana y se pasa a texto en este Mac con el modelo chico Cohere Nano (0,8 GB), que se instala como el resto de esta
+guía, solo después de tu OK:
+
+```sh
+data/transcription-env/bin/python -c "from huggingface_hub import snapshot_download; snapshot_download('mlx-community/cohere-transcribe-2.0-nano-8bit', local_dir='data/models/cohere-transcribe-2.0-nano-8bit')"
+```
+
+Sin Nano, el ensayo usa el modelo de 2 mil millones si ya está instalado. El audio del ensayo se borra al terminar de
+transcribirlo; solo quedan el texto, los segundos y la lista de cuatro revisiones (menos de dos minutos, resultado,
+cifra, una de tus historias), la misma que usa la revisión de entrevistas reales. La primera vez macOS pide permiso para
+el micrófono; Hunter solo lo pide para su propia ventana.
+
+## Ofertas guardadas cifradas
+
+Hunter marca un correo que parece una oferta (solo guarda su id). Si dices que sí, lo lee una vez en tu Gmail y guarda su
+texto cifrado con AES-GCM en este Mac; la llave está en tu Llavero y la carpeta nunca viaja en «Tus datos». Se borra 30
+días después de que la vacante sale de Oferta, o cuando tú lo pidas. El coach de negociación lee los términos con reglas,
+tú los confirmas y compara con tus cifras; las cifras del mensaje las pone el código.
