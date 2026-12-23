@@ -24,6 +24,12 @@ except ImportError:
     from tooling.ui_base import _e
 
 PATH = '/oferta'
+# The app's script-src takes only the page's nonce, which blocks inline ondrop/ondragover attributes: the drop is wired here.
+DROP_SCRIPT = (
+    "(function(){var t=document.getElementById('oferta-texto');if(!t)return;"
+    "t.addEventListener('dragover',function(e){e.preventDefault()});"
+    "t.addEventListener('drop',function(e){e.preventDefault();var f=e.dataTransfer.files[0];"
+    "if(f)f.text().then(function(x){t.value=x})})})();")
 # What a Keychain, the window program, Gmail or a private file can refuse: shown as one sentence, never a 500 page.
 _ERRORS = (ValueError, OSError, gmail_alerts.GmailError, state_file.Unreadable)
 
@@ -80,7 +86,16 @@ class Views:
         for kept in ofertas.kept(row['key']):
             out.append(f'<section class=box data-offer="{_e(kept["id"])}"><h2>Oferta guardada</h2>'
                        f'<p>Guardada el {_e(ui_text.date(kept["saved_on"]))}, cifrada en este Mac.</p>'
-                       + self.coach(h, row, kept) + form('borrar', kept['id'], 'Borrar ahora') + '</section>')
+                       + self.coach(h, row, kept) + form('borrar', kept['id'], 'Borrar ahora')
+                       + '<p class=hint>Borra el texto cifrado de la oferta; los términos que confirmaste se quedan.</p></section>')
+        shown = {k['id'] for k in ofertas.kept(row['key'])}
+        for mail_id, saved in ofertas.terms_for(row['key']).items():
+            if mail_id not in shown and saved.get('terms'):
+                hidden = (f'<input type=hidden name=csrf value="{_e(csrf)}"><input type=hidden name=k value="{_e(row["key"])}">'
+                          f'<input type=hidden name=id value="{_e(mail_id)}">')
+                out.append('<section class=box><h2>Términos de una oferta</h2><p class=hint>El texto de esa oferta no está en este Mac '
+                           '(llegó con tus datos o ya se borró); los términos que confirmaste siguen aquí.</p>'
+                           + self.negotiation(h, row, hidden, saved) + '</section>')
         if len(out) == 1:
             out.append('<p class=hint>Todavía no hay una oferta en tu correo para esta vacante.</p>')
         out.append(self.paste_form(csrf, row))
@@ -93,8 +108,7 @@ class Views:
                 f'<input type=hidden name=k value="{_e(row["key"])}">'
                 '<p class=hint>Pega el texto de la oferta o suelta aquí un archivo de texto. Hunter lo guarda cifrado en este Mac, '
                 'igual que un correo, y no lo envía a ningún lado.</p>'
-                '<label>Texto de la oferta <textarea name=text rows=8 required ondragover="event.preventDefault()" '
-                'ondrop="event.preventDefault();const f=event.dataTransfer.files[0];if(f)f.text().then(t=>{this.value=t})"></textarea></label>'
+                '<label>Texto de la oferta <textarea id=oferta-texto name=text rows=8 required></textarea></label>'
                 '<button class="btn p">Guardar cifrada</button></form></details>')
 
     def references(self, h, row):
@@ -125,15 +139,15 @@ class Views:
     def others(self, row):
         out = []
         try:
-            index = ofertas.index()
-            stored = state_file.read(ofertas._terms_path(), {})
+            stored = ofertas.all_terms()
         except state_file.Unreadable:
             return out
-        for other_id, entry in index.items():
-            terms = (stored.get(other_id) or {}).get('terms')
-            if entry.get('saved_on') and entry.get('key') != row['key'] and terms:
-                out.append((f'Otra oferta: {entry.get("company") or "otra empresa"}',
-                            {'yearly': negociacion.yearly(terms['base']), 'currency': terms['base']['currency']}))
+        for role_key, offers in stored.items():
+            for other in offers.values():
+                terms = other.get('terms')
+                if role_key != row['key'] and terms:
+                    out.append((f'Otra oferta: {other.get("company") or "otra empresa"}',
+                                {'yearly': negociacion.yearly(terms['base']), 'currency': terms['base']['currency']}))
         return out
 
     def coach(self, h, row, kept):
@@ -141,14 +155,18 @@ class Views:
         keychain, csrf = self.keychain(), h.sess['csrf']
         try:
             text = ofertas.read(kept['id'], keychain)
-            saved = ofertas.load_terms(kept['id'])
+            saved = ofertas.load_terms(row['key'], kept['id'])
         except _ERRORS as exc:
             return f'<p class=warn>{_e(str(exc))}</p>'
         hidden = (f'<input type=hidden name=csrf value="{_e(csrf)}"><input type=hidden name=k value="{_e(row["key"])}">'
                   f'<input type=hidden name=id value="{_e(kept["id"])}">')
-        terms = saved.get('terms')
-        if not terms:
+        if not saved.get('terms'):
             return self.confirm_form(hidden, negociacion.extract_terms(text))
+        return self.negotiation(h, row, hidden, saved)
+
+    def negotiation(self, h, row, hidden, saved):
+        """The comparison, the ask, the messages and the model box, from the terms the person confirmed: no sealed text needed."""
+        terms = saved['terms']
         floor, target, posting = self.references(h, row)
         rows = negociacion.comparison(terms, floor=floor, target=target, posting=posting, others=self.others(row))
         base = terms['base']
@@ -232,7 +250,7 @@ class Views:
     def _owned(self, row, form):
         """-> the id of an offer kept for this role; ValueError otherwise."""
         mail_id = form.get('id', '')
-        if (ofertas.index().get(mail_id) or {}).get('key') != row['key']:
+        if (ofertas.index().get(mail_id) or {}).get('key') != row['key'] and mail_id not in ofertas.terms_for(row['key']):
             raise ValueError('Esa oferta no es de esta vacante.')
         return mail_id
 
@@ -241,9 +259,9 @@ class Views:
         try:
             row = self._row(form.get('k', ''))
             mail_id = self._owned(row, form)
-            value = work(ofertas.load_terms(mail_id))
+            value = work(ofertas.load_terms(row['key'], mail_id))
             with self.app.lock:
-                ofertas.save_terms(mail_id, value)
+                ofertas.save_terms(row['key'], mail_id, value, row.get('company') or '')
                 if value.get('terms', {}).get('reply_by'):
                     self._date(row, value['terms']['reply_by'])
         except _ERRORS as exc:
@@ -271,7 +289,7 @@ class Views:
         try:
             row = self._row(form.get('k', ''))
             mail_id = self._owned(row, form)
-            saved = ofertas.load_terms(mail_id)
+            saved = ofertas.load_terms(row['key'], mail_id)
             if not saved.get('terms') or not saved.get('ask'):
                 raise ValueError('Confirma los términos y elige qué pedir antes de redactar.')
             lang = 'en' if form.get('lang') == 'en' else 'es'
@@ -281,7 +299,8 @@ class Views:
             except negociacion_ai.Unavailable as exc:
                 raise ValueError(str(exc)) from None
             with self.app.lock:
-                ofertas.save_terms(mail_id, {**saved, 'draft': {k: result[k] for k in ('paragraphs', 'dropped', 'short', 'model', 'sent')}})
+                ofertas.save_terms(row['key'], mail_id, {**saved, 'draft': {k: result[k] for k in ('paragraphs', 'dropped', 'short', 'model', 'sent')}},
+                                    row.get('company') or '')
             h._flash('ok', 'El borrador está listo; revísalo antes de copiarlo.')
         except _ERRORS as exc:
             h._flash('err', str(exc))
@@ -312,7 +331,7 @@ class Views:
             body = f'<h1>Oferta · {_e(row.get("company") or "")}</h1><p class=warn>{_e(str(exc))}</p>'
         with self.app.lock:
             h.pending = core.undispositioned(self.app.targets_path)
-            h.page('/en-curso', 'Oferta', body, parent=('/vacante?k=' + urllib.parse.quote(row['key'], safe=''), 'Vacante'))
+            h.page('/en-curso', 'Oferta', body, script=DROP_SCRIPT, parent=('/vacante?k=' + urllib.parse.quote(row['key'], safe=''), 'Vacante'))
 
     def _event(self, row, mail_id):
         found = next((e for e in mail_replies.load_events() if e.get('id') == mail_id and e.get('key') == row['key'] and e.get('offer')), None)

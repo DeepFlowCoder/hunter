@@ -200,7 +200,8 @@ def test_a_form_that_appears_late_on_a_page_that_keeps_changing_still_fills(harn
 
 def test_an_employer_page_in_the_window_is_refused_the_microphone(harness, running, role, employer, tmp_path, monkeypatch):
     got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "formulario-microfono")
-    assert got["microfono"] == "NotAllowedError", got
+    assert got["microfono"] == "NotAllowedError: Hunter no deja que una página de una empresa use el micrófono ni la cámara.", got
+    assert got["delegado"] is True, got  # the delegate's .deny stays as the second guard
 
 
 def test_closing_the_window_asks_whether_you_sent_it_and_changes_no_stage(harness, running, role, employer, tmp_path, monkeypatch):

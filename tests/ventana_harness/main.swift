@@ -981,10 +981,12 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
             registro["marcos"] = await jsF("document.querySelectorAll('iframe').length")
         case "formulario-microfono":
             registro["lleno"] = await esperar(15) { await panel() }
-            // The page asks for the microphone itself; a denied request rejects with NotAllowedError before any prompt.
-            _ = await jsF("(window.micro = 'esperando', navigator.mediaDevices.getUserMedia({audio: true}).then(() => { window.micro = 'concedido' }, e => { window.micro = e.name }), 1)")
+            // The page asks for the microphone itself. This binary has no microphone usage text, so WebKit would deny the
+            // request by itself: only Hunter's own message proves the page script rejected it before any system prompt.
+            _ = await jsF("(window.micro = 'esperando', navigator.mediaDevices.getUserMedia({audio: true}).then(() => { window.micro = 'concedido' }, e => { window.micro = e.name + ': ' + e.message }), 1)")
             _ = await esperar(15) { await jsF("window.micro") != "esperando" }
             registro["microfono"] = await jsF("window.micro")
+            registro["delegado"] = f.responds(to: #selector(WKUIDelegate.webView(_:requestMediaCapturePermissionFor:initiatedByFrame:type:decisionHandler:)))
         case "formulario-tarde":
             registro["lleno"] = await esperar(20) { await panel() }
             await mirar("alCargar")

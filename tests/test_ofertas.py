@@ -115,6 +115,32 @@ def test_the_key_is_made_once_and_reused(sealed_env, env):  # noqa: F811
     assert ofertas.mac_key(keychain) == first
 
 
+def test_two_first_keeps_on_a_mac_without_a_key_share_one_key(sealed_env, env):  # noqa: F811
+    import threading
+
+    class Racing(Keychain):
+        """Both callers read before either writes: the moment the first key used to be made twice."""
+        def __init__(self):
+            super().__init__()
+            self.gate = threading.Barrier(2, timeout=5)
+            self.reads = 0
+
+        def get(self, account):
+            found = super().get(account)
+            self.reads += 1
+            if self.reads <= 2:
+                self.gate.wait()
+            return found
+
+    keychain, lock, keys = Racing(), threading.RLock(), []
+    workers = [threading.Thread(target=lambda: keys.append(ofertas.mac_key(keychain, lock))) for _ in range(2)]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join(10)
+    assert len(keys) == 2 and keys[0] == keys[1] == keychain.items[ofertas.ACCOUNT]
+
+
 def test_a_kept_or_dismissed_mail_is_not_offered_again(sealed_env, env):  # noqa: F811
     other = {**EVENT, 'id': 'ffff00001111'}
     events = [EVENT, other, {**EVENT, 'id': 'eeee', 'offer': False}, {**EVENT, 'id': 'dddd', 'key': ''}]
@@ -176,6 +202,7 @@ class Handler:
 
     def page(self, active, title, body, **kw):
         self.pages.append((200, body))
+        self.scripts = getattr(self, 'scripts', []) + [kw.get('script', '')]
 
 
 def test_saving_from_the_role_page_reads_gmail_once_and_keeps_it_sealed(sealed_env, prepared, monkeypatch):  # noqa: F811
@@ -194,7 +221,7 @@ def test_saving_from_the_role_page_reads_gmail_once_and_keeps_it_sealed(sealed_e
     assert 'Este correo parece una oferta' in page.pages[0][1] and 'Guardar cifrada' in page.pages[0][1]
     h = Handler()
     views.keep(h, {'k': row['key'], 'id': event['id']})
-    assert fetched == [event['id']] and h.flashes == [('ok', 'Guardé la oferta cifrada en este Mac.')]
+    assert fetched == [event['id']] and h.flashes == [('ok', 'Guardé la oferta cifrada en este Mac. La vacante pasó a Oferta.')]
     after = Handler(q={'k': row['key']})
     views.show(after)
     assert 'Oferta guardada' in after.pages[0][1] and 'Este correo parece' not in after.pages[0][1]
@@ -289,7 +316,7 @@ def test_a_pasted_offer_is_sealed_like_a_mail(sealed_env, prepared, monkeypatch)
     views = stub_views(row, {**EVENT, 'key': row['key']}, keychain, monkeypatch)
     h = Handler()
     views.paste(h, {'k': row['key'], 'text': 'Base salary: MXN 78,000 per month.'})
-    assert h.flashes == [('ok', 'Guardé la oferta cifrada en este Mac.')]
+    assert h.flashes == [('ok', 'Guardé la oferta cifrada en este Mac. La vacante pasó a Oferta.')]
     kept = ofertas.kept(row['key'])
     assert len(kept) == 1 and ofertas.read(kept[0]['id'], keychain) == 'Base salary: MXN 78,000 per month.'
     assert b'78,000' not in ofertas._sealed(kept[0]['id']).read_bytes()
@@ -354,3 +381,36 @@ def test_keeping_an_offer_moves_the_role_to_oferta_and_says_so(sealed_env, prepa
     pasted = Handler()
     views.paste(pasted, {'k': row['key'], 'text': 'Base salary: MXN 78,000 per month.'})
     assert moved == [row['key']] * 2 and 'pasó a Oferta' in pasted.flashes[0][1]
+
+
+def test_dropping_a_text_file_on_the_paste_box_fills_it_from_the_pages_own_script(sealed_env, prepared, monkeypatch, tmp_path):  # noqa: F811
+    """The app's script-src admits only the page's nonce, so the drop cannot be an inline attribute. The page's script
+    runs here in node against a stand-in box: dragover is allowed and the dropped file's text lands in the box."""
+    import json
+    import shutil
+    import subprocess
+    if not shutil.which('node'):
+        pytest.skip('needs node')
+    _, row, _ = prepared
+    views = oferta_ui.Views(type('A', (), {'lock': threading.RLock(), 'keychain': Keychain(), 'targets_path': None,
+                                           'scores': None})())
+    h = Handler(q={'k': row['key']})
+    h._profiles = lambda: []
+    monkeypatch.setattr(oferta_ui.core, 'find_row', lambda key, path: row)
+    monkeypatch.setattr(oferta_ui.core, 'undispositioned', lambda path: [])
+    views.swept = oferta_ui.core._today()
+    views.show(h)
+    page, script = h.pages[0][1], h.scripts[0]
+    assert 'ondrop' not in page and 'ondragover' not in page and 'id=oferta-texto' in page
+    harness = tmp_path / 'drop.js'
+    harness.write_text("""
+const handlers = {}; const box = {value: '', addEventListener: (n, f) => { handlers[n] = f; }};
+global.document = {getElementById: id => id === 'oferta-texto' ? box : null};
+eval(process.argv[2]);
+let prevented = 0; const mark = () => { prevented += 1; };
+handlers.dragover({preventDefault: mark});
+handlers.drop({preventDefault: mark, dataTransfer: {files: [{text: () => Promise.resolve('Base salary: MXN 78,000')}]}});
+setTimeout(() => console.log(JSON.stringify({prevented, value: box.value})), 20);
+""")
+    out = subprocess.run(['node', str(harness), script], capture_output=True, text=True, timeout=30, check=True).stdout
+    assert json.loads(out) == {'prevented': 2, 'value': 'Base salary: MXN 78,000'}

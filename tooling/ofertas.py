@@ -71,16 +71,27 @@ def _terms_path():
     return Path(mail_replies.EVENTS_PATH).parent / 'ofertas-terminos.json'
 
 
-def save_terms(message_id, value):
-    """The person's confirmed terms, chosen ask and last model draft for one offer, in the private data that Tus datos exports."""
-    if not (index().get(message_id) or {}).get('key'):
-        raise ValueError('Esa oferta no está guardada en este Mac.')
-    state_file.update(_terms_path(), {message_id: value}, ensure_ascii=False, indent=2)
+def save_terms(role_key, message_id, value, company=''):
+    """The person's confirmed terms, chosen ask and last model draft for one offer, filed under its role in the private
+    data that Tus datos exports. Nothing here needs the sealed mail, so they open on another Mac and outlive its deletion."""
+    store = state_file.read_for_write(_terms_path(), {})
+    store[role_key] = {**(store.get(role_key) or {}), message_id: {**value, 'company': company}}
+    state_file.write(_terms_path(), json.dumps(store, ensure_ascii=False, indent=2))
 
 
-def load_terms(message_id):
+def terms_for(role_key):
+    """Every offer's saved terms of one role: {message id: value}."""
+    return state_file.read(_terms_path(), {}).get(role_key) or {}
+
+
+def load_terms(role_key, message_id):
     """What `save_terms` kept, or {} when nothing was confirmed yet."""
-    return state_file.read(_terms_path(), {}).get(message_id) or {}
+    return terms_for(role_key).get(message_id) or {}
+
+
+def all_terms():
+    """{role key: {message id: value}} of every role."""
+    return state_file.read(_terms_path(), {})
 
 
 def pending(events):
@@ -96,14 +107,20 @@ def kept(key):
     return sorted(mine, key=lambda v: v['saved_on'], reverse=True)
 
 
-def mac_key(keychain):
-    """This Mac's offer key: read from the Keychain, made there on first use. 64 hex characters, never printed."""
+def mac_key(keychain, lock=None):
+    """This Mac's offer key: read from the Keychain outside `lock`, made there on first use. 64 hex characters, never
+    printed. The first key is made under `lock` after reading again: two first keeps must not each make one, or the
+    offer sealed with the overwritten key would never open."""
     try:
         found = keychain.get(ACCOUNT)
         if found:
             return found
-        fresh = secrets.token_hex(32)
-        keychain.set(ACCOUNT, fresh)
+        with lock or contextlib.nullcontext():
+            found = keychain.get(ACCOUNT)
+            if found:
+                return found
+            fresh = secrets.token_hex(32)
+            keychain.set(ACCOUNT, fresh)
     except gmail_alerts.GmailError:
         raise ValueError(_LOCKED) from None
     return fresh
@@ -141,7 +158,7 @@ def keep(event, raw, keychain, today, *, runner=None, lock=None):
     """Keeps the flagged message's text sealed (`raw` is the message Gmail returned, or the text the person pasted). The Keychain and the window
     program run outside `lock`; only the file and the index are written inside it. Returns the index entry."""
     message_id = event['id']
-    sealed = _apply('--cifrar', mac_key(keychain), (raw[:mail_replies.MAX_OFFER] if isinstance(raw, str) else mail_replies.readable_text(raw)).encode('utf-8'), runner)
+    sealed = _apply('--cifrar', mac_key(keychain, lock), (raw[:mail_replies.MAX_OFFER] if isinstance(raw, str) else mail_replies.readable_text(raw)).encode('utf-8'), runner)
     with lock or contextlib.nullcontext():
         saved = _index_for_write()
         if message_id in saved:

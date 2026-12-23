@@ -142,3 +142,19 @@ def test_a_digit_the_model_wrote_is_dropped_even_when_it_matches_a_figure_code_w
     typed = GOOD + ['Pido MXN 90,000 al mes por esa razón.']
     kept, dropped = nai.compose(typed, TERMS, ASK, company='Example Co', title='Senior Planner')
     assert dropped == 1 and 'por esa razón' not in ' '.join(kept)
+
+
+@pytest.mark.parametrize('sentence', ['Veinticinco días me ayudarían.', 'Dieciséis días me ayudarían.', 'Necesito doscientos mil.',
+                                      'Pido quinientos más.', 'I would like seventeen days.', 'Nineteen would be fine.',
+                                      'Una docena de días.', 'Veintiuno es poco.'])
+def test_every_family_of_number_words_is_dropped(sentence):
+    kept, dropped = nai.compose(GOOD + [sentence], TERMS, ASK, company='Example Co', title='Senior Planner')
+    assert dropped == 1 and sentence not in ' '.join(kept)
+
+
+def test_a_vacation_ask_is_not_found_inside_an_inserted_salary():
+    terms = ng.confirm(good_form(base_amount='150,000'))
+    ask = {'kind': 'vacation', 'days': 15}
+    with pytest.raises(nai.Unavailable, match='no redactó el mensaje que pediste'):
+        nai.compose(['Con {sueldo_oferta} al mes, gracias.', 'Pido {vacaciones_pedidas} días de vacaciones en https://example.com.'],
+                    terms, ask, company='Example Co', title='Senior Planner')

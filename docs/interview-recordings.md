@@ -176,9 +176,9 @@ the session instead and say so. That rule waits for one real run on a Mac.
 
 Hunter flags a mail that reads like an offer and stores only its id. If you say yes (on the role's card or on `/oferta`),
 it reads that one message from your Gmail once, or takes the text you paste or drop, and keeps it sealed with AES-GCM on
-this Mac and moves the role to Oferta, so the deletion clock starts only when it leaves Oferta. The key is in your Keychain and the folder never travels in «Tus datos». The text is deleted 30 days after the
+this Mac and moves the role to Oferta whatever its stage (a role Hunter closed as Ghosted included), so the deletion clock starts only when it leaves Oferta. The key is in your Keychain and the folder never travels in «Tus datos». The text is deleted 30 days after the
 role leaves Oferta, or when you ask. The negotiation coach reads the terms (base pay, bonus, aguinaldo, vacation, equity,
 start date, reply-by date) with rules and you confirm them; your confirmed terms and chosen ask are your own data and do
-travel in «Tus datos». Hunter compares the base pay with your figures per year in the offer's currency, never converting,
+travel in «Tus datos», filed by role, so another Mac and the days after the text is deleted still show them on `/oferta`. Hunter compares the base pay with your figures per year in the offer's currency, never converting,
 and writes a message and a call outline in which code inserts every figure. The confirmed reply-by date becomes the role's
 deadline.

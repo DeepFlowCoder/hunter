@@ -31,9 +31,9 @@ PLACEHOLDERS = ('{empresa}', '{puesto}', '{sueldo_oferta}', '{sueldo_pedido}', '
 _ANY = re.compile(r'\{[^{}]*\}')
 # A figure spelled out is still a figure the model chose; the articles un/una/one stay, they are rarely a quantity.
 _NUMBER_WORDS = re.compile(
-    r'(?<!\w)(dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|veinte\w*|treinta|cuarenta|'
+    r'(?<!\w)(dos|tres|dieci\w+|veinti\w+|\w*cient[oa]s|quinient[oa]s|docena\w*|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|veinte\w*|treinta|cuarenta|'
     r'cincuenta|sesenta|setenta|ochenta|noventa|cien|ciento|mil|millon\w*|medio|media|mitad|doble|porcentaje|por\s+ciento|'
-    r'two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|twenty\w*|thirty|forty|fifty|'
+    r'(?:six|seven|eigh|nine)teen|dozen|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|twenty\w*|thirty|forty|fifty|'
     r'sixty|seventy|eighty|ninety|hundred|thousand|million|half|double|percent|percentage)(?!\w)|%', re.I)
 ASK_MARK = {'base': '{sueldo_pedido}', 'vacation': '{vacaciones_pedidas}', 'time': '{fecha_pedida}'}
 
@@ -136,7 +136,7 @@ def compose(paragraphs, terms, ask, *, company, title):
         dropped += lost
         kept += checked
     stated = figures.get(ASK_MARK[ask['kind']])
-    if not kept or not stated or stated not in ' '.join(kept):
+    if not kept or not stated or not re.search(r'(?<![\d.,])' + re.escape(stated) + r'(?!\d|[.,]\d)', ' '.join(kept)):
         raise Unavailable('El modelo no redactó el mensaje que pediste; usa la plantilla de Hunter.')
     return kept, dropped
 

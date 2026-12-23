@@ -123,8 +123,19 @@ def test_from_a_kept_offer_to_a_message_the_person_copies(sealed_env, prepared, 
     # the terms are the person's own data and travel in Tus datos; only the mail's text is sealed and deleted with it
     assert b'90000' not in b''.join(p.read_bytes() for p in ofertas.folder().iterdir() if p.suffix == '.enc')
     ofertas.forget(event['id'])
-    assert not list(ofertas.folder().glob('*.enc')) and ofertas.load_terms(event['id'])['ask'] == {'kind': 'base', 'amount': 90000.0}
+    assert not list(ofertas.folder().glob('*.enc')) and ofertas.load_terms(row['key'], event['id'])['ask'] == {'kind': 'base', 'amount': 90000.0}
     assert not datos_zip.excluded('data/' + ofertas._terms_path().name)
+    # the terms stay reachable after «Borrar ahora», and on a Mac that never had the sealed mail (the index is per Mac)
+    for gone in ('after_delete', 'other_mac'):
+        if gone == 'other_mac':
+            ofertas._index_path().unlink()
+        h4 = Handler(q={'k': row['key']})
+        h4._profiles = h._profiles
+        views.show(h4)
+        shown = h4.pages[0][1]
+        assert 'Términos de una oferta' in shown and 'MXN 78,000 al mes a MXN 90,000 al mes' in shown and 'Borrar ahora' not in shown
+    views.choose(h4, {'k': row['key'], 'id': event['id'], 'ask': 'base', 'ask_amount': '95000'})
+    assert ofertas.load_terms(row['key'], event['id'])['ask']['amount'] == 95000.0
 
 
 def test_tu_minimo_comes_from_the_profile_that_scored_the_role(sealed_env, prepared, monkeypatch):  # noqa: F811
