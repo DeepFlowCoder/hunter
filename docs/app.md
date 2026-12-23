@@ -271,9 +271,15 @@ Saving keeps the master it replaces as `data/cv/anteriores/maestro_<date>.md`.
 sibling `.md` with headless Chrome, or with the WebKit of Hunter's window when
 Chrome is absent (`busqueda --pdf`; minimal Markdown: headings, bullets, bold and
 italics; no new dependencies); it never touches a PDF without its `.md`. With
-neither, the button explains instead of failing. **Abrir en Finder** only opens
-the chosen folder, from a session form; the CV folder is created, private, when
-it does not exist yet. The app moves no originals or recordings.
+neither, the button explains instead of failing. **Variantes** says where a
+variant goes and what it is called: each name of `pipeline_db.CV_VARIANTS` as
+`<name>.docx` (or `.md`, `.pdf`) beside its label, the only files preparation
+copies a role's CV from. Its button, **Abrir la carpeta variantes**, opens
+`applications.VARIANTS_DIR`; elsewhere **Abrir en Finder** opens the CV folder or
+the role's folder. Either only opens the chosen folder, from a session form, and
+comes back to the tab it was pressed in; the CV folder and the variants folder
+are created, private, when they do not exist yet. The app moves no originals or
+recordings.
 
 ## A quién conoces en cada empresa
 

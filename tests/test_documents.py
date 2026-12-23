@@ -3,12 +3,14 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
+import stat
 from types import SimpleNamespace
 import urllib.parse
 
 import pytest
 
-from tooling import applications as a, datos, documents as d
+from tooling import applications as a, datos, documents as d, pipeline_db, ui_text
 from tooling import app_core
 from tests.test_discover import env, TODAY  # noqa: F401
 from tests.test_applications import row, saved_row
@@ -155,11 +157,48 @@ def test_document_ui_auth_upload_versioning_and_preview(running, monkeypatch):
     preview = b.get(download + urllib.parse.quote(note.name, safe=""))[2]
     assert "Synthetic &lt;script&gt;" in preview and "Synthetic <script>" not in preview
     calls = []
-    monkeypatch.setattr(d, "open_finder", lambda row=None: calls.append(row["key"] if row else "library"))
+    monkeypatch.setattr(d, "open_finder", lambda row=None, variants=False: calls.append(row["key"] if row else "library"))
     assert b.post("/documentos/finder", {"k": key})[0] == 403
     b.post("/documentos/finder", dict(k=key, csrf=token))
     assert calls == [key]
     assert _db(e, "SELECT status FROM opportunities WHERE key=?", (key,)) == [("To Apply",)]
+
+
+def test_variantes_names_each_file_and_opens_the_folder_preparation_reads(running, stub_credential_store):
+    # Intent: someone sent here by a role's «Falta tu CV» learns where its variant goes and what it is called, and
+    # the button opens that folder; a file saved there under the name the page gives is the CV the role gets.
+    b = running.browser
+    key = _key(running, "Senior Program Manager, Operations")  # the test profile picks Program-Regulated
+    b.post("/disposicion", {"csrf": b.csrf(), "k": key, "d": "aplicar"})
+    role = "/vacante?k=" + urllib.parse.quote(key, safe="")
+    warning = re.search(r'Falta tu CV[^<]*«([\w-]+)»[^<]*<a href="([^"]+)">', b.get(role)[2])
+    variant, link = warning[1], warning[2]
+    page = b.get(link.replace("&amp;", "&"))[2]
+    assert "Cada variante va en la carpeta <b>variantes</b>" in page and "<code>Data-GTM.docx</code>" in page
+    for each in pipeline_db.CV_VARIANTS:
+        assert f"<li><code>{each}.docx</code> · {ui_text.VARIANTS[each]}</li>" in page
+    name = re.search(rf"<code>({re.escape(variant)}\.docx)</code>", page)[1]
+    variants = Path(a.VARIANTS_DIR)
+    assert not variants.exists()
+    status, headers, _ = b.post("/documentos/finder", {"csrf": b.csrf(), "seccion": "variantes"})
+    assert (status, headers["Location"]) == (303, "/documentos?seccion=variantes")
+    assert stub_credential_store.shown() == [str(variants.resolve())]
+    assert stat.S_IMODE(variants.stat().st_mode) == 0o700
+    assert "Carpeta variantes abierta en Finder." in b.get("/documentos?seccion=variantes")[2]
+    (Path(stub_credential_store.shown()[0]) / name).write_bytes(d._docx("Synthetic programs variant"))
+    b.post("/postulacion", {"csrf": b.csrf(), "k": key})
+    page = b.get(role)[2]
+    assert "Falta tu CV" not in page and "Descargar CV" in page
+    assert "Synthetic programs variant" in d.text(a.attachment(app_core.find_row(key, running.targets), "cv"))
+
+
+def test_maestro_finder_still_opens_the_cv_folder_and_returns_to_maestro(running, stub_credential_store):
+    b = running.browser
+    assert "name=seccion value=\"maestro\"" in b.get("/documentos?seccion=maestro")[2]
+    status, headers, _ = b.post("/documentos/finder", {"csrf": b.csrf(), "seccion": "maestro"})
+    assert (status, headers["Location"]) == (303, "/documentos?seccion=maestro")
+    assert stub_credential_store.shown() == [str(Path(d.CV_ROOT).resolve())]
+    assert not Path(a.VARIANTS_DIR).exists()
 
 
 def test_library_empty_and_master_preview_do_not_write(running):

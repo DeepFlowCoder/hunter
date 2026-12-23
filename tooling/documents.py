@@ -751,10 +751,17 @@ def reprint_changed(runner=None, chrome=None):
     return made, failed
 
 
-def open_finder(row=None, runner=None):
-    if row is None:  # the CV folder is the person's to fill, so a new search gets it empty and private
-        Path(CV_ROOT).mkdir(parents=True, exist_ok=True, mode=0o700)
-    root = role_root(row) if row is not None else Path(CV_ROOT).resolve()
+def open_finder(row=None, runner=None, variants=False):
+    """Reveal a role's folder; with no role the CV folder, or with `variants` the one preparation copies a CV from."""
+    if row is not None:
+        root = role_root(row)
+    else:
+        library = Path(a.VARIANTS_DIR if variants else CV_ROOT)
+        # the person fills these folders, so a new search gets them empty and private, parents included:
+        # mkdir(parents=True) would leave a missing CV folder above variantes readable by others
+        for folder in reversed([f for f in (library, *library.parents) if not f.exists()]):
+            folder.mkdir(mode=0o700, exist_ok=True)
+        root = library.resolve()
     if not root.is_dir():
         raise ValueError("La carpeta aún no existe. Agrega primero tus documentos privados.")
     if runner is None:

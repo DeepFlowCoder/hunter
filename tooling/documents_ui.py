@@ -24,6 +24,16 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling.ui_base import PDF_SCRIPT, _e, _hidden, empty_html, head_html, segmented_html
 
 
+def _variant_guide():
+    """Where a variant goes and what it is called: preparation copies only `<variant>.docx|.md|.pdf` from there."""
+    names = ''.join(f'<li><code>{_e(v)}.docx</code> · {_e(ui_text.VARIANTS[v])}</li>' for v in pipeline_db.CV_VARIANTS)
+    return ('<p>Cada variante va en la carpeta <b>variantes</b>, dentro de tu carpeta de CV, con el nombre de su '
+            'tipo de puesto. Por ejemplo, tu CV para datos y negocio se llama <code>Data-GTM.docx</code>.</p>'
+            f'<ul>{names}</ul>'
+            '<p class=hint>Mejor en Word (.docx). También sirve el mismo nombre terminado en .md (Markdown) o .pdf. '
+            'Al preparar una vacante, Hunter copia la variante de su tipo de puesto. Solo en tu Mac.</p>')
+
+
 def _fit_note(fit):
     text, over = documents.fit_note(fit)
     return f'<p class={"warn" if over else "hint"}>{_e(text)}</p>'
@@ -61,7 +71,7 @@ class Views:
                 if any(documents.old_style(documents.CV_ROOT / p) for p in stale):
                     body.append('<p class=warn>Algunos se imprimieron con el formato anterior del CV.</p>')
             if section == "variantes":
-                body.append('<p class=hint>Agrega o edita tus documentos en la carpeta de CV. Solo en tu Mac.</p>')
+                body.append(_variant_guide())
             else:
                 body.append('<p><a class=btn href=/documentos/maestro>Editar tu CV maestro</a></p>'
                             '<p class=hint>Lo editas aquí o en la carpeta de CV. Solo en tu Mac.</p>'
@@ -70,8 +80,9 @@ class Views:
                             '<p class=hint>Actualiza el PDF del CV maestro y de las variantes editables. '
                             'Se conservan los documentos que solo tienen PDF.</p>'
                             f'<p><a class="btn t" href=/cv>Escribir una variante con {_e(second_reader.credit("cv"))} desde el maestro</a></p>')
-            body.append(f'<form method=post action=/documentos/finder>{_hidden(h.sess["csrf"])}'
-                        '<button>Abrir en Finder</button></form></div>')
+            body.append(f'<form method=post action=/documentos/finder>{_hidden(h.sess["csrf"], seccion=section)}'
+                        + ('<button>Abrir la carpeta variantes</button>' if section == "variantes"
+                           else '<button>Abrir en Finder</button>') + '</form></div>')
         elif key:
             row = core.find_row(key, self.app.targets_path)
             if row is None:
@@ -149,7 +160,7 @@ class Views:
                 + (f'<form method=post action=/documentos/regenerar>{_hidden(h.sess["csrf"])}'
                    '<button>Regenerar PDF</button></form>'
                    '<p class=hint>Actualiza el PDF de las variantes editables.</p>' if variants else '')
-                + f'<form method=post action=/documentos/finder>{_hidden(h.sess["csrf"])}'
+                + f'<form method=post action=/documentos/finder>{_hidden(h.sess["csrf"], seccion="maestro")}'
                   '<button>Abrir en Finder</button></form></div>')
 
     def maestro(self, h, text=None, error=None):
@@ -286,15 +297,19 @@ class Views:
         h._redirect("/documentos?k=" + urllib.parse.quote(key, safe=""))
 
     def documentos_finder(self, h, form):
+        key, section = form.get("k", ""), form.get("seccion", "")
+        variants = not key and section == "variantes"
         try:
-            row = core.find_row(form["k"], self.app.targets_path) if form.get("k") else None
-            if form.get("k") and row is None:
+            row = core.find_row(key, self.app.targets_path) if key else None
+            if key and row is None:
                 raise ValueError("No encuentro esa vacante.")
-            documents.open_finder(row)
-            h._flash("ok", "Carpeta abierta en Finder.")
+            documents.open_finder(row, variants=variants)
+            h._flash("ok", "Carpeta variantes abierta en Finder." if variants else "Carpeta abierta en Finder.")
         except (OSError, ValueError, documents.subprocess.TimeoutExpired) as exc:
             h._flash("err", str(exc))
-        h._redirect("/documentos?k=" + urllib.parse.quote(form.get("k", ""), safe=""))
+        if not key and section in {"variantes", "maestro"}:
+            return h._redirect("/documentos?seccion=" + section)
+        h._redirect("/documentos?k=" + urllib.parse.quote(key, safe=""))
 
     def regenerar_pdfs(self, h, form):
         if form.get("k"):
