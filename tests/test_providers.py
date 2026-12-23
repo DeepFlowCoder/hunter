@@ -281,8 +281,10 @@ def test_each_use_says_what_it_sends_and_to_whom(running):
                        ("Conversación de perfil con Hunter", "lo que escribes en la conversación"),
                        ("Agente en la tarjeta", "tu CV maestro sin tu nombre completo ni tus datos de contacto"),
                        ("Preparar entrevistas", "tu banco completo (historias, preguntas y casos)")]:
-        sent = _sent(_row(page, name))
-        assert text in sent and "lo recibe <b>Anthropic (EE. UU.)</b>" in sent and "no usa lo que envías para entrenar" in sent
+        row = _row(page, name)
+        sent = _sent(row)
+        assert "<b>Anthropic (EE. UU.)</b> recibe: " in row and text in re.search(r"<p class=consent>(.*?)</p>", row)[1]
+        assert text not in sent and "Lo recibe <b>Anthropic (EE. UU.)</b>" in sent and "no usa lo que envías para entrenar" in sent
 
 
 def test_each_option_group_states_its_own_company_conditions(running):
@@ -326,7 +328,7 @@ def test_ajustes_shows_a_deepseek_choice_with_its_warning(running):
     summary = _summary(row)
     assert "DeepSeek Flash" in summary and "Muy barato" in summary and "China" in summary
     assert _checked(row) == "deepseek|deepseek-flash" and _factory(row) == "anthropic|claude-sonnet-5-5"
-    assert "lo recibe <b>DeepSeek (Hangzhou, China)</b>" in _sent(row)
+    assert "Lo recibe <b>DeepSeek (Hangzhou, China)</b>" in _sent(row)
 
 
 def test_de_fabrica_marks_the_shipped_model_not_an_environment_override(running, monkeypatch):

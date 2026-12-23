@@ -583,9 +583,10 @@ def second_box_html(csrf, budget=None):
             + (f"<p class=warn>Último error ({_e(ui_text.date(last_error.get('at')))}): "
                f"{_e(second_reader.error_message(last_error))}</p>" if last_error else "")
             + f"<p class=hint>{consent_ui.cap_line(budget)}</p>"
-            + f"<form method=post action=/perfil/segundo-lector class=row>{_hidden(csrf, estado='off' if on else 'on')}"
-            f"<button>{'Apagar' if on else 'Encender'} la evaluación</button>"
-            "<span class=hint>Apagada: solo reglas por palabras clave.</span></form></div>")
+            + ("" if on else f"<form method=post action=/perfil/segundo-lector class=row>{_hidden(csrf, estado='on')}"
+                              "<button>Encender la evaluación</button>"
+                              "<span class=hint>Apagada: solo reglas por palabras clave.</span></form>")
+            + "</div>")
 
 
 # Staged setting modelos_anteriores: "plegados" keeps the older generation folded in the options, "visibles" opens it.
@@ -671,8 +672,8 @@ def models_box_html(csrf, budget=None):
                "<div class=row><button>Apagar la redacción de la contraoferta</button><span class=hint>Hunter sigue con la "
                "plantilla y no envía nada; tus ofertas y términos no se tocan.</span></div></form>"
                if use == negociacion_ai.USE and negociacion_ai.any_activated() else "")
-            + f"<details class=msend><summary>Qué se envía</summary><p class=hint>Con lo que tienes guardado lo recibe <b>{_e(chosen['company'])}</b>: "
-            f"{_e(meta['data'])}. {_e(chosen['policy'])}</p></details></div></div>")
+            + f"<details class=msend><summary>Qué se envía</summary><p class=hint>Lo recibe <b>{_e(chosen['company'])}</b>. "
+            f"{_e(chosen['policy'])}</p></details></div></div>")
     keys = []
     for p, info in providers.PROVIDERS.items():
         if not providers.uses_key(p):

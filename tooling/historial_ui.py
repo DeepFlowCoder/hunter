@@ -48,13 +48,6 @@ def _names(rows):
     return {r["key"]: f"{r.get('company') or 'una empresa'} · {r.get('title') or ''}".strip(" ·") for r in rows}
 
 
-def _list(names, cap=4):
-    names = list(dict.fromkeys(names))
-    if len(names) > cap:
-        names = names[:cap] + [f"{len(names) - cap} más"]
-    return ", ".join(names[:-1]) + " y " + names[-1] if len(names) > 1 else (names[0] if names else "")
-
-
 def moves(hist):
     """[(day, key, status, op)] of every stage move with a day, oldest first; the app's own closures stay in
     (a role that went silent is part of its path) and are told apart by `op`."""

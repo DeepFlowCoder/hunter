@@ -177,8 +177,8 @@ def test_claude_y_gastos_reads_as_a_table_of_consent(running):
     assert len(rows) == 7
     for row in rows:
         assert "<div class=mstate>" in row and "<p class=consent><b>" in row and "recibe:" in row  # who receives and what they read
-    assert "<span class=\"chip is-ok\">Encendido</span>" in rows[0] and "Apagar la evaluación" not in rows[0]
-    assert page.count("Apagar la evaluación") == 1  # the evaluation's own card, not also its row
+    assert "<span class=\"chip is-ok\">Encendido</span>" in rows[0] and rows[0].count("Apagar la evaluación") == 1
+    assert page.count("Apagar la evaluación") == 1  # one «Apagar» on the page: in the row, not also in the folded card
     off = [r for r in rows if "Conversación de perfil" in r][0]
     assert "<span class=chip>Apagado</span>" in off and 'href="/perfil/encuesta">Encender' in off  # links to its own activation
     assert "Solo si lo pides" in [r for r in rows if "Borradores" in r][0]
@@ -190,12 +190,13 @@ def test_claude_y_gastos_reads_as_a_table_of_consent(running):
 
 def test_turning_the_evaluation_off_stays_one_click_and_on_leads_to_its_screen(running):
     b = running.browser
-    assert 'action=/perfil/segundo-lector' in b.get("/ajustes/claude")[2]
+    on = b.get("/ajustes/claude")[2]
+    assert 'action=/perfil/segundo-lector' in on and "Apagar la evaluación" in on and "Encender la evaluación" not in on
     b.post("/perfil/segundo-lector", {"csrf": b.csrf("/perfil"), "estado": "off"})
     page = b.get("/ajustes/claude")[2]
     assert 'href="/ajustes/claude?evaluacion=1">Encender' in page
     opened = b.get("/ajustes/claude?evaluacion=1")[2]
-    assert "<details class=box open><summary>Evaluación de vacantes" in opened and "Encender la evaluación" in opened
+    assert "<details class=box open><summary>Evaluación de vacantes" in opened and "Encender la evaluación" in opened and "Apagar la evaluación" not in opened
 
 
 def test_the_daily_cap_is_one_control_in_dollars_and_read_only_elsewhere(running):

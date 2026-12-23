@@ -52,9 +52,20 @@ def _reading(kind, value):
     return ""
 
 
-def _say(*paragraphs, extra=""):
-    """Hunter's lines as plain text on the page: no box and no repeated name."""
-    return ("<div class=hunter-line>" + "".join(f"<p>{p}</p>" for p in paragraphs) + extra + "</div>")
+def _say(*paragraphs, extra="", focus=False):
+    """Hunter's lines as plain text on the page: no box and no repeated name. `focus` takes the keyboard focus."""
+    return (f"<div class=hunter-line{' tabindex=-1 autofocus' if focus else ''}>" + "".join(f"<p>{p}</p>" for p in paragraphs) + extra + "</div>")
+
+
+def _focusing():
+    """A `_say` that gives focus to the first line it writes: the first of the turn, where each answer is read from."""
+    written = []
+
+    def say(*paragraphs, extra=""):
+        line = _say(*paragraphs, extra=extra, focus=not written)
+        written.append(line)
+        return line
+    return say
 
 
 def _bubble(text):
@@ -110,26 +121,22 @@ class Views:
             lines.append(_say(f"Traje {old['notes']} nota{'' if old['notes'] == 1 else 's'} de tu encuesta anterior. "
                               "Las ves a la derecha y puedes corregirlas o borrarlas."))
         cur = memoria.current(mem, skipped)
+        say = _focusing()  # Hunter's first line of this turn takes focus (its ring is hidden by ui_base)
         if cur is None:
             if memoria.pending(mem):
-                lines.append(_say("Dejé temas pendientes. Cuando quieras, los retomo.")
+                lines.append(say("Dejé temas pendientes. Cuando quieras, los retomo.")
                              + f"<form method=post action=/perfil/encuesta>{_hidden(csrf, accion='retomar')}"
                                "<button class=\"btn p\">Retomar los pendientes</button></form>")
             else:
-                lines.append(_say("Ya tengo los ocho temas. Si quieres cambiar algo, lo corriges en Lo que Hunter sabe de ti."))
+                lines.append(say("Ya tengo los ocho temas. Si quieres cambiar algo, lo corriges en Lo que Hunter sabe de ti."))
         else:
-            lines.append(self._ask(h, mem, *cur))
-        # Focus lands on Hunter's newest line (its ring is hidden by ui_base), so each answer is read from the new question.
-        newest = "".join(lines)
-        at = newest.rfind("<div class=hunter-line>")
-        if at >= 0:
-            newest = newest[:at] + "<div class=hunter-line tabindex=-1 autofocus>" + newest[at + len("<div class=hunter-line>"):]
+            lines.append(self._ask(h, mem, *cur, say=say))
         bar = focus_bar_html("/perfil", "Lo que busco", STEP,
                              '<a class="btn t" href=/perfil/memoria>Lo que Hunter sabe de ti</a>')
-        body = (f"<h1 class=visually-hidden>Conversación con Hunter</h1><p class=\"hint step-line\">{STEP}</p><div class=talk><div class=line>{newest}{voz_ui.panel_html(h)}</div>{self._panel(mem, csrf, cur is None)}</div>")
+        body = (f"<h1 class=visually-hidden>Conversación con Hunter</h1><p class=\"hint step-line\">{STEP}</p><div class=talk><div class=line>{''.join(lines)}{voz_ui.panel_html(h)}</div>{self._panel(mem, csrf, cur is None)}</div>")
         h.focus("Conversación con Hunter", bar, body, css=CSS)
 
-    def _ask(self, h, mem, topic, step):
+    def _ask(self, h, mem, topic, step, say=_say):
         csrf = h.sess["csrf"]
         message = memoria.unconfirmed(mem, topic, step)
         skip = (f"<form id=saltar method=post action=/perfil/encuesta>{_hidden(csrf, accion='saltar', tema=topic)}</form>")
@@ -141,22 +148,22 @@ class Views:
             try:
                 value = memoria.evaluate(topic, step, message["text"])
             except memoria.Rule as rule:
-                return (_say(_e(question), _e(str(rule)), "No perdí nada: lo que escribiste sigue en el campo.") + options
+                return (say(_e(question), _e(str(rule)), "No perdí nada: lo que escribiste sigue en el campo.") + options
                         + self._form(csrf, topic, step, message["text"]) + skip)
             reading = _reading(step, value)
-            heard = voz_ui.reply_html(h, topic, message["id"], _say)
+            heard = voz_ui.reply_html(h, topic, message["id"], say)
             if heard:
                 return (_bubble(message["text"]) + heard
                         + f"<form method=post action=/perfil/encuesta class=row>{_hidden(csrf, accion='anotar', tema=topic, mensaje=message['id'])}"
                           "<button class=\"btn\">Anotar mis palabras tal cual</button>"
                           "<a class=btn href=\"/perfil/encuesta?corregir=1\">Corregir</a></form>"
                         + self._form(csrf, topic, step, "", primary=False) + skip)
-            return (_bubble(message["text"]) + voz_ui.fallback_html(h, message["id"], _say)
-                    + _say("Lo anoto tal cual." + (" " + _e(reading) if reading else ""))
+            return (_bubble(message["text"]) + voz_ui.fallback_html(h, message["id"], say)
+                    + say("Lo anoto tal cual." + (" " + _e(reading) if reading else ""))
                     + f"<form method=post action=/perfil/encuesta class=row>{_hidden(csrf, accion='anotar', tema=topic, mensaje=message['id'])}"
                       "<button class=\"btn p\">Sí, anótalo</button>"
                       f"<a class=btn href=\"/perfil/encuesta?corregir=1\">Corregir</a></form>" + lone_skip)
-        return (_say(_e(question)) + options + self._form(csrf, topic, step, message["text"] if message else "") + skip)
+        return (say(_e(question)) + options + self._form(csrf, topic, step, message["text"] if message else "") + skip)
 
     def _options(self, csrf, topic):
         """The novelty question's three answers; code turns the picked one into 20, 50 or 80 (`memoria.NEW_CHOICES`)."""

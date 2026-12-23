@@ -46,14 +46,17 @@ def consent_line(use, provider):
 
 
 def switch_html(csrf, use):
-    """«Encender» (a link to its screen) while the use is off; the evaluation's card, the voice and the card agent keep
-    their own «Apagar» forms."""
+    """«Encender» (a link to its screen) while the use is off; while the evaluation is on, its one «Apagar» is here, in
+    one click. The voice and the card agent keep their own «Apagar» forms."""
     on = is_on(use)
     if on is None:
         return ""
     if not on:
         return f"<a class=\"btn t\" href=\"{_e(ON_SCREEN[use])}\">Encender</a>"
-    return ""  # the evaluation's own card, on the same screen, holds its «Apagar»
+    if use == "calificacion":
+        return (f"<form method=post action=/perfil/segundo-lector class=row>{_hidden(csrf, estado='off')}"
+                "<button>Apagar la evaluación</button></form>")
+    return ""
 
 
 def limit_usd(budget=None):

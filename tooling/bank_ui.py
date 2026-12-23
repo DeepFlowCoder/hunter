@@ -65,13 +65,11 @@ def themes_hint():
             f'{e(", ".join(known[:-1]))} y {e(known[-1])}.</p>')
 
 
-def entry(record, editable=False):
-    edit = (f'<p class=row><a class="btn t" href="/banco/editar?id={urllib.parse.quote(record["id"], safe="")}">Editar o borrar</a></p>'
-            if editable else '')
+def entry(record):
     return (f'<details class=box><summary><b>{e(record["title"])}</b> · {e(KIND_NAMES.get(record["kind"], "Material"))}</summary>'
             f'<p class=hint>{e(", ".join(record.get("themes", [])))}</p><pre>{e(record.get("body") or record.get("hint"))}</pre>'
             + ('<p class=warn>Cifras pendientes de verificación. Revisa también cualquier marcador ‹PH›.</p>' if record['kind'] == 'story' and not record.get('numbers_verified') else '')
-            + f'<p class=hint>Fuente: {e("Material importado" if record.get("source") else "Creado aquí")}</p>{edit}</details>')
+            + f'<p class=hint>Fuente: {e("Material importado" if record.get("source") else "Creado aquí")}</p></details>')
 
 
 def counted(record):
@@ -125,10 +123,10 @@ def add_form(h, back='', theme=''):
 REOPEN_JS = "document.querySelectorAll('dialog.sheet[open]').forEach(d => { if (d.showModal) { d.close(); d.showModal(); } });"
 
 
-def back_to(form):
+def back_to(h, form):
     """Where a saved item returns: the interview mode's own page when it asked, else Historias. Only /preparar."""
-    target = form.get('volver', '')
-    return target if target.startswith('/preparar?k=') and not re.search(r'[\r\n\\]|//', target) else '/banco'
+    target = h._back(form, '/banco')
+    return target if target.startswith('/preparar?k=') and '\n' not in target else '/banco'
 
 
 def written(kind, title, body, temas):
@@ -197,7 +195,7 @@ class Views:
             h._flash('ok', 'Material guardado.' if n else 'Ese material ya está en tu banco.')
         except (ValueError, OSError) as exc:
             h._flash('err', str(exc))
-        h._redirect(back_to(form))
+        h._redirect(back_to(h, form))
 
     def editar(self, h):
         record = bank.find(h.q.get('id', ''))
