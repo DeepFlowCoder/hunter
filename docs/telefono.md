@@ -246,5 +246,7 @@ program accepts) and Apple talks to your iPhone.
   to the device). **Dejar de avisarme** deletes the address.
 - **When the address is dropped.** With the device (Desvincular, Apagar acceso, 90 days unused) or when Apple
   answers 410 to a send.
-- The app asks Apple's production service, so a notice never reaches a development build. CI drives the
-  extension in the simulator with `xcrun simctl push`.
+- The app asks Apple's production service, so a notice never reaches a development build. CI calls the
+  extension's code directly in the simulator (the Mac's sentence replaces the placeholder; a silent Mac leaves it).
+  `xcrun simctl push` does not launch the extension, so that CI step is informational; the system's own call is
+  checked on a real iPhone.

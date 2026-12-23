@@ -41,7 +41,7 @@ final class NotificationService: UNNotificationServiceExtension {
     }
 
     private static func sentenceRequest() -> URLRequest? {
-        guard let endpoint = SharedStore.endpoint, let defaults = UserDefaults(suiteName: SharedStore.appGroup) else { return nil }
+        guard let endpoint = SharedStore.endpoint else { return nil }
         var credential = SharedStore.loadExtensionsCredential()
         #if DEBUG
         // The ad hoc signed simulator build of the CI journey may carry no Keychain group: the app leaves a copy here.
