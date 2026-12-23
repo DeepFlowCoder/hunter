@@ -689,14 +689,10 @@ FILL_SCRIPT = """
   const puente = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.llenar;
   if (!puente) return;
   document.querySelectorAll('[data-llenar-clave]:not([data-listo])').forEach(button => {
-    button.dataset.listo = '1';
-    button.closest('[data-llenar-hunter]').hidden = false;
-    if (button.hasAttribute('data-primario')) {
-      button.classList.replace('t', 'p');
-      // The script runs where the button is, before the rest of the page is parsed.
-      document.addEventListener('DOMContentLoaded', () =>
-        document.querySelectorAll('[data-secundario-en-ventana]').forEach(other => other.classList.replace('p', 't')));
-    }
+    button.dataset.listo = '1'; button.closest('[data-llenar-hunter]').hidden = false;
+    if (button.hasAttribute('data-primario')) { button.classList.replace('t', 'p');
+      // Runs before the rest of the page is parsed, so the other button is found once it is.
+      document.addEventListener('DOMContentLoaded', () => document.querySelectorAll('[data-secundario-en-ventana]').forEach(o => o.classList.replace('p', 't'))); }
     button.addEventListener('click', () => puente.postMessage({clave: button.dataset.llenarClave}));
   });
 })();
