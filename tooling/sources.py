@@ -369,16 +369,34 @@ class Status:
     new: int = 0
 
 
+def _report_paths(reports_dir):
+    return sorted(glob.glob(os.path.join(reports_dir, "????-??-??-discovery.json")))
+
+
+def _report(path):
+    """A daily discovery report as discover.run wrote it, or None when it cannot be read or was a dry run."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) and not data.get("dry_run") else None
+
+
 def _reports(reports_dir):
-    paths = sorted(glob.glob(os.path.join(reports_dir, "????-??-??-discovery.json")))[-STATUS_DAYS:]
-    for path in paths:
-        try:
-            with open(path, encoding="utf-8") as f:
-                data = json.load(f)
-        except (OSError, ValueError):
-            continue
-        if isinstance(data, dict) and not data.get("dry_run"):
+    for path in _report_paths(reports_dir)[-STATUS_DAYS:]:
+        data = _report(path)
+        if data is not None:
             yield os.path.basename(path)[:10], data
+
+
+def latest_report(reports_dir):
+    """(day, report) of the newest daily discovery report, or None. Whichever search read the boards last wrote it:
+    the app's own or the 06:30 one, which runs in its own process and leaves nothing else the app can read. An
+    unreadable newest report gives None, never the one before it, which would speak of an older search."""
+    paths = _report_paths(reports_dir)
+    data = _report(paths[-1]) if paths else None
+    return (os.path.basename(paths[-1])[:10], data) if data is not None else None
 
 
 def statuses(entries, reports_dir, date_text):

@@ -1,13 +1,16 @@
 """Intent: Oportunidades, the home of the approved plan of the card home: «Decidir ahora» takes a paused role back to
-Por decidir without archiving it, the home names the sources the last search could not read, the deck's end says how
+Por decidir without archiving it, the home names the sources the last search could not read (the app's own, or the
+daily one that runs in its own process and leaves only its report), the deck's end says how
 many roles are in motion and when the next paused one returns, the roles being prepared lead to Por enviar from
 their lane, and on the phone a lane is only rows that open each role's page. Worked from the synthetic search of tests/test_app.py, whose today is Wednesday 25 Nov 2026."""
+import datetime
+import os
 import re
 import urllib.parse
 
 import pytest
 
-from tooling import discover, phone, triage, workflow
+from tooling import discover, gmail_alerts, linkedin_alerts, phone, triage, workflow
 from tests.test_app import Browser, _db, _key, running  # noqa: F401 (fixture)
 from tests.test_discover import TODAY, env  # noqa: F401 (fixture)
 
@@ -89,6 +92,76 @@ def test_the_home_says_when_the_search_itself_stopped_on_an_error(running, monke
     monkeypatch.setattr(discover, "fetch_target", original)
     _search(running)
     assert re.search(r"<p class=warn role=status>La búsqueda de las \d\d:\d\d se detuvo por un error\. ", _main(running.browser.get("/")[2]))
+
+
+def _daily_search(running, failing=(), day=TODAY):
+    """The daily search's board read as tooling/daily.sh runs it (`discover.py run`): another process, so nothing of
+    it reaches the app's memory; only its report."""
+    original = discover.fetch_target
+
+    def fetch_board(client, target):
+        if target["company"] in failing:
+            raise discover.FetchError("https://boards.example.test/jobs", "HTTP 500")
+        return original(client, target)
+
+    discover.fetch_target = fetch_board
+    try:
+        discover.run(running.targets, client=running.app.client_factory(), today=day, log=open(os.devnull, "w"))
+    finally:
+        discover.fetch_target = original
+
+
+def _notice(running):
+    found = re.search(r"<p class=warn role=status>(.*?)</p>", _main(running.browser.get("/")[2]))
+    return found and re.sub(r"\d\d:\d\d", "HH:MM", found.group(1))
+
+
+def test_the_home_names_the_boards_the_daily_search_could_not_read(running):
+    # the app never searched (the daily search ran while it was closed, or the app restarted since)
+    _daily_search(running, failing={"SampleCorp", "DemoOrg"})
+    assert _notice(running) == ("La búsqueda de las HH:MM no pudo leer Bolsa · SampleCorp, Bolsa · DemoOrg. "
+                                "<a href=/fuentes>Ver fuentes</a>")
+    # Gmail that needs reconnecting is named too, as the app's own search names it
+    gmail_alerts.save_state({"connected": False, "needs_reconnect": True}, running.app.gmail_state)
+    assert _notice(running).startswith("La búsqueda de las HH:MM no pudo leer Gmail, Bolsa · SampleCorp, ")
+    gmail_alerts.save_state({"connected": False, "needs_reconnect": False}, running.app.gmail_state)
+    # a later «Buscar ahora» speaks for itself, every board answering, even though its report is older than its end
+    _search(running)
+    assert _notice(running) is None
+    # the next daily search, after that one ended, speaks again; it dates its report by the clock, as the app's
+    # search did, and not by this test's fixed today
+    running.app.search.status["finished_at"] = "2000-01-01T00:00:00"
+    clock_day = datetime.date.today().isoformat()
+    _daily_search(running, failing={"DemoOrg"}, day=clock_day)
+    assert _notice(running) == "La búsqueda de las HH:MM no pudo leer Bolsa · DemoOrg. <a href=/fuentes>Ver fuentes</a>"
+    _daily_search(running, day=clock_day)
+    assert _notice(running) is None
+
+
+def test_the_apps_own_search_keeps_its_lines_over_its_own_report(running, monkeypatch):
+    def unreadable(*args, **kwargs):
+        raise OSError("synthetic saved-mail failure")
+
+    monkeypatch.setattr(linkedin_alerts, "read_inputs", unreadable)
+    _search(running)  # its report, every board answering, is written before this search ends
+    assert _notice(running) == "La búsqueda de las HH:MM no pudo leer Correos guardados. <a href=/fuentes>Ver fuentes</a>"
+
+
+def test_an_earlier_daily_search_says_its_day_until_the_search_reminder_takes_its_place(running):
+    today = datetime.date.fromisoformat(TODAY)  # Wednesday
+    for days, when in ((1, "de ayer a las HH:MM"), (2, "del lunes a las HH:MM")):
+        for report in running.reports.glob("*-discovery.json"):
+            report.unlink()
+        _daily_search(running, failing={"SampleCorp"}, day=(today - datetime.timedelta(days=days)).isoformat())
+        assert _notice(running) == f"La búsqueda {when} no pudo leer Bolsa · SampleCorp. <a href=/fuentes>Ver fuentes</a>"
+    for report in running.reports.glob("*-discovery.json"):
+        report.unlink()
+    _daily_search(running, failing={"SampleCorp"}, day=(today - datetime.timedelta(days=3)).isoformat())
+    page = _main(running.browser.get("/")[2])
+    assert "no pudo leer" not in page and "La última búsqueda terminó hace 3 días" in page
+    # a newest report that cannot be read names no failure, never the older search's
+    (running.reports / f"{TODAY}-discovery.json").write_text("{", encoding="utf-8")
+    assert running.browser.get("/")[0] == 200 and _notice(running) is None
 
 
 def test_the_decks_end_says_what_is_in_motion_and_when_the_next_paused_role_returns(running):

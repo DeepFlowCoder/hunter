@@ -21,14 +21,17 @@ try:
     import decision_cards
     import decision_cards_html
     import deck_ui
+    import discover
     import documents
     import failures
     import funnel_metrics
+    import gmail_alerts
     import grouping
     import interviews
     import mail_replies
     import outreach
     import proceso_ui
+    import sources
     import survey
     import ui_text
     import workflow
@@ -40,9 +43,9 @@ try:
     from profile_edit import private_profiles
     from ui_base import _e, _hidden, empty_html, is_new
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import (agente_tarjeta_ui, app_core as core, caso_ui, datos_zip, decision_cards, decision_cards_html, deck_ui, documents,
-                         failures, funnel_metrics, grouping, interviews, mail_replies, outreach, proceso_ui, survey, ui_text,
-                         workflow)
+    from tooling import (agente_tarjeta_ui, app_core as core, caso_ui, datos_zip, decision_cards, decision_cards_html, deck_ui,
+                         discover, documents, failures, funnel_metrics, gmail_alerts, grouping, interviews, mail_replies,
+                         outreach, proceso_ui, sources, survey, ui_text, workflow)
     from tooling.app_core import db_rows
     from tooling.bank_ui import pdf_actions
     from tooling.cards_html import verdict_html, verdict_summary_html
@@ -74,7 +77,8 @@ def lane_href(lane, key=""):
 
 
 def failed_clause(lines):
-    """What a search could not do, from its `Search.status["lines"]`, as the predicate of a sentence about it: the
+    """What a search could not do, from its lines (`Search.status["lines"]`, or those `Views._last_search` takes from
+    the daily search's report), as the predicate of a sentence about it: the
     sources it could not read, by name in the order it met them, and whether the search itself stopped on an error
     (its "Error" line). Empty when nothing failed. The first search's card and the notice above the lane after any
     other search share it, so both name the same sources."""
@@ -85,6 +89,15 @@ def failed_clause(lines):
     read = [n for n in names if n != "Error"]
     parts = ([f"no pudo leer {', '.join(read)}"] if read else []) + (["se detuvo por un error"] if "Error" in names else [])
     return " y ".join(parts)
+
+
+def _search_when(day, clock, today):
+    """«de las 06:31» for a search of today, else «de ayer a las 06:31», «del lunes a las 06:31» or «del 3 dic 2026 a las
+    06:31» (decision_cards_html.day_words). A day after today (a clock set back, or a test's fixed today) reads as today."""
+    words = decision_cards_html.day_words(day, today) if day and day < today else "hoy"
+    if words == "hoy":
+        return f"de las {clock}"
+    return f"{'del ' + words[3:] if words.startswith('el ') else 'de ' + words} a las {clock}"
 
 
 def _role_name(row):
@@ -145,16 +158,39 @@ class Views:
             html = self._first_search(len(db_rows("SELECT key FROM opportunities")), self._passing(candidates))
         h._send(200, json.dumps({"running": running, "html": html}), ctype="application/json; charset=utf-8")
 
+    def _last_search(self):
+        """The newest search that is over, shaped as `Search.status` ({finished, finished_on, lines}), or None.
+
+        The app's own search keeps every source's line in memory. The 06:30 search runs in its own process
+        (scheduled_daily.py) and leaves only its boards' report, which is also all that stays of the app's search
+        after a restart; Gmail it names from Gmail's own state, as the app's search does. The report wins when it was
+        written after the app's search ended (that search's own report is written before its end), and it is left
+        out once it is older than the search reminder allows, which then takes its place above the lane."""
+        st = self.app.search.status
+        if st["running"]:
+            return None
+        day, report = sources.latest_report(discover.REPORTS_DIR) or ("", {})
+        if report.get("time") and f"{day}T{report['time']}" > st.get("finished_at", ""):
+            on, today = workflow.date(day), workflow.date(core._today())
+            if not (on and today) or (today - on).days > decision_cards.STALE_DAYS:
+                return None
+            gmail = gmail_alerts.shown_state(self.app.gmail_state).get("needs_reconnect")
+            lines = ([("Gmail", "Reconecta Gmail en Fuentes", False)] if gmail else []) + [
+                (f"Bolsa · {f['company']}", sources.plain_failure(f.get("error")), False)
+                for f in report.get("failed") or [] if isinstance(f, dict) and f.get("company")]
+            return {"finished": str(report["time"])[:5], "finished_on": day, "lines": lines}
+        return st if st["finished"] else None
+
     def _failed_sources(self):
         """After a search that is over: the sources that failed, by name, and the way to Fuentes."""
-        st = self.app.search.status
-        if st["running"] or not st["finished"]:
+        st = self._last_search()
+        if not st:
             return ""
         failed = failed_clause(st["lines"])
         if not failed:
             return ""
-        return (f"<p class=warn role=status>La búsqueda de las {_e(st['finished'])} {_e(failed)}. "
-                "<a href=/fuentes>Ver fuentes</a></p>")
+        return (f"<p class=warn role=status>La búsqueda {_e(_search_when(st['finished_on'], st['finished'], core._today()))} "
+                f"{_e(failed)}. <a href=/fuentes>Ver fuentes</a></p>")
 
     def _above(self, h, cards, rows, candidates, filled):
         """At most one card above the lane: the first search, «Empecemos» before a profile, the sources that failed,
