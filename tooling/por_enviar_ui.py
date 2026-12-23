@@ -25,6 +25,7 @@ except ImportError:
 
 try:
     import app_core as core
+    import applications
     import bank_ui as ui
     import caso
     import cv_gen
@@ -41,10 +42,12 @@ try:
     import referrals
     import second_reader
 except ImportError:
-    from tooling import (app_core as core, bank_ui as ui, caso, cv_gen, datos, decision, drafting, evaluator, failures,
+    from tooling import (app_core as core, applications, bank_ui as ui, caso, cv_gen, datos, decision, drafting, evaluator, failures,
                          grouping, linkedin_connections, outreach, prefill, providers, referrals, second_reader)
 
 e, hidden = ui.e, ui.hidden
+PAIR_HINT = ' · empareja la extensión en Prellenado para llenarlo.'
+OPEN_HINT = ' · ábrelo con la extensión para llenarlo.'
 SYSTEMS = {"greenhouse": "Greenhouse", "lever": "Lever", "ashby": "Ashby"}
 COPY_SCRIPT = """
 document.querySelectorAll('[data-copy-from]').forEach(button => button.addEventListener('click', async () => {
@@ -195,8 +198,27 @@ class Views:
             return (f'{name} · abierto en Hunter: se llena solo al cargar (pase hasta las '
                     f'{datetime.datetime.fromtimestamp(end):%H:%M}). Lo envías tú.')
         if not prefill.paired():
-            return f'{name} · empareja la extensión en Prellenado para llenarlo.'
-        return f'{name} · ábrelo con la extensión para llenarlo.'
+            return f'{name}{PAIR_HINT}'
+        return f'{name}{OPEN_HINT}'
+
+    def form_html(self, row):
+        """form_state with the sentence about the Chrome extension shown only outside Hunter's window, which fills itself."""
+        state = self.form_state(row)
+        for hint in (PAIR_HINT, OPEN_HINT):
+            if state.endswith(hint):
+                return (e(state[:-len(hint)]) + f'<span data-solo-navegador>{e(hint)}</span>'
+                        '<span data-solo-ventana> · ábrelo con «Llenar en Hunter».</span>')
+        return e(state)
+
+    def upload_cv(self, row):
+        """Name of the PDF «Llenar en Hunter» and the extension would upload for this role, or None."""
+        try:
+            saved = applications.packet(row)
+            variant = saved[1]['variant'] if saved else applications.variant(row, self.score(row))
+            pdf, _ = prefill.choose_pdf(row, variant)
+        except (ValueError, OSError, KeyError):
+            return None
+        return pdf.name if pdf else None
 
     def known(self, row, connections, manual, records):
         entry = referrals.company_map([{'key': row['key'], 'company': row.get('company'), 'title': row.get('title'),
@@ -235,6 +257,8 @@ class Views:
         for row in rows:
             label, kind = self.drafts_state(h, row)
             made, made_kind = self.cv_state(h, row)
+            if made_kind == 'none' and (upload := self.upload_cv(row)):
+                made = f'Sin CV hecho para esta vacante · se subirá {upload}'
             asked = self.answers_state(h, row)
             people = self.known(row, connections, manual, records)
             out.append(f'<div class=box><h3><a href="/vacante?k={_key(row)}">{e(row.get("company"))} · {e(row.get("title"))}</a></h3>'
@@ -245,7 +269,7 @@ class Views:
                        + (f'<p><b>Preguntas abiertas:</b> {e(asked[0])}'
                           + (f' · <a href="/borrador?k={_key(row)}#respuestas">Abrir</a>' if asked[1] in ('review', 'approved') else '') + '</p>'
                           if asked else '') +
-                       f'<p><b>Formulario:</b> {e(self.form_state(row))}</p>'
+                       f'<p><b>Formulario:</b> {self.form_html(row)}</p>'
                        + (fill_here_html(row['key'], h.nonce) if mac and prefill.apply_url(row) else '') +
                        f'<p><b>Conocidos:</b> {ui_text.n(len(people), "persona", "personas")}'
                        + (f' · <a href="/por-enviar/conocidos?k={_key(row)}">Ver mensajes</a>' if people else '') + '</p></div>')

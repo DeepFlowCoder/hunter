@@ -6,9 +6,10 @@ try:
     import icono
     import report
     import workflow
+    import fill_window
     import quadrant
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, icono, report, workflow, quadrant
+    from tooling import discover, icono, report, workflow, quadrant, fill_window
 
 
 DISPOSITIONS = {"aplicar": ("To Apply", "Postular"), "despues": ("Hold", "En 7 días"),
@@ -639,7 +640,7 @@ td.n{width:auto;white-space:normal}td.d{width:60px}.grid4{grid-template-columns:
 .rows .paso:first-child:has(>.btn)>.chev{display:none}
 .chev{display:inline-flex;align-items:center;flex:none;color:var(--muted);font-size:var(--t-lg);pointer-events:none}}
 """ + INTERACTION_CSS + (f":root{{--sign-ok:{_sign(SIGNS['ok'])};--sign-warn:{_sign(SIGNS['warn'])};--sign-bad:{_sign(SIGNS['bad'])}}}"
-       + quadrant.CSS)
+       + quadrant.CSS + fill_window.CSS)
 
 NEW_CHIP = "<span class=\"chip new\">Nueva</span>"
 APPLIED = {"Applied", "Submitted", "Offer"} | workflow.INTERVIEWS
@@ -670,26 +671,17 @@ if (pdfForm) {
   });
 }
 """
-def fill_here_html(key, nonce):
+def fill_here_html(key, nonce, primary=False):
     """«Llenar en Hunter»: hidden until Hunter's own window answers (it alone has the `llenar` message handler), so a
     browser or the phone never shows it. The window's only input is the role's key; the server picks the address."""
-    return (f'<div data-llenar-hunter hidden><button type=button class="btn t" data-llenar-clave="{_e(key)}">Llenar en Hunter</button> '
-            '<span class=hint>Abre la página de la empresa en una ventana de Hunter y llena tus datos al cargar. '
-            'Tú resuelves el captcha y pulsas Enviar.</span></div>'
+    return (f'<div data-llenar-hunter hidden><p><button type=button class="btn t" data-llenar-clave="{_e(key)}"'
+            f'{" data-primario" if primary else ""}>Llenar en Hunter</button></p>'
+            '<p class=hint>Abre la página de la empresa en una ventana de Hunter y llena tus datos al cargar. '
+            'Tú resuelves el captcha y pulsas Enviar.</p></div>'
             f'<script nonce="{_e(nonce)}">{FILL_SCRIPT}</script>')
 
 
-FILL_SCRIPT = """
-(() => {
-  const puente = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.llenar;
-  if (!puente) return;
-  document.querySelectorAll('[data-llenar-clave]:not([data-listo])').forEach(button => {
-    button.dataset.listo = '1';
-    button.closest('[data-llenar-hunter]').hidden = false;
-    button.addEventListener('click', () => puente.postMessage({clave: button.dataset.llenarClave}));
-  });
-})();
-"""
+FILL_SCRIPT = fill_window.SCRIPT
 COPY_SCRIPT = """
 document.querySelectorAll('[data-copy-open]').forEach(button => {
   button.addEventListener('click', async () => {

@@ -88,8 +88,8 @@ def _sent(card, csrf, today, main):
     row, back = card["row"], _back(card)[0]
     since = f"Elegiste postular el {ui_text.date(card['since'])}. " if card.get("since") else ""
     return (f"<p class=hint>{_e(since)}Hunter no envía nada: la mandas tú en la página de la empresa.</p>"
-            f"<div class=acts>{_stage_form(csrf, row, 'Applied', 'Sí, la envié', main, back, 'Se marcará como enviada en unos segundos.')}"
-            f"<a class=btn href=\"/vacante?k={_k(row)}\">Continuar postulación</a>"
+            f"<div class=\"acts acts-sent\">{_stage_form(csrf, row, 'Applied', 'Sí, la envié', main, back, 'Se marcará como enviada en unos segundos.')}"
+            f"<a class=\"btn continuar\" href=\"/vacante?k={_k(row)}\">Continuar postulación</a>"
             f"{_stage_form(csrf, row, 'Withdrawn', 'Ya no voy a postular', back=back, say='Dejarás de postular en unos segundos.')}</div>")
 
 

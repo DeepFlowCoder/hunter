@@ -610,6 +610,7 @@ def test_mis_datos_page_needs_the_session_and_saves_privately(running):
     assert Browser(running.app.port).get("/prellenado")[0] == 403
     page = b.get("/prellenado")[2]
     assert "Mis datos" in page and "Nunca pulsa Enviar" in page
+    assert "la ventana de Hunter («Llenar en Hunter») y la extensión de Chrome" in page  # the window fills too, not only the extension
     assert "Mis datos" in b.get("/ajustes")[2]
     b.post("/prellenado/datos", {"csrf": b.csrf(), **ANA, "email": "bad"})
     assert "email válido" in b.get("/prellenado")[2]

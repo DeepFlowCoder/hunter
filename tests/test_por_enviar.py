@@ -8,10 +8,11 @@ import re
 import threading
 import time
 import urllib.parse
+from pathlib import Path
 
 import pytest
 
-from tooling import (app_core, cv_gen, drafting, linkedin_connections, outreach, providers, recordings as rec,
+from tooling import (app_core, applications, cv_gen, drafting, linkedin_connections, outreach, providers, recordings as rec,
                      referrals, second_reader as sr)
 from tests.test_app import running, _db, _key, _force_recommendation  # noqa: F401 (fixture)
 from tests.test_discover import env, TODAY  # noqa: F401 (fixture)
@@ -105,13 +106,25 @@ def outcomes(lote):
     return {k: {step: s["outcome"] for step, s in r["steps"].items()} for k, r in lote["results"].items()}
 
 
+def test_a_role_without_its_own_cv_names_the_pdf_the_fill_would_upload(batch):
+    # Intent (SCR-1162, textos): «CV para la vacante» names the variant PDF «Llenar en Hunter» uploads, not «Sin CV».
+    env, keys = batch
+    variants = Path(applications.VARIANTS_DIR)
+    variants.mkdir(parents=True, exist_ok=True)
+    (variants / "Program-Regulated.pdf").write_bytes(b"%PDF-variant")
+    page = env.browser.get("/por-enviar")[2]
+    assert page.count("Sin CV hecho para esta vacante · se subirá Program-Regulated.pdf") == 3 and "Sin CV</p>" not in page
+
+
 def test_one_confirm_prepares_three_roles_with_one_key_read_and_no_contact_name(batch, monkeypatch, stub_credential_store):
     env, keys = batch
     b = env.browser
     assert b.get("/por-enviar", cookie=False)[0] == 403
     page = b.get("/por-enviar")[2]
     assert page.count("Sin borrador") == 3 and page.count("Sin CV") == 3 and "Preparar 3 vacantes" in page
-    assert "Greenhouse · empareja la extensión" in page and "2 personas" in page  # Example Co has Rosa and Mario
+    # The extension sentence is marked browser-only; Hunter's window shows «Llenar en Hunter» in its place.
+    assert ("Greenhouse<span data-solo-navegador> · empareja la extensión en Prellenado para llenarlo.</span>"
+            "<span data-solo-ventana> · ábrelo con «Llenar en Hunter».</span>") in page and "2 personas" in page  # Example Co has Rosa and Mario
     text, token = review(b)
     assert "Revisar antes de preparar 3 vacantes" in text and "Anthropic" in text
     # One role: the cv use's typical 8000 in and 3000 out tokens at claude-opus-5-5 prices (US$0.092) plus the

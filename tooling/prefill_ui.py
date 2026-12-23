@@ -475,8 +475,8 @@ class Views:
             f'<label for="pf-{k}">{e(label)}</label><input id="pf-{k}" name="{k}" value="{e(data[k])}" maxlength={limit}'
             + (' type=email' if k == "email" else ' type=url' if k in prefill.URL_FIELDS else '') + '>'
             for k, label, limit in prefill.FIELDS)
-        out = ['<h1>Mis datos</h1><p class=sub>Hunter los pone en tu CV al imprimirlo (donde escribiste [phone], [email]…) y la extensión de Chrome '
-               'llena con ellos los formularios de Greenhouse, Lever, Ashby, Workable, Workday, Teamtailor, BambooHR y Eightfold de las vacantes que pasaron tu puntaje mínimo. <b>Nunca pulsa Enviar</b>: revisas y '
+        out = ['<h1>Mis datos</h1><p class=sub>Hunter los pone en tu CV al imprimirlo (donde escribiste [phone], [email]…) y llenan con ellos los formularios la ventana de Hunter («Llenar en Hunter») y la extensión de Chrome: '
+               'Greenhouse, Lever, Ashby, Workable, Workday, Teamtailor, BambooHR y Eightfold de las vacantes que pasaron tu puntaje mínimo. <b>Nunca pulsa Enviar</b>: revisas y '
                'envías tú. Se guarda solo en esta Mac.</p>',
                f'<form method=post action=/prellenado/datos class=box>{hidden(h)}<h3>Tus datos</h3>'
                f'<div class=two><div>{inputs}</div><div><p class=hint>Nombre completo = nombre legal + apellidos. '
