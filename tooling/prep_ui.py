@@ -61,10 +61,15 @@ border-radius:var(--r-3);font-size:var(--t-lg)!important;margin-top:var(--sp-3)}
 @media (max-width:760px){.plan{grid-template-columns:minmax(0,1fr)}.focus h1.when{font-size:var(--t-xl)}}
 """
 SCRIPT = """
+function countdown(m) {
+  const d = Math.floor(m / 1440), h = Math.floor(m % 1440 / 60), r = m % 60;
+  if (m <= 0) return 'Ya empezó';
+  if (d) return `En ${d} ${d === 1 ? 'día' : 'días'}` + (h ? ` ${h} h` : '');
+  return !h ? `En ${r} min` : `En ${h} h` + (r ? ` ${r} min` : '');
+}
 const count = document.querySelector('[data-start]');
 if (count) setInterval(() => {
-  const m = Math.ceil((Number(count.dataset.start) - Date.now()) / 60000), h = Math.floor(m / 60), r = m % 60;
-  count.textContent = m <= 0 ? 'Ya empezó' : !h ? `En ${r} min` : `En ${h} h` + (r ? ` ${r} min` : '');
+  count.textContent = countdown(Math.ceil((Number(count.dataset.start) - Date.now()) / 60000));
 }, 30000);
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape') document.querySelectorAll('details.menu[open]').forEach(menu => { menu.open = false; });

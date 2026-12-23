@@ -154,9 +154,13 @@ def minutes_until(entry, now):
 
 
 def countdown(minutes):
+    """«En 3 días 19 h» from a day ahead, «En 2 h 5 min» within it. prep_ui.SCRIPT's countdown() ticks the same words."""
     if minutes <= 0:
         return "Ya empezó"
-    hours, rest = divmod(minutes, 60)
+    days, rest = divmod(minutes, 24 * 60)
+    hours, rest = divmod(rest, 60)
+    if days:
+        return f"En {days} {'día' if days == 1 else 'días'}" + (f" {hours} h" if hours else "")
     return f"En {rest} min" if not hours else f"En {hours} h" + (f" {rest} min" if rest else "")
 
 
