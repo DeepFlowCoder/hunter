@@ -22,6 +22,7 @@ targets:
     dependencies:
       - package: HunterCore
       - target: HunterWidget
+      - target: HunterShare
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.deepflowcoder.hunter
@@ -74,6 +75,40 @@ targets:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     entitlements:
       path: Generated/HunterWidget.entitlements
+      properties:
+        com.apple.security.application-groups: [group.io.github.deepflowcoder.hunter]
+  # «Mandar a Hunter» in the share sheet. Its sources never include ios/Hunter, where the device credential's Vault
+  # lives: the extension reads only the host and the extensions credential, through HunterCore's SharedStore.
+  HunterShare:
+    type: app-extension
+    platform: iOS
+    sources: [HunterShare]
+    dependencies:
+      - package: HunterCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.deepflowcoder.hunter.share
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: NO
+    info:
+      path: Generated/ShareInfo.plist
+      properties:
+        CFBundleDisplayName: Mandar a Hunter
+        CFBundleDevelopmentRegion: es
+        # Same reserved test host as the app's: only the debug build's CI journey builds an http address for it
+        # (SharedStore), and ATS is read from each bundle's own Info.plist.
+        NSAppTransportSecurity:
+          NSExceptionDomains:
+            hunter-ci.test:
+              NSExceptionAllowsInsecureHTTPLoads: true
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            # A web address or text, from any app; never files or images.
+            NSExtensionActivationRule: SUBQUERY (extensionItems, $item, SUBQUERY ($item.attachments, $a, ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "public.url" OR ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "public.plain-text").@count > 0).@count > 0
+    entitlements:
+      path: Generated/HunterShare.entitlements
       properties:
         com.apple.security.application-groups: [group.io.github.deepflowcoder.hunter]
   HunterWidgetSnapshots:

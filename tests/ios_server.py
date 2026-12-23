@@ -4,7 +4,8 @@
     python3 tests/ios_server.py --home DIR --out FILE [--host hunter-ci.test] [--port 80]
 
 Builds the synthetic search of tests/measure_ux.py under DIR (isolated like tests/bench_screens.py: never real data,
-the Keychain or the network), turns phone access on for HOST, mints one pairing, writes {"host", "code", "db", "download", "pair"} to FILE (db: the pipeline file, to count decisions; pair: two roles of one company that both pass)
+the Keychain or the network), turns phone access on for HOST, mints one pairing, writes {"host", "code", "db", "download", "pair", "page"} to FILE (db: the pipeline file, to count decisions; pair: two roles of one company that both pass; page: the one
+posting address Hunter's synthetic page client answers, for the share journey)
 and serves until it is stopped. Not collected by pytest (no test_ prefix).
 """
 import argparse
@@ -52,6 +53,21 @@ def same_company_pair(browser, skip=2):
     raise SystemExit("no two roles of one company pass in the synthetic search")
 
 
+SHARE_PAGE = "https://careers.fictional.example/jobs/program-lead"
+SHARE_POSTING = {"@type": "JobPosting", "title": "Program Lead", "hiringOrganization": {"name": "Fictional Co"},
+                 "jobLocation": {"address": {"addressLocality": "Remote US"}},
+                 "description": "<p>Lead regulated program operations across teams: own the roadmap, manage vendors and "
+                                "report on delivery every quarter to the leadership of a growing company.</p>"}
+
+
+def synthetic_pages(discover):
+    """The one posting the share journey sends from Safari. Hunter reads pages through this client, so nothing
+    leaves the runner; any other address answers 404."""
+    page = ('<html><script type="application/ld+json">' + json.dumps(SHARE_POSTING) + "</script></html>").encode()
+    return lambda: discover.PoliteClient(opener=lambda url, timeout: (200, {}, page) if url == SHARE_PAGE
+                                         else (404, {}, b"{}"), sleep=lambda s: None)
+
+
 def _with_http(allowed, host):
     return lambda state, port: allowed(state, port) | {f"http://{host}"}
 
@@ -67,7 +83,8 @@ def main(argv=None):
     home.mkdir(parents=True, exist_ok=True)
     from tests import measure_ux
     app, browser, keys, _ = measure_ux.start(home, port=args.port)
-    from tooling import app_core, applications, phone
+    from tooling import app_core, applications, discover, phone
+    app.capture_client_factory = synthetic_pages(discover)
     phone.enable(args.host, app.phone_state)
     # The simulator test runner can take more than the usual five minutes to start; the pairing minted here must
     # still be valid when it types the code. Patched in the module that reads it, after the app's private paths are set.
@@ -90,7 +107,7 @@ def main(argv=None):
     from tooling import pipeline_db
     pair = same_company_pair(browser)
     pathlib.Path(args.out).write_text(json.dumps({"host": args.host, "code": app.pairing_code[0], "db": pipeline_db.DB,
-                                                  "download": download, "pair": list(pair)}),
+                                                  "download": download, "pair": list(pair), "page": SHARE_PAGE}),
                                       encoding="utf-8")
     print(f"ios_server: Hunter on 127.0.0.1:{app.port} for {args.host}, pairing valid for {int(app.pairing_code[1] - time.time())} s", flush=True)
     while True:

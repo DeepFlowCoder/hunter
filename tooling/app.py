@@ -470,7 +470,7 @@ def make_handler(app):
     survey_views = survey_ui.Views(app, jobs)
     memoria_views = memoria_ui.Views(app)
     publico_views = perfil_publico_ui.Views(app)
-    phone_views = phone_ui.Views(app)
+    phone_views = phone_ui.Views(app, share=prefill_views.share)
 
     class Handler(http.server.BaseHTTPRequestHandler):
         server_version = "busqueda"

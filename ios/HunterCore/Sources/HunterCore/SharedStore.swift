@@ -27,6 +27,17 @@ public enum SharedStore {
         return String(data: data, encoding: .utf8)
     }
 
+    /// Debug builds only: the CI journey's server speaks http, and its ad hoc signed simulator build may carry no Keychain group.
+    public static var testHttp: Bool {
+        get { defaults?.bool(forKey: "testHttp") ?? false }
+        set { defaults?.set(newValue, forKey: "testHttp") }
+    }
+
+    public static var testExtensionsCredential: String? {
+        get { defaults?.string(forKey: "testExtensionsCredential") }
+        set { defaults?.set(newValue, forKey: "testExtensionsCredential") }
+    }
+
     public static var host: String? {
         get { defaults?.string(forKey: hostKey) }
         set { defaults?.set(newValue, forKey: hostKey) }
@@ -41,5 +52,7 @@ public enum SharedStore {
     public static func clear() {
         defaults?.removeObject(forKey: hostKey)
         defaults?.removeObject(forKey: sentenceKey)
+        defaults?.removeObject(forKey: "testHttp")
+        defaults?.removeObject(forKey: "testExtensionsCredential")
     }
 }

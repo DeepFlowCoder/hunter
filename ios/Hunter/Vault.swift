@@ -71,7 +71,10 @@ struct Vault {
         item[kSecValueData as String] = Data(credential.utf8)
         item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         let status = SecItemAdd(item as CFDictionary, nil)
-        // An ad hoc signed simulator build of the CI journey may carry no group entitlement.
+        #if DEBUG
+        // The share extension of the CI journey reads this copy when the ad hoc signed simulator build has no group entitlement.
+        if TestMode.on { SharedStore.testExtensionsCredential = credential }
+        #endif
         if status == errSecMissingEntitlement && TestMode.on { return }
         guard status == errSecSuccess else { throw VaultError.status(status) }
     }
@@ -81,5 +84,6 @@ struct Vault {
     func clear() {
         SecItemDelete(base(Self.deviceAccount) as CFDictionary)
         SecItemDelete(extensionsQuery() as CFDictionary)
+        SharedStore.testExtensionsCredential = nil
     }
 }
