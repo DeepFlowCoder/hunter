@@ -9,9 +9,8 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from tooling import documents, drafting, evaluator, interview_coach as coach, recordings as rec, second_reader as sr, triage
-from tooling import app_core, cards_html, providers
+from tooling import app_core, cards_html, failures, pipeline_db, providers
 from tooling.process_lock import ProcessLock
-from tooling import failures, pipeline_db, providers
 from tests.test_app import running, _key, Browser  # noqa: F401
 from tests.test_discover import env, TODAY  # noqa: F401
 from tests.test_documents import prepared  # noqa: F401
@@ -281,17 +280,6 @@ def test_a_transport_called_without_an_argument_leaves_its_trace_and_never_reads
     assert drafting.drafts(row) == []
 
 
-def test_an_answer_the_mac_rejects_stays_an_unusable_answer_with_no_trace(drafted):
-    _, row, result = drafted
-    snapshot = drafting.preview(row, result, 'application')
-    with pytest.raises(coach.APIError) as failure:
-        drafting.draft(row, result, 'application', snapshot, True, TODAY, keychain=Store(),
-                       api=lambda text, key, **kw: json.dumps({'cv_changes': [], 'cover_note': []}))
-    assert failure.value.details['kind'] == 'invalid_response' and 'no se pudo usar' in str(failure.value)
-    assert not (Path(pipeline_db.DB).parent / failures.LOG_NAME).exists()
-    assert drafting.drafts(row) == []
-
-
 def test_coaching_cannot_save_over_a_concurrent_transcript_correction(prepared, tmp_path):
     row, session = ready(prepared)
     snapshot = coach.preview(row, session, [], detector=lambda _: [])
@@ -335,5 +323,6 @@ def test_an_answer_the_mac_rejects_names_the_provider_that_sent_it(drafted, prov
     assert len(sent) == 1
     assert str(failure.value) == (f'No pude consultar {service}. La respuesta de {service} no se pudo usar. '
                                   '(invalid_response) No se guardó nada.')
+    assert not (Path(pipeline_db.DB).parent / failures.LOG_NAME).exists()  # an answer it rejects is no code error
     assert drafting.drafts(row) == []
 

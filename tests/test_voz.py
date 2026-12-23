@@ -220,6 +220,21 @@ def test_no_key_and_a_failed_call_become_a_reason_and_the_failed_call_is_still_l
     assert json.loads((sr.DIR / "uso.jsonl").read_text().splitlines()[-1])["ok"] is False
 
 
+@pytest.mark.parametrize("error", [TypeError("transport() missing 1 required keyword-only argument: 'reasoning'"),
+                                   KeyError("system"), AttributeError("'NoneType' object has no attribute 'get'"),
+                                   ValueError("Proveedor desconocido.")])
+def test_a_code_error_before_the_answer_is_still_unavailable_and_says_hunter_failed(error):
+    activate("deepseek", "deepseek-flash")
+
+    def broken(text, key, **kw):
+        raise error
+    with pytest.raises(voz.Unavailable) as exc:
+        voz.answer(memory(), "do", "text", [], keychain=Store(), api=broken)
+    assert str(exc.value) == ("No pude consultar DeepSeek. Hunter falló antes de recibir la respuesta; la falla quedó "
+                              "anotada en su registro. (internal)")
+    assert json.loads((sr.DIR / "uso.jsonl").read_text().splitlines()[-1])["error"]["kind"] == "internal"
+
+
 def test_an_unpriced_model_is_never_called(monkeypatch):
     activate()
     monkeypatch.delitem(providers.PRICES, "claude-haiku-5-5")
