@@ -10,11 +10,13 @@ Keychain is the stub, so no network or real credential is touched.
 """
 import io
 import json
+from pathlib import Path
 
 import pytest
 
 from tests import claude_standin
-from tooling import claude_code, interview_coach as coach, memoria, providers, second_reader as sr, survey, voz
+from tooling import claude_code, failures, interview_coach as coach, memoria, pipeline_db, providers
+from tooling import second_reader as sr, survey, voz
 from tests.test_providers import KEY, Store as _Store
 
 TODAY = "2026-12-15"
@@ -319,3 +321,27 @@ def test_an_unconfirmed_account_or_a_malformed_reply_sends_nothing_usable(plan, 
     monkeypatch.setenv("STANDIN_SCRIPT", json.dumps({"answer": "no es json"}))
     with pytest.raises(voz.Unavailable, match="respuesta inválida"):
         voz.answer(memory(), "do", "text", [])
+
+
+def test_a_code_error_on_the_way_to_the_plan_leaves_its_trace_and_says_hunter_failed(plan, monkeypatch):
+    """Bug guard: a code error on the way to the program (here its runner requires an argument ask_plain does not send)
+    read as «El modelo devolvió una respuesta inválida.» with no trace; it says Hunter failed and keeps the trace."""
+    monkeypatch.setattr(claude_code, "QUOTA_BLOCK", "")
+    sr.set_selection("perfil", "claude_plan", "sonnet")
+    voz.activate("claude_plan", "sonnet", TODAY)
+    sr._save_state(copiloto={"on": True, "extra_off": True, "account": claude_code.status()["account"]})
+
+    def run(prompt, system, model, url, secret, tool_names, *, budget, **kw):  # an argument no caller sends
+        pytest.fail("a runner missing an argument never runs")
+    monkeypatch.setattr(claude_code, "run", run)
+
+    with pytest.raises(voz.Unavailable) as failure:
+        voz.answer(memory(), "do", "text", [])
+
+    assert str(failure.value) == "Hunter falló antes de recibir la respuesta; la falla quedó anotada en su registro."
+    assert plan() == []
+    line = json.loads((sr.DIR / "uso.jsonl").read_text().splitlines()[-1])
+    assert (line["via"], line["provider"], line["ok"], line["error"]["kind"]) == ("perfil", "claude_plan", False,
+                                                                                    "internal")
+    log = (Path(pipeline_db.DB).parent / failures.LOG_NAME).read_text(encoding="utf-8")
+    assert "[model call perfil]" in log and "missing 1 required keyword-only argument: 'budget'" in log

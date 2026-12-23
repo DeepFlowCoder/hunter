@@ -19,19 +19,6 @@ class Unavailable(ValueError):
     """Hunter's voice cannot answer this time: the message says why and the fixed question carries on."""
 
 
-def _plan_send(text, sel, *, system, schema, validate, timeout):
-    """Ask the person's own Claude plan with no lookups (claude_code.ask_plain) and check the shape with `validate`."""
-    try:
-        import claude_code
-    except ImportError:  # pragma: no cover - exercised when imported as a package
-        from tooling import claude_code
-    try:
-        raw = claude_code.ask_plain(text, system, schema, sel["model"], account=sr.confirmed_account(), timeout=timeout)
-    except claude_code.Failed as exc:
-        raise Unavailable(str(exc)) from None
-    return validate(raw)
-
-
 def send(text, sel, *, system, schema, validate, max_tokens, timeout, lock, api=None, keychain=None, use=USE):
     """One reviewed send through the chosen provider -> `validate`'s result. A key is read only for providers that use
     one, after the caller's `check`; the plan's send is logged without tokens (it costs no money). Raises
@@ -43,12 +30,16 @@ def send(text, sel, *, system, schema, validate, max_tokens, timeout, lock, api=
     if not providers.uses_key(sel["provider"]):
         ok, error, started = False, None, time.monotonic()
         try:
-            out = _plan_send(text, sel, system=system, schema=schema, validate=validate, timeout=timeout)
+            out = validate(sr.ask_plan(text, system, schema, sel["model"], via=use, timeout=timeout))
             ok = True
             return out
-        except Unavailable as exc:
+        except sr.claude_code.Failed as exc:  # says what to do in the person's words
             error = {"kind": "plan", "message": str(exc)}
-            raise
+            raise Unavailable(str(exc)) from None
+        except coach.APIError as exc:  # sr.code_failure's: the traceback is in the failure log
+            error = exc.details
+            raise Unavailable("Hunter falló antes de recibir la respuesta; la falla quedó anotada en su "
+                              "registro.") from None
         except (ValueError, KeyError, TypeError):
             error = {"kind": "invalid_response", "message": "El modelo devolvió una respuesta inválida."}
             raise Unavailable(error["message"]) from None
