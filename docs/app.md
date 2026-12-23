@@ -180,8 +180,15 @@ presenta la lista; ningún puntaje ni umbral cambia.
 
 ## Mandar una vacante que encontraste tú
 
-En **Mandar vacante** pega un enlace o la descripción, completa puesto y empresa
-si faltan y pulsa **Calificar**. El marcador **★ Mandar a Hunter** se
+En **Mandar vacante** (la página y la hoja de ＋) hay un solo campo: pega el enlace o el texto de la vacante y
+pulsa **Mandar a Hunter**. Puesto, Empresa, Ubicación y Descripción aparecen, dentro de la misma hoja y bajo
+«Completa lo que falta», solo cuando Hunter no pudo leer lo suficiente: vienen con lo leído y cada razón va bajo su
+campo. La frase de LinkedIn se ve solo si se pegó un enlace de LinkedIn. Con JavaScript la hoja espera dentro de sí
+(el botón dice «Leyendo el enlace…») y muestra el resultado: puntaje, puesto · empresa, veredicto y **Abrir la
+vacante** (`intake_assets.SCRIPT` envía el mismo formulario a `POST /capturar` con `hoja=1`, que contesta JSON, y
+consulta `GET /capturar?estado=1`); sin JavaScript la redirección es la de siempre. En el teléfono la página dice
+«Desde tu Mac: arrastra ★ Mandar a Hunter a tus marcadores»; con Gmail sin conectar, «Por correo» lleva a
+Fuentes y conexiones. El marcador **★ Mandar a Hunter** se
 arrastra desde esa pantalla a la barra de marcadores: abre la app con enlace y
 título precargados. Requiere que tu navegador tenga su propia sesión: con la ventana de Hunter, pulsa
 **Abrir Hunter en mi navegador** en esa misma pantalla (solo en la Mac; es un enlace

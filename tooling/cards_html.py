@@ -18,23 +18,57 @@ try:
     import fit_ui
     import ui_text
     import grouping
-    from ui_base import DIM_ES, NEW_CHIP, REC_ES, _e, _fmt, _hidden, is_new, ruler_html
+    from ui_base import DIM_ES, NEW_CHIP, REC_ES, _e, _fmt, _hidden, _is_linkedin, is_new, ruler_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import claude_code, copiloto, evaluator, facts, providers, second_reader, triage, workflow, applications, fit_ui, ui_text, grouping, voz, agente_tarjeta, negociacion_ai
-    from tooling.ui_base import DIM_ES, NEW_CHIP, REC_ES, _e, _fmt, _hidden, is_new, ruler_html
+    from tooling.ui_base import DIM_ES, NEW_CHIP, REC_ES, _e, _fmt, _hidden, _is_linkedin, is_new, ruler_html
+
+
+_LINK = re.compile(r"https?://[^\s<>]+")
+
+
+def _field_note(field, reason):
+    """The reason a field was refused, right under it and tied to it for a screen reader."""
+    return f"<p class=\"flash err\" id={field}-error>{_e(reason)}</p>" if reason else ""
 
 
 def capture_form_html(csrf, draft, text, prefix="capture"):
-    """The one form behind ＋: on its own page and in the sheet every page carries."""
-    return (f"<form method=post action=/capturar>{_hidden(csrf)}"
-            f"<label for={prefix}-text>Enlace o texto</label><textarea id={prefix}-text name=texto required>{_e(text)}</textarea>"
-            "<p class=hint>LinkedIn nunca se abre: buscamos la vacante en su bolsa oficial. "
-            "Si falta información, completa el puesto, la empresa y la descripción.</p>"
-            f"<div class=two><div><label for={prefix}-title>Puesto</label><input id={prefix}-title name=title value=\"{_e(draft.get('title'))}\"></div>"
-            f"<div><label for={prefix}-company>Empresa</label><input id={prefix}-company name=company value=\"{_e(draft.get('company'))}\"></div></div>"
-            f"<label for={prefix}-location>Ubicación publicada</label><input id={prefix}-location name=location value=\"{_e(draft.get('location'))}\">"
-            f"<label for={prefix}-jd>Descripción (si no se pudo leer)</label><textarea id={prefix}-jd name=jd>{_e(draft.get('jd'))}</textarea>"
-            "<div class=row><button class=p>Calificar</button></div></form>")
+    """The one form behind ＋, on its own page and in the sheet every page carries: one field to open with.
+
+    Puesto, Empresa, Ubicación and Descripción come in only when Hunter could not read enough (`draft["faltan"]`),
+    prefilled with what was read and each reason under its own field. The LinkedIn sentence shows for a LinkedIn link."""
+    needs, error = bool(draft.get("faltan")), draft.get("error") or ""
+    link = _LINK.search(text or "")
+    linkedin = bool(link) and _is_linkedin(link.group(0).rstrip(".,;)"))
+    reasons = {}
+    if needs:
+        jd = (draft.get("jd") or "").strip()
+        if not (draft.get("title") or "").strip():
+            reasons["title"] = "Falta el puesto."
+        if not (draft.get("company") or "").strip():
+            reasons["company"] = "Falta la empresa."
+        if len(jd) < 80:
+            reasons["jd"] = error or "Pega la descripción de la vacante (al menos 80 caracteres)."
+    main_reason = "" if needs else error
+    attrs = f" aria-invalid=true aria-describedby={prefix}-text-error" if main_reason else ""
+    def field(name, label, tag="input"):
+        reason = reasons.get(name, "")
+        mark = f" aria-invalid=true aria-describedby={prefix}-{name}-error" if reason else ""
+        value = _e(draft.get(name))
+        control = (f"<textarea id={prefix}-{name} name={name}{mark}>{value}</textarea>" if tag == "textarea" else
+                   f"<input id={prefix}-{name} name={name} value=\"{value}\"{mark}>")
+        return f"<label for={prefix}-{name}>{label}</label>{control}{_field_note(f'{prefix}-{name}', reason)}"
+    more = ""
+    if needs:
+        more = ("<fieldset class=intake-more><legend>Completa lo que falta</legend>"
+                f"<div class=two><div>{field('title', 'Puesto')}</div><div>{field('company', 'Empresa')}</div></div>"
+                f"{field('location', 'Ubicación publicada')}{field('jd', 'Descripción', 'textarea')}</fieldset>")
+    return (f"<div class=intake data-intake><form method=post action=/capturar data-intake-form>{_hidden(csrf)}"
+            f"<label for={prefix}-text>Pega el enlace o el texto de la vacante</label>"
+            f"<textarea id={prefix}-text name=texto required autofocus{attrs}>{_e(text)}</textarea>"
+            f"{_field_note(f'{prefix}-text', main_reason)}"
+            f"<p class=hint data-linkedin{'' if linkedin else ' hidden'}>LinkedIn nunca se abre: buscamos la vacante en su bolsa oficial.</p>"
+            f"{more}<div class=row><button class=p>Mandar a Hunter</button></div></form></div>")
 
 
 DELTA_ES = {"warm_path_bonus": "Contacto en la empresa", "brand_gate": "Empresa preferida",

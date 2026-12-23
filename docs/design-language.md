@@ -273,6 +273,7 @@ rest the composer is one sticky row.
 | `ui_base.CSS` | every screen |
 | `quadrant.CSS` | Decidir's map; appended to `ui_base.CSS` |
 | `week_css.CSS` | Tu semana's stepper and columns, Historial's event book, Por enviar's and Sin descripción's rows; appended to `ui_base.CSS` |
+| `intake_assets.CSS` | the one-field intake sheet, the card agent's chat turns and activation rows; appended to `ui_base.CSS` (its `SCRIPT` runs the sheet's wait and result) |
 | `library_css.CSS` | Contactos' company rows and groups, Historias' story rows, theme chips and sheets, the Biblioteca's single-link shelves, Preparar's compact date row and the practice timer; appended to `ui_base.CSS` |
 | `prep_ui.FOCUS_CSS` | the full-screen interview mode, added on top |
 | `tooling/ventana/Estados.swift` | the window's state pages, which repeat the palette |
