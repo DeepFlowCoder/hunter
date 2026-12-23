@@ -382,7 +382,8 @@ def test_a_plan_answer_the_mac_rejects_stays_an_invalid_reading_with_no_trace(pl
 
     assert len(plan()) == 1 and res["fit"]["status"] == "pending" and res["final_score"] == res["rules_score"]
     line = json.loads((sr.DIR / "uso.jsonl").read_text().splitlines()[-1])
-    assert line["error"] == {"kind": "invalid_response", "message": "El modelo devolvió una lectura inválida."}
+    assert line["error"] == {"kind": "invalid_response", "message": "El modelo devolvió una lectura inválida.",
+                             "company": "Anthropic (tu plan)"}
     assert not (Path(pipeline_db.DB).parent / failures.LOG_NAME).exists()
 
 
