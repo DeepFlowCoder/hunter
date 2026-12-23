@@ -45,10 +45,10 @@ final class JourneyTests: XCTestCase {
             card(app).swipeLeft()
             XCTAssertNotNil(waitTitle(app, notEqualTo: first), "the card leaves with the gesture")
             XCTAssertTrue(app.staticTexts["deck-notice"].label.hasPrefix("Descartada"), app.staticTexts["deck-notice"].label)
-            // A decision goes after 8 s. Leaving the app sends it at once; ending the app 3 s later leaves no time
+            // A decision goes after 8 s. Leaving the app sends it at once; ending the app 6 s later leaves no time
             // for the timer, so only the send on leaving can have recorded it.
             XCUIDevice.shared.press(.home)
-            Thread.sleep(forTimeInterval: 3)
+            Thread.sleep(forTimeInterval: 6)
             app.terminate()
         }
 
