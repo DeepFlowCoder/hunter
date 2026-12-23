@@ -1,4 +1,5 @@
 import Foundation
+import HunterCore
 import LocalAuthentication
 import Security
 
@@ -18,10 +19,8 @@ enum VaultError: Error {
 /// device passcode as fallback. The extensions credential opens only the routes marked for extensions, so a widget
 /// or notification extension can read it without Face ID: it sits in the App Group's Keychain group.
 struct Vault {
-    static let service = "io.github.deepflowcoder.hunter"
+    static let service = SharedStore.service
     static let deviceAccount = "device"
-    static let extensionsAccount = "extensions"
-    static let appGroup = "group.io.github.deepflowcoder.hunter"
 
     private func base(_ account: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Self.service,
@@ -77,11 +76,7 @@ struct Vault {
         guard status == errSecSuccess else { throw VaultError.status(status) }
     }
 
-    private func extensionsQuery() -> [String: Any] {
-        var q = base(Self.extensionsAccount)
-        q[kSecAttrAccessGroup as String] = Self.appGroup
-        return q
-    }
+    private func extensionsQuery() -> [String: Any] { SharedStore.extensionsQuery() }
 
     func clear() {
         SecItemDelete(base(Self.deviceAccount) as CFDictionary)

@@ -117,6 +117,16 @@ iOS share sheet for files. Text on screen is Spanish.
   The first such route is `GET /api/extensiones/frase`: `{"frase", "hecha"}`, today's sentence of
   the weekday notice and the time the Mac made it (ISO 8601), or both `null` until it went out
   today (never on Saturday or Sunday).
+- **Widget** (`ios/HunterWidget`, «Frase del día»: small, medium and the Lock Screen's rectangular and inline
+  sizes). It shows today's sentence of the weekday notice, read with the extensions credential from
+  `GET /api/extensiones/frase`, and a tap opens the app on Decidir (`hunter://decidir`, after Face ID as always).
+  The timeline has one entry and asks the system for the next at 7:00 of the next weekday
+  (`HunterCore.SentenceTimeline`); the app asks for a reload whenever it opens, so there is no polling. The app
+  shares the Mac's host and the last sentence with the widget through the App Group. While the iPhone is locked
+  only the counts show (`SentenceParts`: anything that is not a known count piece, such as a company, is
+  `privacySensitive`). When the Mac does not answer, the widget keeps the last sentence with the time the Mac made it,
+  or says «Tu Mac no contesta» when it has none. It shows no badge, counter or streak. CI keeps a snapshot of every
+  size, as the home screen and a locked phone draw it, as the artifact `ios-widget-snapshots`.
 - **Links.** `HunterCore.LinkPolicy` is the port of `tooling/ventana/Destino.swift`: Hunter's own
   address stays in the app, everything else opens in Safari, and linkedin.com never opens in the
   app. `javascript:`, `file:` and custom schemes open nothing.

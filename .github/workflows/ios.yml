@@ -2,7 +2,8 @@
 # Hunter's real server on the runner over a synthetic search (tests/ios_server.py): pair by typed code, answer the
 # simulated Face ID, send a waiting deck decision by leaving, the five-minute Face ID rule, a download's share
 # sheet and the Mac-not-answering screen. A pull request runs it only when it touches ios/ or the phone routes; a push to
-# main always runs it. The screenshots of the journey are kept as artifacts.
+# main always runs it. The screenshots of the journey are kept as artifacts, and so are the widget's snapshots
+# (HunterWidgetSnapshots: each size, as the home screen draws it and with the redaction of a locked phone).
 name: ios
 
 on:
@@ -101,9 +102,22 @@ jobs:
           export TEST_RUNNER_HUNTER_CODE=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['code'])" "$RUNNER_TEMP/pair.json")
           set +e
           xcodebuild test-without-building -project ios/Hunter.xcodeproj -scheme Hunter \
-            -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd" \
+            -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd" -only-testing:HunterUITests \
             -resultBundlePath "$RUNNER_TEMP/Journey.xcresult" | tail -n 40
           exit ${PIPESTATUS[0]}
+
+      - name: Widget snapshots - every size, as the home screen and the locked phone draw it
+        if: always()
+        shell: bash
+        run: |
+          xcodebuild test-without-building -project ios/Hunter.xcodeproj -scheme Hunter \
+            -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd" -only-testing:HunterWidgetSnapshots \
+            -resultBundlePath "$RUNNER_TEMP/Widgets.xcresult" | tail -n 40
+          rc=${PIPESTATUS[0]}
+          mkdir -p "$RUNNER_TEMP/widget-snapshots"
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Widgets.xcresult" \
+            --output-path "$RUNNER_TEMP/widget-snapshots" || true
+          exit $rc
 
       - name: Name the failed checks of the journey
         if: failure()
@@ -147,6 +161,15 @@ jobs:
           path: |
             ${{ runner.temp }}/screens
             ${{ runner.temp }}/Journey.xcresult
+          if-no-files-found: warn
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-widget-snapshots
+          path: |
+            ${{ runner.temp }}/widget-snapshots
+            ${{ runner.temp }}/Widgets.xcresult
           if-no-files-found: warn
 
       - name: Stop Hunter

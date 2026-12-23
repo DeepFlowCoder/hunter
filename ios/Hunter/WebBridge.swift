@@ -48,6 +48,12 @@ final class WebBridge {
         }
     }
 
+    func load(_ url: URL) {
+        var request = URLRequest(url: url, timeoutInterval: 15)
+        request.httpMethod = "GET"
+        webView?.load(request)
+    }
+
     func reload() {
         guard let webView else { return }
         if webView.url != nil { webView.reload() }
