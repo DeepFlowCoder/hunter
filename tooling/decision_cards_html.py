@@ -73,9 +73,14 @@ def title_of(card, today):
     return {"bring": "Empecemos", "setup": "Lo que falta", "search": "Buscar vacantes nuevas"}[kind]
 
 
-def _stage_form(csrf, row, to, label, tone="", back=HOME):
-    """One tap to the same stage handler the role's own screen posts to; `actual` makes a stale card a refusal."""
-    return (f"<form method=post action=/etapa>{_hidden(csrf, k=row['key'], etapa=to, actual=row.get('status') or '', volver=back)}"
+UNDO_MS = 8000
+
+
+def _stage_form(csrf, row, to, label, tone="", back=HOME, say=""):
+    """One tap to the same stage handler the role's own screen posts to; `actual` makes a stale card a refusal.
+    With `say`, a script waits UNDO_MS with Deshacer before posting (ui_base.UNDO_STAGE_SCRIPT)."""
+    wait = f" data-undo={UNDO_MS} data-say=\"{_e(say)}\"" if say else ""
+    return (f"<form method=post action=/etapa{wait}>{_hidden(csrf, k=row['key'], etapa=to, actual=row.get('status') or '', volver=back)}"
             f"<button{f' class={tone}' if tone else ''}>{_e(label)}</button></form>")
 
 
@@ -83,9 +88,9 @@ def _sent(card, csrf, today, main):
     row, back = card["row"], _back(card)[0]
     since = f"Elegiste postular el {ui_text.date(card['since'])}. " if card.get("since") else ""
     return (f"<p class=hint>{_e(since)}Hunter no envía nada: la mandas tú en la página de la empresa.</p>"
-            f"<div class=acts>{_stage_form(csrf, row, 'Applied', 'Sí, la envié', main, back)}"
+            f"<div class=acts>{_stage_form(csrf, row, 'Applied', 'Sí, la envié', main, back, 'Se marcará como enviada en unos segundos.')}"
             f"<a class=btn href=\"/vacante?k={_k(row)}\">Continuar postulación</a>"
-            f"{_stage_form(csrf, row, 'Withdrawn', 'Ya no voy a postular', back=back)}</div>")
+            f"{_stage_form(csrf, row, 'Withdrawn', 'Ya no voy a postular', back=back, say='Dejarás de postular en unos segundos.')}</div>")
 
 
 def _reply(card, csrf, today, main):
