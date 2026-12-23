@@ -42,6 +42,39 @@ CITY_ALIASES = {
     "barcelona": ("ES", ("barcelona",)),
 }
 REMOTE_WORDS = ("remote", "remoto", "remota", "teletrabajo")
+# The cities an interview invitation can name, per country: (IANA zone, the app's name for it), the main business
+# city first, then east to west. Only cities that name a zone: one sharing a listed city's clock, such as
+# Guadalajara or Barcelona, picks that city.
+TIME_ZONES = {
+    "AR": (("America/Argentina/Buenos_Aires", "Buenos Aires"),),
+    "BR": (("America/Sao_Paulo", "São Paulo"),),
+    "CA": (("America/Toronto", "Toronto"), ("America/Halifax", "Halifax"), ("America/Winnipeg", "Winnipeg"),
+           ("America/Edmonton", "Edmonton"), ("America/Vancouver", "Vancouver")),
+    "CL": (("America/Santiago", "Santiago"),),
+    "CO": (("America/Bogota", "Bogotá"),),
+    "CR": (("America/Costa_Rica", "San José"),),
+    "DE": (("Europe/Berlin", "Berlín"),),
+    "DO": (("America/Santo_Domingo", "Santo Domingo"),),
+    "EC": (("America/Guayaquil", "Quito y Guayaquil"),),
+    "ES": (("Europe/Madrid", "Madrid"), ("Atlantic/Canary", "Canarias")),
+    "FR": (("Europe/Paris", "París"),),
+    "GB": (("Europe/London", "Londres"),),
+    "GT": (("America/Guatemala", "Ciudad de Guatemala"),),
+    "IT": (("Europe/Rome", "Roma"),),
+    "MX": (("America/Mexico_City", "Ciudad de México"), ("America/Cancun", "Cancún"), ("America/Monterrey", "Monterrey"),
+           ("America/Merida", "Mérida"), ("America/Chihuahua", "Chihuahua"), ("America/Mazatlan", "Mazatlán"),
+           ("America/Hermosillo", "Hermosillo"), ("America/Tijuana", "Tijuana")),
+    "NL": (("Europe/Amsterdam", "Ámsterdam"),),
+    "PA": (("America/Panama", "Ciudad de Panamá"),),
+    "PE": (("America/Lima", "Lima"),),
+    "PT": (("Europe/Lisbon", "Lisboa"),),
+    "PY": (("America/Asuncion", "Asunción"),),
+    "US": (("America/New_York", "Nueva York"), ("America/Chicago", "Chicago"), ("America/Denver", "Denver"),
+           ("America/Phoenix", "Phoenix"), ("America/Los_Angeles", "Los Ángeles"), ("America/Anchorage", "Anchorage"),
+           ("Pacific/Honolulu", "Honolulu")),
+    "UY": (("America/Montevideo", "Montevideo"),),
+}
+ZONE_NAMES = {zone: name for zones in TIME_ZONES.values() for zone, name in zones} | {"UTC": "UTC (tiempo universal)"}
 
 
 class GeoError(ValueError):
@@ -64,6 +97,11 @@ def country_words(code):
 def city_words(city):
     """Words a posting's location can spell the rule's city key with."""
     return CITY_ALIASES[city][1] if city in CITY_ALIASES else (city,)
+
+
+def zone_name(zone):
+    """How the app names an IANA zone: its city in Spanish; a zone outside TIME_ZONES keeps its own city word."""
+    return ZONE_NAMES.get(zone) or str(zone).rsplit("/", 1)[-1].replace("_", " ")
 
 
 def home_country(home):
