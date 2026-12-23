@@ -24,6 +24,7 @@ NEXT = {"To Apply": "Applied", "Ready to Apply": "Applied", "Staged": "Applied",
 DEADLINES = {"To Apply": 2, "Ready to Apply": 2, "Staged": 2, "Applied": 10, "Submitted": 10,
              "Phone Screen": 5, "Technical": 5, "Onsite": 5, "Offer": 5, "Hold": 7}
 BUSINESS = {"Applied", "Submitted"}
+SENT = {"Applied", "Submitted"}
 INTERVIEWS = {"Phone Screen", "Technical", "Onsite"}
 CLOSED = db.DEAD | {"Withdrawn"}
 # Runs where the app moved a stage on its own; pace and news count only the person's moves.
@@ -113,6 +114,28 @@ def history():
                                              "LEFT JOIN runs r ON r.run_id = h.run_id ORDER BY h.id")]
     finally:
         con.close()
+
+
+def week_start(day):
+    """The Monday of `day`'s week: «esta semana» runs from it to today on the home and in Historial."""
+    return day - dt.timedelta(days=day.weekday())
+
+
+def news(hist, since, until):
+    """{"sent": {key: day}, "called": {key: day}}: the roles the person sent, and the roles that reached or moved on to
+    an interview, between two days, both included, each once at its first such day, in `hist` order.
+
+    The one count behind the home's sentence and Historial's weeks, so the two never disagree. The app's own moves
+    (AUTOMATIC) are not news; a role brought back and sent again by hand is."""
+    out = {"sent": {}, "called": {}}
+    for h in hist:
+        day = date(h.get("snapshot_date"))
+        if not day or not since <= day <= until or h.get("op") in AUTOMATIC:
+            continue
+        kind = "sent" if h.get("status") in SENT else "called" if h.get("status") in INTERVIEWS else ""
+        if kind and (h["key"] not in out[kind] or day < out[kind][h["key"]]):
+            out[kind][h["key"]] = day
+    return out
 
 
 def _change(con, row, status, today, run_id, due_on=None):

@@ -150,15 +150,15 @@ def _n(count, one, many):
 
 
 def week_sentence(hist, today):
-    """One sentence about the person's own week: what they sent and who called back (no automatic moves)."""
+    """One sentence about the person's own week, Monday to today: the applications they sent and the calls they had,
+    the numbers Historial gives for «Esta semana» (no automatic moves). Calls count roles, as Historial does, never
+    companies: two roles at one company are two calls."""
     end = workflow.date(today)
-    week = [h for h in hist if h.get("op") not in workflow.AUTOMATIC and workflow.date(h.get("snapshot_date"))
-            and 0 <= (end - workflow.date(h["snapshot_date"])).days < 7]
-    sent = len({h["key"] for h in week if h.get("status") in ("Applied", "Submitted")})
-    called = len({h.get("company") or h["key"] for h in week if h.get("status") in workflow.INTERVIEWS})
+    news = workflow.news(hist, workflow.week_start(end), end)
+    sent, called = len(news["sent"]), len(news["called"])
     if called:
         return (f"Vas bien. Esta semana {'mandaste ' + _n(sent, 'postulación', 'postulaciones') + ' y ' if sent else ''}"
-                f"te llamaron de {_n(called, 'empresa', 'empresas')}.")
+                f"tuviste {_n(called, 'llamada', 'llamadas')}.")
     if sent:
         return f"Esta semana mandaste {_n(sent, 'postulación', 'postulaciones')}. Las respuestas suelen tardar unos días."
     return "Semana tranquila por ahora: todavía no hay postulaciones nuevas."
