@@ -4,10 +4,12 @@ Intent: Claude gives each vacancy its full score, with quotes the code verifies,
 Claude subscription included (the approved plan for the evaluator). Every model answer here is a typed fixture; no network."""
 import io
 import json
+from pathlib import Path
 
 import pytest
 
-from tooling import app_core, cards_html, claude_code, evaluator, fit_ui, providers, second_reader as sr, triage
+from tooling import app_core, cards_html, claude_code, evaluator, failures, fit_ui, pipeline_db, providers
+from tooling import second_reader as sr, triage
 from tests import claude_standin
 from tests.test_second_reader import Store
 from tests.test_triage import make_profile
@@ -347,6 +349,41 @@ def test_an_unconfirmed_account_sends_nothing_even_when_the_limit_check_is_lifte
     res = score(sr.Caller(keychain=Store(key=None)))
 
     assert plan() == [] and res["fit"]["status"] == "pending"
+
+
+def test_a_plan_runner_called_without_an_argument_leaves_its_trace_and_the_rules_stand_in(plan, monkeypatch):
+    """Bug guard: a code error on the way to the program (here its runner requires an argument ask_plain does not send)
+    was logged as «El modelo devolvió una lectura inválida.» with no trace; it is Hunter's own failure, kept in the log."""
+    monkeypatch.setattr(claude_code, "QUOTA_BLOCK", "")
+    sr._save_state(copiloto={"on": True, "extra_off": True, "account": claude_code.status()["account"]})
+
+    def run(prompt, system, model, url, secret, tool_names, *, budget, **kw):  # an argument no caller sends
+        pytest.fail("a runner missing an argument never runs")
+    monkeypatch.setattr(claude_code, "run", run)
+    caller = sr.Caller(keychain=Store(key=None))
+
+    res = score(caller)
+
+    assert plan() == [] and res["fit"]["status"] == "pending" and res["final_score"] == res["rules_score"]
+    line = json.loads((sr.DIR / "uso.jsonl").read_text().splitlines()[-1])
+    assert (line["via"], line["provider"], line["ok"], line["error"]["kind"]) == ("evaluador", "claude_plan", False,
+                                                                                    "internal")
+    log = (Path(pipeline_db.DB).parent / failures.LOG_NAME).read_text(encoding="utf-8")
+    assert "[model call evaluador]" in log and "missing 1 required keyword-only argument: 'budget'" in log
+    assert caller.unanswered() == "Hunter falló antes de recibir la lectura."
+
+
+def test_a_plan_answer_the_mac_rejects_stays_an_invalid_reading_with_no_trace(plan, monkeypatch):
+    monkeypatch.setattr(claude_code, "QUOTA_BLOCK", "")
+    sr._save_state(copiloto={"on": True, "extra_off": True, "account": claude_code.status()["account"]})
+    monkeypatch.setenv("STANDIN_SCRIPT", json.dumps({"answer": "no es json"}))
+
+    res = score(sr.Caller(keychain=Store(key=None)))
+
+    assert len(plan()) == 1 and res["fit"]["status"] == "pending" and res["final_score"] == res["rules_score"]
+    line = json.loads((sr.DIR / "uso.jsonl").read_text().splitlines()[-1])
+    assert line["error"] == {"kind": "invalid_response", "message": "El modelo devolvió una lectura inválida."}
+    assert not (Path(pipeline_db.DB).parent / failures.LOG_NAME).exists()
 
 
 def test_the_plans_daily_count_holds_back_readings_without_spending_money(plan, monkeypatch):

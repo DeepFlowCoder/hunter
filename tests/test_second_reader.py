@@ -9,7 +9,7 @@ import pytest
 
 from tooling import evaluator, gmail_alerts as gm, interview_coach as coach, recordings as rec, second_reader as sr, triage
 from tooling import capture
-from tooling import app_core, cards_html, fit_ui
+from tooling import app_core, cards_html, failures, fit_ui, pipeline_db, providers
 from tests.test_app import running, wait_reading, _db  # noqa: F401 (running is a fixture)
 from tests.test_discover import env  # noqa: F401 (env is a fixture)
 from tests.test_triage import make_profile
@@ -69,6 +69,8 @@ def test_a_malformed_answer_saves_nothing_and_keeps_the_rules_score(raw, stop):
     assert not (sr.DIR / "evaluacion").exists()
     use = sr.month_usage()
     assert use["calls"] == 1 and use["failed"] == 1 and use["input_tokens"] == 3000  # it was still billed
+    assert json.loads((sr.DIR / "uso.jsonl").read_text())["error"]["kind"] == "invalid_response"
+    assert not (Path(pipeline_db.DB).parent / failures.LOG_NAME).exists()  # a rejected answer is no code failure
 
 
 def test_a_cut_or_refused_answer_is_an_error_but_its_tokens_are_counted():
@@ -180,6 +182,31 @@ def test_network_failures_are_logged_without_private_exception_text(failure, kin
     assert entry["error"]["kind"] == kind and entry["ok"] is False
     assert "private connection detail" not in json.dumps(entry)
     assert not (sr.DIR / "evaluacion").exists()
+
+
+def test_a_transport_called_without_an_argument_leaves_its_trace_and_the_rules_stand_in(monkeypatch):
+    """Bug guard: a transport called without an argument it requires raised a TypeError that the evaluation logged as
+    «El modelo devolvió una lectura inválida.» with no trace; it is Hunter's own failure, kept in the failure log."""
+    sr.set_selection("calificacion", "deepseek", "deepseek-flash")
+
+    def transport(text, key, opener=None, *, reasoning, **kw):  # an argument no caller sends
+        pytest.fail("a transport missing an argument never runs")
+    monkeypatch.setattr(providers, "_call_deepseek", transport)
+    caller = sr.Caller(keychain=Store())
+
+    res = score(caller)
+
+    assert res["final_score"] == 47 and res["fit"]["status"] == "pending" and not (sr.DIR / "evaluacion").exists()
+    assert caller.summary() == {"calls": 1, "failed": 1, "key": "ok"}
+    entry = json.loads((sr.DIR / "uso.jsonl").read_text())
+    assert entry["ok"] is False and entry["provider"] == "deepseek" and entry["error"]["kind"] == "internal"
+    log = (Path(pipeline_db.DB).parent / failures.LOG_NAME).read_text(encoding="utf-8")
+    assert "[model call evaluador]" in log and "missing 1 required keyword-only argument: 'reasoning'" in log
+    box = cards_html.second_box_html("csrf")
+    assert ("Hunter falló antes de recibir la lectura. Por ahora cuenta el puntaje de reglas. La falla quedó anotada "
+            "en el registro de Hunter.") in box
+    assert "no se pudo usar" not in box and "lectura inválida" not in box
+    assert caller.unanswered() == "Hunter falló antes de recibir la lectura."
 
 
 def test_server_echoes_never_save_credentials_or_vacancy_text():

@@ -19,12 +19,13 @@ from pathlib import Path
 try:
     import claude_code
     import discover
+    import failures
     import interview_coach as coach
     import providers
     import state_file
     from process_lock import ProcessLock
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import claude_code, discover, interview_coach as coach, providers, state_file
+    from tooling import claude_code, discover, failures, interview_coach as coach, providers, state_file
     from tooling.process_lock import ProcessLock
 
 DIR = Path(os.environ.get("SECOND_READER_DIR") or os.path.join(discover.ROOT, "data", "segundo_lector"))
@@ -270,6 +271,27 @@ def _log_usage(usage, model, ok, error=None, *, via, elapsed_ms=0, budget_day=No
 PLAN_TIMEOUT = claude_code.TIMEOUT
 
 
+def code_failure(via, exc):
+    """`exc` left a transport or the plan program as neither of the errors they say a failed send with (the APIError a
+    transport makes of whatever the provider sends, the claude_code.Failed of the program's runner), so it is Hunter's
+    own code failing before any answer existed, such as an argument the callee requires and the caller does not send.
+    Its traceback goes to the private failure log; the APIError returned lets the caller fall back as after any failed
+    send, never as after an answer it rejected."""
+    failures.record(f"model call {via}", exc)
+    return coach.APIError("internal", "La falla quedó anotada en el registro de Hunter.")
+
+
+def ask_plan(text, system, schema, model, *, via, timeout):
+    """One send through the person's own Claude plan with no lookups -> the program's answer text, still unchecked.
+    Raises claude_code.Failed when the program could not answer and code_failure's APIError for any other exception."""
+    try:
+        return claude_code.ask_plain(text, system, schema, model, account=confirmed_account(), timeout=timeout)
+    except claude_code.Failed:
+        raise
+    except Exception as exc:
+        raise code_failure(via, exc) from None
+
+
 def plan_readings_today():
     """Sends through the person's plan today, whatever their use and failed ones included: each used some of their
     limit. A launch Hunter itself refused (plan_blocked) never reached the program and counts for nothing."""
@@ -479,7 +501,8 @@ def error_explanation(error):
         529: f"{company} está saturado. Intenta más tarde.",
     }.get(status, {"timeout": f"{company} tardó demasiado en responder.",
                    "network": f"No pude conectar con {company}. Revisa tu conexión.",
-                   "invalid_response": f"La respuesta de {service} no se pudo usar."}.get(error.get("kind"),
+                   "invalid_response": f"La respuesta de {service} no se pudo usar.",
+                   "internal": "Hunter falló antes de recibir la lectura."}.get(error.get("kind"),
                           f"No pude completar la lectura de {service}."))
 
 
@@ -661,13 +684,7 @@ class Caller:
             usage, error = {}, None
             started = time.monotonic()
             try:
-                # provider is passed only off the default path, so an api wrapper
-                # around call_api (the Anthropic transport) keeps its signature.
-                extra = {"provider": self.provider} if self.provider != "anthropic" else {}
-                raw = (self.api or providers.call)(text, key, system=system, max_tokens=MAX_OUTPUT_TOKENS,
-                                                  schema=schema, timeout=self.timeout, model=self.model,
-                                                  usage=usage, **extra)
-                answer = validate(raw, names)
+                answer = validate(self._send(text, key, usage, system=system, schema=schema, via=via), names)
             except coach.APIError as exc:
                 error = exc.details
             except (ValueError, KeyError, TypeError):
@@ -703,6 +720,20 @@ class Caller:
             self.sleep(max(2 ** attempt + self.jitter(), retry_after))
         return answer
 
+    def _send(self, text, key, usage, *, system, schema, via):
+        """The transport call alone -> the answer text, still unchecked; every failure leaves as an APIError."""
+        try:
+            # provider is passed only off the default path, so an api wrapper
+            # around call_api (the Anthropic transport) keeps its signature.
+            extra = {"provider": self.provider} if self.provider != "anthropic" else {}
+            return (self.api or providers.call)(text, key, system=system, max_tokens=MAX_OUTPUT_TOKENS,
+                                                schema=schema, timeout=self.timeout, model=self.model,
+                                                usage=usage, **extra)
+        except coach.APIError:
+            raise
+        except Exception as exc:
+            raise code_failure(via, exc) from None
+
     def _ask_plan(self, text, names, system, schema, validate, via):
         """The same reading through the person's own Claude plan: no key and no money, so no reservation; the daily count
         and the person's confirmation about extra usage (Ajustes → Claude y gastos) stand in for the budget."""
@@ -712,12 +743,14 @@ class Caller:
         answer, error, started = None, None, time.monotonic()
         self.calls += 1
         try:
-            answer = validate(claude_code.ask_plain(text, system, schema, self.model, account=confirmed_account(),
-                                                    timeout=PLAN_TIMEOUT), names)
+            answer = validate(ask_plan(text, system, schema, self.model, via=via, timeout=PLAN_TIMEOUT), names)
         except claude_code.Failed as exc:  # says what to do in the person's words
             blocked = str(exc) == claude_code.QUOTA_BLOCK
             error = {"kind": "plan_blocked" if blocked else "plan", "message": str(exc)}
             self.budget_reason = "plan_blocked" if blocked else "plan_unavailable"
+        except coach.APIError as exc:  # code_failure's: the traceback is in the failure log
+            error = exc.details
+            self.budget_reason = "plan_unavailable"
         except (ValueError, KeyError, TypeError):
             error = _rejected(self.provider)
             self.budget_reason = "plan_unavailable"

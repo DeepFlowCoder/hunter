@@ -135,6 +135,14 @@ question. Prompts, answers, keys, names and HTTP bodies are never recorded. An a
 correction still counts the tokens it used. Mi perfil estimates the month's total for **all of Claude**; models
 without a price are shown without inventing a cost.
 
+The same split holds in the evaluation and page extraction (`second_reader.Caller`, through a key or the Claude
+plan) and in the Claude plan sends of Hunter's voice, «Armar mis listas» and the public profile (`llm_send.send`),
+where the plan program fails only as `claude_code.Failed`. Any other exception from the call goes through
+`second_reader.code_failure`: logged as `internal`, its traceback in the failure log under the same source, and the
+screen says Hunter failed before the reading or answer arrived. As after any failed send, the role keeps its rules
+score, a link capture asks for the pasted description and Hunter's voice goes on with the fixed question. An answer
+that fails the check is still `invalid_response`, with no trace.
+
 ## Amenaza: instrucciones maliciosas dentro de una vacante
 
 A posting's text comes from third parties. It can carry instructions such as
