@@ -694,7 +694,7 @@ def test_home_sentence_and_rate_and_the_sunday_letter_stays_on_tu_semana(running
     monkeypatch.setattr(app_core, "_today", lambda: "2026-11-22")  # a Sunday
     page = b.get("/")[2]
     head = page.split("<div class=home-head>")[1].split("</div>")[0]
-    assert ("<h1 class=voice><a href=/embudo>Vas bien. Esta semana mandaste 3 postulaciones y te llamaron de 1 empresa."
+    assert ("<h1 class=voice><a href=/embudo>Vas bien. Esta semana mandaste 3 postulaciones y tuviste 1 llamada."
             "</a></h1>") in head
     assert "<p class=hint>Llegan a primera llamada: <span class=num>1 de 3 (33\u00a0%)</span></p>" in head
     assert "Carta del domingo" not in page and "Carta del domingo" in b.get("/embudo")[2]

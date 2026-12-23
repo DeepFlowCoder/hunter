@@ -1,10 +1,10 @@
 """Historial: what happened. `Views` is built and routed in app.make_handler.
 
-A summary of the last seven days sits on top. Below, by role (Ajustes' default): one line per role with its dated
-path and where it stands now, the discards as one row with a count per reason and the paused roles as one row with
-their return dates, filtered by `?filtro=`. By week: one block per week with its numbers and short sentences. Both
-read only records that exist (status_history, app_decisions, interview_debriefs); the Sunday letter is the
-second view, «Tu semana» (/embudo).
+This week, Monday to today, sits on top with the numbers the home's sentence gives (`workflow.news`). Below, by
+role (Ajustes' default): one line per role with its dated path and where it stands now, the discards as one row with
+a count per reason and the paused roles as one row with their return dates, filtered by `?filtro=`. By week: one
+block per week with its numbers and short sentences. Both read only records that exist (status_history,
+app_decisions, interview_debriefs); the Sunday letter is the second view, «Tu semana» (/embudo).
 """
 import datetime
 import urllib.parse
@@ -27,7 +27,6 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
 DISCARD_DAYS = 30
 WEEKS_AT_A_TIME = 8
 FILTERS = (("todo", "Todo"), ("post", "Postulaciones"), ("desc", "Descartes"), ("desp", "Para después"))
-SENT = ("Applied", "Submitted")
 # The label each stage move leaves in a role's path; the stages between «Decidiste postular» and «Postulada» are
 # one step for the person, so they leave none.
 PATH = {"To Apply": "Decidiste postular", "Applied": "Postulada", "Submitted": "Postulada",
@@ -63,25 +62,20 @@ def moves(hist):
             for h in hist if _day(h.get("snapshot_date")) and h.get("status")]
 
 
-def person_moves(hist):
-    return [m for m in moves(hist) if m[3] not in workflow.AUTOMATIC]
-
-
 def week_numbers(hist, decisions, since, until):
     """{applications, calls, discards, later} between two days, both included: the person's own moves only."""
-    own = [m for m in person_moves(hist) if since <= m[0] <= until]
+    news = workflow.news(hist, since, until)
     pick = lambda d: since <= (_day(d["day"]) or datetime.date.min) <= until  # noqa: E731
-    return {"applications": len({m[1] for m in own if m[2] in SENT}),
-            "calls": len({m[1] for m in own if m[2] in workflow.INTERVIEWS}),
+    return {"applications": len(news["sent"]), "calls": len(news["called"]),
             "discards": sum(d["choice"] == "Skipped" and pick(d) for d in decisions),
             "later": sum(d["choice"] == "Hold" and pick(d) for d in decisions)}
 
 
-def summary_html(numbers, since, until):
+def summary_html(numbers, monday, today):
     cells = (("applications", "postulaciones", "postulación"), ("calls", "llamadas", "llamada"),
              ("discards", "descartes", "descarte"), ("later", "para después", "para después"))
     boxes = "".join(f"<div><b>{numbers[k]}</b><span>{one if numbers[k] == 1 else many}</span></div>" for k, many, one in cells)
-    return (f'<div class="box sum"><p class=eyebrow>Últimos 7 días · del {_short(since)} al {_short(until)}</p>'
+    return (f'<div class="box sum"><p class=eyebrow>{_e(_week_title(monday, today))}</p>'
             f'<div class=sum-grid>{boxes}</div></div>')
 
 
@@ -156,24 +150,18 @@ def _later_html(rows, hist, today):
 def _weeks(rows, hist, decisions, debriefs, today):
     """[(monday, summary, [sentences])] newest first, only the weeks in which something happened."""
     names = {r["key"]: r.get("company") or "una empresa" for r in rows}
-    monday = lambda d: d - datetime.timedelta(days=d.weekday())  # noqa: E731
     weeks, until = {}, {(h["key"], str(h.get("snapshot_date"))[:10]): h.get("due_on") for h in hist if h.get("status") == "Hold"}
 
     def week(day):
-        return weeks.setdefault(monday(day), {"apply": [], "call": [], "decide": [], "skip": [], "later": [], "close": [], "debrief": 0})
+        return weeks.setdefault(workflow.week_start(day), {"decide": [], "skip": [], "later": [], "close": [], "debrief": 0})
 
-    first_sent, first_call = {}, {}
+    by_week = {}
+    for h in hist:
+        if _day(h.get("snapshot_date")):
+            by_week.setdefault(workflow.week_start(_day(h["snapshot_date"])), []).append(h)
     for day, key, status, op in moves(hist):
         w = week(day)
-        if op in workflow.AUTOMATIC and status not in workflow.CLOSED:
-            continue
-        if status in SENT and key not in first_sent:
-            first_sent[key] = day
-            w["apply"].append(key)
-        elif status in workflow.INTERVIEWS and key not in first_call:
-            first_call[key] = day
-            w["call"].append((key, day))
-        elif status in workflow.CLOSED - {"Skipped", "Hold"} and op != "app-decision":
+        if status in workflow.CLOSED - {"Skipped", "Hold"} and op != "app-decision":
             w["close"].append(key)
     for d in decisions:
         day = _day(d["day"])
@@ -191,7 +179,9 @@ def _weeks(rows, hist, decisions, debriefs, today):
             week(_day(b["saved_on"]))["debrief"] += 1
     out = []
     for monday_, w in sorted(weeks.items(), reverse=True):
-        parts = [(len(set(w["apply"])), "postulación", "postulaciones"), (len(w["call"]), "llamada", "llamadas"),
+        news = workflow.news(by_week.get(monday_, ()), monday_, monday_ + datetime.timedelta(days=6))
+        w["apply"], w["call"] = list(news["sent"]), list(news["called"].items())
+        parts = [(len(w["apply"]), "postulación", "postulaciones"), (len(w["call"]), "llamada", "llamadas"),
                  (len(w["skip"]), "descarte", "descartes"), (len(w["later"]), "para después", "para después"),
                  (len(set(w["close"])), "cerrada", "cerradas")]
         summary = " · ".join(f"{n} {one if n == 1 else many}" for n, one, many in parts if n)
@@ -219,7 +209,7 @@ def _weeks(rows, hist, decisions, debriefs, today):
 
 
 def _week_title(monday, today):
-    if monday == today - datetime.timedelta(days=today.weekday()):
+    if monday == workflow.week_start(today):
         return f"Esta semana · desde el {_short(monday)}"
     return f"Semana del {_short(monday)} al {_short(monday + datetime.timedelta(days=6))}"
 
@@ -238,10 +228,10 @@ class Views:
                 "/historial", "Aún no hay historial",
                 "Aquí aparecerá cada decisión y cada cambio de etapa, semana por semana.",
                 ("/decidir", "Ir a Decidir"), heading="h1"))
-        since = today - datetime.timedelta(days=6)
+        monday = workflow.week_start(today)
         by_week = vistas.historial_agrupar() == "semana"
         top = (head_html("Historial", f"Lo que pasó, {'semana por semana' if by_week else 'una línea por vacante'}.")
-               + summary_html(week_numbers(hist, decisions, since, today), since, today))
+               + summary_html(week_numbers(hist, decisions, monday, today), monday, today))
         body = self._by_week(h, rows, hist, decisions, debriefs, today) if by_week else self._by_role(h, rows, hist, decisions, today)
         h.page("/historial", "Historial", top + body)
 

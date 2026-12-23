@@ -96,8 +96,11 @@ def _history(running):
 def test_historial_by_role_gives_each_role_one_dated_path_and_one_row_each_for_discards_and_later(running):
     _history(running)
     page = _main(running.browser.get("/historial")[2])
-    assert ('<b>1</b><span>postulación</span></div><div><b>1</b><span>llamada</span></div>'
-            '<div><b>1</b><span>descarte</span></div><div><b>1</b><span>para después</span>') in page
+    # this week is Monday 23 Nov to today: the call of the 24th and the discard of the 23rd; the application of the
+    # 21st and the pause of the 22nd were last week
+    assert ('<p class=eyebrow>Esta semana · desde el 23 nov</p><div class=sum-grid>'
+            '<div><b>0</b><span>postulaciones</span></div><div><b>1</b><span>llamada</span></div>'
+            '<div><b>1</b><span>descarte</span></div><div><b>0</b><span>para después</span>') in page
     assert re.findall(r"<li>([^<]+)<time>([^<]+)</time></li>", page) == [
         ("Decidiste postular", "20 nov"), ("Postulada", "21 nov"), ("Primera llamada", "24 nov")]
     assert '<span class="chip is-ok">Primera llamada</span>' in page
@@ -127,6 +130,34 @@ def test_historial_by_week_gives_one_block_per_week_with_its_numbers_and_sentenc
     assert "<b>1 postulación · 1 para después</b>" in before
     for line in ("Postulaste a Example Co.", "Decidiste postular a Example Co.", "Dejaste DemoOrg para el 5 dic."):
         assert f"<p class=hint>{line}</p>" in before
+
+
+def test_this_week_runs_from_monday_with_the_same_numbers_on_the_home_and_in_historial(running):
+    """Intent: the walk-through with test data found three counts of «esta semana»: the home's sentence and Historial's
+    summary counted the last seven days, Historial's week block counted from Monday, and the block left out a role's
+    second interview. One period and one count now: Monday 23 Nov to Wednesday 25 Nov."""
+    last_week, fresh, onward = (_key(running, t) for t in ("Senior Program Manager, Operations", "Operations Manager", "Head of Operations"))
+    workflow.decide(last_week, "To Apply", "2026-11-20")
+    workflow.transition(last_week, "Applied", "To Apply", "2026-11-21")  # Saturday: last week, inside the last 7 days
+    workflow.decide(fresh, "To Apply", "2026-11-23")
+    workflow.transition(fresh, "Applied", "To Apply", "2026-11-23")
+    workflow.transition(fresh, "Phone Screen", "Applied", "2026-11-24")
+    workflow.decide(onward, "To Apply", "2026-11-09")
+    workflow.transition(onward, "Applied", "To Apply", "2026-11-10")
+    workflow.transition(onward, "Phone Screen", "Applied", "2026-11-17")
+    workflow.transition(onward, "Technical", "Phone Screen", "2026-11-24")
+    b = running.browser
+    home = b.get("/")[2]
+    assert "<h1 class=voice><a href=/embudo>Vas bien. Esta semana mandaste 1 postulación y tuviste 2 llamadas.</a></h1>" in home
+    by_role = _main(b.get("/historial")[2])
+    assert ('<p class=eyebrow>Esta semana · desde el 23 nov</p><div class=sum-grid><div><b>1</b><span>postulación</span>'
+            '</div><div><b>2</b><span>llamadas</span></div>') in by_role
+    vistas.save("semana")
+    by_week = _main(b.get("/historial")[2])
+    assert "Últimos 7 días" not in by_week
+    this = by_week.split("<h2>Esta semana · desde el 23 nov</h2>")[1].split("<h2>")[0]
+    assert "<b>1 postulación · 2 llamadas</b>" in this
+    assert "<p class=hint>Te llamaron de SampleCorp (24 nov) y DemoOrg (24 nov).</p>" in this
 
 
 def test_a_week_summary_counts_only_the_persons_own_moves():
