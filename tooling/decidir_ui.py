@@ -107,7 +107,7 @@ class Views:
         back = "/decidir?" + urllib.parse.urlencode({"vista": vista, **({"agrupar": by} if by != "empresa" else {}),
                                                      **({"n": n} if n > paging.STEP else {})})
         if vista == "sin-descripcion":
-            return h.page("/decidir", "Decidir", "".join(body) + self._without_description(h, needs, today, n))
+            return h.page("/decidir", "Decidir", "".join(body) + self._without_description(h, needs, today, n, back))
         chosen = next((r for r in today_rows if r["key"] == h.q.get("caso")), None)
         mix = any(is_new(r, today) for r in today_rows) and any(not is_new(r, today) for r in today_rows)
         rows = _Rows(today, back, chosen, new=mix)
@@ -133,7 +133,7 @@ class Views:
         body.append(f"<div class=\"decide{state}\"><div class=list>{''.join(cards)}</div>{case}</div>")
         h.page("/decidir", chosen.get("title") if chosen else "Decidir", "".join(body), script=deck_ui.CASE_SCRIPT)
 
-    def _without_description(self, h, needs, today, n):
+    def _without_description(self, h, needs, today, n, here):
         """The roles that came without a description, one compact row each: title, company, source and «Abrir ↗». The
         row picked (`?caso=`, else the first) opens its paste sheet right under it; after a role is qualified or
         discarded the screen moves on to the next row."""
@@ -142,9 +142,8 @@ class Views:
         shown, _ = paging.take(needs, n)
         pick = next((i for i, r in enumerate(shown) if r["key"] == h.q.get("caso")), 0)
         mix = any(is_new(r, today) for r in needs) and any(not is_new(r, today) for r in needs)
-        here = "/decidir?vista=sin-descripcion"
         rows = ["<p class=hint>Elige una vacante, ábrela en tu navegador, copia la descripción completa y pégala en su hoja: "
-                "se califica al instante. La app nunca abre LinkedIn por su cuenta.</p>"]
+                "se califica al instante.</p>"]
         for i, r in enumerate(shown):
             rows.append(paging.marker(i))
             k = urllib.parse.quote(r["key"], safe="")

@@ -5,9 +5,8 @@ import re
 import urllib.parse
 
 
-from tooling import bank, interview_coach, linkedin_connections, prep, providers, referrals, ui_text
+from tooling import bank, interview_coach, linkedin_connections, prep, providers, referrals
 from tests.test_app import _key, running  # noqa: F401 (fixture)
-from tests.test_app import TODAY
 from tests.test_discover import env  # noqa: F401 (fixture)
 from tests.test_documents import prepared  # noqa: F401 (fixture)
 from tests.test_drafting import setup_material
@@ -58,8 +57,7 @@ def test_contactos_follow_each_ask_with_short_dates_and_no_promise_that_hunter_s
     b.post("/mensaje/confirmar", {**form, "accion": "sent"})
     main = b.get("/contactos")[2].split("<main")[1].split("</main>")[0]
     waiting = main.split("<h2 class=groupline>Esperando respuesta · 1</h2>")[1].split("<h2 class=groupline>")[0]
-    sent = ui_text.short_date(TODAY)
-    assert f"Enviada el {sent}" in waiting and "te lo recordamos el " in waiting and "Abrir vacante" in waiting
+    assert "Enviada el 25 nov" in waiting and "te lo recordamos el " in waiting and "Abrir vacante" in waiting
     assert not re.search(r"\d{4}-\d{2}-\d{2}", _text(main))  # dates read «24 nov», never the stored form
     b.post("/mensaje/confirmar", {**form, "accion": "confirmed"})
     main = b.get("/contactos")[2].split("<main")[1].split("</main>")[0]
@@ -89,7 +87,7 @@ def test_the_interview_is_the_heading_and_each_gap_is_said_once(running, monkeyp
     assert f"<p class=eyebrow>{row['title']}</p><h1 class=when>Técnica · {row['company']}</h1>" in page
     assert page.count("<form class=ag-row ") == 1 and "Guardar fecha" not in page
     # the two themes with no story are named in the list, not again under «Prepara esto»
-    assert page.count("Sin historia que encaje.") >= 2 and "Falta una historia de" not in page
+    assert page.count("Sin historia que encaje.") == 2 and "Falta una historia de" not in page
     assert "Considera preparar una" not in page and "considera preparar una" not in page
     # one quiet button opens the add form on a sheet inside the mode and returns to the plan
     assert page.count("data-sheet=hoja-historia") == 1

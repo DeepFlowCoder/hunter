@@ -50,7 +50,8 @@ def capture_form_html(csrf, draft, text, prefix="capture"):
             reasons["company"] = "Falta la empresa."
         if len(jd) < 80:
             reasons["jd"] = error or "Pega la descripción de la vacante (al menos 80 caracteres)."
-    main_reason = "" if needs else error
+    # A reason no field took (a long description whose title filled Puesto, say) shows once, under the main field.
+    main_reason = error if error not in reasons.values() else ""
     attrs = f" aria-invalid=true aria-describedby={prefix}-text-error" if main_reason else ""
     def field(name, label, tag="input"):
         reason = reasons.get(name, "")

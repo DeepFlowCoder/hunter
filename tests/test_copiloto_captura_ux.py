@@ -123,11 +123,23 @@ def test_what_hunter_could_not_read_opens_the_missing_fields_each_reason_under_i
     assert page.index("capture-jd") < page.index("JavaScript") and 'aria-describedby=capture-jd-error' in page
 
 
+def test_a_reason_no_field_took_shows_once_under_the_main_field():
+    from tooling.cards_html import capture_form_html
+    why = "No pude confirmar la descripción. Llené «Puesto» con el título de la página: revísalo."
+    draft = {"faltan": ["title"], "title": "Gerente de operaciones", "company": "Example Co", "jd": "x" * 120, "error": why}
+    page = capture_form_html("tok", draft, "https://jobs.example/p/2")
+    assert "Completa lo que falta" in page and page.count(why) == 1
+    assert page.index("id=capture-text-error") < page.index("Completa lo que falta") and "Falta el puesto." not in page
+    assert "aria-describedby=capture-text-error" in page
+    short = capture_form_html("tok", {**draft, "jd": "corta"}, "https://jobs.example/p/2")
+    assert short.count(why) == 1 and short.index("Completa lo que falta") < short.index(why)  # the description field took it
+
+
 def test_the_sheet_waits_inside_itself_and_shows_the_missing_fields_when_the_link_cannot_be_read(shell):
     b = shell.browser
     form = {"csrf": b.csrf("/capturar"), "texto": "https://jobs.example/p/2", "hoja": "1"}
     status, _, body = b.post("/capturar", form)
-    assert status == 200 and json.loads(body)["estado"] in ("leyendo", "error")
+    assert status == 200 and json.loads(body)["estado"] == "leyendo"
     answer = _wait_for(b, lambda a: a["estado"] != "leyendo")
     assert answer["estado"] == "error" and "Completa lo que falta" in answer["html"] and "Falta el puesto." in answer["html"]
 

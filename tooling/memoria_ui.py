@@ -119,10 +119,14 @@ class Views:
                 lines.append(_say("Ya tengo los ocho temas. Si quieres cambiar algo, lo corriges en Lo que Hunter sabe de ti."))
         else:
             lines.append(self._ask(h, mem, *cur))
+        # Focus lands on Hunter's newest line (its ring is hidden by ui_base), so each answer is read from the new question.
+        newest = "".join(lines)
+        at = newest.rfind("<div class=hunter-line>")
+        if at >= 0:
+            newest = newest[:at] + "<div class=hunter-line tabindex=-1 autofocus>" + newest[at + len("<div class=hunter-line>"):]
         bar = focus_bar_html("/perfil", "Lo que busco", STEP,
                              '<a class="btn t" href=/perfil/memoria>Lo que Hunter sabe de ti</a>')
-        lines.append(voz_ui.panel_html(h))
-        body = (f"<h1 class=visually-hidden>Conversación con Hunter</h1><p class=\"hint step-line\">{STEP}</p><div class=talk><div class=line>{''.join(lines)}</div>{self._panel(mem, csrf, cur is None)}</div>")
+        body = (f"<h1 class=visually-hidden>Conversación con Hunter</h1><p class=\"hint step-line\">{STEP}</p><div class=talk><div class=line>{newest}{voz_ui.panel_html(h)}</div>{self._panel(mem, csrf, cur is None)}</div>")
         h.focus("Conversación con Hunter", bar, body, css=CSS)
 
     def _ask(self, h, mem, topic, step):

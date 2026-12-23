@@ -52,7 +52,12 @@ def _late_words(over):
     return "Plazo vencido ayer" if over == 1 else f"Plazo vencido hace {over} días"
 
 
-def _late_chip(due, over):
+def overdue(c, today):
+    """Whole days past the due day of a stuck clock `c` (workflow.clock), else 0: En curso's and Historial's rule."""
+    return (_days(today, c["due"]) or 0) if c["state"] == "stuck" and c["due"] else 0
+
+
+def late_chip(due, over):
     return f'<span class="chip is-warn" title="{_e(ui_text.date(due))}">{_e(_late_words(over))}</span>'
 
 
@@ -102,7 +107,7 @@ def classify(row, hist, today, saved, debriefs):
     label, href = next_step(row, c, hist, today, saved)
     since = f"desde el {_day(c['since'], today)}" if c["since"] else ""
     late = c["state"] == "stuck"
-    over = (_days(today, c["due"]) or 0) if late and c["due"] else 0
+    over = overdue(c, today)
     if status in PREPARING:
         why, label = _preparing(row)
         return {**base, "group": "toca", "why": why, "why_html": _e(why), "label": label, "href": href,
@@ -119,13 +124,13 @@ def classify(row, hist, today, saved, debriefs):
         if late and over:
             rest = "aún sin fecha" if not when else why
             why = f"{_late_words(over)} · {rest}"
-            why_html = f"{_late_chip(c['due'], over)} · {_e(rest)}"
+            why_html = f"{late_chip(c['due'], over)} · {_e(rest)}"
         return {**base, "group": "toca", "why": why, "why_html": why_html, "label": label, "href": href,
                 "order": "1" + (interview_sort(c["booking"]) or "~")}
     if late and over:
         why = f"{_late_words(over)} · sin respuesta"
         return {**base, "group": "toca", "why": why,
-                "why_html": f"{_late_chip(c['due'], over)} · sin respuesta",
+                "why_html": f"{late_chip(c['due'], over)} · sin respuesta",
                 "label": label, "href": href, "order": "2" + c["due"]}
     due_words = _deadline_words(c["due"], today)
     due_html = f'<span title="{_e(ui_text.date(c["due"]))}">{_e(due_words)}</span>' if due_words else ""

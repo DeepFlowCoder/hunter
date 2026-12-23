@@ -13,7 +13,7 @@ STEPS = (
       "Nada se abre a internet: la app sigue escuchando solo en tu Mac. <b>Nunca uses</b> <code>tailscale funnel</code>, que sí la abriría a todos."]),
     ("Copia el nombre de tu Mac", None,
      ["En la Terminal de tu Mac, mira primero qué está servido: <code>tailscale serve status</code>. Si ves algo que no reconoces, apágalo tú antes de seguir.",
-      "Sirve solo esta app: <code>tailscale serve --bg 18094</code>, y vuelve a correr <code>tailscale serve status</code>.",
+      "Sirve solo esta app: <code>tailscale serve --bg {port}</code>, y vuelve a correr <code>tailscale serve status</code>.",
       "El nombre es la dirección que imprime, sin <code>https://</code>: tu Mac, un punto y tu red, por ejemplo "
       "<code>mac-ejemplo.colas-alfa.ts.net</code>. <b>Cópialo completo</b>: el nombre de la red solo (<code>colas-alfa.ts.net</code>) no sirve."]),
     ("Enciende el acceso", "/ajustes/telefono",
@@ -36,7 +36,7 @@ class Views:
             f"<li><b>{_e(title)}</b>"
             + (f" — <a href=\"{url}\"{' target=_blank rel=noopener' if url.startswith('http') else ''}>"
                f"{'abrir ↗' if url.startswith('http') else 'ir a Teléfono'}</a>" if url else "")
-            + f"<ul>{''.join(f'<li>{line}</li>' for line in lines)}</ul></li>" for title, url, lines in STEPS)
+            + f"<ul>{''.join(f'<li>{line.format(port=self.app.port)}</li>' for line in lines)}</ul></li>" for title, url, lines in STEPS)
         body = ("<h1>Abrir Hunter en tu teléfono, paso a paso</h1>"
                 "<p class=sub>Se hace una sola vez, con Tailscale: tu teléfono abre Hunter por una red privada tuya.</p>"
                 f"{top}<div class=box><ol>{steps}</ol></div>"

@@ -133,15 +133,16 @@ class Views:
                  + f"<form method=post action=/gmail/desconectar class=row>{_hidden(csrf)}"
                  f"<button>Desconectar Gmail</button></form>")
         else:
+            client_form = (uploads.zone(csrf, "/gmail/cliente/subir", "Elegir el archivo de Google…",
+                                        "client_secret….json, de la consola de Google. Queda en tu Llavero; después bórralo de Descargas.", ".json")
+                           + f"<details><summary>¿No puedes elegir el archivo?</summary><form method=post action=/gmail/cliente>{_hidden(csrf)}"
+                             f"<label for=ct>Pega aquí su contenido</label><textarea name=texto id=ct></textarea>"
+                             f"<div class=row><button>Guardar credencial</button><span class=hint>Queda en tu Llavero.</span></div></form></details>")
             g = ((f"<p class=\"flash err\">{_e(gm['error'])}</p>" if gm.get("error") else "")
                  + "<p>Lee tus alertas de LinkedIn y los correos de las empresas de tu embudo, solo lectura; de estos guarda solo el estado, nunca el texto del correo, salvo una oferta que tú decidas guardar: solo con tu sí, cifrada en este Mac.</p>"
                  + ("<p><a class=\"btn t\" href=/gmail/conectar>Conectar Gmail</a></p>" if gm.get("client_saved")
-                    else "<p><a class=\"btn t\" href=/gmail/guia>Guía paso a paso: crea tu proyecto de Google</a></p>"
-                    + uploads.zone(csrf, "/gmail/cliente/subir", "Elegir el archivo de Google…",
-                                   "client_secret….json, de la consola de Google. Queda en tu Llavero; después bórralo de Descargas.", ".json")
-                    + f"<details><summary>¿No puedes elegir el archivo?</summary><form method=post action=/gmail/cliente>{_hidden(csrf)}"
-                      f"<label for=ct>Pega aquí su contenido</label><textarea name=texto id=ct></textarea>"
-                      f"<div class=row><button>Guardar credencial</button><span class=hint>Queda en tu Llavero.</span></div></form></details>"))
+                    else "<p><a class=\"btn t\" href=/gmail/guia>Guía paso a paso: crea tu proyecto de Google</a></p>")
+                 + (f"<details><summary>Cambiar la credencial</summary>{client_form}</details>" if gm.get("client_saved") else client_form))
         gmail_state = ("Conectado" if gm.get("connected") else "Por reconectar" if gm.get("needs_reconnect") else "Sin conectar")
         gob_on = any(t.get("ats") == "getonboard" for t in entries)
         connections = linkedin_connections.load(targets_path=self.app.targets_path)
@@ -165,8 +166,9 @@ class Views:
              "<div class=row><button class=t>Leer alerta</button></div></form>"),
         ])
         st = self.app.search.status
-        last = ("Buscando…" if st["running"] else
-                f"Última búsqueda: {day_words(st['finished_on'], core._today())}, {st['finished']}" if st["finished"]
+        st = st if st["running"] else self.app.search.last()
+        last = ("Buscando…" if st and st["running"] else
+                f"Última búsqueda: {day_words(st['finished_on'], core._today())}, {st['finished']}" if st and st["finished"]
                 else "Todavía no has buscado")
         h.page("/fuentes", "Fuentes", head_html("Fuentes", f"{last} · {schedule_label}", action=(
                   f"<form method=post action=/buscar class=row>{_hidden(csrf)}<button class=p>Buscar ahora</button></form>"))

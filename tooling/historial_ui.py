@@ -44,11 +44,6 @@ def _day(value):
     return workflow.date(str(value or "")[:10])
 
 
-def _short(day):
-    """«14 dic»: a date without its year."""
-    return ui_text.date(day.isoformat()).rsplit(" ", 1)[0]
-
-
 def _names(rows):
     return {r["key"]: f"{r.get('company') or 'una empresa'} · {r.get('title') or ''}".strip(" ·") for r in rows}
 
@@ -80,7 +75,7 @@ def summary_html(numbers, monday, today):
     cells = (("applications", "postulaciones", "postulación"), ("calls", "llamadas", "llamada"),
              ("discards", "descartes", "descarte"), ("later", "para después", "para después"))
     boxes = "".join(f"<div><b>{numbers[k]}</b><span>{one if numbers[k] == 1 else many}</span></div>" for k, many, one in cells)
-    return (f'<div class="box sum"><p class=eyebrow>Esta semana · desde el {_short(monday)}</p>'
+    return (f'<div class="box sum"><p class=eyebrow>Esta semana · desde el {ui_text.short_date(monday)}</p>'
             f'<div class=sum-grid>{boxes}</div></div>')
 
 
@@ -100,7 +95,7 @@ def role_paths(rows, hist):
 
 
 def _path_html(path):
-    return "<ol class=path>" + "".join(f"<li>{_e(label)}<time>{_e(_short(day))}</time></li>" for label, day in path) + "</ol>"
+    return "<ol class=path>" + "".join(f"<li>{_e(label)}<time>{_e(ui_text.short_date(day))}</time></li>" for label, day in path) + "</ol>"
 
 
 def _stage_chip(row, hist, today):
@@ -110,9 +105,9 @@ def _stage_chip(row, hist, today):
     status = row.get("status") or ""
     if c["state"] == "closed":
         return f'<span class=chip>{_e(closed_label(status))}</span>'
-    over = (proceso_ui._days(today, c["due"]) or 0) if c["state"] == "stuck" and c["due"] else 0
+    over = proceso_ui.overdue(c, today)
     if over and status not in proceso_ui.PREPARING:
-        return proceso_ui._late_chip(c["due"], over)
+        return proceso_ui.late_chip(c["due"], over)
     ok = " is-ok" if status in workflow.INTERVIEWS or status == "Offer" else ""
     return f'<span class="chip{ok}">{_e(c["label"])}</span>'
 
@@ -153,7 +148,7 @@ def _later_html(rows, hist, today):
     if not held:
         return ""
     held.sort(key=lambda r: str(workflow.hold_return(r, hist) or ""))
-    who = "; ".join(f"{r.get('company')} ({r.get('title')})" + (f" vuelve el {_short(b)}" if (b := workflow.hold_return(r, hist)) else "")
+    who = "; ".join(f"{r.get('company')} ({r.get('title')})" + (f" vuelve el {ui_text.short_date(b)}" if (b := workflow.hold_return(r, hist)) else "")
                     for r in held)
     return (f'<div class=paso><div class=paso-role><b>{ui_text.n(len(held), "para después", "para después")}</b>'
             f'<p>{_e(who)}</p></div></div>')
@@ -208,7 +203,7 @@ def _events(rows, hist, decisions, debriefs):
             skips.setdefault(day, []).append(d)
         elif d["choice"] == "Hold":
             back = _day(until.get((d["key"], str(d["day"])[:10])))
-            add(day, "later", d["key"], f"Dejaste {names.get(d['key'], 'una vacante')}" + (f" para el {_short(back)}" if back else " para después"))
+            add(day, "later", d["key"], f"Dejaste {names.get(d['key'], 'una vacante')}" + (f" para el {ui_text.short_date(back)}" if back else " para después"))
     for day, found in skips.items():
         reasons = {}
         for d in found:
@@ -237,12 +232,12 @@ def _week_title(monday, today):
     if monday == workflow.week_start(today):
         return "Esta semana"
     end = monday + datetime.timedelta(days=6)
-    first = _short(monday)
-    return f"Semana del {first.split()[0] if monday.month == end.month else first} al {_short(end)}"
+    first = ui_text.short_date(monday)
+    return f"Semana del {first.split()[0] if monday.month == end.month else first} al {ui_text.short_date(end)}"
 
 
 def _event_html(e):
-    day = f"<time datetime={e['day'].isoformat()}>{_e(_short(e['day']))}</time>"
+    day = f"<time datetime={e['day'].isoformat()}>{_e(ui_text.short_date(e['day']))}</time>"
     detail = f" <span>· {_e(e['detail'])}</span>" if e["detail"] else ""
     if isinstance(e["key"], list):  # one line for a day's discards, each role linked under it
         links = ", ".join(f'<a href="/vacante?k={urllib.parse.quote(k, safe="")}">{_e(names)}</a>' for k, names in e["names"])

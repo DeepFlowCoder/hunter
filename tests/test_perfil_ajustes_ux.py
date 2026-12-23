@@ -99,12 +99,22 @@ def test_hunters_lines_are_plain_text_and_the_persons_answer_is_a_right_hand_bub
     b = running.browser
     page = b.get("/perfil/encuesta")[2]
     assert "class=say-hunter" not in page and "class=who" not in page and "<p class=hunter-line" not in page
-    assert "<div class=hunter-line><p>¿Qué quieres hacer en tu próximo trabajo?" in page
+    assert "<div class=hunter-line tabindex=-1 autofocus><p>¿Qué quieres hacer en tu próximo trabajo?" in page
     assert "Paso 1 de 3 · Habla con Hunter" in page and "<b>Hunter</b>" not in page
     _talk(b, {"accion": "responder", "tema": "do", "paso": "text", "texto": "Analizar datos"})
     page = b.get("/perfil/encuesta")[2]
     assert "<p class=said>Analizar datos</p>" in page
     assert page.index("<p class=said>") < page.index("Sí, anótalo")
+
+
+def test_focus_lands_on_hunters_newest_line_after_each_answer(running):
+    b = running.browser
+    page = b.get("/perfil/encuesta")[2]
+    assert page.count("autofocus") == 1 and "<div class=hunter-line tabindex=-1 autofocus><p>¿Qué quieres hacer" in page
+    _talk(b, {"accion": "responder", "tema": "do", "paso": "text", "texto": "Analizar datos"})
+    page = b.get("/perfil/encuesta")[2]
+    assert page.count("autofocus") == 1
+    assert "<div class=hunter-line tabindex=-1 autofocus><p>Lo anoto tal cual." in page
 
 
 def test_the_composer_sits_under_the_last_line_with_a_quiet_skip_in_its_row(running):
@@ -151,7 +161,7 @@ def test_the_memory_is_a_list_by_topic_with_dates_and_edit_and_delete_in_place(r
     mid = memoria.add_message("do", "text", "Sin anotar todavía", TODAY)
     page = b.get("/perfil/memoria")[2]
     assert page.index("<h3>Lo que quieres hacer</h3>") < page.index("Analizar datos") < page.index("<h3>Lo que quieres evitar</h3>")
-    assert "1 dic 2026" in page or "dic 2026" in page
+    assert "1 dic 2026" in page
     assert "<details class=corregir><summary>Corregir</summary>" in page
     assert "<details class=borrar><summary>Borrar</summary><span>¿Borrar esta nota" in page and "Sí, borrar" in page
     assert "Dicho y sin anotar" in page and "Sin anotar todavía" in page and f"value={mid}" in page.replace('"', "")
@@ -167,10 +177,15 @@ def test_claude_y_gastos_reads_as_a_table_of_consent(running):
     assert len(rows) == 7
     for row in rows:
         assert "<div class=mstate>" in row and "<p class=consent><b>" in row and "recibe:" in row  # who receives and what they read
-    assert "<span class=chip>Apagado</span>" in rows[0] or "<span class=\"chip is-ok\">Encendido</span>" in rows[0]
+    assert "<span class=\"chip is-ok\">Encendido</span>" in rows[0] and "Apagar la evaluación" not in rows[0]
+    assert page.count("Apagar la evaluación") == 1  # the evaluation's own card, not also its row
     off = [r for r in rows if "Conversación de perfil" in r][0]
     assert "<span class=chip>Apagado</span>" in off and 'href="/perfil/encuesta">Encender' in off  # links to its own activation
     assert "Solo si lo pides" in [r for r in rows if "Borradores" in r][0]
+    line = lambda name: re.search(r"<p class=consent>(.*?)</p>", [r for r in rows if name in r][0])[1]  # noqa: E731
+    assert "<b>Anthropic (EE. UU.)</b> recibe: la descripción de la vacante y tu banco completo (historias, preguntas y casos) y, si los agregaste, " \
+           "los consejos que pegaste y el texto de la página de la empresa; nunca tu CV" in line("Preparar entrevistas")
+    assert "si lo pides desde una vacante, su descripción" in line("CV completo")
 
 
 def test_turning_the_evaluation_off_stays_one_click_and_on_leads_to_its_screen(running):
@@ -211,6 +226,16 @@ def test_fuentes_leads_with_the_search_then_the_companies_then_more_sources_as_r
     assert len(re.findall(r"<p>[^<]*</p>", gmail.split("¿No puedes")[0])) <= 3  # the old paragraph is one sentence now
 
 
+def test_fuentes_names_the_daily_search_that_left_only_its_report(running):
+    b = running.browser
+    for report in running.reports.glob("*-discovery.json"):
+        report.unlink()
+    assert "Todavía no has buscado" in b.get("/fuentes")[2]
+    (running.reports / "2026-11-25-discovery.json").write_text('{"time": "06:30", "failed": [], "new": []}', encoding="utf-8")
+    page = b.get("/fuentes")[2]
+    assert "Última búsqueda: hoy, 06:30" in page.replace("\u00a0", " ") and "Todavía no has buscado" not in page
+
+
 def test_the_credential_file_picked_in_the_browser_is_stored_in_the_keychain_stand_in(running):
     b = running.browser
     csrf = b.csrf("/fuentes")
@@ -219,6 +244,9 @@ def test_the_credential_file_picked_in_the_browser_is_stored_in_the_keychain_sta
     assert status == 200
     page = b.get("/fuentes")[2]
     assert "Conectar Gmail" in page and "Credencial guardada" in page
+    # a wrong credential can still be replaced: both ways in stay, folded under one summary
+    assert "<details><summary>Cambiar la credencial</summary>" in page
+    assert "Elegir el archivo de Google…" in page and "<textarea name=texto id=ct>" in page
     status, _ = raw_upload(b, "/gmail/cliente/subir?nombre=client_secret.json", b"no es un JSON", csrf)
     assert status == 400
 
@@ -228,6 +256,7 @@ def test_the_phone_has_a_guide_of_three_steps_and_the_screens_link_to_it(running
     page = b.get("/telefono/guia")[2]
     steps = re.findall(r"<li><b>([^<]+)</b>", page)
     assert steps == ["Instala Tailscale en tu Mac y tu teléfono", "Copia el nombre de tu Mac", "Enciende el acceso"]
+    assert f"tailscale serve --bg {running.app.port}</code>" in page and "18094" not in page  # the port this app listens on
     assert "tailscale serve status" in page and "mac-ejemplo.colas-alfa.ts.net" in page
     assert "<a href=/telefono/guia>la guía</a>" in b.get("/ajustes/telefono")[2]
 

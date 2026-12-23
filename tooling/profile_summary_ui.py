@@ -20,8 +20,6 @@ MAIN = ("titles", "skills", "band_min", "band_max", "hard_floor", "disqualifiers
         "relocation", "brands", "apply", "consider")
 LISTS = fit_ui.FIELDS
 WEIGHT_FIELDS = ("fit_w_role", "fit_w_strengths", "fit_w_learning", "fit_ideal")
-ROW_FIELDS = {"titles": ("titles",), "fit_do": ("fit_do",), "fit_strengths": ("fit_strengths",), "fit_avoid": ("fit_avoid",),
-              "fit_learn": ("fit_learn",), "hard_floor": ("hard_floor",)}
 
 
 def carry(f, names):

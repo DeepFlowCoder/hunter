@@ -385,15 +385,10 @@ def outreach_html(row, csrf, hist, today, referral=True):
     return "".join(out)
 
 
-def _short(value):
-    """«22 nov»: a day without its year, for text where the year is understood."""
-    return ui_text.date(value).rsplit(" ", 1)[0]
-
-
 def _span(start, end):
     """«16–22 nov», or «30 nov–6 dic» when the week crosses a month."""
-    a, b = _short(start).split(), _short(end).split()
-    return f"{a[0]}–{b[0]} {b[1]}" if a[1] == b[1] else f"{_short(start)}–{_short(end)}"
+    a, b = ui_text.short_date(start).split(), ui_text.short_date(end).split()
+    return f"{a[0]}–{b[0]} {b[1]}" if a[1] == b[1] else f"{ui_text.short_date(start)}–{ui_text.short_date(end)}"
 
 
 def week_stepper_html(selected, latest):
@@ -430,7 +425,7 @@ def first_call_figure_html(s):
         columns.append(f'<li class=wk><span class=wk-n>{called}/{n}</span><div class=wk-whole>'
                        f'<span style="height:{100 * n / top:.0f}%"><i style="height:{100 * called / n if n else 0:.0f}%"></i></span></div></li>')
         axis.append(f"<span>{label}</span>")
-        spoken.append(f"semana del {_short(m.isoformat())}: {called} de {n}")
+        spoken.append(f"semana del {ui_text.short_date(m.isoformat())}: {called} de {n}")
     return (f'<div role=img aria-label="Primeras llamadas por semana de postulación. {_e("; ".join(spoken))}">'
             f'<ul class=weeks aria-hidden=true>{"".join(columns)}</ul>'
             f'<div class=weeks-axis aria-hidden=true>{"".join(axis)}</div></div>'
@@ -441,8 +436,8 @@ def letter_html(summary):
     """The Sunday letter itself, on Tu semana: three short sentences, dates without their year."""
     s = summary
     reasons = ", ".join(f"{reason}: {n}" for reason, n in sorted(s["discard_reasons"].items(), key=lambda x: (-x[1], x[0])))
-    return (f'<section class="box letter"><h2>Carta del domingo <span class=hint style="display:block">{_short(s["cutoff"])}</span></h2>'
-            f'<p>Del {_short(s["start"])} al {_short(s["cutoff"])}: {ui_text.n(s["applied_this_week"], "postulación", "postulaciones")} y '
+    return (f'<section class="box letter"><h2>Carta del domingo <span class=hint style="display:block">{ui_text.short_date(s["cutoff"])}</span></h2>'
+            f'<p>Del {ui_text.short_date(s["start"])} al {ui_text.short_date(s["cutoff"])}: {ui_text.n(s["applied_this_week"], "postulación", "postulaciones")} y '
             f'{ui_text.n(sum(s["discard_reasons"].values()), "descarte", "descartes")} con decisión registrada.</p>'
             f'<p>Descartes de la semana: {_e(reasons) if reasons else "sin descartes registrados"}.</p>'
             f'<p><b>Una sugerencia:</b> {_e(ui_text.sentence(s["suggestion"]))}</p></section>')
@@ -461,7 +456,7 @@ def sunday_html(summary):
     if total:
         out.append('<div class=box>' + datum_html(
             "Llegaron a primera llamada", f"{screened} de {total}",
-            f"Postulaciones hasta el domingo {_short(s['cutoff'])}: {round(100 * screened / total)}\u00a0%. "
+            f"Postulaciones hasta el domingo {ui_text.short_date(s['cutoff'])}: {round(100 * screened / total)}\u00a0%. "
             "Las cohortes recientes siguen esperando; su tasa puede cambiar.", big=True)
             + first_call_figure_html(s) + "</div>")
     out.append(letter_html(s))
@@ -491,18 +486,18 @@ def sunday_html(summary):
             pair = [sum(g[i] for g in groups.values()) for i in (0, 1)]
             cells = ([(heads[0], groups[True]), (heads[1], groups[False]), (heads[2], pair)] if warm
                      else [(heads[0], pair)])
-            out.append(f'<tr><td data-label="Semana">{_short(week)} <br>{_e(ui_text.lane(lane))}</td>'
+            out.append(f'<tr><td data-label="Semana">{ui_text.short_date(week)} <br>{_e(ui_text.lane(lane))}</td>'
                        + "".join(f'<td data-label="{h}">{_e(ui_text.rate(p[1], p[0]))}</td>' for h, p in cells) + '</tr>')
         out.append('</tbody></table>')
     else:
         out.append('<p>Aún no hay cohortes con fecha.</p>')
     out.append('</div>')
     if s.get("referral_reasons"):
-        items = "".join(f'<li>{_short(x["day"])} · <b>{_e(x["company"] or "—")}</b>: «{_e(x["reason"])}»</li>'
+        items = "".join(f'<li>{ui_text.short_date(x["day"])} · <b>{_e(x["company"] or "—")}</b>: «{_e(x["reason"])}»</li>'
                         for x in s["referral_reasons"])
         out.append(f'<div class=box><h3>Postulaciones que necesitaron una referencia confirmada</h3><ul>{items}</ul></div>')
     if s.get("against_reasons"):
-        items = "".join(f'<li>{_short(x["day"])} · <b>{_e(x["company"] or "—")}</b> · '
+        items = "".join(f'<li>{ui_text.short_date(x["day"])} · <b>{_e(x["company"] or "—")}</b> · '
                         f'{_e(AGAINST_ES.get(x["against"], ""))}: «{_e(x["reason"])}»</li>'
                         for x in s["against_reasons"])
         out.append(f'<div class=box><h3>Postulaciones contra la recomendación</h3><ul>{items}</ul></div>')

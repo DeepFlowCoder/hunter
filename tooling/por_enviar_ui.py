@@ -305,7 +305,7 @@ class Views:
             square = '<span></span>'
         if made_kind not in ('approved', 'review'):
             step = f'<a class="btn t" href="/cv?k={key}">Preparar CV</a>'
-        elif people and not outreach.asked_contacts(row['key']):
+        elif people and not outreach.asked_contacts(row['key'], records):
             step = f'<a class="btn t" href="/por-enviar/conocidos?k={key}">Escribir a un conocido</a>'
         else:
             step = f'<a class="btn t" href="/vacante?k={key}">Abrir y llenar</a>'

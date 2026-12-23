@@ -90,6 +90,7 @@ def test_sin_descripcion_is_a_list_of_compact_rows_with_the_instruction_once_and
     rows = re.findall(r'<div class="pd-row[^"]*"><a class=pd-pick href="([^"]+)"[^>]*><b>([^<]+)</b>', page)
     assert len(rows) == 3
     assert page.count("ábrela en tu navegador, copia la descripción completa") == 1
+    assert page.count("nunca abre LinkedIn") == 1  # the head says it; the list does not repeat it
     assert page.count("Pega la descripción del puesto…") == 1 and page.count("Descartar sin leer") == 1
     assert page.count("Abrir ↗") == 3 and page.count("Puntaje por reglas") == 3
     assert '<div class="pd-row on">' in page and page.index("<div class=paste>") > page.index('<div class="pd-row on">')
@@ -98,6 +99,15 @@ def test_sin_descripcion_is_a_list_of_compact_rows_with_the_instruction_once_and
     assert other.count("<div class=paste>") == 1
     assert re.search(r'<div class="pd-row on"><a class=pd-pick href="[^"]*caso=[^"]*4100000005', other)
     assert f'name=k value="{LI.format("05")}"' in other
+
+
+def test_sin_descripcion_rows_and_the_handover_keep_the_length_of_the_list(running):
+    page = _main(running.browser.get(SIN + "&n=50")[2])
+    picks = re.findall(r'class=pd-pick href="([^"]+)"', page)
+    assert len(picks) == 3 and all("vista=sin-descripcion&amp;n=50&amp;caso=" in p for p in picks)
+    nxt = html.unescape(re.search(r'name=siguiente value="([^"]+)"', page)[1])
+    assert nxt.startswith("/decidir?vista=sin-descripcion&n=50&caso=")
+    assert 'name=volver value="/decidir?vista=sin-descripcion&amp;n=50&amp;caso=' in page
 
 
 def test_a_discarded_sin_descripcion_role_hands_over_to_the_next_row(running):

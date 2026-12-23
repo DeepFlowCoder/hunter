@@ -175,8 +175,8 @@ USES = {
     },
     "preparacion": {
         "name": "Preparar entrevistas", "does": "Preguntas probables e historias.", "unit": "por preparación",
-        "data": "la descripción de la vacante y tu banco completo (historias, preguntas y casos); nunca tu CV, "
-                "contactos, notas, resúmenes ni grabaciones",
+        "data": "la descripción de la vacante y tu banco completo (historias, preguntas y casos) y, si los agregaste, los consejos "
+                "que pegaste y el texto de la página de la empresa; nunca tu CV, contactos, notas, resúmenes ni grabaciones",
         "tokens": (20000, 2500),
     },
 }

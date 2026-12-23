@@ -140,7 +140,7 @@ Pruebas: `tests/test_cv_gen.py`.
 
 ## Preparing a role's case (`caso.py`)
 
-**Preparar N vacantes** in Por enviar prepares each role's finished case through `tooling/caso.py`, a fixed sequence
+**Preparar borradores con Claude (N)** in Por enviar prepares each role's finished case through `tooling/caso.py`, a fixed sequence
 of the reviewed uses above; no model chooses the steps:
 
 1. `variante`: the winning profile's CV variant (`applications.variant`, no model).

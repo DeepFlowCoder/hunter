@@ -16,16 +16,6 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling.ui_base import _e, _hidden
 
 CAP_STEPS = (0.5, 1.0, 2.0, 5.0)  # the dollars the daily cap offers as one tap; «Otro» takes any other amount
-# What each use reads, in one line the person sees without opening anything («Qué se envía» holds the whole list).
-READS = {
-    "calificacion": "la descripción de la vacante y lo que dicen tus perfiles; nunca tu lugar, tu sueldo ni tu CV",
-    "borradores": "la vacante, tu CV maestro y tus historias, sin tu nombre completo ni tus datos de contacto",
-    "cv": "tu CV maestro, sin tu nombre completo ni tus datos de contacto",
-    "coaching": "la transcripción sin nombres que revisaste, su resumen y tus historias",
-    "perfil": "lo que escribes en la conversación, las notas que confirmaste y tu CV maestro sin datos de contacto",
-    "asistente": "lo que escribes en la tarjeta y, solo si el agente lo pide, la vacante, tu CV y tus historias",
-    "preparacion": "la descripción de la vacante y tu banco de historias; nunca tu CV",
-}
 # Where each use that has a switch is turned on: the screen with its own confirmation. Uses not listed here are asked
 # for one send at a time, at the button that sends.
 ON_SCREEN = {"calificacion": "/ajustes/claude?evaluacion=1", "perfil": "/perfil/encuesta", "asistente": "/decidir"}
@@ -50,23 +40,20 @@ def state_chip(use):
 
 
 def consent_line(use, provider):
-    """The line that is always visible under a use: the company that receives and what it reads."""
+    """The line that is always visible under a use: the company that receives and what it reads (providers.USES' list)."""
     company = providers.PROVIDERS[provider]["company"]
-    return f"<p class=consent><b>{_e(company)}</b> recibe: {_e(READS[use])}.</p>"
+    return f"<p class=consent><b>{_e(company)}</b> recibe: {_e(providers.USES[use]['data'])}.</p>"
 
 
 def switch_html(csrf, use):
-    """«Encender» (a link to its screen) while the use is off, «Apagar» (one click) for the evaluation while it is on;
-    the voice and the card agent keep their own «Apagar» forms."""
+    """«Encender» (a link to its screen) while the use is off; the evaluation's card, the voice and the card agent keep
+    their own «Apagar» forms."""
     on = is_on(use)
     if on is None:
         return ""
     if not on:
         return f"<a class=\"btn t\" href=\"{_e(ON_SCREEN[use])}\">Encender</a>"
-    if use == "calificacion":
-        return (f"<form method=post action=/perfil/segundo-lector class=row>{_hidden(csrf, estado='off')}"
-                "<button>Apagar la evaluación</button><span class=hint>Apagada: solo reglas por palabras clave.</span></form>")
-    return ""
+    return ""  # the evaluation's own card, on the same screen, holds its «Apagar»
 
 
 def limit_usd(budget=None):
