@@ -15,7 +15,7 @@ round. Drafting a document or shortening one happens on its own screen, where th
 | `leer_vacante`, `leer_cv_maestro`, `leer_banco` | Read: the posting with its company and title, the master CV with Mis datos masked, the bank's stories that fit the role (optionally by a theme). Real text, cut at `agente_key.MAX_TEXT` characters. |
 | `proponer_cv`, `proponer_nota`, `proponer_respuestas` | Propose: a button to `/cv`, `/borrador` or its answers section, where the step keeps its own review, its own gate and its own spend line. Refused where a draft already exists (answers: where no open question is left). |
 | `proponer_paquete` | Propose: a button to `/preparar` (the study pack of the round). |
-| `proponer_fecha` | Propose: a form to `/preparar/agenda` prefilled with a valid, not-past round, date, time and zone (`prep.check_agenda`); the date is saved only when the person presses its button, and only when its day, hour and minute (a whole hour needs no minutes) appear in what was sent: the request, earlier turns or a read, never HOY. |
+| `proponer_fecha` | Propose: a form to `/preparar/agenda` prefilled with a valid, not-past round, date, time and zone (`prep.check_agenda`), its button naming the date as Preparar's heading does (`prep.when`: «Guardar lun 28 dic, 10:30 Madrid»); the date is saved only when the person presses its button, and only when its day, hour and minute (a whole hour needs no minutes) appear in what was sent: the request, earlier turns or a read, never HOY. |
 | `proponer_pantalla` | Propose: a link to one of a fixed list of screens (`agente_tarjeta.SCREENS`). |
 
 A proposal never writes: its button opens the route that already owns the step, which asks again. At most eight tool

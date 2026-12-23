@@ -344,7 +344,8 @@ class Tools:
             raise Refusal(str(exc)) from None
         self._trace_date(day, clock)
         fecha, hora = day.isoformat(), clock.strftime("%H:%M")
-        self._propose("fecha", f"Guardar {fecha} {hora} ({zona})", ronda=ronda, fecha=fecha, hora=hora, zona=zona)
+        label = "Guardar " + prep.when({"date": fecha, "time": hora, "zone": zona})  # Preparar's heading, once saved
+        self._propose("fecha", label, ronda=ronda, fecha=fecha, hora=hora, zona=zona)
         return "Propuesta mostrada: la persona revisa la fecha y la guarda con un botón."
 
     def _trace_date(self, day, clock):
