@@ -259,8 +259,12 @@ def logged_call(text, key, *, via, lock, api=None, validate=None, provider='anth
         error = exc.details
         raise
     except (ValueError, KeyError, TypeError, AttributeError):
-        error = {'kind': 'invalid_response', 'message': 'El modelo devolvió una respuesta inválida.'}
-        raise APIError('invalid_response', error['message']) from None
+        # APIError names Anthropic and Claude unless told otherwise; the notice must name the provider chosen.
+        failure = APIError('invalid_response', 'El modelo devolvió una respuesta inválida.',
+                           company=providers.PROVIDERS.get(provider, {}).get('short', 'Anthropic'),
+                           service=providers.credit(provider))
+        error = failure.details
+        raise failure from None
     finally:
         # Log before releasing, so another process cannot spend between
         # settlement and token accounting.

@@ -1,4 +1,5 @@
 import datetime as dt
+import io
 import json
 import re
 import threading
@@ -7,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from tooling import documents, drafting, evaluator, interview_coach as coach, recordings as rec, second_reader as sr, triage
-from tooling import app_core, cards_html
+from tooling import app_core, cards_html, providers
 from tooling.process_lock import ProcessLock
 from tests.test_app import running, _key, Browser  # noqa: F401
 from tests.test_discover import env, TODAY  # noqa: F401
@@ -270,3 +271,34 @@ def test_coaching_cannot_save_over_a_concurrent_transcript_correction(prepared, 
     with pytest.raises(ValueError, match='Revisa de nuevo'):
         coach.coach(row, session, snapshot, True, keychain=Store(), api=api, lock=lock)
     assert not rec.file(row, session, 'coaching.md').exists()
+
+
+# DeepSeek has no server-side schema mode, so a JSON object without a required field is an answer it can send.
+REJECTED_DRAFT = json.dumps({'cv_changes': [], 'cover_note': []})
+
+
+@pytest.mark.parametrize('provider,model,answer,service', [
+    ('deepseek', 'deepseek-flash',
+     {'choices': [{'finish_reason': 'stop', 'message': {'content': REJECTED_DRAFT}}],
+      'usage': {'prompt_tokens': 3120, 'completion_tokens': 41}}, 'DeepSeek'),
+    ('anthropic', 'claude-sonnet-5-5',
+     {'content': [{'type': 'text', 'text': REJECTED_DRAFT}], 'stop_reason': 'end_turn',
+      'usage': {'input_tokens': 3120, 'output_tokens': 41}}, 'Claude')])
+def test_an_answer_the_mac_rejects_names_the_provider_that_sent_it(drafted, provider, model, answer, service):
+    """Bug guard: a draft answer that fails the Mac's check names the provider that sent it, never Claude for DeepSeek."""
+    _, row, result = drafted
+    sr.set_selection('borradores', provider, model)
+    snapshot = drafting.preview(row, result, 'application')
+    sent = []
+
+    def wire(request, timeout):
+        sent.append(request.full_url)
+        return io.BytesIO(json.dumps(answer).encode())
+    with pytest.raises(coach.APIError) as failure:
+        drafting.draft(row, result, 'application', snapshot, True, TODAY, keychain=Store(),
+                       api=lambda text, key, **kw: providers.call(text, key, wire, **kw))
+    assert len(sent) == 1
+    assert str(failure.value) == (f'No pude consultar {service}. La respuesta de {service} no se pudo usar. '
+                                  '(invalid_response) No se guardó nada.')
+    assert drafting.drafts(row) == []
+
