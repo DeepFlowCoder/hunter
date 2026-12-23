@@ -40,7 +40,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m pip install -r requirements.txt
+      # tests/measure_ux.py, which builds the synthetic search, imports pytest through the app's own test helpers.
+      - run: python -m pip install -r requirements.txt pytest
 
       - name: HunterCore unit tests
         run: swift test --package-path ios/HunterCore
@@ -79,7 +80,7 @@ jobs:
         # http://hunter-ci.test carries no port.
         run: |
           echo "127.0.0.1 $TEST_HOST" | sudo tee -a /etc/hosts
-          sudo -E nohup python3 tests/ios_server.py --home "$RUNNER_TEMP/hunter-home" \
+          sudo -E nohup "$(which python3)" tests/ios_server.py --home "$RUNNER_TEMP/hunter-home" \
             --out "$RUNNER_TEMP/pair.json" --host "$TEST_HOST" --port 80 > "$RUNNER_TEMP/server.log" 2>&1 &
           for _ in $(seq 120); do [ -s "$RUNNER_TEMP/pair.json" ] && break; sleep 1; done
           test -s "$RUNNER_TEMP/pair.json" || { cat "$RUNNER_TEMP/server.log"; exit 1; }
