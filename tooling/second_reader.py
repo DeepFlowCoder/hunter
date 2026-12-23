@@ -466,7 +466,8 @@ def error_explanation(error):
     """What went wrong with a failed call, in one or two plain sentences."""
     status = error.get("status")
     company = error.get("company") or "Anthropic"
-    service = "DeepSeek" if company == "DeepSeek" else "Claude"
+    # `company` is the provider's short name (APIError.details); like providers.credit, Anthropic's answers are Claude's.
+    service = "Claude" if company == "Anthropic" else company
     return {
         400: f"{company} rechazó la petición. Revisa el modelo y el formato.",
         401: f"{company} rechazó la clave. Revisa tu clave en el Llavero.",
@@ -569,6 +570,11 @@ def _store(key, entry, sub="evaluacion"):
                                                       ensure_ascii=False, indent=2))
 
 
+def _rejected(provider):
+    """The error of an answer that failed the Mac's own check, credited to `provider`: error_explanation names it."""
+    return coach._provider_error("invalid_response", "El modelo devolvió una lectura inválida.", provider).details
+
+
 UNANSWERED = {"unreadable": "No pude leer el archivo de estado de Hunter, así que no llamé al modelo.",
               "budget": "El tope diario de gasto ya se usó.",
               "unpriced": "La app no tiene precio para este modelo y no gasta en él.",
@@ -664,7 +670,7 @@ class Caller:
             except coach.APIError as exc:
                 error = exc.details
             except (ValueError, KeyError, TypeError):
-                error = {"kind": "invalid_response", "message": "El modelo devolvió una lectura inválida."}
+                error = _rejected(self.provider)
             finally:
                 with self.lock, _budget_lock():
                     # Log before releasing, so another process cannot spend
@@ -712,7 +718,7 @@ class Caller:
             error = {"kind": "plan_blocked" if blocked else "plan", "message": str(exc)}
             self.budget_reason = "plan_blocked" if blocked else "plan_unavailable"
         except (ValueError, KeyError, TypeError):
-            error = {"kind": "invalid_response", "message": "El modelo devolvió una lectura inválida."}
+            error = _rejected(self.provider)
             self.budget_reason = "plan_unavailable"
         finally:
             with self.lock:
