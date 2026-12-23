@@ -19,7 +19,9 @@ The same file keeps every unexpected failure (`failures.record`). A screen that 
 
 Navigation has three moments: **Oportunidades · Historial · Biblioteca**. On the desktop they sit in a sidebar,
 each with a line icon, under Hunter's mark and **Mandar vacante** and above the Gmail state and **Ajustes**; the
-moment you are in lists its views under it, with no counts beside the lanes. On the phone the moments are at the
+moment you are in lists its views under it, with no counts beside the lanes. Above the Gmail state the sidebar
+says when the last search ended («Última búsqueda: hoy, 06:31», the daily one included; see «After a search») or
+«Buscando…» while one runs. On the phone the moments are at the
 bottom with their icons over the labels, ＋ and ⚙︎ sit in the top bar beside the mark (or, on a page with a parent,
 a back link such as «‹ Todas» or «‹ En curso» and the page title when it fits), and the moment's views are one
 segmented control at the top of the screen; a page with a parent hides that strip. ＋ opens a sheet with the Mandar
@@ -110,15 +112,18 @@ without an ask the case offers the role's next step. No number of pending items 
   without its address, on this card and in Decidir's search box; the raw reason stays in the private search log. The
   page's script asks `GET /busqueda/estado` ({running, html}) every two seconds and swaps the card in place; the
   page's `<meta http-equiv=refresh>` stays inside `<noscript>` as the fallback.
-- *After a search.* Once a search is over, the home names the sources it could not read: «La búsqueda de las 06:31 no
-  pudo leer Gmail, Bolsa · …» with «Ver fuentes» (`inicio_ui.Views._last_search`, worded by `failed_clause`). The
-  app's own search keeps a line per source in `Search.status`. The 06:30 search runs in its own process and leaves
-  only the boards' report `data/reports/<day>-discovery.json` (its `time` is when the boards were read), which is also
-  all that stays of the app's own search after a restart; from it the home names the failed boards, plus Gmail while
+- *After a search.* The sidebar's «Última búsqueda: hoy, 06:31», Decidir's search box and the home all speak of the
+  newest search that is over (`Search.last`, `sources.last_search`). The app's own search keeps a line per source in
+  `Search.status`. The 06:30 search runs in its own process and leaves only the boards' report
+  `data/reports/<day>-discovery.json` (its `time` is when the boards were read), which is also all that stays of the
+  app's own search after a restart; from it come a line per failed board and the boards' count, led by Gmail's while
   Gmail's state says it needs reconnecting. The report speaks when it was written after the app's search ended
-  (`finished_at`; that search's own report is written before its end). A search of an earlier day names it («de ayer a
-  las 06:31», «del lunes a las 06:31»); a report older than `decision_cards.STALE_DAYS` names nothing, and «Buscar
-  vacantes nuevas» takes its place.
+  (`finished_at`; that search's own report is written before its end). Decidir's box lists every line under «Búsqueda
+  de las 06:31»; the home names only the sources the search could not read: «La búsqueda de las 06:31 no pudo leer
+  Gmail, Bolsa · …» with «Ver fuentes» (worded by `inicio_ui.failed_clause`). A search of an earlier day names it
+  («de ayer a las 06:31», «del lunes a las 06:31»: `decision_cards_html.search_when`; the sidebar says «ayer, 06:31»);
+  on the home a report older than `decision_cards.STALE_DAYS` names nothing, and «Buscar vacantes nuevas» takes its
+  place.
 - *After an import.* The importer writes `data/import_record.json` (`datos_zip.record_import`: the day it happened),
   which belongs to this Mac: it is left out of an export and kept in place by an import. «Ya quedó» writes its
   `done_on` (`datos_zip.finish_setup`) and the card leaves; a phone session gets 403.

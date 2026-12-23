@@ -500,7 +500,8 @@ For each new role:
 - a folder-map entry (`data/opp_folder_map.json`), a `pipeline_db` row (status
   empty = undispositioned) and a `discovered` row.
 - `data/reports/<date>-discovery.json`: the run summary the morning report reads; its `time` (local clock,
-  when the boards were read) and `failed` boards are what Oportunidades says of a search the app did not run itself.
+  when the boards were read) and `failed` boards are what the sidebar, Decidir and Oportunidades say of a search
+  the app did not run itself.
 - LinkedIn roles also get `linkedin.json` (job id, canonical URL, alert name,
   company as posted, badges) and `data/reports/<date>-linkedin.json`; a role
   still needing its JD has no `JD.md` until you paste one or the daily

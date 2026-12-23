@@ -18,6 +18,7 @@ try:
     import app_core as core
     import caso_ui
     from cards_html import _signals, case_html, row_html
+    from decision_cards_html import search_when
     from flow_html import _n, _paste_box, outreach_html
     from ui_base import NEW_CHIP, _e, empty_html, head_html, is_new, segmented_html, tabs_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
@@ -25,6 +26,7 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import agente_tarjeta_ui, caso_ui, deck_ui, failures, workflow, grouping, quadrant, paging, role_fit
     from tooling import app_core as core
     from tooling.cards_html import _signals, case_html, row_html
+    from tooling.decision_cards_html import search_when
     from tooling.flow_html import _n, _paste_box, outreach_html
     from tooling.ui_base import NEW_CHIP, _e, empty_html, head_html, is_new, segmented_html, tabs_html
 
@@ -87,12 +89,13 @@ class Views:
         for r in today_rows:
             r["same"] = done.get(grouping.company_key(r.get("company")))
         st = self.app.search.status
+        st = st if st["running"] else self.app.search.last()
         status = ""
-        if st["running"] or st["lines"]:
+        if st and (st["running"] or st["lines"]):
             items = "".join(f"<li class={'ev' if ok else 'x'}>{_e(label)}: {_e(text)}"
                             f"{'' if ok else ' ⚠'}</li>" for label, text, ok in st["lines"])
             head = (f"Buscando… (desde {st['started']}; esta página se actualiza sola)" if st["running"]
-                    else f"Búsqueda de las {st['finished']}")
+                    else f"Búsqueda {search_when(st['finished_on'], st['finished'], today)}")
             status = f"<div class=box><b>{_e(head)}</b><ul>{items}</ul></div>"
         say = {"todas": "Todas, de la mejor a la peor. Elige una para ver por qué.",
                "sin-descripcion": "Llegaron sin descripción (casi siempre de tus alertas de LinkedIn). "

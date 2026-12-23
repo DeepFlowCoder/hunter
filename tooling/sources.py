@@ -23,8 +23,10 @@ try:
     import discover
     import geography
     import career_sites
+    import gmail_alerts
+    import ui_text
 except ImportError:
-    from tooling import discover, geography, career_sites
+    from tooling import discover, geography, career_sites, gmail_alerts, ui_text
 
 MAX_REDIRECTS = 3
 PREVIEW_REQUESTS = 30   # whole preview, every host; the daily run keeps its own caps
@@ -397,6 +399,31 @@ def latest_report(reports_dir):
     paths = _report_paths(reports_dir)
     data = _report(paths[-1]) if paths else None
     return (os.path.basename(paths[-1])[:10], data) if data is not None else None
+
+
+def last_search(status, reports_dir, gmail_state):
+    """The newest search that is over, shaped as `app.Search.status` ({running, finished, finished_on, lines}), or None
+    while `status` runs or when none finished; the sidebar, Decidir's search box and the home's notice all speak of it.
+
+    `status` is the app's own search, which keeps every source's line in memory. The 06:30 search runs in its own
+    process (scheduled_daily.py) and leaves only its boards' report, which is also all that stays of the app's search
+    after a restart. From the report come the lines the app's search writes for the boards (each failed board, then
+    the boards' count), led by Gmail's while its state at `gmail_state` says it needs reconnecting. The report wins
+    when it was written after the app's search ended (`finished_at`; that search's own report is written before its
+    end), and then the result carries `report: True`."""
+    if status["running"]:
+        return None
+    day, report = latest_report(reports_dir) or ("", {})
+    if not (report.get("time") and f"{day}T{report['time']}" > status.get("finished_at", "")):
+        return status if status["finished"] else None
+    failed = [f for f in report.get("failed") or [] if isinstance(f, dict) and f.get("company")]
+    new = report.get("new")
+    new = new if isinstance(new, list) else []
+    gmail = gmail_alerts.shown_state(gmail_state).get("needs_reconnect")
+    lines = ([("Gmail", "Reconecta Gmail en Fuentes", False)] if gmail else []) + [
+        (f"Bolsa · {f['company']}", plain_failure(f.get("error")), False) for f in failed] + [
+        ("Bolsas", f"{ui_text.n(len(new), 'nueva', 'nuevas')}, {len(failed)} con error", not failed)]
+    return {"running": False, "finished": str(report["time"])[:5], "finished_on": day, "lines": lines, "report": True}
 
 
 def statuses(entries, reports_dir, date_text):
