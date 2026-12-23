@@ -44,6 +44,9 @@ public struct ShareOutcome: Equatable {
     public static let notPaired = ShareOutcome(saved: false, sentence: "Hunter no está emparejado con tu Mac. Abre la app de Hunter y empareja.")
     public static let unpaired = ShareOutcome(saved: false, sentence: "Esta app ya no está emparejada con tu Mac. Abre Hunter y empareja de nuevo.")
     public static let outage = ShareOutcome(saved: false, sentence: "Tu Mac no contesta. Revisa que esté encendida, con Hunter abierto y Tailscale activo.")
+    /// A page can take the Mac longer than the request waits (page reads, redirects, a model's extraction), and the
+    /// role may still land; a dead Mac looks the same from here, so the sentence keeps the outage checks.
+    public static let slow = ShareOutcome(saved: false, sentence: "Tu Mac tarda en contestar. Puede que aún esté leyendo la página: mira en Decidir en un momento. Si no aparece, revisa que esté encendida, con Hunter abierto y Tailscale activo.")
     public static let failed = ShareOutcome(saved: false, sentence: "No pude mandarlo a Hunter. Inténtalo de nuevo.")
 
     private struct Answer: Decodable {
@@ -62,6 +65,8 @@ public struct ShareOutcome: Equatable {
     }
 
     public static func interpret(_ error: Error) -> ShareOutcome {
-        MacOutage.isOutage(error) ? .outage : .failed
+        let ns = error as NSError
+        if ns.domain == NSURLErrorDomain && ns.code == NSURLErrorTimedOut { return .slow }
+        return MacOutage.isOutage(error) ? .outage : .failed
     }
 }

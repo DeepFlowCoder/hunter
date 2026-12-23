@@ -41,7 +41,8 @@ final class ShareTests: XCTestCase {
         XCTAssertEqual(ShareOutcome.interpret(status: 401, data: Data(#"{"error":"x"}"#.utf8)), .unpaired)
         XCTAssertEqual(ShareOutcome.interpret(status: 502, data: Data()), .outage)
         XCTAssertEqual(ShareOutcome.interpret(status: 500, data: Data("<html>".utf8)), .failed)
-        XCTAssertEqual(ShareOutcome.interpret(NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut)), .outage)
+        XCTAssertEqual(ShareOutcome.interpret(NSError(domain: NSURLErrorDomain, code: NSURLErrorCannotConnectToHost)), .outage)
+        XCTAssertEqual(ShareOutcome.interpret(NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut)), .slow)
         XCTAssertEqual(ShareOutcome.interpret(NSError(domain: "x", code: 1)), .failed)
     }
 

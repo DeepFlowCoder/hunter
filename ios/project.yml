@@ -95,6 +95,12 @@ targets:
       properties:
         CFBundleDisplayName: Mandar a Hunter
         CFBundleDevelopmentRegion: es
+        # Same reserved test host as the app's: only the debug build's CI journey builds an http address for it
+        # (SharedStore), and ATS is read from each bundle's own Info.plist.
+        NSAppTransportSecurity:
+          NSExceptionDomains:
+            hunter-ci.test:
+              NSExceptionAllowsInsecureHTTPLoads: true
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController

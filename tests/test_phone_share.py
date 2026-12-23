@@ -12,7 +12,8 @@ from tooling import app_core, discover, phone, second_reader
 from tests.test_app import running, _db  # noqa: F401
 from tests.test_discover import env  # noqa: F401
 from tests.test_phone_app import call, pair
-from tests.test_prefill_pestana import DESCRIPTION, PAGE, posting, serve
+from tests.test_discover import fake_client
+from tests.test_prefill_pestana import DESCRIPTION, PAGE, posting
 
 SHARE = "/api/extensiones/compartir"
 LINKEDIN = "https://www.linkedin.com/jobs/view/7700000001/?trackingId=abc"
@@ -27,6 +28,31 @@ def no_model(monkeypatch):
 
 def share(running, got, body, credential="extensiones"):
     return call(running, "POST", SHARE, body, headers={"Authorization": f"Bearer {got[credential]}"})
+
+
+class Asking:
+    """Logs every address handed to the page reader before the client's own never-fetch refusal can drop it, so a
+    linkedin.com address given to the reader shows here even though no request would follow."""
+
+    def __init__(self, client, asked):
+        self._client, self._asked = client, asked
+
+    def __getattr__(self, name):
+        method = getattr(self._client, name)
+        if name not in {"get_text", "get_json", "post_json", "page"}:
+            return method
+
+        def logged(url, *args, **kw):
+            self._asked.append(url)
+            return method(url, *args, **kw)
+        return logged
+
+
+def serve(running, pages):
+    asked = []
+    running.app.capture_client_factory = lambda: Asking(
+        fake_client(overrides={u: (200, {}, b) for u, b in pages.items()}), asked)
+    return asked
 
 
 def asked_linkedin(calls):
