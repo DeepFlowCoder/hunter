@@ -729,7 +729,7 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
         // Mac rebuilds or keeps for itself is never sent, so its links (the transcription environment's bin/python) are no reason to refuse.
         let carpetasFuera: Set<String> = ["respaldos", "models", "transcription-env", "tmp", "__pycache__", "ofertas-cifradas", "antes-de-importar"]
         let sufijosFuera = [".lock", ".log", ".tmp", ".saving"]
-        let deEstaMac: Set<String> = ["data/gmail_state.json", "data/phone.json", "data/prellenado/navegador.json", "data/import_record.json"]
+        let deEstaMac: Set<String> = ["data/gmail_state.json", "data/phone.json", "data/apns.json", "data/prellenado/navegador.json", "data/import_record.json"]
         let fm = FileManager.default
         guard let it = fm.enumerator(at: carpeta, includingPropertiesForKeys: [.isSymbolicLinkKey, .isRegularFileKey, .isDirectoryKey]) else { return nil }
         let base = carpeta.standardizedFileURL.path

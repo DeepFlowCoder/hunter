@@ -343,3 +343,13 @@ refuses a draft whose kept text no longer states the ask. The offer mail itself 
 before the key is read and settles it with the logged tokens. The turn-on screen names the company and model, each draft
 keeps a receipt of what was sent (`draft["sent"]`, «Ver lo que recibió el modelo»), and Ajustes → Claude y gastos turns
 it off (`negociacion_ai.deactivate`). `tests/test_negociacion_ai.py` pins each rule.
+
+## iPhone notices (`apns.py`)
+
+Not a model use, but it is the one thing besides model calls that sends from the Mac to a company: the weekday notice
+to `api.push.apple.com` (Apple's push service), only when the person uploaded their own APNs key and an iPhone allowed
+notices. **What leaves** (`apns.request`, pinned by `tests/test_apns.py`): the fixed payload (title `Hunter`, body
+`Hunter tiene algo para ti`, `mutable-content: 1`, no badge, no sound), the device's push address and a provider token
+signed with the person's key. Never the day's sentence, a company, a count or anything of the search: the phone asks the
+Mac for the sentence over the tailnet with its extensions credential. The key is stored in the Keychain
+(`job-search-as-a-process.apns`) and read only by the window program (`busqueda --apns`), which accepts only that host.

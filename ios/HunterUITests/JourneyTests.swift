@@ -38,6 +38,8 @@ final class JourneyTests: XCTestCase {
             XCTAssertFalse(week.label.isEmpty, "the week's sentence is above the deck once it has loaded")
             XCTAssertTrue(app.buttons["deck-apply"].exists, "the first role is above the apply threshold: Postular is offered")
             keep(app, "2-deck")
+            XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.exists,
+                           "no notification permission prompt before «Avisarme en este iPhone»")
         }
 
         let first = topTitle(app)
@@ -169,6 +171,40 @@ final class JourneyTests: XCTestCase {
             XCTAssertFalse(sheet.exists, "the sheet does not outlive leaving the app")
         }
 
+        XCTContext.runActivity(named: "Avisarme en este iPhone asks permission, and the Mac keeps Apple's address") { _ in
+            app.terminate()
+            app.launchArguments = ["-HunterUITest", "-HunterUITestStartPath", "/ajustes/telefono"]
+            app.launch()
+            XCTAssertTrue(waitAsks(app, 1, timeout: 30))
+            XCTAssertTrue(matchFace(until: pages, timeout: 90))
+            let button = app.webViews.buttons["Avisarme en este iPhone"].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 60), "the page inside the app offers the notice button")
+            let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            XCTAssertFalse(springboard.alerts.firstMatch.exists, "no prompt until the button is pressed")
+            XCTAssertTrue(scrollClearOfTabBar(app, button), "the notice button is above the bottom tab bar before it is tapped")
+            button.tap()
+            let prompt = springboard.alerts.firstMatch
+            XCTAssertTrue(prompt.waitForExistence(timeout: 30), "pressing the button asks notification permission")
+            let allow = prompt.buttons.allElementsBoundByIndex.first { ["Allow", "Permitir"].contains($0.label) }
+            XCTAssertNotNil(allow, "the prompt offers to allow")
+            allow?.tap()
+            // The CI Mac holds no Apple key, so the app says the address was kept but the key is still missing.
+            XCTAssertTrue(app.webViews.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@",
+                              "Avisos activados en este iPhone, pero tu Mac aún no tiene la llave")).firstMatch
+                              .waitForExistence(timeout: 90), "the page says the Mac has the address but no key")
+            keep(app, "7-notices-on")
+            let probe = app.webViews.buttons["Probar aviso"].firstMatch
+            XCTAssertTrue(probe.waitForExistence(timeout: 30), "the page offers Probar aviso")
+            XCTAssertTrue(scrollClearOfTabBar(app, probe), "Probar aviso is above the bottom tab bar before it is tapped")
+            probe.tap()
+            let sentence = app.webViews.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@",
+                              "Falta la llave de avisos de Apple")).firstMatch
+            let shown = sentence.waitForExistence(timeout: 60)
+            keep(app, "7b-notice-test")
+            let said = app.webViews.staticTexts.allElementsBoundByIndex.map { $0.label }.filter { $0.contains("aviso") }
+            XCTAssertTrue(shown, "pressing Probar aviso shows the Mac's own missing-key sentence; the page said \(said)")
+        }
+
         XCTContext.runActivity(named: "A Mac that does not answer shows «Tu Mac no contesta»") { _ in
             app.terminate()
             app.launchArguments = ["-HunterUITest", "-HunterUITestPort", "59999"]
@@ -210,6 +246,18 @@ final class JourneyTests: XCTestCase {
     /// The app's own count of Face ID requests this launch (the test build draws it invisibly).
     private func asks(_ app: XCUIApplication) -> Int {
         Int(app.staticTexts["unlock-asks"].label) ?? -1
+    }
+
+    /// The app's own tab bar sits over the bottom of the page; a button that wraps below its top edge would be tapped
+    /// through it, so scroll until the button's frame ends above the bar.
+    private func scrollClearOfTabBar(_ app: XCUIApplication, _ element: XCUIElement) -> Bool {
+        let bar = app.buttons["tab-decide"].firstMatch
+        func clear() -> Bool { element.exists && bar.exists && element.frame.maxY < bar.frame.minY }
+        for _ in 0..<6 {
+            if clear() { return true }
+            app.webViews.firstMatch.swipeUp()
+        }
+        return clear()
     }
 
     private func waitAsks(_ app: XCUIApplication, _ count: Int, timeout: TimeInterval) -> Bool {

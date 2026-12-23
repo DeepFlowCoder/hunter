@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct HunterApp: App {
+    @UIApplicationDelegateAdaptor(PushDelegate.self) private var pushDelegate
     @State private var model = AppModel()
     @Environment(\.scenePhase) private var scenePhase
 

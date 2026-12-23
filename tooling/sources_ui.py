@@ -1,8 +1,10 @@
 """Fuentes, the daily schedule, Gmail connection and the phone screen. `Views` is built and routed in app.make_handler."""
 import dataclasses
 import datetime
+import json
 import urllib.parse
 try:
+    import apns
     import discover
     import gmail_alerts
     import linkedin_connections
@@ -18,7 +20,7 @@ try:
     from targets_edit import add_target, apply_filters, filters_html, read_location, read_targets, remove_target, source_filters, target_defaults, update_target
     from ui_base import CSS, _e, _hidden, head_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, gmail_alerts, linkedin_connections, mail_replies, phone, ui_text, uploads, sources, sources_rows_ui
+    from tooling import apns, discover, gmail_alerts, linkedin_connections, mail_replies, phone, ui_text, uploads, sources, sources_rows_ui
     from tooling import app_core as core
     from tooling.decision_cards_html import day_words
     from tooling.app_core import OAUTH_TTL
@@ -48,6 +50,7 @@ class Views:
                 f"<li class=row><span><b>{_e(d.get('label') or 'Teléfono')}</b> "
                 f"<span class=hint>emparejado el {_e(ui_text.date(d.get('paired_at', '')))} · "
                 f"último uso el {_e(ui_text.date(d.get('last_seen', '')))}</span></span>"
+                f"{self._notice_state(d)}"
                 f"<form method=post action=/telefono/desvincular>{_hidden(csrf)}"
                 f"<input type=hidden name=id value=\"{_e(d.get('id', ''))}\">"
                 f"<button>Desvincular</button></form></li>" for d in paired_devices)
@@ -60,6 +63,7 @@ class Views:
                          f"{paired}"
                          f"<form method=post action=/telefono/emparejar class=row>{_hidden(csrf)}"
                          f"<button class=p>Emparejar teléfono (QR y código de un solo uso)</button></form>"
+                         f"{self._apns_box(h, csrf, paired_devices)}"
                          f"<div class=row>{unlink_all}"
                          f"<form method=post action=/telefono/apagar>{_hidden(csrf)}"
                          f"<button>Apagar acceso</button></form></div>"
@@ -80,7 +84,8 @@ class Views:
                          f"<div class=row><button class=p>Encender acceso desde el teléfono</button></div>"
                          f"</form></div>")
         if phone_only:
-            return h.page("/ajustes/telefono", "Teléfono", head_html("Teléfono", "Abrir Hunter en tu teléfono, solo por tu red privada.") + phone_box)
+            return h.page("/ajustes/telefono", "Teléfono", head_html("Teléfono", "Abrir Hunter en tu teléfono, solo por tu red privada.") + phone_box,
+                          script=self.NOTICES_SCRIPT if h.sess.get("via") == "phone" else "")
         entries = [t for t in targets if isinstance(t, dict)]
         states = sources.statuses(entries, discover.REPORTS_DIR, ui_text.date)
         attention, fine = [], []
@@ -356,6 +361,99 @@ class Views:
         except ValueError as e:
             h._flash("err", str(e))
         h._redirect("/fuentes")
+
+    # Shown only inside the iPhone app, whose web view registers the `hunterAviso` handler: the permission prompt and
+    # the push address belong to the app, never to a page. A browser on the phone leaves this hidden.
+    APP_NOTICES_BOX = (
+        "<div class=box data-aviso hidden><h3>Avisos en este iPhone</h3>"
+        "<p class=hint>Entre semana, tras la búsqueda de las 6:30, Apple trae un aviso que solo dice «Hunter tiene algo para ti»; "
+        "esta app le pide a tu Mac la frase del día. Si tu Mac no contesta, queda ese texto.</p>"
+        "<p role=status data-aviso-estado></p>"
+        "<div class=row><button class=p data-aviso-activar>Avisarme en este iPhone</button>"
+        "<button data-aviso-probar>Probar aviso</button><button data-aviso-quitar>Dejar de avisarme</button></div></div>")
+    NOTICES_SCRIPT = r'''
+const bridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.hunterAviso;
+const box = document.querySelector('[data-aviso]');
+if (bridge && box) {
+  box.hidden = false;
+  const say = box.querySelector('[data-aviso-estado]');
+  const ask = async accion => {
+    say.textContent = '';
+    try {
+      const answer = await bridge.postMessage({accion});
+      say.textContent = answer.mensaje || '';
+    } catch (error) { say.textContent = 'No pude hablar con la app.'; }
+  };
+  box.querySelector('[data-aviso-activar]').addEventListener('click', () => ask('activar'));
+  box.querySelector('[data-aviso-probar]').addEventListener('click', () => ask('probar'));
+  box.querySelector('[data-aviso-quitar]').addEventListener('click', () => ask('quitar'));
+}
+'''
+
+    @staticmethod
+    def _notice_state(device):
+        return ("<span class=hint>Avisos activados</span>" if device.get("apns_token")
+                else "<span class=hint>Sin avisos</span>")
+
+    def _apns_box(self, h, csrf, paired_devices):
+        """Ajustes → Teléfono → Avisos en el iPhone. On the Mac: the person's APNs key, once. On a phone: only the
+        explanation; the iPhone app's own buttons live in the native bridge script of the page."""
+        info = apns.state()
+        keyed = apns.configured()
+        if h.sess.get("via") == "phone":
+            return self.APP_NOTICES_BOX
+        why = apns.unavailable()
+        if why:
+            return (f"<div class=box><h3>Avisos en el iPhone</h3><p class=hint>{_e(why)}</p></div>")
+        if keyed:
+            probe = "".join(
+                f"<form method=post action=/telefono/aviso/probar class=row>{_hidden(csrf, id=d.get('id', ''))}"
+                f"<span>{_e(d.get('label') or 'Teléfono')}</span><button>Probar aviso</button></form>"
+                for d in paired_devices if d.get("apns_token"))
+            body = (f"<p>Llave lista (identificador {_e(info.get('key_id', ''))}, equipo {_e(info.get('team_id', ''))}). "
+                    "Entre semana, tras la búsqueda de las 6:30, cada iPhone con los avisos activados recibe uno por Apple.</p>"
+                    f"{probe or '<p class=hint>Ningún iPhone ha activado los avisos todavía: se hace desde la app, en Ajustes → Teléfono.</p>'}"
+                    f"<form method=post action=/telefono/aviso/quitar class=row>{_hidden(csrf)}"
+                    "<button>Quitar la llave</button></form>")
+        else:
+            body = ("<p class=hint>Hunter avisa al iPhone por Apple directo desde tu Mac, sin servidor de por medio. "
+                    "El aviso solo dice «Hunter tiene algo para ti»; la frase del día la pide la app a tu Mac. "
+                    "Necesita tu propia llave de avisos (.p8, solo de producción, para io.github.deepflowcoder.hunter). "
+                    "Se guarda en el Llavero de este Mac, nunca en un archivo.</p>"
+                    + uploads.zone(csrf, "/telefono/aviso/llave", "Elegir la llave .p8…", "o arrástrala aquí.", ".p8",
+                                   max_bytes=apns.MAX_KEY,
+                                   extra_html=("<label for=apns-id>Identificador de la llave</label>"
+                                               "<input id=apns-id data-extra name=id maxlength=10 autocomplete=off>"
+                                               "<label for=apns-equipo>Identificador del equipo</label>"
+                                               "<input id=apns-equipo data-extra name=equipo maxlength=10 autocomplete=off>")))
+        return f"<div class=box><h3>Avisos en el iPhone</h3>{body}</div>"
+
+    def aviso_llave(self, h):
+        """The .p8 picked in the browser, with its two ids as query fields: kept in the Keychain, never a file."""
+        def work(h):
+            if h.sess.get("via") == "phone":
+                raise ValueError("La llave se sube desde tu Mac.")
+            data = h.rfile.read(uploads.read_length(h, apns.MAX_KEY, too_big="Ese archivo no es una llave .p8 de Apple."))
+            apns.store_key(self.app.apns_keychain, data, h.q.get("id", ""), h.q.get("equipo", ""))
+            h._flash("ok", "Llave guardada en tu Llavero. Ahora activa los avisos desde la app del iPhone.")
+            return "/ajustes/telefono"
+        try:
+            uploads.answer(h, work)
+        except gmail_alerts.GmailError as exc:
+            h._send(400, json.dumps({"error": str(exc)}), "application/json")
+
+    def aviso_quitar(self, h, form):
+        try:
+            apns.forget_key(self.app.apns_keychain)
+            h._flash("ok", "Llave quitada del Llavero. Los iPhone dejan de recibir avisos.")
+        except (gmail_alerts.GmailError, OSError) as exc:
+            h._flash("err", str(exc))
+        h._redirect("/ajustes/telefono")
+
+    def aviso_probar(self, h, form):
+        ok, message = apns.test_notice(form.get("id", ""), phone_path=self.app.phone_state)
+        h._flash("ok" if ok else "err", message)
+        h._redirect("/ajustes/telefono")
 
     def telefono_ajustes(self, h):
         return self.fuentes(h, phone_only=True)

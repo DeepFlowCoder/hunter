@@ -2,6 +2,7 @@ import Foundation
 import HunterCore
 import Observation
 import WidgetKit
+import UIKit
 
 enum Phase: Equatable {
     case pairing(message: String?)
@@ -43,6 +44,7 @@ final class AppModel {
     private(set) var webPath = "/"
     private(set) var deck: DeckModel?
     let bridge = WebBridge()
+    let notices = NoticeHandler()
     private let vault = Vault()
     private var unlocking = false
 
@@ -50,7 +52,7 @@ final class AppModel {
         let host = UserDefaults.standard.string(forKey: Self.hostKey)
         phase = host == nil ? .pairing(message: nil) : .locked(message: nil)
         // A phone paired before the widget existed has its host only in the app's own defaults.
-        if SharedStore.host == nil { SharedStore.host = host }
+        if SharedStore.endpoint == nil, host != nil { SharedStore.endpoint = endpoint }
     }
 
     var endpoint: Endpoint? {
@@ -80,10 +82,7 @@ final class AppModel {
             try vault.saveDevice(DeviceSecret(credential: answer.credencial, cookieName: answer.cookie, seconds: answer.segundos))
             try vault.saveExtensions(answer.extensiones)
             UserDefaults.standard.set(host, forKey: Self.hostKey)
-            SharedStore.host = host
-            #if DEBUG
-            SharedStore.testHttp = TestMode.on
-            #endif
+            SharedStore.endpoint = Endpoint(host: host, secure: !TestMode.on, port: TestMode.port)
             WidgetCenter.shared.reloadAllTimelines()
             // Reading the credential back asks Face ID, as every later opening does.
             await unlock()
@@ -98,6 +97,7 @@ final class AppModel {
 
     func forget() {
         vault.clear()
+        UIApplication.shared.unregisterForRemoteNotifications()
         UserDefaults.standard.removeObject(forKey: Self.hostKey)
         SharedStore.clear()
         WidgetCenter.shared.reloadAllTimelines()

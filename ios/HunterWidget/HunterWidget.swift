@@ -26,14 +26,14 @@ struct SentenceProvider: TimelineProvider {
 
     private func load() async -> SentenceEntry {
         let now = Date()
-        guard let host = SharedStore.host else {
+        guard let endpoint = SharedStore.endpoint else {
             SharedStore.sentence = nil
             return SentenceEntry(date: now, content: .unpaired)
         }
         // A credential that cannot be read (the phone has not been unlocked since it started) is not an unpairing.
         let fetch: SentenceFetch
         if let credential = SharedStore.loadExtensionsCredential() {
-            fetch = await SentenceClient.load(endpoint: Endpoint(host: host), credential: credential, now: now)
+            fetch = await SentenceClient.load(endpoint: endpoint, credential: credential, now: now)
         } else {
             fetch = .silent
         }

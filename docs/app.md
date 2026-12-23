@@ -516,7 +516,10 @@ both rules instead of one per role.
   Each phone then gets its own credential: the Mac stores only its SHA-256,
   and the phone keeps it in an `HttpOnly; Secure` cookie for 90 days that
   opens a fresh session on the tailnet `Host` after a restart. A device
-  unused for 90 days expires.
+  unused for 90 days expires. An iPhone that allowed notices also keeps its push
+  address (`apns_token`) in that record; with the person's own APNs key in the
+  Keychain the weekday notice reaches it through Apple (`docs/telefono.md`,
+  «Avisos en el iPhone»), carrying nothing of the search.
 - Database reads and writes go through one reentrant lock across threads and
   processes. The schedule uses `tooling/scheduled_daily.py`: it holds that lock
   through the cycle and uses its own TMPDIR. While it runs, the app waits to

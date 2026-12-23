@@ -3,12 +3,15 @@
 //                                  print one file, no window (tooling/documents.py)
 // busqueda --texto in.pdf out.txt  read a PDF's text, no window (tooling/bank.py)
 // busqueda --cifrar | --descifrar  AES-GCM over stdin, no window (tooling/ofertas.py)
+// busqueda --apns                 send the daily push to paired iPhones through APNs, no window (tooling/apns.py)
 // busqueda --aviso "texto"         post the daily notice as Hunter and exit (tooling/daily_notice.py)
 import AppKit
 
 let args = CommandLine.arguments
 if args.count == 2 && (args[1] == "--cifrar" || args[1] == "--descifrar") {
     exit(Cifrado.ejecutar(descifrando: args[1] == "--descifrar"))
+} else if args.count == 2 && args[1] == "--apns" {
+    exit(Apns.ejecutar())
 } else if args.count == 4 && args[1] == "--texto" {
     exit(extraerTexto(entrada: URL(fileURLWithPath: args[2]), salida: URL(fileURLWithPath: args[3])))
 } else if [4, 6, 7].contains(args.count) && args[1] == "--pdf" {

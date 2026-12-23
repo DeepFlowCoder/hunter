@@ -23,6 +23,7 @@ targets:
       - package: HunterCore
       - target: HunterWidget
       - target: HunterShare
+      - target: NotificationService
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.deepflowcoder.hunter
@@ -55,6 +56,8 @@ targets:
       path: Generated/Hunter.entitlements
       properties:
         com.apple.security.application-groups: [group.io.github.deepflowcoder.hunter]
+        # The key the person uploads is production-only (tooling/apns.py), so the app asks Apple's production service.
+        aps-environment: production
   HunterWidget:
     type: app-extension
     platform: iOS
@@ -111,6 +114,32 @@ targets:
       path: Generated/HunterShare.entitlements
       properties:
         com.apple.security.application-groups: [group.io.github.deepflowcoder.hunter]
+  NotificationService:
+    type: app-extension
+    platform: iOS
+    sources: [NotificationService]
+    dependencies:
+      - package: HunterCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.deepflowcoder.hunter.notificationservice
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: NO
+    info:
+      path: Generated/NotificationService-Info.plist
+      properties:
+        CFBundleDisplayName: Hunter
+        NSAppTransportSecurity:
+          NSExceptionDomains:
+            hunter-ci.test:
+              NSExceptionAllowsInsecureHTTPLoads: true
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+    entitlements:
+      path: Generated/NotificationService.entitlements
+      properties:
+        com.apple.security.application-groups: [group.io.github.deepflowcoder.hunter]
   HunterWidgetSnapshots:
     type: bundle.unit-test
     platform: iOS
@@ -123,6 +152,19 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.deepflowcoder.hunter.widgetsnapshots
+        GENERATE_INFOPLIST_FILE: YES
+  NoticeExtensionTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - NoticeExtensionTests
+      - NotificationService/NotificationService.swift
+    dependencies:
+      - package: HunterCore
+      - target: Hunter
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.deepflowcoder.hunter.noticeextensiontests
         GENERATE_INFOPLIST_FILE: YES
   HunterUITests:
     type: bundle.ui-testing
@@ -140,4 +182,4 @@ schemes:
       targets:
         Hunter: all
     test:
-      targets: [HunterUITests, HunterWidgetSnapshots]
+      targets: [HunterUITests, HunterWidgetSnapshots, NoticeExtensionTests]

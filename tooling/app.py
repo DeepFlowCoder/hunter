@@ -109,6 +109,7 @@ try:
     import memoria_ui
     import perfil_publico_ui
     import phone_ui
+    import apns
     from phone_pairing import PairingMixin, tokens_match
     import app_core as core
     from app_core import ENTRY_TTL, _sources, capture_one, db_rows
@@ -119,7 +120,7 @@ try:
     from daily_schedule import Schedule
     from process_lock import ProcessLock
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import claude_code, discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, ensayo_ui, oferta_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, caso_auto, caso_ui, llm_jobs, loopback, prefill, prefill_ui, formulario_ui, paquete, ui_text, icono, uploads, home_ui, inicio_ui, copiloto_ui, agente_tarjeta_ui, decidir_ui, intake_ui, vacante_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources, sources_ui, gmail_guide_ui, phone_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui, phone_ui
+    from tooling import apns, claude_code, discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, ensayo_ui, oferta_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, caso_auto, caso_ui, llm_jobs, loopback, prefill, prefill_ui, formulario_ui, paquete, ui_text, icono, uploads, home_ui, inicio_ui, copiloto_ui, agente_tarjeta_ui, decidir_ui, intake_ui, vacante_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources, sources_ui, gmail_guide_ui, phone_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui, phone_ui
     from tooling.phone_pairing import PairingMixin, tokens_match
     from tooling import app_core as core
     from tooling.app_core import ENTRY_TTL, _sources, capture_one, db_rows
@@ -134,7 +135,7 @@ PORT = 18094     # el 8094 es de finco; tooling/app.sh y extension/manifest.json
 # Raw-body POSTs (a file the person picked): CSRF in a header, and the body is read only after both checks pass.
 UPLOADS = {"/grabaciones/subir", "/bienvenida/cv/subir", "/documentos/maestro/subir", "/banco/subir",
            "/fuentes/conexiones", "/gmail/cliente/subir", "/ajustes/importar/zip", "/ajustes/importar/empezar", "/ajustes/importar/archivo",
-           "/ajustes/importar/listo", "/preparar/ensayo/subir"}
+           "/ajustes/importar/listo", "/preparar/ensayo/subir", "/telefono/aviso/llave"}
 MAX_BODY = 1_000_000     # bytes per POST
 # Per-route spool ceilings, captured once: the handlers re-validate the length with their own
 # (test-patchable) constants, so these stay the product's real ceilings. Empty bodies are legal
@@ -144,7 +145,7 @@ UPLOAD_LIMITS = {"/grabaciones/subir": recordings_ui.rec.MAX_AUDIO, "/bienvenida
                  "/fuentes/conexiones": uploads.MAX_UPLOAD, "/gmail/cliente/subir": MAX_BODY,
                  "/ajustes/importar/zip": datos_zip.MAX_BYTES, "/ajustes/importar/archivo": datos_zip.MAX_BYTES,
                  "/ajustes/importar/empezar": MAX_BODY, "/ajustes/importar/listo": MAX_BODY,
-                 "/preparar/ensayo/subir": ensayo_ui.ensayo.MAX_AUDIO}
+                 "/preparar/ensayo/subir": ensayo_ui.ensayo.MAX_AUDIO, "/telefono/aviso/llave": apns.MAX_KEY}
 UPLOAD_EMPTY = {"/ajustes/importar/empezar", "/ajustes/importar/archivo", "/ajustes/importar/listo"}
 SOCKET_TIMEOUT = 30      # bounds request reads: a stalled request ends by itself instead of holding a thread
                          # forever; _send lifts it while streaming a file, so a paused reader never cuts a download
@@ -286,13 +287,14 @@ class Search:
 # ---------- the app ----------
 class App(PairingMixin):
     def __init__(self, port=PORT, entry_path=None, *, targets_path=None, gmail_state=None, inbox_dir=None,
-                 keychain=None, gmail_http=None, client_factory=None, schedule=None, phone_state=None):
+                 keychain=None, apns_keychain=None, gmail_http=None, client_factory=None, schedule=None, phone_state=None):
         self.port, self.entry_path = port, entry_path
         self.targets_path = targets_path or discover.TARGETS_PATH
         self.gmail_state = gmail_state or gmail_alerts.STATE_PATH
         self.inbox_dir = inbox_dir or linkedin_alerts.INBOX_DIR
         self.phone_state = phone_state or phone.STATE_PATH
         self.keychain = keychain or gmail_alerts.Keychain()
+        self.apns_keychain = apns_keychain or gmail_alerts.Keychain(service=apns.SERVICE)
         self.gmail_http = gmail_http
         self.client_factory = client_factory or discover.PoliteClient
         self.capture_client_factory = client_factory or capture.client
@@ -720,7 +722,8 @@ def make_handler(app):
                 # review, reserve and log; the profile conversation locks its own memory writes). The other
                 # model reads run in the background (llm_jobs).
                 if u.path in {"/capturar", "/pegar", "/fuentes/revisar", "/perfil/encuesta", "/perfil/publico", "/tarjeta/pedir",
-                              "/alerta", "/oferta/guardar", "/oferta/redactar", "/oferta/terminos", "/oferta/pedir", "/oferta/pegar", "/ajustes/buscar-version", "/preparar/empresa", "/preparar/pdf"}:
+                              "/alerta", "/oferta/guardar", "/oferta/redactar", "/oferta/terminos", "/oferta/pedir", "/oferta/pegar", "/ajustes/buscar-version", "/preparar/empresa", "/preparar/pdf",
+                              "/telefono/aviso/probar"}:
                     return fn(self, form)
                 with app.lock:
                     return fn(self, form)
@@ -934,6 +937,8 @@ def make_handler(app):
             "/bienvenida": profile_views.crear_perfil, "/bienvenida/cv/subir": profile_views.cv_subir, "/perfil/ubicacion": profile_views.guardar_ubicacion,
             "/telefono/activar": settings_views.telefono_activar, "/telefono/apagar": settings_views.telefono_apagar,
             "/telefono/emparejar": settings_views.telefono_emparejar, "/telefono/desvincular": settings_views.telefono_desvincular,
+            "/telefono/aviso/llave": sources_views.aviso_llave, "/telefono/aviso/quitar": sources_views.aviso_quitar,
+            "/telefono/aviso/probar": sources_views.aviso_probar,
             "/prellenado/datos": prefill_views.save, "/prellenado/emparejar": prefill_views.pair,
             "/prellenado/desvincular": prefill_views.unpair, "/prellenado/extension": prefill_views.show_extension, "/prellenado/chrome": prefill_views.open_chrome, "/prellenado/respuesta": prefill_views.save_answer,
             "/prellenado/respuesta/borrar": prefill_views.delete_answer, "/prellenado/olvidar": prefill_views.forget,

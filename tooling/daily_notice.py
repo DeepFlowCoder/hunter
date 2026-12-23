@@ -7,7 +7,8 @@ reader (item 13's data/mail_events.json; absent file = no replies), open
 interviews, and the interviews and deadlines the mail named for the coming
 week («Kiln: entrevista el jue 3 dic, 10:00»). Never on Saturday or Sunday. Sent as a macOS notification by the
 scheduled daily run (through the window program, so it carries Hunter's name and icon and opens Decidir;
-the AppleScript notice is the fallback).
+the AppleScript notice is the fallback), and as a push to each paired iPhone that allowed notices (tooling/apns.py;
+the push never holds the sentence).
 
   python3 tooling/daily_notice.py summary        # print today's line
   python3 tooling/daily_notice.py send [--force] # notify once per day (weekdays)
@@ -20,13 +21,14 @@ import subprocess
 import sys
 
 try:
+    import apns
     import discover
     import mail_replies
     import pipeline_db as db
     import ui_text
     import workflow
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, mail_replies
+    from tooling import apns, discover, mail_replies
     from tooling import pipeline_db as db
     from tooling import ui_text, workflow
 
@@ -121,8 +123,8 @@ def today_sentence(today=None, state_path=None):
     return {"frase": state["last_text"], "hecha": state.get("last_at")}
 
 
-def send(today=None, *, runner=None, state_path=None, events_path=None, force=False, out=sys.stdout, now=None):
-    """At most one notice a day, never on weekends. -> True when a notice went out."""
+def send(today=None, *, runner=None, push_runner=None, state_path=None, events_path=None, force=False, out=sys.stdout, now=None):
+    """At most one notice a day, never on weekends. -> True when a notice went out, on this Mac or on a paired iPhone."""
     today = workflow.date(today) or datetime.date.today()
     state_path = state_path or STATE_PATH
     try:
@@ -140,13 +142,23 @@ def send(today=None, *, runner=None, state_path=None, events_path=None, force=Fa
     if not text:
         print("aviso: sin pipeline todavía", file=out)
         return False
-    if not _notify(text, runner=runner):
+    shown = _notify(text, runner=runner)
+    devices = apns.targets()
+    if not shown and not devices:
         print(f"aviso: no pude mostrar la notificación: {text}", file=out)
         return False
+    # The sentence is recorded before the push leaves: the phone's extension asks for it the moment it arrives.
     discover._write_atomic(state_path, json.dumps({**state, "last_sent": today.isoformat(),
                                                    "last_text": text,
                                                    "last_at": (now or datetime.datetime.now().astimezone()).isoformat(timespec="seconds")},
                                                   ensure_ascii=False, indent=2))
+    if devices:
+        took, reasons = apns.send_to(devices, runner=push_runner)
+        if took == 0:
+            print(f"aviso: Apple no aceptó el aviso al iPhone ({', '.join(reasons) or 'sin respuesta'})", file=out)
+            if not shown:
+                discover._write_atomic(state_path, json.dumps(state, ensure_ascii=False, indent=2))
+                return False
     print(f"aviso: {text}", file=out)
     return True
 
