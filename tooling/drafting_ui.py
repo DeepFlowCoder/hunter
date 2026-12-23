@@ -217,7 +217,8 @@ class Views:
             return h._plain(404, 'No encuentro esa vacante.')
         except (ValueError, OSError) as exc:
             h._flash('err', str(exc))
-            return h._redirect('/vacante?k=' + urllib.parse.quote(form.get('k', ''), safe=''))
+            # A message's box names its own page as `volver`, so a refused review leaves the person on the message.
+            return h._redirect(h._back(form, '/vacante?k=' + urllib.parse.quote(form.get('k', ''), safe='')))
         token = secrets.token_urlsafe(18)
         # One outstanding review per session; the browser submits only the token.
         h.sess['draft_preview'] = (token, snapshot)
@@ -298,13 +299,25 @@ class Views:
             h._flash('err', str(exc))
         h._redirect('/borrador?k=' + urllib.parse.quote(form.get('k', ''), safe=''))
 
+    def nudge_box(self, h, row, kind):
+        """The message's «Redactar con» box: its review button, or what a draft still needs and no button."""
+        who = second_reader.credit("borradores")
+        try:
+            drafting.material(row, self.score(row))
+        except (ValueError, OSError) as exc:
+            fix = ' <a href="/documentos?seccion=maestro">Ir a Maestro</a>' if not drafting.master_path().is_file() else ''
+            return (f'<section class=box><h3>Redactar con {who}</h3>'
+                    f'<p class=warn><span class=visually-hidden>⚠ </span>{e(exc)}{fix}</p></section>')
+        here = '/mensaje?' + urllib.parse.urlencode(h.q, quote_via=urllib.parse.quote)
+        return (f'<form class=box method=post action=/borrador/revisar>{hidden(h, k=row["key"], tipo=kind, volver=here)}'
+                f'<h3>Redactar con {who}</h3><p class=hint>Usa tu clave del Llavero y hechos de tu CV maestro y tu banco. '
+                'Primero revisas lo que se enviará; nada se envía a nadie.</p><button>Revisar lo que se enviará</button></form>')
+
     def nudge(self, h, row, kind, draft_id):
         """(clean text or None, html) for the message screen. Flagged text is never offered for copying."""
         if kind not in drafting.NUDGES:
             return None, ''
-        form = (f'<form class=box method=post action=/borrador/revisar>{hidden(h, k=row["key"], tipo=kind)}'
-                f'<h3>Redactar con {second_reader.credit("borradores")}</h3><p class=hint>Usa tu clave del Llavero y hechos de tu CV maestro y tu banco. '
-                'Primero revisas lo que se enviará; nada se envía a nadie.</p><button>Revisar lo que se enviará</button></form>')
+        form = self.nudge_box(h, row, kind)
         if not draft_id:
             return None, form
         try:

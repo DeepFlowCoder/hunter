@@ -11,7 +11,7 @@ import urllib.parse
 
 import pytest
 
-from tooling import app_core, copiloto, decision_cards, mail_replies, phone, providers, workflow
+from tooling import app_core, copiloto, decision_cards, drafting, mail_replies, phone, providers, workflow
 from tooling.decision_cards_html import card_html, day_words, title_of
 from tests.test_app import Browser, TODAY, _db, _key, mac_zone, running  # noqa: F401 (fixtures)
 from tests.test_discover import env  # noqa: F401 (fixture)
@@ -184,16 +184,21 @@ def test_a_companys_mail_is_a_card_with_its_day_and_ya_respondi_closes_it_keepin
     assert not [c for c in cards_of(case(b, key)) if c["kind"] == "reply"]
 
 
-def test_escribir_respuesta_opens_the_reviewed_draft_and_confirming_it_marks_the_mail(running):
+def test_escribir_respuesta_opens_the_reviewed_draft_and_confirming_it_marks_the_mail(running, tmp_path):
     b = running.browser
     key = applied(running, ROLE)
     mail(key, "Example Co", "invite", "2026-11-24")
+    drafting.master_path().parent.mkdir(parents=True, exist_ok=True)
+    drafting.master_path().write_text("# Ana Ficticia\n- Led a team of 6 analysts across 3 regions.\n")
+    (tmp_path / "cv-variants").mkdir(exist_ok=True)  # the running fixture's variant folder
+    (tmp_path / "cv-variants" / "Program-Regulated.md").write_text("# Ana Ficticia\n- Led a team of 6 analysts across 3 regions.\n")
     href = link(card(case(b, key), "Example Co respondió ayer"), "Escribir respuesta")["href"]
     assert href == f"/mensaje?k={k(key)}&tipo=reply&correo={MAIL}&volver=" + urllib.parse.quote(back(key), safe="")
     status, _, page = b.get(href)
     assert status == 200 and f"gracias por su mensaje sobre {ROLE} en Example Co" in page
     assert f'data-copy-open="https://mail.google.com/mail/#all/{MAIL}"' in page  # copy, then the person's own Gmail
-    assert button(read(page), "Revisar lo que se enviará")[0]["action"] == "/borrador/revisar"  # Claude's draft keeps its review
+    review, _ = button(read(page), "Revisar lo que se enviará")  # Claude's draft keeps its review
+    assert review["action"] == "/borrador/revisar" and review["fields"]["volver"] == href  # a refused one returns to this mail
     status, hdrs, _ = press(b, read(page), "Sí, lo envié")
     assert (status, hdrs["Location"]) == (303, back(key))
     assert [(e["handled"], e["how"]) for e in mail_replies.load_events()] == [(TODAY, "answered")]
