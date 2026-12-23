@@ -194,13 +194,16 @@ jobs:
           sys.exit(0 if len(rows) == 1 else 1)
           PY
 
-      - name: Apple's address reached the Mac
+      - name: A push address reached the Mac
         run: |
           sudo "$(which python3)" - "$RUNNER_TEMP/pair.json" <<'PY'
           import json, sys
           phone = json.load(open(json.load(open(sys.argv[1]))["phone"]))
           tokens = [d.get("apns_token") for d in phone["devices"] if d.get("apns_token")]
           print(f"devices with a push address: {len(tokens)}")
+          # The debug simulator build sends this fixed address when the simulator gets none from Apple.
+          for t in tokens:
+              print("address source:", "debug fallback (fixed stand-in)" if t == "ab" * 32 else "Apple's address")
           sys.exit(0 if len(tokens) == 1 else 1)
           PY
 
