@@ -6,9 +6,10 @@ try:
     import icono
     import report
     import workflow
+    import fill_window
     import quadrant
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, icono, report, workflow, quadrant
+    from tooling import discover, icono, report, workflow, quadrant, fill_window
 
 
 DISPOSITIONS = {"aplicar": ("To Apply", "Postular"), "despues": ("Hold", "En 7 días"),
@@ -202,10 +203,6 @@ html.ventana::before{content:"";position:fixed;top:0;left:0;right:0;height:var(-
 background:linear-gradient(to right,var(--sunken) 212px,var(--bg) 212px)}
 html.ventana .app{margin-top:calc(var(--sp-6) + var(--sp-2));min-height:calc(100vh - var(--franja))}
 html.ventana nav.side{top:var(--franja);height:calc(100vh - var(--franja))}
-/* Inside the window, which fills forms itself: the Chrome-extension text goes, and the «sent» card leads with continuing. */
-[data-solo-ventana]{display:none}html.ventana [data-solo-ventana]{display:revert}html.ventana [data-solo-navegador]{display:none}
-html.ventana .acts-sent>.continuar{order:-1;background:var(--apply);border-color:var(--apply);color:var(--on-apply);font-weight:600}
-html.ventana .acts-sent>form:first-child>button{background:transparent;border-color:var(--field);color:var(--fg);font-weight:500}
 .logo{display:flex;align-items:center;gap:var(--sp-2);margin:0;padding:var(--sp-2) var(--sp-2) var(--sp-4);
 font:600 var(--t-lg)/1 var(--font-ui);letter-spacing:-.01em}nav.side .logo svg{flex:none;width:1.375rem;height:1.375rem}
 nav.side a{display:flex;align-items:center;gap:var(--sp-3);min-height:44px;padding:0 var(--sp-3);border-radius:var(--r-2);
@@ -643,7 +640,7 @@ td.n{width:auto;white-space:normal}td.d{width:60px}.grid4{grid-template-columns:
 .rows .paso:first-child:has(>.btn)>.chev{display:none}
 .chev{display:inline-flex;align-items:center;flex:none;color:var(--muted);font-size:var(--t-lg);pointer-events:none}}
 """ + INTERACTION_CSS + (f":root{{--sign-ok:{_sign(SIGNS['ok'])};--sign-warn:{_sign(SIGNS['warn'])};--sign-bad:{_sign(SIGNS['bad'])}}}"
-       + quadrant.CSS)
+       + quadrant.CSS + fill_window.CSS)
 
 NEW_CHIP = "<span class=\"chip new\">Nueva</span>"
 APPLIED = {"Applied", "Submitted", "Offer"} | workflow.INTERVIEWS
@@ -684,19 +681,7 @@ def fill_here_html(key, nonce, primary=False):
             f'<script nonce="{_e(nonce)}">{FILL_SCRIPT}</script>')
 
 
-FILL_SCRIPT = """
-(() => {
-  const puente = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.llenar;
-  if (!puente) return;
-  document.querySelectorAll('[data-llenar-clave]:not([data-listo])').forEach(button => {
-    button.dataset.listo = '1'; button.closest('[data-llenar-hunter]').hidden = false;
-    if (button.hasAttribute('data-primario')) { button.classList.replace('t', 'p');
-      // Runs before the rest of the page is parsed, so the other button is found once it is.
-      document.addEventListener('DOMContentLoaded', () => document.querySelectorAll('[data-secundario-en-ventana]').forEach(o => o.classList.replace('p', 't'))); }
-    button.addEventListener('click', () => puente.postMessage({clave: button.dataset.llenarClave}));
-  });
-})();
-"""
+FILL_SCRIPT = fill_window.SCRIPT
 COPY_SCRIPT = """
 document.querySelectorAll('[data-copy-open]').forEach(button => {
   button.addEventListener('click', async () => {
