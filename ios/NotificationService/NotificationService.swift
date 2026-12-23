@@ -41,8 +41,7 @@ final class NotificationService: UNNotificationServiceExtension {
     }
 
     private static func sentenceRequest() -> URLRequest? {
-        guard let defaults = UserDefaults(suiteName: Notice.Shared.group),
-              let endpoint = Notice.Shared.endpoint(defaults) else { return nil }
+        guard let endpoint = SharedStore.endpoint, let defaults = UserDefaults(suiteName: SharedStore.appGroup) else { return nil }
         var credential = SharedStore.loadExtensionsCredential()
         #if DEBUG
         // The ad hoc signed simulator build of the CI journey may carry no Keychain group: the app leaves a copy here.
@@ -55,7 +54,7 @@ final class NotificationService: UNNotificationServiceExtension {
     #if DEBUG
     /// The CI journey reads this file to see what the extension delivered; a release build never writes it.
     private static func keepForTests(_ body: String) {
-        guard let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: Notice.Shared.group) else { return }
+        guard let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: SharedStore.appGroup) else { return }
         try? body.write(to: folder.appendingPathComponent("last-notice.txt"), atomically: true, encoding: .utf8)
     }
     #endif

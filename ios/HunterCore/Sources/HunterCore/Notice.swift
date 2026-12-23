@@ -43,30 +43,4 @@ public enum Notice {
         request.httpBody = try? JSONSerialization.data(withJSONObject: json)
         return request
     }
-
-    /// Where the pairing leaves the Mac's address for the extension: the App Group's defaults, since an extension
-    /// cannot read the app's own defaults.
-    public enum Shared {
-        public static let group = SharedStore.appGroup
-        public static let hostKey = "noticeHost"
-        public static let secureKey = "noticeSecure"
-        public static let portKey = "noticePort"
-
-        public static func endpoint(_ defaults: UserDefaults) -> Endpoint? {
-            guard let host = defaults.string(forKey: hostKey) else { return nil }
-            let port = defaults.integer(forKey: portKey)
-            return Endpoint(host: host, secure: defaults.object(forKey: secureKey) as? Bool ?? true,
-                            port: port == 0 ? nil : port)
-        }
-
-        public static func save(_ endpoint: Endpoint, in defaults: UserDefaults) {
-            defaults.set(endpoint.host, forKey: hostKey)
-            defaults.set(endpoint.secure, forKey: secureKey)
-            defaults.set(endpoint.port ?? 0, forKey: portKey)
-        }
-
-        public static func clear(_ defaults: UserDefaults) {
-            for key in [hostKey, secureKey, portKey] { defaults.removeObject(forKey: key) }
-        }
-    }
 }

@@ -11,13 +11,8 @@ enum PairedMac {
     }
 
     static func paired() -> Paired? {
-        guard let host = SharedStore.host else { return nil }
-        var secure = true
-        #if DEBUG
-        secure = !SharedStore.testHttp
-        #endif
-        guard let credential = credential() else { return nil }
-        return Paired(endpoint: Endpoint(host: host, secure: secure), credential: credential)
+        guard let endpoint = SharedStore.endpoint, let credential = credential() else { return nil }
+        return Paired(endpoint: endpoint, credential: credential)
     }
 
     private static func credential() -> String? {

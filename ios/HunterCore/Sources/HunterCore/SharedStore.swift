@@ -9,6 +9,8 @@ public enum SharedStore {
     public static let extensionsAccount = "extensions"
 
     private static let hostKey = "pairedHost"
+    private static let secureKey = "pairedSecure"
+    private static let portKey = "pairedPort"
     private static let sentenceKey = "widgetSentence"
 
     private static var defaults: UserDefaults? { UserDefaults(suiteName: appGroup) }
@@ -27,20 +29,37 @@ public enum SharedStore {
         return String(data: data, encoding: .utf8)
     }
 
-    /// Debug builds only: the CI journey's server speaks http, and its ad hoc signed simulator build may carry no Keychain group.
-    public static var testHttp: Bool {
-        get { defaults?.bool(forKey: "testHttp") ?? false }
-        set { defaults?.set(newValue, forKey: "testHttp") }
-    }
-
+    /// Debug builds only: the ad hoc signed simulator build of the CI journey may carry no Keychain group, so the app
+    /// leaves a copy of the extensions credential here for its extensions.
     public static var testExtensionsCredential: String? {
         get { defaults?.string(forKey: "testExtensionsCredential") }
         set { defaults?.set(newValue, forKey: "testExtensionsCredential") }
     }
 
-    public static var host: String? {
-        get { defaults?.string(forKey: hostKey) }
-        set { defaults?.set(newValue, forKey: hostKey) }
+    /// The one address of the paired Mac that the widget and the notification extension read. `secure` and `port`
+    /// differ from the defaults only in the debug build the CI journey drives, which talks plain http to a test host.
+    public static var endpoint: Endpoint? {
+        get { defaults.flatMap(endpoint(in:)) }
+        set {
+            guard let defaults else { return }
+            if let newValue { save(newValue, in: defaults) } else { forgetAddress(in: defaults) }
+        }
+    }
+
+    public static func endpoint(in defaults: UserDefaults) -> Endpoint? {
+        guard let host = defaults.string(forKey: hostKey) else { return nil }
+        let port = defaults.integer(forKey: portKey)
+        return Endpoint(host: host, secure: defaults.object(forKey: secureKey) as? Bool ?? true, port: port == 0 ? nil : port)
+    }
+
+    public static func save(_ endpoint: Endpoint, in defaults: UserDefaults) {
+        defaults.set(endpoint.host, forKey: hostKey)
+        defaults.set(endpoint.secure, forKey: secureKey)
+        defaults.set(endpoint.port ?? 0, forKey: portKey)
+    }
+
+    public static func forgetAddress(in defaults: UserDefaults) {
+        for key in [hostKey, secureKey, portKey] { defaults.removeObject(forKey: key) }
     }
 
     public static var sentence: CachedSentence? {
@@ -50,9 +69,8 @@ public enum SharedStore {
 
     /// Unpairing leaves nothing of the Mac's words in the group.
     public static func clear() {
-        defaults?.removeObject(forKey: hostKey)
+        if let defaults { forgetAddress(in: defaults) }
         defaults?.removeObject(forKey: sentenceKey)
-        defaults?.removeObject(forKey: "testHttp")
         defaults?.removeObject(forKey: "testExtensionsCredential")
     }
 }

@@ -36,15 +36,15 @@ final class NoticeTests: XCTestCase {
         XCTAssertEqual(Notice.hex(Data([0x00, 0xAB, 0x0F, 0xFF])), "00ab0fff")
     }
 
-    func testTheAddressTravelsToTheExtensionThroughTheGroupDefaults() throws {
+    func testThePairedAddressTravelsToTheExtensionsThroughTheGroupDefaults() throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "notice-tests-\(UUID().uuidString)"))
-        XCTAssertNil(Notice.Shared.endpoint(defaults))
-        Notice.Shared.save(Endpoint(host: "hunter-ci.test", secure: false, port: 8080), in: defaults)
-        XCTAssertEqual(Notice.Shared.endpoint(defaults), Endpoint(host: "hunter-ci.test", secure: false, port: 8080))
-        Notice.Shared.save(mac, in: defaults)
-        XCTAssertEqual(Notice.Shared.endpoint(defaults), mac)
-        Notice.Shared.clear(defaults)
-        XCTAssertNil(Notice.Shared.endpoint(defaults))
+        XCTAssertNil(SharedStore.endpoint(in: defaults))
+        SharedStore.save(Endpoint(host: "hunter-ci.test", secure: false, port: 8080), in: defaults)
+        XCTAssertEqual(SharedStore.endpoint(in: defaults), Endpoint(host: "hunter-ci.test", secure: false, port: 8080))
+        SharedStore.save(mac, in: defaults)
+        XCTAssertEqual(SharedStore.endpoint(in: defaults), mac)
+        SharedStore.forgetAddress(in: defaults)
+        XCTAssertNil(SharedStore.endpoint(in: defaults))
     }
 
     func testTheNoticeRoutesAreTheMacsExtensionRoutes() {
