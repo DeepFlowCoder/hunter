@@ -218,7 +218,7 @@ struct DeckCardView: View {
                 }
             }
             if !role.what.isEmpty {
-                Text(role.what).font(Typeface.ui(15)).foregroundStyle(Palette.fg).lineLimit(4)
+                Text(role.what).font(Typeface.ui(15)).foregroundStyle(Palette.fg).lineLimit(note == nil ? 4 : 1)
             }
             Text(reasonLine).font(Typeface.ui(14)).foregroundStyle(Palette.muted)
             chips
@@ -251,6 +251,9 @@ struct DeckCardView: View {
         return role.caution.isEmpty ? reason : reason + ". " + Copy.deckCaution + ": " + role.caution + "."
     }
 
+    // A refusal's sentence takes the room of the chips and the posting's text, so the card never grows past the screen.
+    private var shownChips: [String] { note == nil ? role.chips : Array(role.chips.prefix(1)) }
+
     // Stacked, never a horizontal scroll: a scroll view under the finger would take the swipe away from the card.
     private var chips: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -258,7 +261,7 @@ struct DeckCardView: View {
                 VerdictChip(verdict: role.verdict, label: role.verdictLabel)
                 Text(Copy.deckOutOf100 + " · " + role.source).font(Typeface.ui(13)).foregroundStyle(Palette.muted)
             }
-            ForEach(Array(role.chips.enumerated()), id: \.offset) { entry in
+            ForEach(Array(shownChips.enumerated()), id: \.offset) { entry in
                 Text(entry.element).font(Typeface.ui(13)).foregroundStyle(Palette.fg)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 8).padding(.vertical, 3)
