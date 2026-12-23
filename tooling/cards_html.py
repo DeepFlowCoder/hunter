@@ -4,6 +4,7 @@ import re
 import urllib.parse
 try:
     import claude_code
+    import consent_ui
     import copiloto
     import evaluator
     import facts
@@ -20,7 +21,7 @@ try:
     import grouping
     from ui_base import DIM_ES, NEW_CHIP, REC_ES, _e, _fmt, _hidden, _is_linkedin, is_new, ruler_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import claude_code, copiloto, evaluator, facts, providers, second_reader, triage, workflow, applications, fit_ui, ui_text, grouping, voz, agente_tarjeta, negociacion_ai
+    from tooling import claude_code, consent_ui, copiloto, evaluator, facts, providers, second_reader, triage, workflow, applications, fit_ui, ui_text, grouping, voz, agente_tarjeta, negociacion_ai
     from tooling.ui_base import DIM_ES, NEW_CHIP, REC_ES, _e, _fmt, _hidden, _is_linkedin, is_new, ruler_html
 
 
@@ -580,9 +581,7 @@ def second_box_html(csrf, budget=None):
             + (f"<p class=warn>{warn}</p>" if warn and on else "")
             + (f"<p class=warn>Último error ({_e(ui_text.date(last_error.get('at')))}): "
                f"{_e(second_reader.error_message(last_error))}</p>" if last_error else "")
-            + f"<form class=box method=post action=/perfil/presupuesto>{_hidden(csrf)}"
-            f"<label for=usd>Presupuesto diario, en dólares (US$)</label><input id=usd type=number inputmode=decimal name=usd min=0 step=0.01 value=\"{budget['limit_usd']:.2f}\" required>"
-            "<button>Guardar presupuesto</button><p class=hint>Cero pausa nuevas lecturas, preparaciones y lo que preparas en Por enviar. Los borradores y CV que pides uno por uno y la revisión de entrevistas se cuentan en el gasto del mes, pero no consumen este presupuesto.</p></form>"
+            + f"<p class=hint>{consent_ui.cap_line(budget)}</p>"
             + f"<form method=post action=/perfil/segundo-lector class=row>{_hidden(csrf, estado='off' if on else 'on')}"
             f"<button>{'Apagar' if on else 'Encender'} la evaluación</button>"
             "<span class=hint>Apagada: solo reglas por palabras clave.</span></form></div>")
@@ -655,8 +654,9 @@ def models_box_html(csrf, budget=None):
             f"<div class=mrow><div class=mhead><div class=mwho><b>{_e(meta['name'])}</b><span class=hint>{_e(meta['does'])}</span></div>"
             f"<div class=mnow><b>{_e(providers.model_name(sel['model']))}</b>{flag}<span class=hint>{_e(info.get('tag', ''))}</span></div>"
             f"<div class=mcost>{_e(_cost(use, sel['provider'], sel['model']))}"
-            f"<span class=hint>{_e(meta['unit'])}</span></div></div>{upgrade}"
-            f"<div class=mfoot><details class=mchange><summary>Cambiar</summary><form method=post action=/perfil/modelo>{_hidden(csrf, uso=use)}"
+            f"<span class=hint>{_e(meta['unit'])}</span></div><div class=mstate>{consent_ui.state_chip(use)}</div></div>"
+            f"{consent_ui.consent_line(use, sel['provider'])}{upgrade}"
+            f"<div class=mfoot>{consent_ui.switch_html(csrf, use)}<details class=mchange><summary>Cambiar</summary><form method=post action=/perfil/modelo>{_hidden(csrf, uso=use)}"
             f"<div class=opts role=radiogroup aria-label=\"Modelo para {_e(meta['name'])}\">{_options(use, sel)}</div>"
             f"<div class=row><button class=t>Guardar</button></div></form></details>"
             + (f"<form method=post action=/perfil/modelo>{_hidden(csrf, uso=use, apagar_voz=1)}"
@@ -691,12 +691,10 @@ def models_box_html(csrf, budget=None):
                     f"<div class=row><button>Guardar clave</button><button name=borrar value=1>Borrar</button>"
                     f"<span class=hint>Queda en tu Llavero; nunca en un archivo.</span></div></form>")
     budget = budget or second_reader.shown_usage()
-    spend = ("No pude leer tu archivo de presupuesto diario; hasta que se pueda leer no se hará ninguna llamada."
-             if budget.get("unreadable") else
-             f"Hoy llevas <b>{_usd_exact(budget['usd'])}</b> de tu tope de {_usd_exact(budget['limit_usd'])}.")
     return ("<div class='box models'><h3>Modelos de IA</h3>"
-            f"<p>{spend}</p>"
-            "<p class=hint>¢ = centavos de dólar, estimados por cada vez. "
+            + consent_ui.cap_html(csrf, budget) +
+            "<p class=hint>Cada fila dice quién recibe tus datos, qué lee, cuánto cuesta y si está encendida. "
+            "¢ = centavos de dólar, estimados por cada vez. "
             "Por defecto todo sigue con Anthropic; cada uso puede ir con otra empresa.</p>"
             + "".join(uses) + "</div>"
             + "<details class=box><summary>Claves de Anthropic y DeepSeek</summary>" + "".join(keys) + "</details>")

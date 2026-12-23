@@ -16,9 +16,10 @@ def test_laboratory_is_opt_in_and_independent_of_scoring(running, stub_credentia
     assert b.post('/ajustes/laboratorio/mostrar', {'estado': 'on'})[0] == 403
     b.post('/ajustes/laboratorio/mostrar', {'csrf': token, 'estado': 'on'})
     assert second_reader.laboratory() and role_fit.enabled()
-    assert 'href=/ajustes/laboratorio' in b.get('/ajustes')[2]
-    assert 'Comparar con mis decisiones' in b.get('/ajustes/laboratorio')[2]
-    assert b.get('/comparar')[0] == 200
+    assert 'href=/comparar' in b.get('/ajustes')[2]
+    assert b.get('/ajustes/laboratorio')[1]['Location'] == '/comparar'  # the one-box page is folded into Comparar
+    page = b.get('/comparar')[2]
+    assert b.get('/comparar')[0] == 200 and 'href=/perfil#encaje>Lo que busco › Encaje por rol' in page
     b.post('/ajustes/laboratorio/mostrar', {'csrf': token, 'estado': 'off'})
     assert role_fit.enabled()  # Hiding the tools never changes the scoring switch.
     assert b.get('/comparar')[1]['Location'] == '/ajustes'
@@ -30,7 +31,7 @@ def test_settings_sections_and_short_profile(running):
     for text in ('Lo que busco', 'Claude y gastos', 'Mis datos', 'Fuentes y conexiones', 'Teléfono'):
         assert text in page
     profile = b.get('/perfil')[2]
-    assert profile.count('<button class=p>Guardar</button>') == 1
+    assert '<button class=p>' not in profile[:profile.index('</main>')]  # every «Editar» form saves with a quiet button; none competes
     assert 'action=/perfil/modelo' not in profile and 'action=/perfil/encaje/listas' in profile  # the lists form is always there; the one switch is in Claude y gastos
     assert 'action=/perfil/clave' in b.get('/ajustes/claude')[2]
     assert 'action=/fuentes/revisar' in b.get('/fuentes')[2]

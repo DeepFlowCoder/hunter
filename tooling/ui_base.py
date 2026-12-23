@@ -11,8 +11,9 @@ try:
     import week_css
     import intake_assets
     import library_css
+    import ajustes_css
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, icono, report, workflow, quadrant, fill_window, week_css, library_css, intake_assets
+    from tooling import discover, icono, report, workflow, quadrant, fill_window, week_css, library_css, ajustes_css, intake_assets
 
 
 DISPOSITIONS = {"aplicar": ("To Apply", "Postular"), "despues": ("Hold", "En 7 días"),
@@ -643,7 +644,7 @@ td.n{width:auto;white-space:normal}td.d{width:60px}.grid4{grid-template-columns:
 .rows .paso:first-child:has(>.btn)>.chev{display:none}
 .chev{display:inline-flex;align-items:center;flex:none;color:var(--muted);font-size:var(--t-lg);pointer-events:none}}
 """ + INTERACTION_CSS + (f":root{{--sign-ok:{_sign(SIGNS['ok'])};--sign-warn:{_sign(SIGNS['warn'])};--sign-bad:{_sign(SIGNS['bad'])}}}"
-       + quadrant.CSS + fill_window.CSS + week_css.CSS + library_css.CSS + intake_assets.CSS)
+       + quadrant.CSS + fill_window.CSS + week_css.CSS + library_css.CSS + ajustes_css.CSS + intake_assets.CSS)
 
 NEW_CHIP = "<span class=\"chip new\">Nueva</span>"
 APPLIED = {"Applied", "Submitted", "Offer"} | workflow.INTERVIEWS

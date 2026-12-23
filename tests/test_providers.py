@@ -257,13 +257,13 @@ def test_ajustes_lists_one_row_per_use_with_name_tag_and_cents(running):
     assert _checked(row) == _factory(row) == "anthropic|claude-haiku-5-5"
     assert "Anthropic · EE. UU." in row and "Tus textos se guardan en China" in row
     assert "DeepSeek V4 Pro" in row and "Barato y capaz" in row
-    assert page.count("action=/perfil/clave") == 2 and "Presupuesto diario" in page and "Generador de CV" in page
+    assert page.count("action=/perfil/clave") == 2 and "Tope diario" in page and "Generador de CV" in page
 
 
 def test_models_come_first_and_the_secondary_boxes_are_folded(running):
     page = running.browser.get("/ajustes/claude")[2]
     assert page.index("Modelos de IA</h3>") < page.index("Evaluación de vacantes · Claude") < page.index("Generador de CV</h3>")
-    assert "Hoy llevas <b>US$0.00</b> de tu tope de US$1.00." in page
+    assert "Tope diario: US$1.00</b> · hoy llevas US$0.00." in page
     assert "<details class=box><summary>Evaluación de vacantes y presupuesto diario</summary>" in page
     assert "<details class=box><summary>Generador de CV: páginas e instrucciones</summary>" in page
 

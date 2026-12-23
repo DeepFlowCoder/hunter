@@ -1,5 +1,7 @@
 # La app en tu teléfono (Tailscale, solo tu red) — se configura una vez
 
+La app trae la misma ayuda en tres pasos: **Ajustes → Teléfono → la guía** (`/telefono/guia`).
+
 La app sigue escuchando **solo en 127.0.0.1 de tu Mac**. Para abrirla desde tu
 teléfono, Tailscale la alcanza dentro de tu red privada: nada se abre a
 internet y ningún otro dispositivo la ve. Los comandos de Tailscale **los

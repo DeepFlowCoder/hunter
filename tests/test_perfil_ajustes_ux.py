@@ -1,0 +1,245 @@
+"""Perfil y Ajustes (approved UX plan, part 4): a readable profile, the profile conversation as text and bubbles, the
+memory as a list, Claude y gastos as a table of consent with one daily cap, Fuentes' rows and the phone guide, and
+Laboratorio folded into Comparar.
+
+Every page here is the real app's HTML over synthetic data; no model, network or Keychain is involved.
+"""
+import re
+
+import pytest
+import yaml
+
+from tooling import fit_ui, memoria, second_reader, survey, triage
+from tests.test_app import running  # noqa: F401 (fixture)
+from tests.test_discover import env  # noqa: F401 (fixture)
+from tests.test_recordings import raw_upload
+from tests.test_survey import profile
+
+TODAY = "2026-12-01"
+
+
+@pytest.fixture(autouse=True)
+def private_memory(tmp_path, monkeypatch):
+    monkeypatch.setattr(survey, "PATH", str(tmp_path / "private" / "encuesta.json"))
+    monkeypatch.setattr(memoria, "PATH", str(tmp_path / "private" / "memoria" / "perfil.json"))
+
+
+def _say(topic, text, step=None):
+    step = step or memoria.steps(topic)[0]
+    mid = memoria.add_message(topic, step, text, TODAY)
+    memoria.confirm(memoria.load(), topic, mid)
+
+
+def _talk(b, form):
+    return b.post("/perfil/encuesta", {"csrf": b.csrf("/perfil"), **form})
+
+
+def _main(page):
+    return page[page.index("<main"):page.index("</main>")]
+
+
+# ---- aju05: Lo que busco as a readable card ----
+
+def test_the_profile_card_reads_in_the_persons_words_and_leads_the_page(running):
+    (running.profiles / "test.yaml").write_text(yaml.safe_dump(profile(do=["* Analizar datos", "Mejorar procesos"])), encoding="utf-8")
+    page = _main(running.browser.get("/perfil")[2])
+    labels = re.findall(r"<div class=prof-row[^>]*><div class=prof-h><h3>([^<]+)</h3>", page)
+    assert labels == ["Puestos", "Lo que quieres hacer", "Tus fortalezas", "Lo que quieres evitar", "Lo que quieres aprender",
+                      "Dónde", "Sueldo mínimo"]
+    assert page.index('class="box resumen"') < page.index("Crea tu perfil de valor con IA") < page.index("Afinar la calificación")
+    assert "<span class=chip>principal</span>" in page  # a «*» item shows as a chip, not as a star
+    assert page.index("＋ Agregar perfil") < page.index('class="box resumen"')
+    assert page.count("Editar</summary>") == len(labels)
+
+
+def test_each_editar_form_saves_only_its_part_and_keeps_the_rest_of_the_profile(running):
+    b = running.browser
+    path = running.profiles / "test.yaml"
+    path.write_text(yaml.safe_dump(profile()), encoding="utf-8")
+    before = triage.load_profile(str(path))
+    page = b.get("/perfil")[2]
+    # Puestos' form: every field it does not show travels hidden, so saving a title edit changes nothing else.
+    form = re.search(r"<form method=post action=/perfil>((?:(?!</form>).)*?<textarea name=titles.*?)</form>", page, re.S).group(1)
+    sent = dict(re.findall(r'<input type=hidden name=(\w+) value="([^"]*)"', form))
+    assert {"hard_floor", "band_min", "skills", "fit_do"} - set(sent) == {"fit_do"}  # the lists have their own form
+    sent = {k: v.replace("&#x27;", "'") for k, v in sent.items()}
+    b.post("/perfil", {"csrf": b.csrf("/perfil"), "p": "test.yaml", **sent, "titles": "analista de datos: 25"})
+    saved = triage.load_profile(str(path))
+    assert saved["aim"]["title_points"] == {"analista de datos": 25}
+    assert {k: saved[k] for k in ("comp", "skills", "fit", "geography")} == {k: before[k] for k in ("comp", "skills", "fit", "geography")}
+
+
+def test_a_list_row_saves_that_list_and_keeps_the_weights(running):
+    b = running.browser
+    path = running.profiles / "test.yaml"
+    path.write_text(yaml.safe_dump(profile(weights={"role": 5, "strengths": 4, "learning": 3}, ideal_new=40)), encoding="utf-8")
+    before = triage.load_profile(str(path))["fit"]
+    page = b.get("/perfil")[2]
+    form = re.search(r"<form method=post action=/perfil/encaje/listas>((?:(?!</form>).)*?<textarea name=fit_avoid.*?)</form>", page, re.S).group(1)
+    sent = {k: v for k, v in re.findall(r'<input type=hidden name=(\w+) value="([^"]*)"', form)}
+    sent = {k: v.replace("&#x27;", "'") for k, v in sent.items()}
+    assert "fit_avoid" not in sent and "fit_w_role" in sent
+    b.post("/perfil/encaje/listas", {"csrf": b.csrf("/perfil"), "p": "test.yaml", **sent, "fit_avoid": "Guardias nocturnas"})
+    fit = triage.load_profile(str(path))["fit"]
+    assert fit["avoid"] == ["Guardias nocturnas"] and fit["weights"] == before["weights"] and fit["do"] == before["do"]
+
+
+def test_weights_and_the_ideal_point_live_under_afinar_and_the_ai_path_has_one_entrance(running):
+    (running.profiles / "test.yaml").write_text(yaml.safe_dump(profile()), encoding="utf-8")
+    page = _main(running.browser.get("/perfil")[2])
+    fine = page.index("<summary>Afinar la calificación</summary>")
+    assert page.index('<input name=fit_w_role') > fine and page.index("Punto ideal de novedad") > fine
+    assert page.count("Hablar con Hunter") == 1
+    assert "Lo que ya domino" not in page and "Lo que quiero hacer" not in page  # one vocabulary
+
+
+# ---- aju06: the profile conversation ----
+
+def test_hunters_lines_are_plain_text_and_the_persons_answer_is_a_right_hand_bubble(running):
+    b = running.browser
+    page = b.get("/perfil/encuesta")[2]
+    assert "class=say-hunter" not in page and "class=who" not in page and "<p class=hunter-line" not in page
+    assert "<div class=hunter-line><p>¿Qué quieres hacer en tu próximo trabajo?" in page
+    assert "Paso 1 de 3 · Habla con Hunter" in page and "<b>Hunter</b>" not in page
+    _talk(b, {"accion": "responder", "tema": "do", "paso": "text", "texto": "Analizar datos"})
+    page = b.get("/perfil/encuesta")[2]
+    assert "<p class=said>Analizar datos</p>" in page
+    assert page.index("<p class=said>") < page.index("Sí, anótalo")
+
+
+def test_the_composer_sits_under_the_last_line_with_a_quiet_skip_in_its_row(running):
+    page = running.browser.get("/perfil/encuesta")[2]
+    composer = page[page.index("<form method=post action=/perfil/encuesta class=composer"):]
+    row = composer[composer.index("<div class=row>"):composer.index("</form>")]
+    assert 'form=saltar class="btn quiet">Saltar por ahora' in row and "Enviar" in row
+    assert page.index("¿Qué quieres hacer") < page.index("class=composer")
+
+
+def test_the_novelty_question_offers_three_answers_that_code_reads_as_20_50_80(running):
+    b = running.browser
+    for topic in ("do", "avoid", "strengths"):
+        _say(topic, "algo")
+    _say("learn", "Aprender mucho")
+    page = b.get("/perfil/encuesta")[2]
+    for words in ("Casi todo conocido", "Mitad y mitad", "Mucho nuevo"):
+        assert words in page
+    assert page.index("Mucho nuevo") < page.index("Otro número")  # the typed number waits underneath
+    for key, percent in (("conocido", 20), ("mitad", 50), ("nuevo", 80)):
+        _talk(b, {"accion": "opcion_nuevo", "tema": "learn", "opcion": key})
+        assert memoria.load()["topics"]["learn"]["messages"][-1]["text"] == str(percent)
+        assert memoria.evaluate("learn", "new", str(percent)) == {"new": percent}
+        assert f"Lo leo como {percent} % nuevo." in b.get("/perfil/encuesta")[2]
+    before = len(memoria.load()["topics"]["learn"]["messages"])
+    _talk(b, {"accion": "opcion_nuevo", "tema": "learn", "opcion": "otro"})  # nothing the code does not know is saved
+    assert len(memoria.load()["topics"]["learn"]["messages"]) == before
+
+
+def test_what_hunter_remembers_lists_each_line_and_turns_the_star_into_a_chip(running):
+    _say("do", "* Analizar datos de operación\nMejorar procesos")
+    page = running.browser.get("/perfil/encuesta")[2]
+    panel = page[page.index("<aside"):page.index("</aside>")]
+    assert "<li>Analizar datos de operación <span class=chip>principal</span></li>" in panel and "<li>Mejorar procesos</li>" in panel
+    assert "*" not in panel
+
+
+# ---- aju10: the memory page ----
+
+def test_the_memory_is_a_list_by_topic_with_dates_and_edit_and_delete_in_place(running):
+    b = running.browser
+    _say("do", "Analizar datos")
+    _say("avoid", "Guardias")
+    mid = memoria.add_message("do", "text", "Sin anotar todavía", TODAY)
+    page = b.get("/perfil/memoria")[2]
+    assert page.index("<h3>Lo que quieres hacer</h3>") < page.index("Analizar datos") < page.index("<h3>Lo que quieres evitar</h3>")
+    assert "1 dic 2026" in page or "dic 2026" in page
+    assert "<details class=corregir><summary>Corregir</summary>" in page
+    assert "<details class=borrar><summary>Borrar</summary><span>¿Borrar esta nota" in page and "Sí, borrar" in page
+    assert "Dicho y sin anotar" in page and "Sin anotar todavía" in page and f"value={mid}" in page.replace('"', "")
+    assert "<summary>Borrar todo</summary>" in page
+
+
+# ---- aju09: consent table and the one daily cap ----
+
+def test_claude_y_gastos_reads_as_a_table_of_consent(running):
+    page = running.browser.get("/ajustes/claude")[2]
+    models = page.split("Modelos de IA</h3>")[1].split("Claves de Anthropic")[0]
+    rows = models.split("<div class=mrow>")[1:]
+    assert len(rows) == 7
+    for row in rows:
+        assert "<div class=mstate>" in row and "<p class=consent><b>" in row and "recibe:" in row  # who receives and what they read
+    assert "<span class=chip>Apagado</span>" in rows[0] or "<span class=\"chip is-ok\">Encendido</span>" in rows[0]
+    off = [r for r in rows if "Conversación de perfil" in r][0]
+    assert "<span class=chip>Apagado</span>" in off and 'href="/perfil/encuesta">Encender' in off  # links to its own activation
+    assert "Solo si lo pides" in [r for r in rows if "Borradores" in r][0]
+
+
+def test_turning_the_evaluation_off_stays_one_click_and_on_leads_to_its_screen(running):
+    b = running.browser
+    assert 'action=/perfil/segundo-lector' in b.get("/ajustes/claude")[2]
+    b.post("/perfil/segundo-lector", {"csrf": b.csrf("/perfil"), "estado": "off"})
+    page = b.get("/ajustes/claude")[2]
+    assert 'href="/ajustes/claude?evaluacion=1">Encender' in page
+    opened = b.get("/ajustes/claude?evaluacion=1")[2]
+    assert "<details class=box open><summary>Evaluación de vacantes" in opened and "Encender la evaluación" in opened
+
+
+def test_the_daily_cap_is_one_control_in_dollars_and_read_only_elsewhere(running):
+    b = running.browser
+    page = b.get("/ajustes/claude")[2]
+    assert page.count("<input id=usd") == 1 and page.count("action=/perfil/presupuesto") == 2  # four steps + «Otro»
+    for step in ("US$0.50", "US$1.00", "US$2.00", "US$5.00"):
+        assert f">{step}</button>" in page
+    assert "Tope diario: US$1.00</b>" in page
+    assert b.post("/perfil/presupuesto", {"csrf": b.csrf("/perfil"), "usd": "2"})[0] == 303
+    assert second_reader.shown_usage()["limit_usd"] == 2.0
+    profile_page = b.get("/perfil")[2]
+    assert "Tope diario: US$2.00 · <a href=/ajustes/claude#tope>Cambiar en Claude y gastos</a>" in profile_page
+    assert "name=usd" not in profile_page
+
+
+# ---- aju11: Fuentes and the phone guide ----
+
+def test_fuentes_leads_with_the_search_then_the_companies_then_more_sources_as_rows(running):
+    page = _main(running.browser.get("/fuentes")[2])
+    assert page.index("Buscar ahora") < page.index("Tus empresas") < page.index("Más fuentes")
+    rows = re.findall(r"<details class=srow id=(\w+)[^>]*><summary><b>([^<]+)</b><span class=\"chip[^\"]*\">([^<]+)</span>", page)
+    assert [(i, n) for i, n, _ in rows] == [("gmail", "Gmail"), ("getonboard", "Get on Board"),
+                                             ("conexiones", "Tus conexiones de LinkedIn"), ("alerta", "Pegar una alerta")]
+    assert dict((i, c) for i, _, c in rows)["gmail"] == "Sin conectar"
+    gmail = page[page.index("id=gmail"):page.index("id=getonboard")]
+    assert "Elegir el archivo de Google…" in gmail and "<summary>¿No puedes elegir el archivo?</summary>" in gmail
+    assert len(re.findall(r"<p>[^<]*</p>", gmail.split("¿No puedes")[0])) <= 3  # the old paragraph is one sentence now
+
+
+def test_the_credential_file_picked_in_the_browser_is_stored_in_the_keychain_stand_in(running):
+    b = running.browser
+    csrf = b.csrf("/fuentes")
+    data = b'{"installed": {"client_id": "abc.apps.googleusercontent.com", "client_secret": "s3cret"}}'
+    status, _ = raw_upload(b, "/gmail/cliente/subir?nombre=client_secret.json", data, csrf)
+    assert status == 200
+    page = b.get("/fuentes")[2]
+    assert "Conectar Gmail" in page and "Credencial guardada" in page
+    status, _ = raw_upload(b, "/gmail/cliente/subir?nombre=client_secret.json", b"no es un JSON", csrf)
+    assert status == 400
+
+
+def test_the_phone_has_a_guide_of_three_steps_and_the_screens_link_to_it(running):
+    b = running.browser
+    page = b.get("/telefono/guia")[2]
+    steps = re.findall(r"<li><b>([^<]+)</b>", page)
+    assert steps == ["Instala Tailscale en tu Mac y tu teléfono", "Copia el nombre de tu Mac", "Enciende el acceso"]
+    assert "tailscale serve status" in page and "mac-ejemplo.colas-alfa.ts.net" in page
+    assert "<a href=/telefono/guia>la guía</a>" in b.get("/ajustes/telefono")[2]
+
+
+# ---- aju12: Laboratorio inside Comparar ----
+
+def test_comparar_names_where_the_lists_live_and_says_diagnostics_in_words(running):
+    b = running.browser
+    b.post("/ajustes/laboratorio/mostrar", {"csrf": b.csrf("/ajustes"), "estado": "on"})
+    page = b.get("/comparar")[2]
+    assert "<a href=/perfil#encaje>Lo que busco › Encaje por rol</a>" in page
+    # triage's own English diagnostic, as the filter writes it, said as a sentence
+    check = triage.filters({"geography": {"tier1": ["Lima"]}}, location="CDMX", jd_text="")[0]
+    assert check["detail"] == "'CDMX' is not in the profile's places"
+    assert fit_ui.say_failed(f"geography: {check['detail']}") == "Ubicación: CDMX no está entre los lugares de este perfil"

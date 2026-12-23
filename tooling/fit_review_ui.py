@@ -7,6 +7,7 @@ import os
 import urllib.parse
 
 try:
+    import consent_ui
     import fit_ui
     import profile_edit
     import second_reader
@@ -14,7 +15,7 @@ try:
     import triage
     from ui_base import _e, _hidden
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import fit_ui, profile_edit, second_reader, survey, triage
+    from tooling import consent_ui, fit_ui, profile_edit, second_reader, survey, triage
     from tooling.ui_base import _e, _hidden
 
 FIX = ("Guarda tu clave o elige otro modelo en <a href=/ajustes/claude>Claude y gastos</a>; mientras, cuentan solo "
@@ -43,25 +44,28 @@ class Views:
                 "cuentan las reglas por palabras clave. Se enciende y se apaga en "
                 "<a href=/ajustes/claude>Claude y gastos</a>.</p></div>")
 
-    def section(self, h, prof, sel, fields, area, num):
-        """The lists form of /perfil for the chosen profile, whatever the evaluation switch says; with no list saved
-        and an earlier copy that had some, it offers them back first."""
+    def restore_box(self, h, prof, sel):
+        """With no list saved and an earlier copy that had some, the offer to bring them back; "" otherwise."""
         path = next((p for p in profile_edit.private_profiles() if os.path.basename(p) == sel), None)
         empty = not any((prof.get("fit") or {}).get(k) for k in ("do", "avoid", "strengths", "learn"))
-        restore = ""
-        if path and empty and profile_edit.previous_lists(path):
-            restore = ("<div class=box><p class=warn>Este perfil no tiene listas guardadas, pero Hunter conserva una copia "
-                       f"anterior que sí las tenía.</p><form method=post action=/perfil/encaje/restaurar>{_hidden(h.sess['csrf'], p=sel)}"
-                       "<button class=t>Restaurar mis listas</button><span class=hint> No envía nada ni lee vacantes.</span></form></div>")
-        return (restore + "<h2 id=encaje>Tus listas</h2>"
-                f"<form class=box method=post action=/perfil/encaje/listas>{_hidden(h.sess['csrf'], p=sel)}"
-                + fit_ui.form_html(prof, fields, area, num)
-                + "<div class=row><button class=t>Guardar listas</button><span class=hint>Guardar no envía nada ni "
-                  "lee vacantes: se leen en la siguiente búsqueda, dentro de tu tope diario. Se conserva una copia de "
-                  "la versión anterior.</span></div></form>")
+        if not (path and empty and profile_edit.previous_lists(path)):
+            return ""
+        return ("<div class=box><p class=warn>Este perfil no tiene listas guardadas, pero Hunter conserva una copia "
+                f"anterior que sí las tenía.</p><form method=post action=/perfil/encaje/restaurar>{_hidden(h.sess['csrf'], p=sel)}"
+                "<button class=t>Restaurar mis listas</button><span class=hint> No envía nada ni lee vacantes.</span></form></div>")
+
+    def weights_form(self, h, prof, sel, fields, num):
+        """The weights and the ideal share of new work, under «Afinar la calificación»; the four lists travel hidden."""
+        nudge = fit_ui.lists_nudge(prof)
+        return (f"<form method=post action=/perfil/encaje/listas>{_hidden(h.sess['csrf'], p=sel)}"
+                + "".join(f'<input type=hidden name={n} value="{_e(fields[n])}">' for n in fit_ui.FIELDS) + nudge
+                + fit_ui.weights_html(prof, fields, num)
+                + "<div class=row><button class=t>Guardar pesos</button><span class=hint>Guardar no envía nada ni "
+                  "lee vacantes: se leen en la siguiente búsqueda, dentro del tope diario "
+                  f"({consent_ui.cap_line()}). Se conserva una copia de la versión anterior.</span></div></form>")
 
     def box(self, sel):
-        """The «Crea tu perfil de valor con IA» box that opens Lo que busco."""
+        """The path with Hunter, under the profile: «Hablar con Hunter» is its one way in."""
         on, ready = survey.value_state(self._profiles())
         why = second_reader.unavailable("calificacion") if on else ""
         state = ("Claude lee tus vacantes con tus listas." if on and ready else
@@ -71,8 +75,8 @@ class Views:
         said = (f"<p><b>Ninguna IA lee tus vacantes.</b> {_e(why)} {FIX}</p><p>{invite}</p>" if why
                 else f"<p><b>{_e(state)}</b> {invite}</p>")
         return (f"<div class=box><h3>Crea tu perfil de valor con IA</h3>{said}"
-                f"<div class=row><a class=\"btn t\" href=/perfil/encuesta>Hablar con Hunter</a><a class=btn href=/perfil/memoria>Lo que Hunter sabe de ti</a>"
-                f"<a class=btn href=\"/perfil?p={_e(urllib.parse.quote(sel))}#encaje\">Escribir las listas yo</a></div></div>")
+                "<div class=row><a class=\"btn t\" href=/perfil/encuesta>Hablar con Hunter</a>"
+                "<a class=btn href=/perfil/memoria>Lo que Hunter sabe de ti</a></div></div>")
 
     def valor(self, h):
         """Paso 3 de 3: what the reading does once the lists are saved; the switch lives in Claude y gastos."""

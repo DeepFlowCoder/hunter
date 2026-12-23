@@ -9,6 +9,7 @@ try:
     import datos_ui
     import fit_ui
     import geography
+    import profile_summary_ui as summary
     import triage
     import uploads
     import app_core as core
@@ -19,6 +20,7 @@ try:
     from ui_base import _e, _hidden, field_mark, focus_bar_html, head_html, refused_html, tabs_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import cv_master, cv_profile, datos_ui, fit_ui, geography, role_fit, salary_text, triage, uploads
+    from tooling import profile_summary_ui as summary
     from tooling import app_core as core
     from tooling.targets_edit import read_location, write_location
     from tooling.profile_edit import (BLANK_BASE, WEIGHTS, apply_profile_form, create_profile, cv_skills, example_words,
@@ -30,7 +32,7 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
 CV_TYPES = {".pdf", ".docx", ".md", ".txt"}
 TITLES_HINT = "un puesto por línea y, tras dos puntos, qué tanto te importa de 1 a 25: «analista de datos: 25»"
 # Each field a save can refuse, by its name on screen, for the note that opens the page after the refusal.
-QUESTIONS = {"titles": "Puestos que buscas", "skills": "Tus habilidades", "band_min": "Rango que buscas: desde",
+QUESTIONS = {"titles": "Puestos que buscas", "skills": "Tus fortalezas, en palabras clave", "band_min": "Rango que buscas: desde",
              "band_max": "Rango que buscas: hasta", "hard_floor": "Sueldo mínimo que aceptas", "seniority": "Nivel",
              "sector": "Sector", "apply": "Califica Postular desde", "consider": "Califica Considerar desde",
              **fit_ui.NUMBER_LABEL}
@@ -52,7 +54,10 @@ def salary_hint(currency):
 
 
 AFINAR = ("titles", "skills", "band_min", "band_max")  # the fields of step 3 that live under «Afinar»
-FINE_TUNE = ("tier1", "tier2", "relocation", "seniority", "sector", "brands", "apply", "consider")
+# What «Afinar la calificación» holds on Lo que busco: the keywords, the range, the words that rule a role out, the
+# fine criteria and, below them, the weights and the ideal share of new work.
+FINE_TUNE = ("skills", "band_min", "band_max", "disqualifiers", "tier1", "tier2", "relocation", "seniority", "sector",
+             "brands", "apply", "consider", *summary.WEIGHT_FIELDS)
 
 
 def _salary_note(prof, fit_on):
@@ -65,17 +70,6 @@ def _salary_note(prof, fit_on):
     lone = (f"Con el rango en 0 y 0, Hunter compara tu mínimo solo con vacantes que publican un sueldo anual o por hora "
             f"en {currency}. Con todo en 0, no juzga el sueldo." if currency else "Con el rango en 0 y 0, Hunter no juzga el sueldo.")
     return f"Sueldo anual, en {currency or 'tu moneda'}. Debajo de tu mínimo, la vacante {below}. {lone}"
-
-
-def _plain_fields(area, num, skills_hint, note):
-    """Lo que busco's questions in everyday words; the form fields keep the names the profile files use. `note` is
-    the salary explanation (`_salary_note`)."""
-    return (f"{area('titles', QUESTIONS['titles'], TITLES_HINT)}"
-            f"{area('skills', QUESTIONS['skills'], skills_hint)}"
-            f"<div class=grid3>{num('band_min', QUESTIONS['band_min'])}{num('band_max', 'hasta')}"
-            f"{num('hard_floor', QUESTIONS['hard_floor'])}</div>"
-            f"<p class=hint>{_e(note)}</p>"
-            + f"{area('disqualifiers', 'Palabras que descartan una vacante', 'una por línea; si aparece en la vacante, no te la propongo')}")
 
 
 def _choice(name, current):
@@ -205,10 +199,9 @@ class Views:
         if sent and sent["p"] != sel:
             sent = None
         f = {**profile_form(prof), **(sent["form"] if sent else {})}
-        tabs = (tabs_html("Perfil", [(f"/perfil?p={urllib.parse.quote(n)}", profile_label(triage.load_profile(p), i))
-                                         for i, (n, p) in enumerate(zip(names, files))],
-                               f"/perfil?p={urllib.parse.quote(sel)}")
-                + '<a class="btn t" href=/bienvenida>Agregar perfil</a>')
+        tabs = tabs_html("Perfil", [(f"/perfil?p={urllib.parse.quote(n)}", profile_label(triage.load_profile(p), i))
+                                    for i, (n, p) in enumerate(zip(names, files))],
+                         f"/perfil?p={urllib.parse.quote(sel)}")
 
         def area(name, label, hint="", cls=""):
             attrs, note = field_mark(sent, name)
@@ -222,24 +215,30 @@ class Views:
 
         skills_hint = ("una línea por grupo: «grupo: palabra, palabra»" if f["skills_grouped"]
                        else "una palabra clave por línea")
+        csrf = h.sess["csrf"]
+        home = read_location(self.app.targets_path)
+        fine = (f"<details{' open' if sent and sent['field'] in FINE_TUNE else ''}><summary>Afinar la calificación</summary>"
+                "<p class=hint>Palabras clave, rango de sueldo y pesos finos de la calificación; lo de arriba basta para empezar.</p>"
+                + summary.small_form(
+                    csrf, sel, f, "/perfil", [n for n in summary.MAIN if n not in ("titles", "hard_floor")],
+                    f"{area('skills', QUESTIONS['skills'], skills_hint)}"
+                    f"<div class=grid3>{num('band_min', QUESTIONS['band_min'])}{num('band_max', 'hasta')}</div>"
+                    + area("disqualifiers", "Palabras que descartan una vacante", "una por línea; si aparece en la vacante, no te la propongo")
+                    + f"{area('tier1', 'Lugares con más peso', 'una por línea')}"
+                    f"{area('tier2', 'Otras ubicaciones')}{area('relocation', 'Me puedo mudar a')}<div class=two><div>{area('seniority', QUESTIONS['seniority'], 'frase: puntos (máx. 10)')}</div>"
+                    f"<div>{area('sector', QUESTIONS['sector'], 'frase: puntos (máx. 15)')}</div></div>"
+                    f"{area('brands', 'Empresas que suman puntos', 'una por línea')}"
+                    f"<div class=grid3>{num('apply', QUESTIONS['apply'])}{num('consider', QUESTIONS['consider'])}</div>",
+                    summary.MAIN)
+                + self.fit_views.weights_form(h, prof, sel, f, num) + "</details>")
         body = (f"{refused_html(sent, QUESTIONS)}"
-                + head_html("Lo que busco", "Lo que buscas, en tus palabras. Cada vacante se califica con todos tus perfiles y gana el que mejor encaja.")
-                + f"{self.fit_views.box(sel)}<div class=row>{tabs}</div>"
-                f"<form method=post action=/perfil/ubicacion class=box>{_hidden(h.sess['csrf'], p=sel)}"
-                f"<h3>Dónde buscas</h3>{_where_fields(read_location(self.app.targets_path))}"
-                f"<div class=row><button>Guardar dónde busco</button></div></form>"
-                f"<form method=post action=/perfil class=box>{_hidden(h.sess['csrf'], p=sel)}"
-                f"<h3>Lo que buscas</h3>{_plain_fields(area, num, skills_hint, _salary_note(prof, role_fit.enabled()))}"
-                f"<details{' open' if sent and sent['field'] in FINE_TUNE else ''}><summary>Afinar la calificación</summary>"
-                f"<p class=hint>Pesos finos de la calificación; los valores de arriba bastan para empezar.</p>"
-                f"{area('tier1', 'Lugares con más peso', 'una por línea')}"
-                f"{area('tier2', 'Otras ubicaciones')}{area('relocation', 'Me puedo mudar a')}<div class=two><div>{area('seniority', QUESTIONS['seniority'], 'frase: puntos (máx. 10)')}</div>"
-                f"<div>{area('sector', QUESTIONS['sector'], 'frase: puntos (máx. 15)')}</div></div>"
-                f"{area('brands', 'Empresas que suman puntos', 'una por línea')}"
-                f"<div class=grid3>{num('apply', QUESTIONS['apply'])}{num('consider', QUESTIONS['consider'])}</div>"
-                f"</details><div class=row><button class=p>Guardar</button>"
-                f"<span class=hint>Se conserva una copia de la versión anterior.</span></div></form>")
-        body += self.fit_views.section(h, prof, sel, f, area, num)
+                + head_html("Lo que busco", "Lo que buscas, en tus palabras. Cada vacante se califica con todos tus perfiles y gana el que mejor encaje.",
+                            action="<a href=/bienvenida>＋ Agregar perfil</a>")
+                + f"<div class=row>{tabs}</div>"
+                + self.fit_views.restore_box(h, prof, sel)
+                + summary.card(csrf, sel, f, prof, home, sent, area, num, title_rows(f["titles"]),
+                               _where_fields(home), _salary_note(prof, role_fit.enabled()))
+                + self.fit_views.box(sel) + fine)
         h.page("/perfil", "Lo que busco", body)
 
     def bienvenida(self, h, values=None, sent=None):

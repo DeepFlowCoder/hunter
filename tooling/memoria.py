@@ -28,7 +28,7 @@ QUESTIONS = {
     ("avoid", "text"): "¿Qué quieres evitar?",
     ("strengths", "text"): "¿En qué eres fuerte?",
     ("learn", "text"): "¿Qué quieres aprender?",
-    ("learn", "new"): "¿Cuánto de un puesto debe ser nuevo para ti? Dime un número entre 5 y 95, en porcentaje.",
+    ("learn", "new"): "¿Cuánto de un puesto quieres que sea nuevo para ti?",
     ("level", "text"): "¿Qué nivel y títulos aceptarías? Por ejemplo «senior» o «lead».",
     ("salary", "salary"): "¿Cuál es el sueldo mínimo con el que aceptarías? Dime el monto, si es al mes o al año, y la moneda.",
     ("places", "text"): "¿Cómo quieres trabajar y dónde? Remoto, híbrido o presencial, y las ciudades.",
@@ -36,6 +36,9 @@ QUESTIONS = {
 }
 SALARY_RULE = ("Dime un solo monto y si es al mes o al año, por ejemplo «45 mil al mes». Sin moneda cuento pesos; "
                "para dólares escribe «dólares» o «USD». Va de 1 a 100 millones al año.")
+# The three answers offered to the novelty question and the percentage each one stands for. Only code maps them: the
+# person picks a word and the note keeps that percentage, read as any typed number is (`parse_new`).
+NEW_CHOICES = (("conocido", "Casi todo conocido", 20), ("mitad", "Mitad y mitad", 50), ("nuevo", "Mucho nuevo", 80))
 NEW_RULE = "Dime un solo número entre 5 y 95: el porcentaje de un puesto que debe ser nuevo para ti."
 MAX_YEARLY = 100_000_000
 MODE_WORDS = {"remoto": "remoto", "remota": "remoto", "híbrido": "hibrido", "hibrido": "hibrido",
@@ -101,6 +104,14 @@ def parse_new(text):
         raise Rule(NEW_RULE)
     value = figures[0][0]
     return {"new": int(value) if value.is_integer() else value}
+
+
+def choice_text(key):
+    """The percentage a novelty option stands for, as the words that `parse_new` reads; ValueError for an unknown option."""
+    for name, _, percent in NEW_CHOICES:
+        if name == key:
+            return str(percent)
+    raise ValueError("Elige una de las tres opciones o escribe otro número.")
 
 
 def parse_mode(text):

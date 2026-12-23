@@ -9,6 +9,7 @@ person's plan no key is read and the plan's own daily cap applies.
 import copy
 import datetime
 import html
+import re
 import threading
 import unicodedata
 import urllib.parse
@@ -37,8 +38,8 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
                          role_fit, second_reader, triage)
 
 PART_ES = {"role": "Rol", "strengths": "Fortalezas", "learning": "Aprendizaje"}
-LIST_LABEL = {"do": "Lo que quiero hacer", "avoid": "Lo que quiero evitar", "strengths": "Lo que ya domino",
-              "learn": "Lo que quiero aprender"}
+LIST_LABEL = {"do": "Lo que quieres hacer", "avoid": "Lo que quieres evitar", "strengths": "Tus fortalezas",
+              "learn": "Lo que quieres aprender"}
 FILTER_ES = {"geography": "Ubicación", "salary": "Sueldo mínimo", "disqualifiers": "Descalificadores"}
 STATE_ES = {"pass": "pasa", "fail": "no pasa", "unknown": "sin confirmar", "inactive": "sin configurar"}
 STATUS_ES = {
@@ -108,22 +109,25 @@ def apply_form(prof, form):
     return p
 
 
-def form_html(prof, f, area, num):
-    """The fit section inside Claude y gastos's profile form; `area`/`num` are the page's own field helpers."""
+def lists_nudge(prof):
+    """The warning under the lists when «casi todo» of a list is typed and nothing is marked with *."""
     p = role_fit.prefs(prof)
-    top = evaluator.maxima(prof)
     wide = [LIST_LABEL[name].lower() for name in ("do", "strengths")
             if len(p[name]) > 6 and not any(top for _, top in p[name])]
-    nudge = (f"<p class=warn>Marcaste casi todo en {e(' y '.join(wide))} y nada con *: "
-             f"{'esas listas separan' if len(wide) > 1 else 'esa lista separa'} poco entre vacantes. Marca con * "
-             "tus tres principales.</p>" if wide else "")
-    return ("<h3 style=\"margin:16px 0 0\">Tus listas y pesos</h3>"
-            "<p class=hint>Una por línea. Se envían tal cual a Claude, que las usa para calificar Rol, Fortalezas y "
-            "Aprendizaje en cada vacante; lo que marques con * se envía como «principal» y pesa más.</p>" + nudge +
-            f"<div class=two><div>{area('fit_do', LIST_LABEL['do'])}</div>"
-            f"<div>{area('fit_avoid', LIST_LABEL['avoid'])}</div></div>"
-            f"<div class=two><div>{area('fit_strengths', LIST_LABEL['strengths'])}</div>"
-            f"<div>{area('fit_learn', LIST_LABEL['learn'])}</div></div>"
+    return (f"<p class=warn>Marcaste casi todo en {e(' y '.join(wide))} y nada con *: "
+            f"{'esas listas separan' if len(wide) > 1 else 'esa lista separa'} poco entre vacantes. Marca con * "
+            "tus tres principales.</p>" if wide else "")
+
+
+LISTS_HINT = ("Una por línea. Se envían tal cual a Claude, que las usa para calificar Rol, Fortalezas y Aprendizaje en "
+              "cada vacante; lo que marques con * se envía como «principal» y pesa más.")
+
+
+def weights_html(prof, f, num):
+    """The weights and the ideal share of new work, the fine part of the evaluation: they live under «Afinar la
+    calificación»; `num` is the page's own field helper."""
+    top = evaluator.maxima(prof)
+    return (f"<h3 style=\"margin:16px 0 0\">Pesos y punto ideal</h3>"
             f"<div class=grid3>{num('fit_w_role', NUMBER_LABEL['fit_w_role'])}"
             f"{num('fit_w_strengths', NUMBER_LABEL['fit_w_strengths'])}"
             f"{num('fit_w_learning', NUMBER_LABEL['fit_w_learning'])}</div>"
@@ -197,11 +201,46 @@ def why(res):
     for a score by the rules."""
     fit = _fit(res)
     if fit.get("status") == "filtered":
-        return "".join(f"<p class=warn>No pasa el filtro de {e(FILTER_ES[c['name']])}: {e(c['detail'])}.</p>"
+        return "".join(f"<p class=warn>No pasa el filtro de {e(FILTER_ES[c['name']])}: {e(say_detail(c['detail']))}.</p>"
                        for c in _failed(fit))
     if fit.get("status") != "ok":
         return None
     return "<p class=hint>Confirma las frases citadas antes de postular.</p>"
+
+
+# The filters' diagnostics are written in English by triage (they travel in logs and tests); the screens say them in words.
+_DETAIL_ES = (
+    (re.compile(r"^'(.*)' is not in the profile's places$"), lambda m: f"{m[1]} no está entre los lugares de este perfil"),
+    (re.compile(r"^remote \('(.*)'\) without a place from the profile$"),
+     lambda m: f"es remota («{m[1]}») y no nombra un lugar de este perfil"),
+    (re.compile(r"^the posting publishes no location$"), lambda m: "la vacante no publica un lugar"),
+    (re.compile(r"^no places in the profile$"), lambda m: "este perfil no tiene lugares"),
+    (re.compile(r"^matched '(.*)'$"), lambda m: f"coincide con {m[1]}"),
+    (re.compile(r"^no salary published$"), lambda m: "la vacante no publica sueldo"),
+    (re.compile(r"^no minimum salary in the profile$"), lambda m: "este perfil no tiene sueldo mínimo"),
+    (re.compile(r"^salary not comparable with the minimum .*$"),
+     lambda m: "el sueldo no se puede comparar con tu mínimo: falta la moneda o el periodo"),
+    (re.compile(r"^salary \[(.*)\] \(mid (.*)\) below the minimum (.*)$"),
+     lambda m: f"el sueldo publicado ({m[1]}, a la mitad {m[2]}) queda bajo tu mínimo de {m[3]}"),
+    (re.compile(r"^salary \[(.*)\] \(mid (.*)\) at or above the minimum (.*)$"),
+     lambda m: f"el sueldo publicado ({m[1]}, a la mitad {m[2]}) llega a tu mínimo de {m[3]}"),
+)
+
+
+def say_detail(detail):
+    """A filter's diagnostic as a sentence: «CDMX no está entre los lugares de este perfil». Text that is not one of
+    triage's diagnostics (the person's own disqualifier words) comes back as it was."""
+    for pattern, words in _DETAIL_ES:
+        found = pattern.match(str(detail))
+        if found:
+            return words(found)
+    return str(detail)
+
+
+def say_failed(entry):
+    """«Ubicación: CDMX no está entre…» for a `fit_compare` failed-filter entry written «name: detail»."""
+    name, _, detail = entry.partition(": ")
+    return f"{FILTER_ES.get(name, name)}: {say_detail(detail)}" if detail else entry
 
 
 UNKNOWN_ES = {"geography": "la vacante no da un lugar que esté entre los tuyos",
@@ -215,7 +254,7 @@ def _filter_items(fit):
     for c in fit.get("filters") or []:
         name = FILTER_ES[c["name"]]
         if c["state"] == "fail":
-            why = FAILED_ES.get(c["name"]) or c["detail"]
+            why = FAILED_ES.get(c["name"]) or say_detail(c["detail"])
             out.append({"rank": 5, "text": f"No pasa el filtro de {name}" + (f": {why}" if why else ""),
                         "brief": f"no pasa el filtro de {name.lower()}", "quote": ""})
         elif c["state"] == "unknown":
@@ -356,7 +395,7 @@ def quotes(res):
 def _filters_html(fit):
     return "<ul>" + "".join(
         f"<li>{e(FILTER_ES[c['name']])}: <b>{e(STATE_ES[c['state']])}</b>"
-        + (f" <span class=hint>· {e(c['detail'])}</span>" if c["detail"] else "") + "</li>"
+        + (f" <span class=hint>· {e(say_detail(c['detail']))}</span>" if c["detail"] else "") + "</li>"
         for c in fit.get("filters") or []) + "</ul>"
 
 
@@ -447,7 +486,9 @@ class Views:
         cost = ui_text.money(each * missing if each is not None else None)
         out = ["<h1>Comparar con mis decisiones</h1><p class=sub>Cómo califica cada sistema las vacantes que ya "
                "decidiste en Decidir: lo que postulaste contra lo que descartaste. Mide la evaluación de Claude con tus "
-               "decisiones y no cambia ninguna calificación.</p>"]
+               "decisiones y no cambia ninguna calificación.</p>"
+               "<p class=hint>Tus listas están en <a href=/perfil#encaje>Lo que busco › Encaje por rol</a> y el interruptor de "
+               "la evaluación en <a href=/ajustes/claude>Claude y gastos</a>.</p>"]
         st = self.run.status
         if st["running"]:
             out.append(f"<div class=box><p>Leyendo con el modelo… {st['done']} de {ui_text.n(st['total'], 'vacante', 'vacantes')}. "
@@ -495,7 +536,7 @@ class Views:
             page = 1
         for r in report["roles"][(page - 1) * per_page:page * per_page]:
             k = urllib.parse.quote(r["key"], safe="")
-            note = "; ".join(r["failed"]) or ("" if r["new"] else STATUS_ES.get(r["status"], r["status"]))
+            note = "; ".join(say_failed(x) for x in r["failed"]) or ("" if r["new"] else STATUS_ES.get(r["status"], r["status"]))
             rows.append(f'<tr><td data-label="Decisión">{e(OUTCOME_ES[r["outcome"]])}</td>'
                         f'<td data-label="Vacante"><a href="/vacante?k={k}">{e(r["title"] or "Sin título")}</a>'
                         f'<br><span class=hint>{e(r["company"] or "")}</span></td>'

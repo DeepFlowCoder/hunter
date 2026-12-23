@@ -50,7 +50,7 @@ class Views:
             ("/fuentes", "Fuentes y conexiones", f"{n_targets} empresas, Gmail y búsqueda diaria."),
             ("/ajustes/telefono", "Teléfono", "Tu acceso por la red privada.")]
         if second_reader.laboratory():
-            sections.append(("/ajustes/laboratorio", "Laboratorio", "Comparar la evaluación de Claude con tus decisiones."))
+            sections.append(("/comparar", "Comparar con mis decisiones", "Laboratorio: la evaluación de Claude frente a lo que decidiste."))
         rows = "".join(f'<a class=row-link href={href}><b>{label}</b><span class=hint>{_e(hint)}</span></a>'
                        for href, label, hint in sections)
         days = grouping.window_days()
@@ -197,7 +197,7 @@ class Views:
         h.page("/ajustes/claude", "Claude y gastos", head_html("Claude y gastos", "Elige quién recibe tus datos y cuánto gastar.")
                   + models_box_html(csrf, budget)
                   + plan_html(csrf)
-                  + "<details class=box><summary>Evaluación de vacantes y presupuesto diario</summary>" + second_box_html(csrf, budget) + "</details>"
+                  + f"<details class=box{' open' if h.q.get('evaluacion') == '1' else ''}><summary>Evaluación de vacantes y presupuesto diario</summary>" + second_box_html(csrf, budget) + "</details>"
                   + "<details class=box><summary>Generador de CV: páginas e instrucciones</summary>" + cv_ui.settings_html(csrf) + "</details>")
 
     def plan(self, h, form):
@@ -242,13 +242,8 @@ class Views:
         h._redirect("/ajustes")
 
     def laboratorio(self, h):
-        if not second_reader.laboratory():
-            return h._redirect("/ajustes")
-        body = (head_html("Laboratorio", "Pruebas que tú decides activar. Mostrar esta sección no cambia la calificación.")
-                + '<div class=box><h3>Comparar la evaluación</h3><p>Tus listas están en <a href=/perfil>Lo que busco</a> y el interruptor '
-                'en <a href=/ajustes/claude>Claude y gastos</a>.</p>'
-                '<p><a href=/comparar>Comparar con mis decisiones</a> antes de cambiar el sistema.</p></div>')
-        h.page("/ajustes/laboratorio", "Laboratorio", body)
+        """The old one-box page lives inside Comparar now; this address stays for whoever saved it."""
+        h._redirect("/comparar" if second_reader.laboratory() else "/ajustes")
 
     def telefono(self, h):
         token = self.app.live_pairing()

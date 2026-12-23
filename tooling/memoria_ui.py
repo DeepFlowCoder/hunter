@@ -9,24 +9,31 @@ try:
     import app_core as core
     import memoria
     import survey
+    import ui_text
     import voz_ui
     from ui_base import _e, _hidden, focus_bar_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import app_core as core, memoria, survey, voz_ui
+    from tooling import app_core as core, memoria, survey, ui_text, voz_ui
     from tooling.ui_base import _e, _hidden, focus_bar_html
 
 CSS = """
 .talk{display:grid;grid-template-columns:minmax(0,1fr) 20rem;gap:var(--sp-6);align-items:start;max-width:62rem;margin:0 auto}
-.talk .line{display:flex;flex-direction:column;gap:var(--sp-4);min-width:0}
-.talk .say-hunter{max-width:100%}.talk .say-hunter .reply p{margin:var(--sp-2) 0}
-.talk .said{margin:0;padding:var(--sp-2) var(--sp-4);border-left:3px solid var(--bar);background:var(--sunken);white-space:pre-wrap}
-.talk textarea{min-height:7rem}.recuerda{background:var(--card);border:1px solid var(--line);border-radius:var(--r-3);
+.talk .line{display:flex;flex-direction:column;gap:var(--sp-3);min-width:0}
+.hunter-line{max-width:var(--measure)}.hunter-line p{margin:0 0 var(--sp-2)}.hunter-line .ver{font-size:var(--t-sm)}
+.talk .said{align-self:flex-end;max-width:88%;margin:0;padding:var(--sp-2) var(--sp-4);background:var(--chip);
+border-radius:var(--r-3);white-space:pre-wrap;overflow-wrap:anywhere}
+.talk .composer{margin:0;padding:0;border:0;background:none}.talk textarea{min-height:5rem}
+.talk .options{display:flex;flex-wrap:wrap;gap:var(--sp-3);margin:var(--sp-2) 0}.talk .options form{margin:0}
+.btn.quiet,button.quiet{background:none;border-color:transparent;color:var(--muted)}
+.step-line{display:none}.recuerda{background:var(--card);border:1px solid var(--line);border-radius:var(--r-3);
 padding:var(--sp-4);position:sticky;top:var(--sp-4)}.recuerda h2{margin:0 0 var(--sp-1);font-size:var(--t-lg)}
 .recuerda ul{list-style:none;margin:var(--sp-3) 0;padding:0;display:flex;flex-direction:column;gap:var(--sp-3)}
-.recuerda li b{display:block;font-size:var(--t-sm)}.recuerda li span{font-size:var(--t-sm);color:var(--muted)}
-.recuerda li.todo b{font-weight:400;color:var(--muted)}
-@media (max-width:760px){.talk{display:block}.recuerda{position:static;margin-top:var(--sp-5)}}
+.recuerda li>b{display:block;font-size:var(--t-sm)}.recuerda li ul{margin:var(--sp-1) 0 0;gap:var(--sp-1)}
+.recuerda li li{font-size:var(--t-sm);color:var(--muted)}.recuerda li.todo>b{font-weight:400;color:var(--muted)}
+@media (max-width:760px){.talk{display:block}.recuerda{position:static;margin-top:var(--sp-5)}
+.fbar>b{display:none}.fbar>.fmenu{grid-column:3}.step-line{display:block}}
 """
+STEP = "Paso 1 de 3 · Habla con Hunter"
 VALUE_WORDS = {"salary": lambda v: ("Lo leo como " + (f"{v['yearly']:,.0f} {v['currency']} al año." if v["yearly"]
                                                        else "sin mínimo: no voy a juzgar por sueldo.")),
                "new": lambda v: f"Lo leo como {v['new']:g} % nuevo."}
@@ -46,8 +53,24 @@ def _reading(kind, value):
 
 
 def _say(*paragraphs, extra=""):
-    return ("<div class=say-hunter><p class=who>Hunter</p><div class=reply tabindex=-1 autofocus>"
-            + "".join(f"<p>{p}</p>" for p in paragraphs) + extra + "</div></div>")
+    """Hunter's lines as plain text on the page: no box and no repeated name."""
+    return ("<div class=hunter-line>" + "".join(f"<p>{p}</p>" for p in paragraphs) + extra + "</div>")
+
+
+def _bubble(text):
+    return f"<p class=said>{_e(text)}</p>"
+
+
+def note_items(text):
+    """A note as a list: one item per line, and a leading «*» (the person's mark for a main one) becomes the chip."""
+    items = []
+    for line in str(text).splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        main = line.startswith("*")
+        items.append(f"<li>{_e(line.lstrip('*').strip())}" + (" <span class=chip>principal</span>" if main else "") + "</li>")
+    return "<ul>" + "".join(items) + "</ul>"
 
 
 class Views:
@@ -60,9 +83,9 @@ class Views:
             notes = mem["topics"][topic]["notes"]
             if notes:
                 rows.append(f"<li><b>{_e(memoria.TOPIC_ES[topic])}</b>"
-                            + "".join(f"<span>{_e(n['text'])}</span><br>" for n in notes) + "</li>")
+                            + "".join(note_items(n["text"]) for n in notes) + "</li>")
             else:
-                rows.append(f"<li class=todo><b>{_e(memoria.TOPIC_ES[topic])}</b><span>Pendiente</span></li>")
+                rows.append(f"<li class=todo><b>{_e(memoria.TOPIC_ES[topic])}</b><span class=hint>Pendiente</span></li>")
         total = len(memoria.TOPICS)
         pasar = ""
         if memoria.notes(mem):
@@ -96,43 +119,53 @@ class Views:
                 lines.append(_say("Ya tengo los ocho temas. Si quieres cambiar algo, lo corriges en Lo que Hunter sabe de ti."))
         else:
             lines.append(self._ask(h, mem, *cur))
-        bar = focus_bar_html("/perfil", "Lo que busco", "Hunter",
+        bar = focus_bar_html("/perfil", "Lo que busco", STEP,
                              '<a class="btn t" href=/perfil/memoria>Lo que Hunter sabe de ti</a>')
         lines.append(voz_ui.panel_html(h))
-        body = (f"<h1 class=visually-hidden>Conversación con Hunter</h1><div class=talk><div class=line>{''.join(lines)}</div>{self._panel(mem, csrf, cur is None)}</div>")
+        body = (f"<h1 class=visually-hidden>Conversación con Hunter</h1><p class=\"hint step-line\">{STEP}</p><div class=talk><div class=line>{''.join(lines)}</div>{self._panel(mem, csrf, cur is None)}</div>")
         h.focus("Conversación con Hunter", bar, body, css=CSS)
 
     def _ask(self, h, mem, topic, step):
         csrf = h.sess["csrf"]
         message = memoria.unconfirmed(mem, topic, step)
-        skip = (f"<form method=post action=/perfil/encuesta>{_hidden(csrf, accion='saltar', tema=topic)}"
-                "<button class=\"btn\">Saltar por ahora</button></form>")
+        skip = (f"<form id=saltar method=post action=/perfil/encuesta>{_hidden(csrf, accion='saltar', tema=topic)}</form>")
+        lone_skip = (f"<form method=post action=/perfil/encuesta>{_hidden(csrf, accion='saltar', tema=topic)}"
+                     "<button class=\"btn quiet\">Saltar por ahora</button></form>")
         question = memoria.QUESTIONS[(topic, step)]
+        options = self._options(csrf, topic) if step == "new" else ""
         if message and not h.q.get("corregir"):
             try:
                 value = memoria.evaluate(topic, step, message["text"])
             except memoria.Rule as rule:
-                return (_say(_e(question), _e(str(rule)), "No perdí nada: lo que escribiste sigue en el campo.")
+                return (_say(_e(question), _e(str(rule)), "No perdí nada: lo que escribiste sigue en el campo.") + options
                         + self._form(csrf, topic, step, message["text"]) + skip)
             reading = _reading(step, value)
             heard = voz_ui.reply_html(h, topic, message["id"], _say)
             if heard:
-                return (f"<p class=said>{_e(message['text'])}</p>" + heard
+                return (_bubble(message["text"]) + heard
                         + f"<form method=post action=/perfil/encuesta class=row>{_hidden(csrf, accion='anotar', tema=topic, mensaje=message['id'])}"
                           "<button class=\"btn\">Anotar mis palabras tal cual</button>"
                           "<a class=btn href=\"/perfil/encuesta?corregir=1\">Corregir</a></form>"
                         + self._form(csrf, topic, step, "", primary=False) + skip)
-            return (voz_ui.fallback_html(h, message["id"], _say) + _say("Lo anoto tal cual:") + f"<p class=said>{_e(message['text'])}</p>"
-                    + (_say(_e(reading)) if reading else "")
+            return (_bubble(message["text"]) + voz_ui.fallback_html(h, message["id"], _say)
+                    + _say("Lo anoto tal cual." + (" " + _e(reading) if reading else ""))
                     + f"<form method=post action=/perfil/encuesta class=row>{_hidden(csrf, accion='anotar', tema=topic, mensaje=message['id'])}"
                       "<button class=\"btn p\">Sí, anótalo</button>"
-                      f"<a class=btn href=\"/perfil/encuesta?corregir=1\">Corregir</a></form>" + skip)
-        return (_say(_e(question)) + self._form(csrf, topic, step, message["text"] if message else "") + skip)
+                      f"<a class=btn href=\"/perfil/encuesta?corregir=1\">Corregir</a></form>" + lone_skip)
+        return (_say(_e(question)) + options + self._form(csrf, topic, step, message["text"] if message else "") + skip)
+
+    def _options(self, csrf, topic):
+        """The novelty question's three answers; code turns the picked one into 20, 50 or 80 (`memoria.NEW_CHOICES`)."""
+        return ("<form class=options method=post action=/perfil/encuesta>" + _hidden(csrf, accion="opcion_nuevo", tema=topic)
+                + "".join(f"<button class=\"btn t\" name=opcion value={key}>{_e(text)}</button>"
+                          for key, text, _ in memoria.NEW_CHOICES) + "</form>")
 
     def _form(self, csrf, topic, step, text, primary=True):
-        return (f"<form method=post action=/perfil/encuesta class=box>{_hidden(csrf, accion='responder', tema=topic, paso=step)}"
-                f"<label for=texto>Tu respuesta</label><textarea id=texto name=texto required>{_e(text)}</textarea>"
+        label = "Otro número" if step == "new" else "Tu respuesta"
+        return (f"<form method=post action=/perfil/encuesta class=composer>{_hidden(csrf, accion='responder', tema=topic, paso=step)}"
+                f"<label for=texto>{label}</label><textarea id=texto name=texto required>{_e(text)}</textarea>"
                 f"<div class=row><button class=\"btn {'p' if primary else 't'}\">Enviar</button>"
+                "<button form=saltar class=\"btn quiet\">Saltar por ahora</button>"
                 "<span class=hint>Se guarda en tu Mac antes de que yo conteste.</span></div></form>")
 
     def responder(self, h, form):
@@ -147,6 +180,12 @@ class Views:
                 with self.app.lock:
                     mid = memoria.add_message(topic, form.get("paso") or "", text, _today())
                 voz_ui.take_turn(h, self.app, topic, form.get("paso") or "", mid, _today())
+            elif action == "opcion_nuevo":
+                if (topic, "new") not in memoria.QUESTIONS:
+                    raise ValueError("Esa pregunta no tiene opciones.")
+                text = memoria.choice_text(form.get("opcion"))
+                with self.app.lock:
+                    memoria.add_message(topic, "new", text, _today())
             elif action == "anotar":
                 with self.app.lock:
                     memoria.confirm(memoria.load_for_write(), topic, form.get("mensaje"))
@@ -186,17 +225,22 @@ class Views:
         csrf = h.sess["csrf"]
         blocks = []
         for topic in memoria.TOPICS:
+            items = []
             for n in mem["topics"][topic]["notes"]:
                 reading = _reading(n["kind"], n.get("value"))
-                blocks.append(
-                    f"<div class=box><h3>{_e(memoria.TOPIC_ES[topic])}</h3>"
-                    f"<p class=hint>{_e(n['at'])}{' · ' + _e(reading) if reading else ''}</p>"
+                items.append(
+                    f"<li class=nota><p class=nota-text>{_e(n['text'])}</p>"
+                    f"<p class=hint>{_e(ui_text.date(n['at']))}{' · ' + _e(reading) if reading else ''}</p>"
+                    "<div class=nota-acts><details class=corregir><summary>Corregir</summary>"
                     f"<form method=post action=/perfil/memoria>{_hidden(csrf, accion='corregir', nota=n['id'])}"
                     f"<label for=n-{_e(n['id'])}>Tus palabras</label>"
                     f"<textarea id=n-{_e(n['id'])} name=texto>{_e(n['text'])}</textarea>"
-                    "<div class=row><button class=\"btn t\">Guardar la corrección</button></div></form>"
+                    "<div class=row><button class=\"btn t\">Guardar la corrección</button></div></form></details>"
+                    "<details class=borrar><summary>Borrar</summary><span>¿Borrar esta nota y lo que dijiste para ella?</span>"
                     f"<form method=post action=/perfil/memoria>{_hidden(csrf, accion='borrar', nota=n['id'])}"
-                    "<button class=\"btn\">Borrar esta nota</button></form></div>")
+                    "<button class=\"btn\">Sí, borrar</button></form></details></div></li>")
+            if items:
+                blocks.append(f"<section class=box><h3>{_e(memoria.TOPIC_ES[topic])}</h3><ul class=notas>{''.join(items)}</ul></section>")
         loose = []
         for topic in memoria.TOPICS:
             for m in mem["topics"][topic]["messages"]:

@@ -1754,7 +1754,7 @@ def test_the_gmail_guide_walks_through_a_google_project_of_ones_own(running):
 def test_lo_que_busco_changes_where_the_person_searches(running):
     b = running.browser
     page = b.get("/perfil")[2]
-    assert "<h3>Dónde buscas</h3>" in page and 'action=/perfil/ubicacion' in page
+    assert "<h3>Dónde</h3>" in page and 'action=/perfil/ubicacion' in page
     b.post("/perfil/ubicacion", {"csrf": b.csrf("/perfil"), "p": "test.yaml", "pais": "PE", "ciudades": "Lima, Arequipa"})
     assert yaml.safe_load(open(running.targets, encoding="utf-8"))["location"] == {"country": "PE", "cities": ["Lima", "Arequipa"]}
     page = b.get("/perfil")[2]
