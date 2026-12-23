@@ -24,6 +24,7 @@ try:
     import bank
     import bank_ui as ui
     import documents
+    import ensayo_ui
     import geography
     import prep
     import prep_llm
@@ -32,7 +33,7 @@ try:
     import recordings
     import second_reader
 except ImportError:
-    from tooling import (bank, bank_ui as ui, documents, geography, prep, prep_llm, prep_sources, providers, recordings,
+    from tooling import (bank, bank_ui as ui, documents, ensayo_ui, geography, prep, prep_llm, prep_sources, providers, recordings,
                          second_reader)
 
 e, hidden = ui.e, ui.hidden
@@ -86,6 +87,7 @@ class Views:
     def __init__(self, find_row, today, score, likely=lambda row: [], jobs=None, now=None, http=None):
         self.find_row, self.today, self.score, self.likely = find_row, today, score, likely
         self.jobs, self.http = jobs, http
+        self.rehearsal = None  # ensayo_ui.Views, set by app.py: spoken practice is Mac-only
         self.now = now or (lambda: dt.datetime.now().astimezone())
 
     def url(self, row, round_name, view='', n=None):
@@ -117,7 +119,7 @@ class Views:
                         self.url(row, round_name, view))
         render = {'plan': self.plan, 'practicar': self.practice, 'repaso': self.review_screen}[view]
         body = seg + render(h, row, round_name, p, items, claude, now)
-        h.focus(f'{VIEWS[view]} · {p["company"]}', self.bar(h, row, round_name, p, view), body, css=FOCUS_CSS, script=SCRIPT)
+        h.focus(f'{VIEWS[view]} · {p["company"]}', self.bar(h, row, round_name, p, view), body, css=FOCUS_CSS, script=SCRIPT + (ensayo_ui.SCRIPT if self.rehearsal else ''))
 
     def bar(self, h, row, round_name, p, view):
         """Exit, whose interview this is, and the ⋯ menu for what is not preparing."""
@@ -343,6 +345,8 @@ class Views:
         back = (f'<a class=btn href="{e(self.url(row, round_name, "practicar", n - 1))}">‹ Anterior</a>' if n > 1 else '<span></span>')
         nxt = (f'<a class="btn p wide" href="{e(self.url(row, round_name, "practicar", n + 1))}">Siguiente pregunta</a>'
                if n < len(items) else f'<a class="btn p wide" href="{e(self.url(row, round_name, "repaso"))}">Terminar y ver el repaso</a>')
+        if self.rehearsal:
+            out.append(self.rehearsal.block(h, row, round_name, n))
         out.append(f'<div class=steps>{back}{nxt}</div>')
         return ''.join(out)
 

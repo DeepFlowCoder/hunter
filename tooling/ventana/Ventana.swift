@@ -824,6 +824,13 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
         }
         completionHandler(urls)
     }
+    // Spoken practice records the answer here; only Hunter's own origin gets the microphone, never a camera.
+    func webView(_ w: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame f: WKFrameInfo, type: WKMediaCaptureType, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+        guard let base = inicio, Destino.permiteMicrofono(esquema: origin.`protocol`, host: origin.host, puerto: origin.port, soloAudio: type == .microphone, inicio: base) else {
+            decisionHandler(.deny); return
+        }
+        decisionHandler(.grant)
+    }
     func webView(_ w: WKWebView, runJavaScriptAlertPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo, completionHandler: @escaping () -> Void) {
         let a = NSAlert(); a.messageText = m; a.addButton(withTitle: "Aceptar"); a.runModal(); completionHandler()
     }

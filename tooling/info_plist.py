@@ -38,6 +38,8 @@ def sparkle_keys():
         "SUSendProfileInfo": False,
     }
 
+MICROPHONE = "Hunter graba tus respuestas cuando ensayas en voz alta. El audio se queda en este Mac y se borra al pasarlo a texto."
+
 
 def info(name, identifier, executable, version=VERSION, year=None, sparkle=False):
     data = {
@@ -57,6 +59,7 @@ def info(name, identifier, executable, version=VERSION, year=None, sparkle=False
         "LSApplicationCategoryType": CATEGORY,
         "NSHumanReadableCopyright": COPYRIGHT.format(year=year or datetime.date.today().year),
         "NSHighResolutionCapable": True,
+        "NSMicrophoneUsageDescription": MICROPHONE,
     }
     if sparkle:
         data.update(sparkle_keys())

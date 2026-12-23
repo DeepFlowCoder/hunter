@@ -192,3 +192,9 @@ def test_a_malformed_previous_list_stops_the_release(tmp_path):
 def test_the_bundle_version_is_the_one_sparkle_orders_and_the_short_one_is_the_tag():
     keys = info_plist.info("Hunter", "x.y", "busqueda", version="1.3-prueba.1", sparkle=True)
     assert keys["CFBundleVersion"] == "1.3.prueba.1" and keys["CFBundleShortVersionString"] == "1.3-prueba.1"
+
+
+def test_the_bundle_declares_why_it_listens_so_macos_can_ask_for_the_microphone():
+    """Spoken practice: without this key macOS refuses the microphone outright."""
+    reason = info_plist.info("Hunter", "x.y", "busqueda")["NSMicrophoneUsageDescription"]
+    assert "ensayas en voz alta" in reason and "se queda en este Mac" in reason
