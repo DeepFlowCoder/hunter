@@ -18,10 +18,12 @@ import urllib.parse
 
 try:
     import ui_text
-    from ui_base import _fmt, fill_here_html
+    from cards_html import score_html
+    from ui_base import _fmt, fill_here_html, head_html
 except ImportError:
     from tooling import ui_text
-    from tooling.ui_base import _fmt, fill_here_html
+    from tooling.cards_html import score_html
+    from tooling.ui_base import _fmt, fill_here_html, head_html
 
 try:
     import app_core as core
@@ -172,11 +174,16 @@ class Views:
             return f'{ui_text.n(len(pending), "pregunta sin responder", "preguntas sin responder")}', 'none'
         return ('Respuestas guardadas para esta vacante', 'approved') if state else None
 
-    def form_state(self, row):
+    @staticmethod
+    def form_systems(row):
+        """The form systems Hunter can fill for the role, or [] when the form is the person's by hand."""
         try:
-            systems = sorted({found[0] for found in prefill.identities(row, deep=True)})
+            return sorted({found[0] for found in prefill.identities(row, deep=True)})
         except (ValueError, OSError):
-            systems = []
+            return []
+
+    def form_state(self, row):
+        systems = self.form_systems(row)
         end = self.app.passes.expires(row['key'])
         if not systems:
             if end is not None:
@@ -234,9 +241,19 @@ class Views:
         connections = linkedin_connections.load(targets_path=self.targets_path())
         manual, records = referrals.load_manual(), outreach.records()
         mac = h.sess.get('via') != 'phone'
-        out = ['<h1>Por enviar</h1><p class=sub>Vacantes que ya pasaron tu puntaje mínimo (o con una referencia confirmada). '
-               'Aquí preparas todo; el envío es siempre tuyo.</p>']
         open_batch = h.sess.get('tanda')
+        pending = self.pending(h, rows)
+        action, notice = '', ''
+        if pending and not (open_batch and self.batch(h)):  # an open batch prepares only its own roles
+            if drafting.master_path().is_file():
+                action = self.draft_button(h, pending)
+            else:
+                notice = self.draft_form(h, pending)
+        out = [head_html('Por enviar', 'Vacantes que ya pasaron tu puntaje mínimo (o con una referencia confirmada). '
+                         'Aquí preparas todo; el envío es siempre tuyo.', action=action), notice]
+        if action:
+            out.append('<p class=hint>Para cada una: el CV ajustado, la nota y, si el formulario dejó preguntas abiertas, sus '
+                       'respuestas. Primero verás exactamente lo que saldrá, a quién y cuánto cuesta; nada se aprueba solo.</p>')
         out.append(self.batch_html(h, mac) if open_batch else
                    '<p><a class="btn t" href="/por-enviar?elegir=1">Preparar varias en tanda</a></p>')
         lote = h.sess.get('lote')
@@ -253,33 +270,70 @@ class Views:
                        + f'. Gastaste {ui_text.usd(lote.get("spent", 0.0))}; lo reservado de tu presupuesto diario ya se liberó.</p>')
         if not rows:
             out.append('<div class=box>Cuando elijas Postular en una vacante, aparecerá aquí.</div>')
-        pending = self.pending(h, rows)
         for row in rows:
-            label, kind = self.drafts_state(h, row)
-            made, made_kind = self.cv_state(h, row)
-            if made_kind == 'none' and (upload := self.upload_cv(row)):
-                made = f'Sin CV hecho para esta vacante · se subirá {upload}'
-            asked = self.answers_state(h, row)
-            people = self.known(row, connections, manual, records)
-            out.append(f'<div class=box><h3><a href="/vacante?k={_key(row)}">{e(row.get("company"))} · {e(row.get("title"))}</a></h3>'
-                       f'<p><b>CV para la vacante:</b> {e(made)}'
-                       + (f' · <a href="/cv?k={_key(row)}">Abrir</a>' if made_kind in ('review', 'approved') else '') + '</p>'
-                       f'<p><b>Borradores:</b> {e(label)}'
-                       + (f' · <a href="/borrador?k={_key(row)}">Abrir</a>' if kind in ('review', 'approved') else '') + '</p>'
-                       + (f'<p><b>Preguntas abiertas:</b> {e(asked[0])}'
-                          + (f' · <a href="/borrador?k={_key(row)}#respuestas">Abrir</a>' if asked[1] in ('review', 'approved') else '') + '</p>'
-                          if asked else '') +
-                       f'<p><b>Formulario:</b> {self.form_html(row)}</p>'
-                       + (fill_here_html(row['key'], h.nonce) if mac and prefill.apply_url(row) else '') +
-                       f'<p><b>Conocidos:</b> {ui_text.n(len(people), "persona", "personas")}'
-                       + (f' · <a href="/por-enviar/conocidos?k={_key(row)}">Ver mensajes</a>' if people else '') + '</p></div>')
-        if pending and not (open_batch and self.batch(h)):  # an open batch prepares only its own roles
-            out.append(self.draft_form(h, pending))
+            out.append(self.row_html(h, row, connections, manual, records, mac))
         h.page('/en-curso', 'Por enviar', ''.join(out) + f'<script nonce="{h.nonce}">{COPY_SCRIPT}</script>')
+
+    def row_html(self, h, row, connections, manual, records, mac):
+        """One role as a row of Decidir's pattern: its score square, its title and a quiet line of what is missing,
+        and one quiet button for the next step. The state of each step, with its links, folds under the row."""
+        label, kind = self.drafts_state(h, row)
+        made, made_kind = self.cv_state(h, row)
+        if made_kind == 'none' and (upload := self.upload_cv(row)):
+            made = f'Sin CV hecho para esta vacante · se subirá {upload}'
+        asked = self.answers_state(h, row)
+        people = self.known(row, connections, manual, records)
+        lacking = []
+        if made_kind in ('none', 'failed', 'drafting'):
+            lacking.append('CV')
+        elif made_kind == 'review':
+            lacking.append('revisar el CV')
+        if kind in ('none', 'failed', 'drafting'):
+            lacking.append('borrador')
+        elif kind == 'review':
+            lacking.append('revisar el borrador')
+        if asked and asked[1] != 'approved':
+            lacking.append('respuestas')
+        if not self.form_systems(row):
+            lacking.append('formulario a mano')
+        if people:
+            lacking.append(ui_text.n(len(people), 'conocido', 'conocidos'))
+        key = _key(row)
+        try:
+            square = score_html(self.score(row))
+        except (ValueError, OSError, KeyError):
+            square = '<span></span>'
+        if made_kind not in ('approved', 'review'):
+            step = f'<a class="btn t" href="/cv?k={key}">Preparar CV</a>'
+        elif people and not outreach.asked_contacts(row['key'], records):
+            step = f'<a class="btn t" href="/por-enviar/conocidos?k={key}">Escribir a un conocido</a>'
+        else:
+            step = f'<a class="btn t" href="/vacante?k={key}">Abrir y llenar</a>'
+        detail = (f'<p><b>CV para la vacante:</b> {e(made)}'
+                  + (f' · <a href="/cv?k={key}">Abrir</a>' if made_kind in ('review', 'approved') else '') + '</p>'
+                  f'<p><b>Borradores:</b> {e(label)}'
+                  + (f' · <a href="/borrador?k={key}">Abrir</a>' if kind in ('review', 'approved') else '') + '</p>'
+                  + (f'<p><b>Preguntas abiertas:</b> {e(asked[0])}'
+                     + (f' · <a href="/borrador?k={key}#respuestas">Abrir</a>' if asked[1] in ('review', 'approved') else '') + '</p>'
+                     if asked else '') +
+                  f'<p><b>Formulario:</b> {self.form_html(row)}</p>'
+                  + (fill_here_html(row['key'], h.nonce) if mac and prefill.apply_url(row) else '') +
+                  f'<p><b>Conocidos:</b> {ui_text.n(len(people), "persona", "personas")}'
+                  + (f' · <a href="/por-enviar/conocidos?k={key}">Ver mensajes</a>' if people else '') + '</p>')
+        return (f'<div class=po-row>{square}'
+                f'<div class=po-main><a href="/vacante?k={key}">{e(row.get("company"))} · {e(row.get("title"))}</a>'
+                f'<p>{e("Falta: " + " · ".join(lacking)) if lacking else "Todo listo; solo falta tu envío"}</p></div>'
+                f'<div class=po-go>{step}</div></div>'
+                f'<details class="tap po-more"><summary>Ver el estado de cada paso</summary>{detail}</details>')
 
     def pending(self, h, rows):
         """How many of the rows still lack a step of their case (tailored CV, note, answers to open questions)."""
         return sum(bool(caso.needed(row)) for row in rows)
+
+    def draft_button(self, h, pending):
+        """The batch action in the head: one button, whose review names the company before anything leaves."""
+        return (f'<form method=post action=/por-enviar/revisar>{hidden(h)}'
+                f'<button class=p>Preparar borradores con Claude ({pending})</button></form>')
 
     def draft_form(self, h, pending, batch=False):
         """«Preparar N vacantes», or the one notice that the master CV is missing: every draft is checked against it."""

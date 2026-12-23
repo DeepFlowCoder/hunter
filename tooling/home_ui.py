@@ -13,6 +13,7 @@ try:
     import outreach
     import interviews
     import bank
+    import bank_ui
     import documents
     import linkedin_connections
     import prep
@@ -21,14 +22,14 @@ try:
     import ui_text
     import app_core as core
     from app_core import db_rows
-    from flow_html import first_calls_html, leading_interview, sunday_html
+    from flow_html import first_calls_html, leading_interview, sunday_html, week_stepper_html
     from ui_base import _e, _hidden, datum_html, empty_html, head_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import funnel_metrics, pipeline_db, workflow, outreach, interviews, ui_text
-    from tooling import bank, documents, linkedin_connections, prep, referrals, referrals_ui
+    from tooling import bank, bank_ui, documents, linkedin_connections, prep, referrals, referrals_ui
     from tooling import app_core as core
     from tooling.app_core import db_rows
-    from tooling.flow_html import first_calls_html, leading_interview, sunday_html
+    from tooling.flow_html import first_calls_html, leading_interview, sunday_html, week_stepper_html
     from tooling.ui_base import _e, _hidden, datum_html, empty_html, head_html
 
 
@@ -51,9 +52,8 @@ class Views:
             return h.page("/embudo", "Tu semana", empty_html(
                 "/historial", "Tu semana",
                 "Tu primera carta llega el domingo después de tu primera postulación.", heading="h1"))
-        letter = (f'<form method=get action=/embudo class="box row"><label for=domingo>Domingo del resumen</label>'
-                  f'<input id=domingo type=date name=domingo value="{selected}" max="{funnel_metrics.sunday(core._today()).isoformat()}">'
-                  '<button>Ver semana</button></form>' + sunday_html(weekly))
+        latest = funnel_metrics.sunday(core._today()).isoformat()
+        letter = sunday_html(weekly)
         labels = (("applied", "Aplicadas"), ("interview", "Entrevistas"),
                   ("offer", "Ofertas"), ("closed", "Cerradas"))
         boxes = "".join(f'<div class="box stat">{datum_html(label, s["stages"][k], "Vacantes en esta etapa", stamp="actual")}</div>'
@@ -61,7 +61,8 @@ class Views:
         metric = first_calls_html(s)
         h.page("/embudo", "Tu semana",
                head_html("Tu semana", f"De {ui_text.n(s['discovered'], 'vacante descubierta', 'vacantes descubiertas')}, "
-                                f"lo que ya aplicaste y dónde está ahora: aplicada → entrevista → oferta → cerrada.")
+                                f"lo que ya aplicaste y dónde está ahora: aplicada → entrevista → oferta → cerrada.",
+                         action=week_stepper_html(selected, latest))
                + f"{letter}<details><summary>Todo el embudo · estado actual</summary><div class=grid4>{boxes}</div>{metric}</details>")
 
     def resumen(self, h):
@@ -112,7 +113,8 @@ class Views:
             facts["historias"] = {
                 "n": len(stories),
                 "sin_cifra": sum(not re.search(r"\d", r.get("body", "")) for r in stories),
-                "mas_contada": told if told and told.get("uses") else None}
+                "mas_contada": told if told and told.get("uses") else None,
+                "faltan": [theme for theme, count in bank.coverage(stories).items() if not count["story"]]}
         except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError):
             pass
         try:
@@ -125,6 +127,7 @@ class Views:
                 "maestro": dt.date.fromtimestamp(master.stat().st_mtime).isoformat() if "maestro.md" in names else None,
                 "maestro_al_dia": "maestro.pdf" not in stale,
                 "por_reimprimir": len(stale)}
+            facts["documentos"]["n"] = facts["documentos"]["variantes"] + (1 if facts["documentos"]["maestro"] else 0)
         except (OSError, ValueError):
             pass
         try:
@@ -147,7 +150,7 @@ class Views:
         """The numbers the sidebar draws beside Historias, Documentos and Contactos."""
         f = self.library_facts()
         return {href: n for href, n in (("/banco", f.get("historias", {}).get("n")),
-                                        ("/documentos", f.get("documentos", {}).get("variantes")),
+                                        ("/documentos", f.get("documentos", {}).get("n")),
                                         ("/contactos", f.get("contactos", {}).get("n"))) if n}
 
     def upcoming_interview(self):
@@ -169,7 +172,7 @@ class Views:
     def biblioteca(self, h):
         facts = self.library_facts()
         h.counts = {href: n for href, n in (("/banco", facts.get("historias", {}).get("n")),
-                                            ("/documentos", facts.get("documentos", {}).get("variantes")),
+                                            ("/documentos", facts.get("documentos", {}).get("n")),
                                             ("/contactos", facts.get("contactos", {}).get("n"))) if n}
         shelves = [x for x in (self._historias(facts.get("historias")), self._documentos(facts.get("documentos")),
                                self._contactos(facts.get("contactos"))) if x]
@@ -190,46 +193,54 @@ class Views:
                 f'<a class="btn p" href="/preparar?k={urllib.parse.quote(row["key"], safe="")}">Preparar entrevista</a></section>')
 
     @staticmethod
-    def _shelf(title, big, lines, chips, href, action):
+    def _shelf(title, answer, lines, chips, href, action):
+        """A shelf is one link: it opens with the answer to «¿está listo para mi próxima entrevista?»."""
         chips = "".join(f'<span class="chip is-{tone}">{_e(text)}</span>' for tone, text in chips)
-        count = f'<p class=big>{big}</p>' if big else ""
-        return (f'<section class="box shelf"><h2>{title}</h2>{count}'
+        return (f'<a class="box shelf" href="{href}"><h2>{title}</h2><p class=shelf-answer>{_e(answer)}</p>'
                 + "".join(f"<p class=hint>{ln}</p>" for ln in lines)
-                + (f"<div class=chips>{chips}</div>" if chips else "") + f'<a class="btn t" href={href}>{action}</a></section>')
+                + (f"<div class=chips>{chips}</div>" if chips else "") + f'<span class=shelf-go>{action} ›</span></a>')
 
     def _historias(self, f):
         if f is None:
             return ""
         if not f["n"]:
-            return self._shelf("Historias", 0, ["Aquí guardas las historias, preguntas y casos de tu trabajo."], [],
+            return self._shelf("Historias", "Sin historias todavía", ["Aquí guardas las historias, preguntas y casos de tu trabajo."], [],
                                "/banco", "Agrega tu primera historia")
         top = f["mas_contada"]
-        lines = [f"La más contada: «{_e(top['title'])}», {ui_text.n(len(top['uses']), 'vez', 'veces')}."] if top else []
+        answer = f"{ui_text.n(f['n'], 'historia', 'historias')} · " + (f"{f['sin_cifra']} sin cifra" if f["sin_cifra"] else "todas con cifra")
+        lines = []
+        if f["faltan"]:
+            names = [bank_ui.theme_label(t) for t in f["faltan"]]
+            lines.append(f"Falta una historia de {names[0]}" + (f" y de {ui_text.n(len(names) - 1, 'tema', 'temas')} más." if len(names) > 1 else "."))
+        if top:
+            lines.append(f"La más contada: «{_e(top['title'])}», {ui_text.n(len(top['uses']), 'vez', 'veces')}.")
         chips = [("warn", f"{f['sin_cifra']} sin cifra")] if f["sin_cifra"] else [("ok", "Todas con cifra")]
-        return self._shelf("Historias", f["n"], lines, chips, "/banco", "Abrir historias")
+        return self._shelf("Historias", answer, lines, chips, "/banco", "Abrir historias")
 
     def _documentos(self, f):
         if f is None:
             return ""
-        if not f["variantes"]:
-            return self._shelf("Documentos", 0, ["Aquí están tu CV maestro y sus variantes, con su PDF al día."], [],
+        if not f["n"]:
+            return self._shelf("Documentos", "Sin documentos todavía", ["Aquí están tu CV maestro y sus variantes, con su PDF al día."], [],
                                "/documentos", "Abrir documentos")
+        variants = ui_text.n(f["variantes"], "variante", "variantes")
+        answer = f"CV maestro · {variants}" if f["maestro"] else f"Sin CV maestro · {variants}"
         chips = []
         if f["maestro"]:
             chips.append(("ok", f"CV maestro al día · {ui_text.date(f['maestro'])}") if f["maestro_al_dia"]
                          else ("warn", f"CV maestro cambió · {ui_text.date(f['maestro'])}"))
         if f["por_reimprimir"]:
             chips.append(("warn", f"{ui_text.n(f['por_reimprimir'], 'PDF', 'PDF')} por reimprimir"))
-        return self._shelf("Documentos", f["variantes"], ["variantes de tu CV"], chips, "/documentos", "Abrir documentos")
+        return self._shelf("Documentos", answer, [], chips, "/documentos", "Abrir documentos")
 
     def _contactos(self, f):
         if f is None:
             return ""
         if not f["n"]:
             action = "Elige tu Connections.csv" if f["sin_exportacion"] else "Abrir contactos"
-            return self._shelf("Contactos", 0, ["Aquí ves a quién conoces en cada empresa."], [], "/contactos", action)
-        lines = [f"Conocen a alguien en {f['con_alguien']} de tus {f['empresas']} empresas."]
-        chips = ([("warn", f"{ui_text.n(f['por_confirmar'], 'referencia', 'referencias')} por confirmar")] if f["por_confirmar"] else [])
-        if f["sin_exportacion"]:
-            chips.append(("warn", "Sin Connections.csv"))
-        return self._shelf("Contactos", f["n"], lines, chips, "/contactos", "Abrir contactos")
+            return self._shelf("Contactos", "Sin contactos todavía", ["Aquí ves a quién conoces en cada empresa."], [], "/contactos", action)
+        answer = (ui_text.n(f["por_confirmar"], "referencia por confirmar", "referencias por confirmar") if f["por_confirmar"]
+                  else "Sin referencias por confirmar")
+        lines = [f"Conoces a alguien en {f['con_alguien']} de tus {f['empresas']} empresas."]
+        chips = [("warn", "Sin Connections.csv")] if f["sin_exportacion"] else []
+        return self._shelf("Contactos", answer, lines, chips, "/contactos", "Abrir contactos")

@@ -140,10 +140,12 @@ def test_the_plain_words_are_on_both_screens_and_the_fine_weights_stay_folded(ru
     assert "Sueldo mínimo que aceptas" in b.get("/perfil")[2] and "Sueldo mínimo al año" in b.get("/bienvenida?paso=3&base=ai-fde")[2]
     perfil = b.get("/perfil")[2]
     fine = perfil[perfil.index("<details><summary>Afinar la calificación"):]
-    for name in ("seniority", "sector", "tier2", "relocation", "brands", "apply", "consider"):
-        assert f"name={name}" in fine
-    for name in ("titles", "skills", "band_min", "band_max", "hard_floor", "disqualifiers"):
-        assert f"name={name}" in perfil[:perfil.index("<details><summary>Afinar la calificación")]
+    for name in ("skills", "band_min", "band_max", "disqualifiers", "seniority", "sector", "tier2", "relocation", "brands",
+                 "apply", "consider", "fit_w_role", "fit_ideal"):
+        assert f"<textarea name={name}" in fine or f"<input name={name}" in fine  # drawn to be typed, not just carried
+    head = perfil[:perfil.index("<details><summary>Afinar la calificación")]
+    for name in ("titles", "hard_floor"):
+        assert f"<textarea name={name}" in head or f"<input name={name}" in head
 
 
 def test_crear_perfil_starts_the_first_search_and_goes_to_como_va(running):

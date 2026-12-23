@@ -103,6 +103,7 @@ try:
     import sources
     import sources_ui
     import gmail_guide_ui
+    import phone_guide_ui
     import profile_ui
     import survey_ui
     import memoria_ui
@@ -114,25 +115,25 @@ try:
     from cards_html import capture_form_html
     from decision_cards_html import day_words
     from profile_edit import private_profiles
-    from ui_base import BRAND_MARK, COPY_SCRIPT, CSS, GUARD_SCRIPT, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, NAV, NAV_ICONS, PHONE_COLORS, SECTION, SUBVIEWS, SHEET_SCRIPT, UNDO_STAGE_SCRIPT, _e, _hidden, empty_html, segmented_html
+    from ui_base import BRAND_MARK, COPY_SCRIPT, CSS, GUARD_SCRIPT, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, NAV, NAV_ICONS, PHONE_COLORS, SECTION, SUBVIEWS, SHEET_SCRIPT, UNDO_STAGE_SCRIPT, LANE_OF, _e, _hidden, empty_html, segmented_html
     from daily_schedule import Schedule
     from process_lock import ProcessLock
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import claude_code, discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, ensayo_ui, oferta_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, caso_auto, caso_ui, llm_jobs, loopback, prefill, prefill_ui, formulario_ui, paquete, ui_text, icono, uploads, home_ui, inicio_ui, copiloto_ui, agente_tarjeta_ui, decidir_ui, intake_ui, vacante_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources, sources_ui, gmail_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui, phone_ui
+    from tooling import claude_code, discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, ensayo_ui, oferta_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, caso_auto, caso_ui, llm_jobs, loopback, prefill, prefill_ui, formulario_ui, paquete, ui_text, icono, uploads, home_ui, inicio_ui, copiloto_ui, agente_tarjeta_ui, decidir_ui, intake_ui, vacante_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources, sources_ui, gmail_guide_ui, phone_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui, phone_ui
     from tooling.phone_pairing import PairingMixin, tokens_match
     from tooling import app_core as core
     from tooling.app_core import ENTRY_TTL, _sources, capture_one, db_rows
     from tooling.cards_html import capture_form_html
     from tooling.decision_cards_html import day_words
     from tooling.profile_edit import private_profiles
-    from tooling.ui_base import BRAND_MARK, COPY_SCRIPT, CSS, GUARD_SCRIPT, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, NAV, NAV_ICONS, PHONE_COLORS, SECTION, SUBVIEWS, SHEET_SCRIPT, UNDO_STAGE_SCRIPT, _e, _hidden, empty_html, segmented_html
+    from tooling.ui_base import BRAND_MARK, COPY_SCRIPT, CSS, GUARD_SCRIPT, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, NAV, NAV_ICONS, PHONE_COLORS, SECTION, SUBVIEWS, SHEET_SCRIPT, UNDO_STAGE_SCRIPT, LANE_OF, _e, _hidden, empty_html, segmented_html
     from tooling.daily_schedule import Schedule
     from tooling.process_lock import ProcessLock
 
 PORT = 18094     # el 8094 es de finco; tooling/app.sh y extension/manifest.json repiten este número
 # Raw-body POSTs (a file the person picked): CSRF in a header, and the body is read only after both checks pass.
 UPLOADS = {"/grabaciones/subir", "/bienvenida/cv/subir", "/documentos/maestro/subir", "/banco/subir",
-           "/fuentes/conexiones", "/ajustes/importar/zip", "/ajustes/importar/empezar", "/ajustes/importar/archivo",
+           "/fuentes/conexiones", "/gmail/cliente/subir", "/ajustes/importar/zip", "/ajustes/importar/empezar", "/ajustes/importar/archivo",
            "/ajustes/importar/listo", "/preparar/ensayo/subir"}
 MAX_BODY = 1_000_000     # bytes per POST
 # Per-route spool ceilings, captured once: the handlers re-validate the length with their own
@@ -140,7 +141,7 @@ MAX_BODY = 1_000_000     # bytes per POST
 # for the folder import's empty files and its begin/finish calls.
 UPLOAD_LIMITS = {"/grabaciones/subir": recordings_ui.rec.MAX_AUDIO, "/bienvenida/cv/subir": uploads.MAX_UPLOAD,
                  "/documentos/maestro/subir": uploads.MAX_UPLOAD, "/banco/subir": uploads.MAX_UPLOAD,
-                 "/fuentes/conexiones": uploads.MAX_UPLOAD,
+                 "/fuentes/conexiones": uploads.MAX_UPLOAD, "/gmail/cliente/subir": MAX_BODY,
                  "/ajustes/importar/zip": datos_zip.MAX_BYTES, "/ajustes/importar/archivo": datos_zip.MAX_BYTES,
                  "/ajustes/importar/empezar": MAX_BODY, "/ajustes/importar/listo": MAX_BODY,
                  "/preparar/ensayo/subir": ensayo_ui.ensayo.MAX_AUDIO}
@@ -463,6 +464,7 @@ def make_handler(app):
     datos_views = datos_ui.Views(app)
     sources_views = sources_ui.Views(app)
     gmail_guide_views = gmail_guide_ui.Views(app)
+    phone_guide_views = phone_guide_ui.Views(app)
     fit_review_views = fit_review_ui.Views(app)
     profile_views = profile_ui.Views(app, fit_review_views)
     survey_views = survey_ui.Views(app, jobs)
@@ -763,6 +765,7 @@ def make_handler(app):
                 flash = f"<p class=\"flash {'err' if kind == 'err' else ''}\">{_e(text)}</p>"
             views = SUBVIEWS.get(section)
             counts = self._view_counts(section)
+            lane = LANE_OF.get(active, active)
 
             def current(href, on):
                 return " aria-current=page" if href == on else ""
@@ -771,7 +774,7 @@ def make_handler(app):
                 sub = ""
                 if views and href == section:
                     sub = "<div class=views>" + "".join(
-                        f"<a{current(to, active)} href=\"{to}\">{name}"
+                        f"<a{current(to, lane)} href=\"{to}\">{name}"
                         f"{f'<span class=n>{counts[to]}</span>' if to in counts else ''}</a>" for to, name in views[1]) + "</div>"
                 return f"<a{current(href, section)} href=\"{href}\">{NAV_ICONS[href]}{_e(label)}</a>{sub}"
             links = "".join(moment(href, label) for href, label in NAV)
@@ -795,7 +798,7 @@ def make_handler(app):
             # moment's own page when that is the first view (Proceso, Historial); a parent page hides it.
             library = ""
             if views and not parent and (active != section or section == views[1][0][0]):
-                library = segmented_html(views[0], [(to, name, counts.get(to)) for to, name in views[1]], active,
+                library = segmented_html(views[0], [(to, name, counts.get(to)) for to, name in views[1]], lane,
                                          cls="segmented views")
             # With scripts on, the home follows a running search itself (inicio_ui.SEARCH_SCRIPT).
             home = active.split("?")[0] == "/"
@@ -873,7 +876,7 @@ def make_handler(app):
            "/perfil/publico/pagina": publico_views.pagina_html, "/perfil/publico/md": publico_views.markdown, "/perfil/valor": fit_review_views.valor,
            "/perfil/borrador": survey_views.borrador, "/fuentes": sources_views.fuentes,
            "/fuentes/nueva": sources_views.fuentes_nueva, "/fuentes/empresa": sources_views.fuentes_empresa,
-           "/gmail/conectar": sources_views.gmail_conectar, "/agente/activar": agent_views.activar, "/gmail/guia": gmail_guide_views.guia, "/bienvenida": profile_views.bienvenida,
+           "/gmail/conectar": sources_views.gmail_conectar, "/agente/activar": agent_views.activar, "/gmail/guia": gmail_guide_views.guia, "/telefono/guia": phone_guide_views.guia, "/bienvenida": profile_views.bienvenida,
            "/telefono": settings_views.telefono, "/prellenado": prefill_views.show,
            "/por-enviar": por_enviar_views.show, "/por-enviar/conocidos": por_enviar_views.conocidos,
            "/por-enviar/siguiente": por_enviar_views.next_role}
@@ -886,6 +889,7 @@ def make_handler(app):
             "/grabaciones/evaluar": lambda h, f: recording_views.action(h, f, "evaluate"),
             "/grabaciones/privacidad": recording_views.privacy, "/grabaciones/coaching": recording_views.coaching,
             "/banco/agregar": bank_views.add, "/banco/subir": bank_views.subir, "/fuentes/conexiones": sources_views.conexiones,
+            "/gmail/cliente/subir": sources_views.gmail_cliente_subir,
             "/banco/aceptar": bank_views.accept, "/banco/uso": bank_views.use,
             "/banco/editar": bank_views.save, "/banco/borrar": bank_views.remove,
             "/oferta/guardar": offer_views.keep, "/oferta/terminos": offer_views.confirm, "/oferta/pedir": offer_views.choose, "/oferta/redaccion/encender": offer_views.turn_on, "/oferta/redactar": offer_views.write, "/oferta/pegar": offer_views.paste, "/oferta/descartar": offer_views.dismiss, "/oferta/borrar": offer_views.delete,

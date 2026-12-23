@@ -1,6 +1,7 @@
 """Bank views, using the app's existing CSS and authenticated dispatch."""
 import html
 import os
+import re
 import secrets
 import urllib.parse
 
@@ -8,10 +9,11 @@ try:
     import bank
     import documents
     import interviews
+    import ui_text
     import uploads
     from ui_base import empty_html, head_html
 except ImportError:
-    from tooling import bank, documents, interviews, uploads
+    from tooling import bank, documents, interviews, ui_text, uploads
     from tooling.ui_base import empty_html, head_html
 
 
@@ -63,13 +65,68 @@ def themes_hint():
             f'{e(", ".join(known[:-1]))} y {e(known[-1])}.</p>')
 
 
-def entry(record, editable=False):
-    edit = (f'<p class=row><a class="btn t" href="/banco/editar?id={urllib.parse.quote(record["id"], safe="")}">Editar o borrar</a></p>'
-            if editable else '')
+def entry(record):
     return (f'<details class=box><summary><b>{e(record["title"])}</b> · {e(KIND_NAMES.get(record["kind"], "Material"))}</summary>'
             f'<p class=hint>{e(", ".join(record.get("themes", [])))}</p><pre>{e(record.get("body") or record.get("hint"))}</pre>'
             + ('<p class=warn>Cifras pendientes de verificación. Revisa también cualquier marcador ‹PH›.</p>' if record['kind'] == 'story' and not record.get('numbers_verified') else '')
-            + f'<p class=hint>Fuente: {e("Material importado" if record.get("source") else "Creado aquí")}</p>{edit}</details>')
+            + f'<p class=hint>Fuente: {e("Material importado" if record.get("source") else "Creado aquí")}</p></details>')
+
+
+def counted(record):
+    """«contada 2 veces»: how often a story was told, '' when never."""
+    uses = len(record.get('uses') or [])
+    return f'contada {ui_text.n(uses, "vez", "veces")}' if uses else ''
+
+
+def figure_chip(record):
+    """The state of a story's figure as a chip: none in the text, or one not yet checked; '' for a checked figure."""
+    if record['kind'] != 'story':
+        return ''
+    if not re.search(r'\d', record.get('body') or ''):
+        return '<span class="chip is-warn"><span class=visually-hidden>⚠ </span>sin cifra</span>'
+    return '' if record.get('numbers_verified') else '<span class="chip is-warn">cifra por verificar</span>'
+
+
+def row(record):
+    """A saved item as one row: its title, theme chips, figure state and use; its text opens under it."""
+    kind = '' if record['kind'] == 'story' else f'<span class=chip>{e(KIND_NAMES.get(record["kind"], "Material"))}</span>'
+    themes = ''.join(f'<span class=chip>{e(theme_label(t))}</span>' for t in record.get('themes', []))
+    used = counted(record)
+    edit = f'<p class=row><a class="btn t" href="/banco/editar?id={urllib.parse.quote(record["id"], safe="")}">Editar o borrar</a></p>'
+    return (f'<details class=sr><summary><span class=sr-main><b>{e(record["title"])}</b>'
+            f'<span class=sr-meta>{kind}{themes}{figure_chip(record)}{f"<span>{e(used)}</span>" if used else ""}</span></span></summary>'
+            f'<div class=sr-body><pre>{e(record.get("body") or record.get("hint"))}</pre>'
+            + ('<p class=warn>Cifras pendientes de verificación. Revisa también cualquier marcador ‹PH›.</p>'
+               if record['kind'] == 'story' and not record.get('numbers_verified') else '')
+            + f'<p class=hint>Fuente: {e("Material importado" if record.get("source") else "Creado aquí")}</p>{edit}</div></details>')
+
+
+def sheet(name, title, body, opened=False):
+    """A form on a sheet over the page. Without scripts it stands open in the page, and its Cerrar still closes it."""
+    return (f'<dialog id={name} class=sheet aria-labelledby={name}-t{" open" if opened else ""}>'
+            f'<div class=sheet-head><h2 id={name}-t>{e(title)}</h2><form method=dialog><button>Cerrar</button></form></div>{body}</dialog>')
+
+
+def add_form(h, back='', theme=''):
+    """The form of /banco/agregar. `back` is the interview-mode address to return to after saving; `theme` is a
+    theme key already written in its themes field."""
+    return (f'<form method=post action=/banco/agregar>{hidden(h, **({"volver": back} if back else {}))}'
+            '<label for=tipo>Tipo</label><select id=tipo name=tipo><option value=story>Historia STAR</option>'
+            '<option value=question>Pregunta</option><option value=case>Caso preparado</option></select>'
+            + field('titulo', 'Título o pregunta') + field('texto', 'Situación · Acción · Resultado · Cifras / desarrollo del caso', area=True)
+            + field('temas', 'Temas (separados por coma)', theme_label(theme) if theme in bank.THEMES else '') + themes_hint()
+            + '<p class=hint>Las cifras se guardan como pendientes; compruébalas contra tu evidencia antes de usarlas.</p>'
+            '<button class=p>Guardar material</button></form>')
+
+
+# A sheet left open in the page (no scripts) is opened as a modal when scripts run.
+REOPEN_JS = "document.querySelectorAll('dialog.sheet[open]').forEach(d => { if (d.showModal) { d.close(); d.showModal(); } });"
+
+
+def back_to(h, form):
+    """Where a saved item returns: the interview mode's own page when it asked, else Historias. Only /preparar."""
+    target = h._back(form, '/banco')
+    return target if target.startswith('/preparar?k=') and '\n' not in target else '/banco'
 
 
 def written(kind, title, body, temas):
@@ -89,33 +146,42 @@ class Views:
     def show(self, h):
         records = bank.library()
         counts = {k: sum(r['kind'] == k for r in records) for k in bank.KINDS}
-        sub = (f"{counts['story']} historias, {counts['question']} preguntas y {counts['case']} casos. Privado en este Mac."
+        sub = (f"{ui_text.n(counts['story'], 'historia', 'historias')}, {ui_text.n(counts['question'], 'pregunta', 'preguntas')} "
+               f"y {ui_text.n(counts['case'], 'caso', 'casos')}. Privado en este Mac."
                if records else "Tu material privado para preparar entrevistas.")
-        out = [head_html("Historias", sub)]
+        opened = h.q.get('hoja', '')
+        theme = h.q.get('tema', '')
+        acts = ('<div class=btnrow><a class="btn p" href="/banco?hoja=agregar" data-sheet=agregar>Agregar historia</a>'
+                '<a class=btn href="/banco?hoja=importar" data-sheet=importar>Importar</a></div>')
+        out = [head_html("Historias", sub, action=acts),
+               sheet('agregar', 'Agregar historia', add_form(h, theme=theme), opened == 'agregar'),
+               sheet('importar', 'Importar tu material',
+                     '<p>Una página HTML con tus preguntas de práctica, exportación CSV/Markdown de Notion, PDF STAR, DOCX o texto.</p>'
+                     + uploads.zone(h.sess['csrf'], '/banco/subir', 'Elegir archivo…', 'o arrástralo aquí. Un archivo a la vez.',
+                                    '.html,.htm,.md,.txt,.csv,.pdf,.docx,.json',
+                                    extra_html='<label for=import-tipo>Contenido</label><select id=import-tipo name=tipo data-extra><option value=auto>Detectar</option><option value=story>Historias</option><option value=case>Casos</option><option value=question>Preguntas</option></select>')
+                     + '<p class=hint>Primero revisas los cortes. Tu archivo no se mueve ni se modifica, y Hunter no lo guarda: solo lo que aceptes.</p>',
+                     opened == 'importar')]
         if not records:
             out.append(empty_html("/banco", "Aún no hay historias",
                                   "Aquí guardas las historias, preguntas y casos de tu trabajo.",
-                                  ("#agregar", "Agrega tu primera historia")))
+                                  ("/banco?hoja=agregar", "Agrega tu primera historia")))
         else:
-            out += ['<div class=box><h3>Cobertura por tema</h3><table class=review-table><thead><tr><th>Tema</th><th>Historias</th><th>Preguntas</th><th>Casos</th></tr></thead><tbody>']
-            for theme, count in bank.coverage(records).items():
-                out.append(f'<tr><td data-label="Tema">{e(theme_label(theme))}</td><td data-label="Historias">{count["story"] or "Prepara una"}</td><td data-label="Preguntas">{count["question"]}</td><td data-label="Casos">{count["case"]}</td></tr>')
-            out.append('</tbody></table></div>')
-        out += ['<div class=two><section class=box id=agregar><h3>Agregar material</h3>',
-                f'<form method=post action=/banco/agregar>{hidden(h)}<label for=tipo>Tipo</label><select id=tipo name=tipo><option value=story>Historia STAR</option><option value=question>Pregunta</option><option value=case>Caso preparado</option></select>',
-                field('titulo', 'Título o pregunta'), field('texto', 'Situación · Acción · Resultado · Cifras / desarrollo del caso', area=True),
-                field('temas', 'Temas (separados por coma)'), themes_hint(),
-                '<p class=hint>Las cifras se guardan como pendientes; compruébalas contra tu evidencia antes de usarlas.</p><button>Guardar material</button></form></section>',
-                '<section class=box><h3>Importar tu material</h3><p>una página HTML con tus preguntas de práctica, exportación CSV/Markdown de Notion, PDF STAR, DOCX o texto.</p>',
-                uploads.zone(h.sess['csrf'], '/banco/subir', 'Elegir archivo…', 'o arrástralo aquí. Un archivo a la vez.',
-                             '.html,.htm,.md,.txt,.csv,.pdf,.docx,.json',
-                             extra_html='<label for=import-tipo>Contenido</label><select id=import-tipo name=tipo data-extra><option value=auto>Detectar</option><option value=story>Historias</option><option value=case>Casos</option><option value=question>Preguntas</option></select>'),
-                '<p class=hint>Primero revisas los cortes. Tu archivo no se mueve ni se modifica, y Hunter no lo guarda: solo lo que aceptes.</p></section></div>']
-        if records:
-            out += ['<h2>Tu material</h2><form method=get action=/banco><label for=q>Buscar título, tema o texto</label><input id=q name=q><button>Buscar</button></form>']
             query = bank.norm(h.q.get('q', ''))
-            out.extend(entry(r, editable=True) for r in records if not query or query in bank.norm(str(r)))
-        h.page('/banco', 'Historias', ''.join(out))
+            out.append('<form method=get action=/banco><label for=q>Buscar título, tema o texto</label>'
+                       f'<div class=row><input id=q name=q value="{e(h.q.get("q", ""))}"><button>Buscar</button></div></form>')
+            chips = []
+            for key, count in bank.coverage(records).items():
+                label = theme_label(key)
+                chips.append(f'<li><span class=chip>{e(label)} <b>{count["story"]}</b></span></li>' if count['story'] else
+                             f'<li><a class="chip dim" href="/banco?hoja=agregar&amp;tema={key}" '
+                             f'aria-label="Agregar una historia de {e(label)}">{e(label)} —</a></li>')
+            out.append(f'<ul class=cover aria-label="Historias por tema">{"".join(chips)}</ul>')
+            shown = [r for r in records if not query or query in bank.norm(str(r))]
+            out.extend(row(r) for r in shown)
+            if query and not shown:
+                out.append('<p class=hint>Nada coincide con esa búsqueda.</p>')
+        h.page('/banco', 'Historias', ''.join(out), script=REOPEN_JS)
 
     def add(self, h, form):
         try:
@@ -129,7 +195,7 @@ class Views:
             h._flash('ok', 'Material guardado.' if n else 'Ese material ya está en tu banco.')
         except (ValueError, OSError) as exc:
             h._flash('err', str(exc))
-        h._redirect('/banco')
+        h._redirect(back_to(h, form))
 
     def editar(self, h):
         record = bank.find(h.q.get('id', ''))
@@ -220,7 +286,7 @@ class Views:
         try:
             n = bank.accept(preview[1], {k[5:] for k, v in form.items() if k.startswith('item_') and v == 'si'})
             h.sess.pop('bank_import', None)
-            h._flash('ok', f'{n} elementos guardados; originales intactos.')
+            h._flash('ok', f'{ui_text.n(n, "elemento guardado", "elementos guardados")}; originales intactos.')
         except (ValueError, OSError) as exc:
             h._flash('err', str(exc))
         h._redirect('/banco')

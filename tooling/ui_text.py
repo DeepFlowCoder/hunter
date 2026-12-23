@@ -54,6 +54,15 @@ def date(value):
     return f'{day.day} {MONTHS[day.month - 1]} {day.year}'
 
 
+def short_date(value):
+    """«24 nov»: a day without its year, for lists where the year is clutter; unknown dates say «sin fecha»."""
+    try:
+        day = datetime.date.fromisoformat(str(value)[:10])
+    except (ValueError, TypeError):
+        return 'sin fecha'
+    return f'{day.day} {MONTHS[day.month - 1]}'
+
+
 def mail_date(entry):
     """«entrevista el jue 3 dic, 10:00 CST» or «plazo el jue 10 dic»: a date a mail named, its hour as written.
 

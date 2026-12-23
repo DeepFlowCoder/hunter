@@ -151,7 +151,7 @@ def test_a_story_keeps_only_the_themes_the_person_wrote(running):
     b.post('/banco/agregar', dict(csrf=csrf, tipo='story', titulo='Reduje el tiempo de cierre mensual', texto=STORY, temas='Datos, datos'))
     saved, = bank.library()
     assert saved['themes'] == ['datos']
-    assert '<p class=hint>datos</p>' in b.get('/banco')[2]
+    assert '<span class=chip>Datos</span>' in b.get('/banco')[2]
     assert bank.coverage()['fracaso']['story'] == 0
     b.post('/banco/agregar', dict(csrf=csrf, tipo='story', titulo='Otra', texto='Otra historia', temas=' , '))
     assert len(bank.library()) == 1

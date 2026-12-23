@@ -507,8 +507,8 @@ def test_the_form_default_weights_give_the_plans_maxima_so_saving_untouched_chan
 
     assert evaluator.maxima({}) == evaluator.maxima(saved_untouched) == {
         "role": 30, "strengths": 25, "level": 15, "learning": 15, "sector": 15}
-    page = fit_ui.form_html(saved_untouched, {}, lambda n, label: "", lambda n, label: "")
+    page = fit_ui.weights_html(saved_untouched, {}, lambda n, label: "")
     assert "el máximo de Rol es 30, el de Fortalezas 25 y el de Aprendizaje 15" in page
     old = {"fit": {"weights": {"role": 5, "strengths": 4, "learning": 3}}}
-    assert "el máximo de Rol es 29.2, el de Fortalezas 23.3 y el de Aprendizaje 17.5" in fit_ui.form_html(
-        old, {}, lambda n, label: "", lambda n, label: "")
+    assert "el máximo de Rol es 29.2, el de Fortalezas 23.3 y el de Aprendizaje 17.5" in fit_ui.weights_html(
+        old, {}, lambda n, label: "")

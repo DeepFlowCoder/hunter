@@ -134,7 +134,7 @@ def export(phase, out=None):
         # Enable only the UI laboratory, when that independent setting exists.
         if hasattr(second_reader, 'set_laboratory'):
             second_reader.set_laboratory(True)
-            screens.update({'claude': '/ajustes/claude', 'laboratorio': '/ajustes/laboratorio',
+            screens.update({'claude': '/ajustes/claude', 'laboratorio': '/comparar',
                             'telefono': '/ajustes/telefono', 'fuentes': '/fuentes'})
         if has_module('sources'):
             sources_screens(a, b, dest, screens)

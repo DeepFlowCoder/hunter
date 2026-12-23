@@ -18,7 +18,7 @@ def _story(root, id, title, body, uses=()):
 
 
 def _shelf(page, name):
-    return page.split(f"<h2>{name}</h2>")[1].split("</section>")[0]
+    return page.split(f"<h2>{name}</h2>")[1].split("</a>")[0]
 
 
 def _library(tmp_path, monkeypatch):
@@ -48,13 +48,16 @@ def test_each_shelf_gives_its_number_and_status_from_the_module_that_knows_it(ru
     os.utime(cv / "maestro.pdf", (old, old))  # printed before the master changed
     page = running.browser.get("/biblioteca")[2]
     historias, documentos, contactos = (_shelf(page, n) for n in ("Historias", "Documentos", "Contactos"))
-    assert "<p class=big>3</p>" in historias and "2 sin cifra" in historias
-    assert "La más contada: «Migración de pagos», 3 veces." in historias and 'href=/banco' in historias
-    assert "<p class=big>2</p>" in documentos and "variantes de tu CV" in documentos  # the replaced copy never counts
-    assert "CV maestro cambió" in documentos and "1 PDF por reimprimir" in documentos and 'href=/documentos' in documentos
-    assert "<p class=big>2</p>" in contactos and "Sin Connections.csv" in contactos and 'href=/contactos' in contactos
-    assert " de tus " in contactos and "Conocen a alguien en 1 de tus" in contactos
-    assert page.count("class=\"btn t\"") == 3 and "Para tu entrevista" not in page
+    # each shelf opens with its answer and is one link to its screen
+    assert "<p class=shelf-answer>3 historias · 2 sin cifra</p>" in historias and "Falta una historia de Liderazgo y de 6 temas más." in historias
+    assert "La más contada: «Migración de pagos», 3 veces." in historias
+    assert "<p class=shelf-answer>CV maestro · 2 variantes</p>" in documentos  # the replaced copy never counts
+    assert "CV maestro cambió" in documentos and "1 PDF por reimprimir" in documentos
+    assert "<p class=shelf-answer>Sin referencias por confirmar</p>" in contactos and "Sin Connections.csv" in contactos
+    assert "Conoces a alguien en 1 de tus" in contactos and "Conocen" not in page
+    for name, href in (("Historias", "/banco"), ("Documentos", "/documentos"), ("Contactos", "/contactos")):
+        assert f'<a class="box shelf" href="{href}"><h2>{name}</h2>' in page
+    assert page.count("<a class=\"box shelf\"") == 3 and "<button" not in page.split("<main")[1].split("</main>")[0] and "Para tu entrevista" not in page
 
 
 def test_a_shelf_the_code_cannot_compute_is_left_out(running, tmp_path, monkeypatch):
@@ -68,7 +71,7 @@ def test_the_sidebar_keeps_the_library_views_with_their_counts(running, tmp_path
     _library(tmp_path, monkeypatch)
     for path in ("/biblioteca", "/banco"):
         side = running.browser.get(path)[2].split("<nav class=side aria-label=Principal>")[1].split("</nav>")[0]
-        assert ('Historias<span class=n>3</span></a><a href="/documentos">Documentos<span class=n>2</span></a>'
+        assert ('Historias<span class=n>3</span></a><a href="/documentos">Documentos<span class=n>3</span></a>'
                 '<a href="/contactos">Contactos<span class=n>2</span>') in side
 
 

@@ -61,8 +61,8 @@ def test_sin_descripcion_lists_25_at_a_time(running, monkeypatch):
     monkeypatch.setattr(app_core, "queues", lambda *a, **k: ([], needs))
     b = running.browser
     page = b.get("/decidir?vista=sin-descripcion")[2]
-    assert page.count('class=ttl href="/vacante') == 25 and "25 de 40" in page and "Ver 15 más" in page
-    assert b.get("/decidir?vista=sin-descripcion&n=50")[2].count('class=ttl href="/vacante') == 40
+    assert page.count('class=pd-pick') == 25 and "25 de 40" in page and "Ver 15 más" in page
+    assert b.get("/decidir?vista=sin-descripcion&n=50")[2].count('class=pd-pick') == 40
 
 
 def test_historial_and_contactos_list_25_at_a_time(running, monkeypatch):
@@ -82,7 +82,7 @@ def test_historial_and_contactos_list_25_at_a_time(running, monkeypatch):
                 "suggested": None, "contacts": []} for i in range(40)]
     monkeypatch.setattr(referrals, "company_map", lambda *a, **k: entries)
     page = b.get("/contactos")[2]
-    assert page.count("<div class=box><h3>Co ") == 25 and "25 de 40" in page and "Ver 15 más" in page
+    assert page.count("<div class=cx>") == 25 and "25 de 40" in page and "Ver 15 más" in page
 
 
 def test_error_pages_keep_the_menu_have_a_title_and_lead_back_to_the_home(running):

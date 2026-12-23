@@ -257,13 +257,13 @@ def test_ajustes_lists_one_row_per_use_with_name_tag_and_cents(running):
     assert _checked(row) == _factory(row) == "anthropic|claude-haiku-5-5"
     assert "Anthropic · EE. UU." in row and "Tus textos se guardan en China" in row
     assert "DeepSeek V4 Pro" in row and "Barato y capaz" in row
-    assert page.count("action=/perfil/clave") == 2 and "Presupuesto diario" in page and "Generador de CV" in page
+    assert page.count("action=/perfil/clave") == 2 and "Tope diario" in page and "Generador de CV" in page
 
 
 def test_models_come_first_and_the_secondary_boxes_are_folded(running):
     page = running.browser.get("/ajustes/claude")[2]
     assert page.index("Modelos de IA</h3>") < page.index("Evaluación de vacantes · Claude") < page.index("Generador de CV</h3>")
-    assert "Hoy llevas <b>US$0.00</b> de tu tope de US$1.00." in page
+    assert "Tope diario: US$1.00</b> · hoy llevas US$0.00." in page
     assert "<details class=box><summary>Evaluación de vacantes y presupuesto diario</summary>" in page
     assert "<details class=box><summary>Generador de CV: páginas e instrucciones</summary>" in page
 
@@ -281,8 +281,10 @@ def test_each_use_says_what_it_sends_and_to_whom(running):
                        ("Conversación de perfil con Hunter", "lo que escribes en la conversación"),
                        ("Agente en la tarjeta", "tu CV maestro sin tu nombre completo ni tus datos de contacto"),
                        ("Preparar entrevistas", "tu banco completo (historias, preguntas y casos)")]:
-        sent = _sent(_row(page, name))
-        assert text in sent and "lo recibe <b>Anthropic (EE. UU.)</b>" in sent and "no usa lo que envías para entrenar" in sent
+        row = _row(page, name)
+        sent = _sent(row)
+        assert "<b>Anthropic (EE. UU.)</b> recibe: " in row and text in re.search(r"<p class=consent>(.*?)</p>", row)[1]
+        assert text not in sent and "Lo recibe <b>Anthropic (EE. UU.)</b>" in sent and "no usa lo que envías para entrenar" in sent
 
 
 def test_each_option_group_states_its_own_company_conditions(running):
@@ -326,7 +328,7 @@ def test_ajustes_shows_a_deepseek_choice_with_its_warning(running):
     summary = _summary(row)
     assert "DeepSeek Flash" in summary and "Muy barato" in summary and "China" in summary
     assert _checked(row) == "deepseek|deepseek-flash" and _factory(row) == "anthropic|claude-sonnet-5-5"
-    assert "lo recibe <b>DeepSeek (Hangzhou, China)</b>" in _sent(row)
+    assert "Lo recibe <b>DeepSeek (Hangzhou, China)</b>" in _sent(row)
 
 
 def test_de_fabrica_marks_the_shipped_model_not_an_environment_override(running, monkeypatch):

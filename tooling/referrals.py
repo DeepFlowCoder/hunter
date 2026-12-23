@@ -21,6 +21,9 @@ except ImportError:  # pragma: no cover
 
 MANUAL_PATH = os.environ.get("CONTACTOS_PATH") or os.path.join(db.ROOT, "data", "contactos.yaml")
 CSV_MAX_AGE_DAYS = 90
+# The screen's groups, in the order the person works through them.
+GROUPS = (("pide", "Pide una intro"), ("espera", "Esperando respuesta"), ("confirmada", "Referencia confirmada"),
+          ("sin", "Sin contactos"))
 
 
 def _day(value):
@@ -131,6 +134,48 @@ def company_map(rows, connections, records, manual=(), today=None):
                              "referred_before": bool(h.get("confirmed"))})
         out.append({**entry, "contacts": contacts, "suggested": contacts[0] if contacts else None})
     return sorted(out, key=lambda e: (-max((r["score"] or 0) for r in e["roles"]), e["company"].casefold()))
+
+
+def group(entry):
+    """Which group of the screen a company belongs to: a confirmed ask first, then one waiting, then who to ask."""
+    asks = [a for role in entry["roles"] for a in role["asks"]]
+    if any(a["state"] == "confirmed" for a in asks):
+        return "confirmada"
+    if any(a["state"] == "sent" for a in asks):
+        return "espera"
+    return "pide" if entry["suggested"] else "sin"
+
+
+def _waiting_asks(entry):
+    """[(day sent, day reminded or None)] of the asks still waiting for an answer, oldest first."""
+    return sorted((d, role.get("reminded") or None) for role in entry["roles"] for a in role["asks"]
+                  if a["state"] == "sent" and (d := _day(a["sent_on"])))
+
+
+def _lead(entry):
+    """The ask the line speaks of, as the role's page counts it: the oldest not yet reminded, whose reminder falls due
+    first; with every one reminded, the latest. None when none is waiting."""
+    asks = _waiting_asks(entry)
+    return next((x for x in asks if not x[1]), asks[-1] if asks else None)
+
+
+def sent_on(entry):
+    """The day the leading ask was sent, or None."""
+    lead = _lead(entry)
+    return lead[0] if lead else None
+
+
+def remind_on(entry):
+    """The day the leading ask's reminder falls due (`outreach.answer_by`, the rule the role's page uses), or None
+    when none waits or it was already reminded."""
+    lead = _lead(entry)
+    return outreach.answer_by(lead[0]) if lead and not lead[1] else None
+
+
+def reminded_on(entry):
+    """The day the leading ask was reminded, or None."""
+    lead = _lead(entry)
+    return _day(lead[1]) if lead else None
 
 
 def next_step(entry, today=None):

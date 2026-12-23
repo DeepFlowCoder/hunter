@@ -16,6 +16,10 @@ The screens are Spanish; this page names classes and tokens as the code does.
   the top card of the deck.
 - **A state never rests on colour alone.** A chip or a note that says good, look or bad carries a sign and a word.
 - **A figure says where it comes from.** A number that matters stands with a line naming its basis.
+- **A list opens with its rows; machinery folds.** Contactos draws one 68 px row per company in groups, Historias
+  starts with its story rows and a line of theme chips (a missing theme is a quiet chip that opens the add form),
+  and a form that is not the screen's point opens as a sheet (`bank_ui.sheet`: open in the page without scripts,
+  its Cerrar still closes it). The Biblioteca's shelves are each one link that opens with its answer.
 - **The home is not a to-do list.** No count stands beside the home's lanes; counts belong to Todas, Historial and
   Biblioteca.
 
@@ -249,6 +253,10 @@ screen holds and, at its end, its one action. `page()` puts the single uppercase
 bar with «‹ exit» on the left, the title centred at `--t-md` 600 and an optional ⋯ menu on the right. Use it for
 Preparar, the Conversación de perfil and Bienvenida.
 
+**Week stepper** (`.stepper`; `flow_html.week_stepper_html`): «‹ previous week · this week · next ›» as links to `?domingo=`; the forward arrow is a disabled span on the latest Sunday.
+
+**Event book** (`.book`, `.ev`; `historial_ui`): a card per week of one-line events, the day in a 4 rem margin and the whole line a link to its role.
+
 **Columns by week** (`.weeks`, `.weeks-axis`, `.legend`; `flow_html.first_call_figure_html`): eight columns,
 each a week's whole with its counted part filled, the count above it and its Monday below, the month named
 where it changes, and a legend. The drawing is one image for a screen reader, named with every week's counts.
@@ -264,6 +272,9 @@ rest the composer is one sticky row.
 |---|---|
 | `ui_base.CSS` | every screen |
 | `quadrant.CSS` | Decidir's map; appended to `ui_base.CSS` |
+| `week_css.CSS` | Tu semana's stepper and columns, Historial's event book, Por enviar's and Sin descripción's rows; appended to `ui_base.CSS` |
+| `intake_assets.CSS` | the one-field intake sheet, the card agent's chat turns and activation rows; appended to `ui_base.CSS` (its `SCRIPT` runs the sheet's wait and result) |
+| `library_css.CSS` | Contactos' company rows and groups, Historias' story rows, theme chips and sheets, the Biblioteca's single-link shelves, Preparar's compact date row and the practice timer; appended to `ui_base.CSS` |
 | `prep_ui.FOCUS_CSS` | the full-screen interview mode, added on top |
 | `tooling/ventana/Estados.swift` | the window's state pages, which repeat the palette |
 | `extension/popup.html` | the extension's popup, which repeats the palette's roles it uses |

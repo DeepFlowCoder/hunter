@@ -123,6 +123,11 @@ def activate(provider, model, today):
     sr._save_state(agente_activaciones=saved)
 
 
+def has_key(provider):
+    """A key was saved from the app, or the last use found it working: the agent cannot be switched on without one."""
+    return bool(sr.key_saved_at(provider)) or sr.key_status(provider)[0] == "ok"
+
+
 def any_activated():
     return bool(sr._shown_state().get("agente_activaciones"))
 

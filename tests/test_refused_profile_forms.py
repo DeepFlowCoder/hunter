@@ -35,7 +35,7 @@ def _note(page, field):
 
 
 @pytest.mark.parametrize("field,value,reason,name,inside_afinar", [
-    ("band_min", "480,000 MXN", "Escribe solo el número, sin letras ni signos.", "Rango que buscas: desde", False),
+    ("band_min", "480,000 MXN", "Escribe solo el número, sin letras ni signos.", "Rango que buscas: desde", True),
     ("titles", "gerente de operaciones", "Línea 1: escribe «frase: puntos», por ejemplo «program manager: 25».",
      "Puestos que buscas", False),
     ("consider", "90", "No puede ser mayor que el umbral de Postular.", "Califica Considerar desde", True),

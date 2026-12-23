@@ -14,10 +14,10 @@ try:
     import prefill
     import prefill_ui
     import ui_text
-    from ui_base import _e, _hidden, _is_linkedin, _safe_href, fill_here_html
+    from ui_base import _e, _hidden, _is_linkedin, _safe_href, datum_html, fill_here_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import mail_replies, workflow, applications, outreach, interviews, documents, bank_ui, prep, prefill, prefill_ui, ui_text
-    from tooling.ui_base import _e, _hidden, _is_linkedin, _safe_href, fill_here_html
+    from tooling.ui_base import _e, _hidden, _is_linkedin, _safe_href, datum_html, fill_here_html
 
 
 def packet_html(row, res, csrf, primary=False):
@@ -238,17 +238,20 @@ def _sent_documents(row):
         return False
 
 
-def _paste_box(r, csrf, volver, *, primary=True):
+def _paste_box(r, csrf, volver, *, primary=True, sheet=False, siguiente=""):
+    """The paste form of a role without its description. `sheet` is Decidir's sheet for the row picked: the opener
+    and the instruction stay in the list's head. `siguiente` is where a qualified or discarded role hands over to."""
     url = r.get("url") or ""
     li_url = (r.get("li") or {}).get("url") or (url if _is_linkedin(url) else "")
     href = _safe_href(li_url or url)
     opener = ""
-    if href:
+    if href and not sheet:
         label = "Abrir en LinkedIn ↗" if li_url else "Abrir la vacante ↗"
         opener = f"<a class=btn href=\"{_e(href)}\" target=_blank rel=\"noopener noreferrer\">{label}</a>"
-    return (f"<form method=post action=/pegar>{_hidden(csrf, k=r['key'], volver=volver)}"
-            f"<div class=row>{opener}<span class=hint>Ábrela en tu navegador, copia la descripción completa "
-            f"y pégala aquí: se califica al instante.</span></div>"
+    intro = "" if sheet else (f"<div class=row>{opener}<span class=hint>Ábrela en tu navegador, copia la descripción completa "
+                              f"y pégala aquí: se califica al instante.</span></div>")
+    nxt = _hidden(csrf, siguiente=siguiente) if siguiente else ""
+    return (f"<form method=post action=/pegar>{_hidden(csrf, k=r['key'], volver=volver)}{nxt}{intro}"
             f"<textarea name=jd placeholder=\"Pega la descripción del puesto…\"></textarea>"
             f"<div class=row><button class={'p' if primary else 't'}>Calificar</button>"
             f"<button name=d value=descartar formaction=/disposicion>Descartar sin leer</button></div></form>")
@@ -382,20 +385,62 @@ def outreach_html(row, csrf, hist, today, referral=True):
     return "".join(out)
 
 
+def _span(start, end):
+    """«16–22 nov», or «30 nov–6 dic» when the week crosses a month."""
+    a, b = ui_text.short_date(start).split(), ui_text.short_date(end).split()
+    return f"{a[0]}–{b[0]} {b[1]}" if a[1] == b[1] else f"{ui_text.short_date(start)}–{ui_text.short_date(end)}"
+
+
+def week_stepper_html(selected, latest):
+    """«‹ 9–15 nov  16–22 nov  ›»: the week of the Sunday in view with the weeks beside it, as links to ?domingo=.
+    The arrow forward is off on the latest Sunday that has come."""
+    sunday = datetime.date.fromisoformat(selected)
+    week = lambda end: _span((end - datetime.timedelta(days=6)).isoformat(), end.isoformat())  # noqa: E731
+    before = sunday - datetime.timedelta(days=7)
+    after = sunday + datetime.timedelta(days=7)
+    forward = (f'<a href="/embudo?domingo={after.isoformat()}" aria-label="Semana {week(after)}">{week(after)} ›</a>'
+               if selected < latest else '<span class=off aria-disabled=true>›</span>')
+    return (f'<nav class=stepper aria-label="Semana"><a href="/embudo?domingo={before.isoformat()}" '
+            f'aria-label="Semana {week(before)}">‹ {week(before)}</a><b aria-current=page>{week(sunday)}</b>{forward}</nav>')
+
+
+def first_call_figure_html(s):
+    """Columns by week: eight weeks ending at the one in view, each the week's applications as a whole with the ones
+    that reached a first call filled, the count above and its Monday below. One image for a screen reader."""
+    cutoff = datetime.date.fromisoformat(s["cutoff"])
+    mondays = [cutoff - datetime.timedelta(days=6 + 7 * i) for i in range(7, -1, -1)]
+    totals = {m.isoformat(): [0, 0] for m in mondays}
+    for (week, _lane), groups in s["by_week"].items():
+        if week in totals:
+            for pair in groups.values():
+                totals[week][0] += pair[0]
+                totals[week][1] += pair[1]
+    top = max((n for n, _ in totals.values()), default=0) or 1
+    columns, axis, spoken, month = [], [], [], ""
+    for m in mondays:
+        n, called = totals[m.isoformat()]
+        name = ui_text.MONTHS[m.month - 1]
+        label = f"{m.day} {name}" if name != month else str(m.day)
+        month = name
+        columns.append(f'<li class=wk><span class=wk-n>{called}/{n}</span><div class=wk-whole>'
+                       f'<span style="height:{100 * n / top:.0f}%"><i style="height:{100 * called / n if n else 0:.0f}%"></i></span></div></li>')
+        axis.append(f"<span>{label}</span>")
+        spoken.append(f"semana del {ui_text.short_date(m.isoformat())}: {called} de {n}")
+    return (f'<div role=img aria-label="Primeras llamadas por semana de postulación. {_e("; ".join(spoken))}">'
+            f'<ul class=weeks aria-hidden=true>{"".join(columns)}</ul>'
+            f'<div class=weeks-axis aria-hidden=true>{"".join(axis)}</div></div>'
+            '<p class=legend><span><i class=on></i>Llegaron a primera llamada</span><span><i></i>Postulaciones de esa semana</span></p>')
+
+
 def letter_html(summary):
-    """The Sunday letter itself, on Tu semana."""
+    """The Sunday letter itself, on Tu semana: three short sentences, dates without their year."""
     s = summary
-    total = sum(p[0] for p in s["by_lane"].values())
-    screened = sum(p[1] for p in s["by_lane"].values())
     reasons = ", ".join(f"{reason}: {n}" for reason, n in sorted(s["discard_reasons"].items(), key=lambda x: (-x[1], x[0])))
-    return (f'<section class="box letter"><h2>Carta del domingo <span class=hint style="display:block">{ui_text.date(s["cutoff"])}</span></h2>'
-            f'<p>Del {ui_text.date(s["start"])} al {ui_text.date(s["cutoff"])}: {s["applied_this_week"]} postulaciones y '
-            f'{sum(s["discard_reasons"].values())} descartes con decisión registrada.</p>'
-            f'<p>Hasta este domingo, {_e(ui_text.rate(screened, total))} llegaron a primera llamada. '
-            'Las cohortes recientes siguen esperando; sus tasas pueden cambiar.</p>'
+    return (f'<section class="box letter"><h2>Carta del domingo <span class=hint style="display:block">{ui_text.short_date(s["cutoff"])}</span></h2>'
+            f'<p>Del {ui_text.short_date(s["start"])} al {ui_text.short_date(s["cutoff"])}: {ui_text.n(s["applied_this_week"], "postulación", "postulaciones")} y '
+            f'{ui_text.n(sum(s["discard_reasons"].values()), "descarte", "descartes")} con decisión registrada.</p>'
             f'<p>Descartes de la semana: {_e(reasons) if reasons else "sin descartes registrados"}.</p>'
-            f'<p><b>Una sugerencia:</b> {_e(ui_text.sentence(s["suggestion"]))}</p>'
-            '<p class=hint>Comparación descriptiva, sin atribuir causas. Muestras menores de cinco son insuficientes para elegir tipo de puesto.</p></section>')
+            f'<p><b>Una sugerencia:</b> {_e(ui_text.sentence(s["suggestion"]))}</p></section>')
 
 
 # What a Postular against the verdict went past, as the Sunday letter says it (app_decisions.against).
@@ -404,49 +449,75 @@ AGAINST_ES = {"SKIP": "no pasaba tu puntaje mínimo", "CONSIDER": "pedía una re
 
 def sunday_html(summary):
     s = summary
-    out = [letter_html(s), '<div class=box><h3>Llegan a primera llamada por tipo de puesto al corte</h3>']
+    total = sum(p[0] for p in s["by_lane"].values())
+    screened = sum(p[1] for p in s["by_lane"].values())
+    warm = s["by_referral"][True][0] > 0  # the referral column and comparison exist only once one was confirmed
+    out = []
+    if total:
+        out.append('<div class=box>' + datum_html(
+            "Llegaron a primera llamada", f"{screened} de {total}",
+            f"Postulaciones hasta el domingo {ui_text.short_date(s['cutoff'])}: {round(100 * screened / total)}\u00a0%. "
+            "Las cohortes recientes siguen esperando; su tasa puede cambiar.", big=True)
+            + first_call_figure_html(s) + "</div>")
+    out.append(letter_html(s))
+    out.append('<div class=box><h3>Por tipo de puesto</h3>')
     if not s["by_lane"]:
         out.append('<p>No hay postulaciones con fecha hasta este domingo. Confirma las próximas desde ¿La enviaste? para que entren en su semana.</p>')
     for lane, pair in sorted(s["by_lane"].items()):
-        out.append(f'<p><b>{_e(ui_text.lane(lane))}</b>: {_e(ui_text.rate(pair[1], pair[0]))}'
-                   f'{" · muestra pequeña" if pair[0] < 5 else ""}</p>')
-    out.append('</div><div class=box><h3>Con referencia vs sin</h3>'
-               '<p class=hint>Referencia confirmada al postular. Pedirla o tener contactos no cuenta; las confirmadas después se quedan en el grupo sin referencia al postular.</p>')
-    for confirmed, label in ((True, "Con referencia confirmada"), (False, "Sin referencia confirmada")):
-        pair = s["by_referral"][confirmed]
-        out.append(f'<p>{label}: <b>{_e(ui_text.rate(pair[1], pair[0]))}</b>{" · muestra pequeña" if 0 < pair[0] < 5 else ""}</p>')
-    out.append('</div><div class=box><h3>Por semana de postulación y tipo de puesto</h3>'
-               '<p class=hint>Semanas de lunes a domingo. Cada fila conserva sus primeras llamadas hasta el corte seleccionado.</p>')
+        out.append(f'<div class=lane><b>{_e(ui_text.lane(lane))}</b><span>{_e(ui_text.rate(pair[1], pair[0]))}'
+                   f'{" · muestra pequeña" if pair[0] < 5 else ""}</span>'
+                   f'<div class=bar><i style="width:{100 * pair[1] / pair[0] if pair[0] else 0:.0f}%"></i></div></div>')
+    out.append('</div>')
+    if warm:
+        out.append('<div class=box><h3>Con referencia vs sin</h3>')
+        for confirmed, label in ((True, "Con referencia confirmada"), (False, "Sin referencia confirmada")):
+            pair = s["by_referral"][confirmed]
+            out.append(f'<p>{label}: <b>{_e(ui_text.rate(pair[1], pair[0]))}</b>{" · muestra pequeña" if 0 < pair[0] < 5 else ""}</p>')
+        out.append('</div>')
+    out.append('<div class=box><h3>Por semana de postulación y tipo de puesto</h3>')
+    if not warm:
+        out.append('<p class=hint>Ninguna postulación tuvo una referencia confirmada al postular; cuando la haya, '
+                   'aquí verás la comparación con y sin referencia.</p>')
     if s["by_week"]:
-        out.append('<table><thead><tr><th>Semana y tipo de puesto</th><th>Con referencia</th><th>Sin referencia</th><th>Total</th></tr></thead><tbody>')
+        heads = ("Con referencia", "Sin referencia", "Total") if warm else ("Llegaron a primera llamada",)
+        out.append('<table class=review-table><thead><tr><th>Semana y tipo de puesto</th>'
+                   + "".join(f"<th>{h}</th>" for h in heads) + '</tr></thead><tbody>')
         for (week, lane), groups in sorted(s["by_week"].items(), reverse=True):
             pair = [sum(g[i] for g in groups.values()) for i in (0, 1)]
-            out.append(f'<tr><td>{ui_text.date(week)}<br>{_e(ui_text.lane(lane))}</td>'
-                       f'<td>{_e(ui_text.rate(groups[True][1], groups[True][0]))}</td>'
-                       f'<td>{_e(ui_text.rate(groups[False][1], groups[False][0]))}</td>'
-                       f'<td>{_e(ui_text.rate(pair[1], pair[0]))}</td></tr>')
+            cells = ([(heads[0], groups[True]), (heads[1], groups[False]), (heads[2], pair)] if warm
+                     else [(heads[0], pair)])
+            out.append(f'<tr><td data-label="Semana">{ui_text.short_date(week)} <br>{_e(ui_text.lane(lane))}</td>'
+                       + "".join(f'<td data-label="{h}">{_e(ui_text.rate(p[1], p[0]))}</td>' for h, p in cells) + '</tr>')
         out.append('</tbody></table>')
     else:
         out.append('<p>Aún no hay cohortes con fecha.</p>')
-    out.append(f'<p class=hint>{s["undated"]} sin fecha de postulación registrada: fuera de las tasas históricas. '
-               'La fecha de descubrimiento no sustituye a la de envío. Se usa el tipo de puesto registrado en el embudo.</p></div>')
+    out.append('</div>')
     if s.get("referral_reasons"):
-        items = "".join(f'<li>{_e(x["day"])} · <b>{_e(x["company"] or "—")}</b>: «{_e(x["reason"])}»</li>'
+        items = "".join(f'<li>{ui_text.short_date(x["day"])} · <b>{_e(x["company"] or "—")}</b>: «{_e(x["reason"])}»</li>'
                         for x in s["referral_reasons"])
-        # app_decisions keeps no verdict, so the hint names both rules that ask for a referral, never one per role.
-        out.append('<div class=box><h3>Postulaciones que necesitaron una referencia confirmada</h3>'
-                   '<p class=hint>Cada una de estas vacantes necesitaba una para postular: su puntaje estaba por debajo '
-                   'del umbral de postular de tu perfil, o tu perfil la lista como puesto afín. Junto a cada una está la '
-                   'razón de una línea que diste al postular.</p>'
-                   f'<ul>{items}</ul></div>')
+        out.append(f'<div class=box><h3>Postulaciones que necesitaron una referencia confirmada</h3><ul>{items}</ul></div>')
     if s.get("against_reasons"):
-        items = "".join(f'<li>{_e(x["day"])} · <b>{_e(x["company"] or "—")}</b> · '
+        items = "".join(f'<li>{ui_text.short_date(x["day"])} · <b>{_e(x["company"] or "—")}</b> · '
                         f'{_e(AGAINST_ES.get(x["against"], ""))}: «{_e(x["reason"])}»</li>'
                         for x in s["against_reasons"])
-        out.append('<div class=box><h3>Postulaciones contra la recomendación</h3>'
-                   '<p class=hint>Postulaste a estas vacantes de todos modos, aunque Hunter no las recomendaba. '
-                   'Junto a cada una está la razón de una línea que diste al postular.</p>'
-                   f'<ul>{items}</ul></div>')
+        out.append(f'<div class=box><h3>Postulaciones contra la recomendación</h3><ul>{items}</ul></div>')
+    notes = ["Comparación descriptiva, sin atribuir causas. Muestras menores de cinco son insuficientes para elegir tipo de puesto.",
+             "Semanas de lunes a domingo. Cada fila conserva sus primeras llamadas hasta el corte seleccionado.",
+             f"{s['undated']} sin fecha de postulación registrada: fuera de las tasas históricas. La fecha de descubrimiento "
+             "no sustituye a la de envío. Se usa el tipo de puesto registrado en el embudo."]
+    if warm:
+        notes.insert(2, "Referencia confirmada al postular. Pedirla o tener contactos no cuenta; las confirmadas después "
+                        "se quedan en el grupo sin referencia al postular.")
+    if s.get("referral_reasons"):
+        # app_decisions keeps no verdict, so the note names both rules that ask for a referral, never one per role.
+        notes.append("Las postulaciones que necesitaron una referencia confirmada tenían un puntaje por debajo del umbral "
+                     "de postular de tu perfil, o tu perfil las lista como puesto afín. Junto a cada una está la razón de "
+                     "una línea que diste al postular.")
+    if s.get("against_reasons"):
+        notes.append("Las postulaciones contra la recomendación son vacantes a las que postulaste de todos modos, aunque "
+                     "Hunter no las recomendaba, con la razón de una línea que diste.")
+    out.append('<details class=box><summary>Cómo se cuenta</summary>' + "".join(f"<p class=hint>{_e(n)}</p>" for n in notes)
+               + '</details>')
     return "".join(out)
 
 

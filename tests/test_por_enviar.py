@@ -121,7 +121,7 @@ def test_one_confirm_prepares_three_roles_with_one_key_read_and_no_contact_name(
     b = env.browser
     assert b.get("/por-enviar", cookie=False)[0] == 403
     page = b.get("/por-enviar")[2]
-    assert page.count("Sin borrador") == 3 and page.count("Sin CV") == 3 and "Preparar 3 vacantes" in page
+    assert page.count("Sin borrador") == 3 and page.count("Sin CV") == 3 and "Preparar borradores con Claude (3)" in page
     # The extension sentence is marked browser-only; Hunter's window shows «Llenar en Hunter» in its place.
     assert ("Greenhouse<span data-solo-navegador> · empareja la extensión en Prellenado para llenarlo.</span>"
             "<span data-solo-ventana> · ábrelo con «Llenar en Hunter».</span>") in page and "2 personas" in page  # Example Co has Rosa and Mario
@@ -145,6 +145,23 @@ def test_one_confirm_prepares_three_roles_with_one_key_read_and_no_contact_name(
     assert page.count("Por revisar") >= 6 and "Lote terminado: 6 borradores guardados." in page and "Gastaste" in page
     role = b.get("/vacante?k=" + urllib.parse.quote(keys[0], safe=""))[2]
     assert "Cómo la preparó Hunter (1 vez)" in role and "<code>cv_gen.draft</code>" in role
+
+
+def test_por_enviar_reads_as_rows_with_what_is_missing_and_the_batch_action_in_the_head(batch):
+    env, keys = batch
+    page = env.browser.get("/por-enviar")[2].split("<main")[1].split("</main>")[0]
+    head = page.split("<div class=head>")[1].split("</div></div>")[0]
+    assert "<button class=p>Preparar borradores con Claude (3)</button>" in head and 'action=/por-enviar/revisar' in head
+    rows = re.findall(r'<div class=po-row><span class="score[^"]*">.*?</span><div class=po-main><a href="/vacante\?k=[^"]+">'
+                      r'([^<]+)</a><p>([^<]+)</p></div><div class=po-go><a class="btn t" href="([^"]+)">([^<]+)</a>', page)
+    assert len(rows) == 3
+    for name, falta, href, step in rows:
+        assert falta.startswith("Falta: CV · borrador")
+        assert step == "Preparar CV" and href.startswith("/cv?k=")
+    assert any("2 conocidos" in falta for _, falta, _, _ in rows)  # Example Co has Rosa and Mario
+    # the state of every step stays one tap away, under its row
+    assert page.count("<details class=\"tap po-more\"><summary>Ver el estado de cada paso</summary>") == 3
+    assert page.count("<h3>Preparar") == 0 and "Revisar lo que se enviará" not in page
 
 
 def test_a_failing_role_shows_its_cause_while_the_others_save(batch, monkeypatch):

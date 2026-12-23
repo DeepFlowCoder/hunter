@@ -187,7 +187,7 @@ cambio sería pasar a native messaging.
 ## Respuestas a preguntas abiertas (fase 2)
 
 The open questions the extension leaves in «Preguntas que te tocan» can be drafted with Claude per role, from
-**Preparar N vacantes** in Por enviar (the `respuestas` step of `tooling/caso.py`) or from `/borrador` → *Preguntas
+**Preparar borradores con Claude (N)** in Por enviar (the `respuestas` step of `tooling/caso.py`) or from `/borrador` → *Preguntas
 abiertas del formulario*. The draft kind is `answers` (`drafting.ANSWERS`) and it uses the same material as the
 others, after the review screen: the master CV with the Mis datos markers, the variant, up to 12 bank stories and
 the description.

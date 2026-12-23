@@ -13,11 +13,11 @@ import os
 TOOLING = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tooling")
 
 SCREENS = {
-    "agente_tarjeta_ui", "bank_ui", "cards_html", "caso_ui", "copiloto_ui", "cv_ui", "datos_ui", "deck_ui", "decidir_ui", "decision_cards_html",
+    "agente_tarjeta_ui", "bank_ui", "cards_html", "caso_ui", "consent_ui", "copiloto_ui", "cv_ui", "datos_ui", "deck_ui", "decidir_ui", "decision_cards_html",
     "documents_ui", "drafting_ui", "ensayo_ui", "oferta_ui",
-    "fit_review_ui", "fit_ui", "flow_html", "gmail_guide_ui", "home_ui", "inicio_ui", "intake_ui", "memoria_ui", "perfil_publico_ui", "phone_ui",
-    "historial_ui", "panels_html", "por_enviar_ui", "prefill_ui", "prep_ui", "proceso_ui", "profile_ui", "recordings_ui",
-    "referrals_ui", "settings_ui", "sources_ui", "survey_ui", "ui_base", "vacante_ui", "voz_ui",
+    "fit_review_ui", "fit_ui", "flow_html", "gmail_guide_ui", "home_ui", "inicio_ui", "intake_ui", "memoria_ui", "perfil_publico_ui", "phone_guide_ui", "phone_ui",
+    "historial_ui", "panels_html", "por_enviar_ui", "prefill_ui", "prep_ui", "proceso_ui", "profile_summary_ui", "profile_ui", "recordings_ui",
+    "referrals_ui", "settings_ui", "sources_rows_ui", "sources_ui", "survey_ui", "ui_base", "vacante_ui", "voz_ui",
 }
 
 # Logic modules that still import a screen, written (importer, screen). Only shrinks.

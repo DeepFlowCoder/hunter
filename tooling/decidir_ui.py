@@ -20,7 +20,7 @@ try:
     from cards_html import _signals, case_html, row_html
     from decision_cards_html import search_when
     from flow_html import _n, _paste_box, outreach_html
-    from ui_base import NEW_CHIP, _e, empty_html, head_html, is_new, segmented_html, tabs_html
+    from ui_base import NEW_CHIP, _e, _safe_href, empty_html, head_html, is_new, segmented_html, tabs_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling.decision import applied_companies, decide
     from tooling import agente_tarjeta_ui, caso_ui, deck_ui, failures, workflow, grouping, quadrant, paging, role_fit
@@ -28,7 +28,7 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling.cards_html import _signals, case_html, row_html
     from tooling.decision_cards_html import search_when
     from tooling.flow_html import _n, _paste_box, outreach_html
-    from tooling.ui_base import NEW_CHIP, _e, empty_html, head_html, is_new, segmented_html, tabs_html
+    from tooling.ui_base import NEW_CHIP, _e, _safe_href, empty_html, head_html, is_new, segmented_html, tabs_html
 
 # What one decision of the deck's `lote` may hold: the role's short ref, the choice, the send's id and what is saved.
 LOTE_FIELDS = {"r", "d", "envio", "razon", "motivo", "misma_empresa", "contra", "vuelve"}
@@ -107,24 +107,7 @@ class Views:
         back = "/decidir?" + urllib.parse.urlencode({"vista": vista, **({"agrupar": by} if by != "empresa" else {}),
                                                      **({"n": n} if n > paging.STEP else {})})
         if vista == "sin-descripcion":
-            if not needs:
-                body.append(empty_html("/", "Nada pendiente",
-                                       "Las vacantes que lleguen sin descripción aparecerán aquí para que pegues la suya."))
-            mix = any(is_new(r, today) for r in needs) and any(not is_new(r, today) for r in needs)
-            shown, _ = paging.take(needs, n)
-            for i, r in enumerate(shown):
-                body.append(paging.marker(i))
-                k = urllib.parse.quote(r["key"], safe="")
-                where = " · ".join(x for x in (r.get("company"), r.get("location")) if x)
-                body.append(f"<div class=box><h3><a class=ttl href=\"/vacante?k={k}\">{_e(r.get('title'))}</a>"
-                            f" <span class=co>· {_e(where)}</span></h3>"
-                            f"<div class=chips><span class=chip>{_e(r['source_es'])}</span>"
-                            "<span class=chip>Puntaje por reglas</span>"
-                            f"{NEW_CHIP if mix and is_new(r, today) else ''}"
-                            f"</div>{_signals(r.get('li') or {})}"
-                            f"{_paste_box(r, h.sess['csrf'], back, primary=False)}</div>")
-            body.append(paging.footer("/decidir", {"vista": vista}, len(shown), len(needs), n))
-            return h.page("/decidir", "Decidir", "".join(body))
+            return h.page("/decidir", "Decidir", "".join(body) + self._without_description(h, needs, today, n, back))
         chosen = next((r for r in today_rows if r["key"] == h.q.get("caso")), None)
         mix = any(is_new(r, today) for r in today_rows) and any(not is_new(r, today) for r in today_rows)
         rows = _Rows(today, back, chosen, new=mix)
@@ -149,6 +132,36 @@ class Views:
         state = (" has-case" if case else "") + (" open" if chosen else "")
         body.append(f"<div class=\"decide{state}\"><div class=list>{''.join(cards)}</div>{case}</div>")
         h.page("/decidir", chosen.get("title") if chosen else "Decidir", "".join(body), script=deck_ui.CASE_SCRIPT)
+
+    def _without_description(self, h, needs, today, n, here):
+        """The roles that came without a description, one compact row each: title, company, source and «Abrir ↗». The
+        row picked (`?caso=`, else the first) opens its paste sheet right under it; after a role is qualified or
+        discarded the screen moves on to the next row."""
+        if not needs:
+            return empty_html("/", "Nada pendiente", "Las vacantes que lleguen sin descripción aparecerán aquí para que pegues la suya.")
+        shown, _ = paging.take(needs, n)
+        pick = next((i for i, r in enumerate(shown) if r["key"] == h.q.get("caso")), 0)
+        mix = any(is_new(r, today) for r in needs) and any(not is_new(r, today) for r in needs)
+        rows = ["<p class=hint>Elige una vacante, ábrela en tu navegador, copia la descripción completa y pégala en su hoja: "
+                "se califica al instante.</p>"]
+        for i, r in enumerate(shown):
+            rows.append(paging.marker(i))
+            k = urllib.parse.quote(r["key"], safe="")
+            li = r.get("li") or {}
+            href = _safe_href(li.get("url") or r.get("url") or "")
+            opener = (f'<a class=btn href="{_e(href)}" target=_blank rel="noopener noreferrer">Abrir ↗</a>' if href else "")
+            where = " · ".join(x for x in (r.get("company"), r.get("location")) if x)
+            on = i == pick
+            rows.append(f'<div class="pd-row{" on" if on else ""}"><a class=pd-pick href="{_e(here)}&amp;caso={k}"'
+                        f'{" aria-current=true" if on else ""}><b>{_e(r.get("title") or "(sin título)")}</b>'
+                        f'<span>{_e(where)} · {_e(r["source_es"])} <span class=chip>Puntaje por reglas</span>{NEW_CHIP if mix and is_new(r, today) else ""}</span></a>{opener}</div>')
+            if on:
+                after = shown[i + 1] if i + 1 < len(shown) else (shown[i - 1] if i else None)
+                follow = f"{here}&caso={urllib.parse.quote(after['key'], safe='')}" if after else here
+                current = f"{here}&caso={k}"
+                rows.append(f'<div class=paste>{_signals(li)}{_paste_box(r, h.sess["csrf"], current, primary=False, sheet=True, siguiente=follow)}</div>')
+        rows.append(paging.footer("/decidir", {"vista": "sin-descripcion"}, len(shown), len(needs), n))
+        return "".join(rows)
 
     def _decidir_list(self, shown, by, n, rows):
         """Todas: grouped by one attribute, company first.
@@ -292,6 +305,8 @@ class Views:
     def _redirect(self, h, form, ok, text, r):
         h._flash("ok" if ok else "err", text)
         code, back = form.get("d"), h._back(form)
+        if ok and form.get("siguiente"):  # «Sin descripción» moves on to its next row after a discard
+            back = h._back({"volver": form["siguiente"]}, back)
         if code == "aplicar" and r is not None and r.get("status") in (None, ""):
             return h._redirect("/vacante?k=" + urllib.parse.quote(r["key"], safe=""))
         if back.startswith("/vacante") and code != "despues":

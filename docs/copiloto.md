@@ -20,7 +20,7 @@ round. Drafting a document or shortening one happens on its own screen, where th
 
 A proposal never writes: its button opens the route that already owns the step, which asks again. At most eight tool
 calls run per request (`MAX_TOOL_CALLS`; the rest come back to the model as refusals), in at most six model calls. The
-thread lives in the session only: six turns, forgotten after 60 idle minutes, never on disk. Every answer passes
+thread is drawn with Conversación's chat component (the person's words as `.say.me`, the answer in `.say-hunter`, the lookups as a faint «Consultó: …» line) and lives in the session only: six turns, forgotten after 60 idle minutes, never on disk. Every answer passes
 `copiloto.verify_free` against exactly what was sent, and each answer carries «Ver lo que recibió el modelo» with the
 fixed instructions, the request and every text a tool returned.
 
@@ -33,7 +33,7 @@ request is real text, not a closed vocabulary.
 **Engine.** The person's own key (Anthropic or DeepSeek) through `providers.call_tools`; the loop's worst case is
 reserved by `agente_key.reserve` before the key is read, and each call logs its tokens as use `asistente` (named «Agente
 en la tarjeta», in the daily budget). The model is chosen per use in Ajustes → Claude y gastos; one activation per
-provider and model (`agente_activaciones` in `segundo_lector/estado.json`) on `/agente/activar`, which names the company,
+provider and model (`agente_activaciones` in `segundo_lector/estado.json`) on `/agente/activar`, which opens with three labelled sentences (Lee, Nunca sale, Lo recibe) and folds the mechanism under «Cómo protege Hunter tus textos»; with no saved key its main button is «Guardar mi clave de …» (`/ajustes/claude`) and switching on waits. It names the company,
 the model, what it reads and the cost, and «Apagar el agente de las tarjetas» there drops them all. The Claude plan
 cannot serve the agent: its program runs with no lookups, so a role's text could never reach it. When it is the chosen
 model the card says so and why (adding `claude_code.QUOTA_BLOCK` while it stands, which this change leaves as it was).

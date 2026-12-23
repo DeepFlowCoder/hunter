@@ -103,6 +103,15 @@ def test_an_answer_shows_hunters_lines_with_the_exact_text_received_and_a_propos
     assert "1 de 8 temas" in b.get("/perfil/encuesta")[2]
 
 
+def test_focus_lands_on_hunters_first_line_of_the_turn_even_with_a_follow_up(running, models):
+    b = running.browser
+    go(b)
+    page = say(b)
+    assert page.count("autofocus") == 1
+    assert "<div class=hunter-line tabindex=-1 autofocus><p>Quieres decidir con datos." in page
+    assert page.index("autofocus") < page.index("¿Qué procesos te gustaría mejorar?") and page.index("autofocus") < page.index("Sí, anótalo")
+
+
 def test_a_note_the_model_made_up_never_appears_and_the_page_says_how_many_were_dropped(running, models):
     b = running.browser
     go(b)

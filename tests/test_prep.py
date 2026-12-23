@@ -177,7 +177,10 @@ def test_interview_mode_is_full_screen_with_plan_practice_and_review(running, mo
     assert "<nav aria-label=Principal" not in page and "<nav class=mobile-tabs" not in page and "Apagar" not in page
     assert f'<a href="/vacante?k={urllib.parse.quote(key, safe="")}">‹ Cerrar</a>' in page
     assert 'aria-current=page href="/preparar?' in page and '>Plan</a>' in page and page.count('class="btn p') == 1 and "Practicar una por una" in page
-    assert "Sin fecha todavía" in page and page.index("Sin fecha todavía") < page.index("Lo que van a evaluar")
+    # the heading is the interview; with no date it asks for it in one compact row beside the title
+    assert "<h1 class=when>Técnica · " in page
+    assert "<form class=ag-row " in page and "¿Cuándo es?" in page and "Sin fecha todavía" not in page
+    assert page.index("<h1 class=when>") < page.index("¿Cuándo es?") < page.index("Lo que van a evaluar")
     assert "Registrar uso" not in page and "/banco/uso" not in page
     bar = page[page.index("<header class=fbar>"):page.index("</header>", page.index("<header class=fbar>"))]
     assert "Guardar copia en la carpeta" in bar and "Grabaciones y comentarios" in bar
@@ -192,7 +195,7 @@ def test_interview_mode_is_full_screen_with_plan_practice_and_review(running, mo
     page = b.get(url)[2]
     assert "jue 20 jun, 16:00 Madrid" in page and "Fecha guardada." in page
     assert page.index("<h1 class=when>") < page.index("Lo que van a evaluar")
-    assert "Cambiar fecha" in page[page.index("<details class=menu>"):]
+    assert "<form class=ag-row " not in page and "Cambiar fecha" in page[page.index("<details class=menu>"):]
     groups, options = zone_list(page)
     assert groups[:3] == ["Alemania", "Argentina", "Brasil"] and groups[-1] == "Otra"
     assert {"España", "Estados Unidos", "México"} <= set(groups)

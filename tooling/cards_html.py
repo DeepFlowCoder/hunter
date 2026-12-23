@@ -4,6 +4,7 @@ import re
 import urllib.parse
 try:
     import claude_code
+    import consent_ui
     import copiloto
     import evaluator
     import facts
@@ -18,23 +19,58 @@ try:
     import fit_ui
     import ui_text
     import grouping
-    from ui_base import DIM_ES, NEW_CHIP, REC_ES, _e, _fmt, _hidden, is_new, ruler_html
+    from ui_base import DIM_ES, NEW_CHIP, REC_ES, _e, _fmt, _hidden, _is_linkedin, is_new, ruler_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import claude_code, copiloto, evaluator, facts, providers, second_reader, triage, workflow, applications, fit_ui, ui_text, grouping, voz, agente_tarjeta, negociacion_ai
-    from tooling.ui_base import DIM_ES, NEW_CHIP, REC_ES, _e, _fmt, _hidden, is_new, ruler_html
+    from tooling import claude_code, consent_ui, copiloto, evaluator, facts, providers, second_reader, triage, workflow, applications, fit_ui, ui_text, grouping, voz, agente_tarjeta, negociacion_ai
+    from tooling.ui_base import DIM_ES, NEW_CHIP, REC_ES, _e, _fmt, _hidden, _is_linkedin, is_new, ruler_html
+
+
+_LINK = re.compile(r"https?://[^\s<>]+")
+
+
+def _field_note(field, reason):
+    """The reason a field was refused, right under it and tied to it for a screen reader."""
+    return f"<p class=\"flash err\" id={field}-error>{_e(reason)}</p>" if reason else ""
 
 
 def capture_form_html(csrf, draft, text, prefix="capture"):
-    """The one form behind ＋: on its own page and in the sheet every page carries."""
-    return (f"<form method=post action=/capturar>{_hidden(csrf)}"
-            f"<label for={prefix}-text>Enlace o texto</label><textarea id={prefix}-text name=texto required>{_e(text)}</textarea>"
-            "<p class=hint>LinkedIn nunca se abre: buscamos la vacante en su bolsa oficial. "
-            "Si falta información, completa el puesto, la empresa y la descripción.</p>"
-            f"<div class=two><div><label for={prefix}-title>Puesto</label><input id={prefix}-title name=title value=\"{_e(draft.get('title'))}\"></div>"
-            f"<div><label for={prefix}-company>Empresa</label><input id={prefix}-company name=company value=\"{_e(draft.get('company'))}\"></div></div>"
-            f"<label for={prefix}-location>Ubicación publicada</label><input id={prefix}-location name=location value=\"{_e(draft.get('location'))}\">"
-            f"<label for={prefix}-jd>Descripción (si no se pudo leer)</label><textarea id={prefix}-jd name=jd>{_e(draft.get('jd'))}</textarea>"
-            "<div class=row><button class=p>Calificar</button></div></form>")
+    """The one form behind ＋, on its own page and in the sheet every page carries: one field to open with.
+
+    Puesto, Empresa, Ubicación and Descripción come in only when Hunter could not read enough (`draft["faltan"]`),
+    prefilled with what was read and each reason under its own field. The LinkedIn sentence shows for a LinkedIn link."""
+    needs, error = bool(draft.get("faltan")), draft.get("error") or ""
+    link = _LINK.search(text or "")
+    linkedin = bool(link) and _is_linkedin(link.group(0).rstrip(".,;)"))
+    reasons = {}
+    if needs:
+        jd = (draft.get("jd") or "").strip()
+        if not (draft.get("title") or "").strip():
+            reasons["title"] = "Falta el puesto."
+        if not (draft.get("company") or "").strip():
+            reasons["company"] = "Falta la empresa."
+        if len(jd) < 80:
+            reasons["jd"] = error or "Pega la descripción de la vacante (al menos 80 caracteres)."
+    # A reason no field took (a long description whose title filled Puesto, say) shows once, under the main field.
+    main_reason = error if error not in reasons.values() else ""
+    attrs = f" aria-invalid=true aria-describedby={prefix}-text-error" if main_reason else ""
+    def field(name, label, tag="input"):
+        reason = reasons.get(name, "")
+        mark = f" aria-invalid=true aria-describedby={prefix}-{name}-error" if reason else ""
+        value = _e(draft.get(name))
+        control = (f"<textarea id={prefix}-{name} name={name}{mark}>{value}</textarea>" if tag == "textarea" else
+                   f"<input id={prefix}-{name} name={name} value=\"{value}\"{mark}>")
+        return f"<label for={prefix}-{name}>{label}</label>{control}{_field_note(f'{prefix}-{name}', reason)}"
+    more = ""
+    if needs:
+        more = ("<fieldset class=intake-more><legend>Completa lo que falta</legend>"
+                f"<div class=two><div>{field('title', 'Puesto')}</div><div>{field('company', 'Empresa')}</div></div>"
+                f"{field('location', 'Ubicación publicada')}{field('jd', 'Descripción', 'textarea')}</fieldset>")
+    return (f"<div class=intake data-intake><form method=post action=/capturar data-intake-form>{_hidden(csrf)}"
+            f"<label for={prefix}-text>Pega el enlace o el texto de la vacante</label>"
+            f"<textarea id={prefix}-text name=texto required autofocus{attrs}>{_e(text)}</textarea>"
+            f"{_field_note(f'{prefix}-text', main_reason)}"
+            f"<p class=hint data-linkedin{'' if linkedin else ' hidden'}>LinkedIn nunca se abre: buscamos la vacante en su bolsa oficial.</p>"
+            f"{more}<div class=row><button class=p>Mandar a Hunter</button></div></form></div>")
 
 
 DELTA_ES = {"warm_path_bonus": "Contacto en la empresa", "brand_gate": "Empresa preferida",
@@ -546,12 +582,11 @@ def second_box_html(csrf, budget=None):
             + (f"<p class=warn>{warn}</p>" if warn and on else "")
             + (f"<p class=warn>Último error ({_e(ui_text.date(last_error.get('at')))}): "
                f"{_e(second_reader.error_message(last_error))}</p>" if last_error else "")
-            + f"<form class=box method=post action=/perfil/presupuesto>{_hidden(csrf)}"
-            f"<label for=usd>Presupuesto diario, en dólares (US$)</label><input id=usd type=number inputmode=decimal name=usd min=0 step=0.01 value=\"{budget['limit_usd']:.2f}\" required>"
-            "<button>Guardar presupuesto</button><p class=hint>Cero pausa nuevas lecturas, preparaciones y lo que preparas en Por enviar. Los borradores y CV que pides uno por uno y la revisión de entrevistas se cuentan en el gasto del mes, pero no consumen este presupuesto.</p></form>"
-            + f"<form method=post action=/perfil/segundo-lector class=row>{_hidden(csrf, estado='off' if on else 'on')}"
-            f"<button>{'Apagar' if on else 'Encender'} la evaluación</button>"
-            "<span class=hint>Apagada: solo reglas por palabras clave.</span></form></div>")
+            + f"<p class=hint>{consent_ui.cap_line(budget)}</p>"
+            + ("" if on else f"<form method=post action=/perfil/segundo-lector class=row>{_hidden(csrf, estado='on')}"
+                              "<button>Encender la evaluación</button>"
+                              "<span class=hint>Apagada: solo reglas por palabras clave.</span></form>")
+            + "</div>")
 
 
 # Staged setting modelos_anteriores: "plegados" keeps the older generation folded in the options, "visibles" opens it.
@@ -621,8 +656,9 @@ def models_box_html(csrf, budget=None):
             f"<div class=mrow><div class=mhead><div class=mwho><b>{_e(meta['name'])}</b><span class=hint>{_e(meta['does'])}</span></div>"
             f"<div class=mnow><b>{_e(providers.model_name(sel['model']))}</b>{flag}<span class=hint>{_e(info.get('tag', ''))}</span></div>"
             f"<div class=mcost>{_e(_cost(use, sel['provider'], sel['model']))}"
-            f"<span class=hint>{_e(meta['unit'])}</span></div></div>{upgrade}"
-            f"<div class=mfoot><details class=mchange><summary>Cambiar</summary><form method=post action=/perfil/modelo>{_hidden(csrf, uso=use)}"
+            f"<span class=hint>{_e(meta['unit'])}</span></div><div class=mstate>{consent_ui.state_chip(use)}</div></div>"
+            f"{consent_ui.consent_line(use, sel['provider'])}{upgrade}"
+            f"<div class=mfoot>{consent_ui.switch_html(csrf, use)}<details class=mchange><summary>Cambiar</summary><form method=post action=/perfil/modelo>{_hidden(csrf, uso=use)}"
             f"<div class=opts role=radiogroup aria-label=\"Modelo para {_e(meta['name'])}\">{_options(use, sel)}</div>"
             f"<div class=row><button class=t>Guardar</button></div></form></details>"
             + (f"<form method=post action=/perfil/modelo>{_hidden(csrf, uso=use, apagar_voz=1)}"
@@ -636,8 +672,8 @@ def models_box_html(csrf, budget=None):
                "<div class=row><button>Apagar la redacción de la contraoferta</button><span class=hint>Hunter sigue con la "
                "plantilla y no envía nada; tus ofertas y términos no se tocan.</span></div></form>"
                if use == negociacion_ai.USE and negociacion_ai.any_activated() else "")
-            + f"<details class=msend><summary>Qué se envía</summary><p class=hint>Con lo que tienes guardado lo recibe <b>{_e(chosen['company'])}</b>: "
-            f"{_e(meta['data'])}. {_e(chosen['policy'])}</p></details></div></div>")
+            + f"<details class=msend><summary>Qué se envía</summary><p class=hint>Lo recibe <b>{_e(chosen['company'])}</b>. "
+            f"{_e(chosen['policy'])}</p></details></div></div>")
     keys = []
     for p, info in providers.PROVIDERS.items():
         if not providers.uses_key(p):
@@ -657,12 +693,10 @@ def models_box_html(csrf, budget=None):
                     f"<div class=row><button>Guardar clave</button><button name=borrar value=1>Borrar</button>"
                     f"<span class=hint>Queda en tu Llavero; nunca en un archivo.</span></div></form>")
     budget = budget or second_reader.shown_usage()
-    spend = ("No pude leer tu archivo de presupuesto diario; hasta que se pueda leer no se hará ninguna llamada."
-             if budget.get("unreadable") else
-             f"Hoy llevas <b>{_usd_exact(budget['usd'])}</b> de tu tope de {_usd_exact(budget['limit_usd'])}.")
     return ("<div class='box models'><h3>Modelos de IA</h3>"
-            f"<p>{spend}</p>"
-            "<p class=hint>¢ = centavos de dólar, estimados por cada vez. "
+            + consent_ui.cap_html(csrf, budget) +
+            "<p class=hint>Cada fila dice quién recibe tus datos, qué lee, cuánto cuesta y si está encendida. "
+            "¢ = centavos de dólar, estimados por cada vez. "
             "Por defecto todo sigue con Anthropic; cada uso puede ir con otra empresa.</p>"
             + "".join(uses) + "</div>"
             + "<details class=box><summary>Claves de Anthropic y DeepSeek</summary>" + "".join(keys) + "</details>")

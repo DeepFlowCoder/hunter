@@ -45,21 +45,28 @@ def _proposal(card, csrf, key):
     return f"<a class=\"btn t\" href=\"{_e(href)}\">{_e(card['label'])}</a>"
 
 
+CONSULTED = {"leer_vacante": "La vacante", "leer_cv_maestro": "Tu CV maestro", "leer_banco": "Tu banco de historias"}
+
+
 def _turn_html(turn, csrf, key):
+    """One turn in Conversación's chat: the person's words to the right, Hunter's answer in `.say-hunter`, the lookups
+    as a faint line under it and, folded, exactly what the model received."""
     seen = "".join(f"<h4>{_e(label)}</h4><pre style=\"white-space:pre-wrap\">{_e(text)}</pre>" for label, text in turn["sent"])
-    out = [f"<p class=hint>Tú: {_e(turn['person'])}</p>"]
-    out += [f"<p>{_e(p)}</p>" for p in turn["paragraphs"]] or ["<p class=hint>El modelo no dejó nada que pudiera mostrar.</p>"]
+    inner = "".join(f"<p>{_e(p)}</p>" for p in turn["paragraphs"]) or "<p class=hint>El modelo no dejó nada que pudiera mostrar.</p>"
     if turn["dropped"]:
         n = turn["dropped"]
-        out.append(f"<p class=hint>Descarté {n} {'frase' if n == 1 else 'frases'} de la respuesta: llevaban una cifra, "
-                   "un enlace o una etiqueta que no estaba en lo que se envió.</p>")
+        inner += (f"<p class=hint>Descarté {n} {'frase' if n == 1 else 'frases'} de la respuesta: llevaban una cifra, "
+                  "un enlace o una etiqueta que no estaba en lo que se envió.</p>")
     if turn["proposals"]:
-        out.append("<div class=acts>" + "".join(_proposal(p, csrf, key) for p in turn["proposals"]) + "</div>"
-                   "<p class=hint>Estos botones solo abren la pantalla de cada paso; ahí lo revisas y decides. "
-                   "Hunter no guarda ni envía nada por sí solo.</p>")
-    out.append(f"<details class=ver><summary>Ver lo que recibió {_e(turn['short'])}</summary>{seen}"
-               f"<p class=hint>Esto salió a {_e(turn['company'])} ({_e(providers.model_name(turn['model']))}) con tu clave. Nada más.</p></details>")
-    return "<div class=turn>" + "".join(out) + "</div>"
+        inner += ("<div class=acts>" + "".join(_proposal(p, csrf, key) for p in turn["proposals"]) + "</div>"
+                  "<p class=hint>Estos botones solo abren la pantalla de cada paso; ahí lo revisas y decides. "
+                  "Hunter no guarda ni envía nada por sí solo.</p>")
+    read = list(dict.fromkeys(CONSULTED[t] for t in turn["tools"] if t in CONSULTED))
+    consulted = f"<p class=\"hint consulted\">Consultó: {_e(' · '.join(read))}</p>" if read else ""
+    return (f"<div class=turn><p class=\"say me\">{_e(turn['person'])}</p>"
+            f"<div class=say-hunter><p class=who>Hunter</p><div class=reply>{inner}</div></div>{consulted}"
+            f"<details class=ver><summary>Ver lo que recibió {_e(turn['short'])}</summary>{seen}"
+            f"<p class=hint>Esto salió a {_e(turn['company'])} ({_e(providers.model_name(turn['model']))}) con tu clave. Nada más.</p></details></div>")
 
 
 def box_html(h, row, lane):
@@ -118,23 +125,35 @@ class Views:
         each = agent.per_request(sel["provider"], sel["model"])
         cost = ("la app no tiene precio para este modelo y no lo usa" if each is None else
                 f"cada petición cuesta {_usd(each)} (hasta ocho consultas y seis llamadas, dentro de tu presupuesto diario)")
-        form = ("<p class=hint>Este modelo no tiene precio conocido, así que no se puede activar.</p>" if each is None else
-                f"<form method=post action=/agente/activar>{_hidden(h.sess['csrf'], k=row['key'], carril=lane, proveedor=sel['provider'], modelo=sel['model'])}"
-                f"<label><input style=\"width:auto\" type=checkbox name=confirmo value=si required> "
-                f"Revisé lo que se enviará a {_e(provider['short'])}.</label>"
-                f"<div class=row><button class=\"btn p\">Activar el agente con {_e(provider['short'])}</button>"
-                f"<a class=btn href=\"{_e(back)}\">Ahora no</a></div></form>")
+        if each is None:
+            action = "<p class=hint>Este modelo no tiene precio conocido, así que no se puede activar.</p>"
+        elif not agent.has_key(sel["provider"]):
+            # Switching on waits for a key: the way to save one comes first and there is no confirmation to give yet.
+            action = (f"<div class=row><a class=\"btn p\" href=/ajustes/claude>Guardar mi clave de {_e(provider['short'])}</a>"
+                      f"<a class=btn href=\"{_e(back)}\">Ahora no</a></div>"
+                      "<p class=hint>Sin clave guardada no se puede encender el agente.</p>")
+        else:
+            action = (f"<form method=post action=/agente/activar>{_hidden(h.sess['csrf'], k=row['key'], carril=lane, proveedor=sel['provider'], modelo=sel['model'])}"
+                      f"<label><input style=\"width:auto\" type=checkbox name=confirmo value=si required> "
+                      f"Revisé lo que se enviará a {_e(provider['short'])}.</label>"
+                      f"<div class=row><button class=\"btn p\">Activar el agente</button>"
+                      f"<a class=btn href=\"{_e(back)}\">Ahora no</a></div></form>")
         body = (f"<h1>Agente en la tarjeta</h1><p class=sub>Escribes una petición sobre una vacante y Hunter contesta y "
                 "propone; no guarda ni envía nada por su cuenta.</p>"
-                f"<div class=box><p>Lo recibe <b>{_e(provider['company'])}</b>, con el modelo <b>{_e(name)}</b> y tu clave del Llavero. "
-                f"{_e(provider['policy'])}</p>"
-                f"<p><b>Qué lee:</b> {_e(providers.USES[agent.USE]['data'])}.</p>"
-                "<p><b>Qué nunca lee:</b> tus correos ni las grabaciones de tus entrevistas. "
-                "Los correos, enlaces, teléfonos y los nombres de tus contactos y el tuyo se quitan de todo lo que sale. "
+                "<div class=\"box act-box\"><dl class=act-rows>"
+                "<div><dt>Lee</dt><dd>Lo que escribes en la tarjeta y, solo si el agente lo pide, la vacante, tu CV maestro sin "
+                "datos de contacto y las historias de tu banco que encajan.</dd></div>"
+                "<div><dt>Nunca sale</dt><dd>Tus correos, las grabaciones de tus entrevistas ni los nombres de tus contactos y el tuyo.</dd></div>"
+                f"<div><dt>Lo recibe</dt><dd>{_e(provider['company'])}, {_e(name)}, con tu clave.</dd></div></dl>"
+                "<details class=tap><summary>Cómo protege Hunter tus textos</summary>"
+                f"<p>{_e(provider['policy'])}</p>"
+                f"<p>Se lee, con tu clave del Llavero: {_e(providers.USES[agent.USE]['data'])}.</p>"
+                "<p>Los correos, enlaces, teléfonos y los nombres de tus contactos y el tuyo se quitan de todo lo que sale. "
                 "Un nombre que Hunter no conoce, en tu petición, en la vacante o en tus historias, sale tal como está escrito.</p>"
-                f"<p class=hint>La clave se lee solo después de activar y en cada petición. Tope: {agent.MAX_TOOL_CALLS} herramientas por petición; "
-                f"{_e(cost)}. Lo apagas en Ajustes → Claude y gastos, y cada respuesta trae «Ver lo que recibió el modelo».</p>"
-                f"{form}</div>")
+                f"<p>La clave se lee solo después de activar y en cada petición. Tope: {agent.MAX_TOOL_CALLS} herramientas por petición. "
+                "Lo apagas en Ajustes → Claude y gastos, y cada respuesta trae «Ver lo que recibió el modelo».</p></details>"
+                f"<p class=hint>{_e(cost[0].upper() + cost[1:])}.</p>"
+                f"{action}</div>")
         h.page("/", "Agente en la tarjeta", body)
 
     def activate(self, h, form):

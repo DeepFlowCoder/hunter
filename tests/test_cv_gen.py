@@ -376,8 +376,8 @@ def test_http_acortar_from_a_master_draft_and_a_single_filled_button(running, mo
     csrf = b.csrf()
     page = b.get("/cv")[2]
     assert "Acortar" in page and "Guardar CV" in page
-    # the other filled button is the capture sheet's «Calificar» in the page chrome
-    assert sorted(re.findall(r"class=p>([^<]*)<", page)) == ["Calificar", "Guardar CV"]
+    # the other filled button is the capture sheet's «Mandar a Hunter» in the page chrome
+    assert sorted(re.findall(r"class=p>([^<]*)<", page)) == ["Guardar CV", "Mandar a Hunter"]
     asked = b.post("/cv/revisar", dict(csrf=csrf, origen=first["id"], id=first["id"]))[2]
     assert "Revisar antes de escribir tu CV" in asked and "CV ACTUAL (a acortar" in asked and "VARIANTE AI-Change" in asked
     calls = []

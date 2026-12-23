@@ -11,11 +11,16 @@ try:
     import ui_text
     import uploads
     import sources
+    import sources_rows_ui
+    import app_core as core
+    from decision_cards_html import day_words
     from app_core import OAUTH_TTL
     from targets_edit import add_target, apply_filters, filters_html, read_location, read_targets, remove_target, source_filters, target_defaults, update_target
     from ui_base import CSS, _e, _hidden, head_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, gmail_alerts, linkedin_connections, mail_replies, phone, ui_text, uploads, sources
+    from tooling import discover, gmail_alerts, linkedin_connections, mail_replies, phone, ui_text, uploads, sources, sources_rows_ui
+    from tooling import app_core as core
+    from tooling.decision_cards_html import day_words
     from tooling.app_core import OAUTH_TTL
     from tooling.targets_edit import add_target, apply_filters, filters_html, read_location, read_targets, remove_target, source_filters, target_defaults, update_target
     from tooling.ui_base import CSS, _e, _hidden, head_html
@@ -59,14 +64,14 @@ class Views:
                          f"<form method=post action=/telefono/apagar>{_hidden(csrf)}"
                          f"<button>Apagar acceso</button></form></div>"
                          f"<p class=hint>La app sigue escuchando solo en tu Mac; Tailscale la alcanza dentro "
-                         f"de tu red privada. Nada se abre a internet. Consulta la guía de conexión. "
+                         f"de tu red privada. Nada se abre a internet. Si algo falla, repasa <a href=/telefono/guia>la guía</a>. "
                          f"</p></div>")
         else:
             phone_box = (f"<div class=box><h3>Desde tu teléfono</h3>"
                          f"<p class=hint>Apagado. Tu teléfono abre la app por Tailscale: solo tus "
                          f"dispositivos la ven, y el teléfono entra con un QR o un código de un solo uso. "
-                         f"Primero completa la conexión de Tailscale en tu Mac y luego "
-                         f"escribe aquí el nombre de tu Mac en tu red privada.</p>"
+                         f"Sigue <a href=/telefono/guia>la guía</a> de tres pasos: instala Tailscale, copia el nombre de tu Mac y "
+                         f"enciende el acceso aquí.</p>"
                          f"<form method=post action=/telefono/activar>{_hidden(csrf)}"
                          f"<label for=telefono-host>Nombre completo de tu Mac en tu red privada</label>"
                          f"<input id=telefono-host name=host aria-describedby=telefono-host-h>"
@@ -75,7 +80,7 @@ class Views:
                          f"<div class=row><button class=p>Encender acceso desde el teléfono</button></div>"
                          f"</form></div>")
         if phone_only:
-            return h.page("/ajustes/telefono", "Teléfono", "<h1>Teléfono</h1>" + phone_box)
+            return h.page("/ajustes/telefono", "Teléfono", head_html("Teléfono", "Abrir Hunter en tu teléfono, solo por tu red privada.") + phone_box)
         entries = [t for t in targets if isinstance(t, dict)]
         states = sources.statuses(entries, discover.REPORTS_DIR, ui_text.date)
         attention, fine = [], []
@@ -101,13 +106,6 @@ class Views:
                    f"BambooHR y las páginas de empleo de Google, Amazon y Microsoft. Antes de guardar verás "
                    f"cuántas vacantes traería.</p></section>")
         n = len(attention) + len(fine)
-        gob_box = "" if any(t.get("ats") == "getonboard" for t in entries) else (
-            f"<section class=box aria-labelledby=gob-t><h3 id=gob-t>Get on Board</h3>"
-            f"<p>Vacantes de tecnología de tu país y remotas, leídas de su API pública y gratuita. "
-            f"Solo se le pide la categoría y tu país; tus puestos y tus ciudades se filtran en este Mac. "
-            f"Cada vacante dice que viene de Get on Board y enlaza a su publicación original.</p>"
-            f"<form method=post action=/fuentes/getonboard>{_hidden(csrf)}"
-            f"<div class=row><button class=t>Agregar Get on Board</button></div></form></section>")
         summary = (f"{len(fine)} se lee{'n' if len(fine) != 1 else ''} sin problemas"
                    + (f"; {len(attention)} necesita{'n' if len(attention) != 1 else ''} atención." if attention else "."))
         targets_box = (f"<section class=\"box sources\" aria-labelledby=empresas-t><h3 id=empresas-t>Tus empresas ({n})</h3>"
@@ -135,44 +133,47 @@ class Views:
                  + f"<form method=post action=/gmail/desconectar class=row>{_hidden(csrf)}"
                  f"<button>Desconectar Gmail</button></form>")
         else:
+            client_form = (uploads.zone(csrf, "/gmail/cliente/subir", "Elegir el archivo de Google…",
+                                        "client_secret….json, de la consola de Google. Queda en tu Llavero; después bórralo de Descargas.", ".json")
+                           + f"<details><summary>¿No puedes elegir el archivo?</summary><form method=post action=/gmail/cliente>{_hidden(csrf)}"
+                             f"<label for=ct>Pega aquí su contenido</label><textarea name=texto id=ct></textarea>"
+                             f"<div class=row><button>Guardar credencial</button><span class=hint>Queda en tu Llavero.</span></div></form></details>")
             g = ((f"<p class=\"flash err\">{_e(gm['error'])}</p>" if gm.get("error") else "")
-                 + "<p class=hint>Lee las alertas de LinkedIn, tus correos a ti mismo con asunto que "
-                   "empieza por «Vacante» y los correos de las empresas de tu embudo y de las bolsas "
-                   "(ATS) que hablan de una postulación. De estos últimos solo guarda el estado — respuesta, "
-                   "rechazo o invitación —, su fecha y la de una entrevista o un plazo que nombren; nunca el "
-                   "texto del correo, salvo una oferta que tú decidas guardar: solo con tu sí, cifrada en este Mac. Permiso de solo lectura. "
-                   "Conecta tu cuenta una vez desde aquí.</p>"
+                 + "<p>Lee tus alertas de LinkedIn y los correos de las empresas de tu embudo, solo lectura; de estos guarda solo el estado, nunca el texto del correo, salvo una oferta que tú decidas guardar: solo con tu sí, cifrada en este Mac.</p>"
                  + ("<p><a class=\"btn t\" href=/gmail/conectar>Conectar Gmail</a></p>" if gm.get("client_saved")
                     else "<p><a class=\"btn t\" href=/gmail/guia>Guía paso a paso: crea tu proyecto de Google</a></p>")
-                 + f"<form method=post action=/gmail/cliente>{_hidden(csrf)}"
-                 f"<label>Credencial de Google <span class=hint>el archivo client_secret….json "
-                 f"(desde la consola de Google)</span></label><input type=file id=cf accept=\".json\">"
-                 f"<textarea name=texto id=ct placeholder=\"…o pega aquí su contenido\"></textarea>"
-                 f"<div class=row><button>Guardar credencial</button><span class=hint>Queda en tu Llavero; "
-                 f"después borra el archivo de Descargas.</span></div></form>"
-                 f"<script nonce=\"{h.nonce}\">document.getElementById('cf').addEventListener('change',"
-                 f"function(e){{var f=e.target.files[0];if(!f)return;f.text().then(function(t)"
-                 f"{{document.getElementById('ct').value=t;}});}});</script>")
-        gmail_box = (f"<div class=box id=gmail><h3>Gmail: alertas y respuestas</h3><p class=hint>Alertas de LinkedIn, "
-                     f"correos de ti para ti con asunto «Vacante» y respuestas de las empresas de tu "
-                     f"embudo. No modifica tu correo.</p>{g}</div>")
-        paste_box = (f"<div class=box><h3>Pegar un correo de alerta</h3><p class=hint>Sin Gmail conectado: "
-                     f"en Gmail abre la alerta → ⋮ → Mostrar original → Copiar al portapapeles, y pégalo.</p>"
-                     f"<form method=post action=/alerta>{_hidden(csrf)}<textarea name=texto></textarea>"
-                     f"<div class=row><button class=t>Leer alerta</button></div></form></div>")
+                 + (f"<details><summary>Cambiar la credencial</summary>{client_form}</details>" if gm.get("client_saved") else client_form))
+        gmail_state = ("Conectado" if gm.get("connected") else "Por reconectar" if gm.get("needs_reconnect") else "Sin conectar")
+        gob_on = any(t.get("ats") == "getonboard" for t in entries)
         connections = linkedin_connections.load(targets_path=self.app.targets_path)
-        contacts_box = ("<div class=box><h3>Tus conexiones de LinkedIn</h3>"
-                        "<p>En LinkedIn: Configuración → Privacidad de datos → Obtener una copia de tus datos "
-                        "→ Conexiones. Elige aquí el archivo Connections.csv que te llegue. "
-                        "Se lee localmente al abrir tus vacantes; no se visita LinkedIn.</p>"
-                        + uploads.zone(csrf, "/fuentes/conexiones", "Elegir Connections.csv…", "o arrástralo aquí.", ".csv")
-                        + f"<p>{_e(connections.error) if connections.error else str(connections.count) + ' conexiones disponibles.'}</p>"
-                        "<p class=hint>Los otros nombres de empresa de arriba también se usan para cruzar contactos. "
-                        "Los nombres y puestos solo se muestran en esta app local.</p></div>")
-        h.page("/fuentes", "Fuentes", head_html("Fuentes", "De dónde salen tus vacantes.")
-                  + f"<form method=post action=/buscar class=box>{_hidden(csrf)}<button class=p>Buscar ahora</button>"
-                  + "<p class=hint>Lee Gmail, tus bolsas y vuelve a calificar.</p></form>"
-                  + schedule_box + add_box + gob_box + targets_box + contacts_box + f"<div class=two>{gmail_box}{paste_box}</div>")
+        more = sources_rows_ui.rows([
+            ("gmail", "Gmail", gmail_state, gm.get("connected") is True, not gm.get("connected"), g),
+            ("getonboard", "Get on Board", "Conectado" if gob_on else "Sin conectar", gob_on, False,
+             ("<p>Ya está en Tus empresas.</p>" if gob_on else
+              "<p>Vacantes de tecnología de tu país y remotas, leídas de su API pública y gratuita. Solo se le pide la categoría y tu país; "
+              "tus puestos y tus ciudades se filtran en este Mac. Cada vacante dice que viene de Get on Board y enlaza a su publicación original.</p>"
+              f"<form method=post action=/fuentes/getonboard>{_hidden(csrf)}<div class=row><button class=t>Agregar Get on Board</button></div></form>")),
+            ("conexiones", "Tus conexiones de LinkedIn", "Conectado" if connections.count else "Sin conectar", bool(connections.count), False,
+             "<p>En LinkedIn: Configuración → Privacidad de datos → Obtener una copia de tus datos → Conexiones. "
+             "Elige aquí el archivo Connections.csv que te llegue. Se lee localmente al abrir tus vacantes; no se visita LinkedIn.</p>"
+             + uploads.zone(csrf, "/fuentes/conexiones", "Elegir Connections.csv…", "o arrástralo aquí.", ".csv")
+             + f"<p>{_e(connections.error) if connections.error else str(connections.count) + ' conexiones disponibles.'}</p>"
+             "<p class=hint>Los nombres de empresa de arriba también se usan para cruzar contactos. "
+             "Los nombres y puestos solo se muestran en esta app local.</p>"),
+            ("alerta", "Pegar una alerta", "Manual", None, False,
+             "<p class=hint>Sin Gmail conectado: en Gmail abre la alerta → ⋮ → Mostrar original → Copiar al portapapeles, y pégalo.</p>"
+             f"<form method=post action=/alerta>{_hidden(csrf)}<textarea name=texto></textarea>"
+             "<div class=row><button class=t>Leer alerta</button></div></form>"),
+        ])
+        st = self.app.search.status
+        st = st if st["running"] else self.app.search.last()
+        last = ("Buscando…" if st and st["running"] else
+                f"Última búsqueda: {day_words(st['finished_on'], core._today())}, {st['finished']}" if st and st["finished"]
+                else "Todavía no has buscado")
+        h.page("/fuentes", "Fuentes", head_html("Fuentes", f"{last} · {schedule_label}", action=(
+                  f"<form method=post action=/buscar class=row>{_hidden(csrf)}<button class=p>Buscar ahora</button></form>"))
+                  + "<p class=hint>Buscar ahora lee Gmail, tus bolsas y vuelve a calificar.</p>"
+                  + targets_box + add_box + "<h2 class=group>Más fuentes</h2>" + more + schedule_box)
 
     def conexiones(self, h):
         """The official Connections.csv picked in the browser: checked, then kept where the contact map reads it."""
@@ -366,6 +367,22 @@ class Views:
         except (gmail_alerts.GmailError, OSError) as e:
             h._flash("err", str(e))
         h._redirect("/fuentes")
+
+    def gmail_cliente_subir(self, h):
+        """The Google credential (client_secret….json) picked in the browser: stored in the Keychain, never kept as a file."""
+        def work(h):
+            data = uploads.read_body(h)
+            try:
+                text = data.decode("utf-8-sig")
+            except UnicodeDecodeError:
+                raise ValueError("No pude leer ese archivo. Elige el client_secret….json que descargaste de Google.")
+            try:
+                gmail_alerts.store_client(self.app.keychain, text, self.app.gmail_state)
+            except gmail_alerts.GmailError as e:
+                raise ValueError(str(e))
+            h._flash("ok", "Credencial guardada en tu Llavero. Ahora: Conectar Gmail.")
+            return "/fuentes"
+        uploads.answer(h, work)
 
     def gmail_conectar(self, h):
         try:

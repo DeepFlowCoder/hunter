@@ -99,7 +99,7 @@ nada. Las pruebas usan datos sintéticos, una API simulada y un Llavero de prueb
 ## CV completo (tipo `cv`)
 
 Aparte de los seis cambios a la variante, **CV completo** escribe el CV entero desde tu CV maestro. Se pide desde
-**Redactar con Claude** de cada vacante (ajustado a su descripción) y desde Biblioteca → Documentos → Maestro, sin
+la página de cada vacante (`/borrador`: un solo panel «Redactar con Claude» arriba y «CV completo» debajo como opción secundaria; el modelo se nombra como «Claude Opus 5.5», nunca por su identificador; ajustado a su descripción) y desde Biblioteca → Documentos → Maestro, sin
 vacante. Vive en `tooling/cv_gen.py` (lógica) y `tooling/cv_ui.py` (pantalla `/cv` y su cuadro en Ajustes).
 
 **Ajustes → Claude y gastos:** the `cv` use has its own row in **Modelos de IA** («CV completo»; Anthropic
@@ -140,7 +140,7 @@ Pruebas: `tests/test_cv_gen.py`.
 
 ## Preparing a role's case (`caso.py`)
 
-**Preparar N vacantes** in Por enviar prepares each role's finished case through `tooling/caso.py`, a fixed sequence
+**Preparar borradores con Claude (N)** in Por enviar prepares each role's finished case through `tooling/caso.py`, a fixed sequence
 of the reviewed uses above; no model chooses the steps:
 
 1. `variante`: the winning profile's CV variant (`applications.variant`, no model).

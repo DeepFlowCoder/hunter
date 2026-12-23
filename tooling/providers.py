@@ -175,8 +175,8 @@ USES = {
     },
     "preparacion": {
         "name": "Preparar entrevistas", "does": "Preguntas probables e historias.", "unit": "por preparación",
-        "data": "la descripción de la vacante y tu banco completo (historias, preguntas y casos); nunca tu CV, "
-                "contactos, notas, resúmenes ni grabaciones",
+        "data": "la descripción de la vacante y tu banco completo (historias, preguntas y casos) y, si los agregaste, los consejos "
+                "que pegaste y el texto de la página de la empresa; nunca tu CV, contactos, notas, resúmenes ni grabaciones",
         "tokens": (20000, 2500),
     },
 }
@@ -185,6 +185,12 @@ USES = {
 def credit(provider):
     """The name a reading or send is credited to: the model family for Anthropic, the company otherwise."""
     return "Claude" if provider in (None, "", "anthropic") else PROVIDERS.get(provider, {}).get("short", "el modelo")
+
+
+def model_label(provider, model):
+    """«Claude Opus 5.5»: a model by its name and who makes it, never by its technical id."""
+    name, who = model_name(model), credit(provider)
+    return name if name.startswith(who) else f"{who} {name}"
 
 
 def accepts(provider, use):

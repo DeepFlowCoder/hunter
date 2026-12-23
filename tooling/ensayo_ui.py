@@ -122,7 +122,8 @@ class Views:
             n = 0
         if not 1 <= n <= len(items):
             raise ValueError('No encuentro esa pregunta.')
-        return row, round_name, items[n - 1]['ask']
+        item = items[n - 1]
+        return row, round_name, item.get('say') or item['ask']  # the words Practicar shows, so the voice and the saved attempt match them
 
     def _refuse(self, h):
         if not self.usable(h):

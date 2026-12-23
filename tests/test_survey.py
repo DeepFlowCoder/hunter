@@ -372,14 +372,14 @@ def test_como_va_offers_the_path_until_encaje_is_on_and_a_profile_has_lists(runn
     assert f"<a href=/perfil/encuesta><b>{TITLE}</b></a>" in _shown(running)
 
 
-def test_lo_que_busco_opens_with_the_box_and_its_state(running):
+def test_lo_que_busco_leads_with_the_profile_and_offers_hunter_below_it(running):
+    """Intent (aju05): the person's profile leads Lo que busco; the AI path is one «Hablar con Hunter» entry under it."""
     b = running.browser
     role_fit.set_enabled(False)
     off = b.get("/perfil")[2]
-    assert off.index(TITLE) < off.index('class="tabs"')  # the box comes before the row of profiles
-    assert "La evaluación está apagada: cuentan solo las reglas." in off and 'class="btn t" href=/perfil/encuesta' in off
-    assert "Armar mis listas con preguntas" not in off
-    assert off[off.index("<main"):off.index("</main>")].count("class=p>") == 1
+    assert off.index('class="box resumen"') < off.index(TITLE)  # the summary card comes before the promotion
+    assert "La evaluación está apagada: cuentan solo las reglas." in off and 'class="btn t" href=/perfil/encuesta>Hablar con Hunter' in off
+    assert "Armar mis listas con preguntas" not in off and off.count("Hablar con Hunter") == 1
 
     _with_lists(running, True)
     assert "Claude lee tus vacantes con tus listas." in b.get("/perfil")[2]
@@ -417,8 +417,9 @@ def test_step_3_says_where_the_evaluation_is_switched_on_and_offers_no_review_ru
 
 
 def test_the_way_to_write_the_lists_yourself_stays(running):
+    """The lists are written in the summary's own rows, and step 3 still points there."""
     b = running.browser
-    for page in (b.get("/perfil")[2], b.get("/perfil/valor")[2]):
-        assert "Escribir las listas yo" in page and "#encaje" in page
+    assert "Escribir las listas yo" in b.get("/perfil/valor")[2] and "#encaje" in b.get("/perfil/valor")[2]
     role_fit.set_enabled(True)
-    assert "id=encaje" in b.get("/perfil")[2] and "name=fit_do" in b.get("/perfil")[2]
+    page = b.get("/perfil")[2]
+    assert "id=encaje" in page and "name=fit_do" in page and "name=fit_w_role" in page
