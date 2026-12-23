@@ -1,8 +1,8 @@
 """«Arma tu perfil»: a draft of the Bienvenida's fields from the person's current CV.
 
-Read only on this Mac, only the file the person names, with no model: titles, skills and place come
-from the CV's own words by fixed rules. The result is form text for the person to correct; nothing is
-saved here and `data/cv/maestro.md` is never touched.
+Read only on this Mac, only the file the person names, with no model: titles, skills, place and the
+closest shipped example come from the CV's own words by fixed rules. The result is form text for the
+person to correct; nothing is saved here and `data/cv/maestro.md` is never touched.
 """
 import os
 import re
@@ -242,8 +242,21 @@ def _place(lines):
     return "", []
 
 
-def draft(file, form_skills_grouped=False, runner=None):
-    """-> dict of Bienvenida field values read from the CV at `file`; raises ValueError with a Spanish reason."""
+def _closest(text, examples):
+    """The example whose own words the CV uses most; "" when it uses none, or as many of two examples' words, so a CV
+    never starts from an example it shares nothing particular with. `examples` maps a name to its phrases."""
+    folded = geography.fold(text)
+    counts = {name: sum(1 for w in {geography.fold(w) for w in words} if geography.has(folded, (w,)))
+              for name, words in (examples or {}).items()}
+    best = max(counts.values(), default=0)
+    winners = [name for name, n in counts.items() if n == best]
+    return winners[0] if best and len(winners) == 1 else ""
+
+
+def draft(file, runner=None, examples=None):
+    """-> dict of Bienvenida field values read from the CV at `file`; raises ValueError with a Spanish reason.
+
+    Skills come one per line; `base` names the entry of `examples` ({name: phrases}) the CV is closest to (`_closest`)."""
     path = os.path.expanduser((file or "").strip())
     if not path:
         raise ValueError("escribe la ruta de tu CV en este Mac")
@@ -262,7 +275,7 @@ def draft(file, form_skills_grouped=False, runner=None):
     country, cities = _place(lines)
     return {
         "titles": "\n".join(f"{t}: {TITLE_POINTS}" for t in titles),
-        "skills": ("Del CV: " + ", ".join(skills)) if form_skills_grouped and skills else "\n".join(skills),
+        "skills": "\n".join(skills),
         "name": re.sub(r"[^a-z0-9]+", "-", geography.fold(titles[0])).strip("-")[:40] if titles else "",
-        "pais": country, "ciudades": "\n".join(cities),
+        "pais": country, "ciudades": "\n".join(cities), "base": _closest(text, examples),
     }

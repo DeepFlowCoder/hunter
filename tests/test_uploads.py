@@ -16,7 +16,7 @@ from tests.test_app import running  # noqa: F401
 from tests.test_cv_profile import CV
 from tests.test_discover import env  # noqa: F401
 from tests.test_recordings import raw_upload
-from tooling import cv_master, cv_profile, linkedin_connections, uploads
+from tooling import cv_master, cv_profile, linkedin_connections, profile_edit, uploads
 
 CONNECTIONS = ("First Name,Last Name,URL,Email Address,Company,Position,Connected On\n"
                "Ana,Ficticia,,,Example Co,Program Manager,01 Jan 2026\n")
@@ -32,7 +32,7 @@ def scratch_root(tmp_path, monkeypatch):
 
 
 def _cv(b, data=None, **headers):
-    return raw_upload(b, "/bienvenida/cv/subir?nombre=cv.md&base=ai-fde", CV.encode() if data is None else data,
+    return raw_upload(b, "/bienvenida/cv/subir?nombre=cv.md", CV.encode() if data is None else data,
                       b.csrf("/bienvenida"), **headers)
 
 
@@ -40,7 +40,7 @@ def test_a_cv_proposes_what_the_path_route_proposed_and_leaves_no_file(running, 
     b = running.browser
     path = tmp_path / "cv.md"
     path.write_text(CV, encoding="utf-8")
-    expected = cv_profile.draft(str(path), True)  # ai-fde groups its skills
+    expected = cv_profile.draft(str(path), examples=profile_edit.example_words(profile_edit.wizard_bases()))
     expected["maestro"] = cv_master.from_file(path)  # with no master yet, step 3 offers the CV's text as one
     status, _ = _cv(b)
     assert status == 200

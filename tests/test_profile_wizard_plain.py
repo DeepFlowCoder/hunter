@@ -13,11 +13,10 @@ from tests.test_app import _wizard_form, running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
 
 
-def _plain(b, **extra):
-    """What the browser sends from step 3 of the ai-fde example: its first three title rows and one pill per skill."""
-    page = b.get("/bienvenida?paso=3&base=ai-fde&pais=MX")[2]
-    form = {"csrf": b.csrf("/bienvenida"), "base": "ai-fde", "pais": "MX", "ciudades": "Monterrey", "name": "Datos y analítica",
-            "plain": "1", "disqualifiers": "", "band_min": "0", "band_max": "0", "hard_floor": "0"}
+def step_3_form(b, page, **extra):
+    """What the browser sends from step 3 as `page` draws it: its hidden fields, the ticked pills, the picked weights
+    and the texts under «Afinar»; `extra` wins over all of them."""
+    form = {"csrf": b.csrf("/bienvenida"), "disqualifiers": "", "band_min": "0", "band_max": "0", "hard_floor": "0"}
     for name, value in re.findall(r"<input type=hidden name=([a-z_0-9]+) value=\"?([^\">]*)\"?>", page):
         form.setdefault(name, value.replace("&#x27;", "'").replace("&amp;", "&"))
     for name, value in re.findall(r'<input type=checkbox name=(hab_\d+_\d+) value="([^"]*)" checked>', page):
@@ -27,6 +26,13 @@ def _plain(b, **extra):
     form["titles"] = re.search(r'name=titles>(.*?)</textarea>', page, re.S).group(1).replace("&#x27;", "'")
     form["skills"] = re.search(r'name=skills>(.*?)</textarea>', page, re.S).group(1).replace("&#x27;", "'")
     return {**form, **extra}
+
+
+def _plain(b, **extra):
+    """What the browser sends from step 3 of the ai-fde example: its first three title rows and one pill per skill."""
+    page = b.get("/bienvenida?paso=3&base=ai-fde&pais=MX")[2]
+    return step_3_form(b, page, **{"base": "ai-fde", "pais": "MX", "ciudades": "Monterrey", "name": "Datos y analítica",
+                                   "plain": "1", **extra})
 
 
 def _profile(running, name):
