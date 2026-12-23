@@ -7,7 +7,7 @@ import urllib.parse
 
 import pytest
 
-from tooling import bank, interview_coach as coach, recordings as rec, retro_watch
+from tooling import bank, interview_coach as coach, providers, recordings as rec, retro_watch, second_reader as sr
 from tests.test_discover import env, TODAY  # noqa: F401
 from tests.test_documents import prepared  # noqa: F401
 from tests.test_app import running, _key  # noqa: F401
@@ -241,6 +241,29 @@ def test_redaction_covers_all_context_before_key_read_or_mocked_api(prepared,mon
     rec.save_segments(row,session,changed)
     with pytest.raises(ValueError): coach.coach(row,session,snapshot,True,keychain=store,api=api)
     assert len(calls)==1
+
+
+def test_coaching_with_deepseek_chosen_sends_the_reviewed_text_and_saves_the_feedback(prepared,stub_credential_store):
+    # Every send with DeepSeek chosen for «Revisar entrevistas» failed as an invalid answer and saved nothing:
+    # coaching left its instructions to call_api's default, and DeepSeek's transport has none.
+    row,session=ready(prepared)
+    sr.set_selection('coaching','deepseek','deepseek-flash')
+    providers.save_key('deepseek','sk-sintetica-123')
+    snapshot=coach.preview(row,session,[],detector=lambda _:[])
+    sent=[]
+    def opener(request,timeout):
+        sent.append((request.full_url,dict(request.header_items()).get('Authorization'),json.loads(request.data)))
+        return io.BytesIO(json.dumps({'choices':[{'finish_reason':'stop','message':{'content':'Practica respuestas breves.'}}],
+                                      'usage':{'prompt_tokens':640,'completion_tokens':9}}).encode())
+    answer=coach.coach(row,session,snapshot,True,api=lambda text,key,**kw: providers.call(text,key,opener,**kw))
+    assert sent==[('https://api.deepseek.com/chat/completions','Bearer sk-sintetica-123',
+                   {'model':'deepseek-flash','max_tokens':coach.MAX_OUTPUT,
+                    'messages':[{'role':'system','content':coach.SYSTEM},{'role':'user','content':snapshot['text']}]})]
+    assert answer=='Practica respuestas breves.'
+    assert rec.file(row,session,'coaching.md').read_text()=='# Coaching con DeepSeek\n\nPractica respuestas breves.\n'
+    assert rec.feedback(row,session)['coaching']=='Practica respuestas breves.'
+    entry=list(sr._usage_entries())[-1]
+    assert (entry['via'],entry['provider'],entry['model'],entry['ok'],entry['input_tokens'])==('coaching','deepseek','deepseek-flash',True,640)
 
 
 def test_privacy_fails_closed_if_local_name_detection_missing(prepared,monkeypatch):
