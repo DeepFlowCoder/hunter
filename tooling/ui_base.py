@@ -343,7 +343,7 @@ label.opt{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:var(--s
 label.opt input{grid-row:1/3;width:1.375rem;height:1.375rem;min-width:0;min-height:0;margin:0;padding:0;accent-color:var(--bar)}
 .opt-c{font:500 var(--t-sm) var(--font-mono);font-variant-numeric:tabular-nums}.opt-l{grid-column:2/4}
 @media(max-width:640px){.mhead{grid-template-columns:minmax(0,1fr) 8rem}.mnow{grid-column:1/3;grid-row:2}}
-.chips{margin-top:var(--sp-1);display:flex;gap:var(--sp-1);flex-wrap:wrap}
+.chips{margin-top:var(--sp-1);display:flex;gap:var(--sp-1);flex-wrap:wrap}.chips>.hint{align-self:center}
 .chip{display:inline-flex;align-items:center;gap:var(--sp-1);min-height:1.625rem;padding:2px var(--sp-2);border-radius:var(--r-1);
 background:var(--raised);color:var(--fg);font:500 var(--t-xs)/1.3 var(--font-ui)}
 .chip.new{color:var(--bar);font-weight:600}

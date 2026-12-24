@@ -76,6 +76,16 @@ def test_nuevas_deals_the_roles_as_cards_in_the_order_of_its_old_list(running):
     assert 'class="hint deck-touch" hidden>Desliza a la derecha para postular, a la izquierda para descartar.' in deck
 
 
+def test_a_card_whose_score_sits_in_its_square_leaves_de_100_to_the_number(running):
+    """Intent (the approved plan's visible fixes): the card's chip read «Postular de 100 · por reglas» while the
+    number stood in another badge; «de 100» belongs beside a number."""
+    first = running.browser.get("/?carril=decidir")[2].split("<div class=deck ")[1].split("<article")[1]
+    shown = first.split("<details class=deck-more>")[0]  # the ruler behind «Ver por qué» names its own «de 100»
+    assert '<span class="score a"><span class=visually-hidden>Postular </span>85</span>' in shown
+    assert '<div class=chips><span class="chip is-ok">Postular</span><span class=hint>por reglas</span>' in shown
+    assert "de 100" not in shown
+
+
 def test_todas_keeps_the_list_with_its_case(running):
     page = running.browser.get("/decidir?vista=todas")[2]
     assert "data-row>" in page and "id=deck" not in page and "<article class=deck-card" not in page and '<div class="decide has-case">' in page

@@ -188,19 +188,24 @@ def adjustments_html(res):
 
 
 def verdict_head_html(res, profiles=()):
-    """The top of the verdict: the score, its verdict as a state, where it came from and the ruler with the
-    thresholds."""
+    """The top of the verdict: the score with «de 100» and where it came from beside it, its verdict as a state and
+    the ruler with the thresholds."""
     return (f"<div class=verdict><p class=verdict-num>{_e(_fmt(round(res['final_score'])))}</p>"
-            f"{verdict_badge_html(res)}</div>{score_ruler_html(res, profiles)}")
+            f"<span class=hint>de 100 · {_e(fit_ui.source_short(res))}</span>{verdict_chip_html(res)}</div>"
+            f"{score_ruler_html(res, profiles)}")
 
 
-def verdict_badge_html(res):
-    """The verdict as its state chip and where the score came from, without the score or the ruler."""
+def verdict_chip_html(res):
     rec = res["recommendation"]
     # The verdict is a state: postular reads as bien, considerar as ojo; one that does not pass stays neutral.
     state = {"APPLY": "chip is-ok", "CONSIDER": "chip is-warn"}.get(rec, "chip")
-    return (f"<span class=\"{state}\">{_e(REC_ES.get(rec, rec))}</span>"
-            f"<span class=hint>de 100 · {_e(fit_ui.source_short(res))}</span>")
+    return f"<span class=\"{state}\">{_e(REC_ES.get(rec, rec))}</span>"
+
+
+def verdict_badge_html(res):
+    """The verdict as its state chip and where the score came from, for a place that shows the score in its own
+    square: «de 100» belongs beside the number, so it is left out here."""
+    return f"{verdict_chip_html(res)}<span class=hint>{_e(fit_ui.source_short(res))}</span>"
 
 
 def role_ref(key):

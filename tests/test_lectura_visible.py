@@ -133,7 +133,7 @@ def test_the_verdict_header_names_a_related_roles_cap_which_holds_the_verdict_wi
     html = cards_html.verdict_html(capped, [("test", p)])
     assert [d["name"] for d in capped["deltas"]] == ["adjacent_lane_cap"]
     # title 20, level 10, place 15, salary 15, skills 20 and sector 15 are the 95, over the 75 that would apply
-    assert '<p class=verdict-num>95</p><span class="chip is-warn">Considerar</span>' in html
+    assert '<p class=verdict-num>95</p><span class=hint>de 100 · por reglas</span><span class="chip is-warn">Considerar</span>' in html
     assert html.endswith('<span class="num">15 de 15</span></div>'
                          "<p class=hint>Ajustes: Puesto afín: requiere una referencia</p>")
 
