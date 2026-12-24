@@ -15,8 +15,11 @@ CSS = """
 .nota-acts summary{display:inline-flex;align-items:center;min-height:44px;color:var(--muted);font-size:var(--t-sm)}
 .nota-acts .borrar[open]{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2)}.nota-acts .borrar>form{margin:0}
 .consent{margin:var(--sp-2) 0 0;color:var(--muted);font-size:var(--t-sm)}.consent b{color:var(--fg);font-weight:600}
-.mfoot{align-items:center}.mhead{grid-template-columns:minmax(0,3fr) minmax(0,2fr) 9rem auto}.mstate{display:flex;align-items:flex-start}
+/* Each row is its own grid: the state column takes a fixed width, so cost and state line up from row to row. */
+.mfoot{align-items:center}.mhead{grid-template-columns:minmax(0,3fr) minmax(0,2fr) 9rem 9rem}.mstate{display:flex;align-items:flex-start}
 @media (max-width:640px){.mhead{grid-template-columns:minmax(0,1fr) 8rem}.mstate{grid-column:1/3}}
+/* JetBrains Mono draws a space as wide as a figure, so «< 1 ¢» spreads over five cells: a cost draws its spaces narrower. */
+.mcost,.opt-c{word-spacing:-.35em}.mcost .hint{word-spacing:normal}
 .cap{margin:0 0 var(--sp-4);padding:0 0 var(--sp-3);border-bottom:1px solid var(--line)}.cap p{margin:0 0 var(--sp-2)}
 .cap form{margin:0 0 var(--sp-2)}.cap button[aria-pressed=true]{background:var(--bar);color:var(--card)}
 /* ui_base's field rule (main :is(input…)) outranks a max-width here; the row's flex basis sizes the field instead. */
