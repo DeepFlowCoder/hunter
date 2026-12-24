@@ -7,9 +7,10 @@ try:
     import geography
     import yaml_cache
     import sources
+    import state_file
     from ui_base import _e
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, geography, yaml_cache, sources
+    from tooling import discover, geography, yaml_cache, sources, state_file
     from tooling.ui_base import _e
 
 
@@ -50,17 +51,16 @@ def _write_targets(path, mutate):
         data = mutate(list(data or []))
     text = _dump_yaml(data)
     tmp = path + ".check"
-    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(text)
     try:
+        state_file.write(tmp, text)
         discover.load_targets(tmp)
     except SystemExit as e:
         raise ValueError(str(e).replace(tmp, "la empresa nueva")) from e
     finally:
-        os.remove(tmp)
+        if os.path.exists(tmp):
+            os.remove(tmp)
     _backup(path)
-    discover._write_atomic(path, text)
+    state_file.write(path, text)
 
 
 def _csv(s):
@@ -107,7 +107,7 @@ def write_location(path, home):
             data = yaml.safe_load(f)
     data = {**data, "location": home} if isinstance(data, dict) else {"location": home, "targets": list(data or [])}
     _backup(path)
-    discover._write_atomic(path, _dump_yaml(data))
+    state_file.write(path, _dump_yaml(data))
 
 
 def source_filters(form, own_site, choices):

@@ -139,9 +139,9 @@ Notes on the counts:
 - A shrink-only list is a baseline: removing a file or fixing a violation means
   deleting its entry from the list, and an entry that no longer matches the code fails
   the test. Adding a new item to any of these lists is a test failure.
-- `tests/test_state_file.py` also keeps a shrink-only list of modules that still
-  replace a private state file by hand; new code should use `state_file.write` or
-  `state_file.update`.
+- `tests/test_state_file.py` also keeps a shrink-only list, `HAND_REPLACES`, of the
+  functions that still replace a file by hand, each with the reason `state_file` cannot
+  do it (an SQLite save, a streamed file, a whole folder swapped).
 
 ## Adding code
 
@@ -152,8 +152,9 @@ Notes on the counts:
   `exclude`.
 - Keep every file under 1,000 lines. Split by screen or concern instead of growing a
   file past the cap.
-- Use `state_file.write` or `state_file.update` for private state files rather than
-  replacing them by hand.
+- Save private files with `state_file.write` (text), `state_file.write_bytes` or
+  `state_file.update`, and read a store before writing it with `state_file.read_for_write`,
+  rather than replacing files by hand.
 - Update this page when a module is added, removed or renamed so the nine groups keep
   matching `tooling/`.
 

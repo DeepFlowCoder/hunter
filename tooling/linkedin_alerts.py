@@ -49,11 +49,13 @@ try:
     import board_discovery
     import discover
     import pipeline_db
+    import state_file
     import yaml_cache
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import board_discovery
     from tooling import discover
     from tooling import pipeline_db
+    from tooling import state_file
     from tooling import yaml_cache
 
 INBOX_DIR = os.environ.get("LINKEDIN_INBOX") or os.path.join(discover.ROOT, "data", "linkedin", "inbox")
@@ -416,12 +418,11 @@ def resolve_pending(*, targets_path=None, client=None, today=None, dry_run=False
                 continue
             role = (card_role(p["card"], p["target"], p["posting"])
                     if p["from_linkedin"] else p["posting"])
-            discover._write_atomic(os.path.join(p["folder"], "JD.md"),
-                                   discover.render_jd(role, today))
+            state_file.write(os.path.join(p["folder"], "JD.md"), discover.render_jd(role, today))
             if p["from_linkedin"]:
                 li = {**p["li"], **role.meta["linkedin"]}
-                discover._write_atomic(os.path.join(p["folder"], "linkedin.json"),
-                                       json.dumps(li, ensure_ascii=False, indent=2, sort_keys=True))
+                state_file.write(os.path.join(p["folder"], "linkedin.json"),
+                                 json.dumps(li, ensure_ascii=False, indent=2, sort_keys=True))
             discover.append_decision(p["folder"],
                                      f"{today} — JD resolved from {_resolved_from(p['posting'])}")
             written.add(p["key"])
@@ -487,8 +488,8 @@ def run(raws, *, targets_path=None, client=None, today=None, dry_run=False, lock
                **stats, "new": ing["new"],
                "dup": ing["dup_id"] + ing["dup_url"] + ing["dup_title"]}
     if not dry_run and raws:
-        discover._write_atomic(os.path.join(discover.REPORTS_DIR, f"{today}-linkedin.json"),
-                               json.dumps(summary, ensure_ascii=False, indent=2))
+        state_file.write(os.path.join(discover.REPORTS_DIR, f"{today}-linkedin.json"),
+                         json.dumps(summary, ensure_ascii=False, indent=2))
     return summary
 
 

@@ -59,7 +59,7 @@ def test_prepare_prints_the_cv_but_not_the_unfinished_note(chrome, env):
     states = {e["pdf"]: e["state"] for e in d.role_pdfs(root)}
     assert states == {"CV/CV_Fictional_AI-Builder.pdf": "listo", "CoverLetter_Fictional.pdf": "por_completar"}
     assert d.current_pdf(root, "cv")["editable"] == "CV/CV_Fictional_AI-Builder.docx"
-    assert not [p for p in root.rglob(".pdf-*")]  # no temporary file left behind
+    assert not [p for p in root.rglob(".private-*")]  # no temporary file left behind
 
 
 def test_edited_source_is_stale_then_reprinted_from_the_newest_editable(prepared, chrome):

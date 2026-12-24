@@ -7,6 +7,10 @@ import plistlib
 import subprocess
 import sys
 
+try:
+    import state_file
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import state_file
 
 LABEL = "com.example.jobsearch.daily"
 
@@ -130,20 +134,15 @@ class Schedule:
         self.directory.mkdir(parents=True, exist_ok=True)
         plist, reports = self._plist()
         Path(reports).mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".plist.tmp")
         try:
-            with open(tmp, "wb") as f:
-                os.chmod(tmp, 0o600)
-                f.write(plist)
-            os.replace(tmp, self.path)
+            state_file.write_bytes(self.path, plist)
             if self._call("bootstrap", self.domain, str(self.path)).returncode != 0:
                 raise ValueError("launchd no pudo activar la búsqueda diaria.")
         except (OSError, ValueError):
             if previous is not None:
-                self.path.write_bytes(previous)
+                state_file.write_bytes(self.path, previous)
             else:
                 self.path.unlink(missing_ok=True)
-            tmp.unlink(missing_ok=True)
             raise
 
     def status(self):

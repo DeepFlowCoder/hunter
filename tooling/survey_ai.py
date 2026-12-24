@@ -18,9 +18,10 @@ try:
     import recordings as rec
     import role_fit
     import second_reader
+    import state_file
     import survey
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import bank, claims, llm_send, providers, recordings as rec, role_fit, second_reader, survey
+    from tooling import bank, claims, llm_send, providers, recordings as rec, role_fit, second_reader, state_file, survey
 
 USE = "perfil"
 ANSWERS = ("do", "avoid", "strengths", "learn", "level")  # questions 1 to 5, the only fields that may leave
@@ -156,7 +157,7 @@ def propose(answers, snapshot, confirmed, *, keychain=None, api=None, lock=None)
              "provider": sel["provider"], "model": sel["model"]}
     with lock:
         validate_preview(answers, snapshot, confirmed)
-        survey.write_private(path(), saved)
+        state_file.write(path(), json.dumps(saved, ensure_ascii=False, indent=2))
     return saved
 
 

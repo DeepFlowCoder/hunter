@@ -9,11 +9,12 @@ try:
     import geography
     import triage
     import fit_ui
+    import state_file
     import ui_text
     from targets_edit import _backup, _csv, _dump_yaml, write_location
     from ui_base import _fmt
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, geography, triage, fit_ui, ui_text
+    from tooling import discover, geography, triage, fit_ui, state_file, ui_text
     from tooling.targets_edit import _backup, _csv, _dump_yaml, write_location
     from tooling.ui_base import _fmt
 
@@ -225,7 +226,7 @@ def save_profile(path, prof):
     if yaml.safe_load(text) != prof:  # pragma: no cover - safe_dump round-trips plain data
         raise ValueError("no pude guardar el perfil sin cambiar su contenido")
     _backup(path)
-    discover._write_atomic(path, text)
+    state_file.write(path, text)
 
 
 # ---------- first run ----------

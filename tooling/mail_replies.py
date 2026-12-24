@@ -41,11 +41,12 @@ import sqlite3
 try:
     import discover
     import pipeline_db as db
+    import state_file
     import workflow
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import discover
     from tooling import pipeline_db as db
-    from tooling import workflow
+    from tooling import state_file, workflow
 
 EVENTS_PATH = os.environ.get("MAIL_EVENTS") or os.path.join(discover.ROOT, "data", "mail_events.json")
 ATS_DOMAINS = ("greenhouse-mail.io", "greenhouse.io", "lever.co", "ashbyhq.com")
@@ -281,6 +282,7 @@ def classify(text):
 
 
 def load_events(path=None):
+    """The recorded events, for reading: a file that cannot be read shows as none. Writers use `_events_for_write`."""
     try:
         with open(path or EVENTS_PATH, encoding="utf-8") as f:
             data = json.load(f)
@@ -289,8 +291,14 @@ def load_events(path=None):
         return []
 
 
+def _events_for_write(path=None):
+    """The events a writer adds to: an unreadable file raises `state_file.Unreadable` and is never replaced by the new
+    event alone; a damaged one is set aside with its date and a fresh list starts."""
+    return [e for e in state_file.read_for_write(path or EVENTS_PATH, []) if isinstance(e, dict)]
+
+
 def save_events(events, path=None):
-    discover._write_atomic(path or EVENTS_PATH, json.dumps(events, ensure_ascii=False, indent=2))
+    state_file.write(path or EVENTS_PATH, json.dumps(events, ensure_ascii=False, indent=2))
 
 
 def events_for(key, path=None):
@@ -301,7 +309,7 @@ def set_offer_deadline(key, company, date, at, path=None):
     """The reply-by date the person confirmed on an offer becomes the role's deadline, the date its clocks and cards read
     from mail. One such event per role: confirming again replaces it. It has no `kind`, so no reply card comes of it."""
     event_id = "fecha-oferta:" + key
-    events = [e for e in load_events(path) if e.get("id") != event_id]
+    events = [e for e in _events_for_write(path) if e.get("id") != event_id]
     events.append({"id": event_id, "key": key, "company": company, "at": at, "on": "deadline", "date": date, "time": ""})
     save_events(events, path)
 
@@ -369,7 +377,7 @@ def settle(event_id, how, today=None, path=None):
     if how not in HANDLED:
         raise ValueError("No reconozco esa respuesta.")
     today = (workflow.date(today) or datetime.date.today()).isoformat()
-    events = load_events(path)
+    events = _events_for_write(path)
     found = next((e for e in events if e.get("id") == event_id and e.get("key")), None)
     if found is None:
         raise ValueError("No encuentro ese correo; recarga la página.")
@@ -419,7 +427,7 @@ def process(msg_id, sender, fetch_raw, *, companies, events_path=None, today=Non
              **(read_date(text, kind, received) or {}), **({"offer": True} if possible_offer(text) else {})}
 
     def write():
-        events = load_events(events_path)
+        events = _events_for_write(events_path)
         if any(e.get("id") == msg_id for e in events):
             return None
         events.append(event)

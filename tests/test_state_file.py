@@ -9,8 +9,10 @@ import threading
 import pytest
 
 try:
+    import daily_notice
     import gmail_alerts
     import grouping
+    import mail_replies
     import memoria
     import perfil_publico
     import phone
@@ -19,23 +21,33 @@ try:
     import vistas
     import voz
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import gmail_alerts, grouping, memoria, perfil_publico, phone, second_reader, state_file, vistas, voz
+    from tooling import (daily_notice, gmail_alerts, grouping, mail_replies, memoria, perfil_publico, phone, second_reader,
+                         state_file, vistas, voz)
 
 from tests.test_app import running  # noqa: F401 (fixture)
+from tests.test_daily_notice import seeded  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOLING = os.path.join(ROOT, "tooling")
 
-# Modules that still replace a file by hand (os.replace/os.rename, discover._write_atomic,
-# survey.write_private) instead of state_file.write/update. Only shrinks.
-MANUAL_REPLACERS = {
-    "app", "app_core", "applications", "daily_notice", "daily_schedule", "datos_zip", "discover",
-    "documents", "linkedin_alerts", "mail_replies", "paquete", "pipeline_db", "profile_edit",
-    "recordings", "report", "search_log", "sources_ui", "survey", "survey_ai", "targets_edit",
+# The only functions that still call os.replace/os.rename themselves, each with why state_file.write cannot do
+# its job. Only shrinks; every other private write goes through state_file.write/write_bytes.
+HAND_REPLACES = {
+    "app.App._mint_entry": "the launcher reads and deletes the entry file the moment it appears, so the read-back "
+                           "after the rename would race it",
+    "datos_zip.export": "the .zip is streamed file by file into its temporary copy, never held as one write",
+    "datos_zip._undo": "it moves whole folders back to undo an import",
+    "paquete.sync_extension": "it swaps the extension's whole folder so Chrome never reads a half-copied one",
+    "pipeline_db.backup_daily": "sqlite's backup API writes the day's copy itself before it is renamed into place",
+    "pipeline_db.commit_back": "the SQLite database is streamed from its work copy and fsynced before the rename",
+    "recordings.receive": "an interview recording of up to 256 MB is streamed and hash-checked, never held in memory",
 }
 
-MIGRATED = {"bank", "second_reader", "memoria", "grouping", "phone", "gmail_alerts", "perfil_publico"}
+MIGRATED = {"app_core", "applications", "bank", "daily_notice", "daily_schedule", "datos_zip", "discover", "documents",
+            "gmail_alerts", "grouping", "linkedin_alerts", "mail_replies", "memoria", "perfil_publico", "phone",
+            "pipeline_db", "profile_edit", "report", "search_log", "second_reader", "sources_ui", "survey",
+            "survey_ai", "targets_edit"}
 
 
 @contextlib.contextmanager
@@ -243,6 +255,57 @@ def test_a_corrupt_store_is_set_aside_by_its_writer(tmp_path, monkeypatch):
     assert json.loads(grouping_path.read_text(encoding="utf-8"))["window_days"] == 3
 
 
+REJECTION = ("From: talent@exampleco.com\r\nSubject: Your application\r\nDate: Tue, 24 Nov 2026 09:00:00 -0600\r\n"
+             "Content-Type: text/plain; charset=utf-8\r\n\r\n"
+             "Thank you for applying. Unfortunately we are not moving forward.").encode()
+
+
+def test_mail_event_writers_never_save_over_an_unreadable_events_file(tmp_path):
+    """Intent: the approved part «Todas las escrituras privadas por un solo camino». Before it, a new company mail, a
+    settled mail or an offer's reply-by date read an unreadable events file as empty and saved itself alone over it."""
+    path = tmp_path / "mail_events.json"
+    key = "https://example.com/jobs/1"
+    original = json.dumps([{"id": "m1", "company": "Example Co", "kind": "reply", "at": "2026-11-20", "key": key}]).encode()
+    path.write_bytes(original)
+    writers = [
+        lambda: mail_replies.process("r1", "Talent Team <talent@exampleco.com>", lambda: REJECTION,
+                                     companies={"exampleco": "Example Co"}, events_path=str(path), today="2026-12-20"),
+        lambda: mail_replies.settle("m1", "answered", today="2026-12-20", path=str(path)),
+        lambda: mail_replies.set_offer_deadline(key, "Example Co", "2026-12-30", "2026-12-20", path=str(path)),
+    ]
+    with unreadable(path):
+        for write in writers:
+            with pytest.raises(state_file.Unreadable):
+                write()
+        assert mail_replies.load_events(str(path)) == []
+    assert path.read_bytes() == original
+    path.write_text("{roto", encoding="utf-8")
+    writers[0]()
+    assert (tmp_path / f"mail_events.json.corrupt-{dt.date.today().isoformat()}").read_text(encoding="utf-8") == "{roto"
+    assert [e["id"] for e in mail_replies.load_events(str(path))] == ["r1"]
+
+
+def test_the_daily_notice_never_replaces_an_unreadable_state_and_sets_a_corrupt_one_aside(seeded, tmp_path, monkeypatch,
+                                                                                          capsys):
+    """Intent: the same approved part. Before it, `daily_notice.py send` read an unreadable state as «not sent yet»,
+    so it could notify twice, and replaced the file; now daily.sh gets one sentence and the file stays."""
+    path = tmp_path / "daily_notice.json"
+    original = b'{"last_sent": "2026-11-30", "last_text": "Va bien", "last_at": "2026-11-30T07:00:00-06:00"}'
+    path.write_bytes(original)
+    shown = []
+    monkeypatch.setattr(daily_notice, "STATE_PATH", str(path))
+    monkeypatch.setattr(daily_notice, "_notify", lambda text, runner=None: shown.append(text) or True)
+    with unreadable(path):
+        assert daily_notice.main(["send", "--force"]) == 1
+    assert capsys.readouterr().out == "aviso: No pude leer daily_notice.json; no lo sobrescribí.\n"
+    assert path.read_bytes() == original and shown == []
+    path.write_text("{roto", encoding="utf-8")
+    assert daily_notice.main(["send", "--force"]) == 0
+    assert (tmp_path / f"daily_notice.json.corrupt-{dt.date.today().isoformat()}").read_text(encoding="utf-8") == "{roto"
+    assert json.loads(path.read_text(encoding="utf-8"))["last_text"] == shown[0]
+    assert oct(path.stat().st_mode & 0o777) == "0o600"
+
+
 def test_a_writer_that_failed_its_first_read_keeps_the_rest_of_the_state(tmp_path, monkeypatch):
     monkeypatch.setattr(second_reader, "DIR", tmp_path)
     estado = tmp_path / "estado.json"
@@ -299,30 +362,34 @@ def _called_name(node):
     return ".".join(reversed(parts))
 
 
-def manual_replacers(folder=TOOLING):
-    """Modules that call os.replace/os.rename or a hand write helper themselves."""
+def hand_replaces(folder=TOOLING):
+    """`module.Class.function` of every function that calls os.replace/os.rename itself."""
     found = set()
+
+    def walk(node, scope):
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                walk(child, scope + [child.name])
+                continue
+            if isinstance(child, ast.Call) and _called_name(child.func) in {"os.replace", "os.rename"}:
+                found.add(".".join(scope))
+            walk(child, scope)
+
     for filename in sorted(os.listdir(folder)):
         if not filename.endswith(".py") or filename == "state_file.py":
             continue
         with open(os.path.join(folder, filename), encoding="utf-8") as f:
-            tree = ast.parse(f.read())
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.Call):
-                continue
-            name = _called_name(node.func)
-            if name in {"os.replace", "os.rename"} or name.endswith((".write_private", "._write_atomic")):
-                found.add(filename[:-3])
-                break
+            walk(ast.parse(f.read()), [filename[:-3]])
     return found
 
 
-def test_no_other_tooling_module_replaces_a_state_file_by_hand(tmp_path):
-    found = manual_replacers()
-    assert found == MANUAL_REPLACERS, (
-        f"new: {sorted(found - MANUAL_REPLACERS)}; fixed, remove from the shrink-only list: "
-        f"{sorted(MANUAL_REPLACERS - found)}")
-    assert not (MIGRATED & found), sorted(MIGRATED & found)
+def test_no_tooling_module_replaces_a_file_by_hand_outside_its_named_exceptions(tmp_path):
+    """Intent: the approved part «Todas las escrituras privadas por un solo camino»: the old list of modules that
+    replace files by hand ends empty, and each place that still must is named with its reason."""
+    found = hand_replaces()
+    assert found == set(HAND_REPLACES), (
+        f"new: {sorted(found - set(HAND_REPLACES))}; fixed, remove from the shrink-only list: "
+        f"{sorted(set(HAND_REPLACES) - found)}")
     imported = set()
     for module in MIGRATED:
         with open(os.path.join(TOOLING, module + ".py"), encoding="utf-8") as f:
@@ -336,5 +403,7 @@ def test_no_other_tooling_module_replaces_a_state_file_by_hand(tmp_path):
         assert "state_file" in names, module
         imported.add(module)
     assert imported == MIGRATED
-    (tmp_path / "planted.py").write_text("import os\ndef f(a, b):\n    os.replace(a, b)\n", encoding="utf-8")
-    assert manual_replacers(str(tmp_path)) == {"planted"}
+    (tmp_path / "planted.py").write_text(
+        "import os\ndef f(a, b):\n    os.replace(a, b)\nclass K:\n    def m(self, a, b):\n        os.rename(a, b)\n"
+        "os.replace('x', 'y')\n", encoding="utf-8")
+    assert hand_replaces(str(tmp_path)) == {"planted.f", "planted.K.m", "planted"}

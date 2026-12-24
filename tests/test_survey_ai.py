@@ -6,7 +6,7 @@ import json
 import pytest
 import yaml
 
-from tooling import providers, role_fit, second_reader as sr, survey, survey_ai
+from tooling import providers, role_fit, second_reader as sr, state_file, survey, survey_ai
 from tests.test_app import running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
 from tests.test_survey import FORM, _post
@@ -172,9 +172,9 @@ def test_prose_answers_are_split_into_traced_items():
 def test_a_list_the_ai_left_empty_does_not_wipe_the_persons_own_lines(running, monkeypatch):
     b = running.browser
     survey.save_answers(survey.clean(FORM))
-    survey_ai.survey.write_private(survey_ai.path(), {
+    state_file.write(survey_ai.path(), json.dumps({
         "answers_hash": survey_ai.fingerprint(survey.load()), "dropped": 1, "provider": "anthropic",
-        "model": "claude-haiku-5-5", "lists": {"do": "Lo que propuso la IA", "avoid": "", "strengths": "", "learn": ""}})
+        "model": "claude-haiku-5-5", "lists": {"do": "Lo que propuso la IA", "avoid": "", "strengths": "", "learn": ""}}))
     page = b.get("/perfil/borrador")[2]
     assert "Lo que propuso la IA" in page and "ventas en frío" in page and "coordinación de equipos" in page
 

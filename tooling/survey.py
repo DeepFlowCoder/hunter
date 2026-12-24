@@ -13,9 +13,10 @@ try:
     import fit_ui
     import profile_edit
     import role_fit
+    import state_file
     import triage
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, fit_ui, profile_edit, role_fit, triage
+    from tooling import discover, fit_ui, profile_edit, role_fit, state_file, triage
 
 PATH = os.environ.get("SURVEY_PATH") or os.path.join(discover.ROOT, "data", "encuesta.json")
 CURRENCIES = ("MXN", "USD")
@@ -81,18 +82,8 @@ def load():
     return data if isinstance(data, dict) else {}
 
 
-def write_private(path, data):
-    """Write JSON atomically, readable only by the person (the answers hold salary and places)."""
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, path)
-
-
 def save_answers(answers):
-    write_private(PATH, answers)
+    state_file.write(PATH, json.dumps(answers, ensure_ascii=False, indent=2))
 
 
 def lists_text(answers):

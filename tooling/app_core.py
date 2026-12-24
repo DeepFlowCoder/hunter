@@ -16,6 +16,7 @@ try:
     import linkedin_connections
     import pipeline_db
     import second_reader
+    import state_file
     import triage
     import workflow
     import outreach
@@ -24,7 +25,7 @@ try:
     import quadrant
     from ui_base import DISPOSITIONS, REC_ES, SOURCE_ES
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, linkedin_connections, pipeline_db, second_reader, triage, workflow, outreach, capture, page_extract, quadrant
+    from tooling import discover, linkedin_connections, pipeline_db, second_reader, state_file, triage, workflow, outreach, capture, page_extract, quadrant
     from tooling.ui_base import DISPOSITIONS, REC_ES, SOURCE_ES
 
 
@@ -279,11 +280,10 @@ def _paste_jd_rules(row, text, profiles, today=None):
         fmap = pipeline_db.load_fmap()
         name = discover.folder_name(role, set(fmap.values()))
         folder = os.path.join(discover.OPPS_DIR, name)
-        discover._write_atomic(os.path.join(folder, "README.md"), discover.render_readme(role, today))
+        state_file.write(os.path.join(folder, "README.md"), discover.render_readme(role, today))
         fmap[row["slug"]] = name
-        discover._write_atomic(pipeline_db.FMAP_PATH,
-                               json.dumps(fmap, ensure_ascii=False, indent=2, sort_keys=True))
-    discover._write_atomic(os.path.join(folder, "JD.md"), discover.render_jd(role, today))
+        state_file.write(pipeline_db.FMAP_PATH, json.dumps(fmap, ensure_ascii=False, indent=2, sort_keys=True))
+    state_file.write(os.path.join(folder, "JD.md"), discover.render_jd(role, today))
     row = {**row, "folder": folder, "jd_path": os.path.join(folder, "JD.md")}
     _, res = score_row(row, profiles)
     record_score(row, res)
