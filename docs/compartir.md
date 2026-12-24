@@ -42,7 +42,9 @@ download the image for their Mac; the public page offers one button per chip and
 
 1. Before signing the lists, runs `tests/test_canal_sparkle.py` with `HUNTER_SPARKLE_DIR` on the macOS runner (Linux CI
    skips it: it needs macOS, `swiftc` and the pinned Sparkle, which `tooling/sparkle/descargar.sh` unpacks); a skipped
-   run fails the job.
+   run fails the job. These tests run in their own job, `sparkle`. The job that signs, `lista`, waits for it, installs
+   nothing and runs its scripts as `python3 -E -S` (standard library only, no site-packages), so no package from PyPI
+   runs on the machine that holds the update key; `llave.yml` checks the key the same way.
 2. Publishes the release (job `publicar`); then job `pagina` dispatches `pagina.yml` on main and waits for that run,
    found by its title (`pagina <tag>`), failing if it fails. The `github-pages` environment only accepts deploys from
    main, so the deploy never runs on the tag. `pagina.yml` is a build job (lists from the newest release,
@@ -165,15 +167,17 @@ no necesita nada de eso.
 sh tooling/empaquetar.sh
 ```
 
-El guion descarga un Python 3.12 fijado por versión (python-build-standalone,
-desde su release de GitHub) y lo verifica con el SHA256 publicado junto a él,
-instala `requirements.txt` con el pip de ese Python y copia el código
+The script downloads a Python 3.12 pinned by version (python-build-standalone, from its GitHub release) and checks it
+against the SHA256 this repository keeps in `tooling/python/SHA256SUMS`, never one read from the download site; bumping
+`PBS_TAG` or `PBS_PY` in the script means replacing both lines of that file (`tests/test_pinning.py` fails until they
+match). It then installs `requirements.txt` with that Python's pip, hash-checked and wheels only, and copies the code
 (`tooling/`, `templates/`, `docs/`, `extension/`). Nunca copia `data/`, `Opportunities/` ni
 `recordings/`: **el paquete no lleva ni un dato tuyo**. Queda en
 `dist/Hunter.app` (ignorado por git).
 
-Los tres pasos de red (el runtime, Sparkle y los paquetes) solo pasan cuando corres el
-guion; `BUSQUEDA_SIN_ACTUALIZADOR=1` arma sin Sparkle (lo usan las pruebas, sin red). Si el SHA256 no coincide, no arma nada.
+The three network steps (the runtime, Sparkle and the packages) happen only when you run the script;
+`BUSQUEDA_SIN_ACTUALIZADOR=1` builds without Sparkle (the tests use it, with no network). If a SHA256 does not match,
+it builds nothing.
 
 ## Quien la recibe
 

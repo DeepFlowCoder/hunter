@@ -52,6 +52,13 @@ python3 -m pytest -q
 Run all three before you push; the same three run on every pull request. Tests use no network and never touch the real
 macOS Keychain, so they are safe to run on any machine. Read [`AGENTS.md`](AGENTS.md) for how the code is organised.
 
+The requirement files pin every package, dependencies included, to one version and to the sha256 of each of its wheels,
+and pip installs them only as wheels. To add or change a dependency, write `name==version` with a `--hash=sha256:` line
+for every wheel that [PyPI's JSON page](https://pypi.org/pypi/pyyaml/6.0.5/json) for that version lists (`urls`, type
+`bdist_wheel`), and do the same for any new package it depends on. The workflows' actions are pinned by commit with
+their tag in a comment. Dependabot proposes updates to both once a week, for versions public for at least 7 days.
+`tests/test_pinning.py` fails on a requirement without its hashes or an action pinned by tag.
+
 ## How a contribution is handled
 
 - The maintainer's AI agents answer and review contributions. Their replies say so at the top. They read the whole

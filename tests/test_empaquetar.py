@@ -3,6 +3,10 @@
 The download is a file:// URL into tmp, the bundled python3 is a symlink to
 the test interpreter and BUSQUEDA_PIP is a stub: nothing reaches the network
 or a real credential store, and the bundle's data lands in a tmp HOME.
+
+Intent source for the sum tests: the approved request to pin the bundled Python's hash in the repository, as
+tooling/sparkle/SHA256SUMS pins Sparkle's, instead of trusting the sums published beside the download. Here
+BUSQUEDA_PAQUETE_SUMAS names a sums file of the test's own in place of tooling/python/SHA256SUMS.
 """
 import hashlib
 import http.client
@@ -26,7 +30,7 @@ EMPAQUETAR = os.path.join(ROOT, "tooling", "empaquetar.sh")
 def _write_sums(tmp_path, sums=None):
     tar = tmp_path / "con espacios" / "python.tar.gz"
     sha = hashlib.sha256(tar.read_bytes()).hexdigest()
-    # The release publishes one SHA256SUMS for all its files, not one .sha256 per file.
+    # One file of sums for every runtime, like tooling/python/SHA256SUMS: the packager picks its file's line by name.
     lines = sums(sha) if sums else [f"{'0' * 64}  cpython-other.tar.gz", f"{sha}  python.tar.gz"]
     (tar.parent / "SHA256SUMS").write_text("\n".join(lines) + "\n")
 
@@ -77,8 +81,8 @@ def benv(tmp_path):
     home.mkdir()
     env = {k: v for k, v in os.environ.items() if k != "BUSQUEDA_PAQUETE_SHA256"}
     env.pop("BUSQUEDA_ABRIR", None)  # the real default hands the entry link to stdout, as for the window
-    env.update(BUSQUEDA_PAQUETE_URL=url, BUSQUEDA_PAQUETE_SALIDA=str(tmp_path / "dist"),
-               BUSQUEDA_PIP=_pip_stub(tmp_path), BUSQUEDA_SIN_ACTUALIZADOR="1", BUSQUEDA_PUERTO=str(_free_port()), HOME=str(home),
+    env.update(BUSQUEDA_PAQUETE_URL=url, BUSQUEDA_PAQUETE_SUMAS=str(tmp_path / "con espacios" / "SHA256SUMS"),
+               BUSQUEDA_PAQUETE_SALIDA=str(tmp_path / "dist"), BUSQUEDA_PIP=_pip_stub(tmp_path), BUSQUEDA_SIN_ACTUALIZADOR="1", BUSQUEDA_PUERTO=str(_free_port()), HOME=str(home),
                PYTHONPATH=os.path.dirname(os.path.dirname(__import__("yaml").__file__)))
 
     def sh(*args, timeout=120, **kw):
@@ -163,7 +167,7 @@ def test_the_bundle_server_runs_with_the_persons_own_data_dir(benv):
     (lambda sha: [f"{sha}  python.tar.gz", f"{sha}  python.tar.gz"], "SHA256SUMS no trae"),
     (lambda sha: ["not a sum  python.tar.gz"], "SHA256SUMS no trae"),
 ])
-def test_refuses_to_build_without_a_matching_published_sum(benv, sums, complaint):
+def test_refuses_to_build_without_a_matching_kept_sum(benv, sums, complaint):
     _write_sums(benv.tmp, sums)
     out = benv.sh(EMPAQUETAR, timeout=180)
     assert out.returncode == 1 and complaint in out.stderr
@@ -200,7 +204,8 @@ def built(tmp_path_factory):
     home.mkdir()
     env = {k: v for k, v in os.environ.items() if k != "BUSQUEDA_PAQUETE_SHA256"}
     env.pop("BUSQUEDA_ABRIR", None)
-    env.update(BUSQUEDA_PAQUETE_URL=url, BUSQUEDA_PAQUETE_SALIDA=str(tmp / "dist"), BUSQUEDA_PIP=_pip_stub(tmp), BUSQUEDA_SIN_ACTUALIZADOR="1",
+    env.update(BUSQUEDA_PAQUETE_URL=url, BUSQUEDA_PAQUETE_SUMAS=str(tmp / "con espacios" / "SHA256SUMS"),
+               BUSQUEDA_PAQUETE_SALIDA=str(tmp / "dist"), BUSQUEDA_PIP=_pip_stub(tmp), BUSQUEDA_SIN_ACTUALIZADOR="1",
                BUSQUEDA_PUERTO=str(_free_port()), HOME=str(home),
                PYTHONPATH=os.path.dirname(os.path.dirname(__import__("yaml").__file__)))
     done = subprocess.run(["bash", EMPAQUETAR], env=env, capture_output=True, text=True, timeout=600)
