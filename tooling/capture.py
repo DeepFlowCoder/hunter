@@ -6,6 +6,7 @@ LinkedIn uses the existing pending resolver, with no request to LinkedIn.
 import contextlib
 import hashlib
 from http.client import HTTPConnection, HTTPSConnection
+from html import unescape
 from html.parser import HTMLParser
 import ipaddress
 import json
@@ -252,25 +253,47 @@ def _json_ld(html):
             "location": "; ".join(labels), "description": discover.html_to_text(job.get("description") or "")}
 
 
-class _Title(HTMLParser):
-    """The document's first <title>. An <svg> holds <title> elements of its own: a picture's label, not the page's."""
+_TAG = re.compile(r"<(/?)([a-zA-Z][^\s/<>]*)[^<>]*>")
 
-    def __init__(self):
-        super().__init__()
-        self.svg, self.inside, self.done, self.parts = 0, False, False, []
 
-    def handle_starttag(self, tag, attrs):
-        self.svg += tag == "svg"
-        self.inside = self.inside or (tag == "title" and not self.svg and not self.done)
-
-    def handle_endtag(self, tag):
-        self.svg -= tag == "svg" and self.svg > 0
-        if tag == "title" and self.inside:
-            self.inside, self.done = False, True
-
-    def handle_data(self, data):
-        if self.inside:
-            self.parts.append(data)
+def _page_title(html):
+    """The document's first <title>, tags dropped and entities not yet decoded. An <svg> holds <title> elements of
+    its own: a picture's label, not the page's. Every step moves forward through the text: the stdlib's HTMLParser
+    rescans the rest of a page from each unclosed tag before Python 3.12.11, which ran for hours on a hostile page."""
+    low = html.lower()
+    pos, svg, inside, last, parts = 0, 0, False, 0, []
+    while (pos := html.find("<", pos)) != -1:
+        if html.startswith("<!--", pos):
+            end = html.find("-->", pos + 4)
+            if end == -1:
+                break
+            if inside:
+                parts.append(html[last:pos])
+                last = end + 3
+            pos = end + 3
+            continue
+        tag = _TAG.match(html, pos)
+        if tag is None:
+            pos += 1
+            continue
+        closing, name = tag.group(1), tag.group(2).lower()
+        if inside:
+            parts.append(html[last:pos])
+            if name == "title" and closing:
+                return "".join(parts)
+            last = tag.end()
+        elif name == "svg":
+            svg = max(svg + (-1 if closing else 1), 0)
+        elif name == "title" and not closing and not svg:
+            inside, last = True, tag.end()
+        elif name in ("script", "style") and not closing:
+            end = low.find("</" + name, tag.end())
+            if end == -1:
+                break
+            pos = end
+            continue
+        pos = tag.end()
+    return ""
 
 
 # "Puesto - Empresa", "Puesto | Empresa": a separator needs a space on each side, so "e-commerce" stays whole.
@@ -290,11 +313,8 @@ def title_fields(html, url=""):
     of each. They only fill the form the person reviews, never a role saved on its own, since the order of the
     two parts is a convention: the part that names the site is the company, otherwise the first is the title.
     Three parts could be "puesto - lugar - empresa" or "puesto - empresa | bolsa", so nothing is filled.
-    A parser, not a regular expression: a page full of unclosed <title> tags would make a search quadratic."""
-    page = _Title()
-    page.feed(html or "")
-    page.close()
-    text = " ".join("".join(page.parts).split())
+    A scan, not a search for <title>…</title>: a page full of unclosed <title> tags would make that quadratic."""
+    text = " ".join(unescape(_page_title(html or "")).split())
     parts = [_SITE_SUFFIX.sub("", p) for p in _SEPARATOR.split(text) if p and not _SITE_WORDS.fullmatch(p)]
     if len(parts) == 1:
         parts = list(re.fullmatch(r"(.+?)\s+at\s+(.+)", parts[0]).groups()) if " at " in parts[0] else []

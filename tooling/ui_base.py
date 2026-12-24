@@ -200,7 +200,7 @@ a{color:var(--bar)}main a{min-height:44px;min-width:44px;display:inline-flex;ali
 nav.side{background:var(--sunken);border-right:1px solid var(--line);padding:var(--sp-4) var(--sp-3);display:flex;
 flex-direction:column;gap:var(--sp-1);position:sticky;top:0;height:100vh;overflow-y:auto}
 /* Hunter's Mac window adds the class. Its title strip (window buttons, arrows, title, update control) floats over the
-   page, so the page leaves the top 40 px (--sp-6 + --sp-2; the bar measures 38) free at any width: the frame starts below a fixed band
+   page, so the page leaves the top 40 px (--sp-6 + --sp-2; the bar measures 38 on macOS 15 and 40 on macOS 26) free at any width: the frame starts below a fixed band
    that content scrolls under, and the sidebar and the phone-width top bar stick to its lower edge. */
 html.ventana{--franja:calc(var(--sp-6) + var(--sp-2))}
 html.ventana::before{content:"";position:fixed;top:0;left:0;right:0;height:var(--franja);z-index:40;pointer-events:none;
