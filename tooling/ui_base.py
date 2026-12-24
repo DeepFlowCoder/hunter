@@ -534,7 +534,7 @@ details.stage-menu{margin-top:var(--sp-2)}details.stage-menu summary{color:var(-
 .home>*{grid-column:1}.home>.panels{grid-column:2;grid-row:1/span 4}}
 /* Oportunidades: the week's sentence on top, then one lane. A lane's case draws the role's asks one after the
    other, each the same card body the decision cards use. Hunter's voice (profile conversation) keeps its bubbles. */
-.voice{margin:2px 0 0;font:var(--type-title);line-height:1.3;letter-spacing:-.01em}.voice a{color:inherit;text-decoration-thickness:1px}
+.voice{margin:2px 0 0;font:var(--type-title);line-height:1.3;letter-spacing:-.01em}.voice a{color:inherit;text-decoration:none}.voice a:is(:hover,:focus-visible){text-decoration:underline;text-decoration-thickness:1px}
 .home-head{margin:0 0 var(--sp-4)}.home-head .hint{margin:var(--sp-1) 0 0}
 /* A lane's list and case end with no margin of their own, so the row keeps its own gap above it. */
 .offer-row{margin-top:var(--sp-3)}.offer-row p{margin:0}.offer-row b{color:var(--bar)}
