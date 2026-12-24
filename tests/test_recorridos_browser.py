@@ -1,0 +1,240 @@
+"""Hunter walked in real Chrome the way a person walks it, over the synthetic search of tests/measure_ux.py.
+
+Intent source: the approved plan of the barandales (journeys before the structure work moves code): what a person sees
+and can do must not change while the code under it does. Each journey names what it protects and fails only when the
+words, buttons or state the person sees change, never the shape of the HTML. Hunter runs as its own process
+(tests/recorridos_server.py: isolated private paths, no real Keychain, no model, no network), Chrome is headless with
+--use-mock-keychain through tests/chrome_pipe.py. Skips without Chrome; a browser test, so it runs on main and on the
+Mac and not in the pull request.
+"""
+import base64
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.parse
+from pathlib import Path
+
+import pytest
+
+from tests.chrome_pipe import Chrome, needs_chrome, settle_page
+
+pytestmark = needs_chrome
+ROOT = Path(__file__).resolve().parents[1]
+STARTUP = 240  # seconds Hunter's server takes to build the synthetic search and answer
+
+
+class Hunter:
+    """One Hunter server over its own home: `synthetic` is the search of tests/measure_ux.py, `empty` a new Mac."""
+
+    def __init__(self, mode, home):
+        env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+        self.proc = subprocess.Popen([sys.executable, str(ROOT / "tests" / "recorridos_server.py"), mode, str(home)],
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                     text=True, cwd=ROOT, env=env)
+        self.info = self._read(STARTUP, "server")
+        self.port = self.info["port"]
+
+    def _read(self, timeout, what):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if self.proc.poll() is not None:
+                raise RuntimeError(f"Hunter's {what} stopped with {self.proc.returncode}")
+            line = self.proc.stdout.readline()
+            if line.startswith("{"):
+                return json.loads(line)
+        raise TimeoutError(f"Hunter's {what} did not answer")
+
+    def entry(self):
+        """A fresh one-time link: following it is how a person gets in."""
+        self.proc.stdin.write("\n")
+        self.proc.stdin.flush()
+        return f"http://127.0.0.1:{self.port}/entrar?t={self._read(30, 'entry link')['entry']}"
+
+    def stop(self):
+        self.proc.stdin.close()
+        try:
+            self.proc.wait(10)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+            self.proc.wait()
+
+
+@pytest.fixture(scope="module")
+def synthetic(tmp_path_factory):
+    server = Hunter("synthetic", tmp_path_factory.mktemp("busqueda"))
+    yield server
+    server.stop()
+
+
+@pytest.fixture
+def person(tmp_path):
+    """A signed-out Chrome at 1280x800: person.go(server) signs in with a one-time link."""
+    chrome = Chrome(tmp_path / "profile")
+    try:
+        page = chrome.open("about:blank")
+        chrome.send("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 800, "deviceScaleFactor": 1, "mobile": False},
+                    page.session)
+        yield Person(chrome, page)
+    finally:
+        chrome.close()
+
+
+class Person:
+    def __init__(self, chrome, page):
+        self.chrome, self.page = chrome, page
+
+    def go(self, server, path=None):
+        """Signs in through a one-time link, then opens `path` if given."""
+        self.server = server
+        self.page.navigate(server.entry())
+        if path:
+            self.visit(path)
+        return self
+
+    def visit(self, path):
+        self.page.navigate(f"http://127.0.0.1:{self.server.port}{path}")
+        settle_page(self.page)
+
+    def sees(self):
+        return self.page.eval("document.body.innerText")
+
+    def wait_to_see(self, text, timeout=15):
+        self.page.wait(f"document.body.innerText.includes({json.dumps(text)})", timeout=timeout)
+
+    def press(self, label):
+        """Clicks the visible button or link with exactly this text, as a person would."""
+        found = self.page.eval(
+            "(() => { const b = [...document.querySelectorAll('button, a.btn, a, label.btn, summary')].find(x => "
+            f"x.textContent.trim() === {json.dumps(label)} && x.offsetParent !== null); if (!b) return false; b.click(); return true; }})()")
+        assert found, f"nothing to press named {label!r}"
+
+    def press_starting(self, start):
+        found = self.page.eval(
+            "(() => { const b = [...document.querySelectorAll('button')].find(x => "
+            f"x.textContent.trim().startsWith({json.dumps(start)}) && x.offsetParent !== null); if (!b) return false; b.click(); return true; }})()")
+        assert found, f"nothing to press starting {start!r}"
+
+    def navigated(self, action):
+        """Runs action and waits for the document it sends the person to."""
+        self.page.goes(action)
+        settle_page(self.page)
+
+    def where(self):
+        return self.page.eval("location.pathname + location.search")
+
+
+def quoted(key):
+    return urllib.parse.quote(key, safe="")
+
+
+def test_a_one_time_link_signs_a_person_in_and_a_second_use_is_refused(synthetic, person):
+    """Protects: the entry link opens Hunter once (AGENTS.md: the entry link always lands on `/`, single use)."""
+    link = synthetic.entry()
+    person.server = synthetic
+    person.page.navigate(link)
+    assert person.where() == "/"
+    assert "Por decidir" in person.sees() and "En curso" in person.sees()
+    person.visit("/ajustes")
+    assert "Tus datos" in person.sees()
+    person.page.navigate(link)
+    assert "Ese enlace ya se usó o venció" in person.sees()
+
+
+def test_a_decision_in_the_deck_can_be_undone_and_is_then_saved(synthetic, person):
+    """Protects: Por decidir is a deck: a decision waits, Deshacer brings the card back, and an answered one reaches Historial."""
+    person.go(synthetic, "/?carril=decidir")
+    person.page.wait("document.getElementById('deck') && document.getElementById('deck').classList.contains('live')")
+    top = lambda: person.page.eval("(document.querySelector('.deck-card[data-depth=\"0\"]:not([data-leaving]) .deck-title') || {}).textContent")
+    first = top()
+    assert first
+    person.page.eval("document.getElementById('deck').dataset.wait = 8000")
+    person.page.eval("document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowLeft', bubbles: true}))")
+    person.page.wait("document.querySelector('.deck-say') && document.querySelector('.deck-say').textContent.startsWith('Descartada: ')")
+    assert top() != first
+    person.press("Deshacer")
+    person.page.wait(f"document.querySelector('.deck-card[data-depth=\"0\"] .deck-title').textContent === {json.dumps(first)}")
+    person.page.eval("document.getElementById('deck').dataset.wait = 600")  # the wait is 8 s; the test sends sooner
+    person.page.eval("document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowLeft', bubbles: true}))")
+    person.page.wait(f"document.querySelector('.deck-card[data-depth=\"0\"] .deck-title').textContent !== {json.dumps(first)}")
+    title = first.split(" — ")[-1]
+    deadline = time.monotonic() + 10  # the decision goes out once its wait is over
+    while True:
+        person.visit("/historial?filtro=desc")
+        if title in person.sees() or time.monotonic() > deadline:
+            break
+    assert title in person.sees()
+
+
+def test_a_role_in_progress_changes_stage_from_its_case(synthetic, person):
+    """Protects: En curso keeps one case per role and its stage button moves the role on (AGENTS.md: the lane's case)."""
+    key = synthetic.info["keys"][1]
+    person.go(synthetic, f"/?carril=curso&k={quoted(key)}")
+    person.press("Otros pasos")
+    assert "Pasé a técnica" in person.sees() and "Pasé a final" not in person.sees()
+    person.navigated(lambda: person.press("Pasé a técnica"))
+    person.press("Otros pasos")
+    assert "Pasé a final" in person.sees() and "Pasé a técnica" not in person.sees()
+    person.visit(f"/vacante?k={quoted(key)}")
+    assert "Técnica" in person.sees()
+
+
+def test_a_draft_goes_through_its_review_with_a_recorded_reply_and_every_claim_traced(synthetic, person):
+    """Protects: a draft is asked only after the person reviews the exact text that leaves (docs/drafting.md); the answer is
+    traced to the master CV before it is shown. The reply is recorded: no model, no key."""
+    key = synthetic.info["keys"][0]
+    person.go(synthetic, f"/borrador?k={quoted(key)}")
+    assert "Revisar lo que se enviará" in person.sees()
+    person.navigated(lambda: person.press("Revisar lo que se enviará"))
+    assert "Revisar antes de redactar" in person.sees() and "Solo este texto saldrá a Anthropic" in person.sees()
+    person.page.eval("document.querySelector('input[name=confirmo]').click()")
+    person.navigated(lambda: person.press_starting("Enviar a"))
+    person.wait_to_see("Qué cambió · 1")
+    seen = person.sees()
+    assert "1 de 1 afirmaciones salen de tu CV maestro o tu banco" in seen
+    assert "Built a capacity model in SQL that cut waiting times by 12%." in seen
+    assert "⚠" not in seen
+
+
+def test_tus_datos_leave_one_mac_and_arrive_whole_on_a_new_one(synthetic, person, tmp_path_factory):
+    """Protects: «Exportar mis datos» gives a .zip and «Importar» on a new Mac shows the same roles
+    (docs/compartir.md: Tus datos)."""
+    person.go(synthetic, "/ajustes")
+    zipped = person.page.eval(
+        "(async () => { const csrf = document.querySelector('form[action=\"/ajustes/exportar\"] input[name=csrf]').value;"
+        " const r = await fetch('/ajustes/exportar', {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'},"
+        " body: 'csrf=' + encodeURIComponent(csrf)}); if (!r.ok || r.headers.get('Content-Type') !== 'application/zip') return null;"
+        " const bytes = new Uint8Array(await r.arrayBuffer()); let s = ''; for (let i = 0; i < bytes.length; i += 32768)"
+        " s += String.fromCharCode(...bytes.subarray(i, i + 32768)); return btoa(s); })()", wait=True)
+    assert zipped, "Exportar mis datos did not answer a .zip"
+    package = tmp_path_factory.mktemp("zip") / "Hunter-datos.zip"
+    package.write_bytes(base64.b64decode(zipped))
+    new_mac = Hunter("empty", tmp_path_factory.mktemp("mac-nueva"))
+    try:
+        person.go(new_mac, "/ajustes")
+        chrome, page = person.chrome, person.page
+        root = chrome.send("DOM.getDocument", {"depth": 1}, page.session)["root"]["nodeId"]
+        node = chrome.send("DOM.querySelector", {"nodeId": root, "selector": "#f-ajustes-importar-zip"}, page.session)["nodeId"]
+        person.navigated(lambda: chrome.send("DOM.setFileInputFiles", {"nodeId": node, "files": [str(package)]}, page.session))
+        assert "Esto es lo que trae" in person.sees() and "vacantes" in person.sees()
+        person.navigated(lambda: person.press("Importar"))
+        assert "iguales al .zip" in person.sees()
+        person.visit("/?carril=curso")
+        assert "Chief of Staff 95" in person.sees()  # read by the app that was already running: no restart
+    finally:
+        new_mac.stop()
+
+
+def test_a_source_added_by_link_is_reviewed_then_listed_in_fuentes(synthetic, person):
+    """Protects: Fuentes adds a company by its job-board link, shows what it will read first, and lists it afterwards."""
+    person.go(synthetic, "/fuentes")
+    person.page.eval("document.querySelector('input[name=url]').value = 'https://jobs.lever.co/ejemplo'")
+    person.navigated(lambda: person.page.eval("document.querySelector('input[name=url]').form.querySelector('button').click()"))
+    seen = person.sees()
+    assert "Revisa antes de agregar" in seen and "Es un portal Lever" in seen and "Program Lead" in seen
+    person.page.eval("document.querySelector('input[name=company]').value = 'Ejemplo SA'")
+    person.navigated(lambda: person.press("Agregar empresa"))
+    assert "Agregada: Ejemplo SA. Entra en la próxima búsqueda." in person.sees()
+    person.visit("/fuentes/empresa?c=" + quoted("Ejemplo SA"))
+    assert "Ejemplo SA" in person.sees() and "no está en tu lista" not in person.sees()
