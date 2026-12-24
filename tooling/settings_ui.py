@@ -3,6 +3,7 @@ import os
 import re
 try:
     import claude_code
+    import filevault
     import phone
     import qrcode_min
     import providers
@@ -27,6 +28,7 @@ try:
     from targets_edit import read_targets
     from ui_base import CSS, _e, _hidden, head_html, segmented_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import filevault
     from tooling import app_core as core
     from tooling import claude_code, phone, qrcode_min, providers, second_reader, grouping, vistas, actualizaciones, canal, paquete, cv_gen, cv_ui, datos_ui, datos_zip, decision_cards, decision_cards_html, negociacion_ai, voz, agente_tarjeta
     from tooling.version import VERSION
@@ -80,7 +82,7 @@ class Views:
                    f"<p>Se cierra en esta Mac. Para volver, sal de la ventana con Cmd+Q y abre Hunter otra vez.</p>"
                    f"<form method=post action=/apagar>{_hidden(h.sess['csrf'])}<button>Sí, apagar Hunter</button></form></details>")
             off = (f'<section class=box id=datos aria-labelledby=tus-datos><h2 id=tus-datos class=group>'
-                   f'Tus datos</h2>{datos_ui.section(h.sess["csrf"])}</section>' + off)
+                   f'Tus datos</h2>{filevault.notice()}{datos_ui.section(h.sess["csrf"])}</section>' + off)
             off += self._quitar_box(h)
         h.page("/ajustes", "Ajustes", head_html("Ajustes", h._schedule_status()[1])
                                          + missing + f"<nav class=box aria-label=\"Secciones de Ajustes\">{rows}</nav>"

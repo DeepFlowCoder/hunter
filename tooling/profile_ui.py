@@ -3,6 +3,7 @@ import os
 import urllib.parse
 try:
     import cv_master
+    import filevault
     import cv_profile
     import role_fit
     import salary_text
@@ -19,6 +20,7 @@ try:
                               title_rows, wizard_bases)
     from ui_base import _e, _hidden, field_mark, focus_bar_html, head_html, refused_html, tabs_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import filevault
     from tooling import cv_master, cv_profile, datos_ui, fit_ui, geography, role_fit, salary_text, triage, uploads
     from tooling import profile_summary_ui as summary
     from tooling import app_core as core
@@ -270,7 +272,7 @@ class Views:
             examples = "".join(f'<a class=btn href="/bienvenida?paso=2&base={_e(b)}&limpiar=1">{_e(_base_label(b, path, i))}</a>'
                                for i, (b, path) in enumerate(bases.items()))
             body = (f"<h1>{title}</h1><p class=sub>{'Antes de empezar: dime qué buscas. ' if first else ''}"
-                    f"Todo queda en tu Mac, en tu carpeta privada.</p>"
+                    f"Todo queda en tu Mac, en tu carpeta privada.</p>{filevault.notice()}"
                     f"<div class=box><h3>Con tu CV</h3>"
                     + uploads.zone(csrf, "/bienvenida/cv/subir", "Elegir mi CV…",
                                    "o arrástralo aquí. PDF, DOCX, Markdown o TXT.", ".pdf,.docx,.md,.txt")
