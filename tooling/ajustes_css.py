@@ -19,7 +19,8 @@ CSS = """
 @media (max-width:640px){.mhead{grid-template-columns:minmax(0,1fr) 8rem}.mstate{grid-column:1/3}}
 .cap{margin:0 0 var(--sp-4);padding:0 0 var(--sp-3);border-bottom:1px solid var(--line)}.cap p{margin:0 0 var(--sp-2)}
 .cap form{margin:0 0 var(--sp-2)}.cap button[aria-pressed=true]{background:var(--bar);color:var(--card)}
-.cap input[type=number]{max-width:9rem}
+/* ui_base's field rule (main :is(input…)) outranks a max-width here; the row's flex basis sizes the field instead. */
+.cap form.row>input[type=number]{flex:0 1 9rem}
 .srow{border-top:1px solid var(--line)}.srow:first-child{border-top:0}
 .srow>summary{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);min-height:52px;list-style:none}
 .srow>summary::-webkit-details-marker{display:none}.srow-body{padding:0 0 var(--sp-3)}
