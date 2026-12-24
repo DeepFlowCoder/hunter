@@ -81,8 +81,9 @@ needs the person's word that it is off, given once in Ajustes → Claude y gasto
 (`claude_code.identity`): another account is asked again and `claude_code.run` refuses it at launch. It is kept under
 the same `copiloto` key of `segundo_lector/estado.json` the tab used (`second_reader.confirmed_account`), so nobody
 confirms again after the update. While `claude_code.QUOTA_BLOCK` stands the box only explains the block and the
-program is not asked about the account. `claude_code.claude_status` caches `claude auth status` for a minute and
-`app.py` warms it before the app lock on `/ajustes/claude`.
+program is not asked about the account. The block reads as a state wherever a screen shows it; only a send it stops
+adds that the question never left the Mac (`claude_code.refused`). `claude_code.claude_status` caches
+`claude auth status` for a minute and `app.py` warms it before the app lock on `/ajustes/claude`.
 
 ## Pruebas
 

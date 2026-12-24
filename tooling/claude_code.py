@@ -50,9 +50,15 @@ ACCOUNT_CHANGED = ("La cuenta de Claude Code no es la que confirmaste o no pude 
 
 # Claude Code exposes no signal that a send would use only the plan's included limit, so none goes while this is set.
 # It is a constant only so the tests that exercise the launch can lift it; no setting or confirmation lifts it.
+# Screens show it as a state, where no question exists yet; a send it stops says so with `refused()`.
 QUOTA_BLOCK = ("Hunter no puede comprobar que tu cuenta use solo el límite incluido de tu plan: Claude Code no muestra si el "
                "«uso adicional» está encendido, y de estarlo una pregunta podría cobrarte créditos. Por eso no envío preguntas "
-               "con tu suscripción por ahora; tu pregunta no salió de tu Mac.")
+               "con tu suscripción por ahora.")
+
+
+def refused():
+    """What a send QUOTA_BLOCK stopped tells the person: the block, then that their question stayed on the Mac."""
+    return f"{QUOTA_BLOCK} Tu pregunta no salió de tu Mac."
 
 
 class Failed(ValueError):
@@ -241,7 +247,7 @@ def run(prompt, system, model, url, secret, tool_names, timeout=TIMEOUT, gate=No
     is the caller's own monotonic limit when the lookups it serves must end at the same moment. `account`, when given, is
     the identity the person confirmed: any other account (or one that cannot be identified) is refused before anything is sent."""
     if QUOTA_BLOCK:  # fixed, so nothing is resolved or run, not even the account query, to learn it
-        raise Failed(QUOTA_BLOCK)
+        raise Failed(refused())
     deadline = deadline or time.monotonic() + timeout  # one deadline for the whole attempt, the account check included
     exe = executable()
     if not exe:
