@@ -581,6 +581,16 @@ def test_the_page_title_gives_puesto_and_empresa_only_when_it_holds_exactly_one_
     assert capture.title_fields(titled(title), url) == expected
 
 
+def test_the_page_title_is_the_documents_own_not_a_picture_label_a_comment_or_a_script_string():
+    # Intent: the title reader keeps the rule that an <svg>'s <title> is a picture's label, and ignores titles that
+    # sit in a comment or a script, while it reads the entities and inner tags of the real one.
+    page = ("<!-- <title>Viejo - Otra</title> --><svg><title>Logo - Marca</title></svg>"
+            "<script>var t = '<title>Script - Falso</title>';</script>"
+            "<title>Analista &amp; Datos - <b>Empresa</b> Inventada</title><title>Segundo - Otro</title>")
+    assert capture.title_fields(f"<html><head>{page}</head></html>", "https://jobs.example/p/1") == \
+        {"title": "Analista & Datos", "company": "Empresa Inventada"}
+
+
 @pytest.mark.parametrize("hostile", ["<title" * 200_000, "<title>" * 200_000, "<!--" * 200_000])
 def test_the_page_title_is_read_in_linear_time(hostile):
     # Same CPU timer as the deeply nested page below: a search for <title>…</title> would rescan the rest of a
