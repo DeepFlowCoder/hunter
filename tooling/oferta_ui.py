@@ -96,20 +96,25 @@ class Views:
                 out.append('<section class=box><h2>Términos de una oferta</h2><p class=hint>El texto de esa oferta no está en este Mac '
                            '(llegó con tus datos o ya se borró); los términos que confirmaste siguen aquí.</p>'
                            + self.negotiation(h, row, hidden, saved) + '</section>')
-        if len(out) == 1:
+        empty = len(out) == 1
+        if empty:
             out.append('<p class=hint>Todavía no hay una oferta en tu correo para esta vacante.</p>')
-        out.append(self.paste_form(csrf, row))
+        out.append(self.paste_form(csrf, row, folded=not empty))
         return ''.join(out)
 
-    def paste_form(self, csrf, row):
-        """An offer that came by another road: pasted or dropped as text, sealed exactly like a mail."""
-        return (f'<details class=fold><summary>Me llegó la oferta por otro lado</summary>'
-                f'<form method=post action="{PATH}/pegar"><input type=hidden name=csrf value="{_e(csrf)}">'
+    def paste_form(self, csrf, row, folded=True):
+        """An offer that came by another road: pasted or dropped as text, sealed exactly like a mail. On a page with
+        nothing else it is the one thing to do there, so it stands open instead of folded."""
+        title = 'Me llegó la oferta por otro lado'
+        form = (f'<form method=post action="{PATH}/pegar"><input type=hidden name=csrf value="{_e(csrf)}">'
                 f'<input type=hidden name=k value="{_e(row["key"])}">'
                 '<p class=hint>Pega el texto de la oferta o suelta aquí un archivo de texto. Hunter lo guarda cifrado en este Mac, '
                 'igual que un correo, y no lo envía a ningún lado.</p>'
                 '<label>Texto de la oferta <textarea id=oferta-texto name=text rows=8 required></textarea></label>'
-                '<button class="btn p">Guardar cifrada</button></form></details>')
+                '<button class="btn p">Guardar cifrada</button></form>')
+        if folded:
+            return f'<details class=fold><summary>{title}</summary>{form}</details>'
+        return f'<section class=box><h2>{title}</h2>{form}</section>'
 
     def references(self, h, row):
         """What the person already gave Hunter, as yearly figures: the minimum of the profile that scored this role, the
