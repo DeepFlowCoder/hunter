@@ -480,8 +480,9 @@ def make_handler(app):
         timeout = SOCKET_TIMEOUT  # applied to the socket in setup: per read, so a slow but moving upload is not cut
 
         def log_message(self, fmt, *args):
-            # The request line of /entrar and /emparejar carries a one-time token: never log it.
-            sys.stderr.write("app: %s\n" % re.sub(r"([?&]t=)[A-Za-z0-9_-]+", r"\1…", fmt % args))
+            # Request lines that carry a credential: /entrar and /emparejar (t, a one-time token) and Google's return
+            # to / after «Conectar Gmail» (state, and code: single use, with a slash in it). Never log their values.
+            sys.stderr.write("app: %s\n" % re.sub(r"([?&](?:t|state|code)=)[^&\s\"'#]+", r"\1…", fmt % args))
 
         # ---- plumbing ----
         def _send(self, status, body="", ctype="text/html; charset=utf-8", headers=()):
