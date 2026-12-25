@@ -6,6 +6,7 @@ step with the reason it gives and the existing reviewed screen that repeats it, 
 never approves one. `Views` serves `/ajustes/caso-listo` (the activation and its switch) and `/caso/recibo` (the
 exact text a step sent). The trigger rules and the worker are tooling/caso_auto.py.
 """
+import math
 import urllib.parse
 
 try:
@@ -19,10 +20,10 @@ try:
     import second_reader
     import state_file
     import ui_text
-    from ui_base import _e, _hidden, fill_here_html, head_html
+    from ui_base import _e, _hidden, datum_html, fill_here_html, head_html, ruler_html
 except ImportError:
     from tooling import app_core as core, caso, caso_auto, cv_gen, drafting, prefill, providers, second_reader, state_file, ui_text
-    from tooling.ui_base import _e, _hidden, fill_here_html, head_html
+    from tooling.ui_base import _e, _hidden, datum_html, fill_here_html, head_html, ruler_html
 
 try:
     import rutas
@@ -213,6 +214,44 @@ def _steps_table(selections):
             f"<tbody>{''.join(rows)}</tbody></table>")
 
 
+def _cost_html(cap, per_role, limit, left):
+    """The most a day can cost: the roles the budget lets run (the cap, or fewer when the cap does not fit) times the
+    estimated cost per role, ruled against the daily budget. A cap that does not fit says what it would cost and how
+    many roles run before the budget stops Hunter. The figure multiplies the unrounded estimate, so the per-role price
+    beside it reads «cerca de»."""
+    if per_role is None:
+        return ("<section class=caso-cost><p class=warn>La app no tiene precio para uno de los modelos elegidos, así que no "
+                "puede prepararlas.</p></section>")
+    total = cap * per_role
+    fits = round(total, 8) <= round(limit, 8)
+    runs = cap if fits else (math.floor(round(limit / per_role, 8)) if per_role > 0 else 0)
+    shown = runs * per_role
+    share = min(100, 100 * shown / limit) if limit > 0 else 100
+    budget = f"Presupuesto diario {ui_text.usd(limit)}"
+    out = ["<section class=\"box caso-cost\" aria-label=\"Lo más que puede costar al día\">",
+           datum_html("Lo más que puede costar al día", ui_text.usd(shown),
+                      f"{ui_text.n(runs, 'vacante', 'vacantes')} × cerca de {ui_text.usd(per_role)} por vacante", big=True),
+           ruler_html(share, f"{ui_text.usd(shown)} de un presupuesto diario de {ui_text.usd(limit)}",
+                      marks=((100, budget, "before"),), tone="" if fits else "warn")]
+    if not fits:
+        out.append("<p class=caso-stop><span class=\"chip is-warn\">No cabe</span>"
+                   f"<span>Con {cap} serían {_e(ui_text.usd(total))}: Hunter prepara hasta {runs} y se detiene.</span></p>")
+    out.append("<p class=hint>Antes de leer la clave, cada vacante aparta de tu presupuesto diario lo máximo que podría costar; "
+               f"hoy te quedan {_e(ui_text.usd(max(0.0, left)))} de {_e(ui_text.usd(limit))} y, si ya no alcanza, Hunter se "
+               "detiene.</p></section>")
+    return "".join(out)
+
+
+def _consent_html(selections):
+    """What each step reads and never reads and who receives it: open, right above Activar."""
+    companies = " y ".join(dict.fromkeys(providers.PROVIDERS[s["provider"]]["company"] for s in selections.values()))
+    reads = "".join(f"<li><b>{_e(STEP_LABELS[step])}:</b> {_e(READS[step])}</li>" for step in selections)
+    return (f"<div class=caso-consent><p class=hint>Lo que lee cada paso</p><ul>{reads}</ul>"
+            f"<p>Lo recibe <b>{_e(companies)}</b> con tu clave del Llavero, que se lee solo cuando una vacante va a "
+            "prepararse. Nada se envía a una empresa, ni se aprueba, ni se postula: son borradores que apruebas uno por uno. "
+            "Cada petición deja un recibo que puedes abrir.</p></div>")
+
+
 class Views:
     def routes(self):
         return [
@@ -227,45 +266,39 @@ class Views:
     def pantalla(self, h):
         csrf, selections = h.sess["csrf"], _selections()
         saved, live = caso_auto.config(), caso_auto.active()
-        companies = " y ".join(dict.fromkeys(providers.PROVIDERS[s["provider"]]["company"] for s in selections.values()))
-        typical = _per_role(selections)
         budget = second_reader.shown_usage()
         cap = (saved or {}).get("tope", caso_auto.DEFAULT_CAP)
-        cost = (f"Cuesta cerca de {ui_text.usd(typical)} por vacante; con el tope de {cap}, hasta "
-                f"{ui_text.usd(typical * cap)} al día si todas se preparan. " if typical is not None
-                else "La app no tiene precio para uno de los modelos elegidos, así que no puede prepararlas. ")
+        chip = '<span class="chip is-ok">Encendido</span>' if live else "<span class=chip>Apagado</span>"
         if live:
-            state = (f"<p><b>Encendido.</b> {_e(MODE_TEXT[live['modo']])}. "
+            state = (f"<p>{_e(MODE_TEXT[live['modo']])}. "
                      + (f"Tope diario: {live['tope']} vacantes." if live["modo"] == "antes" else "") + "</p>"
                      f"<form method=post action={PAGE} class=row>{_hidden(csrf, accion='apagar')}"
                      "<button>Apagar</button><span class=hint>Deja de prepararlas; lo ya preparado se queda.</span></form>")
         elif saved:
             state = ("<p class=warn>Cambiaste el modelo de un paso desde que lo activaste, así que está apagado. "
-                     "Revisa la tabla y vuelve a activarlo.</p>")
+                     "Revisa los modelos en «Qué hace con cada vacante» y vuelve a activarlo.</p>")
         else:
-            state = "<p><b>Apagado.</b> Hunter no prepara nada por su cuenta hasta que lo actives aquí.</p>"
+            state = "<p>Hunter no prepara nada por su cuenta hasta que lo actives aquí.</p>"
         modes = "".join(
             f'<label class=row><input type=radio name=modo value={m}{" checked" if (saved or {}).get("modo", "antes") == m else ""}'
             f' style="width:auto"> <span>{_e(MODE_TEXT[m])}</span></label>' for m in caso_auto.MODES)
-        form = (f"<form method=post action={PAGE} class=box>{_hidden(csrf, accion='activar', firma=_shown(selections))}"
+        form = (f"<form method=post action={PAGE} class=\"box caso-form\">{_hidden(csrf, accion='activar', firma=_shown(selections))}"
                 f"<fieldset><legend><b>Cuándo prepararlas</b></legend>{modes}</fieldset>"
-                f"<label for=tope>Tope diario con «después de cada búsqueda» (1 a {caso_auto.MAX_CAP})</label>"
-                f"<input id=tope name=tope type=number min=1 max={caso_auto.MAX_CAP} value={cap}>"
-                f"<div class=row><button class=p>{'Guardar' if live else 'Activar'}</button></div></form>")
-        body = (head_html("El caso, listo en cada vacante",
-                          "Hunter escribe tu CV ajustado y tu nota antes de que los pidas.")
-                + state
-                + f"<div class=box><p>Para cada vacante, Hunter hace sus pasos en este orden y cada uno pasa su propia revisión "
-                  f"antes de guardarse. Lo recibe <b>{_e(companies)}</b> con tu clave del Llavero, que se lee solo cuando "
-                  "una vacante va a prepararse.</p>" + _steps_table(selections)
-                + f"<p>{_e(cost)}Antes de leer la clave, cada vacante aparta de tu presupuesto diario lo máximo que podría costar; "
-                  f"hoy te quedan {ui_text.usd(max(0.0, budget['limit_usd'] - budget['usd'] - budget['reserved_usd']))} de "
-                  f"{ui_text.usd(budget['limit_usd'])} y, si ya no alcanza, Hunter se detiene.</p>"
-                  "<p class=hint>Nada se envía a una empresa, ni se aprueba, ni se postula: son borradores que apruebas uno por uno. "
-                  "Cada petición deja un recibo que puedes abrir. Si cambias el modelo de un paso en "
-                  "<a href=/ajustes/claude>Claude y gastos</a>, esto se apaga hasta que lo actives otra vez.</p></div>"
-                + form)
-        h.page("/ajustes/caso-listo", "El caso, listo", body, parent=("/ajustes", "Ajustes"))
+                f"<label class=caso-cap for=tope>Hasta <input id=tope name=tope type=number min=1 max={caso_auto.MAX_CAP} "
+                f"value={cap}> vacantes al día</label>"
+                f"<p class=hint>Tope diario de 1 a {caso_auto.MAX_CAP}; solo cuenta con «después de cada búsqueda».</p>"
+                + _consent_html(selections)
+                + f"<div class=row><button class=p>{'Guardar' if live else 'Activar'}</button></div></form>")
+        cost = _cost_html(cap, _per_role(selections), budget["limit_usd"],
+                          budget["limit_usd"] - budget["usd"] - budget["reserved_usd"])
+        steps = (f"<details class=\"box caso-steps\"{'' if live or not saved else ' open'}><summary>Qué hace con cada vacante</summary>"
+                 "<p>Para cada vacante, Hunter hace sus pasos en este orden y cada uno pasa su propia revisión antes de "
+                 "guardarse.</p>" + _steps_table(selections)
+                 + "<p class=hint>Si cambias el modelo de un paso en <a href=/ajustes/claude>Claude y gastos</a>, esto se "
+                   "apaga hasta que lo actives otra vez.</p></details>")
+        head = (f"<div class=head><div><h1 class=caso-title>El caso, listo en cada vacante {chip}</h1>"
+                "<p class=sub>Hunter escribe tu CV ajustado y tu nota antes de que los pidas.</p></div></div>")
+        h.page("/ajustes/caso-listo", "El caso, listo", head + state + form + cost + steps, parent=("/ajustes", "Ajustes"))
 
     def guardar(self, h, form):
         action = form.get("accion")
@@ -275,8 +308,8 @@ class Views:
                 h._flash("ok", "Apagado: Hunter no prepara nada por su cuenta.")
             elif action == "activar":
                 if form.get("firma") != _shown(_selections()):
-                    raise ValueError("Cambió el modelo de un paso desde que abriste esta pantalla. Revisa la tabla y "
-                                     "vuelve a activarlo.")
+                    raise ValueError("Cambió el modelo de un paso desde que abriste esta pantalla. Revisa los modelos en "
+                                     "«Qué hace con cada vacante» y vuelve a activarlo.")
                 if _per_role(_selections()) is None:
                     raise ValueError("La app no tiene precio para un modelo elegido y no gasta en él. Elige otro en Claude y gastos.")
                 caso_auto.activate(form.get("modo", ""), form.get("tope", ""), core._today())

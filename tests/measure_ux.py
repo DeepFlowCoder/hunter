@@ -124,7 +124,7 @@ def export(phase, out=None):
                'vacante-abre': '/vacante?paso=2&k=' + urllib.parse.quote(keys[60], safe=''),
                'vacante-confirma': '/vacante?paso=3&k=' + urllib.parse.quote(keys[60], safe=''),
                'vacante-entrevista': '/vacante?k=' + urllib.parse.quote(keys[61], safe=''),
-               'ajustes': '/ajustes', 'perfil': '/perfil', 'comparar': '/comparar',
+               'ajustes': '/ajustes', 'caso-listo': '/ajustes/caso-listo', 'perfil': '/perfil', 'comparar': '/comparar',
                'sin-descripcion': '/decidir?vista=sin-descripcion', 'despues': '/?carril=despues', 'banco': '/banco',
                'bienvenida-paso-1': '/bienvenida', 'bienvenida-paso-2': '/bienvenida?paso=2&base=ai-fde',
                'bienvenida-paso-3': '/bienvenida?paso=3&base=ai-fde&pais=CO',
