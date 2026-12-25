@@ -39,6 +39,10 @@ jobs:
           PREFILL_TEST_CHROME: /usr/bin/google-chrome
           # Pull requests skip the browser tests to stay in the 300 s budget; the push to main runs them all.
           MARKER: ${{ github.event_name == 'pull_request' && 'not browser' || '' }}
+          # Every scratch file of the suite lives in RAM. SQLite and the state files sync each save to disk, and
+          # the hosted runner's disk sync time varies enough to double the same run (pull request 194: 354 s, then
+          # 177 s on its rerun), so on disk the budget measured the runner's disk instead of the tests.
+          TMPDIR: /dev/shm
           HUNTER_SEEDED_ROOT: ${{ github.workspace }}
           HUNTER_SEEDED_LOG: ${{ runner.temp }}/seeded-private-reads.json
         run: |
