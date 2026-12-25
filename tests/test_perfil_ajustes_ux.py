@@ -158,7 +158,8 @@ def test_the_memory_is_a_list_by_topic_with_dates_and_edit_and_delete_in_place(r
     _say("avoid", "Guardias")
     mid = memoria.add_message("do", "text", "Sin anotar todavía", TODAY)
     page = b.get("/perfil/memoria")[2]
-    assert page.index("<h3>Lo que quieres hacer</h3>") < page.index("Analizar datos") < page.index("<h3>Lo que quieres evitar</h3>")
+    assert (page.index("<b class=nota-tema>Lo que quieres hacer</b>") < page.index("Analizar datos")
+            < page.index("<b class=nota-tema>Lo que quieres evitar</b>"))
     assert "1 dic 2026" in page
     assert "<details class=corregir><summary>Corregir</summary>" in page
     assert "<details class=borrar><summary>Borrar</summary><span>¿Borrar esta nota" in page and "Sí, borrar" in page

@@ -25,6 +25,7 @@ border-radius:var(--r-3);white-space:pre-wrap;overflow-wrap:anywhere}
 .talk .composer{margin:0;padding:0;border:0;background:none}.talk textarea{min-height:5rem}
 .talk .options{display:flex;flex-wrap:wrap;gap:var(--sp-3);margin:var(--sp-2) 0}.talk .options form{margin:0}
 .btn.quiet,button.quiet{background:none;border-color:transparent;color:var(--muted)}
+.fbar .knows{display:inline-flex;align-items:center;min-height:44px;color:var(--bar);font-weight:500;white-space:nowrap}
 .step-line{display:none}.recuerda{background:var(--card);border:1px solid var(--line);border-radius:var(--r-3);
 padding:var(--sp-4);position:sticky;top:var(--sp-4)}.recuerda h2{margin:0 0 var(--sp-1);font-size:var(--t-lg)}
 .recuerda ul{list-style:none;margin:var(--sp-3) 0;padding:0;display:flex;flex-direction:column;gap:var(--sp-3)}
@@ -84,6 +85,16 @@ def note_items(text):
     return "<ul>" + "".join(items) + "</ul>"
 
 
+def missing(mem):
+    """The topics with no confirmed note, in the order Hunter asks them."""
+    return [memoria.TOPIC_ES[t] for t in memoria.TOPICS if not mem["topics"][t]["notes"]]
+
+
+def missing_line(mem):
+    names = missing(mem)
+    return f"<p class=hint>Faltan {len(names)}: {_e(', '.join(names))}.</p>" if names else ""
+
+
 class Views:
     def __init__(self, app, jobs=None):
         self.app, self.jobs = app, jobs
@@ -95,8 +106,6 @@ class Views:
             if notes:
                 rows.append(f"<li><b>{_e(memoria.TOPIC_ES[topic])}</b>"
                             + "".join(note_items(n["text"]) for n in notes) + "</li>")
-            else:
-                rows.append(f"<li class=todo><b>{_e(memoria.TOPIC_ES[topic])}</b><span class=hint>Pendiente</span></li>")
         total = len(memoria.TOPICS)
         pasar = ""
         if memoria.notes(mem):
@@ -104,7 +113,7 @@ class Views:
                      f"<button class=\"btn {'p' if last else 't'}\">Pasar a mis perfiles</button>"
                      "<p class=hint>Abre el borrador con lo que anoté. Nada cambia en tus perfiles hasta «Guardar en mis perfiles».</p></form>")
         return (f"<aside class=recuerda aria-label=\"Lo que Hunter recuerda\"><h2>Lo que Hunter recuerda</h2>"
-                f"<p class=hint>{memoria.covered(mem)} de {total} temas</p><ul>{''.join(rows)}</ul>{pasar}"
+                f"<p class=hint>{memoria.covered(mem)} de {total} temas</p><ul>{''.join(rows)}</ul>{missing_line(mem)}{pasar}"
                 f"<p><a href=/perfil/memoria>Lo que Hunter sabe de ti</a></p>"
                 f"<p><a href=/perfil/publico>Tu perfil público</a></p></aside>")
 
@@ -132,7 +141,7 @@ class Views:
         else:
             lines.append(self._ask(h, mem, *cur, say=say))
         bar = focus_bar_html("/perfil", "Lo que busco", STEP,
-                             '<a class="btn t" href=/perfil/memoria>Lo que Hunter sabe de ti</a>')
+                             '<a class=knows href=/perfil/memoria>Lo que sabe de ti</a>')
         body = (f"<h1 class=visually-hidden>Conversación con Hunter</h1><p class=\"hint step-line\">{STEP}</p><div class=talk><div class=line>{''.join(lines)}{voz_ui.panel_html(h)}</div>{self._panel(mem, csrf, cur is None)}</div>")
         h.focus("Conversación con Hunter", bar, body, css=CSS)
 
@@ -236,22 +245,20 @@ class Views:
         csrf = h.sess["csrf"]
         blocks = []
         for topic in memoria.TOPICS:
-            items = []
             for n in mem["topics"][topic]["notes"]:
                 reading = _reading(n["kind"], n.get("value"))
-                items.append(
-                    f"<li class=nota><p class=nota-text>{_e(n['text'])}</p>"
-                    f"<p class=hint>{_e(ui_text.date(n['at']))}{' · ' + _e(reading) if reading else ''}</p>"
-                    "<div class=nota-acts><details class=corregir><summary>Corregir</summary>"
+                blocks.append(
+                    f"<li class=nota><b class=nota-tema>{_e(memoria.TOPIC_ES[topic])}</b>"
+                    f"<div class=nota-cuerpo><p class=nota-text>{_e(n['text'])}</p>"
+                    f"<p class=hint>{_e(ui_text.date(n['at']))}{' · ' + _e(reading) if reading else ''}</p></div>"
+                    "<details class=corregir><summary>Corregir</summary>"
                     f"<form method=post action=/perfil/memoria>{_hidden(csrf, accion='corregir', nota=n['id'])}"
                     f"<label for=n-{_e(n['id'])}>Tus palabras</label>"
                     f"<textarea id=n-{_e(n['id'])} name=texto>{_e(n['text'])}</textarea>"
                     "<div class=row><button class=\"btn t\">Guardar la corrección</button></div></form></details>"
                     "<details class=borrar><summary>Borrar</summary><span>¿Borrar esta nota y lo que dijiste para ella?</span>"
                     f"<form method=post action=/perfil/memoria>{_hidden(csrf, accion='borrar', nota=n['id'])}"
-                    "<button class=\"btn\">Sí, borrar</button></form></details></div></li>")
-            if items:
-                blocks.append(f"<section class=box><h3>{_e(memoria.TOPIC_ES[topic])}</h3><ul class=notas>{''.join(items)}</ul></section>")
+                    "<button class=\"btn\">Sí, borrar</button></form></details></li>")
         loose = []
         for topic in memoria.TOPICS:
             for m in mem["topics"][topic]["messages"]:
@@ -263,10 +270,10 @@ class Views:
                         "<button class=\"btn\">Borrar este mensaje</button></form></div>")
         body = ("<h1>Lo que Hunter sabe de ti</h1><p class=sub>Esto es todo lo que Hunter guarda de tu perfil, en tu Mac. "
                 "Son tus palabras, tal como las escribiste. Aquí las lees, las corriges o las borras.</p>"
-                + (("<h2>Notas</h2>" + "".join(blocks)) if blocks else "<p>Hunter todavía no tiene notas tuyas.</p>")
+                + self._notice(mem)
+                + (("<h2>Notas</h2><ul class=notas>" + "".join(blocks) + "</ul>") if blocks else "<p>Hunter todavía no tiene notas tuyas.</p>")
                 + (("<h2>Dicho y sin anotar</h2>" + "".join(loose)) if loose else "")
-                + "<p class=row><a class=\"btn t\" href=/perfil/encuesta>Seguir la conversación</a>"
-                "<a class=\"btn\" href=/perfil/publico>Tu perfil público</a></p>"
+                + "<p class=row><a class=btn href=/perfil/publico>Tu perfil público</a></p>"
                 + (f"<details class=box><summary>Borrar todo</summary><p>Borra las notas, lo que dijiste, tu perfil público y la encuesta anterior "
                    f"(data/encuesta.json). No se puede deshacer.</p>"
                    f"<form method=post action=/perfil/memoria>{_hidden(csrf, accion='borrar_todo')}"
@@ -274,6 +281,13 @@ class Views:
                    "<div class=row><button class=\"btn\">Borrar todo</button></div></form></details>"
                    if blocks or loose or survey.load() else ""))
         h.page("/perfil", "Lo que Hunter sabe de ti", body)
+
+    def _notice(self, mem):
+        names = missing(mem)
+        if not names:
+            return ""
+        return (f"<div class=faltan><p>Faltan {len(names)} {'tema' if len(names) == 1 else 'temas'}: {_e(', '.join(names))}.</p>"
+                "<a class=\"btn t\" href=/perfil/encuesta>Seguir la conversación</a></div>")
 
     def guardar_saber(self, h, form):
         action = form.get("accion")

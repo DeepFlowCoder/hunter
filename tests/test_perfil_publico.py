@@ -353,3 +353,43 @@ def test_the_private_file_is_readable_only_by_the_person(running, model):
     remember()
     post(running.browser, accion="armar")
     assert oct(os.stat(pub.path()).st_mode & 0o777) == "0o600"
+
+
+# ---------- third UX wave: the public profile lives in Biblioteca ----------
+def _main(page):
+    return page.split("<main", 1)[1]
+
+
+def test_the_public_profile_is_the_fourth_view_of_biblioteca_beside_the_other_three(running):
+    page = running.browser.get("/perfil/publico")[2]
+    side = page.split("<nav class=side aria-label=Principal>")[1].split("</nav>")[0]
+    assert ('<a href="/banco">Historias' in side and '<a href="/contactos">Contactos' in side
+            and '<a aria-current=page href="/perfil/publico">Tu perfil público</a>' in side)
+    assert '<p class=screen-eyebrow>Biblioteca</p>' in page
+
+
+def test_the_three_facts_are_visible_before_any_draft_exists(running, model):
+    page = running.browser.get("/perfil/publico")[2]
+    for fact in ("Qué lee", "Qué nunca sale", "Quién lo recibe"):
+        assert f"<dt>{fact}</dt>" in page
+    assert "Nadie" in page and "No van: tu sueldo mínimo, tu correo ni tu teléfono." in page
+
+
+def test_the_recipient_fact_names_the_company_once_a_model_is_activated(running, model):
+    b = running.browser
+    remember()
+    activate(b)
+    page = b.get("/perfil/publico")[2]
+    assert "Anthropic (EE. UU.) recibe" in page.split("<dt>Quién lo recibe</dt>")[1].split("</dd>")[0]
+
+
+def test_only_the_next_step_is_filled_with_a_model_activated(running, model):
+    b = running.browser
+    remember()
+    activate(b)
+    filled = lambda: _main(b.get("/perfil/publico")[2]).count('class="btn p"')
+    assert filled() == 1  # Redactarlo
+    post(b, accion="redactar")
+    assert filled() == 1  # Aprobar este texto, not Redactarlo otra vez too
+    approve(b)
+    assert filled() == 1  # Copiar texto

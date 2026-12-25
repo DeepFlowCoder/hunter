@@ -584,7 +584,7 @@ def test_navigation_is_three_moments_a_sheet_and_ajustes(running):
     # the library's views carry their counts beside the names (intent: the shelves' sidebar keeps its counts)
     assert re.search(r'<div class=views><a aria-current=page href="/banco">Historias(?:<span class=n>\d+</span>)?</a>'
                      r'<a href="/documentos">Documentos(?:<span class=n>\d+</span>)?</a>'
-                     r'<a href="/contactos">Contactos(?:<span class=n>\d+</span>)?</a></div>',
+                     r'<a href="/contactos">Contactos(?:<span class=n>\d+</span>)?</a><a href="/perfil/publico">Tu perfil público</a></div>',
                      banco.split("<nav class=side aria-label=Principal>")[1].split("</nav>")[0])
     assert re.search(r'<nav class="segmented views" aria-label="Biblioteca"><a href="/banco" aria-current=page>Historias(?: <span class=n>\d+</span>)?</a>', banco)
     assert '<nav class="segmented views" aria-label="Oportunidades">' in b.get("/decidir")[2]
