@@ -35,7 +35,9 @@ final class JourneyTests: XCTestCase {
             codeField.typeText(code)
             keep(app, "1-pairing")
             app.buttons["pair-button"].tap()
-            let confirm = app.alerts.buttons["Emparejar de todos modos"]
+            // iOS 26 lists a SwiftUI alert's button twice, one nested in the other with the same name and frame,
+            // and a tap needs a single match.
+            let confirm = app.alerts.buttons["Emparejar de todos modos"].firstMatch
             XCTAssertTrue(confirm.waitForExistence(timeout: 10), "a name outside .ts.net is asked about before the code is sent")
             keep(app, "1b-confirm-host")
             confirm.tap()
