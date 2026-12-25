@@ -57,7 +57,10 @@ and pip installs them only as wheels. To add or change a dependency, write `name
 for every wheel that [PyPI's JSON page](https://pypi.org/pypi/pyyaml/6.0.5/json) for that version lists (`urls`, type
 `bdist_wheel`), and do the same for any new package it depends on. The workflows' actions are pinned by commit with
 their tag in a comment. Dependabot proposes updates to both once a week, for versions public for at least 7 days.
-`tests/test_pinning.py` fails on a requirement without its hashes or an action pinned by tag.
+XcodeGen, which the iPhone workflow runs, is its release zip at the version and sha256 in `ios/xcodegen/SHA256SUMS`;
+Dependabot does not see it, so to move it write the new version and the sha256 GitHub lists for that release's
+`xcodegen.zip`. `tests/test_pinning.py` fails on a requirement without its hashes, an action pinned by tag or a
+`brew install` by name.
 
 ## How a contribution is handled
 

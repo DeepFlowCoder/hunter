@@ -77,9 +77,17 @@ jobs:
         run: swift test --package-path ios/HunterCore
 
       - name: Generate the Xcode project
+        # XcodeGen's own release zip (a universal binary), at the version and sha256 kept in ios/xcodegen/SHA256SUMS:
+        # brew would install whatever its formula holds that day. It runs by its path, so no xcodegen the runner image
+        # carries on PATH can stand in for it.
         run: |
-          brew install xcodegen
-          cd ios && xcodegen generate
+          read -r SUM ZIP < ios/xcodegen/SHA256SUMS
+          VERSION="${ZIP#xcodegen-}"; VERSION="${VERSION%.zip}"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$ZIP" "https://github.com/yonaskolb/XcodeGen/releases/download/$VERSION/xcodegen.zip"
+          echo "$SUM  $RUNNER_TEMP/$ZIP" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/$ZIP" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" --version
+          cd ios && "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
 
       - name: Pick and boot an iPhone simulator
         run: |

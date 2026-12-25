@@ -183,7 +183,8 @@ not in front, and the iOS share sheet for files. Text on screen is Spanish.
   opens the iOS share sheet to save or send it; the file is deleted afterwards
   (`LinkPolicy.isAttachment`, the port of `Destino.esAdjunto`).
 
-The Xcode project is generated from `ios/project.yml` with XcodeGen and never committed;
+The Xcode project is generated from `ios/project.yml` with XcodeGen and never committed (CI runs XcodeGen's release
+zip at the version and sha256 kept in `ios/xcodegen/SHA256SUMS`);
 `ios/HunterCore` holds the pure logic with XCTest tests (`swift test --package-path ios/HunterCore`).
 `.github/workflows/ios.yml` runs them on `macos-26`, builds for the simulator without a signing
 identity, and runs one XCUITest journey against Hunter's real server on the runner over a synthetic
