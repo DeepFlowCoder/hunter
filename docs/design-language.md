@@ -225,7 +225,7 @@ kind's line icon in the same square.
 
 **The verdict header** (`cards_html.verdict_html`): what a role's case in Decidir and an undecided role's own page
 open with, drawn by one function so they cannot differ; once Postular is chosen the role page opens with its three
-steps and the header waits in the first fold of the role page's panel (`vacante_panel.summary` is its one line; the home's case keeps `cards_html.verdict_summary_html`). The score as the screen's big figure, its verdict as a state chip
+steps and the header waits in the first fold of the role page's panel (`vacante_html.summary` is its one line; the home's case keeps `cards_html.verdict_summary_html`). The score as the screen's big figure, its verdict as a state chip
 (the app's own words, `ui_base.REC_ES`), «de 100» with where the score came from, the score on the ruler, and
 the criteria (`cards_html.criteria_html`): one `.bar` per criterion with its points out of its maximum, in the
 caution tone under half. By rules they are the six of `triage.DIMENSIONS`; with a verified fit reading they are

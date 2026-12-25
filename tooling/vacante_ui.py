@@ -14,21 +14,21 @@ try:
     import outreach
     import referrals
     import fit_ui
-    import vacante_panel
+    import vacante_html
     import evaluator
     import ui_text
     import uploads
     import app_core as core
     from app_core import append_decision
-    from cards_html import _gate, contacts_html, notice_html, role_ref, rules_details_html, verdict_html
+    from cards_html import _gate, contacts_html, criteria_html, notice_html, role_ref, rules_details_html, verdict_html
     from decision import same_company
     from flow_html import PREPARING, _paste_box, apply_steps_html, closed_label, interview_ahead, outreach_html, packet_html, stage_html
     from ui_base import APPLIED, REC_ES, _e, _fmt, _hidden, _is_linkedin, _safe_href
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import caso, caso_ui, deck_ui, failures, state_file, linkedin_alerts, mail_replies, second_reader, workflow, applications, outreach, referrals, fit_ui, vacante_panel, evaluator, ui_text, uploads
+    from tooling import caso, caso_ui, deck_ui, failures, state_file, linkedin_alerts, mail_replies, second_reader, workflow, applications, outreach, referrals, fit_ui, vacante_html, evaluator, ui_text, uploads
     from tooling import app_core as core
     from tooling.app_core import append_decision
-    from tooling.cards_html import _gate, contacts_html, notice_html, role_ref, rules_details_html, verdict_html
+    from tooling.cards_html import _gate, contacts_html, criteria_html, notice_html, role_ref, rules_details_html, verdict_html
     from tooling.decision import same_company
     from tooling.flow_html import PREPARING, _paste_box, apply_steps_html, closed_label, interview_ahead, outreach_html, packet_html, stage_html
     from tooling.ui_base import APPLIED, REC_ES, _e, _fmt, _hidden, _is_linkedin, _safe_href
@@ -169,7 +169,7 @@ class Views:
             body = (f"<h1>{_e(r.get('title'))}</h1><p class=sub>{_e(where)} · sin descripción todavía</p>"
                     f"<p class=hint>Puntaje por reglas.</p>{stage}"
                     f"<div class=box>{self._capture_context(h, r)}{_paste_box(r, csrf, vol, primary=not stage)}</div>"
-                    + vacante_panel.panel(vacante_panel.fold(
+                    + vacante_html.panel(vacante_html.fold(
                         "Referencias y seguimiento", f"{contacts_html(r)}{outreach_html(r, csrf, workflow.history(), core._today())}"
                                                      f"<div class=row>{' · '.join(links)}</div>")))
             return h.page("/en-curso" if decided else "/decidir", r.get("title") or "Vacante", body, parent=parent)
@@ -191,7 +191,8 @@ class Views:
         reading = ""
         if read_ok:
             reading = fit_ui.evaluation_html(res)
-            fit = vacante_panel.fold("Cómo salió el puntaje", fit, sub=True)
+            # The verdict header opens only a role still being prepared; after it is sent the criteria wait here.
+            fit = vacante_html.fold("Cómo salió el puntaje", f"{criteria_html(res) if decided in APPLIED else ''}{fit}", sub=True)
             rules_title = (f"Reglas por palabras clave: {_fmt(round(current.get('score', 0)))} · "
                            f"{REC_ES.get(current.get('recommendation'), '')}")
         else:
@@ -205,20 +206,20 @@ class Views:
                  else f"<p><span class=chip>{_e(origin)}</span></p>")
         why = badge + f"{self._reading_status(h, r, res, unavailable)}{reading}{against}"
         if decided:
-            body_of_why = f"{verdict_html(res, h._profiles())}{why}{fit}"
-            verdict_fold = vacante_panel.fold(vacante_panel.summary(res, "Por qué la elegiste"),
-                                              body_of_why + vacante_panel.fold(_e(rules_title), rules_html, sub=True))
+            body_of_why = f"{verdict_html(res, h._profiles()) if decided in PREPARING else ''}{why}{fit}"
+            verdict_fold = vacante_html.fold(vacante_html.summary(res, "Por qué la elegiste"),
+                                              body_of_why + vacante_html.fold(_e(rules_title), rules_html, sub=True))
             lead = ""
         else:  # a role still to decide keeps its verdict header and its reasons above the gate that asks for the decision
-            verdict_fold = vacante_panel.fold(_e(rules_title), fit + rules_html)
+            verdict_fold = vacante_html.fold(_e(rules_title), fit + rules_html)
             lead = why
-        panel = vacante_panel.panel(
+        panel = vacante_html.panel(
             verdict_fold,
-            vacante_panel.fold(f"Descripción del puesto{', con las citas marcadas' if quotes else ''}",
+            vacante_html.fold(f"Descripción del puesto{', con las citas marcadas' if quotes else ''}",
                                f"<pre>{fit_ui.mark_quotes(jd_body, quotes)}</pre>"),
-            vacante_panel.fold("Referencias y seguimiento",
+            vacante_html.fold("Referencias y seguimiento",
                                f"{contacts_html(r)}{outreach_html(r, csrf, workflow.history(), core._today(), referral=referral_ask)}"),
-            vacante_panel.fold("Documentos e historial",
+            vacante_html.fold("Documentos e historial",
                                f"{'' if decided in PREPARING else packet_html(r, res, csrf)}"
                                f"<div class=row>{' · '.join(links)}</div><ul>{log or '<li>Sin movimientos todavía.</li>'}</ul>"))
         if decided in PREPARING:
