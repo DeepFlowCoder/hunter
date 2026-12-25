@@ -1,8 +1,8 @@
-"""The activation screen of «El caso, listo» in real Chrome: the cap field stays narrow and the decision stays in view.
+"""The activation screen of «El caso, listo» in real Chrome: the cap field stays narrow and Activar leads the folded steps.
 
 Intent source: the approved plan of the third UX wave, part «caso-listo-decision-primero»: the cap field no longer
-stretches across the whole screen, «Activar» (the only filled button) comes before the table of steps, and touch targets
-keep 44 px. Skips without Chrome.
+stretches across the whole screen, «Activar» (the only filled button) comes before the folded table of steps, and the
+mode rows keep 44 px to touch. Skips without Chrome.
 """
 import pytest
 
@@ -42,7 +42,7 @@ def screen(running, tmp_path):
 
 
 @pytest.mark.parametrize("width,height,mobile", [(1280, 900, False), (390, 844, True)])
-def test_the_cap_field_is_narrow_and_activar_is_the_one_filled_button_in_view(screen, width, height, mobile):
+def test_the_cap_field_is_narrow_and_activar_is_the_one_filled_button_before_the_folded_steps(screen, width, height, mobile):
     got = screen(width, height, mobile)
     assert got["tope"] <= 120 and (got["topeH"] >= 44 or not mobile)  # a number of at most two digits never takes the line
     assert got["scroll"] <= got["inner"]

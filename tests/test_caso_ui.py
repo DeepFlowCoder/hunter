@@ -14,7 +14,7 @@ from types import SimpleNamespace
 
 from tests import eval_caso as ev
 from tests.support_caso_auto import DAY, SECRET, set_status, undecided
-from tooling import caso, caso_auto, caso_ui, deck_ui, drafting, interview_coach as coach, providers, second_reader as sr, ui_text
+from tooling import caso, caso_auto, caso_ui, deck_ui, drafting, interview_coach as coach, providers, second_reader as sr
 
 CSRF_PAGE = "/ajustes/caso-listo"
 
@@ -227,22 +227,44 @@ def test_the_cap_is_a_narrow_field_inside_a_sentence(running):
 
 
 def test_a_cap_that_does_not_fit_the_daily_budget_says_how_many_are_prepared_and_stops():
-    # Intent: «Con N serían US$X: Hunter prepara M y se detiene», with the figure's basis and the budget it is ruled against.
-    per_role = 0.78
-    html_ = caso_ui._cost_html(5, per_role, 1.00, 1.00)
-    assert "US$3.90" in html_ and "5 vacantes × cerca de US$0.78" in html_ and "US$1.00" in html_
+    # Intent: «Con N serían US$X: Hunter prepara M y se detiene»; the figure and the fill show what the budget lets run
+    # (M × cost), never the cost of a cap the budget stops, as the approved preview draws it.
+    html_ = caso_ui._cost_html(5, 0.78, 1.00, 1.00)
     assert "Con 5 serían US$3.90: Hunter prepara 1 y se detiene." in html_
-    fits = caso_ui._cost_html(1, per_role, 1.00, 1.00)
-    assert "Con 1 serían" not in fits and "US$0.78" in fits and "se detiene" not in fits.split("Antes de leer")[0]
-    exact = caso_ui._cost_html(2, 0.50, 1.00, 1.00)  # two roles of US$0.50 spend the budget exactly: it fits
-    assert "Con 2 serían" not in exact
-    assert "Hunter prepara 2 y se detiene" in caso_ui._cost_html(3, 0.50, 1.00, 1.00)
+    assert "<p class=\"datum-num is-big\">US$0.78</p>" in html_ and "1 vacante × cerca de US$0.78" in html_
+    assert "Presupuesto diario US$1.00" in html_ and "ruler-fill is-warn" in html_
+    fits = caso_ui._cost_html(1, 0.78, 1.00, 1.00)
+    assert "Con 1 serían" not in fits and "ruler-fill is-warn" not in fits and "Cabe" not in fits
+    assert "Con 2 serían" not in caso_ui._cost_html(2, 0.50, 1.00, 1.00)  # two of US$0.50 spend the budget exactly
+    eight = caso_ui._cost_html(8, 0.1562, 1.00, 1.00)
+    assert "Con 8 serían US$1.25: Hunter prepara 6 y se detiene." in eight and "US$0.94" in eight
     assert "Hunter prepara 0 y se detiene" in caso_ui._cost_html(3, 1.20, 1.00, 1.00)
     assert "no tiene precio" in caso_ui._cost_html(5, None, 1.00, 1.00)
 
 
-def test_the_screen_shows_the_figure_with_its_base_for_the_models_chosen(running):
+def test_the_figure_with_its_base_sits_after_activar_for_the_models_chosen(running):
+    # Intent: «después una cifra con su base»; the default models cost about US$0.16 a role, 5 of them US$0.78 of US$1.00.
     page = off_page(running)
-    per_role = caso_ui._per_role(caso_ui._selections())
-    assert "Lo más que puede costar al día" in page and ui_text.usd(5 * per_role) in page and "5 vacantes × cerca de " + ui_text.usd(per_role) in page
-    assert ui_text.usd(sr.shown_usage()["limit_usd"]) in page
+    assert page.index("Lo más que puede costar al día") > page.index("<button class=p>Activar</button>")
+    assert "<p class=\"datum-num is-big\">US$0.78</p>" in page and "5 vacantes × cerca de US$0.16 por vacante" in page
+    assert "Presupuesto diario US$1.00" in page and "serían" not in page
+
+
+def test_a_cap_of_8_does_not_fit_the_default_budget_and_the_screen_says_so(running):
+    b = running.browser
+    page = off_page(running)
+    b.post(CSRF_PAGE, {"csrf": b.csrf(CSRF_PAGE), "accion": "activar", "modo": "antes", "tope": "8", "firma": shown(page)})
+    page = b.get(CSRF_PAGE)[2]
+    assert "Con 8 serían US$1.25: Hunter prepara 6 y se detiene." in page and "<p class=\"datum-num is-big\">US$0.94</p>" in page
+
+
+def test_the_switched_on_screen_has_a_chip_a_filled_guardar_and_an_outlined_apagar(running):
+    b = running.browser
+    page = off_page(running)
+    b.post(CSRF_PAGE, {"csrf": b.csrf(CSRF_PAGE), "accion": "activar", "modo": "antes", "tope": "3", "firma": shown(page)})
+    page = b.get(CSRF_PAGE)[2]
+    assert "<button class=p>Guardar</button>" in page and "<button>Apagar</button>" in page and "Activar</button>" not in page
+    sr.set_selection("cv", "anthropic", "claude-sonnet-5-5")  # voided: the models changed since the activation
+    voided = b.get(CSRF_PAGE)[2]
+    assert "Apagado" in voided and "Cambiaste el modelo de un paso" in voided
+    assert re.search(r"<details class=\"box caso-steps\" open>", voided)

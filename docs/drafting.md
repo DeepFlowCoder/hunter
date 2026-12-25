@@ -211,9 +211,10 @@ Ajustes → **El caso, listo** (`/ajustes/caso-listo`) is a one-time activation,
 to run without Por enviar's button. It names the company that receives each step, the model of each step, what each
 step reads (for the CV: the style instructions, the master, the variant and the posting, every part its request
 carries) and the daily cap, and chooses one of two moments. The screen leads with its decision: the state is a chip
-beside the title, then the two moments, «Hasta N vacantes al día», the most a day can cost (cap × cost per role, ruled
-against the daily budget, with «Con N serían US$X: Hunter prepara M y se detiene» when the cap does not fit), the open
-consent sentences and the one filled button; the table of steps folds in «Qué hace con cada vacante» (`caso_css.py`):
+beside the title, then the two moments, «Hasta N vacantes al día», the open consent sentences and the one filled
+button; after it comes the most a day can cost (the roles the budget lets run × the estimated cost per role, ruled
+against the daily budget, with «Con N serían US$X: Hunter prepara M y se detiene» when the cap does not fit); the
+table of steps folds in «Qué hace con cada vacante» (`caso_css.py`):
 
 - **`antes`**: after every search (`Search._run`, or, for the 06:30 search that runs in its own process, the app seeing
   its new `data/reports/<day>.html` when it starts and when the home opens: `caso_auto.Runner.after_scheduled`), roles that are not decided and whose verdict is APPLY (at or above the

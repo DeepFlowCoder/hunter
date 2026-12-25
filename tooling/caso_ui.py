@@ -20,10 +20,10 @@ try:
     import second_reader
     import state_file
     import ui_text
-    from ui_base import _e, _hidden, fill_here_html, head_html
+    from ui_base import _e, _hidden, datum_html, fill_here_html, head_html, ruler_html
 except ImportError:
     from tooling import app_core as core, caso, caso_auto, cv_gen, drafting, prefill, providers, second_reader, state_file, ui_text
-    from tooling.ui_base import _e, _hidden, fill_here_html, head_html
+    from tooling.ui_base import _e, _hidden, datum_html, fill_here_html, head_html, ruler_html
 
 try:
     import rutas
@@ -215,26 +215,25 @@ def _steps_table(selections):
 
 
 def _cost_html(cap, per_role, limit, left):
-    """The most a day can cost, with its basis (cap × the estimated cost per role), ruled against the daily budget; a cap
-    that does not fit says how many roles run before the budget stops Hunter. The figure multiplies the unrounded
-    estimate, so the per-role price beside it reads «cerca de»."""
+    """The most a day can cost: the roles the budget lets run (the cap, or fewer when the cap does not fit) times the
+    estimated cost per role, ruled against the daily budget. A cap that does not fit says what it would cost and how
+    many roles run before the budget stops Hunter. The figure multiplies the unrounded estimate, so the per-role price
+    beside it reads «cerca de»."""
     if per_role is None:
         return ("<section class=caso-cost><p class=warn>La app no tiene precio para uno de los modelos elegidos, así que no "
                 "puede prepararlas.</p></section>")
     total = cap * per_role
     fits = round(total, 8) <= round(limit, 8)
-    runs = math.floor(round(limit / per_role, 8)) if per_role > 0 else 0
-    share = min(100, round(100 * total / limit)) if limit > 0 else 100
-    out = ["<section class=caso-cost aria-label=\"Lo más que puede costar al día\">",
-           "<p class=hint>Lo más que puede costar al día</p>",
-           f"<p class=caso-fig><b>{_e(ui_text.usd(total))}</b><span>{_e(ui_text.n(cap, 'vacante', 'vacantes'))} × "
-           f"cerca de {_e(ui_text.usd(per_role))} por vacante</span></p>",
-           f"<div class=caso-rule role=img aria-label=\"{_e(ui_text.usd(total))} contra un presupuesto diario de "
-           f"{_e(ui_text.usd(limit))}\"><i{'' if fits else ' class=is-warn'} style=\"width:{share}%\"></i></div>",
-           f"<p class=caso-scale><span>US$0</span><span>Presupuesto diario {_e(ui_text.usd(limit))}</span></p>"]
-    if fits:
-        out.append("<p class=caso-stop><span class=\"chip is-ok\">Cabe en tu presupuesto</span></p>")
-    else:
+    runs = cap if fits else (math.floor(round(limit / per_role, 8)) if per_role > 0 else 0)
+    shown = runs * per_role
+    share = min(100, 100 * shown / limit) if limit > 0 else 100
+    budget = f"Presupuesto diario {ui_text.usd(limit)}"
+    out = ["<section class=\"box caso-cost\" aria-label=\"Lo más que puede costar al día\">",
+           datum_html("Lo más que puede costar al día", ui_text.usd(shown),
+                      f"{ui_text.n(runs, 'vacante', 'vacantes')} × cerca de {ui_text.usd(per_role)} por vacante", big=True),
+           ruler_html(share, f"{ui_text.usd(shown)} de un presupuesto diario de {ui_text.usd(limit)}",
+                      marks=((100, budget, "before"),), tone="" if fits else "warn")]
+    if not fits:
         out.append("<p class=caso-stop><span class=\"chip is-warn\">No cabe</span>"
                    f"<span>Con {cap} serían {_e(ui_text.usd(total))}: Hunter prepara {runs} y se detiene.</span></p>")
     out.append("<p class=hint>Antes de leer la clave, cada vacante aparta de tu presupuesto diario lo máximo que podría costar; "
@@ -288,10 +287,10 @@ class Views:
                 f"<label class=caso-cap for=tope>Hasta <input id=tope name=tope type=number min=1 max={caso_auto.MAX_CAP} "
                 f"value={cap}> vacantes al día</label>"
                 f"<p class=hint>Tope diario de 1 a {caso_auto.MAX_CAP}; solo cuenta con «después de cada búsqueda».</p>"
-                + _cost_html(cap, _per_role(selections), budget["limit_usd"],
-                             budget["limit_usd"] - budget["usd"] - budget["reserved_usd"])
                 + _consent_html(selections)
                 + f"<div class=row><button class=p>{'Guardar' if live else 'Activar'}</button></div></form>")
+        cost = _cost_html(cap, _per_role(selections), budget["limit_usd"],
+                          budget["limit_usd"] - budget["usd"] - budget["reserved_usd"])
         steps = (f"<details class=\"box caso-steps\"{'' if live or not saved else ' open'}><summary>Qué hace con cada vacante</summary>"
                  "<p>Para cada vacante, Hunter hace sus pasos en este orden y cada uno pasa su propia revisión antes de "
                  "guardarse.</p>" + _steps_table(selections)
@@ -299,7 +298,7 @@ class Views:
                    "apaga hasta que lo actives otra vez.</p></details>")
         head = (f"<div class=head><div><h1 class=caso-title>El caso, listo en cada vacante {chip}</h1>"
                 "<p class=sub>Hunter escribe tu CV ajustado y tu nota antes de que los pidas.</p></div></div>")
-        h.page("/ajustes/caso-listo", "El caso, listo", head + state + form + steps, parent=("/ajustes", "Ajustes"))
+        h.page("/ajustes/caso-listo", "El caso, listo", head + state + form + cost + steps, parent=("/ajustes", "Ajustes"))
 
     def guardar(self, h, form):
         action = form.get("accion")
