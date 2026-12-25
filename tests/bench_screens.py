@@ -124,15 +124,15 @@ def run(profile):
         from tooling import app as appmod
         from tooling.daily_schedule import Schedule
         from tooling import app_core
-        from tests.test_daily_schedule import FakeLaunchd
-        from tests import test_app
-        real_conn = test_app.http.client.HTTPConnection
+        from tests.support_daily_schedule import FakeLaunchd
+        from tests import support_app
+        real_conn = support_app.http.client.HTTPConnection
 
         class SlowConn(real_conn):  # the test client gives up after 10 s; a slow screen must still be measured
             def __init__(self, host, port, timeout=None):
                 super().__init__(host, port, timeout=900)
-        test_app.http.client.HTTPConnection = SlowConn
-        Browser = test_app.Browser
+        support_app.http.client.HTTPConnection = SlowConn
+        Browser = support_app.Browser
         app_core._today = lambda: TODAY
         entry = os.path.join(tmp, "entry")
         os.makedirs(entry, mode=0o700)

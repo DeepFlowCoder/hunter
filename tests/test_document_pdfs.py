@@ -8,36 +8,11 @@ import pytest
 
 from tooling import applications as a, documents as d, drafting, prefill, prep
 from tooling import app_core
-from tests.test_discover import env, TODAY  # noqa: F401
-from tests.test_documents import prepared  # noqa: F401
+from tests.support_discover import TODAY
 from tests.chrome_pipe import CHROME, needs_chrome
-from tests.test_drafting import drafted, Store, fake_api, OUTPUT  # noqa: F401
-from tests.test_app import running, _key  # noqa: F401
-from tests.test_applications import row as make_row, saved_row
-
-# Stands in for Chrome: writes "%PDF-" plus the printed HTML and the %%EOF trailer,
-# so tests can see which source was rendered. FAKE_CHROME_FAIL makes it fail like a
-# crash before printing; FAKE_CHROME_EXIT is its exit status after writing, and
-# FAKE_CHROME_CUT writes only the first half of the file.
-FAKE_CHROME = f"""#!{sys.executable}
-import os, sys, urllib.parse
-if os.environ.get("FAKE_CHROME_FAIL"):
-    sys.exit(1)
-out = next(a.split("=", 1)[1] for a in sys.argv if a.startswith("--print-to-pdf="))
-page = urllib.parse.unquote(sys.argv[-1].replace("file://", ""))
-pdf = b"%PDF-fake\\n" + open(page, "rb").read() + b"\\n%%EOF\\n"
-open(out, "wb").write(pdf[:len(pdf) // 2] if os.environ.get("FAKE_CHROME_CUT") else pdf)
-sys.exit(int(os.environ.get("FAKE_CHROME_EXIT", "0")))
-"""
-
-
-@pytest.fixture
-def chrome(tmp_path, monkeypatch):
-    path = tmp_path / "fake-chrome"
-    path.write_text(FAKE_CHROME)
-    path.chmod(0o755)
-    monkeypatch.setattr(d, "CHROMES", (str(path),))
-    return path
+from tests.support_drafting import Store, fake_api, OUTPUT
+from tests.support_app import _key
+from tests.support_applications import row as make_row, saved_row
 
 
 def _older(path):

@@ -12,10 +12,9 @@ import urllib.parse
 import pytest
 
 from tooling import deck_ui
-from tests.test_app import _confirm_referral, _force_recommendation, _key, _unfolded, running  # noqa: F401 (fixture)
-from tests.test_discover import env  # noqa: F401 (fixture)
-from tests.test_grouping import _apply_elsewhere
-from tests.test_phone import Phone, _mac_on, _pair_by_qr
+from tests.support_app import _confirm_referral, _force_recommendation, _key, _unfolded
+from tests.support_grouping import _apply_elsewhere
+from tests.support_phone import Phone, _mac_on, _pair_by_qr
 
 JSON = {"Accept": "application/json"}
 

@@ -6,9 +6,8 @@ import json
 import urllib.parse
 
 from tests.chrome_pipe import Chrome, needs_chrome, settle_page
-from tests.test_app import _key, running  # noqa: F401 (fixture)
-from tests.test_discover import env  # noqa: F401 (fixture)
-from tests.test_prep import _with_jd, seed_bank
+from tests.support_app import _key
+from tests.support_prep import _with_jd, seed_bank
 
 pytestmark = needs_chrome
 

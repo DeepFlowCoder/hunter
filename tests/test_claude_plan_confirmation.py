@@ -8,8 +8,6 @@ import pytest
 
 from tooling import claude_code, llm_send, second_reader as sr
 from tests import claude_standin
-from tests.test_app import running  # noqa: F401 (fixture)
-from tests.test_discover import env  # noqa: F401 (fixture)
 
 REAL_BLOCK = claude_code.QUOTA_BLOCK
 STANDIN_AUTH = {"email": "persona@example.test", "subscriptionType": "max", "authMethod": "claude.ai"}  # claude_standin's own

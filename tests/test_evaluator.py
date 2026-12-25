@@ -11,8 +11,8 @@ import pytest
 from tooling import app_core, cards_html, claude_code, evaluator, failures, fit_ui, pipeline_db, providers
 from tooling import second_reader as sr, triage
 from tests import claude_standin
-from tests.test_second_reader import Store
-from tests.test_triage import make_profile
+from tests.support_second_reader import Store
+from tests.support_triage import make_profile
 
 JD = ("We are hiring a Program Manager to lead continuous improvement programs across operations. "
       "You will analyze data with SQL and Python and answer support tickets on weekends. "

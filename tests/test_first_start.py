@@ -4,9 +4,8 @@ card, and shows no numbers of zeros until roles exist."""
 import re
 import sqlite3
 
-from tests.test_app import Browser, running  # noqa: F401 (fixture)
-from tests.test_decision_cards import cards_of, link
-from tests.test_discover import env  # noqa: F401 (fixture)
+from tests.support_app import Browser
+from tests.support_decision_cards import cards_of, link
 
 
 def _home(running, profiled):

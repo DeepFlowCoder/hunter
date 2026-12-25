@@ -13,12 +13,9 @@ import urllib.parse
 import pytest
 
 from tooling import apns, daily_notice, phone
-from tests.test_discover import env  # noqa: F401 (fixture used by running)
-from tests.test_app import running  # noqa: F401 (fixture)
-from tests.test_daily_notice import seeded  # noqa: F401 (fixture)
-from tests.test_phone import HOST, _mac_on
-from tests.test_phone_app import call, pair
-from tests.test_recordings import raw_upload
+from tests.support_phone import HOST, _mac_on
+from tests.support_phone_app import call, pair
+from tests.support_recordings import raw_upload
 
 TOKEN = "ab" * 32
 OTHER = "cd" * 32

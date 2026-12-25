@@ -6,53 +6,17 @@ person gave by pressing «Llenar en Hunter», once per role and page load, with 
 extension nor the phone can ask. Nothing here submits a form.
 """
 import base64
-import http.client
 import json
 import socket
-from pathlib import Path
 
 import pytest
 
-from tooling import app_core, applications, formulario_ui, prefill
-from tests.test_app import running, _db, _raw_request  # noqa: F401
-from tests.test_discover import env  # noqa: F401
-from tests.test_prefill import ANA, FIXTURES, FORM_URL, ext, pair, postular
+from tooling import app_core, formulario_ui, prefill
+from tests.support_app import _db, _raw_request
+from tests.support_prefill import FIXTURES, FORM_URL, ext, pair
+from tests.support_formulario_ui import PDF, credential, win
 
-PDF = b"%PDF-1.4 synthetic cv for tests\n"
 RAW = json.loads((FIXTURES / "greenhouse.fields.json").read_text(encoding="utf-8"))
-
-
-def credential(running):
-    """What the launcher would hand the window: read from the file the app leaves beside the entry link."""
-    return Path(running.app.entry_path + "-ventana").read_text()
-
-
-def win(app, path, body=None, *, cred, origin=None, host=None, method="POST", ctype="application/json"):
-    c = http.client.HTTPConnection("127.0.0.1", app.port, timeout=10)
-    headers = {"Host": host or f"127.0.0.1:{app.port}", "Content-Type": ctype}
-    if cred is not None:
-        headers["X-Ventana-Clave"] = cred
-    if origin:
-        headers["Origin"] = origin
-    c.request(method, path, body=json.dumps(body or {}) if method == "POST" else None, headers=headers)
-    r = c.getresponse()
-    status, raw = r.status, r.read()
-    c.close()
-    try:
-        return status, json.loads(raw or b"{}")
-    except ValueError:
-        return status, {"html": raw.decode("utf-8")}  # the app's own refusal page for a foreign Host, before the door
-
-
-@pytest.fixture
-def role(running):
-    """The fixture's best role, decided Postular, with a CV PDF and Mis datos: what a person has done before filling."""
-    b = running.browser
-    key = postular(running)
-    Path(applications.VARIANTS_DIR).mkdir(parents=True, exist_ok=True)
-    (Path(applications.VARIANTS_DIR) / "Program-Regulated.pdf").write_bytes(PDF)
-    assert b.post("/prellenado/datos", {"csrf": b.csrf(), **ANA})[0] == 303
-    return key
 
 
 def fill(running, key, load="load-1", url=FORM_URL, cred=None, main=True):

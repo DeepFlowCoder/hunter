@@ -13,9 +13,7 @@ import sys
 import pytest
 
 from tooling import canal
-from tests.test_app import running  # noqa: F401 (fixture)
-from tests.test_discover import env  # noqa: F401 (fixture)
-from tests.test_ventana import _remove_harness_plist, harness, run_harness, write_vive  # noqa: F401 (fixtures and helpers)
+from tests.support_ventana import _remove_harness_plist, run_harness, write_vive
 
 pytestmark = pytest.mark.skipif(not (sys.platform == "darwin" and shutil.which("swiftc")), reason="needs macOS and swiftc")
 

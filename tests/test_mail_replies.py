@@ -8,9 +8,8 @@ import pytest
 from tooling import gmail_alerts as gm
 from tooling import mail_replies as mr
 from tooling import daily_notice, workflow, ui_text
-from tests.test_discover import TODAY, env, fake_client  # noqa: F401 (env is a fixture)
-from tests.test_gmail_alerts import FakeGoogle, _connected
-from tests.test_app import running  # noqa: F401 (fixture)
+from tests.support_discover import TODAY, fake_client
+from tests.support_gmail_alerts import FakeGoogle, _connected
 
 
 def _mail(frm, subject, body):

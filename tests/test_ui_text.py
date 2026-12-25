@@ -1,7 +1,5 @@
 import re
 from tooling import ui_text
-from tests.test_app import running  # noqa: F401
-from tests.test_discover import env  # noqa: F401
 
 
 def test_display_formatting_keeps_dates_and_estimates_readable():

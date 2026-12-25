@@ -12,9 +12,7 @@ import sys
 
 import pytest
 
-from tests.test_app import running  # noqa: F401 (fixture)
-from tests.test_discover import env  # noqa: F401 (fixture)
-from tests.test_ventana import _remove_harness_plist, harness, run_harness, write_vive  # noqa: F401 (fixture and helpers)
+from tests.support_ventana import _remove_harness_plist, run_harness, write_vive
 
 pytestmark = pytest.mark.skipif(not (sys.platform == "darwin" and shutil.which("swiftc")), reason="needs macOS and swiftc")
 
@@ -35,7 +33,7 @@ def _run(harness, running, tmp_path, monkeypatch, nombre=None):  # noqa: A002
     return got, run
 
 
-def test_the_window_draws_the_page_under_a_transparent_titlebar_and_pads_the_sidebar_for_its_buttons(harness, running, tmp_path, monkeypatch):  # noqa: F811
+def test_the_window_draws_the_page_under_a_transparent_titlebar_and_pads_the_sidebar_for_its_buttons(harness, running, tmp_path, monkeypatch):
     keep = os.environ.get("HUNTER_MARCO_FOTOS")
     got, run = _run(harness, running, tmp_path, monkeypatch, nombre="marco" if keep else None)
     if keep:

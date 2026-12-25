@@ -5,9 +5,9 @@ import yaml
 from tooling import discover
 from tooling import report
 from tooling import triage
-from tests.test_discover import TODAY, env, fake_client  # noqa: F401 (env is a fixture)
-from tests.test_role_fit import EVAL, JD, profile as fit_profile
-from tests.test_triage import make_profile
+from tests.support_discover import TODAY, fake_client
+from tests.support_role_fit import EVAL, JD, profile as fit_profile
+from tests.support_triage import make_profile
 from tooling import role_fit
 
 

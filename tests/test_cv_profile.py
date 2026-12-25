@@ -12,31 +12,10 @@ import urllib.parse
 import pytest
 import yaml
 
-from tests.test_app import running, _wizard_form  # noqa: F401
-from tests.test_discover import env  # noqa: F401
-from tests.test_profile_wizard_plain import _profile, step_3_form
+from tests.support_app import _wizard_form
+from tests.support_profile_wizard_plain import _profile, step_3_form
 from tooling import cv_profile, profile_edit, providers
-
-CV = """Lucía Prueba
-Bogotá, Colombia | lucia@example.com
-
-Resumen
-Gestiono programas de operaciones.
-
-Experiencia
-Gerente de Operaciones - Ejemplo S.A.
-2020 - 2024
-- Lideré un equipo de 12 personas.
-Senior Program Manager | Muestra Corp
-Analista de datos en Otra Empresa
-
-Habilidades
-SQL, Python, Excel
-Gestión de proyectos; Tableau
-
-Idiomas
-Español, Inglés
-"""
+from tests.support_cv_profile import CV
 
 
 def _write(tmp_path, text=CV, name="cv.md"):
@@ -294,7 +273,7 @@ def test_pdf_goes_through_pdftotext_runner(tmp_path):
 
 
 def _upload(b, name, data):
-    from tests.test_recordings import raw_upload
+    from tests.support_recordings import raw_upload
     return raw_upload(b, "/bienvenida/cv/subir?" + urllib.parse.urlencode({"nombre": name}), data, b.csrf("/bienvenida"))
 
 

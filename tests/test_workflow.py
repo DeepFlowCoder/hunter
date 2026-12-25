@@ -3,16 +3,7 @@ import sqlite3
 import pytest
 
 from tooling import workflow as w
-from tests.test_discover import env, TODAY  # noqa: F401
-from tests.test_documents import prepared  # noqa: F401
-
-
-def seed(pipeline, status="Applied", since="2026-11-01"):
-    pipeline.module.op_append([{"URL": "https://fictional.example/job", "Company": "Fictional",
-                                "Title": "Engineer", "Status": status, "Date": "2026-10-01"}])
-    with sqlite3.connect(pipeline.db) as con:
-        con.execute("UPDATE status_history SET snapshot_date=?", (since,))
-    return "https://fictional.example/job"
+from tests.support_workflow import seed
 
 
 def test_clock_uses_stage_history_and_business_days():

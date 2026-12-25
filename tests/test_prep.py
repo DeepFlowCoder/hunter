@@ -1,5 +1,4 @@
 import datetime as dt
-from pathlib import Path
 import re
 import urllib.parse
 import zoneinfo
@@ -8,31 +7,15 @@ import pytest
 
 from tooling import bank, documents, prep
 from tooling import workflow
-from tooling import app_core
 from tests.chrome_pipe import Chrome, needs_chrome
-from tests.test_discover import env, TODAY  # noqa: F401
-from tests.test_documents import prepared  # noqa: F401
-from tests.test_app import running, _key  # noqa: F401
+from tests.support_discover import TODAY
+from tests.support_app import _key
+from tests.support_prep import JD, _with_jd, seed_bank
 
-JD = ("# Synthetic role\n- **URL:** https://fictional.example/fde\n---\n"
-      "You will build the annual capacity plan with data and SQL.\n"
-      "- Partner with the exec team and influence stakeholders.\n"
-      "- Scale customer onboarding with automation.\n")
 RESULT = {"fractions": {"title": 20, "seniority": 8, "geography": 15, "comp": 2, "skills": 9, "sector": 7},
           "dim_max": {"title": 25, "seniority": 10, "geography": 15, "comp": 15, "skills": 20, "sector": 15}}
 DEBRIEFS = [dict(id=1, stage="Phone Screen", saved_on="2026-11-20", mood="Bien", question="Datos y planeación",
                  weakness="Me faltaron cifras", next_step="next")]
-
-
-def seed_bank(company):
-    told = bank.candidate("story", "Capacity rebalance", "Situation: demand moved.\nAction: I built a data model.\nResult: 12% less waiting.", tags=["datos"])
-    fresh = bank.candidate("story", "Onboarding agent", "Situation: slow onboarding.\nAction: I automated it.\nResult: faster.", tags=["automatizacion", "cliente"])
-    asked = bank.candidate("question", "How would you size an operations team?", tags=["datos"])
-    asked["company"] = company
-    generic = bank.candidate("question", "How do you plan with data?")
-    bank.accept([told, fresh, asked, generic], {r["id"] for r in (told, fresh, asked, generic)})
-    bank.record_use(told["id"], company, "2026-11-20", "Muy bien")
-    return told, fresh, asked
 
 
 def test_prep_combines_bank_debrief_recording_lessons_and_score_deterministically(prepared):
@@ -155,14 +138,6 @@ def _in_hour():
     """An agenda entry about 58 minutes from now (UTC), for the review that offers itself."""
     start = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=58)).replace(second=0, microsecond=0)
     return start.date().isoformat(), start.strftime("%H:%M")
-
-
-def _with_jd(running, key):
-    """The synthetic role, applied to, with the synthetic posting as its description."""
-    running.browser.post("/disposicion", dict(csrf=running.browser.csrf(), k=key, d="aplicar", volver="/"))
-    row = app_core.find_row(key, running.targets)
-    Path(row["jd_path"]).write_text(JD)
-    return row
 
 
 def test_interview_mode_is_full_screen_with_plan_practice_and_review(running, monkeypatch):

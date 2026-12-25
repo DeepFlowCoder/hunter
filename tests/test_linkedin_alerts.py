@@ -8,9 +8,10 @@ import pytest
 from tooling import discover
 from tooling import linkedin_alerts as li
 from tooling import triage
-from tests.test_discover import FIXTURES, TODAY, env, fake_client  # noqa: F401 (env is a fixture)
-from tests.test_state_file import unreadable
-from tests.test_triage import make_profile
+from tests.support_discover import FIXTURES, TODAY, fake_client
+from tests.support_state_file import unreadable
+from tests.support_triage import make_profile
+from tests.support_linkedin_alerts import _eml
 
 TOKEN_MARKERS = ("otpToken", "midToken", "midSig", "trackingId", "trk=", "refId", "FAKE")
 
@@ -22,11 +23,6 @@ targets:
   - {company: "SampleCorp", ats: lever, token: "samplecorp", aliases: ["SampleCorp México"]}
   - {company: "DemoOrg", ats: ashby, token: "demoorg"}
 """
-
-
-def _eml():
-    with open(os.path.join(FIXTURES, "linkedin_alert.eml"), "rb") as f:
-        return f.read()
 
 
 @pytest.fixture

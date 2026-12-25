@@ -8,8 +8,7 @@ import urllib.parse
 import pytest
 
 from tooling import bank
-from tests.test_app import running, _key  # noqa: F401
-from tests.test_discover import env  # noqa: F401
+from tests.support_app import _key
 
 
 def test_synthetic_html_drillbank_and_notion_export_preserve_originals(tmp_path):
@@ -93,7 +92,7 @@ def test_authenticated_bank_import_review_and_role_preparation(running, tmp_path
     assert b.get('/banco', cookie=False)[0] == 403
     assert b.post('/banco/agregar', {})[0] == 403
     csrf = b.csrf('/banco')
-    from tests.test_recordings import raw_upload
+    from tests.support_recordings import raw_upload
     body = b'# Leadership story\nSituation: pressure\nAction: led the team\nResult: solved it'
     status, answer = raw_upload(b, '/banco/subir?nombre=synthetic.md&tipo=auto', body, csrf)
     assert status == 200 and json.loads(answer)['url'] == '/banco/revisar'

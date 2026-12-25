@@ -8,9 +8,8 @@ from types import SimpleNamespace
 import pytest
 
 from tooling import ensayo, ensayo_ui, recordings as rec
-from tests.test_discover import env, TODAY  # noqa: F401
-from tests.test_documents import prepared  # noqa: F401
-from tests.test_recordings import COHERE_JSON, segments
+from tests.support_discover import TODAY
+from tests.support_recordings import COHERE_JSON, segments
 
 GOOD = 'En Northstar Labs construí la planeación de capacidad y reduje la espera 12% con un equipo de tres.'
 STORIES = [{'kind': 'story', 'title': 'Planeación de capacidad en Northstar'}]

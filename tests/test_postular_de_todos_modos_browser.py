@@ -6,10 +6,9 @@ record that it was an override (the approved Vision line: on purpose, with a one
 real app and a headless Chrome over the synthetic search; skips without Chrome.
 """
 from tests.chrome_pipe import needs_chrome
-from tests.test_app import _db, _force_recommendation, _key, running  # noqa: F401 (fixture)
-from tests.test_case_decide_browser import CASE, app_page, open_case, status, wait_for  # noqa: F401 (fixture)
-from tests.test_deck_browser import APPLY_ROLE, _db_write, deck, drag, top_title  # noqa: F401 (fixture)
-from tests.test_discover import env  # noqa: F401 (fixture)
+from tests.support_app import _db, _force_recommendation, _key
+from tests.support_case_decide_browser import CASE, open_case, status, wait_for
+from tests.support_deck_browser import APPLY_ROLE, _db_write, drag, top_title
 
 pytestmark = needs_chrome
 REASON = "Conozco su producto por dentro y quiero intentarlo"

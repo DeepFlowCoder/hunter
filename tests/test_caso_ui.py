@@ -11,36 +11,34 @@ import threading
 from types import SimpleNamespace
 
 from tests import eval_caso as ev
-from tests.test_app import running  # noqa: F401 (fixture)
-from tests.test_discover import env  # noqa: F401 (fixture)
-from tests.test_caso_auto import DAY, SECRET, scores, set_status, undecided, world  # noqa: F401 (fixtures and helpers)
+from tests.support_caso_auto import DAY, SECRET, set_status, undecided
 from tooling import caso, caso_auto, caso_ui, deck_ui, drafting, interview_coach as coach, providers, second_reader as sr
 
 CSRF_PAGE = "/ajustes/caso-listo"
 
 
-def prepared(world, rid):
+def prepared(caso_world, rid):
     """Prepare one role through the trigger, as a search would, and return its key."""
-    undecided(world, rid)
+    undecided(caso_world, rid)
     caso_auto.activate("antes", 5, DAY)
     events = []
     wire = ev.Wire(events, ev.load_replies())
     app = SimpleNamespace(lock=threading.RLock(), targets_path=None)
     app.caso_auto = caso_auto.Runner(app, api=lambda text, k, **kw: providers.call(text, k, wire, **kw),
                                      keychain=ev.Store(events, SECRET))
-    assert app.caso_auto.run_antes(DAY) == [world[rid]]
-    return world[rid]
+    assert app.caso_auto.run_antes(DAY) == [caso_world[rid]]
+    return caso_world[rid]
 
 
-def card(world, key, mac=True):
+def card(caso_world, key, mac=True):
     row = ev.row(key)
     result = {**ev.world()["result"], "recommendation": "APPLY", "final_score": 95}
     return caso_ui.block(row, result, "tok", "nonce", "/decidir", mac)
 
 
-def test_the_card_shows_each_part_marked_by_its_gate_and_nothing_approved(world, scores):
-    key = prepared(world, "wingtip")  # the role with open questions: CV, changes, note and answers
-    html = card(world, key)
+def test_the_card_shows_each_part_marked_by_its_gate_and_nothing_approved(caso_world, scores):
+    key = prepared(caso_world, "wingtip")  # the role with open questions: CV, changes, note and answers
+    html = card(caso_world, key)
     for part in ("Su caso, listo", "CV completo", "Cambios a tu variante", "Nota de presentación", "Respuestas abiertas"):
         assert part in html
     assert "Pasó su revisión" in html and "respaldada" in html
@@ -50,17 +48,17 @@ def test_the_card_shows_each_part_marked_by_its_gate_and_nothing_approved(world,
     assert f"/cv?k={ev.row(key)['key'].replace(':', '%3A').replace('/', '%2F')}" in html
 
 
-def test_a_note_edited_into_an_unbacked_claim_is_marked_and_says_it_cannot_be_approved(world, scores):
-    key = prepared(world, "lucerne")
+def test_a_note_edited_into_an_unbacked_claim_is_marked_and_says_it_cannot_be_approved(caso_world, scores):
+    key = prepared(caso_world, "lucerne")
     row = ev.row(key)
     saved = drafting.drafts(row, "application")[-1]
     drafting.edit(row, {**ev.world()["result"]}, saved["id"], "note", "Gané 300 premios internacionales de logística.")
-    html = card(world, key)
+    html = card(caso_world, key)
     assert "sin respaldo" in html and "corrígela para poder aprobarla" in html
 
 
-def test_a_failed_step_says_why_and_offers_the_reviewed_path(world, scores):
-    undecided(world, "lucerne")
+def test_a_failed_step_says_why_and_offers_the_reviewed_path(caso_world, scores):
+    undecided(caso_world, "lucerne")
     caso_auto.activate("antes", 5, DAY)
     app = SimpleNamespace(lock=threading.RLock(), targets_path=None)
 
@@ -68,14 +66,14 @@ def test_a_failed_step_says_why_and_offers_the_reviewed_path(world, scores):
         raise coach.APIError("network", "No se pudo conectar con Anthropic (red, DNS o TLS).")
     app.caso_auto = caso_auto.Runner(app, api=down, keychain=ev.Store([], SECRET))
     app.caso_auto.run_antes(DAY)
-    html = card(world, world["lucerne"])
+    html = card(caso_world, caso_world["lucerne"])
     assert "No pude consultar Claude" in html and "No se guardó nada" in html
     assert "Redactar el CV con revisión" in html and "Redactar la nota con revisión" in html
     assert "/borrador?k=" in html and "/cv?k=" in html
 
 
-def test_every_send_keeps_a_receipt_with_exactly_what_the_model_received(world, scores):
-    key = prepared(world, "lucerne")
+def test_every_send_keeps_a_receipt_with_exactly_what_the_model_received(caso_world, scores):
+    key = prepared(caso_world, "lucerne")
     row = ev.row(key)
     run = caso.runs(key)[-1]
     sent = {s["step"]: s for s in run["steps"] if s.get("receipt")}
@@ -85,37 +83,37 @@ def test_every_send_keeps_a_receipt_with_exactly_what_the_model_received(world, 
         snapshot = caso.plan(row, ev.world()["result"], [step])[step]
         assert text == snapshot["text"]  # the exact request text, nothing added or left out
         assert entry["receipt"] not in str(entry.get("inputs"))
-    html = card(world, key)
+    html = card(caso_world, key)
     assert html.count("Ver lo que recibió el modelo") >= 3  # the fold and one link per send
     assert "/caso/recibo?k=" in html and sent["cv"]["receipt"] in html
     assert caso.receipt(key, "../../estado.json") is None and caso.receipt(key, "000000000000-cv.txt") is None
-    assert caso.receipt(world["tailspin"], sent["cv"]["receipt"]) is None  # another role's receipt
+    assert caso.receipt(caso_world["tailspin"], sent["cv"]["receipt"]) is None  # another role's receipt
 
 
-def test_aplicar_goes_through_postular_for_an_undecided_role_and_opens_the_form_for_a_prepared_one(world, scores):
-    key = prepared(world, "lucerne")
-    undecided_html = card(world, key)
+def test_aplicar_goes_through_postular_for_an_undecided_role_and_opens_the_form_for_a_prepared_one(caso_world, scores):
+    key = prepared(caso_world, "lucerne")
+    undecided_html = card(caso_world, key)
     assert "name=d value=aplicar" in undecided_html and "data-llenar-clave" not in undecided_html
     set_status(key, "To Apply")
-    window = card(world, key)
+    window = card(caso_world, key)
     assert f'data-llenar-clave="{key}"' in window and "name=d value=aplicar" not in window
-    phone = card(world, key, mac=False)
+    phone = card(caso_world, key, mac=False)
     assert "data-llenar-clave" not in phone
 
 
-def test_the_deck_card_carries_the_prepared_case_inside_its_fold_with_no_second_postular(world, scores):
-    key = prepared(world, "lucerne")
+def test_the_deck_card_carries_the_prepared_case_inside_its_fold_with_no_second_postular(caso_world, scores):
+    key = prepared(caso_world, "lucerne")
     role = {**ev.row(key), "result": {**ev.world()["result"], "recommendation": "APPLY", "final_score": 95, "deltas": []}}
     html = deck_ui.card_html(role, "tok", "/", [])
     fold = html[html.index("<details class=deck-more>"):html.index("<div class=deck-form>")]
     assert "Su caso, listo" in fold and "Nota de presentación" in fold
     assert html.count("value=aplicar") == 1  # the deck's own Postular; the case adds no Aplicar form
-    bare = {**ev.row(world["tailspin"]), "result": role["result"]}
+    bare = {**ev.row(caso_world["tailspin"]), "result": role["result"]}
     assert "Su caso, listo" not in deck_ui.card_html(bare, "tok", "/", [])
 
 
-def test_a_role_nothing_was_prepared_for_draws_nothing(world, scores):
-    assert card(world, world["tailspin"]) == ""
+def test_a_role_nothing_was_prepared_for_draws_nothing(caso_world, scores):
+    assert card(caso_world, caso_world["tailspin"]) == ""
 
 
 # ---------- the activation screen ----------

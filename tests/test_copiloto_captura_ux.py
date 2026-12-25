@@ -12,10 +12,9 @@ import types
 import pytest
 
 from tooling import agente_tarjeta as agent, agente_tarjeta_ui as ui, capture, intake_ui, second_reader as sr
-from tests.test_agente_tarjeta import Page, Reads, TODAY, ask, on, script, world  # noqa: F401
-from tests.test_capture_links import A, redirecting
-from tests.test_app import running, _db  # noqa: F401
-from tests.test_discover import env  # noqa: F401
+from tests.support_agente_tarjeta import Page, Reads, TODAY, on, script
+from tests.support_capture_links import A, redirecting
+from tests.support_app import _db
 
 
 class Shown(Page):
@@ -30,18 +29,18 @@ class Shown(Page):
         return ""
 
 
-def _activation(world, monkeypatch, key_saved):
-    monkeypatch.setattr(ui.core, "find_row", lambda key, targets: world)
+def _activation(agent_world, monkeypatch, key_saved):
+    monkeypatch.setattr(ui.core, "find_row", lambda key, targets: agent_world)
     sr.set_selection(agent.USE, "anthropic", "claude-sonnet-5-5")
     if key_saved:
         sr.key_saved("anthropic")
-    page = Shown(k=world["key"], carril="curso")
+    page = Shown(k=agent_world["key"], carril="curso")
     ui.Views(types.SimpleNamespace(lock=agent.contextlib.nullcontext(), targets_path=None)).activar(page)
     return page.html
 
 
-def test_activation_opens_with_the_three_sentences_and_folds_only_the_mechanism(world, monkeypatch):
-    html = _activation(world, monkeypatch, key_saved=True)
+def test_activation_opens_with_the_three_sentences_and_folds_only_the_mechanism(agent_world, monkeypatch):
+    html = _activation(agent_world, monkeypatch, key_saved=True)
     for label in ("Lee", "Nunca sale", "Lo recibe"):
         assert f"<dt>{label}</dt>" in html
     assert "<dd>Anthropic (EE. UU.), Sonnet 5.5, con tu clave.</dd>" in html  # the company once, no «(Anthropic)» repeat
@@ -51,19 +50,19 @@ def test_activation_opens_with_the_three_sentences_and_folds_only_the_mechanism(
     assert 'name=confirmo' in html and "Activar el agente</button>" in html
 
 
-def test_without_a_saved_key_the_main_button_saves_the_key_and_switching_on_waits(world, monkeypatch):
-    html = _activation(world, monkeypatch, key_saved=False)
+def test_without_a_saved_key_the_main_button_saves_the_key_and_switching_on_waits(agent_world, monkeypatch):
+    html = _activation(agent_world, monkeypatch, key_saved=False)
     assert 'href=/ajustes/claude>Guardar mi clave de Anthropic</a>' in html
     assert "name=confirmo" not in html and "Activar el agente</button>" not in html
 
 
-def test_the_thread_uses_the_conversation_chat_with_the_lookups_as_a_faint_line(world, monkeypatch):
+def test_the_thread_uses_the_conversation_chat_with_the_lookups_as_a_faint_line(agent_world, monkeypatch):
     on()
     page = Page()
-    thread = agent.thread_for(page.sess, world["key"])
+    thread = agent.thread_for(page.sess, agent_world["key"])
     api = script({"calls": [("leer_cv_maestro", {}), ("leer_banco", {})]}, {"text": "Mira tu CV."})
-    agent.ask(world, "Revisa mi CV", thread, TODAY, api=api, keychain=Reads())
-    box = ui.box_html(page, world, "curso")
+    agent.ask(agent_world, "Revisa mi CV", thread, TODAY, api=api, keychain=Reads())
+    box = ui.box_html(page, agent_world, "curso")
     assert '<p class="say me">Revisa mi CV</p>' in box
     assert "<div class=say-hunter><p class=who>Hunter</p><div class=reply><p>Mira tu CV.</p>" in box
     assert "Consultó: Tu CV maestro · Tu banco de historias</p>" in box

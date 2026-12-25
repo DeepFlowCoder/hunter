@@ -5,26 +5,8 @@ import sqlite3
 import pytest
 
 from tooling import applications as a, pipeline_db as db, triage
-from tests.test_discover import env  # noqa: F401
-from tests.test_triage import make_two_profiles
-
-
-def row(env, folder=True):
-    key = "https://fictional.example/fde"
-    db.op_append([{"URL": key, "Company": "Fictional", "Title": "Senior Forward Deployed Engineer"}])
-    con = sqlite3.connect(env.db)
-    con.row_factory = sqlite3.Row
-    r = dict(con.execute("SELECT * FROM opportunities WHERE key=?", (key,)).fetchone())
-    con.close()
-    r["folder"] = str(env.opps / "Fictional") if folder else ""
-    Path(r["folder"] or env.opps).mkdir(parents=True, exist_ok=True)
-    return r
-
-
-def saved_row(env, r):
-    with sqlite3.connect(env.db) as con:
-        r["application_path"], = con.execute("SELECT application_path FROM opportunities WHERE key=?", (r["key"],)).fetchone()
-    return r
+from tests.support_triage import make_two_profiles
+from tests.support_applications import row, saved_row
 
 
 def test_fde_uses_the_winning_profile_instead_of_title_fallback():

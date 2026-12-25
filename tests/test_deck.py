@@ -12,43 +12,15 @@ import re
 import urllib.parse
 
 from tooling import app_core, deck_ui
-from tests.test_app import _confirm_referral, _db, _force_recommendation, _key, _unfolded, running  # noqa: F401 (fixture)
-from tests.test_discover import TODAY, env  # noqa: F401 (fixture)
-from tests.test_grouping import _apply_elsewhere
+from tests.support_app import _confirm_referral, _db, _force_recommendation, _key, _unfolded
+from tests.support_grouping import _apply_elsewhere
+from tests.support_deck import JSON, _card_form, _db_write, _decide, _send
 
 APPLY_ROLE, CONSIDER_ROLE = "Senior Program Manager, Operations", "Operations Manager"
-JSON = {"Accept": "application/json"}
 
 
 def _status(env, key):
     return _db(env, "SELECT status FROM opportunities WHERE key=?", (key,))[0][0] or None
-
-
-def _db_write(env, sql):
-    import sqlite3
-    con = sqlite3.connect(env.db)
-    con.execute(sql)
-    con.commit()
-    con.close()
-
-
-def _send(env, *entries):
-    """The deck's request: its decisions in the order chosen, each naming its role by the card's short ref."""
-    b = env.browser
-    status, hdrs, text = b.post("/disposicion", {"csrf": b.csrf(), "lote": json.dumps(entries)}, headers=JSON)
-    assert status == 200 and hdrs["Content-Type"] == "application/json; charset=utf-8"  # never a redirect
-    return json.loads(text)
-
-
-def _decide(env, key, **form):
-    """One decision sent as the deck sends it, and its result."""
-    return _send(env, {"r": deck_ui.ref(key), **form})["resultados"][0]
-
-
-def _card_form(env, title):
-    cards = env.browser.get("/?carril=decidir")[2].split("<article")[1:]
-    card = next(c for c in cards if f"<h2 class=deck-title>{title}</h2>" in c)
-    return card.split("<div class=deck-form>")[1].split("</article>")[0]
 
 
 def test_nuevas_deals_the_roles_as_cards_in_the_order_of_its_old_list(running):
@@ -156,7 +128,7 @@ def test_an_unknown_role_or_decision_is_a_json_refusal(running):
 
 
 def test_a_long_deck_stops_at_sixty_cards_and_offers_the_rest_without_a_count(running, monkeypatch):
-    from tests.test_pulido_pantallas import _rows
+    from tests.support_pulido_pantallas import _rows
     rows = _rows(70)
     monkeypatch.setattr(app_core, "queues", lambda *a, **k: ([dict(r) for r in rows], []))
     page = running.browser.get("/?carril=decidir")[2]
@@ -384,7 +356,7 @@ def test_a_card_is_asked_for_by_key_wherever_it_sits_in_the_deck(running, monkey
 def _one_company(env, monkeypatch):
     """Both roles pass and belong to one company where nothing was applied yet, so each card was dealt without the
     same-company box: whichever is decided second meets it."""
-    from tests.test_app import _force_recommendation
+    from tests.support_app import _force_recommendation
     _force_recommendation(monkeypatch, "APPLY", 90.0)
     _db_write(env, "UPDATE opportunities SET company = 'Example Co'")
     return _key(env, APPLY_ROLE), _key(env, CONSIDER_ROLE)

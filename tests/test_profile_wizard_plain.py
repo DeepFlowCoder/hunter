@@ -5,27 +5,11 @@ name every screen shows for the profile."""
 import os
 import re
 
-import yaml
 
 from tests.chrome_pipe import Chrome, needs_chrome
 
-from tests.test_app import _wizard_form, running  # noqa: F401 (fixture)
-from tests.test_discover import env  # noqa: F401 (fixture)
-
-
-def step_3_form(b, page, **extra):
-    """What the browser sends from step 3 as `page` draws it: its hidden fields, the ticked pills, the picked weights
-    and the texts under «Afinar»; `extra` wins over all of them."""
-    form = {"csrf": b.csrf("/bienvenida"), "disqualifiers": "", "band_min": "0", "band_max": "0", "hard_floor": "0"}
-    for name, value in re.findall(r"<input type=hidden name=([a-z_0-9]+) value=\"?([^\">]*)\"?>", page):
-        form.setdefault(name, value.replace("&#x27;", "'").replace("&amp;", "&"))
-    for name, value in re.findall(r'<input type=checkbox name=(hab_\d+_\d+) value="([^"]*)" checked>', page):
-        form[name] = value.replace("&#x27;", "'").replace("&amp;", "&")
-    for name, value in re.findall(r"<input type=radio name=(peso_\d+) value=(\w+) checked>", page):
-        form[name] = value
-    form["titles"] = re.search(r'name=titles>(.*?)</textarea>', page, re.S).group(1).replace("&#x27;", "'")
-    form["skills"] = re.search(r'name=skills>(.*?)</textarea>', page, re.S).group(1).replace("&#x27;", "'")
-    return {**form, **extra}
+from tests.support_app import _wizard_form
+from tests.support_profile_wizard_plain import _profile, step_3_form
 
 
 def _plain(b, **extra):
@@ -33,10 +17,6 @@ def _plain(b, **extra):
     page = b.get("/bienvenida?paso=3&base=ai-fde&pais=MX")[2]
     return step_3_form(b, page, **{"base": "ai-fde", "pais": "MX", "ciudades": "Monterrey", "name": "Datos y analítica",
                                    "plain": "1", **extra})
-
-
-def _profile(running, name):
-    return yaml.safe_load(open(os.path.join(running.profiles, name + ".yaml"), encoding="utf-8"))
 
 
 def test_step_three_asks_in_plain_words_and_keeps_the_text_form_under_afinar(running):

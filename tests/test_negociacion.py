@@ -1,14 +1,13 @@
 """Negotiation coach, code only: terms are read by rules and confirmed by the person, compared with
 figures they already gave, and the message carries only figures code inserts."""
-import threading
 from pathlib import Path
 
 import pytest
 
 from tooling import datos_zip, negociacion as ng, ofertas, oferta_ui
-from tests.test_discover import env, TODAY  # noqa: F401
-from tests.test_documents import prepared  # noqa: F401
-from tests.test_ofertas import EVENT, Handler, Keychain, OFFER, sealed_env  # noqa: F401
+from tests.support_discover import TODAY
+from tests.support_ofertas import EVENT, Handler, Keychain, OFFER
+from tests.support_negociacion import good_form, make_views
 
 LETTER = ("Hi Ana, we are pleased to offer you the Senior Planner role at Example Co. Base salary: MXN 78,000 per month, "
           "a 10% annual bonus and 15 days of aguinaldo. You will have 12 vacation days. Please reply by 2026-12-04.")
@@ -30,11 +29,6 @@ def test_spanish_terms_with_a_yearly_figure_are_read_too():
 
 def test_a_letter_without_figures_yields_no_terms_to_invent():
     assert ng.extract_terms('Nos da gusto que te unas. Hablamos pronto con los detalles.') == {}
-
-
-def good_form(**over):
-    return {'base_amount': '78,000', 'base_currency': 'MXN', 'base_period': 'month', 'bonus_pct': '10', 'aguinaldo_days': '15',
-            'vacation_days': '12', 'reply_by': '2026-12-04', **over}
 
 
 def test_confirmation_refuses_what_is_not_a_figure():
@@ -84,20 +78,7 @@ def test_every_figure_in_the_message_is_one_code_inserted():
         assert {x.replace(',', '') for x in re.findall(r'\d[\d,]*', text)} == {'78000', '90000'}
 
 
-def make_views(row, prep_keychain, monkeypatch):
-    monkeypatch.setattr(oferta_ui.mail_replies, 'load_events', lambda path=None: [{**EVENT, 'key': row['key']}])
-    monkeypatch.setattr(oferta_ui.core, 'find_row', lambda key, targets=None: row if key == row['key'] else None)
-    app = type('A', (), {'lock': threading.RLock(), 'keychain': object(), 'targets_path': None})()
-    views = oferta_ui.Views(app)
-    monkeypatch.setattr(views, 'keychain', lambda: prep_keychain)
-    monkeypatch.setattr(oferta_ui.core, 'score_row', lambda r, profiles, memo=None: ('', {'profile': 'p'}))
-    monkeypatch.setattr(oferta_ui.core, 'undispositioned', lambda targets: [])
-    monkeypatch.setattr(oferta_ui.memoria, 'load', lambda: {})
-    monkeypatch.setattr(oferta_ui.memoria, 'answers', lambda mem: {'salary': 1000000, 'currency': 'MXN'})
-    return views
-
-
-def test_from_a_kept_offer_to_a_message_the_person_copies(sealed_env, prepared, monkeypatch):  # noqa: F811
+def test_from_a_kept_offer_to_a_message_the_person_copies(sealed_env, prepared, monkeypatch):
     _, row, _ = prepared
     keychain = Keychain()
     views = make_views(row, keychain, monkeypatch)
@@ -138,7 +119,7 @@ def test_from_a_kept_offer_to_a_message_the_person_copies(sealed_env, prepared, 
     assert ofertas.load_terms(row['key'], event['id'])['ask']['amount'] == 95000.0
 
 
-def test_tu_minimo_comes_from_the_profile_that_scored_the_role(sealed_env, prepared, monkeypatch):  # noqa: F811
+def test_tu_minimo_comes_from_the_profile_that_scored_the_role(sealed_env, prepared, monkeypatch):
     _, row, _ = prepared
     views = make_views(row, Keychain(), monkeypatch)
     monkeypatch.setattr(oferta_ui.core, 'score_row', lambda r, profiles, memo=None: ('', {'profile': 'second'}))
@@ -154,7 +135,7 @@ def stored_events():
     return json.loads(Path(oferta_ui.mail_replies.EVENTS_PATH).read_text(encoding='utf-8'))
 
 
-def test_the_confirmed_reply_by_date_becomes_the_roles_deadline(sealed_env, prepared, monkeypatch):  # noqa: F811
+def test_the_confirmed_reply_by_date_becomes_the_roles_deadline(sealed_env, prepared, monkeypatch):
     _, row, _ = prepared
     keychain = Keychain()
     views = make_views(row, keychain, monkeypatch)
@@ -167,7 +148,7 @@ def test_the_confirmed_reply_by_date_becomes_the_roles_deadline(sealed_env, prep
     assert [e['date'] for e in stored_events() if e.get('id') == 'fecha-oferta:' + row['key']] == ['2027-01-20']
 
 
-def test_an_ask_before_confirming_terms_is_refused(sealed_env, prepared, monkeypatch):  # noqa: F811
+def test_an_ask_before_confirming_terms_is_refused(sealed_env, prepared, monkeypatch):
     _, row, _ = prepared
     keychain = Keychain()
     views = make_views(row, keychain, monkeypatch)

@@ -12,8 +12,7 @@ import pytest
 
 from tooling import canal, phone
 from tooling.version import es_prueba, order_key, sparkle_version
-from tests.test_app import Browser, running  # noqa: F401 (fixture)
-from tests.test_discover import env  # noqa: F401 (fixture)
+from tests.support_app import Browser
 
 ROOT = Path(__file__).resolve().parent.parent
 FRASE = ("Estable recibe las versiones publicadas. Prueba recibe también versiones anticipadas. "

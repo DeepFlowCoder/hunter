@@ -4,15 +4,15 @@ daily one that runs in its own process and leaves only its report), the deck's e
 many roles are in motion and when the next paused one returns, the roles being prepared lead to Por enviar from
 their lane, and on the phone a lane is only rows that open each role's page. Worked from the synthetic search of tests/test_app.py, whose today is Wednesday 25 Nov 2026."""
 import datetime
-import os
 import re
 import urllib.parse
 
 import pytest
 
 from tooling import discover, gmail_alerts, linkedin_alerts, phone, triage, workflow
-from tests.test_app import Browser, _db, _key, running  # noqa: F401 (fixture)
-from tests.test_discover import TODAY, env  # noqa: F401 (fixture)
+from tests.support_app import Browser, _db, _key
+from tests.support_discover import TODAY
+from tests.support_inicio import _daily_search, _search
 
 
 def _main(page):
@@ -26,12 +26,6 @@ def _q(key):
 def _send(key, day):
     workflow.decide(key, "To Apply", day)
     workflow.transition(key, "Applied", "To Apply", day)
-
-
-def _search(running):
-    """«Buscar ahora», as the person presses it, to its end."""
-    assert running.browser.post("/buscar", {"csrf": running.browser.csrf()})[0] == 303
-    running.app.search.thread.join(30)
 
 
 def test_decidir_ahora_brings_a_paused_role_back_and_deals_it_alone(running):
@@ -92,23 +86,6 @@ def test_the_home_says_when_the_search_itself_stopped_on_an_error(running, monke
     monkeypatch.setattr(discover, "fetch_target", original)
     _search(running)
     assert re.search(r"<p class=warn role=status>La búsqueda de las \d\d:\d\d se detuvo por un error\. ", _main(running.browser.get("/")[2]))
-
-
-def _daily_search(running, failing=(), day=TODAY):
-    """The daily search's board read as tooling/daily.sh runs it (`discover.py run`): another process, so nothing of
-    it reaches the app's memory; only its report."""
-    original = discover.fetch_target
-
-    def fetch_board(client, target):
-        if target["company"] in failing:
-            raise discover.FetchError("https://boards.example.test/jobs", "HTTP 500")
-        return original(client, target)
-
-    discover.fetch_target = fetch_board
-    try:
-        discover.run(running.targets, client=running.app.client_factory(), today=day, log=open(os.devnull, "w"))
-    finally:
-        discover.fetch_target = original
 
 
 def _notice(running):

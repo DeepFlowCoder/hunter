@@ -12,12 +12,11 @@ import urllib.parse
 import pytest
 
 from tooling import app_core, discover, documents, interview_coach as coach, prep_llm, prep_sources, recordings as rec
-from tests import test_discover
-from tests.test_app import running, _key  # noqa: F401 (fixture)
-from tests.test_discover import env, TODAY  # noqa: F401 (fixture)
-from tests.test_document_pdfs import chrome  # noqa: F401 (fixture)
-from tests.test_drafting import finish_claude
-from tests.test_prep_llm import JD, fake_api, seed
+from tests import support_discover
+from tests.support_app import _key
+from tests.support_discover import TODAY
+from tests.support_drafting import finish_claude
+from tests.support_prep_llm import JD, fake_api, seed
 
 ROBOTS = "https://www.exampleco.com/robots.txt"
 PAGE = "https://www.exampleco.com/careers/how-we-hire"
@@ -36,8 +35,8 @@ def _role(running, jd=JD):
 
 
 def _serve_company_site(monkeypatch):
-    monkeypatch.setitem(test_discover.URLS, ROBOTS, "prep/exampleco_robots.txt")
-    monkeypatch.setitem(test_discover.URLS, PAGE, "prep/exampleco_how_we_hire.html")
+    monkeypatch.setitem(support_discover.URLS, ROBOTS, "prep/exampleco_robots.txt")
+    monkeypatch.setitem(support_discover.URLS, PAGE, "prep/exampleco_how_we_hire.html")
 
 
 def _post(running, path, key, **form):
@@ -92,7 +91,6 @@ def test_the_company_page_is_read_only_from_its_own_site_and_only_where_robots_a
 
     _post(running, "/preparar/empresa", key, olvidar="1")
     assert prep_sources.page(row) == {} and "Quité la página de la empresa" in _plan(running, key)
-
 
 
 # RFC 9309 (section 2.2.2) and the examples of Google's robots.txt documentation: the longest matching rule wins
@@ -168,7 +166,7 @@ def test_tips_and_page_leave_only_after_review_and_each_quote_is_checked_against
     assert "pide otra versión para incluir lo nuevo" in plan
 
 
-def test_the_study_pdf_holds_the_plan_and_leaves_nothing_in_the_roles_folder(running, chrome):  # noqa: F811
+def test_the_study_pdf_holds_the_plan_and_leaves_nothing_in_the_roles_folder(running, chrome):
     key, row = _role(running, JD + "- Use data to decide where the team spends its time.\n")
     seed()
     root = documents.role_root(row)

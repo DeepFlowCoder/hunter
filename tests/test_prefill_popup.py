@@ -10,8 +10,8 @@ import subprocess
 
 import pytest
 
-from tests.test_prefill import EXTENSION
-from tests.test_prefill_linkedin import JOB_TAB, worker
+from tests.support_prefill import EXTENSION
+from tests.support_prefill_linkedin import JOB_TAB, worker
 
 needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
 PAGE_TAB = {"id": 8, "url": "https://careers.fictional.example/jobs/program-lead?gh_jid=77#apply", "title": "Program Lead"}

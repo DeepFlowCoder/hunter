@@ -9,9 +9,9 @@ import pytest
 
 from tooling import capture, discover, pipeline_db, second_reader
 from tooling import app_core
-from tests.test_discover import env, fake_client, fixture_opener, TODAY  # noqa: F401
-from tests.test_app import running, _db, _unfolded  # noqa: F401
-from tests.test_triage import make_two_profiles
+from tests.support_discover import fake_client, fixture_opener, TODAY
+from tests.support_app import _db, _unfolded
+from tests.support_triage import make_two_profiles
 
 
 @pytest.mark.parametrize("url,source,board,job", [

@@ -13,8 +13,6 @@ import stat
 import pytest
 
 from tooling import memoria, survey
-from tests.test_app import running  # noqa: F401 (fixture)
-from tests.test_discover import env  # noqa: F401 (fixture)
 
 TODAY = "2026-12-15"
 

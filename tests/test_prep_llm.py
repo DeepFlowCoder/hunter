@@ -12,33 +12,10 @@ import pytest
 from tooling import bank, documents, interview_coach as coach, prep, prep_llm, recordings as rec, second_reader as sr
 from tooling import app_core
 from tooling.process_lock import ProcessLock
-from tests.test_app import running, _key  # noqa: F401
-from tests.test_discover import env, TODAY  # noqa: F401
-from tests.test_documents import prepared  # noqa: F401
-from tests.test_drafting import Store, finish_claude
-
-JD = ("# Synthetic role\n- **URL:** https://fictional.example/fde\n---\n"
-      "Own the migration of our vendor platform without losing a single client.\n"
-      "- Rebuild trust with a key partner after a missed deadline.\n"
-      "- Present weekly to the executive committee.\n")
-VENDOR = "We moved every account to the new vendor over one quarter with zero churn."
-
-
-def seed():
-    """An out-of-theme story, a theme story, a case and two questions, one asked elsewhere."""
-    vendor = bank.candidate("story", "Rescued a stalled vendor cutover",
-                            f"Situation: a cutover had stalled for months.\nAction: I re-planned it by account cohort.\nResult: {VENDOR}")
-    assert vendor["themes"] == []  # outside the eight fixed themes
-    vendor["uses"] = [{"company": "Corvid Private Co", "date": "2026-10-01", "outcome": "Bien"}]
-    planning = bank.candidate("story", "Capacity rebalance", "Situation: demand moved.\nAction: I built a data model.\nResult: less waiting.",
-                              tags=["datos"])
-    case = bank.candidate("case", "Case: partner recovery", "Structure the recovery in three steps.", hint="Start with the missed commitment")
-    trust = bank.candidate("question", "Tell me about a time you rebuilt trust with a partner.")
-    asked = bank.candidate("question", "How do you report to executives?")
-    asked["company"] = "Corvid Private Co"
-    records = [vendor, planning, case, trust, asked]
-    bank.accept(records, {r["id"] for r in records})
-    return vendor, planning, case, trust, asked
+from tests.support_app import _key
+from tests.support_discover import TODAY
+from tests.support_drafting import Store, finish_claude
+from tests.support_prep_llm import JD, VENDOR, fake_api, seed
 
 
 @pytest.fixture
@@ -67,16 +44,6 @@ def good():
     ]
     return {"questions": [{**dict(zip(("question", "bank_question", "jd_quote", "story", "story_quote"), q)), "source": "vacante"}
                           for q in rows]}
-
-
-def fake_api(output, calls, lock=None, tokens=(1200, 300)):
-    def api(text, key, **kw):
-        if lock is not None:
-            assert lock.depth == 0  # the network never holds the app lock
-        kw["usage"].update(input_tokens=tokens[0], output_tokens=tokens[1])
-        calls.append((text, key, kw))
-        return json.dumps(output() if callable(output) else output)
-    return api
 
 
 GOOD = good

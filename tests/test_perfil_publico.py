@@ -17,9 +17,7 @@ from pathlib import Path
 import pytest
 
 from tooling import interview_coach as coach, memoria, perfil_publico as pub, prefill, providers, second_reader as sr, survey
-from tests.test_app import running  # noqa: F401 (fixture)
-from tests.test_discover import env  # noqa: F401 (fixture)
-from tests.test_providers import KEY
+from tests.support_providers import KEY
 
 TODAY = "2026-12-15"
 CV = """# Ana Prueba

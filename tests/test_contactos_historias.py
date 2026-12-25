@@ -6,11 +6,9 @@ import urllib.parse
 
 
 from tooling import bank, interview_coach, linkedin_connections, prep, providers, referrals
-from tests.test_app import _key, running  # noqa: F401 (fixture)
-from tests.test_discover import env  # noqa: F401 (fixture)
-from tests.test_documents import prepared  # noqa: F401 (fixture)
-from tests.test_drafting import setup_material
-from tests.test_prep import _with_jd, seed_bank
+from tests.support_app import _key
+from tests.support_drafting import setup_material
+from tests.support_prep import _with_jd, seed_bank
 
 
 def _text(html):

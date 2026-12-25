@@ -8,11 +8,8 @@ from pathlib import Path
 
 
 from tooling import applications as a, datos, documents as d, drafting, prefill
-from tests.test_discover import env, TODAY  # noqa: F401
-from tests.test_document_pdfs import chrome  # noqa: F401
-from tests.test_documents import prepared  # noqa: F401
-from tests.test_drafting import drafted  # noqa: F401
-from tests.test_applications import row as make_row, saved_row
+from tests.support_discover import TODAY
+from tests.support_applications import row as make_row, saved_row
 
 PERSON = {"first_name": "Ana", "last_name": "Ficticia", "email": "ana@example.com", "phone": "+52 55 5555 0100",
           "city": "Ciudad de México", "linkedin": "https://www.linkedin.com/in/ana-ficticia",

@@ -9,67 +9,11 @@ import time
 import pytest
 
 from tooling import datos_zip, mail_replies as mr, ofertas, oferta_ui
-from tests.test_discover import env, TODAY  # noqa: F401
-from tests.test_documents import prepared  # noqa: F401
+from tests.support_discover import TODAY
+from tests.support_ofertas import EVENT, Handler, Keychain, OFFER
 
-OFFER = ("Subject: Offer letter - Senior Planner\r\nFrom: People <people@exampleco.com>\r\nDate: Tue, 24 Nov 2026 09:00:00 -0600\r\n"
-         "Content-Type: text/plain; charset=utf-8\r\n\r\n"
-         "Hi Ana, we are pleased to offer you the Senior Planner role at Example Co. Base salary: MXN 78,000 per month, "
-         "a 10% annual bonus and 15 days of aguinaldo. Please reply by 2026-12-04.\r\n").encode()
 REJECTION = ("Subject: Your application\r\nFrom: People <people@exampleco.com>\r\nContent-Type: text/plain\r\n\r\n"
              "Unfortunately we are not moving forward. We will keep your CV for a future offer letter.\r\n").encode()
-
-# Stands in for `busqueda --cifrar|--descifrar`: same stdin protocol (hex key, newline, bytes), an authenticated
-# stream cipher built from the standard library. It proves Hunter's side (what goes where), not AES-GCM itself:
-# the real one is checked by test_the_window_program_seals_with_aes_gcm on a Mac.
-STAND_IN = r'''#!{python}
-import hashlib, hmac, json, sys
-mode = sys.argv[1]
-open({log!r}, "a").write(json.dumps(sys.argv[1:]) + "\n")
-data = sys.stdin.buffer.read()
-key, _, body = data.partition(b"\n")
-if len(key) != 64:
-    sys.exit(2)
-def stream(n):
-    out = b""
-    i = 0
-    while len(out) < n:
-        out += hashlib.sha256(key + i.to_bytes(4, "big")).digest()
-        i += 1
-    return out[:n]
-if mode == "--cifrar":
-    sealed = bytes(a ^ b for a, b in zip(body, stream(len(body))))
-    sys.stdout.buffer.write(hmac.new(key, sealed, "sha256").digest() + sealed)
-else:
-    tag, sealed = body[:32], body[32:]
-    if not hmac.compare_digest(tag, hmac.new(key, sealed, "sha256").digest()):
-        sys.exit(1)
-    sys.stdout.buffer.write(bytes(a ^ b for a, b in zip(sealed, stream(len(sealed)))))
-'''
-
-
-class Keychain:
-    def __init__(self):
-        self.items = {}
-
-    def get(self, account):
-        return self.items.get(account)
-
-    def set(self, account, secret):
-        self.items[account] = secret
-
-
-@pytest.fixture
-def sealed_env(env, tmp_path, monkeypatch):  # noqa: F811
-    log = tmp_path / 'argv.log'
-    program = tmp_path / 'busqueda'
-    program.write_text(STAND_IN.format(python=sys.executable, log=str(log)))
-    program.chmod(0o700)
-    monkeypatch.setenv('BUSQUEDA_VENTANA', str(program))
-    return log
-
-
-EVENT = {'id': 'abc123def456', 'key': 'role-1', 'company': 'Example Co', 'kind': 'reply', 'at': '2026-11-24', 'offer': True}
 
 
 def test_a_real_offer_letter_is_flagged_and_a_rejection_that_mentions_one_is_not():
@@ -78,7 +22,7 @@ def test_a_real_offer_letter_is_flagged_and_a_rejection_that_mentions_one_is_not
     assert mr.possible_offer(mr._text(b'Subject: Entrevista\r\n\r\nTe invitamos a una entrevista el lunes.')) is False
 
 
-def test_the_flag_stores_the_id_and_never_the_text(env, tmp_path):  # noqa: F811
+def test_the_flag_stores_the_id_and_never_the_text(env, tmp_path):
     events = tmp_path / 'events.json'
     event = mr.process('abc123def456', 'people@exampleco.com', lambda: OFFER, companies={'exampleco': 'Example Co'}, events_path=str(events), today=TODAY)
     assert event['offer'] is True and event['id'] == 'abc123def456'
@@ -86,7 +30,7 @@ def test_the_flag_stores_the_id_and_never_the_text(env, tmp_path):  # noqa: F811
     assert 'MXN' not in stored and '78,000' not in stored and 'pleased' not in stored
 
 
-def test_the_offer_is_kept_sealed_with_a_keychain_key_and_opens_only_with_it(sealed_env, env):  # noqa: F811
+def test_the_offer_is_kept_sealed_with_a_keychain_key_and_opens_only_with_it(sealed_env, env):
     keychain = Keychain()
     entry = ofertas.keep(EVENT, OFFER, keychain, TODAY)
     assert entry == {'key': 'role-1', 'company': 'Example Co', 'saved_on': TODAY, 'left_on': None}
@@ -110,13 +54,13 @@ def test_the_offer_is_kept_sealed_with_a_keychain_key_and_opens_only_with_it(sea
         ofertas.read(EVENT['id'], keychain)
 
 
-def test_the_key_is_made_once_and_reused(sealed_env, env):  # noqa: F811
+def test_the_key_is_made_once_and_reused(sealed_env, env):
     keychain = Keychain()
     first = ofertas.mac_key(keychain)
     assert ofertas.mac_key(keychain) == first
 
 
-def test_two_first_keeps_on_a_mac_without_a_key_share_one_key(sealed_env, env):  # noqa: F811
+def test_two_first_keeps_on_a_mac_without_a_key_share_one_key(sealed_env, env):
     import threading
 
     class Racing(Keychain):
@@ -152,7 +96,7 @@ def test_two_first_keeps_on_a_mac_without_a_key_share_one_key(sealed_env, env): 
     assert [ofertas.read(e['id'], keychain) for e in events] == [mr.readable_text(OFFER)] * 2
 
 
-def test_a_kept_or_dismissed_mail_is_not_offered_again(sealed_env, env):  # noqa: F811
+def test_a_kept_or_dismissed_mail_is_not_offered_again(sealed_env, env):
     other = {**EVENT, 'id': 'ffff00001111'}
     events = [EVENT, other, {**EVENT, 'id': 'eeee', 'offer': False}, {**EVENT, 'id': 'dddd', 'key': ''}]
     assert [e['id'] for e in ofertas.pending(events)] == ['abc123def456', 'ffff00001111']
@@ -163,7 +107,7 @@ def test_a_kept_or_dismissed_mail_is_not_offered_again(sealed_env, env):  # noqa
         ofertas.keep(EVENT, OFFER, Keychain(), TODAY)
 
 
-def test_a_missing_window_program_refuses_instead_of_keeping_plain_text(env, monkeypatch, tmp_path):  # noqa: F811
+def test_a_missing_window_program_refuses_instead_of_keeping_plain_text(env, monkeypatch, tmp_path):
     monkeypatch.setenv('BUSQUEDA_VENTANA', str(tmp_path / 'nope'))
     monkeypatch.setattr(ofertas.documents, 'VENTANA_ARCHIVO', '')
     with pytest.raises(ValueError, match='programa de cifrado'):
@@ -171,7 +115,7 @@ def test_a_missing_window_program_refuses_instead_of_keeping_plain_text(env, mon
     assert not any(ofertas.folder().glob('*.enc')) if ofertas.folder().exists() else True
 
 
-def test_the_offer_is_deleted_thirty_days_after_the_role_leaves_oferta(sealed_env, env):  # noqa: F811
+def test_the_offer_is_deleted_thirty_days_after_the_role_leaves_oferta(sealed_env, env):
     keychain = Keychain()
     ofertas.keep(EVENT, OFFER, keychain, '2026-11-24')
     sealed = next(ofertas.folder().glob('*.enc'))
@@ -184,7 +128,7 @@ def test_the_offer_is_deleted_thirty_days_after_the_role_leaves_oferta(sealed_en
         ofertas.read('abc123def456', keychain)
 
 
-def test_going_back_to_oferta_stops_the_clock(sealed_env, env):  # noqa: F811
+def test_going_back_to_oferta_stops_the_clock(sealed_env, env):
     ofertas.keep(EVENT, OFFER, Keychain(), '2026-11-24')
     ofertas.sweep('2026-12-21', {'role-1': 'Onsite'})
     ofertas.sweep('2026-12-25', {'role-1': 'Offer'})
@@ -192,31 +136,12 @@ def test_going_back_to_oferta_stops_the_clock(sealed_env, env):  # noqa: F811
     assert ofertas.index()['abc123def456']['left_on'] is None
 
 
-def test_the_sealed_folder_never_travels_in_tus_datos(sealed_env, env, tmp_path):  # noqa: F811
+def test_the_sealed_folder_never_travels_in_tus_datos(sealed_env, env, tmp_path):
     ofertas.keep(EVENT, OFFER, Keychain(), TODAY)
     assert datos_zip.excluded('data/' + ofertas.FOLDER + '/abc.enc') and datos_zip.excluded('data/ofertas-cifradas/indice.json')
 
 
-class Handler:
-    def __init__(self, form=None, q=None):
-        self.q, self.sess, self.flashes, self.redirected, self.pages = q or {}, {'csrf': 'tok', 'via': 'mac'}, [], [], []
-        self.form = form
-
-    def _flash(self, kind, text):
-        self.flashes.append((kind, text))
-
-    def _redirect(self, to):
-        self.redirected.append(to)
-
-    def _plain(self, status, text):
-        self.pages.append((status, text))
-
-    def page(self, active, title, body, **kw):
-        self.pages.append((200, body))
-        self.scripts = getattr(self, 'scripts', []) + [kw.get('script', '')]
-
-
-def test_saving_from_the_role_page_reads_gmail_once_and_keeps_it_sealed(sealed_env, prepared, monkeypatch):  # noqa: F811
+def test_saving_from_the_role_page_reads_gmail_once_and_keeps_it_sealed(sealed_env, prepared, monkeypatch):
     _, row, _ = prepared
     event = {**EVENT, 'key': row['key']}
     monkeypatch.setattr(oferta_ui.mail_replies, 'load_events', lambda path=None: [event])
@@ -286,7 +211,7 @@ def stub_views(row, event, keychain, monkeypatch):
     return views
 
 
-def test_a_locked_keychain_gives_a_sentence_and_never_a_500(sealed_env, prepared, monkeypatch):  # noqa: F811
+def test_a_locked_keychain_gives_a_sentence_and_never_a_500(sealed_env, prepared, monkeypatch):
     _, row, _ = prepared
     event = {**EVENT, 'key': row['key']}
     views = stub_views(row, event, LockedKeychain(), monkeypatch)
@@ -300,7 +225,7 @@ def test_a_locked_keychain_gives_a_sentence_and_never_a_500(sealed_env, prepared
     assert page.pages[0][0] == 200 and ofertas._LOCKED in page.pages[0][1]
 
 
-def test_a_failing_daily_sweep_is_recorded_and_the_page_still_opens(sealed_env, prepared, monkeypatch):  # noqa: F811
+def test_a_failing_daily_sweep_is_recorded_and_the_page_still_opens(sealed_env, prepared, monkeypatch):
     _, row, _ = prepared
     views = stub_views(row, {**EVENT, 'key': row['key']}, Keychain(), monkeypatch)
     monkeypatch.setattr(oferta_ui.ofertas, 'sweep', lambda today, statuses: (_ for _ in ()).throw(OSError('disk')))
@@ -311,7 +236,7 @@ def test_a_failing_daily_sweep_is_recorded_and_the_page_still_opens(sealed_env, 
     assert recorded == ['oferta barrido']
 
 
-def test_a_damaged_index_is_set_aside_and_its_sealed_files_go_with_it(sealed_env, env):  # noqa: F811
+def test_a_damaged_index_is_set_aside_and_its_sealed_files_go_with_it(sealed_env, env):
     keychain = Keychain()
     ofertas.keep(EVENT, OFFER, keychain, TODAY)
     ofertas._index_path().write_text('{not json')
@@ -321,7 +246,7 @@ def test_a_damaged_index_is_set_aside_and_its_sealed_files_go_with_it(sealed_env
     assert list(ofertas.folder().glob('indice.json.corrupt-*'))
 
 
-def test_a_pasted_offer_is_sealed_like_a_mail(sealed_env, prepared, monkeypatch):  # noqa: F811
+def test_a_pasted_offer_is_sealed_like_a_mail(sealed_env, prepared, monkeypatch):
     _, row, _ = prepared
     keychain = Keychain()
     views = stub_views(row, {**EVENT, 'key': row['key']}, keychain, monkeypatch)
@@ -364,7 +289,7 @@ class CountingLock:
         self.inner.release()
 
 
-def test_sealing_and_opening_run_outside_the_app_lock(sealed_env, prepared, monkeypatch):  # noqa: F811
+def test_sealing_and_opening_run_outside_the_app_lock(sealed_env, prepared, monkeypatch):
     _, row, _ = prepared
     event = {**EVENT, 'key': row['key']}
     keychain = Keychain()
@@ -379,7 +304,7 @@ def test_sealing_and_opening_run_outside_the_app_lock(sealed_env, prepared, monk
     assert len(depths) == 2 and depths == [0, 0]
 
 
-def test_keeping_an_offer_moves_the_role_to_oferta_and_says_so(sealed_env, prepared, monkeypatch):  # noqa: F811
+def test_keeping_an_offer_moves_the_role_to_oferta_and_says_so(sealed_env, prepared, monkeypatch):
     _, row, _ = prepared
     event = {**EVENT, 'key': row['key']}
     views = stub_views(row, event, Keychain(), monkeypatch)
@@ -394,7 +319,7 @@ def test_keeping_an_offer_moves_the_role_to_oferta_and_says_so(sealed_env, prepa
     assert moved == [row['key']] * 2 and 'pasó a Oferta' in pasted.flashes[0][1]
 
 
-def test_dropping_a_text_file_on_the_paste_box_fills_it_from_the_pages_own_script(sealed_env, prepared, monkeypatch, tmp_path):  # noqa: F811
+def test_dropping_a_text_file_on_the_paste_box_fills_it_from_the_pages_own_script(sealed_env, prepared, monkeypatch, tmp_path):
     """The app's script-src admits only the page's nonce, so the drop cannot be an inline attribute. The page's script
     runs here in node against a stand-in box: dragover is allowed and the dropped file's text lands in the box."""
     import json

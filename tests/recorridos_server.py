@@ -42,7 +42,7 @@ def synthetic(home):
     from tests import measure_ux
     app, _, keys, _ = measure_ux.start(home)
     from tooling import app_core, applications, discover, documents, drafting, gmail_alerts
-    from tests.test_discover import fake_client
+    from tests.support_discover import fake_client
     key = keys[60]  # measure_ux leaves it as To Apply: a role being prepared
     row = app_core.find_row(key, app.targets_path)
     documents.CV_ROOT.mkdir(parents=True, exist_ok=True)
@@ -68,7 +68,7 @@ def empty(home):
     bench.isolate(str(home))
     from tooling import app
     from tooling.daily_schedule import Schedule
-    from tests.test_daily_schedule import FakeLaunchd
+    from tests.support_daily_schedule import FakeLaunchd
     entry = home / "entry"
     entry.mkdir(mode=0o700)
     return app.App(0, str(entry / "entrada"), targets_path=os.environ["DISCOVER_TARGETS"],

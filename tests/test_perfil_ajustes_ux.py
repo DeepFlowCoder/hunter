@@ -10,10 +10,8 @@ import pytest
 import yaml
 
 from tooling import fit_ui, memoria, negociacion_ai, second_reader, survey, triage
-from tests.test_app import running  # noqa: F401 (fixture)
-from tests.test_discover import env  # noqa: F401 (fixture)
-from tests.test_recordings import raw_upload
-from tests.test_survey import profile
+from tests.support_recordings import raw_upload
+from tests.support_role_fit import profile
 
 TODAY = "2026-12-01"
 

@@ -7,9 +7,8 @@ import json
 import re
 
 from tooling import app as appmod, app_core, gmail_alerts
-from tests.test_app import running  # noqa: F401 (fixture)
-from tests.test_discover import TODAY, env  # noqa: F401 (fixture)
-from tests.test_inicio import _daily_search, _search
+from tests.support_discover import TODAY
+from tests.support_inicio import _daily_search, _search
 
 YESTERDAY = (datetime.date.fromisoformat(TODAY) - datetime.timedelta(days=1)).isoformat()
 

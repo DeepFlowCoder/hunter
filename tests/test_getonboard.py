@@ -14,8 +14,8 @@ import sqlite3
 import pytest
 
 from tooling import app_core, discover, getonboard, triage, workflow
-from tests.test_discover import fixture_opener
-from tests.test_triage import make_profile
+from tests.support_discover import fixture_opener
+from tests.support_triage import make_profile
 
 TODAY = "2026-12-08"
 ROOT = "https://www.getonbrd.com/api/v0"

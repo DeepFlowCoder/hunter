@@ -20,8 +20,8 @@ from pathlib import Path
 import yaml
 
 from tooling import pagina_datos, ui_base, version
-from tests.test_app import _contrast
-from tests.test_ventana import _palettes
+from tests.support_app import _contrast
+from tests.support_ventana import _palettes
 
 SITIO = Path(__file__).resolve().parent.parent / "sitio"
 WORKFLOW = SITIO.parent / ".github" / "workflows" / "pagina.yml"

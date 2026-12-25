@@ -17,11 +17,9 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_app import running  # noqa: F401 (fixture)
-from tests.test_discover import env  # noqa: F401 (fixture)
-from tests.test_formulario_ui import credential, role  # noqa: F401 (fixtures and helper)
-from tests.test_prefill import FIXTURES, FORM_URL
-from tests.test_ventana import _remove_harness_plist, harness, run_harness, write_vive  # noqa: F401 (fixtures and helpers)
+from tests.support_formulario_ui import credential
+from tests.support_prefill import FIXTURES, FORM_URL
+from tests.support_ventana import _remove_harness_plist, run_harness, write_vive
 from tooling import app_core, prefill, prefill_ui
 
 pytestmark = pytest.mark.skipif(not (sys.platform == "darwin" and shutil.which("swiftc")), reason="needs macOS and swiftc")

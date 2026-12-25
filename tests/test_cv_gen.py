@@ -12,11 +12,9 @@ import urllib.parse
 import pytest
 
 from tooling import app_core, applications as a, cv_gen, datos, documents, drafting, providers, second_reader as sr
-from tests.test_cv_format import fake  # noqa: F401 (fixture)
-from tests.test_discover import env, TODAY  # noqa: F401
-from tests.test_documents import prepared  # noqa: F401
-from tests.test_drafting import Store, drafted, fake_api, finish_claude, setup_material  # noqa: F401
-from tests.test_app import running, _db, _key  # noqa: F401
+from tests.support_discover import TODAY
+from tests.support_drafting import Store, fake_api, finish_claude, setup_material
+from tests.support_app import _key
 
 MASTER = """# Ana Ficticia
 Operations and AI builder

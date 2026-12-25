@@ -9,7 +9,7 @@ import os
 import shutil
 import subprocess
 
-from tests.test_ventana import (NEEDS_SWIFT, STAYS_ALIVE, _remove_harness_plist, harness, run_harness, site)  # noqa: F401 (fixtures and helpers)
+from tests.support_ventana import NEEDS_SWIFT, STAYS_ALIVE, _remove_harness_plist, run_harness
 
 
 def _run(harness, site, scenario, name=None):

@@ -5,8 +5,6 @@ import stat
 import pytest
 
 from tooling import filevault
-from tests.test_app import running  # noqa: F401
-from tests.test_discover import env  # noqa: F401
 
 
 @pytest.fixture(autouse=True)

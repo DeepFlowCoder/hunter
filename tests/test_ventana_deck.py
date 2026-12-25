@@ -17,9 +17,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_app import _db, _key, running  # noqa: F401 (fixture)
-from tests.test_discover import env  # noqa: F401 (fixture)
-from tests.test_ventana import _remove_harness_plist, harness, run_harness, write_vive  # noqa: F401 (fixtures and helpers)
+from tests.support_app import _db, _key
+from tests.support_ventana import _remove_harness_plist, run_harness, write_vive
 from tooling import decidir_ui, deck_ui
 
 pytestmark = pytest.mark.skipif(not (sys.platform == "darwin" and shutil.which("swiftc")), reason="needs macOS and swiftc")

@@ -18,11 +18,10 @@ import zipfile
 
 import pytest
 
-from tests.test_app import TODAY, running  # noqa: F401
-from tests.test_datos_zip import make_search, tree
-from tests.test_decision_cards import card, cards_of, press
-from tests.test_discover import env  # noqa: F401
-from tests.test_recordings import raw_upload
+from tests.support_discover import TODAY
+from tests.support_datos_zip import make_search, tree
+from tests.support_decision_cards import card, cards_of, press
+from tests.support_recordings import raw_upload
 from tooling import datos_zip, pipeline_db
 
 

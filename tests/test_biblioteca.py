@@ -7,8 +7,7 @@ import urllib.parse
 import yaml
 
 from tooling import bank, documents, linkedin_connections, referrals, workflow
-from tests.test_app import TODAY, _key, mac_zone, running  # noqa: F401
-from tests.test_discover import env  # noqa: F401
+from tests.support_app import _key
 
 
 def _story(root, id, title, body, uses=()):

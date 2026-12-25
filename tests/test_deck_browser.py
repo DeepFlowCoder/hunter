@@ -12,67 +12,14 @@ import threading
 import time
 import urllib.parse
 
-import pytest
 
-from tests.chrome_pipe import Chrome, needs_chrome, settle_page
-from tests.test_app import _confirm_referral, _db, _key, running  # noqa: F401 (fixture)
-from tests.test_discover import env  # noqa: F401 (fixture)
-from tests.test_grouping import _apply_elsewhere
+from tests.chrome_pipe import needs_chrome, settle_page
+from tests.support_app import _confirm_referral, _db, _key
+from tests.support_grouping import _apply_elsewhere
 from tooling import app_core, applications, deck_ui
+from tests.support_deck_browser import _db_write, drag, load, top_title, CONSIDER_ROLE, APPLY_ROLE
 
 pytestmark = needs_chrome
-APPLY_ROLE, CONSIDER_ROLE = "Senior Program Manager, Operations", "Operations Manager"
-
-
-@pytest.fixture
-def deck(running, tmp_path):
-    """(page, chrome) on Por decidir at 1280x800, the deck waiting 0.4 s instead of 8 s before it sends."""
-    chrome = Chrome(tmp_path / "profile")
-    try:
-        page = chrome.open("about:blank")
-        chrome.send("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 800, "deviceScaleFactor": 1, "mobile": False},
-                    page.session)
-        page.navigate(f"http://127.0.0.1:{running.app.port}/entrar?t={running.app.mint_entry()}")
-        running.chrome, running.page = chrome, page
-        yield lambda: load(running)
-    finally:
-        chrome.close()
-
-
-def load(env, wait_ms=400):
-    page = env.page
-    page.navigate(f"http://127.0.0.1:{env.app.port}/?carril=decidir")
-    page.wait("document.getElementById('deck') && document.getElementById('deck').classList.contains('live')")
-    settle_page(page)
-    page.eval(f"document.getElementById('deck').dataset.wait = {wait_ms}")
-    return page
-
-
-def top_title(page):
-    return page.eval("(document.querySelector('.deck-card[data-depth=\"0\"]:not([data-leaving]) .deck-title') || {}).textContent")
-
-
-def drag(env, dx, dy, steps=8, pause=0.02):
-    """A real pointer drag from the middle of the top card, by Chrome's own input events.
-
-    `pause` is the wait between moves: together with the distance it sets the release speed a quick flick decides on.
-    """
-    page, chrome = env.page, env.chrome
-    r = page.eval("(() => { const r = document.querySelector('.deck-card[data-depth=\"0\"] .deck-title').getBoundingClientRect();"
-                  " return [r.left + 20, r.top + 5]; })()")
-    x, y = r
-
-    def mouse(kind, px, py):
-        chrome.send("Input.dispatchMouseEvent", {"type": kind, "x": px, "y": py, "button": "left", "buttons": 1,
-                                                 "clickCount": 1}, page.session)
-    mouse("mouseMoved", x, y)
-    mouse("mousePressed", x, y)
-    for i in range(1, steps + 1):
-        mouse("mouseMoved", x + dx * i / steps, y + dy * i / steps)
-        if pause:
-            time.sleep(pause)
-    mouse("mouseReleased", x + dx, y + dy)
-    time.sleep(0.32)  # the card's flight is 0.25 s
 
 
 def flick(env, dx, steps=2, stamp_step=0.01):
@@ -388,14 +335,6 @@ def test_the_phone_shows_the_touch_hint_once_and_hides_it_when_the_deck_is_empty
     assert page.eval(f"{hint}.hidden")
 
 
-def _db_write(env, sql):
-    import sqlite3
-    con = sqlite3.connect(env.db)
-    con.execute(sql)
-    con.commit()
-    con.close()
-
-
 def log_posts(page):
     page.eval("(() => { window.__posts = []; const f = window.fetch; window.fetch = (u, o) => { "
               "if (String(u).includes('/disposicion')) window.__posts.push([Date.now(), String(o.body), !!o.keepalive]); return f(u, o); }; })()")
@@ -558,7 +497,6 @@ def test_the_destination_page_no_longer_offers_the_decided_role(deck, running):
     assert APPLY_ROLE not in page.eval("document.body.textContent")
 
 
-
 def test_without_javascript_discard_submits_the_visible_form_past_the_same_company_box(deck, running):
     _apply_elsewhere(running, "Example Co")
     b = running.browser
@@ -678,7 +616,7 @@ def test_coming_back_to_the_deck_shows_what_is_left_and_decides_it(deck, running
 
 
 def test_a_second_role_of_the_company_just_applied_to_can_be_confirmed_without_reloading(deck, running, monkeypatch):
-    from tests.test_app import _force_recommendation
+    from tests.support_app import _force_recommendation
     _force_recommendation(monkeypatch, "APPLY", 90.0)
     _db_write(running, "UPDATE opportunities SET company = 'Example Co'")  # every role is of one company
     page = deck()
@@ -697,7 +635,7 @@ def test_a_second_role_of_the_company_just_applied_to_can_be_confirmed_without_r
 
 
 def test_closing_with_postular_on_two_roles_of_one_company_prepares_the_first_chosen(deck, running, monkeypatch):
-    from tests.test_app import _force_recommendation
+    from tests.support_app import _force_recommendation
     _force_recommendation(monkeypatch, "APPLY", 90.0)
     _db_write(running, "UPDATE opportunities SET company = 'Example Co'")  # neither card was dealt with the box
     page = deck()
@@ -717,7 +655,7 @@ def test_closing_with_postular_on_two_roles_of_one_company_prepares_the_first_ch
 
 def test_a_reason_with_what_a_form_reads_as_syntax_arrives_as_typed(deck, running, monkeypatch):
     """The list goes raw past escaping % & + ;, so those, quotes, a backslash and accents all arrive as typed."""
-    from tests.test_app import _force_recommendation
+    from tests.support_app import _force_recommendation
     _force_recommendation(monkeypatch, "CONSIDER", 68.0)
     role = top_title(deck())
     _confirm_referral(running.browser, _key(running, role))
@@ -733,7 +671,7 @@ def test_a_reason_with_what_a_form_reads_as_syntax_arrives_as_typed(deck, runnin
 def _sixty_roles_that_ask_for_everything(env, monkeypatch):
     """Copies of the test search's roles, so the deck is full: each is of a company already applied to and has a
     confirmed referral, so each card asks for the one-line reason and for «Sí, postular también a esta»."""
-    from tests.test_app import _force_recommendation
+    from tests.support_app import _force_recommendation
     _force_recommendation(monkeypatch, "CONSIDER", 68.0)
     _apply_elsewhere(env, "Example Co")
     con = sqlite3.connect(env.db)

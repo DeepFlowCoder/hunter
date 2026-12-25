@@ -6,8 +6,7 @@ import yaml
 
 from tooling import career_sites as sites, discover, sources
 from tooling.app import PORT
-from tests.test_career_sites import http_client
-from tests.test_discover import env  # noqa: F401 (fixture)
+from tests.support_career_sites import http_client
 
 
 def no_network(url, body):

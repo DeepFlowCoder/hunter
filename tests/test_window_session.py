@@ -7,9 +7,8 @@ import re
 import urllib.parse
 
 from tooling import gmail_alerts as gm
-from tests.test_app import Browser, running  # noqa: F401 (fixture)
-from tests.test_discover import env  # noqa: F401 (fixture)
-from tests.test_gmail_alerts import CLIENT_JSON
+from tests.support_app import Browser
+from tests.support_gmail_alerts import CLIENT_JSON
 
 
 def _fresh_browser_session(env):

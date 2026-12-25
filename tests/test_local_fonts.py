@@ -1,19 +1,6 @@
 """Hunter serves only its two bundled fonts, without external requests."""
-import http.client
 from pathlib import Path
-
-from tests.test_app import running  # noqa: F401
-from tests.test_discover import env  # noqa: F401
-
-
-def fetch(port, path):
-    conn = http.client.HTTPConnection('127.0.0.1', port, timeout=10)
-    try:
-        conn.request('GET', path)
-        response = conn.getresponse()
-        return response.status, dict(response.getheaders()), response.read()
-    finally:
-        conn.close()
+from tests.support_local_fonts import fetch
 
 
 def test_approved_fonts_are_local_and_other_paths_are_rejected(running):

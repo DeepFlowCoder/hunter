@@ -5,9 +5,7 @@ neutral chips and scores move to --raised). Runs the real app in headless Chrome
 without Chrome.
 """
 from tests.chrome_pipe import needs_chrome
-from tests.test_app import running  # noqa: F401 (fixture)
-from tests.test_discover import env  # noqa: F401 (fixture)
-from tests.test_interaction import chrome_page, go  # noqa: F401 (fixture)
+from tests.support_interaction import go
 
 pytestmark = needs_chrome
 
