@@ -217,7 +217,9 @@ not in front, and the iOS share sheet for files. Text on screen is Spanish.
   checkbox. Cancelar decides nothing. `can_apply` is true only for roles the Mac's plain Postular accepts, so
   below the apply threshold the third button is «Ver el caso», which opens `/vacante` in the web
   view, where «Postular de todos modos» and its reason live. Leaving the app sends every waiting
-  decision first. The tabs En curso, Después and Historial are Hunter's own pages in the web view.
+  decision first. The tabs En curso, Después and Historial are Hunter's own pages in the web view. The tab bar's
+  labels stop growing at xxxLarge, the largest size before the accessibility ones, and keep to one line; at the
+  accessibility sizes a long press on a tab shows it large, as the system's own tab bars do.
   Colours come from `ui_base`'s light and dark `:root` palettes (`Palette.swift`, pinned by
   `tests/test_ios_palette.py`) and type from Space Grotesk and JetBrains Mono, bundled as variable
   TTFs made from `tooling/fonts` (iOS cannot load woff2).
