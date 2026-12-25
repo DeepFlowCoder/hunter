@@ -6,23 +6,8 @@ reason «Postulé fuera de Hunter el …» and the verdict it went against kept)
 proves with the mail's own days. Nothing moves without the tap.
 """
 
-try:
-    import app_core as core
-    from app_core import append_decision
-    import applications
-    import decision
-    import failures
-    import gmail_alerts
-    import mail_follow
-    import mail_process
-    import mail_replies
-    import prep
-    import rutas
-    import ui_text
-    import workflow
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import app_core as core, applications, decision, failures, gmail_alerts, mail_follow, mail_process, mail_replies, prep, rutas, ui_text, workflow
-    from tooling.app_core import append_decision
+from tooling import app_core as core, applications, decision, failures, gmail_alerts, mail_follow, mail_process, mail_replies, prep, rutas, ui_text, workflow
+from tooling.app_core import append_decision
 
 STAGE_WORDS = {"Applied": "Postulada", "Phone Screen": "Primera llamada"}
 
