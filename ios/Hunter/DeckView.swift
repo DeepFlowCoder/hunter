@@ -3,13 +3,17 @@ import SwiftUI
 
 /// Por decidir as a deck: the week's sentence above, one role at a time below. Right is Postular, left Descartar, up
 /// En 7 días; each choice waits eight seconds with Deshacer. A role below the apply threshold has no Postular by
-/// swipe: its case opens on the Mac's own page, where «Postular de todos modos» and its reason live.
+/// swipe: its case opens on the Mac's own page, where «Postular de todos modos» and its reason live. A role at a company
+/// the person already applied to shows the Mac's warning on its card, and Postular there opens «¿Postular también a
+/// esta?» first: only that sheet's yes sends `misma_empresa`.
 struct DeckView: View {
     let model: DeckModel
     let openCase: (DeckRole) -> Void
 
     @State private var drag = CGSize.zero
     @State private var details: DeckRole?
+    @State private var confirming: DeckRole?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private let commit: CGFloat = 90
 
@@ -36,6 +40,12 @@ struct DeckView: View {
                 openCase(role)
             }
         }
+        .sheet(item: $confirming) { role in
+            DeckSameCompanySheet(role: role, confirm: {
+                confirming = nil
+                withAnimation(.easeOut(duration: 0.2)) { model.decide(.apply, sameCompany: true) }
+            }, cancel: { confirming = nil })
+        }
     }
 
     // MARK: pieces
@@ -53,10 +63,11 @@ struct DeckView: View {
 
     private var failed: some View {
         VStack(spacing: 12) {
-            Text(Copy.deckFailed).font(Typeface.ui(15)).foregroundStyle(Palette.muted)
-            Button(Copy.retry) { Task { await model.load() } }.buttonStyle(.borderedProminent)
+            Text(Copy.deckFailed).font(Typeface.ui(15)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
+            Button(Copy.retry) { Task { await model.load() } }.buttonStyle(.hunterFilled)
                 .accessibilityIdentifier("deck-retry")
         }
+        .padding(.horizontal, 32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -85,9 +96,10 @@ struct DeckView: View {
             Image(systemName: "checkmark.circle").font(.system(size: 40)).foregroundStyle(Palette.apply)
             Text(model.queue.waiting.isEmpty ? Copy.deckDone : Copy.deckRegistering)
                 .font(Typeface.ui(18, .medium)).foregroundStyle(Palette.fg).multilineTextAlignment(.center)
-            Button(Copy.deckReload) { Task { await model.load() } }.buttonStyle(.bordered)
+            Button(Copy.deckReload) { Task { await model.load() } }.buttonStyle(.hunterQuiet)
                 .accessibilityIdentifier("deck-reload")
         }
+        .padding(.horizontal, 32)
         .accessibilityIdentifier("deck-done")
     }
 
@@ -134,8 +146,10 @@ struct DeckView: View {
         }
     }
 
+    // At the largest Dynamic Type sizes the three buttons stack, so no title is cut.
     private var bar: some View {
-        HStack(spacing: 8) {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
             barButton(Copy.deckDiscard, "arrow.left", id: "deck-discard") { choose(.discard) }
             barButton(Copy.deckLater, "arrow.up", id: "deck-later") { choose(.later) }
             if model.queue.top?.canApply == false {
@@ -155,6 +169,7 @@ struct DeckView: View {
         Button(action: action) {
             Label(title, systemImage: icon)
                 .font(Typeface.ui(14, .semibold))
+                .padding(.vertical, 8)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .foregroundStyle(filled ? Palette.onApply : Palette.fg)
                 .background(RoundedRectangle(cornerRadius: 10).fill(filled ? Palette.apply : Palette.raised))
@@ -164,7 +179,12 @@ struct DeckView: View {
 
     // MARK: gestures
 
+    // Postular on a role the Mac warned about asks first; the sheet's yes is what decides it.
     private func choose(_ choice: DeckChoice) {
+        if choice == .apply && model.queue.asksSameCompany {
+            confirming = model.queue.top
+            return
+        }
         withAnimation(.easeOut(duration: 0.2)) { model.decide(choice) }
     }
 
@@ -180,6 +200,10 @@ struct DeckView: View {
         guard let choice else { return spring() }
         if choice == .apply && !role.canApply {
             model.decide(.apply)  // sets the card's sentence and the haptic; nothing is decided
+            return spring()
+        }
+        if choice == .apply && model.queue.asksSameCompany {
+            choose(.apply)
             return spring()
         }
         drag = .zero
@@ -200,6 +224,11 @@ struct DeckCardView: View {
     let showWhy: () -> Void
     let openCase: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    // A sentence on the card takes the room of the posting's text and the chips, so the card never grows past the screen.
+    private var crowded: Bool { note != nil || !role.sameWarning.isEmpty || typeSize.isAccessibilitySize }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 12) {
@@ -218,21 +247,23 @@ struct DeckCardView: View {
                 }
             }
             if !role.what.isEmpty {
-                Text(role.what).font(Typeface.ui(15)).foregroundStyle(Palette.fg).lineLimit(note == nil ? 4 : 1)
+                Text(role.what).font(Typeface.ui(15)).foregroundStyle(Palette.fg).lineLimit(crowded ? 2 : 4)
             }
             Text(reasonLine).font(Typeface.ui(14)).foregroundStyle(Palette.muted)
             chips
+            if !role.sameWarning.isEmpty {
+                careBox(role.sameWarning, id: "deck-same-warning").lineLimit(typeSize.isAccessibilitySize ? 4 : 5)
+            }
             if let note {
-                Text(note).font(Typeface.ui(14)).foregroundStyle(Palette.errInk)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(Palette.errSoft))
-                    .accessibilityIdentifier("deck-card-note")
+                careBox(note, id: "deck-card-note")
             }
             Spacer(minLength: 0)
+            // Ver el caso is the bar's third button on a card that cannot apply: one place, not two.
             HStack(spacing: 16) {
                 Button(Copy.deckWhy, action: showWhy).accessibilityIdentifier("deck-why")
-                Button(Copy.deckSeeCase, action: openCase).accessibilityIdentifier("deck-see-case")
+                if role.canApply {
+                    Button(Copy.deckSeeCase, action: openCase).accessibilityIdentifier("deck-see-case")
+                }
             }
             .font(Typeface.ui(14, .semibold)).foregroundStyle(Palette.bar)
             .frame(minHeight: 44)
@@ -241,7 +272,9 @@ struct DeckCardView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(RoundedRectangle(cornerRadius: 14).fill(Palette.card))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Palette.line, lineWidth: 1))
-        .overlay(alignment: .topLeading) { stamp(Copy.deckApply, Palette.apply, drag.width / 120).padding(16) }
+        .overlay(alignment: .topLeading) {
+            if role.canApply { stamp(Copy.deckApply, Palette.apply, drag.width / 120).padding(16) }
+        }
         .overlay(alignment: .topTrailing) { stamp(Copy.deckDiscard, Palette.err, -drag.width / 120).padding(16) }
         .overlay(alignment: .top) { stamp(Copy.deckLater, Palette.consider, -drag.height / 120).padding(16) }
     }
@@ -251,8 +284,16 @@ struct DeckCardView: View {
         return role.caution.isEmpty ? reason : reason + ". " + Copy.deckCaution + ": " + role.caution + "."
     }
 
-    // A refusal's sentence takes the room of the chips and the posting's text, so the card never grows past the screen.
-    private var shownChips: [String] { note == nil ? role.chips : Array(role.chips.prefix(1)) }
+    private var shownChips: [String] { crowded ? Array(role.chips.prefix(1)) : role.chips }
+
+    // What the Mac says before or after a decision is care, not error: nothing here went wrong, the person decides.
+    private func careBox(_ text: String, id: String) -> some View {
+        Text(text).font(Typeface.ui(14)).foregroundStyle(Palette.considerInk)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 6).fill(Palette.considerSoft))
+            .accessibilityIdentifier(id)
+    }
 
     // Stacked, never a horizontal scroll: a scroll view under the finger would take the swipe away from the card.
     private var chips: some View {
@@ -289,7 +330,7 @@ struct ScoreBadge: View {
     var body: some View {
         Text("\(score)").font(Typeface.ui(18, .semibold)).monospacedDigit()
             .foregroundStyle(ink)
-            .frame(width: 44, height: 44)
+            .frame(minWidth: 44, minHeight: 44)
             .background(RoundedRectangle(cornerRadius: 10).fill(fill))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(label) \(score)")
@@ -352,7 +393,7 @@ struct DeckDetailsView: View {
                 ForEach(role.criteria.notes, id: \.self) { note in
                     Text(note).font(Typeface.ui(14)).foregroundStyle(Palette.muted)
                 }
-                Button(Copy.deckSeeCase, action: openCase).buttonStyle(.borderedProminent)
+                Button(Copy.deckSeeCase, action: openCase).buttonStyle(.hunterFilled)
                     .accessibilityIdentifier("deck-details-case")
             }
             .padding(20)
@@ -386,5 +427,33 @@ struct DeckDetailsView: View {
 
     static func number(_ value: Double) -> String {
         value == value.rounded() ? String(Int(value)) : String(format: "%.1f", value)
+    }
+}
+
+/// «¿Postular también a esta?»: the Mac's warning in its own words, then the one yes that sends `misma_empresa` for
+/// this role. The Mac checks it again, as it does for the web's checkbox.
+struct DeckSameCompanySheet: View {
+    let role: DeckRole
+    let confirm: () -> Void
+    let cancel: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text(Copy.deckSameTitle).font(Typeface.ui(18, .semibold, relativeTo: .headline)).foregroundStyle(Palette.fg)
+                    .accessibilityIdentifier("deck-same-title")
+                Text(role.sameWarning).font(Typeface.ui(15)).foregroundStyle(Palette.fg)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button(Copy.deckSameYes, action: confirm).buttonStyle(.hunterFilled)
+                    .accessibilityIdentifier("deck-same-yes")
+                Button(Copy.cancel, action: cancel).buttonStyle(.hunterQuiet)
+                    .accessibilityIdentifier("deck-same-cancel")
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background(Palette.bg.ignoresSafeArea())
+        .presentationDetents([.medium, .large])
+        .accessibilityIdentifier("deck-same-sheet")
     }
 }

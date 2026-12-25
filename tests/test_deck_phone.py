@@ -131,6 +131,21 @@ def test_a_company_already_applied_to_shows_its_badge_and_the_mac_asks_for_the_c
     assert key in {r["key"] for r in _deck(phone)["roles"]}
 
 
+def test_the_apps_sheet_yes_is_the_misma_empresa_entry_the_mac_accepts(running):
+    """The iPhone sheet «¿Postular también a esta?» adds `misma_empresa: "1"` to that role's entry alone
+    (HunterCore DeckWire); the Mac decides it once that field is there and refuses it without."""
+    b, phone = _paired(running)
+    _apply_elsewhere(running, "Example Co")
+    key = _key(running, "Senior Program Manager, Operations")
+    role = next(r for r in _deck(phone)["roles"] if r["key"] == key)
+    assert role["same_warning"]
+    refused = _send(phone, {"r": role["ref"], "d": "aplicar", "envio": "no"})["resultados"][0]
+    assert refused["ok"] is False and refused["mensaje"].startswith(role["same_warning"])
+    accepted = _send(phone, {"r": role["ref"], "d": "aplicar", "envio": "yes", "misma_empresa": "1"})["resultados"][0]
+    assert accepted["ok"] is True
+    assert key not in {r["key"] for r in _deck(phone)["roles"]}
+
+
 def _send(phone, *entries):
     """The app's request: the session's token and the decisions as one lote, asking for JSON, with no Origin."""
     token = _deck(phone)["csrf"]

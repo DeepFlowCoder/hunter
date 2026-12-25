@@ -63,6 +63,8 @@ enum Copy {
     static let deckApply = "Postular"
     static let deckSeeCase = "Ver el caso"
     static let deckWhy = "Ver por qué"
+    static let deckSameTitle = "¿Postular también a esta?"
+    static let deckSameYes = "Sí, postular también a esta"
     static let deckCaution = "Ojo"
     static let deckOutOf100 = "de 100"
     static let deckAdjustments = "Ajustes"

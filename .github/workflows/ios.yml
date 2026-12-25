@@ -1,7 +1,8 @@
 # The iPhone app (ios/): HunterCore's XCTest suite, an unsigned simulator build, and one XCUITest journey against
 # Hunter's real server on the runner over a synthetic search (tests/ios_server.py): pair by typed code, answer the
 # simulated Face ID, Por decidir as the native deck (swipes, Deshacer, the send on leaving, a refused card coming back,
-# a role below the threshold opening its case), the five-minute Face ID rule, a download's share sheet, the
+# a same-company role asking «¿Postular también a esta?» and only its yes deciding, a role below the threshold
+# opening its case), the five-minute Face ID rule, a download's share sheet, the
 # Mac-not-answering screen and something else on the Mac's address (tests/ios_impostor.py), which must get nothing but
 # a challenge, then «Mandar a Hunter» shared from Safari to a synthetic posting. A pull request runs it
 # only when it touches ios/ or the phone routes; a push to main always runs it. The screenshots of the journey are
@@ -213,8 +214,9 @@ jobs:
           after = sqlite3.connect(f"file:{db}?mode=ro", uri=True).execute("SELECT COUNT(*) FROM app_decisions").fetchone()[0]
           print(f"decisions: {before} before the journey, {after} after")
           # The journey sends one by leaving (3 s before the app ends, so only the send on leaving can have recorded
-          # it), one up, discards and one Postular; what the Mac holds is read through its pages in the journey itself.
-          sys.exit(0 if after >= before + 4 else 1)
+          # it), one up, discards, one Postular and the confirmed second one; what the Mac holds is read through its pages in
+          # the journey itself.
+          sys.exit(0 if after >= before + 5 else 1)
           PY
 
       - name: The shared posting reached the Mac

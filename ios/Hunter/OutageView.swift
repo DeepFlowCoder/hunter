@@ -9,23 +9,29 @@ struct OutageView: View {
     let kind: Kind
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Image(systemName: kind == .silent ? "desktopcomputer.trianglebadge.exclamationmark" : "lock.trianglebadge.exclamationmark")
-                .font(.system(size: 44)).foregroundStyle(.secondary)
-            Text(kind == .silent ? Copy.outageTitle : Copy.notYourMacTitle).font(.title2.bold())
-                .accessibilityIdentifier(kind == .silent ? "outage-title" : "not-your-mac-title")
-            if kind == .notYourMac { Text(Copy.notYourMacExplained) }
-            ForEach(Array((kind == .silent ? Copy.outageChecks : Copy.notYourMacChecks).enumerated()), id: \.offset) { index, check in
-                HStack(alignment: .top, spacing: 8) {
-                    Text("\(index + 1).").monospacedDigit()
-                    Text(check)
+        FittedScroll {
+            VStack(alignment: .leading, spacing: 16) {
+                Image(systemName: kind == .silent ? "desktopcomputer.trianglebadge.exclamationmark" : "lock.trianglebadge.exclamationmark")
+                    .font(.system(size: 44)).foregroundStyle(Palette.muted).accessibilityHidden(true)
+                Text(kind == .silent ? Copy.outageTitle : Copy.notYourMacTitle)
+                    .font(Typeface.ui(24, .medium, relativeTo: .title2)).foregroundStyle(Palette.fg)
+                    .accessibilityIdentifier(kind == .silent ? "outage-title" : "not-your-mac-title")
+                Group {
+                    if kind == .notYourMac { Text(Copy.notYourMacExplained) }
+                    ForEach(Array((kind == .silent ? Copy.outageChecks : Copy.notYourMacChecks).enumerated()), id: \.offset) { index, check in
+                        HStack(alignment: .top, spacing: 8) {
+                            Text("\(index + 1).").font(Typeface.mono(14)).monospacedDigit()
+                            Text(check)
+                        }
+                    }
                 }
+                .font(Typeface.ui(15)).foregroundStyle(Palette.fg)
+                Button(Copy.retry) { model.retry() }.buttonStyle(.hunterFilled)
+                    .accessibilityIdentifier("retry-button")
+                Button(Copy.pairAgain) { model.forget() }.buttonStyle(.hunterCaution)
+                    .accessibilityIdentifier("pair-again-button")
             }
-            Button(Copy.retry) { model.retry() }.buttonStyle(.borderedProminent)
-                .accessibilityIdentifier("retry-button")
-            Button(Copy.pairAgain, role: .destructive) { model.forget() }.buttonStyle(.bordered)
+            .padding(32)
         }
-        .padding(32)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
     }
 }

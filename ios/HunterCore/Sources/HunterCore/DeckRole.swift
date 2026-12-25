@@ -68,6 +68,13 @@ public struct DeckRole: Codable, Equatable, Identifiable {
 
     public var id: String { ref }
 
+    /// The sentence a refused card shows. The Mac's refusal for a role it already warned about is that warning plus a
+    /// checkbox instruction the app has no checkbox for: the card carries the warning and its own sheet asks, so the
+    /// sentence is left out. Any other refusal is shown as the Mac gave it.
+    public func note(forRefusal message: String) -> String? {
+        !sameWarning.isEmpty && message.hasPrefix(sameWarning) ? nil : message
+    }
+
     public init(ref: String, key: String, title: String, company: String = "", meta: [String] = [], what: String = "",
                 score: Int, verdict: String, verdictLabel: String, source: String = "por reglas",
                 thresholds: Thresholds, reason: String = "", caution: String = "",

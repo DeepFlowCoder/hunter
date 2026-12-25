@@ -103,7 +103,7 @@ final class JourneyTests: XCTestCase {
 
         XCTContext.runActivity(named: "A second Postular at one company comes back with the Mac's sentence") { _ in
             // Two roles of one company, both above the threshold (the CI step names them): the Mac prepares the first
-            // chosen and refuses the second with its same-company confirmation, which the app leaves to the Mac.
+            // chosen and refuses the second for want of the same-company confirmation, which only the app's sheet then gives.
             var chosen = 0
             for _ in 0..<14 where chosen < 2 {
                 let title = topTitle(app)
@@ -116,11 +116,30 @@ final class JourneyTests: XCTestCase {
                 XCTAssertNotNil(waitTitle(app, notEqualTo: title))
             }
             XCTAssertEqual(chosen, 2, "both roles of the pair were dealt")
-            let note = card(app).staticTexts["deck-card-note"]
-            XCTAssertTrue(note.waitForExistence(timeout: 40), "the refused card comes back with the Mac's sentence")
+            let warning = card(app).staticTexts["deck-same-warning"]
+            XCTAssertTrue(warning.waitForExistence(timeout: 40), "the refused card comes back carrying the Mac's warning")
             XCTAssertEqual(topTitle(app), pairB)
-            XCTAssertTrue(note.label.contains("Sí, postular también a esta"), note.label)
+            XCTAssertTrue(warning.label.contains("Ya postulaste a"), warning.label)
+            XCTAssertFalse(card(app).staticTexts["deck-card-note"].exists, "the checkbox sentence of the web is not shown")
             keep(app, "4-refused")
+        }
+
+        XCTContext.runActivity(named: "Postular on that card asks «¿Postular también a esta?» and only its yes decides") { _ in
+            let title = topTitle(app)
+            app.buttons["deck-apply"].tap()
+            let sheet = app.descendants(matching: .any).matching(identifier: "deck-same-sheet").firstMatch
+            XCTAssertTrue(sheet.waitForExistence(timeout: 10), "the sheet opens")
+            XCTAssertTrue(app.buttons["deck-same-yes"].exists && app.buttons["deck-same-cancel"].exists)
+            keep(app, "4b-same-sheet")
+            app.buttons["deck-same-cancel"].tap()
+            XCTAssertTrue(card(app).waitForExistence(timeout: 5))
+            XCTAssertEqual(topTitle(app), title, "Cancelar decides nothing: the card stays")
+            app.buttons["deck-apply"].tap()
+            XCTAssertTrue(app.buttons["deck-same-yes"].waitForExistence(timeout: 10))
+            app.buttons["deck-same-yes"].tap()
+            XCTAssertNotNil(waitTitle(app, notEqualTo: title), "the yes sends the decision: the card leaves")
+            XCTAssertTrue(app.staticTexts["deck-notice"].label.hasPrefix("Postular"), app.staticTexts["deck-notice"].label)
+            keep(app, "4c-same-yes")
         }
 
         XCTContext.runActivity(named: "A role below the apply threshold has no Postular by swipe; its case opens on the Mac's page") { _ in
@@ -137,6 +156,7 @@ final class JourneyTests: XCTestCase {
             Thread.sleep(forTimeInterval: 2)
             XCTAssertEqual(topTitle(app), title, "the card stays")
             XCTAssertTrue(card(app).staticTexts["deck-card-note"].exists, "and says why")
+            XCTAssertFalse(card(app).buttons["deck-see-case"].exists, "Ver el caso is the bar's button, not also a link")
             keep(app, "5-below-threshold")
             app.buttons["deck-case"].tap()
             let page = pages.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
@@ -221,6 +241,28 @@ final class JourneyTests: XCTestCase {
             XCTAssertTrue(matchFace(until: app.staticTexts["outage-title"], timeout: 120), "the outage screen shows")
             XCTAssertTrue(app.buttons["retry-button"].waitForExistence(timeout: 10), "the screen offers Reintentar")
             keep(app, "9-outage")
+        }
+
+        XCTContext.runActivity(named: "The largest text size clips nothing: the deck's buttons and the outage's Reintentar are reachable") { _ in
+            let large = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+            app.terminate()
+            app.launchArguments = ["-HunterUITest"] + large
+            app.launch()
+            XCTAssertTrue(matchFace(until: week, timeout: 120), "the deck opens at the largest text size")
+            XCTAssertTrue(card(app).waitForExistence(timeout: 60))
+            for id in ["deck-discard", "deck-later"] {
+                XCTAssertTrue(app.buttons[id].isHittable, "\(id) stays on screen and tappable")
+            }
+            XCTAssertTrue(app.buttons["deck-apply"].exists || app.buttons["deck-case"].exists)
+            keep(app, "9b-deck-large-text")
+            app.terminate()
+            app.launchArguments = ["-HunterUITest", "-HunterUITestPort", "59999"] + large
+            app.launch()
+            XCTAssertTrue(matchFace(until: app.staticTexts["outage-title"], timeout: 120))
+            let retry = app.buttons["retry-button"]
+            if !retry.isHittable { app.swipeUp() }
+            XCTAssertTrue(retry.isHittable, "Reintentar can be reached by scrolling")
+            keep(app, "9c-outage-large-text")
         }
 
         XCTContext.runActivity(named: "Something on the Mac's address that cannot prove it is the Mac gets nothing") { _ in
