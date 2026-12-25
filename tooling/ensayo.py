@@ -10,9 +10,11 @@ from pathlib import Path
 import platform
 import re
 import shutil
+import stat
 import subprocess
 import tempfile
 import threading
+import time
 import uuid
 
 try:
@@ -34,6 +36,8 @@ LABELS = {'short': 'Dura menos de dos minutos', 'result': 'Dice un resultado', '
           'story': 'Cuenta una de tus historias'}
 EXTENSIONS = {'.webm', '.m4a', '.mp4', '.ogg', '.wav'}
 MAX_AUDIO = 64 * 1024 * 1024
+PREFIX = 'ensayo-'           # every practice scratch folder, the spoken question's included
+STALE = 3600                 # seconds; far past any transcription, so a folder this old has no owner left
 
 
 def available():
@@ -46,7 +50,7 @@ def speak(text, runner=None):
     text = (text or '').strip()[:MAX_QUESTION]
     if not text:
         raise ValueError('No hay pregunta que decir.')
-    with tempfile.TemporaryDirectory(prefix='ensayo-voz-') as temporary:
+    with tempfile.TemporaryDirectory(prefix=PREFIX + 'voz-') as temporary:
         os.chmod(temporary, 0o700)
         out = Path(temporary) / 'pregunta.wav'
         result = (runner or subprocess.run)(['say', '-v', VOICE, '-o', str(out), '--file-format=WAVE',
@@ -108,19 +112,46 @@ def receive(stream, length, extension, scratch=None):
     extension = extension.lower()
     if extension not in EXTENSIONS or not 0 < length <= MAX_AUDIO:
         raise ValueError('No pude leer la grabación del ensayo.')
-    folder = tempfile.mkdtemp(prefix='ensayo-', dir=scratch)
-    os.chmod(folder, 0o700)
-    target = Path(folder) / ('respuesta' + extension)
-    remaining = length
-    with open(target, 'wb') as output:
-        while remaining:
-            chunk = stream.read(min(remaining, 1024 * 1024))
-            if not chunk:
-                shutil.rmtree(folder, ignore_errors=True)
-                raise ValueError('La grabación quedó incompleta; vuelve a responder.')
-            output.write(chunk)
-            remaining -= len(chunk)
+    folder = tempfile.mkdtemp(prefix=PREFIX, dir=scratch)
+    try:
+        os.chmod(folder, 0o700)
+        target = Path(folder) / ('respuesta' + extension)
+        remaining = length
+        with open(target, 'wb') as output:
+            while remaining:
+                chunk = stream.read(min(remaining, 1024 * 1024))
+                if not chunk:
+                    raise ValueError('La grabación quedó incompleta; vuelve a responder.')
+                output.write(chunk)
+                remaining -= len(chunk)
+    except BaseException:
+        # A stalled upload ends in the handler's read timeout and a full disk in OSError: either way the part of the
+        # answer already written goes with its folder.
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
     return target
+
+
+def sweep(scratch=None, now=None):
+    """Removes practice folders an earlier run left, such as an answer whose transcription a closed app cut short.
+
+    Only folders of this user older than `STALE` seconds go: another Hunter on the same Mac may be transcribing an
+    answer right now.
+    """
+    root = Path(scratch or tempfile.gettempdir())
+    now = time.time() if now is None else now
+    try:
+        entries = list(os.scandir(root))
+    except OSError:
+        return
+    for entry in entries:
+        try:
+            info = entry.stat(follow_symlinks=False)
+        except OSError:
+            continue
+        if (entry.name.startswith(PREFIX) and stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid()
+                and now - info.st_mtime > STALE):
+            shutil.rmtree(entry.path, ignore_errors=True)
 
 
 def discard(audio):
@@ -133,6 +164,9 @@ class Jobs:
     def __init__(self):
         self.state = {}
         self.guard = threading.Lock()
+        # Built once per server start (ensayo_ui.Views in app.make_handler): no worker of this run holds a folder yet,
+        # so what an earlier run left, such as an answer a closed app was transcribing, goes now.
+        sweep()
 
     def start(self, work):
         ident = uuid.uuid4().hex[:16]
