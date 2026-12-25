@@ -9,7 +9,7 @@ import threading
 
 
 from tooling import actualizaciones
-from tooling.version import REPO
+from tooling.version import REPO, VERSION
 from tooling import phone
 from tests.support_app import Browser
 
@@ -75,6 +75,12 @@ def test_ajustes_asks_github_only_on_the_button(running, monkeypatch):
     assert depths == [0], "the version lookup ran under the app lock"
     assert re.search(r'id=version-resultado[^>]*>Hay una versión nueva: Hunter 9\.0', body)
     assert f'href="https://github.com/{REPO}/releases/tag/v9.0"' in body
+
+
+def test_ajustes_shows_the_version_of_hunter(running):
+    """The version the check compares is the one Ajustes shows (AGENTS.md: the visible version is tooling/version.py)."""
+    assert re.fullmatch(r"\d+(\.\d+)+(-prueba\.\d+)?", VERSION)
+    assert f"<p class=hint id=version>Hunter {VERSION}</p>" in running.browser.get("/ajustes")[2]
 
 
 def test_the_downloadable_app_never_looks_anything_up_from_the_page(running, monkeypatch):
