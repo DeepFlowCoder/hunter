@@ -75,6 +75,8 @@ TIMEOUT = 30.0
 MAX_MESSAGES = 200  # messages listed by the first-read / fallback query
 
 _SECRET_RX = re.compile(r"^[A-Za-z0-9._~+/=-]{1,4096}$")
+_NAME_RX = re.compile(r"^[A-Za-z0-9._@-]{1,128}$")  # a Keychain service or account name
+_LINE_MAX = 4000  # bytes of one `security -i` command line, under its 4096-byte line buffer
 
 
 class GmailError(Exception):
@@ -95,19 +97,21 @@ class Keychain:
     """Generic passwords in the login Keychain, via the system `security` tool.
 
     `binary` is looked up on PATH, so tests put a stub `security` first.
-    Writing passes the secret as an argument to `security` (visible to the
-    same user's `ps` for the instant it runs); the alternative prompts on a
-    terminal, which a double-clicked app does not have.
+    A secret never sits on a command line, where the same user's `ps` could read it: `set` hands the add command
+    to `security -i` on its standard input and reads the value back. The items stay created by /usr/bin/security,
+    which is what lets the window program's `busqueda --apns` read the APNs key with the same tool (Apns.swift)
+    without a Keychain prompt after each update of its ad hoc signed binary.
     """
 
     def __init__(self, service=KEYCHAIN_SERVICE, binary="security", run=subprocess.run):
         self.service, self.binary, self._run = service, binary, run
 
-    def _call(self, args):
+    def _call(self, args, stdin=None):
         # A locked Keychain can wait on a system dialog forever; a timeout keeps the error the
         # caller already knows how to show instead of freezing whoever asked for the key.
         try:
-            return self._run(args, capture_output=True, text=True, timeout=KEYCHAIN_TIMEOUT)
+            return self._run(args, capture_output=True, text=True, timeout=KEYCHAIN_TIMEOUT,
+                             **({"input": stdin} if stdin is not None else {}))
         except subprocess.TimeoutExpired:
             raise GmailError("Keychain timed out (a locked Keychain?)") from None
 
@@ -122,10 +126,19 @@ class Keychain:
     def set(self, account, secret):
         if not _SECRET_RX.match(secret or ""):
             raise GmailError(f"refusing to store an unexpected {account} value")
-        r = self._call([self.binary, "add-generic-password", "-U", "-s", self.service,
-                        "-a", account, "-w", secret])
+        if not (_NAME_RX.match(self.service) and _NAME_RX.match(account)):
+            raise GmailError("refusing an unexpected Keychain item name")
+        # `security -i` splits each line like a shell and reads lines of at most 4096 bytes (security.c's
+        # MAX_LINE_LEN), so a longer command would be cut, and quotes or spaces would end a word: both regexes keep
+        # every value free of them, and a line past the ceiling is refused instead of stored cut.
+        line = f'add-generic-password -U -s "{self.service}" -a "{account}" -w "{secret}"\n'
+        if len(line.encode()) > _LINE_MAX:
+            raise GmailError(f"refusing to store a {account} value too long for the Keychain tool")
+        r = self._call([self.binary, "-i"], stdin=line)
         if r.returncode != 0:
             raise GmailError(f"Keychain write failed (security exit {r.returncode})")
+        if self.get(account) != secret:
+            raise GmailError("Keychain write did not keep the value")
 
     def delete(self, account):
         r = self._call([self.binary, "delete-generic-password", "-s", self.service, "-a", account])

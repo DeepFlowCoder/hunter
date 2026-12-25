@@ -64,6 +64,29 @@ def test_finish_keeps_the_refresh_token_only_in_the_keychain(stub_credential_sto
     assert exchange["code_verifier"] and exchange["code"] == "c0de"
 
 
+def test_no_secret_is_ever_an_argument_of_the_keychain_tool(stub_credential_store, state):
+    # The same user's `ps` reads every process's arguments while it runs; the values go on standard input.
+    _connected(FakeGoogle(), state)
+
+    assert stub_credential_store.items()["job-search-as-a-process.gmail|refresh_token"] == "1//fake-refresh"
+    argv = [" ".join(a) for a in stub_credential_store.argv()]
+    assert argv and not any(s in a for a in argv for s in SECRETS)
+
+
+def test_a_value_too_long_for_one_keychain_command_line_is_refused_before_the_tool_runs(stub_credential_store):
+    with pytest.raises(gm.GmailError, match="too long"):
+        gm.Keychain().set("api-key", "a" * 4000)
+    assert stub_credential_store.argv() == [] and stub_credential_store.items() == {}
+
+
+def test_a_keychain_write_the_tool_did_not_keep_is_an_error():
+    def forgetful(args, **kw):
+        return subprocess.CompletedProcess(args, 44 if "find-generic-password" in args else 0, "", "")
+
+    with pytest.raises(gm.GmailError, match="did not keep"):
+        gm.Keychain(run=forgetful).set("api-key", "sk-abcdef123456")
+
+
 def test_a_broader_grant_is_refused_and_nothing_stored(stub_credential_store, state):
     google = FakeGoogle(scope=gm.SCOPE + " https://www.googleapis.com/auth/gmail.modify")
 

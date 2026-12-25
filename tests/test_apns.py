@@ -178,6 +178,7 @@ def test_the_key_goes_to_the_keychain_and_never_to_a_file(running, tmp_path, stu
     stored = keychain[f"{apns.SERVICE}|{apns.ACCOUNT}"]
     import base64
     assert base64.b64decode(stored) == pem.strip()
+    assert not any(stored in " ".join(a) for a in stub_credential_store.argv())
     assert json.loads(open(apns.STATE_PATH).read()) == {"key_id": KEY_ID, "team_id": TEAM_ID, "has_key": True}
     # No file under the private folders holds the key's bytes.
     root = os.path.dirname(os.path.dirname(apns.STATE_PATH))

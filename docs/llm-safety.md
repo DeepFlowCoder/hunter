@@ -81,7 +81,9 @@ Keychain or a wait. The app lock is not held while reading the Keychain either:
 `second_reader.Caller.ask` reserves under the lock, reads the key outside it
 and re-takes the lock to record the key state and release the reservation, and
 the `security` calls carry a timeout (`KEYCHAIN_TIMEOUT`) so a locked Keychain
-cannot freeze the screens.
+cannot freeze the screens. A key being saved never sits on a command line, where
+the same user's `ps` reads it: `gmail_alerts.Keychain.set` hands the add command
+to `security -i` on standard input and reads the value back.
 
 El importe, las reservas y los identificadores hash de vacantes pendientes se
 guardan privadamente en `SECOND_READER_DIR/cupo.json`. Si el proceso muere con
