@@ -230,13 +230,46 @@ def test_the_daily_cap_is_one_control_in_dollars_and_read_only_elsewhere(running
 def test_fuentes_leads_with_the_search_then_the_companies_then_more_sources_as_rows(running):
     page = _main(running.browser.get("/fuentes")[2])
     assert page.index("Buscar ahora") < page.index("Tus empresas") < page.index("Más fuentes")
-    rows = re.findall(r"<details class=srow id=(\w+)[^>]*><summary><b>([^<]+)</b><span class=\"chip[^\"]*\">([^<]+)</span>", page)
-    assert [(i, n) for i, n, _ in rows] == [("gmail", "Gmail"), ("getonboard", "Get on Board"),
-                                             ("conexiones", "Tus conexiones de LinkedIn"), ("alerta", "Pegar una alerta")]
-    assert dict((i, c) for i, _, c in rows)["gmail"] == "Sin conectar"
-    gmail = page[page.index("id=gmail"):page.index("id=getonboard")]
-    assert "Elegir el archivo de Google…" in gmail and "<summary>¿No puedes elegir el archivo?</summary>" in gmail
-    assert len(re.findall(r"<p>[^<]*</p>", gmail.split("¿No puedes")[0])) <= 3  # the old paragraph is one sentence now
+    rows = re.findall(r"<a class=srow id=(\w+) href=\"([^\"]+)\"><span class=srow-t><b>([^<]+)</b><span class=hint>[^<]+</span></span>"
+                      r"<span class=\"chip[^\"]*\">([^<]+)</span><span class=srow-go aria-hidden=true>›</span></a>", page)
+    assert [(i, h, n) for i, h, n, _ in rows] == [
+        ("gmail", "/fuentes?fuente=gmail", "Gmail"), ("getonboard", "/fuentes?fuente=getonboard", "Get on Board"),
+        ("conexiones", "/fuentes?fuente=conexiones", "Tus conexiones de LinkedIn"), ("alerta", "/fuentes?fuente=alerta", "Pegar una alerta")]
+    assert dict((i, c) for i, _, _, c in rows)["gmail"] == "Sin conectar"
+    # a row opens nothing in place: Gmail's steps live on its own page, so the list never grows
+    assert "Elegir el archivo de Google" not in page and "<details class=srow" not in page
+
+
+def test_a_source_opens_its_own_page_with_a_way_back_its_state_and_one_filled_button(running):
+    b = running.browser
+    page = b.get("/fuentes?fuente=gmail")[2]
+    assert '<a href="/fuentes">‹ Fuentes</a>' in page
+    assert "<h1>Gmail</h1>" in page and "Sin conectar" in page
+    assert "<summary>¿No puedes elegir el archivo?</summary>" in page and "Elegir el archivo de Google…" in page
+    assert len(re.findall(r"<(?:a|button)[^>]* class=\"?btn p|<button class=p", _main(page))) == 1
+    assert "Tus empresas" not in page and "Buscar ahora" not in page
+    for ident in ("getonboard", "conexiones", "alerta"):
+        source = b.get("/fuentes?fuente=" + ident)[2]
+        assert '<a href="/fuentes">‹ Fuentes</a>' in source
+        assert len(re.findall(r"class=\"?p\b|class=\"btn p", _main(source))) == 1, ident
+
+
+def test_an_unknown_source_goes_back_to_the_list_with_a_sentence(running):
+    b = running.browser
+    status, hdrs, _ = b.get("/fuentes?fuente=nada")
+    assert status == 303 and hdrs["Location"] == "/fuentes"
+    assert "Esa fuente no existe." in b.get("/fuentes")[2]
+
+
+def test_a_source_action_comes_back_to_that_sources_page(running):
+    b = running.browser
+    csrf = b.csrf("/fuentes")
+    status, hdrs, _ = b.post("/gmail/etiqueta", {"csrf": csrf, "label": "LinkedIn/Alertas"})
+    assert (status, hdrs["Location"]) == (303, "/fuentes?fuente=gmail")
+    status, hdrs, _ = b.post("/fuentes/getonboard", {"csrf": csrf})
+    assert (status, hdrs["Location"]) == (303, "/fuentes?fuente=getonboard")
+    status, hdrs, _ = b.post("/alerta", {"csrf": csrf, "texto": "nada que leer"})
+    assert (status, hdrs["Location"]) == (303, "/fuentes?fuente=alerta")
 
 
 def test_fuentes_names_the_daily_search_that_left_only_its_report(running):
@@ -255,7 +288,7 @@ def test_the_credential_file_picked_in_the_browser_is_stored_in_the_keychain_sta
     data = b'{"installed": {"client_id": "abc.apps.googleusercontent.com", "client_secret": "s3cret"}}'
     status, _ = raw_upload(b, "/gmail/cliente/subir?nombre=client_secret.json", data, csrf)
     assert status == 200
-    page = b.get("/fuentes")[2]
+    page = b.get("/fuentes?fuente=gmail")[2]
     assert "Conectar Gmail" in page and "Credencial guardada" in page
     # a wrong credential can still be replaced: both ways in stay, folded under one summary
     assert "<details><summary>Cambiar la credencial</summary>" in page

@@ -339,7 +339,7 @@ def test_display_pages_show_empty_when_a_state_file_is_unreadable(running, tmp_p
         if route == "/":
             assert "Gmail sin conectar" in page
         if route == "/fuentes":
-            assert "<details class=srow id=gmail" in page
+            assert "<a class=srow id=gmail" in page
 
 
 def _called_name(node):
