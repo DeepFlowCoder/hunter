@@ -276,7 +276,8 @@ Keychain item and checks each signed request (`Store.verify`). The app, the widg
 share extension share the Mac's one address (and the widget its last sentence) through `SharedStore`
 (`ios/HunterCore`). A piece of the sentence that `SentenceParts.safePatterns` does not list stays hidden while the
 iPhone is locked. Only the debug build honours `-HunterUITest` (`ios/Hunter/TestMode.swift`), which aims the app at
-http for the CI server; a release build always uses https.
+http for the CI server; a release build always uses https, and a post-build script in `ios/project.yml` drops the
+`hunter-ci.test` http exception from every bundle it builds, which `.github/workflows/ios.yml` checks.
 
 ## Another account on the same Mac
 

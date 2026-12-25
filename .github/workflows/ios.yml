@@ -6,7 +6,7 @@
 # a challenge, then «Mandar a Hunter» shared from Safari to a synthetic posting. A pull request runs it
 # only when it touches ios/ or the phone routes; a push to main always runs it. The screenshots of the journey are
 # kept as artifacts, and so are the widget's snapshots (HunterWidgetSnapshots: each size, as the home screen draws it
-# and with the redaction of a locked phone).
+# and with the redaction of a locked phone). A Release build checks that no bundle keeps the test host's http exception.
 name: ios
 
 on:
@@ -281,6 +281,22 @@ jobs:
           echo "with the Mac stopped: $GOT"
           sleep 2; xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/screens/notice-placeholder.png" || true
           test "$GOT" = "$PLACEHOLDER"
+
+      - name: A Release build keeps no http exception, and the debug build keeps the test host's
+        shell: bash
+        run: |
+          xcodebuild build -project ios/Hunter.xcodeproj -scheme Hunter -configuration Release \
+            -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd-release" CODE_SIGNING_ALLOWED=NO | tail -n 20
+          for build in "Release:$RUNNER_TEMP/dd-release" "Debug:$RUNNER_TEMP/dd"; do
+            config=${build%%:*}
+            app="${build#*:}/Build/Products/$config-iphonesimulator/Hunter.app"
+            for plist in "$app/Info.plist" "$app/PlugIns/HunterShare.appex/Info.plist" "$app/PlugIns/NotificationService.appex/Info.plist"; do
+              if /usr/libexec/PlistBuddy -c "Print :NSAppTransportSecurity" "$plist" >/dev/null 2>&1; then has=yes; else has=no; fi
+              echo "$config ${plist#"$app"/}: http exception $has"
+              if [ "$config" = Release ] && [ "$has" = yes ]; then exit 1; fi
+              if [ "$config" = Debug ] && [ "$has" = no ]; then exit 1; fi
+            done
+          done
 
       - name: Collect the screenshots
         if: always()
