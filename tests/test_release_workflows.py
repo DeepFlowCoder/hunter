@@ -53,7 +53,8 @@ def test_the_signed_lists_are_built_on_the_previous_releases_lists_so_each_keeps
 
 def test_the_lists_are_signed_only_after_the_real_sparkle_tests_pass_in_a_job_without_the_key():
     """Intent source: the request that no unpinned package runs beside the update key, with the Sparkle channel tests
-    still run before the lists are signed (AGENTS.md, Releases). Bug guarded: the signing job no longer waits for them."""
+    still run before the lists are signed (the release skill, Releases). Bug guarded: the signing job no longer waits
+    for them."""
     jobs = _jobs("version.yml")
     needs = jobs["lista"]["needs"]
     assert "sparkle" in ([needs] if isinstance(needs, str) else needs)

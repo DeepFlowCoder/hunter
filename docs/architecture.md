@@ -136,7 +136,7 @@ package checks and release probes.
 | No file in `tooling/` or `tests/` passes the line cap | `tests/test_file_length.py` | 1,000 lines; `discover.py` allowed 1,100 and `test_app.py` 1,700, shrink-only |
 | pyright checks every module not listed as failing | `pyrightconfig.json`, `tests/test_type_gate.py` | 114 of 161 modules checked; 47 excluded, shrink-only |
 | Both arms of a dual import bind the same names | `tests/test_import_arms.py` | every dual block |
-| `AGENTS.md` stays under its byte cap, and every file, route and test it names exists | `tests/test_agents_md.py` | `CAP` bytes, shrink-only |
+| `AGENTS.md` stays under its byte cap, and every file, route and test it or a skill in `.agents/skills` names exists | `tests/test_agents_md.py` | `CAP` bytes, shrink-only |
 
 Notes on the counts:
 
@@ -158,6 +158,12 @@ Notes on the counts:
 - `tests/test_agents_md.py` keeps `AGENTS.md` at or under `CAP` bytes. Once the file sits
   more than `SLACK` bytes under the cap, the test asks for a lower `CAP`, so the cap
   follows every pruning down and is never raised.
+- Detail only some sessions need can also move into a skill,
+  `.agents/skills/<name>/SKILL.md`, which an agent opens when its `description` matches
+  the work; `AGENTS.md` keeps the pointer (the `release` skill). Claude Code reads project
+  skills only from `.claude/skills`, a link to `../.agents/skills`; the same test checks
+  each pointer, that link, each skill's name and description, and every file and test a
+  skill names.
 
 ### Lint, types and test isolation
 
