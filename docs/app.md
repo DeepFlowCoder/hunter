@@ -29,7 +29,7 @@ vacante form (without JavaScript it opens its screen). Every screen lives inside
 lanes Por decidir, En curso and Después, Todas (Decidir, with by company, the map and Sin descripción) and Por enviar
 in Oportunidades (views Por decidir · En curso · Después · Todas), Historial and Tu semana in Historial (views
 Historial · Tu semana, `ui_base.SUBVIEWS`), Mi banco, Documentos and Mis contactos in Biblioteca (Historias ·
-Documentos · Contactos), and Mi perfil, Fuentes and Mis datos para postular in Ajustes. The old routes keep
+Documentos · Contactos · Tu perfil público), and Mi perfil, Fuentes and Mis datos para postular in Ajustes. The old routes keep
 answering: `/decidir` is Todas, `/decidir?vista=nuevas` redirects to Por decidir, and `/proceso`, `/en-curso` and
 `/entrevistas` redirect to En curso. The look is warm paper and forest green, with a
 warm-ink dark theme, on one scale of type, spacing and corners:

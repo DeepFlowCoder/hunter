@@ -22,6 +22,7 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling.ui_base import _e, _hidden
 
 BACK = "/perfil/publico"
+PAGE = BACK  # a view of Biblioteca (ui_base.LIBRARY)
 
 
 def _today():
@@ -52,17 +53,28 @@ class Views:
             state = pub.shown()
         csrf = h.sess["csrf"]
         body = ["<h1>Tu perfil público</h1><p class=sub>Hunter lo redacta con lo que anotó de ti y con tu CV maestro. "
-                "Tú lees el texto exacto y lo apruebas; solo el texto aprobado puede salir. "
-                "Hunter no abre LinkedIn ni publica nada: lo copias o lo descargas tú.</p>"]
+                "Tú lees el texto exacto y lo apruebas; solo el texto aprobado puede salir.</p>"
+                + self._facts()]
         if not any(pub.public_notes(mem).values()):
             body.append("<p>Hunter todavía no tiene notas tuyas para escribirlo. "
                         "<a class=\"btn t\" href=/perfil/encuesta>Hablar con Hunter</a></p>")
-            return h.page("/perfil", "Tu perfil público", "".join(body))
+            return h.page(PAGE, "Tu perfil público", "".join(body))
         body.append(self._make(h, csrf, state))
         if state["draft"] is not None:
             body.append(self._draft(h, csrf, state, mem, master, data))
         body.append("<p><a href=/perfil/memoria>Lo que Hunter sabe de ti</a></p>")
-        h.page("/perfil", "Tu perfil público", "".join(body) + f"<script nonce=\"{h.nonce}\">{COPY_SCRIPT}</script>")
+        h.page(PAGE, "Tu perfil público", "".join(body) + f"<script nonce=\"{h.nonce}\">{COPY_SCRIPT}</script>")
+
+    def _facts(self):
+        """What the screen reads, what never leaves and who receives it, always visible and said from what is true now."""
+        sel = voz.shown_selection()
+        if voz.activated(sel["provider"], sel["model"]):
+            receives = (f"{_e(sel['company'])} recibe, solo si pulsas «Redactarlo», tus notas y tu CV maestro sin datos de contacto. "
+                        "Nadie más. Hunter no abre LinkedIn ni publica nada: lo copias o lo descargas tú.")
+        else:
+            receives = "Nadie. Hunter no abre LinkedIn ni publica nada: lo copias o lo descargas tú."
+        return ("<dl class=hechos><dt>Qué lee</dt><dd>Tus notas confirmadas y tu CV maestro.</dd>"
+                f"<dt>Qué nunca sale</dt><dd>{_e(pub.NEVER)}</dd><dt>Quién lo recibe</dt><dd>{receives}</dd></dl>")
 
     def _make(self, h, csrf, state):
         """The two ways to draft: from the notes as written, or with Hunter's voice when it is activated."""
@@ -75,7 +87,7 @@ class Views:
             each = voz.per_answer(sel["provider"], sel["model"])
             cost = "" if each is None else f" Cuesta ≈ US${each:.3f}."
             buttons += (f"<form method=post action={BACK} class=row>{_hidden(csrf, accion='redactar')}"
-                        f"<button class=\"btn p\">{'Redactarlo otra vez' if again else 'Redactarlo'} con Hunter ({_e(sel['short'])})</button>"
+                        f"<button class=\"btn {'t' if again else 'p'}\">{'Redactarlo otra vez' if again else 'Redactarlo'} con Hunter ({_e(sel['short'])})</button>"
                         f"<span class=hint>Envía a {_e(sel['company'])} tus notas y tu CV maestro sin datos de contacto; "
                         f"nunca tu nombre completo, tu ciudad, tu correo ni tu teléfono.{cost}</span></form>")
         else:
@@ -105,8 +117,7 @@ class Views:
             out.append("<p class=\"flash err\">Tus notas o tu CV cambiaron desde que armé este texto. Pídeme que lo arme otra vez.</p>")
         out.append(f"<form method=post action={BACK} class=box>{_hidden(csrf, accion='incluir')}{''.join(rows)}"
                    "<div class=row><button class=\"btn t\">Mostrar solo lo marcado</button></div></form>")
-        out.append(f"<pre class=said style=\"white-space:pre-wrap\">{_e(shown) if shown else 'Nada marcado todavía.'}</pre>"
-                   f"<p class=hint>{_e(pub.NEVER)}</p>")
+        out.append(f"<pre class=said style=\"white-space:pre-wrap\">{_e(shown) if shown else 'Nada marcado todavía.'}</pre>")
         out.append(self._approval(csrf, state, shown, status))
         sent = h.sess.get("publico_enviado")
         if sent and draft["via"] == "ia":

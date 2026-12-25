@@ -11,9 +11,10 @@ try:
     import week_css
     import intake_assets
     import library_css
+    import memoria_css
     import ajustes_css
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, icono, report, workflow, quadrant, fill_window, week_css, library_css, ajustes_css, intake_assets
+    from tooling import discover, icono, report, workflow, quadrant, fill_window, week_css, library_css, memoria_css, ajustes_css, intake_assets
 
 
 DISPOSITIONS = {"aplicar": ("To Apply", "Postular"), "despues": ("Hold", "En 7 días"),
@@ -644,7 +645,7 @@ td.n{width:auto;white-space:normal}td.d{width:60px}.grid4{grid-template-columns:
 .rows .paso:first-child:has(>.btn)>.chev{display:none}
 .chev{display:inline-flex;align-items:center;flex:none;color:var(--muted);font-size:var(--t-lg);pointer-events:none}}
 """ + INTERACTION_CSS + (f":root{{--sign-ok:{_sign(SIGNS['ok'])};--sign-warn:{_sign(SIGNS['warn'])};--sign-bad:{_sign(SIGNS['bad'])}}}"
-       + quadrant.CSS + fill_window.CSS + week_css.CSS + library_css.CSS + ajustes_css.CSS + intake_assets.CSS)
+       + quadrant.CSS + fill_window.CSS + week_css.CSS + library_css.CSS + memoria_css.CSS + ajustes_css.CSS + intake_assets.CSS)
 
 NEW_CHIP = "<span class=\"chip new\">Nueva</span>"
 APPLIED = {"Applied", "Submitted", "Offer"} | workflow.INTERVIEWS
@@ -740,7 +741,7 @@ HEAD_ICONS = (f'<link rel=icon type=image/png sizes=32x32 href={ICON_PATH}pestan
 NAV = (("/", "Oportunidades"), ("/historial", "Historial"), ("/biblioteca", "Biblioteca"))
 LANES = (("/?carril=decidir", "Por decidir"), ("/?carril=curso", "En curso"), ("/?carril=despues", "Después"),
          ("/decidir", "Todas"))
-LIBRARY = (("/banco", "Historias"), ("/documentos", "Documentos"), ("/contactos", "Contactos"))
+LIBRARY = (("/banco", "Historias"), ("/documentos", "Documentos"), ("/contactos", "Contactos"), ("/perfil/publico", "Tu perfil público"))
 HISTORIAL = (("/historial", "Historial"), ("/embudo", "Tu semana"))
 # Moments with views of their own: (aria label, links). The sidebar lists them under the moment; the phone,
 # which has no sidebar, shows them as tabs on each of those screens.
@@ -748,7 +749,7 @@ SUBVIEWS = {"/": ("Oportunidades", LANES), "/biblioteca": ("Biblioteca", LIBRARY
 # A screen that belongs to a lane without being its home page passes the alias as its active path.
 LANE_OF = {"/proceso": "/?carril=curso"}
 SECTION = {**{to: "/" for to, _ in LANES}, "/en-curso": "/", "/proceso": "/", "/embudo": "/historial", "/por-enviar": "/",
-           "/por-enviar/conocidos": "/", "/banco": "/biblioteca", "/documentos": "/biblioteca", "/contactos": "/biblioteca",
+           "/por-enviar/conocidos": "/", "/banco": "/biblioteca", "/documentos": "/biblioteca", "/contactos": "/biblioteca", "/perfil/publico": "/biblioteca",
            "/perfil": "/ajustes", "/fuentes": "/ajustes", "/fuentes/nueva": "/ajustes",
            "/fuentes/empresa": "/ajustes", "/prellenado": "/ajustes",
            "/comparar": "/ajustes", "/ajustes/claude": "/ajustes", "/ajustes/caso-listo": "/ajustes",

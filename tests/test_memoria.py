@@ -223,7 +223,8 @@ def test_skipping_moves_on_and_the_skipped_topic_comes_back_in_a_new_session(run
     b = running.browser
     _post(b, {"accion": "saltar", "tema": "do"})
     page = b.get("/perfil/encuesta")[2]
-    assert "¿Qué quieres evitar?" in page and "Pendiente" in page
+    assert "¿Qué quieres evitar?" in page and "Pendiente" not in page
+    assert "Faltan 8: " in _panel(page)
     assert memoria.current(memoria.load()) == ("do", "text")
 
 
@@ -273,3 +274,51 @@ def test_lo_que_hunter_sabe_de_ti_reads_corrects_and_erases(running):
 def test_lo_que_busco_links_to_the_conversation_and_to_what_hunter_knows(running):
     page = running.browser.get("/perfil")[2]
     assert "href=/perfil/encuesta>Hablar con Hunter" in page and "href=/perfil/memoria>Lo que Hunter sabe de ti" in page
+
+
+# Screen of the profile conversation: bar, panel line and memory rows (third UX wave, profile and memory part).
+def _panel(page):
+    return page.split("<aside class=recuerda", 1)[1].split("</aside>", 1)[0]
+
+
+def test_the_bar_has_a_short_link_to_what_hunter_knows_not_a_button_that_wraps_on_the_phone(running):
+    page = running.browser.get("/perfil/encuesta")[2]
+    bar = page.split("<header class=fbar>", 1)[1].split("</header>", 1)[0]
+    assert '<a href="/perfil">‹ Lo que busco</a>' in bar
+    assert '<a class=knows href=/perfil/memoria>Lo que sabe de ti</a>' in bar and "btn" not in bar
+
+
+def test_the_panel_names_the_missing_topics_in_one_line_instead_of_a_row_each(running):
+    say("do", "Analizar datos")
+    say("avoid", "Guardias")
+    panel = _panel(running.browser.get("/perfil/encuesta")[2])
+    assert "Analizar datos" in panel and "Guardias" in panel and "Pendiente" not in panel
+    assert panel.count("Faltan 6: En qué eres fuerte, Lo que quieres aprender, Nivel y títulos, "
+                       "Sueldo mínimo, Modalidad y lugares, Cómo presentarte.") == 1
+    assert "<li class=todo>" not in panel
+
+
+def test_the_panel_has_no_missing_line_once_every_topic_has_a_note(running):
+    for topic in memoria.TOPICS:
+        say(topic, "45 mil al mes" if topic == "salary" else "Algo")
+    assert "Faltan" not in _panel(running.browser.get("/perfil/encuesta")[2])
+
+
+def test_what_hunter_knows_has_one_compact_row_per_note_and_a_notice_with_the_missing_topics_on_top(running):
+    say("do", "Analizar datos")
+    say("avoid", "Guardias")
+    page = running.browser.get("/perfil/memoria")[2]
+    main = page.split("<main", 1)[1]
+    notice = main.split("<h2>Notas</h2>")[0]
+    assert "Faltan 6 temas: En qué eres fuerte, Lo que quieres aprender" in notice and "Seguir la conversación" in notice
+    assert main.count("<li class=nota>") == 2 and "<section class=box>" not in main
+    row = main.split("<li class=nota>")[1].split("</li>")[0]
+    for part in ("Lo que quieres hacer", "Analizar datos", "Corregir", "Borrar"):
+        assert part in row
+    assert main.count('<a class="btn t" href=/perfil/encuesta>Seguir la conversación</a>') == 1
+
+
+def test_what_hunter_knows_has_no_notice_when_every_topic_is_covered(running):
+    for topic in memoria.TOPICS:
+        say(topic, "45 mil al mes" if topic == "salary" else "Algo")
+    assert "Faltan" not in running.browser.get("/perfil/memoria")[2]
