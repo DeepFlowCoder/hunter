@@ -584,7 +584,7 @@ def sync(keychain=None, *, http=None, client=None, days=DEFAULT_DAYS, label=None
             state.update({"last_sync": _now(), "last_messages": len(raws),
                           "last_new": len(summary["new"])})
             save_state(state, state_path)
-    if rechecked is not None:
+    if recheck is not None and rechecked is not None:
         summary["rechecked"] = rechecked
         if not dry_run:
             with lock:
