@@ -16,12 +16,11 @@ import pytest
 from tooling import (agente, applications as a, bank, cv_gen, datos, documents, drafting, interview_coach as coach, memoria,
                      perfil_publico, prefill, prep_llm, prep_sources, providers, recordings as rec, second_reader as sr,
                      survey_ai, triage)
-from tests.test_discover import env, TODAY  # noqa: F401
-from tests.test_documents import prepared  # noqa: F401
-from tests.test_drafting import OUTPUT, Store, drafted  # noqa: F401
-from tests.test_evaluator import JD as POSTING, profile
-from tests.test_recordings import intake, segments
-from tests.test_second_reader import Store as ReaderStore
+from tests.support_discover import TODAY
+from tests.support_drafting import OUTPUT, Store
+from tests.support_recordings import intake, segments
+from tests.support_role_fit import JD as POSTING, profile
+from tests.support_second_reader import Store as ReaderStore
 
 PERSON = {"first_name": "Lucía", "last_name": "Rivas", "email": "lucia.rivas@example.com", "phone": "+52 81 5555 0142",
           "city": "Monterrey", "linkedin": "https://www.linkedin.com/in/lucia-rivas-ejemplo", "github": "",
@@ -170,7 +169,7 @@ def test_scoring_sends_the_profiles_without_contact_data_and_the_posting_as_publ
         return json.dumps({"profiles": []})
     posting = POSTING + " Escribe a talento@fictional.example."
     triage.score_jd_multi(posting, company="Fictional Co", title="Program Manager", location="Remote US",
-                          profiles=[("test", profile(disqualifiers=[SENTENCE]))], role_key="role-1",
+                          profiles=[("test", {**profile(), "disqualifiers": [SENTENCE]})], role_key="role-1",
                           caller=sr.Caller(keychain=ReaderStore(), api=api))
     assert len(calls) == 1
     assert leaked(calls[0]) == [] and f"- {MASKED}" in calls[0]
