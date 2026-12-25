@@ -13,6 +13,7 @@ the push never holds the sentence).
   python3 tooling/daily_notice.py summary        # print today's line
   python3 tooling/daily_notice.py send [--force] # notify once per day (weekdays)
 """
+import contextlib
 import datetime
 import json
 import os
@@ -124,41 +125,47 @@ def today_sentence(today=None, state_path=None):
     return {"frase": state["last_text"], "hecha": state.get("last_at")}
 
 
-def send(today=None, *, runner=None, push_runner=None, state_path=None, events_path=None, force=False, out=sys.stdout, now=None):
+def send(today=None, *, runner=None, push_runner=None, state_path=None, events_path=None, force=False, out=sys.stdout,
+         now=None, lock=None):
     """At most one notice a day, never on weekends. -> True when a notice went out, on this Mac or on a paired iPhone.
+    `lock` (the daily step's own) covers the reads and the state writes; the notice and the push go out without it.
 
     An unreadable state file raises `state_file.Unreadable` before anything is shown: without it Hunter cannot
     tell whether today's notice already went out, and the file is never replaced. A corrupt one is set aside."""
     today = workflow.date(today) or datetime.date.today()
     state_path = state_path or STATE_PATH
-    state = state_file.read_for_write(state_path, {})
-    if not force:
-        if today.weekday() >= 5:
-            print("aviso: fin de semana, no se avisa", file=out)
-            return False
-        if state.get("last_sent") == today.isoformat():
-            print("aviso: el de hoy ya salió", file=out)
-            return False
-    text = summary(today, events_path)
+    lock = lock or contextlib.nullcontext()
+    with lock:
+        state = state_file.read_for_write(state_path, {})
+        if not force:
+            if today.weekday() >= 5:
+                print("aviso: fin de semana, no se avisa", file=out)
+                return False
+            if state.get("last_sent") == today.isoformat():
+                print("aviso: el de hoy ya salió", file=out)
+                return False
+        text = summary(today, events_path)
+        devices = apns.targets() if text else []
     if not text:
         print("aviso: sin pipeline todavía", file=out)
         return False
     shown = _notify(text, runner=runner)
-    devices = apns.targets()
     if not shown and not devices:
         print(f"aviso: no pude mostrar la notificación: {text}", file=out)
         return False
     # The sentence is recorded before the push leaves: the phone's extension asks for it the moment it arrives.
-    state_file.write(state_path, json.dumps({**state, "last_sent": today.isoformat(),
-                                             "last_text": text,
-                                             "last_at": (now or datetime.datetime.now().astimezone()).isoformat(timespec="seconds")},
-                                            ensure_ascii=False, indent=2))
+    with lock:
+        state_file.write(state_path, json.dumps({**state, "last_sent": today.isoformat(),
+                                                 "last_text": text,
+                                                 "last_at": (now or datetime.datetime.now().astimezone()).isoformat(timespec="seconds")},
+                                                ensure_ascii=False, indent=2))
     if devices:
-        took, reasons = apns.send_to(devices, runner=push_runner)
+        took, reasons = apns.send_to(devices, runner=push_runner, lock=lock)
         if took == 0:
             print(f"aviso: Apple no aceptó el aviso al iPhone ({', '.join(reasons) or 'sin respuesta'})", file=out)
             if not shown:
-                state_file.write(state_path, json.dumps(state, ensure_ascii=False, indent=2))
+                with lock:
+                    state_file.write(state_path, json.dumps(state, ensure_ascii=False, indent=2))
                 return False
     print(f"aviso: {text}", file=out)
     return True
@@ -176,7 +183,7 @@ def main(argv=None):
         print(summary())
         return 0
     try:
-        send(force=a.force)
+        send(force=a.force, lock=db.lock())  # beside the app: it waits only for the reads and the state writes
     except state_file.Unreadable as exc:
         print(f"aviso: {exc}")
         return 1

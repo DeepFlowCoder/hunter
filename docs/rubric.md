@@ -175,8 +175,8 @@ both).
   No copy-through-`WORK` connection spans a network call. Captures and pasted
   descriptions save their local score first. From the app the model then reads
   in the background (`llm_jobs.Jobs.read_role`); mail and daily captures read in
-  line. Both use the Caller's normal timeout, outside the lock. The scheduler releases its outer lock for triage;
-  `DAILY_DEFER_TRIAGE=1` is its internal discovery-only shell mode.
+  line. Both use the Caller's normal timeout, outside the lock. The scheduled run holds no outer lock: each
+  step of `daily.sh`, triage included, takes the app's lock only around its own reads and writes.
 - **Off switch** in Ajustes → Claude y gastos: off means rules only, exactly as before.
   Without a key in the Keychain everything works as before too, with no
   errors.

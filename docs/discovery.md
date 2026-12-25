@@ -525,14 +525,16 @@ The terminal gets the same list.
 In the app, **Fuentes → Buscar cada mañana a las 6:30** installs the user job
 only when you enable it. It records the app's Python interpreter, serializes
 with the app through `data/pipeline.sqlite.app.lock`, and gives the daily run
-its own TMPDIR. Turning it off unloads the job and removes its plist. No job
+its own TMPDIR. Each step takes that lock only around its database, state and
+cache reads and writes, never while it reads boards, mail or a model, so the
+app keeps answering during the run. Turning it off unloads the job and removes its plist. No job
 is installed by opening the app or running tests.
 
 For manual setup, the legacy template is
 `templates/com.example.jobsearch.daily.plist` (07:30). Use either the switch
-or the manual setup, never both. To share the app's serialization, replace
-its ProgramArguments with your Python interpreter and the absolute path to
-`tooling/scheduled_daily.py`, then:
+or the manual setup, never both. For the same private TMPDIR and interpreter,
+replace its ProgramArguments with your Python interpreter and the absolute path
+to `tooling/scheduled_daily.py`, then:
 
 ```
 # 1. copy and fill in the paths (REPO_PATH, and PYTHON = a python3 with PyYAML)

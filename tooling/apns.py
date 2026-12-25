@@ -15,6 +15,7 @@ The request on the window program's stdin names the key id, team id and device t
 `tests/test_apns.py` pins that the sentence is never in it.
 """
 import base64
+import contextlib
 import json
 import os
 import re
@@ -157,8 +158,9 @@ def deliver(tokens, *, runner=None, path=None):
     return answers
 
 
-def send_to(devices, *, runner=None, path=None, phone_path=None):
-    """Pushes the fixed notice to (device id, token) pairs; drops a token Apple says is gone (410).
+def send_to(devices, *, runner=None, path=None, phone_path=None, lock=None):
+    """Pushes the fixed notice to (device id, token) pairs; drops a token Apple says is gone (410), under `lock`
+    when given (the daily step's: the push itself goes out without it).
     -> (how many Apple took, Apple's reasons for the ones it refused, such as BadDeviceToken)."""
     by_token = {token: device_id for device_id, token in devices}
     took, reasons = 0, []
@@ -168,7 +170,8 @@ def send_to(devices, *, runner=None, path=None, phone_path=None):
             continue
         reasons.append(answer["reason"] or f"HTTP {answer['status']}")
         if answer["status"] == 410:
-            phone.drop_token(by_token[answer["token"]], answer["token"], phone_path)
+            with lock or contextlib.nullcontext():
+                phone.drop_token(by_token[answer["token"]], answer["token"], phone_path)
     return took, reasons
 
 

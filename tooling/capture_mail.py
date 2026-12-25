@@ -68,7 +68,8 @@ def sync(submit, *, keychain=None, http=None, state_path=None, lock=None):
     try:
         token = gm.access_token(keychain or gm.Keychain(), http)
     except gm.Revoked as exc:
-        gm.mark_reconnect(exc, state_path)
+        with lock:
+            gm.mark_reconnect(exc, state_path)
         raise
     status, profile = gm._get(http, token, "profile")
     account = profile.get("emailAddress", "").lower()
@@ -117,9 +118,7 @@ def main():
     except ImportError:
         from tooling.app_core import capture_one
         from tooling import triage
-    # Like daily.sh's other CLI steps, this runs inside scheduled_daily's
-    # process lock. Acquiring it again in a child would deadlock the scheduler.
-    lock = contextlib.nullcontext()
+    lock = db.lock()  # the daily step runs beside the app: its reads and saves wait for each other
     profiles, http = triage.load_profiles(), capture.client()
     def submit(form):
         return capture_one(form, profiles, targets_path=capture.discover.TARGETS_PATH,

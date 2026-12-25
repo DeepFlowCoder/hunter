@@ -1080,7 +1080,7 @@ def main(argv=None) -> int | None:
     r.add_argument("--json", action="store_true", help="emit the run summary as JSON")
     a = ap.parse_args(argv)
     if a.cmd == "run":
-        s = run(a.targets, dry_run=a.dry_run)
+        s = run(a.targets, dry_run=a.dry_run, lock=pipeline_db.lock())  # beside the app: only its saves wait
         if a.json:
             print(json.dumps(s, ensure_ascii=False, indent=2))
         else:

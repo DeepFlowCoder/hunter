@@ -5,6 +5,9 @@
 #
 # Discovery failing (e.g. no network) does not skip triage: yesterday's queue
 # still deserves a report. The exit code is non-zero if any step failed.
+# Each step takes the app's lock itself, only around its database, state and
+# cache reads and writes (pipeline_db.lock), never around the network: this runs
+# beside the app, whose screens keep answering meanwhile.
 set -uo pipefail
 
 cd "$(dirname "$0")/.."
@@ -30,14 +33,6 @@ linkedin_rc=$?
 # posting may have gone up after the alert, or the board may have been down).
 "$PY" tooling/linkedin_alerts.py resolve
 resolve_rc=$?
-
-# The scheduler releases the app lock before invoking triage separately.
-if [ "${DAILY_DEFER_TRIAGE:-}" = 1 ]; then
-  if [ "$discover_rc" -ne 0 ] || [ "$linkedin_rc" -ne 0 ] || [ "$resolve_rc" -ne 0 ]; then
-    exit 1
-  fi
-  exit 0
-fi
 
 "$PY" tooling/triage.py daily --report
 triage_rc=$?

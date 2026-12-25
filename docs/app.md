@@ -242,9 +242,9 @@ puesto/empresa, usa el pegado de escritorio. No se etiqueta, marca, mueve ni
 borra correo, y no se amplía el permiso de solo lectura.
 
 `capture.resolve` y `app_core.capture_one` son la entrada para futuros adaptadores.
-Compartir desde el teléfono depende del acceso del punto 12. El paso CLI de
-correo forma parte de `daily.sh`; junto a la app, ejecútalo exclusivamente por
-`scheduled_daily.py`, que mantiene el candado durante todo el ciclo.
+Compartir desde el teléfono depende del acceso del punto 12. The mail CLI step
+is part of `daily.sh`; like every step there, it takes the app's lock only around
+its own database and state reads and writes, so it runs beside the app.
 
 ## Documentos por postulación
 
@@ -529,9 +529,11 @@ both rules instead of one per role.
   Keychain the weekday notice reaches it through Apple (`docs/telefono.md`,
   «Avisos en el iPhone»), carrying nothing of the search.
 - Database reads and writes go through one reentrant lock across threads and
-  processes. The schedule uses `tooling/scheduled_daily.py`: it holds that lock
-  through the cycle and uses its own TMPDIR. While it runs, the app waits to
-  read or write. The app's search reads the network outside the lock.
+  processes (`pipeline_db.lock`). The schedule uses `tooling/scheduled_daily.py`,
+  which gives the run its own TMPDIR and holds no lock: each step of `daily.sh`
+  takes it only around its database, state and cache reads and writes, so the
+  app keeps answering while the run reads boards, mail or a model. The app's
+  search reads the network outside the lock too.
 
 ## Abrirla
 

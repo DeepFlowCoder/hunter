@@ -119,7 +119,6 @@ try:
     from profile_edit import private_profiles
     from ui_base import BRAND_MARK, COPY_SCRIPT, CSS, GUARD_SCRIPT, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, NAV, NAV_ICONS, PHONE_COLORS, SECTION, SUBVIEWS, SHEET_SCRIPT, UNDO_STAGE_SCRIPT, LANE_OF, _e, _hidden, empty_html, segmented_html
     from daily_schedule import Schedule
-    from process_lock import ProcessLock
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import apns, claude_code, filevault, discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, ensayo_ui, oferta_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, caso_auto, caso_ui, llm_jobs, loopback, prefill, prefill_ui, formulario_ui, paquete, ui_text, icono, uploads, home_ui, inicio_ui, copiloto_ui, agente_tarjeta_ui, decidir_ui, intake_ui, vacante_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources, sources_ui, gmail_guide_ui, phone_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui, phone_ui
     from tooling.phone_pairing import PairingMixin, tokens_match
@@ -130,7 +129,6 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling.profile_edit import private_profiles
     from tooling.ui_base import BRAND_MARK, COPY_SCRIPT, CSS, GUARD_SCRIPT, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, NAV, NAV_ICONS, PHONE_COLORS, SECTION, SUBVIEWS, SHEET_SCRIPT, UNDO_STAGE_SCRIPT, LANE_OF, _e, _hidden, empty_html, segmented_html
     from tooling.daily_schedule import Schedule
-    from tooling.process_lock import ProcessLock
 
 PORT = 18094     # el 8094 es de finco; tooling/app.sh y extension/manifest.json repiten este número
 # Raw-body POSTs (a file the person picked): CSRF in a header, and the body is read only after both checks pass.
@@ -299,7 +297,7 @@ class App(PairingMixin):
         self.gmail_http = gmail_http
         self.client_factory = client_factory or discover.PoliteClient
         self.capture_client_factory = client_factory or capture.client
-        self.lock = ProcessLock(pipeline_db.DB + ".app.lock")
+        self.lock = pipeline_db.lock()
         failures.bind(self.lock)
         self.data_root = os.path.abspath(paquete.data_folder() or discover.ROOT)  # where data/, Opportunities/ and recordings/ live
         self.schedule = schedule or Schedule(discover.ROOT)

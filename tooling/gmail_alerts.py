@@ -37,6 +37,7 @@ import re
 import sys
 import json
 import base64
+import contextlib
 import hashlib
 import secrets
 import argparse
@@ -52,10 +53,12 @@ import email.utils
 try:
     import discover
     import linkedin_alerts
+    import pipeline_db
     import state_file
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import discover
     from tooling import linkedin_alerts
+    from tooling import pipeline_db
     from tooling import state_file
 
 SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
@@ -442,8 +445,13 @@ def fetch_message(keychain, msg_id, *, http=None):
     return _raw(http, access_token(keychain, http), msg_id)
 
 
-def fetch_alerts(keychain, *, http=None, days=DEFAULT_DAYS, label=None, state_path=None, on_other=None):
-    """New messages since the last read. -> (alert raws, other events, new_state).
+# What only a connect, a disconnect, a label change or another read changes. A read saves its history id only while
+# these are as it found them: otherwise it would undo the person's change or take the other read's place.
+CONNECTION = ("connected", "needs_reconnect", "email", "connected_at", "label", "history_id")
+
+
+def fetch_alerts(keychain, state, *, http=None, days=DEFAULT_DAYS, label=None, on_other=None):
+    """New messages since the last read of `state`. -> (alert raws, other events, the read's connection fields).
 
     Bodies are downloaded only for the LinkedIn alert sender. For every other
     sender, `on_other(msg_id, from_addr, fetch_raw)` decides (mail_replies, D3):
@@ -454,7 +462,6 @@ def fetch_alerts(keychain, *, http=None, days=DEFAULT_DAYS, label=None, state_pa
     the caller ingests, so a failed run re-reads the same mail next time.
     """
     http = http or Http()
-    state = load_state_for_write(state_path)
     token = access_token(keychain, http)
     label = label if label is not None else state.get("label") or ""
     lid = label_id(http, token, label) if label else None
@@ -481,8 +488,7 @@ def fetch_alerts(keychain, *, http=None, days=DEFAULT_DAYS, label=None, state_pa
             event = on_other(msg_id, frm, lambda mid=msg_id: _raw(http, token, mid))
             if event:
                 events.append(event)
-    state.update({"connected": True, "label": label, "history_id": str(newest or ""), "error": ""})
-    return raws, events, state
+    return raws, events, {"connected": True, "label": label, "history_id": str(newest or ""), "error": ""}
 
 
 def sync(keychain=None, *, http=None, client=None, days=DEFAULT_DAYS, label=None, today=None,
@@ -492,33 +498,43 @@ def sync(keychain=None, *, http=None, client=None, days=DEFAULT_DAYS, label=None
     The history id only advances after the jobs are ingested, so a failed run
     re-reads the same mail next time instead of losing it. `on_other` (see
     fetch_alerts) handles non-LinkedIn senders; summary["mail_events"] lists
-    the states it recorded.
+    the states it recorded. `lock` (the app's, or the daily step's own) covers
+    only the state reads and writes and the ingest; Gmail is read without it.
     """
     keychain = keychain or Keychain()
+    lock = lock or contextlib.nullcontext()
+    with lock:
+        begun = load_state_for_write(state_path)
     try:
-        raws, events, state = fetch_alerts(keychain, http=http, days=days, label=label,
-                                           state_path=state_path, on_other=on_other)
+        raws, events, read = fetch_alerts(keychain, begun, http=http, days=days, label=label, on_other=on_other)
     except Revoked as e:
-        mark_reconnect(e, state_path)
+        with lock:
+            mark_reconnect(e, state_path)
         raise
     except NotConnected as e:
-        st = load_state_for_write(state_path)
-        if st.get("connected"):
-            st.update({"connected": False, "error": str(e)})
-            save_state(st, state_path)
+        with lock:
+            st = load_state_for_write(state_path)
+            if st.get("connected"):
+                st.update({"connected": False, "error": str(e)})
+                save_state(st, state_path)
         raise
     except GmailError as e:
-        st = load_state_for_write(state_path)
-        st.update({"error": str(e), "last_attempt": _now()})
-        save_state(st, state_path)
+        with lock:
+            st = load_state_for_write(state_path)
+            st.update({"error": str(e), "last_attempt": _now()})
+            save_state(st, state_path)
         raise
     summary = linkedin_alerts.run(raws, targets_path=targets_path, client=client, today=today,
                                   dry_run=dry_run, lock=lock)
     summary["mail_events"] = events
     if not dry_run:
-        state.update({"last_sync": _now(), "last_messages": len(raws),
-                      "last_new": len(summary["new"])})
-        save_state(state, state_path)
+        with lock:
+            state = load_state_for_write(state_path)
+            if all(state.get(k) == begun.get(k) for k in CONNECTION):
+                state.update(read)
+            state.update({"last_sync": _now(), "last_messages": len(raws),
+                          "last_new": len(summary["new"])})
+            save_state(state, state_path)
     return summary
 
 
@@ -554,7 +570,9 @@ def main(argv=None):
             print(f"connected: {address or 'Gmail'} (read-only). "
                   + (f"You can now delete {a.client_json}." if a.client_json else ""))
         elif a.cmd == "sync":
-            st = load_state_for_write()
+            lock = pipeline_db.lock()  # the daily step runs beside the app: its state and ingest wait for each other
+            with lock:
+                st = load_state_for_write()
             if a.if_connected and st.get("needs_reconnect"):
                 print("gmail: reconnect needed (open the app: Fuentes → Reconecta Gmail); skipped", file=sys.stderr)
                 return 0
@@ -566,9 +584,9 @@ def main(argv=None):
                     import mail_replies
                 except ImportError:  # pragma: no cover - imported as a package
                     from tooling import mail_replies
-                on_other = mail_replies.handler() if mail_replies.reads_company_mail(st) else None
+                on_other = mail_replies.handler(lock=lock) if mail_replies.reads_company_mail(st) else None
             summary = sync(days=a.days, label=a.label, targets_path=a.targets, dry_run=a.dry_run,
-                           on_other=on_other)
+                           lock=lock, on_other=on_other)
             if a.json:
                 print(json.dumps(summary, ensure_ascii=False, indent=2, default=str))
             else:

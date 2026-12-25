@@ -537,15 +537,16 @@ def main(argv=None):
                   f"          {c['url']}")
         print(f"{len(cards)} job(s)" + (f", {skipped} unreadable" if skipped else ""))
         return 0
+    lock = pipeline_db.lock()  # the daily step runs beside the app: its reads and saves wait for each other
     if a.cmd == "resolve":
-        s = resolve_pending(targets_path=a.targets, dry_run=a.dry_run)
+        s = resolve_pending(targets_path=a.targets, dry_run=a.dry_run, lock=lock)
         if a.json:
             print(json.dumps(s, ensure_ascii=False, indent=2))
         else:
             print_resolve_summary(s)
         return 0
     raws = read_inputs(a.files, sys.stdin.read() if a.stdin else None, a.inbox)
-    s = run(raws, targets_path=a.targets, dry_run=a.dry_run)
+    s = run(raws, targets_path=a.targets, dry_run=a.dry_run, lock=lock)
     if a.json:
         print(json.dumps(s, ensure_ascii=False, indent=2))
     else:
