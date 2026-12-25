@@ -1,8 +1,8 @@
 # Optional setup of interview transcription (docs/interview-recordings.md): sherpa-onnx with its dependencies.
-# Regenerate: uv pip compile <file listing sherpa-onnx==2.0.4> --universal --python-version 3.11 --generate-hashes --only-binary :all:
+# Regenerate: uv pip compile <file listing sherpa-onnx==2.0.3> --universal --python-version 3.11 --generate-hashes --only-binary :all:
 --require-hashes
 --only-binary :all:
-sherpa-onnx==2.0.4 \
+sherpa-onnx==2.0.3 \
     --hash=sha256:08c30ae72bad082b80efed73e325901aebeae881f9dcd486b5760878243f0e67 \
     --hash=sha256:08d75133ba566ced86f666a6897ddcd0fc0d3dec306af03002637ae6a6a07499 \
     --hash=sha256:0da110fefa9c29ce7c63bf8c70f1e5ab8fcef33d11f424eda92fef6898b11965 \
@@ -78,17 +78,17 @@ sherpa-onnx==2.0.4 \
     --hash=sha256:faff2dde113874c985654ebf8ac7f2542dc697a4591c26804c23a6eaabb9dc45 \
     --hash=sha256:fd9ae354b544781399efb3302d5a822627b8be3971ea7671198af490dbb38408
     # via -r b.in
-sherpa-onnx-core==2.0.4 \
-    --hash=sha256:085a997fd0d12f1b0dcc98c72dfeed8127be31d88399fb28122c524cb4585698 \
-    --hash=sha256:1df7cce7a061c8cb54086a8e98ed90fc85af214690372881ae54f4135cff4556 \
-    --hash=sha256:214afcc98a2a29c355e8597f18b19883d82085f180c9aac12e3cb1bd182185c2 \
-    --hash=sha256:426811f4dccde002b962a422e4baa77e17f4089f3eac018621fc0d8701244d43 \
-    --hash=sha256:7b05d42a439be9aa2bc46ed77ef2ebf5006c641cf521d30978d3469524db9ce6 \
-    --hash=sha256:a3660eb06de68740740877fc9362ef871f2ea37f9bc4b9daf1b6309f5ede54a0 \
-    --hash=sha256:aa987e6d3bc75b09608cb15b77d6310f5ca68e20c0ed0fd47cf973b1b3f852ca \
-    --hash=sha256:c2bbef7dd49e07cdab01de489a6e983c83bf49b70078474c65107f2b27361625 \
-    --hash=sha256:c447b4c2505db209f4fcd8d3b2ccee28012cb507db3e3a88d4c6b4427c721038 \
-    --hash=sha256:c4ae7a06bedc35b52f1278c2dbddd5d33758ae0573a11357bcf87577c8502574 \
-    --hash=sha256:e5ee190b0ec1ffb00b8bacb1b4b3aed1ad6ae4d4d16b9a4f245244cfe9c18e4a \
-    --hash=sha256:e7c49de6c2124860e3cdc3e37c031d03e85541bbfa7b3d2c8afd9ecc65d711b4
+sherpa-onnx-core==2.0.3 \
+    --hash=sha256:03efdd29b733c11dadb4764f009e6aecc78a865bdeae16ab2d1d7ecc3e54272f \
+    --hash=sha256:14f4a6674256d44fcb5c937ede7eb5c18a07eb6f75fd9169fafbea606e923e24 \
+    --hash=sha256:1694a672ffafcc21912e0cdfad0d9068e11e48738fe0b0528b18061ae6e5ffdf \
+    --hash=sha256:3c4e54ed9ac03ef8cc9b7340dc18a1203017bdd0e4ecc9923562560006d881e0 \
+    --hash=sha256:6a86b5dc271aca8aa69e8311cb6f1c0726cb6c0f94f1547b14e3eb9f9375c9fb \
+    --hash=sha256:6db4c9e70d49ba38f4cd54c121a05bb63b6085b42867216086144e445ac603c1 \
+    --hash=sha256:798ba3803b6461bac9eca5a7f3927f04e7a54173155e3f0479e6abd89bb4bc59 \
+    --hash=sha256:8553cca5084ea0c37951ce9a3667e7f8bfa873935c915b6c5c9d90f85a219953 \
+    --hash=sha256:867f910966e7eb22b6e7a52227b469eb6acd9a98536562655e4bc404cf017c9c \
+    --hash=sha256:90181ad82b519995d6ca846f9cafa71648f2ae9d3f5528579ddc401f16cbe75d \
+    --hash=sha256:ca19ab0ae8c78b9a0a987ebd1aa69b73e3b7490733646e831db46260dab85316 \
+    --hash=sha256:f1d5b68e26e8998c9f3055a4a21beaa7a78e70ec7fa1c01cf66cb6b5c33b1501
     # via sherpa-onnx
