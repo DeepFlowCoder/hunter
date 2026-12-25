@@ -131,8 +131,13 @@ class Views:
         def refused(exc):
             """The form again, with what the link did give and the reason, which the page draws beside its field."""
             found = getattr(exc, "found", {})
+            more = isinstance(exc, capture.NeedsMore)
+            # An OSError's text can name a path or the page: only a ValueError's own sentence is the person's to read.
             sess["capture_form"] = {**{k: v or found.get(k, "") for k, v in draft.items()},
-                                    "faltan": "1" if isinstance(exc, capture.NeedsMore) else "", "error": str(exc)}
+                                    "faltan": "1" if more else "",
+                                    "error": str(exc) if isinstance(exc, ValueError) else "No pude guardar la vacante. Inténtalo otra vez.",
+                                    "link_error": exc.link if more else "", "campos": "1" if more and exc.by_field else "",
+                                    "hinted": ",".join(exc.hinted) if more else ""}
 
         def capture_it():
             http = self.app.capture_client_factory()

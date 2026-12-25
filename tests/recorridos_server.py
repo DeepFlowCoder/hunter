@@ -60,6 +60,8 @@ def synthetic(home):
     gmail_alerts.Keychain.get = lambda self, account: "synthetic-test-credential"
     board = json.dumps([{"id": "r1", "text": "Program Lead", "categories": {"location": "Madrid, Spain"}}]).encode()
     app.client_factory = lambda: fake_client(overrides={discover.lever_url("ejemplo"): (200, {}, board)})
+    # The link a person sends from ＋ answers 404, recorded: the page that does not exist.
+    app.capture_client_factory = lambda: discover.PoliteClient(opener=lambda url, timeout: (404, {}, b""), retries=0)
     return app, keys
 
 
