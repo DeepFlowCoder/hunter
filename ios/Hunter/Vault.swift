@@ -3,21 +3,16 @@ import HunterCore
 import LocalAuthentication
 import Security
 
-struct DeviceSecret: Codable, Equatable {
-    let credential: String
-    let cookieName: String
-    let seconds: Int
-}
-
 enum VaultError: Error {
     case status(OSStatus)
     case cancelled
     case missing
 }
 
-/// The two credentials of a pairing. The device credential opens Hunter's pages, so it sits behind Face ID with the
-/// device passcode as fallback. The extensions credential opens only the routes marked for extensions, so a widget
-/// or notification extension can read it without Face ID: it sits in the App Group's Keychain group.
+/// The two keys of a pairing; neither ever leaves the phone, they only sign (HunterCore's MacLink). The app key opens a
+/// session on the Mac, so it sits behind Face ID with the device passcode as fallback. The extensions key opens only
+/// the routes marked for extensions, so the widget, the notice and the share sheet can read it without Face ID: it
+/// sits in the App Group's Keychain group.
 struct Vault {
     static let service = SharedStore.service
     static let deviceAccount = "device"
@@ -27,7 +22,7 @@ struct Vault {
          kSecAttrAccount as String: account]
     }
 
-    func saveDevice(_ secret: DeviceSecret) throws {
+    func saveDevice(_ key: DeviceKey) throws {
         var error: Unmanaged<CFError>?
         // The simulator has no passcode, and an item that requires one cannot be stored there.
         let protection = TestMode.on ? kSecAttrAccessibleWhenUnlockedThisDeviceOnly : kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly
@@ -37,14 +32,15 @@ struct Vault {
         }
         SecItemDelete(base(Self.deviceAccount) as CFDictionary)
         var item = base(Self.deviceAccount)
-        item[kSecValueData as String] = try JSONEncoder().encode(secret)
+        item[kSecValueData as String] = try JSONEncoder().encode(key)
         item[kSecAttrAccessControl as String] = access
         let status = SecItemAdd(item as CFDictionary, nil)
         guard status == errSecSuccess else { throw VaultError.status(status) }
     }
 
-    /// Reads the device credential: the system asks Face ID (or the passcode) here, and the call waits for the answer.
-    func loadDevice(reason: String) throws -> DeviceSecret {
+    /// Reads the app key: the system asks Face ID (or the passcode) here, and the call waits for the answer. The item an
+    /// earlier version kept, a fixed credential, reads as missing, so that phone pairs again.
+    func loadDevice(reason: String) throws -> DeviceKey {
         let context = LAContext()
         context.localizedReason = reason
         var query = base(Self.deviceAccount)
@@ -55,37 +51,37 @@ struct Vault {
         let status = SecItemCopyMatching(query as CFDictionary, &out)
         switch status {
         case errSecSuccess:
-            guard let data = out as? Data, let secret = try? JSONDecoder().decode(DeviceSecret.self, from: data) else {
+            guard let data = out as? Data, let key = try? JSONDecoder().decode(DeviceKey.self, from: data) else {
                 throw VaultError.missing
             }
-            return secret
+            return key
         case errSecItemNotFound: throw VaultError.missing
         case errSecUserCanceled, errSecAuthFailed: throw VaultError.cancelled
         default: throw VaultError.status(status)
         }
     }
 
-    func saveExtensions(_ credential: String) throws {
+    func saveExtensions(_ key: DeviceKey) throws {
         SecItemDelete(extensionsQuery() as CFDictionary)
         var item = extensionsQuery()
-        item[kSecValueData as String] = Data(credential.utf8)
+        item[kSecValueData as String] = try JSONEncoder().encode(key)
         item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         let status = SecItemAdd(item as CFDictionary, nil)
         #if DEBUG
         // The share extension of the CI journey reads this copy when the ad hoc signed simulator build has no group entitlement.
-        if TestMode.on { SharedStore.testExtensionsCredential = credential }
+        if TestMode.on { SharedStore.testExtensionsKey = key }
         #endif
         if status == errSecMissingEntitlement && TestMode.on { return }
         guard status == errSecSuccess else { throw VaultError.status(status) }
     }
 
-    func loadExtensions() -> String? { SharedStore.loadExtensionsCredential() }
+    func loadExtensions() -> DeviceKey? { SharedStore.loadExtensionsKey() }
 
     private func extensionsQuery() -> [String: Any] { SharedStore.extensionsQuery() }
 
     func clear() {
         SecItemDelete(base(Self.deviceAccount) as CFDictionary)
         SecItemDelete(extensionsQuery() as CFDictionary)
-        SharedStore.testExtensionsCredential = nil
+        SharedStore.testExtensionsKey = nil
     }
 }

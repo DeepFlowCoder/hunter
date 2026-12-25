@@ -3,15 +3,16 @@ import SwiftUI
 import WebKit
 
 /// Hunter's phone pages, served by the Mac over https on the paired tailnet host. The store is non-persistent: the
-/// device cookie is put in it from the Keychain each time the view is made, and nothing the pages keep outlives it.
+/// session the Mac opened for this phone is put in it each time the view is made, and nothing the pages keep
+/// outlives it.
 struct HunterWebView: UIViewRepresentable {
     let model: AppModel
     let endpoint: Endpoint
-    let secret: DeviceSecret
+    let session: MacSession
     /// The page the view opens first: the tab asked for, or the test build's start address.
     let initialPath: String
 
-    func makeCoordinator() -> Coordinator { Coordinator(model: model, endpoint: endpoint) }
+    func makeCoordinator() -> Coordinator { Coordinator(model: model, endpoint: endpoint, session: session) }
 
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
@@ -37,7 +38,7 @@ struct HunterWebView: UIViewRepresentable {
             request.httpMethod = "GET"
             view.load(request)
         }
-        if let cookie = endpoint.deviceCookie(name: secret.cookieName, value: secret.credential, seconds: secret.seconds) {
+        if let cookie = endpoint.sessionCookie(session) {
             configuration.websiteDataStore.httpCookieStore.setCookie(cookie, completionHandler: load)
         } else {
             load()
@@ -51,12 +52,14 @@ struct HunterWebView: UIViewRepresentable {
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
         let model: AppModel
         let endpoint: Endpoint
-        private var firstLoadDone = false
+        /// The session whose cookie the view's store holds now.
+        private var session: MacSession
         var notices: NoticeHandler.Bridge?
 
-        init(model: AppModel, endpoint: Endpoint) {
+        init(model: AppModel, endpoint: Endpoint, session: MacSession) {
             self.model = model
             self.endpoint = endpoint
+            self.session = session
         }
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
@@ -83,18 +86,31 @@ struct HunterWebView: UIViewRepresentable {
                     model.phase = .outage
                     return decisionHandler(.cancel)
                 }
-                // Hunter answers 403 to a tailnet request whose device is no longer paired.
-                if !firstLoadDone && http.statusCode == 403 {
-                    model.unpaired()
-                    return decisionHandler(.cancel)
+                // The Mac has no session for this page (Hunter restarted, or the deck opened a newer one): the app
+                // opens one and shows the page again; nothing the page sent was done without a session.
+                if http.value(forHTTPHeaderField: "X-Hunter-Session") == "none" {
+                    decisionHandler(.cancel)
+                    return renew(webView, page: webView.url ?? http.url)
                 }
             }
-            firstLoadDone = true
             let disposition = (response.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition")
             if response.isForMainFrame && (LinkPolicy.isAttachment(contentDisposition: disposition) || !response.canShowMIMEType) {
                 return decisionHandler(.download)
             }
             decisionHandler(.allow)
+        }
+
+        private func renew(_ webView: WKWebView, page: URL?) {
+            let stale = session
+            Task { @MainActor in
+                // A failure has already put the app on the screen that says why.
+                guard let fresh = await model.renewSession(replacing: stale), let cookie = endpoint.sessionCookie(fresh) else { return }
+                session = fresh
+                await webView.configuration.websiteDataStore.httpCookieStore.setCookie(cookie)
+                var request = URLRequest(url: page ?? endpoint.home, timeoutInterval: 15)
+                request.httpMethod = "GET"
+                webView.load(request)
+            }
         }
 
         // MARK: attachments: saved to a temporary file, then handed to the share sheet (save, AirDrop, print)

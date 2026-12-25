@@ -14,9 +14,10 @@ import tempfile
 
 try:
     import gmail_alerts
+    import phone_keys
     import providers
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import gmail_alerts, providers
+    from tooling import gmail_alerts, phone_keys, providers
 
 DATOS_ENV = "HUNTER_DATOS"
 EXTENSION_DIR = "Extensión de Chrome"
@@ -77,6 +78,7 @@ def key_services():
             continue
         service, account = info["keychain"]
         out.append((f"Llave de {info['short']}", service, account))
+    out.append(("Llaves de la app del iPhone", phone_keys.SERVICE, phone_keys.ACCOUNT))
     return out
 
 

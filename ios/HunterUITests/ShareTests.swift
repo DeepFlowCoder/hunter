@@ -2,7 +2,7 @@ import XCTest
 
 /// «Mandar a Hunter» from Safari's share sheet, against Hunter's real server on the CI runner (tests/ios_server.py).
 /// Runs after JourneyTests (XCTest runs classes alphabetically) because the app is paired there: pairing is
-/// single-use, and the extension reads the Mac's host and the extensions credential that pairing left.
+/// single-use, and the extension reads the Mac's host and the extensions key that pairing left.
 ///
 /// The address is a synthetic posting that the test opens in Safari (HUNTER_PAGE from the workflow) and that Safari cannot load: the server's page client answers it
 /// itself, so nothing leaves the runner, and an unloaded page still has its address in the share sheet.

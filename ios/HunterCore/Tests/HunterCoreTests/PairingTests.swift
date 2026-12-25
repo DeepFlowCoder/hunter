@@ -56,10 +56,14 @@ final class PairingTests: XCTestCase {
     }
 
     func testTheMacsAnswerDecodesAsTheServerWritesIt() throws {
-        // Shape taken from tests/test_phone_app.py's pairing answer.
-        let json = #"{"credencial": "c-cred", "extensiones": "e-cred", "cookie": "busqueda_dispositivo_18094", "segundos": 7776000}"#
+        // Shape taken from tests/test_phone_app.py's pairing answer (tooling/phone_ui.py pair_app).
+        let json = #"{"dispositivo": "k3Yd_q-Z", "llave_app": "a-key", "llave_extensiones": "e-key"}"#
         let got = try JSONDecoder().decode(PairingResponse.self, from: Data(json.utf8))
-        XCTAssertEqual(got, PairingResponse(credencial: "c-cred", extensiones: "e-cred", cookie: "busqueda_dispositivo_18094", segundos: 7776000))
+        XCTAssertEqual(got.appKey, DeviceKey(device: "k3Yd_q-Z", key: "a-key"))
+        XCTAssertEqual(got.extensionsKey, DeviceKey(device: "k3Yd_q-Z", key: "e-key"))
+        // The earlier version's answer, a fixed credential, is not a pairing.
+        let earlier = #"{"credencial": "c", "extensiones": "e", "cookie": "busqueda_dispositivo_18094", "segundos": 7776000}"#
+        XCTAssertThrowsError(try JSONDecoder().decode(PairingResponse.self, from: Data(earlier.utf8)))
         let err = try JSONDecoder().decode(ServerError.self, from: Data(#"{"error": "Ese código no coincide."}"#.utf8))
         XCTAssertEqual(err.error, "Ese código no coincide.")
     }

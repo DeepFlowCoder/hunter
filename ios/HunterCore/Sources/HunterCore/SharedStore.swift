@@ -2,7 +2,7 @@ import Foundation
 import Security
 
 /// What the app, its widget, its notification extension and its share extension share through the App Group: the paired Mac's address
-/// (host, plus the debug build's scheme and port), the extensions credential (in the group's Keychain access group,
+/// (host, plus the debug build's scheme and port), the extensions key (in the group's Keychain access group,
 /// readable without Face ID) and the last sentence the widget showed. The extensions read the one address here.
 public enum SharedStore {
     public static let appGroup = "group.io.github.deepflowcoder.hunter"
@@ -13,6 +13,7 @@ public enum SharedStore {
     private static let secureKey = "pairedSecure"
     private static let portKey = "pairedPort"
     private static let sentenceKey = "widgetSentence"
+    private static let testKey = "testExtensionsKey"
 
     private static var defaults: UserDefaults? { UserDefaults(suiteName: appGroup) }
 
@@ -21,20 +22,22 @@ public enum SharedStore {
          kSecAttrAccount as String: extensionsAccount, kSecAttrAccessGroup as String: appGroup]
     }
 
-    public static func loadExtensionsCredential() -> String? {
+    /// The extensions key, as `Vault.saveExtensions` stores it (JSON of a DeviceKey). An item of an earlier version,
+    /// which held a fixed credential, reads as none, and the app asks to pair again when it opens.
+    public static func loadExtensionsKey() -> DeviceKey? {
         var query = extensionsQuery()
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var out: CFTypeRef?
         guard SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+        return try? JSONDecoder().decode(DeviceKey.self, from: data)
     }
 
     /// Debug builds only: the ad hoc signed simulator build of the CI journey may carry no Keychain group, so the app
-    /// leaves a copy of the extensions credential here for its extensions.
-    public static var testExtensionsCredential: String? {
-        get { defaults?.string(forKey: "testExtensionsCredential") }
-        set { defaults?.set(newValue, forKey: "testExtensionsCredential") }
+    /// leaves a copy of the extensions key here for its extensions.
+    public static var testExtensionsKey: DeviceKey? {
+        get { defaults?.data(forKey: testKey).flatMap { try? JSONDecoder().decode(DeviceKey.self, from: $0) } }
+        set { defaults?.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: testKey) }
     }
 
     /// The one address of the paired Mac that the widget, the notification extension and the share extension read. `secure` and `port`
@@ -72,6 +75,6 @@ public enum SharedStore {
     public static func clear() {
         if let defaults { forgetAddress(in: defaults) }
         defaults?.removeObject(forKey: sentenceKey)
-        defaults?.removeObject(forKey: "testExtensionsCredential")
+        defaults?.removeObject(forKey: testKey)
     }
 }

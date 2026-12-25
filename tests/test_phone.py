@@ -1,4 +1,5 @@
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -301,7 +302,7 @@ def test_a_browser_paired_the_earlier_way_drops_its_cookie_and_pairs_again(runni
     credential = "credencial-de-antes"
     stamp = datetime.datetime.now().isoformat(timespec="seconds")
     state = phone.load(running.app.phone_state)
-    state["devices"] = [{"id": "antes", "label": "iPhone", "hash": phone.digest(credential),
+    state["devices"] = [{"id": "antes", "label": "iPhone", "hash": hashlib.sha256(credential.encode()).hexdigest(),
                          "paired_at": stamp, "last_seen": stamp}]
     phone.save(state, running.app.phone_state)
     assert phone.devices(phone.load(running.app.phone_state)) == []

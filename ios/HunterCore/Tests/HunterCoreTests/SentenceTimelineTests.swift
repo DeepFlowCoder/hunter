@@ -80,7 +80,8 @@ final class SentenceTimelineTests: XCTestCase {
     func testStatusesAreClassifiedAndAnUnpairedPhoneDropsTheKeptSentence() {
         let now = Date()
         XCTAssertEqual(SentenceFetch.from(status: 401, body: Data(), at: now), .unpaired)
-        for status in [502, 503, 504, 500, 404] {
+        // 403 is the Mac refusing a signature twice (MacLink tries again once): no unpairing.
+        for status in [502, 503, 504, 500, 404, 403] {
             XCTAssertEqual(SentenceFetch.from(status: status, body: Data(), at: now), .silent, "status \(status)")
         }
         XCTAssertEqual(SentenceFetch.from(status: 200, body: Data("<html>".utf8), at: now), .silent)

@@ -16,6 +16,7 @@ public struct Endpoint: Equatable {
 
     public var home: URL { url("/") }
     public var pairing: URL { url("/api/emparejar") }
+    public var session: URL { url("/api/sesion") }
     public var sentence: URL { url("/api/extensiones/frase") }
     public var decisions: URL { url("/disposicion") }
 
@@ -37,6 +38,18 @@ public struct Endpoint: Equatable {
     public var noticesOff: URL { url("/api/extensiones/aviso/desactivar") }
     public var noticesTest: URL { url("/api/extensiones/aviso/probar") }
 
+    /// The challenge the Mac answers with its proof (phone_keys.proof). Every value is base64url or a fixed word.
+    public func challenge(device: String, nonce: String, purpose: Purpose) -> URL {
+        var parts = URLComponents(url: url("/api/reto"), resolvingAgainstBaseURL: false)!
+        parts.percentEncodedQuery = [("dispositivo", device), ("nonce", nonce), ("uso", purpose.rawValue)]
+            .map { "\($0)=\($1.addingPercentEncoding(withAllowedCharacters: Self.unreserved) ?? "")" }
+            .joined(separator: "&")
+        return parts.url!
+    }
+
+    private static let unreserved = CharacterSet(
+        charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
+
     func url(_ path: String) -> URL {
         var parts = URLComponents()
         parts.scheme = secure ? "https" : "http"
@@ -46,11 +59,11 @@ public struct Endpoint: Equatable {
         return parts.url!
     }
 
-    /// The device cookie, ready for the web view's non-persistent store: Secure, so it goes only over https.
-    public func deviceCookie(name: String, value: String, seconds: Int, now: Date = Date()) -> HTTPCookie? {
+    /// The Mac's session cookie for the web view's non-persistent store: no expiry, so it ends with the store; Secure,
+    /// so it goes only over https; HttpOnly, so the pages' own scripts never read it.
+    public func sessionCookie(_ session: MacSession) -> HTTPCookie? {
         var props: [HTTPCookiePropertyKey: Any] = [
-            .name: name, .value: value, .domain: host, .path: "/",
-            .expires: now.addingTimeInterval(TimeInterval(seconds)),
+            .name: session.name, .value: session.value, .domain: host, .path: "/",
             HTTPCookiePropertyKey("HttpOnly"): "TRUE",
             .sameSitePolicy: HTTPCookieStringPolicy.sameSiteStrict,
         ]

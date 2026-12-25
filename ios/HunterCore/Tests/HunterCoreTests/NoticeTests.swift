@@ -25,11 +25,15 @@ final class NoticeTests: XCTestCase {
         XCTAssertFalse(Notice.hasKey(data: nil))
     }
 
-    func testTheSentenceRequestCarriesTheExtensionsCredentialAsABearerToTheSentenceRoute() {
-        let request = Notice.sentenceRequest(endpoint: mac, credential: "abc")
+    func testTheSentenceRequestGoesToTheSentenceRouteWithNoCredentialOfItsOwn() {
+        // MacLink signs it once the Mac proved itself; nothing fixed rides on the request.
+        let request = Notice.sentenceRequest(endpoint: mac)
         XCTAssertEqual(request.url?.absoluteString, "https://mac-ejemplo.colas-alfa.ts.net/api/extensiones/frase")
-        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer abc")
+        XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
         XCTAssertEqual(request.httpMethod, "GET")
+        let post = Notice.post(mac.noticesOn, json: ["token": "ab"])
+        XCTAssertNil(post.value(forHTTPHeaderField: "Authorization"))
+        XCTAssertEqual(post.httpMethod, "POST")
     }
 
     func testTheDeviceTokenIsLowercaseHex() {

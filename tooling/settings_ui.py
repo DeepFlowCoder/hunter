@@ -3,8 +3,10 @@ import os
 import re
 try:
     import claude_code
+    import failures
     import filevault
     import phone
+    import phone_keys
     import qrcode_min
     import providers
     import second_reader
@@ -30,7 +32,7 @@ try:
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import filevault
     from tooling import app_core as core
-    from tooling import claude_code, phone, qrcode_min, providers, second_reader, grouping, vistas, actualizaciones, canal, paquete, cv_gen, cv_ui, datos_ui, datos_zip, decision_cards, decision_cards_html, negociacion_ai, voz, agente_tarjeta
+    from tooling import claude_code, failures, phone, phone_keys, qrcode_min, providers, second_reader, grouping, vistas, actualizaciones, canal, paquete, cv_gen, cv_ui, datos_ui, datos_zip, decision_cards, decision_cards_html, negociacion_ai, voz, agente_tarjeta
     from tooling.version import VERSION
     from tooling.cards_html import models_box_html, second_box_html
     from tooling.targets_edit import read_targets
@@ -64,9 +66,9 @@ class Views:
             rutas.Route("POST", "/ajustes/quitar/carpeta", self.quitar_carpeta, mac_only="Solo desde la Mac."),
             rutas.Route("POST", "/apagar", self.apagar, mac_only="Hunter solo se apaga desde la Mac."),
             rutas.Route("POST", "/telefono/activar", self.telefono_activar),
-            rutas.Route("POST", "/telefono/apagar", self.telefono_apagar),
+            rutas.Route("POST", "/telefono/apagar", self.telefono_apagar, lock="own"),
             rutas.Route("POST", "/telefono/emparejar", self.telefono_emparejar),
-            rutas.Route("POST", "/telefono/desvincular", self.telefono_desvincular),
+            rutas.Route("POST", "/telefono/desvincular", self.telefono_desvincular, lock="own"),
         ]
 
     def __init__(self, app):
@@ -129,7 +131,7 @@ class Views:
                 'Después arrastras Hunter a la papelera.</p>'
                 f'<form method=post action=/ajustes/quitar>{_hidden(h.sess["csrf"])}'
                 '<label><input type=checkbox name=llaves value=1> También borrar mis llaves del Llavero '
-                '(Gmail, Claude y DeepSeek). Te pido confirmar antes.</label>'
+                '(Gmail, Claude, DeepSeek y la app del iPhone). Te pido confirmar antes.</label>'
                 '<div class=row><button>Quitar Hunter de esta Mac</button></div></form></details>')
 
     def quitar(self, h, form):
@@ -303,14 +305,25 @@ class Views:
             h._flash("err", str(e))
         h._redirect("/ajustes/telefono")
 
-    def telefono_apagar(self, h, form):
-        self.app.drop_phone_sessions()
-        self.app.drop_pairing()
+    def _forget_app_keys(self, h):
+        """After the devices left phone.json: the Keychain keeps only the keys of those still paired. Runs outside
+        the app lock (the Keychain can wait on a dialog); a failure leaves keys no device record can use."""
         try:
-            phone.disable(self.app.phone_state)
-        except (ValueError, OSError) as e:
-            h._flash("err", str(e))
-            return h._redirect("/ajustes/telefono")
+            self.app.phone_keys.keep_only(phone.app_device_ids(self.app.phone_cfg()))
+        except phone_keys.Unavailable as e:
+            failures.record(failures.route(h), e)
+
+    def telefono_apagar(self, h, form):
+        """Unlocked route: it locks only its own changes, then forgets the app's keys outside the lock."""
+        with self.app.lock:
+            self.app.drop_phone_sessions()
+            self.app.drop_pairing()
+            try:
+                phone.disable(self.app.phone_state)
+            except (ValueError, OSError) as e:
+                h._flash("err", str(e))
+                return h._redirect("/ajustes/telefono")
+        self._forget_app_keys(h)
         h._flash("ok", "Acceso desde el teléfono apagado; la app vuelve a responder solo en esta Mac.")
         h._redirect("/ajustes/telefono")
 
@@ -331,15 +344,17 @@ class Views:
     def telefono_desvincular(self, h, form):
         """One device when the form names it (`id`), every device otherwise."""
         device_id = form.get("id", "")
-        self.app.drop_phone_sessions(device_id or None)
-        try:
-            if device_id:
-                found = phone.remove_device(device_id, self.app.phone_state)
-            else:
-                phone.remove_all_devices(self.app.phone_state)
-        except (ValueError, OSError) as e:
-            h._flash("err", str(e))
-            return h._redirect("/ajustes/telefono")
+        with self.app.lock:
+            self.app.drop_phone_sessions(device_id or None)
+            try:
+                if device_id:
+                    found = phone.remove_device(device_id, self.app.phone_state)
+                else:
+                    phone.remove_all_devices(self.app.phone_state)
+            except (ValueError, OSError) as e:
+                h._flash("err", str(e))
+                return h._redirect("/ajustes/telefono")
+        self._forget_app_keys(h)
         if device_id and not found:
             h._flash("err", "Ese teléfono ya no estaba emparejado.")
         elif device_id:

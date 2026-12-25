@@ -5,8 +5,8 @@ import UIKit
 import UniformTypeIdentifiers
 
 /// «Mandar a Hunter» in the share sheet of Safari, the LinkedIn app or any other. It sends the page's address and
-/// shared text to the paired Mac with the extensions credential and shows the Mac's own sentence. It has no
-/// access to the device credential: that item belongs to the app alone and sits behind Face ID.
+/// shared text to the paired Mac, signed with the extensions key once the Mac proved it holds it, and shows the Mac's
+/// own sentence. It has no access to the app key: that item belongs to the app alone and sits behind Face ID.
 final class ShareViewController: UIViewController {
     private let model = ShareModel()
 
@@ -42,15 +42,8 @@ final class ShareModel {
     private func outcome(_ providers: [NSItemProvider]) async -> ShareOutcome {
         let item = await Self.read(providers)
         guard !item.isEmpty else { return .nothingToSend }
-        let paired = PairedMac.paired()
-        guard let endpoint = paired?.endpoint, let credential = paired?.credential else { return .notPaired }
-        do {
-            let request = try ShareRequest.make(endpoint: endpoint, credential: credential, item: item)
-            let (data, response) = try await URLSession(configuration: .ephemeral).data(for: request)
-            return ShareOutcome.interpret(status: (response as? HTTPURLResponse)?.statusCode ?? 0, data: data)
-        } catch {
-            return ShareOutcome.interpret(error)
-        }
+        guard let paired = PairedMac.paired() else { return .notPaired }
+        return await ShareRequest.send(item, endpoint: paired.endpoint, key: paired.key)
     }
 
     private static func read(_ providers: [NSItemProvider]) async -> SharedItem {

@@ -14,9 +14,10 @@ public struct CachedSentence: Codable, Equatable {
 /// What asking the Mac for today's sentence came to.
 public enum SentenceFetch: Equatable {
     case answered(DailySentence, at: Date)
-    /// No answer: timeout, Tailscale off, the Mac asleep, a gateway status, or an answer that is not Hunter's.
+    /// No answer: timeout, Tailscale off, the Mac asleep, a gateway status, an answer that is not Hunter's, or
+    /// something on the Mac's address that could not prove it is the Mac.
     case silent
-    /// The Mac refused the extensions credential, or there is none: the app is no longer paired.
+    /// The Mac does not know this device: the app is no longer paired.
     case unpaired
 
     /// Reads the status and body of `GET /api/extensiones/frase`.
@@ -25,7 +26,7 @@ public enum SentenceFetch: Equatable {
         case 200:
             guard let sentence = try? JSONDecoder().decode(DailySentence.self, from: body) else { return .silent }
             return .answered(sentence, at: now)
-        case 401, 403:
+        case 401:
             return .unpaired
         default:
             return .silent

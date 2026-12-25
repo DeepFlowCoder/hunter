@@ -1,8 +1,9 @@
 # The iPhone app (ios/): HunterCore's XCTest suite, an unsigned simulator build, and one XCUITest journey against
 # Hunter's real server on the runner over a synthetic search (tests/ios_server.py): pair by typed code, answer the
 # simulated Face ID, Por decidir as the native deck (swipes, Deshacer, the send on leaving, a refused card coming back,
-# a role below the threshold opening its case), the five-minute Face ID rule, a download's share sheet and the
-# Mac-not-answering screen, then «Mandar a Hunter» shared from Safari to a synthetic posting. A pull request runs it
+# a role below the threshold opening its case), the five-minute Face ID rule, a download's share sheet, the
+# Mac-not-answering screen and something else on the Mac's address (tests/ios_impostor.py), which must get nothing but
+# a challenge, then «Mandar a Hunter» shared from Safari to a synthetic posting. A pull request runs it
 # only when it touches ios/ or the phone routes; a push to main always runs it. The screenshots of the journey are
 # kept as artifacts, and so are the widget's snapshots (HunterWidgetSnapshots: each size, as the home screen draws it
 # and with the redaction of a locked phone).
@@ -15,6 +16,7 @@ on:
       - "tooling/phone.py"
       - "tooling/phone_pairing.py"
       - "tooling/phone_ui.py"
+      - "tooling/phone_keys.py"
       - "tooling/daily_notice.py"
       - "tooling/deck_ui.py"
       - "tooling/inicio_ui.py"
@@ -27,6 +29,7 @@ on:
       - "tooling/ventana/main.swift"
       - "tests/test_apns_swift.py"
       - "tests/ios_server.py"
+      - "tests/ios_impostor.py"
       - "tests/measure_ux.py"
       - ".github/workflows/ios.yml"
   push:
@@ -43,6 +46,8 @@ permissions:
 env:
   # A reserved test host: the debug build alone builds an http address for it (ios/Hunter/TestMode.swift).
   TEST_HOST: hunter-ci.test
+  # Where tests/ios_impostor.py answers in Hunter's place; the journey aims the app there at its end.
+  IMPOSTOR_PORT: "18095"
 
 jobs:
   ios:
@@ -135,9 +140,18 @@ jobs:
           PY
           cat "$RUNNER_TEMP/decisions-before"
 
-      - name: Journey - pair, native deck, Face ID rules, download, outage
+      - name: Start the impostor - something else answering on the Mac's address, with no pairing key
+        run: |
+          nohup python3 tests/ios_impostor.py --port "$IMPOSTOR_PORT" --log "$RUNNER_TEMP/impostor.log" \
+            > "$RUNNER_TEMP/impostor.out" 2>&1 &
+          for _ in $(seq 30); do curl -s -o /dev/null "http://$TEST_HOST:$IMPOSTOR_PORT/" && break; sleep 1; done
+          # The readiness probe is not the app: the log starts empty for the journey.
+          rm -f "$RUNNER_TEMP/impostor.log"
+
+      - name: Journey - pair, native deck, Face ID rules, download, outage, impostor
         shell: bash
         run: |
+          export TEST_RUNNER_HUNTER_IMPOSTOR_PORT="$IMPOSTOR_PORT"
           export TEST_RUNNER_HUNTER_DOWNLOAD=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['download'])" "$RUNNER_TEMP/pair.json")
           export TEST_RUNNER_HUNTER_PAIR_A=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['pair'][0])" "$RUNNER_TEMP/pair.json")
           export TEST_RUNNER_HUNTER_PAIR_B=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['pair'][1])" "$RUNNER_TEMP/pair.json")
@@ -149,6 +163,9 @@ jobs:
             -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd" -only-testing:HunterUITests \
             -resultBundlePath "$RUNNER_TEMP/Journey.xcresult" | tail -n 40
           exit ${PIPESTATUS[0]}
+
+      - name: The impostor got only challenges - no key, cookie, body or signed request
+        run: python3 tests/ios_impostor.py --check "$RUNNER_TEMP/impostor.log"
 
       - name: The notification extension replaces the placeholder with the Mac's sentence, and keeps it when the Mac is silent
         shell: bash
@@ -292,6 +309,8 @@ jobs:
             ${{ runner.temp }}/Widgets.xcresult
           if-no-files-found: warn
 
-      - name: Stop Hunter
+      - name: Stop Hunter and the impostor
         if: always()
-        run: sudo pkill -f tests/ios_server.py || true
+        run: |
+          sudo pkill -f tests/ios_server.py || true
+          pkill -f tests/ios_impostor.py || true

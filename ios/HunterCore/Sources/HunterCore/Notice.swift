@@ -11,12 +11,11 @@ public enum Notice {
         return object["llave"] as? Bool == true
     }
 
-    /// The extension's request for the sentence: the extensions credential as a Bearer, a short wait because the
-    /// system gives the extension about thirty seconds.
-    public static func sentenceRequest(endpoint: Endpoint, credential: String) -> URLRequest {
+    /// The extension's request for the sentence, to be signed with the extensions key (MacLink); a short wait because
+    /// the system gives the extension about thirty seconds.
+    public static func sentenceRequest(endpoint: Endpoint) -> URLRequest {
         var request = URLRequest(url: endpoint.sentence, timeoutInterval: 10)
         request.httpMethod = "GET"
-        request.setValue("Bearer \(credential)", forHTTPHeaderField: "Authorization")
         return request
     }
 
@@ -34,11 +33,10 @@ public enum Notice {
         token.map { String(format: "%02x", $0) }.joined()
     }
 
-    /// A POST to one of the Mac's notice routes with the extensions credential.
-    public static func post(_ url: URL, credential: String, json: [String: String] = [:]) -> URLRequest {
+    /// A POST to one of the Mac's notice routes, to be signed with the extensions key (MacLink).
+    public static func post(_ url: URL, json: [String: String] = [:]) -> URLRequest {
         var request = URLRequest(url: url, timeoutInterval: 15)
         request.httpMethod = "POST"
-        request.setValue("Bearer \(credential)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try? JSONSerialization.data(withJSONObject: json)
         return request

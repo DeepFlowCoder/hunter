@@ -1,26 +1,25 @@
 import Foundation
 import HunterCore
-import Security
 
-/// What the extension may read of the pairing: the Mac's host and the extensions credential, through HunterCore's
-/// SharedStore. Nothing here names the device credential.
+/// What the extension may read of the pairing: the Mac's host and the extensions key, through HunterCore's
+/// SharedStore. Nothing here names the app key.
 enum PairedMac {
     struct Paired {
         let endpoint: Endpoint
-        let credential: String
+        let key: DeviceKey
     }
 
     static func paired() -> Paired? {
-        guard let endpoint = SharedStore.endpoint, let credential = credential() else { return nil }
-        return Paired(endpoint: endpoint, credential: credential)
+        guard let endpoint = SharedStore.endpoint, let key = key() else { return nil }
+        return Paired(endpoint: endpoint, key: key)
     }
 
-    private static func credential() -> String? {
-        if let stored = SharedStore.loadExtensionsCredential() { return stored }
+    private static func key() -> DeviceKey? {
+        if let stored = SharedStore.loadExtensionsKey() { return stored }
         #if DEBUG
         // The ad hoc signed simulator build of the CI journey may carry no Keychain group; its app then keeps the
-        // credential in the group's defaults instead. A release build has no such path.
-        return SharedStore.testExtensionsCredential
+        // key in the group's defaults instead. A release build has no such path.
+        return SharedStore.testExtensionsKey
         #else
         return nil
         #endif

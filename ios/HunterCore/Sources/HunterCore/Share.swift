@@ -21,17 +21,27 @@ public struct SharedItem: Equatable {
 }
 
 public enum ShareRequest {
-    /// `POST /api/extensiones/compartir` with the extensions credential as Bearer and `{url, text}` as JSON.
-    public static func make(endpoint: Endpoint, credential: String, item: SharedItem) throws -> URLRequest {
+    /// `POST /api/extensiones/compartir` with `{url, text}` as JSON, to be signed with the extensions key (MacLink).
+    public static func make(endpoint: Endpoint, item: SharedItem) throws -> URLRequest {
         var request = URLRequest(url: endpoint.share, timeoutInterval: 60)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Bearer \(credential)", forHTTPHeaderField: "Authorization")
         var body: [String: String] = [:]
         if let url = item.url { body["url"] = url }
         if let text = item.text { body["text"] = text }
         request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
         return request
+    }
+
+    /// Sends `item` once the Mac proved it holds the extensions key, and turns every answer into the sheet's sentence.
+    public static func send(_ item: SharedItem, endpoint: Endpoint, key: DeviceKey,
+                            transport: @escaping MacTransport = MacLink.urlSession) async -> ShareOutcome {
+        guard let request = try? make(endpoint: endpoint, item: item) else { return .failed }
+        switch await MacLink(endpoint: endpoint, key: key, purpose: .extensions, transport: transport).send(request) {
+        case .answered(let status, let data): return ShareOutcome.interpret(status: status, data: data)
+        case .refused(let why): return ShareOutcome.interpret(why)
+        case .lost(let error): return ShareOutcome.interpret(error)
+        }
     }
 }
 
@@ -48,6 +58,7 @@ public struct ShareOutcome: Equatable {
     /// role may still land; a dead Mac looks the same from here, so the sentence keeps the outage checks.
     public static let slow = ShareOutcome(saved: false, sentence: "Tu Mac tarda en contestar. Puede que aún esté leyendo la página: mira en Decidir en un momento. Si no aparece, revisa que esté encendida, con Hunter abierto y Tailscale activo.")
     public static let failed = ShareOutcome(saved: false, sentence: "No pude mandarlo a Hunter. Inténtalo de nuevo.")
+    public static let notYourMac = ShareOutcome(saved: false, sentence: "Lo que contestó en la dirección de tu Mac no pudo probar que es tu Hunter, así que no le mandé nada. Abre Hunter en tu Mac e inténtalo de nuevo.")
 
     private struct Answer: Decodable {
         let ok: Bool
@@ -62,6 +73,14 @@ public struct ShareOutcome: Equatable {
             return ShareOutcome(saved: status == 200 && answer.ok, sentence: answer.mensaje)
         }
         return .failed
+    }
+
+    public static func interpret(_ refusal: MacRefusal) -> ShareOutcome {
+        switch refusal {
+        case .notYourMac: return .notYourMac
+        case .unpaired: return .unpaired
+        case .outage: return .outage
+        }
     }
 
     public static func interpret(_ error: Error) -> ShareOutcome {

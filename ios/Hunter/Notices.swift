@@ -17,17 +17,36 @@ final class PushDelegate: NSObject, UIApplicationDelegate {
 }
 
 /// «Avisarme en este iPhone», «Probar aviso» and «Dejar de avisarme»: the app asks for notification permission only
-/// when the person presses the first one, then hands Apple's address to the Mac with the extensions credential.
+/// when the person presses the first one, then hands Apple's address to the Mac, signed with the extensions key once
+/// the Mac proved it holds it.
 @MainActor
 final class NoticeHandler {
     private let vault = Vault()
 
-    private func credential() -> String? { vault.loadExtensions() }
+    private enum Answer {
+        case reply(status: Int, error: String?, data: Data)
+        case notPaired, notYourMac, noMac
+    }
 
-    private func send(_ request: URLRequest) async -> (status: Int, error: String?, data: Data?) {
-        guard let (data, response) = try? await URLSession(configuration: .ephemeral).data(for: request),
-              let http = response as? HTTPURLResponse else { return (0, nil, nil) }
-        return (http.statusCode, (try? JSONDecoder().decode(ServerError.self, from: data))?.error, data)
+    private func send(_ request: URLRequest, endpoint: Endpoint) async -> Answer {
+        guard let key = vault.loadExtensions() else { return .notPaired }
+        switch await MacLink(endpoint: endpoint, key: key, purpose: .extensions).send(request) {
+        case .answered(let status, let data):
+            return .reply(status: status, error: (try? JSONDecoder().decode(ServerError.self, from: data))?.error, data: data)
+        case .refused(.unpaired): return .notPaired
+        case .refused(.notYourMac): return .notYourMac
+        case .refused(.outage), .lost: return .noMac
+        }
+    }
+
+    /// The sentence for an answer that is not the route's own.
+    private static func refusal(_ answer: Answer) -> String {
+        switch answer {
+        case .notPaired, .reply(401, _, _): return Copy.noticesNotPaired
+        case .notYourMac: return Copy.noticesNotYourMac
+        case .noMac: return Copy.noticesNoMac
+        case .reply(_, let error, _): return error ?? Copy.noticesNoMac
+        }
     }
 
     /// A CI simulator does not always get an address from `registerForRemoteNotifications`. The journey drives the
@@ -61,36 +80,27 @@ final class NoticeHandler {
     }
 
     func activate(endpoint: Endpoint) async -> String {
-        guard let credential = credential() else { return Copy.noticesNotPaired }
+        guard vault.loadExtensions() != nil else { return Copy.noticesNotPaired }
         let center = UNUserNotificationCenter.current()
         // Only an alert: the notice carries no badge and no sound.
         guard (try? await center.requestAuthorization(options: [.alert])) == true else { return Copy.noticesDenied }
         guard let address = await token() else { return Copy.noticesNoToken }
-        let answer = await send(Notice.post(endpoint.noticesOn, credential: credential, json: ["token": address]))
-        switch answer.status {
-        case 200: return Notice.hasKey(data: answer.data) ? Copy.noticesOn : Copy.noticesNoKey
-        case 401: return Copy.noticesNotPaired
-        case 0: return Copy.noticesNoMac
-        default: return answer.error ?? Copy.noticesNoMac
-        }
+        let answer = await send(Notice.post(endpoint.noticesOn, json: ["token": address]), endpoint: endpoint)
+        if case .reply(200, _, let data) = answer { return Notice.hasKey(data: data) ? Copy.noticesOn : Copy.noticesNoKey }
+        return Self.refusal(answer)
     }
 
     func test(endpoint: Endpoint) async -> String {
-        guard let credential = credential() else { return Copy.noticesNotPaired }
-        let answer = await send(Notice.post(endpoint.noticesTest, credential: credential))
-        switch answer.status {
-        case 200: return "Listo: el aviso va en camino."
-        case 0: return Copy.noticesNoMac
-        case 401: return Copy.noticesNotPaired
-        default: return answer.error ?? Copy.noticesNoMac
-        }
+        let answer = await send(Notice.post(endpoint.noticesTest), endpoint: endpoint)
+        if case .reply(200, _, _) = answer { return "Listo: el aviso va en camino." }
+        return Self.refusal(answer)
     }
 
     func deactivate(endpoint: Endpoint) async -> String {
-        guard let credential = credential() else { return Copy.noticesNotPaired }
-        let answer = await send(Notice.post(endpoint.noticesOff, credential: credential))
-        if answer.status == 200 { UIApplication.shared.unregisterForRemoteNotifications() }
-        return answer.status == 200 ? Copy.noticesOff : (answer.status == 0 ? Copy.noticesNoMac : Copy.noticesNotPaired)
+        let answer = await send(Notice.post(endpoint.noticesOff), endpoint: endpoint)
+        guard case .reply(200, _, _) = answer else { return Self.refusal(answer) }
+        UIApplication.shared.unregisterForRemoteNotifications()
+        return Copy.noticesOff
     }
 
     /// The page's side of the handler: only Hunter's own page, in its main frame, may ask.

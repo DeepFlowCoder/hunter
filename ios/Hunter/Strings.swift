@@ -26,6 +26,12 @@ enum Copy {
         "Que Tailscale esté encendido en tu iPhone y en tu Mac.",
         "Que tailscale serve siga activo: en tu Mac, tailscale serve status.",
     ]
+    static let notYourMacTitle = "Esto no es tu Mac"
+    static let notYourMacExplained = "Algo contestó en la dirección de tu Mac sin poder probar que es tu Hunter, así que no le mandé nada."
+    static let notYourMacChecks = [
+        "Que Hunter esté abierto en tu Mac, en tu propia cuenta.",
+        "Que tailscale serve apunte a Hunter: en tu Mac, tailscale serve status.",
+    ]
     static let retry = "Reintentar"
     static let pairAgain = "Emparejar de nuevo"
     static let noticesOn = "Avisos activados en este iPhone."
@@ -35,6 +41,7 @@ enum Copy {
     static let noticesNoMac = "Tu Mac no contesta: no pude dejarle esta dirección. Inténtalo cuando conteste."
     static let noticesNoKey = "Avisos activados en este iPhone, pero tu Mac aún no tiene la llave de Apple: súbela en Ajustes → Teléfono."
     static let noticesNotPaired = "Esta app ya no está emparejada con tu Mac."
+    static let noticesNotYourMac = "Lo que contestó en la dirección de tu Mac no pudo probar que es tu Hunter, así que no le mandé nada."
     static let ok = "Aceptar"
     static let cancel = "Cancelar"
 

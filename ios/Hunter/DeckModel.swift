@@ -166,7 +166,7 @@ final class DeckModel {
                 } catch {
                     return nil
                 }
-            } catch DeckClientError.outage {
+            } catch DeckClientError.outage, DeckClientError.closed {
                 return nil
             } catch {
                 continue
