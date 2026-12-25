@@ -270,6 +270,9 @@ rest the composer is one sticky row.
 
 ## Where each sheet lives
 
+A sheet appended to `ui_base.CSS` reaches every page, so its selectors name classes only its own screens draw: a rule
+on a shared piece, such as `.box .datum`, would restyle that piece on every screen.
+
 | Sheet | For |
 |---|---|
 | `ui_base.CSS` | every screen |
