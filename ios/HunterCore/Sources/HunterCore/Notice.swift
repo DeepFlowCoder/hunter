@@ -19,13 +19,23 @@ public enum Notice {
         return request
     }
 
-    /// Body for the Mac's answer: its sentence when the Mac answered 200 with one, otherwise `current` unchanged.
+    /// Ends every notice: what the notice leaves out is in the app, behind Face ID.
+    public static let wayIn = "Abre Hunter para ver más"
+
+    /// The notice shows on the lock screen and cannot change once the phone unlocks, so it holds only the pieces of
+    /// the sentence SentenceParts marks safe (counts, never a company or a date of one), then `wayIn`.
+    public static func lockScreenText(_ sentence: String) -> String {
+        (SentenceParts.split(sentence).filter { !$0.sensitive }.map(\.text) + [wayIn]).joined(separator: " · ")
+    }
+
+    /// Body for the Mac's answer: its sentence's lock-screen text when the Mac answered 200 with one, otherwise
+    /// `current` unchanged.
     public static func body(current: String, status: Int?, data: Data?) -> String {
         guard status == 200, let data, let answer = try? JSONDecoder().decode(DailySentence.self, from: data),
               let sentence = answer.frase?.trimmingCharacters(in: .whitespacesAndNewlines), !sentence.isEmpty else {
             return current
         }
-        return sentence
+        return lockScreenText(sentence)
     }
 
     /// The device token as the Mac stores it: lowercase hex.

@@ -167,10 +167,10 @@ jobs:
       - name: The impostor got only challenges - no key, cookie, body or signed request
         run: python3 tests/ios_impostor.py --check "$RUNNER_TEMP/impostor.log"
 
-      - name: The notification extension replaces the placeholder with the Mac's sentence, and keeps it when the Mac is silent
+      - name: The notification extension replaces the placeholder with the sentence's lock-screen text, and keeps it when the Mac is silent
         shell: bash
         run: |
-          export TEST_RUNNER_HUNTER_SENTENCE=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['sentence'])" "$RUNNER_TEMP/pair.json")
+          export TEST_RUNNER_HUNTER_NOTICE=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['notice'])" "$RUNNER_TEMP/pair.json")
           xcodebuild test-without-building -project ios/Hunter.xcodeproj -scheme Hunter \
             -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd" -only-testing:NoticeExtensionTests \
             -resultBundlePath "$RUNNER_TEMP/Extension.xcresult" | tail -n 40
@@ -246,7 +246,7 @@ jobs:
         shell: bash
         run: |
           APP=io.github.deepflowcoder.hunter
-          SENTENCE=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['sentence'])" "$RUNNER_TEMP/pair.json")
+          NOTICE=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['notice'])" "$RUNNER_TEMP/pair.json")
           PLACEHOLDER="Hunter tiene algo para ti"
           # The payload is what the Mac sends through Apple: fixed text, mutable-content, no sentence, no badge.
           printf '%s' '{"aps":{"alert":{"title":"Hunter","body":"Hunter tiene algo para ti"},"mutable-content":1}}' > "$RUNNER_TEMP/push.json"
@@ -274,7 +274,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/screens"
           sleep 2; xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/screens/notice-sentence.png" || true
           grep -n "extensiones/frase" "$RUNNER_TEMP/server.log" | tail -n 3 || true
-          test "$GOT" = "$SENTENCE"
+          test "$GOT" = "$NOTICE"
           sudo pkill -f tests/ios_server.py || true
           sleep 2
           GOT=$(shown)

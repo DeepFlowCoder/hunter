@@ -5,10 +5,10 @@
 
 Builds the synthetic search of tests/measure_ux.py under DIR (isolated like tests/bench_screens.py: never real data,
 the Keychain or the network), turns phone access on for HOST, mints one pairing, writes {"host", "code", "db",
-"download", "pair", "page", "phone", "sentence"} to FILE (db: the pipeline file, to count decisions; pair: two roles of
-one company that both pass; page: the one posting address Hunter's synthetic page client answers, for the share
-journey; phone: the paired-devices file; sentence: today's notice) and serves until it is stopped. Not collected by
-pytest (no test_ prefix).
+"download", "pair", "page", "phone", "sentence", "notice"} to FILE (db: the pipeline file, to count decisions; pair: two
+roles of one company that both pass; page: the one posting address Hunter's synthetic page client answers, for the
+share journey; phone: the paired-devices file; sentence: today's notice; notice: what the locked phone's notice shows
+for it) and serves until it is stopped. Not collected by pytest (no test_ prefix).
 """
 import argparse
 import datetime
@@ -20,6 +20,8 @@ import urllib.parse
 
 # Synthetic: invented companies only.
 SENTENCE = "Va bien · 3 decisiones · Entrevista: Kiln"
+# What a locked iPhone's notice shows for it: the pieces HunterCore's SentenceParts marks safe, then the way in.
+NOTICE = "Va bien · 3 decisiones · Abre Hunter para ver más"
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
@@ -148,7 +150,7 @@ def main(argv=None):
     pair = same_company_pair(browser)
     pathlib.Path(args.out).write_text(json.dumps({"host": args.host, "code": app.pairing_code[0], "db": pipeline_db.DB,
                                                   "download": download, "pair": list(pair), "page": SHARE_PAGE,
-                                                  "phone": phone.STATE_PATH, "sentence": SENTENCE}),
+                                                  "phone": phone.STATE_PATH, "sentence": SENTENCE, "notice": NOTICE}),
                                       encoding="utf-8")
     print(f"ios_server: Hunter on 127.0.0.1:{app.port} for {args.host}, pairing valid for {int(app.pairing_code[1] - time.time())} s", flush=True)
     while True:

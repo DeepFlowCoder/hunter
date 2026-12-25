@@ -2,8 +2,8 @@ import HunterCore
 import UserNotifications
 
 /// Runs on the phone when Hunter's push arrives (mutable-content): asks the Mac for today's sentence, signed with the
-/// extensions key once the Mac proved it holds it, and replaces the placeholder body. Any failure leaves the body the
-/// push carried.
+/// extensions key once the Mac proved it holds it, and replaces the placeholder body with the sentence's lock-screen
+/// text (Notice.lockScreenText). Any failure leaves the body the push carried.
 final class NotificationService: UNNotificationServiceExtension {
     private let lock = NSLock()
     private var handler: ((UNNotificationContent) -> Void)?
