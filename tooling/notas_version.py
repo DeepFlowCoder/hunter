@@ -15,11 +15,6 @@ import re
 import sys
 from pathlib import Path
 
-try:
-    import providers
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import providers
-
 MAX_AGE_DAYS = 45
 ROOT = Path(__file__).resolve().parent.parent
 NOVEDADES = ROOT / "docs" / "novedades"
@@ -30,14 +25,24 @@ DOWNLOAD_PAGE = "https://deepflowcoder.github.io/hunter/download/"
 VERIFIED = re.compile(r"^# (Anthropic|DeepSeek): verified (\d{4}-\d{2}-\d{2})", re.M)
 
 
+def _providers():
+    """The price table's module, imported only where it is read: lista_versiones imports this module in the release's
+    signing job, which runs on the standard library alone (python3 -E -S), and providers pulls in PyYAML."""
+    try:
+        import providers
+    except ImportError:  # pragma: no cover - exercised when imported as a package
+        from tooling import providers
+    return providers
+
+
 def verification_dates(source=None):
-    text = source if source is not None else Path(providers.__file__).read_text(encoding="utf-8")
+    text = source if source is not None else Path(_providers().__file__).read_text(encoding="utf-8")
     return {m.group(1): dt.date.fromisoformat(m.group(2)) for m in VERIFIED.finditer(text)}
 
 
 def price_problems(today, prices=None, catalog=None, dates=None, max_age=MAX_AGE_DAYS):
-    prices = providers.PRICES if prices is None else prices
-    catalog = providers.PROVIDERS if catalog is None else catalog
+    prices = _providers().PRICES if prices is None else prices
+    catalog = _providers().PROVIDERS if catalog is None else catalog
     dates = verification_dates() if dates is None else dates
     out = []
     for vendor in ("Anthropic", "DeepSeek"):
@@ -69,7 +74,7 @@ def whats_new(version, folder=None):
 
 
 def notes(version, novedades, prices=None, dates=None, repo=None):
-    prices = providers.PRICES if prices is None else prices
+    prices = _providers().PRICES if prices is None else prices
     dates = verification_dates() if dates is None else dates
     rows = "\n".join(f"| `{m}` | {i:.2f} | {o:.2f} |" for m, (i, o) in prices.items())
     return f"""Descarga la última versión estable de Hunter desde su página: {DOWNLOAD_PAGE}

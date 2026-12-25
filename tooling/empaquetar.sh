@@ -6,17 +6,17 @@
 #   sh tooling/empaquetar.sh
 #
 # LO CORRE QUIEN ARMA EL PAQUETE. Downloads the pinned python-build-standalone runtime from its
-# GitHub release and verifies it against the SHA256SUMS published beside it (the release
-# no longer ships one .sha256 per file), compiles the window with swiftc (Xcode Command Line
-# Tools) and installs requirements.txt with the bundled pip. The first two need network;
+# GitHub release and verifies it against the hash this repository keeps in tooling/python/SHA256SUMS,
+# compiles the window with swiftc (Xcode Command Line Tools) and installs requirements.txt, whose
+# packages are pinned by hash and taken only as wheels, with the bundled pip. The first two need network;
 # nothing is downloaded any other time. Each person's data lives in their own ~/Library/Application Support/
 # «Mi búsqueda» — never inside the .app, so the bundle carries no private data.
 #
 # The first run of the bundle is the app's own Bienvenida: new profile, own Gmail, own
 # companies. The bundle's code is a copy of this repo's tooling/, templates/ and docs/.
 #
-# Overrides exist for the tests (BUSQUEDA_PAQUETE_URL/SALIDA, BUSQUEDA_PIP) and never change
-# the real behavior. BUSQUEDA_PAQUETE_URL's folder must hold a SHA256SUMS too.
+# Overrides exist for the tests (BUSQUEDA_PAQUETE_URL/SUMAS/SALIDA, BUSQUEDA_PIP) and never change
+# the real behavior.
 set -euo pipefail
 
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -42,7 +42,9 @@ esac
 ASSET="cpython-$PBS_PY+$PBS_TAG-$PBS_ARCH-apple-darwin-install_only.tar.gz"
 URL="${BUSQUEDA_PAQUETE_URL:-https://github.com/astral-sh/python-build-standalone/releases/download/$PBS_TAG/$ASSET}"
 ARCHIVO="${URL##*/}"
-SUMAS_URL="${URL%/*}/SHA256SUMS"
+# The runtime's hash comes from this repository, never from the site it is downloaded from: a file changed there is
+# refused instead of trusted. Bumping PBS_TAG or PBS_PY means replacing both lines of that file.
+SUMAS="${BUSQUEDA_PAQUETE_SUMAS:-$RAIZ/tooling/python/SHA256SUMS}"
 
 esNuestro() { [ -f "$1/Contents/Info.plist" ] && grep -qF "<string>$IDENTIFICADOR</string>" "$1/Contents/Info.plist"; }
 
@@ -62,17 +64,16 @@ trap 'rm -rf "$TMP"' EXIT
 CONT="$TMP/$NOMBRE.app/Contents"
 mkdir -p "$CONT/MacOS" "$CONT/Resources" "$TMP/icono.iconset"
 
-# ── Python propio: descarga fijada por versión y verificada con el SHA256SUMS publicado ──
+# ── Python propio: descarga fijada por versión y verificada con la suma de tooling/python/SHA256SUMS ──
+# «<sha256>  <archivo>» por línea (con «*» antes del nombre si es binario): se busca el archivo exacto.
+[ -f "$SUMAS" ] || { echo "no encuentro $SUMAS. No armé nada." >&2; exit 1; }
+SHA256="$(awk -v f="$ARCHIVO" '$2 == f || $2 == "*" f { print $1 }' "$SUMAS")"
+[ "$(printf '%s\n' "$SHA256" | wc -l)" -eq 1 ] && printf '%s' "$SHA256" | grep -Eq '^[0-9a-fA-F]{64}$' || {
+  echo "$SUMAS no trae una suma válida para $ARCHIVO. No armé nada." >&2; exit 1; }
+SHA256="$(printf '%s' "$SHA256" | tr -d '[:space:]')"
 echo "descargando Python $PBS_PY ($PBS_ARCH):"
 echo "  $URL"
 curl -fsSL --retry 3 -o "$TMP/python.tar.gz" "$URL"
-# «<sha256>  <archivo>» por línea (con «*» antes del nombre si es binario): se busca el archivo exacto.
-curl -fsSL --retry 3 -o "$TMP/SHA256SUMS" "$SUMAS_URL" || {
-  echo "no pude bajar $SUMAS_URL. No armé nada." >&2; exit 1; }
-SHA256="$(awk -v f="$ARCHIVO" '$2 == f || $2 == "*" f { print $1 }' "$TMP/SHA256SUMS")"
-[ "$(printf '%s\n' "$SHA256" | wc -l)" -eq 1 ] && printf '%s' "$SHA256" | grep -Eq '^[0-9a-fA-F]{64}$' || {
-  echo "SHA256SUMS no trae una suma válida para $ARCHIVO. No armé nada." >&2; exit 1; }
-SHA256="$(printf '%s' "$SHA256" | tr -d '[:space:]')"
 echo "$SHA256  $TMP/python.tar.gz" | shasum -a 256 -c - >/dev/null || {
   echo "EL SHA256 NO COINCIDE. No armé nada; el descargado se borró." >&2; exit 1; }
 tar -xzf "$TMP/python.tar.gz" -C "$CONT/Resources"
@@ -107,7 +108,8 @@ fi
 # An array, never one string split on spaces: BUSQUEDA_PIP names one program, and its path may hold spaces.
 PIP=("$PYDIST" -m pip)
 [ -z "${BUSQUEDA_PIP:-}" ] || PIP=("$BUSQUEDA_PIP")
-"${PIP[@]}" install --disable-pip-version-check --target "$CONT/Resources/pkgs" -r requirements.txt
+# Also named on the line, so the bundle refuses an unhashed or source-only package even if the file loses its options.
+"${PIP[@]}" install --disable-pip-version-check --require-hashes --only-binary :all: --target "$CONT/Resources/pkgs" -r requirements.txt
 
 # ── solo lo que Hunter usa: sin pruebas, sin pip ni su instalador, sin editor, sin Tcl/Tk, sin lib2to3 ──
 # Se poda DESPUÉS de instalar los paquetes (pip es del que arma, no de quien la recibe). Ningún dato ni

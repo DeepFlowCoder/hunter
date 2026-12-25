@@ -1,0 +1,23 @@
+# Dependabot proposes the version updates of the hashed requirement files and of the actions pinned by commit, once a
+# week, one pull request per ecosystem. A version is proposed only after it has been public for 7 days, so a release
+# pulled back by its maintainers within that time never reaches Hunter.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      pip:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]

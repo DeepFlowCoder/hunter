@@ -25,6 +25,12 @@
       "group": "Desktop"
     },
     {
+      "name": "Runtime pin",
+      "path": "tooling/python",
+      "about": "Pins the Python runtime bundled into the downloadable app.",
+      "group": "Desktop"
+    },
+    {
       "name": "Typefaces",
       "path": "tooling/fonts",
       "about": "Locally served fonts for the search interface.",
@@ -72,6 +78,11 @@
       "from": "Packager",
       "to": "Updater pin",
       "why": "verifies the downloaded framework"
+    },
+    {
+      "from": "Packager",
+      "to": "Runtime pin",
+      "why": "verifies the downloaded Python runtime"
     },
     {
       "from": "Packager",
