@@ -676,7 +676,8 @@ queda rastro.
   generated `servidor` script (the body of `tooling/ventana/servidor.sh` plus each packager's header) and reads the
   one-time entry link from its stdout. The server leaves that link for a moment in a private file (`entrada`, written
   through `entrada.tmp`, mode 0600 in a 0700 folder of the user's); `app.sh` reads it, deletes it and hands it to the
-  window over the launcher's stdout pipe, which is not the log.
+  window over the launcher's stdout pipe, which is not the log (`BUSQUEDA_ABRIR=salida`: the shell's own printf, never
+  another program's argument).
 - The window never watches or owns the server. The only times it stops it are «Instalar y reiniciar» and a Cmd+Q while
   a downloaded update waits («Instalar al salir»), through `servidor --apagar` (the same as `app.sh cerrar`), before
   Sparkle replaces the app.

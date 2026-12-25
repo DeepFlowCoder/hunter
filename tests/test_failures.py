@@ -4,16 +4,14 @@ Run through the real server of tests/test_app.py's `running` fixture: a handler 
 lock is released and the next request is served; non-ASCII tokens are refused, never a TypeError.
 """
 import subprocess
-import sys
 import threading
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from tooling import caso, failures, fit_compare, fit_ui, llm_jobs, por_enviar_ui, recordings, rutas
+from tests.support_launcher import servidor_over
 
-ROOT = Path(__file__).resolve().parent.parent
 SECURITY_HEADERS = ("X-Content-Type-Options", "X-Frame-Options", "Content-Security-Policy", "Referrer-Policy")
 
 
@@ -118,14 +116,8 @@ def test_a_thread_that_dies_is_recorded(running):
 
 
 def test_the_launcher_keeps_the_log_and_trims_it_to_its_last_256_kib(tmp_path):
-    raiz = tmp_path / "raiz"
-    (raiz / "tooling").mkdir(parents=True)
-    (raiz / "tooling" / "app.sh").write_text("echo 'no pude encender: boom' >&2\nexit 1\n")
-    log = tmp_path / "app.log"
+    script, log = servidor_over(tmp_path, "echo 'no pude encender: boom' >&2\nexit 1\n")
     log.write_bytes(b"OLD-FIRST\n" + b"x" * 300_000 + b"\nOLD-LAST\n")
-    header = f'RAIZ="{raiz}"\nPYTHON="{sys.executable}"\nPATH="/usr/bin:/bin"\nLOG_PREDETERMINADO="{log}"\nSIN_APP=a\nSIN_PYTHON=b\n'
-    script = tmp_path / "servidor"
-    script.write_text(header + (ROOT / "tooling/ventana/servidor.sh").read_text())
     with log.open("ab") as live:  # the server of an earlier launch keeps writing to its open log
         out = subprocess.run(["sh", str(script)], capture_output=True, text=True, env={"PATH": "/usr/bin:/bin"})
         live.write(b"LIVE-WRITE\n")

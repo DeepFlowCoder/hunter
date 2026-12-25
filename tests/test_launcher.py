@@ -14,7 +14,8 @@ import sys
 import time
 
 import pytest
-from tests.support_launcher import APP_SH, INSTALL_TOOLS, MACH_O, NEEDS_MAC, ROOT, _wait, read_entry_link, start_servidor
+from tests.support_launcher import (APP_SH, INSTALL_TOOLS, MACH_O, NEEDS_MAC, ROOT, _wait, read_entry_link,
+                                    servidor_over, start_servidor)
 
 INSTALL_SH = os.path.join(ROOT, "tooling", "instalar-icono.sh")
 
@@ -112,6 +113,42 @@ def _stop(shenv, proc):
     assert shenv.sh(APP_SH, "cerrar").returncode == 0
     proc.wait(10)
     return proc.stdout.read()
+
+
+PRINTS_ITSELF = "salida"  # the BUSQUEDA_ABRIR value with which app.sh writes the link itself
+
+
+@NEEDS_MAC
+def test_for_the_window_app_sh_writes_the_link_itself_and_hands_it_to_no_program(shenv):
+    """Intent: the entry link and the form window's credential never sit in another program's arguments, where the
+    same user's `ps` reads them; app.sh writes them on its own standard output, the pipe Hunter's window reads."""
+    bindir, ran = shenv.tmp / "bin", shenv.tmp / "ran.txt"
+    bindir.mkdir()
+    (bindir / PRINTS_ITSELF).write_text(f"#!/bin/sh\necho \"$*\" >> '{ran}'\n")
+    (bindir / PRINTS_ITSELF).chmod(0o755)
+    env = dict(shenv.env, BUSQUEDA_ABRIR=PRINTS_ITSELF, BUSQUEDA_VENTANA="/bin/echo",
+               PATH=f"{bindir}{os.pathsep}{shenv.env['PATH']}")
+    proc = subprocess.Popen(["bash", APP_SH, "abrir"], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    try:
+        link, seen = read_entry_link(proc)
+        assert link and link.startswith(f"http://127.0.0.1:{shenv.port}/entrar?t=") and "&v=" in link, seen
+        assert not ran.exists() and shenv.urls() == []
+    finally:
+        _stop(shenv, proc)
+
+
+def test_the_window_launcher_asks_app_sh_to_write_the_link_itself(tmp_path):
+    script, _ = servidor_over(tmp_path, 'printf "%s\\n" "$BUSQUEDA_ABRIR"\n')
+    out = subprocess.run(["sh", str(script)], capture_output=True, text=True, env={"PATH": "/usr/bin:/bin"})
+    assert out.returncode == 0 and out.stdout == f"{PRINTS_ITSELF}\n", out.stderr
+
+
+def test_a_failed_launch_shows_the_window_its_log_with_both_credentials_masked(tmp_path):
+    script, _ = servidor_over(tmp_path, "echo 'no pude abrir http://127.0.0.1:1/entrar?t=tok3n_A-1&v=cr3d_B-2' >&2\n"
+                                        "exit 1\n")
+    out = subprocess.run(["sh", str(script)], capture_output=True, text=True, env={"PATH": "/usr/bin:/bin"})
+    assert out.returncode == 1
+    assert "/entrar?t=…&v=…" in out.stdout and "tok3n" not in out.stdout and "cr3d" not in out.stdout
 
 
 @NEEDS_MAC

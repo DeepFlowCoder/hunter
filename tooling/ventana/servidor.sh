@@ -12,9 +12,9 @@
 #
 # El enlace de entrada es de un solo uso. El servidor lo deja un instante en un archivo privado
 # (0600, en una carpeta 0700 tuya, escrito vía un temporal); app.sh lo lee, BORRA el archivo y lo
-# pasa a BUSQUEDA_ABRIR, que aquí imprime por la salida estándar hacia la ventana, la única que
-# lo lee. Esa salida no es el log: el log solo recibe la salida de error del servidor, sin el
-# token. Si la app no enciende, las últimas líneas del log salen también hacia la ventana.
+# imprime por la salida estándar hacia la ventana (BUSQUEDA_ABRIR=salida), la única que lo lee.
+# Esa salida no es el log: el log solo recibe la salida de error del servidor, sin el token. Si
+# la app no enciende, las últimas líneas del log salen también hacia la ventana.
 AQUI="$(cd "$(dirname "$0")" && pwd)"
 # «servidor --log»: la ventana pregunta dónde está el registro (Ayuda ▸ Ver el registro) sin encender nada.
 if [ "${1:-}" = "--log" ]; then echo "${BUSQUEDA_LOG:-$LOG_PREDETERMINADO}"; exit 0; fi
@@ -26,8 +26,8 @@ if [ "${1:-}" = "--apagar" ]; then sh "$RAIZ/tooling/app.sh" cerrar; exit $?; fi
 export BUSQUEDA_VENTANA="$AQUI/busqueda"
 if [ ! -f "$RAIZ/tooling/app.sh" ]; then echo "$SIN_APP"; exit 1; fi
 if [ ! -x "$PYTHON" ]; then echo "$SIN_PYTHON"; exit 1; fi
-# BUSQUEDA_ABRIR solo cambia en las pruebas; en uso, `echo` entrega el enlace a la ventana.
-export BUSQUEDA_ABRIR="${BUSQUEDA_ABRIR:-/bin/echo}"
+# BUSQUEDA_ABRIR only changes in tests; `salida` makes app.sh print the link itself, never as another program's argument.
+export BUSQUEDA_ABRIR="${BUSQUEDA_ABRIR:-salida}"
 # BUSQUEDA_LOG solo cambia en las pruebas.
 LOG="${BUSQUEDA_LOG:-$LOG_PREDETERMINADO}"
 # The log keeps earlier launches (where a failure's cause stays); only its last 256 KiB are kept.
@@ -43,7 +43,7 @@ trap '' HUP
 sh "$RAIZ/tooling/app.sh" abrir 2>>"$LOG"
 SALIDA=$?
 if [ "$SALIDA" -ne 0 ]; then
-  tail -c +"$((ANTES + 1))" "$LOG" | tail -n 8 | sed -E 's/([?&]t=)[A-Za-z0-9_-]+/\1…/g'
+  tail -c +"$((ANTES + 1))" "$LOG" | tail -n 8 | sed -E 's/([?&][tv]=)[A-Za-z0-9_-]+/\1…/g'
   echo "El detalle está en: $LOG"
 fi
 exit "$SALIDA"
