@@ -148,9 +148,9 @@ struct DeckView: View {
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 
-    // At the accessibility sizes the three buttons stack, so no title is cut. The header, the notice and this bar stop
-    // growing at the first accessibility size: past it they would push the buttons off the screen, while the card, which
-    // holds the text being read, keeps growing with the person's setting.
+    // At the accessibility sizes the three buttons stack, so no title is cut. The notice and this bar stop growing at the
+    // first accessibility size and the header at xxxLarge: past those they would push the buttons off the screen, while
+    // the card, which holds the text being read, keeps growing with the person's setting.
     private var bar: some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
         return layout {
