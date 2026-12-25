@@ -257,8 +257,10 @@ final class JourneyTests: XCTestCase {
             XCTAssertTrue(third.isHittable, "the bar's filled button stays on screen and tappable")
             keep(app, "9b-deck-large-text")
             let why = app.buttons["deck-why"]
+            let titleBefore = topTitle(app)
             for _ in 0..<4 where !why.isHittable { card(app).swipeUp() }
             XCTAssertTrue(why.isHittable, "the card scrolls inside itself, so its last link can be reached")
+            XCTAssertEqual(topTitle(app), titleBefore, "a vertical drag at these sizes scrolls the card, never defers it")
             XCTAssertTrue(app.buttons["deck-discard"].isHittable, "the bar stays on screen while the card scrolls")
             keep(app, "9d-deck-large-text-scrolled")
             app.terminate()

@@ -236,7 +236,7 @@ struct DeckCardView: View {
     // A sentence on the card takes the room of the posting's text and the chips. Where that still does not fit, at the
     // accessibility sizes, the card's content scrolls inside the card, so the text keeps the person's size, nothing is cut
     // and the bar below stays on screen.
-    private var crowded: Bool { note != nil || !role.sameWarning.isEmpty || typeSize.isAccessibilitySize }
+    private var crowded: Bool { note != nil || !role.sameWarning.isEmpty }
 
     var body: some View {
         Group {
@@ -279,7 +279,7 @@ struct DeckCardView: View {
             Text(reasonLine).font(Typeface.ui(14)).foregroundStyle(Palette.muted)
             chips
             if !role.sameWarning.isEmpty {
-                careBox(role.sameWarning, id: "deck-same-warning").lineLimit(typeSize.isAccessibilitySize ? 4 : 5)
+                careBox(role.sameWarning, id: "deck-same-warning").lineLimit(typeSize.isAccessibilitySize ? nil : 5)
             }
             if let note {
                 careBox(note, id: "deck-card-note")

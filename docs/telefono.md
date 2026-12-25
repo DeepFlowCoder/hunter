@@ -205,7 +205,8 @@ not in front, and the iOS share sheet for files. Text on screen is Spanish.
   `{week, csrf, wait_ms, total, roles}`: the week's sentence (no counters), the session's token, the
   8 s wait and the first 60 roles with ref, title, company, place, score, verdict, the profile's
   thresholds, criteria, chips and `can_apply`. `?k=<role key>` returns just that role (a refused
-  card comes back that way). Swipe right is Postular, left Descartar, up En 7 días, each with a
+  card comes back that way). Swipe right is Postular, left Descartar, up En 7 días (at the accessibility text sizes the card
+  scrolls inside itself, so up scrolls it and only the button defers), each with a
   haptic and 8 s of Deshacer; the decisions then go in order as one `lote` to `POST /disposicion`
   with `Accept: application/json` and their `envio` ids, so every gate, the same-company
   confirmation and idempotency stay on the Mac (`HunterCore.DeckQueue`). A refusal returns the card
