@@ -26,8 +26,7 @@ def _move(key, *stages):
 
 
 def _panel(main):
-    start = main.index("<div class=vpanel>")
-    return main[start:main.index("</main>", start) if "</main>" in main[start:] else len(main)]
+    return main[main.index("<div class=vpanel>"):]
 
 
 def test_a_chosen_role_folds_its_verdict_and_the_rest_into_one_panel_in_order(running):
