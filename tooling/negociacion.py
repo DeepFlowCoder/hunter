@@ -3,6 +3,7 @@ compared with the figures they already gave Hunter, and a message whose every fi
 
 No model reads the offer here. The person confirms each term before anything is compared, and chooses the ask.
 """
+import datetime
 import re
 
 try:
@@ -94,6 +95,49 @@ def yearly(base):
 
 def money(amount, currency):
     return f'{currency} {amount:,.0f}'
+
+
+def term_rows(terms, date=lambda iso: iso):
+    """Every confirmed term as {label, offer, yearly}: `offer` is how the offer states it, `yearly` its worth per year in
+    the offer's currency (never converted) or None when it is not money. A bonus is a share of the base; the aguinaldo
+    is days of the base's daily pay, a year taken as 365 days."""
+    base = terms['base']
+    year = yearly(base)
+    rows = [{'label': 'Sueldo base', 'offer': f'{money(base["amount"], base["currency"])} {PERIODS[base["period"]]}', 'yearly': year}]
+    if 'bonus_pct' in terms:
+        rows.append({'label': 'Bono', 'offer': f'{terms["bonus_pct"]} % del sueldo base', 'yearly': year * terms['bonus_pct'] / 100})
+    if 'aguinaldo_days' in terms:
+        rows.append({'label': 'Aguinaldo', 'offer': f'{terms["aguinaldo_days"]} días de sueldo', 'yearly': year / 365 * terms['aguinaldo_days']})
+    if 'vacation_days' in terms:
+        rows.append({'label': 'Vacaciones', 'offer': f'{terms["vacation_days"]} días al año', 'yearly': None})
+    if 'equity' in terms:
+        rows.append({'label': 'Acciones u opciones', 'offer': terms['equity'], 'yearly': None})
+    for field, label in (('start_date', 'Inicio'), ('reply_by', 'Responder antes de')):
+        if field in terms:
+            rows.append({'label': label, 'offer': date(terms[field]), 'yearly': None})
+    return rows
+
+
+def days_to_reply(terms, today):
+    """Whole days from `today` to the confirmed reply-by date (negative once it passed); None without one."""
+    if 'reply_by' not in terms:
+        return None
+    return (datetime.date.fromisoformat(terms['reply_by']) - datetime.date.fromisoformat(today)).days
+
+
+def ask_line(terms, ask, date=lambda iso: iso):
+    """One line comparing the chosen ask with the offer: «840,000 al año, 12.9 % sobre la oferta»."""
+    if ask['kind'] == 'base':
+        offer = yearly(terms['base'])
+        asked = ask['amount'] * (12 if terms['base']['period'] == 'month' else 1)
+        return f'{asked:,.0f} al año, {100 * (asked - offer) / offer:.1f} % sobre la oferta'
+    if ask['kind'] == 'vacation':
+        more = ask['days'] - terms.get('vacation_days', 0)
+        return f'{ask["days"]} días' + (f', {more} más que la oferta' if 'vacation_days' in terms else '')
+    line = f'hasta el {date(ask["until"])}'
+    if 'reply_by' in terms:
+        line += f', {(datetime.date.fromisoformat(ask["until"]) - datetime.date.fromisoformat(terms["reply_by"])).days} días más'
+    return line
 
 
 def comparison(terms, *, floor=None, target=None, posting=None, others=()):
