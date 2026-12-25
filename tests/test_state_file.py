@@ -31,11 +31,14 @@ from tests.test_discover import env  # noqa: F401 (fixture)
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOLING = os.path.join(ROOT, "tooling")
 
-# The only functions that still call os.replace/os.rename themselves, each with why state_file.write cannot do
+# The only places (module.Class.function, or a bare module for its top level) that still reach
+# os.replace/os.rename themselves, by a call or by a name bound to them, each with why state_file.write cannot do
 # its job. Only shrinks; every other private write goes through state_file.write/write_bytes.
 HAND_REPLACES = {
     "app.App._mint_entry": "the launcher reads and deletes the entry file the moment it appears, so the read-back "
                            "after the rename would race it",
+    "datos_zip": "`_rename = os.rename`: the import's swap moves each whole folder through that one name, which "
+                 "tests replace to break the swap midway",
     "datos_zip.export": "the .zip is streamed file by file into its temporary copy, never held as one write",
     "datos_zip._undo": "it moves whole folders back to undo an import",
     "paquete.sync_extension": "it swaps the extension's whole folder so Chrome never reads a half-copied one",
@@ -363,7 +366,8 @@ def _called_name(node):
 
 
 def hand_replaces(folder=TOOLING):
-    """`module.Class.function` of every function that calls os.replace/os.rename itself."""
+    """`module.Class.function` (or `module` for top-level code) of every place that names os.replace/os.rename:
+    a call, or an alias such as `_rename = os.rename` that a later call goes through."""
     found = set()
 
     def walk(node, scope):
@@ -371,7 +375,7 @@ def hand_replaces(folder=TOOLING):
             if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 walk(child, scope + [child.name])
                 continue
-            if isinstance(child, ast.Call) and _called_name(child.func) in {"os.replace", "os.rename"}:
+            if isinstance(child, ast.Attribute) and _called_name(child) in {"os.replace", "os.rename"}:
                 found.add(".".join(scope))
             walk(child, scope)
 
@@ -405,5 +409,5 @@ def test_no_tooling_module_replaces_a_file_by_hand_outside_its_named_exceptions(
     assert imported == MIGRATED
     (tmp_path / "planted.py").write_text(
         "import os\ndef f(a, b):\n    os.replace(a, b)\nclass K:\n    def m(self, a, b):\n        os.rename(a, b)\n"
-        "os.replace('x', 'y')\n", encoding="utf-8")
-    assert hand_replaces(str(tmp_path)) == {"planted.f", "planted.K.m", "planted"}
+        "os.replace('x', 'y')\ndef g(a, b):\n    move = os.rename\n    move(a, b)\n", encoding="utf-8")
+    assert hand_replaces(str(tmp_path)) == {"planted.f", "planted.K.m", "planted", "planted.g"}

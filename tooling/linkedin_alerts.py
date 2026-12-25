@@ -358,7 +358,7 @@ def _pending_rows():
                 "alert": li.get("alert") or "",
                 "badges": li.get("badges") or [], "signals": li.get("signals") or []}
         pending.append({"key": key, "company": company, "title": title, "url": url,
-                        "folder": base, "li": li, "card": card,
+                        "folder": base, "card": card,
                         "from_linkedin": bool(from_linkedin or li or discover.is_never_fetch(url))})
     return pending
 
@@ -416,13 +416,17 @@ def resolve_pending(*, targets_path=None, client=None, today=None, dry_run=False
         for p in matched:
             if p["key"] not in open_keys or os.path.isfile(os.path.join(p["folder"], "JD.md")):
                 continue
+            meta_path = os.path.join(p["folder"], "linkedin.json")
+            try:  # before JD.md: a role whose alert facts cannot be read stays pending, its file untouched
+                old = state_file.read_for_write(meta_path, {}) if p["from_linkedin"] else {}
+            except state_file.Unreadable:
+                continue
             role = (card_role(p["card"], p["target"], p["posting"])
                     if p["from_linkedin"] else p["posting"])
             state_file.write(os.path.join(p["folder"], "JD.md"), discover.render_jd(role, today))
             if p["from_linkedin"]:
-                li = {**p["li"], **role.meta["linkedin"]}
-                state_file.write(os.path.join(p["folder"], "linkedin.json"),
-                                 json.dumps(li, ensure_ascii=False, indent=2, sort_keys=True))
+                li = {**old, **role.meta["linkedin"]}
+                state_file.write(meta_path, json.dumps(li, ensure_ascii=False, indent=2, sort_keys=True))
             discover.append_decision(p["folder"],
                                      f"{today} — JD resolved from {_resolved_from(p['posting'])}")
             written.add(p["key"])

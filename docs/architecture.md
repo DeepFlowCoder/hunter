@@ -140,8 +140,9 @@ Notes on the counts:
   deleting its entry from the list, and an entry that no longer matches the code fails
   the test. Adding a new item to any of these lists is a test failure.
 - `tests/test_state_file.py` also keeps a shrink-only list, `HAND_REPLACES`, of the
-  functions that still replace a file by hand, each with the reason `state_file` cannot
-  do it (an SQLite save, a streamed file, a whole folder swapped).
+  functions (or a module's top level, for an alias of `os.rename`) that still replace a
+  file by hand, each with the reason `state_file` cannot do it (an SQLite save, a
+  streamed file, a whole folder swapped).
 
 ## Adding code
 
