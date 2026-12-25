@@ -209,7 +209,8 @@ as stale until someone with the person's key and consent records them again (abo
 
 Ajustes → **El caso, listo** (`/ajustes/caso-listo`) is a one-time activation, with its switch, for the same harness
 to run without Por enviar's button. It names the company that receives each step, the model of each step, what each
-step reads and the daily cap, and chooses one of two moments:
+step reads (for the CV: the style instructions, the master, the variant and the posting, every part its request
+carries) and the daily cap, and chooses one of two moments:
 
 - **`antes`**: after every search (`Search._run`, or, for the 06:30 search that runs in its own process, the app seeing
   its new `data/reports/<day>.html` when it starts and when the home opens: `caso_auto.Runner.after_scheduled`), roles that are not decided and whose verdict is APPLY (at or above the

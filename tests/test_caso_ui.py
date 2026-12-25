@@ -119,6 +119,17 @@ def test_a_role_nothing_was_prepared_for_draws_nothing(caso_world, scores):
 
 
 # ---------- the activation screen ----------
+def test_the_cv_step_lists_every_part_of_the_person_its_request_carries(caso_world):
+    # Each heading the CV request opens a part with, beside the words the activation screen uses for that part.
+    parts = {"INSTRUCCIONES DE ESTILO": "instrucciones de estilo", "CV MAESTRO": "CV maestro", "\nVARIANTE ": "variante",
+             "\nVACANTE (": "descripción de la vacante"}
+    text = caso.plan(ev.row(caso_world["lucerne"]), ev.world()["result"], ["cv"])["cv"]["text"]
+    cv_row = next(r for r in caso_ui._steps_table(caso_ui._selections()).split("</tr>") if caso_ui.STEP_LABELS["cv"] in r)
+    carried = [words for heading, words in parts.items() if heading in text]
+    assert len(carried) == len(parts)
+    assert [words for words in carried if words not in cv_row] == []
+
+
 def test_the_activation_screen_names_the_company_models_reads_and_cap_and_switches_off(running):
     b = running.browser
     status, _, page = b.get(CSRF_PAGE)
@@ -126,7 +137,7 @@ def test_the_activation_screen_names_the_company_models_reads_and_cap_and_switch
     company = providers.PROVIDERS[sr.selection("cv")["provider"]]["company"]
     for step in caso.STEPS:
         assert providers.model_name(sr.selection(caso.USE[step])["model"]) in page
-    for text in (company, "Tu CV maestro", "historias de tu banco", "preguntas abiertas", "Tope diario", 'value=5'):
+    for text in (company, "tu CV maestro", "historias de tu banco", "preguntas abiertas", "Tope diario", 'value=5'):
         assert text in page
     csrf = b.csrf(CSRF_PAGE)
     assert b.post(CSRF_PAGE, {"csrf": csrf, "accion": "activar", "modo": "antes", "tope": "3", "firma": shown(page)})[0] == 303

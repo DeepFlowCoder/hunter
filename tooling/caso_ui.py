@@ -32,8 +32,8 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
 PAGE = "/ajustes/caso-listo"
 STEP_LABELS = {"cv": "CV completo", "nota": "Nota y cambios a tu variante", "respuestas": "Respuestas abiertas"}
 READS = {
-    "cv": "Tu CV maestro (sin tu nombre completo ni tus datos de contacto) y la descripción de la vacante. Nunca tu "
-          "banco de historias, contactos, notas ni rutas.",
+    "cv": "Tus instrucciones de estilo de Ajustes, tu CV maestro (sin tu nombre completo ni tus datos de contacto), tu "
+          "variante y la descripción de la vacante. Nunca tu banco de historias, contactos, notas ni rutas.",
     "nota": "La descripción de la vacante, tu CV maestro, tu variante y las historias de tu banco, sin tus datos de "
             "contacto. Nunca contactos, notas ni grabaciones.",
     "respuestas": "Solo si la extensión anotó preguntas abiertas: esas preguntas, tu CV maestro, tus historias y la "
