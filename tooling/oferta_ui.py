@@ -111,7 +111,7 @@ class Views:
                 '<p class=hint>Pega el texto de la oferta o suelta aquí un archivo de texto. Hunter lo guarda cifrado en este Mac, '
                 'igual que un correo, y no lo envía a ningún lado.</p>'
                 '<label for=oferta-texto>Texto de la oferta</label><textarea id=oferta-texto name=text rows=8 required></textarea>'
-                '<button class="btn p">Guardar cifrada</button></form>')
+                '<p><button class="btn p">Guardar cifrada</button></p></form>')
         if folded:
             return f'<details class=fold><summary>{title}</summary>{form}</details>'
         return f'<section class=box><h2>{title}</h2>{form}</section>'
