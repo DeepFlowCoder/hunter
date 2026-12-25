@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """mail_link.py — which role of a company a message is about (mail_replies.py).
 
-In order: the job id the mail names, the title it names, the company's one role in process (the only one with
-process mail already, else the only one the person applied to).
+In order: the job id the mail names, the title it names, the company's one role with process mail.
 Anything else stays unlinked, for the person to assign: a wrong role moves its stage and shows another role's
 interview date, so a guess costs more than a mail waiting.
 """
@@ -41,12 +40,12 @@ def by_title(text, candidates):
     return [r for n, r in found if n == best]
 
 
-def link(company, roles, text, prior, closed, in_process):
+def link(company, roles, text, prior, closed):
     """-> the key of the role the folded `text` is about, or "".
 
-    `prior` are the events already kept: the role is the company's only one in process when no id or title decides.
-    `roles` are the company's: [{key, title (folded), status, ids (folded)}]. `closed` and `in_process` are the stage
-    names of workflow.py, passed in so this module imports nothing of the project."""
+    `prior` are the events already kept: the role is the company's only one with process mail when no id or title decides.
+    `roles` are the company's: [{key, title (folded), status, ids (folded)}]. `closed` are the stage names of
+    workflow.py that end a process, passed in so this module imports nothing of the project."""
     candidates = roles
     for step in (by_id, by_title):
         found = step(text, candidates)
@@ -55,14 +54,12 @@ def link(company, roles, text, prior, closed, in_process):
             return hit[0]["key"]
         if hit:
             candidates = hit  # several share the id or title: only a narrower one may decide
-    return only_with_mail(company, prior, candidates, in_process)
+    return only_with_mail(company, prior, candidates)
 
 
-def only_with_mail(company, prior, candidates, in_process):
-    """The company's one role the person is in process with: the only one that already has process mail, else the
-    only one at a stage past applying."""
+def only_with_mail(company, prior, candidates):
+    """The company's one role that already has process mail among `candidates`, else "": a role only applied to
+    is no evidence that this mail is about it."""
     kept = {r["key"] for r in candidates}
     keys = {e["key"] for e in prior if e.get("key") in kept and token(e.get("company") or "") == token(company)}
-    if not keys:
-        keys = {r["key"] for r in candidates if r["status"] in in_process}
     return keys.pop() if len(keys) == 1 else ""

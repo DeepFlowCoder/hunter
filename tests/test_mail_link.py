@@ -34,20 +34,11 @@ def test_the_applied_role_is_not_taken_for_the_one_the_mail_names(process_env):
     assert _judge(PROCESS["p01"])["key"] != process_env.advanced_key
 
 
-def test_a_mail_naming_no_role_is_unlinked_when_the_company_has_several_and_none_in_process(process_env):
-    # the applied role would be a guess for a company with two more: the only role past applying is the one named
-    # by nothing here, so drop the application and leave every role at its start
-    from tooling import workflow
-    workflow.apply_mail(process_env.advanced_key, "rejection", "2026-11-26")
+def test_the_only_role_applied_to_is_not_taken_for_a_mail_that_names_none(process_env):
+    # applying to a role is no evidence that this mail is about it
     anonymous = ("no-reply@exampleco.jobs", mail("no-reply@exampleco.jobs", "Update on your application",
                                                   "Thank you for your application.", "Mon, 21 Dec"))
     assert _judge(anonymous)["key"] == ""
-
-
-def test_a_mail_naming_no_role_goes_to_the_one_role_the_person_applied_to(process_env):
-    anonymous = ("no-reply@exampleco.jobs", mail("no-reply@exampleco.jobs", "Update on your application",
-                                                  "Thank you for your application.", "Mon, 21 Dec"))
-    assert _judge(anonymous)["key"] == process_env.advanced_key
 
 
 def test_the_company_s_one_role_with_process_mail_takes_a_mail_naming_nothing(process_env):
@@ -102,9 +93,26 @@ def test_an_interview_date_is_read_only_from_a_sentence_that_sets_it(text, expec
     assert mr.read_date(mr._fold(text), "invite", "2026-12-22") == expected
 
 
+VEVENT = "BEGIN:VEVENT\r\nDTSTART{}\r\nEND:VEVENT\r\n"
+VTIMEZONE = ("BEGIN:VTIMEZONE\r\nTZID:Central Standard Time (Mexico)\r\nBEGIN:STANDARD\r\nDTSTART:16010101T000000\r\n"
+             "END:STANDARD\r\nEND:VTIMEZONE\r\n")
+
+
 def test_a_cancelled_calendar_invitation_gives_no_date():
-    assert mr._calendar_start("METHOD:CANCEL\r\nDTSTART:20270104T140000Z\r\n") is None
-    assert mr._calendar_start("DTSTART:20270104T200000Z\r\n") == {"date": "2027-01-04", "time": "20:00 UTC"}
+    assert mr._calendar_start("METHOD:CANCEL\r\n" + VEVENT.format(":20270104T140000Z")) is None
+    assert mr._calendar_start(VEVENT.format(":20270104T200000Z")) == {"date": "2027-01-04", "time": "20:00 UTC"}
+
+
+def test_the_start_is_the_events_not_the_one_of_the_timezone_block_before_it():
+    cal = "BEGIN:VCALENDAR\r\n" + VTIMEZONE + VEVENT.format(";TZID=America/Monterrey:20270104T140000") + "END:VCALENDAR\r\n"
+    assert mr._calendar_start(cal) == {"date": "2027-01-04", "time": "14:00 America/Monterrey"}
+
+
+def test_only_an_invite_carries_an_interview_date_and_only_its_subject_confirms_an_application():
+    text = mr._fold("Your interview is confirmed for Monday, January 4, 2027 at 2:00 PM CST.")
+    assert mr.read_date(text, "reply", "2026-12-22") is None
+    thanks = mr._fold("Thank you for applying. We would like to schedule an interview next week.")
+    assert mr.classify(thanks, mr._fold("Next step")) == "invite"
 
 
 def test_a_mail_with_only_an_html_part_is_read_as_its_text():

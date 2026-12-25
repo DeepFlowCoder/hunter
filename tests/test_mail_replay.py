@@ -161,3 +161,27 @@ def test_a_sync_after_a_reconnect_rereads_since_the_last_good_one_and_judges_the
     second = gm.sync(kc, http=gm.Http(google), client=fake_client(), today=TODAY, targets_path=str(tmp_path / "absent.yaml"),
                      state_path=state, on_other=mr.handler(), recheck=mr.Recheck())
     assert "rechecked" not in second
+
+
+def test_the_recheck_runs_before_new_mail_is_linked(process_env, stub_credential_store, tmp_path):
+    anonymous = ("no-reply@exampleco.jobs", mail("no-reply@exampleco.jobs", "Update on your application",
+                                                  "Thank you for your application.", "Mon, 21 Dec"))
+    google = MailboxGoogle({"a01": anonymous, "p10": PROCESS["p10"]})
+    state = str(tmp_path / "gmail.json")
+    kc = _connected(google, state)
+    mr.save_events([{"id": "p10", "company": "Example Co", "kind": "invite", "at": "2026-12-22", "key": process_env.advanced_key}],
+                   str(process_env.events))
+    summary = gm.sync(kc, http=gm.Http(google), client=fake_client(), today=TODAY, targets_path=str(tmp_path / "absent.yaml"),
+                      state_path=state, on_other=mr.handler(), recheck=mr.Recheck())
+    assert [e["key"] for e in summary["mail_events"]] == [process_env.role_key]  # not the role the old rules filed p10 on
+    assert {e["id"]: e["key"] for e in mr.load_events(str(process_env.events))} == {
+        "p10": process_env.role_key, "a01": process_env.role_key}
+
+
+def test_an_event_kept_as_it_was_still_takes_the_role_the_others_agree_on(process_env):
+    google = MailboxGoogle(PROCESS)
+    mr.save_events([{"id": "p10", "company": "Example Co", "kind": "invite", "at": "2026-12-22", "key": process_env.role_key},
+                    {"id": "gone01", "company": "Example Co", "kind": "reply", "at": "2026-12-01", "key": ""}],
+                   str(process_env.events))
+    mr.recheck_events(_fetch(google), events_path=str(process_env.events), today="2026-12-25")
+    assert {e["id"]: e["key"] for e in mr.load_events(str(process_env.events))}["gone01"] == process_env.role_key

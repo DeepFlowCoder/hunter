@@ -36,6 +36,7 @@ import datetime
 import email
 import email.header
 import email.utils
+import glob
 from html import unescape as html_unescape
 import json
 import os
@@ -72,7 +73,7 @@ _RECRUITING = ("application", "applied", "applying", "candidat", "interview", "r
                "position", "your resume", "curriculum", "postulacion", "postulaste", "vacante",
                "entrevista", "proceso de seleccion", "reclut", "puesto", "job offer", "offer letter",
                "oferta laboral", "oferta de trabajo", "assessment", "evaluacion en linea", "coding challenge",
-               "prueba tecnica", "next steps", "siguientes pasos")
+               "prueba tecnica")
 # Subjects of receipts, orders, bills and promotions, as whole words: never about an application (the trip
 # receipt from a company that also has a role open), unless the subject also names one or a person writes about
 # a Payments or Facturación role (`_person_writes`).
@@ -261,12 +262,13 @@ def _time_after(text):
 
 
 def _calendar_start(calendar):
-    """The start of the invitation in a calendar part as {date, time}, or None: «DTSTART;TZID=America/Monterrey:...»
+    """The start of the invitation's VEVENT in a calendar part as {date, time}, or None: «DTSTART;TZID=America/Monterrey:...»
     keeps the hour as written with the zone's own name, a UTC one is marked UTC. A cancelled one has none."""
     unfolded = re.sub(r"\r?\n[ \t]", "", calendar)
     if re.search(r"^(METHOD:CANCEL|STATUS:CANCELLED)", unfolded, re.M):
         return None
-    m = _DTSTART.search(unfolded)
+    event = re.search(r"^BEGIN:VEVENT\r?\n(.*?)^END:VEVENT", unfolded, re.M | re.S)
+    m = _DTSTART.search(event.group(1)) if event else None  # a VTIMEZONE block has DTSTARTs of 1970 of its own
     if not m:
         return None
     try:
@@ -283,7 +285,7 @@ def _calendar_start(calendar):
 def read_date(text, kind, received, calendar=""):
     """The date a mail names for what comes next, as {date, time, on}, or None.
 
-    An interview's day is read only from the mail's calendar part or from a sentence that sets it
+    An interview's day is read only for an invite, from its calendar part or from a sentence about the interview
     (`_INTERVIEW`), never from a day that merely stands in the text and never from one that offers or
     thanks for availability. A deadline is a day with a deadline word just before it. Both must fall from
     the mail's own day on, within AHEAD_DAYS. Nothing in a rejection. A day without a year takes the next one.
@@ -292,7 +294,7 @@ def read_date(text, kind, received, calendar=""):
         return None
     sent = datetime.date.fromisoformat(received)
     horizon = sent + datetime.timedelta(days=AHEAD_DAYS)
-    booked = _calendar_start(calendar)
+    booked = _calendar_start(calendar) if kind == "invite" else None
     if booked and sent <= datetime.date.fromisoformat(booked["date"]) <= horizon:
         return {**booked, "on": "interview"}
     for m in _DATE.finditer(text):
@@ -312,7 +314,7 @@ def read_date(text, kind, received, calendar=""):
         sentence = re.split(r"[.!?\n] ?", text[max(0, m.start() - 120):m.start()])[-1]
         if _DEADLINE.search(text[max(0, m.start() - 60):m.start()]):
             on = "deadline"
-        elif _INTERVIEW.search(sentence) and not _AVAILABLE.search(sentence):
+        elif kind == "invite" and _INTERVIEW.search(sentence) and not _AVAILABLE.search(sentence):
             on = "interview"
         else:
             continue
@@ -331,8 +333,8 @@ def possible_offer(text):
     return classify(text) != "rejection" and any(p in text for p in _OFFER)
 
 
-# A mail that confirms an application or the receipt of an availability is a reply: it names the interview it may
-# lead to or the days that were offered, and is no invitation.
+# A subject that confirms an application or the receipt of an availability is a reply: the body names the interview it
+# may lead to or the days that were offered, and is no invitation.
 _CONFIRMATION = ("application received", "received your application", "thank you for applying", "thanks for applying",
                  "your application has been received", "application submitted", "application confirmation",
                  "confirmation of your application", "recibimos tu postulacion", "hemos recibido tu postulacion",
@@ -346,14 +348,13 @@ _ASSESSMENT = ("assessment", "evaluacion en linea", "coding challenge", "prueba 
 def classify(text, subject=""):
     """subject+body, folded -> rejection | invite | reply; `subject` (folded) is read first.
 
-    Rejection wins ties: a process email often names the interview it is closing. A confirmation of an application,
-    a receipt of availability and an online assessment are replies, whatever else the body says."""
+    Rejection wins ties: a process email often names the interview it is closing. A subject that confirms an
+    application, a receipt of availability or an online assessment makes a reply, whatever else the body says."""
     if any(p in text for p in _REJECTION):
         return "rejection"
     if _asks_to_schedule(_AVAILABILITY_RECEIVED.sub(" ", subject)):
         return "invite"
-    if (any(p in subject for p in _CONFIRMATION + _ASSESSMENT) or _AVAILABILITY_RECEIVED.search(subject)
-            or any(p in text for p in _CONFIRMATION)):
+    if any(p in subject for p in _CONFIRMATION + _ASSESSMENT) or _AVAILABILITY_RECEIVED.search(subject):
         return "reply"
     return "invite" if _asks_to_schedule(_AVAILABILITY_RECEIVED.sub(" ", text)) else "reply"
 
@@ -431,7 +432,6 @@ def reads_company_mail(state):
 
 
 HANDLED = ("answered", "closed")
-IN_PROCESS = workflow.SENT | workflow.INTERVIEWS | {"Offer"}  # stages of a role the person applied to
 GMAIL = "https://mail.google.com/mail/"
 _GMAIL_ID = re.compile(r"[0-9a-f]{8,32}")
 
@@ -509,7 +509,7 @@ def judge(msg_id, sender, fetch_raw, *, companies, prior=(), today=None):
     kind = classify(text, subject)
     received = _received_at(raw, today)
     return {"id": msg_id, "company": company, "kind": kind, "at": received,
-            "key": mail_link.link(company, _roles(company), text, prior, workflow.CLOSED, IN_PROCESS),
+            "key": mail_link.link(company, _roles(company), text, prior, workflow.CLOSED),
             **(read_date(text, kind, received, _calendar(raw)) or {}), **({"offer": True} if possible_offer(text) else {})}
 
 
@@ -599,6 +599,7 @@ def handler(*, events_path=None, today=None, lock=None, dry_run=False):
 # ---- judging the stored events again (after an update or a Gmail reconnect) ----
 
 MARKS = ("handled", "how")
+KEEP_COPIES = 5  # dated copies of the events file left by `recheck_events`
 STATE_KEY = "mail_rules"
 
 
@@ -629,7 +630,7 @@ def _judged(event, fetch, companies):
 
 
 def _single(company, linked):
-    return mail_link.only_with_mail(company, linked, _roles(company), IN_PROCESS)
+    return mail_link.only_with_mail(company, linked, _roles(company))
 
 
 def backup_path(path, today):
@@ -656,11 +657,11 @@ def recheck_events(fetch, *, companies=None, events_path=None, today=None, lock=
         for event in stored:
             result = judged.get(event.get("id"), "gone")
             if result == "gone":
-                kept.append(event)
+                kept.append(dict(event))
             elif result is None and not any(event.get(k) for k in MARKS + ("offer",)):
                 counts["dropped"] += 1
             else:
-                kept.append(event if result is None else result)  # noise the person already dealt with stays
+                kept.append(dict(event) if result is None else result)  # noise the person already dealt with stays
         linked = [e for e in kept if e.get("key")]
         for event in kept:
             if event.get("kind") and not event.get("key") and event.get("company"):
@@ -677,6 +678,8 @@ def recheck_events(fetch, *, companies=None, events_path=None, today=None, lock=
             if os.path.exists(path):
                 with open(path, "rb") as f:
                     state_file.write_bytes(backup_path(path, today), f.read())
+                for old in sorted(glob.glob(glob.escape(path) + ".antes-*"))[:-KEEP_COPIES]:
+                    os.remove(old)
             save_events(kept, path)
     return counts
 

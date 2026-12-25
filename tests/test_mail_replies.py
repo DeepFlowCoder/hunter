@@ -26,10 +26,10 @@ class RepliesGoogle(FakeGoogle):
         self.messages.update({
             "r1": ("Talent Team <talent@exampleco.com>",
                    _mail("talent@exampleco.com", "Your application",
-                         "Thank you for applying. Unfortunately we are not moving forward.")),
+                         "Thank you for applying. Unfortunately we are not moving forward. Role: Senior Program Manager, Operations.")),
             "r2": ("Greenhouse <no-reply@us.greenhouse-mail.io>",
                    _mail("no-reply@us.greenhouse-mail.io", "Example Co — next step",
-                         "We would like to schedule an interview with Example Co.")),
+                         "We would like to schedule an interview with Example Co for Senior Program Manager, Operations.")),
             "r3": ("Ana <ana@samplecorp.com>",
                    _mail("ana@samplecorp.com", "Hola",
                          "Gracias por tu mensaje, te cuento la próxima semana.")),
@@ -290,15 +290,15 @@ NEWSLETTER = ("Example Co <news@exampleco.com>", _eml(
 ATS_REJECTION = ("Example Co Recruiting <no-reply@us.greenhouse-mail.io>", _eml(
     "Example Co Recruiting <no-reply@us.greenhouse-mail.io>", "Your application to Example Co",
     "Thank you for your interest in Example Co and for applying to the Operations Manager role. "
-    "Unfortunately, we have decided not to move forward with your application at this time."))
+    "Unfortunately, we have decided not to move forward with your application at this time. Senior Program Manager, Operations."))
 ATS_INVITE = ("Example Co <no-reply@us.greenhouse-mail.io>", _eml(
     "Example Co <no-reply@us.greenhouse-mail.io>", "Interview invitation: Example Co",
     "Hi, thank you for applying to Example Co. We'd like to invite you to a 45-minute video interview "
-    "with the hiring team on Thursday, December 3 at 10:00 AM CST. Reply to this email if that time does not work."))
+    "with the hiring team on Thursday, December 3 at 10:00 AM CST. Reply to this email if that time does not work. Senior Program Manager, Operations."))
 DEADLINE = ("Talent Team <talent@exampleco.com>", _eml(
     "Talent Team <talent@exampleco.com>", "Next step: take-home exercise",
     "Thanks for your time on the call. The next step is a short take-home exercise. "
-    "Please send it back no later than December 10, 2026."))
+    "Please send it back no later than December 10, 2026. Senior Program Manager, Operations."))
 
 
 def _sync(google, tmp_path):
@@ -352,7 +352,7 @@ def test_the_rejection_for_a_payments_or_billing_role_is_not_taken_for_a_receipt
         pipeline_with_applied, stub_credential_store, tmp_path, frm, subject, body):
     env = pipeline_with_applied
     subject = email.header.Header(subject, "utf-8").encode()  # as mail carries a subject with accents
-    events = _sync(_mailbox(rejection=(frm, _eml(frm, subject, body))), tmp_path)
+    events = _sync(_mailbox(rejection=(frm, _eml(frm, subject, body + " Senior Program Manager, Operations."))), tmp_path)
     assert [(e["id"], e["kind"]) for e in events] == [("rejection", "rejection")]
     assert _db(env, "SELECT status FROM opportunities WHERE key=?", (env.applied_key,)) == [("Rejected",)]
 

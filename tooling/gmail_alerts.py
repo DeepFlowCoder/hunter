@@ -16,8 +16,10 @@ gmail_alerts.py — read your LinkedIn job-alert emails from Gmail, read-only.
     system `security` tool. Never in a file, never in the repo, never printed.
     The access token lives in memory for one run.
   - Incremental: after the first read, only messages added since the stored
-    Gmail history id are looked at. An expired history id falls back to a
-    bounded "newer_than" query.
+    Gmail history id are looked at. An expired or dropped history id (a
+    reconnect) falls back to a query for everything since the last good read,
+    or the last `--days` days, whichever is longer; non-alert mail is listed a
+    page at a time with no 200-message cap.
   - Bodies are parsed in memory by linkedin_alerts and never written to disk.
 
 data/gmail_state.json (gitignored) keeps only non-secret state: connected,
@@ -457,11 +459,10 @@ def _from_of(http, token, msg_id):
 
 
 def _raw(http, token, msg_id):
-    status, data = _get(http, token, f"messages/{msg_id}", format="raw")
-    if status != 200 or not data.get("raw"):
-        raise GmailError(f"messages.get raw: HTTP {status}")
-    raw = data["raw"]
-    return base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4))
+    raw = raw_or_none(http, token, msg_id)
+    if raw is None:
+        raise GmailError("messages.get raw: HTTP 404")
+    return raw
 
 
 def raw_or_none(http, token, msg_id):
@@ -537,14 +538,20 @@ def sync(keychain=None, *, http=None, client=None, days=DEFAULT_DAYS, label=None
     fetch_alerts) handles non-LinkedIn senders; summary["mail_events"] lists
     the states it recorded. `lock` (the app's, or the daily step's own) covers
     only the state reads and writes and the ingest; Gmail is read without it. A dry run writes nothing, not
-    the state either. `recheck` (mail_replies.Recheck) judges the stored events again when the
-    rules or the grant changed since they were judged: summary["rechecked"] holds its counts.
+    the state either. `recheck` (mail_replies.Recheck) judges the stored events again, before any new mail is read,
+    when the rules or the grant changed since they were judged: summary["rechecked"] holds its counts.
     """
     keychain = keychain or Keychain()
     lock = lock or contextlib.nullcontext()
     with lock:
         begun = shown_state(state_path) if dry_run else load_state_for_write(state_path)
     try:
+        rechecked = None
+        if recheck is not None and recheck.needed(begun):
+            # First, so new mail is linked against events the current rules filed, never against old wrong ones.
+            http = http or Http()
+            token = access_token(keychain, http)
+            rechecked = recheck.run(lambda msg_id: raw_or_none(http, token, msg_id), dry_run=dry_run)
         raws, events, read = fetch_alerts(keychain, begun, http=http, days=days, label=label, on_other=on_other)
     except Revoked as e:
         if not dry_run:
@@ -577,11 +584,8 @@ def sync(keychain=None, *, http=None, client=None, days=DEFAULT_DAYS, label=None
             state.update({"last_sync": _now(), "last_messages": len(raws),
                           "last_new": len(summary["new"])})
             save_state(state, state_path)
-    if recheck is not None and recheck.needed(begun):
-        http = http or Http()
-        token = access_token(keychain, http)
-        fetch = lambda msg_id: raw_or_none(http, token, msg_id)  # noqa: E731
-        summary["rechecked"] = recheck.run(fetch, dry_run=dry_run)
+    if rechecked is not None:
+        summary["rechecked"] = rechecked
         if not dry_run:
             with lock:
                 state = load_state_for_write(state_path)
