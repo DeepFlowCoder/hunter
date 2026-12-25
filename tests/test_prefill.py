@@ -4,13 +4,14 @@ import json
 from pathlib import Path
 import re
 import shutil
+import socket
 import subprocess
 import urllib.parse
 
 import pytest
 import yaml
 
-from tooling import app as appmod, applications, career_sites, documents, drafting, prefill
+from tooling import app as appmod, applications, career_sites, documents, drafting, phone, prefill
 from tooling import app_core
 from tests.support_app import Browser
 from tests.support_discover import TODAY
@@ -305,6 +306,42 @@ def test_the_door_refuses_pages_other_hosts_and_non_json(running):
     assert ext(a, "/llenar/otra", body, token=token)[0] == 404
     status, answer = ext(a, "/llenar/vacante", {"url": "https://www.linkedin.com/jobs/view/1/"}, token=token)
     assert status == 422 and "nunca LinkedIn" in answer["error"]
+
+
+@pytest.mark.parametrize("case, status, sentence", [
+    ("no origin", 403, "Solo la extensión de Hunter puede usar esta dirección."),
+    ("not json", 415, "Petición no válida."),
+    ("tailnet host, phone off", 403, "Esta app solo responde en 127.0.0.1."),
+    ("tailnet host, phone on", 403, "El prellenado solo responde en 127.0.0.1."),
+    ("unpaired token", 401, "La extensión no está emparejada con esta app."),
+])
+def test_a_refusal_reaches_the_extension_whole_while_the_body_is_still_arriving(running, case, status, sentence):
+    # Intent: the extension reads each refusal's sentence, never a network error. These refusals answer before the
+    # body is read, and closing a connection with its body unread resets it. The unpaired token is judged after the
+    # body is read: that answer must close at once, with nothing left to wait on.
+    a = running.app
+    if case == "tailnet host, phone on":
+        phone.save({"enabled": True, "host": "mac.tailnet.ts.net"}, a.phone_state)
+    headers = {"Host": "mac.tailnet.ts.net" if case.startswith("tailnet") else f"127.0.0.1:{a.port}",
+               "Content-Type": "text/plain" if case == "not json" else "application/json", "X-Prellenado-Token": "guess"}
+    if case != "no origin":
+        headers["Origin"] = ORIGIN
+    payload = json.dumps({"url": FORM_URL, "texto": "x" * 250_000}).encode()
+    head = "".join(f"{k}: {v}\r\n" for k, v in {**headers, "Content-Length": len(payload)}.items())
+    s = socket.socket()
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)  # too small to hold the body: the send waits on the server
+    s.settimeout(3)  # under uploads.DRAIN_TIMEOUT, so a server waiting for bytes it already read fails here
+    try:
+        s.connect(("127.0.0.1", a.port))
+        s.sendall(f"POST /llenar/vacante HTTP/1.1\r\n{head}\r\n".encode() + payload)
+        raw = b""
+        while chunk := s.recv(65536):
+            raw += chunk
+    finally:
+        s.close()
+    first, _, rest = raw.partition(b"\r\n")
+    assert f" {status} ".encode() in first, first
+    assert sentence in rest.split(b"\r\n\r\n", 1)[1].decode("utf-8")
 
 
 def test_only_roles_that_passed_the_gate_get_values(running, stub_credential_store):

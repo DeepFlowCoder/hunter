@@ -26,7 +26,9 @@ def read_length(h, limit, name="Ese archivo", allow_empty=False, too_big=None):
     """The declared body length, refused unread when it is not a plain non-negative number or is past `limit`.
 
     One parser for every door: a non-numeric or negative Content-Length must never reach rfile.read,
-    where a negative value reads to the end of the stream and holds the thread.
+    where a negative value reads to the end of the stream and holds the thread. The length it returns is
+    the caller's to read, so `discard_unread` leaves that body alone; read a body only through here, or
+    `discard_unread` waits on bytes the handler already took.
     """
     raw = h.headers.get("Content-Length")
     try:
@@ -43,6 +45,7 @@ def read_length(h, limit, name="Ese archivo", allow_empty=False, too_big=None):
                     else f"{max(limit // 1000, 1)} KB")
             too_big = f"{name} pesa más de {size}; elige uno más pequeño."
         raise TooBig(too_big)
+    h.body_taken = True
     return n
 
 
@@ -51,11 +54,20 @@ def read_body(h):
     return h.rfile.read(read_length(h, MAX_UPLOAD, too_big="Ese archivo pesa más de 8 MB; elige uno más pequeño."))
 
 
+def discard_unread(h):
+    """After the answer, discard the body of a request its handler answered without reading (a door's refusal,
+    a length past the ceiling), so the connection closes cleanly. The dispatcher calls it for every request."""
+    if not getattr(h, "body_taken", False):
+        h.close_connection = True
+        drain(h, h.headers.get("Content-Length"))
+
+
 def drain(h, size):
     """Discard a refused request body (bounded, with its own timeout) before the connection closes.
 
-    Closing a socket with unread request bytes still queued resets the connection, so the client can meet
-    ECONNRESET while it is still sending and never read the 403 or 413 answer.
+    Closing a socket with unread request bytes still queued resets the connection: the client can meet
+    ECONNRESET while it is still sending, or lose an answer already on its way, and never read the 403 or 413.
+    Even a small body is at risk, because a client may send it apart from the headers the refusal answered.
     """
     try:
         left = min(max(int(size or 0), 0), MAX_DRAIN)

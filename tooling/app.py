@@ -593,6 +593,7 @@ def make_handler(app):
             self.nonce = secrets.token_urlsafe(16)
             self.responded = False
             self.set_cookies = []
+            self.body_taken = False  # uploads.read_length sets it: from then on the handler reads its own body
             try:
                 return self._route(method)
             except (Exception, SystemExit) as error:  # SystemExit too: library code may call sys.exit
@@ -608,6 +609,8 @@ def make_handler(app):
                     if not self.responded:
                         failures.record(failures.route(self), again)
                         self._send(500, f"<!doctype html><meta charset=utf-8><title>Algo falló — Hunter</title><p>{_e(FAILURE_TEXT)}</p>")
+            finally:
+                uploads.discard_unread(self)  # outside the app lock: draining a refused body may wait on the client
 
         def _route(self, method):
             if not self._host_ok():
@@ -677,19 +680,13 @@ def make_handler(app):
                 origin = self.headers.get("Origin")
                 if (not tokens_match(self.headers.get("X-CSRF-Token", ""), self.sess["csrf"])
                         or (origin and origin not in phone.allowed_origins(app.phone_cfg(), app.port))):
-                    self.close_connection = True
-                    self._plain(403, "Formulario vencido; recarga antes de subir audio.")
-                    uploads.drain(self, self.headers.get("Content-Length"))
-                    return
+                    return self._plain(403, "Formulario vencido; recarga antes de subir audio.")
                 # The body is spooled to a scratch file BEFORE the lock, so a stalled upload never
                 # freezes every screen; the handler reads that file unchanged and it is deleted after.
                 try:
                     body = uploads.spool(self, UPLOAD_LIMITS[u.path], allow_empty=u.path in UPLOAD_EMPTY)
                 except uploads.TooBig as e:
-                    self.close_connection = True
-                    self._send(413, json.dumps({"error": str(e)}, ensure_ascii=False), "application/json")
-                    uploads.drain(self, self.headers.get("Content-Length"))
-                    return
+                    return self._send(413, json.dumps({"error": str(e)}, ensure_ascii=False), "application/json")
                 except ValueError as e:
                     self.close_connection = True
                     return self._send(400, json.dumps({"error": str(e)}, ensure_ascii=False), "application/json")
