@@ -59,6 +59,7 @@ struct DeckView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 8)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
     private var failed: some View {
@@ -144,9 +145,12 @@ struct DeckView: View {
             .padding(.horizontal, 20)
             .frame(minHeight: 44)
         }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 
-    // At the largest Dynamic Type sizes the three buttons stack, so no title is cut.
+    // At the accessibility sizes the three buttons stack, so no title is cut. The header, the notice and this bar stop
+    // growing at the first accessibility size: past it they would push the buttons off the screen, while the card, which
+    // holds the text being read, keeps growing with the person's setting.
     private var bar: some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
         return layout {
@@ -162,6 +166,7 @@ struct DeckView: View {
         }
         .padding(.horizontal, 16)
         .disabled(model.queue.cards.isEmpty)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 
     private func barButton(_ title: String, _ icon: String, id: String, filled: Bool = false,

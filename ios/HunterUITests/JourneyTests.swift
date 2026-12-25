@@ -119,7 +119,7 @@ final class JourneyTests: XCTestCase {
             let warning = card(app).staticTexts["deck-same-warning"]
             XCTAssertTrue(warning.waitForExistence(timeout: 40), "the refused card comes back carrying the Mac's warning")
             XCTAssertEqual(topTitle(app), pairB)
-            XCTAssertTrue(warning.label.contains("Ya postulaste a"), warning.label)
+            XCTAssertTrue(warning.label.contains("misma empresa"), warning.label)
             XCTAssertFalse(card(app).staticTexts["deck-card-note"].exists, "the checkbox sentence of the web is not shown")
             keep(app, "4-refused")
         }
