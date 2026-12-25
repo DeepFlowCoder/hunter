@@ -19,7 +19,6 @@ try:
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import discover, icono, report, workflow, quadrant, fill_window, week_css, library_css, memoria_css, ajustes_css, sources_css, intake_assets, hidden_css, vacante_css
 
-
 DISPOSITIONS = {"aplicar": ("To Apply", "Postular"), "despues": ("Hold", "En 7 días"),
                 "descartar": ("Skipped", "Descartar")}
 
