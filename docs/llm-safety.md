@@ -405,4 +405,5 @@ notices. **What leaves** (`apns.request`, pinned by `tests/test_apns.py`): the f
 signed with the person's key. Never the day's sentence, a company, a count or anything of the search: the phone asks the
 Mac for the sentence over the tailnet, signed with its extensions key once the Mac proved it holds that key, and the
 notice shows only its safe pieces, the week's word and the counts (`docs/telefono.md`). The APNs key is stored in the Keychain
-(`job-search-as-a-process.apns`) and read only by the window program (`busqueda --apns`), which accepts only that host.
+(`job-search-as-a-process.apns`); Hunter reads it back once right after saving to check the save, and only the window
+program (`busqueda --apns`), which accepts only that host, reads it to send.

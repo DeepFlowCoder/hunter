@@ -8,8 +8,9 @@ placeholder stays.
 
 The key is the person's own APNs key (.p8), topic-specific and production-only for TOPIC. It is stored in the login
 Keychain (SERVICE), never in a file, as the base64 of the PEM because `gmail_alerts.Keychain` only keeps that alphabet.
-The Python side never reads it back: the window program (`busqueda --apns`, tooling/ventana/Apns.swift) reads it from the
-Keychain itself, signs the ES256 token and sends over HTTP/2 to HOST, the only address it accepts. Key id and team id
+Python reads it back once, right after saving, only to check the save (`gmail_alerts.Keychain.set`); to send, the window
+program (`busqueda --apns`, tooling/ventana/Apns.swift) reads it from the Keychain itself, signs the ES256 token and sends
+over HTTP/2 to HOST, the only address it accepts. Key id and team id
 are not secret and live in STATE_PATH (per Mac: datos_zip.MACHINE_FILES).
 
 The request on the window program's stdin names the key id, team id and device tokens and holds the fixed payload;
