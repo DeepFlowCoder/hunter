@@ -256,20 +256,26 @@ class Views:
         return '<ul class=docs>' + (''.join(items) or '<li>Sin documentos todavía.</li>') + '</ul>' + regenerate
 
     def documento_archivo(self, h):
-        row = core.find_row(h.q["k"], self.app.targets_path) if h.q.get("k") else None
-        if h.q.get("k") and row is None:
-            return h._plain(404, "No encuentro esa vacante.")
-        try:
-            path = documents.file_path(row, h.q.get("ruta", ""))
-            if path.suffix in {".md", ".txt"}:
-                body = f'<h1>{_e(ui_text.document(path.name))}</h1><div class=box><pre>{_e(path.read_text(encoding="utf-8"))}</pre></div>'
-                return h.page("/documentos", path.name, body)
-            ctype = "application/pdf" if path.suffix == ".pdf" else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-            disposition = "inline" if h.q.get("ver") else "attachment"
-            h._send(200, path.read_bytes(), ctype,
-                       [("Content-Disposition", disposition + "; filename*=UTF-8''" + urllib.parse.quote(path.name, safe=""))])
-        except (OSError, ValueError):
-            h._plain(404, "No encuentro ese documento.")
+        """Runs outside the app lock (listed in make_handler): the lock covers finding the role and reading the
+        document, and the answer goes out after it, so a reader that pauses the download keeps no screen waiting."""
+        with self.app.lock:
+            row = core.find_row(h.q["k"], self.app.targets_path) if h.q.get("k") else None
+            if h.q.get("k") and row is None:
+                return h._plain(404, "No encuentro esa vacante.")
+            try:
+                path = documents.file_path(row, h.q.get("ruta", ""))
+                text, copy = ((path.read_text(encoding="utf-8"), None) if path.suffix in {".md", ".txt"}
+                              else ("", uploads.snapshot(path)))
+            except (OSError, ValueError):
+                return h._plain(404, "No encuentro ese documento.")
+        if copy is None:
+            body = f'<h1>{_e(ui_text.document(path.name))}</h1><div class=box><pre>{_e(text)}</pre></div>'
+            return h.page("/documentos", path.name, body)
+        ctype = "application/pdf" if path.suffix == ".pdf" else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        disposition = "inline" if h.q.get("ver") else "attachment"
+        with copy:
+            h._send(200, copy, ctype,
+                    [("Content-Disposition", disposition + "; filename*=UTF-8''" + urllib.parse.quote(path.name, safe=""))])
 
     def comparar_documento(self, h):
         row = core.find_row(h.q.get("k", ""), self.app.targets_path)

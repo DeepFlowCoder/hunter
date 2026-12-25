@@ -293,27 +293,30 @@ class Views:
         h._redirect('/grabaciones?' + urllib.parse.urlencode({'k':form.get('k',''),'sesion':form.get('sesion','')}))
 
     def audio(self, h):
-        try:
-            row = self.row(h)
-            path = rec.audio_path(rec.load(row,h.q.get('sesion','')))
-            if not path.is_file() or path.suffix.lower() not in rec.AUDIO:
-                raise ValueError('Audio no disponible.')
-            # A recording is bounded at intake. Seeking uses standard byte ranges.
-            size = path.stat().st_size
-            start,end = 0,size-1
-            requested = h.headers.get('Range')
-            if requested:
-                import re
-                m = re.fullmatch(r'bytes=(\d+)-(\d*)',requested)
-                if not m: return h._send(416,'',headers=[('Content-Range',f'bytes */{size}')])
-                start,end = int(m[1]),int(m[2]) if m[2] else size-1
-                if not 0 <= start <= end < size: return h._send(416,'',headers=[('Content-Range',f'bytes */{size}')])
-            with path.open('rb') as stream:
-                stream.seek(start)
-                content = stream.read(end-start+1)
+        """Runs outside the app lock (listed in make_handler): the lock covers finding the recording and reading the
+        range asked for, and the answer goes out after it, so an audio element that stops reading once it has buffered
+        enough keeps no screen waiting."""
+        with self.app.lock:
+            try:
+                row = self.row(h)
+                path = rec.audio_path(rec.load(row,h.q.get('sesion','')))
+                if not path.is_file() or path.suffix.lower() not in rec.AUDIO:
+                    raise ValueError('Audio no disponible.')
+                # A recording is bounded at intake. Seeking uses standard byte ranges.
+                size = path.stat().st_size
+                start,end = 0,size-1
+                requested = h.headers.get('Range')
+                if requested:
+                    import re
+                    m = re.fullmatch(r'bytes=(\d+)-(\d*)',requested)
+                    if not m: return h._send(416,'',headers=[('Content-Range',f'bytes */{size}')])
+                    start,end = int(m[1]),int(m[2]) if m[2] else size-1
+                    if not 0 <= start <= end < size: return h._send(416,'',headers=[('Content-Range',f'bytes */{size}')])
+                copy = uploads.snapshot(path, start, end-start+1)
+            except (ValueError,OSError) as exc:
+                return h._plain(404,str(exc))
+        with copy:
             mime = {'.m4a':'audio/mp4','.mp4':'audio/mp4','.mp3':'audio/mpeg','.wav':'audio/wav','.webm':'audio/webm','.ogg':'audio/ogg','.flac':'audio/flac'}[path.suffix.lower()]
             headers=[('Accept-Ranges','bytes')]
             if requested: headers.append(('Content-Range',f'bytes {start}-{end}/{size}'))
-            h._send(206 if requested else 200,content,mime,headers)
-        except (ValueError,OSError) as exc:
-            h._plain(404,str(exc))
+            h._send(206 if requested else 200,copy,mime,headers)
