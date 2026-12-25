@@ -1,0 +1,30 @@
+# A build expires in TestFlight 90 days after its upload. Every day this finds the newest stable release and starts
+# testflight-rebuild.yml on that tag; that run rebuilds the same code with a higher build number only when the
+# newest build of the version is 75 days old. It holds no secret: the key lives in the `testflight` environment, which
+# only version tags may use, so the rebuild has to run on the tag, not here on main.
+name: testflight-renew
+
+on:
+  schedule:
+    - cron: "17 14 * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  renew:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Start the rebuild on the newest stable tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 20 --json tagName,isPrerelease \
+            --jq '[.[] | select(.isPrerelease | not) | .tagName][0] // empty')"
+          [ -n "$TAG" ] || { echo "No stable release yet: nothing to renew."; exit 0; }
+          # A tag from before the iPhone app has no rebuild workflow; a new version replaces it.
+          gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows/testflight-rebuild.yml?ref=$TAG" --silent \
+            || { echo "$TAG predates the TestFlight workflow: the next version starts the iPhone builds."; exit 0; }
+          gh workflow run testflight-rebuild.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"

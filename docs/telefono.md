@@ -274,8 +274,8 @@ that the impostor received only challenges, with no Authorization header, cookie
 after its app) and expects the extension's sheet, titled «Mandar a Hunter», to say «Lista en Decidir.»; the workflow
 then checks that the Mac holds the role. The server's page client
 answers only that address, so nothing leaves the runner. The
-journey answers Face ID only where it expects the prompt; its screenshots are kept as artifacts. Nothing here installs the app on a phone: that needs an Apple
-developer account and is a later step.
+journey answers Face ID only where it expects the prompt; its screenshots are kept as artifacts. Nothing here installs the app on a phone: a version tag builds, signs and
+uploads it to TestFlight (docs/compartir.md «The iPhone app on TestFlight»).
 
 In the code: `POST /api/emparejar` is `phone_ui.Views.pair_app`, `GET /api/reto` is `phone_ui.Views.challenge` and
 `POST /api/sesion` is `phone_ui.Views.open_session`; `phone_keys.Store` keeps the two keys of every device in one

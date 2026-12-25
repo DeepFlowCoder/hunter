@@ -60,3 +60,65 @@ def test_the_lists_are_signed_only_after_the_real_sparkle_tests_pass_in_a_job_wi
     assert "sparkle" in ([needs] if isinstance(needs, str) else needs)
     assert any("tests/test_canal_sparkle.py" in s for s in _scripts(jobs["sparkle"]))
     assert "secrets." not in str(jobs["sparkle"])
+
+
+ASC_SECRETS = ("HUNTER_ASC_KEY", "HUNTER_ASC_KEY_ID", "HUNTER_ASC_ISSUER_ID", "HUNTER_ASC_TEAM_ID")
+
+
+def _workflow(name):
+    return yaml.safe_load((WORKFLOWS / name).read_text(encoding="utf-8"))
+
+
+def test_the_iphone_upload_rides_the_release_after_it_is_published_and_skips_test_versions():
+    """Intent source: the task «GitHub firma la app y sube cada versión a TestFlight»: a job of version.yml on
+    macos-26, nothing uploads without the version approval (the tag), the key in a tag-only environment.
+    Bug guarded: the job starting before the release exists, or on a test version whose number is not numeric."""
+    job = _jobs("version.yml")["testflight"]
+    assert job["runs-on"] == "macos-26"
+    assert job["needs"] == "publicar"
+    assert job["environment"] == "testflight"
+    assert "-prueba." in job["if"]
+    assert any("tooling/testflight_upload.sh" in s for s in _scripts(job))
+
+
+def test_the_app_store_connect_key_is_read_only_by_jobs_of_the_tag_only_environment():
+    """Intent source: «pull requests never see it»: every job that names an Apple secret declares the testflight
+    environment (which the repository restricts to v* tags), and no pull request workflow names one."""
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        workflow = _workflow(path.name)
+        for name, job in workflow["jobs"].items():
+            if any(f"secrets.{n}" in str(job) for n in ASC_SECRETS):
+                assert job.get("environment") == "testflight", f"{path.name} {name}"
+                assert "pull_request" not in (workflow.get("on") or workflow.get(True) or {}), path.name
+
+
+def test_the_rebuild_runs_on_a_version_tag_started_daily_from_main_without_any_secret():
+    """Intent source: «a scheduled workflow rebuilds the latest released tag, unchanged except its build number, once
+    the newest build is 75 days old». The environment refuses main, so the schedule only dispatches on the tag."""
+    renew = _workflow("testflight-renew.yml")
+    triggers = renew.get("on") or renew.get(True)
+    assert "schedule" in triggers
+    assert "secrets." not in str(renew["jobs"])
+    assert any("gh workflow run testflight-rebuild.yml" in s and '--ref "$TAG"' in s
+               for job in renew["jobs"].values() for s in _scripts(job))
+    rebuild = _workflow("testflight-rebuild.yml")
+    assert list(rebuild.get("on") or rebuild.get(True)) == ["workflow_dispatch"]
+    script = "\n".join(_scripts(rebuild["jobs"]["rebuild"]))
+    assert "refs/tags/v*" in script and "testflight_upload.sh" in script and script.rstrip().endswith("renew")
+
+
+def test_the_key_check_is_hand_run_and_prints_no_secret():
+    """Intent source: «a hand-run check like llave.yml confirms the key works and prints only whether it does»."""
+    check = _workflow("testflight-key-check.yml")
+    assert list(check.get("on") or check.get(True)) == ["workflow_dispatch"]
+    job = check["jobs"]["check"]
+    assert job["environment"] == "testflight"
+    assert "set -x" not in "\n".join(_scripts(job))
+
+
+def test_the_release_upload_and_the_rebuild_share_one_concurrency_group_per_tag():
+    """Bug guarded: the daily rebuild started while the release was still archiving, both picked the same build
+    number and Apple refused one upload."""
+    release = _jobs("version.yml")["testflight"]["concurrency"]
+    rebuild = _workflow("testflight-rebuild.yml")["jobs"]["rebuild"]["concurrency"]
+    assert release == rebuild == {"group": "testflight-${{ github.ref_name }}"}

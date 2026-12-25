@@ -1,0 +1,31 @@
+# Started by testflight-renew.yml on a stable version tag, or by hand with that tag as the ref: rebuilds the iPhone
+# app of that tag, unchanged except its build number, once the newest TestFlight build of the version is 75 days old
+# (tooling/testflight.py plan --renew-after). Before that it exits green having built nothing. It runs only on a
+# version tag because the key's environment refuses every other ref.
+name: testflight-rebuild
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rebuild:
+    runs-on: macos-26
+    timeout-minutes: 90
+    environment: testflight
+    concurrency:
+      group: testflight-${{ github.ref_name }}
+    steps:
+      - name: Only a version tag
+        run: |
+          case "$GITHUB_REF" in refs/tags/v*) ;; *) echo "run this on a version tag, not $GITHUB_REF" >&2; exit 1 ;; esac
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Rebuild when the newest build is 75 days old
+        env:
+          HUNTER_ASC_KEY: ${{ secrets.HUNTER_ASC_KEY }}
+          HUNTER_ASC_KEY_ID: ${{ secrets.HUNTER_ASC_KEY_ID }}
+          HUNTER_ASC_ISSUER_ID: ${{ secrets.HUNTER_ASC_ISSUER_ID }}
+          HUNTER_ASC_TEAM_ID: ${{ secrets.HUNTER_ASC_TEAM_ID }}
+        run: bash tooling/testflight_upload.sh "${GITHUB_REF_NAME#v}" renew

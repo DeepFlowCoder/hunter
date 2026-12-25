@@ -168,6 +168,30 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "Hunter ${GITHUB_REF_NAME#v}" $MARCA \
             --notes-file notas.md Hunter-*.dmg SHA256SUMS lista-*.xml
 
+  testflight:
+    # The iPhone app of this version, built, signed in Apple's cloud and uploaded to TestFlight, then added to the
+    # internal group (tooling/testflight_upload.sh). It rides this release: the tag that the version approval
+    # pushes is the only thing that starts it, and it waits for the published release. The App Store Connect key is a
+    # secret of the `testflight` environment, which only version tags (v*) may deploy from, so no pull request or branch
+    # run ever sees it. A test version has no iPhone build (its number is not numeric): it is skipped.
+    needs: publicar
+    if: ${{ !contains(github.ref_name, '-prueba.') }}
+    runs-on: macos-26
+    timeout-minutes: 90
+    environment: testflight
+    # One build number at a time: the daily renewal never races the release for the same number.
+    concurrency:
+      group: testflight-${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Archive, upload and add to the internal group
+        env:
+          HUNTER_ASC_KEY: ${{ secrets.HUNTER_ASC_KEY }}
+          HUNTER_ASC_KEY_ID: ${{ secrets.HUNTER_ASC_KEY_ID }}
+          HUNTER_ASC_ISSUER_ID: ${{ secrets.HUNTER_ASC_ISSUER_ID }}
+          HUNTER_ASC_TEAM_ID: ${{ secrets.HUNTER_ASC_TEAM_ID }}
+        run: bash tooling/testflight_upload.sh "${GITHUB_REF_NAME#v}"
+
   pagina:
     # The page serves this version's lists: pagina.yml takes them from the newest release. It is dispatched on main
     # (the github-pages environment only accepts deploys from main) and this job waits for that run, found by its

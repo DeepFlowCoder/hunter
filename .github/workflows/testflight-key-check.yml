@@ -1,0 +1,29 @@
+# By hand (Actions > testflight-key-check > Run workflow, choosing a version tag made after this workflow was merged as the ref): checks that the App Store
+# Connect key kept in the `testflight` environment signs a request Apple accepts and that the app record exists. It
+# writes only "works" or "does not work" and the reason; never the key. It cannot show the key's role: whether cloud
+# signing accepts it is learned by the first upload, which names the role it needs if Apple refuses.
+name: testflight-key-check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    environment: testflight
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The key opens App Store Connect
+        env:
+          HUNTER_ASC_KEY: ${{ secrets.HUNTER_ASC_KEY }}
+          HUNTER_ASC_KEY_ID: ${{ secrets.HUNTER_ASC_KEY_ID }}
+          HUNTER_ASC_ISSUER_ID: ${{ secrets.HUNTER_ASC_ISSUER_ID }}
+        run: |
+          [ -n "$HUNTER_ASC_KEY" ] || { echo "does not work: HUNTER_ASC_KEY is not set" >&2; exit 1; }
+          (umask 077; printf '%s' "$HUNTER_ASC_KEY" > "$RUNNER_TEMP/key.p8")
+          trap 'rm -f "$RUNNER_TEMP/key.p8"' EXIT
+          unset HUNTER_ASC_KEY
+          HUNTER_ASC_KEY_FILE="$RUNNER_TEMP/key.p8" python3 -E -S tooling/testflight.py check
