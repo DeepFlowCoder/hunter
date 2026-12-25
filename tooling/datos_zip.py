@@ -36,6 +36,8 @@ DB_REL = "data/pipeline.sqlite"
 # and `ofertas-cifradas`, sealed offer mail that opens only with this Mac's Keychain key and is deleted on a schedule.
 EXCLUDED_DIRS = {"respaldos", "models", "transcription-env", "tmp", "__pycache__", "ofertas-cifradas", ANTES}
 EXCLUDED_SUFFIXES = (".lock", ".log", ".tmp", ".saving")
+# state_file writes through `.private-*` beside the target; a crash between creating and removing it leaves one behind.
+EXCLUDED_PREFIXES = (".private-",)
 # What this Mac imported and when the person finished setting it up again: it describes this Mac, so it never travels.
 RECORD_REL = "data/import_record.json"
 MACHINE_FILES = {"data/gmail_state.json", "data/phone.json", "data/apns.json", "data/prellenado/navegador.json", RECORD_REL}
@@ -51,7 +53,8 @@ class Rechazo(ValueError):
 def excluded(rel):
     parts = rel.split("/")
     return (rel in MACHINE_FILES or any(p in EXCLUDED_DIRS for p in parts)
-            or parts[-1].endswith(EXCLUDED_SUFFIXES) or parts[-1] == ".DS_Store")
+            or parts[-1].endswith(EXCLUDED_SUFFIXES) or parts[-1].startswith(EXCLUDED_PREFIXES)
+            or parts[-1] == ".DS_Store")
 
 
 def safe_rel(name):

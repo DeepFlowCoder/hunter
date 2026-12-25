@@ -208,7 +208,7 @@ document.querySelectorAll('[data-carpeta]').forEach(zone => {
   const TOPS = ['data', 'Opportunities', 'recordings'];
   const EXC = __EXCLUDED__;
   const excluded = rel => { const s = rel.split('/'); const n = s[s.length - 1];
-    return EXC.machine.includes(rel) || s.some(x => EXC.dirs.includes(x)) || EXC.suffixes.some(x => n.endsWith(x)) || n === '.DS_Store'; };
+    return EXC.machine.includes(rel) || s.some(x => EXC.dirs.includes(x)) || EXC.suffixes.some(x => n.endsWith(x)) || EXC.prefixes.some(x => n.startsWith(x)) || n === '.DS_Store'; };
   const relevant = p => { const s = p.split('/'); for (const d of [0, 1]) {
     if (s.length > d + 1 && TOPS.includes(s[d])) return !excluded(s.slice(d).join('/'));
     if (s.length === d + 1 && ['canal-versiones', 'hunter-datos.json'].includes(s[d])) return true; } return false; };
@@ -231,6 +231,7 @@ document.querySelectorAll('[data-carpeta]').forEach(zone => {
 
 CARPETA_SCRIPT = CARPETA_SCRIPT.replace("__EXCLUDED__", json.dumps({
     "dirs": sorted(datos_zip.EXCLUDED_DIRS), "suffixes": list(datos_zip.EXCLUDED_SUFFIXES),
+    "prefixes": list(datos_zip.EXCLUDED_PREFIXES),
     "machine": sorted(datos_zip.MACHINE_FILES)}))
 
 
