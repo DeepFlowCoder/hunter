@@ -272,6 +272,14 @@ PDF anterior y la app dice por qué (motivo en el privado `.pdfs.json`). Un PDF
 guardado como enviado nunca se vuelve a imprimir. El prellenado no sube un PDF
 más viejo que su editable.
 
+Opening or downloading a document (`/documentos/archivo`), a prepared application's
+file (`/postulacion/archivo`) or a recording's audio (`/grabaciones/audio`, byte
+ranges included) takes the app lock only to find the role and read the file: a PDF,
+Word file, note or audio is copied into a nameless private scratch file
+(`uploads.snapshot`), a text shown on screen is read whole. The answer goes out with
+the lock released, so a save panel left open or an audio element that stops reading
+keeps no other screen waiting, and a change to the file meanwhile never reaches it.
+
 En **Documentos → vacante**, **Guardar el PDF que enviaste** acepta CV o carta
 (hasta 650 KB, requiere JavaScript). El archivo se guarda como copia enviada
 (`…_enviado.pdf`, para no chocar con el PDF generado); otra versión recibe

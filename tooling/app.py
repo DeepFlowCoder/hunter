@@ -730,8 +730,8 @@ def make_handler(app):
                     return fn(self, form)
                 with app.lock:
                     return fn(self, form)
-            if u.path in {"/oferta", "/preparar/ensayo/voz"}:
-                # The Keychain, the window program and `say` can wait on a dialog or a process: these two lock only their own reads.
+            if u.path in {"/oferta", "/preparar/ensayo/voz", "/documentos/archivo", "/postulacion/archivo", "/grabaciones/audio"}:
+                # These lock only their own reads: the Keychain, the window program and `say` can wait, and a file's reader may pause.
                 return fn(self)
             with app.lock:
                 workflow.auto_close(core._today())

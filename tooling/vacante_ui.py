@@ -16,6 +16,7 @@ try:
     import fit_ui
     import evaluator
     import ui_text
+    import uploads
     import app_core as core
     from app_core import append_decision
     from cards_html import _gate, contacts_html, criteria_html, notice_html, role_ref, rules_details_html, verdict_html, verdict_summary_html
@@ -23,7 +24,7 @@ try:
     from flow_html import PREPARING, _paste_box, apply_steps_html, closed_label, outreach_html, packet_html, stage_html
     from ui_base import APPLIED, REC_ES, _e, _fmt, _hidden, _is_linkedin, _safe_href
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import caso, caso_ui, deck_ui, failures, state_file, linkedin_alerts, mail_replies, second_reader, workflow, applications, outreach, referrals, fit_ui, evaluator, ui_text
+    from tooling import caso, caso_ui, deck_ui, failures, state_file, linkedin_alerts, mail_replies, second_reader, workflow, applications, outreach, referrals, fit_ui, evaluator, ui_text, uploads
     from tooling import app_core as core
     from tooling.app_core import append_decision
     from tooling.cards_html import _gate, contacts_html, criteria_html, notice_html, role_ref, rules_details_html, verdict_html, verdict_summary_html
@@ -248,18 +249,22 @@ class Views:
         return '<p><span class=chip>la mandaste tú</span></p>' + follow
 
     def archivo_postulacion(self, h):
-        r = core.find_row(h.q.get("k", ""), self.app.targets_path)
-        if r is None:
-            return h._plain(404, "No encuentro esa vacante.")
-        try:
-            path = applications.attachment(r, h.q.get("tipo", ""))
-            content = path.read_bytes()
-        except (OSError, ValueError):
-            return h._plain(404, "Ese archivo todavía no está preparado.")
-        ctype = {".pdf": "application/pdf", ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                 ".md": "text/markdown; charset=utf-8"}[path.suffix]
-        name = "CV" + path.suffix if h.q.get("tipo") == "cv" else "Nota.md"
-        h._send(200, content, ctype, [("Content-Disposition", f'attachment; filename="{name}"')])
+        """Runs outside the app lock (listed in make_handler): the lock covers finding the role and reading the file,
+        and the answer goes out after it, so a reader that pauses the download keeps no screen waiting."""
+        with self.app.lock:
+            r = core.find_row(h.q.get("k", ""), self.app.targets_path)
+            if r is None:
+                return h._plain(404, "No encuentro esa vacante.")
+            try:
+                path = applications.attachment(r, h.q.get("tipo", ""))
+                copy = uploads.snapshot(path)
+            except (OSError, ValueError):
+                return h._plain(404, "Ese archivo todavía no está preparado.")
+        with copy:
+            ctype = {".pdf": "application/pdf", ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                     ".md": "text/markdown; charset=utf-8"}[path.suffix]
+            name = "CV" + path.suffix if h.q.get("tipo") == "cv" else "Nota.md"
+            h._send(200, copy, ctype, [("Content-Disposition", f'attachment; filename="{name}"')])
 
     def mensaje(self, h):
         r = core.find_row(h.q.get("k", ""), self.app.targets_path)

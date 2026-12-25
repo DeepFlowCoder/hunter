@@ -3,6 +3,7 @@
 The handlers read a file from a scratch folder that exists for the length of one request, so a CV
 or an import is read and then gone; whatever the person confirms later is saved by its own owner.
 The page script and the request check are shared by every upload route (CV, bank, connections).
+The other way, `snapshot` is the scratch copy a file answer (a document, a recording) streams from.
 """
 import contextlib
 import json
@@ -108,6 +109,28 @@ def spool(h, limit, name="Ese archivo", allow_empty=False):
                 raise ConnectionError("upload cut short")
             f.write(block)
             remaining -= len(block)
+        f.seek(0)
+        return f
+    except BaseException:
+        f.close()
+        raise
+
+
+def snapshot(path, start=0, size=None):
+    """`size` bytes of `path` from `start` (to its end when None) in a nameless private scratch file, open at its start;
+    closing it deletes it. Taken under the app lock and sent after it: the reader may pause for as long as it likes
+    without holding the lock, and a writer that changes the file meanwhile never reaches the answer."""
+    f = tempfile.TemporaryFile(prefix="hunter-respuesta-")
+    try:
+        with open(path, "rb") as source:
+            source.seek(start)
+            remaining = os.fstat(source.fileno()).st_size - start if size is None else size
+            while remaining > 0:
+                block = source.read(min(remaining, 1 << 20))
+                if not block:
+                    break
+                f.write(block)
+                remaining -= len(block)
         f.seek(0)
         return f
     except BaseException:
