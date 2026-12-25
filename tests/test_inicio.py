@@ -154,14 +154,14 @@ def test_the_decks_end_says_what_is_in_motion_and_when_the_next_paused_role_retu
 
 def test_the_roles_being_prepared_lead_to_por_enviar_from_their_lane(running):
     b = running.browser
-    door = '<span>2 postulaciones por preparar</span><a class="btn t" href=/por-enviar>Preparar en orden</a>'
+    door = '<a class="btn p" href="/por-enviar">Preparar en orden</a>'
     for title in ("Senior Program Manager, Operations", "Head of Operations"):
         workflow.decide(_key(running, title), "To Apply", TODAY)
     assert door in _main(b.get("/?carril=curso")[2])
     assert "<h1>Por enviar</h1>" in b.get("/por-enviar")[2]
     for title in ("Senior Program Manager, Operations", "Head of Operations"):
         workflow.transition(_key(running, title), "Applied", "To Apply", TODAY)
-    assert "por preparar" not in _main(b.get("/?carril=curso")[2])  # both sent: nothing left to prepare
+    assert "Preparar en orden" not in _main(b.get("/?carril=curso")[2])  # both sent: nothing left to prepare
 
 
 def test_on_the_phone_a_lane_is_rows_that_open_each_roles_page(running):

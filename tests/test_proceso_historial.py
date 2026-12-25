@@ -27,9 +27,9 @@ def _apply(running):
 def _rows(page):
     """(group, why line, company · title) of each row of a lane, in order."""
     out, group = [], ""
-    for head, why, name in re.findall(r'<h2 class=cohead>([^<]+)</h2>|<span class=item-t><span>(.*?)</span></span>'
+    for head, fold, why, name in re.findall(r'<h2 class=cohead>([^<]+)</h2>|<summary>(Esperando[^<]+)</summary>|<span class=item-t><span>(.*?)</span></span>'
                                        r'<span class=item-s><span>([^<]+)</span>', page):
-        group = head or group
+        group = head or fold or group
         if why:
             out.append((group, why, name))
     return out
@@ -40,10 +40,10 @@ def test_en_curso_puts_what_is_yours_first_and_its_case_has_one_filled_step(runn
     page = _main(running.browser.get("/?carril=curso")[2])
     # An application has ten working days (2 Nov -> 16 Nov); the interview stage has no booked day yet.
     assert _rows(page) == [
-        ("Te toca", "Aún sin fecha de entrevista", "DemoOrg · Head of Operations"),
-        ("Te toca", '<span class="chip is-warn" title="16 nov 2026">Plazo vencido hace 9 días</span> · sin respuesta',
+        ("Entrevistas", "Aún sin fecha de entrevista", "DemoOrg · Head of Operations"),
+        ("Un empujón", '<span class="chip is-warn" title="16 nov 2026">Plazo vencido hace 9 días</span> · sin respuesta',
          "Example Co · Senior Program Manager, Operations"),
-        ("Esperando respuesta", 'Desde el 23 nov · <span title="7 dic 2026">vence en 12 días</span>',
+        ("Esperando respuesta · 1 · el plazo más próximo vence en 12 días", 'Desde el 23 nov · <span title="7 dic 2026">vence en 12 días</span>',
          "SampleCorp · Operations Manager")]
     # the first row's case opens on its own, with the screen's one filled button: its next step
     case = page.split("<section class=case")[1]
