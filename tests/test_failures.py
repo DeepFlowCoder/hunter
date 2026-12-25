@@ -12,8 +12,6 @@ from types import SimpleNamespace
 import pytest
 
 from tooling import caso, failures, fit_compare, fit_ui, llm_jobs, por_enviar_ui, recordings
-from tests.test_app import Browser, running  # noqa: F401 (fixture)
-from tests.test_discover import env  # noqa: F401 (fixture)
 
 ROOT = Path(__file__).resolve().parent.parent
 SECURITY_HEADERS = ("X-Content-Type-Options", "X-Frame-Options", "Content-Security-Policy", "Referrer-Policy")

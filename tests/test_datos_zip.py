@@ -12,69 +12,12 @@ import zipfile
 
 import pytest
 
-from tooling import datos_zip, pipeline_db
+from tooling import datos_zip
 from tooling.process_lock import ProcessLock
 from tooling.datos_zip import Rechazo, Stage
+from tests.support_datos_zip import make_search, tree
 
 NOW = datos_zip.datetime.datetime(2026, 12, 10, 19, 36, 0).astimezone()
-
-
-def make_search(root, rows=("Analista A", "Analista B"), extra=True):
-    """A «Mi búsqueda» with one of everything the package carries and one of everything it leaves out."""
-    files = {
-        "data/targets.yaml": "companies: []\n",
-        "data/profiles/datos.yaml": "titles: {analista: 20}\n",
-        "data/profiles/ops.yaml": "titles: {operaciones: 20}\n",
-        "data/cv/maestro.md": "# CV sintético\n",
-        "data/memoria/perfil.json": json.dumps({"version": 1, "topics": {}}),
-        "data/banco/historias/h1.md": "---\nid: h1\n---\nUna historia.\n",
-        "data/banco/historias/h2.md": "---\nid: h2\n---\nOtra historia.\n",
-        "Opportunities/acme/cv.md": "cv para acme\n",
-        "Opportunities/acme/nota.md": "nota\n",
-        "recordings/r1.m4a": "audio sintético",
-        "canal-versiones": "prueba\n",
-    }
-    leave = {
-        "data/respaldos/pipeline_2026-12-01.sqlite": "copia diaria",
-        "data/models/m.bin": "modelo",
-        "data/transcription-env/bin/python": "py",
-        "data/pipeline.sqlite.app.lock": "",
-        "data/search-errors.log": "traceback",
-        "data/tmp/x": "temporal",
-        "data/__pycache__/a.pyc": "pyc",
-        "data/gmail_state.json": json.dumps({"connected": True, "email": "persona@example.com"}),
-        "data/phone.json": "{}",
-        "data/prellenado/navegador.json": json.dumps({"token_sha256": "0" * 64}),
-        "data/import_record.json": json.dumps({"imported_on": "2026-12-01"}),
-        "Extensión de Chrome/manifest.json": "{}",
-        "antes-de-importar/Hunter-datos-viejo.zip": "viejo",
-        "data/.private-abc123": "{interrupted write, a secret",
-        "data/profiles/.private-def456": "titles: {leftover: 1}\n",
-    }
-    for rel, text in {**files, **(leave if extra else {})}.items():
-        path = os.path.join(root, rel)
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(text)
-    db = os.path.join(root, "data", "pipeline.sqlite")
-    con = sqlite3.connect(db)
-    pipeline_db.ensure_schema(con)
-    for i, title in enumerate(rows):
-        con.execute("INSERT INTO opportunities(key, company, title, status) VALUES (?,?,?,?)", (f"k{i}", "Acme", title, "New"))
-    con.commit()
-    con.close()
-    return db
-
-
-def tree(root, skip=()):
-    out = {}
-    for folder, _, names in os.walk(root):
-        for n in names:
-            full = os.path.join(folder, n)
-            rel = os.path.relpath(full, root)
-            if not any(rel.startswith(s) for s in skip):
-                out[rel] = hashlib.sha256(open(full, "rb").read()).hexdigest()
-    return out
 
 
 def package(zip_path, base=None):
@@ -112,7 +55,6 @@ def test_export_lists_every_file_with_its_hash_and_leaves_out_what_stays_on_this
     assert {"data/pipeline.sqlite", "data/memoria/perfil.json", "data/profiles/datos.yaml", "Opportunities/acme/cv.md", "recordings/r1.m4a",
             "canal-versiones", "hunter-datos.json"} <= names
     assert "persona@example.com" not in b"".join(zipfile.ZipFile(out).read(n) for n in names).decode("utf-8", "ignore")
-
 
 
 def test_the_database_travels_as_sqlite_backup_taken_under_the_lock(tmp_path):

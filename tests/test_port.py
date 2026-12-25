@@ -7,7 +7,7 @@ import sys
 
 from tooling import app
 
-from tests.test_launcher import APP_SH, NEEDS_MAC, ROOT, _wait, shenv  # noqa: F401
+from tests.support_launcher import APP_SH, NEEDS_MAC, ROOT, _wait
 
 
 def test_app_port_is_the_one_value_app_sh_and_the_extension_repeat():
@@ -36,7 +36,7 @@ def _listen(port, tmp, marker):
 
 @NEEDS_MAC
 def test_abrir_moves_this_app_off_the_old_port_but_never_a_foreign_process(shenv):
-    from tests.test_launcher import _free_port
+    from tests.support_launcher import _free_port
     old = _free_port()
     env = dict(shenv.env, BUSQUEDA_MUDANZA_DESDE=str(old))
 

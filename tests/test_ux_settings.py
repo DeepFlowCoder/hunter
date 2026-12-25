@@ -1,8 +1,6 @@
 """Settings navigation and laboratory visibility never perform credential reads."""
 from tooling import role_fit, second_reader
 from tooling import ui_base
-from tests.test_app import running  # noqa: F401
-from tests.test_discover import env  # noqa: F401
 
 
 def test_laboratory_is_opt_in_and_independent_of_scoring(running, stub_credential_store):
@@ -47,7 +45,7 @@ def _main(body):
 def test_list_actions_are_tinted_and_application_has_three_distinct_steps(running):
     import re
     import urllib.parse
-    from tests.test_app import _key, _db
+    from tests.support_app import _key, _db
     b = running.browser
     key = _key(running, 'Senior Program Manager, Operations')
     b.post('/disposicion', {'csrf': b.csrf(), 'k': key, 'd': 'aplicar'})

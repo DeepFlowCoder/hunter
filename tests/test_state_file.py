@@ -7,6 +7,7 @@ import os
 import threading
 
 import pytest
+from tests.support_state_file import unreadable
 
 try:
     import daily_notice
@@ -24,9 +25,6 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import (daily_notice, gmail_alerts, grouping, mail_replies, memoria, perfil_publico, phone, second_reader,
                          state_file, vistas, voz)
 
-from tests.test_app import running  # noqa: F401 (fixture)
-from tests.test_daily_notice import seeded  # noqa: F401 (fixture)
-from tests.test_discover import env  # noqa: F401 (fixture)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOLING = os.path.join(ROOT, "tooling")
@@ -51,17 +49,6 @@ MIGRATED = {"app_core", "applications", "bank", "daily_notice", "daily_schedule"
             "gmail_alerts", "grouping", "linkedin_alerts", "mail_replies", "memoria", "perfil_publico", "phone",
             "pipeline_db", "profile_edit", "report", "search_log", "second_reader", "sources_ui", "survey",
             "survey_ai", "targets_edit"}
-
-
-@contextlib.contextmanager
-def unreadable(path):
-    if hasattr(os, "geteuid") and os.geteuid() == 0:
-        pytest.skip("running as root: chmod cannot make a file unreadable")
-    path.chmod(0)
-    try:
-        yield
-    finally:
-        path.chmod(0o600)
 
 
 @contextlib.contextmanager

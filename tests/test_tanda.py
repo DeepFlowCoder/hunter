@@ -17,11 +17,10 @@ import urllib.parse
 import pytest
 
 from tooling import app_core, cv_gen, documents, drafting, recordings as rec, second_reader as sr, triage
-from tests import test_second_reader
-from tests.test_app import running, _db, _key  # noqa: F401 (fixture)
-from tests.test_discover import env, TODAY  # noqa: F401 (fixture)
-from tests.test_drafting import VARIANT, setup_material
-from tests.test_por_enviar import FakeApi, wait_batch
+from tests import support_second_reader
+from tests.support_app import _db, _key
+from tests.support_drafting import VARIANT, setup_material
+from tests.support_por_enviar import FakeApi, wait_batch
 
 SPM, OPS, HEAD = "Senior Program Manager, Operations", "Operations Manager", "Head of Operations"
 # (criterion, points, a quote from that role's posting): learning 3 of 15 is under half its maximum, 12 of 15 is not.
@@ -55,7 +54,7 @@ def _read(running, title):
     answer = {"profiles": [{"profile": "test", "confidence": "alta", "disqualifiers": [], "place": "", "pay": "",
                             "criteria": [{"criterion": c, "points": p, "quote": q, "why": "Lo dice la vacante."}
                                          for c, p, q in READINGS[title]]}]}
-    caller = sr.Caller(keychain=test_second_reader.Store(), api=test_second_reader.fake_api([], raw=json.dumps(answer)))
+    caller = sr.Caller(keychain=support_second_reader.Store(), api=support_second_reader.fake_api([], raw=json.dumps(answer)))
     _, res = app_core.score_row(row, triage.load_profiles(), caller=caller)
     assert res["fit"]["status"] == "ok"
     return row["key"]

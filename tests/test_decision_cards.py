@@ -5,116 +5,17 @@ case, nothing is sent, and the card closes once answered. The set-up cards («Em
 The app tests press a card's button the way a browser does: they read the form the button sits in from the
 page and post exactly its fields. Everything runs on the recorded job boards of the other app tests, a
 synthetic mail-state file and fake transports: no network, no model, no real data."""
-import html
-import html.parser
 import urllib.parse
 
 import pytest
 
 from tooling import app_core, copiloto, decision_cards, drafting, mail_replies, phone, providers, workflow
 from tooling.decision_cards_html import card_html, day_words, title_of
-from tests.test_app import Browser, TODAY, _db, _key, mac_zone, running  # noqa: F401 (fixtures)
-from tests.test_discover import env  # noqa: F401 (fixture)
+from tests.support_discover import TODAY
+from tests.support_app import Browser, _db, _key
+from tests.support_decision_cards import ROLE, button, card, cards_of, link, press, read
 
-ROLE = "Senior Program Manager, Operations"  # at Example Co: the one recorded role over the threshold
 MAIL, MAIL_2 = "19b3f0c2a1d4e5f0", "19b3f0c2a1d4e5f1"  # shaped like Gmail message ids
-
-
-class _Page(html.parser.HTMLParser):
-    """A page's cards (<article data-card>) with their title, text, forms and links, and every form of the page."""
-
-    def __init__(self):
-        super().__init__()
-        self.cards, self.forms = [], []
-        self.card = self.form = self.button = self.link = None
-        self.title = False
-
-    def handle_starttag(self, tag, attrs):
-        a = dict(attrs)
-        if tag == "article" and "data-card" in a:
-            self.card = {"kind": a["data-card"], "title": "", "text": "", "forms": [], "links": []}
-            self.cards.append(self.card)
-        elif tag in ("h2", "h3") and self.card is not None:
-            self.title = True
-        elif tag == "form":
-            self.form = {"action": a.get("action"), "method": a.get("method"), "fields": {}, "required": [], "buttons": [],
-                         "upload": a.get("data-subida") or a.get("data-carpeta")}  # a picker posts the chosen file from the page's script
-            self.forms.append(self.form)
-            if self.card is not None:
-                self.card["forms"].append(self.form)
-        elif tag == "input" and self.form is not None and a.get("name"):
-            if a.get("type") != "checkbox":  # a tick travels only when the person makes it
-                self.form["fields"][a["name"]] = a.get("value", "")
-            if "required" in a:
-                self.form["required"].append(a["name"])
-        elif tag == "button" and self.form is not None:
-            self.button = {"name": a.get("name"), "value": a.get("value", ""), "label": ""}
-            self.form["buttons"].append(self.button)
-        elif tag == "a" and self.card is not None:
-            self.link = {"href": a.get("href"), "label": "", "target": a.get("target"), "rel": a.get("rel")}
-            self.card["links"].append(self.link)
-
-    def handle_endtag(self, tag):
-        if tag == "article":
-            self.card = None
-        elif tag in ("h2", "h3"):
-            self.title = False
-        elif tag == "form":
-            self.form = None
-        elif tag == "button":
-            self.button = None
-        elif tag == "a":
-            self.link = None
-
-    def handle_data(self, data):
-        if self.card is not None:
-            self.card["text"] += data
-            if self.title:
-                self.card["title"] += data
-        if self.button is not None:
-            self.button["label"] += data
-        if self.link is not None:
-            self.link["label"] += data
-
-
-def read(page):
-    parser = _Page()
-    parser.feed(page)
-    return parser
-
-
-def cards_of(page):
-    return read(page).cards
-
-
-def card(page, title):
-    found = [c for c in cards_of(page) if c["title"] == title]
-    assert len(found) == 1, [c["title"] for c in cards_of(page)]
-    return found[0]
-
-
-def button(holder, label):
-    """(form, button) for the one button with that label among the forms of a card or a page."""
-    forms = holder["forms"] if isinstance(holder, dict) else holder.forms
-    found = [(f, b) for f in forms for b in f["buttons"] if b["label"] == label]
-    assert len(found) == 1, [b["label"] for f in forms for b in f["buttons"]]
-    return found[0]
-
-
-def press(b, holder, label, **typed):
-    """What a browser sends on that click: the button's form, with what the person typed or ticked."""
-    form, pressed = button(holder, label)
-    fields = {**form["fields"], **typed}
-    if pressed["name"]:
-        fields[pressed["name"]] = pressed["value"]
-    assert form["method"] == "post"
-    return b.post(form["action"], fields)
-
-
-def link(c, label):
-    found = [a for a in c["links"] if a["label"] == label]
-    assert len(found) == 1, [a["label"] for a in c["links"]]
-    return found[0]
 
 
 def labels(c):
@@ -271,7 +172,7 @@ def test_cerrar_on_a_stuck_role_archives_it_through_the_stage_gate(running):
     assert "Anotado: ya no postulas a Example Co." in b.get(back(key))[2]
 
 
-def test_a_coming_interview_is_a_card_to_prepare_or_practice(running, mac_zone):  # noqa: F811
+def test_a_coming_interview_is_a_card_to_prepare_or_practice(running, mac_zone):
     b = running.browser
     key = applied(running, ROLE)
     workflow.transition(key, "Phone Screen", "Applied", "2026-11-20")
@@ -285,7 +186,7 @@ def test_a_coming_interview_is_a_card_to_prepare_or_practice(running, mac_zone):
 
 # ---- nothing sent ----
 
-def test_every_card_button_posts_to_its_own_screens_route_and_no_card_reaches_outside_this_mac(running, monkeypatch, mac_zone):  # noqa: F811
+def test_every_card_button_posts_to_its_own_screens_route_and_no_card_reaches_outside_this_mac(running, monkeypatch, mac_zone):
     monkeypatch.setattr(providers, "call", lambda *a, **kw: pytest.fail("a card called a model"))
     b = running.browser
     prepared, stuck, talk = _key(running, ROLE), applied(running, "Head of Operations", "2026-11-09"), applied(running, "Product Designer")

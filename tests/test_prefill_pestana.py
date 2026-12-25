@@ -12,29 +12,18 @@ from pathlib import Path
 import pytest
 
 from tooling import app_core, applications, decision, prefill, prefill_ui, second_reader, triage
-from tests.test_app import running, _db, _key  # noqa: F401
-from tests.test_discover import env, fake_client  # noqa: F401
-from tests.test_prefill import ANA, FIXTURES, FORM_URL, ext, pair, postular
+from tests.support_app import _db, _key
+from tests.support_discover import fake_client
+from tests.support_prefill import ANA, FIXTURES, FORM_URL, ext, pair, postular
+from tests.support_prefill_pestana import DESCRIPTION, PAGE, posting
 
 PDF = b"%PDF-1.4 synthetic cv for tests\n"
 LINKEDIN = "https://www.linkedin.com/jobs/view/7700000001/?trackingId=abc"
-PAGE = "https://careers.fictional.example/jobs/program-lead?gh_jid=77"
 
 
 @pytest.fixture(autouse=True)
 def no_model(monkeypatch):
     monkeypatch.setattr(second_reader, "enabled", lambda **_kw: False)
-
-
-DESCRIPTION = ("Lead regulated program operations across teams: own the roadmap, manage vendors and report on delivery "
-               "every quarter to the leadership of a growing company.")
-
-
-def posting(title="Program Lead", company="Fictional Co"):
-    return ('<html><script type="application/ld+json">' + json.dumps({
-        "@type": "JobPosting", "title": title, "hiringOrganization": {"name": company},
-        "jobLocation": {"address": {"addressLocality": "Remote US"}}, "description": f"<p>{DESCRIPTION}</p>"})
-        + "</script></html>").encode()
 
 
 def serve(running, pages):

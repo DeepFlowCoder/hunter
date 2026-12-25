@@ -11,18 +11,7 @@ import urllib.error
 import pytest
 
 from tooling import evaluator, interview_coach as coach, providers, recordings as rec, second_reader as sr, ui_text
-from tests.test_app import running, _db  # noqa: F401 (running is a fixture)
-from tests.test_discover import env  # noqa: F401 (env is a fixture)
-
-KEY = "synthetic-test-credential"
-
-
-class Store:
-    def __init__(self, key=KEY):
-        self.key = key
-
-    def get(self, account):
-        return self.key
+from tests.support_providers import KEY, Store, _response
 
 
 def test_defaults_stay_on_anthropic_with_the_current_models():
@@ -65,17 +54,6 @@ def test_estimate_uses_the_use_tokens_and_the_model_price():
     assert providers.estimate("coaching", "anthropic", "claude-sonnet-4-6") == pytest.approx(
         (45000 * 3.00 + 1800 * 15.00) / 1e6)
     assert providers.estimate("calificacion", "deepseek", "sin-precio") is None
-
-
-# ---------- DeepSeek transport (fake opener) ----------
-def _response(payload):
-    class Response(io.BytesIO):
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *exc):
-            return False
-    return Response(json.dumps(payload).encode())
 
 
 def test_deepseek_request_shape_json_mode_and_usage_mapping():
@@ -190,7 +168,8 @@ def test_caller_follows_the_deepseek_selection_and_logs_provider_and_spend():
 
 
 def test_deepseek_selection_changes_the_cache_identity(env):
-    from tests.test_role_fit import fake_api, score
+    from tests.support_role_fit import fake_api
+    from tests.support_role_fit import score
     calls = []
     res = score(sr.Caller(keychain=Store(), api=fake_api(calls)))
     assert res["fit_reading"]["provider"] == "anthropic" and len(calls) == 1

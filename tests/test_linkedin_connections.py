@@ -6,8 +6,8 @@ import yaml
 
 from tooling import discover, linkedin_connections as lc, triage
 from tooling import app_core, cards_html
-from tests.test_discover import TODAY, env, fake_client  # noqa: F401
-from tests.test_triage import make_profile
+from tests.support_discover import TODAY, fake_client
+from tests.support_triage import make_profile
 
 FIXTURE = Path(__file__).parent / "fixtures" / "linkedin_connections.csv"
 ENTRIES = [{"company": "Example Co", "aliases": ["Example México"]}]

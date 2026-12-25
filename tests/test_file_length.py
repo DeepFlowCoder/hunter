@@ -1,16 +1,20 @@
-"""Cap on the length of every file in tooling/.
+"""Cap on the length of every file in tooling/ and in tests/.
 
 Intent: app.py had grown to 3,651 lines
 and was split by screen; no tooling file may pass 1,000 lines. Files that were already
 over when the cap began are listed in EXCEPTIONS with their size then; an exception can
-only go down, and is deleted once its file fits.
+only go down, and is deleted once its file fits. tests/ is held to the same cap (its one long file,
+test_app.py, is split by screen as its tests move out).
 """
 import glob
 import os
 
 CAP = 1000
-TOOLING = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tooling")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TOOLING = os.path.join(ROOT, "tooling")
+TESTS = os.path.join(ROOT, "tests")
 EXCEPTIONS = {"discover.py": 1100}
+TEST_EXCEPTIONS = {"test_app.py": 1700}
 
 
 def lengths(folder=TOOLING):
@@ -31,6 +35,12 @@ def test_no_tooling_file_passes_the_cap_or_its_exception():
     sizes = lengths()
     assert {"app.py", "decidir_ui.py", "discover.py"} <= set(sizes)
     assert violations(sizes) == {}
+
+
+def test_no_test_file_passes_the_cap_or_its_exception():
+    sizes = lengths(TESTS)
+    assert {"conftest.py", "test_app.py", "test_file_length.py"} <= set(sizes)
+    assert violations(sizes, TEST_EXCEPTIONS) == {}
 
 
 def test_the_check_flags_growth_over_cap_over_exception_and_stale_exceptions(tmp_path):

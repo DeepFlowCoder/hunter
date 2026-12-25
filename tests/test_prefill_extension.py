@@ -23,9 +23,8 @@ import pytest
 from tooling import applications, prefill
 from tooling import app_core
 from tests.chrome_pipe import EXTENSION, FIXTURES, Chrome, needs_chrome
-from tests.test_app import running, _key  # noqa: F401
-from tests.test_discover import env  # noqa: F401
-from tests.test_prefill import ANA, FORM_URL, fields
+from tests.support_app import _key
+from tests.support_prefill import ANA, FORM_URL, fields
 
 pytestmark = needs_chrome
 FORM_JS = (EXTENSION / "form.js").read_text(encoding="utf-8")

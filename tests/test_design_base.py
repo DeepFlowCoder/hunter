@@ -13,9 +13,9 @@ from pathlib import Path
 import yaml
 
 from tooling import app_core, cards_html, icono, prep_ui, ui_base, workflow
-from tests.test_app import _contrast, _key, running  # noqa: F401 (fixture)
-from tests.test_discover import TODAY, env  # noqa: F401 (fixture)
-from tests.test_ventana import _palettes
+from tests.support_app import _contrast, _key
+from tests.support_discover import TODAY
+from tests.support_ventana import _palettes
 
 POPUP = Path(__file__).resolve().parents[1] / "extension" / "popup.html"
 RULED_OUT = "Customer service representative needed."  # one of the test profile's disqualifiers

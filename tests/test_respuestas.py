@@ -9,11 +9,9 @@ import urllib.parse
 import pytest
 
 from tooling import app_core, drafting, prefill
-from tests.test_app import running, _db, _key  # noqa: F401 (fixture)
-from tests.test_discover import env, TODAY  # noqa: F401 (fixture)
-from tests.test_documents import prepared  # noqa: F401 (fixture)
-from tests.test_drafting import MASTER, Store, drafted, fake_api  # noqa: F401 (fixture)
-from tests.test_por_enviar import FakeApi, batch, confirm, review, reads  # noqa: F401 (fixture)
+from tests.support_discover import TODAY
+from tests.support_drafting import Store, fake_api
+from tests.support_por_enviar import FakeApi, confirm, review, reads
 
 SENT = ("Describe an automation you deployed for support teams.",
         "Why do you want to work at Fictional?")

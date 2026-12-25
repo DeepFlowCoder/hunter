@@ -7,18 +7,8 @@ import re
 import sqlite3
 
 from tooling import app_core, paging, referrals, role_fit, ui_text
-from tests.test_app import _db, running  # noqa: F401 (running is a fixture)
-from tests.test_discover import env  # noqa: F401
-from tests.test_grouping import TODAY, _row
-
-
-def _rows(n, **extra):
-    """n roles from n different companies, best score first, so the stream keeps the given order."""
-    rows = [_row(f"r{i:03d}", f"Company {i:03d}", 99 - i // 2, jd_path="x", captured=False, location="Remote")
-            for i in range(n)]
-    for r in rows:
-        r.update(date_added=TODAY, contacts=[], li={}, ref_state="", **extra)
-    return rows
+from tests.support_grouping import TODAY, _row
+from tests.support_pulido_pantallas import _rows
 
 
 def _order(page):

@@ -12,10 +12,8 @@ import tempfile
 
 import pytest
 
-from tests.test_app import running  # noqa: F401
-from tests.test_cv_profile import CV
-from tests.test_discover import env  # noqa: F401
-from tests.test_recordings import raw_upload
+from tests.support_cv_profile import CV
+from tests.support_recordings import raw_upload
 from tooling import cv_master, cv_profile, linkedin_connections, profile_edit, uploads
 
 CONNECTIONS = ("First Name,Last Name,URL,Email Address,Company,Position,Connected On\n"

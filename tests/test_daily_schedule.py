@@ -12,24 +12,7 @@ import pytest
 from tooling.daily_schedule import Schedule
 from tooling.process_lock import ProcessLock
 from tooling import scheduled_daily
-
-
-class FakeLaunchd:
-    def __init__(self):
-        self.loaded = False
-        self.fail = ""
-        self.calls = []
-
-    def __call__(self, args, **kwargs):
-        assert args[0] == "/bin/launchctl"
-        self.calls.append(args[1:])
-        verb = args[1]
-        rc = 1 if verb == self.fail else 0
-        if verb == "print":
-            rc = 0 if self.loaded else 113
-        elif not rc:
-            self.loaded = verb == "bootstrap"
-        return SimpleNamespace(returncode=rc)
+from tests.support_daily_schedule import FakeLaunchd
 
 
 def test_only_the_switch_installs_or_removes_the_job(tmp_path):

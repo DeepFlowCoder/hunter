@@ -22,8 +22,7 @@ import urllib.parse
 
 import pytest
 
-from tests.test_launcher import (NEEDS_MAC, INSTALL_TOOLS, MACH_O, _free_port, read_entry_link,
-                                 start_servidor)
+from tests.support_launcher import NEEDS_MAC, INSTALL_TOOLS, MACH_O, _free_port, read_entry_link, start_servidor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EMPAQUETAR = os.path.join(ROOT, "tooling", "empaquetar.sh")

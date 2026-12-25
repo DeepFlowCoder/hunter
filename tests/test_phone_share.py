@@ -9,11 +9,10 @@ import datetime
 import pytest
 
 from tooling import app_core, discover, phone, second_reader
-from tests.test_app import running, _db  # noqa: F401
-from tests.test_discover import env  # noqa: F401
-from tests.test_phone_app import call, pair
-from tests.test_discover import fake_client
-from tests.test_prefill_pestana import DESCRIPTION, PAGE, posting
+from tests.support_app import _db
+from tests.support_phone_app import call, pair
+from tests.support_discover import fake_client
+from tests.support_prefill_pestana import DESCRIPTION, PAGE, posting
 
 SHARE = "/api/extensiones/compartir"
 LINKEDIN = "https://www.linkedin.com/jobs/view/7700000001/?trackingId=abc"

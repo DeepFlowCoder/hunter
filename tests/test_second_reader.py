@@ -10,49 +10,9 @@ import pytest
 from tooling import evaluator, gmail_alerts as gm, interview_coach as coach, recordings as rec, second_reader as sr, triage
 from tooling import capture
 from tooling import app_core, cards_html, failures, fit_ui, pipeline_db, providers
-from tests.test_app import running, wait_reading, _db  # noqa: F401 (running is a fixture)
-from tests.test_discover import env  # noqa: F401 (env is a fixture)
-from tests.test_triage import make_profile
-
-KEY = "synthetic-test-credential"
-JD = ("# Delivery Lead — Fictional Co\n\n- **Source:** manual (board `app`, id `x`)\n- **URL:** https://example.com/jobs/1\n"
-      "\n---\n\nWe are a SaaS company hiring a Senior Delivery Lead to run client-facing technical deployments "
-      "of our platform.\nYou will own rollout programs end to end with enterprise customers.\n"
-      "Remote within the Americas, any time zone from UTC-8 to UTC-3.\nMust have SQL and Python. Nice to have: Lean.\n")
-ANSWER = {"profiles": [{"profile": "test", "confidence": "alta", "disqualifiers": [], "criteria": [
-    {"criterion": "role", "points": 30, "quote": "run client-facing technical deployments of our platform", "why": "núcleo"},
-    {"criterion": "strengths", "points": 25, "quote": "Must have SQL and Python", "why": "datos"},
-    {"criterion": "level", "points": 15, "quote": "hiring a Senior Delivery Lead", "why": "nivel"},
-    {"criterion": "learning", "points": 0, "quote": "", "why": "nada"},
-    {"criterion": "sector", "points": 15, "quote": "We are a SaaS company", "why": "sector"}]}]}
-
-
-class Store:
-    def __init__(self, key=KEY):
-        self.key, self.calls = key, []
-
-    def get(self, account):
-        self.calls.append(account)
-        return self.key
-
-
-def fake_api(calls, *, raw=None, usage=None):
-    def api(text, key, **kw):
-        calls.append((text, key, kw))
-        kw["usage"].update(usage or {"input_tokens": 3000, "output_tokens": 400})
-        return raw if raw is not None else json.dumps(ANSWER)
-    return api
-
-
-def score(caller=None, jd=JD, profiles=None, **kw):
-    return triage.score_jd_multi(jd, company="Fictional Co", title="Delivery Lead", location="",
-                                 profiles=profiles or [("test", make_profile())], role_key="role-1",
-                                 caller=caller, **kw)
-
-
-def ask(caller):
-    return caller.ask("synthetic", ["test"], system=evaluator.SYSTEM, schema=evaluator.SCHEMA,
-                      validate=evaluator._validate, via=evaluator.VIA)
+from tests.support_app import wait_reading, _db
+from tests.support_triage import make_profile
+from tests.support_second_reader import JD, KEY, Store, _daily_env, ask, score, ANSWER, fake_api
 
 
 @pytest.mark.parametrize("raw, stop", [("not json", None), (json.dumps({"profiles": {"test": []}}), None),
@@ -127,7 +87,8 @@ def test_month_usage_estimates_spend_per_model():
 
 def test_daily_reads_once_and_reports_the_spend(env):
     from tooling import discover
-    from tests.test_discover import fake_client, TODAY
+    from tests.support_discover import fake_client
+    from tests.support_discover import TODAY
     discover.run(env.targets, client=fake_client(), today=TODAY)
     calls = []
     def api(text, key, **kw):
@@ -257,17 +218,6 @@ def test_two_consecutive_failures_stop_spending_but_success_resets_the_streak():
     assert sr.month_usage()["calls"] == 4
 
 
-def _daily_env(env):
-    from tooling import discover, pipeline_db
-    from tests.test_discover import fake_client, TODAY
-    discover.run(env.targets, client=fake_client(), today=TODAY)
-    paths = [Path(triage.OPPS_DIR) / folder / "JD.md" for folder in pipeline_db.load_fmap().values()]
-    assert len(paths) > 2
-    for path in paths:
-        path.write_text(JD)
-    return paths
-
-
 def test_daily_stops_after_two_failures_and_scores_remaining_with_rules(env):
     _daily_env(env)
     def opener(request, timeout):
@@ -331,7 +281,8 @@ def test_daily_network_releases_lock_and_preserves_concurrent_edits(env, tmp_pat
 def test_capture_saves_rules_before_short_llm_call_outside_lock(env, monkeypatch, tmp_path):
     from tooling import discover
     from tooling.process_lock import ProcessLock
-    from tests.test_discover import fake_client, TODAY
+    from tests.support_discover import fake_client
+    from tests.support_discover import TODAY
     lock = ProcessLock(str(tmp_path / "app.lock"))
     seen = []
     def api(text, key, **kw):

@@ -8,8 +8,6 @@ import pytest
 import yaml
 
 from tooling import copiloto, copiloto_ui, providers, second_reader as sr
-from tests.test_app import running  # noqa: F401 (fixture)
-from tests.test_discover import env  # noqa: F401 (fixture)
 
 TODAY = "2026-12-08"
 SECRET_NOTE = "mi sueldo actual es 61000 y mi jefa Marta Ibarra no sabe"

@@ -6,8 +6,8 @@ import re
 import urllib.parse
 
 from tooling import historial_ui, vistas, workflow
-from tests.test_app import _db, _key, running  # noqa: F401 (fixture)
-from tests.test_discover import TODAY, env  # noqa: F401 (fixture)
+from tests.support_app import _db, _key
+from tests.support_discover import TODAY
 
 
 def _main(page):

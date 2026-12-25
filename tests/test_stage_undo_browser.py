@@ -9,9 +9,9 @@ import urllib.parse
 import pytest
 
 from tests.chrome_pipe import Chrome, needs_chrome, settle_page
-from tests.test_app import _db, _key, running  # noqa: F401 (fixture)
-from tests.test_decision_cards import ROLE, TODAY
-from tests.test_discover import env  # noqa: F401 (fixture)
+from tests.support_app import _db, _key
+from tests.support_discover import TODAY
+from tests.support_decision_cards import ROLE
 from tooling import workflow
 
 pytestmark = needs_chrome

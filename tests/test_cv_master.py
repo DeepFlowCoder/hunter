@@ -13,11 +13,10 @@ import urllib.parse
 import pytest
 
 from tooling import cv_master, documents, drafting, providers
-from tests.test_app import running, _wizard_form  # noqa: F401 (fixture)
-from tests.test_discover import env  # noqa: F401 (fixture)
-from tests.test_drafting import MASTER
-from tests.test_por_enviar import FakeApi, batch, confirm, drafts_of, outcomes, review  # noqa: F401 (fixture)
-from tests.test_recordings import raw_upload
+from tests.support_app import _wizard_form
+from tests.support_drafting import MASTER
+from tests.support_por_enviar import FakeApi, confirm, drafts_of, outcomes, review
+from tests.support_recordings import raw_upload
 
 # pdftotext -layout output of a synthetic one-page CV: centred name, padded columns, a bullet glyph.
 PDF_TEXT = """          Lucía Prueba Ejemplo

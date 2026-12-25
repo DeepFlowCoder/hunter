@@ -12,9 +12,9 @@ import pytest
 
 from tooling import board_discovery as boards
 from tooling import discover, linkedin_alerts as li, triage
-from tests.test_discover import FIXTURES, TODAY, env, fake_client  # noqa: F401
-from tests.test_linkedin_alerts import _eml
-from tests.test_triage import make_profile
+from tests.support_discover import FIXTURES, TODAY, fake_client
+from tests.support_linkedin_alerts import _eml
+from tests.support_triage import make_profile
 
 
 def _response(payload):

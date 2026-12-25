@@ -10,9 +10,8 @@ import pytest
 import yaml
 
 from tooling import role_fit
-from tests.test_app import _wizard_form, running  # noqa: F401 (fixture)
-from tests.test_discover import env  # noqa: F401 (fixture)
-from tests.test_survey import _Form
+from tests.support_app import _wizard_form
+from tests.support_survey import _Form
 
 LISTS = {"fit_do": "* Analizar datos de operación\nMejorar procesos de logística", "fit_avoid": "Ventas en frío",
          "fit_strengths": "* SQL\nPython", "fit_learn": "Pronósticos con aprendizaje automático", "fit_w_role": "5",

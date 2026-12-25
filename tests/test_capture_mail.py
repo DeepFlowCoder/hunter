@@ -8,9 +8,9 @@ import pytest
 
 from tooling import capture_mail as mail, gmail_alerts as gm
 from tooling import app_core
-from tests.test_discover import env, fake_client, TODAY  # noqa: F401
-from tests.test_gmail_alerts import FakeGoogle, _connected
-from tests.test_triage import make_two_profiles
+from tests.support_discover import fake_client, TODAY
+from tests.support_gmail_alerts import FakeGoogle, _connected
+from tests.support_triage import make_two_profiles
 
 
 ACCOUNT = "test.person@example.com"

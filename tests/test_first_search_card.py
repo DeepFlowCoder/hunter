@@ -7,8 +7,8 @@ import time
 
 from tooling import discover
 from tests.chrome_pipe import Chrome, needs_chrome
-from tests.test_app import Browser, _db, running  # noqa: F401 (fixture)
-from tests.test_discover import TODAY, env  # noqa: F401 (fixture)
+from tests.support_app import Browser, _db
+from tests.support_discover import TODAY
 
 LINES = [("Gmail", "sin conectar", True), ("Bolsas", "3 nuevas, 1 con error", False)]
 

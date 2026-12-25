@@ -7,8 +7,7 @@ import re
 import urllib.parse
 
 from tooling import outreach, workflow
-from tests.test_app import _key, running  # noqa: F401 (fixture)
-from tests.test_discover import TODAY, env  # noqa: F401 (fixture)
+from tests.support_app import _key
 
 ROLES = ("Senior Program Manager, Operations", "Operations Manager", "Head of Operations")
 

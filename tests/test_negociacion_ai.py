@@ -8,11 +8,10 @@ import json
 import pytest
 
 from tooling import negociacion as ng, negociacion_ai as nai, ofertas, providers, second_reader as sr
-from tests.test_discover import env, TODAY  # noqa: F401
-from tests.test_documents import prepared  # noqa: F401
-from tests.test_negociacion import good_form, make_views
-from tests.test_ofertas import EVENT, Handler, Keychain, OFFER, sealed_env  # noqa: F401
-from tests.test_providers import KEY, Store
+from tests.support_discover import TODAY
+from tests.support_negociacion import good_form, make_views
+from tests.support_ofertas import EVENT, Handler, Keychain, OFFER
+from tests.support_providers import KEY, Store
 
 TERMS = ng.confirm(good_form())
 ASK = {'kind': 'base', 'amount': 90000.0}
@@ -21,7 +20,7 @@ GOOD = ['Gracias de nuevo por la oferta para {puesto} en {empresa}. Me entusiasm
 
 
 @pytest.fixture(autouse=True)
-def isolated(env):  # noqa: F811
+def isolated(env):
     return env
 
 
@@ -96,7 +95,7 @@ def test_a_draft_the_daily_budget_cannot_cover_sends_nothing_and_reads_no_key():
     assert len(calls) == 1 and sr.daily_usage()['reserved_usd'] == 0
 
 
-def test_the_role_page_turns_it_on_drafts_and_forgets_a_draft_when_the_ask_changes(sealed_env, prepared, monkeypatch):  # noqa: F811
+def test_the_role_page_turns_it_on_drafts_and_forgets_a_draft_when_the_ask_changes(sealed_env, prepared, monkeypatch):
     _, row, _ = prepared
     keychain = Keychain()
     views = make_views(row, keychain, monkeypatch)

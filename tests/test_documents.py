@@ -12,20 +12,9 @@ import pytest
 
 from tooling import applications as a, datos, documents as d, pipeline_db, ui_text
 from tooling import app_core
-from tests.test_discover import env, TODAY  # noqa: F401
-from tests.test_applications import row, saved_row
-from tests.test_app import running, _db, _key  # noqa: F401
-
-
-@pytest.fixture
-def prepared(env):
-    variants = Path(a.VARIANTS_DIR)
-    variants.mkdir(parents=True)
-    (variants / "AI-Builder.md").write_text("# Synthetic CV\n\nBuilt synthetic evaluation tools.\n")
-    r = row(env)
-    result = {"cv_variant": "AI-Builder", "profile": "ai-fde", "lane": "ai-deployment"}
-    a.prepare(r, result, TODAY)
-    return env, saved_row(env, r), result
+from tests.support_discover import TODAY
+from tests.support_applications import row, saved_row
+from tests.support_app import _db, _key
 
 
 def test_predictable_tree_editable_cv_and_preserved_edits(prepared):

@@ -14,11 +14,11 @@ import urllib.parse
 import yaml
 
 from tooling import cards_html, fit_ui, role_fit, second_reader as sr, triage, workflow
-from tests.test_app import TODAY, running, wait_reading  # noqa: F401 (fixture)
-from tests.test_discover import env  # noqa: F401 (fixture)
-from tests.test_second_reader import Store
-from tests.test_role_fit import EVAL, JD, _set_key, fake_api, profile, score
-from tests.test_triage import make_profile
+from tests.support_discover import TODAY
+from tests.support_app import wait_reading
+from tests.support_second_reader import Store
+from tests.support_role_fit import EVAL, JD, _set_key, fake_api, profile, score
+from tests.support_triage import make_profile
 
 K = "https://www.linkedin.com/jobs/view/4100000004/"  # a fixture role without description
 QUOTE = "answer support tickets on weekends"

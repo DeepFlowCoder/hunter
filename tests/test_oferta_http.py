@@ -8,15 +8,12 @@ Keychain are the stand-ins of tests/conftest.py and tests/test_ofertas.py."""
 import re
 
 from tooling import app_core as core
-from tests.test_app import running  # noqa: F401 (fixture)
-from tests.test_discover import env  # noqa: F401 (fixture)
-from tests.test_negociacion import good_form
-from tests.test_ofertas import sealed_env  # noqa: F401 (fixture)
+from tests.support_negociacion import good_form
 
 OFFER = 'Hi Ana, we are pleased to offer you the role. Base salary: MXN 78,000 per month, a 10% annual bonus and 15 days of aguinaldo. Please reply by 2026-12-04.'
 
 
-def test_pasting_an_offer_confirming_its_terms_and_asking_runs_end_to_end(running, sealed_env):  # noqa: F811
+def test_pasting_an_offer_confirming_its_terms_and_asking_runs_end_to_end(running, sealed_env):
     b = running.browser
     origin = {'Origin': f'http://127.0.0.1:{running.app.port}'}
     key = core.db_rows('SELECT key FROM opportunities')[0]['key']

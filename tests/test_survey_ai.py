@@ -7,11 +7,9 @@ import pytest
 import yaml
 
 from tooling import providers, role_fit, second_reader as sr, state_file, survey, survey_ai
-from tests.test_app import running  # noqa: F401 (fixture)
-from tests.test_discover import env  # noqa: F401 (fixture)
-from tests.test_survey import FORM, _post
-from tests.test_providers import KEY, Store as _Store, _response
-from tests.test_role_fit import profile
+from tests.support_survey import FORM, _post
+from tests.support_providers import KEY, Store as _Store, _response
+from tests.support_role_fit import profile
 
 ANSWERS = survey.clean(FORM)
 

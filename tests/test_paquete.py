@@ -12,8 +12,6 @@ import shutil
 
 from tooling import gmail_alerts, info_plist, paquete, providers
 from tooling.version import VERSION, sparkle_version
-from tests.test_app import running  # noqa: F401 (fixture)
-from tests.test_discover import env  # noqa: F401 (fixture)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 

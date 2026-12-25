@@ -11,9 +11,8 @@ import zlib
 from pathlib import Path
 
 from tooling import icono, ui_base
-from tests.test_app import _tokens, running  # noqa: F401 (fixture)
-from tests.test_discover import env  # noqa: F401 (fixture)
-from tests.test_local_fonts import fetch
+from tests.support_app import _tokens
+from tests.support_local_fonts import fetch
 
 TAB_DIR = "/assets/icono/"  # the route is pinned by tests/test_app_routes.py
 ROOT = Path(__file__).resolve().parents[1]

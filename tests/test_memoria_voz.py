@@ -13,9 +13,7 @@ import re
 import pytest
 
 from tooling import interview_coach as coach, memoria, providers, second_reader as sr, survey, voz
-from tests.test_app import running  # noqa: F401 (fixture)
-from tests.test_discover import env  # noqa: F401 (fixture)
-from tests.test_providers import KEY
+from tests.support_providers import KEY
 
 SAID = "Quiero analizar datos para decidir mejor y mejorar procesos."
 NOTE = {"text": "Analizar datos para decidir mejor", "source": "analizar datos para decidir mejor"}

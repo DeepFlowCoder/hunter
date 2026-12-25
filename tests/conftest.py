@@ -23,6 +23,30 @@ private_env.point_private_paths(SESSION_TMP)
 
 from tests.chrome_pipe import NO_CHROME_REASON  # noqa: E402
 
+# Shared fixtures live in these modules, registered here once: a test file never imports a fixture from another
+# test file. They import tooling, so they load only after the private paths above point at the scratch folder.
+pytest_plugins = [
+    "tests.support_agente_tarjeta",
+    "tests.support_discover",
+    "tests.support_gmail_alerts",
+    "tests.support_app",
+    "tests.support_app_routes",
+    "tests.support_case_decide_browser",
+    "tests.support_caso_auto",
+    "tests.support_cv_format",
+    "tests.support_daily_notice",
+    "tests.support_deck_browser",
+    "tests.support_document_pdfs",
+    "tests.support_documents",
+    "tests.support_drafting",
+    "tests.support_formulario_ui",
+    "tests.support_interaction",
+    "tests.support_launcher",
+    "tests.support_ofertas",
+    "tests.support_por_enviar",
+    "tests.support_ventana",
+]
+
 
 TOOLING = os.path.join(ROOT, "tooling")
 

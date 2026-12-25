@@ -11,8 +11,8 @@ import urllib.parse
 import pytest
 
 from tests.chrome_pipe import Chrome, needs_chrome, settle_page
-from tests.test_app import _key, running  # noqa: F401 (fixture)
-from tests.test_discover import TODAY, env  # noqa: F401 (fixture)
+from tests.support_app import _key
+from tests.support_discover import TODAY
 from tooling import inicio_ui, proceso_ui, role_fit, workflow
 
 

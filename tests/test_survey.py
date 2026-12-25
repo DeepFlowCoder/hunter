@@ -4,28 +4,14 @@ Intent sources: the approved plan (seven questions kept in the private folder; B
 four lists and each filter change accepted separately; Guardar en mis perfiles with one box per profile and
 a backup) and the Vision's rule that personal data stays on the Mac.
 """
-import html.parser
 
 import yaml
 import pytest
 
 from tooling import fit_ui, memoria, profile_edit, role_fit, second_reader, survey, triage
-from tests.test_app import running, wait_reading  # noqa: F401 (fixture)
-from tests.test_discover import env  # noqa: F401 (fixture)
-from tests.test_role_fit import JD, profile
-
-FORM = {
-    "q_do": "* análisis de datos para decisiones\nmejora de procesos\n* análisis de datos para decisiones",
-    "q_avoid": "ventas en frío",
-    "q_strengths": "* SQL\nPython\ncoordinación de equipos",
-    "q_learn": "aprendizaje automático aplicado",
-    "q_new": "40",
-    "q_level": "senior\nlead",
-    "q_salary": "480,000",
-    "q_currency": "MXN",
-    "q_mode": "hibrido",
-    "q_places": "CDMX\nremote mexico",
-}
+from tests.support_app import wait_reading
+from tests.support_role_fit import JD, profile
+from tests.support_survey import FORM, _Form, _post
 
 
 @pytest.fixture(autouse=True)
@@ -72,10 +58,6 @@ def test_proposals_list_only_filters_that_would_change():
     prof = {"geography": {"tier1": ["CDMX", "remote mexico"]}, "comp": {"hard_floor": 60000},
             "seniority": {"points": {"senior": 10, "lead": 10}}}
     assert survey.proposals(survey.clean(FORM), prof) == {"salary": (60000, 480000)}
-
-
-def _post(b, path, form):
-    return b.post(path, {"csrf": b.csrf("/perfil"), **form})
 
 
 def _answered():
@@ -133,71 +115,6 @@ def test_saving_with_no_profile_checked_is_refused(running):
     page = _Form.read(b.get("/perfil/borrador")[2], "/perfil/borrador")
     assert page.sends == sent
     assert "Marca al menos un perfil donde guardar. No se guardó nada; lo que escribiste sigue aquí." in page.text
-
-
-class _Form(html.parser.HTMLParser):
-    """A screen as the person meets it: what the form posting to `action` would send if pressed now (`sends`, plus
-    its hidden fields but the token in `hidden`), each of its fields' attributes, the order of fields and notes, and
-    the words of each note with an id."""
-
-    def __init__(self, action):
-        super().__init__()
-        self.action, self.inside = action, False
-        self.sends, self.hidden, self.attrs, self.notes, self.order, self.text = {}, {}, {}, {}, [], ""
-        self.textarea = self.select = self.note = None
-        self.options = []
-
-    @classmethod
-    def read(cls, page, action):
-        form = cls(action)
-        form.feed(page)
-        return form
-
-    def handle_starttag(self, tag, attrs):
-        a = dict(attrs)
-        name = a.get("name")
-        if tag == "form":
-            self.inside = a.get("action") == self.action
-        elif tag == "input" and name and self.inside and a.get("type") == "hidden":
-            if name != "csrf":
-                self.hidden[name] = a.get("value", "")
-        elif tag in ("input", "textarea", "select") and name and self.inside:
-            self.attrs[name] = a
-            self.order.append(name)
-            if tag == "textarea":
-                self.textarea, self.sends[name] = name, ""
-            elif tag == "select":
-                self.select, self.options = name, []
-            elif a.get("type") != "checkbox" or "checked" in a:  # a box travels only when ticked
-                self.sends[name] = a.get("value", "")
-        elif tag == "option" and self.select:
-            self.options.append({"value": a.get("value"), "selected": "selected" in a, "text": ""})
-        elif tag == "p" and a.get("id"):
-            self.note = a["id"]
-            self.notes[self.note] = ""
-            self.order.append(self.note)
-
-    def handle_endtag(self, tag):
-        if tag == "form":
-            self.inside = False
-        elif tag == "textarea":
-            self.textarea = None
-        elif tag == "select" and self.select:
-            # The selected option, else the first; an option without a value sends its words.
-            chosen = next((o for o in self.options if o["selected"]), self.options[0])
-            self.sends[self.select] = chosen["text"] if chosen["value"] is None else chosen["value"]
-            self.select = None
-        elif tag == "p":
-            self.note = None
-
-    def handle_data(self, data):
-        self.text += data
-        if self.textarea:
-            self.sends[self.textarea] += data
-        if self.select and self.options:
-            self.options[-1]["text"] += data
-        if self.note:
-            self.notes[self.note] += data
 
 
 def test_a_refused_draft_comes_back_with_its_lists_ideal_and_ticks(running):

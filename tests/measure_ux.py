@@ -36,7 +36,7 @@ def has_module(name):
 def sources_screens(a, b, dest, screens):
     """Fuentes by link: a synthetic report for status lines, then the preview and its unreadable case."""
     from tooling import discover, targets_edit
-    from tests.test_discover import fake_client
+    from tests.support_discover import fake_client
     companies = [t['company'] for t in targets_edit.read_targets(a.targets_path)]
     report = {'date': bench.TODAY, 'dry_run': False, 'new': [],
               'targets': [{'company': c, 'found': 12, 'kept': i % 5} for i, c in enumerate(companies[2:])],
@@ -92,8 +92,8 @@ def start(home, port=0):
     triage.EXAMPLE_PROFILES_DIR = str(ROOT / 'tooling' / 'profiles')
     triage.EXAMPLE_PROFILE = str(ROOT / 'tooling' / 'targeting_profile.yaml')
     from tooling.daily_schedule import Schedule
-    from tests.test_app import Browser
-    from tests.test_daily_schedule import FakeLaunchd
+    from tests.support_app import Browser
+    from tests.support_daily_schedule import FakeLaunchd
     app_core._today = lambda: bench.TODAY
     # These actions only touch the synthetic pipeline (bench.isolate guards it).
     workflow.decide(keys[60], 'To Apply', bench.TODAY)

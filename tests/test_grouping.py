@@ -1,23 +1,14 @@
 """Decidir by company, the soft same-company guard and the quadrant map. Synthetic data only."""
 import re
-import sqlite3
 import urllib.parse
 
 import pytest
 
 from tooling import app_core
 from tooling import grouping, quadrant, role_fit
-from tests.test_app import _db, _key, running  # noqa: F401 (running is a fixture)
-from tests.test_discover import env  # noqa: F401 (env is a fixture)
-from tests.test_role_fit import setup_roles as _fit_setup
-from tests.test_role_fit import EVAL
-
-TODAY = "2026-12-02"
-
-
-def _row(key, company, score=80, rec="APPLY", **extra):
-    return {"key": key, "company": company, "title": f"Role {key}", "source_es": "Bolsa oficial",
-            "result": {"final_score": score, "recommendation": rec, "profile": "ai-fde"}, **extra}
+from tests.support_app import _db, _key
+from tests.support_role_fit import setup_roles as _fit_setup, EVAL
+from tests.support_grouping import TODAY, _apply_elsewhere, _row
 
 
 def test_company_key_ignores_case_accents_punctuation_and_legal_suffixes():
@@ -200,19 +191,6 @@ def test_map_stays_once_every_role_is_decided_and_names_the_best_decided():
     assert "Los cuadros son las 5 que ya decidiste." in page and "Por decidir</span>" not in page
     assert [m for m in re.findall(r'class="pt x decided( top)?"', page)] == [" top", " top", " top", "", ""]
     assert "<summary>Déjala pasar · 2 decididas" in page and "<summary>Ve por ella · 3 decididas" in page
-
-
-# ---------- in the app ----------
-def _apply_elsewhere(env, company, status="Applied", day="2026-11-20"):
-    con = sqlite3.connect(env.db)
-    try:
-        con.execute("INSERT INTO opportunities(key, company, title, status, date_added) VALUES(?,?,?,?,?)",
-                    ("synthetic-earlier", company, "Earlier Role", status, day))
-        con.execute("INSERT INTO status_history(key, company, title, status, snapshot_date) VALUES(?,?,?,?,?)",
-                    ("synthetic-earlier", company, "Earlier Role", "Applied", day))
-        con.commit()
-    finally:
-        con.close()
 
 
 def test_decidir_moves_an_applied_company_aside_and_the_apply_step_asks_to_confirm(running):

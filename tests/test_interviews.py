@@ -3,7 +3,7 @@ import sqlite3
 import pytest
 
 from tooling import interviews, workflow
-from tests.test_workflow import seed
+from tests.support_workflow import seed
 
 
 def save(key, **kwargs):

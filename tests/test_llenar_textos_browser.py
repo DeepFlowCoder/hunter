@@ -12,8 +12,7 @@ from pathlib import Path
 import pytest
 
 from tests.chrome_pipe import Chrome, needs_chrome, settle_page
-from tests.test_app import _db, _key, running  # noqa: F401 (fixture)
-from tests.test_discover import env  # noqa: F401 (fixture)
+from tests.support_app import _key
 from tooling import applications, workflow
 
 pytestmark = needs_chrome

@@ -11,8 +11,7 @@ import threading
 from tooling import actualizaciones
 from tooling.version import REPO
 from tooling import phone
-from tests.test_app import Browser, running  # noqa: F401 (fixture)
-from tests.test_discover import env  # noqa: F401 (fixture)
+from tests.support_app import Browser
 
 
 def _release(tag, url=None):

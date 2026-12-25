@@ -1,41 +1,10 @@
 """The iPhone app's door: JSON pairing and the extensions credential."""
 import datetime
-import http.client
 import json
 
 from tooling import daily_notice, phone
-from tests.test_discover import env  # noqa: F401 (fixture used by running)
-from tests.test_app import running  # noqa: F401 (fixture)
-from tests.test_phone import HOST, ORIGIN, Phone, _mac_on
-
-
-def call(running, method, path, body=None, host=HOST, headers=None):
-    conn = http.client.HTTPConnection("127.0.0.1", running.app.port, timeout=10)
-    h = {"Host": host, **(headers or {})}
-    raw = None
-    if body is not None:
-        raw = json.dumps(body)
-        h.setdefault("Content-Type", "application/json")
-    conn.request(method, path, body=raw, headers=h)
-    r = conn.getresponse()
-    text = r.read().decode("utf-8")
-    conn.close()
-    return r.status, (json.loads(text) if text.startswith("{") else text)
-
-
-def mint(running, b, csrf):
-    b.post("/telefono/emparejar", dict(csrf=csrf))
-    return running.app.pairing[0], running.app.pairing_code[0]
-
-
-def pair(running, how="t"):
-    b, csrf = _mac_on(running)
-    token, code = mint(running, b, csrf)
-    body = {"t": token} if how == "t" else {"codigo": code}
-    status, got = call(running, "POST", "/api/emparejar", body)
-    assert status == 200, got
-    assert call(running, "POST", "/api/emparejar", body)[0] == 403  # the same token or code, spent by the first use
-    return b, csrf, got
+from tests.support_phone import ORIGIN, Phone, _mac_on
+from tests.support_phone_app import call, mint, pair
 
 
 def test_the_app_pairs_by_qr_token_and_gets_both_credentials_once(running):

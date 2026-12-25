@@ -14,12 +14,11 @@ import pytest
 import yaml
 
 from tooling import capture, career_sites, discover, page_extract, second_reader as sr
-from tests.test_app import running, wait_reading, _db  # noqa: F401 (fixture)
-from tests.test_discover import env  # noqa: F401 (fixture)
-from tests.test_role_fit import EVAL, JD, _set_key
-from tests import test_role_fit
+from tests.support_app import wait_reading, _db
+from tests.support_role_fit import EVAL, JD, _set_key
+from tests import support_role_fit
+from tests.support_capture_links import redirecting, B, A
 
-A, B = "93.184.216.34", "93.184.216.35"
 HOSTS = {h: A for h in ("short.example", "go.example", "jobs.example", "a.example", "acme.bamboohr.com",
                         "careers.teamtailor.com", "acme.wd5.myworkdayjobs.com")} | {"careers.example": B}
 
@@ -32,14 +31,6 @@ PAGE = ("<html><nav>Inicio Empleos Contacto</nav><body><header><h1>Program Manag
         f"<p>{JD}</p><p>Benefits include a learning budget and flexible hours for the whole team, "
         "with a quarterly review of goals and a yearly offsite for everyone.</p>"
         "<div hidden>Secret hidden offer</div><p style='display: none'>Also hidden</p></body></html>")
-
-
-def redirecting(routes, requests):
-    """A recorded transport: url -> (status, headers, body); every (url, address) pair is logged."""
-    def request(url, timeout, addresses):
-        requests.append((url, addresses))
-        return routes[url]
-    return request
 
 
 @pytest.fixture
@@ -664,7 +655,7 @@ def test_a_deeply_nested_page_is_read_in_linear_time():
 
 def _model(running, stub_credential_store):
     sr.set_laboratory(True)
-    (running.profiles / "test.yaml").write_text(yaml.safe_dump(test_role_fit.profile()), encoding="utf-8")
+    (running.profiles / "test.yaml").write_text(yaml.safe_dump(support_role_fit.profile()), encoding="utf-8")
     _set_key(stub_credential_store)
     sr.key_saved("anthropic")
     running.app.capture_client_factory = capture.client

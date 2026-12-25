@@ -10,9 +10,8 @@ Worked through the running app over the synthetic search; the verdicts are force
 import re
 import urllib.parse
 
-from tests.test_app import _db, _force_recommendation, _key, running  # noqa: F401 (fixture)
-from tests.test_deck import _card_form, _db_write, _decide
-from tests.test_discover import env  # noqa: F401 (fixture)
+from tests.support_app import _db, _force_recommendation, _key
+from tests.support_deck import _card_form, _db_write, _decide
 from tooling import app_core
 
 ROLE = "Senior Program Manager, Operations"

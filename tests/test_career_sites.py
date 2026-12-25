@@ -5,28 +5,8 @@ import pytest
 import yaml
 
 from tooling import career_sites as sites, discover
-from tests.test_own_site import target, client_for
-from tests.test_discover import env  # noqa: F401
-
-
-def http_client(responses):
-    calls, sleeps, clock = [], [], [0.0]
-
-    def opener(url, timeout, *, data=None):
-        body = json.loads(data) if data is not None else None
-        calls.append((url, body, timeout))
-        value = responses(url, body)
-        if isinstance(value, Exception):
-            raise value
-        if isinstance(value, tuple):
-            return value
-        return 200, {}, (value.encode() if isinstance(value, str) else json.dumps(value).encode())
-
-    def sleep(seconds):
-        sleeps.append(seconds)
-        clock[0] += seconds
-
-    return discover.PoliteClient(opener=opener, sleep=sleep, clock=lambda: clock[0]), calls, sleeps
+from tests.support_own_site import target, client_for
+from tests.support_career_sites import http_client
 
 
 PATH = "/job/Madrid/AI-Consultant_R123"

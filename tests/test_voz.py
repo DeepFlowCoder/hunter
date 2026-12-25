@@ -17,7 +17,7 @@ import pytest
 from tests import claude_standin
 from tooling import claude_code, failures, interview_coach as coach, memoria, pipeline_db, providers
 from tooling import second_reader as sr, survey, voz
-from tests.test_providers import KEY, Store as _Store
+from tests.support_providers import KEY, Store as _Store
 
 TODAY = "2026-12-15"
 SAID = "Quiero analizar datos para decidir mejor y mejorar procesos de operación en 2 años."

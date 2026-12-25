@@ -7,12 +7,13 @@ name, saved answers) and fails if any of it comes out raw in the HTML.
 import sqlite3
 import urllib.parse
 
+import pytest
 import yaml
 
 from tooling import prefill
-from tests.test_app import running  # noqa: F401 (fixture)
-from tests.test_app_routes import GET_EXPECTED, isolated_from_repo_folders, _key  # noqa: F401 (fixture)
-from tests.test_discover import env  # noqa: F401 (fixture)
+from tests.support_app_routes import GET_EXPECTED, _key
+
+pytestmark = pytest.mark.usefixtures("isolated_from_repo_folders")
 
 # Each payload carries a marker no page owns, so a raw hit is always the payload and never the app's own markup.
 SCRIPT = "<script>alert('HOSTILE-SCRIPT')</script>"

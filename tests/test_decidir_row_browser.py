@@ -11,9 +11,8 @@ import pytest
 import yaml
 
 from tests.chrome_pipe import Chrome, needs_chrome, settle_page
-from tests.test_app import running, wait_reading  # noqa: F401 (fixture)
-from tests.test_discover import env  # noqa: F401 (fixture)
-from tests.test_role_fit import JD, _set_key, profile
+from tests.support_app import wait_reading
+from tests.support_role_fit import JD, _set_key, profile
 from tooling import evaluator, second_reader as sr
 
 pytestmark = needs_chrome

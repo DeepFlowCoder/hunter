@@ -9,7 +9,7 @@ import urllib.error
 import pytest
 
 from tooling import agente_key, claude_code, interview_coach as coach, providers, second_reader as sr
-from tests.test_providers import KEY
+from tests.support_providers import KEY
 
 TOOLS = [{"name": "counts", "description": "Counts by stage.", "inputSchema": {"type": "object", "properties": {},
                                                                               "required": [], "additionalProperties": False}}]
