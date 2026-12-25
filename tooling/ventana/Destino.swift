@@ -26,9 +26,10 @@ enum Destino {
         }
     }
 
-    /// The entry link carries a one-time token: it never goes into a log or an error dialog.
+    /// The entry link carries a one-time token and, for this window, the form window's credential (`v=`): neither
+    /// goes into a log or an error dialog.
     static func sinEnlaceDeEntrada(_ linea: String) -> String {
-        linea.replacingOccurrences(of: #"([?&]t=)[A-Za-z0-9_\-]+"#, with: "$1…", options: .regularExpression)
+        linea.replacingOccurrences(of: #"([?&][tv]=)[A-Za-z0-9_\-]+"#, with: "$1…", options: .regularExpression)
     }
 
     /// The microphone is for Hunter's own pages only (spoken practice): same scheme, host and port as the entry
