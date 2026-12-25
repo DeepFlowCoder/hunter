@@ -493,7 +493,7 @@ def test_voice_model_step_is_optional_and_the_doc_repeats_the_exact_commands(tmp
     assert rec.diar_missing() is None
     doc=(Path(__file__).parent.parent/'docs'/'interview-recordings.md').read_text(encoding='utf-8')
     import re
-    pin=re.search(r'mlx-audio==[\d.]+',rec.REQUIREMENTS_ENV.read_text()).group(0)
+    assert re.search(r'^mlx-audio==[\d.]+',rec.REQUIREMENTS_ENV.read_text(),re.M)
     assert rec.SHERPA_PIN in rec.REQUIREMENTS_DIAR.read_text()
     cohere=re.search(r"mlx-community/[\w.-]+",rec.MODEL_STEPS).group(0)
     assert rec.REQUIREMENTS_ENV.name in doc and rec.REQUIREMENTS_DIAR.name in doc
