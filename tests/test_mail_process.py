@@ -32,7 +32,7 @@ def forget_followed_companies():
 
 def events(*found):
     mail_replies.save_events([{"id": f"19b3f0c2a1d4e5{n:02x}", "company": "Example Co", "kind": "reply", "at": "2026-11-20",
-                               "key": "", **e} for n, e in enumerate(found)])
+                               "key": "", "rules": mail_replies.RULES_VERSION, **e} for n, e in enumerate(found)])
 
 
 def home(b):
@@ -60,7 +60,7 @@ def role(key, status="", company="Example Co", score=50, title="Backend Engineer
 
 
 def asks(found, rows, today="2026-11-25"):
-    mail_replies.save_events(found)
+    mail_replies.save_events([{"rules": mail_replies.RULES_VERSION, **e} for e in found])
     return mail_process.asks(mail_replies.load_events(), rows, today)
 
 
@@ -93,7 +93,8 @@ def test_a_mail_naming_no_role_offers_the_companys_roles_in_motion_first_then_th
 
 def test_asking_whether_a_role_was_sent_gives_way_to_the_question_the_mail_raises():
     rows = [role("p", "To Apply"), role("q", "To Apply")]
-    reply = {"id": "a1", "company": "Example Co", "kind": "reply", "at": "2026-11-20", "key": "p"}
+    reply = {"id": "a1", "company": "Example Co", "kind": "reply", "at": "2026-11-20", "key": "p",
+             "rules": mail_replies.RULES_VERSION}
     mail_replies.save_events([reply])
     sit = {"today": "2026-11-25", "interviews": [], "stuck": []}
     built = decision_cards.build(sit, rows, [], mail_replies.load_events())
@@ -157,7 +158,8 @@ def test_no_is_remembered_for_that_mail_and_a_new_one_asks_again(running):
     assert status_of(running, key) in (None, "") and not [c for c in cards_of(home(b)) if c["kind"] == "process"]
     assert [e["process"] for e in mail_replies.load_events()] == ["no"]
     mail_replies.save_events(mail_replies.load_events() + [{"id": "19b3f0c2a1d4e5ff", "company": "Example Co", "kind": "reply",
-                                                            "at": "2026-11-24", "key": key}])
+                                                            "at": "2026-11-24", "key": key,
+                                                            "rules": mail_replies.RULES_VERSION}])
     assert card(home(b), ASK)  # the later mail is not the one that was refused
 
 
