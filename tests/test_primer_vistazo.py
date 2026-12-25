@@ -1,6 +1,6 @@
 """Intent (the UX audit's approved part `primer-vistazo`): the home, the role page and the roles in motion open with what
 comes next. The home keeps the value-profile offer as one quiet row under its lane while its condition holds. A role chosen for Postular opens with its three steps, each named once, done marked, anchored to #postular and
-with an honest filled button; its verdict shrinks to one line behind «Ver por qué la elegiste», while an undecided
+with an honest filled button; its verdict shrinks to the summary line of its panel's first fold, while an undecided
 role keeps its verdict header first. A role in motion writes lateness as a chip with sign and words, deadlines
 relative to today, single stage names and an offer's chip. Synthetic search of tests/test_app.py, today Wednesday
 25 Nov 2026."""

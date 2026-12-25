@@ -310,8 +310,8 @@ def verdict_html(res, profiles=()):
 
 
 def verdict_summary_html(res):
-    """One line for a role already chosen for Postular: score, verdict and the first caution, which opens the full
-    verdict header behind «Ver por qué la elegiste»."""
+    """One line for a role already chosen for Postular in the home's case: score, verdict and the first caution, above
+    the full verdict header in its fold «Por qué la elegiste»."""
     rec = res["recommendation"]
     state = {"APPLY": "chip is-ok", "CONSIDER": "chip is-warn"}.get(rec, "chip")
     _, caution = why_parts(res)
