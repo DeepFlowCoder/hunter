@@ -7,7 +7,11 @@ La app lee tres cosas, y nada más:
 2. **Los correos de ti para ti** cuyo asunto empieza por **Vacante** (captura
    aprobada en D6; detalles en `docs/app.md`).
 3. **Los correos de las empresas de tu embudo y de las bolsas (ATS:**
-   Greenhouse, Lever, Ashby) **que hablan de una postulación**: detecta
+   Greenhouse, Lever, Ashby) **que hablan de una postulación**, y los
+   **mensajes de reclutadores** que LinkedIn te copia a Gmail sobre tus propios
+   procesos de contratación, incluido el primer mensaje de un reclutador (esta
+   lectura llega con la parte de reclutadores del plan de correo; hasta entonces la app
+   no la hace): detecta
    respuestas, rechazos e invitaciones y guarda **solo el estado, su fecha y
    la de una entrevista o un plazo que el correo nombre** («rechazo · 1 dic»,
    «entrevista el jue 3 dic, 10:00 CST»), nunca el texto del correo, con una excepción que tú decides: si uno parece una oferta, Hunter guarda solo su id y, únicamente si dices que sí, guarda ese texto cifrado en este Mac (ver `docs/interview-recordings.md`). Los
@@ -17,6 +21,10 @@ La app lee tres cosas, y nada más:
    trabaja ahí sin hablar de tu postulación no se anotan. En **Fuentes**,
    **Dejar de leer correos de empresas** apaga este punto; las alertas y tus
    correos «Vacante» se siguen leyendo.
+   Cuando exista el uso de modelo «correo» (parte del plan de correo) y lo enciendas en
+   Ajustes, un modelo que tú eliges puede leer esos correos de proceso solo para nombrar empresa, puesto, etapa y
+   fecha; el código guarda un dato solo si una frase del correo lo demuestra, y
+   el correo nunca se guarda.
 
 El permiso que pide es `gmail.readonly`: puede leer correo, pero no enviar,
 borrar, mover ni etiquetar. Si Google devolviera un permiso más amplio, la
