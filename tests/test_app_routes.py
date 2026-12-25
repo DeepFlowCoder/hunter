@@ -9,7 +9,7 @@ import urllib.parse
 
 import pytest
 
-from tooling import actualizaciones, app_core, bank, documents, survey
+from tooling import actualizaciones, app_core, bank, documents, ensayo, survey
 from tests.test_app import _db, running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
 
@@ -454,7 +454,9 @@ def isolated_from_repo_folders(tmp_path, monkeypatch):
     monkeypatch.setattr(actualizaciones, "_open", lambda url, timeout: (404, b""))  # the update check never reaches GitHub
 
 
-def test_route_table_and_answers_stay_as_observed(running):
+def test_route_table_and_answers_stay_as_observed(running, monkeypatch):
+    # EXPECTED was observed where spoken practice is unavailable (no macOS `say`): its routes answer 403.
+    monkeypatch.setattr(ensayo, "available", lambda: False)
     key = _key(running)
     got_get, got_post = _get_answers(running, key), _post_answers(running, key)
     assert got_get == GET_EXPECTED

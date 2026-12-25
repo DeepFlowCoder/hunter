@@ -52,7 +52,7 @@ def test_the_window_draws_the_page_under_a_transparent_titlebar_and_pads_the_sid
     # below its full height at 1280 wide and below 760 wide: nothing of the page sits under the strip.
     import json
     ancho, angosto = json.loads(got["arranqueAncho"]), json.loads(got["arranqueAngosto"])
-    assert got["franjaDeLaVentana"] == got["franjaAngosta"] == 38
+    assert 0 < got["franjaDeLaVentana"] == got["franjaAngosta"]  # the bar is 38 px on macOS 15 and 40 on macOS 26: the OS draws it
     assert ancho["lateralVisible"] and not ancho["barraVisible"] and angosto["barraVisible"] and not angosto["lateralVisible"]
     assert ancho["app"] == ancho["lateral"] == ancho["desplazado"] >= got["franjaDeLaVentana"]
     assert angosto["barra"] >= got["franjaAngosta"] and angosto["app"] >= got["franjaAngosta"]
