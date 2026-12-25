@@ -88,10 +88,29 @@ def test_what_leaves_has_no_email_phone_link_or_contact_name_and_the_reads_come_
 
 def test_a_sentence_with_a_figure_that_was_not_sent_is_dropped_from_the_answer(agent_world):
     on()
-    api = script({"calls": [("leer_cv_maestro", {})]},
+    api = script({"calls": [("leer_vacante", {}), ("leer_cv_maestro", {})]},
                  {"text": "Redujiste el reporte en un 30%. Ganaste 450 premios. Tienes 5 años de experiencia."})
     turn, _ = ask(agent_world, "¿Qué logro destaco?", api=api)
     assert turn["paragraphs"] == ["Redujiste el reporte en un 30%."] and turn["dropped"] == 2
+
+
+# Intent: the card agent reads the posting before it answers from the person's CV or bank (live runs on the
+# historia-liderazgo case said which story fits this vacancy from the bank alone).
+def test_the_cv_and_the_bank_give_their_text_only_after_the_posting_was_read(agent_world):
+    on()
+    api = script({"calls": [("leer_banco", {"tema": "liderazgo"}), ("leer_cv_maestro", {})]},
+                 {"calls": [("leer_banco", {"tema": "liderazgo"}), ("leer_vacante", {})]}, {"text": "Listo."})
+    turn, _ = ask(agent_world, "¿Qué historia mía sirve para liderazgo en esta vacante?", api=api)
+    refused, answered = api.sent[1]["history"][-1]["results"], api.sent[2]["history"][-1]["results"]
+    assert [r["error"] for r in refused] == [True, True] and all("leer_vacante" in r["text"] for r in refused)
+    assert "Lideré a 3 analistas" not in json.dumps(api.sent[1]) and "Fabrikam" not in json.dumps(api.sent[1])
+    assert [r["id"] for r in answered] == ["t2-0", "t2-1"] and [r["error"] for r in answered] == [False, False]
+    assert "Lideré a 3 analistas" in answered[0]["text"] and "Tailspin Toys busca" in answered[1]["text"]
+    assert turn["tools"] == ["leer_vacante", "leer_banco"]
+
+    api = script({"calls": [("leer_cv_maestro", {})]}, {"text": "Listo."})
+    turn, _ = ask({**agent_world, "jd_path": None}, "Revisa mi CV", api=api)
+    assert turn["tools"] == ["leer_cv_maestro"] and "Fabrikam" in api.sent[1]["history"][-1]["results"][0]["text"]
 
 
 def test_at_most_eight_tool_calls_run_per_request_and_the_rest_are_refused(agent_world):
@@ -265,7 +284,7 @@ def test_the_box_asks_for_the_activation_then_shows_the_form_the_answer_and_what
     on()
     assert "<textarea" in ui.box_html(page, agent_world, "curso")
     thread = agent.thread_for(page.sess, agent_world["key"])
-    api = script({"calls": [("leer_cv_maestro", {}), ("proponer_cv", {})]}, {"text": "Mira tu CV."})
+    api = script({"calls": [("leer_vacante", {}), ("leer_cv_maestro", {}), ("proponer_cv", {})]}, {"text": "Mira tu CV."})
     agent.ask(agent_world, "Revisa mi CV", thread, TODAY, api=api, keychain=Reads())
     box = ui.box_html(page, agent_world, "curso")
     assert "<p>Mira tu CV.</p>" in box and "Escribir el CV completo" in box
