@@ -9,15 +9,18 @@ then accepts, and that decision is exact-match, never a suffix or wildcard.
 
 State lives in data/phone.json (gitignored, per Mac: datos_zip.MACHINE_FILES):
   {"enabled": bool, "host": "mac-ejemplo.colas-alfa.ts.net",
-   "devices": [{"id", "label", "hash", "ext_hash"?, "paired_at", "last_seen"}]}
+   "devices": [{"id", "label", "key" | "hash" + "ext_hash", "paired_at", "last_seen"}]}
 
-A device's credential (secrets.token_urlsafe(32)) leaves the Mac once, as the
-phone's own cookie; only its SHA-256 is stored, so this file alone cannot sign
-anyone in. A device that goes DEVICE_DAYS without use expires.
+A phone paired in the browser (Safari or the home-screen web app) is `key`: the public half, base64url, of an
+ECDSA P-256 key its browser made and will not export. It signs in by signing a fresh challenge of the running
+server (phone_ui), so nothing it sends can open a session later, and this file holds nothing that signs anyone in.
+A browser record of the earlier pairing (a `hash` alone: the SHA-256 of a 90-day cookie the phone sent as is to
+whatever answered on the Mac's port) is no longer a device: that phone pairs again. A device that goes DEVICE_DAYS
+without use expires.
 
-The iPhone app's pairing also mints an extensions credential for the same device (`ext_hash`, again only the
-SHA-256). It is not a session: it opens only the routes phone_ui.EXTENSION_ROUTES lists, and it is listed, revoked
-and expired with its device because it lives in the device's record.
+The iPhone app's pairing mints a device credential (`hash`) and an extensions credential (`ext_hash`), both kept
+only as SHA-256. The extensions one is not a session: it opens only the routes phone_ui.EXTENSION_ROUTES lists, and
+both are listed, revoked and expired with their device because they live in its record.
 
 `apns_token` is the iPhone app's push address (tooling/apns.py). It lives in the device's record, so unlinking,
 expiring or turning access off drops it with the device; Apple answering 410 drops it alone (`drop_token`).
@@ -25,6 +28,7 @@ expiring or turning access off drops it with the device; Apple answering 410 dro
 Pairing tokens and codes are NOT here: like the desktop entry link they live in the
 server's memory, single-use and short-lived (tooling/phone_pairing.py).
 """
+import base64
 import datetime
 import hashlib
 import json
@@ -35,15 +39,21 @@ import threading
 
 try:
     import discover
+    import p256
     import state_file
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, state_file
+    from tooling import discover, p256, state_file
 
 STATE_PATH = os.environ.get("PHONE_STATE") or os.path.join(discover.ROOT, "data", "phone.json")
 
 DEVICE_DAYS = 90
 DEVICE_MAX_AGE = DEVICE_DAYS * 86400
 LABEL_MAX = 40
+KEY_RX = re.compile(r"^[A-Za-z0-9_-]{87}$")  # 65 bytes of base64url without its padding
+SIGNATURE_RX = re.compile(r"^[A-Za-z0-9_-]{86}$")  # 64 bytes
+# The first line of every text a browser key signs (phone_ui.KEY_SCRIPT writes the same), so a signature made for
+# this can never pass for anything else the key might sign.
+SIGNED = "hunter-telefono-v1"
 # Every read-modify-write of the state takes this; touch() runs on requests that hold no other lock.
 LOCK = threading.RLock()
 
@@ -141,39 +151,79 @@ def expired(device, now):
     return seen is None or (now - seen).total_seconds() > DEVICE_MAX_AGE
 
 
+def _paired(device):
+    return isinstance(device, dict) and bool(device.get("key") or (device.get("hash") and device.get("ext_hash")))
+
+
 def devices(state, now=None):
-    """The paired devices still within their 90 days, as stored."""
+    """The paired devices still within their 90 days, as stored: browsers by their public key, the app by its hashes."""
     now = now or datetime.datetime.now()
-    return [d for d in state.get("devices") or [] if isinstance(d, dict) and d.get("hash") and not expired(d, now)]
+    return [d for d in state.get("devices") or [] if _paired(d) and not expired(d, now)]
 
 
-def _new_device(label, extensions, path, now):
-    now = now or datetime.datetime.now()
-    credential = secrets.token_urlsafe(32)
+def new_device_id():
+    return secrets.token_urlsafe(6)
+
+
+def encode_key(raw):
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
+def decode_key(text):
+    """A browser's raw public key from its base64url text, or ValueError: anything but a point on P-256 is refused."""
+    if not isinstance(text, str) or not KEY_RX.match(text):
+        raise ValueError("not a public key")
+    raw = base64.urlsafe_b64decode(text + "=")
+    p256.public_key(raw)
+    return raw
+
+
+def signed(key, signature, *parts):
+    """Whether `signature` (base64url r ‖ s) is the browser key's signature of SIGNED and `parts`, one per line.
+    `key` is the device's stored base64url public key; a damaged one verifies nothing."""
+    if not isinstance(signature, str) or not SIGNATURE_RX.match(signature):
+        return False
+    try:
+        point = p256.public_key(decode_key(key))
+    except ValueError:
+        return False
+    text = "\n".join((SIGNED, *parts)).encode("utf-8")
+    return p256.verify(point, text, base64.urlsafe_b64decode(signature + "=="))
+
+
+def _add(device, path, now):
     stamp = now.isoformat(timespec="seconds")
-    device = {"id": secrets.token_urlsafe(6), "label": (label or "Teléfono")[:LABEL_MAX], "hash": digest(credential),
-              "paired_at": stamp, "last_seen": stamp}
-    ext_credential = None
-    if extensions:
-        ext_credential = secrets.token_urlsafe(32)
-        device["ext_hash"] = digest(ext_credential)
+    device.update({"paired_at": stamp, "last_seen": stamp})
     with LOCK:
         state = load_for_write(path)
         state["devices"] = devices(state, now) + [device]
         state.pop("paired_at", None)
         save(state, path)
-    return credential, ext_credential, device
+    return device
 
 
-def add_device(label, path=None, now=None):
-    """Pairs one device: returns (credential, device). The credential is not kept anywhere on the Mac."""
-    credential, _, device = _new_device(label, False, path, now)
-    return credential, device
+def add_device(label, device_id, key, path=None, now=None):
+    """Pairs one browser under the id its key signed for; `key` is the raw public point decode_key returned."""
+    return _add({"id": device_id, "label": (label or "Teléfono")[:LABEL_MAX], "key": encode_key(key)},
+                path, now or datetime.datetime.now())
+
+
+def key_device(state, device_id, now=None):
+    """The live browser device with this id while access is on, or None."""
+    if not (state.get("enabled") and state.get("host")) or not device_id:
+        return None
+    for device in devices(state, now):
+        if device.get("key") and device.get("id") == device_id:
+            return device
+    return None
 
 
 def add_app_device(label, path=None, now=None):
     """Pairs the iPhone app: returns (credential, extensions_credential, device); neither credential is kept."""
-    return _new_device(label, True, path, now)
+    credential, ext_credential = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+    device = _add({"id": new_device_id(), "label": (label or "Teléfono")[:LABEL_MAX], "hash": digest(credential),
+                   "ext_hash": digest(ext_credential)}, path, now or datetime.datetime.now())
+    return credential, ext_credential, device
 
 
 def extension_device(state, credential, now=None):

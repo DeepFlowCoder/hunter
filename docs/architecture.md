@@ -1,6 +1,6 @@
 # Architecture
 
-All 155 Python modules of Hunter live directly in `tooling/`, in one flat folder
+All 156 Python modules of Hunter live directly in `tooling/`, in one flat folder
 (alongside the Swift window in `tooling/ventana/`, the shell scripts and the fonts).
 This page groups those modules by function, describes the layers between them, and
 states the rules the test suite already enforces. It describes the files as they are;
@@ -27,14 +27,14 @@ labels, CSS, navigation tables and presentation-only wording behind them.
 `referrals_ui`, `settings_ui`, `sources_rows_ui`, `sources_ui`, `survey_ui`,
 `ui_base`, `ui_text`, `vacante_ui`, `vistas`, `voz_ui`, `week_css`.
 
-### Server and entry (12)
+### Server and entry (13)
 
 The local HTTP server and its guards: request routing (`app`), shared reads, scores
 and decisions (`app_core`), loopback-only binding, phone access, uploads, paging,
-the process lock, the QR helper, phone pairing and the iPhone push, and the
-failure and search logs.
+the process lock, the QR helper, phone pairing with the browser key's signature
+check, the iPhone push, and the failure and search logs.
 
-`app`, `app_core`, `apns`, `failures`, `loopback`, `paging`, `phone`,
+`app`, `app_core`, `apns`, `failures`, `loopback`, `p256`, `paging`, `phone`,
 `phone_pairing`, `process_lock`, `qrcode_min`, `search_log`, `uploads`.
 
 ### Sources and discovery (13)
@@ -131,7 +131,7 @@ package checks and release probes.
 | Module-level imports have no cycles | `tests/test_module_boundaries.py` | none |
 | Function-level cycles do not grow | `tests/test_module_boundaries.py` | 2 listed sets, shrink-only |
 | No tooling file passes the line cap | `tests/test_file_length.py` | 1,000 lines; `discover.py` allowed 1,100, shrink-only |
-| pyright checks every module not listed as failing | `pyrightconfig.json`, `tests/test_type_gate.py` | 108 of 155 modules checked; 47 excluded, shrink-only |
+| pyright checks every module not listed as failing | `pyrightconfig.json`, `tests/test_type_gate.py` | 109 of 156 modules checked; 47 excluded, shrink-only |
 | Both arms of a dual import bind the same names | `tests/test_import_arms.py` | every dual block |
 
 Notes on the counts:

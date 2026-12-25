@@ -1,0 +1,31 @@
+{
+ "rfc6979": [
+  {
+   "key": "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+   "message": "sample",
+   "signature": "efd48b2aacb6a8fd1140dd9cd45e81d69d2c877b56aaf991c34d0ea84eaf3716f7cb1c942d657c41d436c7a1b6e29f65f3e900dbb9aff4064dc4ab2f843acda8"
+  },
+  {
+   "key": "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+   "message": "test",
+   "signature": "f1abb023518351cd71d881567b1ea663ed3efcf6c5132b354f28d3b0b7d38367019f4113742a2b14bd25926b49c649155f267e60d3814b4c0cc84250e46f0083"
+  }
+ ],
+ "openssl": [
+  {
+   "key": "04a722e12512899b56ece7483dd2d7c3e3ea64ee1ac63b3c057f6006375271f27e2919b8648bfd14e841e2685a8d5e0606ec49b5cb582ff1c5aa9a46b9e3d0137b",
+   "message": "hunter-telefono-v1\nentrar\nmac-ejemplo.colas-alfa.ts.net\nabc1\nreto-1",
+   "signature": "454a437cd112252168b4ff50a417a8c82c2eb52d9ebc42eb06c460e4ee776e0dd6b4686fdacb1c22d7065de4dcf3c500d2035b3d0dc6cca0be166e158493d5fa"
+  },
+  {
+   "key": "0463d0063ea81fd5569064c8fdbbc7a04bc6ecdc1d2a0eb48113399b4cb12967ecdb1ca1419ef65cd10bbc2b9b7e953dd0103586c3095afbf7d91733b350faea89",
+   "message": "hunter-telefono-v1\nentrar\nmac-ejemplo.colas-alfa.ts.net\nabc2\nreto-2",
+   "signature": "bfa6bf1ae59d899b1461b6f81870a29de5d27fe114aca0f005c17e7b3251f54d7d24947235c654a327aa4ca63741511df23664352effc125a9b8b9a9605a1e3f"
+  },
+  {
+   "key": "0423369b5562f6508cd4f794be973cc5ded88358baf5c123dfeb4247a566117c565aba3bcd06688021ebf649a384abec1f8c7c5202a4d9b2730a4d13662dae59d9",
+   "message": "hunter-telefono-v1\nentrar\nmac-ejemplo.colas-alfa.ts.net\nabc3\nreto-3",
+   "signature": "0f31e2a84423ad5884fe8b3afd35b9f4d5260c4fe04ec4e37308fd2871f1ebdc166c0fd932af8575d9230da50e50d66e4ae2c90dec50e6b29d872b17ec8c6e56"
+  }
+ ]
+}

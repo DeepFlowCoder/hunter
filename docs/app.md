@@ -521,9 +521,11 @@ both rules instead of one per role.
   exact tailnet name. Only then does the app accept that `Host` besides 127.0.0.1.
   The phone joins with a single-use pairing link (QR, 5 minutes) or the
   8-digit code beside it (5 tries), both created only from an open session.
-  Each phone then gets its own credential: the Mac stores only its SHA-256,
-  and the phone keeps it in an `HttpOnly; Secure` cookie for 90 days that
-  opens a fresh session on the tailnet `Host` after a restart. A device
+  The phone's browser then makes its own signing key, which it cannot export:
+  the Mac stores only the public half, and after a restart the phone signs a
+  single-use challenge of the running Hunter for a fresh session on the
+  tailnet `Host`, so nothing it sent earlier opens one. The iPhone app keeps a
+  device credential instead, of which the Mac stores only the SHA-256. A device
   unused for 90 days expires. An iPhone that allowed notices also keeps its push
   address (`apns_token`) in that record; with the person's own APNs key in the
   Keychain the weekday notice reaches it through Apple (`docs/telefono.md`,
