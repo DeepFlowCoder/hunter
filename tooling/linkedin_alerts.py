@@ -21,6 +21,8 @@ visit made by a script. So:
 `resolve` retries that JD resolution for roles already sitting in "needs JD"
 (the company became a target later, its board was down, or the posting went up
 after the alert arrived): same conservative match as at ingest, never a guess.
+It first re-reads roles saved while an alert's header line was still taken for
+the title (`repair_misread`).
 
 Cards become Role(source="linkedin", board="alert", external_id=<job id>) and go
 through discover.ingest, so the usual dedup applies: a job the ATS discovery
@@ -106,18 +108,39 @@ def body_text(raw):
     return part.get_content()
 
 
+def card_from_lines(job_id, info, alert):
+    """One card from the lines a block shows above its "View job:" line, or None without a title and company.
+
+    Leading alert/update header lines ("Your job alert ...", "<Name>, your latest updates ...") are dropped
+    before the title is read, so they are never taken for the vacancy itself.
+    """
+    while info and _ALERT_HEAD.match(info[0]):
+        info = info[1:]
+    if len(info) < 2:
+        return None
+    title, company = info[0], info[1]
+    location = info[2] if len(info) > 2 else ""
+    workplace = ""
+    wm = _WORKPLACE.search(location)
+    if wm:
+        workplace = discover._workplace(wm.group(1))
+        location = location[:wm.start()].strip()
+    badges = info[3:]
+    return {"job_id": job_id, "url": canonical_url(job_id), "title": title,
+            "company": company, "location": location, "workplace": workplace,
+            "badges": badges, "signals": [b for b in badges if _SIGNAL.match(b)],
+            "alert": alert}
+
+
 def parse_text(text):
     """Alert body -> (cards, skipped). Pure: no I/O, no network.
 
     Cards are dicts: job_id, url (canonical, token-free), title, company,
     location, workplace, badges (as shown), signals (alumni/connections
-    badges only), alert (the alert's name). Leading alert/update header lines
-    attached to a card block ("Your job alert ...", "<Name>, your latest
-    updates ...") are dropped before the title is read, so they are never
-    taken for the vacancy itself. `skipped` counts blocks that had a
-    "View job:" line but no job id or no title/company: they are dropped rather
-    than guessed at. Blocks without a "View job:" line (header, footer, "See
-    all jobs") are not jobs and are ignored.
+    badges only), alert (the alert's name), read by `card_from_lines`.
+    `skipped` counts blocks that had a "View job:" line but no job id or no
+    title/company: they are dropped rather than guessed at. Blocks without a
+    "View job:" line (header, footer, "See all jobs") are not jobs and are ignored.
     """
     text = (text or "").replace("\r\n", "\n").replace("\r", "\n")
     m = _ALERT.search(text)
@@ -137,27 +160,14 @@ def parse_text(text):
         if view is None:
             continue
         job_id = job_id_from_url(_VIEW_JOB.match(lines[view]).group(1))
-        info = lines[:view]
-        while info and _ALERT_HEAD.match(info[0]):
-            info = info[1:]
-        if not job_id or len(info) < 2:
+        card = card_from_lines(job_id, lines[:view], alert) if job_id else None
+        if card is None:
             skipped += 1
             continue
         if job_id in seen:
             continue
         seen.add(job_id)
-        title, company = info[0], info[1]
-        location = info[2] if len(info) > 2 else ""
-        workplace = ""
-        wm = _WORKPLACE.search(location)
-        if wm:
-            workplace = discover._workplace(wm.group(1))
-            location = location[:wm.start()].strip()
-        badges = info[3:]
-        cards.append({"job_id": job_id, "url": canonical_url(job_id), "title": title,
-                      "company": company, "location": location, "workplace": workplace,
-                      "badges": badges, "signals": [b for b in badges if _SIGNAL.match(b)],
-                      "alert": alert})
+        cards.append(card)
     return cards, skipped
 
 
@@ -321,6 +331,109 @@ def roles_from_cards(cards, *, targets_path=None, client=None, known=None, today
     return roles, stats
 
 
+# ---------- re-read roles saved while an alert header was taken for the title ----------
+_REREAD = "company, title and location re-read from the LinkedIn alert"
+
+
+def _stored_lines(li):
+    """The lines of a card, in the order linkedin.json keeps them; None when one is not text."""
+    badges = li.get("badges") or []
+    lines = [li.get("title_as_posted"), li.get("company_as_posted"), li.get("location_as_posted"),
+             *(badges if isinstance(badges, list) else [None])]
+    if not all(x is None or isinstance(x, str) for x in lines):
+        return None
+    return [x.strip() for x in lines if x and x.strip()]
+
+
+def _read_text(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def _retitle(path, swap, *, above=None):
+    """Replace whole generated lines of a role file, only above its first `above` line when given."""
+    text = _read_text(path)
+    if text is None:
+        return
+    head, sep, rest = text.partition(above) if above else (text, "", "")
+    new = "\n".join(swap.get(ln, ln) for ln in head.split("\n")) + sep + rest
+    if new != text:
+        state_file.write(path, new)
+
+
+def repair_misread(*, targets_path=None, today=None, dry_run=False, lock=None):
+    """Re-read LinkedIn roles saved before alert header lines were dropped. -> [{key, company, title}].
+
+    Such a role's saved title is a header line ("<Name>, your latest updates for: ...") and every line of its
+    card sits in linkedin.json one field off: the header as the title, its real title as the company, its
+    company as the location and its location as the first badge. `card_from_lines` reads them again as
+    the alert showed them. Only what the alert said changes: company, title, location and workplace in the
+    pipeline, linkedin.json, and the generated headings of README.md and JD.md (a pasted posting stays as it
+    is). Key, slug (the row's link to its folder), status, score and documents stay, and the decision log
+    says what was re-read.
+
+    The files are saved before the pipeline: the saved title stays a header line until the very end,
+    so a run cut short is finished by the next one. Local reads and writes only, all under `lock`.
+    """
+    today = today or datetime.date.today().isoformat()
+    lock = lock or contextlib.nullcontext()
+    entries, _ = read_config(targets_path)
+    repaired = []
+    with lock:
+        con = pipeline_db.connect()
+        try:
+            rows = con.execute("""SELECT o.key, o.slug, o.company, o.title, o.location, o.type
+                                  FROM opportunities o
+                                  WHERE EXISTS(SELECT 1 FROM discovered d WHERE d.key=o.key AND d.source=?)""",
+                               (SOURCE,)).fetchall()
+            rows = [r for r in rows if _ALERT_HEAD.match(r[3] or "")]
+            fmap = pipeline_db.load_fmap() if rows else {}
+            for key, slug, company, title, location, workplace in rows:
+                folder = fmap.get(slug or "", "")
+                base = os.path.join(discover.OPPS_DIR, folder) if folder else ""
+                meta_path = os.path.join(base, "linkedin.json")
+                try:
+                    li = state_file.read(meta_path, {}) if base else {}
+                except state_file.Unreadable:
+                    continue
+                lines = _stored_lines(li)
+                card = card_from_lines(li.get("job_id") or "", lines, li.get("alert") or "") if lines else None
+                if card is None:
+                    continue
+                fixed = {"company": match_company(card["company"], entries) or card["company"],
+                         "title": card["title"], "location": card["location"],
+                         "workplace": card["workplace"] or workplace or ""}
+                repaired.append({"key": key, "company": fixed["company"], "title": fixed["title"]})
+                if dry_run:
+                    continue
+                state_file.write(meta_path, json.dumps(
+                    {**li, "title_as_posted": card["title"], "company_as_posted": card["company"],
+                     "location_as_posted": card["location"], "badges": card["badges"],
+                     "signals": card["signals"]}, ensure_ascii=False, indent=2, sort_keys=True))
+                readme = os.path.join(base, "README.md")
+                _retitle(readme, {f"# {company} — {title}": f"# {fixed['company']} — {fixed['title']}"})
+                # render_jd's heading and location lines; the posting below the rule is the person's paste
+                _retitle(os.path.join(base, "JD.md"),
+                         {f"# {title} — {company}": f"# {fixed['title']} — {fixed['company']}",
+                          f"- **Location:** {location or 'not published'}":
+                              f"- **Location:** {fixed['location'] or 'not published'}"}, above="\n---\n")
+                if _REREAD not in (_read_text(readme) or _REREAD):  # once, also when an earlier run was cut short
+                    discover.append_decision(base, f"{today} — {_REREAD}; its header line had been taken for the title")
+                con.execute("UPDATE opportunities SET company=?, title=?, location=?, type=?, updated_at=? WHERE key=?",
+                            (fixed["company"], fixed["title"], fixed["location"], fixed["workplace"],
+                             datetime.datetime.now().isoformat(timespec="seconds"), key))
+                con.execute("UPDATE discovered SET company=?, title=? WHERE key=? AND source=?",
+                            (fixed["company"], fixed["title"], key, SOURCE))
+            if repaired and not dry_run:
+                pipeline_db.commit_back(con)
+        finally:
+            con.close()
+    return repaired
+
+
 # ---------- retry JD resolution for roles already in "needs JD" ----------
 def _read_li_meta(folder):
     try:
@@ -378,7 +491,9 @@ def resolve_pending(*, targets_path=None, client=None, today=None, dry_run=False
     Boards are fetched at most once per company, outside `lock`; the JD.md,
     linkedin.json and decision-log writes happen under it, and only for rows
     still undispositioned at write time. Scoring is left to the triage pass
-    that follows in the daily flow.
+    that follows in the daily flow. Roles saved with an alert header as their
+    title are re-read first (`repair_misread`), so their board match uses the
+    real title.
     """
     today = today or datetime.date.today().isoformat()
     lock = lock or contextlib.nullcontext()
@@ -388,6 +503,7 @@ def resolve_pending(*, targets_path=None, client=None, today=None, dry_run=False
     except SystemExit:
         targets = []
     resolver = Resolver(targets, client or discover.PoliteClient(), today=today, dry_run=dry_run)
+    repaired = repair_misread(targets_path=targets_path, today=today, dry_run=dry_run, lock=lock)
     with lock:
         pending = _pending_rows()
     matched = []
@@ -398,7 +514,7 @@ def resolve_pending(*, targets_path=None, client=None, today=None, dry_run=False
         posting = find_posting(p["card"], board_roles) if board_roles else None
         if posting is not None:
             matched.append({**p, "target": company, "posting": posting})
-    summary = {"date": today, "dry_run": dry_run, "pending": len(pending),
+    summary = {"date": today, "dry_run": dry_run, "pending": len(pending), "repaired": repaired,
                "resolved": [{"company": p["company"], "title": p["title"], "url": p["url"],
                              "resolved_from": _resolved_from(p["posting"])} for p in matched],
                "board_failed": resolver.failed}
@@ -439,6 +555,8 @@ def print_resolve_summary(s, out=sys.stdout):
     tag = " (dry run: nothing written)" if s["dry_run"] else ""
     print(f"linkedin resolve {s['date']}{tag}: {s['pending']} pending, "
           f"{len(s['resolved'])} resolved from a board, {s['still_needs_jd']} still need JD", file=out)
+    for r in s["repaired"]:
+        print(f"  RE-READ  {r['company']} — {r['title']}  (its alert header had been read as the title)", file=out)
     for r in s["resolved"]:
         print(f"  RESOLVED {r['company']} — {r['title']}  (from {r['resolved_from']})", file=out)
     for f in s["board_failed"]:

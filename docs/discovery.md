@@ -412,6 +412,15 @@ alert email (.eml, pasted "Show original", or Gmail) ──► linkedin_alerts.p
   Alert header lines attached to a card ("Your job alert ...", "<Name>, your
   latest updates for ...") are dropped, never read as the vacancy's title; a
   block that is only such a header plus a link is discarded, not guessed.
+- **Roles saved before that rule.** Earlier, a header line was saved as the
+  title, the real title as the company, the company as the location and the
+  location as the first badge. `resolve` (daily command and *Buscar ahora*)
+  first reads such a role's lines in `linkedin.json` again
+  (`linkedin_alerts.repair_misread`), whatever its stage, and corrects its
+  company, title, location and workplace in the pipeline, `linkedin.json` and
+  the generated headings of `README.md` and `JD.md`. Its key, folder, stage,
+  score and documents stay, the decision log says what was re-read, and
+  `--dry-run` only lists the roles.
 - **Identity.** Each job becomes `Role(source="linkedin", board="alert",
   external_id=<job id>)`. A job already known (same LinkedIn id, URL, or
   company + title) is dropped *before* any board is fetched, so a job repeated
