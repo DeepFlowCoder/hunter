@@ -92,7 +92,7 @@ def test_an_email_or_phone_the_person_typed_leaves_as_a_marker_from_notes_messag
     text = voz.envelope(memory(said), "do", "text", turns)
     assert "- Cómo presentarte: Que me escriban a [email]" in text
     assert "Persona (Lo que quieres evitar): Nada de llamadas al [phone] de noche" in text
-    assert "1. Quiero analizar datos. Mi otro correo es [email] y mi celular [phone]." in text
+    assert "1. Quiero analizar datos. Mi otro correo es [correo omitido] y mi celular [teléfono omitido]." in text
     for typed in ("marta@example.org", "m.ruiz+empleo@correo.example.com", "555-0100-77", "81 1234 5678", "+52"):
         assert typed not in text
 

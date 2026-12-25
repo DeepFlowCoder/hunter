@@ -141,7 +141,7 @@ USES = {
     "coaching": {
         "name": "Revisar entrevistas", "does": "Tu transcripción, sin nombres.", "unit": "por entrevista",
         "data": "la transcripción sin nombres que revisaste, el resumen, los comentarios locales y tus historias, todo sin "
-                "nombres, datos de contacto ni enlaces (van como [PRIVADO], [phone], [email], [link])",
+                "nombres, datos de contacto ni enlaces (van entre corchetes, como [PRIVADO] o [enlace omitido])",
         "tokens": (45000, 1800),
     },
     "perfil": {

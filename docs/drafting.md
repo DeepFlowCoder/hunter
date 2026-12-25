@@ -32,22 +32,21 @@ a review that fails anyway returns to the same message with the reason.
 
 (When the person switches on «El caso, listo», the text of a role prepared on its own is not reviewed one by one: the one-time activation is the review, and each send keeps a receipt. See «Preparing a case on its own» below.)
 
-Antes de redactar verás **el texto exacto** que saldrá, y a qué empresa (por
-defecto Anthropic): la vacante, tu variante, tu CV maestro
-(`data/cv/maestro.md`, con números de línea) y hasta doce historias de tu
-banco. Tu nombre completo, teléfono, correo, LinkedIn, GitHub y portafolio, si aparecen exactos como los escribiste en Mis datos, salen como marcadores (`[name]`, `[phone]`…); la ciudad no se cambia. The whole text goes through the one contact mask (`datos.scrub`, [llm-safety.md](llm-safety.md)), so any other email address or phone number, in the master, the variant, the stories or the posting, goes as `[email]` or `[phone]`. No se envían nombres de contactos, rutas, notas, resúmenes de cinco
-toques ni grabaciones. La lectura de tu clave ocurre solo al pulsar **Enviar y
-redactar**, después de marcar que revisaste el texto, y si el texto cambió
-desde la revisión (CV, banco o vacante) se pide revisar de nuevo. Por defecto
-usa el mismo cliente, la misma clave del Llavero y el mismo modelo que el
-coaching de entrevistas: ver [interview-recordings.md](interview-recordings.md)
-(`job-search-as-a-process.anthropic` / `api-key`, `INTERVIEW_COACH_MODEL`). In
-Ajustes → Claude y gastos → **Modelos de IA** you can pick another provider or model
-for drafts only (today also DeepSeek, with its own Keychain key saved from the
-app); the review screen always names the company that receives the text. La respuesta está restringida a JSON validado en código; una
-respuesta cortada, rechazada o mal formada no guarda nada. La evaluación
-de vacantes usa el mismo cliente y la misma clave, pero solo envía la
-vacante y tus perfiles: ver [rubric.md](rubric.md).
+Before drafting you see **the exact text** that will leave, and which company receives it (Anthropic by default):
+the posting, your variant, your master CV (`data/cv/maestro.md`, with line numbers) and up to twelve stories from your
+bank. The whole text goes through the one contact mask (`datos.scrub`, [llm-safety.md](llm-safety.md)): your full
+name, phone, email, LinkedIn, GitHub and portfolio, where they appear exactly as written in Mis datos, go as the markers
+printing fills (`[name]`, `[phone]`…), and any other email address or phone number, in the master, the variant, the
+stories or the posting, goes as `[correo omitido]` or `[teléfono omitido]`, which printing leaves as written. The city
+is not changed. Contact names, paths, notes, five-tap summaries and recordings are never sent. Your key is read only
+when you press **Enviar y redactar**, after ticking that you reviewed the text, and if the text changed since the review
+(CV, bank or posting) you are asked to review it again. By default it uses the same client, the same Keychain key and
+the same model as interview coaching: see [interview-recordings.md](interview-recordings.md)
+(`job-search-as-a-process.anthropic` / `api-key`, `INTERVIEW_COACH_MODEL`). In Ajustes → Claude y gastos → **Modelos
+de IA** you can pick another provider or model for drafts only (today also DeepSeek, with its own Keychain key saved
+from the app); the review screen always names the company that receives the text. The answer is restricted to JSON
+validated in code; a cut, refused or malformed answer saves nothing. Posting evaluation uses the same client and the
+same key, but sends only the posting and your profiles: see [rubric.md](rubric.md).
 
 Al confirmar, la app responde de inmediato con **Redactando con Claude...** y
 actualiza sola la página al terminar. Puedes seguir usando las otras pantallas.
@@ -111,11 +110,12 @@ skills, experience, bullets shaped «Etiqueta: qué hiciste y el resultado», wh
 your Mac, and shows it in the same box. The **fact rules are fixed** and cannot be edited: the user's content is data,
 only the master's facts, exact figures, dates and employers, and the model writes neither the name nor the contact.
 
-**Qué sale** (la pantalla de revisión lo muestra completo, con empresa, modelo y costo estimado): las reglas fijas, tus
-instrucciones, las páginas meta y un tope de palabras (675 por página: 1,350 para 2), la vacante si hay, la variante como
-guía de énfasis y tu CV maestro con números de línea. Nombre y contacto salen como marcadores (`datos.scrub`, the one contact mask). Nunca salen
-historias del banco, contactos, notas ni rutas. Misma ruta que los borradores: la clave se lee solo al confirmar, la red
-corre sin el candado, un solo intento, y el gasto va a `uso.jsonl` con `via: "cv"`, fuera de `BUDGET_VIAS`.
+**What leaves** (the review screen shows it whole, with company, model and estimated cost): the fixed rules, your
+instructions, the target pages and a word cap (675 per page: 1,350 for 2), the posting if there is one, the variant as
+an emphasis guide and your master CV with line numbers. The whole text goes through the one contact mask
+(`datos.scrub`), so name and contact go as markers. Bank stories, contacts, notes and paths never leave. Same path as
+drafts: the key is read only on confirming, the network runs outside the lock, one attempt, and the spend goes to
+`uso.jsonl` with `via: "cv"`, outside `BUDGET_VIAS`.
 
 **What comes back:** schema-validated JSON (section titles, the roles line, summary, skill groups, roles with
 bullets, education and courses). Code builds the Markdown with the master's header (`cv_gen.markdown`); Hunter prints

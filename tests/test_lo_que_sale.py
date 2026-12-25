@@ -31,7 +31,9 @@ PERSON = {"first_name": "Lucía", "last_name": "Rivas", "email": "lucia.rivas@ex
 SENTENCE = ("Para escalar, escribir a Lucía Rivas, lucia.rivas@example.com, +52 81 5555 0142, 81 5555 0142, "
             "https://www.linkedin.com/in/lucia-rivas-ejemplo, soporte@proveedor-ejemplo.com, +34 612 34 56 78, "
             "612 345 678.")
-MASKED = "Para escalar, escribir a [name], [email], [phone], [phone], [linkedin], [email], [phone], [phone]."
+# Mis datos values become the markers printing fills; anything else, the markers it leaves as written.
+MASKED = ("Para escalar, escribir a [name], [email], [phone], [teléfono omitido], [linkedin], [correo omitido], "
+          "[teléfono omitido], [teléfono omitido].")
 PLANTED = ("Lucía Rivas", "lucia.rivas", "5555 0142", "lucia-rivas-ejemplo", "soporte@", "proveedor-ejemplo",
            "612 34 56 78", "612 345 678")
 
@@ -135,17 +137,26 @@ MASKS = {"datos": lambda text: datos.scrub(text, {}),
 def test_each_send_masks_every_phone_shape_any_earlier_mask_caught_and_keeps_the_figures(mask):
     scrub = MASKS[mask]
     for phone in PHONES:
-        assert scrub(f"Llama al {phone} hoy") == "Llama al [phone] hoy", phone
-    assert scrub("Escribe a ana.maria+empleo@correo.example.com.") == "Escribe a [email]."
+        assert scrub(f"Llama al {phone} hoy") == "Llama al [teléfono omitido] hoy", phone
+    assert scrub("Escribe a ana.maria+empleo@correo.example.com.") == "Escribe a [correo omitido]."
     for figures in FIGURES:
         assert scrub(figures) == figures
 
 
 def test_links_become_markers_only_where_a_use_asks_for_it():
     text = "Ver https://portafolio-ejemplo.example/lucia, www.ejemplo.mx/renata y github.com/lucia-ejemplo"
-    assert datos.scrub(text, {}, links=True) == "Ver [link] [link] y [link]"
-    assert agente.scrub(text) == "Ver [link] [link] y [link]"
+    assert datos.scrub(text, {}, links=True) == "Ver [enlace omitido] [enlace omitido] y [enlace omitido]"
+    assert agente.scrub(text) == "Ver [enlace omitido] [enlace omitido] y [enlace omitido]"
     assert datos.scrub(text, {}) == text  # a CV's project links are not contact data
+
+
+def test_an_address_number_or_figure_masked_for_a_model_never_prints_as_the_persons_own():
+    # Bug: a supplier's address, another number and three years in a row went to the model as [email] and [phone],
+    # which printing fills from Mis datos, so a draft that echoed them printed the person's contact in their place.
+    sent = datos.scrub("Escalé con soporte@proveedor-ejemplo.com y al 800 123 4567; premios 2019 2020 2021. "
+                       "Escríbeme a lucia.rivas@example.com", PERSON)
+    assert datos.fill(sent, PERSON)[0] == ("Escalé con [correo omitido] y al [teléfono omitido]; premios "
+                                           "[teléfono omitido]. Escríbeme a lucia.rivas@example.com")
 
 
 def test_scoring_sends_the_profiles_without_contact_data_and_the_posting_as_published(stub_credential_store):
@@ -215,7 +226,7 @@ def test_coaching_sends_the_transcript_and_the_stories_without_contact_data_or_l
     story("Agente de soporte con el proveedor Fabrikam")
     text = coach.preview(row, session, [], detector=lambda _: [])["text"]
     assert leaked(text) == [] and "portafolio-ejemplo" not in text
-    assert f"{MASKED} Mi portafolio: [link]" in text and text.count(MASKED) == 2
+    assert f"{MASKED} Mi portafolio: [enlace omitido]" in text and text.count(MASKED) == 2
 
 
 def test_my_lists_and_the_public_profile_send_no_contact_data():

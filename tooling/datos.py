@@ -4,7 +4,8 @@ One table of markers serves three jobs: `fill` (PDF and Word printing),
 `mask` (each Mis datos value as its marker) and `scan` (the «En tus CV» box).
 `scrub` is the one contact mask every text sent to a model goes through:
 `mask`, then any other email address or phone number (and, where a use asks,
-any link) as a marker. This module is the only owner of those patterns;
+any link) as a marker `fill` leaves as written. This module is the only owner
+of those patterns;
 docs/llm-safety.md lists which part of each use's text goes through it.
 Source .md/.docx files and sent copies are never rewritten. The values come
 from data/postular.yaml through prefill.load_data (imported lazily: prefill
@@ -35,13 +36,20 @@ MASKED = ("name", "phone", "email", "linkedin", "github", "portfolio")
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 # Three shapes, each one a pattern set an earlier mask had on its own, so no send masks less than before: a local or
 # international number ending in four digits (81 1234 5678, (81) 1234-5678); four groups of digits, which also takes a
-# nine-digit number (612 345 678); a + and digits in any grouping (+34 612 34 56 78, +44 (0)20 7946 0958). None of them
-# takes a CV's figures: 70,000, 2019-2023, 12.000.000, 1,200,000.
+# nine-digit number (612 345 678); a + and digits in any grouping (+34 612 34 56 78, +44 (0)20 7946 0958). Between them
+# they also take some figures, which then go as a phone: three years in a row (2019 2020 2021), two year ranges side by
+# side (of 2018-2020 2021-2023 only -2023 stays), nine or more digits grouped by spaces or stops (120 000 000,
+# 1.200.000.000) and a + before a grouped figure (+1 000 000). 70,000, 2019-2023, 12.000.000, 1,200,000 and
+# «2019, 2020 y 2021» stay.
 PHONE = re.compile("|".join((
     r"(?<!\d)(?:\+\d{1,3}[\s.-]?)?(?:\(\d{2,3}\)\s*|\d{2,3}[\s.-]?)\d{3,4}[\s.-]?\d{4}(?!\d)",
     r"(?<![\w.,])\+?\d{1,3}[\s.-]?\(?\d{2,4}\)?[\s.-]?\d{3,4}[\s.-]?\d{3,4}(?!\w|[.,]\d)",
     r"(?<!\d)\+\d[\d ()-]{7,}\d(?!\d)")))
 LINK = re.compile(r"https?://\S+|(?:www\.|linkedin\.com/|github\.com/)\S+", re.I)
+# What `scrub` writes for an address, number or link Mis datos does not hold. NAMES maps none of them, so `fill` prints
+# them as written: [email] and [phone] print the person's own values, and a supplier's address, someone else's number or
+# a figure the phone pattern took must never print as theirs.
+OTHER_EMAIL, OTHER_PHONE, OTHER_LINK = "[correo omitido]", "[teléfono omitido]", "[enlace omitido]"
 
 
 def current():
@@ -119,14 +127,14 @@ def mask(text, data):
 
 
 def scrub(text, data, *, links=False):
-    """The one contact mask: `mask`, then every other email address or phone number as [email] or [phone], and with
-    `links` every link as [link]. An address or a number need not be the one in Mis datos, or not written the same way
-    («81 1234 5678» for «+52 81 1234 5678»). Email goes first, since an address can hold a run of digits, and links
-    before phones, since a link can hold one too."""
-    text = EMAIL.sub("[email]", mask(text or "", data or {}))
+    """The one contact mask: `mask`, then every other email address or phone number as OTHER_EMAIL or OTHER_PHONE, and
+    with `links` every link as OTHER_LINK. An address or a number need not be the one in Mis datos, or not written the
+    same way («81 1234 5678» for «+52 81 1234 5678»). Email goes first, since an address can hold a run of digits, and
+    links before phones, since a link can hold one too."""
+    text = EMAIL.sub(OTHER_EMAIL, mask(text or "", data or {}))
     if links:
-        text = LINK.sub("[link]", text)
-    return PHONE.sub("[phone]", text)
+        text = LINK.sub(OTHER_LINK, text)
+    return PHONE.sub(OTHER_PHONE, text)
 
 
 # ---------- which PDF printed which values ----------

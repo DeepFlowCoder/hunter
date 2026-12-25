@@ -147,12 +147,15 @@ that fails the check is still `invalid_response`, with no trace.
 
 Every text Hunter sends to a model goes through one mask, `datos.scrub`, and `tooling/datos.py` is the only module
 that holds its patterns. It replaces each Mis datos value written exactly as saved (full name, phone, email, LinkedIn,
-GitHub, portfolio) with its marker (`[name]`, `[phone]`…), then any other email address as `[email]` and any other
-phone number as `[phone]`, whoever's it is and however it is written (`81 1234 5678` for `+52 81 1234 5678`,
-`612 345 678`, `+34 612 34 56 78`). With `links=True` every link also becomes `[link]`; only the card agent and
-interview coaching ask for that, since a CV's project links are not contact data. The city is never masked, and a
-CV's figures stay (70,000, 2019-2023, 12.000.000, 1,200,000); a figure of nine or more digits in groups of three, such
-as 1.200.000.000, reads as a phone and is masked.
+GitHub, portfolio) with its marker (`[name]`, `[phone]`…), then any other email address as `[correo omitido]` and
+any other phone number as `[teléfono omitido]`, whoever's it is and however it is written (`81 1234 5678` for
+`+52 81 1234 5678`, `612 345 678`, `+34 612 34 56 78`). With `links=True` every link also becomes `[enlace omitido]`;
+only the card agent and interview coaching ask for that, since a CV's project links are not contact data. Printing
+(`datos.fill`) fills only the Mis datos markers, so a draft that echoes a supplier's address prints the marker, never
+the person's own email. The city is never masked. Most figures stay (70,000, 2019-2023, 12.000.000, 1,200,000,
+«2019, 2020 y 2021»), but the phone pattern also takes three years in a row (2019 2020 2021), two year ranges side by
+side (of 2018-2020 2021-2023 only -2023 stays), nine or more digits grouped by spaces or stops (120 000 000,
+1.200.000.000) and a + before a grouped figure (+1 000 000); those go as `[teléfono omitido]`.
 
 What goes through it, per use:
 
@@ -343,8 +346,8 @@ CV, the note and the answers, each a reviewed call of its own use, in a fixed or
 - **What leaves.** From Por enviar, exactly the texts the review screen showed, re-checked against their sources on
   confirming. With «El caso, listo» on (`caso_auto.py`), the person's one-time activation (company, model and what
   each step reads) is the review: the same texts are built by the same code with no screen before each send. A
-  request that still holds a Mis datos value is refused before the key is read, and contact names, notes, paths and
-  recordings never enter the material (`drafting.material`, `cv_gen.context`).
+  request that still holds contact data (`datos.scrub` would change it) is refused before the key is read, and contact
+  names, notes, paths and recordings never enter the material (`drafting.material`, `cv_gen.context`).
 - **Receipts.** Each send's exact request text (masked CV, bank stories, posting; never the fixed instructions) is kept
   before the key is used in a private file per step (`SECOND_READER_DIR/casos/<role>.recibos/`, 0600, pruned with its
   run) and opened from «Ver lo que recibió el modelo»; a receipt that cannot be kept sends nothing. A run that

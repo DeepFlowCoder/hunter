@@ -168,8 +168,9 @@ def person_name(text, master):
 
 def unsafe(text, master):
     """The reason a text may not be public, or ""."""
-    if any(datos.NAMES.get(datos.norm(m.group(1))) for m in datos.MARKER.finditer(text)):
-        return "marcador"  # [name], [city], [email]…: what the model saw in place of Mis datos, never public text
+    if any(datos.NAMES.get(datos.norm(m.group(1))) for m in datos.MARKER.finditer(text)) or any(
+            marker in text for marker in (datos.OTHER_EMAIL, datos.OTHER_PHONE, datos.OTHER_LINK)):
+        return "marcador"  # [name], [email], [correo omitido]…: what the model saw in place of contact data, never public
     if datos.EMAIL.search(text):
         return "correo"
     if datos.PHONE.search(text):

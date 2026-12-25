@@ -5,7 +5,7 @@ from tooling import agente
 def test_the_persons_own_name_links_and_phones_never_leave_even_with_no_contacts_export():
     names = agente.name_pattern([], own=["Renata Prueba", "Renata"])
     text = agente.scrub("Renata Prueba vive cerca; Renata escribe a x@y.mx, +52 55 1234 5678, www.ejemplo.mx/renata", names)
-    assert text == "una persona vive cerca; una persona escribe a [email], [phone], [link]"
+    assert text == "una persona vive cerca; una persona escribe a [correo omitido], [teléfono omitido], [enlace omitido]"
     assert agente.scrub("Sueldo 70,000 MXN, rango 100000 - 120000") == "Sueldo 70,000 MXN, rango 100000 - 120000"
 
 
