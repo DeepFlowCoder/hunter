@@ -23,6 +23,8 @@ final class JourneyTests: XCTestCase {
         app.launchArguments = ["-HunterUITest"]
         let week = app.staticTexts["deck-week"]
         let pages = app.webViews.firstMatch
+        let tabs = ["tab-decide", "tab-curso", "tab-despues", "tab-historial"]
+        var tabHeights: [String: CGFloat] = [:]
 
         XCTContext.runActivity(named: "Pair by code, pass Face ID, open Por decidir") { _ in
             app.launch()
@@ -47,6 +49,7 @@ final class JourneyTests: XCTestCase {
             XCTAssertFalse(week.label.isEmpty, "the week's sentence is above the deck once it has loaded")
             XCTAssertTrue(app.buttons["deck-apply"].exists, "the first role is above the apply threshold: Postular is offered")
             keep(app, "2-deck")
+            for id in tabs { tabHeights[id] = app.buttons[id].frame.height }
             XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.exists,
                            "no notification permission prompt before «Avisarme en este iPhone»")
         }
@@ -243,7 +246,7 @@ final class JourneyTests: XCTestCase {
             keep(app, "9-outage")
         }
 
-        XCTContext.runActivity(named: "The largest text size clips nothing: the deck's buttons and the outage's Reintentar are reachable") { _ in
+        XCTContext.runActivity(named: "The largest text size clips nothing: the tab labels stay whole, the deck's buttons and the outage's Reintentar are reachable") { _ in
             let large = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
             app.terminate()
             app.launchArguments = ["-HunterUITest"] + large
@@ -255,6 +258,10 @@ final class JourneyTests: XCTestCase {
             }
             let third = app.buttons["deck-apply"].exists ? app.buttons["deck-apply"] : app.buttons["deck-case"]
             XCTAssertTrue(third.isHittable, "the bar's filled button stays on screen and tappable")
+            for id in tabs {
+                XCTAssertEqual(app.buttons[id].frame.height, tabHeights[id] ?? 0, accuracy: 1,
+                               "\(id)'s label stays whole on one line, so the tab is as tall as at the default size")
+            }
             keep(app, "9b-deck-large-text")
             let why = app.buttons["deck-why"]
             let titleBefore = topTitle(app)

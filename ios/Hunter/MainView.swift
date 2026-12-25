@@ -42,18 +42,24 @@ struct TabBar: View {
             item(.historial, Copy.tabHistorial, "chart.bar", "tab-historial")
         }
         .background(Palette.card.overlay(alignment: .top) { Rectangle().fill(Palette.line).frame(height: 1) })
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
+    // Past xxxLarge «Por decidir» no longer fits a quarter of the screen, and at the largest sizes every label broke
+    // letter by letter. So the labels stop growing at xxxLarge and keep to one line, the scale factor absorbing a
+    // narrower screen, Display Zoom or Bold Text; at the accessibility sizes a long press shows the tab large instead,
+    // as the system's own tab bars do.
     private func item(_ tab: MainTab, _ title: String, _ icon: String, _ id: String) -> some View {
         let selected = model.tab == tab
         return Button { model.select(tab) } label: {
             VStack(spacing: 2) {
                 Image(systemName: icon).font(.system(size: 18))
-                Text(title).font(Typeface.ui(13, .medium))
+                Text(title).font(Typeface.ui(13, .medium)).lineLimit(1).minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity, minHeight: 49)
             .foregroundStyle(selected ? Palette.bar : Palette.muted)
         }
+        .accessibilityShowsLargeContentViewer { Label(title, systemImage: icon) }
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier(id)
     }
