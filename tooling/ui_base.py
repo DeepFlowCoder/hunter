@@ -15,9 +15,9 @@ try:
     import ajustes_css
     import sources_css
     import hidden_css
-    import vacante_css
+    import vacante_css, oferta_css
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, icono, report, workflow, quadrant, fill_window, week_css, en_curso_css, library_css, memoria_css, ajustes_css, sources_css, intake_assets, hidden_css, vacante_css
+    from tooling import discover, icono, report, workflow, quadrant, fill_window, week_css, en_curso_css, library_css, memoria_css, ajustes_css, sources_css, intake_assets, hidden_css, vacante_css, oferta_css
 
 DISPOSITIONS = {"aplicar": ("To Apply", "Postular"), "despues": ("Hold", "En 7 días"),
                 "descartar": ("Skipped", "Descartar")}
@@ -647,7 +647,7 @@ td.n{width:auto;white-space:normal}td.d{width:60px}.grid4{grid-template-columns:
 .rows .paso:first-child:has(>.btn)>.chev{display:none}
 .chev{display:inline-flex;align-items:center;flex:none;color:var(--muted);font-size:var(--t-lg);pointer-events:none}}
 """ + INTERACTION_CSS + (f":root{{--sign-ok:{_sign(SIGNS['ok'])};--sign-warn:{_sign(SIGNS['warn'])};--sign-bad:{_sign(SIGNS['bad'])}}}"
-       + quadrant.CSS + fill_window.CSS + week_css.CSS + en_curso_css.CSS + library_css.CSS + memoria_css.CSS + ajustes_css.CSS + sources_css.CSS + intake_assets.CSS + hidden_css.CSS + vacante_css.CSS)
+       + quadrant.CSS + fill_window.CSS + week_css.CSS + en_curso_css.CSS + library_css.CSS + memoria_css.CSS + ajustes_css.CSS + sources_css.CSS + intake_assets.CSS + hidden_css.CSS + vacante_css.CSS + oferta_css.CSS)
 
 NEW_CHIP = "<span class=\"chip new\">Nueva</span>"
 APPLIED = {"Applied", "Submitted", "Offer"} | workflow.INTERVIEWS

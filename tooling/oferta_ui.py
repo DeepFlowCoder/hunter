@@ -17,10 +17,12 @@ try:
     import workflow
     import state_file
     import ui_text
+    import ui_base
     from ui_base import _e
 except ImportError:
     from tooling import app_core as core, failures, gmail_alerts, mail_replies, memoria, negociacion, negociacion_ai, ofertas, salary_text, state_file, ui_text, workflow
     from tooling.app_core import append_decision
+    from tooling import ui_base
     from tooling.ui_base import _e
 
 try:
@@ -34,7 +36,19 @@ DROP_SCRIPT = (
     "(function(){var t=document.getElementById('oferta-texto');if(!t)return;"
     "t.addEventListener('dragover',function(e){e.preventDefault()});"
     "t.addEventListener('drop',function(e){e.preventDefault();var f=e.dataTransfer.files[0];"
-    "if(f)f.text().then(function(x){t.value=x})})})();")
+    "if(f)f.text().then(function(x){t.value=x})})})();"
+    # Without a script the ask form keeps its three fields; with one it shows only the chosen ask's, and the line under it
+    # compares what is typed with the offer (the same sentence negociacion.ask_line writes for the saved ask).
+    "(function(){var f=document.getElementById('oferta-pedir');if(!f)return;var s=f.elements.ask,l=f.querySelector('.ask-line');"
+    "function n(x){return parseFloat(String(x).replace(/,/g,''))}"
+    "function line(){var o=n(f.dataset.yearly),k=s.value,v;"
+    "if(k==='base'){v=n(f.elements.ask_amount.value)*n(f.dataset.mult);"
+    "return v>o?v.toLocaleString('en-US',{maximumFractionDigits:0})+' al año, '+(100*(v-o)/o).toFixed(1)+' % sobre la oferta':''}"
+    "if(k==='vacation'){var w;v=parseInt(f.elements.ask_days.value,10);w=parseInt(f.dataset.vacation,10);"
+    "return v>0?v+' días'+(w>=0&&v>w?', '+(v-w)+' más que la oferta':''):''}"
+    "return k===l.dataset.kind?l.dataset.saved:''}"
+    "function show(){f.querySelectorAll('[data-ask]').forEach(function(e){e.hidden=e.getAttribute('data-ask')!==s.value});l.textContent=line()}"
+    "s.addEventListener('change',show);f.addEventListener('input',show);show()})();")
 # What a Keychain, the window program, Gmail or a private file can refuse: shown as one sentence, never a 500 page.
 _ERRORS = (ValueError, OSError, gmail_alerts.GmailError, state_file.Unreadable)
 
@@ -116,9 +130,18 @@ class Views:
                            + self.negotiation(h, row, hidden, saved) + '</section>')
         empty = len(out) == 1
         if empty:
-            out.append('<p class=hint>Todavía no hay una oferta en tu correo para esta vacante.</p>')
+            out.append(self.empty_note())
         out.append(self.paste_form(csrf, row, folded=not empty))
         return ''.join(out)
+
+    def empty_note(self):
+        """No offer yet. With Gmail not connected no mail can arrive, so say so and point at Fuentes."""
+        gmail = gmail_alerts.shown_state()
+        if gmail.get('connected'):
+            return '<p class=hint>Todavía no hay una oferta en tu correo para esta vacante.</p>'
+        why = 'Hunter perdió el acceso a tu Gmail' if gmail.get('needs_reconnect') else 'Gmail no está conectado'
+        return (f'<p class=hint>{why}, así que ninguna oferta puede llegar de tu correo. '
+                '<a href="/fuentes?fuente=gmail">Conéctalo en Fuentes</a>, o pega la oferta aquí abajo.</p>')
 
     def paste_form(self, csrf, row, folded=True):
         """An offer that came by another road: pasted or dropped as text, sealed exactly like a mail. On a page with
@@ -129,7 +152,7 @@ class Views:
                 '<p class=hint>Pega el texto de la oferta o suelta aquí un archivo de texto. Hunter lo guarda cifrado en este Mac, '
                 'igual que un correo, y no lo envía a ningún lado.</p>'
                 '<label for=oferta-texto>Texto de la oferta</label><textarea id=oferta-texto name=text rows=8 required></textarea>'
-                '<p><button class="btn p">Guardar cifrada</button></p></form>')
+                f'<p><button class="btn{"" if folded else " p"}">Guardar cifrada</button></p></form>')
         if folded:
             return f'<details class=fold><summary>{title}</summary>{form}</details>'
         return f'<section class=box><h2>{title}</h2>{form}</section>'
@@ -196,10 +219,18 @@ class Views:
         table = ''.join(f'<tr><td>{_e(r["label"])}</td><td>{_e(negociacion.money(r["yearly"], r["currency"]))} al año</td>'
                         f'<td>{("%+d%%" % r["gap_pct"]) if r["comparable"] else "otra moneda: no la convierto"}</td></tr>' for r in rows)
         quote = f'<p class=hint>La vacante dijo: «{_e(posting["quote"])}»</p>' if posting else ''
-        extras = ''.join(f'<p>{label}: <b>{_e(str(terms[f]))}</b></p>' for f, label in (
-            ('equity', 'Acciones'), ('start_date', 'Inicio'), ('reply_by', 'Responder antes de')) if f in terms)
-        out = [f'<h3>Tus términos confirmados</h3><p>Sueldo base: <b>{_e(negociacion.money(base["amount"], base["currency"]))} {_e(negociacion.PERIODS[base["period"]])}</b>'
-               f' · {_e(negociacion.money(negociacion.yearly(base), base["currency"]))} al año.</p>' + extras,
+        left = negociacion.days_to_reply(terms, core._today())
+        datum = '' if left is None else ui_base.datum_html(
+            'Para responder', 'Hoy' if left == 0 else f'{left} día{"" if left == 1 else "s"}' if left > 0 else f'Venció hace {-left} día{"" if left == -1 else "s"}',
+            'La fecha que confirmaste del correo de la oferta', big=True)
+        shown = ''.join(
+            f'<tr><td>{_e(t["label"])}</td><td>{_e(t["offer"])}</td>'
+            f'<td>{_e(negociacion.money(t["yearly"], base["currency"])) if t["yearly"] is not None else "—"}</td></tr>'
+            for t in negociacion.term_rows(terms, date=ui_text.date))
+        out = [datum + '<h3>Tus términos confirmados</h3>'
+               '<table class=terms><thead><tr><th>Término</th><th>La oferta</th><th>Por año</th></tr></thead>'
+               f'<tbody>{shown}</tbody></table>'
+               f'<p class=hint>Por año va en {_e(base["currency"])}, la moneda de la oferta, sin convertir. El aguinaldo cuenta los días de sueldo diario del base.</p>',
                '<table class=ruler><thead><tr><th>Referencia</th><th>Cifra</th><th>La oferta frente a ella</th></tr></thead><tbody>'
                + (table or '<tr><td colspan=3>Aún no hay cifras tuyas con qué comparar.</td></tr>') + '</tbody></table>' + quote]
         ask = saved.get('ask')
@@ -264,14 +295,20 @@ class Views:
                 '<button class="btn p">Confirmar términos</button></form>')
 
     def ask_form(self, hidden, terms, ask):
+        """Without a script all three fields show; the page's script keeps only the chosen kind's (see DROP_SCRIPT)."""
         ask = ask or {}
+        base = terms['base']
         kinds = ''.join(f'<option value="{k}"{" selected" if k == ask.get("kind") else ""}>{_e(v)}</option>' for k, v in negociacion.ASKS.items())
-        return (f'<form method=post action="{PATH}/pedir"><h3>¿Qué vas a pedir?</h3>{hidden}'
+        saved = negociacion.ask_line(terms, ask, date=ui_text.date) if ask else ''
+        return (f'<form method=post action="{PATH}/pedir" id=oferta-pedir data-yearly="{negociacion.yearly(base):.0f}" '
+                f'data-mult="{12 if base["period"] == "month" else 1}" data-vacation="{terms.get("vacation_days", -1)}">'
+                f'<h3>¿Qué vas a pedir?</h3>{hidden}'
                 f'<label>Pedir <select name=ask>{kinds}</select></label>'
-                f'<label>Sueldo base que pides, por {"mes" if terms["base"]["period"] == "month" else "año"} <input name=ask_amount inputmode=decimal value="{_e(str(int(ask["amount"])) if ask.get("amount") else "")}"></label>'
-                f'<label>Días de vacaciones que pides <input name=ask_days inputmode=numeric value="{_e(str(ask.get("days", "")))}"></label>'
-                f'<label>Nueva fecha para responder <input name=ask_until placeholder=AAAA-MM-DD value="{_e(ask.get("until", ""))}"></label>'
-                '<button class="btn p">Armar el mensaje</button></form>')
+                f'<label data-ask=base>Sueldo base que pides, por {"mes" if base["period"] == "month" else "año"} <input name=ask_amount inputmode=decimal value="{_e(str(int(ask["amount"])) if ask.get("amount") else "")}"></label>'
+                f'<label data-ask=vacation>Días de vacaciones que pides <input name=ask_days inputmode=numeric value="{_e(str(ask.get("days", "")))}"></label>'
+                f'<label data-ask=time>Nueva fecha para responder <input name=ask_until placeholder=AAAA-MM-DD value="{_e(ask.get("until", ""))}"></label>'
+                f'<p class=ask-line aria-live=polite data-kind="{_e(ask.get("kind", ""))}" data-saved="{_e(saved)}">{_e(saved)}</p>'
+                f'<button class="btn{"" if ask else " p"}">Armar el mensaje</button></form>')
 
     def _owned(self, row, form):
         """-> the id of an offer kept for this role; ValueError otherwise."""

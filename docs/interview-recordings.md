@@ -195,6 +195,11 @@ start date, reply-by date) with rules and you confirm them; your confirmed terms
 travel in «Tus datos», filed by role, so another Mac and the days after the text is deleted still show them on `/oferta`. Hunter compares the base pay with your figures per year in the offer's currency, never converting,
 and writes a message and a call outline in which code inserts every figure. The confirmed reply-by date becomes the role's
 deadline.
+`/oferta` lists every confirmed term in a table (Término · La oferta · Por año, per year in the offer's currency: the bonus
+as a share of the base, the aguinaldo as days of the base's daily pay over 365), with dates read as «11 ene 2027» while the
+stored ones stay ISO, and above it the days left to reply with its basis (`negociacion.term_rows`, `days_to_reply`).
+«¿Qué vas a pedir?» shows only the chosen ask's field when the page's script runs (all three without it) and a one-line
+comparison (`negociacion.ask_line`). With Gmail not connected an empty page says so and links Fuentes. The sheet is `oferta_css`.
 
 In the code (`ofertas.py`, `oferta_ui.py`, `/oferta`): `mail_replies` only sets `offer: True` on an event (an id, never
 text). The text is sealed through the window program's windowless `--cifrar`/`--descifrar` modes (key and bytes on stdin;
