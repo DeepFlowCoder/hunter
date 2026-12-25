@@ -20,7 +20,7 @@ round. Drafting a document or shortening one happens on its own screen, where th
 
 A proposal never writes: its button opens the route that already owns the step, which asks again. At most eight tool
 calls run per request (`MAX_TOOL_CALLS`; the rest come back to the model as refusals), in at most six model calls. The
-thread is drawn with Conversación's chat component (the person's words as `.say.me`, the answer in `.say-hunter`, the lookups as a faint «Consultó: …» line) and lives in the session only: six turns, forgotten after 60 idle minutes, never on disk. Every answer passes
+thread is drawn with Conversación's chat component (the person's words as `.say.me`, the answer in `.say-hunter`, the reads whose text came back as a faint «Consultó: …» line, never a read that failed) and lives in the session only: six turns, forgotten after 60 idle minutes, never on disk. Every answer passes
 `copiloto.verify_free` against exactly what was sent, and each answer carries «Ver lo que recibió el modelo» with the
 fixed instructions, the request and every text a tool returned.
 

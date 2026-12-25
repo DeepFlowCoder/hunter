@@ -60,7 +60,8 @@ def test_the_thread_uses_the_conversation_chat_with_the_lookups_as_a_faint_line(
     on()
     page = Page()
     thread = agent.thread_for(page.sess, agent_world["key"])
-    api = script({"calls": [("leer_vacante", {}), ("leer_cv_maestro", {}), ("leer_banco", {})]}, {"text": "Mira tu CV."})
+    api = script({"calls": [("leer_vacante", {}), ("leer_cv_maestro", {}), ("leer_banco", {"tema": "liderazgo"})]},
+                 {"text": "Mira tu CV."})
     agent.ask(agent_world, "Revisa mi CV", thread, TODAY, api=api, keychain=Reads())
     box = ui.box_html(page, agent_world, "curso")
     assert '<p class="say me">Revisa mi CV</p>' in box
