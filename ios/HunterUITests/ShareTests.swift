@@ -19,30 +19,8 @@ final class ShareTests: XCTestCase {
         keep(safari, "1-safari")
 
         XCTContext.runActivity(named: "Share it with Mandar a Hunter") { _ in
-            // Safari shows a tip popover («View Bookmarks, Share Menu, and Open Tabs») over its toolbar on a fresh
-            // simulator; while it is up the first tap on the toolbar only dismisses it.
-            let tip = safari.buttons["xmark.circle.fill"].firstMatch
-            if tip.waitForExistence(timeout: 5) { tip.tap() }
-            let share = safari.buttons["ShareButton"].firstMatch
-            if !share.waitForExistence(timeout: 30) {
-                // The compact bar keeps Share in «More»; the page menu only holds page actions. Menu rows come as
-                // cells or buttons, so look at every element type, and close a menu that has no Share before the next.
-                let shareItem = safari.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'share' OR label CONTAINS[c] 'compartir' OR identifier CONTAINS[c] 'share'")).firstMatch
-                for opener in ["More", "Page Menu"] where !shareItem.exists {
-                    let button = safari.buttons[opener].firstMatch
-                    guard button.exists else { continue }
-                    button.tap()
-                    if shareItem.waitForExistence(timeout: 5) { break }
-                    let dismiss = safari.otherElements["PopoverDismissRegion"].firstMatch
-                    if dismiss.exists { dismiss.tap() }
-                }
-                XCTAssertTrue(shareItem.exists, "Safari offers Share\n" + safari.debugDescription)
-                shareItem.tap()
-            } else {
-                share.tap()
-            }
             let sheet = safari.otherElements["ActivityListView"]
-            XCTAssertTrue(sheet.waitForExistence(timeout: 30), "the share sheet opens")
+            XCTAssertTrue(openShareSheet(in: safari, sheet: sheet), "the share sheet opens\n" + safari.debugDescription)
             let entry = findShareEntry(in: safari, sheet: sheet)
             keep(safari, "2-share-sheet")
             XCTAssertTrue(entry.exists, "the sheet lists the Hunter extension")
@@ -56,6 +34,52 @@ final class ShareTests: XCTestCase {
             keep(safari, "3-answer")
             safari.buttons["share-done"].firstMatch.tap()
         }
+    }
+
+    /// Opens Safari's share sheet from its toolbar. On a fresh simulator Safari shows a tip popover («View Bookmarks,
+    /// Share Menu, and Open Tabs») over the toolbar at a moment of its own, at times only after the page has waited
+    /// several seconds. A tap on its close button can be dropped, and while it is up a tap on the toolbar only closes
+    /// it, so every try closes it first, and a try whose tap opened nothing is made again, up to four tries.
+    private func openShareSheet(in safari: XCUIApplication, sheet: XCUIElement) -> Bool {
+        let share = safari.buttons["ShareButton"].firstMatch
+        let more = safari.buttons["More"].firstMatch
+        // The compact bar keeps Share in «More», whose rows come as cells or buttons. Static text is left out because
+        // the tip's own text names the Share menu, and tapping it opens nothing.
+        let shareItem = safari.descendants(matching: .any).matching(NSCompoundPredicate(andPredicateWithSubpredicates: [
+            NSPredicate(format: "elementType != %lu", XCUIElement.ElementType.staticText.rawValue),
+            NSPredicate(format: "label CONTAINS[c] 'share' OR label CONTAINS[c] 'compartir' OR identifier CONTAINS[c] 'share'"),
+        ])).firstMatch
+        for _ in 0..<4 {
+            closeTip(in: safari)
+            if share.exists {
+                share.tap()
+            } else {
+                guard more.waitForExistence(timeout: 30) else { continue }
+                more.tap()
+                guard shareItem.waitForExistence(timeout: 5) else {
+                    let dismiss = safari.otherElements["PopoverDismissRegion"].firstMatch
+                    if dismiss.exists { dismiss.tap() }
+                    continue
+                }
+                shareItem.tap()
+            }
+            if sheet.waitForExistence(timeout: 30) { return true }
+        }
+        return false
+    }
+
+    /// Closes Safari's tip if it is up and checks it stays closed; a close tap that was dropped is made again.
+    private func closeTip(in safari: XCUIApplication) {
+        let tip = safari.otherElements["TipView"].firstMatch
+        let close = safari.buttons["xmark.circle.fill"].firstMatch
+        if tip.exists { keep(safari, "1b-tip") }
+        for _ in 0..<4 where tip.exists {
+            if close.exists { close.tap() }
+            // An expectation is waited on once, so each try makes its own.
+            let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: tip)
+            _ = XCTWaiter().wait(for: [gone], timeout: 5)
+        }
+        XCTAssertFalse(tip.exists, "Safari's tip is closed before Share is looked for\n" + safari.debugDescription)
     }
 
     /// The share sheet's apps row names an extension after its app, so the entry is the cell «Hunter»; the extension's
