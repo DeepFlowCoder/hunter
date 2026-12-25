@@ -7,13 +7,13 @@ task, and a rule that names something gone misleads the next session without any
 """
 import ast
 import fnmatch
+import http.client
 import re
 import subprocess
 from pathlib import Path
 
 from tests.test_app import running  # noqa: F401 (fixture)
 from tests.test_discover import env  # noqa: F401 (fixture)
-from tests.test_local_fonts import fetch
 
 ROOT = Path(__file__).resolve().parents[1]
 AGENTS = ROOT / "AGENTS.md"
@@ -115,25 +115,40 @@ def test_every_file_and_test_agents_md_names_exists():
     assert not missing, f"AGENTS.md names what the repository does not have: {missing}"
 
 
+def _answer(port, method, path):
+    """Status and body of a cookie-less request."""
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    try:
+        conn.request(method, path, body=b"" if method == "POST" else None)
+        response = conn.getresponse()
+        return response.status, response.read()
+    finally:
+        conn.close()
+
+
 def test_every_route_agents_md_names_is_served(running):
     _, _, _, routes = _named()
     assert routes, "found no routes in AGENTS.md: the reader no longer understands its backticks"
     handler = running.app.server.RequestHandlerClass
     tables = {"GET": set(handler.GET), "POST": set(handler.POST)}
-    # A cookie-less request outside every door gets the session refusal; a door answers before the session check.
-    refusal = fetch(running.app.port, "/agents-md-no-such-route")[::2]
+    port = running.app.port
+    # A door (/entrar, /api/…, /llenar/…) is answered before the session check and lives in no table, so a cookie-less
+    # request to it gets something other than the refusal every path past that check gets.
+    refusal = {m: _answer(port, m, "/agents-md-no-such-route") for m in tables}
     missing = []
     for method, route in sorted(routes, key=str):
         route = route.split("?")[0]
         head, _, last = route.rpartition("/")
+        methods = [method] if method else list(tables)
         for path in (f"{head}/{alt}" for alt in last.split("|")):
-            keys = tables[method] if method else tables["GET"] | tables["POST"]
             if path.endswith("*"):
                 prefix = path[:-1]
-                served = (any(k.startswith(prefix) for k in keys)
-                          or fetch(running.app.port, prefix + "agents-md-probe")[::2] != refusal)
+                probe = prefix + "agents-md-probe"
+                served = any(k.startswith(prefix) for m in methods for k in tables[m])
             else:
-                served = path in keys
+                probe = path
+                served = any(path in tables[m] for m in methods)
+            served = served or any(_answer(port, m, probe) != refusal[m] for m in methods)
             if not served:
                 missing.append(f"{method or ''} {path}".strip())
     assert not missing, f"AGENTS.md names routes the app does not serve: {missing}"
