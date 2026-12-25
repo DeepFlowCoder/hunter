@@ -24,11 +24,11 @@ mandar audio ni texto a ningún servicio. Para prepararlo en un entorno separado
 ```sh
 brew install ffmpeg
 python3 -m venv data/transcription-env
-data/transcription-env/bin/python -m pip install -U pip "mlx-audio==0.6.10" huggingface_hub
+data/transcription-env/bin/python -m pip install -r tooling/requirements-transcription.txt
 data/transcription-env/bin/python -c "from huggingface_hub import snapshot_download; snapshot_download('mlx-community/cohere-transcribe-2.0-8bit', local_dir='data/models/cohere-transcribe-2.0-8bit')"
 ```
 
-La última línea descarga el modelo una sola vez (aprox. 2,6 GB). Es la única
+Los paquetes se instalan solo desde `tooling/requirements-transcription.txt`: versiones exactas con el hash de cada rueda (`--require-hashes`, sin compilar nada: `--only-binary :all:`), incluida la versión de pip, así que una versión cambiada o retirada no entra sin avisar. La última línea descarga el modelo una sola vez (aprox. 2,6 GB). Es la única
 descarga del flujo y no se ejecuta desde la app. Si la memoria aprieta, usa
 `mlx-community/cohere-transcribe-2.0-nano-8bit` (0,8 GB al transcribir, más
 rápido) en la misma carpeta de modelos y apúntalo con `INTERVIEW_TRANSCRIBE_MODEL`.
@@ -58,7 +58,7 @@ huecos contra el audio y completa el texto a mano.
 Para proponer quién habla, Hunter corre **sherpa-onnx** con pyannote segmentation 3.0 y un modelo de voz (titanet) en el mismo entorno que Cohere, sin red, con dos voces (tú y quien entrevista). Es opcional y solo con tu OK (unos 50 MB):
 
 ```sh
-data/transcription-env/bin/python -m pip install sherpa-onnx==2.0.3 && mkdir -p data/models/diarization && cd data/models/diarization && curl -fL -o seg.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2 && tar xjf seg.tar.bz2 --strip-components=1 sherpa-onnx-pyannote-segmentation-3-0/model.onnx && mv model.onnx segmentation.onnx && rm seg.tar.bz2 && curl -fL -o embedding.onnx.part https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/nemo_en_titanet_small.onnx && mv embedding.onnx.part embedding.onnx
+data/transcription-env/bin/python -m pip install -r tooling/requirements-diarization.txt && mkdir -p data/models/diarization && cd data/models/diarization && curl -fL -o seg.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2 && tar xjf seg.tar.bz2 --strip-components=1 sherpa-onnx-pyannote-segmentation-3-0/model.onnx && mv model.onnx segmentation.onnx && rm seg.tar.bz2 && curl -fL -o embedding.onnx.part https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/nemo_en_titanet_small.onnx && mv embedding.onnx.part embedding.onnx
 ```
 
 Se eligió por medición en audio público en español (OpenSLR 71, voces chilenas, audio limpio y sin traslape; no es una entrevista real). Con clips de unos 100 s y dos voces, Sortformer v1 (mlx-audio) acertó todos los turnos; sherpa-onnx, tal como lo usa Hunter (titanet, dos voces fijas), acertó 100 % con voz mixta y 53 % con dos voces del mismo sexo en clips de 3 a 4 minutos, pero **Sortformer v1 no sirve con entrevistas largas**: en un Mac M1 con 8 GB funcionó con 12 minutos y falló con 15, 29 y 35 (se queda sin memoria de GPU; el límite crece con la memoria del Mac), y Sortformer en flujo intercambia las voces a mitad de la grabación (55 %). Con 35 minutos sherpa-onnx acertó 100 % con voz mixta y con 29 minutos 68 % con dos voces del mismo sexo, en unos 4 minutos. Con el modelo instalado, Hunter propone qué voz habla en cada tramo y pregunta **«¿Cuál voz eres tú?»**: tu elección solo rellena una propuesta. Sin ese modelo, o si falla, todo queda «Por confirmar». En ambos casos escucha el audio y confirma o corrige **Soy yo / Otra persona**

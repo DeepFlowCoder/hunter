@@ -17,11 +17,11 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOWS = ROOT / ".github" / "workflows"
-REQUIREMENTS = sorted(ROOT.glob("requirements*.txt"))
+REQUIREMENTS = sorted(ROOT.glob("requirements*.txt")) + sorted((ROOT / "tooling").glob("requirements*.txt"))
 KEY_SECRET = "secrets.HUNTER_LLAVE_ACTUALIZACIONES"
 SIGNATURE = base64.b64encode(bytes(range(64))).decode()
 
-PINNED = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*==[A-Za-z0-9.!+_-]+((?:\s+--hash=sha256:[0-9a-f]{64})+)")
+PINNED = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*==[A-Za-z0-9.!+_-]+(?: ?; [^\\]+?)?((?:\s+--hash=sha256:[0-9a-f]{64})+)")
 # `pip install`, `pip3 install` and the packaging script's "${PIP[@]}" install, up to the end of that shell command.
 PIP_INSTALL = re.compile(r"\bpip3?\b(?:\[@\]\}\"?)?\s+install\b([^\n;|&>]*)", re.IGNORECASE)
 # pip options whose next word is their value, not a package to install.
@@ -177,3 +177,27 @@ def test_the_kept_runtime_hashes_are_for_the_python_the_bundle_downloads():
     assert sorted(line.split()[1] for line in kept) == [
         f"cpython-{py}+{tag}-{arch}-apple-darwin-install_only.tar.gz" for arch in ("aarch64", "x86_64")]
     assert all(re.fullmatch(r"[0-9a-f]{64}", line.split()[0]) for line in kept)
+
+
+def test_the_transcription_setups_install_only_from_their_hashed_files_and_never_upgrade_pip_by_name():
+    sys.path.insert(0, str(ROOT))
+    from tooling import recordings
+    texts = {"ENV_STEPS": recordings.ENV_STEPS, "DIAR_STEPS": recordings.DIAR_STEPS,
+             "docs/interview-recordings.md": (ROOT / "docs" / "interview-recordings.md").read_text(encoding="utf-8")}
+    for where, text in texts.items():
+        installs = list(PIP_INSTALL.finditer(text))
+        assert installs, f"{where} installs nothing: the rule checked nothing"
+        for m in installs:
+            assert not _bare_packages(m.group(1)), f"{where}: pip install outside the hashed files: {m.group(0).strip()}"
+            assert not re.search(r"\s(-U|--upgrade)\b", m.group(1)), f"{where}: pip is upgraded unpinned: {m.group(0).strip()}"
+    assert recordings.REQUIREMENTS_ENV in REQUIREMENTS and recordings.REQUIREMENTS_DIAR in REQUIREMENTS
+    env = recordings.REQUIREMENTS_ENV.read_text(encoding="utf-8")
+    for name in ("pip", "mlx-audio", "huggingface-hub"):
+        assert re.search(rf"^{name}==", env, re.M), f"{name} is not pinned in the transcription requirements"
+
+
+def test_the_requirement_files_are_found_wherever_the_app_runs():
+    from tooling import recordings
+    for path in (recordings.REQUIREMENTS_ENV, recordings.REQUIREMENTS_DIAR):
+        assert path.is_absolute() and path.is_file()
+        assert str(path) in recordings.ENV_STEPS + recordings.DIAR_STEPS
