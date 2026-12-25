@@ -3,10 +3,12 @@ through the harness's tools only.
 
 What it can do is fixed here, never chosen by the model. Three tools read: `leer_vacante` (the posting with its
 company and title), `leer_cv_maestro` (the master CV with Mis datos masked) and `leer_banco` (the bank's stories that
-fit the role). Six tools propose: `proponer_cv`, `proponer_nota`, `proponer_respuestas`, `proponer_paquete`,
-`proponer_fecha` and `proponer_pantalla`. A proposal is a button the card draws toward the screen or route that already
-owns that step (`/cv`, `/borrador`, `/preparar`, `/preparar/agenda`), so the step keeps its own review, its own gate
-and its own spend line and nothing is written or sent because the model asked; the person's click is the choice.
+fit the role, or those of one theme). The CV and the bank answer only once the posting was read in the same request
+(`POSTING_FIRST`), since whatever the agent says about them is said about this one vacancy. Six tools propose:
+`proponer_cv`, `proponer_nota`, `proponer_respuestas`, `proponer_paquete`, `proponer_fecha` and `proponer_pantalla`. A
+proposal is a button the card draws toward the screen or route that already owns that step (`/cv`, `/borrador`,
+`/preparar`, `/preparar/agenda`), so the step keeps its own review, its own gate and its own spend line and nothing is
+written or sent because the model asked; the person's click is the choice.
 
 What leaves goes through `datos.scrub` and `agente.scrub` whole: emails, links, phone numbers, Mis datos values, the
 names of the person's contacts and their own name. The agent never reads emails, notes about people or recordings:
@@ -84,8 +86,10 @@ def _tool(name, description, optional=(), **properties):
 
 TOOLS = (
     _tool("leer_vacante", "Lee el texto de la vacante de esta tarjeta, con su empresa y su puesto."),
-    _tool("leer_cv_maestro", "Lee el CV maestro de la persona; sus datos de contacto van como [phone], [email]…"),
-    _tool("leer_banco", "Lee las historias del banco de la persona que mejor encajan con esta vacante.",
+    _tool("leer_cv_maestro", "Lee el CV maestro de la persona; sus datos de contacto van como [phone], [email]… "
+          "Antes lee la vacante con leer_vacante: lo que digas del CV es sobre esta vacante."),
+    _tool("leer_banco", "Lee historias del banco de la persona: sin tema, las que mejor encajan con esta vacante; con tema, "
+          "hasta cuatro de ese tema, sin compararlas con la vacante. No trae la vacante: léela antes con leer_vacante.",
           optional=("tema",), tema={"type": "string", "description": "Un tema para elegir historias, por ejemplo liderazgo."}),
     _tool("proponer_cv", "Propone escribir el CV completo ajustado a esta vacante. La persona verá un botón."),
     _tool("proponer_nota", "Propone redactar la nota de presentación de esta vacante. La persona verá un botón."),
@@ -100,6 +104,9 @@ TOOLS = (
           pantalla={"type": "string", "enum": sorted(SCREENS)}),
 )
 NAMES = tuple(t["name"] for t in TOOLS)
+# Without this gate the real model said which story fits this vacancy from the bank alone, the posting unread, in 11
+# of 20 live runs on Haiku 5.5: the bank's own description made the posting look already read.
+POSTING_FIRST = ("leer_cv_maestro", "leer_banco")
 
 
 class Refusal(ValueError):
@@ -246,6 +253,9 @@ class Tools:
             raise Refusal("Esa herramienta no existe.")
         if len(self.calls) >= MAX_TOOL_CALLS:
             raise Refusal(f"Ya usaste las {MAX_TOOL_CALLS} herramientas de esta petición; responde con lo que tienes.")
+        if name in POSTING_FIRST and self.row.get("jd_path") and "leer_vacante" not in (n for n, _ in self.calls):
+            raise Refusal("Primero lee la vacante con leer_vacante: lo que digas del CV o de las historias de la persona "
+                          "es sobre esta vacante. Luego vuelve a pedir esta lectura.")
         self.calls.append((name, args))
         try:
             return getattr(self, "_" + name)(**self._args(name, args))
@@ -439,15 +449,18 @@ def ask(row, request, thread, today, *, lock=None, keychain=None, api=None, name
                 answer = reply["text"]
                 break
             history.append({"role": "assistant", "raw": reply["raw"]})
-            results = []
-            for call in reply["calls"]:
+            results = {}
+            # The posting runs first, so a CV or bank read asked for in the same step finds it read; the results
+            # still go back in the model's own order.
+            for n in sorted(range(len(reply["calls"])), key=lambda n: reply["calls"][n]["name"] != "leer_vacante"):
+                call = reply["calls"][n]
                 try:
                     out, failed = tools.call(call["name"], call["args"]), False
                 except Refusal as refusal:
                     out, failed = str(refusal), True
-                results.append({"id": call["id"], "text": out, "error": failed})
+                results[n] = {"id": call["id"], "text": out, "error": failed}
                 wire.append((f"Lo que devolvió {call['name']}", out))
-            history.append({"role": "tool", "results": results})
+            history.append({"role": "tool", "results": [results[n] for n in sorted(results)]})
     finally:
         with lock, sr._budget_lock():
             sr._release_call(reservation)
