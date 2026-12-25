@@ -1,6 +1,6 @@
 # Architecture
 
-All 161 Python modules of Hunter live directly in `tooling/`, in one flat folder
+All 162 Python modules of Hunter live directly in `tooling/`, in one flat folder
 (alongside the Swift window in `tooling/ventana/`, the shell scripts and the fonts).
 This page groups those modules by function, describes the layers between them, and
 states the rules the test suite already enforces. It describes the files as they are;
@@ -95,7 +95,7 @@ YAML cache, profile and targets edits, data export and import, the disk-encrypti
 `datos_zip`, `filevault`, `mudanza`, `pipeline_db`, `profile_edit`, `state_file`,
 `targets_edit`, `yaml_cache`.
 
-### Packaging and publishing (14)
+### Packaging and publishing (15)
 
 Building and shipping the app: the bundle and icon, version lists, channels and
 Sparkle updates, release notes, the download page data, the public-tree check,
@@ -103,7 +103,7 @@ package checks and release probes.
 
 `actualizaciones`, `canal`, `icono`, `info_plist`, `lista_versiones`,
 `notas_version`, `pagina_datos`, `paquete`, `probar_paquete`, `publicar`,
-`sonda_publicacion`, `sparkle_textos`, `verificar_llave`, `version`.
+`sonda_publicacion`, `sparkle_textos`, `testflight`, `verificar_llave`, `version`.
 
 ## Layers and imports
 

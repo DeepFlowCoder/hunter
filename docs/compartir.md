@@ -110,6 +110,43 @@ nueva (un `<item>` sin canal) y, solo si es más nueva, la de prueba con `<spark
 lista que solo traiga una de prueba. Pasar de Prueba a Estable estando en una versión de prueba no ofrece nada hasta
 que salga una estable más nueva.
 
+## The iPhone app on TestFlight (built and signed in GitHub Actions)
+
+Nobody needs Xcode: the macOS 26 runners of GitHub carry it, and Apple signs in its cloud. A version tag does three
+things for the iPhone, after the Mac release is published.
+
+1. Job `testflight` of `.github/workflows/version.yml` waits for `publicar`, then runs `tooling/testflight_subir.sh`:
+   it generates the project with the pinned XcodeGen (as `ios.yml` does), archives with automatic cloud signing
+   (`xcodebuild -allowProvisioningUpdates` with the API key), exports with `destination` set to `upload`, waits for
+   Apple to process the build and adds it to the internal TestFlight group (`tooling/testflight.py`). The bundle ids,
+   the App Group and the push capability are registered by the same signing run, from the entitlements of
+   `ios/project.yml`. A test version (`-prueba.N`) has no iPhone build: its number is not numeric.
+2. **The iPhone shows the Mac's version.** `MARKETING_VERSION` is `tooling/version.py`'s `VERSION`; the build number
+   is `version.sparkle_version`. A rebuild of the same version raises the last of three numbers (1.12, then 1.12.1,
+   1.12.2), because iOS takes one to three integers and a build number must keep rising.
+3. **Nothing uploads without the version approval.** The only start is the tag that approval pushes; pull requests and
+   branches never run the job.
+
+**Where the key lives.** The App Store Connect API key is four secrets of the GitHub environment `testflight`:
+`HUNTER_ASC_KEY` (the `.p8`), `HUNTER_ASC_KEY_ID`, `HUNTER_ASC_ISSUER_ID` and `HUNTER_ASC_TEAM_ID`. The environment's
+deployment policy allows only tags matching `v*`, so no pull request, branch or workflow on main can read them. They
+are set without anyone reading them, like `HUNTER_LLAVE_ACTUALIZACIONES`. The key needs the
+**Admin** role: forum reports agree that App Manager cannot use cloud-managed distribution certificates, and
+`testflight_subir.sh` says so when xcodebuild answers "Cloud signing permission error". The App Store Connect app
+record for `io.github.deepflowcoder.hunter` is created once by hand (the API cannot create it); `testflight.py` names
+that if it is missing. Name the internal group «Interno», or keep it the only internal group.
+
+**Builds expire after 90 days.** `testflight-renovar.yml` runs daily on main without any secret and starts
+`testflight-reconstruir.yml` on the newest stable tag (the environment refuses main, so the rebuild runs on the tag).
+That run builds the same code with a higher build number only when the newest build of the version is 75 days old, and
+otherwise exits green having built nothing. A tag from before this workflow existed is skipped; the next version
+starts the iPhone builds. Re-running the failed `testflight` job after a build was already uploaded uploads one more
+build of the same version with the next build number.
+
+**Checking the key.** `testflight-llave.yml` is run by hand (Actions → testflight-llave → Run workflow, with a version
+tag as the ref, because only tags may use the environment). It signs a request for the app record and prints
+«funciona» or «no funciona» with the reason, never the key. It cannot show the key's role; the first upload does.
+
 ## Tus datos: exportar e importar
 
 Hunter and your data are separate things: you can remove Hunter, install it again (or open it on another Mac) and fill it back from a .zip or a folder. It works the same in the downloaded app and in the project install; only where your folder lives changes (`Mi búsqueda`, or the project root).
