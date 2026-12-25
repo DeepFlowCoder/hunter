@@ -5,6 +5,7 @@ import sqlite3
 
 import pytest
 
+from tooling import app_core
 from tooling import discover
 from tooling import linkedin_alerts as li
 from tooling import triage
@@ -379,3 +380,108 @@ def test_resolve_without_targets_probes_boards_without_guessing(li_env, tmp_path
 
     assert calls and all(not discover.is_never_fetch(u) for u in calls)
     assert s["resolved"] == [] and s["pending"] == 2
+
+
+# ---- re-read roles saved before alert headers were dropped ----
+# The defect: roles the parser saved before it dropped alert headers kept the header as their title, their real
+# title as the company and their company as the location, and nothing read them again, so En curso still showed
+# "<title> · <Name>, your latest updates for…". A misread card is what that parser kept from an alert block:
+# the lines above its "View job:" link, one field off. The shape is a saved role's; the names are invented.
+def _misread(job_id, header, title, company, *place_and_badges):
+    return {"job_id": job_id, "url": li.canonical_url(job_id), "title": header, "company": title,
+            "location": company, "workplace": "", "badges": list(place_and_badges), "signals": [],
+            "alert": header.split(": ", 1)[-1]}
+
+
+UPDATES = "Alex, your latest updates for: Full-time AI program manager or Program Lead or Manager of…"
+CHOSEN = _misread("4200000021", UPDATES, "Senior Manager, Strategy & Operations", "SampleCorp México",
+                  "Madrid, Spain (Hybrid)", "This company is actively hiring")
+POSTING = "Lead the strategy and operations office: planning cycles, operating reviews and the PMO. " * 3
+
+
+def _save_misread(card):
+    discover.ingest([li.card_role(card, card["company"])], today=TODAY)
+    return app_core.find_row(card["url"])
+
+
+def test_a_role_saved_with_the_alert_header_as_its_title_is_read_again_and_keeps_its_decision(li_env):
+    # Its posting pasted in the app and Postular chosen, as the person did with the role they kept.
+    row = _save_misread(CHOSEN)
+    app_core.paste_jd(row, POSTING, [("test", make_profile())], today=TODAY, read=False)
+    app_core.set_disposition(app_core.find_row(CHOSEN["url"]), "aplicar", today=TODAY)
+    saved = "SELECT company, title, location, type, status, slug FROM opportunities WHERE key=?"
+    [(company, title, _, _, _, slug)] = _rows(li_env, saved, (CHOSEN["url"],))
+    assert (company, title) == ("Senior Manager, Strategy & Operations", UPDATES)  # the defect as it was saved
+
+    s = li.resolve_pending(targets_path=li_env.targets, client=fake_client(), today="2026-12-26")
+
+    assert s["repaired"] == [{"key": CHOSEN["url"], "company": "SampleCorp",
+                              "title": "Senior Manager, Strategy & Operations"}]
+    assert _rows(li_env, saved, (CHOSEN["url"],)) == [
+        ("SampleCorp", "Senior Manager, Strategy & Operations", "Madrid, Spain", "hybrid", "To Apply", slug)]
+    assert _rows(li_env, "SELECT company, title FROM discovered WHERE key=?", (CHOSEN["url"],)) == [
+        ("SampleCorp", "Senior Manager, Strategy & Operations")]
+    assert app_core.find_row(CHOSEN["url"])["folder"] == row["folder"]  # its documents stay its own
+    folder = li_env.opps / row["folder"]
+    meta = json.loads((folder / "linkedin.json").read_text(encoding="utf-8"))
+    assert (meta["title_as_posted"], meta["company_as_posted"], meta["location_as_posted"], meta["badges"]) == (
+        "Senior Manager, Strategy & Operations", "SampleCorp México", "Madrid, Spain",
+        ["This company is actively hiring"])
+    jd = (folder / "JD.md").read_text(encoding="utf-8")
+    assert jd.startswith("# Senior Manager, Strategy & Operations — SampleCorp\n")
+    assert "- **Location:** Madrid, Spain\n" in jd and POSTING.strip() in jd and "your latest updates" not in jd
+    readme = (folder / "README.md").read_text(encoding="utf-8")
+    assert readme.startswith("# SampleCorp — Senior Manager, Strategy & Operations\n")
+    log = app_core.decision_log(str(folder))
+    assert log[-2:] == [f"{TODAY} — To Apply — decidido en la app",
+                        "2026-12-26 — company, title and location re-read from the LinkedIn alert; "
+                        "its header line had been taken for the title"]
+
+    again = li.resolve_pending(targets_path=li_env.targets, client=fake_client(), today="2026-12-27")
+    assert again["repaired"] == [] and app_core.decision_log(str(folder)) == log
+
+
+def test_a_misread_role_still_waiting_for_its_posting_gets_it_from_the_board_once_read_again(li_env):
+    _save_misread(_misread("4200000022", "Your job alert for operations in Madrid", "Head of Operations",
+                           "DemoOrg S.L.", "Madrid, Community of Madrid, Spain"))
+
+    s = li.resolve_pending(targets_path=li_env.targets, client=fake_client(), today=TODAY)
+
+    assert [r["title"] for r in s["repaired"]] == ["Head of Operations"]
+    assert [(r["company"], r["title"]) for r in s["resolved"]] == [("DemoOrg", "Head of Operations")]
+    jd = (li_env.opps / app_core.find_row(li.canonical_url("4200000022"))["folder"] / "JD.md").read_text(encoding="utf-8")
+    assert "Build the operations function" in jd  # the board's posting, found by the real title
+
+
+def test_a_dry_run_names_the_misread_roles_and_changes_nothing(li_env):
+    row = _save_misread(CHOSEN)
+    folder = li_env.opps / row["folder"]
+    before = {p.name: p.read_bytes() for p in folder.iterdir()}
+
+    s = li.resolve_pending(targets_path=li_env.targets, client=fake_client(), today=TODAY, dry_run=True)
+
+    assert [r["title"] for r in s["repaired"]] == ["Senior Manager, Strategy & Operations"]
+    assert _rows(li_env, "SELECT title FROM opportunities WHERE key=?", (CHOSEN["url"],)) == [(UPDATES,)]
+    assert {p.name: p.read_bytes() for p in folder.iterdir()} == before
+
+
+def test_a_reading_cut_short_before_the_pipeline_is_saved_is_finished_by_the_next_search(li_env, monkeypatch):
+    row = _save_misread(CHOSEN)
+    save = li.pipeline_db.commit_back
+
+    def cut_short(con):
+        raise OSError("No space left on device")
+    monkeypatch.setattr(li.pipeline_db, "commit_back", cut_short)
+    with pytest.raises(OSError):
+        li.resolve_pending(targets_path=li_env.targets, client=fake_client(), today=TODAY)
+    monkeypatch.setattr(li.pipeline_db, "commit_back", save)
+    assert _rows(li_env, "SELECT title FROM opportunities WHERE key=?", (CHOSEN["url"],)) == [(UPDATES,)]
+
+    s = li.resolve_pending(targets_path=li_env.targets, client=fake_client(), today=TODAY)
+
+    assert s["repaired"] == [{"key": CHOSEN["url"], "company": "SampleCorp",
+                              "title": "Senior Manager, Strategy & Operations"}]
+    assert _rows(li_env, "SELECT company, location FROM opportunities WHERE key=?", (CHOSEN["url"],)) == [
+        ("SampleCorp", "Madrid, Spain")]
+    log = app_core.decision_log(str(li_env.opps / row["folder"]))
+    assert sum("re-read from the LinkedIn alert" in line for line in log) == 1
