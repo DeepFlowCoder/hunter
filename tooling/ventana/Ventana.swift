@@ -729,6 +729,7 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
         // Mac rebuilds or keeps for itself is never sent, so its links (the transcription environment's bin/python) are no reason to refuse.
         let carpetasFuera: Set<String> = ["respaldos", "models", "transcription-env", "tmp", "__pycache__", "ofertas-cifradas", "antes-de-importar"]
         let sufijosFuera = [".lock", ".log", ".tmp", ".saving"]
+        let prefijosFuera = [".private-"]
         let deEstaMac: Set<String> = ["data/gmail_state.json", "data/phone.json", "data/apns.json", "data/prellenado/navegador.json", "data/import_record.json"]
         let fm = FileManager.default
         guard let it = fm.enumerator(at: carpeta, includingPropertiesForKeys: [.isSymbolicLinkKey, .isRegularFileKey, .isDirectoryKey]) else { return nil }
@@ -744,7 +745,7 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
             }
             let desdeTop = parts[parts.firstIndex(where: { tops.contains($0) })!...].joined(separator: "/")
             let nombre = parts.last ?? ""
-            if deEstaMac.contains(desdeTop) || nombre == ".DS_Store" || sufijosFuera.contains(where: { nombre.hasSuffix($0) }) { continue }
+            if deEstaMac.contains(desdeTop) || nombre == ".DS_Store" || sufijosFuera.contains(where: { nombre.hasSuffix($0) }) || prefijosFuera.contains(where: { nombre.hasPrefix($0) }) { continue }
             if carpetasFuera.contains(nombre) { it.skipDescendants(); continue }
             if v?.isSymbolicLink == true || (v?.isRegularFile != true && v?.isDirectory != true) { return rel }
         }

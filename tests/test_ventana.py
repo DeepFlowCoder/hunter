@@ -428,7 +428,8 @@ def test_a_chosen_folder_with_a_link_in_its_data_is_refused_but_code_and_links_e
     for d in datos_zip.EXCLUDED_DIRS:
         (limpia / "data" / d / "bin").mkdir(parents=True)
         os.symlink("/usr/bin/python3", limpia / "data" / d / "bin" / "python")
-    for name in [f"x{suffix}" for suffix in datos_zip.EXCLUDED_SUFFIXES] + [".DS_Store"]:
+    for name in ([f"x{suffix}" for suffix in datos_zip.EXCLUDED_SUFFIXES] + [f"{prefix}x" for prefix in datos_zip.EXCLUDED_PREFIXES]
+                 + [".DS_Store"]):
         os.symlink("/etc/hosts", limpia / "data" / name)
     (limpia / "data" / "prellenado").mkdir()
     for rel in datos_zip.MACHINE_FILES:

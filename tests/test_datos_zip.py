@@ -48,6 +48,8 @@ def make_search(root, rows=("Analista A", "Analista B"), extra=True):
         "data/import_record.json": json.dumps({"imported_on": "2026-12-01"}),
         "Extensión de Chrome/manifest.json": "{}",
         "antes-de-importar/Hunter-datos-viejo.zip": "viejo",
+        "data/.private-abc123": "{interrupted write, a secret",
+        "data/profiles/.private-def456": "titles: {leftover: 1}\n",
     }
     for rel, text in {**files, **(leave if extra else {})}.items():
         path = os.path.join(root, rel)
@@ -105,7 +107,7 @@ def test_export_lists_every_file_with_its_hash_and_leaves_out_what_stays_on_this
             data = z.read(e["ruta"])
             assert (len(data), hashlib.sha256(data).hexdigest()) == (e["tamano"], e["sha256"])
     for left_out in ("respaldos", "models", "transcription-env", ".lock", ".log", "/tmp/", "__pycache__",
-                     "gmail_state", "phone.json", "navegador", "import_record", "Extensión", "antes-de-importar"):
+                     "gmail_state", "phone.json", "navegador", "import_record", "Extensión", "antes-de-importar", ".private-"):
         assert not any(left_out in n for n in names), left_out
     assert {"data/pipeline.sqlite", "data/memoria/perfil.json", "data/profiles/datos.yaml", "Opportunities/acme/cv.md", "recordings/r1.m4a",
             "canal-versiones", "hunter-datos.json"} <= names
@@ -408,6 +410,18 @@ def test_the_project_folder_brings_only_its_data_never_code_or_git(mine, tmp_pat
     datos_zip.apply(pkg, str(new), now=NOW)
     assert not (new / "tooling").exists() and not (new / ".git").exists()
     assert (new / "Opportunities" / "acme" / "cv.md").read_text(encoding="utf-8") == "cv para acme\n"
+    stage.discard()
+
+
+def test_an_interrupted_write_left_in_a_picked_folder_is_never_staged_or_imported(mine, tmp_path):
+    root, _, _ = mine
+    assert (root / "data" / ".private-abc123").exists()
+    stage = Stage()
+    offer_tree(stage, str(root))
+    assert not any(".private-" in r for r in stage.files)
+    new = tmp_path / "nueva"
+    datos_zip.apply(datos_zip.inspect(stage), str(new), now=NOW)
+    assert [p for p in new.rglob("*") if p.name.startswith(".private-")] == []
     stage.discard()
 
 
