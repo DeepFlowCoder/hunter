@@ -14,22 +14,23 @@ try:
     import outreach
     import referrals
     import fit_ui
+    import vacante_panel
     import evaluator
     import ui_text
     import uploads
     import app_core as core
     from app_core import append_decision
-    from cards_html import _gate, contacts_html, criteria_html, notice_html, role_ref, rules_details_html, verdict_html, verdict_summary_html
+    from cards_html import _gate, contacts_html, notice_html, role_ref, rules_details_html, verdict_html
     from decision import same_company
-    from flow_html import PREPARING, _paste_box, apply_steps_html, closed_label, outreach_html, packet_html, stage_html
+    from flow_html import PREPARING, _paste_box, apply_steps_html, closed_label, interview_ahead, outreach_html, packet_html, stage_html
     from ui_base import APPLIED, REC_ES, _e, _fmt, _hidden, _is_linkedin, _safe_href
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import caso, caso_ui, deck_ui, failures, state_file, linkedin_alerts, mail_replies, second_reader, workflow, applications, outreach, referrals, fit_ui, evaluator, ui_text, uploads
+    from tooling import caso, caso_ui, deck_ui, failures, state_file, linkedin_alerts, mail_replies, second_reader, workflow, applications, outreach, referrals, fit_ui, vacante_panel, evaluator, ui_text, uploads
     from tooling import app_core as core
     from tooling.app_core import append_decision
-    from tooling.cards_html import _gate, contacts_html, criteria_html, notice_html, role_ref, rules_details_html, verdict_html, verdict_summary_html
+    from tooling.cards_html import _gate, contacts_html, notice_html, role_ref, rules_details_html, verdict_html
     from tooling.decision import same_company
-    from tooling.flow_html import PREPARING, _paste_box, apply_steps_html, closed_label, outreach_html, packet_html, stage_html
+    from tooling.flow_html import PREPARING, _paste_box, apply_steps_html, closed_label, interview_ahead, outreach_html, packet_html, stage_html
     from tooling.ui_base import APPLIED, REC_ES, _e, _fmt, _hidden, _is_linkedin, _safe_href
 
 
@@ -146,7 +147,9 @@ class Views:
         if r is None:
             return h._plain(404, "No encuentro esa vacante.")
         csrf, vol = h.sess["csrf"], "/vacante?k=" + urllib.parse.quote(r["key"], safe="")
-        links = [f'<a href="/grabaciones?k={urllib.parse.quote(r["key"], safe="")}">Grabaciones y comentarios</a>', f'<a href="/preparar?k={urllib.parse.quote(r["key"], safe="")}">Preparar entrevista con tus historias</a>']
+        links = [f'<a href="/grabaciones?k={urllib.parse.quote(r["key"], safe="")}">Grabaciones y comentarios</a>']
+        if interview_ahead(r, workflow.history(), core._today()):
+            links.append(f'<a href="/preparar?k={urllib.parse.quote(r["key"], safe="")}">Preparar entrevista con tus historias</a>')
         href = applications.official_url(r)
         li_url = (r.get("li") or {}).get("url")
         if href and not _is_linkedin(href):
@@ -155,7 +158,7 @@ class Views:
             links.append(f"<a href=\"{_e(li_url or href)}\" target=_blank rel=\"noopener noreferrer\">"
                          f"Abrir en LinkedIn ↗</a>")
         decided = r.get("status") or ""
-        if decided == "Offer" or any(e.get("offer") and e.get("key") == r["key"] for e in mail_replies.load_events()):
+        if decided != "Offer" and any(e.get("offer") and e.get("key") == r["key"] for e in mail_replies.load_events()):
             links.insert(0, f'<a href="/oferta?k={urllib.parse.quote(r["key"], safe="")}">Oferta: guardarla y negociar</a>')
         parent = ("/?carril=curso", "En curso") if decided else ("/decidir", "Todas")
         disp = stage_html(r, csrf, workflow.history(), core._today()) if decided else ""
@@ -166,8 +169,9 @@ class Views:
             body = (f"<h1>{_e(r.get('title'))}</h1><p class=sub>{_e(where)} · sin descripción todavía</p>"
                     f"<p class=hint>Puntaje por reglas.</p>{stage}"
                     f"<div class=box>{self._capture_context(h, r)}{_paste_box(r, csrf, vol, primary=not stage)}</div>"
-                    f"<details class=box><summary>Referencias y seguimiento</summary>{contacts_html(r)}"
-                    f"{outreach_html(r, csrf, workflow.history(), core._today())}<div class=row>{' · '.join(links)}</div></details>")
+                    + vacante_panel.panel(vacante_panel.fold(
+                        "Referencias y seguimiento", f"{contacts_html(r)}{outreach_html(r, csrf, workflow.history(), core._today())}"
+                                                     f"<div class=row>{' · '.join(links)}</div>")))
             return h.page("/en-curso" if decided else "/decidir", r.get("title") or "Vacante", body, parent=parent)
         jd, res = core.score_row(r, h._profiles(), memo=self.app.scores)
         if not decided:
@@ -187,54 +191,51 @@ class Views:
         reading = ""
         if read_ok:
             reading = fit_ui.evaluation_html(res)
-            # The criteria lead the page with the verdict; where the verdict is hidden they wait here.
-            fit = (f"<details class=box><summary>Cómo salió el puntaje</summary>"
-                   f"{criteria_html(res) if decided in APPLIED else ''}{fit}</details>")
+            fit = vacante_panel.fold("Cómo salió el puntaje", fit, sub=True)
             rules_title = (f"Reglas por palabras clave: {_fmt(round(current.get('score', 0)))} · "
                            f"{REC_ES.get(current.get('recommendation'), '')}")
         else:
             rules_title, rules_html = "Reglas por palabras clave", (fit or "") + rules_html
             fit = ""
         against = fit_ui.against_html(res)
-        rules_box = f"<details class=box><summary>{_e(rules_title)}</summary>{rules_html}</details>"
         referral_ask = bool(decided) or res["recommendation"] != "CONSIDER"
-        context = (f"<details class=box><summary>Referencias y seguimiento</summary>"
-                   f"{contacts_html(r)}{outreach_html(r, csrf, workflow.history(), core._today(), referral=referral_ask)}</details>"
-                   f"<details class=box><summary>Documentos e historial</summary>"
-                   f"{'' if decided in PREPARING else packet_html(r, res, csrf)}"
-                   f"<div class=row>{' · '.join(links)}</div><ul>{log or '<li>Sin movimientos todavía.</li>'}</ul></details>")
         quotes = fit_ui.quotes(res)
         origin = fit_ui.source_text(res, r['key'])
         badge = (f"<p class=hint>{_e(origin)}</p>" if origin.startswith("Puntaje por reglas")
                  else f"<p><span class=chip>{_e(origin)}</span></p>")
-        why = (badge + f"{self._reading_status(h, r, res, unavailable)}{reading}{against}")
+        why = badge + f"{self._reading_status(h, r, res, unavailable)}{reading}{against}"
+        if decided:
+            body_of_why = f"{verdict_html(res, h._profiles())}{why}{fit}"
+            verdict_fold = vacante_panel.fold(vacante_panel.summary(res, "Por qué la elegiste"),
+                                              body_of_why + vacante_panel.fold(_e(rules_title), rules_html, sub=True))
+            lead = ""
+        else:  # a role still to decide keeps its verdict header and its reasons above the gate that asks for the decision
+            verdict_fold = vacante_panel.fold(_e(rules_title), fit + rules_html)
+            lead = why
+        panel = vacante_panel.panel(
+            verdict_fold,
+            vacante_panel.fold(f"Descripción del puesto{', con las citas marcadas' if quotes else ''}",
+                               f"<pre>{fit_ui.mark_quotes(jd_body, quotes)}</pre>"),
+            vacante_panel.fold("Referencias y seguimiento",
+                               f"{contacts_html(r)}{outreach_html(r, csrf, workflow.history(), core._today(), referral=referral_ask)}"),
+            vacante_panel.fold("Documentos e historial",
+                               f"{'' if decided in PREPARING else packet_html(r, res, csrf)}"
+                               f"<div class=row>{' · '.join(links)}</div><ul>{log or '<li>Sin movimientos todavía.</li>'}</ul>"))
         if decided in PREPARING:
-            # After Postular the page leads with the three steps; the verdict shrinks to one line with its full
-            # header behind «Ver por qué la elegiste».
             next_step = apply_steps_html(r, res, csrf, h.q.get("paso", "1"),
                                          None if h.sess.get("via") == "phone" else h.nonce)
-            headline, lead = "", ""
-            after = (verdict_summary_html(res)
-                     + f"<details class=box><summary>Ver por qué la elegiste</summary>"
-                       f"{verdict_html(res, h._profiles())}{why}</details>")
-        elif decided in APPLIED:
-            # An applied or interviewing role keeps its stage action first, as before the reading was shown.
-            next_step = f"<section class=box><h2>Siguiente paso</h2>{disp}</section>"
-            headline, lead, after = "", "", why
+            headline = ""
+        elif decided:
+            next_step, headline = f"<section class=box><h2>Siguiente paso</h2>{disp}</section>", ""
         else:
-            if decided:
-                next_step = f"<section class=box><h2>Siguiente paso</h2>{disp}</section>"
-            else:
-                name = " — ".join(x for x in (r.get("company"), r.get("title")) if x)
-                tag = (f" data-disp data-k=\"{_e(r['key'])}\" data-ref=\"{role_ref(r['key'])}\""
-                       f" data-name=\"{_e(name)}\" data-wait=8000")
-                next_step = f"<section class=box{tag}><h2>Siguiente paso</h2>{disp}{notice_html()}</section>"
-            headline, lead, after = verdict_html(res, h._profiles()), why, ""
+            name = " — ".join(x for x in (r.get("company"), r.get("title")) if x)
+            tag = (f" data-disp data-k=\"{_e(r['key'])}\" data-ref=\"{role_ref(r['key'])}\""
+                   f" data-name=\"{_e(name)}\" data-wait=8000")
+            next_step = f"<section class=box{tag}><h2>Siguiente paso</h2>{disp}{notice_html()}</section>"
+            headline = verdict_html(res, h._profiles())
         body = (f"<h1>{_e(r.get('title'))}</h1><p class=sub>{_e(where)}</p>{headline}{lead}"
                 f"{next_step}{caso_ui.block(r, res, csrf, h.nonce, vol, h.sess.get('via') != 'phone', fill=decided not in PREPARING)}"
-                f"{after}{self._capture_context(h, r)}{fit}{rules_box}"
-                f"<details class=box><summary>Descripción del puesto{', con las citas marcadas' if quotes else ''}"
-                f"</summary><pre>{fit_ui.mark_quotes(jd_body, quotes)}</pre></details>{context}{trajectory_html(r['key'])}")
+                f"{self._capture_context(h, r)}{panel}{trajectory_html(r['key'])}")
         h.page("/en-curso" if decided else "/decidir", r.get("title") or "Vacante", body,
                script="" if decided else deck_ui.CASE_SCRIPT, parent=parent)
 

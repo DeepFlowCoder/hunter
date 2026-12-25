@@ -107,7 +107,6 @@ def test_authenticated_bank_import_review_and_role_preparation(running, tmp_path
     assert len(bank.library()) == 1
     assert 'Cifras pendientes' in b.get('/banco')[2]
     key = _key(running, 'Senior Program Manager, Operations')
-    assert 'Preparar entrevista con tus historias' in b.get('/vacante?k=' + urllib.parse.quote(key))[2]
     assert 'Prepara esto' in b.get('/preparar?k=' + urllib.parse.quote(key))[2]
     assert b.get('/preparar?k=missing')[0] == 404
     b.post('/banco/agregar', dict(csrf=csrf, tipo='question', titulo='<script>Question?</script>', texto='', temas='datos'))

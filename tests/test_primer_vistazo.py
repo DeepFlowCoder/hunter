@@ -46,13 +46,12 @@ def test_a_role_chosen_for_postular_opens_with_its_three_steps_and_a_folded_verd
     main = _main(running.browser.get("/vacante?k=" + urllib.parse.quote(key, safe=""))[2])
     steps = main.index('<section class=box id=postular>')
     assert main.index("<h1>Senior Program Manager, Operations</h1>") < steps
-    line = main.index('<p class=verdict-line>')
-    fold = main.index('<details class=box><summary>Ver por qué la elegiste</summary><div class=verdict>')
-    assert steps < line < fold
+    panel = main.index('<div class=vpanel><details><summary>')
+    assert steps < panel
     # the three steps come before the verdict, and the ruler and criteria wait behind the fold
-    before_fold = main[:fold]
-    assert "class=ruler" not in before_fold and "criteria" not in before_fold
-    assert "Ver por qué la elegiste" in main and "class=ruler" in main[fold:]
+    assert "class=ruler" not in main[:panel] and "criteria" not in main[:panel]
+    assert "class=ruler" in main[panel:]
+    assert "Ver por qué la elegiste" not in main
 
 
 def test_each_step_is_named_once_done_is_marked_links_land_on_the_step_and_the_button_says_what_is_missing(running):
