@@ -13,6 +13,7 @@ import base64
 import hashlib
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -31,7 +32,9 @@ SIGNATURE = base64.b64encode(bytes(range(64))).decode()
 
 PINNED = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*==[A-Za-z0-9.!+_-]+(?: ?; [^\\]+?)?((?:\s+--hash=sha256:[0-9a-f]{64})+)")
 # `pip install`, `pip3 install` and the packaging script's "${PIP[@]}" install, up to the end of that shell command.
-PIP_INSTALL = re.compile(r"\bpip3?\b(?:\[@\]\}\"?)?\s+install\b([^\n;|&>]*)", re.IGNORECASE)
+# A quoted run counts whole, so a quoted path may hold a space; a quote left open ends the text, as in an echo message.
+PIP_INSTALL = re.compile(r"\bpip3?\b(?:\[@\]\}\"?)?\s+install\b((?:[^\n;|&>\"']|\"[^\"\n]*\"|'[^'\n]*')*)",
+                         re.IGNORECASE)
 # pip options whose next word is their value, not a package to install.
 VALUE_OPTIONS = {"-r", "--requirement", "-t", "--target", "--only-binary", "--prefix", "--root"}
 ACTION = re.compile(r"[\w.-]+/[\w.-]+(?:/[\w./-]+)?@[0-9a-f]{40}")
@@ -70,7 +73,8 @@ def _scripts():
 
 def _bare_packages(arguments):
     """The words after `pip install` that name a package or a file pip would read without hashes."""
-    bad, words = [], [w.strip("\"'") for w in arguments.split()]
+    # split as the shell does: the setups quote their absolute paths, and a checkout under Application Support has a space
+    bad, words = [], shlex.split(arguments)
     for i, word in enumerate(words):
         previous = words[i - 1] if i else ""
         if previous in ("-r", "--requirement"):
