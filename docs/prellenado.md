@@ -300,8 +300,10 @@ Enviar, and no model reads the page.
   Such a page takes the pass only on the site of the role's own posting or official address (`prefill.sites`: the
   registrable part of the host, `prefill.site`, where a subdomain of a free hosting platform such as `github.io` is a site
   of its own). On any other host the server answers 409 naming it without spending the pass, and the window asks
-  «¿Llenar tus datos en <host>?» in its own dialog, which the page can neither see nor press; only a yes to that very host
-  sends the fill again (`confirm`), and a no leaves the page empty and the pass for the role's own form.
+  «¿Llenar tus datos en <host>?» in its own dialog (`PreguntaDeSitio.swift`), which the page can neither see nor press.
+  «No llenar» comes first and takes Return, so a stray key or a page reloading to ask again never says yes; only a click
+  on «Llenar aquí» sends the fill again for that very host (`confirm`), and a no leaves the page empty and the pass for
+  the role's own form.
   The bridge keeps watching for a form until the pass's 30 minutes end.
 - **Closing.** Closing the window shows the role's «¿La enviaste?» step in the main window; it changes no stage.
 - **Credentials.** The window's own credential is minted by the server with each entry link and written beside it
@@ -321,7 +323,7 @@ Enviar, and no model reads the page.
 Tests: `tests/test_formulario_ui.py` (door, pass, receipt, Workday), `tests/test_formulario_ventana.py` (the real window,
 `tests/ventana_harness` scenarios `formulario-*` on `tests/fixtures/prellenado` pages: fills with a pass and not without, one
 fill per load, no submit and no click outside `press()`, page world without the bridge, refused links, the off-site
-question answered yes and no through the `confirmarSitio` recorder),
+question answered yes and no through the `confirmarSitio` recorder, the question's own buttons with Return on «No llenar»),
 `test_the_form_windows_door_is_pinned` in `tests/test_app_routes.py`, and `tests/test_launcher.py` for `&v=`.
 
 In the code: the window is `VentanaFormulario` (`tooling/ventana/Formulario.swift`), and `DestinoFormulario.permite`

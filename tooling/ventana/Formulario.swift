@@ -63,11 +63,9 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
         let a = NSAlert(); a.messageText = "Hunter"; a.informativeText = texto; a.addButton(withTitle: "Aceptar"); a.runModal()
     }
     /// A page outside the known systems and off the site of the role's posting fills only after the person says yes to
-    /// its host by name here: a native dialog, which the page can neither press nor see.
+    /// its host by name (PreguntaDeSitio).
     var confirmarSitio: (String, String) -> Bool = { sitio, texto in
-        let a = NSAlert(); a.messageText = "¿Llenar tus datos en \(sitio)?"; a.informativeText = texto
-        a.addButton(withTitle: "Llenar aquí"); a.addButton(withTitle: "No llenar")
-        return a.runModal() == .alertFirstButtonReturn
+        PreguntaDeSitio.llena(PreguntaDeSitio.alerta(sitio: sitio, texto: texto).runModal())
     }
     var elegirArchivos: (WKOpenPanelParameters) -> [URL]? = { o in
         let p = NSOpenPanel()

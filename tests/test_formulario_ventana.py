@@ -262,6 +262,28 @@ RULE = [
     ("javascript:alert(1)", False), ("file:///etc/hosts", False), ("https://user:pw@jobs.lever.co/x", False)]
 
 
+QUESTION_DRIVER = """import AppKit
+_ = NSApplication.shared
+let a = PreguntaDeSitio.alerta(sitio: "careers.fictional.example", texto: "")
+print(a.messageText)
+for b in a.buttons { print(b.title + "|" + (b.keyEquivalent == "\\r" ? "return" : b.keyEquivalent.isEmpty ? "no key" : "other key")) }
+print(PreguntaDeSitio.llena(.alertFirstButtonReturn), PreguntaDeSitio.llena(.alertSecondButtonReturn))
+"""
+
+
+def test_return_in_the_off_site_question_answers_no_and_only_a_click_fills(tmp_path):
+    # Intent: the decision that a stray Return, or a page reloading to ask again while the pass lasts, never says yes to
+    # sending the person's data to a host off the posting; only a click on «Llenar aquí» fills.
+    (tmp_path / "main.swift").write_text(QUESTION_DRIVER)
+    question = Path(__file__).resolve().parent.parent / "tooling" / "ventana" / "PreguntaDeSitio.swift"
+    binary = tmp_path / "question"
+    built = subprocess.run(["swiftc", "-swift-version", "5", str(question), str(tmp_path / "main.swift"), "-o", str(binary)],
+                           capture_output=True, text=True)
+    assert built.returncode == 0, built.stderr
+    shown = subprocess.run([str(binary)], capture_output=True, text=True, timeout=60).stdout.splitlines()
+    assert shown == ["¿Llenar tus datos en careers.fictional.example?", "No llenar|return", "Llenar aquí|no key", "false true"]
+
+
 def test_the_window_rule_is_https_only_and_never_linkedin(tmp_path):
     cases = "\n".join(f'print(DestinoFormulario.permite(URL(string: "{url}")!))' for url, _ in RULE)
     (tmp_path / "main.swift").write_text("import Foundation\n" + cases + "\n")
