@@ -201,6 +201,9 @@ Notes on the counts:
   deck, window) guard main. That job never runs on a pull request. It is required:
   a failure fails the run. Its skip count has its own shrink-only baseline
   (`MACOS_SKIP_BASELINE` in `tests/conftest.py`).
+- Before its tests, the `pruebas-mac` job saves, replaces, reads back and deletes a key
+  through `gmail_alerts.Keychain` in a scratch keychain it creates and then deletes: the
+  only place Apple's real `security` tool runs, since every test uses the stand-in.
 - The window harness tests run there too, off every display. Their old SIGTRAP with no
   report was a scenario starting before the window finished launching
   (`tests/ventana_harness/main.swift`), never a missing screen.

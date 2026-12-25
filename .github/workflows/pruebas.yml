@@ -1,8 +1,9 @@
 # Runs ruff, pyright and the test suite on Linux for every pull request, every push to main and on demand. A pull
 # request skips the browser tests (-m "not browser") to stay in its budget; a push to main runs them all. The
 # pruebas-mac job runs the whole suite on a hosted macOS runner, on a push to main and on demand, never on a pull
-# request. It is required: a failure fails the run. The window harness tests run there too, with the window placed
-# off every display. Tests that need macOS skip on Linux (-rs prints each skip
+# request. It is required: a failure fails the run. Before the suite it saves a key through Hunter's Keychain
+# wrapper into a scratch keychain, the one place Apple's real tool runs. The window harness tests run there too,
+# with the window placed off every display. Tests that need macOS skip on Linux (-rs prints each skip
 # with its reason). The repository is public, so GitHub does not bill these runners. The release workflow
 # (version.yml) runs the suite on Linux and, in its own macOS sparkle job, the Sparkle tests that skip here.
 name: pruebas
@@ -65,5 +66,29 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install -r requirements-dev.txt
+      - name: Hunter's Keychain wrapper saves, replaces, reads back and deletes through Apple's security tool
+        # Only on this throwaway runner, in a scratch keychain made the default for this job: the test suite itself
+        # never reaches a real Keychain (tests/conftest.py puts a stand-in `security` first on PATH).
+        run: |
+          kc="$RUNNER_TEMP/scratch.keychain-db"
+          default=$(security default-keychain -d user | tr -d ' "')
+          searched=$(security list-keychains -d user | tr -d '"')
+          # The suite after this step finds the runner's keychains as they were.
+          trap 'security default-keychain -d user -s "$default"; security list-keychains -d user -s $searched; security delete-keychain "$kc"' EXIT
+          security create-keychain -p scratch "$kc"
+          security set-keychain-settings "$kc"
+          security unlock-keychain -p scratch "$kc"
+          security list-keychains -d user -s "$kc"
+          security default-keychain -d user -s "$kc"
+          python - <<'PY'
+          from tooling import gmail_alerts as gm
+          kc = gm.Keychain(service="hunter-ci.scratch")
+          for value in ("sk-ci-" + "a" * 40, "b" * 3900):  # a key, then one near the 4096-byte line of security -i
+              kc.set("probe", value)
+              assert kc.get("probe") == value, "the value did not read back"
+          kc.delete("probe")
+          assert kc.get("probe") is None
+          print("security -i saved, replaced, read back and deleted a key")
+          PY
       - name: Tests
         run: python -m pytest -q -rs --durations=25
