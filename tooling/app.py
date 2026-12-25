@@ -121,8 +121,7 @@ try:
     from daily_schedule import Schedule
     from process_lock import ProcessLock
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import filevault
-    from tooling import apns, claude_code, discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, ensayo_ui, oferta_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, caso_auto, caso_ui, llm_jobs, loopback, prefill, prefill_ui, formulario_ui, paquete, ui_text, icono, uploads, home_ui, inicio_ui, copiloto_ui, agente_tarjeta_ui, decidir_ui, intake_ui, vacante_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources, sources_ui, gmail_guide_ui, phone_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui, phone_ui
+    from tooling import apns, claude_code, filevault, discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, ensayo_ui, oferta_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, caso_auto, caso_ui, llm_jobs, loopback, prefill, prefill_ui, formulario_ui, paquete, ui_text, icono, uploads, home_ui, inicio_ui, copiloto_ui, agente_tarjeta_ui, decidir_ui, intake_ui, vacante_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources, sources_ui, gmail_guide_ui, phone_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui, phone_ui
     from tooling.phone_pairing import PairingMixin, tokens_match
     from tooling import app_core as core
     from tooling.app_core import ENTRY_TTL, _sources, capture_one, db_rows
@@ -671,8 +670,7 @@ def make_handler(app):
             fn = routes.get(u.path)
             if fn is None:
                 return self._plain(404, "No existe esa pantalla.")
-            if u.path in ("/bienvenida", "/ajustes"):
-                filevault.warm()  # `fdesetup status` is read here, before the app lock, never under it
+            if u.path in ("/bienvenida", "/ajustes"): filevault.warm()  # read before the app lock, never under it
             if u.path.startswith("/ajustes/claude"):
                 claude_code.warm_status()  # `claude auth status` is read here, before the app lock, never under it
             if method == "POST" and u.path in UPLOADS:
