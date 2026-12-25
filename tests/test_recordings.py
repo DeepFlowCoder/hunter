@@ -411,7 +411,7 @@ def test_missing_pieces_each_come_with_their_exact_step(tmp_path,monkeypatch):
     steps=dict(rec.missing())
     assert list(steps)==['ffmpeg','el entorno mlx-audio (con Python 3.11 o más)','el modelo Cohere (unos 2,6 GB)']
     assert steps['ffmpeg']=='brew install ffmpeg'
-    assert f'{tmp_path}/data/transcription-env' in steps['el entorno mlx-audio (con Python 3.11 o más)'] and 'mlx-audio==0.6.10' in steps['el entorno mlx-audio (con Python 3.11 o más)']
+    assert f'{tmp_path}/data/transcription-env' in steps['el entorno mlx-audio (con Python 3.11 o más)'] and str(rec.REQUIREMENTS_ENV) in steps['el entorno mlx-audio (con Python 3.11 o más)']
     assert f"local_dir='{tmp_path}/data/models/cohere-transcribe-2.0-8bit'" in steps['el modelo Cohere (unos 2,6 GB)']
 
 
@@ -478,7 +478,7 @@ def test_voice_screen_asks_which_voice_is_yours_and_lists_missing_pieces(running
 def test_voice_model_step_is_optional_and_the_doc_repeats_the_exact_commands(tmp_path,monkeypatch):
     monkeypatch.setenv('INTERVIEW_DATA_DIR',str(tmp_path/'data'))
     name,step=rec.diar_missing()
-    assert 'sherpa-onnx' in name and f'cd "{tmp_path}/data/models/diarization"' in step and rec.SHERPA_PIN in step
+    assert 'sherpa-onnx' in name and f'cd "{tmp_path}/data/models/diarization"' in step and str(rec.REQUIREMENTS_DIAR) in step
     # A failed or cut download must not leave a file diar_missing() accepts as installed.
     assert step.count('curl -fL')==2 and 'curl -L' not in step
     assert 'curl -fL -o embedding.onnx.part' in step and step.endswith('mv embedding.onnx.part embedding.onnx')
@@ -493,9 +493,11 @@ def test_voice_model_step_is_optional_and_the_doc_repeats_the_exact_commands(tmp
     assert rec.diar_missing() is None
     doc=(Path(__file__).parent.parent/'docs'/'interview-recordings.md').read_text(encoding='utf-8')
     import re
-    pin=re.search(r'mlx-audio==[\d.]+',rec.ENV_STEPS).group(0)
+    pin=re.search(r'mlx-audio==[\d.]+',rec.REQUIREMENTS_ENV.read_text()).group(0)
+    assert rec.SHERPA_PIN in rec.REQUIREMENTS_DIAR.read_text()
     cohere=re.search(r"mlx-community/[\w.-]+",rec.MODEL_STEPS).group(0)
-    assert pin in doc and cohere in doc and rec.SHERPA_PIN in doc and rec.SEGMENTATION_URL in doc and rec.EMBEDDING_URL in doc
+    assert rec.REQUIREMENTS_ENV.name in doc and rec.REQUIREMENTS_DIAR.name in doc
+    assert cohere in doc and rec.SEGMENTATION_URL in doc and rec.EMBEDDING_URL in doc
 
 
 def test_transcriber_and_diarizer_do_not_inherit_the_package_pythonpath(prepared,tmp_path,monkeypatch):
