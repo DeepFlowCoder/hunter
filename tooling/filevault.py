@@ -5,6 +5,7 @@ import sys
 import threading
 import time
 
+MAC = sys.platform == "darwin"
 PROGRAM = "/usr/bin/fdesetup"  # absolute: a PATH lookup could run any program of that name
 TIMEOUT = 3  # seconds; `fdesetup status` answers at once and needs neither administrator nor password
 TTL = 600
@@ -15,7 +16,7 @@ _probe = threading.Lock()  # one reading at a time, taken before the app lock li
 
 
 def _read() -> str:
-    if sys.platform != "darwin":
+    if not MAC:
         return UNKNOWN
     try:
         done = subprocess.run([PROGRAM, "status"], capture_output=True, text=True, timeout=TIMEOUT, check=False)

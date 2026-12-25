@@ -1,7 +1,6 @@
 """FileVault's reading and notice (the Vision's encryption promise: warn quietly when it is off, never block, say the
 .zip of Tus datos is not encrypted)."""
 import stat
-import sys
 
 import pytest
 
@@ -9,7 +8,10 @@ from tooling import filevault
 from tests.test_app import running  # noqa: F401
 from tests.test_discover import env  # noqa: F401
 
-pytestmark = pytest.mark.skipif(sys.platform != "darwin", reason="the reading is macOS-only")
+
+@pytest.fixture(autouse=True)
+def _mac(monkeypatch):
+    monkeypatch.setattr(filevault, "MAC", True)  # the reading is macOS-only; the stand-in program lets Linux run it too
 
 
 def _program(tmp_path, text, code=0, sleep=0):
@@ -57,3 +59,8 @@ def test_off_warns_on_welcome_step_one_and_settings_without_blocking(running, mo
 
 def test_export_says_the_zip_is_not_encrypted(running):
     assert "El .zip no va cifrado" in running.browser.get("/ajustes")[2]
+
+
+def test_off_macos_the_reading_is_unknown_without_running_anything(monkeypatch, tmp_path):
+    monkeypatch.setattr(filevault, "MAC", False)
+    assert _reading(monkeypatch, tmp_path, "FileVault is Off.") == "unknown"
