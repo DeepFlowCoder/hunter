@@ -1,0 +1,63 @@
+# The optional interview transcription setup (docs/interview-recordings.md), run on a hosted Mac exactly as the
+# recording screen shows it: the steps come from tooling/recordings.py, so pip reads only the three hashed files. pip
+# refuses a wheel whose sha256 is not the listed one and pins that cannot install together, and the Linux job never
+# installs these files, so an update that moves a pin without regenerating its file fails here before it merges.
+# Python 3.11 and 3.12 take the two sides of the files' numpy and scipy markers. It runs when a pull request or a push
+# to main changes one of those files, recordings.py or this workflow. No transcription model is downloaded.
+name: transcription
+
+on:
+  pull_request:
+    paths:
+      - "tooling/requirements-pip.txt"
+      - "tooling/requirements-transcription.txt"
+      - "tooling/requirements-diarization.txt"
+      - "tooling/recordings.py"
+      - ".github/workflows/transcription.yml"
+  push:
+    branches: [main]
+    paths:
+      - "tooling/requirements-pip.txt"
+      - "tooling/requirements-transcription.txt"
+      - "tooling/requirements-diarization.txt"
+      - "tooling/recordings.py"
+      - ".github/workflows/transcription.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: transcription-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12"]
+    steps:
+      - name: Point the setup at a scratch data folder
+        run: echo "INTERVIEW_DATA_DIR=$RUNNER_TEMP/data" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install -r requirements.txt
+      - name: Run the setup steps the recording screen shows
+        run: |
+          python -c "import os; from tooling import recordings as r; print(r.ENV_STEPS.format(data=os.environ['INTERVIEW_DATA_DIR']))" > "$RUNNER_TEMP/env.sh"
+          python -c "from tooling import recordings as r; print(r.diar_missing()[1])" > "$RUNNER_TEMP/voices.sh"
+          sh -e "$RUNNER_TEMP/env.sh"
+          sh -e "$RUNNER_TEMP/voices.sh"
+      - name: Check the installed setup
+        run: |
+          env_python="$INTERVIEW_DATA_DIR/transcription-env/bin/python"
+          "$env_python" --version
+          "$env_python" -m pip check
+          "$env_python" -m mlx_audio.stt.generate --help > /dev/null
+          "$env_python" -c "import sherpa_onnx as so; so.OfflineSpeakerDiarizationConfig"
+          python -c "from tooling import recordings as r; assert r.diar_missing() is None, r.diar_missing()"

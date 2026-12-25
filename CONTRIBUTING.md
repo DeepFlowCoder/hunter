@@ -55,8 +55,11 @@ macOS Keychain, so they are safe to run on any machine. Read [`AGENTS.md`](AGENT
 The requirement files pin every package, dependencies included, to one version and to the sha256 of each of its wheels,
 and pip installs them only as wheels. To add or change a dependency, write `name==version` with a `--hash=sha256:` line
 for every wheel that [PyPI's JSON page](https://pypi.org/pypi/pyyaml/6.0.5/json) for that version lists (`urls`, type
-`bdist_wheel`), and do the same for any new package it depends on. The workflows' actions are pinned by commit with
-their tag in a comment. Dependabot proposes updates to both once a week, for versions public for at least 7 days.
+`bdist_wheel`), and do the same for any new package it depends on. The optional transcription setup's files in
+`tooling/` are compiled instead, with the `uv pip compile` line at their top; a change to one is installed on a hosted
+Mac by `.github/workflows/transcription.yml`, because pip finds a wrong hash or two pins that conflict only at install.
+The workflows' actions are pinned by commit with their tag in a comment. Dependabot proposes updates to both once a
+week, for versions public for at least 7 days.
 XcodeGen, which the iPhone workflow runs, is its release zip at the version and sha256 in `ios/xcodegen/SHA256SUMS`;
 Dependabot does not see it, so to move it write the new version and the sha256 GitHub lists for that release's
 `xcodegen.zip`. `tests/test_pinning.py` fails on a requirement without its hashes, an action pinned by tag or a
