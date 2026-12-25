@@ -217,6 +217,13 @@ listas con IA» (`survey_ai`) shares the same use and choice.
 - **Locking**: `POST /perfil/encuesta` runs outside the app lock (it is listed in `make_handler`); `voz.answer` locks only
   to write the spend line and `memoria_ui` locks each memory write.
 
+The memory itself, in the code: a number the code refuses is derived again from the unconfirmed message, never stored as
+an error. `MEMORIA_PATH` is in `daily_schedule.DATA_ENV` and `empaquetar.sh` like every private path. `memoria.answers`
+turns the notes into survey answers, and `survey.PATH` stays what `survey_ai` and the Borrador read; the old
+`data/encuesta.json` is imported into the memory once (`imported`), and erasing all also deletes `survey.PATH`. Every
+failure of Hunter's voice becomes `voz.Unavailable`, and the fixed question carries on. The public profile below sends the
+notes of `perfil_publico.PUBLIC_TOPICS` only, and `memoria.erase_all` also removes `perfil_publico.json`.
+
 Tests: `tests/test_voz.py`, `tests/test_memoria_voz.py`.
 
 ### The agent in each card (`agente_tarjeta.py`, use `asistente`)

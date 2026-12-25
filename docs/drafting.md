@@ -107,9 +107,9 @@ vacante. Vive en `tooling/cv_gen.py` (lógica) y `tooling/cv_ui.py` (pantalla `/
 **Generador de CV** box below holds the **páginas meta** (1 to 3, 2 by
 default) and the editable **instrucciones de estilo**, with Hunter's default text (header, summary,
 skills, experience, bullets shaped «Etiqueta: qué hiciste y el resultado», what to cut first, education and courses).
-**Restaurar las de Hunter** las regresa; al guardar, la copia anterior se conserva, solo en tu Mac, y se muestra en la
-misma caja. Las **reglas de hechos son fijas** y no se editan: el contenido del usuario es dato, solo hechos del maestro,
-cifras, fechas y empleadores exactos, y ni el nombre ni el contacto los escribe el modelo.
+**Restaurar las de Hunter** brings them back; saving (`second_reader.cv_config`) keeps the previous copy, only on
+your Mac, and shows it in the same box. The **fact rules are fixed** and cannot be edited: the user's content is data,
+only the master's facts, exact figures, dates and employers, and the model writes neither the name nor the contact.
 
 **Qué sale** (la pantalla de revisión lo muestra completo, con empresa, modelo y costo estimado): las reglas fijas, tus
 instrucciones, las páginas meta y un tope de palabras (675 por página: 1,350 para 2), la vacante si hay, la variante como
@@ -117,9 +117,9 @@ guía de énfasis y tu CV maestro con números de línea. Nombre y contacto sale
 historias del banco, contactos, notas ni rutas. Misma ruta que los borradores: la clave se lee solo al confirmar, la red
 corre sin el candado, un solo intento, y el gasto va a `uso.jsonl` con `via: "cv"`, fuera de `BUDGET_VIAS`.
 
-**Qué vuelve:** JSON validado por esquema (títulos de sección, línea de puestos, resumen, grupos de habilidades, puestos
-con viñetas, educación y cursos). El código arma el Markdown con la cabecera del maestro; Hunter lo imprime con la hoja
-de CV ([cv-variants.md](cv-variants.md)) y muestra páginas, letra y líneas que sobran.
+**What comes back:** schema-validated JSON (section titles, the roles line, summary, skill groups, roles with
+bullets, education and courses). Code builds the Markdown with the master's header (`cv_gen.markdown`); Hunter prints
+it with the CV stylesheet ([cv-variants.md](cv-variants.md)) and shows the pages, the type size and the lines over.
 
 **Verificación en cada vista**, solo contra el maestro (no el banco): cada frase del resumen y cada viñeta pasa
 `claims.check` estricto; además cada habilidad y cada empleador deben aparecer como palabras completas del maestro, las
@@ -148,11 +148,12 @@ of the reviewed uses above; no model chooses the steps:
 3. `nota`: the cover note, the variant's changes and the likely questions (`drafting.draft`, kind `application`).
 4. `respuestas`: the extension's open questions (`drafting.draft`, kind `answers`), only when some are still unanswered.
 
-A step whose draft already exists is not planned again. The review screen shows the exact request of every step once
+A step whose draft already exists is not planned again, and `caso.run` skips a step that another run of the same role
+holds or has already saved. The review screen shows the exact request of every step once
 per role, and the run sends exactly those texts (`validate_preview` re-checks each one when you confirm).
 
-- **Gates.** Each model step is checked before anything is saved, by the same rules its own screen applies on every
-  view: the CV with no line its master does not back (`cv_gen.review`); the note with no untraced sentence, every
+- **Gates.** Each model step is checked before anything is saved (`gate=` on `cv_gen.draft` and `drafting.draft`), by
+  the same rules its own screen applies on every view: the CV with no line its master does not back (`cv_gen.review`); the note with no untraced sentence, every
   change anchored on a variant line and every quote found in the description (`drafting.review`); the answers with no
   untraced sentence. A refused CV or answers step saves nothing. A note that fails its gate is saved with its marks,
   as a note drafted from its own screen is: its row reads «Por revisar» with the count, and `drafting.approve_note`
@@ -171,11 +172,12 @@ per role, and the run sends exactly those texts (`validate_preview` re-checks ea
   key. The role page shows it read-only under «Cómo la preparó Hunter».
 - **Receipts.** The exact text each step sends is kept before the key is used, in its own 0600 file beside the
   trajectory (`SECOND_READER_DIR/casos/<role>.recibos/<run>-<step>.txt`, pruned with the run) and opened from the
-  role's card under «Ver lo que recibió el modelo» (`/caso/recibo`). The trajectory only names it. A step whose receipt
+  role's card under «Ver lo que recibió el modelo» (`/caso/recibo`, read through `caso.receipt`). The trajectory only names it. A step whose receipt
   cannot be kept sends nothing.
 - **Prompt caching.** The master CV (and, for notes and answers, the bank stories) comes first in every request and
   is marked as a cached prefix (`interview_coach.call_api`, `cache=`), so the second and later roles of a batch read
-  it from Anthropic's cache instead of paying full input price. What is sent does not change. Cache writes and reads
+  it from Anthropic's cache instead of paying full input price, so the master and the bank stay first and
+  byte-identical across roles. What is sent does not change. Cache writes and reads
   are priced from `providers.CACHE_PRICES` in every spend total.
 
 The fact rules in `cv_gen.SYSTEM` and `drafting.SYSTEM` tell the model how the tracer reads: back each sentence with
@@ -198,7 +200,8 @@ asserts on every trajectory: each saved CV line and each sentence of a note save
 a note saved with marks carries exactly the flags its review finds and cannot be approved, no contact name, email or
 phone in any request, nothing but the Anthropic endpoint, the budget reserved before the key read, a refused step
 saving nothing, nothing sent or submitted, and a private trajectory; it reports pass^k. A request whose text changes
-(a prompt edit, a fixture edit) no longer matches its recorded reply, so the replay asks for a new recording:
+(a prompt edit, a fixture edit) no longer matches its recorded reply: the replay keeps running and lists those replies
+as stale until someone with the person's key and consent records them again (about US$0.20):
 `python3 -m tests.eval_caso --live --save tests/fixtures/caso/replies` runs the real model on the invented data with
 `ANTHROPIC_API_KEY`, in a scratch folder with its own US$1.50 budget, and prints what it cost.
 

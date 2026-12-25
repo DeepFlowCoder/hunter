@@ -172,6 +172,15 @@ window refuses it for every employer page.
 Not measured yet: if loading the model makes you wait more than 10 s per answer, practice should transcribe at the end of
 the session instead and say so. That rule waits for one real run on a Mac.
 
+In the code (`ensayo.py`, `ensayo_ui.py`): `say -v Paulina` reads the question from stdin, and the question comes from
+the server's own plan, never from the client. The window's `MediaRecorder` posts the answer to the raw-body door
+`/preparar/ensayo/subir`; `recordings.local_transcribe(model=nano_model())` runs outside the app lock (the 2B model is
+only a fallback) and `ensayo.marks` scores the text with the checks `recordings.analyze` uses. Only the text, seconds and
+four marks stay, in the role's `Ensayos/`. `ensayo.weak_spots` is code only and names the item that fails most once there
+are at least 3 answers. The window grants the microphone only to Hunter's own origin (`Destino.permiteMicrofono`,
+`requestMediaCapturePermissionFor`); the form window also rejects `getUserMedia` from a page script injected at document
+start (`VentanaFormulario.sinMicrofono`), because WebKit asks macOS before it asks its delegate.
+
 ## Sealed offers («Oferta»)
 
 Hunter flags a mail that reads like an offer and stores only its id. If you say yes (on the role's card or on `/oferta`),
@@ -182,3 +191,18 @@ start date, reply-by date) with rules and you confirm them; your confirmed terms
 travel in «Tus datos», filed by role, so another Mac and the days after the text is deleted still show them on `/oferta`. Hunter compares the base pay with your figures per year in the offer's currency, never converting,
 and writes a message and a call outline in which code inserts every figure. The confirmed reply-by date becomes the role's
 deadline.
+
+In the code (`ofertas.py`, `oferta_ui.py`, `/oferta`): `mail_replies` only sets `offer: True` on an event (an id, never
+text). The text is sealed through the window program's windowless `--cifrar`/`--descifrar` modes (key and bytes on stdin;
+`ventana/Cifrado.swift`); the key lives in the Keychain (`ofertas.SERVICE`). The folder `ofertas-cifradas` is per Mac:
+`datos_zip.EXCLUDED_DIRS` and `Ventana.primerNoRegular` repeat it. Keeping an offer moves any role not already in Oferta,
+closed ones included, to Oferta (`workflow.offer_received`), so `ofertas.sweep` deletes the text 30 days after the role
+leaves Oferta, never before it arrived. The confirmed terms, the chosen ask and the last draft live in
+`ofertas-terminos.json` by role key (`ofertas.save_terms`), and the confirmed reply-by date becomes the deadline through
+`mail_replies.set_offer_deadline`. A possible offer is asked as an «¿Es una oferta?» card in the role's case
+(`decision_cards._offers`), or pasted or dropped on `/oferta`; the page's nonce'd script wires the drop, because the app's
+CSP blocks inline handlers. `/oferta` and `/preparar/ensayo/voz` are unlocked GETs, and `/oferta/guardar`, `/terminos`,
+`/pedir`, `/pegar` and `/redactar` are unlocked POSTs: the Keychain, the window program and `say` run outside the app lock,
+and each route locks only its own reads and writes. Keychain, Gmail and file failures become one sentence
+(`oferta_ui._ERRORS`), never a 500. The coach (`negociacion.py`) is code only, and `negociacion.message` inserts every
+figure; the optional model draft is in `docs/llm-safety.md` (`negociacion_ai.compose` inserts the figures).

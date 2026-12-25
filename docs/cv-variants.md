@@ -68,6 +68,27 @@ until it fits and never goes below 9 pt: if the CV still runs over, it prints an
 **Documentos** says how many lines to cut. Shortening the text is a change to the `.md`, never
 automatic. Cover notes keep their own look.
 
+In the code (`documents.py`):
+
+- The master comes from `cv_master.py`: the person's CV read with no model, or their typed
+  text, with structure marks only, saved on their click. The replaced master is kept as
+  `data/cv/anteriores/maestro_<date>.md`.
+- `render_pdf` prints through headless Chrome, else the window program's `--pdf` mode
+  (`documents._motor`). It has two print stylesheets: `_PDF_CSS` for cover notes and `Prep/`,
+  and the CV one, `_cv_css`, for `kind="cv"` (the master, the variants and each role's
+  `CV/*.md`). The CV one steps the body size 10 → 9.5 → 9.25 → 9 pt until `pdf_pages` (the PDF's `/Pages /Count`, the
+  page count in the PDF's own page tree) reaches the 2-page target, else keeps the 9 pt print
+  and records the overflow in lines in the PDF's `.datos-pdf.json` stamp. Bump `CV_STYLE`
+  when `_cv_css` changes so older CV PDFs show out of date.
+- `ensure_pdfs` prints every generated role document (CV, completed cover note, `Prep/`)
+  beside its `.md` or `.docx`, marks stale ones, keeps the previous PDF on a failure with the
+  reason in the private `.pdfs.json`, and never reprints a receipt path.
+  `regenerate_pdfs` does `maestro.pdf` and the `.md`-backed variants.
+- Mis datos markers are filled through `datos.fill` only while printing, and the per-PDF
+  `.datos-pdf.json` stamps drive `reprint_changed` after Mis datos is saved.
+- Tests never launch real Chrome: `tests/conftest.py` empties `documents.CHROMES`, and
+  `tests/test_document_pdfs.py` uses a fake executable.
+
 **Postular** creates a private packet under the role's opportunity folder,
 `Postulacion/<role-identity>-<variant>/`. It records the winning profile/lane,
 copies the CV when present, and creates `Nota.md` from

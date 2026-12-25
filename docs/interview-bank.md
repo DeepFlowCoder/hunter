@@ -176,3 +176,19 @@ La respuesta validada y el motivo del último fallo se guardan en privado en
 Los escritores se ejecutan bajo el lock de la app; no ejecutes scripts que
 escriban el banco simultáneamente. Las pruebas usan archivos sintéticos,
 extracción PDF simulada y credenciales falsas.
+
+In the code:
+
+- `tooling/bank.py` owns the private `data/banco/`, the deterministic import previews
+  and the role selections; imports preserve originals and human edits.
+- `prep.py` is the deterministic fixed-theme floor. `prep_llm.py` sends the whole bank
+  and the posting after review and keeps only the citations `review()` re-verifies on
+  every view. With no key, no budget or a failure, it records why in
+  `Prep/.preguntas_<ronda>.json` and the page falls back to the fixed themes, saying so.
+- `/preparar` is the full-screen interview mode (`Handler.focus`,
+  `vista=plan|practicar|repaso`). Story uses are recorded from the five-tap debrief
+  (`prep_ui.told` and `record_told`).
+- `prep_sources.py` reads the company page through `app.capture_client_factory`,
+  outside the app lock. Each question names its quote's `source` (`vacante`, `consejos`
+  or `empresa`), checked against that text as it is now.
+- «Exportar PDF para estudiar» prints outside the app lock.

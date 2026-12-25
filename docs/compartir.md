@@ -14,6 +14,9 @@ estricta y la portada) en cada versión. Su `Info.plist` lleva la versión de
 salgan en español), la categoría y los derechos; `tooling/info_plist.py` lo escribe
 para los dos empaquetadores.
 
+`codesign` refuses a script inside `Contents/MacOS`, so `MacOS/servidor` is a symbolic link to
+`Resources/servidor.sh`. Nothing writes inside the signed bundle: the `.pyc` files go to the data folder.
+
 ## Versiones descargables (GitHub)
 
 Whoever maintains the repository publishes a version by pushing a tag that matches `tooling/version.py` (for example
@@ -155,7 +158,8 @@ tags. Pushes to any other destination pass unchecked.
 
 To check a range by hand: `python3 tooling/publicar.py rango origin/main..HEAD`. The tests
 (`tests/test_publicar.py`) make real pushes between disposable repositories; their two test points are
-`HUNTER_RAIZ_PUBLICA` and `HUNTER_TERMINOS_PRIVADOS`.
+`HUNTER_RAIZ_PUBLICA` and `HUNTER_TERMINOS_PRIVADOS`. The guard's own patterns hide one letter in brackets, so
+`publicar.py` passes its own scan, and the tests build their leak samples from pieces for the same reason.
 
 ## Armar el paquete a mano (tú, una vez por versión)
 

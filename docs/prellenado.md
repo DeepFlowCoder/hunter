@@ -192,10 +192,10 @@ abiertas del formulario*. The draft kind is `answers` (`drafting.ANSWERS`) and i
 others, after the review screen: the master CV with the Mis datos markers, the variant, up to 12 bank stories and
 the description.
 
-- **Nunca salen** (se filtran antes de armar el texto, con `prefill.never`, los consentimientos y la regla de
-  elegibilidad de `prefill`): elegibilidad, visa, patrocinio, sueldo, demográficas, consentimientos y «¿usaste
-  IA?». Como la regla de elegibilidad es amplia, una pregunta abierta que mencione «worked», «legal» o
-  «hybrid», por ejemplo, tampoco sale: la respondes tú.
+- **Never sent** (`drafting.open_questions` drops them before the text is built, with `prefill.never`, the consents
+  and `prefill`'s eligibility rule): eligibility, visa, sponsorship, salary, demographics, consents and whether you
+  used AI. Because the eligibility rule is broad, an open question that mentions «worked», «legal» or «hybrid», for
+  example, is not sent either: you answer it yourself.
 - El texto del formulario es dato, no instrucción: va en una línea por pregunta (`P1:`, `P2:`…) bajo un
   encabezado que lo dice, y el modelo solo puede devolver respuestas para esos ids.
 - Cada respuesta pasa por `claims.check` en cada vista. Una sin respaldo (o vacía) no se puede guardar ni
@@ -247,7 +247,7 @@ address from `chrome.tabs`, and shows what fits that tab. Nothing is requested, 
 | Tab | The popup offers |
 |---|---|
 | A LinkedIn job | **Mandar a Hunter** (as above), or, when the job is a role you are preparing or already sent, the **copy panel** |
-| Any public `https` page outside LinkedIn that is no role of yours | **Mandar a Hunter**: Hunter reads the posting as ＋ does (`capture.resolve` through `app_core.capture_one(read=False)`, outside the app lock). If it cannot, the paste box opens with the message and the fields it did read (`outcome: needs-more`) |
+| Any public `https` page outside LinkedIn that is no role of yours | **Mandar a Hunter**: Hunter reads the posting as ＋ does (`capture.resolve` through `app_core.capture_one(read=False)`, outside the app lock). If it cannot, the paste box opens with the message and the fields it did read (`outcome: needs-more`, from `capture.NeedsMore`) |
 | A known system's form of one of your roles | **Llenar** (unchanged) |
 | A LinkedIn job or public page Hunter already holds (not preparing or sent) and has the description of | its score, verdict, stage and, while undecided, **Postular** (`known` in the `/llenar/pestana` answer), with no new send, so it is not marked «la mandaste tú». A role without a description keeps the send form, where pasting the text completes it. A public page matches by path; a query parameter both addresses carry with another value (`?gh_jid=77` against `78`) is another posting, a tracking parameter is not (`prefill.same_page`, also used by Llenar) |
 | A known system's form whose address matches no role | the picker of your preparing roles; the pick travels with the fill (`role`), and the fill is that system's full one, not the restricted page one |
@@ -318,6 +318,11 @@ Tests: `tests/test_formulario_ui.py` (door, pass, receipt, Workday), `tests/test
 fill per load, no submit and no click outside `press()`, page world without the bridge, refused links),
 `test_the_form_windows_door_is_pinned` in `tests/test_app_routes.py`, and `tests/test_launcher.py` for `&v=`.
 
+In the code: the window is `VentanaFormulario` (`tooling/ventana/Formulario.swift`), and `DestinoFormulario.permite`
+judges every frame's address. `App.mint_entry` writes `entrada-ventana` before the entry link, and the window's
+`ServidorDeVentana` keeps the credential in native code. The harness gives the window a `nonPersistent()` store, and its
+`urlDelFormulario`, `direccionAlServidor` and `permitir` seams map a loopback fixture onto the employer's address.
+
 ## Fases siguientes (no incluidas)
 
 - Abrir varias vacantes de una vez (en tanda) en Chrome.
@@ -361,5 +366,5 @@ Pruebas:
   empresa que recibe el script solo al pulsar (el permiso `activeTab` no se
   puede conceder desde una prueba: la copia de prueba lista el dominio ficticio
   como permiso de host). Se omite si no hay Chrome.
-  Los descriptores `*.fields.json` son la salida grabada de `describe()` sobre
-  esas páginas.
+  The `*.fields.json` descriptors are the recorded output of `describe()` on those
+  pages: when a page changes, regenerate them from `describe()`.

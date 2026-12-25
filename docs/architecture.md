@@ -130,9 +130,10 @@ package checks and release probes.
 | No tooling module imports `app` | `tests/test_module_boundaries.py` | none |
 | Module-level imports have no cycles | `tests/test_module_boundaries.py` | none |
 | Function-level cycles do not grow | `tests/test_module_boundaries.py` | 2 listed sets, shrink-only |
-| No tooling file passes the line cap | `tests/test_file_length.py` | 1,000 lines; `discover.py` allowed 1,100, shrink-only |
+| No file in `tooling/` or `tests/` passes the line cap | `tests/test_file_length.py` | 1,000 lines; `discover.py` allowed 1,100 and `test_app.py` 1,700, shrink-only |
 | pyright checks every module not listed as failing | `pyrightconfig.json`, `tests/test_type_gate.py` | 109 of 156 modules checked; 47 excluded, shrink-only |
 | Both arms of a dual import bind the same names | `tests/test_import_arms.py` | every dual block |
+| `AGENTS.md` stays under its byte cap, and every file, route and test it names exists | `tests/test_agents_md.py` | `CAP` bytes, shrink-only |
 
 Notes on the counts:
 
@@ -150,11 +151,66 @@ Notes on the counts:
   functions (or a module's top level, for an alias of `os.rename`) that still replace a
   file by hand, each with the reason `state_file` cannot do it (an SQLite save, a
   streamed file, a whole folder swapped).
+- `tests/test_agents_md.py` keeps `AGENTS.md` at or under `CAP` bytes. Once the file sits
+  more than `SLACK` bytes under the cap, the test asks for a lower `CAP`, so the cap
+  follows every pruning down and is never raised.
+
+### Lint, types and test isolation
+
+- `ruff.toml` selects E9, F (F811 included) and ANN201 only for `discover`,
+  `pipeline_db` and `app_core`.
+- `pyrightconfig.json` checks all of `tooling/` in basic mode except its `exclude`
+  list. A module that starts passing leaves that list and `tests/test_type_gate.py`'s
+  copy in the same change; the next ones by dependents are `second_reader`,
+  `workflow`, `bank` and `providers`.
+- The dual import is `try: import x` / `except ImportError: from tooling import x`.
+  Before removing an import that looks unused, search for who reaches the name as
+  `mod.name` (functions such as `discover._fold`, modules, constants).
+- A pytest fixture shared by several test files lives in a `tests/support_<owner>.py`
+  module registered in `pytest_plugins` of `tests/conftest.py`, with the ordinary
+  helpers it needs beside it; tests never import a fixture from another test file.
+- `tests/conftest.py` points every private-path setting (shared with
+  `tests/bench_screens.py` through `tests/private_env.py`) and `tempfile.tempdir` at a
+  session temp folder before any tooling import, and its autouse fixture redirects
+  private-path module constants per test to `tmp_path`. `tests/test_private_paths.py`
+  also fails if a constant resolves to the live default work file, and `pytest.ini`
+  keeps collection at `testpaths = tests`.
+- Another autouse guard in `tests/conftest.py` fails the test that leaves a tooling
+  module loaded without its package, or `tooling/` itself on `sys.path`: later tests
+  would import a second copy.
+
+## Continuous integration
+
+`.github/workflows/pruebas.yml` runs on every pull request and every push to main.
+
+- A pull request runs the Linux job without the `browser` tests (`-m "not browser"`).
+  With them, the pytest step measured 286 s and 306 s against the 300 s budget
+  `tests/conftest.py` enforces on pull requests, so they run only on the push to main,
+  which runs everything.
+- A push to main, and a manual run, also run the `pruebas-mac` job: the whole suite on
+  a hosted macOS runner, so the tests that need macOS (launcher, packaging, copilot,
+  deck, window) guard main. That job never runs on a pull request. It is required:
+  a failure fails the run. Its skip count has its own shrink-only baseline
+  (`MACOS_SKIP_BASELINE` in `tests/conftest.py`).
+- The window harness tests run there too, off every display. Their old SIGTRAP with no
+  report was a scenario starting before the window finished launching
+  (`tests/ventana_harness/main.swift`), never a missing screen.
+- The repository is public, so GitHub does not bill these runners; the earlier one-job
+  rule came from paid minutes.
 
 ## Adding code
 
 - A new screen is a new module in the screens group, with its routes added in `app.py`
   and its place in the navigation set in `ui_base`. No logic module may import it.
+- Every screen is a `*_ui.Views` that `make_handler` builds and routes: `inicio_ui`,
+  `home_ui`, `decidir_ui`, `intake_ui`, `vacante_ui`, `documents_ui`, `settings_ui`,
+  `sources_ui`, `profile_ui`, plus the older `bank_ui`, `prep_ui`, `drafting_ui`,
+  `recordings_ui`, `referrals_ui`, `fit_ui` and `prefill_ui`, among others. HTML
+  builders are in `cards_html` and `flow_html`; labels, CSS and navigation in
+  `ui_base`; file edits in `targets_edit` and `profile_edit`.
+- Shared data and scoring live in `app_core` and are always called as `core.<name>`
+  (`_today`, `score_row`, `undispositioned`, `queues`, `find_row`), so a test patches
+  one owner.
 - New logic goes in the module group that matches its job. It is checked by pyright
   automatically; fix its type errors instead of adding it to `pyrightconfig.json`'s
   `exclude`.
