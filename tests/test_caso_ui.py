@@ -227,18 +227,18 @@ def test_the_cap_is_a_narrow_field_inside_a_sentence(running):
 
 
 def test_a_cap_that_does_not_fit_the_daily_budget_says_how_many_are_prepared_and_stops():
-    # Intent: «Con N serían US$X: Hunter prepara M y se detiene»; the figure and the fill show what the budget lets run
+    # Intent: «Con N serían US$X: Hunter prepara hasta M y se detiene»; the figure and the fill show what the budget lets run
     # (M × cost), never the cost of a cap the budget stops, as the approved preview draws it.
     html_ = caso_ui._cost_html(5, 0.78, 1.00, 1.00)
-    assert "Con 5 serían US$3.90: Hunter prepara 1 y se detiene." in html_
+    assert "Con 5 serían US$3.90: Hunter prepara hasta 1 y se detiene." in html_
     assert "<p class=\"datum-num is-big\">US$0.78</p>" in html_ and "1 vacante × cerca de US$0.78" in html_
     assert "Presupuesto diario US$1.00" in html_ and "ruler-fill is-warn" in html_
     fits = caso_ui._cost_html(1, 0.78, 1.00, 1.00)
     assert "Con 1 serían" not in fits and "ruler-fill is-warn" not in fits and "Cabe" not in fits
     assert "Con 2 serían" not in caso_ui._cost_html(2, 0.50, 1.00, 1.00)  # two of US$0.50 spend the budget exactly
     eight = caso_ui._cost_html(8, 0.1562, 1.00, 1.00)
-    assert "Con 8 serían US$1.25: Hunter prepara 6 y se detiene." in eight and "US$0.94" in eight
-    assert "Hunter prepara 0 y se detiene" in caso_ui._cost_html(3, 1.20, 1.00, 1.00)
+    assert "Con 8 serían US$1.25: Hunter prepara hasta 6 y se detiene." in eight and "US$0.94" in eight
+    assert "Hunter prepara hasta 0 y se detiene" in caso_ui._cost_html(3, 1.20, 1.00, 1.00)
     assert "no tiene precio" in caso_ui._cost_html(5, None, 1.00, 1.00)
 
 
@@ -255,7 +255,7 @@ def test_a_cap_of_8_does_not_fit_the_default_budget_and_the_screen_says_so(runni
     page = off_page(running)
     b.post(CSRF_PAGE, {"csrf": b.csrf(CSRF_PAGE), "accion": "activar", "modo": "antes", "tope": "8", "firma": shown(page)})
     page = b.get(CSRF_PAGE)[2]
-    assert "Con 8 serían US$1.25: Hunter prepara 6 y se detiene." in page and "<p class=\"datum-num is-big\">US$0.94</p>" in page
+    assert "Con 8 serían US$1.25: Hunter prepara hasta 6 y se detiene." in page and "<p class=\"datum-num is-big\">US$0.94</p>" in page
 
 
 def test_the_switched_on_screen_has_a_chip_a_filled_guardar_and_an_outlined_apagar(running):

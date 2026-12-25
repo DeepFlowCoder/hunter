@@ -235,7 +235,7 @@ def _cost_html(cap, per_role, limit, left):
                       marks=((100, budget, "before"),), tone="" if fits else "warn")]
     if not fits:
         out.append("<p class=caso-stop><span class=\"chip is-warn\">No cabe</span>"
-                   f"<span>Con {cap} serían {_e(ui_text.usd(total))}: Hunter prepara {runs} y se detiene.</span></p>")
+                   f"<span>Con {cap} serían {_e(ui_text.usd(total))}: Hunter prepara hasta {runs} y se detiene.</span></p>")
     out.append("<p class=hint>Antes de leer la clave, cada vacante aparta de tu presupuesto diario lo máximo que podría costar; "
                f"hoy te quedan {_e(ui_text.usd(max(0.0, left)))} de {_e(ui_text.usd(limit))} y, si ya no alcanza, Hunter se "
                "detiene.</p></section>")

@@ -213,7 +213,7 @@ step reads (for the CV: the style instructions, the master, the variant and the 
 carries) and the daily cap, and chooses one of two moments. The screen leads with its decision: the state is a chip
 beside the title, then the two moments, «Hasta N vacantes al día», the open consent sentences and the one filled
 button; after it comes the most a day can cost (the roles the budget lets run × the estimated cost per role, ruled
-against the daily budget, with «Con N serían US$X: Hunter prepara M y se detiene» when the cap does not fit); the
+against the daily budget, with «Con N serían US$X: Hunter prepara hasta M y se detiene» when the cap does not fit); the
 table of steps folds in «Qué hace con cada vacante» (`caso_css.py`):
 
 - **`antes`**: after every search (`Search._run`, or, for the 06:30 search that runs in its own process, the app seeing
