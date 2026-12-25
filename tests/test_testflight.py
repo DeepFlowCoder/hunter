@@ -137,7 +137,7 @@ class _Reply:
 
 def test_the_build_is_added_to_the_internal_group_after_apple_processes_it():
     apple = Apple()
-    name = tf.finish(tf.Client("JWT", apple), "1.12", "1.12", wait=1, sleep=lambda _: None)
+    name = tf.finish(tf.Client(lambda: "JWT", apple), "1.12", "1.12", wait=1, sleep=lambda _: None)
     assert name == "Interno"
     post = [c for c in apple.calls if c[0] == "POST"]
     assert [(c[1], json.loads(c[2])) for c in post] == [
@@ -147,34 +147,34 @@ def test_the_build_is_added_to_the_internal_group_after_apple_processes_it():
 def test_a_group_that_already_receives_every_build_gets_no_second_add():
     group = {"id": "g1", "attributes": {"name": "Interno", "isInternalGroup": True, "hasAccessToAllBuilds": True}}
     apple = Apple(group=group)
-    tf.finish(tf.Client("JWT", apple), "1.12", "1.12", wait=1, sleep=lambda _: None)
+    tf.finish(tf.Client(lambda: "JWT", apple), "1.12", "1.12", wait=1, sleep=lambda _: None)
     assert not [c for c in apple.calls if c[0] == "POST"]
 
 
 def test_a_build_apple_marks_invalid_is_never_added():
     apple = Apple(state="INVALID")
     with pytest.raises(tf.Refused, match="INVALID"):
-        tf.finish(tf.Client("JWT", apple), "1.12", "1.12", wait=1, sleep=lambda _: None)
+        tf.finish(tf.Client(lambda: "JWT", apple), "1.12", "1.12", wait=1, sleep=lambda _: None)
     assert not [c for c in apple.calls if c[0] == "POST"]
 
 
 def test_there_is_no_internal_group_to_add_to():
     group = {"id": "x", "attributes": {"name": "Amigos", "isInternalGroup": False}}
     with pytest.raises(tf.Refused, match="internal TestFlight group"):
-        tf.Client("JWT", Apple(group=group)).internal_group("app1")
+        tf.Client(lambda: "JWT", Apple(group=group)).internal_group("app1")
 
 
 def test_a_renewal_is_due_once_the_newest_build_is_75_days_old_and_not_before():
     def uploaded(days):
         return (NOW - datetime.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    young = tf.plan(tf.Client("JWT", Apple(uploaded=(uploaded(74),))), "1.12", 75, now=NOW)
-    old = tf.plan(tf.Client("JWT", Apple(uploaded=(uploaded(75),))), "1.12", 75, now=NOW)
+    young = tf.plan(tf.Client(lambda: "JWT", Apple(uploaded=(uploaded(74),))), "1.12", 75, now=NOW)
+    old = tf.plan(tf.Client(lambda: "JWT", Apple(uploaded=(uploaded(75),))), "1.12", 75, now=NOW)
     assert young == (None, "newest-is-74-days-old")
     assert old == ("1.12.1", "newest-is-75-days-old")
 
 
 def test_the_renewal_looks_only_at_the_newest_build_of_the_version():
-    rows = tf.plan(tf.Client("JWT", Apple(builds=("1.12.1", "1.12"), uploaded=("2026-02-27T00:00:00Z", "2025-12-01T00:00:00Z"))),
+    rows = tf.plan(tf.Client(lambda: "JWT", Apple(builds=("1.12.1", "1.12"), uploaded=("2026-02-27T00:00:00Z", "2025-12-01T00:00:00Z"))),
                    "1.12", 75, now=NOW)
     assert rows[0] is None
 
@@ -188,7 +188,7 @@ def test_the_check_prints_only_whether_the_key_works(key, capsys, monkeypatch):
     monkeypatch.setattr(tf.urllib.request, "urlopen", apple)
     assert tf.main(["check"]) == 0
     out = capsys.readouterr().out
-    assert out.startswith("funciona")
+    assert out.startswith("works")
     assert "KEYID12345" not in out and "issuer" not in out and "PRIVATE" not in out
 
 
@@ -203,13 +203,13 @@ def test_a_refused_key_prints_no_funciona_and_never_the_answer_body(key, capsys,
     monkeypatch.setattr(tf.urllib.request, "urlopen", refuse)
     assert tf.main(["check"]) == 1
     out = capsys.readouterr().out
-    assert out.startswith("no funciona") and "401" in out
+    assert out.startswith("does not work") and "401" in out
     assert "KEYID12345" not in out
 
 
 def test_a_missing_app_record_says_to_create_it_once():
     with pytest.raises(tf.Refused, match="create it once"):
-        tf.Client("JWT", Apple(apps=False)).app()
+        tf.Client(lambda: "JWT", Apple(apps=False)).app()
 
 
 def _stubs(tmp_path, archive_fails=False):
@@ -237,12 +237,12 @@ def _run_script(tmp_path, args, archive_fails=False):
     env = {"PATH": f"{bin_}:/usr/bin:/bin", "HUNTER_ASC_KEY": "PRIVATE-KEY-TEXT", "HUNTER_ASC_KEY_ID": "KEYID12345",
            "HUNTER_ASC_ISSUER_ID": "issuer", "HUNTER_ASC_TEAM_ID": "TEAM123456"}
     root = ROOT
-    done = subprocess.run(["bash", str(root / "tooling" / "testflight_subir.sh"), *args], cwd=root, env=env,
+    done = subprocess.run(["bash", str(root / "tooling" / "testflight_upload.sh"), *args], cwd=root, env=env,
                           capture_output=True, text=True)
     return done, log.read_text() if log.exists() else ""
 
 
-def test_the_script_archives_the_macs_version_with_the_planned_build_signs_in_the_cloud_and_never_prints_the_key(tmp_path):
+def test_the_script_passes_the_macs_version_the_planned_build_and_the_cloud_signing_flags_to_xcodebuild(tmp_path):
     done, calls = _run_script(tmp_path, ["1.12"])
     assert done.returncode == 0, done.stderr
     archive = next(c for c in calls.splitlines() if c.startswith("xcodebuild archive"))
@@ -269,7 +269,70 @@ def test_a_renewal_that_is_not_due_builds_nothing(tmp_path):
     root = ROOT
     env = {"PATH": f"{bin_}:/usr/bin:/bin", "HUNTER_ASC_KEY": "k", "HUNTER_ASC_KEY_ID": "i",
            "HUNTER_ASC_ISSUER_ID": "s", "HUNTER_ASC_TEAM_ID": "t"}
-    done = subprocess.run(["bash", str(root / "tooling" / "testflight_subir.sh"), "1.12", "renovar"], cwd=root,
+    done = subprocess.run(["bash", str(root / "tooling" / "testflight_upload.sh"), "1.12", "renew"], cwd=root,
                           env=env, capture_output=True, text=True)
     assert done.returncode == 0 and "newest-is-3-days-old" in done.stdout
     assert not (tmp_path / "calls.log").exists() or "xcodebuild" not in (tmp_path / "calls.log").read_text()
+
+
+def test_a_renewal_asks_apple_whether_the_newest_build_is_old_enough_and_a_release_does_not(tmp_path):
+    """Bug guarded: renew mode dropping --renew-after would upload a new build every day."""
+    (tmp_path / "release").mkdir()
+    (tmp_path / "renew").mkdir()
+    _, release_calls = _run_script(tmp_path / "release", ["1.12"])
+    _, renew_calls = _run_script(tmp_path / "renew", ["1.12", "renew"])
+
+    def plan_line(calls):
+        return next(c for c in calls.splitlines() if "testflight.py plan" in c)
+
+    assert "--renew-after" not in plan_line(release_calls)
+    assert plan_line(renew_calls).endswith("--renew-after")
+
+
+def test_a_build_that_takes_longer_than_a_token_lives_is_still_added_with_a_fresh_token():
+    """Bug guarded: finish signed one 10-minute token and polled Apple for up to 30 minutes, ending in a 401."""
+    now = [0.0]
+    minted = []
+
+    def make():
+        minted.append(now[0])
+        return f"JWT{len(minted)}"
+
+    class Slow(Apple):
+        def __call__(self, request, timeout):
+            self.polls = getattr(self, "polls", 0) + 1
+            self.state = "PROCESSING" if self.polls < 6 else "VALID"
+            return super().__call__(request, timeout)
+
+    apple = Slow()
+
+    def sleep(_):
+        now[0] += 400
+
+    client = tf.Client(make, apple, clock=lambda: now[0])
+    tf.finish(client, "1.12", "1.12", wait=3600, sleep=sleep)
+    assert len(minted) >= 2 and minted == sorted(minted) and minted[-1] - minted[0] >= 480
+    assert [c for c in apple.calls if c[0] == "POST"]
+
+
+def test_every_app_and_extension_bundle_takes_the_version_the_release_passes():
+    """Intent source: «the iPhone shows the same version as the Mac». Bug guarded: XcodeGen writes the literals 1.0 and
+    1 into a generated Info.plist unless the target names the build settings, so every upload would be 1.0 build 1."""
+    import yaml
+    targets = yaml.safe_load((ROOT / "ios" / "project.yml").read_text(encoding="utf-8"))["targets"]
+    shipped = {n: t for n, t in targets.items() if t["type"] in ("application", "app-extension")}
+    assert sorted(shipped) == ["Hunter", "HunterShare", "HunterWidget", "NotificationService"]
+    for name, target in shipped.items():
+        props = target["info"]["properties"]
+        assert props["CFBundleShortVersionString"] == "$(MARKETING_VERSION)", name
+        assert props["CFBundleVersion"] == "$(CURRENT_PROJECT_VERSION)", name
+
+
+def test_the_helper_that_sits_beside_the_key_imports_only_the_standard_library():
+    """Intent source: the workflows run it as python3 -E -S beside the App Store Connect key, with no package installed."""
+    import ast
+    import sys
+    tree = ast.parse((ROOT / "tooling" / "testflight.py").read_text(encoding="utf-8"))
+    names = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+    names |= {n.module.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module}
+    assert names and names <= set(sys.stdlib_module_names), names

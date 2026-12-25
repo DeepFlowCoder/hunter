@@ -83,17 +83,8 @@ jobs:
         run: swift test --package-path ios/HunterCore
 
       - name: Generate the Xcode project
-        # XcodeGen's own release zip (a universal binary), at the version and sha256 kept in ios/xcodegen/SHA256SUMS:
-        # brew would install whatever its formula holds that day. It runs by its path, so no xcodegen the runner image
-        # carries on PATH can stand in for it.
-        run: |
-          read -r SUM ZIP < ios/xcodegen/SHA256SUMS
-          VERSION="${ZIP#xcodegen-}"; VERSION="${VERSION%.zip}"
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$ZIP" "https://github.com/yonaskolb/XcodeGen/releases/download/$VERSION/xcodegen.zip"
-          echo "$SUM  $RUNNER_TEMP/$ZIP" | shasum -a 256 -c -
-          unzip -q "$RUNNER_TEMP/$ZIP" -d "$RUNNER_TEMP"
-          "$RUNNER_TEMP/xcodegen/bin/xcodegen" --version
-          cd ios && "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+        # ios/xcodegen/generate.sh: XcodeGen at the version and sha256 kept in ios/xcodegen/SHA256SUMS.
+        run: bash ios/xcodegen/generate.sh "$RUNNER_TEMP"
 
       - name: Pick and boot an iPhone simulator
         run: |
@@ -284,21 +275,32 @@ jobs:
           sleep 2; xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/screens/notice-placeholder.png" || true
           test "$GOT" = "$PLACEHOLDER"
 
-      - name: A Release build keeps no http exception, and the debug build keeps the test host's
+      - name: A Release build keeps no http exception and carries the version it is given, and the debug build keeps the test host's
         shell: bash
         run: |
           xcodebuild build -project ios/Hunter.xcodeproj -scheme Hunter -configuration Release \
-            -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd-release" CODE_SIGNING_ALLOWED=NO | tail -n 20
+            -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd-release" CODE_SIGNING_ALLOWED=NO \
+            MARKETING_VERSION=9.8.7 CURRENT_PROJECT_VERSION=9.8.7.1 | tail -n 20
           for build in "Release:$RUNNER_TEMP/dd-release" "Debug:$RUNNER_TEMP/dd"; do
             config=${build%%:*}
             app="${build#*:}/Build/Products/$config-iphonesimulator/Hunter.app"
             for plist in "$app/Info.plist" "$app/PlugIns/HunterShare.appex/Info.plist" "$app/PlugIns/NotificationService.appex/Info.plist"; do
               if /usr/libexec/PlistBuddy -c "Print :NSAppTransportSecurity" "$plist" >/dev/null 2>&1; then has=yes; else has=no; fi
               echo "$config ${plist#"$app"/}: http exception $has"
+              if [ "$config" = Release ]; then
+                # The release passes the Mac's version and a build number (tooling/testflight_upload.sh): every bundle must carry them.
+                got="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$plist") $(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$plist")"
+                echo "$config ${plist#"$app"/}: version and build $got"
+                [ "$got" = "9.8.7 9.8.7.1" ] || exit 1
+              fi
               if [ "$config" = Release ] && [ "$has" = yes ]; then exit 1; fi
               if [ "$config" = Debug ] && [ "$has" = no ]; then exit 1; fi
             done
           done
+          widget="$RUNNER_TEMP/dd-release/Build/Products/Release-iphonesimulator/Hunter.app/PlugIns/HunterWidget.appex/Info.plist"
+          got="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$widget") $(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$widget")"
+          echo "Release HunterWidget.appex/Info.plist: version and build $got"
+          [ "$got" = "9.8.7 9.8.7.1" ] || exit 1
 
       - name: Collect the screenshots
         if: always()

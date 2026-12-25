@@ -1,8 +1,8 @@
-# Started by testflight-renovar.yml on a stable version tag, or by hand with that tag as the ref: rebuilds the iPhone
+# Started by testflight-renew.yml on a stable version tag, or by hand with that tag as the ref: rebuilds the iPhone
 # app of that tag, unchanged except its build number, once the newest TestFlight build of the version is 75 days old
 # (tooling/testflight.py plan --renew-after). Before that it exits green having built nothing. It runs only on a
 # version tag because the key's environment refuses every other ref.
-name: testflight-reconstruir
+name: testflight-rebuild
 
 on:
   workflow_dispatch:
@@ -11,10 +11,12 @@ permissions:
   contents: read
 
 jobs:
-  reconstruir:
+  rebuild:
     runs-on: macos-26
     timeout-minutes: 90
     environment: testflight
+    concurrency:
+      group: testflight-${{ github.ref_name }}
     steps:
       - name: Only a version tag
         run: |
@@ -26,4 +28,4 @@ jobs:
           HUNTER_ASC_KEY_ID: ${{ secrets.HUNTER_ASC_KEY_ID }}
           HUNTER_ASC_ISSUER_ID: ${{ secrets.HUNTER_ASC_ISSUER_ID }}
           HUNTER_ASC_TEAM_ID: ${{ secrets.HUNTER_ASC_TEAM_ID }}
-        run: sh tooling/testflight_subir.sh "${GITHUB_REF_NAME#v}" renovar
+        run: bash tooling/testflight_upload.sh "${GITHUB_REF_NAME#v}" renew

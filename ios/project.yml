@@ -34,6 +34,9 @@ targets:
       path: Generated/Info.plist
       properties:
         CFBundleDisplayName: Hunter
+        # XcodeGen writes the literals 1.0 and 1 unless told otherwise: the release passes the Mac's version and its build number.
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDevelopmentRegion: es
         UILaunchScreen: {}
         # The widget opens hunter://decidir; the app reads only that one address and never takes a path from it.
@@ -85,6 +88,8 @@ targets:
       path: Generated/WidgetInfo.plist
       properties:
         CFBundleDisplayName: Hunter
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDevelopmentRegion: es
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
@@ -110,6 +115,8 @@ targets:
       path: Generated/ShareInfo.plist
       properties:
         CFBundleDisplayName: Mandar a Hunter
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDevelopmentRegion: es
         # Same reserved test host as the app's: only the debug build's CI journey builds an http address for it
         # (SharedStore), and ATS is read from each bundle's own Info.plist.
@@ -144,6 +151,8 @@ targets:
       path: Generated/NotificationService-Info.plist
       properties:
         CFBundleDisplayName: Hunter
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSAppTransportSecurity:
           NSExceptionDomains:
             hunter-ci.test:

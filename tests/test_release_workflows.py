@@ -78,7 +78,7 @@ def test_the_iphone_upload_rides_the_release_after_it_is_published_and_skips_tes
     assert job["needs"] == "publicar"
     assert job["environment"] == "testflight"
     assert "-prueba." in job["if"]
-    assert any("tooling/testflight_subir.sh" in s for s in _scripts(job))
+    assert any("tooling/testflight_upload.sh" in s for s in _scripts(job))
 
 
 def test_the_app_store_connect_key_is_read_only_by_jobs_of_the_tag_only_environment():
@@ -95,22 +95,30 @@ def test_the_app_store_connect_key_is_read_only_by_jobs_of_the_tag_only_environm
 def test_the_rebuild_runs_on_a_version_tag_started_daily_from_main_without_any_secret():
     """Intent source: «a scheduled workflow rebuilds the latest released tag, unchanged except its build number, once
     the newest build is 75 days old». The environment refuses main, so the schedule only dispatches on the tag."""
-    renew = _workflow("testflight-renovar.yml")
+    renew = _workflow("testflight-renew.yml")
     triggers = renew.get("on") or renew.get(True)
     assert "schedule" in triggers
     assert "secrets." not in str(renew["jobs"])
-    assert any("gh workflow run testflight-reconstruir.yml" in s and '--ref "$TAG"' in s
+    assert any("gh workflow run testflight-rebuild.yml" in s and '--ref "$TAG"' in s
                for job in renew["jobs"].values() for s in _scripts(job))
-    rebuild = _workflow("testflight-reconstruir.yml")
+    rebuild = _workflow("testflight-rebuild.yml")
     assert list(rebuild.get("on") or rebuild.get(True)) == ["workflow_dispatch"]
-    script = "\n".join(_scripts(rebuild["jobs"]["reconstruir"]))
-    assert "refs/tags/v*" in script and "testflight_subir.sh" in script and script.rstrip().endswith("renovar")
+    script = "\n".join(_scripts(rebuild["jobs"]["rebuild"]))
+    assert "refs/tags/v*" in script and "testflight_upload.sh" in script and script.rstrip().endswith("renew")
 
 
 def test_the_key_check_is_hand_run_and_prints_no_secret():
     """Intent source: «a hand-run check like llave.yml confirms the key works and prints only whether it does»."""
-    check = _workflow("testflight-llave.yml")
+    check = _workflow("testflight-key-check.yml")
     assert list(check.get("on") or check.get(True)) == ["workflow_dispatch"]
-    job = check["jobs"]["comprobar"]
+    job = check["jobs"]["check"]
     assert job["environment"] == "testflight"
     assert "set -x" not in "\n".join(_scripts(job))
+
+
+def test_the_release_upload_and_the_rebuild_share_one_concurrency_group_per_tag():
+    """Bug guarded: the daily rebuild started while the release was still archiving, both picked the same build
+    number and Apple refused one upload."""
+    release = _jobs("version.yml")["testflight"]["concurrency"]
+    rebuild = _workflow("testflight-rebuild.yml")["jobs"]["rebuild"]["concurrency"]
+    assert release == rebuild == {"group": "testflight-${{ github.ref_name }}"}

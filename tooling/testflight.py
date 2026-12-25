@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The App Store Connect side of shipping Hunter's iPhone app to TestFlight; used by tooling/testflight_subir.sh.
+"""The App Store Connect side of shipping Hunter's iPhone app to TestFlight; used by tooling/testflight_upload.sh.
 
     python3 tooling/testflight.py check
     python3 tooling/testflight.py plan --version 1.12 [--renew-after 75]
@@ -67,13 +67,20 @@ def token(key_id, issuer_id, key_file, now=None, openssl="openssl"):
 class Client:
     """The few calls TestFlight needs. `opener` is urllib's `urlopen`, replaced in tests."""
 
-    def __init__(self, jwt, opener=None):
-        self.jwt, self.opener = jwt, opener or urllib.request.urlopen
+    def __init__(self, make_token, opener=None, clock=time.monotonic):
+        self.make_token, self.opener, self.clock = make_token, opener or urllib.request.urlopen, clock
+        self._jwt, self._minted = None, 0.0
+
+    def _bearer(self):
+        # A token lives 10 minutes and a build can take 30 to process: one is minted again after 8.
+        if self._jwt is None or self.clock() - self._minted > 480:
+            self._jwt, self._minted = self.make_token(), self.clock()
+        return self._jwt
 
     def call(self, method, path, query=None, body=None):
         url = API + path + ("?" + urllib.parse.urlencode(query) if query else "")
         request = urllib.request.Request(url, method=method, headers={
-            "Authorization": f"Bearer {self.jwt}", "Content-Type": "application/json"},
+            "Authorization": f"Bearer {self._bearer()}", "Content-Type": "application/json"},
             data=None if body is None else json.dumps(body).encode())
         try:
             with self.opener(request, timeout=60) as reply:
@@ -193,7 +200,7 @@ def _client():
                                                             "HUNTER_ASC_KEY_FILE"))
     except KeyError as e:
         raise Refused(f"{e.args[0]} is not set") from None
-    return Client(token(key_id, issuer, key_file))
+    return Client(lambda: token(key_id, issuer, key_file))
 
 
 def main(argv=None):
@@ -211,7 +218,7 @@ def main(argv=None):
         client = _client()
         if args.command == "check":
             client.app()
-            print("funciona: la llave abre App Store Connect y la app existe")
+            print("works: the key opens App Store Connect and the app record exists")
         elif args.command == "plan":
             number, reason = plan(client, args.version, args.renew_after)
             print(f"build={number or ''}")
@@ -220,7 +227,7 @@ def main(argv=None):
             print(f"added to {finish(client, args.version, args.build)}")
     except Refused as e:
         if args.command == "check":
-            print(f"no funciona: {e}")
+            print(f"does not work: {e}")
         else:
             print(str(e), file=sys.stderr)
         return 1

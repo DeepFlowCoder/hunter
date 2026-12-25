@@ -276,15 +276,15 @@ def _xcodegen_zip(path, line):
 
 
 def _run_xcodegen_step(tmp_path, served):
-    """Runs ios.yml's own step as the runner does (`bash -e`), with the download and the unzip stood in for."""
-    steps = yaml.safe_load((WORKFLOWS / "ios.yml").read_text(encoding="utf-8"))["jobs"]["ios"]["steps"]
-    script = next(step["run"] for step in steps if step.get("name") == "Generate the Xcode project")
+    """Runs ios/xcodegen/generate.sh, the one script ios.yml and the TestFlight upload call, with the download and the unzip stood in for."""
+    script = (ROOT / "ios" / "xcodegen" / "generate.sh").read_text(encoding="utf-8")
     bin_dir, workspace, runner_temp = tmp_path / "bin", tmp_path / "workspace", tmp_path / "runner"
     for folder in (bin_dir, workspace / "ios" / "xcodegen", runner_temp):
         folder.mkdir(parents=True)
     kept = _xcodegen_zip(tmp_path / "kept.zip", "xcodegen")
     sum_line = f"{hashlib.sha256(kept.read_bytes()).hexdigest()}  xcodegen-9.8.7.zip\n"
     (workspace / "ios" / "xcodegen" / "SHA256SUMS").write_text(sum_line, encoding="utf-8")
+    (workspace / "ios" / "xcodegen" / "generate.sh").write_text(script, encoding="utf-8")
     other = _xcodegen_zip(tmp_path / "other.zip", "other")
     _program(bin_dir, "curl", f"""#!{sys.executable}
 import os, shutil, sys
@@ -309,13 +309,13 @@ with zipfile.ZipFile(archive) as z:
     record.touch()
     env = dict(os.environ, PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}", RUNNER_TEMP=str(runner_temp),
                RECORD=str(record), SERVED=str(kept if served == "kept" else other))
-    done = subprocess.run(["bash", "-e", "-c", script], cwd=workspace, env=env, capture_output=True, text=True,
+    done = subprocess.run(["bash", "-e", "ios/xcodegen/generate.sh", str(runner_temp)], cwd=workspace, env=env, capture_output=True, text=True,
                           timeout=60)
     return done, record.read_text().splitlines(), workspace.resolve(), runner_temp
 
 
 @pytest.mark.skipif(not shutil.which("shasum"), reason="the step checks the download with shasum")
-def test_the_iphone_workflow_runs_the_xcodegen_whose_sum_is_kept_and_never_one_on_path(tmp_path):
+def test_the_xcodegen_script_runs_the_xcodegen_whose_sum_is_kept_and_never_one_on_path(tmp_path):
     done, record, workspace, _ = _run_xcodegen_step(tmp_path, served="kept")
     assert done.returncode == 0, done.stdout + done.stderr
     assert record == ["curl https://github.com/yonaskolb/XcodeGen/releases/download/9.8.7/xcodegen.zip", "unzip",
@@ -323,8 +323,17 @@ def test_the_iphone_workflow_runs_the_xcodegen_whose_sum_is_kept_and_never_one_o
 
 
 @pytest.mark.skipif(not shutil.which("shasum"), reason="the step checks the download with shasum")
-def test_the_iphone_workflow_stops_on_a_download_that_is_not_the_kept_one_before_unpacking_it(tmp_path):
+def test_the_xcodegen_script_stops_on_a_download_that_is_not_the_kept_one_before_unpacking_it(tmp_path):
     done, record, _, runner_temp = _run_xcodegen_step(tmp_path, served="other")
     assert done.returncode != 0
     assert record == ["curl https://github.com/yonaskolb/XcodeGen/releases/download/9.8.7/xcodegen.zip"]
     assert not (runner_temp / "xcodegen").exists()
+
+
+def test_the_iphone_workflow_and_the_testflight_upload_both_generate_the_project_through_the_one_pinned_script():
+    """Bug guarded: a second copy of the download step that skips the sha256 check the tests above cover."""
+    ios = (WORKFLOWS / "ios.yml").read_text(encoding="utf-8")
+    upload = (ROOT / "tooling" / "testflight_upload.sh").read_text(encoding="utf-8")
+    assert 'bash ios/xcodegen/generate.sh "$RUNNER_TEMP"' in ios
+    assert 'bash ios/xcodegen/generate.sh "$WORK"' in upload
+    assert "XcodeGen/releases/download" not in ios + upload
