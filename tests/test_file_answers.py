@@ -13,9 +13,9 @@ import time
 import urllib.parse
 from pathlib import Path
 
-from tests.test_app import _key, running  # noqa: F401
-from tests.test_discover import TODAY, env  # noqa: F401
-from tests.test_recordings import raw_upload
+from tests.support_app import _key
+from tests.support_discover import TODAY
+from tests.support_recordings import raw_upload
 from tooling import app_core, applications, documents, recordings
 
 BIG = 16 * 1024 * 1024  # more than the server's send buffer and the reader's receive buffer hold together
