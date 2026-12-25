@@ -107,9 +107,9 @@ vacante. Vive en `tooling/cv_gen.py` (lógica) y `tooling/cv_ui.py` (pantalla `/
 **Generador de CV** box below holds the **páginas meta** (1 to 3, 2 by
 default) and the editable **instrucciones de estilo**, with Hunter's default text (header, summary,
 skills, experience, bullets shaped «Etiqueta: qué hiciste y el resultado», what to cut first, education and courses).
-**Restaurar las de Hunter** las regresa; al guardar (`second_reader.cv_config`), la copia anterior se conserva, solo en tu Mac, y se muestra en la
-misma caja. Las **reglas de hechos son fijas** y no se editan: el contenido del usuario es dato, solo hechos del maestro,
-cifras, fechas y empleadores exactos, y ni el nombre ni el contacto los escribe el modelo.
+**Restaurar las de Hunter** brings them back; saving (`second_reader.cv_config`) keeps the previous copy, only on
+your Mac, and shows it in the same box. The **fact rules are fixed** and cannot be edited: the user's content is data,
+only the master's facts, exact figures, dates and employers, and the model writes neither the name nor the contact.
 
 **Qué sale** (la pantalla de revisión lo muestra completo, con empresa, modelo y costo estimado): las reglas fijas, tus
 instrucciones, las páginas meta y un tope de palabras (675 por página: 1,350 para 2), la vacante si hay, la variante como
@@ -117,9 +117,9 @@ guía de énfasis y tu CV maestro con números de línea. Nombre y contacto sale
 historias del banco, contactos, notas ni rutas. Misma ruta que los borradores: la clave se lee solo al confirmar, la red
 corre sin el candado, un solo intento, y el gasto va a `uso.jsonl` con `via: "cv"`, fuera de `BUDGET_VIAS`.
 
-**Qué vuelve:** JSON validado por esquema (títulos de sección, línea de puestos, resumen, grupos de habilidades, puestos
-con viñetas, educación y cursos). El código arma el Markdown con la cabecera del maestro (`cv_gen.markdown`); Hunter lo imprime con la hoja
-de CV ([cv-variants.md](cv-variants.md)) y muestra páginas, letra y líneas que sobran.
+**What comes back:** schema-validated JSON (section titles, the roles line, summary, skill groups, roles with
+bullets, education and courses). Code builds the Markdown with the master's header (`cv_gen.markdown`); Hunter prints
+it with the CV stylesheet ([cv-variants.md](cv-variants.md)) and shows the pages, the type size and the lines over.
 
 **Verificación en cada vista**, solo contra el maestro (no el banco): cada frase del resumen y cada viñeta pasa
 `claims.check` estricto; además cada habilidad y cada empleador deben aparecer como palabras completas del maestro, las

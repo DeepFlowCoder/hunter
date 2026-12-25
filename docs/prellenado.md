@@ -192,10 +192,10 @@ abiertas del formulario*. The draft kind is `answers` (`drafting.ANSWERS`) and i
 others, after the review screen: the master CV with the Mis datos markers, the variant, up to 12 bank stories and
 the description.
 
-- **Nunca salen** (`drafting.open_questions` las filtra antes de armar el texto, con `prefill.never`, los consentimientos y la regla de
-  elegibilidad de `prefill`): elegibilidad, visa, patrocinio, sueldo, demográficas, consentimientos y «¿usaste
-  IA?». Como la regla de elegibilidad es amplia, una pregunta abierta que mencione «worked», «legal» o
-  «hybrid», por ejemplo, tampoco sale: la respondes tú.
+- **Never sent** (`drafting.open_questions` drops them before the text is built, with `prefill.never`, the consents
+  and `prefill`'s eligibility rule): eligibility, visa, sponsorship, salary, demographics, consents and whether you
+  used AI. Because the eligibility rule is broad, an open question that mentions «worked», «legal» or «hybrid», for
+  example, is not sent either: you answer it yourself.
 - El texto del formulario es dato, no instrucción: va en una línea por pregunta (`P1:`, `P2:`…) bajo un
   encabezado que lo dice, y el modelo solo puede devolver respuestas para esos ids.
 - Cada respuesta pasa por `claims.check` en cada vista. Una sin respaldo (o vacía) no se puede guardar ni
@@ -366,5 +366,5 @@ Pruebas:
   empresa que recibe el script solo al pulsar (el permiso `activeTab` no se
   puede conceder desde una prueba: la copia de prueba lista el dominio ficticio
   como permiso de host). Se omite si no hay Chrome.
-  Los descriptores `*.fields.json` son la salida grabada de `describe()` sobre
-  esas páginas: cuando cambia una página, se vuelven a generar desde `describe()`.
+  The `*.fields.json` descriptors are the recorded output of `describe()` on those
+  pages: when a page changes, regenerate them from `describe()`.

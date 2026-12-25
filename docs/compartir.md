@@ -14,8 +14,8 @@ estricta y la portada) en cada versión. Su `Info.plist` lleva la versión de
 salgan en español), la categoría y los derechos; `tooling/info_plist.py` lo escribe
 para los dos empaquetadores.
 
-`codesign` no acepta un guion dentro de `Contents/MacOS`, así que `MacOS/servidor` es un enlace simbólico a
-`Resources/servidor.sh`. Nada escribe dentro del paquete firmado: los `.pyc` van a la carpeta de datos.
+`codesign` refuses a script inside `Contents/MacOS`, so `MacOS/servidor` is a symbolic link to
+`Resources/servidor.sh`. Nothing writes inside the signed bundle: the `.pyc` files go to the data folder.
 
 ## Versiones descargables (GitHub)
 
