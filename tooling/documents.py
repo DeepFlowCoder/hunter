@@ -22,8 +22,9 @@ try:
     import applications as a
     import datos
     import discover
+    import state_file
 except ImportError:
-    from tooling import applications as a, datos, discover
+    from tooling import applications as a, datos, discover, state_file
 
 CV_ROOT = Path(os.environ.get("CV_DIR") or Path(discover.ROOT) / "data" / "cv")
 ALLOWED = {".md", ".txt", ".pdf", ".docx"}
@@ -199,8 +200,8 @@ def freeze(row, kind, data, today):
             break
         version += 1
     record = {"path": name, "kind": kind, "sha256": digest, "saved_on": today, "variant": chosen}
-    discover._write_atomic(str(a._inside(root / ".sent-documents.json", root)),
-                           json.dumps(previous + [record], ensure_ascii=False, indent=2))
+    state_file.write(a._inside(root / ".sent-documents.json", root),
+                     json.dumps(previous + [record], ensure_ascii=False, indent=2))
     discover.append_decision(str(root), f"{today} — PDF enviado guardado: {name}")
     return record
 
@@ -376,21 +377,6 @@ def _motor(chrome=None):
                      "No cambié ningún archivo y tu documento editable sigue disponible.")
 
 
-def _replace(target, data):
-    """Atomic private write: the old file stays until the new bytes are verified."""
-    target = Path(target)
-    fd, temporary = tempfile.mkstemp(dir=target.parent, prefix=".pdf-")
-    try:
-        with os.fdopen(fd, "wb") as stream:
-            stream.write(data)
-        os.replace(temporary, target)
-    finally:
-        if os.path.exists(temporary):
-            os.unlink(temporary)
-    if target.read_bytes() != data:
-        raise OSError("No pude verificar el PDF generado.")
-
-
 _PAGES = re.compile(rb"<<[^<>]*?/Type\s*/Pages\b[^<>]*?>>")
 
 
@@ -489,7 +475,7 @@ def render_pdf(markdown, target, runner=None, chrome=None, data=None, kind="doc"
             overflow = 0
             if counted is not None and counted > pages:
                 overflow = _overflow_lines(lambda height: print_at(pt, height), pt, pages, counted)
-    _replace(target, data)
+    state_file.write_bytes(target, data)
     if kind == "cv":
         datos.layout(target, style=CV_STYLE, pt=pt, pages=counted, overflow=overflow, target=pages)
     return target
@@ -663,7 +649,11 @@ def ensure_pdfs(root, only=None, runner=None, chrome=None):
     root = Path(root).resolve()
     if not root.is_dir():
         return [], []
-    sent, errors, data = _sent_paths(root), _errors(root), _data()
+    sent, data = _sent_paths(root), _data()
+    try:
+        errors, keep_reasons = state_file.read_for_write(root / PDF_ERRORS, {}), True
+    except state_file.Unreadable:
+        errors, keep_reasons = {}, False  # the PDFs still print; reasons that could not be read are never overwritten
     wanted = {Path(p).resolve() for p in only} if only is not None else None
     made, failed = [], []
     for md in _generated(root):
@@ -690,8 +680,8 @@ def ensure_pdfs(root, only=None, runner=None, chrome=None):
             reason = str(exc) if isinstance(exc, ValueError) else f"No pude generar {entry['pdf']}; el anterior se conserva."
             errors[entry["pdf"]] = reason
             failed.append(reason)
-    if made or failed:
-        _replace(root / PDF_ERRORS, json.dumps(errors, ensure_ascii=False, indent=2).encode())
+    if (made or failed) and keep_reasons:
+        state_file.write(root / PDF_ERRORS, json.dumps(errors, ensure_ascii=False, indent=2))
     return made, failed
 
 

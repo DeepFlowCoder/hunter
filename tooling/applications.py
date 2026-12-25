@@ -13,8 +13,9 @@ import urllib.parse
 try:
     import discover
     import pipeline_db as db
+    import state_file
 except ImportError:
-    from tooling import discover
+    from tooling import discover, state_file
     from tooling import pipeline_db as db
 
 
@@ -82,18 +83,18 @@ def prepare(row, result, today):
         fmap = db.load_fmap()
         name = discover.folder_name(role, set(fmap.values()))
         folder = _inside(Path(discover.OPPS_DIR) / name, discover.OPPS_DIR)
-        discover._write_atomic(str(folder / "README.md"), discover.render_readme(role, today))
+        state_file.write(folder / "README.md", discover.render_readme(role, today))
         fmap[row["slug"]] = name
-        discover._write_atomic(db.FMAP_PATH, json.dumps(fmap, ensure_ascii=False, indent=2, sort_keys=True))
+        state_file.write(db.FMAP_PATH, json.dumps(fmap, ensure_ascii=False, indent=2, sort_keys=True))
     folder = _inside(folder, discover.OPPS_DIR)
     readme = _inside(folder / "README.md", folder)
     if not readme.exists():
-        discover._write_atomic(str(readme), discover.render_readme(role, today))
+        state_file.write(readme, discover.render_readme(role, today))
     identity = hashlib.sha256(row["key"].encode()).hexdigest()[:12]
     packet = _inside(folder / "Postulacion" / f"{identity}-{chosen}", discover.OPPS_DIR)
     packet.mkdir(parents=True, exist_ok=True)
     manifest_path = _inside(packet / "packet.json", packet)
-    manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else {
+    manifest = state_file.read_for_write(manifest_path, {}) or {
         "key": row["key"], "variant": chosen, "profile": result.get("profile") or "",
         "lane": result.get("lane") or "", "created": today, "official_url": official_url(row), "cv": ""}
     if manifest.get("key") != row["key"] or manifest.get("variant") != chosen:
@@ -120,13 +121,13 @@ def prepare(row, result, today):
                 f"Puesto: {row.get('title') or ''}\nVariante: {chosen}\n\n"
                 "Borrador desde plantilla: completa la evidencia y revisa cada afirmación antes de usarlo.\n\n"
                 + template)
-        discover._write_atomic(str(note), text)
+        state_file.write(note, text)
     try:
         import documents
     except ImportError:
         from tooling import documents
     manifest["documents"] = documents.organize(folder, packet, manifest, row.get("company") or "")
-    discover._write_atomic(str(manifest_path), json.dumps(manifest, ensure_ascii=False, indent=2))
+    state_file.write(manifest_path, json.dumps(manifest, ensure_ascii=False, indent=2))
     con = db.connect()
     cv_path = _inside(packet / manifest["cv"], packet) if manifest.get("cv") else ""
     if manifest["documents"].get("cv"):

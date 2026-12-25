@@ -37,4 +37,4 @@ def test_log_bounds_history_and_oversized_exceptions(tmp_path, monkeypatch):
     assert path.stat().st_size <= 1024
     assert "oversized traceback clipped" in path.read_text()
     assert "latest failure" in path.read_text()
-    assert not list(tmp_path.glob(".search-errors-*"))
+    assert not list(tmp_path.glob(".private-*"))

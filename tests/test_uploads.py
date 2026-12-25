@@ -115,6 +115,19 @@ def test_connections_are_checked_before_they_are_kept(running, tmp_path, monkeyp
     assert "1 conexiones disponibles" in b.get("/fuentes")[2]
 
 
+def test_an_export_whose_lines_end_in_crlf_is_kept_byte_for_byte_and_private(running, tmp_path, monkeypatch):
+    """Intent: the approved part «Todas las escrituras privadas por un solo camino» keeps this upload working: CSV
+    lines end in CRLF by the format's own rule, and the private write must keep and verify them unchanged."""
+    kept = tmp_path / "linkedin" / "Connections.csv"
+    monkeypatch.setattr(linkedin_connections, "CONNECTIONS_PATH", str(kept))
+    b = running.browser
+    body = CONNECTIONS.replace("\n", "\r\n").encode()
+    status, answer = raw_upload(b, "/fuentes/conexiones?nombre=Connections.csv", body, b.csrf("/fuentes"))
+    assert status == 200, answer
+    assert kept.read_bytes() == body and oct(kept.stat().st_mode & 0o777) == "0o600"
+    assert "1 conexiones disponibles" in b.get("/fuentes")[2]
+
+
 def test_the_pickers_replace_the_typed_paths(running):
     b = running.browser
     for page, text in (("/bienvenida", "Elegir mi CV…"), ("/banco", "Elegir archivo…"), ("/fuentes", "Elegir Connections.csv…")):

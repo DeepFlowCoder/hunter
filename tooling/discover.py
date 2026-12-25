@@ -51,10 +51,11 @@ if __name__ == "__main__":
 try:
     import geography
     import pipeline_db
+    import state_file
     from role_render import render_jd, render_readme
     from geography import CITY_ALIASES, COUNTRIES, fold as _fold, has as _has, in_geo as _in_geo  # noqa: F401 (reached as d.CITY_ALIASES, d._fold, d._has by career_sites and referrals.fingerprint)
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import geography, pipeline_db
+    from tooling import geography, pipeline_db, state_file
     from tooling.role_render import render_jd, render_readme
     from tooling.geography import CITY_ALIASES, COUNTRIES, fold as _fold, has as _has, in_geo as _in_geo  # noqa: F401 (reached as d.CITY_ALIASES, d._fold, d._has by career_sites and referrals.fingerprint)
 
@@ -843,15 +844,7 @@ def append_decision(folder, line) -> None:
     else:
         body = m.group(1).rstrip("\n")
         text = text[:m.start(1)] + body + f"\n- {line}\n\n" + text[m.end(1):].lstrip("\n")
-    _write_atomic(path, text)
-
-
-def _write_atomic(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(text)
-    os.replace(tmp, path)
+    state_file.write(path, text)
 
 
 class Known:
@@ -924,11 +917,11 @@ def ingest(roles, today=None, dry_run=False) -> dict[str, Any]:
             continue
         base = os.path.join(OPPS_DIR, folder)
         if not meta.get("needs_jd"):
-            _write_atomic(os.path.join(base, "JD.md"), render_jd(role, today))
+            state_file.write(os.path.join(base, "JD.md"), render_jd(role, today))
         if meta.get("linkedin"):
-            _write_atomic(os.path.join(base, "linkedin.json"),
-                          json.dumps(meta["linkedin"], ensure_ascii=False, indent=2, sort_keys=True))
-        _write_atomic(os.path.join(base, "README.md"), render_readme(role, today))
+            state_file.write(os.path.join(base, "linkedin.json"),
+                             json.dumps(meta["linkedin"], ensure_ascii=False, indent=2, sort_keys=True))
+        state_file.write(os.path.join(base, "README.md"), render_readme(role, today))
         fmap[slug] = folder
         notes = f"discovered: {role.source} {role.external_id} ({today})"
         if role.comp:
@@ -946,7 +939,7 @@ def ingest(roles, today=None, dry_run=False) -> dict[str, Any]:
     if dry_run:
         con.close()
         return stats
-    _write_atomic(pipeline_db.FMAP_PATH, json.dumps(fmap, ensure_ascii=False, indent=2, sort_keys=True))
+    state_file.write(pipeline_db.FMAP_PATH, json.dumps(fmap, ensure_ascii=False, indent=2, sort_keys=True))
     pipeline_db._finish_run(con, run_id, trans)
     pipeline_db.commit_back(con)
     return stats
@@ -1057,8 +1050,8 @@ def run(targets_path=None, client=None, today=None, dry_run=False, log=sys.stder
                "targets": per_target, "failed": failed, "retried": retried, "skipped": skipped, "new": stats["new"],
                "dup_id": stats["dup_id"], "dup_url": stats["dup_url"], "dup_title": stats["dup_title"], "retired": retired}
     if not dry_run:
-        _write_atomic(os.path.join(REPORTS_DIR, f"{today}-discovery.json"),
-                      json.dumps(summary, ensure_ascii=False, indent=2))
+        state_file.write(os.path.join(REPORTS_DIR, f"{today}-discovery.json"),
+                         json.dumps(summary, ensure_ascii=False, indent=2))
     return summary
 
 

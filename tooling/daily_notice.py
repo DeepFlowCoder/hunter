@@ -25,12 +25,13 @@ try:
     import discover
     import mail_replies
     import pipeline_db as db
+    import state_file
     import ui_text
     import workflow
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import apns, discover, mail_replies
     from tooling import pipeline_db as db
-    from tooling import ui_text, workflow
+    from tooling import state_file, ui_text, workflow
 
 STATE_PATH = os.environ.get("DAILY_NOTICE_STATE") or os.path.join(discover.ROOT, "data", "daily_notice.json")
 EVENTS_PATH = os.environ.get("MAIL_EVENTS") or os.path.join(discover.ROOT, "data", "mail_events.json")
@@ -124,13 +125,13 @@ def today_sentence(today=None, state_path=None):
 
 
 def send(today=None, *, runner=None, push_runner=None, state_path=None, events_path=None, force=False, out=sys.stdout, now=None):
-    """At most one notice a day, never on weekends. -> True when a notice went out, on this Mac or on a paired iPhone."""
+    """At most one notice a day, never on weekends. -> True when a notice went out, on this Mac or on a paired iPhone.
+
+    An unreadable state file raises `state_file.Unreadable` before anything is shown: without it Hunter cannot
+    tell whether today's notice already went out, and the file is never replaced. A corrupt one is set aside."""
     today = workflow.date(today) or datetime.date.today()
     state_path = state_path or STATE_PATH
-    try:
-        state = json.load(open(state_path, encoding="utf-8"))
-    except (OSError, ValueError):
-        state = {}
+    state = state_file.read_for_write(state_path, {})
     if not force:
         if today.weekday() >= 5:
             print("aviso: fin de semana, no se avisa", file=out)
@@ -148,16 +149,16 @@ def send(today=None, *, runner=None, push_runner=None, state_path=None, events_p
         print(f"aviso: no pude mostrar la notificación: {text}", file=out)
         return False
     # The sentence is recorded before the push leaves: the phone's extension asks for it the moment it arrives.
-    discover._write_atomic(state_path, json.dumps({**state, "last_sent": today.isoformat(),
-                                                   "last_text": text,
-                                                   "last_at": (now or datetime.datetime.now().astimezone()).isoformat(timespec="seconds")},
-                                                  ensure_ascii=False, indent=2))
+    state_file.write(state_path, json.dumps({**state, "last_sent": today.isoformat(),
+                                             "last_text": text,
+                                             "last_at": (now or datetime.datetime.now().astimezone()).isoformat(timespec="seconds")},
+                                            ensure_ascii=False, indent=2))
     if devices:
         took, reasons = apns.send_to(devices, runner=push_runner)
         if took == 0:
             print(f"aviso: Apple no aceptó el aviso al iPhone ({', '.join(reasons) or 'sin respuesta'})", file=out)
             if not shown:
-                discover._write_atomic(state_path, json.dumps(state, ensure_ascii=False, indent=2))
+                state_file.write(state_path, json.dumps(state, ensure_ascii=False, indent=2))
                 return False
     print(f"aviso: {text}", file=out)
     return True
@@ -173,8 +174,12 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.cmd == "summary":
         print(summary())
-    else:
+        return 0
+    try:
         send(force=a.force)
+    except state_file.Unreadable as exc:
+        print(f"aviso: {exc}")
+        return 1
     return 0
 
 

@@ -588,6 +588,6 @@ def _save_variant(variant, text, pages, today):
         if pdf.is_file():
             documents._new(kept.with_suffix(".pdf"), pdf.read_bytes())
     target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    documents._replace(target, text.encode())
+    bank.private_write(target, text)
     note = _print_pdf(text, target.with_suffix(".pdf"), pages)
     return str(target.relative_to(folder.parent)), note

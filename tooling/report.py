@@ -22,9 +22,10 @@ import datetime
 import pathlib
 
 try:
+    import state_file
     import triage
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import triage
+    from tooling import state_file, triage
 
 ROOT = os.environ.get("PIPELINE_ROOT") or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 REPORTS_DIR = os.environ.get("REPORTS_DIR") or os.path.join(ROOT, "data", "reports")
@@ -273,12 +274,8 @@ def publish(summary, *, profile, profile_path, date=None, reports_dir=None, out=
     first = profile[0][1] if isinstance(profile, list) else profile
     dim_max = triage._dim_maxes(first)
     discovery = load_discovery(date, reports_dir)
-    os.makedirs(reports_dir, exist_ok=True)
     path = os.path.join(reports_dir, f"{date}.html")
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(render_html(summary, date=date, dim_max=dim_max, profile_path=profile_path, discovery=discovery))
-    os.replace(tmp, path)
+    state_file.write(path, render_html(summary, date=date, dim_max=dim_max, profile_path=profile_path, discovery=discovery))
     print(render_terminal(summary, date=date, dim_max=dim_max, profile_path=profile_path,
                           html_path=path, discovery=discovery), file=out or sys.stdout)
     return path

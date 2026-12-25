@@ -3,8 +3,9 @@
 `read` returns the default only when the file does not exist. Any other failure raises
 `Unreadable`; a file whose text cannot be parsed raises `Corrupt`, an `Unreadable` that
 `read_for_write` and `update` move aside with its date (`set_aside`) before a fresh one
-starts, so damaged bytes are kept. `write` is the one private atomic write: a unique
-temporary file beside the target, mode 0600, read back before and after the rename.
+starts, so damaged bytes are kept. `write` (text) and `write_bytes` are the one private
+atomic write: a unique temporary file beside the target, mode 0600, its bytes read back
+before and after the rename.
 """
 import datetime as dt
 import json
@@ -50,17 +51,25 @@ def read(path, default):
 
 
 def write(path, text):
-    """Write `text` atomically and privately: a unique temporary file, 0600, verified."""
+    """Write `text` as UTF-8, atomically and privately (see `write_bytes`)."""
+    write_bytes(path, text.encode("utf-8"))
+
+
+def write_bytes(path, data):
+    """Write `data` atomically and privately: a unique temporary file, 0600, verified.
+
+    The check compares bytes: a text-mode read back would turn CRLF into LF and refuse a
+    file such as a CSV export whose lines end in CRLF."""
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     fd, temporary = tempfile.mkstemp(dir=target.parent, prefix=".private-")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            stream.write(text)
-        if Path(temporary).read_text(encoding="utf-8") != text:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+        if Path(temporary).read_bytes() != data:
             raise OSError("No pude verificar el archivo privado.")
         os.replace(temporary, target)
-        if target.read_text(encoding="utf-8") != text:
+        if target.read_bytes() != data:
             raise OSError("No pude verificar el archivo guardado.")
     finally:
         if os.path.exists(temporary):

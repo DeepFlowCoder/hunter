@@ -19,8 +19,10 @@ import zipfile
 import zlib
 
 try:
+    import state_file
     from version import VERSION
 except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import state_file
     from tooling.version import VERSION
 
 FORMATO = 1
@@ -460,9 +462,7 @@ def apply(pkg, root, db=None, lock=None, now=None):
 
         def move(src, dst):
             steps.append([src, dst])
-            with open(journal + ".parte", "w", encoding="utf-8") as f:
-                json.dump(steps, f)
-            os.replace(journal + ".parte", journal)  # a crash never leaves a half-written journal
+            state_file.write(journal, json.dumps(steps))  # atomic: a crash never leaves a half-written journal
             _rename(src, dst)
 
         try:
@@ -515,11 +515,7 @@ def import_record(root):
 
 
 def _save_record(root, record):
-    path = os.path.join(root, RECORD_REL)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path + ".tmp", "w", encoding="utf-8") as f:
-        json.dump(record, f)
-    os.replace(path + ".tmp", path)
+    state_file.write(os.path.join(root, RECORD_REL), json.dumps(record))
 
 
 def record_import(root, today):

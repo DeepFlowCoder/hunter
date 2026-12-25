@@ -14,13 +14,14 @@ try:
     import uploads
     import sources
     import sources_rows_ui
+    import state_file
     import app_core as core
     from decision_cards_html import day_words
     from app_core import OAUTH_TTL
     from targets_edit import add_target, apply_filters, filters_html, read_location, read_targets, remove_target, source_filters, target_defaults, update_target
     from ui_base import CSS, _e, _hidden, head_html
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import apns, discover, gmail_alerts, linkedin_connections, mail_replies, phone, ui_text, uploads, sources, sources_rows_ui
+    from tooling import apns, discover, gmail_alerts, linkedin_connections, mail_replies, phone, ui_text, uploads, sources, sources_rows_ui, state_file
     from tooling import app_core as core
     from tooling.decision_cards_html import day_words
     from tooling.app_core import OAUTH_TTL
@@ -191,7 +192,7 @@ class Views:
             except UnicodeDecodeError:
                 raise ValueError("No pude leer Connections.csv. Revisa que sea la exportación oficial de conexiones.")
             count = len(linkedin_connections.parse_connections(text))
-            discover._write_atomic(linkedin_connections.CONNECTIONS_PATH, text)
+            state_file.write(linkedin_connections.CONNECTIONS_PATH, text)
             h._flash("ok", f"Conexiones guardadas en este Mac: {count}.")
             return "/fuentes"
         uploads.answer(h, work)

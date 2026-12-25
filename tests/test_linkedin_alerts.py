@@ -1,3 +1,4 @@
+import datetime as dt
 import json
 import os
 import sqlite3
@@ -8,6 +9,7 @@ from tooling import discover
 from tooling import linkedin_alerts as li
 from tooling import triage
 from tests.test_discover import FIXTURES, TODAY, env, fake_client  # noqa: F401 (env is a fixture)
+from tests.test_state_file import unreadable
 from tests.test_triage import make_profile
 
 TOKEN_MARKERS = ("otpToken", "midToken", "midSig", "trackingId", "trk=", "refId", "FAKE")
@@ -313,6 +315,28 @@ def test_resolve_attaches_the_jd_once_the_board_recovers(li_env):
     s = li.resolve_pending(targets_path=li_env.targets, client=fake_client(calls), today=TODAY)
     assert s["resolved"] == [] and s["pending"] == 2
     assert discover.ashby_url("demoorg") not in calls  # resolved rows are not re-fetched
+
+
+def test_resolve_never_merges_over_unreadable_alert_facts_and_sets_a_corrupt_file_aside(li_env):
+    """The private-file rule (`state_file`): an unreadable linkedin.json is never overwritten and its
+    role stays pending; a corrupt one is kept beside it with its date before the resolved facts are saved."""
+    fail = {discover.ashby_url("demoorg"): (404, {}, b"{}")}
+    li.run([_eml()], targets_path=li_env.targets, client=fake_client(overrides=fail), today=TODAY)
+    folder = li_env.opps / "DemoOrg_Head-of-Operations"
+    meta = folder / "linkedin.json"
+    earlier = meta.read_bytes()
+
+    with unreadable(meta):
+        s = li.resolve_pending(targets_path=li_env.targets, client=fake_client(), today=TODAY)
+    assert s["resolved"] == [] and s["still_needs_jd"] == 3
+    assert not (folder / "JD.md").exists() and meta.read_bytes() == earlier
+
+    meta.write_text('{"signals": ', encoding="utf-8")
+    s = li.resolve_pending(targets_path=li_env.targets, client=fake_client(), today=TODAY)
+    assert [r["company"] for r in s["resolved"]] == ["DemoOrg"]
+    assert (folder / f"linkedin.json.corrupt-{dt.date.today().isoformat()}").read_text(encoding="utf-8") == '{"signals": '
+    assert json.loads(meta.read_text(encoding="utf-8"))["resolved_from"].startswith("ashby board demoorg")
+    assert (meta.stat().st_mode & 0o777) == 0o600 and (folder / "JD.md").exists()
 
 
 def test_resolve_never_guesses_on_an_ambiguous_or_unknown_company(li_env):

@@ -3,8 +3,12 @@ import datetime
 import os
 import re
 from pathlib import Path
-import tempfile
 import traceback
+
+try:
+    import state_file
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import state_file
 
 MAX_BYTES = 256 * 1024
 # A library's message can echo a request header or a key; these shapes never reach the file.
@@ -32,12 +36,4 @@ def write(path, source, error):
             previous = stream.read(MAX_BYTES - len(entry)).decode("utf-8", errors="ignore").encode("utf-8")
     except FileNotFoundError:
         previous = b""
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=".search-errors-")
-    try:
-        with os.fdopen(fd, "wb") as stream:
-            stream.write(previous + entry)
-        os.replace(temporary, path)
-    finally:
-        if os.path.exists(temporary):
-            os.unlink(temporary)
+    state_file.write_bytes(path, previous + entry)
