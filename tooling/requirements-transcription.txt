@@ -1,5 +1,5 @@
 # Optional setup of interview transcription (docs/interview-recordings.md): pip, mlx-audio and huggingface_hub with every dependency.
-# Regenerate: uv pip compile <file listing pip, mlx-audio==0.6.10, huggingface_hub> --universal --python-version 3.11 --generate-hashes --only-binary :all:
+# Regenerate: uv pip compile <file listing pip, mlx-audio==0.6.12, huggingface_hub> --universal --python-version 3.11 --generate-hashes --only-binary :all:
 --require-hashes
 --only-binary :all:
 annotated-doc==0.0.7 \
@@ -733,9 +733,9 @@ mlx==0.33.0 \
     --hash=sha256:f7c49060bf4a6c6b520fc0d71b11df8f24be02db1734439776c5f1f71120dc4c \
     --hash=sha256:f86f18d6266c8f4b3d6ec5efb7503ed1c411ef2de4c4fb8f7da5d4dc93050ad1
     # via mlx-audio
-mlx-audio==0.6.10 \
-    --hash=sha256:49850392edab63a6feb28521d25845f472167c68cebdb38d62e3df93a24863e5 \
-    --hash=sha256:8c98f8107a513e2a7de7a8ac0ad8d580e7683c9fa9c3afe714884da365303716
+mlx-audio==0.6.12 \
+    --hash=sha256:9de18c5223cd2ee0aa37c57f7e4cbee0bb856fe0f259ce66fc04a55e406ca310 \
+    --hash=sha256:e0c24feaf3d546688a78a3d748aec18e749a39c7919f6eb7d209291b24d11edd
     # via -r a.in
 mlx-metal==0.33.0 ; sys_platform == 'darwin' \
     --hash=sha256:a9d7fdb8586e99280ab25e3d9b978a00951f8147e8f23e2cec54c85bbd299fb7 \

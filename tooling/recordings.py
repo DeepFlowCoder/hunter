@@ -158,7 +158,7 @@ PAUSE = 0.5  # seconds of silence between words that starts a new segment
 
 BREW_DIRS = ('/opt/homebrew/bin', '/usr/local/bin')  # Hunter.app's PATH skips Homebrew
 DIAR_DIR = 'diarization'
-SHERPA_PIN = 'sherpa-onnx==2.0.3'
+SHERPA_PIN = 'sherpa-onnx==2.0.4'
 SEGMENTATION_URL = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2'
 EMBEDDING_URL = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/nemo_en_titanet_small.onnx'
 # Both setups install only from these hashed, wheels-only files, so a changed or pulled release never reaches the person unchecked.
