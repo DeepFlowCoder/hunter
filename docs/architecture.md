@@ -118,10 +118,12 @@ package checks and release probes.
   `report` with `triage`); that baseline only shrinks.
 - A module imports its siblings by package name only (`from tooling import x`). The
   app and every script start from the repository root with `python3 -m tooling.<module>`,
-  so a stray file in a folder on `sys.path` cannot shadow a sibling. Two entries run by
+  so a stray file in a folder on `sys.path` cannot shadow a sibling. Three entries run by
   path on purpose: `.githooks/pre-push` runs `tooling/publicar.py` (standard library only,
-  and it must be the main checkout's copy, not the pushing worktree's), and an agent an
-  earlier version wrote runs `tooling/scheduled_daily.py`, which hands over to `-m` itself.
+  and it must be the main checkout's copy, not the pushing worktree's), `tooling/testflight.py`
+  runs under `python3 -E -S` from the release workflows (standard library only, checked by
+  `tests/test_testflight.py`), and an agent an earlier version wrote runs
+  `tooling/scheduled_daily.py`, which hands over to `-m` itself.
 - Private storage lives in the Data and state group: `pipeline_db` is the pipeline
   database, `state_file` the atomic state-file writer, and `yaml_cache`,
   `profile_edit` and `targets_edit` the read and edit helpers. Writes to shared state
