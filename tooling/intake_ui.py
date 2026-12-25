@@ -7,13 +7,14 @@ try:
     import failures
     import gmail_alerts
     import linkedin_alerts
+    import mail_follow
     import app_core as core
     from app_core import capture_one, paste_jd
     from cards_html import capture_form_html, score_html, verdict_badge_html
     import ui_text
     from ui_base import REC_ES, _e, _hidden
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import capture, discover, failures, gmail_alerts, linkedin_alerts, ui_text
+    from tooling import capture, discover, failures, gmail_alerts, linkedin_alerts, mail_follow, ui_text
     from tooling import app_core as core
     from tooling.app_core import capture_one, paste_jd
     from tooling.cards_html import capture_form_html, score_html, verdict_badge_html
@@ -120,8 +121,20 @@ class Views:
                 "<p>Conecta Gmail en <a href=/fuentes>Fuentes y conexiones</a> para mandarte vacantes por correo.</p>")
         body = ("<h1>Mandar una vacante</h1><p class=sub>Pega una vacante que encontraste tú; Hunter la califica con tus perfiles.</p>"
                 f"<div class=box>{capture_form_html(h.sess['csrf'], draft, text)}</div>"
-                + browser + f"<div class=box><h3>Por correo</h3>{mail}</div>")
+                + browser + f"<div class=box><h3>Por correo</h3>{mail}</div>"
+                + f"<div class=box id=proceso><h3>Un proceso que ya llevas</h3>{self._followed(h)}</div>")
         h.page("/capturar", "Mandar vacante", h._example_warning() + body)
+
+    @staticmethod
+    def _followed(h):
+        """One line for a company the person is already in a process with, so Hunter follows its mail."""
+        names = mail_follow.names()
+        listed = (f"<p class=hint>Hunter ya sigue el correo de: {_e(', '.join(names))}.</p>" if names else "")
+        return ("<p>¿Postulaste fuera de Hunter, o una empresa te escribió? Escribe su nombre y Hunter sigue su correo. "
+                "Nunca marca nada como postulado sin que lo confirmes tú.</p>"
+                f"<form method=post action=/correo/empresa>{_hidden(h.sess['csrf'])}"
+                "<label for=empresa-proceso>Empresa</label><input id=empresa-proceso name=empresa maxlength=60 required>"
+                f"<div class=row><button class=\"btn t\">Seguir su correo</button></div></form>{listed}")
 
     def navegador(self, h, form):
         """A one-time entry link for the person's browser; the window opens `/entrar` links there.

@@ -17,7 +17,7 @@ Views, HTML builders and shared rendering: every screen the person sees, plus th
 labels, CSS, navigation tables and presentation-only wording behind them.
 
 `agente_tarjeta_ui`, `ajustes_css`, `bank_ui`, `cards_html`, `caso_css`, `caso_ui`,
-`consent_ui`, `copiloto_ui`, `cv_ui`, `datos_ui`, `decidir_ui`,
+`consent_ui`, `copiloto_ui`, `correo_proceso_ui`, `cv_ui`, `datos_ui`, `decidir_ui`,
 `decision_cards_html`, `deck_ui`, `documents_ui`, `drafting_ui`, `en_curso_css`,
 `ensayo_ui`, `fill_window`, `fit_review_ui`, `fit_ui`, `flow_html`, `formulario_ui`,
 `gmail_guide_ui`, `hidden_css`, `historial_ui`, `home_ui`, `inicio_ui`,
@@ -47,7 +47,7 @@ connection intake, geography rules and the configured source list.
 
 `board_discovery`, `capture`, `capture_mail`, `career_sites`, `discover`,
 `geography`, `getonboard`, `gmail_alerts`, `linkedin_alerts`,
-`linkedin_connections`, `mail_domains`, `mail_link`, `mail_replay`, `mail_replies`, `page_extract`, `sources`.
+`linkedin_connections`, `mail_domains`, `mail_follow`, `mail_link`, `mail_process`, `mail_replay`, `mail_replies`, `page_extract`, `sources`.
 
 ### Scoring and deciding (11)
 

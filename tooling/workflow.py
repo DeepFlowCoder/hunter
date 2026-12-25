@@ -354,6 +354,27 @@ def resume_hold(key, today=None):
             con.close()
 
 
+def reopen_expired(key, today=None):
+    """A role Hunter expired for lack of a description is the person's own process after all (its mail says so): it waits
+    for a decision again, and the answer that follows is the person's. -> True when the stage moved."""
+    today = (date(today) or dt.date.today()).isoformat()
+    con = db.connect()
+    con.row_factory = sqlite3.Row
+    try:
+        row = con.execute("SELECT * FROM opportunities WHERE key=?", (key,)).fetchone()
+        if row is None or row["status"] != "Expired":
+            return False
+        run_id = db._new_run(con, "app-expired-reopen")
+        _change(con, row, "", today, run_id)
+        db._finish_run(con, run_id, 1)
+        db.commit_back(con)
+        con = None
+        return True
+    finally:
+        if con is not None:
+            con.close()
+
+
 def expire_missing(rows, today=None):
     """Only the app knows which private folders still lack a description. -> how many expired."""
     today = date(today) or dt.date.today()

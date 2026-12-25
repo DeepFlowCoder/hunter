@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Serve Hunter's real app on loopback for the journeys of tests/test_recorridos_browser.py.
 
-    python3 tests/recorridos_server.py synthetic|empty HOME
+    python3 tests/recorridos_server.py synthetic|correo|empty HOME
 
-`synthetic` is the search of tests/measure_ux.py; `empty` is a Mac that has never run Hunter (the folder a person
-imports Tus datos into). Both are isolated like tests/bench_screens.py: no real data, Keychain, model or network.
+`synthetic` is the search of tests/measure_ux.py; `correo` is that search plus the mail of a process the person began
+outside Hunter; `empty` is a Mac that has never run Hunter (the folder a person imports Tus datos into). Both are isolated like tests/bench_screens.py: no real data, Keychain, model or network.
 It prints one JSON line {"port", "keys", "home"} when it serves, then one {"entry"} per line read on stdin, and
 runs until its stdin closes.
 Not collected by pytest (no test_ prefix).
@@ -65,6 +65,19 @@ def synthetic(home):
     return app, keys
 
 
+def correo(home):
+    """The synthetic search with an undecided role (keys[62]) that company mail shows the person applied to and was
+    invited for: the reply and the invitation with its date, as mail_replies.process stores them."""
+    app, keys = synthetic(home)
+    from tooling import app_core, mail_replies
+    company = app_core.find_row(keys[62], app.targets_path)["company"]
+    mail_replies.save_events([
+        {"id": "19b3f0c2a1d4e500", "company": company, "kind": "reply", "at": "2026-11-20", "key": keys[62]},
+        {"id": "19b3f0c2a1d4e501", "company": company, "kind": "invite", "at": "2026-11-23", "key": keys[62],
+         "on": "interview", "date": "2027-01-04", "time": "14:00 America/Monterrey"}])
+    return app, keys
+
+
 def empty(home):
     from tests import bench_screens as bench
     bench.isolate(str(home))
@@ -80,8 +93,8 @@ def empty(home):
 def main(argv):
     mode, home = argv[1], pathlib.Path(argv[2])
     home.mkdir(parents=True, exist_ok=True)
-    app, keys = (synthetic if mode == "synthetic" else empty)(home)
-    if mode != "synthetic":
+    app, keys = {"synthetic": synthetic, "correo": correo}.get(mode, empty)(home)
+    if mode not in ("synthetic", "correo"):
         serve(app)
     print(json.dumps({"port": app.port, "keys": keys[60:63], "home": str(home)}), flush=True)
     # A one-time entry link is spent by the first browser that follows it: each line on stdin mints another.

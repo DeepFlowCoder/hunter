@@ -295,7 +295,7 @@ def test_a_mail_asks_once_per_role_newest_first_for_fourteen_days_and_never_afte
         {"id": "4", "company": "Ópalo", "kind": "reply", "at": "2026-11-23", "key": "z"},  # fifteen days ago
         {"id": "5", "company": "Turquesa", "kind": "reply", "at": "2026-12-07", "key": "w", "handled": "2026-12-07", "how": "answered"},
         {"id": "6", "company": "Granate", "kind": "reply", "at": "2026-12-07", "key": ""}])  # no role of the pipeline
-    cards = _build(rows=rows)
+    cards = [c for c in _build(rows=rows) if c["kind"] == "reply"]
     assert [(c["id"], c["mail"]["kind"], c["draft"]) for c in cards] == [("mail:3", "rejection", False), ("mail:2", "invite", True)]
 
 

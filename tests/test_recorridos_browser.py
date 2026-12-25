@@ -68,6 +68,13 @@ def synthetic(tmp_path_factory):
     server.stop()
 
 
+@pytest.fixture(scope="module")
+def mail_search(tmp_path_factory):
+    server = Hunter("correo", tmp_path_factory.mktemp("correo"))
+    yield server
+    server.stop()
+
+
 @pytest.fixture
 def person(tmp_path):
     """A signed-out Chrome at 1280x800: person.go(server) signs in with a one-time link."""
@@ -270,3 +277,19 @@ def test_a_link_that_cannot_be_opened_says_why_under_its_own_field_and_typing_ta
     person.page.eval("(() => { const f = document.querySelector('textarea[name=texto]'); f.value += 'x'; "
                      "f.dispatchEvent(new Event('input', {bubbles: true})); })()")
     assert "No pude abrir el enlace" not in person.sees()
+
+
+def test_mail_that_shows_a_process_asks_and_yes_puts_it_in_en_curso_with_its_interview(mail_search, person):
+    """Protects: a role Hunter has not in motion whose company wrote to the person asks «¿Es tu proceso?» on the home; nothing
+    is applied before the tap, and «Sí, es mi proceso» moves the role to the stage the mail proves, with the interview's day."""
+    key = mail_search.info["keys"][2]
+    person.go(mail_search, "/")
+    seen = person.sees()
+    assert "¿Es tu proceso?" in seen and "Primera llamada" in seen and "entrevista el lun 4 ene" in seen
+    person.visit(f"/vacante?k={quoted(key)}")
+    assert "Primera llamada" not in person.sees()  # asking applied nothing
+    person.visit("/")
+    person.navigated(lambda: person.press("Sí, es mi proceso"))
+    assert "está en «Primera llamada»" in person.sees() and "¿Es tu proceso?" not in person.sees()
+    person.visit(f"/?carril=curso&k={quoted(key)}")
+    assert "Primera llamada" in person.sees() and "del correo: entrevista el lun 4 ene, 14:00 America/Monterrey" in person.sees()
