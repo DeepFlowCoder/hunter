@@ -44,7 +44,8 @@ class PairingMixin:
 
     def mint_pairing(self):
         """One pairing, two ways in: the QR link's token and an 8-digit code, which the iPhone home-screen app needs
-        because it keeps its own cookies apart from Safari's. Redeeming either spends both."""
+        because it keeps its own cookies apart from Safari's. Redeeming either spends both, and so do
+        PAIR_CODE_TRIES wrong attempts counted across the two."""
         token = secrets.token_urlsafe(24)
         expires = datetime.datetime.now().timestamp() + PAIR_TTL
         self.pairing = (token, expires)
@@ -52,10 +53,17 @@ class PairingMixin:
         return token
 
     def take_pairing(self, token):
-        """Single use: any attempt spends the current pairing link."""
-        cur, self.pairing, self.pairing_code = self.pairing, None, None
-        return bool(cur and token and tokens_match(cur[0], token)
-                    and datetime.datetime.now().timestamp() < cur[1])
+        """The QR link's token: the right one spends the pairing; a wrong one costs one of the tries the typed code
+        counts too, so whoever sends a wrong token cannot spend the pairing waiting for the person's own phone."""
+        cur = self.pairing
+        if not cur or datetime.datetime.now().timestamp() >= cur[1]:
+            self.pairing = self.pairing_code = None
+            return False
+        if token and tokens_match(cur[0], token):
+            self.pairing = self.pairing_code = None
+            return True
+        self._wrong_try()
+        return False
 
     def take_code(self, typed):
         """A typed code may be mistyped, so a wrong one costs one of PAIR_CODE_TRIES; the last spends the pairing."""
@@ -67,9 +75,7 @@ class PairingMixin:
         if digits and tokens_match(cur[0], digits):
             self.pairing = self.pairing_code = None
             return True
-        cur[2] += 1
-        if cur[2] >= PAIR_CODE_TRIES:
-            self.pairing = self.pairing_code = None
+        self._wrong_try()
         return False
 
     def mint_enrollment(self):
@@ -101,6 +107,15 @@ class PairingMixin:
         with _TICKETS:
             exp = self.challenges.pop(challenge, None) if isinstance(challenge, str) else None
         return exp is not None and datetime.datetime.now().timestamp() < exp
+
+    def _wrong_try(self):
+        """The QR token and the code share one count: PAIR_CODE_TRIES wrong attempts, either way, spend both."""
+        if self.pairing_code is None:
+            self.pairing = None
+            return
+        self.pairing_code[2] += 1
+        if self.pairing_code[2] >= PAIR_CODE_TRIES:
+            self.pairing = self.pairing_code = None
 
     def drop_pairing(self):
         """Forgets the QR token and the typed code together."""
