@@ -100,8 +100,19 @@ class Person:
     def sees(self):
         return self.page.eval("document.body.innerText")
 
-    def wait_to_see(self, text, timeout=15):
-        self.page.wait(f"document.body.innerText.includes({json.dumps(text)})", timeout=timeout)
+    def wait_to_see(self, text, timeout=20):
+        """Waits for the words on a page that reloads itself («Redactando...» refreshes until the job ends): a question
+        asked while the page is moving to its next document gets an error, not an answer, so it is asked again."""
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                if text in self.sees():
+                    return
+            except (RuntimeError, AssertionError):
+                pass
+            if time.monotonic() > deadline:
+                raise TimeoutError(f"never saw {text!r}")
+            time.sleep(0.1)
 
     def press(self, label):
         """Clicks the visible button or link with exactly this text, as a person would."""
