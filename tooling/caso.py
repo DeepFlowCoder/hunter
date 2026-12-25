@@ -1,8 +1,9 @@
 """One role's finished case, prepared by composing Hunter's reviewed uses in fixed steps; no model chooses them.
 
-Steps, always in this order: `variante` (applications.variant: the winning profile's CV variant, no model), `cv`
-(cv_gen.draft: the tailored CV), `nota` (drafting.draft, kind application: the cover note and the variant's changes)
-and `respuestas` (drafting.draft, kind answers) only when the extension recorded open questions no draft answers yet.
+Steps, always in this order: `variante` (applications.variant: the winning profile's CV variant, no model; while that
+variant is missing the master stands in for it, drafting.edited_cv), `cv` (cv_gen.draft: the tailored CV), `nota`
+(drafting.draft, kind application: the cover note and the changes to the variant or the master standing in) and
+`respuestas` (drafting.draft, kind answers) only when the extension recorded open questions no draft answers yet.
 A step whose draft already exists, or that another run of the same role is preparing, is not planned again.
 
 Each model step keeps its own gate and its own spend line in uso.jsonl (`via` caso_cv, caso_nota, caso_respuestas,
@@ -32,7 +33,6 @@ try:
     import applications as a
     import cv_gen
     import datos
-    import documents
     import drafting
     import failures
     import providers
@@ -40,8 +40,8 @@ try:
     import second_reader as sr
     import state_file
 except ImportError:
-    from tooling import (applications as a, cv_gen, datos, documents, drafting, failures, providers,
-                         recordings as rec, second_reader as sr, state_file)
+    from tooling import (applications as a, cv_gen, datos, drafting, failures, providers, recordings as rec,
+                         second_reader as sr, state_file)
 
 STEPS = ("cv", "nota", "respuestas")
 KIND = {"nota": "application", "respuestas": drafting.ANSWERS}
@@ -250,10 +250,10 @@ def run(row, result, snapshots, today, *, keys, lock, hist=(), api=None, trigger
     trajectory = {"id": secrets.token_hex(6), "at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
                   "trigger": trigger, "variant": a.variant(row, result), "reserved_usd": 0.0, "spent_usd": 0.0,
                   "steps": []}
-    variant = documents.text(documents._variant_editable(trajectory["variant"], ".md"))
+    variant, base = drafting.edited_cv(trajectory["variant"], drafting.read_master())
     trajectory["steps"].append({"step": "variante", "tool": TOOL["variante"], "inputs": {
         "profile": rec.digest(str(result.get("profile") or "")), "lane": rec.digest(str(result.get("lane") or ""))},
-        "gate": {"ok": True}, "variant_hash": rec.digest(variant), "outcome": "chosen"})
+        "gate": {"ok": True}, "variant_hash": rec.digest(variant), "base": base, "outcome": "chosen"})
     mine = _claim(row, snapshots)
     try:
         return _run(row, result, trajectory, {step: snapshots[step] for step in STEPS if step in mine}, today,

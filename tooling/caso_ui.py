@@ -80,6 +80,10 @@ def _cv_part(row, saved):
             f"<p><a href=\"/cv?k={_k(row)}\">Revisar y aprobar el CV</a></p>")
 
 
+def _edited(saved):
+    return drafting.BASE_NAMES[saved.get("base", drafting.VARIANT_BASE)]
+
+
 def _note_parts(row, result, saved):
     try:
         state = drafting.review(row, result, saved)
@@ -91,7 +95,7 @@ def _note_parts(row, result, saved):
     for c in state["changes"]:
         changes.append(f"<li>{_chip(c['ok'], 'pasó', 'marcado')} <del>{_e(c['before'])}</del> → {_e(c['after'])}"
                        + ("" if c["ok"] else f"<br><span class=hint>{_e(' '.join(c['problems']))}</span>") + "</li>")
-    changes_html = (f"<ul>{''.join(changes)}</ul>" if changes else "<p class=hint>Sin cambios a tu variante.</p>")
+    changes_html = (f"<ul>{''.join(changes)}</ul>" if changes else f"<p class=hint>Sin cambios a {_edited(saved)}.</p>")
     note = (("<span class=\"chip is-ok\">Aprobada por ti</span> " if approved else "")
             + _chip(not flagged, "Pasó su revisión", f"{ui_text.n(flagged, 'frase sin respaldo', 'frases sin respaldo')}: "
                     "corrígela para poder aprobarla")
@@ -172,7 +176,7 @@ def block(row, result, csrf, nonce, back, mac, fill=True, apply=True):
         out.append(f"<h4>{STEP_LABELS['cv']}</h4>{_cv_part(row, cv)}")
     if note:
         note_html, changes_html = _note_parts(row, result, note)
-        out.append(f"<h4>Cambios a tu variante</h4>{changes_html}<h4>Nota de presentación</h4>{note_html}")
+        out.append(f"<h4>Cambios a {_edited(note)}</h4>{changes_html}<h4>Nota de presentación</h4>{note_html}")
     if answers:
         out.append(f"<h4>{STEP_LABELS['respuestas']}</h4>{_answers_part(row, result, answers)}")
     out.append(_failures(row, run))

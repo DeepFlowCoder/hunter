@@ -382,7 +382,8 @@ the **Preguntas abiertas** when the form left some, the **Formulario** (the syst
 `Connections.csv` and `data/contactos.yaml` at that company).
 
 **Preparar borradores con Claude (N)** opens one review screen: your master CV and the bank stories once, then per role its
-description, its variant and the exact text of each request (CV, note and, with open questions, their answers), the
+description, its variant (or a line saying the master stands in for it, while it is missing) and the exact text of
+each request (CV, note and, with open questions, their answers), the
 company that receives them, the estimated cost (`providers.USES` per step), what each role sets aside from the daily
 budget and what is left of it today. On confirming, the roles run one after another (`llm_jobs.Jobs.start(after=...)`)
 through the case harness, `tooling/caso.py` ([drafting.md](drafting.md), «Preparing a role's case»): the Keychain is
@@ -390,7 +391,8 @@ read once for the whole batch, each role reserves its worst case before the key 
 or that fails says why on its row without stopping the rest. There is no «approve all»: each draft is approved in
 `/borrador` or `/cv`, with the **Siguiente vacante** link (`/por-enviar/siguiente`), and the role page shows how each
 run went («Cómo la preparó Hunter»). Without the master CV the page says so once, in place of the form and without
-its path (`drafting.NO_MASTER`), since every draft is checked against it.
+its path (`drafting.NO_MASTER`), since every draft is checked against it. A missing variant stops nothing: the
+master stands in for it ([drafting.md](drafting.md), «Without a CV variant»).
 
 **Preparar varias en tanda** (`/por-enviar?elegir=1`, also linked from the end of the deck) prepares several roles
 at once and leaves sending to the person:
@@ -409,15 +411,15 @@ at once and leaves sending to the person:
 3. *Prepare.* While the batch has roles being prepared, the page's only preparing form is the batch's
    (**Preparar N vacantes de la tanda**, `tanda=1`): the review and the case harness cover only those roles, never
    the ones being prepared by hand.
-4. *Approve.* One by one, as always: the note and the changes to the variant on `/borrador`, the tailored CV on
-   `/cv`; the batch box links the first of each still to review.
-5. *Send.* **Siguiente formulario** names the first batch role whose note and variant changes are approved; while its
-   tailored CV is still to review it says so with its `/cv` link, without holding the form back. On the Mac in Hunter's
-   window it opens that company's form (`ui_base.fill_here_html`, one pass per role, only when `prefill.apply_url`
-   finds one); everywhere it links the role's Borrador, whose copy panel copies the note and opens the official page. Hunter
-   never presses Submit and never moves on by itself: only **Sí, la envié** (`POST /etapa`, to Applied) does, and the
-   next approved role takes its place. **Cerrar la tanda** (`/por-enviar/cerrar-tanda`) forgets the grouping; the
-   roles stay in Por enviar.
+4. *Approve.* One by one, as always: the note and the changes to the variant (or to the master standing in for it) on
+   `/borrador`, the tailored CV on `/cv`; the batch box links the first of each still to review.
+5. *Send.* **Siguiente formulario** names the first batch role whose note and CV changes are approved, and which CV
+   those changes edited; while its tailored CV is still to review it says so with its `/cv` link, without holding the
+   form back. On the Mac in Hunter's window it opens that company's form (`ui_base.fill_here_html`, one pass per role,
+   only when `prefill.apply_url` finds one); everywhere it links the role's Borrador, whose copy panel copies the note
+   and opens the official page. Hunter never presses Submit and never moves on by itself: only **Sí, la envié**
+   (`POST /etapa`, to Applied) does, and the next approved role takes its place. **Cerrar la tanda**
+   (`/por-enviar/cerrar-tanda`) forgets the grouping; the roles stay in Por enviar.
 
 **Conocidos** (`/por-enviar/conocidos`) da un mensaje por persona: «Hola {nombre},» se agrega en la Mac y el
 cuerpo es el de `outreach.draft` o un borrador de referencia de Claude ya trazado, sin nombres. **Copiar**

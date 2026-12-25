@@ -125,28 +125,40 @@ def _stories(row, jd):
 
 NO_MASTER = ("Falta tu CV maestro: sin él no hay contra qué verificar un borrador. "
              "Créalo en Biblioteca → Documentos → Maestro.")
+VARIANT_BASE, MASTER_BASE = "variante", "maestro"
+BASE_NAMES = {VARIANT_BASE: "tu variante", MASTER_BASE: "tu CV maestro"}
+
+
+def read_master():
+    path = master_path()
+    if not path.is_file():
+        raise ValueError(NO_MASTER)
+    return path.read_text(encoding="utf-8")
+
+
+def edited_cv(chosen, master):
+    """(text, base) of the CV a draft's changes edit: the role's variant `chosen` (VARIANT_BASE) or, while that variant
+    is missing, the master itself (MASTER_BASE). Someone who started in Bienvenida has only the master, and a draft
+    waits on no variant; claims are traced against the master and the bank either way."""
+    try:
+        source = documents._variant_editable(chosen, ".md")
+    except ValueError:
+        return master, MASTER_BASE
+    return documents.text(source), VARIANT_BASE
 
 
 def material(row, result):
     """Everything a draft may use and everything it is checked against."""
-    path = master_path()
-    if not path.is_file():
-        raise ValueError(NO_MASTER)
-    master = path.read_text(encoding="utf-8")
+    master = read_master()
     chosen = a.variant(row, result)
-    try:
-        source = documents._variant_editable(chosen, ".md")
-    except ValueError:
-        # Someone who started in Bienvenida has a master and no variants yet; CV completo writes one from the master.
-        raise ValueError(f"Falta tu variante {chosen} del CV, la que usa esta vacante. Escríbela con Claude desde tu CV "
-                         "maestro en Biblioteca → Documentos → Maestro.") from None
-    variant = documents.text(source)
+    variant, base = edited_cv(chosen, master)
     jd = _jd(row)
-    for text, label, limit in ((master, "Tu CV maestro", MAX_MASTER), (variant, "La variante", MAX_SOURCE), (jd, "La vacante", MAX_SOURCE)):
+    own = [(variant, "La variante", MAX_SOURCE)] if base == VARIANT_BASE else []  # a master standing in keeps its limit
+    for text, label, limit in ((master, "Tu CV maestro", MAX_MASTER), *own, (jd, "La vacante", MAX_SOURCE)):
         if len(text) > limit:
             raise ValueError(f"{label} es demasiado larga para un borrador; acórtala en lugar de enviarla cortada.")
-    return {"master": master, "variant": variant, "variant_name": chosen, "jd": jd, "stories": _stories(row, jd),
-            "profile": result.get("profile") or "", "lane": result.get("lane") or ""}
+    return {"master": master, "variant": variant, "variant_name": chosen, "base": base, "jd": jd,
+            "stories": _stories(row, jd), "profile": result.get("profile") or "", "lane": result.get("lane") or ""}
 
 
 def blocked(question):
@@ -178,7 +190,9 @@ def context(row, result, kind):
                  f"{s['label']} · {s['title']} ({'cifras verificadas' if s.get('numbers_verified') else 'cifras pendientes'})\n{s['body']}"
                  for s in m["stories"]) or "Sin historias."),
              f"VACANTE\nEmpresa: {row.get('company') or ''}\nPuesto: {row.get('title') or ''}\n\n{m['jd']}",
-             f"VARIANTE {m['variant_name']}\n{m['variant']}"]
+             f"VARIANTE {m['variant_name']}\n{m['variant']}" if m["base"] == VARIANT_BASE else
+             f"VARIANTE\nAún no hay variante {m['variant_name']} para este tipo de puesto: la VARIANTE es el CV MAESTRO "
+             "de FUENTES, con sus mismas líneas sin las etiquetas M."]
     if kind == "application":
         parts.append(APPLICATION)
     elif kind == ANSWERS:
@@ -208,8 +222,9 @@ def context(row, result, kind):
 def preview(row, result, kind):
     text, m = context(row, result, kind)
     return {"key": row["key"], "kind": kind, "text": text, "text_hash": rec.digest(text),
-            "variant": m["variant_name"], "stories": len(m["stories"]),
-            "sizes": {"maestro": len(m["master"]), "variante": len(m["variant"]), "vacante": len(m["jd"])}}
+            "variant": m["variant_name"], "base": m["base"], "stories": len(m["stories"]),
+            "sizes": {"maestro": len(m["master"]), "variante": len(m["variant"]) if m["base"] == VARIANT_BASE else 0,
+                      "vacante": len(m["jd"])}}
 
 
 def _root(row):
@@ -259,6 +274,9 @@ def _text(value, limit):
 
 
 _ENDED = re.compile(r"[.!?…][)\"'»”’]*$")
+# The master's lines reach the model labelled («M12: …»). While the master stands in for a missing variant, "before"
+# copies one of them, and a label left in front would keep _anchors from finding the line it names.
+_LABEL = re.compile(r"^M\d+:\s*")
 
 
 def _note(sentences, courteous):
@@ -293,7 +311,7 @@ def _validate(kind, raw, labels=(), courteous=lambda text: True):
                 given[_text(item["id"], 10)] = _text(item["answer"], 2500)
         return {"answers": [{"id": label, "answer": given.get(label, "")} for label in labels]}
     if kind == "application":
-        changes = [{"before": _text(c["before"], 600), "after": _text(c["after"], 600), "move_up": bool(c["move_up"]),
+        changes = [{"before": _LABEL.sub("", _text(c["before"], 600)), "after": _text(c["after"], 600), "move_up": bool(c["move_up"]),
                     "jd_quote": _text(c["jd_quote"], 600), "why": _text(c["why"], 300)} for c in data["cv_changes"][:6]]
         questions = [{"question": _text(q["question"], 300), "jd_quote": _text(q["jd_quote"], 600),
                       "story": _text(q["story"], 10)} for q in data["likely_questions"][:6]]
@@ -333,7 +351,7 @@ def draft(row, result, kind, snapshot, confirmed, today, *, keychain=None, api=N
     saved = {"id": f"{today}_{kind}_{secrets.token_hex(3)}", "key": row["key"], "kind": kind, "created": today,
              "created_at": dt.datetime.now(dt.timezone.utc).isoformat(), "model": sel["model"],
              "provider": sel["provider"],
-             "variant": m["variant_name"], "profile": m["profile"], "lane": m["lane"],
+             "variant": m["variant_name"], "base": m["base"], "profile": m["profile"], "lane": m["lane"],
              "stories": {s["label"]: s["id"] for s in m["stories"]}, "context_hash": rec.digest(text),
              "output": output, "edited": {}, "approved": {}}
     if kind == ANSWERS:
@@ -377,12 +395,17 @@ def review(row, result, saved):
                                    "ok": bool(text) and not any(c["status"] == "flag" for c in checked), "problems": problems})
     elif saved["kind"] == "application":
         variant_lines = m["variant"].splitlines()
+        made_from = saved.get("base", VARIANT_BASE)
         for change in saved["output"]["cv_changes"]:
             problems = []
             if m["variant_name"] != saved["variant"]:
                 problems.append(f"La variante cambió a {m['variant_name']}; pide otra versión.")
+            elif m["base"] != made_from:
+                problems.append(f"Ya tienes tu variante {m['variant_name']} y esta versión cambiaba tu CV maestro; pide "
+                                "otra versión." if m["base"] == VARIANT_BASE else
+                                f"Tu variante {m['variant_name']} ya no está; pide otra versión.")
             if not any(_anchors(change["before"], line) for line in variant_lines):
-                problems.append("No encuentro esa línea en tu variante.")
+                problems.append(f"No encuentro esa línea en {BASE_NAMES[m['base']]}.")
             if not claims.quoted(change["jd_quote"], m["jd"]):
                 problems.append("La cita no aparece en la vacante.")
             checked = claims.check(change["after"], passages, allowed, strict=True)
@@ -482,8 +505,10 @@ def approve_cv(row, result, draft_id, selected, today):
     documents.ensure_pdfs(root, only=[root / relative])
     traced = sum(counts(c["checks"])[0] for c in chosen)
     total = sum(counts(c["checks"])[1] for c in chosen)
+    edited = (f"variante {saved['variant']}" if saved.get("base", VARIANT_BASE) == VARIANT_BASE
+              else f"CV maestro, sin variante {saved['variant']}")
     lines = [f"\n## Ajuste con {coach.providers.credit(saved.get('provider'))} · {today} · {relative}\n",
-             f"Borrador {saved['id']} · variante {saved['variant']} · perfil {saved['profile']} · tipo de puesto {saved['lane']}\n"]
+             f"Borrador {saved['id']} · {edited} · perfil {saved['profile']} · tipo de puesto {saved['lane']}\n"]
     for c in chosen:
         lines.append(f"- «{c['before']}» → «{c['after'] or '(quitada)'}»{' · subida al inicio' if c['move_up'] else ''}\n"
                      f"  ← vacante: «{c['jd_quote']}»\n")

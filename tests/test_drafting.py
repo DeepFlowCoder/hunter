@@ -1,11 +1,12 @@
 import io
 import json
+from pathlib import Path
 import re
 import urllib.parse
 
 import pytest
 
-from tooling import claims, documents, drafting, interview_coach as coach, prep, recordings as rec
+from tooling import applications as a, claims, documents, drafting, interview_coach as coach, prep, recordings as rec
 from tooling import app_core, workflow
 from tests.support_discover import TODAY
 from tests.support_app import _db, _key
@@ -205,7 +206,7 @@ def test_http_drafts_copy_open_and_ask_without_sending(running, monkeypatch, stu
     assert _db(running, "SELECT * FROM outreach") == []
 
 
-def test_a_message_says_what_a_draft_lacks_and_a_refused_review_stays_on_it(running, tmp_path):
+def test_a_message_says_what_a_draft_lacks_and_a_refused_review_stays_on_it(running):
     """The follow-up's «Redactar con Claude» box names what a draft still needs instead of offering a button that
     leads elsewhere; once offered, a review that fails returns to the same message with the reason."""
     b = running.browser
@@ -217,12 +218,7 @@ def test_a_message_says_what_a_draft_lacks_and_a_refused_review_stays_on_it(runn
     assert "Sigo interesado" not in page and "El puesto me sigue interesando" in page
     assert f'{drafting.NO_MASTER} <a href="/documentos?seccion=maestro">Ir a Maestro</a>' in page
     assert not [f for f in read(page).forms if f["action"] == "/borrador/revisar"]
-    setup_material(app_core.find_row(key, running.targets))
-    page = b.get(message)[2]
-    assert "Falta tu variante Program-Regulated del CV" in page and "Ir a Maestro" not in page
-    assert not [f for f in read(page).forms if f["action"] == "/borrador/revisar"]
-    (tmp_path / "cv-variants").mkdir(exist_ok=True)
-    (tmp_path / "cv-variants" / "Program-Regulated.md").write_text(VARIANT)
+    setup_material(app_core.find_row(key, running.targets))  # the master and no variant: the master stands in
     page = read(b.get(message)[2])
     form, _ = button(page, "Revisar lo que se enviará")
     assert form["fields"]["volver"] == message
@@ -233,6 +229,54 @@ def test_a_message_says_what_a_draft_lacks_and_a_refused_review_stays_on_it(runn
     drafting.master_path().write_text(MASTER)
     status, _, shown = press(b, read(b.get(message)[2]), "Revisar lo que se enviará")
     assert status == 200 and "Revisar antes de redactar" in shown and "seguimiento de la postulación" in shown
+    assert (f"la vacante, tu CV maestro ({len(MASTER)} caracteres), que hace de variante porque aún no tienes la "
+            "variante Program-Regulated, y 1 historias de tu banco") in shown
     drafting.master_path().unlink()
     status, headers, _ = b.post("/borrador/revisar", dict(csrf=b.csrf(), k=key, tipo="application"))
     assert (status, headers["Location"]) == (303, "/vacante?k=" + urllib.parse.quote(key, safe=""))  # no message to return to
+
+
+def test_a_role_without_its_variant_drafts_from_the_master_until_the_variant_exists(prepared):
+    """Intent: someone with only their master CV (Bienvenida writes no variants) gets drafts for any kind of role. The
+    master stands in for the missing variant: it is sent once, the CV changes edit its lines, the tailored CV is a new
+    file built from it, and the master itself never changes."""
+    _, row, result = prepared
+    (Path(a.VARIANTS_DIR) / "AI-Builder.md").unlink()  # the packet keeps its copy; the library has no variant now
+    setup_material(row)
+    jd = documents.role_root(row) / "JD.md"
+    jd.write_text(JD)
+    row = {**row, "jd_path": str(jd)}
+    snapshot = drafting.preview(row, result, "application")
+    assert snapshot["base"] == "maestro" and snapshot["sizes"]["variante"] == 0
+    assert snapshot["text"].count("Built a capacity model in SQL") == 1
+    assert ("VARIANTE\nAún no hay variante AI-Builder para este tipo de puesto: la VARIANTE es el CV MAESTRO de FUENTES"
+            in snapshot["text"])
+    reply = {**OUTPUT, "cv_changes": [
+        # As shown to the model, with its label: the label is not part of the line it names.
+        {"before": "M5: - Deployed an LLM support agent that resolved 40% of tickets.", "source": "M5",
+         "after": "Deployed an LLM support agent that resolved 40% of tickets.", "move_up": True,
+         "jd_quote": "Partner with enterprise clients to deploy LLM agents.", "why": "Leads with deployment."},
+        OUTPUT["cv_changes"][0]]}  # its "before" is a line of the variant, which this draft never saw
+    saved = drafting.draft(row, result, "application", snapshot, True, TODAY, keychain=Store(), api=fake_api(reply, []))
+    assert saved["base"] == "maestro"
+    state = drafting.review(row, result, saved)
+    assert [c["ok"] for c in state["changes"]] == [True, False]
+    assert state["changes"][1]["problems"] == ["No encuentro esa línea en tu CV maestro."]
+    relative = drafting.approve_cv(row, result, saved["id"], {"0"}, TODAY)
+    root = documents.role_root(row)
+    assert relative == "CV/CV_Fictional_AI-Builder_v2.md"
+    assert (root / relative).read_text().splitlines() == [
+        "# Ana Ficticia", "## Northwind Logistics · Operations Lead · 2021-2024",
+        "- Deployed an LLM support agent that resolved 40% of tickets.",
+        "- Built a capacity model in SQL that cut waiting times by 12%.", "- Led a team of 6 analysts across 3 regions."]
+    assert drafting.master_path().read_text() == MASTER
+    assert "· CV maestro, sin variante AI-Builder ·" in (root / "CV" / "cambios.md").read_text()
+    other = drafting.draft(row, result, "application", snapshot, True, TODAY, keychain=Store(), api=fake_api(reply, []))
+    (Path(a.VARIANTS_DIR) / "AI-Builder.md").write_text(VARIANT)  # written later, from Documentos → Maestro
+    stale = drafting.review(row, result, other)["changes"][0]
+    assert not stale["ok"] and stale["problems"][0] == ("Ya tienes tu variante AI-Builder y esta versión cambiaba tu CV "
+                                                       "maestro; pide otra versión.")
+    with pytest.raises(ValueError, match="sin respaldo"):
+        drafting.approve_cv(row, result, other["id"], {"0"}, TODAY)
+    now = drafting.preview(row, result, "application")
+    assert now["base"] == "variante" and "VARIANTE AI-Builder\n" + VARIANT in now["text"]

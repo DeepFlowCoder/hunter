@@ -115,14 +115,17 @@ class Views:
             out.append(self.application(h, row, saved[-1], state))
         out.append(self.answers(h, row))
         out.append(f'<section class=box><h3>CV completo</h3><p>{cv_who} escribe tu CV completo desde el maestro, ajustado a esta vacante y a las '
-                   'páginas que elegiste en Ajustes. Es aparte de los cambios a tu variante.</p>'
+                   'páginas que elegiste en Ajustes. Es aparte de los cambios puntuales a tu CV.</p>'
                    f'<a class="btn t" href="/cv?k={k}">CV completo con {cv_who}</a></section>')
         h.page('/proceso', 'Postulación', ''.join(out), parent=(f'/vacante?k={k}', 'Postulación'))
 
     def application(self, h, row, saved, state):
         base = dict(k=row['key'], id=saved['id'])
+        on_master = saved.get('base') == drafting.MASTER_BASE
         out = [f'<p class=hint>Borrador del {e(ui_text.date(saved["created"]))}</p>',
-               f'<form class=box method=post action=/borrador/cv>{hidden(h, **base)}<h3>Qué cambió · {len(state["changes"])}</h3>']
+               f'<form class=box method=post action=/borrador/cv>{hidden(h, **base)}<h3>Qué cambió · {len(state["changes"])}</h3>'
+               + (f'<p class=hint>Cambios a tu CV maestro, porque aún no tienes la variante {e(saved["variant"])}. Tu maestro '
+                  'no cambia: al guardar se crea una versión nueva para esta vacante.</p>' if on_master else '')]
         all_checks = [c for change in state['changes'] for c in change['checks']]
         out.append(summary(all_checks))
         for i, c in enumerate(state['changes']):
@@ -135,7 +138,8 @@ class Views:
                        + ''.join(f'<p class=warn><span class=visually-hidden>⚠ </span>{e(p)}</p>' for p in dict.fromkeys(c['problems']))
                        + checks_html([x for x in c['checks'] if x['status'] == 'ok']) + '</div>')
         if saved['approved'].get('cv'):
-            out.append('<p>✓ CV ajustado guardado en la carpeta de la vacante. Tu variante y tus archivos anteriores siguen intactos.</p></form>'
+            out.append(f'<p>✓ CV ajustado guardado en la carpeta de la vacante. {"Tu CV maestro" if on_master else "Tu variante"} '
+                       'y tus archivos anteriores siguen intactos.</p></form>'
                        + self.pdf(h, row, saved['approved']['cv'], 'del CV'))
         elif any(c['ok'] for c in state['changes']):
             out.append('<button class=p>Guardar CV ajustado</button><p class=hint>Crea una versión nueva junto a tu CV editable y guarda un registro de los cambios en tu carpeta de CV.</p></form>')
@@ -239,9 +243,12 @@ class Views:
         sizes = snapshot['sizes']
         label = {'application': 'postulación', drafting.ANSWERS: 'respuestas a preguntas abiertas'}.get(kind) or drafting.NUDGES[kind].lower()
         provider = _provider("borradores")
+        cvs = (f'tu variante para este puesto, tu CV maestro ({sizes["maestro"]} caracteres)' if snapshot['base'] == drafting.VARIANT_BASE
+               else f'tu CV maestro ({sizes["maestro"]} caracteres), que hace de variante porque aún no tienes la variante '
+                    f'{e(snapshot["variant"])},')
         body = (f'<h1>Revisar antes de redactar</h1><p class=sub>{e(row.get("company"))} · {e(row.get("title"))} · {e(label)}</p>'
-                f'<div class=box><p>Solo este texto saldrá a {e(provider["company"])} con tu clave del Llavero: la vacante, tu variante '
-                f'para este puesto, tu CV maestro ({sizes["maestro"]} caracteres) y {snapshot["stories"]} historias de tu banco'
+                f'<div class=box><p>Solo este texto saldrá a {e(provider["company"])} con tu clave del Llavero: la vacante, {cvs} '
+                f'y {snapshot["stories"]} historias de tu banco'
                 + (', más las preguntas abiertas del formulario (sin las de elegibilidad, visa, sueldo, demográficas, consentimientos ni uso de IA)' if kind == drafting.ANSWERS else '')
                 + '. No se envían nombres de contactos, rutas, notas ni grabaciones.</p>'
                 '<p class=hint>Revisa que no haya datos de terceros que no quieras compartir. La clave se lee solo al confirmar. '

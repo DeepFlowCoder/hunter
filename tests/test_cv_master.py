@@ -122,9 +122,7 @@ def test_drafts_refused_for_a_missing_master_go_through_once_it_is_made_in_hunte
     env, keys = batch
     b = env.browser
     os.remove(cv_master.path())  # batch's material comes with a master; this person has none yet
-    variant = tmp_path / "cv-variants" / "Program-Regulated.md"
-    written = variant.read_text(encoding="utf-8")
-    variant.unlink()  # nor the variant these roles use
+    (tmp_path / "cv-variants" / "Program-Regulated.md").unlink()  # nor the variant these roles use, ever
     status, headers, _ = b.post("/por-enviar/revisar", {"csrf": b.csrf()})
     assert status == 303 and headers["Location"] == "/por-enviar"
     page = b.get("/por-enviar")[2]
@@ -135,18 +133,19 @@ def test_drafts_refused_for_a_missing_master_go_through_once_it_is_made_in_hunte
     editor = b.get("/documentos/maestro")[2]
     assert "# Ana Ficticia" in editor
     assert b.post("/documentos/maestro", {"csrf": b.csrf("/documentos/maestro"), "texto": cv_master.markdown(typed)})[0] == 303
-    b.post("/por-enviar/revisar", {"csrf": b.csrf()})
-    page = b.get("/por-enviar")[2]
-    assert "Falta tu CV maestro" not in page and ("Falta tu variante Program-Regulated del CV, la que usa esta vacante. "
-                                                  "Escríbela con Claude desde tu CV maestro en Biblioteca → Documentos → Maestro.") in page
-    variant.write_text(written, encoding="utf-8")  # what «Escribir una variante con Claude» saves (tests/test_cv_gen.py)
     text, token = review(b)
     assert "Revisar antes de preparar 3 vacantes" in text and "Built a capacity model in SQL" in text
+    assert text.count("Aún no tienes la variante Program-Regulated: tu CV maestro hace de variante.") == 3
+    assert text.count("Petición completa · nota y cambios a tu CV maestro") == 3
     api = FakeApi()
     monkeypatch.setattr(drafting.coach, "call_api", api)
     lote = confirm(env, token)
     assert len(api.requests) == 6 and drafts_of(env, keys) == [1, 1, 1] and drafts_of(env, keys, "cv") == [1, 1, 1]
     assert outcomes(lote) == {k: {"cv": "saved", "nota": "saved"} for k in keys}
+    notes = [sent for sent, _ in api.requests if "TAREA\n1. cv_changes" in sent]
+    assert len(notes) == 3 and all("Aún no hay variante Program-Regulated para este tipo de puesto" in t for t in notes)
+    case = b.get("/vacante?k=" + urllib.parse.quote(keys[0], safe=""))[2]
+    assert "Cambios a tu CV maestro" in case and "Cambios a tu variante" not in case
 
 
 def test_bienvenida_keeps_the_cv_read_as_the_master_when_the_person_leaves_it_ticked(running, monkeypatch):
