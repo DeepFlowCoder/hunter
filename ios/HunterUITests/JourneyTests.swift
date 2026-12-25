@@ -2,10 +2,11 @@ import Darwin
 import XCTest
 
 /// The iPhone app against Hunter's real server on the CI runner, over a synthetic search (tests/ios_server.py):
-/// pair with the Mac's typed code, deal Por decidir as the native deck by swiping, read what the Mac recorded, bring a
-/// refused card back, then the away rules, the share sheet of a download, the Mac-not-answering screen and an impostor
-/// on the Mac's address (tests/ios_impostor.py), which must get nothing but a challenge. One journey, because pairing
-/// is single-use and the later steps need the paired phone.
+/// pair with the Mac's typed code (the test host is not a `*.ts.net` name, so the app asks first), deal Por decidir as
+/// the native deck by swiping, read what the Mac recorded, bring a refused card back, then the away rules, the share
+/// sheet of a download, the Mac-not-answering screen and an impostor on the Mac's address (tests/ios_impostor.py),
+/// which must get nothing but a challenge. One journey, because pairing is single-use and the later steps need the
+/// paired phone.
 ///
 /// Face ID is answered here, and only where the step expects its prompt. Whether it was asked is read from the
 /// app's own request count, because the simulator answers a prompt faster than the lock screen can be seen.
@@ -34,6 +35,10 @@ final class JourneyTests: XCTestCase {
             codeField.typeText(code)
             keep(app, "1-pairing")
             app.buttons["pair-button"].tap()
+            let confirm = app.alerts.buttons["Emparejar de todos modos"]
+            XCTAssertTrue(confirm.waitForExistence(timeout: 10), "a name outside .ts.net is asked about before the code is sent")
+            keep(app, "1b-confirm-host")
+            confirm.tap()
             XCTAssertTrue(waitAsks(app, 1, timeout: 30), "reading the key back asks Face ID")
             XCTAssertTrue(matchFace(until: week, timeout: 90), "the deck opens after Face ID, the week's sentence above it")
             XCTAssertTrue(card(app).waitForExistence(timeout: 60), "the first role is on top")

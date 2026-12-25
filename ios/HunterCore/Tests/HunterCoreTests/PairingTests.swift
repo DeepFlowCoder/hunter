@@ -67,4 +67,13 @@ final class PairingTests: XCTestCase {
         let err = try JSONDecoder().decode(ServerError.self, from: Data(#"{"error": "Ese código no coincide."}"#.utf8))
         XCTAssertEqual(err.error, "Ese código no coincide.")
     }
+
+    func testOnlyAMacOutsideTsNetIsAskedAboutBeforePairing() throws {
+        XCTAssertFalse(Pairing.needsConfirmation(try Pairing.code(host: "mac-ejemplo.colas-alfa.ts.net", typed: "44719032")))
+        XCTAssertFalse(Pairing.needsConfirmation(try Pairing.parseQR("https://mac-ejemplo.colas-alfa.ts.net/emparejar?t=\(token)")))
+        for host in ["hunter-ci.test", "mac.example.com", "mac-ejemplo.colas-alfa.ts.net.example.com", "ts.net.example"] {
+            XCTAssertTrue(Pairing.needsConfirmation(try Pairing.code(host: host, typed: "44719032")), host)
+        }
+        XCTAssertTrue(Pairing.needsConfirmation(try Pairing.parseQR("https://mac.example.com/emparejar?t=\(token)")))
+    }
 }

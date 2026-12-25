@@ -45,6 +45,14 @@ public enum Pairing {
         if labels.suffix(2) == ["ts", "net"] && labels.count < 4 { throw PairingError.invalidHost }
         return host
     }
+
+    /// `tailscale serve` answers on the Mac's `*.ts.net` name, which only the person's own tailnet resolves. Any other
+    /// name is asked about before the code goes to it: whoever answers there would get the pairing.
+    public static func needsConfirmation(_ input: PairingInput) -> Bool {
+        switch input {
+        case .qr(let host, _), .code(let host, _): return !host.hasSuffix(".ts.net")
+        }
+    }
 }
 
 /// The body of `POST /api/emparejar`.

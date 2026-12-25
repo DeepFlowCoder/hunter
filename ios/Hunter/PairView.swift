@@ -11,6 +11,8 @@ struct PairView: View {
     @State private var typedCode = ""
     @State private var problem: String?
     @State private var busy = false
+    /// A pairing to a name outside `*.ts.net`, waiting for the person's yes before anything is sent.
+    @State private var unconfirmed: PairingInput?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -48,6 +50,20 @@ struct PairView: View {
             Spacer()
         }
         .padding(24)
+        .alert(unconfirmed.map { Copy.pairConfirmTitle(Self.host(of: $0)) } ?? "",
+               isPresented: Binding(get: { unconfirmed != nil }, set: { if !$0 { unconfirmed = nil } }),
+               presenting: unconfirmed) { input in
+            Button(Copy.pairConfirmButton) { send(input) }.accessibilityIdentifier("pair-confirm")
+            Button(Copy.cancel, role: .cancel) {}
+        } message: { _ in
+            Text(Copy.pairConfirmMessage)
+        }
+    }
+
+    private static func host(of input: PairingInput) -> String {
+        switch input {
+        case .qr(let host, _), .code(let host, _): return host
+        }
     }
 
     private func scanned(_ payload: String) {
@@ -70,6 +86,12 @@ struct PairView: View {
     }
 
     private func run(_ input: PairingInput) {
+        guard !Pairing.needsConfirmation(input) else { return unconfirmed = input }
+        send(input)
+    }
+
+    private func send(_ input: PairingInput) {
+        unconfirmed = nil
         busy = true
         problem = nil
         Task {

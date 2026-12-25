@@ -32,6 +32,9 @@ enum Copy {
         "Que Hunter esté abierto en tu Mac, en tu propia cuenta.",
         "Que tailscale serve apunte a Hunter: en tu Mac, tailscale serve status.",
     ]
+    static func pairConfirmTitle(_ host: String) -> String { "¿Emparejar con «\(host)»?" }
+    static let pairConfirmMessage = "Ese nombre no termina en .ts.net, como los de tu tailnet. Quien conteste ahí recibiría el emparejamiento: sigue solo si es tu Mac."
+    static let pairConfirmButton = "Emparejar de todos modos"
     static let retry = "Reintentar"
     static let pairAgain = "Emparejar de nuevo"
     static let noticesOn = "Avisos activados en este iPhone."
