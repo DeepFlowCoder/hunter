@@ -472,6 +472,53 @@ def any_page(url):
     return urllib.parse.urlunsplit(("https", host, parts.path.rstrip("/") or "/", "", ""))
 
 
+# Second-level labels people register beneath under a two-letter country code (acme.com.mx, acme.co.uk).
+_SECOND_LEVEL = {"ac", "co", "com", "edu", "gob", "go", "gov", "int", "ltd", "me", "mil", "ne", "net", "nic", "nom",
+                 "or", "org", "plc", "sch"}
+# Platforms where anyone gets a subdomain for free: each subdomain is its own site, never its neighbour's.
+_SHARED = {"appspot.com", "azurewebsites.net", "blogspot.com", "carrd.co", "cloudfront.net", "firebaseapp.com",
+           "fly.dev", "framer.app", "framer.website", "github.io", "gitlab.io", "glitch.me", "godaddysites.com",
+           "herokuapp.com", "hs-sites.com", "myshopify.com", "netlify.app", "ngrok-free.app", "ngrok.io", "notion.site",
+           "onrender.com", "pages.dev", "replit.app", "s3.amazonaws.com", "squarespace.com", "surge.sh",
+           "trycloudflare.com", "typeform.com", "vercel.app", "web.app", "webflow.io", "weebly.com", "wixsite.com",
+           "wordpress.com", "workers.dev"}
+
+
+def site(host):
+    """The part of a host its owner registers: careers.acme.com.mx -> acme.com.mx, and a subdomain of a `_SHARED`
+    platform is a site of its own. Hunter carries no public suffix list, so this is the usual approximation: a suffix
+    it does not know groups too little (the window asks once more), and only an unlisted free-subdomain platform could
+    group too much."""
+    labels = (host or "").lower().rstrip(".").split(".")
+    for n in range(len(labels) - 1, 1, -1):
+        if ".".join(labels[-n:]) in _SHARED:
+            return ".".join(labels[-(n + 1):])
+    keep = 3 if len(labels) > 2 and len(labels[-1]) == 2 and labels[-2] in _SECOND_LEVEL else 2
+    return ".".join(labels[-keep:])
+
+
+def sites(row):
+    """The sites of the role's own addresses (the posting and its official page): a page outside the known systems on
+    one of them is the employer's own."""
+    found = set()
+    for url in (row.get("url") or "", _official(row)):
+        try:
+            host = urllib.parse.urlsplit(url).hostname
+        except ValueError:
+            continue
+        if host:
+            found.add(site(host))
+    return found
+
+
+class OffSite(Exception):
+    """A page outside the known systems whose host is not on the role's sites, and the person has not said yes to it."""
+
+    def __init__(self, host):
+        self.host = host
+        super().__init__(f"{host} no es del sitio de la vacante. Hunter llena tus datos aquí solo si tú lo confirmas.")
+
+
 def _page_key(url):
     try:
         return any_page(url)

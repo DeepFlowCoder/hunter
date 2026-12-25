@@ -19,9 +19,12 @@ from tests.support_formulario_ui import PDF, credential, win
 RAW = json.loads((FIXTURES / "greenhouse.fields.json").read_text(encoding="utf-8"))
 
 
-def fill(running, key, load="load-1", url=FORM_URL, cred=None, main=True):
-    return win(running.app, "/llenar/ventana/llenar", {"key": key, "load": load, "url": url, "main": main, "fields": RAW},
-               cred=cred or credential(running))
+def fill(running, key, load="load-1", url=FORM_URL, cred=None, main=True, confirm=None):
+    body = {"key": key, "load": load, "url": url, "main": main, "fields": RAW, **({"confirm": confirm} if confirm else {})}
+    return win(running.app, "/llenar/ventana/llenar", body, cred=cred or credential(running))
+
+
+EMPLOYER = "careers.fictional.example"  # an employer page outside the known systems, off the role's Greenhouse posting
 
 
 def test_apply_url_is_each_systems_own_form_page():
@@ -217,7 +220,8 @@ def test_a_page_of_another_role_or_a_dead_pass_never_fills(running, role, monkey
 def test_a_page_outside_the_known_systems_gets_only_identity_links_and_the_cv(running, role):
     a = running.app
     win(a, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))
-    status, answer = fill(running, role, url="https://careers.fictional.example/jobs/program-lead?gh_jid=77")
+    status, answer = fill(running, role, url="https://careers.fictional.example/jobs/program-lead?gh_jid=77",
+                          confirm=EMPLOYER)
     assert status == 200 and answer["system"] == prefill.ANY_SYSTEM
     got = {d["label"]: d for d in answer["fields"]}
     assert got["Email*"]["action"] == "fill"
@@ -229,8 +233,9 @@ def test_the_roles_own_known_form_fills_once_in_a_load_an_unlisted_page_took_fir
     """A search box above an embedded form must not leave it empty."""
     a = running.app
     win(a, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))
-    assert fill(running, role, url="https://careers.fictional.example/jobs/program-lead")[0] == 200
-    assert fill(running, role, url="https://careers.fictional.example/jobs/program-lead")[0] == 403  # an unlisted page fills once
+    page = "https://careers.fictional.example/jobs/program-lead"
+    assert fill(running, role, url=page, confirm=EMPLOYER)[0] == 200
+    assert fill(running, role, url=page, confirm=EMPLOYER)[0] == 403  # an unlisted page fills once
     assert fill(running, role, url=FORM_URL)[0] == 200
     assert fill(running, role, url=FORM_URL)[0] == 403  # and the known form once
     assert fill(running, role, url=FORM_URL, load="load-2")[0] == 403  # another load has no pass
@@ -244,7 +249,51 @@ def test_a_frame_of_someone_else_never_takes_the_pass_of_a_page_nobody_listed(ru
     assert fill(running, role, url="https://widget.fictional.example/chat", main=False)[0] == 403
     assert fill(running, role, url=other, main=False)[0] == 403
     assert a.passes.expires(role) is not None  # the refusal left the pass unspent
-    assert fill(running, role, url=other, main=True)[0] == 200
+    assert fill(running, role, url=other, main=True, confirm=EMPLOYER)[0] == 200
+
+
+# Intent: the security review's finding that a page outside the known systems took the pass on any https host the
+# window reached; such a page now fills on the site of the role's own posting, and anywhere else only after the person
+# says yes to that host by name.
+def test_a_page_off_the_postings_site_fills_only_after_a_yes_to_that_very_host(running, role):
+    a = running.app
+    win(a, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))
+    page = "https://careers.fictional.example/jobs/program-lead"
+    status, answer = fill(running, role, url=page)
+    assert status == 409 and answer["confirm"] == EMPLOYER and EMPLOYER in answer["error"]
+    assert fill(running, role, url=page, confirm="otro.example")[0] == 409  # a yes to another host is no yes to this one
+    assert a.passes.expires(role) is not None  # asking spends nothing
+    status, answer = fill(running, role, url=page, confirm=EMPLOYER)
+    assert status == 200 and answer["system"] == prefill.ANY_SYSTEM
+
+
+def test_without_a_pass_an_off_site_page_stays_quiet_and_asks_nothing(running, role):
+    assert fill(running, role, url="https://careers.fictional.example/jobs/program-lead")[0] == 403
+
+
+def test_a_page_on_the_site_of_the_roles_official_address_fills_without_asking(running, role, monkeypatch):
+    a = running.app
+    monkeypatch.setattr(prefill, "_official", lambda row: "https://www.fictional.example/careers/program-lead")
+    win(a, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))
+    status, answer = fill(running, role, url="https://careers.fictional.example/jobs/program-lead")
+    assert status == 200 and answer["system"] == prefill.ANY_SYSTEM
+
+
+def test_a_neighbour_on_a_free_hosting_platform_is_another_site(running, role, monkeypatch):
+    a = running.app
+    monkeypatch.setattr(prefill, "_official", lambda row: "https://exampleco.github.io/careers")
+    win(a, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))
+    status, answer = fill(running, role, url="https://someone-else.github.io/apply")
+    assert status == 409 and answer["confirm"] == "someone-else.github.io"
+    assert fill(running, role, url="https://exampleco.github.io/careers/apply")[0] == 200
+
+
+@pytest.mark.parametrize("host, owner", [("careers.acme.com.mx", "acme.com.mx"), ("jobs.acme.co.uk", "acme.co.uk"),
+                                         ("boards.greenhouse.io", "greenhouse.io"), ("acme.com", "acme.com"),
+                                         ("exampleco.github.io", "exampleco.github.io"),
+                                         ("bucket.s3.amazonaws.com", "bucket.s3.amazonaws.com")])
+def test_the_site_of_a_host_is_the_part_its_owner_registers(host, owner):
+    assert prefill.site(host) == owner
 
 
 def test_workday_steps_refill_only_inside_the_load_that_took_the_pass(running, role, monkeypatch):

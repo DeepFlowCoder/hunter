@@ -98,8 +98,10 @@ def employer(tmp_path):
     server.server_close()
 
 
-def window(harness, running, role, employer, tmp_path, monkeypatch, scenario, page="greenhouse.html", logical=FORM_URL):
-    """Run one scenario of the form window; -> (the harness record, the server's fill calls)."""
+def window(harness, running, role, employer, tmp_path, monkeypatch, scenario, page="greenhouse.html", logical=FORM_URL,
+           confirm="si"):
+    """Run one scenario of the form window; -> (the harness record, the server's fill calls). `confirm` is the person's
+    answer when the window asks whether to fill a page off the role's site."""
     calls = []
     real = prefill_ui.Views.fill_plan
 
@@ -112,6 +114,7 @@ def window(harness, running, role, employer, tmp_path, monkeypatch, scenario, pa
     monkeypatch.setenv("HUNTER_FORM_PAGE", page)
     monkeypatch.setenv("HUNTER_FORM_LOGICAL", logical)
     monkeypatch.setenv("HUNTER_FORM_EMBEDDED", FORM_URL)
+    monkeypatch.setenv("HUNTER_FORM_CONFIRM", confirm)
     link = f"http://127.0.0.1:{running.app.port}/entrar?t={running.app.mint_entry()}&v={credential(running)}"
     servidor = tmp_path / "servidor"
     servidor.write_text(f'#!/bin/sh\n[ "$1" = "--log" ] && {{ echo "{tmp_path / "app.log"}"; exit 0; }}\n'
@@ -177,8 +180,19 @@ def test_a_frame_of_someone_else_gets_nothing_and_the_roles_own_framed_form_fill
     another host gets nothing, and the role's own Greenhouse form framed in still fills once after the page."""
     got, calls = window(harness, running, role, employer, tmp_path, monkeypatch, "formulario-marcos", "marcos.html", UNLISTED)
     assert got["lleno"] and got["marcos"] == "2", got
-    # The page's own form fills (top frame); the widget's frame is refused before planning; the role's Greenhouse form fills through the second fill.
+    # The page's own form fills (top frame) after the yes to its host, which is off the role's Greenhouse posting; the
+    # widget's frame is refused before planning and asks nothing; the role's Greenhouse form fills through the second fill.
+    assert got["preguntoPor"] == ["careers.fictional.example"]
     assert calls == [(role, prefill.ANY_SYSTEM, UNLISTED), (role, "greenhouse", FORM_URL)]
+
+
+def test_a_no_to_an_off_site_page_fills_nothing_there_and_the_roles_own_framed_form_still_fills(harness, running, role, employer, tmp_path, monkeypatch):
+    """Intent: the security review's finding that a page off the posting's site took the pass. The window names the host
+    in its own dialog; after a no the page gets nothing and the unspent pass still serves the role's own form."""
+    got, calls = window(harness, running, role, employer, tmp_path, monkeypatch, "formulario-marcos", "marcos.html", UNLISTED,
+                        confirm="no")
+    assert got["preguntoPor"] == ["careers.fictional.example"] and got["marcos"] == "2", got
+    assert calls == [(role, "greenhouse", FORM_URL)]
 
 
 def test_a_widget_frame_never_takes_the_pass_even_when_the_page_has_no_form_of_its_own(harness, running, role, employer, tmp_path, monkeypatch):

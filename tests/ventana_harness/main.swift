@@ -919,6 +919,11 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
         v.urlDelFormulario = { _ in base.appendingPathComponent(escenario == "formulario-enlaces" ? "enlaces.html" : pagina) }
         v.configurarFormulario = { f in
             f.permitir = { $0.host == "127.0.0.1" || DestinoFormulario.permite($0) }
+            // The person's answer to «¿Llenar tus datos en …?», and every host it was asked about.
+            f.confirmarSitio = { sitio, _ in
+                registro["preguntoPor"] = (registro["preguntoPor"] as? [String] ?? []) + [sitio]
+                return entorno["HUNTER_FORM_CONFIRM"] != "no"
+            }
             let incrustada = entorno["HUNTER_FORM_EMBEDDED"].flatMap { URL(string: $0) }
             f.direccionAlServidor = { u in
                 guard u.host == "127.0.0.1" else { return u }

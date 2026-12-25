@@ -297,6 +297,11 @@ Enviar, and no model reads the page.
   A page that belongs to another of your roles is refused before the pass is spent. A page outside the known systems fills
   only from the window's top frame (never a chat widget's or an alert form's frame), and when such a page took the pass, the
   role's own known-system form in the same load (an embedded Greenhouse form) still fills once (`Passes.second`).
+  Such a page takes the pass only on the site of the role's own posting or official address (`prefill.sites`: the
+  registrable part of the host, `prefill.site`, where a subdomain of a free hosting platform such as `github.io` is a site
+  of its own). On any other host the server answers 409 naming it without spending the pass, and the window asks
+  «¿Llenar tus datos en <host>?» in its own dialog, which the page can neither see nor press; only a yes to that very host
+  sends the fill again (`confirm`), and a no leaves the page empty and the pass for the role's own form.
   The bridge keeps watching for a form until the pass's 30 minutes end.
 - **Closing.** Closing the window shows the role's «¿La enviaste?» step in the main window; it changes no stage.
 - **Credentials.** The window's own credential is minted by the server with each entry link and written beside it
@@ -315,13 +320,15 @@ Enviar, and no model reads the page.
 
 Tests: `tests/test_formulario_ui.py` (door, pass, receipt, Workday), `tests/test_formulario_ventana.py` (the real window,
 `tests/ventana_harness` scenarios `formulario-*` on `tests/fixtures/prellenado` pages: fills with a pass and not without, one
-fill per load, no submit and no click outside `press()`, page world without the bridge, refused links),
+fill per load, no submit and no click outside `press()`, page world without the bridge, refused links, the off-site
+question answered yes and no through the `confirmarSitio` recorder),
 `test_the_form_windows_door_is_pinned` in `tests/test_app_routes.py`, and `tests/test_launcher.py` for `&v=`.
 
 In the code: the window is `VentanaFormulario` (`tooling/ventana/Formulario.swift`), and `DestinoFormulario.permite`
 judges every frame's address. `App.mint_entry` writes `entrada-ventana` before the entry link, and the window's
 `ServidorDeVentana` keeps the credential in native code. The harness gives the window a `nonPersistent()` store, and its
-`urlDelFormulario`, `direccionAlServidor` and `permitir` seams map a loopback fixture onto the employer's address.
+`urlDelFormulario`, `direccionAlServidor` and `permitir` seams map a loopback fixture onto the employer's address, and
+`confirmarSitio` answers the off-site question.
 
 ## Fases siguientes (no incluidas)
 
