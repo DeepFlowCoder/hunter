@@ -8,10 +8,10 @@ struct HunterButtonStyle: ButtonStyle {
     let kind: Kind
 
     func makeBody(configuration: Configuration) -> some View {
-        Body(kind: kind, configuration: configuration)
+        StyledLabel(kind: kind, configuration: configuration)
     }
 
-    private struct Body: View {
+    private struct StyledLabel: View {
         let kind: Kind
         let configuration: ButtonStyleConfiguration
         @Environment(\.isEnabled) private var enabled
