@@ -162,13 +162,17 @@ SHERPA_PIN = 'sherpa-onnx==2.0.4'
 SEGMENTATION_URL = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2'
 EMBEDDING_URL = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/nemo_en_titanet_small.onnx'
 # Both setups install only from these hashed, wheels-only files, so a changed or pulled release never reaches the person unchecked.
+REQUIREMENTS_PIP = Path(__file__).resolve().parent / 'requirements-pip.txt'
 REQUIREMENTS_ENV = Path(__file__).resolve().parent / 'requirements-transcription.txt'
 REQUIREMENTS_DIAR = Path(__file__).resolve().parent / 'requirements-diarization.txt'
 DIAR_STEPS = ('"{data}/transcription-env/bin/python" -m pip install -r "' + str(REQUIREMENTS_DIAR) + '" && mkdir -p "{model}" && cd "{model}" && '
               'curl -fL -o seg.tar.bz2 ' + SEGMENTATION_URL + ' && '
               'tar xjf seg.tar.bz2 --strip-components=1 sherpa-onnx-pyannote-segmentation-3-0/model.onnx && '
               'mv model.onnx segmentation.onnx && rm seg.tar.bz2 && curl -fL -o embedding.onnx.part ' + EMBEDDING_URL + ' && mv embedding.onnx.part embedding.onnx')
+# A new venv has the pip its Python bundles, and pip 24.2 to 25.3 stop with InvalidVersion on mlx-audio's extras
+# before installing anything, so the pinned pip installs alone first and then reads the rest.
 ENV_STEPS = ('python3 -m venv "{data}/transcription-env" && "{data}/transcription-env/bin/python" -m pip install '
+             '-r "' + str(REQUIREMENTS_PIP) + '" && "{data}/transcription-env/bin/python" -m pip install '
              '-r "' + str(REQUIREMENTS_ENV) + '"')
 MODEL_STEPS = ('"{data}/transcription-env/bin/python" -c "from huggingface_hub import snapshot_download; '
                'snapshot_download(\'mlx-community/cohere-transcribe-2.0-8bit\', local_dir=\'{model}\')"')
