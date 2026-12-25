@@ -3,7 +3,7 @@ import dataclasses
 import datetime
 import json
 import urllib.parse
-from tooling import apns, discover, gmail_alerts, linkedin_connections, mail_replies, phone, ui_text, uploads, sources, sources_rows_ui, state_file
+from tooling import apns, discover, gmail_alerts, linkedin_connections, mail_recruiters, mail_replies, phone, ui_text, uploads, sources, sources_rows_ui, state_file
 from tooling import app_core as core
 from tooling.decision_cards_html import day_words
 from tooling.app_core import OAUTH_TTL
@@ -39,6 +39,7 @@ class Views:
             rutas.Route("POST", "/gmail/etiqueta", self.gmail_etiqueta),
             rutas.Route("POST", "/gmail/desconectar", self.gmail_desconectar),
             rutas.Route("POST", "/gmail/empresas", self.gmail_empresas),
+            rutas.Route("POST", "/gmail/reclutadores", self.gmail_reclutadores),
             rutas.Route("POST", "/telefono/aviso/llave", self.aviso_llave, upload=SPOOL_KEY),
             rutas.Route("POST", "/telefono/aviso/quitar", self.aviso_quitar),
             rutas.Route("POST", "/telefono/aviso/probar", self.aviso_probar, lock="own"),
@@ -162,6 +163,7 @@ class Views:
                  f"<input name=label value=\"{_e(gm.get('label') or '')}\" placeholder=\"Etiqueta (opcional): "
                  f"LinkedIn/Alertas\" style=\"max-width:280px\"><button>Guardar etiqueta</button></form>"
                  + self._company_mail(csrf, mail_replies.reads_company_mail(gm))
+                 + self._recruiter_mail(csrf, mail_recruiters.reads(gm))
                  + f"<form method=post action=/gmail/desconectar class=row>{_hidden(csrf)}"
                  f"<button>Desconectar Gmail</button></form>")
         elif gm.get("needs_reconnect"):
@@ -176,7 +178,7 @@ class Views:
                              f"<label for=ct>Pega aquí su contenido</label><textarea name=texto id=ct></textarea>"
                              f"<div class=row><button>Guardar credencial</button><span class=hint>Queda en tu Llavero.</span></div></form></details>")
             g = ((f"<p class=\"flash err\">{_e(gm['error'])}</p>" if gm.get("error") else "")
-                 + "<p>Lee tus alertas de LinkedIn y los correos de las empresas de tu embudo, solo lectura; de estos guarda solo el estado, nunca el texto del correo, salvo una oferta que tú decidas guardar: solo con tu sí, cifrada en este Mac.</p>"
+                 + "<p>Lee tus alertas de LinkedIn, los mensajes de reclutadores que LinkedIn copia a Gmail y los correos de las empresas de tu embudo, solo lectura; de estos guarda solo el estado, nunca el texto del correo, salvo una oferta que tú decidas guardar: solo con tu sí, cifrada en este Mac.</p>"
                  + ("<p><a class=\"btn p\" href=/gmail/conectar>Conectar Gmail</a></p>" if gm.get("client_saved")
                     else "<p><a class=\"btn p\" href=/gmail/guia>Guía paso a paso: crea tu proyecto de Google</a></p>")
                  + (f"<details><summary>Cambiar la credencial</summary>{client_form}</details>" if gm.get("client_saved") else client_form))
@@ -566,6 +568,33 @@ if (bridge && box) {
         gmail_alerts.save_state(st, self.app.gmail_state)
         h._flash("ok", "Hunter vuelve a leer los correos de empresas." if st["company_mail"]
                  else "Hunter ya no lee correos de empresas.")
+        h._redirect(sources_rows_ui.url("gmail"))
+
+    @staticmethod
+    def _recruiter_mail(csrf, on):
+        """The switch «Leer mensajes de reclutadores»: off, Gmail sync keeps to alerts and company mail."""
+        return (f"<form method=post action=/gmail/reclutadores class=row>{_hidden(csrf, estado='off' if on else 'on')}"
+                f"<button role=switch aria-checked={'true' if on else 'false'}>"
+                f"{'Dejar de leer mensajes de reclutadores' if on else 'Leer mensajes de reclutadores'}</button></form>"
+                "<p class=hint>" + ("Lee los mensajes de reclutadores que LinkedIn copia a Gmail y te pregunta si son una "
+                                    "oportunidad. Solo lee el remitente, el asunto y la fecha; nunca abre LinkedIn ni guarda el "
+                                    "texto del correo." if on else
+                                    "Apagado: no lee los mensajes de reclutadores que LinkedIn copia a Gmail. Al encenderlo, "
+                                    "lee los recientes.") + "</p>")
+
+    def gmail_reclutadores(self, h, form):
+        try:
+            st = gmail_alerts.load_state_for_write(self.app.gmail_state)
+        except gmail_alerts.state_file.Unreadable as exc:
+            h._flash("err", str(exc))
+            return h._redirect(sources_rows_ui.url("gmail"))
+        st["recruiter_mail"] = form.get("estado") == "on"
+        if st["recruiter_mail"]:
+            st["history_id"] = ""  # read recent mail once, as after a reconnect
+            st["recruiter_rules"] = mail_recruiters.VERSION
+        gmail_alerts.save_state(st, self.app.gmail_state)
+        h._flash("ok", "Hunter vuelve a leer los mensajes de reclutadores." if st["recruiter_mail"]
+                 else "Hunter ya no lee los mensajes de reclutadores.")
         h._redirect(sources_rows_ui.url("gmail"))
 
     def gmail_etiqueta(self, h, form):

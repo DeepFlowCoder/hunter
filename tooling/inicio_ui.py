@@ -14,7 +14,7 @@ import time
 import urllib.parse
 
 from tooling import (agente_tarjeta_ui, app_core as core, caso_ui, datos_zip, decision_cards, decision_cards_html, deck_ui,
-                     documents, failures, funnel_metrics, grouping, interviews, mail_replies,
+                     documents, failures, funnel_metrics, grouping, interviews, mail_recruiters, mail_replies,
                      ofertas, outreach, proceso_ui, state_file, survey, ui_text, workflow)
 from tooling.app_core import db_rows
 from tooling.bank_ui import pdf_actions
@@ -27,7 +27,7 @@ from tooling.ui_base import _e, _hidden, empty_html, is_new
 from tooling import rutas
 
 LANES = (("decidir", "Por decidir"), ("curso", "En curso"), ("despues", "Después"))
-MAIL_ASKS = ("process", "assign")  # the cards about mail of a role not in motion, drawn above the lanes
+MAIL_ASKS = ("process", "assign", "opportunity")  # the cards about mail outside the lanes, drawn above them
 MAIL_ASKS_SHOWN = 3
 ASKS = ("reply", "offer", "sent", "interview", "stuck")  # the cards of decision_cards.build a role in motion opens with
 NEXT_LABELS = {"Applied": "Ya la envié", "Phone Screen": "Tengo entrevista", "Technical": "Pasé a técnica",
@@ -454,7 +454,8 @@ class Views:
         if not profiled:  # a search before the person's own profile would score with the example one
             sit = {**sit, "search": None}
         cards = decision_cards.build(sit, rows, hist, mail_replies.load_events(), outreach.records(),
-                                     {"bring": not profiled and h.sess.get("via") != "phone"}, self._answered_offers())
+                                     {"bring": not profiled and h.sess.get("via") != "phone"}, self._answered_offers(),
+                                     recruiters=mail_recruiters.load())
         fresh = not rows and not profiled
         if lane == "decidir":
             body = self._decide_lane(h, deck, moving, held, profiles)

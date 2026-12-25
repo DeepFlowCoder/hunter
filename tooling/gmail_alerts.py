@@ -481,7 +481,7 @@ def fetch_message(keychain, msg_id, *, http=None):
 CONNECTION = ("connected", "needs_reconnect", "email", "connected_at", "label", "history_id")
 
 
-def fetch_alerts(keychain, state, *, http=None, days=DEFAULT_DAYS, label=None, on_other=None):
+def fetch_alerts(keychain, state, *, http=None, days=DEFAULT_DAYS, label=None, on_other=None, backfill=False):
     """New messages since the last read of `state`. -> (alert raws, other events, the read's connection fields).
 
     Bodies are downloaded only for the LinkedIn alert sender. For every other
@@ -497,7 +497,7 @@ def fetch_alerts(keychain, state, *, http=None, days=DEFAULT_DAYS, label=None, o
     label = label if label is not None else state.get("label") or ""
     lid = label_id(http, token, label) if label else None
     listed = None
-    if state.get("history_id"):
+    if state.get("history_id") and not backfill:
         listed = _list_history(http, token, state["history_id"], None)
     if listed is None:
         status, prof = _get(http, token, "profile")
@@ -524,7 +524,7 @@ def fetch_alerts(keychain, state, *, http=None, days=DEFAULT_DAYS, label=None, o
 
 
 def sync(keychain=None, *, http=None, client=None, days=DEFAULT_DAYS, label=None, today=None,
-         dry_run=False, targets_path=None, state_path=None, lock=None, on_other=None, recheck=None):
+         dry_run=False, targets_path=None, state_path=None, lock=None, on_other=None, recheck=None, backfill=False):
     """Read new alerts from Gmail and ingest their jobs. -> summary dict.
 
     The history id only advances after the jobs are ingested, so a failed run
@@ -534,6 +534,8 @@ def sync(keychain=None, *, http=None, client=None, days=DEFAULT_DAYS, label=None
     only the state reads and writes and the ingest; Gmail is read without it. A dry run writes nothing, not
     the state either. `recheck` (mail_replies.Recheck) judges the stored events again, before any new mail is read,
     when the rules or the grant changed since they were judged: summary["rechecked"] holds its counts.
+    `backfill` reads from the no-history window once instead of `history_id`, for a reader enabled on an
+    existing connection; the caller marks that reader done after this returns.
     """
     keychain = keychain or Keychain()
     lock = lock or contextlib.nullcontext()
@@ -546,7 +548,8 @@ def sync(keychain=None, *, http=None, client=None, days=DEFAULT_DAYS, label=None
             http = http or Http()
             token = access_token(keychain, http)
             rechecked = recheck.run(lambda msg_id: raw_or_none(http, token, msg_id), dry_run=dry_run)
-        raws, events, read = fetch_alerts(keychain, begun, http=http, days=days, label=label, on_other=on_other)
+        raws, events, read = fetch_alerts(keychain, begun, http=http, days=days, label=label, on_other=on_other,
+                                          backfill=backfill)
     except Revoked as e:
         if not dry_run:
             with lock:
@@ -600,8 +603,8 @@ def main(argv=None):
     s.add_argument("--label", help="only read alerts under this Gmail label (remembered)")
     s.add_argument("--replies", action="store_true",
                    help="also detect replies, rejections and invites from pipeline companies "
-                        "and ATS senders (tooling/mail_replies.py; D3), unless the app's switch "
-                        "«Leer correos de empresas» is off")
+                        "and ATS senders, and recruiter messages copied by LinkedIn to Gmail "
+                        "into «¿Es una oportunidad?» decisions, unless their Fuentes switches are off")
     s.add_argument("--targets", help="targets YAML (default: data/targets.yaml)")
     s.add_argument("--dry-run", action="store_true", help="read and resolve, but write nothing")
     s.add_argument("--json", action="store_true")
@@ -629,19 +632,33 @@ def main(argv=None):
             if a.if_connected and not st.get("connected"):
                 return 0
             on_other = recheck = None
+            backfill = False
+            backfill_version = None
             if a.replies:
-                from tooling import mail_replies
+                from tooling import mail_recruiters, mail_replies
+                company = (mail_replies.handler(lock=lock, dry_run=a.dry_run)
+                           if mail_replies.reads_company_mail(st) else None)
+                recruiter = (mail_recruiters.handler(lock=lock, dry_run=a.dry_run)
+                             if mail_recruiters.reads(st) else None)
+                on_other = mail_recruiters.router(company=company, recruiter=recruiter)
                 if mail_replies.reads_company_mail(st):
-                    on_other = mail_replies.handler(lock=lock, dry_run=a.dry_run)
                     recheck = mail_replies.Recheck(lock=lock)
+                backfill = bool(recruiter) and st.get("recruiter_rules") != mail_recruiters.VERSION
+                if backfill:
+                    backfill_version = mail_recruiters.VERSION
             summary = sync(days=a.days, label=a.label, targets_path=a.targets, dry_run=a.dry_run,
-                           lock=lock, on_other=on_other, recheck=recheck)
+                           lock=lock, on_other=on_other, recheck=recheck, backfill=backfill)
+            if backfill and backfill_version is not None and not a.dry_run:
+                with lock:
+                    fresh = load_state_for_write()
+                    fresh["recruiter_rules"] = backfill_version
+                    save_state(fresh)
             if a.json:
                 print(json.dumps(summary, ensure_ascii=False, indent=2, default=str))
             else:
                 linkedin_alerts.print_summary(summary)
                 for e in summary.get("mail_events") or []:
-                    print(f"mail: {e['company']}: {e['kind']}")
+                    print(f"mail: {e.get('company') or 'reclutador'}: {e['kind']}")
                 if summary.get("rechecked"):
                     print("mail: stored events judged again: "
                           + ", ".join(f"{k} {v}" for k, v in summary["rechecked"].items()))

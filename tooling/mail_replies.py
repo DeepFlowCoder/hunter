@@ -44,7 +44,7 @@ import os
 import re
 import sqlite3
 
-from tooling import discover, mail_follow, mail_domains, mail_link
+from tooling import discover, mail_domains, mail_follow, mail_link, mail_recruiters
 from tooling import pipeline_db as db
 from tooling import state_file, workflow
 
@@ -531,7 +531,14 @@ def judge(msg_id, sender, fetch_raw, *, companies, prior=(), today=None):
         return None
     raw = fetch_raw()
     text = _text(raw)
-    if not about_an_application(raw, sender, ats=is_ats(sender), text=text):
+    calendar = _calendar(raw)
+    followed = mail_recruiters.followed_keys()
+    followed_company = bool(direct) and any(r["key"] in followed for r in _roles(direct))
+    msg = email.message_from_bytes(raw)
+    bulk = bool(msg.get("List-Unsubscribe") or msg.get("List-Id")
+                or (msg.get("Precedence") or "").strip().lower() in ("bulk", "list", "junk"))
+    if not (about_an_application(raw, sender, ats=is_ats(sender), text=text)
+            or (followed_company and not bulk)):
         return None
     company = direct
     if not company:
@@ -540,12 +547,18 @@ def judge(msg_id, sender, fetch_raw, *, companies, prior=(), today=None):
         if len(matches) != 1:
             return None  # careers or ATS mail we cannot attribute to one pipeline company
         company = matches[0]
-    subject = _fold(_subject(email.message_from_bytes(raw)))
+    subject = _fold(_subject(msg))
     kind = classify(text, subject)
+    if calendar and _calendar_start(calendar) and kind != "rejection":
+        kind = "invite"
     received = _received_at(raw, today)
-    return {"id": msg_id, "company": company, "kind": kind, "at": received,
-            "rules": RULES_VERSION, "key": mail_link.link(company, _roles(company), text, prior, workflow.CLOSED),
-            **(read_date(text, kind, received, _calendar(raw)) or {}), **({"offer": True} if possible_offer(text) else {})}
+    roles = _roles(company)
+    key = mail_link.link(company, roles, text, prior, workflow.CLOSED)
+    if not key:
+        mine = [r["key"] for r in roles if r["key"] in followed]
+        key = mine[0] if len(mine) == 1 else ""
+    return {"id": msg_id, "company": company, "kind": kind, "at": received, "rules": RULES_VERSION, "key": key,
+            **(read_date(text, kind, received, calendar) or {}), **({"offer": True} if possible_offer(text) else {})}
 
 
 def process(msg_id, sender, fetch_raw, *, companies, events_path=None, today=None, lock=None, dry_run=False):
