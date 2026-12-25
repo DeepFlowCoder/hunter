@@ -116,4 +116,4 @@ def test_info_plist_carries_the_version_spanish_minimum_macos_category_and_right
 def test_both_packagers_write_the_plist_through_the_one_script():
     for script in ("empaquetar.sh", "instalar-icono.sh"):
         text = open(os.path.join(ROOT, "tooling", script), encoding="utf-8").read()
-        assert 'tooling/info_plist.py "$CONT"' in text, script
+        assert '-m tooling.info_plist "$CONT"' in text, script

@@ -15,10 +15,7 @@ import json
 import urllib.error
 import urllib.request
 
-try:
-    from version import REPO, VERSION, order_key
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling.version import REPO, VERSION, order_key
+from tooling.version import REPO, VERSION, order_key
 
 # Sparkle's SUPublicEDKey: base64 of the Ed25519 public key.
 CLAVE_PUBLICA = "NWuKkaSOcpDOePsKETnYzzPPCRxaZX0ScLPi05k01UE="

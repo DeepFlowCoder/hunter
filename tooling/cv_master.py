@@ -7,13 +7,7 @@ the master it replaces under `anteriores/` with its date.
 """
 import re
 from pathlib import Path
-try:
-    import bank
-    import cv_profile
-    import documents
-    import state_file
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import bank, cv_profile, documents, state_file
+from tooling import bank, cv_profile, documents, state_file
 
 NAME = "maestro.md"
 TYPES = {".pdf", ".docx", ".md", ".txt"}

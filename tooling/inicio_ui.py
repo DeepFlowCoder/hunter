@@ -13,50 +13,18 @@ import json
 import time
 import urllib.parse
 
-try:
-    import agente_tarjeta_ui
-    import app_core as core
-    import caso_ui
-    import datos_zip
-    import decision_cards
-    import decision_cards_html
-    import deck_ui
-    import documents
-    import failures
-    import funnel_metrics
-    import grouping
-    import interviews
-    import mail_replies
-    import ofertas
-    import outreach
-    import proceso_ui
-    import state_file
-    import survey
-    import ui_text
-    import workflow
-    from app_core import db_rows
-    from bank_ui import pdf_actions
-    from cards_html import verdict_html, verdict_summary_html
-    from decision import applied_companies
-    from flow_html import interview_when, next_step, week_sentence
-    from profile_edit import private_profiles
-    from ui_base import _e, _hidden, empty_html, is_new
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import (agente_tarjeta_ui, app_core as core, caso_ui, datos_zip, decision_cards, decision_cards_html, deck_ui,
-                         documents, failures, funnel_metrics, grouping, interviews, mail_replies,
-                         ofertas, outreach, proceso_ui, state_file, survey, ui_text, workflow)
-    from tooling.app_core import db_rows
-    from tooling.bank_ui import pdf_actions
-    from tooling.cards_html import verdict_html, verdict_summary_html
-    from tooling.decision import applied_companies
-    from tooling.flow_html import interview_when, next_step, week_sentence
-    from tooling.profile_edit import private_profiles
-    from tooling.ui_base import _e, _hidden, empty_html, is_new
+from tooling import (agente_tarjeta_ui, app_core as core, caso_ui, datos_zip, decision_cards, decision_cards_html, deck_ui,
+                     documents, failures, funnel_metrics, grouping, interviews, mail_replies,
+                     ofertas, outreach, proceso_ui, state_file, survey, ui_text, workflow)
+from tooling.app_core import db_rows
+from tooling.bank_ui import pdf_actions
+from tooling.cards_html import verdict_html, verdict_summary_html
+from tooling.decision import applied_companies
+from tooling.flow_html import interview_when, next_step, week_sentence
+from tooling.profile_edit import private_profiles
+from tooling.ui_base import _e, _hidden, empty_html, is_new
 
-try:
-    import rutas
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import rutas
+from tooling import rutas
 
 LANES = (("decidir", "Por decidir"), ("curso", "En curso"), ("despues", "Después"))
 MAIL_ASKS = ("process", "assign")  # the cards about mail of a role not in motion, drawn above the lanes

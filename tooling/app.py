@@ -33,7 +33,7 @@ only the public half, and after a restart the phone signs a single-use challenge
 of this run for a fresh session on the tailnet Host (tooling/phone_ui.py).
 
 Usage (tooling/app.sh does this for you):
-  python3 tooling/app.py --app --puerto 18094 --entrada PATH
+  python3 -m tooling.app --app --puerto 18094 --entrada PATH
 """
 import os
 import json
@@ -51,86 +51,15 @@ import threading
 import urllib.parse
 import http.server
 import http.cookies
-try:
-    import discover
-    import gmail_alerts
-    import linkedin_alerts
-    import pipeline_db
-    import mail_replies
-    import phone
-    import second_reader
-    import failures
-    import triage
-    import workflow
-    import referrals_ui
-    import fit_review_ui
-    import fit_ui
-    import capture
-    import claude_code
-    import filevault
-    import capture_mail
-    import bank_ui
-    import recordings_ui
-    import prep_ui
-    import ensayo_ui
-    import oferta_ui
-    import correo_proceso_ui
-    import drafting
-    import drafting_ui
-    import cv_ui
-    import por_enviar_ui
-    import caso_auto
-    import caso_ui
-    import llm_jobs
-    import loopback
-    import prefill
-    import prefill_ui
-    import formulario_ui
-    import paquete
-    import ui_text
-    import icono
-    import uploads
-    import rutas
-    import home_ui
-    import inicio_ui
-    import agente_tarjeta_ui
-    import copiloto_ui
-    import decidir_ui
-    import intake_ui
-    import vacante_ui
-    import historial_ui
-    import documents_ui
-    import settings_ui
-    import datos_ui
-    import datos_zip
-    import sources
-    import sources_ui
-    import gmail_guide_ui
-    import phone_guide_ui
-    import profile_ui
-    import survey_ui
-    import memoria_ui
-    import perfil_publico_ui
-    import phone_ui
-    import apns
-    from phone_pairing import PairingMixin, tokens_match
-    import app_core as core
-    from app_core import ENTRY_TTL, _sources, capture_one, db_rows
-    from cards_html import capture_form_html
-    from decision_cards_html import day_words
-    from profile_edit import private_profiles
-    from ui_base import BRAND_MARK, COPY_SCRIPT, CSS, GUARD_SCRIPT, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, NAV, NAV_ICONS, PHONE_COLORS, SECTION, SUBVIEWS, SHEET_SCRIPT, UNDO_STAGE_SCRIPT, LANE_OF, _e, _hidden, empty_html, segmented_html
-    from daily_schedule import Schedule
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import apns, claude_code, filevault, discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, ensayo_ui, oferta_ui, correo_proceso_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, caso_auto, caso_ui, llm_jobs, loopback, prefill, prefill_ui, formulario_ui, paquete, ui_text, icono, uploads, rutas, home_ui, inicio_ui, copiloto_ui, agente_tarjeta_ui, decidir_ui, intake_ui, vacante_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources, sources_ui, gmail_guide_ui, phone_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui, phone_ui
-    from tooling.phone_pairing import PairingMixin, tokens_match
-    from tooling import app_core as core
-    from tooling.app_core import ENTRY_TTL, _sources, capture_one, db_rows
-    from tooling.cards_html import capture_form_html
-    from tooling.decision_cards_html import day_words
-    from tooling.profile_edit import private_profiles
-    from tooling.ui_base import BRAND_MARK, COPY_SCRIPT, CSS, GUARD_SCRIPT, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, NAV, NAV_ICONS, PHONE_COLORS, SECTION, SUBVIEWS, SHEET_SCRIPT, UNDO_STAGE_SCRIPT, LANE_OF, _e, _hidden, empty_html, segmented_html
-    from tooling.daily_schedule import Schedule
+from tooling import apns, correo_proceso_ui, claude_code, filevault, discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, ensayo_ui, oferta_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, caso_auto, caso_ui, llm_jobs, loopback, prefill, prefill_ui, formulario_ui, paquete, ui_text, icono, uploads, rutas, home_ui, inicio_ui, copiloto_ui, agente_tarjeta_ui, decidir_ui, intake_ui, vacante_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources, sources_ui, gmail_guide_ui, phone_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui, phone_ui
+from tooling.phone_pairing import PairingMixin, tokens_match
+from tooling import app_core as core
+from tooling.app_core import ENTRY_TTL, _sources, capture_one, db_rows
+from tooling.cards_html import capture_form_html
+from tooling.decision_cards_html import day_words
+from tooling.profile_edit import private_profiles
+from tooling.ui_base import BRAND_MARK, COPY_SCRIPT, CSS, GUARD_SCRIPT, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, NAV, NAV_ICONS, PHONE_COLORS, SECTION, SUBVIEWS, SHEET_SCRIPT, UNDO_STAGE_SCRIPT, LANE_OF, _e, _hidden, empty_html, segmented_html
+from tooling.daily_schedule import Schedule
 
 PORT = 18094     # el 8094 es de finco; tooling/app.sh y extension/manifest.json repiten este número
 MAX_BODY = uploads.MAX_BODY  # bytes per form POST; each raw-body upload's own ceiling is declared by its screen (tooling/rutas.py)
@@ -876,10 +805,7 @@ def main(argv=None):
     # once serve() answers.
     signal.signal(signal.SIGUSR2, lambda *_: app.mint_entry())
     signal.signal(signal.SIGTERM, lambda *_: app.shutdown_soon())
-    try:
-        import documents
-    except ImportError:  # pragma: no cover - exercised when imported as a package
-        from tooling import documents
+    from tooling import documents
     try:
         paquete.sync_extension()
     except OSError as e:

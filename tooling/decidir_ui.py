@@ -5,35 +5,15 @@ the disposition POST every decision goes through. Por decidir, the deck, is the 
 """
 import json
 import urllib.parse
-try:
-    import deck_ui
-    import agente_tarjeta_ui
-    import failures
-    from decision import applied_companies, decide
-    import workflow
-    import grouping
-    import quadrant
-    import paging
-    import role_fit
-    import app_core as core
-    import caso_ui
-    from cards_html import _signals, case_html, row_html
-    from decision_cards_html import search_when
-    from flow_html import _n, _paste_box, outreach_html
-    from ui_base import NEW_CHIP, _e, _safe_href, empty_html, head_html, is_new, segmented_html, tabs_html
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling.decision import applied_companies, decide
-    from tooling import agente_tarjeta_ui, caso_ui, deck_ui, failures, workflow, grouping, quadrant, paging, role_fit
-    from tooling import app_core as core
-    from tooling.cards_html import _signals, case_html, row_html
-    from tooling.decision_cards_html import search_when
-    from tooling.flow_html import _n, _paste_box, outreach_html
-    from tooling.ui_base import NEW_CHIP, _e, _safe_href, empty_html, head_html, is_new, segmented_html, tabs_html
+from tooling.decision import applied_companies, decide
+from tooling import agente_tarjeta_ui, caso_ui, deck_ui, failures, workflow, grouping, quadrant, paging, role_fit
+from tooling import app_core as core
+from tooling.cards_html import _signals, case_html, row_html
+from tooling.decision_cards_html import search_when
+from tooling.flow_html import _n, _paste_box, outreach_html
+from tooling.ui_base import NEW_CHIP, _e, _safe_href, empty_html, head_html, is_new, segmented_html, tabs_html
 
-try:
-    import rutas
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import rutas
+from tooling import rutas
 
 # What one decision of the deck's `lote` may hold: the role's short ref, the choice, the send's id and what is saved.
 LOTE_FIELDS = {"r", "d", "envio", "razon", "motivo", "misma_empresa", "contra", "vuelve"}

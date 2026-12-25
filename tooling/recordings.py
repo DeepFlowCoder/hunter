@@ -14,17 +14,7 @@ import shutil
 import subprocess
 import tempfile
 
-try:
-    import applications as a
-    import bank
-    import discover
-    import documents
-    import failures
-    import interviews
-    import retro_watch
-    import gmail_alerts  # noqa: F401 (tests reach rec.gmail_alerts.Keychain)
-except ImportError:
-    from tooling import applications as a, bank, discover, documents, failures, interviews, retro_watch, gmail_alerts  # noqa: F401 (tests reach rec.gmail_alerts.Keychain)
+from tooling import applications as a, bank, discover, documents, failures, interviews, retro_watch, gmail_alerts  # noqa: F401 (tests reach rec.gmail_alerts.Keychain)
 
 AUDIO = {'.m4a', '.mp3', '.wav', '.mp4', '.webm', '.ogg', '.flac'}
 MAX_AUDIO = 256 * 1024 * 1024

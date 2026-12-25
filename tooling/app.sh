@@ -65,7 +65,7 @@ quien() { lsof -nP -tiTCP:"${1:-$PUERTO}" -sTCP:LISTEN 2>/dev/null || true; }
 hunters() {
   local pid dir
   for pid in $(quien "${1:-$PUERTO}"); do
-    ps -o command= -p "$pid" 2>/dev/null | grep -Eq -- 'tooling/app\.py --app( |$)' || continue
+    ps -o command= -p "$pid" 2>/dev/null | grep -Eq -- '-m tooling\.app --app( |$)' || continue
     dir="$(lsof -nP -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -n 1)"
     printf '%b\n' "$dir"
   done
@@ -187,7 +187,7 @@ case "${1:-}" in
     POLL_PID=$!
     echo "LA APP: se abre sola en el navegador (127.0.0.1:$PUERTO).${NATIVO:+ Python nativo arm64.}"
     echo "para apagarla: el botón «Apagar» de la página, Ctrl-C aquí, o sh tooling/app.sh cerrar"
-    $NATIVO "$PY" tooling/app.py --app --puerto "$PUERTO" --entrada "$ENTRADA"
+    $NATIVO "$PY" -m tooling.app --app --puerto "$PUERTO" --entrada "$ENTRADA"
     ;;
   estado)
     P="$(quien)"

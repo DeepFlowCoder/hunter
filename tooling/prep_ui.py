@@ -10,36 +10,14 @@ import secrets
 import tempfile
 import urllib.parse
 
-try:
-    import ui_text
-except ImportError:
-    from tooling import ui_text
+from tooling import ui_text
 
-try:
-    from ui_base import focus_bar_html, segmented_html, tabs_html
-except ImportError:
-    from tooling.ui_base import focus_bar_html, segmented_html, tabs_html
+from tooling.ui_base import focus_bar_html, segmented_html, tabs_html
 
-try:
-    import bank
-    import bank_ui as ui
-    import documents
-    import ensayo_ui
-    import geography
-    import prep
-    import prep_llm
-    import prep_sources
-    import providers
-    import recordings
-    import second_reader
-except ImportError:
-    from tooling import (bank, bank_ui as ui, documents, ensayo_ui, geography, prep, prep_llm, prep_sources, providers, recordings,
-                         second_reader)
+from tooling import (bank, bank_ui as ui, documents, ensayo_ui, geography, prep, prep_llm, prep_sources, providers, recordings,
+                     second_reader)
 
-try:
-    import rutas
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import rutas
+from tooling import rutas
 
 e, hidden = ui.e, ui.hidden
 THEMES = 'liderazgo, conflicto, datos, fracaso, ambigüedad, influencia, cliente y automatización'

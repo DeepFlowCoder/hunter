@@ -24,10 +24,10 @@ adjacent lane caps the recommendation at CONSIDER, and hard disqualifiers zero
 the whole score instantly.
 
 CLI:
-  python3 tooling/triage.py score [--file JD.md | --url URL | stdin] \
+  python3 -m tooling.triage score [--file JD.md | --url URL | stdin] \
       [--company C] [--title T] [--location L] [--warm] \
       [--profile profile.yaml] [--json] [--write]
-  python3 tooling/triage.py daily [--profile profile.yaml] [--n 10] [--json] [--report]
+  python3 -m tooling.triage daily [--profile profile.yaml] [--n 10] [--json] [--report]
 
 `daily` ties the gate into the existing disposition machinery: it scores every
 undispositioned row that has a JD.md in its opportunity folder, sets the
@@ -53,17 +53,7 @@ import contextlib
 import datetime
 import urllib.request
 
-# Resolve the pipeline_db module the same way it is reachable both as a script
-# (python3 tooling/triage.py) and as a package (from tooling import triage).
-try:
-    import evaluator
-    import pipeline_db
-    import linkedin_connections
-    import salary_text
-    import second_reader
-    import yaml_cache
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import evaluator, pipeline_db, linkedin_connections, salary_text, second_reader, yaml_cache
+from tooling import evaluator, pipeline_db, linkedin_connections, salary_text, second_reader, yaml_cache
 
 ROOT = os.environ.get("PIPELINE_ROOT") or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 OPPS_DIR = os.environ.get("OPPORTUNITIES_DIR") or os.path.join(ROOT, "Opportunities")
@@ -773,10 +763,7 @@ def _daily_score(row, jd, profiles, connections, caller=None, evaluation_key=Non
 # ---------- CLI ----------
 def fetch_url(url, timeout=30):
     """Plain-text fetch: real User-Agent, no cookies, no browser rendering."""
-    try:
-        import discover
-    except ImportError:  # pragma: no cover - exercised when imported as a package
-        from tooling import discover
+    from tooling import discover
     if discover.is_never_fetch(url):
         raise SystemExit("score: linkedin.com is never fetched; paste the JD (stdin or --file) instead")
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
@@ -879,10 +866,7 @@ def cmd_daily(args):
     else:
         _print_daily(summary)
     if args.report:
-        try:
-            import report
-        except ImportError:  # pragma: no cover - exercised when imported as a package
-            from tooling import report
+        from tooling import report
         out = sys.stderr if args.json else sys.stdout  # keep --json stdout parseable
         print(file=out)
         report.publish(summary, profile=profiles, profile_path=profile_paths, out=out)

@@ -13,22 +13,10 @@ receives opens a session later.
 """
 import json
 
-try:
-    import apns
-    import daily_notice
-    import failures
-    import phone
-    import phone_keys
-    import uploads
-    from ui_base import CSS, HEAD_ICONS, _e
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import apns, daily_notice, failures, phone, phone_keys, uploads
-    from tooling.ui_base import CSS, HEAD_ICONS, _e
+from tooling import apns, daily_notice, failures, phone, phone_keys, uploads
+from tooling.ui_base import CSS, HEAD_ICONS, _e
 
-try:
-    import rutas
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import rutas
+from tooling import rutas
 
 SESSION_FLAGS = "HttpOnly; Secure; SameSite=Strict; Path=/"
 MAX_JSON = 4096

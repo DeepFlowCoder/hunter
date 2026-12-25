@@ -86,10 +86,10 @@ instalar() {
     -o "$CONT/MacOS/$EJECUTABLE" || { echo "no pude compilar la ventana de tooling/ventana." >&2; exit 1; }
 
   # ── icono: tooling/icono.py → los diez tamaños → .icns ──
-  "$PY" tooling/icono.py --iconset "$TMP/icono.iconset"
+  "$PY" -m tooling.icono --iconset "$TMP/icono.iconset"
   iconutil -c icns "$TMP/icono.iconset" -o "$CONT/Resources/busqueda.icns"
 
-  "$PY" tooling/info_plist.py "$CONT" "$NOMBRE" "$IDENTIFICADOR" "$EJECUTABLE"
+  "$PY" -m tooling.info_plist "$CONT" "$NOMBRE" "$IDENTIFICADOR" "$EJECUTABLE"
 
   SERVIDOR="$CONT/MacOS/servidor"
   {

@@ -4,7 +4,7 @@ icono.py — the one source of Hunter's icon (stdlib only; the images are drawn,
 
 Every size and surface comes from the drawings below: the app icon (.icns via tooling/instalar-icono.sh and
 tooling/empaquetar.sh), the browser-tab, phone home-screen and manifest icons the app serves, the extension's
-toolbar icons and the public page's icon. `python3 tooling/icono.py --todo` rewrites the files that live in
+toolbar icons and the public page's icon. `python3 -m tooling.icono --todo` rewrites the files that live in
 the repository (extension/icons, sitio/icono, tooling/iconos); tests/test_icono.py fails when they drift from this file.
 
 Geometry is Apple's icon grid: a 1024 canvas with an 824 body (100 px margin) whose corner radius is 185.
@@ -13,9 +13,9 @@ Geometry is Apple's icon grid: a 1024 canvas with an 824 body (100 px margin) wh
 Colors are the app's own light tokens (ui_base.CSS): --bg, the warm paper, for the body and --bar, the forest
 green, for the mark and its dot. `svg` writes the same drawing for the page's brand mark, in the page's colours.
 
-  python3 tooling/icono.py --salida icon.png [--lado 1024] [--variante pestana]
-  python3 tooling/icono.py --iconset DIR        # the ten sizes iconutil wants
-  python3 tooling/icono.py --todo               # the files kept in the repository
+  python3 -m tooling.icono --salida icon.png [--lado 1024] [--variante pestana]
+  python3 -m tooling.icono --iconset DIR        # the ten sizes iconutil wants
+  python3 -m tooling.icono --todo               # the files kept in the repository
 """
 import os
 import sys

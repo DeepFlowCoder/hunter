@@ -7,12 +7,7 @@ card (`agente_tarjeta`).
 """
 import re
 
-try:
-    import copiloto
-    import datos
-    import vocabulario
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import copiloto, datos, vocabulario
+from tooling import copiloto, datos, vocabulario
 
 USE = copiloto.USE
 

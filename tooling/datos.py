@@ -53,10 +53,7 @@ OTHER_EMAIL, OTHER_PHONE, OTHER_LINK = "[correo omitido]", "[teléfono omitido]"
 
 
 def current():
-    try:
-        import prefill
-    except ImportError:
-        from tooling import prefill
+    from tooling import prefill
     return prefill.load_data()
 
 
@@ -183,10 +180,7 @@ def record(pdf, fp, docx_sha=""):
 
 
 def _write(path, text):
-    try:
-        import bank
-    except ImportError:
-        from tooling import bank
+    from tooling import bank
     bank.private_write(path, text)
 
 

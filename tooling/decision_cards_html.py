@@ -8,16 +8,8 @@ passes its own lane).
 """
 import urllib.parse
 
-try:
-    import datos_ui
-    import datos_zip
-    import mail_replies
-    import ui_text
-    import workflow
-    from ui_base import _e, _hidden, _icon
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import datos_ui, datos_zip, mail_replies, ui_text, workflow
-    from tooling.ui_base import _e, _hidden, _icon
+from tooling import datos_ui, datos_zip, mail_replies, ui_text, workflow
+from tooling.ui_base import _e, _hidden, _icon
 
 WEEKDAYS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
 HOME = "/"

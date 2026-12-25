@@ -4,17 +4,10 @@ Each person connects with a Google Cloud project of their own: a shared one woul
 verification of a restricted Gmail scope. The steps mirror docs/gmail.md; `Views` is built and
 routed in app.make_handler.
 """
-try:
-    import gmail_alerts
-    from ui_base import _e
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import gmail_alerts
-    from tooling.ui_base import _e
+from tooling import gmail_alerts
+from tooling.ui_base import _e
 
-try:
-    import rutas
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import rutas
+from tooling import rutas
 
 PROJECT, APP_NAME, CLIENT = "hunter-local", "Hunter", "hunter"
 

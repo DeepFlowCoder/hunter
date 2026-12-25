@@ -8,10 +8,7 @@ import subprocess
 import sys
 import tempfile
 
-try:
-    import pipeline_db
-except ImportError:
-    from tooling import pipeline_db
+from tooling import pipeline_db
 
 
 def run(root=None, runner=None):

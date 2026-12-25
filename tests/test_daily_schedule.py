@@ -23,7 +23,7 @@ def test_only_the_switch_installs_or_removes_the_job(tmp_path):
     schedule.set_enabled(True)
     data = plistlib.loads(schedule.path.read_bytes())
     assert data["StartCalendarInterval"] == {"Hour": 6, "Minute": 30}
-    assert data["ProgramArguments"] == [sys.executable, str(schedule.root / "tooling" / "scheduled_daily.py")]
+    assert data["ProgramArguments"] == [sys.executable, "-m", "tooling.scheduled_daily"]
     assert data["EnvironmentVariables"]["PYTHON"] == sys.executable
     assert "RunAtLoad" not in data
     assert schedule.status() == "on"
@@ -109,10 +109,10 @@ def test_daily_shell_runs_every_step_in_order(tmp_path):
                             "DAILY_TEST_CALLS": str(calls)}, capture_output=True)
     assert result.returncode == 0
     commands = calls.read_text().splitlines()
-    assert commands == ["tooling/discover.py run", "tooling/gmail_alerts.py sync --if-connected --replies",
-                        "tooling/capture_mail.py", "tooling/linkedin_alerts.py run --inbox",
-                        "tooling/linkedin_alerts.py resolve", "tooling/triage.py daily --report",
-                        "tooling/daily_notice.py send"]
+    assert commands == ["-m tooling.discover run", "-m tooling.gmail_alerts sync --if-connected --replies",
+                        "-m tooling.capture_mail", "-m tooling.linkedin_alerts run --inbox",
+                        "-m tooling.linkedin_alerts resolve", "-m tooling.triage daily --report",
+                        "-m tooling.daily_notice send"]
 
 
 def _bundle(tmp_path, name="Hunter.app"):
@@ -173,7 +173,7 @@ def test_the_next_start_of_a_moved_bundle_corrects_the_agents_path(tmp_path):
     assert moved.repair() is True
     data = plistlib.loads(moved.path.read_bytes())
     assert data["WorkingDirectory"] == str(moved.root)
-    assert data["ProgramArguments"][1] == str(moved.root / "tooling" / "scheduled_daily.py")
+    assert data["ProgramArguments"] == [sys.executable, "-m", "tooling.scheduled_daily"]
     assert moved.status() == "on"
     assert moved.repair() is False
 

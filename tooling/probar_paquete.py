@@ -1,6 +1,6 @@
 """Checks a built Hunter.app the way the release workflow needs it: slim, signed, and able to show its cover.
 
-    python3 tooling/probar_paquete.py dist/Hunter.app [--max-mb 65]
+    python3 -m tooling.probar_paquete dist/Hunter.app [--max-mb 65]
 
 Run by the release workflow on each chip's bundle before it becomes a disk image. It fails (exit 1) when the
 bundle carries something the slimming removed, is bigger than the limit, does not pass codesign's strict
@@ -46,10 +46,7 @@ def problems_static(app, max_mb=MAX_MB):
     except (OSError, ValueError):
         return out + ["Info.plist no se puede leer"]
     out += [f"a Info.plist le falta {k}" for k in PLIST_KEYS if not info.get(k)]
-    try:
-        from version import VERSION
-    except ImportError:
-        from tooling.version import VERSION
+    from tooling.version import VERSION
     if info.get("CFBundleShortVersionString") != VERSION:
         out.append(f"Info.plist dice {info.get('CFBundleShortVersionString')}, tooling/version.py dice {VERSION}")
     if not (app / "Contents" / "Resources" / "es.lproj" / "InfoPlist.strings").is_file():

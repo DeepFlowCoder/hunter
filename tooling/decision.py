@@ -4,16 +4,7 @@ Decidir (`decidir_ui`), the extension (`prefill_ui`) and the batch (`por_enviar_
 same-company confirmation, the referral rule for CONSIDER, the stop for SKIP and the person's way past both
 («Postular de todos modos») are written once.
 """
-try:
-    import app_core as core
-    import applications
-    import failures
-    import grouping
-    import outreach
-    import ui_text
-    import workflow
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import app_core as core, applications, failures, grouping, outreach, ui_text, workflow
+from tooling import app_core as core, applications, failures, grouping, outreach, ui_text, workflow
 
 
 def applied_companies(today):

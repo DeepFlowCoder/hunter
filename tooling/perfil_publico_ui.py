@@ -7,24 +7,11 @@ runs outside the app lock; every write to the private file happens inside it. `V
 """
 import datetime as dt
 
-try:
-    import app_core as core
-    import datos
-    import memoria
-    import perfil_publico as pub
-    import providers
-    from por_enviar_ui import COPY_SCRIPT
-    import voz
-    from ui_base import _e, _hidden
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import app_core as core, datos, memoria, perfil_publico as pub, providers, voz
-    from tooling.por_enviar_ui import COPY_SCRIPT
-    from tooling.ui_base import _e, _hidden
+from tooling import app_core as core, datos, memoria, perfil_publico as pub, providers, voz
+from tooling.por_enviar_ui import COPY_SCRIPT
+from tooling.ui_base import _e, _hidden
 
-try:
-    import rutas
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import rutas
+from tooling import rutas
 
 BACK = "/perfil/publico"
 PAGE = BACK  # a view of Biblioteca (ui_base.LIBRARY)

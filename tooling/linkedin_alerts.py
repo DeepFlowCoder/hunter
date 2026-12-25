@@ -32,10 +32,10 @@ Filters: the `linkedin:` mapping in data/targets.yaml (title_include,
 title_exclude, location_include), falling back to its `defaults:`.
 
 CLI:
-  python3 tooling/linkedin_alerts.py parse FILE...            # show the cards, write nothing
-  python3 tooling/linkedin_alerts.py run [FILE...] [--stdin] [--inbox DIR]
+  python3 -m tooling.linkedin_alerts parse FILE...            # show the cards, write nothing
+  python3 -m tooling.linkedin_alerts run [FILE...] [--stdin] [--inbox DIR]
                                      [--targets PATH] [--dry-run] [--json]
-  python3 tooling/linkedin_alerts.py resolve [--targets PATH] [--dry-run] [--json]
+  python3 -m tooling.linkedin_alerts resolve [--targets PATH] [--dry-run] [--json]
 """
 import os
 import re
@@ -47,18 +47,11 @@ import argparse
 import datetime
 import contextlib
 
-try:
-    import board_discovery
-    import discover
-    import pipeline_db
-    import state_file
-    import yaml_cache
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import board_discovery
-    from tooling import discover
-    from tooling import pipeline_db
-    from tooling import state_file
-    from tooling import yaml_cache
+from tooling import board_discovery
+from tooling import discover
+from tooling import pipeline_db
+from tooling import state_file
+from tooling import yaml_cache
 
 INBOX_DIR = os.environ.get("LINKEDIN_INBOX") or os.path.join(discover.ROOT, "data", "linkedin", "inbox")
 SENDER = "jobalerts-noreply@linkedin.com"

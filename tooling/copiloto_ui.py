@@ -4,16 +4,8 @@
 """
 import yaml
 
-try:
-    import app_core as core
-    import copiloto
-    import discover
-    import prep
-    import workflow
-    from app_core import db_rows
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import app_core as core, copiloto, discover, prep, workflow
-    from tooling.app_core import db_rows
+from tooling import app_core as core, copiloto, discover, prep, workflow
+from tooling.app_core import db_rows
 
 
 class Views:

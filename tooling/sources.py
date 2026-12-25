@@ -19,14 +19,7 @@ import re
 import urllib.error
 import urllib.parse
 
-try:
-    import discover
-    import geography
-    import career_sites
-    import gmail_alerts
-    import ui_text
-except ImportError:
-    from tooling import discover, geography, career_sites, gmail_alerts, ui_text
+from tooling import discover, geography, career_sites, gmail_alerts, ui_text
 
 MAX_REDIRECTS = 3
 PREVIEW_REQUESTS = 30   # whole preview, every host; the daily run keeps its own caps

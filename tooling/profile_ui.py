@@ -1,40 +1,18 @@
 """Lo que busco: the profile screen and the welcome wizard. `Views` is built and routed in app.make_handler."""
 import os
 import urllib.parse
-try:
-    import cv_master
-    import filevault
-    import cv_profile
-    import role_fit
-    import salary_text
-    import datos_ui
-    import fit_ui
-    import geography
-    import profile_summary_ui as summary
-    import triage
-    import uploads
-    import app_core as core
-    from targets_edit import read_location, write_location
-    from profile_edit import (BLANK_BASE, WEIGHTS, apply_profile_form, create_profile, cv_skills, example_words, from_plain,
-                              private_profiles, profile_form, profile_label, save_profile, skill_groups, strip_placeholders,
-                              title_rows, wizard_bases)
-    from ui_base import _e, _hidden, field_mark, focus_bar_html, head_html, refused_html, tabs_html
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import filevault
-    from tooling import cv_master, cv_profile, datos_ui, fit_ui, geography, role_fit, salary_text, triage, uploads
-    from tooling import profile_summary_ui as summary
-    from tooling import app_core as core
-    from tooling.targets_edit import read_location, write_location
-    from tooling.profile_edit import (BLANK_BASE, WEIGHTS, apply_profile_form, create_profile, cv_skills, example_words,
-                                      from_plain, private_profiles, profile_form, profile_label, save_profile, skill_groups,
-                                      strip_placeholders, title_rows, wizard_bases)
-    from tooling.ui_base import _e, _hidden, field_mark, focus_bar_html, head_html, refused_html, tabs_html
+from tooling import filevault
+from tooling import cv_master, cv_profile, datos_ui, fit_ui, geography, role_fit, salary_text, triage, uploads
+from tooling import profile_summary_ui as summary
+from tooling import app_core as core
+from tooling.targets_edit import read_location, write_location
+from tooling.profile_edit import (BLANK_BASE, WEIGHTS, apply_profile_form, create_profile, cv_skills, example_words,
+                                  from_plain, private_profiles, profile_form, profile_label, save_profile, skill_groups,
+                                  strip_placeholders, title_rows, wizard_bases)
+from tooling.ui_base import _e, _hidden, field_mark, focus_bar_html, head_html, refused_html, tabs_html
 
 
-try:
-    import rutas
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import rutas
+from tooling import rutas
 
 # Read once at import: the spool ceiling is the product's, not a test's patch of the handler's constant.
 SPOOL_CV = uploads.MAX_UPLOAD

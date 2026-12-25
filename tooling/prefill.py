@@ -24,16 +24,7 @@ import urllib.parse
 
 import yaml
 
-try:
-    import applications as a
-    import bank
-    import capture
-    import career_sites
-    import claims
-    import discover
-    import documents
-except ImportError:
-    from tooling import applications as a, bank, capture, career_sites, claims, discover, documents
+from tooling import applications as a, bank, capture, career_sites, claims, discover, documents
 
 DATA_PATH = Path(os.environ.get("PREFILL_DATA") or Path(discover.ROOT) / "data" / "postular.yaml")
 STATE_DIR = Path(os.environ.get("PREFILL_DIR") or Path(discover.ROOT) / "data" / "prellenado")
@@ -580,10 +571,7 @@ def restrict(fields, decisions):
 # ---------- the note and the one PDF ----------
 def approved_note(row, result):
     """(text, None) for the newest approved note that still traces, or (None, reason). Never untraced text."""
-    try:
-        import drafting
-    except ImportError:
-        from tooling import drafting
+    from tooling import drafting
     saved = [d for d in drafting.drafts(row, "application") if d["approved"].get("note")]
     if not saved:
         return None, "No hay nota aprobada: redáctala y guárdala en Postulación con Claude, o escribe la tuya."

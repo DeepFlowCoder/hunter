@@ -5,12 +5,7 @@ A key is read only for providers that use one; the person's own Claude plan goes
 MCP server that lists no tool (claude_code.py). Its own module so voz and survey_ai share it without importing each other."""
 import time
 
-try:
-    import interview_coach as coach
-    import providers
-    import second_reader as sr
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import interview_coach as coach, providers, second_reader as sr
+from tooling import interview_coach as coach, providers, second_reader as sr
 
 USE = "perfil"
 

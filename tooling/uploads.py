@@ -11,11 +11,7 @@ import os
 import shutil
 import tempfile
 
-try:
-    import bank
-    import datos_zip
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import bank, datos_zip
+from tooling import bank, datos_zip
 
 MAX_UPLOAD = bank.MAX_SOURCE  # the same 8 MB ceiling bank.extract enforces on any source
 MAX_BODY = 1_000_000         # bytes per form POST and per small raw-body upload (the app's ceiling)

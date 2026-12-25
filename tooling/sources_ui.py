@@ -3,36 +3,15 @@ import dataclasses
 import datetime
 import json
 import urllib.parse
-try:
-    import apns
-    import discover
-    import gmail_alerts
-    import linkedin_connections
-    import mail_replies
-    import phone
-    import ui_text
-    import uploads
-    import sources
-    import sources_rows_ui
-    import state_file
-    import app_core as core
-    from decision_cards_html import day_words
-    from app_core import OAUTH_TTL
-    from targets_edit import add_target, apply_filters, filters_html, read_location, read_targets, remove_target, source_filters, target_defaults, update_target
-    from ui_base import CSS, _e, _hidden, head_html
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import apns, discover, gmail_alerts, linkedin_connections, mail_replies, phone, ui_text, uploads, sources, sources_rows_ui, state_file
-    from tooling import app_core as core
-    from tooling.decision_cards_html import day_words
-    from tooling.app_core import OAUTH_TTL
-    from tooling.targets_edit import add_target, apply_filters, filters_html, read_location, read_targets, remove_target, source_filters, target_defaults, update_target
-    from tooling.ui_base import CSS, _e, _hidden, head_html
+from tooling import apns, discover, gmail_alerts, linkedin_connections, mail_replies, phone, ui_text, uploads, sources, sources_rows_ui, state_file
+from tooling import app_core as core
+from tooling.decision_cards_html import day_words
+from tooling.app_core import OAUTH_TTL
+from tooling.targets_edit import add_target, apply_filters, filters_html, read_location, read_targets, remove_target, source_filters, target_defaults, update_target
+from tooling.ui_base import CSS, _e, _hidden, head_html
 
 
-try:
-    import rutas
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import rutas
+from tooling import rutas
 
 # Read once at import: the spool ceiling is the product's, not a test's patch of the handler's constant.
 SPOOL_CONEXIONES = uploads.MAX_UPLOAD

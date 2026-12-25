@@ -6,26 +6,11 @@ import secrets
 import threading
 import urllib.parse
 
-try:
-    import ui_text
-except ImportError:
-    from tooling import ui_text
+from tooling import ui_text
 
-try:
-    import bank_ui as ui
-    import failures
-    import interview_coach as coach
-    import providers
-    import recordings as rec
-    import second_reader
-    import uploads
-except ImportError:
-    from tooling import bank_ui as ui, failures, interview_coach as coach, providers, recordings as rec, second_reader, uploads
+from tooling import bank_ui as ui, failures, interview_coach as coach, providers, recordings as rec, second_reader, uploads
 
-try:
-    import rutas
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import rutas
+from tooling import rutas
 
 # Read once at import: the spool ceiling is the product's, not a test's patch of the handler's constant.
 SPOOL_AUDIO = rec.MAX_AUDIO

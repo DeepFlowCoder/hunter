@@ -49,8 +49,6 @@ pytest_plugins = [
 ]
 
 
-TOOLING = os.path.join(ROOT, "tooling")
-
 # The pull-request gate's budget for the pytest step, in seconds; AGENTS.md states the same number.
 PR_BUDGET_SECONDS = 300
 # Tests skipped on the Linux CI runner. Shrink-only: a run that skips more fails; lower it when fewer are skipped.
@@ -92,39 +90,6 @@ def pytest_sessionfinish(session, exitstatus):
                 reporter.write_line(f"CI gate: {problem}", red=True)
     finally:
         shutil.rmtree(SESSION_TMP, ignore_errors=True)
-
-
-def leaked_tooling(modules_before, path_before, modules_now, path_now):
-    """What a test left behind that makes tooling load twice under two names.
-
-    A tooling module sitting in sys.modules under its bare name (`triage`, not
-    `tooling.triage`), or tooling/ itself on sys.path, makes the next test's
-    `from tooling import x` see a second copy of the module, so monkeypatches
-    land on the wrong one. Only what appeared during the test is reported, so
-    the culprit is named instead of every test after it.
-    """
-    names = {f[:-3] for f in os.listdir(TOOLING) if f.endswith(".py")}
-    bare = sorted(
-        name for name, mod in modules_now.items()
-        if name in names and name not in modules_before
-        and os.path.dirname(os.path.abspath(getattr(mod, "__file__", None) or "")) == TOOLING
-    )
-    paths = [p for p in path_now if p not in path_before and os.path.abspath(p or ".") == TOOLING]
-    return bare, paths
-
-
-@pytest.fixture(autouse=True)
-def no_bare_tooling_modules(request):
-    modules_before, path_before = dict(sys.modules), list(sys.path)
-    yield
-    bare, paths = leaked_tooling(modules_before, path_before, sys.modules, sys.path)
-    if bare or paths:
-        pytest.fail(
-            f"{request.node.nodeid} left tooling loaded without its package "
-            f"(modules {bare}, sys.path {paths}); later tests would import a second copy. "
-            "Import through `from tooling import x` and restore sys.path/sys.modules with monkeypatch.",
-            pytrace=False,
-        )
 
 
 @pytest.fixture

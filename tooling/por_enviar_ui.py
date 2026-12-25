@@ -16,41 +16,14 @@ import re
 import secrets
 import urllib.parse
 
-try:
-    import ui_text
-    from cards_html import score_html
-    from ui_base import _fmt, fill_here_html, head_html
-except ImportError:
-    from tooling import ui_text
-    from tooling.cards_html import score_html
-    from tooling.ui_base import _fmt, fill_here_html, head_html
+from tooling import ui_text
+from tooling.cards_html import score_html
+from tooling.ui_base import _fmt, fill_here_html, head_html
 
-try:
-    import app_core as core
-    import applications
-    import bank_ui as ui
-    import caso
-    import cv_gen
-    import datos
-    import decision
-    import drafting
-    import evaluator
-    import failures
-    import grouping
-    import linkedin_connections
-    import outreach
-    import prefill
-    import providers
-    import referrals
-    import second_reader
-except ImportError:
-    from tooling import (app_core as core, applications, bank_ui as ui, caso, cv_gen, datos, decision, drafting, evaluator, failures,
-                         grouping, linkedin_connections, outreach, prefill, providers, referrals, second_reader)
+from tooling import (app_core as core, applications, bank_ui as ui, caso, cv_gen, datos, decision, drafting, evaluator, failures,
+                     grouping, linkedin_connections, outreach, prefill, providers, referrals, second_reader)
 
-try:
-    import rutas
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import rutas
+from tooling import rutas
 
 e, hidden = ui.e, ui.hidden
 PAIR_HINT = ' · empareja la extensión en Prellenado para llenarlo.'

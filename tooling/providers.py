@@ -15,12 +15,7 @@ import json
 import urllib.error
 import urllib.request
 
-try:
-    import claude_code
-    import gmail_alerts
-    import recordings as rec
-except ImportError:
-    from tooling import claude_code, gmail_alerts, recordings as rec
+from tooling import claude_code, gmail_alerts, recordings as rec
 
 # US$ per million tokens (input, output).
 # Anthropic: verified 2026-12-21 against https://platform.claude.com/docs/en/about-claude/pricing
@@ -232,12 +227,8 @@ def estimate(use, provider, model):
 
 
 def _coach():
-    try:
-        import interview_coach
-        return interview_coach
-    except ImportError:  # pragma: no cover - exercised when imported as a package
-        from tooling import interview_coach
-        return interview_coach
+    from tooling import interview_coach
+    return interview_coach
 
 
 class Key(str):

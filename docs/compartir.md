@@ -30,7 +30,7 @@ git tag v1.1 && git push origin v1.1
 (1.6 → 1.6.1); 2.0 stays reserved for the person to call. A test version is `<X.Y>-prueba.<N>` (see Canales below).
 
 **One release pull request.** It carries both `docs/novedades/<V>.md` and the `tooling/version.py` bump, so the tag is
-pushed from a main that already has both. Before proposing the version, write the notes and run `python3 tooling/notas_version.py --version <V> --salida /dev/null`:
+pushed from a main that already has both. Before proposing the version, write the notes and run `python3 -m tooling.notas_version --version <V> --salida /dev/null`:
 it fails while the AI price table in `providers.py` is older than 45 days (the table expires and then no version can be
 published), so an expiring table shows before anyone says yes, not after the tag.
 
@@ -182,7 +182,7 @@ copia del repositorio:
 Eso apunta `core.hooksPath`, con ruta absoluta, al `.githooks/` de la copia principal (así lo comparten todos
 sus worktrees, aunque su rama no lo tenga), que tiene su propio `commit-msg` (entrega primero el mensaje
 al `commit-msg` global, para que sus reglas sigan valiendo) y un `pre-push`. The guard
-(`python3 tooling/publicar.py guardia`) refuses the whole push when a commit it would send:
+(`python3 -m tooling.publicar guardia`) refuses the whole push when a commit it would send:
 
 - does not descend from the public root (`PUBLIC_ROOT` in `tooling/publicar.py`; when the repository is recreated,
   the first push carries the new root in `HUNTER_RAIZ_PUBLICA`, and it is then pinned as `PUBLIC_ROOT`),
@@ -201,7 +201,7 @@ the public root are left out (for example, the commits of a merge made by GitHub
 line, which survives a change of `origin`, does not count. It also checks the names of the pushed branches and
 tags. Pushes to any other destination pass unchecked.
 
-To check a range by hand: `python3 tooling/publicar.py rango origin/main..HEAD`. The tests
+To check a range by hand: `python3 -m tooling.publicar rango origin/main..HEAD`. The tests
 (`tests/test_publicar.py`) make real pushes between disposable repositories; their two test points are
 `HUNTER_RAIZ_PUBLICA` and `HUNTER_TERMINOS_PRIVADOS`. The guard's own patterns hide one letter in brackets, so
 `publicar.py` passes its own scan, and the tests build their leak samples from pieces for the same reason.

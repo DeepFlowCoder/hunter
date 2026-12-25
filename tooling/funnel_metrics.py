@@ -6,7 +6,7 @@ The funnel vocabulary and the math live here and only here: the CLI report
 reads Job_Pipeline_Tracker.xlsx, and the app's "Mi embudo" screen passes the
 same-shaped rows straight from pipeline_db — both call summarize().
 
-Run:  python3 tooling/funnel_metrics.py
+Run:  python3 -m tooling.funnel_metrics
 The point: instrument the CONSTRAINT (conversion), not the top of funnel.
 """
 import datetime, os

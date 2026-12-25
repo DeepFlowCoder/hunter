@@ -13,10 +13,7 @@ import re
 import sqlite3
 import unicodedata
 
-try:
-    import discover
-except ImportError:
-    from tooling import discover
+from tooling import discover
 
 CACHE_PATH = os.environ.get("BOARD_DISCOVERY_CACHE") or os.path.join(
     discover.ROOT, "data", "board_discovery.sqlite")

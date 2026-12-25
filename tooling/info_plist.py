@@ -1,6 +1,6 @@
 """Writes a Hunter bundle's Info.plist and its Spanish localization; both packagers call it.
 
-    python3 tooling/info_plist.py <Contents> <nombre> <identificador> <ejecutable> [--sparkle]
+    python3 -m tooling.info_plist <Contents> <nombre> <identificador> <ejecutable> [--sparkle]
 
 The version comes from tooling/version.py, the one place it lives. The bundle declares Spanish as its
 language and carries an `es.lproj`: that is what makes the Mac's own controls inside the window, such as
@@ -15,12 +15,8 @@ import plistlib
 import sys
 from pathlib import Path
 
-try:
-    from version import VERSION, sparkle_version
-    from actualizaciones import CLAVE_PUBLICA
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling.version import VERSION, sparkle_version
-    from tooling.actualizaciones import CLAVE_PUBLICA
+from tooling.version import VERSION, sparkle_version
+from tooling.actualizaciones import CLAVE_PUBLICA
 
 MIN_MACOS = "12.0"
 CATEGORY = "public.app-category.productivity"

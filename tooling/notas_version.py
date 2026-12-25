@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Notes in Spanish for a Hunter release, and the check on the AI price table that gates it.
 
-    python3 tooling/notas_version.py --version 1.0 --salida notas.md
+    python3 -m tooling.notas_version --version 1.0 --salida notas.md
 
 Run by the release workflow after a tag is pushed. It refuses (exit 1) when the version has no «Qué hay de
 nuevo» in Spanish at docs/novedades/<version>.md, written for people by whoever prepares the release, or when
@@ -28,10 +28,7 @@ VERIFIED = re.compile(r"^# (Anthropic|DeepSeek): verified (\d{4}-\d{2}-\d{2})", 
 def _providers():
     """The price table's module, imported only where it is read: lista_versiones imports this module in the release's
     signing job, which runs on the standard library alone (python3 -E -S), and providers pulls in PyYAML."""
-    try:
-        import providers
-    except ImportError:  # pragma: no cover - exercised when imported as a package
-        from tooling import providers
+    from tooling import providers
     return providers
 
 

@@ -31,10 +31,7 @@ import secrets
 import threading
 import time
 
-try:
-    import gmail_alerts
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import gmail_alerts
+from tooling import gmail_alerts
 
 SERVICE = "job-search-as-a-process.telefono"
 ACCOUNT = "llaves"

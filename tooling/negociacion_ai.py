@@ -11,15 +11,7 @@ import contextlib
 import json
 import re
 
-try:
-    import copiloto
-    import datos
-    import llm_send
-    import negociacion
-    import providers
-    import second_reader as sr
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import copiloto, datos, llm_send, negociacion, providers, second_reader as sr
+from tooling import copiloto, datos, llm_send, negociacion, providers, second_reader as sr
 
 USE = 'negociacion'
 MAX_OUTPUT_TOKENS = 1100

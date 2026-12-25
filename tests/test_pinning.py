@@ -156,8 +156,8 @@ def _sign_update(folder):
 
 
 def _alone(script, *args):
-    """Runs a tooling script the way the signing job does: python3 -E -S, no site-packages and no PYTHON* variables."""
-    return subprocess.run([sys.executable, "-E", "-S", str(ROOT / "tooling" / script), *map(str, args)],
+    """Runs a tooling module the way the signing job does: python3 -E -S -m, no site-packages and no PYTHON* variables."""
+    return subprocess.run([sys.executable, "-E", "-S", "-m", f"tooling.{Path(script).stem}", *map(str, args)],
                           capture_output=True, text=True, cwd=ROOT, timeout=60)
 
 

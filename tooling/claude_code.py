@@ -21,10 +21,7 @@ import tempfile
 import threading
 import time
 
-try:
-    import loopback
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import loopback
+from tooling import loopback
 
 # Claude Code's own aliases, never Fable (see the module note). A leaf module: second_reader reaches this one
 # without joining the import cycles of providers; providers.PROVIDERS["claude_plan"] lists these.

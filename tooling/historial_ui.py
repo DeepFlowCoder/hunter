@@ -12,26 +12,12 @@ second view, «Tu semana» (/embudo).
 import datetime
 import urllib.parse
 
-try:
-    import app_core as core
-    import paging
-    import proceso_ui
-    import ui_text
-    import vistas
-    import workflow
-    from app_core import db_rows
-    from flow_html import closed_label
-    from ui_base import _e, empty_html, head_html, segmented_html, tabs_html
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import app_core as core, paging, proceso_ui, ui_text, vistas, workflow
-    from tooling.app_core import db_rows
-    from tooling.flow_html import closed_label
-    from tooling.ui_base import _e, empty_html, head_html, segmented_html, tabs_html
+from tooling import app_core as core, paging, proceso_ui, ui_text, vistas, workflow
+from tooling.app_core import db_rows
+from tooling.flow_html import closed_label
+from tooling.ui_base import _e, empty_html, head_html, segmented_html, tabs_html
 
-try:
-    import rutas
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import rutas
+from tooling import rutas
 
 DISCARD_DAYS = 30
 WEEKS_AT_A_TIME = 8

@@ -17,13 +17,7 @@ import time
 import unicodedata
 import urllib.parse
 
-try:
-    import career_sites
-    import discover
-    import linkedin_alerts as li
-    import pipeline_db as db
-except ImportError:
-    from tooling import career_sites, discover, linkedin_alerts as li, pipeline_db as db
+from tooling import career_sites, discover, linkedin_alerts as li, pipeline_db as db
 
 
 def public_url(url):

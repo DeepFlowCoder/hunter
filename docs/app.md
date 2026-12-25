@@ -627,7 +627,7 @@ un guion `servidor`, un `Info.plist` y un icono que se dibuja con
 ahí salen todos los tamaños: el `.icns` de la app, el icono de pestaña (`/assets/icono/pestana-32.png`), el de la
 pantalla de inicio del teléfono y su manifiesto (`/manifest.webmanifest`), los de la extensión y el de la página.
 Los PNG que viven en el repo (`tooling/iconos`, `extension/icons`, `sitio/icono`) se regeneran con
-`python3 tooling/icono.py --todo`; `tests/test_icono.py` falla si se desvían de esa fuente.
+`python3 -m tooling.icono --todo`; `tests/test_icono.py` falla si se desvían de esa fuente.
 No usa Automator, no se firma y no instala nada. Si la tiras a la papelera, no
 queda rastro.
 

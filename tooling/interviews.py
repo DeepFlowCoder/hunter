@@ -3,11 +3,7 @@ import datetime as dt
 import os
 import sqlite3
 
-try:
-    import pipeline_db as db
-    import workflow
-except ImportError:
-    from tooling import pipeline_db as db, workflow
+from tooling import pipeline_db as db, workflow
 
 STAGES = {"Phone Screen", "Technical", "Onsite"}
 MOODS = ("Difícil", "Regular", "Neutral", "Bien", "Muy bien")

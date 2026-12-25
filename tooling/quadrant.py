@@ -31,12 +31,7 @@ contact who could refer.
 import html
 import urllib.parse
 
-try:
-    import pipeline_db
-    import role_fit
-    import triage
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import pipeline_db, role_fit, triage
+from tooling import pipeline_db, role_fit, triage
 
 LINE = 50
 QUADRANTS = (("tr", "Ve por ella", "Encaja con el rol y te hace crecer."),

@@ -23,14 +23,7 @@ import os
 import re
 import unicodedata
 
-try:
-    import discover
-    import state_file
-    import triage
-    import ui_text
-    import workflow
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, state_file, triage, ui_text, workflow
+from tooling import discover, state_file, triage, ui_text, workflow
 
 STATE_PATH = os.environ.get("SAME_COMPANY_STATE") or os.path.join(discover.ROOT, "data", "misma_empresa.json")
 DEFAULT_WINDOW = 90  # days

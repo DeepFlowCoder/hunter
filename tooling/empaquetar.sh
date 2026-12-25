@@ -142,7 +142,7 @@ swiftc -O -swift-version 5 -target "$(uname -m)-apple-macos12.0" tooling/ventana
   -o "$CONT/MacOS/$EJECUTABLE" || { echo "no pude compilar la ventana de tooling/ventana. No armé nada." >&2; exit 1; }
 
 # ── icono (mismo procedimiento que tooling/instalar-icono.sh) ──
-"$PY" tooling/icono.py --iconset "$TMP/icono.iconset"
+"$PY" -m tooling.icono --iconset "$TMP/icono.iconset"
 iconutil -c icns "$TMP/icono.iconset" -o "$CONT/Resources/busqueda.icns"
 
 if [ -n "$CON_SPARKLE" ]; then
@@ -152,10 +152,10 @@ if [ -n "$CON_SPARKLE" ]; then
   rm -rf "$CONT/Frameworks/Sparkle.framework/Versions/B/XPCServices" "$CONT/Frameworks/Sparkle.framework/XPCServices" \
     "$CONT/Frameworks/Sparkle.framework"/Versions/B/{Headers,PrivateHeaders,Modules} \
     "$CONT/Frameworks/Sparkle.framework"/{Headers,PrivateHeaders,Modules}
-  "$PY" tooling/sparkle_textos.py "$CONT/Frameworks/Sparkle.framework"
-  "$PY" tooling/info_plist.py "$CONT" "$NOMBRE" "$IDENTIFICADOR" "$EJECUTABLE" --sparkle
+  "$PY" -m tooling.sparkle_textos "$CONT/Frameworks/Sparkle.framework"
+  "$PY" -m tooling.info_plist "$CONT" "$NOMBRE" "$IDENTIFICADOR" "$EJECUTABLE" --sparkle
 else
-  "$PY" tooling/info_plist.py "$CONT" "$NOMBRE" "$IDENTIFICADOR" "$EJECUTABLE"
+  "$PY" -m tooling.info_plist "$CONT" "$NOMBRE" "$IDENTIFICADOR" "$EJECUTABLE"
 fi
 
 # ── «servidor»: lo que la ventana lanza. Python propio, paquetes propios, datos de la persona en SU Mac ──
@@ -238,8 +238,8 @@ export PATH="/usr/bin:/bin:/usr/sbin:/sbin"
 # carpeta de la persona sin sobrescribir, y el agente de la búsqueda diaria se pone al día con la
 # ruta actual de la app (el servidor, si ya está encendido, se reusa sin pasar por aquí). Si algo falla,
 # Hunter abre igual; los avisos van a arranque.log, que servidor.sh no trunca como app.log.
-"$PYTHON" "$RAIZ/tooling/mudanza.py" "$RAIZ/data" "$DATOS/data" 2>>"$DATOS/arranque.log" || true
-"$PYTHON" "$RAIZ/tooling/daily_schedule.py" 2>>"$DATOS/arranque.log" || true
+(cd "$RAIZ" && "$PYTHON" -m tooling.mudanza "$RAIZ/data" "$DATOS/data") 2>>"$DATOS/arranque.log" || true
+(cd "$RAIZ" && "$PYTHON" -m tooling.daily_schedule) 2>>"$DATOS/arranque.log" || true
 
 CUERPO
   cat "$RAIZ/tooling/ventana/servidor.sh"

@@ -6,20 +6,11 @@ which the server decides in that order with every gate. `inicio_ui` draws this a
 notice and the same `lote` also decide in place in Todas' case and on the role page (`CASE_SCRIPT`).
 """
 import urllib.parse
-try:
-    import caso_ui
-    import grouping
-    import fit_ui
-    from cards_html import (adjustment_names, adjustments_html, criteria_data, criteria_html, gate_sentence,
-                            notice_html, posting_meta, posting_text, role_ref, same_badge, score_html,
-                            score_ruler_html, short_why, thresholds, verdict_badge_html, why_parts, _gate)
-    from ui_base import REC_ES, _e
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import caso_ui, fit_ui, grouping
-    from tooling.cards_html import (adjustment_names, adjustments_html, criteria_data, criteria_html, gate_sentence,
-                                    notice_html, posting_meta, posting_text, role_ref, same_badge, score_html,
-                                    score_ruler_html, short_why, thresholds, verdict_badge_html, why_parts, _gate)
-    from tooling.ui_base import REC_ES, _e
+from tooling import caso_ui, fit_ui, grouping
+from tooling.cards_html import (adjustment_names, adjustments_html, criteria_data, criteria_html, gate_sentence,
+                                notice_html, posting_meta, posting_text, role_ref, same_badge, score_html,
+                                score_ruler_html, short_why, thresholds, verdict_badge_html, why_parts, _gate)
+from tooling.ui_base import REC_ES, _e
 
 # More than this many roles at once is more than anyone decides in one sitting; the rest wait behind the link.
 MAX_CARDS = 60

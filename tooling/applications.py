@@ -10,13 +10,8 @@ import re
 import shutil
 import urllib.parse
 
-try:
-    import discover
-    import pipeline_db as db
-    import state_file
-except ImportError:
-    from tooling import discover, state_file
-    from tooling import pipeline_db as db
+from tooling import discover, state_file
+from tooling import pipeline_db as db
 
 
 VARIANTS_DIR = Path(os.environ.get("CV_VARIANTS_DIR") or Path(discover.ROOT) / "data" / "cv" / "variantes")
@@ -128,10 +123,7 @@ def prepare(row, result, today):
                 "Borrador desde plantilla: completa la evidencia y revisa cada afirmación antes de usarlo.\n\n"
                 + template)
         state_file.write(note, text)
-    try:
-        import documents
-    except ImportError:
-        from tooling import documents
+    from tooling import documents
     manifest["documents"] = documents.organize(folder, packet, manifest, row.get("company") or "")
     state_file.write(manifest_path, json.dumps(manifest, ensure_ascii=False, indent=2))
     con = db.connect()

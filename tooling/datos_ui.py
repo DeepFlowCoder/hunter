@@ -8,21 +8,8 @@ import datetime
 import os
 import shutil
 import tempfile
-try:
-    import app_core as core
-    import datos_zip
-    import pipeline_db
-    import uploads
-    from ui_base import _e, _hidden
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import app_core as core, datos_zip, pipeline_db, uploads
-    from tooling.ui_base import _e, _hidden
-
-try:
-    import rutas
-    import uploads
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import rutas, uploads
+from tooling import app_core as core, datos_zip, pipeline_db, rutas, uploads
+from tooling.ui_base import _e, _hidden
 
 # Read once at import: the spool ceiling is the product's, not a test's patch of the handler's constant.
 SPOOL_ZIP = datos_zip.MAX_BYTES

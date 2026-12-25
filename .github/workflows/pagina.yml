@@ -57,7 +57,7 @@ jobs:
           # one the page's buttons download through releases/latest. No stable release yet keeps the committed values.
           if gh release view --repo "$GITHUB_REPOSITORY" --json tagName,publishedAt,assets > "$RUNNER_TEMP/release.json"; then
             cp -R sitio "$RUNNER_TEMP/sitio"
-            python3 tooling/pagina_datos.py "$RUNNER_TEMP/release.json" "$RUNNER_TEMP/sitio"
+            python3 -m tooling.pagina_datos "$RUNNER_TEMP/release.json" "$RUNNER_TEMP/sitio"
             echo "sitio=$RUNNER_TEMP/sitio" >> "$GITHUB_OUTPUT"
           else
             echo "No stable release yet: the download pages keep their committed values."

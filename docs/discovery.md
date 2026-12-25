@@ -336,7 +336,7 @@ Fuentes tests in `tests/test_app.py`.
    report shows the winning profile next to the lane. Keep the rubric shape
    and thresholds identical across profiles so scores stay comparable.
 3. **Try it without writing anything:**
-   `python3 tooling/discover.py run --dry-run`
+   `python3 -m tooling.discover run --dry-run`
 
 ## The daily command
 
@@ -406,7 +406,7 @@ alert email (.eml, pasted "Show original", or Gmail) ──► linkedin_alerts.p
   [`docs/gmail.md`](gmail.md)) and the daily command reads new alerts itself.
   Without Gmail, save alert emails as `.eml` into `data/linkedin/inbox/` (the
   daily command reads that folder too), or run
-  `python3 tooling/linkedin_alerts.py run FILE.eml` / `--stdin` with the raw
+  `python3 -m tooling.linkedin_alerts run FILE.eml` / `--stdin` with the raw
   message (Gmail: ⋮ → *Show original* → *Copy to clipboard*). Only the
   text/plain part is read. `parse FILE` previews the cards and writes nothing.
   Alert header lines attached to a card ("Your job alert ...", "<Name>, your
@@ -447,7 +447,7 @@ alert email (.eml, pasted "Show original", or Gmail) ──► linkedin_alerts.p
   location, URL and JD; the JD header also names the LinkedIn URL and the board.
   A role already sitting in "needs JD" (the company became a target later, the
   board was down, or the posting went up after the alert) is retried by
-  `python3 tooling/linkedin_alerts.py resolve` — part of the daily command and
+  `python3 -m tooling.linkedin_alerts resolve` — part of the daily command and
   of the app's *Buscar ahora* — with the same conservative match. This also
   covers jobs captured manually or by self-mail and other pending opportunity
   folders without a JD, regardless of source. A JD pasted while the board is

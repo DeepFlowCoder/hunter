@@ -6,11 +6,7 @@ the weights and the evaluation's switch. A list item starting with "*" is a top 
 """
 import json
 
-try:
-    import bank
-    import second_reader
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import bank, second_reader
+from tooling import bank, second_reader
 
 LISTS = ("do", "avoid", "strengths", "learn")
 PARTS = ("role", "strengths", "learning")

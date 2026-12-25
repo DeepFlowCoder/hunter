@@ -1,14 +1,9 @@
 """A role's page folds its verdict and what hangs from it into one panel with hairlines between the folds. The first
 fold's summary carries the score, the verdict and the first caution, so the answer shows without opening it. The
 sheet is `vacante_css.CSS`."""
-try:
-    import fit_ui
-    from cards_html import why_parts
-    from ui_base import REC_ES, _e, _fmt
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import fit_ui
-    from tooling.cards_html import why_parts
-    from tooling.ui_base import REC_ES, _e, _fmt
+from tooling import fit_ui
+from tooling.cards_html import why_parts
+from tooling.ui_base import REC_ES, _e, _fmt
 
 def summary(res, label):
     """«68 · Considerar · Por qué la elegiste · Ojo: geografía · por reglas»: one line, never the criteria."""

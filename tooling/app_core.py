@@ -11,22 +11,8 @@ import sqlite3
 import datetime
 from typing import Any
 
-try:
-    import discover
-    import linkedin_connections
-    import pipeline_db
-    import second_reader
-    import state_file
-    import triage
-    import workflow
-    import outreach
-    import capture
-    import page_extract
-    import quadrant
-    from ui_base import DISPOSITIONS, REC_ES, SOURCE_ES
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, linkedin_connections, pipeline_db, second_reader, state_file, triage, workflow, outreach, capture, page_extract, quadrant
-    from tooling.ui_base import DISPOSITIONS, REC_ES, SOURCE_ES
+from tooling import discover, linkedin_connections, pipeline_db, second_reader, state_file, triage, workflow, outreach, capture, page_extract, quadrant
+from tooling.ui_base import DISPOSITIONS, REC_ES, SOURCE_ES
 
 
 def _now_iso():

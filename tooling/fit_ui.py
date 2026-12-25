@@ -14,33 +14,13 @@ import threading
 import unicodedata
 import urllib.parse
 
-try:
-    import ui_text
-    from ui_base import DIM_ES, REC_ES
-except ImportError:
-    from tooling import ui_text
-    from tooling.ui_base import DIM_ES, REC_ES
+from tooling import ui_text
+from tooling.ui_base import DIM_ES, REC_ES
 
-try:
-    import bank
-    import claude_code
-    import discover
-    import evaluator
-    import failures
-    import fit_compare
-    import pipeline_db
-    import providers
-    import role_fit
-    import second_reader
-    import triage
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import (bank, claude_code, discover, evaluator, failures, fit_compare, pipeline_db, providers,
-                         role_fit, second_reader, triage)
+from tooling import (bank, claude_code, discover, evaluator, failures, fit_compare, pipeline_db, providers,
+                     role_fit, second_reader, triage)
 
-try:
-    import rutas
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import rutas
+from tooling import rutas
 
 PART_ES = {"role": "Rol", "strengths": "Fortalezas", "learning": "Aprendizaje"}
 LIST_LABEL = {"do": "Lo que quieres hacer", "avoid": "Lo que quieres evitar", "strengths": "Tus fortalezas",

@@ -15,7 +15,7 @@ the cached evaluation; nothing here calls a model. Only the app's explicit
 «Leer con Claude» button buys missing readings, within the daily budget.
 
 CLI:
-  python3 tooling/fit_compare.py [--db PATH] [--opportunities DIR] [--folder-map PATH]
+  python3 -m tooling.fit_compare [--db PATH] [--opportunities DIR] [--folder-map PATH]
       [--profile PATH] [--answers FILE] [--json]
 """
 import argparse
@@ -26,12 +26,7 @@ import sqlite3
 import sys
 import tempfile
 
-try:
-    import pipeline_db
-    import role_fit
-    import triage
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import pipeline_db, role_fit, triage
+from tooling import pipeline_db, role_fit, triage
 
 CHOICES = {"To Apply": "applied", "Skipped": "skipped", "Hold": "hold"}
 PART_ES = {"role": "rol", "strengths": "fortalezas", "level": "nivel", "learning": "aprendizaje", "sector": "sector"}

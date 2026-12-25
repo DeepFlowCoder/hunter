@@ -16,17 +16,8 @@ import random
 import time
 from pathlib import Path
 
-try:
-    import claude_code
-    import discover
-    import failures
-    import interview_coach as coach
-    import providers
-    import state_file
-    from process_lock import ProcessLock
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import claude_code, discover, failures, interview_coach as coach, providers, state_file
-    from tooling.process_lock import ProcessLock
+from tooling import claude_code, discover, failures, interview_coach as coach, providers, state_file
+from tooling.process_lock import ProcessLock
 
 DIR = Path(os.environ.get("SECOND_READER_DIR") or os.path.join(discover.ROOT, "data", "segundo_lector"))
 FACTORY_MODEL = "claude-haiku-5-5"  # what ships; the environment variable only overrides it locally

@@ -4,17 +4,8 @@ whether it is on; and the one control of the daily cap, in dollars, which every 
 Nothing here turns a use on. «Encender» is a link to the screen where that use is switched on, with its own
 confirmation; «Apagar» is one click and posts to the routes that already existed.
 """
-try:
-    import agente_tarjeta
-    import negociacion_ai
-    import providers
-    import second_reader
-    import ui_text
-    import voz
-    from ui_base import _e, _hidden
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import agente_tarjeta, negociacion_ai, providers, second_reader, ui_text, voz
-    from tooling.ui_base import _e, _hidden
+from tooling import agente_tarjeta, negociacion_ai, providers, second_reader, ui_text, voz
+from tooling.ui_base import _e, _hidden
 
 CAP_STEPS = (0.5, 1.0, 2.0, 5.0)  # the dollars the daily cap offers as one tap; «Otro» takes any other amount
 # Where each use that has a switch is turned on: the screen with its own confirmation. The counteroffer drafting has a

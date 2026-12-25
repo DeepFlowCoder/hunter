@@ -3,32 +3,12 @@ import hashlib
 from pathlib import Path
 import urllib.parse
 
-try:
-    import app_core as core
-    from app_core import append_decision
-    import failures
-    import gmail_alerts
-    import mail_replies
-    import memoria
-    import negociacion
-    import negociacion_ai
-    import ofertas
-    import salary_text
-    import workflow
-    import state_file
-    import ui_text
-    import ui_base
-    from ui_base import _e
-except ImportError:
-    from tooling import app_core as core, failures, gmail_alerts, mail_replies, memoria, negociacion, negociacion_ai, ofertas, salary_text, state_file, ui_text, workflow
-    from tooling.app_core import append_decision
-    from tooling import ui_base
-    from tooling.ui_base import _e
+from tooling import app_core as core, failures, gmail_alerts, mail_replies, memoria, negociacion, negociacion_ai, ofertas, salary_text, state_file, ui_text, workflow
+from tooling import ui_base
+from tooling.app_core import append_decision
+from tooling.ui_base import _e
 
-try:
-    import rutas
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import rutas
+from tooling import rutas
 
 PATH = '/oferta'
 # The app's script-src takes only the page's nonce, which blocks inline ondrop/ondragover attributes: the drop is wired here.

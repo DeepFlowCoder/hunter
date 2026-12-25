@@ -13,15 +13,7 @@ import math
 import re
 import zoneinfo
 
-try:
-    import applications as a
-    import bank
-    import documents
-    import geography
-    import interviews
-    import providers
-except ImportError:
-    from tooling import applications as a, bank, documents, geography, interviews, providers
+from tooling import applications as a, bank, documents, geography, interviews, providers
 
 ROUNDS = {"Phone Screen": "screen", "Technical": "tecnica", "Onsite": "final"}
 ROUND_ES = {"Phone Screen": "Primera llamada", "Technical": "Técnica", "Onsite": "Final"}

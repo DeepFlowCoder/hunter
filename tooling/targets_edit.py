@@ -2,16 +2,8 @@
 import os
 import shutil
 import datetime
-try:
-    import discover
-    import geography
-    import yaml_cache
-    import sources
-    import state_file
-    from ui_base import _e
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, geography, yaml_cache, sources, state_file
-    from tooling.ui_base import _e
+from tooling import discover, geography, yaml_cache, sources, state_file
+from tooling.ui_base import _e
 
 
 def _backup(path):

@@ -55,7 +55,7 @@ def test_abrir_moves_this_app_off_the_old_port_but_never_a_foreign_process(shenv
     shenv.urls().clear()
     open(shenv.tmp / "opened.txt", "w").close()
 
-    ours = _listen(old, shenv.tmp, "tooling/app.py --app")
+    ours = _listen(old, shenv.tmp, "-m tooling.app --app")
     proc = subprocess.Popen(["bash", APP_SH, "abrir"], env=env, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, text=True)
     try:

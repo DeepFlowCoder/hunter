@@ -10,12 +10,7 @@ import json
 import os
 import re
 
-try:
-    import discover
-    import state_file
-    import survey
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, state_file, survey
+from tooling import discover, state_file, survey
 
 PATH = os.environ.get("MEMORIA_PATH") or os.path.join(discover.ROOT, "data", "memoria", "perfil.json")
 TOPICS = ("do", "avoid", "strengths", "learn", "level", "salary", "places", "public")

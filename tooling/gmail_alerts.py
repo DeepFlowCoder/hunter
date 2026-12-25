@@ -29,10 +29,10 @@ account address, label, history id, last read and its counts. The app's
 One-time Google Cloud setup: docs/gmail.md.
 
 CLI:
-  python3 tooling/gmail_alerts.py connect --client-json PATH   # one time; opens the browser
-  python3 tooling/gmail_alerts.py sync [--days 14] [--label NAME] [--dry-run] [--json] [--if-connected]
-  python3 tooling/gmail_alerts.py status
-  python3 tooling/gmail_alerts.py disconnect
+  python3 -m tooling.gmail_alerts connect --client-json PATH   # one time; opens the browser
+  python3 -m tooling.gmail_alerts sync [--days 14] [--label NAME] [--dry-run] [--json] [--if-connected]
+  python3 -m tooling.gmail_alerts status
+  python3 -m tooling.gmail_alerts disconnect
 """
 import os
 import re
@@ -52,16 +52,10 @@ import urllib.request
 import http.server as http_server
 import email.utils
 
-try:
-    import discover
-    import linkedin_alerts
-    import pipeline_db
-    import state_file
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover
-    from tooling import linkedin_alerts
-    from tooling import pipeline_db
-    from tooling import state_file
+from tooling import discover
+from tooling import linkedin_alerts
+from tooling import pipeline_db
+from tooling import state_file
 
 SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -636,10 +630,7 @@ def main(argv=None):
                 return 0
             on_other = recheck = None
             if a.replies:
-                try:
-                    import mail_replies
-                except ImportError:  # pragma: no cover - imported as a package
-                    from tooling import mail_replies
+                from tooling import mail_replies
                 if mail_replies.reads_company_mail(st):
                     on_other = mail_replies.handler(lock=lock, dry_run=a.dry_run)
                     recheck = mail_replies.Recheck(lock=lock)

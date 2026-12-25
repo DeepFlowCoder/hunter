@@ -182,17 +182,3 @@ def test_the_checks_see_planted_violations_in_both_import_forms(tmp_path):
     assert sorted(map(sorted, cycles(every))) == [["a", "b", "c"], ["lazy_a", "lazy_b"]]
     assert grown_cycles([{"a", "b"}], [{"a", "b", "z"}]) == {"new": [], "stale": ["z"]}
     assert grown_cycles([{"a", "b", "y"}], [{"a", "b"}]) == {"new": ["y"], "stale": []}
-
-
-def test_the_conftest_guard_names_a_bare_tooling_module_and_a_tooling_path():
-    from conftest import TOOLING as folder, leaked_tooling
-
-    class Loaded:
-        __file__ = os.path.join(folder, "triage.py")
-
-    class Elsewhere:
-        __file__ = "/usr/lib/python3/report.py"
-
-    now = {"triage": Loaded(), "report": Elsewhere(), "tooling.triage": Loaded()}
-    assert leaked_tooling({}, [], now, [folder]) == (["triage"], [folder])
-    assert leaked_tooling(now, [folder], now, [folder]) == ([], [])

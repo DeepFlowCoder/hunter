@@ -19,16 +19,7 @@ is sent to anyone, approved or submitted: the drafts stay drafts until the perso
 import pathlib
 import threading
 
-try:
-    import app_core as core
-    import caso
-    import failures
-    import report
-    import second_reader as sr
-    import state_file
-    import triage
-except ImportError:
-    from tooling import app_core as core, caso, failures, report, second_reader as sr, state_file, triage
+from tooling import app_core as core, caso, failures, report, second_reader as sr, state_file, triage
 
 MODES = ("antes", "al_postular")
 DEFAULT_CAP = 5

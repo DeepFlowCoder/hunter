@@ -3,11 +3,7 @@
 
 Historial lists what happened by role or by week. An unknown or missing value reads as the first option.
 """
-try:
-    import grouping
-    import state_file
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import grouping, state_file
+from tooling import grouping, state_file
 
 HISTORIAL_AGRUPAR = (("vacante", "Por vacante: una línea por vacante"), ("semana", "Por semana: un bloque por semana"))
 

@@ -12,16 +12,9 @@ import json
 import urllib.parse
 from pathlib import Path
 
-try:
-    import prefill
-    import uploads
-except ImportError:
-    from tooling import prefill, uploads
+from tooling import prefill, uploads
 
-try:
-    import rutas
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import rutas
+from tooling import rutas
 
 MAX_JSON = 300_000           # bytes per window request, as the extension's
 HEADER = "X-Ventana-Clave"

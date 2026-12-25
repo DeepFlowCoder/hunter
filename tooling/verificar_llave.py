@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks that the update key held as the release secret is the one Hunter trusts, without showing it.
 
-    python3 tooling/verificar_llave.py --sign-update <sign_update> --key-file <llave>
+    python3 -m tooling.verificar_llave --sign-update <sign_update> --key-file <llave>
 
 Signs a throwaway file with Sparkle's own `sign_update` and verifies the signature against
 `actualizaciones.CLAVE_PUBLICA`, the key built into every Hunter. Prints only «coincide» or «no coincide»; a
@@ -15,12 +15,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-try:
-    from actualizaciones import CLAVE_PUBLICA
-    from lista_versiones import sign_file
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling.actualizaciones import CLAVE_PUBLICA
-    from tooling.lista_versiones import sign_file
+from tooling.actualizaciones import CLAVE_PUBLICA
+from tooling.lista_versiones import sign_file
 
 P = 2**255 - 19
 L = 2**252 + 27742317777372353535851937790883648493

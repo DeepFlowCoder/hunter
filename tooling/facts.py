@@ -12,12 +12,7 @@ exact capitals, for short terms that are also common words. No word of a label i
 (`vocabulario.NAMESAKES`), which tests/test_facts.py checks with the closed vocabulary itself."""
 import re
 
-try:
-    import triage
-    import vocabulario
-    import workflow
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import triage, vocabulario, workflow
+from tooling import triage, vocabulario, workflow
 
 FAMILIES = {
     "reclutamiento": ("recruiter", "recruiting", "recruitment", "talent acquisition", "reclutador", "reclutadora",
