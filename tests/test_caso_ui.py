@@ -14,7 +14,7 @@ from types import SimpleNamespace
 
 from tests import eval_caso as ev
 from tests.support_caso_auto import DAY, SECRET, set_status, undecided
-from tooling import caso, caso_auto, caso_ui, deck_ui, drafting, interview_coach as coach, providers, second_reader as sr
+from tooling import caso, caso_auto, caso_ui, deck_ui, drafting, interview_coach as coach, providers, second_reader as sr, ui_text
 
 CSRF_PAGE = "/ajustes/caso-listo"
 
@@ -187,3 +187,62 @@ def test_a_scheduled_check_that_cannot_write_its_state_does_not_take_the_home_do
         raise OSError("disk full")
     monkeypatch.setattr(running.app.caso_auto, "after_scheduled", broken)
     assert running.browser.get("/")[0] == 200
+
+
+# ---------- the decision comes first (the third UX wave's part «caso-listo-decision-primero») ----------
+def off_page(running):
+    return running.browser.get(CSRF_PAGE)[2]
+
+
+def test_the_state_is_a_chip_beside_the_title_not_a_loose_sentence(running):
+    # Intent: «Apagado.» was loose text; the state is a chip next to the title (Apagado, then Encendido once activated).
+    b = running.browser
+    page = off_page(running)
+    head = page[page.index("<h1"):page.index("</h1>")]
+    assert 'class=chip>Apagado</span>' in head.replace('"', "") and "<b>Apagado.</b>" not in page
+    b.post(CSRF_PAGE, {"csrf": b.csrf(CSRF_PAGE), "accion": "activar", "modo": "antes", "tope": "3", "firma": shown(page)})
+    page = b.get(CSRF_PAGE)[2]
+    head = page[page.index("<h1"):page.index("</h1>")]
+    assert "chip is-ok" in head and "Encendido" in head
+
+
+def test_the_decision_and_its_consent_come_before_the_steps_table_which_folds(running):
+    # Intent: cuándo prepararlas, el tope, las frases de consentimiento abiertas y Activar van antes de la tabla de pasos,
+    # que se pliega en «Qué hace con cada vacante».
+    page = off_page(running)
+    steps = page.index("<table class=review-table")
+    for earlier in ("name=modo", "Hasta", "vacantes al día", "Lo recibe", "Nunca", "<button class=p>Activar</button>"):
+        assert 0 <= page.index(earlier) < steps, earlier
+    fold = page[:steps].rindex("<details")
+    assert "Qué hace con cada vacante" in page[fold:steps] and " open" not in page[fold:steps].split(">")[0]
+    consent_open = page[page.index("Lo recibe") - 400:page.index("<button class=p>Activar")]
+    assert "<details" not in consent_open  # the consent sentences are open, right above the only filled button
+    form = page[page.index("name=accion value=\"activar\"") - 200:page.index("</form>", page.index("name=accion value=\"activar\""))]
+    assert form.count("class=p>") == 1 and "class=btn" not in form
+
+
+def test_the_cap_is_a_narrow_field_inside_a_sentence(running):
+    page = off_page(running)
+    assert re.search(r"Hasta <input[^>]*id=tope[^>]*value=5[^>]*> vacantes al día", page)
+
+
+def test_a_cap_that_does_not_fit_the_daily_budget_says_how_many_are_prepared_and_stops():
+    # Intent: «Con N serían US$X: Hunter prepara M y se detiene», with the figure's basis and the budget it is ruled against.
+    per_role = 0.78
+    html_ = caso_ui._cost_html(5, per_role, 1.00, 1.00)
+    assert "US$3.90" in html_ and "5 vacantes × cerca de US$0.78" in html_ and "US$1.00" in html_
+    assert "Con 5 serían US$3.90: Hunter prepara 1 y se detiene." in html_
+    fits = caso_ui._cost_html(1, per_role, 1.00, 1.00)
+    assert "Con 1 serían" not in fits and "US$0.78" in fits and "se detiene" not in fits.split("Antes de leer")[0]
+    exact = caso_ui._cost_html(2, 0.50, 1.00, 1.00)  # two roles of US$0.50 spend the budget exactly: it fits
+    assert "Con 2 serían" not in exact
+    assert "Hunter prepara 2 y se detiene" in caso_ui._cost_html(3, 0.50, 1.00, 1.00)
+    assert "Hunter prepara 0 y se detiene" in caso_ui._cost_html(3, 1.20, 1.00, 1.00)
+    assert "no tiene precio" in caso_ui._cost_html(5, None, 1.00, 1.00)
+
+
+def test_the_screen_shows_the_figure_with_its_base_for_the_models_chosen(running):
+    page = off_page(running)
+    per_role = caso_ui._per_role(caso_ui._selections())
+    assert "Lo más que puede costar al día" in page and ui_text.usd(5 * per_role) in page and "5 vacantes × cerca de " + ui_text.usd(per_role) in page
+    assert ui_text.usd(sr.shown_usage()["limit_usd"]) in page

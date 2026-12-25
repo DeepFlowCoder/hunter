@@ -11,12 +11,12 @@ no folder has moved to fit the groups.
 Each module is `tooling/<name>.py`. The groups are a reading guide, not folders: a
 module belongs to the group that matches what it does.
 
-### Screens and text (55)
+### Screens and text (56)
 
 Views, HTML builders and shared rendering: every screen the person sees, plus the
 labels, CSS, navigation tables and presentation-only wording behind them.
 
-`agente_tarjeta_ui`, `ajustes_css`, `bank_ui`, `cards_html`, `caso_ui`,
+`agente_tarjeta_ui`, `ajustes_css`, `bank_ui`, `cards_html`, `caso_css`, `caso_ui`,
 `consent_ui`, `copiloto_ui`, `cv_ui`, `datos_ui`, `decidir_ui`,
 `decision_cards_html`, `deck_ui`, `documents_ui`, `drafting_ui`, `en_curso_css`,
 `ensayo_ui`, `fill_window`, `fit_review_ui`, `fit_ui`, `flow_html`, `formulario_ui`,
@@ -140,8 +140,8 @@ package checks and release probes.
 
 Notes on the counts:
 
-- The screen group has 55 modules, while `SCREENS` in `tests/test_module_boundaries.py`
-  names 43. The nine stylesheet and script modules (`ajustes_css`, `en_curso_css`,
+- The screen group has 56 modules, while `SCREENS` in `tests/test_module_boundaries.py`
+  names 43. The ten stylesheet and script modules (`ajustes_css`, `caso_css`, `en_curso_css`,
   `fill_window`, `hidden_css`, `intake_assets`, `library_css`, `memoria_css`,
   `sources_css`, `week_css`) and `formulario_ui`, `ui_text` and `vistas` sit in the
   screen group but are not in that set.
