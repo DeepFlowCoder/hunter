@@ -134,6 +134,14 @@ def test_plan_is_one_list_without_repetition_and_review_reuses_it(prepared):
     assert review["ask"] == p["ask"]
 
 
+def _far_day():
+    """(ISO date, 'jue 20 jun') of a day about a year ahead, so it stays ahead whatever the real day is."""
+    day = dt.date.today() + dt.timedelta(days=400)
+    weekdays = ("lun", "mar", "mié", "jue", "vie", "sáb", "dom")
+    months = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
+    return day.isoformat(), f"{weekdays[day.weekday()]} {day.day} {months[day.month - 1]}"
+
+
 def _in_hour():
     """An agenda entry about 58 minutes from now (UTC), for the review that offers itself."""
     start = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=58)).replace(second=0, microsecond=0)
@@ -163,12 +171,13 @@ def test_interview_mode_is_full_screen_with_plan_practice_and_review(running, mo
     assert page.count(f"<b>{told['title']}</b>") == 0 and page.count(f"→ {told['title']}") >= 1
 
     # A date well ahead: a date near today falls inside the review window (REVIEW_MINUTES) and the page changes with the clock.
-    form = dict(k=key, ronda="Technical", fecha="2030-06-20", hora="16:00", zona="Europe/Madrid")
+    far, far_label = _far_day()
+    form = dict(k=key, ronda="Technical", fecha=far, hora="16:00", zona="Europe/Madrid")
     assert b.post("/preparar/agenda", form)[0] == 403
     form["csrf"] = b.csrf()
     assert b.post("/preparar/agenda", form)[0] == 303
     page = b.get(url)[2]
-    assert "jue 20 jun, 16:00 Madrid" in page and "Fecha guardada." in page
+    assert f"{far_label}, 16:00 Madrid" in page and "Fecha guardada." in page
     assert page.index("<h1 class=when>") < page.index("Lo que van a evaluar")
     assert "<form class=ag-row " not in page and "Cambiar fecha" in page[page.index("<details class=menu>"):]
     groups, options = zone_list(page)
@@ -191,7 +200,7 @@ def test_interview_mode_is_full_screen_with_plan_practice_and_review(running, mo
     assert "Cifras por verificar" in story_screen
 
     assert b.post("/preparar/guardar", dict(csrf=form["csrf"], k=key, ronda="Technical"))[0] == 303
-    assert (documents.role_root(row) / "Prep" / "2030-06-20_tecnica.md").is_file()
+    assert (documents.role_root(row) / "Prep" / f"{far}_tecnica.md").is_file()
     b.post("/preparar/guardar", dict(csrf=form["csrf"], k=key, ronda="Technical"))
     assert "se conservó tu versión" in b.get(url)[2]
     assert b.get("/preparar?k=missing")[0] == 404
@@ -240,7 +249,7 @@ def test_review_without_a_chosen_story_does_not_say_it_is_prepared(running):
     b = running.browser
     key = _key(running, "Senior Program Manager, Operations")
     row = _with_jd(running, key)
-    prep.set_agenda(row, "Technical", "2030-06-20", "16:00", "Europe/Madrid")
+    prep.set_agenda(row, "Technical", _far_day()[0], "16:00", "Europe/Madrid")
     url = "/preparar?" + urllib.parse.urlencode({"k": key, "ronda": "Technical", "vista": "repaso"})
     page = b.get(url)[2]
     assert "Todavía no hay historias elegidas para esta ronda." in page and "Ya lo preparaste" not in page
@@ -248,7 +257,7 @@ def test_review_without_a_chosen_story_does_not_say_it_is_prepared(running):
     seed_bank(row["company"])
     assert "Ya lo preparaste. Esto es solo un repaso." in b.get(url)[2]
     # The card's agent can save a zone outside the list; the form keeps it chosen.
-    prep.set_agenda(row, "Technical", "2030-06-20", "16:00", "Asia/Tokyo")
+    prep.set_agenda(row, "Technical", _far_day()[0], "16:00", "Asia/Tokyo")
     groups, options = zone_list(b.get(url)[2])
     assert groups[-1] == "Otra" and options[-2:] == [("UTC", "", "UTC (tiempo universal)"), ("Asia/Tokyo", " selected", "Tokyo")]
 
@@ -257,7 +266,7 @@ def test_review_without_a_chosen_story_does_not_say_it_is_prepared(running):
 def test_the_review_page_ticks_the_same_countdown_the_server_draws(running, tmp_path):
     key = _key(running, "Senior Program Manager, Operations")
     row = _with_jd(running, key)
-    prep.set_agenda(row, "Technical", "2030-06-20", "16:00", "Europe/Madrid")
+    prep.set_agenda(row, "Technical", _far_day()[0], "16:00", "Europe/Madrid")
     chrome = Chrome(tmp_path / "profile")
     try:
         page = chrome.open("about:blank")
