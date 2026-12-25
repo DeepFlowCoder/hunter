@@ -4,7 +4,7 @@
 # request. It is required: a failure fails the run. The window harness tests run there too, with the window placed
 # off every display. Tests that need macOS skip on Linux (-rs prints each skip
 # with its reason). The repository is public, so GitHub does not bill these runners. The release workflow
-# (version.yml) runs the suite on Linux and, on its macOS lists job, the Sparkle tests that skip here.
+# (version.yml) runs the suite on Linux and, in its own macOS sparkle job, the Sparkle tests that skip here.
 name: pruebas
 
 on:

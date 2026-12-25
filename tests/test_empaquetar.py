@@ -6,7 +6,9 @@ or a real credential store, and the bundle's data lands in a tmp HOME.
 
 Intent source for the sum tests: the approved request to pin the bundled Python's hash in the repository, as
 tooling/sparkle/SHA256SUMS pins Sparkle's, instead of trusting the sums published beside the download. Here
-BUSQUEDA_PAQUETE_SUMAS names a sums file of the test's own in place of tooling/python/SHA256SUMS.
+BUSQUEDA_PAQUETE_SUMAS names a sums file of the test's own, kept outside the download folder in place of
+tooling/python/SHA256SUMS, and the download folder holds a SHA256SUMS with a wrong sum: a packager that read the
+download site's sums again would refuse every build.
 """
 import hashlib
 import http.client
@@ -27,12 +29,16 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EMPAQUETAR = os.path.join(ROOT, "tooling", "empaquetar.sh")
 
 
+def _kept_sums(tmp_path):
+    return tmp_path / "sumas guardadas" / "SHA256SUMS"
+
+
 def _write_sums(tmp_path, sums=None):
-    tar = tmp_path / "con espacios" / "python.tar.gz"
-    sha = hashlib.sha256(tar.read_bytes()).hexdigest()
+    sha = hashlib.sha256((tmp_path / "con espacios" / "python.tar.gz").read_bytes()).hexdigest()
     # One file of sums for every runtime, like tooling/python/SHA256SUMS: the packager picks its file's line by name.
     lines = sums(sha) if sums else [f"{'0' * 64}  cpython-other.tar.gz", f"{sha}  python.tar.gz"]
-    (tar.parent / "SHA256SUMS").write_text("\n".join(lines) + "\n")
+    _kept_sums(tmp_path).parent.mkdir(exist_ok=True)
+    _kept_sums(tmp_path).write_text("\n".join(lines) + "\n")
 
 
 def _fake_runtime(tmp_path):
@@ -58,6 +64,8 @@ def _fake_runtime(tmp_path):
     tar = tmp_path / "con espacios" / "python.tar.gz"
     with tarfile.open(tar, "w:gz") as t:
         t.add(tmp_path / "runtime" / "python", arcname="python")
+    # A wrong sum where the download site keeps its own: a packager that trusted it would refuse every build.
+    (tar.parent / "SHA256SUMS").write_text(f"{'0' * 64}  python.tar.gz\n")
     _write_sums(tmp_path)
     return tar.as_uri()
 
@@ -81,7 +89,7 @@ def benv(tmp_path):
     home.mkdir()
     env = {k: v for k, v in os.environ.items() if k != "BUSQUEDA_PAQUETE_SHA256"}
     env.pop("BUSQUEDA_ABRIR", None)  # the real default hands the entry link to stdout, as for the window
-    env.update(BUSQUEDA_PAQUETE_URL=url, BUSQUEDA_PAQUETE_SUMAS=str(tmp_path / "con espacios" / "SHA256SUMS"),
+    env.update(BUSQUEDA_PAQUETE_URL=url, BUSQUEDA_PAQUETE_SUMAS=str(_kept_sums(tmp_path)),
                BUSQUEDA_PAQUETE_SALIDA=str(tmp_path / "dist"), BUSQUEDA_PIP=_pip_stub(tmp_path), BUSQUEDA_SIN_ACTUALIZADOR="1", BUSQUEDA_PUERTO=str(_free_port()), HOME=str(home),
                PYTHONPATH=os.path.dirname(os.path.dirname(__import__("yaml").__file__)))
 
@@ -180,7 +188,7 @@ def test_reads_a_binary_marked_sum_and_refuses_when_sha256sums_is_missing(benv):
     _write_sums(benv.tmp, lambda sha: [f"{sha} *python.tar.gz"])  # «*» marks a binary file in sha256sum output
     assert benv.sh(EMPAQUETAR, timeout=180).returncode == 0
     shutil.rmtree(benv.app)
-    (benv.tmp / "con espacios" / "SHA256SUMS").unlink()
+    _kept_sums(benv.tmp).unlink()
     out = benv.sh(EMPAQUETAR, timeout=180)
     assert out.returncode == 1 and "SHA256SUMS" in out.stderr and not benv.app.exists()
 
@@ -204,7 +212,7 @@ def built(tmp_path_factory):
     home.mkdir()
     env = {k: v for k, v in os.environ.items() if k != "BUSQUEDA_PAQUETE_SHA256"}
     env.pop("BUSQUEDA_ABRIR", None)
-    env.update(BUSQUEDA_PAQUETE_URL=url, BUSQUEDA_PAQUETE_SUMAS=str(tmp / "con espacios" / "SHA256SUMS"),
+    env.update(BUSQUEDA_PAQUETE_URL=url, BUSQUEDA_PAQUETE_SUMAS=str(_kept_sums(tmp)),
                BUSQUEDA_PAQUETE_SALIDA=str(tmp / "dist"), BUSQUEDA_PIP=_pip_stub(tmp), BUSQUEDA_SIN_ACTUALIZADOR="1",
                BUSQUEDA_PUERTO=str(_free_port()), HOME=str(home),
                PYTHONPATH=os.path.dirname(os.path.dirname(__import__("yaml").__file__)))
