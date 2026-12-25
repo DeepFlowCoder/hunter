@@ -16,6 +16,12 @@ REJECTION = ("Subject: Your application\r\nFrom: People <people@exampleco.com>\r
              "Unfortunately we are not moving forward. We will keep your CV for a future offer letter.\r\n").encode()
 
 
+def tampered(sealed):
+    """Flips one bit, so the bytes always differ: writing a fixed last byte changes nothing for the one sealing in 256
+    that already ends in it, and that file still opens."""
+    return sealed[:-1] + bytes([sealed[-1] ^ 1])
+
+
 def test_a_real_offer_letter_is_flagged_and_a_rejection_that_mentions_one_is_not():
     assert mr.possible_offer(mr._text(OFFER)) is True
     assert mr.possible_offer(mr._text(REJECTION)) is False
@@ -49,7 +55,7 @@ def test_the_offer_is_kept_sealed_with_a_keychain_key_and_opens_only_with_it(sea
         ofertas.read(EVENT['id'], other)
     with pytest.raises(ValueError, match='Falta la llave'):
         ofertas.read(EVENT['id'], Keychain())
-    files[0].write_bytes(files[0].read_bytes()[:-1] + b'\x00')
+    files[0].write_bytes(tampered(files[0].read_bytes()))
     with pytest.raises(ValueError, match='No pude abrir'):
         ofertas.read(EVENT['id'], keychain)
 
@@ -187,7 +193,7 @@ def test_the_window_program_seals_with_aes_gcm_and_refuses_a_wrong_key_or_edited
     assert sealed.returncode == 0 and plain not in sealed.stdout and len(sealed.stdout) == len(plain) + 28
     assert run('--descifrar', key, sealed.stdout).stdout == plain
     assert run('--descifrar', 'cd' * 32, sealed.stdout).returncode == 1
-    assert run('--descifrar', key, sealed.stdout[:-1] + b'\x00').returncode == 1
+    assert run('--descifrar', key, tampered(sealed.stdout)).returncode == 1
     assert run('--cifrar', 'short', plain).returncode == 2
 
 
