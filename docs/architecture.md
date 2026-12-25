@@ -133,6 +133,7 @@ package checks and release probes.
 | No file in `tooling/` or `tests/` passes the line cap | `tests/test_file_length.py` | 1,000 lines; `discover.py` allowed 1,100 and `test_app.py` 1,700, shrink-only |
 | pyright checks every module not listed as failing | `pyrightconfig.json`, `tests/test_type_gate.py` | 109 of 156 modules checked; 47 excluded, shrink-only |
 | Both arms of a dual import bind the same names | `tests/test_import_arms.py` | every dual block |
+| `AGENTS.md` stays under its byte cap, and every file, route and test it names exists | `tests/test_agents_md.py` | `CAP` bytes, shrink-only |
 
 Notes on the counts:
 
@@ -150,6 +151,9 @@ Notes on the counts:
   functions (or a module's top level, for an alias of `os.rename`) that still replace a
   file by hand, each with the reason `state_file` cannot do it (an SQLite save, a
   streamed file, a whole folder swapped).
+- `tests/test_agents_md.py` keeps `AGENTS.md` at or under `CAP` bytes. Once the file sits
+  more than `SLACK` bytes under the cap, the test asks for a lower `CAP`, so the cap
+  follows every pruning down and is never raised.
 
 ### Lint, types and test isolation
 
