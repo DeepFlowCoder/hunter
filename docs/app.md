@@ -382,7 +382,8 @@ the **Preguntas abiertas** when the form left some, the **Formulario** (the syst
 `Connections.csv` and `data/contactos.yaml` at that company).
 
 **Preparar borradores con Claude (N)** opens one review screen: your master CV and the bank stories once, then per role its
-description, its variant and the exact text of each request (CV, note and, with open questions, their answers), the
+description, its variant (or a line saying the master stands in for it, while it is missing) and the exact text of
+each request (CV, note and, with open questions, their answers), the
 company that receives them, the estimated cost (`providers.USES` per step), what each role sets aside from the daily
 budget and what is left of it today. On confirming, the roles run one after another (`llm_jobs.Jobs.start(after=...)`)
 through the case harness, `tooling/caso.py` ([drafting.md](drafting.md), «Preparing a role's case»): the Keychain is
@@ -390,7 +391,8 @@ read once for the whole batch, each role reserves its worst case before the key 
 or that fails says why on its row without stopping the rest. There is no «approve all»: each draft is approved in
 `/borrador` or `/cv`, with the **Siguiente vacante** link (`/por-enviar/siguiente`), and the role page shows how each
 run went («Cómo la preparó Hunter»). Without the master CV the page says so once, in place of the form and without
-its path (`drafting.NO_MASTER`), since every draft is checked against it.
+its path (`drafting.NO_MASTER`), since every draft is checked against it. A missing variant stops nothing: the
+master stands in for it ([drafting.md](drafting.md), «Without a CV variant»).
 
 **Preparar varias en tanda** (`/por-enviar?elegir=1`, also linked from the end of the deck) prepares several roles
 at once and leaves sending to the person:

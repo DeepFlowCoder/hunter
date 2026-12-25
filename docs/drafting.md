@@ -4,7 +4,8 @@ En una vacante con carpeta preparada, **Redactar con Claude** abre la pantalla
 de postulación. Claude propone:
 
 - **CV ajustado** (tailored CV): up to six changes to the variant chosen by the
-  winning profile. Each change replaces or removes a bullet (never adds one) and
+  winning profile, or to your master CV while you have no variant for that kind of
+  role (see «Without a CV variant»). Each change replaces or removes a bullet (never adds one) and
   shows the variant's line (before), the new wording (after), whether it moves to
   the top of its list, and the posting's line behind it.
 - **Nota de presentación** (cover note) of 60 to 120 words. Claude writes it
@@ -23,8 +24,8 @@ follow-up, a thank-you, a referral ask or its reminder, and a reply to a company
 mail. The greeting is added on this Mac, with the contact's name only in a referral
 message; contact names are never sent. A reply is drafted without the company's
 mail, because Hunter never stores its text: read it in Gmail and adjust the draft
-before you paste it. While a draft still lacks its sources (your master CV, the
-role's CV variant or its description), the message's box names the missing one,
+before you paste it. While a draft still lacks its sources (your master CV or the
+role's description), the message's box names the missing one,
 with a link to Maestro when it is the master CV, instead of offering the review;
 a review that fails anyway returns to the same message with the reason.
 
@@ -34,7 +35,8 @@ a review that fails anyway returns to the same message with the reason.
 
 Before drafting you see **the exact text** that will leave, and which company receives it (Anthropic by default):
 the posting, your variant, your master CV (`data/cv/maestro.md`, with line numbers) and up to twelve stories from your
-bank. The whole text goes through the one contact mask (`datos.scrub`, [llm-safety.md](llm-safety.md)): your full
+bank. While the role has no variant, a line saying the master stands in for it takes the variant's place, so the master
+goes only once. The whole text goes through the one contact mask (`datos.scrub`, [llm-safety.md](llm-safety.md)): your full
 name, phone, email, LinkedIn, GitHub and portfolio, where they appear exactly as written in Mis datos, go as the markers
 printing fills (`[name]`, `[phone]`…), and any other email address or phone number, in the master, the variant, the
 stories or the posting, goes as `[correo omitido]` or `[teléfono omitido]`, which printing leaves as written. The city
@@ -71,8 +73,8 @@ las historias que se enviaron:
   mitad de sus palabras de contenido. Se muestra el pasaje que la respalda.
 - Una cifra que solo aparece en una historia con `numbers_verified: false` no
   cuenta: verifica la historia en su Markdown y cambia el campo a `true`.
-- Además, «antes» debe ser una línea de tu variante y las citas deben aparecer
-  en la vacante.
+- Also, «before» must be a line of your variant (or of your master while it stands
+  in for one), and the quotes must appear in the posting.
 
 Lo que no se rastrea se marca con ⚠ y su motivo. **Nunca se guarda ni se ofrece
 para copiar:** un cambio marcado no se puede incluir, y la nota o el mensaje con
@@ -84,16 +86,35 @@ aunque sea cierta; acércala a la redacción de tu CV maestro.
 
 - `Borradores/<fecha>_<tipo>_<id>.json` en la carpeta de la vacante: la respuesta
   validada y tus ediciones. La clave nunca se guarda.
-- **Guardar CV ajustado:** una versión nueva `CV/CV_<Empresa>_<Variante>_v2.md`
-  (y `.docx`), aplicando solo los cambios marcados y rastreados a la variante.
-  Añade a `CV/cambios.md` cada cambio, su línea de la vacante y su fuente. Tu
-  variante y tus archivos anteriores no se tocan.
+- **Guardar CV ajustado:** a new version `CV/CV_<Empresa>_<Variante>_v2.md`
+  (and `.docx`), applying only the ticked, traced changes to the variant, or to the
+  master when it stands in for one. It adds each change, its posting line and its
+  source to `CV/cambios.md`. Your variant, your master and your earlier files are
+  never touched.
 - **Guardar nota:** `CoverLetter_<Empresa>_v2.md` (o la siguiente versión libre).
 
 Después de guardar la nota: **Copiar la nota y abrir la página oficial** y, al
 volver, **¿La enviaste?** Solo ese «Sí, hoy» cambia la etapa a Postulada. En los
 mensajes, «Sí, lo envié» registra el envío como siempre. La app nunca envía
 nada. Las pruebas usan datos sintéticos, una API simulada y un Llavero de prueba.
+
+## Without a CV variant
+
+A draft never waits for a variant. While the role's variant (`data/cv/variantes/<Variante>.md` or `.docx`) is missing,
+as it is for someone who started in Bienvenida and has only the master, the master stands in for it
+(`drafting.edited_cv`):
+
+- The text sent carries the master once, as always, and the variant's block is one line saying the master stands in
+  for it. Nothing leaves the Mac that a draft with a variant would not send.
+- The CV changes copy their «before» from the master's lines, and **Guardar CV ajustado** builds the new
+  `CV/CV_<Empresa>_<Variante>_vN.md` from the master; `maestro.md` itself never changes. `CV/cambios.md` notes that the
+  changes were made to the master.
+- Claims are traced against the master and the bank, as for any draft.
+- The draft records which CV it edited (`base`: `variante` or `maestro`). Once the variant is written, or removed,
+  its changes are marked «pide otra versión» instead of being applied to a CV they were not written for.
+- The review screen, the draft page, Por enviar's review and the role's case say when the master stands in.
+
+**CV completo** already wrote from the master without a variant: its variant is only an emphasis guide.
 
 ## CV completo (tipo `cv`)
 
@@ -143,7 +164,8 @@ Pruebas: `tests/test_cv_gen.py`.
 **Preparar borradores con Claude (N)** in Por enviar prepares each role's finished case through `tooling/caso.py`, a fixed sequence
 of the reviewed uses above; no model chooses the steps:
 
-1. `variante`: the winning profile's CV variant (`applications.variant`, no model).
+1. `variante`: the winning profile's CV variant (`applications.variant`, no model), or the master while that
+   variant is missing («Without a CV variant»).
 2. `cv`: the tailored CV (`cv_gen.draft`).
 3. `nota`: the cover note, the variant's changes and the likely questions (`drafting.draft`, kind `application`).
 4. `respuestas`: the extension's open questions (`drafting.draft`, kind `answers`), only when some are still unanswered.

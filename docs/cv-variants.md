@@ -42,6 +42,8 @@ can't, the variant overstated it — fix the variant.
 Store the master at private, gitignored `data/cv/maestro.md` and variants at
 `data/cv/variantes/`. **Documentos → Maestro** creates the master from your
 current CV or from text you type, and edits it; Bienvenida offers the CV it read.
+Drafts never wait for a variant: while a role's variant is missing they edit the
+master instead ([drafting.md](drafting.md), «Without a CV variant»).
 Variants are named `AI-Builder.docx`, `AI-Change.docx`, `Data-GTM.docx`,
 `Program-Regulated.docx` or `Process-Improvement.docx`, with accuracy notes beside
 them. DOCX is preferred, then Markdown, then PDF. Markdown also produces a

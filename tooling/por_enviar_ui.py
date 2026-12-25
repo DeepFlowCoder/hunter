@@ -88,6 +88,7 @@ def little_learning(row):
 
 STEP_NAMES = {'cv': 'CV para la vacante', 'nota': 'nota y cambios a tu variante',
               'respuestas': 'respuestas a preguntas abiertas'}
+ON_MASTER = {**STEP_NAMES, 'nota': 'nota y cambios a tu CV maestro'}  # the master stands in for a missing variant
 GATE_STOPS = {'cv': 'Claude escribió líneas que tu CV maestro no respalda; no guardé ese CV.',
               'respuestas': 'Una respuesta traía afirmaciones sin respaldo; no guardé las respuestas.'}
 
@@ -163,14 +164,15 @@ class Views:
         except (ValueError, OSError):
             return 'Por revisar', 'review'
         approved = saved[-1]['approved']
+        edited = drafting.BASE_NAMES[saved[-1].get('base', drafting.VARIANT_BASE)]
         if approved.get('cv') and approved.get('note'):
-            return 'Aprobado: nota y cambios a tu variante', 'approved'
+            return f'Aprobado: nota y cambios a {edited}', 'approved'
         untraced = (sum(not c['ok'] for c in state['changes']) + sum(c['status'] == 'flag' for c in state['note'])
                     + sum(not q['ok'] for q in state['questions']))
         label = 'Por revisar' + (f' · {ui_text.n(untraced, "afirmación sin respaldo", "afirmaciones sin respaldo")}'
                                  if untraced else '')
         return (label + ('' if not approved else ' · falta aprobar '
-                         + ('los cambios a tu variante' if approved.get('note') else 'la nota')), 'review')
+                         + (f'los cambios a {edited}' if approved.get('note') else 'la nota')), 'review')
 
     def answers_state(self, h, row):
         """(label, kind) of the open-questions line, or None when the role has none."""
@@ -538,11 +540,14 @@ class Views:
             out.append(f'<div class=box><h3>{e(row.get("company"))} · {e(row.get("title"))}</h3>'
                        f'<p class=hint>Aparta hasta {ui_text.usd(bound)} de tu presupuesto diario.</p>'
                        f'<details><summary>Descripción de la vacante</summary><pre>{e(datos.scrub(m["jd"], data))}</pre></details>'
-                       f'<details><summary>Variante {e(m["variant_name"])}</summary><pre>{e(datos.scrub(m["variant"], data))}</pre></details>'
+                       + (f'<details><summary>Variante {e(m["variant_name"])}</summary><pre>{e(datos.scrub(m["variant"], data))}</pre></details>'
+                          if m['base'] == drafting.VARIANT_BASE else
+                          f'<p class=hint>Aún no tienes la variante {e(m["variant_name"])}: tu CV maestro hace de variante.</p>')
                        + (f'<p>Preguntas abiertas que saldrán: {ui_text.n(len(asked), "pregunta", "preguntas")}. '
                           'Nunca salen las de elegibilidad, visa, sueldo, demográficas, consentimientos ni uso de IA.</p><ul>'
                           + ''.join(f'<li>{e(q)}</li>' for q in asked) + '</ul>' if asked else '')
-                       + ''.join(f'<details><summary>Petición completa · {STEP_NAMES[step]}</summary>'
+                       + ''.join(f'<details><summary>Petición completa · '
+                                 f'{(ON_MASTER if m["base"] == drafting.MASTER_BASE else STEP_NAMES)[step]}</summary>'
                                  f'<pre>{e(snapshot["text"])}</pre></details>' for step, snapshot in plan.items())
                        + '</div>')
         if skipped:

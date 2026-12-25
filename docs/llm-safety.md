@@ -164,7 +164,7 @@ What goes through it, per use:
 | Use | Masked | Sent as published |
 |---|---|---|
 | `calificacion` (evaluation) | the profiles part | the posting, since every quote is checked against it as published; page extraction (`extraer`) sends a public page and checks its spans against that same text |
-| `borradores` | the whole text: master, stories, posting, variant and the open questions | — |
+| `borradores` | the whole text: master, stories, posting, variant (when the role has one) and the open questions | — |
 | `cv` | the whole text: master, variant, posting | — |
 | `coaching` | the whole text, links included, before names become `[PRIVADO]` | — |
 | `perfil` | Hunter's voice, «Armar mis listas» and the public profile, each whole (the public profile also hides the city) | — |
