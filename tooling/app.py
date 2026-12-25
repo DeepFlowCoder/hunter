@@ -201,6 +201,8 @@ class Search:
                         s = gmail_alerts.sync(a.keychain, http=a.gmail_http, client=a.client_factory(),
                                               targets_path=a.targets_path, state_path=a.gmail_state,
                                               lock=a.lock, on_other=mail_replies.handler(lock=a.lock)
+                                              if mail_replies.reads_company_mail(gm) else None,
+                                              recheck=mail_replies.Recheck(lock=a.lock)
                                               if mail_replies.reads_company_mail(gm) else None)
                         self._line("Gmail", f"{ui_text.n(s['messages'], 'alerta', 'alertas')}, {ui_text.n(len(s['new']), 'vacante nueva', 'vacantes nuevas')}")
                         self.status["read"] += 1

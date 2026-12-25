@@ -94,9 +94,12 @@ without an ask the case offers the role's next step. No number of pending items 
 - *Answering a mail.* `reply` is one more message kind of `/mensaje`, allowed only while a reply or an invitation of
   that role waits (`mail_replies.waiting`). It leaves no row in `outreach`: its receipt is the mail's handled mark.
 - *Dates from mail.* Mail that is about an application (`mail_replies.about_an_application`; a receipt, a newsletter
-  or a colleague's note from the company's domain records nothing) may name an interview or a deadline;
-  `mail_replies.read_date` keeps the first such day from the mail's own day on (with its hour and zone as written)
-  in the mail's event. The case's head and the role's page say «del correo: entrevista el jue 3 dic, 10:00 CST»
+  or a colleague's note from the company's domain records nothing) may name an interview or a deadline.
+  `mail_replies.read_date` reads an interview day only from the mail's calendar part (`DTSTART`) or from a sentence
+  about the interview itself, never from a day that merely stands in the text and never from one that offers or
+  thanks for availability; a deadline is a day with a deadline word before it. Both count from the mail's own day on,
+  with the hour and zone as written, and are kept in the mail's event. The case's head and the role's page say
+  «del correo: entrevista el jue 3 dic, 10:00 CST»
   while the day is ahead and the role is still open (`mail_replies.dates_for`; a rejected, withdrawn or closed role
   announces nothing), and the daily notice names the ones in the coming week.
 - *The handled mark.* `mail_replies.settle` adds `handled` (the day) and `how` (`answered` or `closed`) to the mail's

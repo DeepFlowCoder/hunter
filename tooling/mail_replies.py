@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """mail_replies.py — detect replies, rejections and interview invites (D3, limited).
 
-Reads mail only from (a) the companies already in the pipeline and (b) the ATS
-senders (Greenhouse, Lever, Ashby), over the existing gmail.readonly grant —
+Reads mail only from (a) the companies already in the pipeline and (b) careers
+domains and ATS senders (`mail_domains.py`), over the existing gmail.readonly grant —
 no new credential. The body is classified in memory and discarded; only the
 resulting state (reply / rejection / invite), the company, the time, a
 date the mail names (an interview or a deadline) and, for a message that reads
@@ -20,8 +20,11 @@ colleague's note from a pipeline company's domain records nothing.
 
 Nothing is ever sent (D4): drafts remain copy-and-send.
 
-A company is matched by the domain label before the TLD, prefix-related to
-the folded company name (wren.ai ~ 'Wren AI'). Known limit: a short public
+A company is matched by the registrable name of the domain (wren.ai ~ 'Wren AI',
+exampleco.com.mx ~ 'Example Co'), prefix-related to the folded company name.
+The role comes from the job id or title the mail names, else from the company's
+one role that already has process mail (`mail_link.py`); with none of these the
+event stays unlinked. Known limit: a short public
 domain that prefixes the folded name also matches (example.com ~ 'Example
 Co'); the cost is one extra body read in memory and, only when that mail is
 about an application, a mislabeled event, never a stored body.
@@ -29,10 +32,13 @@ about an application, a mislabeled event, never a stored body.
 Wired in by `gmail_alerts.py sync --replies` (daily.sh) and the app's
 "Buscar ahora"; there is no separate CLI run of its own to schedule.
 """
+import contextlib
 import datetime
 import email
 import email.header
 import email.utils
+import glob
+from html import unescape as html_unescape
 import json
 import os
 import re
@@ -40,16 +46,18 @@ import sqlite3
 
 try:
     import discover
+    import mail_domains
+    import mail_link
     import pipeline_db as db
     import state_file
     import workflow
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover
+    from tooling import discover, mail_domains, mail_link
     from tooling import pipeline_db as db
     from tooling import state_file, workflow
 
 EVENTS_PATH = os.environ.get("MAIL_EVENTS") or os.path.join(discover.ROOT, "data", "mail_events.json")
-ATS_DOMAINS = ("greenhouse-mail.io", "greenhouse.io", "lever.co", "ashbyhq.com")
+RULES_VERSION = 2  # bumped when the rules change what is kept or where it links: a stored event is judged again
 MAX_BODY = 4000  # characters of body text scanned for classification, then discarded
 
 _REJECTION = ("unfortunately", "lamentamos", "not moving forward", "not move forward",
@@ -65,17 +73,18 @@ _INVITE = ("interview", "entrevista", "schedule", "agendar", "availability",
 _RECRUITING = ("application", "applied", "applying", "candidat", "interview", "recruit", "hiring",
                "position", "your resume", "curriculum", "postulacion", "postulaste", "vacante",
                "entrevista", "proceso de seleccion", "reclut", "puesto", "job offer", "offer letter",
-               "oferta laboral", "oferta de trabajo")
+               "oferta laboral", "oferta de trabajo", "assessment", "evaluacion en linea", "coding challenge",
+               "prueba tecnica")
 # Subjects of receipts, orders, bills and promotions, as whole words: never about an application (the trip
-# receipt from a company that also has a role open), unless the subject also names one, as a recruiter's reply
-# about a Payments or Facturación role does.
+# receipt from a company that also has a role open), unless the subject also names one or a person writes about
+# a Payments or Facturación role (`_person_writes`).
 _RECEIPT = re.compile(r"(?<!\w)(receipts?|recibos?|your order|tu pedido|order confirmation|invoices?|facturas?|"
                       r"billing|payments?|pagos?|trip with|tu viaje|subscriptions?|suscripcion(es)?|statements?|"
                       r"estado de cuenta|newsletters?|boletin(es)?|promos?|promocion(es)?|descuentos?|\d+ ?% off)(?!\w)")
 # A company's own automated senders write receipts, notices and marketing; a
 # recruiting team's mailbox writes about applications.
 _AUTOMATED = re.compile(r"(no-?reply|do-?not-?reply|notifications?|newsletters?|news|marketing|billing|"
-                        r"receipts?|invoices?|orders?|support|info)([-_.+]|$)")
+                        r"receipts?|invoices?|orders?|support|info|auto-?confirm|store|shipment|account)([-_.+]|$)")
 _RECRUITING_SENDER = re.compile(r"recruit|talent|career|hiring|reclut|seleccion|^(jobs?|hr|rrhh|people|empleos?)([-_.+]|$)")
 
 
@@ -110,49 +119,51 @@ def pipeline_companies():
 def sender_company(sender, companies):
     """-> the pipeline company this sender speaks for, or "".
 
-    Only the label directly before the TLD counts (an approximate registrable
-    name): wren.ai ~ 'Wren AI', acme-corp.com ~ 'Acme', but
-    exampleco.com.evil.net and evil-exampleco.com do NOT match 'Example Co'.
+    Only the registrable name counts (`mail_domains.registrable`: exampleco.com.mx ~ 'Example Co', wren.ai ~ 'Wren AI',
+    acme-corp.com ~ 'Acme'), and exampleco.com.evil.net and evil-exampleco.com do NOT match 'Example Co'.
     ATS mail (is_ats) says nothing about the company in its address, so the
     caller attributes those from the content instead.
     """
-    labels = sender.rsplit("@", 1)[-1].split(".")
-    if len(labels) < 2 or len(labels[-2]) < 4:
-        return ""
-    candidate = labels[-2]
-    for token, name in companies.items():
-        if candidate.startswith(token) or token.startswith(candidate):
-            return name
-    return ""
+    return mail_domains.matches_company(sender.rsplit("@", 1)[-1], companies)
 
 
 def is_ats(sender):
-    domain = sender.rsplit("@", 1)[-1]
-    return any(domain == d or domain.endswith("." + d) for d in ATS_DOMAINS)
+    return mail_domains.is_ats(sender.rsplit("@", 1)[-1])
 
 
 def _subject(msg):
     return str(email.header.make_header(email.header.decode_header(msg.get("Subject", ""))))
 
 
-def _plain(raw, limit):
-    """Subject + a bounded slice of the body, as written."""
-    msg = email.message_from_bytes(raw)
-    subject = _subject(msg)
-    body = b""  # multipart mail may have no text/plain part (HTML/attachments only)
-    if msg.is_multipart():
-        for part in msg.walk():
-            if part.get_content_type() == "text/plain":
-                body = part.get_payload(decode=True) or b""
-                break
-    else:
-        body = msg.get_payload(decode=True) or b""
-    charset = msg.get_content_charset() or "utf-8"
+_TAG = re.compile(r"<(?:script|style)\b.*?</(?:script|style)>|<[^>]+>", re.S | re.I)
+
+
+def _decoded(part):
+    body = part.get_payload(decode=True) or b""
     try:
-        text = body.decode(charset, errors="replace")
+        return body.decode(part.get_content_charset() or "utf-8", errors="replace")
     except (LookupError, ValueError):
-        text = body.decode("utf-8", errors="replace")
-    return subject + "\n" + text[:limit]
+        return body.decode("utf-8", errors="replace")
+
+
+def _plain(raw, limit):
+    """Subject + a bounded slice of the body, as written; a mail with only an HTML part is read as its text."""
+    msg = email.message_from_bytes(raw)
+    parts = list(msg.walk()) if msg.is_multipart() else [msg]
+    plain = next((_decoded(p) for p in parts if p.get_content_type() == "text/plain"), "")
+    if not plain:
+        html = next((_decoded(p) for p in parts if p.get_content_type() == "text/html"), "")
+        plain = re.sub(r"\s+", " ", html_unescape(_TAG.sub(" ", html))) if html else ""
+    return _subject(msg) + "\n" + plain[:limit]
+
+
+def _calendar(raw):
+    """The text of the mail's calendar part (an invitation's .ics), "" when it has none. In memory only."""
+    msg = email.message_from_bytes(raw)
+    for part in msg.walk():
+        if part.get_content_type() == "text/calendar" or (part.get_filename() or "").lower().endswith(".ics"):
+            return _decoded(part)[:20000]
+    return ""
 
 
 def _text(raw):
@@ -168,15 +179,30 @@ def readable_text(raw):
     return _plain(raw, MAX_OFFER)
 
 
+_GENERIC_LOCAL = {"no", "reply", "noreply", "donotreply", "do", "not", "auto", "confirm", "store", "news", "account",
+                  "update", "shipment", "tracking", "customer", "service", "support", "info", "billing", "payments",
+                  "receipts", "orders", "notifications", "team", "marketing", "jobs", "careers"}
+
+
+def _person_writes(local, text):
+    """A person's own mailbox (first.last@) whose body speaks of recruiting in at least two ways: a recruiter's note
+    about a role whose title or team is named like a receipt (a Payments role)."""
+    parts = re.split(r"[._]", local)
+    return (len(parts) == 2 and all(p.isalpha() and len(p) >= 2 and p not in _GENERIC_LOCAL for p in parts)
+            and sum(p in text for p in _RECRUITING) >= 2)
+
+
 def about_an_application(raw, sender, ats, text):
     """Whether this message is about an application, so its state may be kept.
 
     ATS mail is: the system only writes to candidates, from no-reply addresses.
     From a company's own domain, a list's mail (newsletters, marketing) never
-    is; a recruiting mailbox (talent@, jobs@) is; a receipt, order, bill or
-    promotion never is; an automated mailbox (no-reply@) only when its subject
-    speaks of an application; anyone else only when the subject or the body
-    does, since sharing the company's domain says nothing on its own.
+    is, nor is the mail of its store, cloud or billing hosts; a recruiting
+    mailbox (talent@, jobs@) or a careers domain (amazon.jobs) is, whatever
+    its sender name; a receipt, order, bill or promotion never is, unless a
+    person writes about a role; an automated mailbox (no-reply@) only when
+    its subject speaks of an application; anyone else only when the subject
+    or the body does, since sharing the company's domain says nothing on its own.
     """
     if ats:
         return True
@@ -184,12 +210,14 @@ def about_an_application(raw, sender, ats, text):
     if (msg.get("List-Unsubscribe") or msg.get("List-Id")
             or (msg.get("Precedence") or "").strip().lower() in ("bulk", "list", "junk")):
         return False
-    local = sender.rsplit("@", 1)[0]
-    if _RECRUITING_SENDER.search(local):
+    local, domain = sender.rsplit("@", 1) if "@" in sender else (sender, "")
+    if mail_domains.is_retail(domain):
+        return False
+    if mail_domains.is_careers(domain) or _RECRUITING_SENDER.search(local):
         return True
     subject = _fold(_subject(msg))
     if _RECEIPT.search(subject) and not any(p in subject for p in _RECRUITING):
-        return False
+        return _person_writes(local, text)
     words = subject if _AUTOMATED.match(local) else text
     return any(p in words for p in _RECRUITING)
 
@@ -209,8 +237,14 @@ _TIME = re.compile(r"\b(\d{1,2})(?::(\d{2}))?\s*(a\.?\s?m\b\.?|p\.?\s?m\b\.?|h(?
                    r"(?:\s*\(?(cst|cdt|est|edt|pst|pdt|mst|mdt|et|pt|ct|mt|cet|cest|bst|gmt|utc)\b([+-]\d{1,2})?\)?)?")
 _DEADLINE = re.compile(r"\b(deadline|fecha limite|a mas tardar|no later than|antes del|plazo|due(?! to)|"
                        r"complete by|submit by|vence|expira|expires|hasta el)\b")
+# What sets an interview's day: a day in a sentence that speaks of the interview itself, and never one that offers or
+# thanks for availability or one that only stands in the mail.
+_INTERVIEW = re.compile(r"interview|entrevista|phone screen|videollamada|video call|llamada|meeting|reunion|call you")
+_AVAILABLE = re.compile(r"availab|disponib")
 DATE_KINDS = ("interview", "deadline")
 AHEAD_DAYS = 180  # a date further than this from the mail is not the next step of a process
+_DTSTART = re.compile(r"^DTSTART(;[^:\r\n]*)?:(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})\d{2}(Z)?)?", re.M)
+_TZID = re.compile(r"TZID=([^;:]+)")
 
 
 def _time_after(text):
@@ -228,17 +262,42 @@ def _time_after(text):
     return ""
 
 
-def read_date(text, kind, received):
+def _calendar_start(calendar):
+    """The start of the invitation's VEVENT in a calendar part as {date, time}, or None: «DTSTART;TZID=America/Monterrey:...»
+    keeps the hour as written with the zone's own name, a UTC one is marked UTC. A cancelled one has none."""
+    unfolded = re.sub(r"\r?\n[ \t]", "", calendar)
+    if re.search(r"^(METHOD:CANCEL|STATUS:CANCELLED)", unfolded, re.M):
+        return None
+    event = re.search(r"^BEGIN:VEVENT\r?\n(.*?)^END:VEVENT", unfolded, re.M | re.S)
+    m = _DTSTART.search(event.group(1)) if event else None  # a VTIMEZONE block has DTSTARTs of 1970 of its own
+    if not m:
+        return None
+    try:
+        day = datetime.date(int(m.group(2)), int(m.group(3)), int(m.group(4)))
+    except ValueError:
+        return None
+    if not m.group(5):
+        return {"date": day.isoformat(), "time": ""}
+    tz = _TZID.search(m.group(1) or "")
+    zone = "UTC" if m.group(7) else (tz.group(1).strip() if tz else "")
+    return {"date": day.isoformat(), "time": f"{m.group(5)}:{m.group(6)}" + (f" {zone}" if zone else "")}
+
+
+def read_date(text, kind, received, calendar=""):
     """The date a mail names for what comes next, as {date, time, on}, or None.
 
-    The first day written from the mail's own day on, within AHEAD_DAYS: a
-    deadline when a deadline word stands just before it, an interview when the
-    mail is an invite. A reply's date with no deadline word and any date in a
-    rejection mean nothing to keep. A day without a year takes the next one.
+    An interview's day is read only for an invite, from its calendar part or from a sentence about the interview
+    (`_INTERVIEW`), never from a day that merely stands in the text and never from one that offers or
+    thanks for availability. A deadline is a day with a deadline word just before it. Both must fall from
+    the mail's own day on, within AHEAD_DAYS. Nothing in a rejection. A day without a year takes the next one.
     """
     if kind == "rejection":
         return None
     sent = datetime.date.fromisoformat(received)
+    horizon = sent + datetime.timedelta(days=AHEAD_DAYS)
+    booked = _calendar_start(calendar) if kind == "invite" else None
+    if booked and sent <= datetime.date.fromisoformat(booked["date"]) <= horizon:
+        return {**booked, "on": "interview"}
     for m in _DATE.finditer(text):
         g = m.groups()
         try:
@@ -251,10 +310,14 @@ def read_date(text, kind, received):
                     day = day.replace(year=sent.year + 1)
         except ValueError:
             continue
-        if not sent <= day <= sent + datetime.timedelta(days=AHEAD_DAYS):
+        if not sent <= day <= horizon:
             continue
-        on = "deadline" if _DEADLINE.search(text[max(0, m.start() - 60):m.start()]) else "interview" if kind == "invite" else ""
-        if not on:
+        sentence = re.split(r"[.!?\n] ?", text[max(0, m.start() - 120):m.start()])[-1]
+        if _DEADLINE.search(text[max(0, m.start() - 60):m.start()]):
+            on = "deadline"
+        elif kind == "invite" and _INTERVIEW.search(sentence) and not _AVAILABLE.search(sentence):
+            on = "interview"
+        else:
             continue
         return {"date": day.isoformat(), "time": _time_after(text[m.end():]), "on": on}
     return None
@@ -271,14 +334,34 @@ def possible_offer(text):
     return classify(text) != "rejection" and any(p in text for p in _OFFER)
 
 
-def classify(text):
-    """subject+body, folded -> rejection | invite | reply. Rejection wins ties:
-    a process email often names the interview it is closing."""
+# A subject that confirms an application or the receipt of an availability is a reply: the body names the interview it
+# may lead to or the days that were offered, and is no invitation.
+_CONFIRMATION = ("application received", "received your application", "thank you for applying", "thanks for applying",
+                 "your application has been received", "application submitted", "application confirmation",
+                 "confirmation of your application", "recibimos tu postulacion", "hemos recibido tu postulacion",
+                 "gracias por postularte", "gracias por aplicar", "confirmacion de tu postulacion")
+_AVAILABILITY_RECEIVED = re.compile(r"(received|got|recibimos|recibido|thank you for (sharing|providing|submitting|"
+                                    r"confirming)|gracias por (compartir|enviar|confirmar)) (your|tu|la)? ?"
+                                    r"(availability|disponibilidad)")
+_ASSESSMENT = ("assessment", "evaluacion en linea", "coding challenge", "prueba tecnica", "online test")
+
+
+def classify(text, subject=""):
+    """subject+body, folded -> rejection | invite | reply; `subject` (folded) is read first.
+
+    Rejection wins ties: a process email often names the interview it is closing. A subject that confirms an
+    application, a receipt of availability or an online assessment makes a reply, whatever else the body says."""
     if any(p in text for p in _REJECTION):
         return "rejection"
-    if any(p in text for p in _INVITE):
+    if _asks_to_schedule(_AVAILABILITY_RECEIVED.sub(" ", subject)):
         return "invite"
-    return "reply"
+    if any(p in subject for p in _CONFIRMATION + _ASSESSMENT) or _AVAILABILITY_RECEIVED.search(subject):
+        return "reply"
+    return "invite" if _asks_to_schedule(_AVAILABILITY_RECEIVED.sub(" ", text)) else "reply"
+
+
+def _asks_to_schedule(text):
+    return any(p in text for p in _INVITE)
 
 
 def load_events(path=None):
@@ -402,29 +485,45 @@ def _received_at(msg_raw, today):
         return today
 
 
-def process(msg_id, sender, fetch_raw, *, companies, events_path=None, today=None, lock=None):
-    """One non-LinkedIn message -> a stored event dict, or None when the sender
-    is not a pipeline company or ATS. Body text never leaves this function."""
+def judge(msg_id, sender, fetch_raw, *, companies, prior=(), today=None):
+    """One non-LinkedIn message -> the event it is, or None when it is not mail about an application of a pipeline
+    company. Writes nothing: the body is read in memory and never leaves this function. `prior` are the events
+    already kept, which decide the role of a mail naming neither its id nor its title."""
     today = (workflow.date(today) or datetime.date.today()).isoformat()
+    domain = sender.rsplit("@", 1)[-1]
     direct = sender_company(sender, companies)
-    if not direct and not is_ats(sender):
+    attributed = not direct and mail_domains.is_careers(domain)
+    if mail_domains.is_retail(domain) or not (direct or attributed):
         return None
     raw = fetch_raw()
     text = _text(raw)
-    if not about_an_application(raw, sender, ats=not direct, text=text):
+    if not about_an_application(raw, sender, ats=is_ats(sender), text=text):
         return None
     company = direct
     if not company:
         matches = [name for token, name in companies.items()
                    if re.search(r"(?<![a-z0-9])" + re.escape(_fold(name)) + r"(?![a-z0-9])", text)]
         if len(matches) != 1:
-            return None  # ATS mail we cannot attribute to one pipeline company
+            return None  # careers or ATS mail we cannot attribute to one pipeline company
         company = matches[0]
-    kind = classify(text)
+    subject = _fold(_subject(email.message_from_bytes(raw)))
+    kind = classify(text, subject)
     received = _received_at(raw, today)
-    key = _key_for(company)
-    event = {"id": msg_id, "company": company, "kind": kind, "at": received, "key": key,
-             **(read_date(text, kind, received) or {}), **({"offer": True} if possible_offer(text) else {})}
+    return {"id": msg_id, "company": company, "kind": kind, "at": received,
+            "key": mail_link.link(company, _roles(company), text, prior, workflow.CLOSED),
+            **(read_date(text, kind, received, _calendar(raw)) or {}), **({"offer": True} if possible_offer(text) else {})}
+
+
+def process(msg_id, sender, fetch_raw, *, companies, events_path=None, today=None, lock=None, dry_run=False):
+    """One non-LinkedIn message -> a stored event dict, or None when `judge` keeps nothing. A dry run judges and
+    returns the event but writes nothing and moves no stage."""
+    today = (workflow.date(today) or datetime.date.today()).isoformat()
+    event = judge(msg_id, sender, fetch_raw, companies=companies, prior=load_events(events_path), today=today)
+    if event is None:
+        return None
+    if dry_run:
+        return event
+    key, kind = event["key"], event["kind"]
 
     def write():
         events = _events_for_write(events_path)
@@ -445,20 +544,26 @@ def process(msg_id, sender, fetch_raw, *, companies, events_path=None, today=Non
     return write()
 
 
-def _key_for(company):
-    """The most-progressed open role of that company, else "" (event kept, stage stays)."""
+def _roles(company):
+    """Every role of that company for `mail_link`: its folded title and the job ids the pipeline knows for it (the ATS's
+    own id and the long numbers of its link)."""
     if not os.path.isfile(db.DB):
-        return ""
+        return []
     con = sqlite3.connect(f"file:{db.DB}?mode=ro", uri=True)
     con.row_factory = sqlite3.Row
     try:
-        rows = [dict(r) for r in con.execute("SELECT key, company, status FROM opportunities")]
+        rows = [dict(r) for r in con.execute("SELECT key, company, title, status, url FROM opportunities")]
+        external = {}
+        try:
+            for key, ext in con.execute("SELECT key, external_id FROM discovered"):
+                external.setdefault(key, set()).add(_fold(ext))
+        except sqlite3.OperationalError:
+            pass  # a DB from before discovery existed
     finally:
         con.close()
-    mine = [r for r in rows if _token(r.get("company")) == _token(company)]
-    open_rows = [r for r in mine if (r.get("status") or "") not in workflow.CLOSED]
-    best = max(open_rows or mine, key=lambda r: db.status_rank(r.get("status")), default=None)
-    return best["key"] if best else ""
+    return [{"key": r["key"], "title": _fold(r.get("title")).strip(), "status": r.get("status") or "",
+             "ids": {i for i in external.get(r["key"], ()) if i} | mail_link.ids_in(_fold(r.get("url")))}
+            for r in rows if _token(r.get("company")) == _token(company)]
 
 
 def _log_folder(key, line):
@@ -476,7 +581,7 @@ def _log_folder(key, line):
         discover.append_decision(os.path.join(discover.OPPS_DIR, folder), line)
 
 
-def handler(*, events_path=None, today=None, lock=None):
+def handler(*, events_path=None, today=None, lock=None, dry_run=False):
     """The on_other callback gmail_alerts.sync expects: (msg_id, from, fetch_raw) -> event|None."""
     companies = pipeline_companies()
     if not companies:
@@ -487,6 +592,107 @@ def handler(*, events_path=None, today=None, lock=None):
         if msg_id in seen:
             return None
         return process(msg_id, sender, fetch_raw, companies=companies, events_path=events_path,
-                       today=today, lock=lock)
+                       today=today, lock=lock, dry_run=dry_run)
 
     return on_other
+
+
+# ---- judging the stored events again (after an update or a Gmail reconnect) ----
+
+MARKS = ("handled", "how")
+KEEP_COPIES = 5  # dated copies of the events file left by `recheck_events`
+STATE_KEY = "mail_rules"
+
+
+def needed(state):
+    """Whether the stored events were judged by older rules or the Gmail grant was renewed since."""
+    return state.get(STATE_KEY) != RULES_VERSION or bool(state.get("recheck"))
+
+
+def done(state):
+    state[STATE_KEY] = RULES_VERSION
+    state.pop("recheck", None)
+
+
+def _sender(raw):
+    return email.utils.parseaddr(email.message_from_bytes(raw).get("From", ""))[1].lower()
+
+
+def _judged(event, fetch, companies):
+    """-> (the event as today's rules read it, or None for noise) or "gone" when Gmail no longer has the message."""
+    raw = fetch(event["id"])
+    if raw is None:
+        return "gone"
+    fresh = judge(event["id"], _sender(raw), lambda: raw, companies=companies, today=event.get("at"))
+    if fresh is None:
+        return None
+    marks = {k: event[k] for k in MARKS if k in event}
+    return {**fresh, **marks, **({"offer": True} if event.get("offer") else {})}
+
+
+def _single(company, linked):
+    return mail_link.only_with_mail(company, linked, _roles(company))
+
+
+def backup_path(path, today):
+    base = f"{path}.antes-{today}"
+    taken, n = base, 1
+    while os.path.exists(taken):
+        n += 1
+        taken = f"{base}-{n}"
+    return taken
+
+
+def recheck_events(fetch, *, companies=None, events_path=None, today=None, lock=None, dry_run=False):
+    """Judge every stored event again. `fetch(message id)` -> raw bytes or None. -> counts, never text.
+
+    Gmail is read without `lock`; the file is read again and written under it, so an event added meanwhile stays."""
+    path = events_path or EVENTS_PATH
+    companies = companies if companies is not None else pipeline_companies()
+    today = today or datetime.date.today().isoformat()
+    judged = {e["id"]: _judged(e, fetch, companies) for e in load_events(path)
+              if e.get("id") and not str(e["id"]).startswith("fecha-oferta:")}
+    with lock or contextlib.nullcontext():
+        stored = _events_for_write(path)
+        kept, counts = [], {"checked": len(judged), "dropped": 0, "moved": 0, "unlinked": 0, "unchanged": 0}
+        for event in stored:
+            result = judged.get(event.get("id"), "gone")
+            if result == "gone":
+                kept.append(dict(event))
+            elif result is None and not any(event.get(k) for k in MARKS + ("offer",)):
+                counts["dropped"] += 1
+            else:
+                kept.append(dict(event) if result is None else result)  # noise the person already dealt with stays
+        linked = [e for e in kept if e.get("key")]
+        for event in kept:
+            if event.get("kind") and not event.get("key") and event.get("company"):
+                event["key"] = _single(event["company"], linked)
+        before = {e.get("id"): e for e in stored}
+        for event in kept:
+            old = before.get(event.get("id"), {})
+            if event.get("key") != old.get("key"):
+                counts["moved"] += 1
+            elif event == old:
+                counts["unchanged"] += 1
+            counts["unlinked"] += bool(event.get("kind") and not event.get("key"))
+        if not dry_run and kept != stored:
+            if os.path.exists(path):
+                with open(path, "rb") as f:
+                    state_file.write_bytes(backup_path(path, today), f.read())
+                for old in sorted(glob.glob(glob.escape(path) + ".antes-*"))[:-KEEP_COPIES]:
+                    os.remove(old)
+            save_events(kept, path)
+    return counts
+
+
+class Recheck:
+    """What gmail_alerts.sync needs to judge the stored events again: whether it is due, the run, and its mark."""
+
+    def __init__(self, *, events_path=None, lock=None):
+        self.events_path, self.lock = events_path, lock
+
+    needed = staticmethod(needed)
+    done = staticmethod(done)
+
+    def run(self, fetch, dry_run=False):
+        return recheck_events(fetch, events_path=self.events_path, lock=self.lock, dry_run=dry_run)

@@ -353,6 +353,8 @@ This runs, in order:
    reply, rejection and invite states, plus an interview or deadline date the mail
    names (`mail_replies.py`). It keeps states and dates only, never bodies. Fuentes'
    «Leer correos de empresas» switch turns this reading off (`docs/gmail.md`).
+   `--dry-run` reads and judges but writes nothing: no event, no Gmail state, no stage. See «How the mail reader
+   links and judges a message» below.
 3. `capture_mail.py`: the roles you mailed yourself (`docs/app.md`).
 4. `linkedin_alerts.py run --inbox`.
 5. `linkedin_alerts.py resolve`: known boards or verified ATS discovery through
@@ -576,3 +578,29 @@ launchctl bootout gui/$(id -u)/com.example.jobsearch.daily
 exercise adapters and reports with injected transports, so the suite never
 touches the network. Own-site captures and trimming details are documented in
 `tests/fixtures/README.md`; pagination, schema drift and rate limits are simulated.
+
+## How the mail reader links and judges a message
+
+`mail_replies.judge` is the one place that decides, in memory and without writing, whether a message is mail about an
+application and what it says; `process` (a sync), the recheck and `tooling/mail_replay.py` all call it.
+
+- **Senders** (`mail_domains.py`). A sender speaks for a pipeline company by its registrable name (`exampleco.com.mx`
+  and `exampleco.com` are the same company; `exampleco.com.evil.net` is not). A careers domain (`*.jobs`, a `careers.`
+  or `talent.` host) or an ATS host is a recruiting sender whose company is read from the text. The store, cloud and
+  billing hosts of a company (`aws.`, `payments.`, `orders.`) are never mail about an application.
+- **The role** (`mail_link.py`). The job id the mail names, then the title it names (the longest one), then the company's
+  one role with process mail already (a role only applied to is no evidence). Otherwise the
+  event keeps an empty `key`: it waits for the person to assign it, and no stage moves.
+- **The kind and the date.** The subject is read first: a confirmation of an application, a receipt of availability and
+  an online assessment are replies; an invitation to schedule is an invite. An interview day comes from a calendar part
+  or from a sentence about the interview, never from availability.
+- **Judging again.** `mail_replies.RULES_VERSION` is bumped when the rules change what is kept; after such an update, or
+  a Gmail reconnect, the next sync judges every stored event again by its message id (`recheck_events`): noise goes, a
+  misfiled event moves to its role, the person's `handled` and `offer` marks stay, an event whose message Gmail no
+  longer has stays as it is, and the old file is kept beside the new as `mail_events.json.antes-<day>`. No stage moves.
+  A read with no history to continue lists all mail since the last good sync (a day earlier), a page at a time with
+  no 200-message cap.
+- **The replay.** `python3 tooling/mail_replay.py [--days 45]` judges the last days of the person's own mail and prints
+  one line per kept message: id, sender domain, kind, role key and date, never a subject or text. With
+  `data/mail_expected.json` (a list of ids, or an object from each id to `key`, `kind` and `date`) it marks each line
+  `ok`, `wrong` or `extra`, lists `missing` ids and exits 1 unless every expected id reads right. It writes nothing.
