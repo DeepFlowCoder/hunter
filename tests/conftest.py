@@ -246,20 +246,21 @@ def no_real_claude_code(monkeypatch):
     claude_code.forget_status()
 
 
-def _private_replacement(text, session_root, roots):
+# Resolved once per session: resolving every folder again for each constant made the autouse scan below cost
+# about 25 ms per test, a minute of the pull-request run.
+_CHECKOUT_FOLDERS = private_env.protected_folders()
+_SESSION_FOLDERS = private_env.protected_folders([SESSION_TMP])
+
+
+def _private_replacement(text):
     """tmp_path target for a module constant that points at protected private data, or None."""
     if not os.path.isabs(text):
         return None
     real = os.path.realpath(text)
-    for root in roots:
-        root = os.path.realpath(root)
-        for folder in private_env.PRIVATE_FOLDERS:
-            base = os.path.realpath(os.path.join(root, folder))
-            if real == base or real.startswith(base + os.sep):
-                return Path(os.path.relpath(real, root))
-    session = os.path.realpath(session_root)
-    for folder in private_env.PRIVATE_FOLDERS:
-        base = os.path.realpath(os.path.join(session, folder))
+    for root, base in _CHECKOUT_FOLDERS:
+        if real == base or real.startswith(base + os.sep):
+            return Path(os.path.relpath(real, root))
+    for session, base in _SESSION_FOLDERS:
         if real == base or real.startswith(base + os.sep):
             relative = Path(os.path.relpath(real, session))
             parts = relative.parts
@@ -282,7 +283,7 @@ def private_state_in_tmp(tmp_path, monkeypatch):
         for attr, value in list(vars(module).items()):
             if attr.startswith("__") or not isinstance(value, (str, os.PathLike)):
                 continue
-            relative = _private_replacement(os.fspath(value), SESSION_TMP, private_env.CHECKOUT_ROOTS)
+            relative = _private_replacement(os.fspath(value))
             if relative is None:
                 continue
             target = tmp_path / relative

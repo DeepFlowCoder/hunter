@@ -187,6 +187,11 @@ Notes on the counts:
   With them, the pytest step measured 286 s and 306 s against the 300 s budget
   `tests/conftest.py` enforces on pull requests, so they run only on the push to main,
   which runs everything.
+- The Linux job keeps every scratch file of the suite in RAM (`TMPDIR: /dev/shm` in its
+  Tests step). SQLite and the state files sync each save to disk, and a hosted runner's
+  disk sync time varies: on disk one commit's pytest step took 354 s and then 177 s on
+  its rerun, with a test that saves on every request twice as slow and one that only
+  computes barely slower. In RAM a sync costs nothing, so the budget measures the tests.
 - A push to main, and a manual run, also run the `pruebas-mac` job: the whole suite on
   a hosted macOS runner, so the tests that need macOS (launcher, packaging, copilot,
   deck, window) guard main. That job never runs on a pull request. It is required:
