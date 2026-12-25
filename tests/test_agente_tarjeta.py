@@ -129,6 +129,19 @@ def test_consulted_names_only_the_reads_whose_text_came_back(agent_world, tmp_pa
     assert "Consultó: Tu CV maestro</p>" in ui.box_html(page, row, "curso")
 
 
+# Intent: a bank read for one theme answers that theme's stories even when the role's saved posting file is gone
+# (it refused «No pude leer tu banco de historias», though a theme pick never compares stories with the posting).
+def test_a_theme_bank_read_answers_its_stories_when_the_posting_file_is_gone(agent_world, tmp_path):
+    on()
+    gone = {**agent_world, "jd_path": str(tmp_path / "vacante-borrada.md")}
+    api = script({"calls": [("leer_vacante", {}), ("leer_banco", {"tema": "liderazgo"})]}, {"text": "Listo."})
+    ask(gone, "¿Qué historia mía sirve para liderazgo?", api=api)
+    posting, stories = api.sent[1]["history"][-1]["results"]
+    assert posting["error"] and posting["text"] == "Esta vacante no tiene descripción guardada."
+    assert not stories["error"] and "Historia: El tablero de liderazgo" in stories["text"]
+    assert "Lideré a 3 analistas." in stories["text"]
+
+
 def test_at_most_eight_tool_calls_run_per_request_and_the_rest_are_refused(agent_world):
     on()
     calls = [("leer_vacante", {})] * 6 + [("leer_cv_maestro", {})] * 4

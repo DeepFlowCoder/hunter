@@ -299,19 +299,20 @@ class Tools:
         return self._give("leer_cv_maestro", text)
 
     def _leer_banco(self, tema=""):
+        want = bank.norm(tema)
         try:
             records = bank.library()
-            jd = ""
-            if self.row.get("jd_path"):
-                with open(self.row["jd_path"], encoding="utf-8", errors="replace") as f:
-                    jd = f.read()
-            stories = bank.preparation(self.row, jd, records)["stories"]
+            if want:  # a theme pick never compares stories with the posting, so a deleted posting file cannot stop it
+                stories = [s for s in records if s.get("kind") == "story" and (
+                    want in bank.norm(s.get("title", "")) or any(want in bank.norm(t) for t in s.get("themes", [])))][:4]
+            else:
+                jd = ""
+                if self.row.get("jd_path"):
+                    with open(self.row["jd_path"], encoding="utf-8", errors="replace") as f:
+                        jd = f.read()
+                stories = bank.preparation(self.row, jd, records)["stories"]
         except (OSError, ValueError, KeyError, TypeError):
             raise Refusal("No pude leer tu banco de historias.") from None
-        want = bank.norm(tema)
-        if want:
-            stories = [s for s in records if s.get("kind") == "story" and (
-                want in bank.norm(s.get("title", "")) or any(want in bank.norm(t) for t in s.get("themes", [])))][:4]
         if not stories:
             raise Refusal("El banco no tiene historias que encajen con esto.")
         return self._give("leer_banco", "\n\n".join(
