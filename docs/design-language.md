@@ -256,7 +256,8 @@ Preparar, the Conversación de perfil and Bienvenida.
 
 **Week stepper** (`.stepper`; `flow_html.week_stepper_html`): «‹ previous week · this week · next ›» as links to `?domingo=`; the forward arrow is a disabled span on the latest Sunday.
 
-**Event book** (`.book`, `.ev`; `historial_ui`): a card per week of one-line events, the day in a 4 rem margin and the whole line a link to its role.
+**Event book** (`.book`, `.book .ev`; `historial_ui`): a card per week of one-line events, the day in a 4 rem margin and the whole line a link to its role.
+Its row rules stay under `.book`: anywhere else `.ev` is a muted note or quote (`ui_base`), such as a role's mail line note or a draft's source quote.
 
 **Columns by week** (`.weeks`, `.weeks-axis`, `.legend`; `flow_html.first_call_figure_html`): eight columns,
 each a week's whole with its counted part filled, the count above it and its Monday below, the month named
