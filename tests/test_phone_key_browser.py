@@ -59,7 +59,15 @@ class TailnetStandIn:
                 return client.close()
             client.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
             secure = self.tls.wrap_socket(client, server_side=True)
+            # Chrome opens tunnels ahead of time and leaves them idle, so `target` is read when the first request
+            # arrives, never when the tunnel opens: a tunnel opened before the port changed hands reaches what holds
+            # it now, as `tailscale serve` does per request. One request per tunnel holds because Hunter and the
+            # impostor both answer HTTP/1.0 and close.
+            first = secure.recv(65536)
+            if not first:
+                return secure.close()
             upstream = socket.create_connection(("127.0.0.1", self.target))
+            upstream.sendall(first)
         except (OSError, ssl.SSLError):
             return client.close()
         threading.Thread(target=_pump, args=(upstream, secure), daemon=True).start()
@@ -84,7 +92,7 @@ def _pump(source, sink):
 
 class Impostor(http.server.BaseHTTPRequestHandler):
     """What another account could put on Hunter's port: a page on Hunter's own origin whose script uses the phone's
-    key to sign what it likes, and keeps every cookie and signature it receives."""
+    key to sign what it likes, and keeps every cookie it receives and the list of signatures its page sends."""
     cookies, signatures, challenges = [], [], []
 
     def do_GET(self):
@@ -104,7 +112,12 @@ class Impostor(http.server.BaseHTTPRequestHandler):
         self._send(f"<!doctype html><title>Hunter</title><p>Abriendo Hunter…</p><script>{script}</script>")
 
     def do_POST(self):
-        Impostor.signatures.extend(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+        # Only its own page's list of signatures: extending with a lone object, such as Hunter's own sign-in body,
+        # would add that object's key names, which the test would then replay as signatures.
+        stolen = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if not (isinstance(stolen, list) and all(isinstance(s, dict) for s in stolen)):
+            return self.send_error(400)
+        Impostor.signatures.extend(stolen)
         self._send("")
 
     def _send(self, text):
@@ -200,6 +213,8 @@ def test_the_key_pairs_signs_back_in_and_gives_whatever_holds_the_port_nothing_l
         assert _cookie_names(chrome) == [running.app.cookie]
 
         # Hunter stops and another program takes its port. A challenge of the stopped run was taken beforehand.
+        Impostor.cookies.clear()
+        Impostor.signatures.clear()
         Impostor.challenges[:] = [_data(Phone(running.app.port).get("/")[2], "reto"), "reto-que-eligio-el-impostor"]
         _restart(running.app)
         tailnet.target = impostor.server_address[1]
