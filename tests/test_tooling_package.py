@@ -1,8 +1,8 @@
 """Every tooling module imports its siblings by package name, so a stray file cannot replace one.
 
-Intent: the request that each tooling module be imported under one name. A file named capture.py that was
-not Hunter's got into capture_mail.py's `import capture` during an audit. Each module must load its own sibling
-even when a folder on sys.path holds a file under every sibling's bare name.
+Intent: the request that each tooling module be imported under one name. A file named capture.py that
+was not Hunter's once got into capture_mail.py's bare import. Each module must load its own sibling even when a
+folder on sys.path holds a file under every sibling's bare name.
 """
 import json
 import os
