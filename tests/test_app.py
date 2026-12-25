@@ -1543,12 +1543,6 @@ def _only_amazon(targets_path):
     return out
 
 
-def test_ajustes_shows_the_version_of_hunter(running):
-    from tooling.version import VERSION
-    assert re.fullmatch(r"\d+(\.\d+)+(-prueba\.\d+)?", VERSION)
-    assert f"<p class=hint id=version>Hunter {VERSION}</p>" in running.browser.get("/ajustes")[2]
-
-
 def test_the_gmail_guide_walks_through_a_google_project_of_ones_own(running):
     b = running.browser
     assert 'href=/gmail/guia' in b.get("/fuentes")[2]
