@@ -134,7 +134,8 @@ def test_map_places_real_scores_greys_applied_companies_rings_contacts_and_count
     assert "en 50" in page  # the quadrant lines are named
     assert re.search(r'aria-label="Alpha · Role go: encaje con el rol \d+, aprendizaje 70, Ve por ella', page)
     # the text alternative: every plotted role, by quadrant
-    assert "<details class=box name=qlist open><summary>Ve por ella · 1" in page and "Apuesta de aprendizaje · 1" in page
+    assert re.search(r"<section class=qlist data-q=\"tr\"><h2 class=group>Ve por ella · 1", page)
+    assert re.search(r"<section class=qlist data-q=\"tl\" hidden><h2 class=group>Apuesta de aprendizaje · 1", page)
 
 
 def test_map_without_any_reading_says_why_and_points_to_the_list():
@@ -176,7 +177,7 @@ def test_map_draws_decided_roles_as_squares_that_open_their_own_page():
     assert ("<p class=qkey><span class=qkh>Ya decididas</span><span><i class=\"sw sq y\"></i>Decidiste postular</span>"
             "<span><i class=\"sw sq p\"></i>En pausa</span><span><i class=\"sw sq x\"></i>Descartada</span>") in page
     # the text alternative names each decision and counts both kinds
-    assert "<details class=box name=qlist open><summary>Ve por ella · 1 por decidir · 1 decidida" in page
+    assert "<h2 class=group>Ve por ella · 1 por decidir · 1 decidida</h2>" in page
     assert '<a href="/vacante?k=no">Delta · Role no</a> <span class=hint>rol 14 · aprendizaje 10 (descartada)</span>' in page
     assert "1 vacante que ya decidiste no aparece: le falta la evaluación de Claude." in page
     assert "caso=unread" not in page and "k=unread" not in page
@@ -190,7 +191,7 @@ def test_map_stays_once_every_role_is_decided_and_names_the_best_decided():
     assert "Ya no te queda ninguna vacante por decidir" in page and "Todavía no hay lecturas" not in page
     assert "Los cuadros son las 5 que ya decidiste." in page and "Por decidir</span>" not in page
     assert [m for m in re.findall(r'class="pt x decided( top)?"', page)] == [" top", " top", " top", "", ""]
-    assert "<summary>Déjala pasar · 2 decididas" in page and "<summary>Ve por ella · 3 decididas" in page
+    assert "<h2 class=group>Déjala pasar · 2 decididas</h2>" in page and "<h2 class=group>Ve por ella · 3 decididas</h2>" in page
 
 
 def test_decidir_moves_an_applied_company_aside_and_the_apply_step_asks_to_confirm(running):
@@ -308,17 +309,57 @@ def test_map_names_the_best_of_ve_por_ella_not_the_highest_final_scores():
     assert named == {"best", "fine"} and page.count('<span class="lbl') == 2
 
 
-def test_pointing_at_a_dot_opens_a_small_card_and_decided_squares_dim_with_a_switch():
+def _map_page(**kw):
     todo = [_row("todo", "Alpha", 90)]
     todo[0]["result"]["fit"] = _fit(0.9, 0.8, 0.7)
     decided = [_row("went", "Beta", 95, status="Applied")]
     decided[0]["result"]["fit"] = _fit(0.8, 0.9, 0.9)
-    page = quadrant.html_map(todo, {}, grouping.company_key, quadrant.case_link("mapa"), fit_on=True, decided=decided)
-    card = re.search(r'caso=todo#caso".*?<span class="tip[^"]*" aria-hidden=true><b>([^<]+)</b><span>([^<]+)</span><span>([^<]+)</span><u>([^<]+)</u>', page)
-    assert card.groups() == ("Role todo", "Alpha", "Puntaje 90", "Abrir")
+    return quadrant.html_map(todo, {}, grouping.company_key, quadrant.case_link("mapa"), fit_on=True, decided=decided, **kw)
+
+
+# The ask (the map's click-and-tap part of the third UX wave): pointing at a dot shows its name, decided squares dim
+# with a switch, the legend and one list share the row with the plot.
+def test_pointing_at_a_dot_shows_its_name_and_decided_squares_dim_with_a_switch():
+    page = _map_page()
+    name = re.search(r'caso=todo#caso".*?<span class="tip[^"]*" aria-hidden=true>([^<]+)</span>', page)
+    assert name.group(1) == "Alpha · Role todo"
     assert "<label class=qswitch><input type=checkbox checked> Mostrar decididas</label>" in page
-    only = quadrant.html_map(todo, {}, grouping.company_key, quadrant.case_link("mapa"), fit_on=True)
-    assert "Mostrar decididas" not in only
-    # the legend and the lists share one row with the plot
-    assert page.index("<div class=qplot>") < page.index("<div class=qside>") < page.index("Las mismas, por cuadrante")
-    assert page.count("<details class=box name=qlist") == 4
+    assert "Mostrar decididas" not in quadrant.html_map(
+        [_row("t", "Alpha", 90)], {}, grouping.company_key, quadrant.case_link("mapa"), fit_on=True)
+    assert page.index("<div class=qplot>") < page.index("<div class=qside>") < page.index("<section class=qlist")
+
+
+# The ask: a click on a quadrant chooses it and shows its list beside the plot, not stacked under all four; without
+# script the quadrants are links (?cuadrante=) with a name, the dots are links to the case, each with an accessible name.
+def test_quadrants_are_named_links_and_only_the_chosen_one_lists_its_roles():
+    page = _map_page()
+    for q, name in (("tr", "Ve por ella"), ("br", "Buena, sin crecer"), ("tl", "Apuesta de aprendizaje"), ("bl", "Déjala pasar")):
+        assert f'href="/decidir?vista=mapa&amp;cuadrante={q}"' in page and f"<span class=qn>{name}</span>" in page
+        assert f'aria-label="{name} · ' in page
+    assert re.search(r'<a class="qq tr on" href="[^"]+" data-q="tr" aria-label="Ve por ella · 1 por decidir · 1 decidida" aria-current=true>', page)
+    assert page.count("<section class=qlist") == 4 and page.count(" hidden>") == 3 + 1  # three lists and the card
+    chosen = _map_page(selected="tl")
+    assert 'class="qq tl on"' in chosen and 'class="qq tr on"' not in chosen
+    assert re.search(r'<section class=qlist data-q="tl"><h2', chosen) and re.search(r'<section class=qlist data-q="tr" hidden>', chosen)
+    assert 'class="qq tr on"' in _map_page(selected="../x")  # anything but a quadrant falls back to «Ve por ella»
+
+
+def test_the_dots_carry_what_their_card_shows_and_each_list_row_points_back_to_its_dot():
+    page = _map_page()
+    dot = re.search(r'<a class="pt a top" href="/decidir\?vista=mapa&amp;caso=todo#caso"[^>]* id=(pt\d+) '
+                    r'data-n="Alpha" data-t="Role todo" data-x="(\d+)" data-y="(\d+)" data-s="postular" data-q="tr" '
+                    r'data-o="Abrir el caso">', page)
+    assert dot and (dot.group(2), dot.group(3)) == ("86", "70")  # (30*.9+25*.8)/55 = 85.5 and learning .7 of 100, shown rounded
+    assert f"<li data-pt={dot.group(1)}><a href=\"/decidir?vista=mapa&amp;caso=todo#caso\">Alpha · Role todo</a>" in page
+    assert 'data-o="Abrir la vacante"' in page  # a decided square opens the role's own page, not a case
+    assert 'class=qcard role=group aria-label="Detalle de la vacante" tabindex=-1 hidden' in page
+
+
+def test_a_long_list_shows_ten_rows_and_folds_the_rest():
+    rows = [_row(f"r{n}", f"Company {n}", 90 - n) for n in range(14)]
+    for r in rows:
+        r["result"]["fit"] = _fit(0.9, 0.8, 0.7)
+    page = quadrant.html_map(rows, {}, grouping.company_key, quadrant.case_link("mapa"), fit_on=True)
+    tr = re.search(r'<section class=qlist data-q="tr">.*?</section>', page, re.S).group(0)
+    assert tr.count("<li ") == 14 and "<details class=qmore><summary>Ver 4 más</summary>" in tr
+    assert tr.index("Company 9 ") < tr.index("<details class=qmore>") < tr.index("Company 10 ")

@@ -114,7 +114,8 @@ class Views:
         if vista == "mapa":
             decided = core.decided(profiles, self.app.targets_path, self.app.scores)
             cards = [quadrant.html_map(today_rows, done, grouping.company_key, quadrant.case_link("mapa"),
-                                       decided=decided)]
+                                       decided=decided, selected=h.q.get("cuadrante"),
+                                       quad_href=quadrant.quad_link("mapa"))]
         else:
             cards = self._decidir_list(today_rows, by, n, rows)
         # Without a choice the first row in sight shows its case, so the pane beside the list is never empty.
@@ -131,7 +132,8 @@ class Views:
                                                     h.sess.get("via") != "phone"))
         state = (" has-case" if case else "") + (" open" if chosen else "")
         body.append(f"<div class=\"decide{state}\"><div class=list>{''.join(cards)}</div>{case}</div>")
-        h.page("/decidir", chosen.get("title") if chosen else "Decidir", "".join(body), script=deck_ui.CASE_SCRIPT)
+        h.page("/decidir", chosen.get("title") if chosen else "Decidir", "".join(body),
+               script=deck_ui.CASE_SCRIPT + (quadrant.SCRIPT if vista == "mapa" else ""))
 
     def _without_description(self, h, needs, today, n, here):
         """The roles that came without a description, one compact row each: title, company, source and «Abrir ↗». The
