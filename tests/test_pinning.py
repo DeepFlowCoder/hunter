@@ -6,8 +6,10 @@ signing in a step that runs the standard library alone; every action pinned by c
 bundled Python's hash kept in the repository; and a test that fails when a requirement has no hash or an action is not
 pinned. Then the follow-up that the iPhone workflow, which still ran `brew install xcodegen` by name, take XcodeGen at a
 fixed version with a checked hash. Then that the transcription setup install its pinned pip alone before the rest,
-because the pip a new venv brings stopped on mlx-audio's metadata before installing anything. The files read here are
-the ones pip, the packaging script and GitHub Actions read.
+because the pip a new venv brings stopped on mlx-audio's metadata before installing anything. Then that Dependabot's
+weekly pip update leave the transcription setup's uv-compiled files alone, since it bumped their version lines, kept
+some old hashes and proposed tokenizers 1.0 against a transformers that needs it below 0.24. The files read here are
+the ones pip, the packaging script, Dependabot and GitHub Actions read.
 """
 import base64
 import hashlib
@@ -215,6 +217,18 @@ def test_the_requirement_files_are_found_wherever_the_app_runs():
     for path in (recordings.REQUIREMENTS_PIP, recordings.REQUIREMENTS_ENV, recordings.REQUIREMENTS_DIAR):
         assert path.is_absolute() and path.is_file()
         assert str(path) in recordings.ENV_STEPS + recordings.DIAR_STEPS
+
+
+def test_dependabot_leaves_out_exactly_the_requirement_files_uv_compiles():
+    updates = yaml.safe_load((ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8"))["updates"]
+    pip = next(update for update in updates if update["package-ecosystem"] == "pip")
+    compiled = {path.relative_to(ROOT).as_posix() for path in REQUIREMENTS
+                if re.search(r"^# Regenerate: uv pip compile ", path.read_text(encoding="utf-8"), re.M)}
+    assert compiled, "no requirement file names its uv pip compile line: the rule checked nothing"
+    # exclude-paths are relative to `directory`; an exact path only ever matches that one file
+    assert pip["directory"] == "/"
+    excluded = set(pip.get("exclude-paths", []))
+    assert excluded == compiled, f"Dependabot would hand-bump {compiled - excluded} or skip {excluded - compiled}"
 
 
 def test_the_transcription_setup_installs_the_pinned_pip_alone_before_the_rest(tmp_path):
