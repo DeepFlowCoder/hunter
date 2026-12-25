@@ -16,9 +16,10 @@ SCRIPT = r'''
 const rehearsal = document.querySelector('[data-rehearsal]');
 if (rehearsal) {
   const say = rehearsal.querySelector('[data-say]'), stop = rehearsal.querySelector('[data-stop]');
+  const clock = rehearsal.querySelector('[data-rec-clock]');
   const note = rehearsal.querySelector('[role=status]'), out = rehearsal.querySelector('[data-result]');
   let recorder, chunks = [], began = 0, ticker = 0;
-  const finish = () => { clearInterval(ticker); };
+  const finish = () => { clearInterval(ticker); clock.hidden = true; };
   const upload = async (blob, seconds) => {
     note.textContent = 'Pasando tu respuesta a texto en este Mac…';
     const type = recorder.mimeType.includes('mp4') ? '.mp4' : '.webm';
@@ -49,10 +50,11 @@ if (rehearsal) {
         stream.getTracks().forEach(track => track.stop()); finish();
         try { await upload(new Blob(chunks, {type: recorder.mimeType}), Math.round((Date.now() - began) / 1000)); }
         catch (error) { note.textContent = error.message; }
-        say.disabled = false; stop.hidden = true;
+        say.disabled = false; say.hidden = false; stop.hidden = true;
       };
-      began = Date.now(); recorder.start(); stop.hidden = false;
-      ticker = setInterval(() => { const s = Math.round((Date.now() - began) / 1000); note.textContent = 'Grabando · ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') + ' (unos 2 minutos)'; }, 500);
+      began = Date.now(); recorder.start(); say.hidden = true; stop.hidden = false;
+      note.textContent = 'Grabando tu respuesta…'; clock.textContent = '0:00'; clock.hidden = false;
+      ticker = setInterval(() => { const s = Math.floor((Date.now() - began) / 1000); clock.textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }, 250);
     } catch (error) {
       note.textContent = error.name === 'NotAllowedError' ? 'Hunter no tiene permiso para el micrófono. Actívalo en Ajustes del Sistema → Privacidad y seguridad → Micrófono.' : error.message;
       say.disabled = false;
@@ -93,6 +95,10 @@ class Views:
         mark = f' data-weakest="{e(top["mark"])}"' if top else ''
         return f'<section class=box{mark}><p class=eyebrow>Lo que más te falla</p>{words}<ul>{tallies}</ul></section>'
 
+    def can_record(self, h):
+        """True where `block` draws the recorder: the Mac window with its transcription model in place."""
+        return self.usable(h) and not ensayo.lacking()
+
     def block(self, h, row, round_name, n):
         if not self.usable(h):
             return ''
@@ -107,8 +113,9 @@ class Views:
         return (f'<section class=box data-rehearsal {attrs}><p class=eyebrow>Ensayar en voz alta</p>'
                 '<p>Hunter te hace la pregunta con la voz de tu Mac y graba tu respuesta aquí. El audio no sale de tu Mac y se borra '
                 'en cuanto tiene su texto.</p><button class="btn p" type=button data-say>Hacerme la pregunta</button> '
-                '<button class=btn type=button data-stop hidden>Terminar mi respuesta</button>'
-                '<p role=status class=hint></p><div data-result></div></section>')
+                '<p class=count role=timer aria-live=off data-rec-clock hidden>0:00</p><p role=status class=hint></p>'
+                '<button class=btn type=button data-stop hidden>Terminar mi respuesta</button> '
+                '<div data-result></div></section>')
 
     def _question(self, h):
         row = self.find_row(h.q.get('k', ''))
