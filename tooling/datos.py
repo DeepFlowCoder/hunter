@@ -1,8 +1,11 @@
-"""«Mis datos» in the CVs: [phone]-style markers filled only when printing.
+"""«Mis datos» in the CVs: [phone]-style markers filled only when printing, and the one contact mask.
 
 One table of markers serves three jobs: `fill` (PDF and Word printing),
-`mask` (what drafting sends to Claude; `scrub` adds any other email or
-phone) and `scan` (the «En tus CV» box).
+`mask` (each Mis datos value as its marker) and `scan` (the «En tus CV» box).
+`scrub` is the one contact mask every text sent to a model goes through:
+`mask`, then any other email address or phone number (and, where a use asks,
+any link) as a marker. This module is the only owner of those patterns;
+docs/llm-safety.md lists which part of each use's text goes through it.
 Source .md/.docx files and sent copies are never rewritten. The values come
 from data/postular.yaml through prefill.load_data (imported lazily: prefill
 imports documents, which imports this module).
@@ -27,9 +30,18 @@ LABELS = {"name": "nombre", "phone": "teléfono", "email": "email", "city": "ciu
 # Never masked: the city also names where the person worked, and Claude's
 # changes anchor to those experience lines.
 MASKED = ("name", "phone", "email", "linkedin", "github", "portfolio")
-# Any email address or phone number, whoever's: `scrub` turns them into markers and perfil_publico.unsafe refuses them.
-EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
-PHONE = re.compile(r"(?<!\d)(?:\+\d{1,3}[\s.-]?)?(?:\(\d{2,3}\)\s*|\d{2,3}[\s.-]?)\d{3,4}[\s.-]?\d{4}(?!\d)")
+# Any email address, phone number or link, whoever's: `scrub` turns them into markers and perfil_publico.unsafe
+# refuses the first two. The email pattern leaves a sentence's closing stop outside the address.
+EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+# Three shapes, each one a pattern set an earlier mask had on its own, so no send masks less than before: a local or
+# international number ending in four digits (81 1234 5678, (81) 1234-5678); four groups of digits, which also takes a
+# nine-digit number (612 345 678); a + and digits in any grouping (+34 612 34 56 78, +44 (0)20 7946 0958). None of them
+# takes a CV's figures: 70,000, 2019-2023, 12.000.000, 1,200,000.
+PHONE = re.compile("|".join((
+    r"(?<!\d)(?:\+\d{1,3}[\s.-]?)?(?:\(\d{2,3}\)\s*|\d{2,3}[\s.-]?)\d{3,4}[\s.-]?\d{4}(?!\d)",
+    r"(?<![\w.,])\+?\d{1,3}[\s.-]?\(?\d{2,4}\)?[\s.-]?\d{3,4}[\s.-]?\d{3,4}(?!\w|[.,]\d)",
+    r"(?<!\d)\+\d[\d ()-]{7,}\d(?!\d)")))
+LINK = re.compile(r"https?://\S+|(?:www\.|linkedin\.com/|github\.com/)\S+", re.I)
 
 
 def current():
@@ -106,11 +118,15 @@ def mask(text, data):
     return text
 
 
-def scrub(text, data):
-    """`mask`, then every other email address or phone number as [email] or [phone]. For the person's own words, where
-    an address or a number need not be the one in Mis datos, or not written the same way («81 1234 5678» for
-    «+52 81 1234 5678»). Email goes first: an address can hold a run of digits."""
-    return PHONE.sub("[phone]", EMAIL.sub("[email]", mask(text, data)))
+def scrub(text, data, *, links=False):
+    """The one contact mask: `mask`, then every other email address or phone number as [email] or [phone], and with
+    `links` every link as [link]. An address or a number need not be the one in Mis datos, or not written the same way
+    («81 1234 5678» for «+52 81 1234 5678»). Email goes first, since an address can hold a run of digits, and links
+    before phones, since a link can hold one too."""
+    text = EMAIL.sub("[email]", mask(text or "", data or {}))
+    if links:
+        text = LINK.sub("[link]", text)
+    return PHONE.sub("[phone]", text)
 
 
 # ---------- which PDF printed which values ----------

@@ -35,7 +35,7 @@ a review that fails anyway returns to the same message with the reason.
 Antes de redactar verás **el texto exacto** que saldrá, y a qué empresa (por
 defecto Anthropic): la vacante, tu variante, tu CV maestro
 (`data/cv/maestro.md`, con números de línea) y hasta doce historias de tu
-banco. Tu nombre completo, teléfono, correo, LinkedIn, GitHub y portafolio, si aparecen exactos como los escribiste en Mis datos, salen como marcadores (`[name]`, `[phone]`…); la ciudad no se cambia. No se envían nombres de contactos, rutas, notas, resúmenes de cinco
+banco. Tu nombre completo, teléfono, correo, LinkedIn, GitHub y portafolio, si aparecen exactos como los escribiste en Mis datos, salen como marcadores (`[name]`, `[phone]`…); la ciudad no se cambia. The whole text goes through the one contact mask (`datos.scrub`, [llm-safety.md](llm-safety.md)), so any other email address or phone number, in the master, the variant, the stories or the posting, goes as `[email]` or `[phone]`. No se envían nombres de contactos, rutas, notas, resúmenes de cinco
 toques ni grabaciones. La lectura de tu clave ocurre solo al pulsar **Enviar y
 redactar**, después de marcar que revisaste el texto, y si el texto cambió
 desde la revisión (CV, banco o vacante) se pide revisar de nuevo. Por defecto
@@ -113,7 +113,7 @@ only the master's facts, exact figures, dates and employers, and the model write
 
 **Qué sale** (la pantalla de revisión lo muestra completo, con empresa, modelo y costo estimado): las reglas fijas, tus
 instrucciones, las páginas meta y un tope de palabras (675 por página: 1,350 para 2), la vacante si hay, la variante como
-guía de énfasis y tu CV maestro con números de línea. Nombre y contacto salen como marcadores (`datos.mask`). Nunca salen
+guía de énfasis y tu CV maestro con números de línea. Nombre y contacto salen como marcadores (`datos.scrub`, the one contact mask). Nunca salen
 historias del banco, contactos, notas ni rutas. Misma ruta que los borradores: la clave se lee solo al confirmar, la red
 corre sin el candado, un solo intento, y el gasto va a `uso.jsonl` con `via: "cv"`, fuera de `BUDGET_VIAS`.
 
@@ -157,8 +157,8 @@ per role, and the run sends exactly those texts (`validate_preview` re-checks ea
   change anchored on a variant line and every quote found in the description (`drafting.review`); the answers with no
   untraced sentence. A refused CV or answers step saves nothing. A note that fails its gate is saved with its marks,
   as a note drafted from its own screen is: its row reads «Por revisar» with the count, and `drafting.approve_note`
-  refuses it until no sentence is flagged. Either way the next step still runs. A request that still holds a Mis
-  datos value (`datos.mask` would change it) is not sent.
+  refuses it until no sentence is flagged. Either way the next step still runs. A request that still holds contact
+  data (`datos.scrub` would change it) is not sent.
 - **Budget.** The run's worst case (every input byte a token written to the prompt cache, plus each step's whole
   output ceiling) is reserved against the daily money budget before the Keychain is read, and released once every
   step has logged what it spent. A role that does not fit reads no key and sends nothing; its row says why. These

@@ -137,12 +137,14 @@ def test_a_note_with_flagged_sentences_is_saved_with_its_marks_and_its_approval_
     assert "Guardado con marcas: corrige lo marcado para poder aprobarlo" in vacante_ui.trajectory_html(world["tailspin"])
 
 
-def test_a_text_holding_a_contact_value_is_refused_before_any_key_read_or_send(world):
+# Mis datos' own email, and a phone Mis datos does not hold (the one contact mask's goal: any phone, however written).
+@pytest.mark.parametrize("contact", ["ana.ficticia@correo.example", "55 1234 9876"])
+def test_a_text_holding_a_contact_value_is_refused_before_any_key_read_or_send(world, contact):
     events = []
     wire = replay(events)
     row, result = ev.row(world["tailspin"]), ev.world()["result"]
     snapshots = caso.plan(row, result, ["cv", "nota"])
-    snapshots["cv"] = {**snapshots["cv"], "text": snapshots["cv"]["text"] + "\nana.ficticia@correo.example"}
+    snapshots["cv"] = {**snapshots["cv"], "text": snapshots["cv"]["text"] + "\n" + contact}
     keys = caso.Keys(keychain=ev.Store(events, SECRET))
     trajectory = caso.run(row, result, snapshots, ev.TODAY, keys=keys, lock=threading.RLock(),
                           api=lambda text, k, **kw: providers.call(text, k, wire, **kw))
