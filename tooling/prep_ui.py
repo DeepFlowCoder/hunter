@@ -47,10 +47,16 @@ FOCUS_CSS = """
 .focus h2{margin:var(--sp-5) 0 var(--sp-2)}
 .plan{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr);gap:var(--sp-5);align-items:start}
 .qa{padding:var(--sp-3) 0;border-top:1px solid var(--line)}.qa:first-child{border-top:0}.qa>b{display:block}
-.qa .st{margin-top:var(--sp-1)}.st.none{color:var(--consider)}.qa .ev{font-size:var(--t-sm);margin-top:var(--sp-1)}
-.prov{color:var(--muted);font-size:var(--t-sm);margin:var(--sp-4) 0}
+.qa .st{margin-top:var(--sp-1)}.qa .ev{font-size:var(--t-sm);margin-top:var(--sp-1)}
+.qa.gap{display:flex;justify-content:space-between;align-items:baseline;gap:var(--sp-3)}.qa.gap>b{display:inline}
+.st.drop{color:var(--consider)}.st.none{color:var(--muted);font-size:var(--t-sm);white-space:nowrap}.qa.gap .st{margin:0}
+.claude-box{margin:var(--sp-4) 0}.claude-box h3{margin:0 0 var(--sp-1)}.claude-box p{margin:0 0 var(--sp-2)}
 .wide{display:flex!important;width:100%;min-height:50px!important;align-items:center;justify-content:center;
 border-radius:var(--r-3);font-size:var(--t-lg)!important;margin-top:var(--sp-3)}
+.steps.calm{display:flex;flex-wrap:wrap;gap:var(--sp-2);align-items:center;margin-top:var(--sp-3)}
+.steps.calm>span:empty{display:none}
+.steps.calm>a{min-height:0;border-radius:var(--r-2);font-size:var(--t-md)}
+.prov{color:var(--muted);font-size:var(--t-sm);margin:var(--sp-4) 0}
 .tint{background:var(--chip);border-color:transparent;color:var(--bar)}
 .focus h1.ask{font:var(--type-title);letter-spacing:-.02em;margin:0 0 var(--sp-3)}
 .count{font:500 var(--t-2xl)/1.1 var(--font-ui);font-variant-numeric:tabular-nums;margin:0 0 var(--sp-2)}
@@ -229,7 +235,7 @@ class Views:
         return ''.join(out)
 
     def provenance(self, h, row, round_name, p, claude):
-        """Who chose the questions, at the foot: the content leads, the machinery follows."""
+        """Who chooses the questions, as one box beside the themes: what it reads, what it never reads, who receives it."""
         c, failure = p['claude'], claude['failure']
         company = providers.PROVIDERS[second_reader.selection(prep_llm.USE)['provider']]['company']
         who = second_reader.credit(prep_llm.USE)
@@ -239,23 +245,22 @@ class Views:
                 day = f'{int(day[8:])} {prep.MONTHS[int(day[5:7]) - 1]}'
             except (ValueError, IndexError):
                 pass
-            out = [f'<p class=prov>✓ Elegidas por {e(c["by"] or c["company"])} con tu banco el {e(day)}; '
+            out = [f'<p>✓ Elegidas por {e(c["by"] or c["company"])} con tu banco el {e(day)}; '
                    'la app verificó cada cita contra el texto de donde viene y tu banco.'
                    + (f' {ui_text.n(c["dropped"], "pregunta descartada", "preguntas descartadas")}: su cita no aparece en ese texto.' if c['dropped'] else '') + '</p>']
         else:
             reason = (failure.get('message') if failure else
                       f'Ninguna pregunta de {who} pasó la verificación de citas.' if claude['result'] else
                       f'Todavía no pediste las preguntas a {who} para esta ronda.')
-            out = [f'<p class={"warn" if failure else "prov"}>Esta página usa la selección por temas fijos ({THEMES}). {e(reason)}</p>'
-                   f'<p class=prov>{who} puede leer tu banco completo y la vacante, proponer las preguntas más probables de esta '
-                   'ronda y elegir para cada una la historia que mejor la responde, o decirte que ninguna encaja.</p>']
+            out = [f'<p class={"warn" if failure else "hint"}>Esta página usa la selección por temas fijos ({THEMES}). {e(reason)}</p>']
+        facts = (f'<p>Lee tu banco completo y esta vacante. Nunca tu CV, notas ni grabaciones. Lo recibe {e(company)}.</p>')
         if row.get('jd_path'):
             out.append(f'<form method=post action=/preparar/revisar class=row>{hidden(h, k=row["key"], ronda=round_name)}'
                        f'<button class=tint>{"Pedir otra versión" if c else "Revisar lo que se enviará"}</button>'
                        f'<span class=hint>Primero verás exactamente lo que saldrá a {e(company)}.</span></form>')
         else:
             out.append(f'<p class=hint>Pega la descripción de la vacante para pedirlas a {who}.</p>')
-        return ''.join(out)
+        return f'<section class="box claude-box"><h3>Que {who} elija las preguntas y tus historias</h3>{facts}{"".join(out)}</section>'
 
     def added(self, h, row, round_name):
         """What the person adds for the next request: the tips they paste and one page of the company's site."""
@@ -301,8 +306,8 @@ class Views:
             told = f' <span class=hint>· ya la contaste aquí el {e(x["told"])}</span>' if x['told'] else ''
             return f'<div class=st>→ {e(x["title"])}{kind}{told}</div>'
         if x['status'] == 'none':
-            return '<div class="st none">Sin historia que encaje.</div>'
-        return f'<div class="st none">{e(x["problem"])}</div>'
+            return '<span class="st none">sin historia</span>'
+        return f'<div class="st drop">{e(x["problem"])}</div>'
 
     def plan(self, h, row, round_name, p, items, claude, now):
         """The day before: one list question -> story, what to prepare, what to ask them."""
@@ -315,17 +320,23 @@ class Views:
                    'cada una con la línea que la motiva y la historia que la responde.</p>' if c else
                    f'<h2>Lo que van a evaluar · {e(p["round_label"])}</h2><p class=hint>Sacado del texto de la vacante, '
                    'con las preguntas de tu banco; cada uno con la historia que lo cubre.</p>')
+        left = sum(x['status'] == 'none' for x in items)
+        if left:
+            out.append(f'<p class=hint>{left} tema{" todavía no tiene" if left == 1 else "s todavía no tienen"} historia · '
+                       '<a href=/banco>Agregar una en Historias</a></p>')
         out.append('<div class=box>')
         for x in items:
             bank_note = x['bank'] and ('Está en tu banco' if bank.norm(x['bank']) == bank.norm(x['ask']) else f'De tu banco: {e(x["bank"])}')
             notes = ' · '.join(filter(None, (bank_note,
                                              x['asked_here'] and 'Ya te la hicieron en esta empresa')))
-            out.append(f'<div class=qa><b>{e(x["ask"])}</b>' + (f'<span class=hint>{notes}</span>' if notes else '')
+            gap = ' gap' if x['status'] == 'none' else ''
+            out.append(f'<div class="qa{gap}"><b>{e(x["ask"])}</b>' + (f'<span class=hint>{notes}</span>' if notes else '')
                        + self.answer(x) + (f'<div class=ev>{self.cited(x)}«{e(x["quote"])}»</div>' if x['quote'] else '') + '</div>')
         if not items:
             out.append('<p>Tu banco aún no tiene preguntas ni historias para esta vacante. Agrégalas en <a href=/banco>Historias</a>.</p>')
         out.append('</div>')
         missing = {x['ask'] for x in items if x['status'] == 'none'}  # each gap is said once, in the list
+        out.append(self.provenance(h, row, round_name, p, claude))
         if missing or p['gaps']:
             out.append(f'<p><a class="btn t" href="{e(back)}&amp;hoja=historia" data-sheet=hoja-historia>Preparar una historia</a></p>')
         if c and p['rehearse']:
@@ -335,7 +346,6 @@ class Views:
             out.append('<h2>Casos preparados</h2><div class=box>' + ''.join(ui.entry(x) for x in p['cases']) + '</div>')
         if row.get('jd_path'):
             out.append(self.added(h, row, round_name))
-        out.append(self.provenance(h, row, round_name, p, claude))
         out.append('</div><div><section class="box letter"><h3>Prepara esto</h3>')
         todo = []
         if p['weak']:
@@ -354,10 +364,10 @@ class Views:
                        + ''.join(f'<p><b>{e(x["stage"])} · {e(x["date"])}</b><br>{e(x["mood"])}<br>Preguntaron: {e(x["question"])}'
                                  f'<br>{e(x["lesson"])}</p>' for x in p['previous']) + '</details>')
         out.append(f'<form method=post action=/preparar/pdf>{hidden(h, k=row["key"], ronda=round_name)}'
-                   '<button class="tint wide">Exportar PDF para estudiar</button></form>'
+                   '<button class=tint>Exportar PDF para estudiar</button></form>'
                    '<p class=hint>Las preguntas, tus historias y lo que puedes preguntarles, para leerlo sin la app.</p>')
         if items:
-            out.append(f'<a class="btn p wide" href="{e(self.url(row, round_name, "practicar", 1))}">Practicar una por una</a>')
+            out.append(f'<p><a class="btn p" href="{e(self.url(row, round_name, "practicar", 1))}">Practicar una por una</a></p>')
         out.append('</div></div>')
         return ''.join(out)
 
@@ -371,13 +381,14 @@ class Views:
         except ValueError:
             n = 1
         x = items[n - 1]
+        recording = bool(self.rehearsal and self.rehearsal.can_record(h))  # there the recording's clock is the only one
         out = ['<div class=practice>',
                f'<p class=eyebrow>Practicar: {n} de {len(items)}. {"Van a evaluar" if x["theme"] else "Te pueden preguntar"}'
                + (f' · {e(x["ask"])}' if x['theme'] else '') + '</p>',
                f'<h1 class=ask>{e(x["say"])}</h1>',
-               '<div class=timer data-timer hidden><p class=count role=timer aria-live=off data-clock>2:00</p>'
-               '<button type=button class=tint data-go>Empezar</button>'
-               '<span class=hint>Solo cuenta; no califica. La barra espaciadora empieza y para.</span></div>']
+               *([] if recording else ['<div class=timer data-timer hidden><p class=count role=timer aria-live=off data-clock>2:00</p>'
+                                       '<button type=button class=tint data-go>Empezar</button>'
+                                       '<span class=hint>Solo cuenta; no califica. La barra espaciadora empieza y para.</span></div>'])]
         if x['quote']:
             where = {'consejos': 'lo que pegaste', 'empresa': 'la página de la empresa'}.get(x['source'], 'la vacante')
             out.append(f'<p class=ev>Porque {where} dice: «{e(x["quote"])}»</p>')
@@ -396,17 +407,21 @@ class Views:
                        + ('<p class=hint>Cifras por verificar antes de decirlas.</p>' if story and not story.get('numbers_verified') else '')
                        + '</section></details>')
         else:
-            out.append('<section class=box><p class=warn>' + (e(x['problem']) if x['status'] == 'dropped' else 'Sin historia que encaje.')
-                       + '</p><p>Piensa una en voz alta: la situación, lo que hiciste tú y una cifra. '
-                       'Después guárdala en <a href=/banco>Historias</a>.</p></section>')
+            if x['status'] == 'dropped':
+                out.append(f'<section class=box><p class=warn>{e(x["problem"])}</p><p>Piensa una en voz alta: la situación, lo que '
+                           'hiciste tú y una cifra. Después guárdala en <a href=/banco>Historias</a>.</p></section>')
+            else:
+                out.append('<p class=hint>Sin historia para este tema: piensa una en voz alta (la situación, lo que hiciste tú y una '
+                           'cifra) y después guárdala en <a href=/banco>Historias</a>.</p>')
         back = (f'<a class=btn href="{e(self.url(row, round_name, "practicar", n - 1))}" data-prev>‹ Anterior</a>' if n > 1 else '<span></span>')
-        nxt = (f'<a class="btn p wide" href="{e(self.url(row, round_name, "practicar", n + 1))}" data-next>Siguiente pregunta</a>'
-               if n < len(items) else f'<a class="btn p wide" href="{e(self.url(row, round_name, "repaso"))}" data-next>Terminar y ver el repaso</a>')
+        grade = 'btn' if recording else 'btn p wide'  # with a recorder, its button is the screen's one filled button
+        nxt = (f'<a class="{grade}" href="{e(self.url(row, round_name, "practicar", n + 1))}" data-next>Siguiente pregunta</a>'
+               if n < len(items) else f'<a class="{grade}" href="{e(self.url(row, round_name, "repaso"))}" data-next>Terminar y ver el repaso</a>')
         if self.rehearsal:
             if n == 1:
                 out.insert(0, self.rehearsal.focus_html(self.rehearsal.rows(), self.rehearsal.debriefs()))
             out.append(self.rehearsal.block(h, row, round_name, n))
-        out.append(f'<div class=steps>{back}{nxt}</div></div>')
+        out.append(f'<div class="steps{" calm" if recording else ""}">{back}{nxt}</div></div>')
         return ''.join(out)
 
     def review_screen(self, h, row, round_name, p, items, claude, now):

@@ -84,8 +84,10 @@ def test_the_interview_is_the_heading_and_each_gap_is_said_once(running, monkeyp
     page = b.get(url)[2]
     assert f"<p class=eyebrow>{row['title']}</p><h1 class=when>Técnica · {row['company']}</h1>" in page
     assert page.count("<form class=ag-row ") == 1 and "Guardar fecha" not in page
-    # the two themes with no story are named in the list, not again under «Prepara esto»
-    assert page.count("Sin historia que encaje.") == 2 and "Falta una historia de" not in page
+    # the two themes with no story are greyed in the list and counted once, not again under «Prepara esto»
+    assert page.count('<span class="st none">sin historia</span>') == 2 and "Sin historia que encaje" not in page
+    assert "2 temas todavía no tienen historia · <a href=/banco>Agregar una en Historias</a>" in page
+    assert "Falta una historia de" not in page
     assert "Considera preparar una" not in page and "considera preparar una" not in page
     # one quiet button opens the add form on a sheet inside the mode and returns to the plan
     assert page.count("data-sheet=hoja-historia") == 1

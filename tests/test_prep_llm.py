@@ -271,7 +271,7 @@ def test_prep_page_reviews_sends_in_background_and_falls_back_visibly(running, m
     assert "Preguntas probables · Técnica" in page and "✓ Elegidas por Claude con tu banco el" in page
     assert page.index("Preguntas probables · Técnica") < page.index("Elegidas por Claude")  # provenance at the foot
     assert rec.MODEL not in page  # no model names on the page; the saved file keeps them
-    assert "Sin historia que encaje." in page and "temas fijos" not in page
+    assert "sin historia" in page and "temas fijos" not in page
     assert "Está en tu banco" in page and page.count("Rescued a stalled vendor cutover") == 1
     practice = b.get(url + "&vista=practicar&n=1")[2]
     assert "Practicar: 1 de" in practice and "Te pueden preguntar" in practice and f"«{VENDOR}»" in practice
