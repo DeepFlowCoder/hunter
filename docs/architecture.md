@@ -1,6 +1,6 @@
 # Architecture
 
-All 129 Python modules of Hunter live directly in `tooling/`, in one flat folder
+All 155 Python modules of Hunter live directly in `tooling/`, in one flat folder
 (alongside the Swift window in `tooling/ventana/`, the shell scripts and the fonts).
 This page groups those modules by function, describes the layers between them, and
 states the rules the test suite already enforces. It describes the files as they are;
@@ -11,27 +11,31 @@ no folder has moved to fit the groups.
 Each module is `tooling/<name>.py`. The groups are a reading guide, not folders: a
 module belongs to the group that matches what it does.
 
-### Screens and text (38)
+### Screens and text (51)
 
 Views, HTML builders and shared rendering: every screen the person sees, plus the
 labels, CSS, navigation tables and presentation-only wording behind them.
 
-`agente_tarjeta_ui`, `bank_ui`, `cards_html`, `copiloto_ui`, `cv_ui`,
-`datos_ui`, `decidir_ui`, `decision_cards_html`, `deck_ui`, `documents_ui`,
-`drafting_ui`, `fit_review_ui`, `fit_ui`, `flow_html`, `formulario_ui`,
-`gmail_guide_ui`, `historial_ui`, `home_ui`, `inicio_ui`, `intake_ui`, `memoria_ui`,
-`panels_html`, `perfil_publico_ui`, `por_enviar_ui`, `prefill_ui`, `prep_ui`,
-`proceso_ui`, `profile_ui`, `recordings_ui`, `referrals_ui`, `settings_ui`,
-`sources_ui`, `survey_ui`, `ui_base`, `ui_text`, `vacante_ui`, `vistas`, `voz_ui`.
+`agente_tarjeta_ui`, `ajustes_css`, `bank_ui`, `cards_html`, `caso_ui`,
+`consent_ui`, `copiloto_ui`, `cv_ui`, `datos_ui`, `decidir_ui`,
+`decision_cards_html`, `deck_ui`, `documents_ui`, `drafting_ui`, `ensayo_ui`,
+`fill_window`, `fit_review_ui`, `fit_ui`, `flow_html`, `formulario_ui`,
+`gmail_guide_ui`, `historial_ui`, `home_ui`, `inicio_ui`, `intake_assets`,
+`intake_ui`, `library_css`, `memoria_ui`, `oferta_ui`, `panels_html`,
+`perfil_publico_ui`, `phone_guide_ui`, `phone_ui`, `por_enviar_ui`, `prefill_ui`,
+`prep_ui`, `proceso_ui`, `profile_summary_ui`, `profile_ui`, `recordings_ui`,
+`referrals_ui`, `settings_ui`, `sources_rows_ui`, `sources_ui`, `survey_ui`,
+`ui_base`, `ui_text`, `vacante_ui`, `vistas`, `voz_ui`, `week_css`.
 
-### Server and entry (10)
+### Server and entry (12)
 
 The local HTTP server and its guards: request routing (`app`), shared reads, scores
 and decisions (`app_core`), loopback-only binding, phone access, uploads, paging,
-the process lock, the QR helper, and the failure and search logs.
+the process lock, the QR helper, phone pairing and the iPhone push, and the
+failure and search logs.
 
-`app`, `app_core`, `failures`, `loopback`, `paging`, `phone`, `process_lock`,
-`qrcode_min`, `search_log`, `uploads`.
+`app`, `app_core`, `apns`, `failures`, `loopback`, `paging`, `phone`,
+`phone_pairing`, `process_lock`, `qrcode_min`, `search_log`, `uploads`.
 
 ### Sources and discovery (13)
 
@@ -50,22 +54,24 @@ salary reading, decision cards, and the shared model-provider settings and budge
 `decision`, `decision_cards`, `evaluator`, `fit_compare`, `grouping`, `providers`,
 `quadrant`, `role_fit`, `salary_text`, `second_reader`, `triage`.
 
-### Flow and tracking (11)
+### Flow and tracking (14)
 
 The search over time: application packets, stages and clocks, interview debriefs,
-outreach and referrals, the daily report, notice and schedule, and funnel and
+outreach and referrals, offers and their negotiation, the daily report, notice and schedule, and funnel and
 retrospective checks.
 
 `applications`, `daily_notice`, `daily_schedule`, `funnel_metrics`, `interviews`,
-`outreach`, `referrals`, `report`, `retro_watch`, `scheduled_daily`, `workflow`.
+`negociacion`, `negociacion_ai`, `ofertas`, `outreach`, `referrals`, `report`, `retro_watch`, `scheduled_daily`, `workflow`.
 
-### Documents, CV and preparation (13)
+### Documents, CV and preparation (18)
 
 CV generation and profiles, drafts and claim tracing, printing and `Mis datos`
-markers, the interview bank and preparation, recordings, and the form-prefill rules.
+markers, the interview bank and preparation, spoken practice, recordings, a role's prepared
+case, and the form-prefill rules.
 
-`bank`, `claims`, `cv_gen`, `cv_profile`, `datos`, `documents`, `drafting`,
-`interview_coach`, `prep`, `prep_llm`, `prefill`, `recordings`, `role_render`.
+`bank`, `caso`, `caso_auto`, `claims`, `cv_gen`, `cv_master`, `cv_profile`, `datos`,
+`documents`, `drafting`, `ensayo`, `interview_coach`, `prep`, `prep_llm`,
+`prep_sources`, `prefill`, `recordings`, `role_render`.
 
 ### Copilot, memory and profile (14)
 
@@ -78,12 +84,12 @@ reviewed LLM sends.
 `llm_jobs`, `llm_send`, `memoria`, `perfil_publico`, `survey`, `survey_ai`,
 `vocabulario`, `voz`.
 
-### Data and state (7)
+### Data and state (8)
 
 Private storage and edit helpers: the pipeline database, atomic state files, the
-YAML cache, profile and targets edits, data export and import, and legacy migration.
+YAML cache, profile and targets edits, data export and import, the disk-encryption check, and legacy migration.
 
-`datos_zip`, `mudanza`, `pipeline_db`, `profile_edit`, `state_file`,
+`datos_zip`, `filevault`, `mudanza`, `pipeline_db`, `profile_edit`, `state_file`,
 `targets_edit`, `yaml_cache`.
 
 ### Packaging and publishing (14)
@@ -120,19 +126,20 @@ package checks and release probes.
 
 | Rule | Test | Limit today |
 |---|---|---|
-| A screen is imported only by `app` or another screen | `tests/test_module_boundaries.py` | 35 modules in `SCREENS`; 7 exceptions, shrink-only |
+| A screen is imported only by `app` or another screen | `tests/test_module_boundaries.py` | 43 modules in `SCREENS`; 7 exceptions, shrink-only |
 | No tooling module imports `app` | `tests/test_module_boundaries.py` | none |
 | Module-level imports have no cycles | `tests/test_module_boundaries.py` | none |
 | Function-level cycles do not grow | `tests/test_module_boundaries.py` | 2 listed sets, shrink-only |
 | No tooling file passes the line cap | `tests/test_file_length.py` | 1,000 lines; `discover.py` allowed 1,100, shrink-only |
-| pyright checks every module not listed as failing | `pyrightconfig.json`, `tests/test_type_gate.py` | 85 of 132 modules checked; 47 excluded, shrink-only |
+| pyright checks every module not listed as failing | `pyrightconfig.json`, `tests/test_type_gate.py` | 108 of 155 modules checked; 47 excluded, shrink-only |
 | Both arms of a dual import bind the same names | `tests/test_import_arms.py` | every dual block |
 
 Notes on the counts:
 
-- The screen group has 38 modules, while `SCREENS` in `tests/test_module_boundaries.py`
-  names 35. `formulario_ui`, `ui_text` and `vistas` sit in the screen group but are not
-  in that set.
+- The screen group has 51 modules, while `SCREENS` in `tests/test_module_boundaries.py`
+  names 43. The five stylesheet and script modules (`ajustes_css`, `fill_window`,
+  `intake_assets`, `library_css`, `week_css`) and `formulario_ui`, `ui_text` and
+  `vistas` sit in the screen group but are not in that set.
 - The screen test allows seven logic-to-screen imports: `app_core` → `ui_base`,
   `copiloto` → `flow_html`, `llm_jobs` → `bank_ui`, `profile_edit` → `fit_ui` and
   `ui_base`, `survey` → `fit_ui`, and `targets_edit` → `ui_base`.
