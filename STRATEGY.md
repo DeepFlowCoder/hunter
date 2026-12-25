@@ -4,7 +4,7 @@ Hunter is the product's name, and the name of the repository that builds it.
 
 ## Vision
 
-<!-- vision: author-approved 2026-12-22 -->
+<!-- vision: author-approved 2026-12-25 -->
 
 Hunter exists so that a person looking for work has a private copilot that finds the right jobs, prepares them for every step, and shows how the search is going.
 It serves one job seeker at a time, with their own data on a computer they trust, and anyone they share it with gets the same deal.
@@ -39,14 +39,15 @@ The tool never sends anything for the person: no application, message, follow-up
 It writes the draft, copies it, opens the company's official page, and may fill in the company's own form, but the person always presses Submit, and then the tool asks whether they sent it.
 Everything a tailored CV or note claims must come from the master CV.
 The model may suggest something the master CV implies but does not say; it is marked as a guess, and it goes into a CV only after the person confirms it and adds it to the master CV.
-The tool never opens linkedin.com and never automates anything inside LinkedIn; LinkedIn comes in only through its alert emails and the person's official contacts export.
+The tool never opens linkedin.com and never automates anything inside LinkedIn; LinkedIn comes in only through the emails LinkedIn sends the person, which are job alerts and recruiter messages, and the person's official contacts export.
 Every other source is read from public job boards, official APIs or the company's own site, never by logging in and never through scraping services.
 
 ### Private by default
 
 Personal data stays on the computer where the person's copy runs, encrypted, and never goes into git.
 Passwords and keys stay in the computer's secure storage (the Keychain on a Mac) and are never written into a file, a command or a log.
-Gmail is read-only and limited to job alerts, notes the person emails to themselves, and replies about jobs in the search.
+Gmail is read-only and limited to job alerts, notes the person emails to themselves, and mail about the person's own hiring processes, including a recruiter's first message.
+A model the person chooses per use may read a hiring-process mail to name its company, role, stage and date; the code keeps only what a quote found in that mail proves, and the mail is never saved.
 Emails are never saved, except offer emails, which are kept on the computer, encrypted, for the negotiation coach.
 Hunter keeps a memory of the person's profile on their computer, in their own words and the notes they confirmed.
 The person can read, correct and erase that memory, and it travels with their data export.
@@ -87,4 +88,4 @@ It does not push for more applications, streaks or quotas.
 Its tests never use the internet, real passwords or real personal data.
 
 A change fits when it puts effort where the fit and the introductions are, leaves the person as the only one who sends, keeps personal data on the computer it runs on, and makes the search clearer with fewer decisions.
-A change should be pushed back on when it sends or submits anything for the person, lets a low-scoring job through without a confirmed referral or the person's own recorded choice, opens linkedin.com, saves emails other than offers, sends real interview recordings off the computer, puts an unconfirmed claim in a CV, lets one account see another's data, lets the copilot read emails, names of people or real interview recordings, keeps a copilot conversation on disk, publishes anything the person did not approve at that moment, or turns the home screen back into a to-do list.
+A change should be pushed back on when it sends or submits anything for the person, lets a low-scoring job through without a confirmed referral or the person's own recorded choice, opens linkedin.com, saves emails other than offers, reads Gmail beyond what the private-by-default rule names, sends real interview recordings off the computer, puts an unconfirmed claim in a CV, lets one account see another's data, lets the copilot read emails, names of people or real interview recordings, keeps a copilot conversation on disk, publishes anything the person did not approve at that moment, or turns the home screen back into a to-do list.
