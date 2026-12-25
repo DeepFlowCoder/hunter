@@ -58,8 +58,10 @@ for every wheel that [PyPI's JSON page](https://pypi.org/pypi/pyyaml/6.0.5/json)
 `bdist_wheel`), and do the same for any new package it depends on. The optional transcription setup's files in
 `tooling/` are compiled instead, with the `uv pip compile` line at their top; a change to one is installed on a hosted
 Mac by `.github/workflows/transcription.yml`, because pip finds a wrong hash or two pins that conflict only at install.
-The workflows' actions are pinned by commit with their tag in a comment. Dependabot proposes updates to both once a
-week, for versions public for at least 7 days.
+The workflows' actions are pinned by commit with their tag in a comment. Dependabot proposes updates to the hand-written
+requirement files and the actions once a week, for versions public for at least 7 days. It leaves out the compiled
+transcription files (`exclude-paths` in `.github/dependabot.yml`): it would change their version lines one by one,
+keep some old hashes and never check that the new versions fit together. To move them, run the line at their top again.
 XcodeGen, which the iPhone workflow runs, is its release zip at the version and sha256 in `ios/xcodegen/SHA256SUMS`;
 Dependabot does not see it, so to move it write the new version and the sha256 GitHub lists for that release's
 `xcodegen.zip`. `tests/test_pinning.py` fails on a requirement without its hashes, an action pinned by tag or a

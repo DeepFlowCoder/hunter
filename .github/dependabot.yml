@@ -1,6 +1,6 @@
-# Dependabot proposes the version updates of the hashed requirement files and of the actions pinned by commit, once a
-# week, one pull request per ecosystem. A version is proposed only after it has been public for 7 days, so a release
-# pulled back by its maintainers within that time never reaches Hunter.
+# Dependabot proposes the version updates of the hand-written hashed requirement files and of the actions pinned by
+# commit, once a week, one pull request per ecosystem. A version is proposed only after it has been public for 7 days,
+# so a release pulled back by its maintainers within that time never reaches Hunter.
 version: 2
 updates:
   - package-ecosystem: pip
@@ -9,6 +9,15 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    # The transcription setup's files are compiled by `uv pip compile --universal` (the line at their top). Dependabot
+    # reads them as hand-written lists and bumps each version line on its own: some kept the old version's hashes, and
+    # nothing checked that the new versions fit together (it proposed tokenizers 1.0 against a transformers that needs
+    # tokenizers below 0.24). transcription.yml then failed the bump and held the whole pip group. These files move
+    # only when their own line regenerates them.
+    exclude-paths:
+      - tooling/requirements-pip.txt
+      - tooling/requirements-transcription.txt
+      - tooling/requirements-diarization.txt
     groups:
       pip:
         patterns: ["*"]
