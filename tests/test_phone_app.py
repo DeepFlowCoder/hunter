@@ -139,6 +139,10 @@ def test_a_signed_request_works_once_and_its_copy_is_refused(running):
 
 def test_a_request_signed_for_another_time_server_run_route_or_key_is_refused(running):
     _, _, app = pair(running)
+    # The Mac's clock stands still: its proof gives whole seconds, so a second ticking before a later request
+    # would bring the one signed WINDOW + 1 ahead back inside the window.
+    at = datetime.datetime.now().timestamp()
+    running.app.phone_keys.clock = lambda: at
     _, proof = app.challenge("extensiones")
     server, now = proof["servidor"], proof["hora"]
     path = "/api/extensiones/frase"
