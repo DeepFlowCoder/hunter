@@ -86,8 +86,8 @@ def test_a_confirmation_of_an_application_is_a_reply_and_an_availability_note_ha
 @pytest.mark.parametrize("text,expected", [
     ("Your interview is confirmed for Monday, January 4, 2027 at 2:00 PM CST.",
      {"date": "2027-01-04", "time": "14:00 CST", "on": "interview"}),
-    ("Please send your availability: January 5, 2027 at 9:00 AM or January 6.", None),
-    ("We received your application on December 20.", None),
+    ("To schedule the interview, send your availability: January 5, 2027 at 9:00 AM or January 6.", None),
+    ("We received your application for the interview round on December 20.", None),
 ])
 def test_an_interview_date_is_read_only_from_a_sentence_that_sets_it(text, expected):
     assert mr.read_date(mr._fold(text), "invite", "2026-12-22") == expected
