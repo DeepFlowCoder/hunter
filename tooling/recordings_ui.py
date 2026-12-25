@@ -317,7 +317,7 @@ class Views:
         h._redirect('/grabaciones?' + urllib.parse.urlencode({'k':form.get('k',''),'sesion':form.get('sesion','')}))
 
     def audio(self, h):
-        """Runs outside the app lock (listed in make_handler): the lock covers finding the recording and reading the
+        """Runs outside the app lock (its route is declared lock="own"): the lock covers finding the recording and reading the
         range asked for, and the answer goes out after it, so an audio element that stops reading once it has buffered
         enough keeps no screen waiting."""
         with self.app.lock:

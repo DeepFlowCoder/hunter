@@ -95,7 +95,7 @@ class Views:
 
     # ---- export ----
     def exportar(self, h, form):
-        """Runs outside the app lock (listed in make_handler): it takes the lock only to measure the data, warn and copy
+        """Runs outside the app lock (its route is declared lock="own"): it takes the lock only to measure the data, warn and copy
         it, so other screens answer while the .zip is built and while a paused save panel holds the download."""
         with self.app.lock:
             size = sum(os.path.getsize(os.path.join(self.app.data_root, r)) for r in datos_zip.exportable(self.app.data_root))

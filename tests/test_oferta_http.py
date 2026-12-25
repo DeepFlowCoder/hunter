@@ -1,5 +1,5 @@
 """The offer flow against the running app, over real HTTP with a session cookie, the page's Content-Security-Policy and
-the dispatcher's lock sets: paste an offer, confirm its terms, choose the ask, read the message, delete the sealed text.
+the route's lock marks (lock="own"): paste an offer, confirm its terms, choose the ask, read the message, delete the sealed text.
 
 Intent sources: the approved plan's part 3 («Puedes soltar o pegar una oferta») and part 4 (terms confirmed by the person,
 they stay), the choice that keeping an offer moves the role to Oferta, and the visible fix that a page with no offer

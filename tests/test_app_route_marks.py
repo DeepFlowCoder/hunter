@@ -86,16 +86,19 @@ def test_a_route_declared_by_two_screens_stops_the_assembly():
         rutas.Table([("inicio_ui", first), ("settings_ui", second)])
 
 
-@pytest.mark.parametrize("kwargs", [
-    {"upload": 1, "mac_only": "Solo desde la Mac."},
-    {"upload": 1, "lock": "own"},
-    {"before_session": True, "lock": "own"},
-    {"before_session": True, "upload": 1},
-    {"before_session": True, "mac_only": "Solo desde la Mac."},
+UPLOAD_RULE = "an upload takes the app lock and no Mac-only mark"
+BEFORE_RULE = "a before-session route takes no lock, upload or Mac-only mark"
+
+
+@pytest.mark.parametrize("method, kwargs, rule", [
+    ("POST", {"upload": 1, "mac_only": "Solo desde la Mac."}, UPLOAD_RULE),
+    ("POST", {"upload": 1, "lock": "own"}, UPLOAD_RULE),
+    ("GET", {"before_session": True, "lock": "own"}, BEFORE_RULE),
+    ("POST", {"before_session": True, "upload": 1}, BEFORE_RULE),
+    ("POST", {"before_session": True, "mac_only": "Solo desde la Mac."}, BEFORE_RULE),
 ])
-def test_a_mark_the_dispatch_would_ignore_is_refused(kwargs):
-    method = "POST" if "upload" in kwargs or "mac_only" in kwargs else "GET"
-    with pytest.raises(ValueError):
+def test_a_mark_the_dispatch_would_ignore_is_refused(method, kwargs, rule):
+    with pytest.raises(ValueError, match=rule):
         rutas.Route(method, "/x", lambda h: None, **kwargs)
 
 

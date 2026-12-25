@@ -265,7 +265,7 @@ class Views:
         return '<p><span class=chip>la mandaste tú</span></p>' + follow
 
     def archivo_postulacion(self, h):
-        """Runs outside the app lock (listed in make_handler): the lock covers finding the role and reading the file,
+        """Runs outside the app lock (its route is declared lock="own"): the lock covers finding the role and reading the file,
         and the answer goes out after it, so a reader that pauses the download keeps no screen waiting."""
         with self.app.lock:
             r = core.find_row(h.q.get("k", ""), self.app.targets_path)

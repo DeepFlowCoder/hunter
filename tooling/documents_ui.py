@@ -278,7 +278,7 @@ class Views:
         return '<ul class=docs>' + (''.join(items) or '<li>Sin documentos todavía.</li>') + '</ul>' + regenerate
 
     def documento_archivo(self, h):
-        """Runs outside the app lock (listed in make_handler): the lock covers finding the role and reading the
+        """Runs outside the app lock (its route is declared lock="own"): the lock covers finding the role and reading the
         document, and the answer goes out after it, so a reader that pauses the download keeps no screen waiting."""
         with self.app.lock:
             row = core.find_row(h.q["k"], self.app.targets_path) if h.q.get("k") else None
