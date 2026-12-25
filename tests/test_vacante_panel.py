@@ -3,9 +3,13 @@ boxed folds into one panel with thin lines between them. The first fold's summar
 verdict header, the keyword rules and «Leer con el modelo». On the Oferta stage the next step names the reply-by date
 with a filled «Abrir la oferta»; «Preparar entrevista con tus historias» shows only while an interview is ahead.
 Synthetic search of tests/test_app.py, today Wednesday 25 Nov 2026."""
+import json
 import re
 import urllib.parse
 
+import pytest
+
+from tests.chrome_pipe import Chrome, needs_chrome, settle_page
 from tests.support_app import _key
 from tests.support_discover import TODAY
 from tooling import mail_replies, workflow
@@ -79,3 +83,38 @@ def test_preparing_an_interview_is_offered_only_while_one_is_ahead(running):
     mail_replies.save_events([{"id": "inv1", "key": key, "company": "Example Co", "kind": "invite", "at": TODAY,
                                "on": "interview", "date": "2026-12-02", "time": ""}])
     assert "Preparar entrevista con tus historias" in _page(running, key)
+
+
+@needs_chrome
+@pytest.mark.parametrize("width,height", [(1280, 800), (390, 844)])
+def test_every_fold_title_starts_at_one_x_and_a_wrapped_summary_line_starts_under_the_score(running, tmp_path, width, height):
+    key = _key(running, ROLE)
+    workflow.decide(key, "To Apply", TODAY)
+    chrome = Chrome(tmp_path / "profile")
+    try:
+        page = chrome.open("about:blank")
+        chrome.send("Emulation.setDeviceMetricsOverride", {"width": width, "height": height, "deviceScaleFactor": 1,
+                                                           "mobile": width < 500}, page.session)
+        origin = f"http://127.0.0.1:{running.app.port}"
+        chrome.send("Page.navigate", {"url": f"{origin}/entrar?t={running.app.mint_entry()}"}, page.session)
+        page.wait("document.readyState === 'complete' && location.pathname === '/'")
+        url = f"{origin}/vacante?k={urllib.parse.quote(key, safe='')}"
+        chrome.send("Page.navigate", {"url": url}, page.session)
+        page.wait(f"location.href === {json.dumps(url)} && document.readyState === 'complete'")
+        page.eval("document.fonts.ready.then(() => null)", wait=True)
+        page.eval("document.querySelector('.vpanel > details').open = true")
+        settle_page(page)
+        seen = page.eval("""(() => {
+            const start = el => { const r = document.createRange(); r.selectNodeContents(el); return r.getClientRects()[0].left; };
+            const titles = [...document.querySelectorAll('.vpanel > details > summary, .vpanel .vsub > summary')];
+            const items = [...document.querySelector('.vpanel .vsum').children].map(c => c.getBoundingClientRect());
+            return {titles: titles.map(s => [s.textContent.trim().slice(0, 30), start(s)]),
+                    first: items[0].left, later: items.filter((r, i) => i && r.left < items[i - 1].left).map(r => r.left)};
+        })()""")
+        lefts = [x for _, x in seen["titles"]]
+        assert any(t.startswith("Reglas") for t, _ in seen["titles"]) and max(lefts) - min(lefts) < .5, seen["titles"]
+        if width < 500:
+            assert seen["later"], seen  # the phone's first summary wraps, so a second line is measured
+        assert all(abs(x - seen["first"]) < .5 for x in seen["later"]), seen
+    finally:
+        chrome.close()

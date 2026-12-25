@@ -17,8 +17,8 @@ def summary(res, label):
     _, caution = why_parts(res)
     ojo = f"<span>·</span><span class=ojo>Ojo: {_e(caution)}</span>" if caution else ""
     source = "por reglas" if fit_ui.source_short(res) == "por reglas" else "por el modelo"
-    return (f'<b>{_e(_fmt(round(res["final_score"])))}</b><span class="{state}">{_e(REC_ES.get(rec, rec))}</span>'
-            f'<span>·</span><span class=vsum-why>{_e(label)}</span>{ojo}<span>·</span><span class=vsum-src>{source}</span>')
+    return (f'<span class=vsum><b>{_e(_fmt(round(res["final_score"])))}</b><span class="{state}">{_e(REC_ES.get(rec, rec))}</span>'
+            f'<span>·</span><span class=vsum-why>{_e(label)}</span>{ojo}<span>·</span><span class=vsum-src>{source}</span></span>')
 
 
 def fold(title, body, opened=False, sub=False):
