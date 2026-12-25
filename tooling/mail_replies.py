@@ -47,12 +47,13 @@ import sqlite3
 try:
     import discover
     import mail_domains
+    import mail_follow
     import mail_link
     import pipeline_db as db
     import state_file
     import workflow
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, mail_domains, mail_link
+    from tooling import discover, mail_domains, mail_follow, mail_link
     from tooling import pipeline_db as db
     from tooling import state_file, workflow
 
@@ -98,18 +99,18 @@ def _token(company):
 
 
 def pipeline_companies():
-    """{token: company} for every company in the pipeline, tokens of >= 4 chars."""
-    out = {}
-    if not os.path.isfile(db.DB):
-        return out
-    con = sqlite3.connect(f"file:{db.DB}?mode=ro", uri=True)
-    try:
-        names = [r[0] for r in con.execute("SELECT DISTINCT company FROM opportunities")]
-    except sqlite3.OperationalError:
-        names = []
-    finally:
-        con.close()
-    for name in sorted(n for n in names if n):
+    """{token: company} for every company in the pipeline and every one the person added to follow (`mail_follow`),
+    tokens of >= 4 chars."""
+    out, names = {}, []
+    if os.path.isfile(db.DB):
+        con = sqlite3.connect(f"file:{db.DB}?mode=ro", uri=True)
+        try:
+            names = [r[0] for r in con.execute("SELECT DISTINCT company FROM opportunities")]
+        except sqlite3.OperationalError:
+            names = []
+        finally:
+            con.close()
+    for name in sorted(n for n in names if n) + mail_follow.names():
         token = _token(name)
         if len(token) >= 4:
             out.setdefault(token, name)
@@ -397,6 +398,18 @@ def set_offer_deadline(key, company, date, at, path=None):
     save_events(events, path)
 
 
+def update(ids, changes, path=None, only=lambda event: True):
+    """Set `changes` on the stored events with these ids that pass `only`, the person's own marks and links. -> those
+    events, oldest first. Call under the app lock."""
+    events = _events_for_write(path)
+    hit = sorted((e for e in events if e.get("id") in set(ids) and only(e)), key=lambda e: str(e.get("at")))
+    for e in hit:
+        e.update(changes)
+    if hit:
+        save_events(events, path)
+    return hit
+
+
 def upcoming(today=None, path=None):
     """Every date read from mail that is still ahead for a role still open: [{key, company, date, time, on}],
     soonest first, once each. Once the role is rejected, withdrawn or closed, its interview or deadline is gone."""
@@ -599,7 +612,7 @@ def handler(*, events_path=None, today=None, lock=None, dry_run=False):
 
 # ---- judging the stored events again (after an update or a Gmail reconnect) ----
 
-MARKS = ("handled", "how")
+MARKS = ("handled", "how", "process")
 KEEP_COPIES = 5  # dated copies of the events file left by `recheck_events`
 STATE_KEY = "mail_rules"
 

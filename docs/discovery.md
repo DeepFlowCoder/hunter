@@ -604,3 +604,24 @@ application and what it says; `process` (a sync), the recheck and `tooling/mail_
   one line per kept message: id, sender domain, kind, role key and date, never a subject or text. With
   `data/mail_expected.json` (a list of ids, or an object from each id to `key`, `kind` and `date`) it marks each line
   `ok`, `wrong` or `extra`, lists `missing` ids and exits 1 unless every expected id reads right. It writes nothing.
+
+## What Hunter asks when mail shows a process it does not have in motion
+
+Mail never moves a role that is undecided, To Apply, on hold or expired (`workflow.apply_mail` moves only an applied
+one), so Hunter asks instead of staying silent (`tooling/mail_process.py`, drawn by `decision_cards.build`; the answers
+are `tooling/correo_proceso_ui.py`).
+
+- **«¿Es tu proceso?»** A role not in motion with a reply or an invite from its company (60 days at most, unless its
+  newest mail is a rejection) asks on the home, above whichever lane is open, with the company, role, kind and day of
+  the mail. **Sí, es mi proceso** goes through the apply gate (`decision.decide`; below the threshold the apply-anyway
+  path with the reason «Postulé fuera de Hunter el <day>; lo prueba su correo.» and the verdict it went against). A role
+  with no description, which the gate cannot score, is recorded against the verdict stored for it and gets its folder
+  but no packet. Then the role moves to the stage its mail proves, each step stamped with the mail's own day: Applied
+  on the first mail's, Phone Screen on the invitation's, with the interview's day and hour in the role's agenda when the
+  mail gave them (`mail_process.booking`: a zone name as written, an abbreviation only when this Mac wears it that day).
+  **No es mío** marks that role's mails `process: "no"` (kept through a recheck); a later mail asks again.
+- **«¿De qué vacante es?»** Mail naming none of the company's roles asks once per company: one tap links all its unlinked
+  mails to a role (`/correo/asignar`), and each then moves the stage as it would have.
+- **A company from ＋.** «Un proceso que ya llevas» keeps a name in `data/mail_companies.json`
+  (`mail_follow.py`), which `pipeline_companies` reads beside the pipeline's; the next Gmail read looks back over recent
+  mail, as after a reconnect. Nothing is ever marked applied without the person's tap.

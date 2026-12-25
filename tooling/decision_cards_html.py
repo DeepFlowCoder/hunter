@@ -24,6 +24,8 @@ HOME = "/"
 # What stands where a vacancy's score would: a line icon for the kind of thing the card asks about.
 ICONS = {"sent": _icon('<path d="M4 12l16-7-6 16-3-6z"/>'),
          "reply": _icon('<path d="M4 6h16v12H4z"/><path d="M4 7l8 6 8-6"/>'),
+         "process": _icon('<path d="M4 6h16v12H4z"/><path d="M8 12l3 3 5-6"/>'),
+         "assign": _icon('<path d="M4 6h16v12H4z"/><path d="M4 7l8 6 8-6"/><path d="M15 16h5M18 13l3 3-3 3"/>'),
          "offer": _icon('<path d="M6 4h9l3 3v13H6z"/><path d="M9 12h6M9 16h6"/>'),
          "interview": _icon('<path d="M5 6h14v14H5z"/><path d="M5 10h14M9 4v4M15 4v4"/>'),
          "stuck": _icon('<circle cx=12 cy=12 r=8 /><path d="M12 8v4l3 2"/>'),
@@ -78,6 +80,10 @@ def title_of(card, today):
         return f"{row.get('company') or card['mail'].get('company') or 'Una empresa'} respondió {day_words(card['mail'].get('at'), today)}"
     if kind == "offer":
         return f"¿Es una oferta? Un correo de {row.get('company') or card['mail'].get('company') or 'una empresa'} lo parece"
+    if kind == "process":
+        return f"¿Es tu proceso? {row.get('company') or 'Una empresa'} te escribió sobre {row.get('title') or 'una vacante'}"
+    if kind == "assign":
+        return f"¿De qué vacante es? {card['company']} te escribió"
     if kind == "interview":
         return f"Siguiente paso: entrevista con {row.get('company') or 'la empresa'}, {card['when']}"
     if kind == "stuck":
@@ -190,7 +196,44 @@ def _search(card, csrf, today, main):
     return f"<p>{_e(card['text'])}</p><div class=acts><a class=\"btn {main}\" href=/fuentes>Ir a Fuentes y conexiones</a></div>"
 
 
-BODIES = {"sent": _sent, "reply": _reply, "offer": _offer, "interview": _interview, "stuck": _stuck,
+def _process(card, csrf, today, main):
+    row, mail = card["row"], card["mail"]
+    back = _back(card)[0]
+    status = row.get("status") or ""
+    where = {"": "Por decidir", "To Apply": "Preparando", "Hold": "En pausa", "Expired": "Caducada"}.get(status, workflow.stage_label(status))
+    what = ("te invita a una entrevista" if card["invite"] else "responde sobre una postulación")
+    interview = (f" El correo dice: {_e(ui_text.mail_date(card['interview']))}." if card["interview"] else "")
+    then = ("Primera llamada" if card["stage"] == "Phone Screen" else "Postulada")
+    form = lambda answer, label, tone: (  # noqa: E731
+        f"<form method=post action=/correo/proceso>{_hidden(csrf, k=row['key'], ids=','.join(card['ids']), responde=answer, actual=status, volver=back)}"
+        f"<button class=\"btn {tone}\">{label}</button></form>")
+    return (f"<p>Un correo de {_e(row.get('company') or 'la empresa')} del {_e(ui_text.date(mail.get('at')))} {what}.{interview} "
+            f"Hunter tiene esta vacante en «{_e(where)}».</p>"
+            f"<p class=hint>Si dices que sí, Hunter la pasa a «{then}» y anota que postulaste fuera de Hunter el "
+            f"{_e(ui_text.date(card['applied_on']))}. No envía nada ni lee el texto del correo.</p>"
+            f"<div class=acts>{form('si', 'Sí, es mi proceso', main)}{form('no', 'No es mío', '')}"
+            f"<a class=btn href=\"/vacante?k={_k(row)}\">Ver la vacante</a>"
+            f"<a class=btn href=\"{_e(mail_replies.gmail_url(mail))}\" target=_blank rel=\"noopener noreferrer\">Abrir Gmail ↗</a></div>")
+
+
+def _assign(card, csrf, today, main):
+    back, ids = _back(card)[0], ",".join(card["ids"])
+    text = (f"{_n(len(card['ids']), 'correo', 'correos')} de {_e(card['company'])}, el último del {_e(ui_text.date(card['mail']['at']))}, "
+            "no dicen de qué vacante hablan, y adivinar movería la etapa de otra.")
+    picks = "".join(
+        f"<form method=post action=/correo/asignar>{_hidden(csrf, k=r['key'], ids=ids, volver=back)}"
+        f"<button class=\"btn{' ' + main if n == 0 else ''}\">Es de {_e(r.get('title') or 'esta vacante')}</button></form>"
+        for n, r in enumerate(card["roles"]))
+    if not picks:
+        picks = ("<a class=\"btn " + main + "\" href=/capturar>Añadir la vacante desde ＋</a>")
+    more = (f"<p class=hint>Hay {_n(card['count'], 'vacante', 'vacantes')} de esta empresa; estas son las que Hunter "
+            "tiene más cerca de tu proceso. Si no está, añádela desde ＋.</p>" if card["count"] > len(card["roles"]) else "")
+    no = (f"<form method=post action=/correo/proceso>{_hidden(csrf, ids=ids, responde='no', volver=back)}"
+          "<button class=btn>No es mío</button></form>")
+    return f"<p>{text}</p>{more}<div class=acts>{picks}{no}</div>"
+
+
+BODIES = {"process": _process, "assign": _assign, "sent": _sent, "reply": _reply, "offer": _offer, "interview": _interview, "stuck": _stuck,
           "bring": _bring, "setup": _setup, "search": _search}
 
 

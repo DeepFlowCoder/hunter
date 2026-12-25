@@ -74,8 +74,8 @@ def official_url(row):
     return ""
 
 
-def prepare(row, result, today):
-    chosen = variant(row, result)
+def ensure_folder(row, today):
+    """The role's own folder under Opportunities, made with its README when it has none. -> its path."""
     folder = row.get("folder")
     role = discover.Role("manual", row.get("company") or "", "app", row["key"], row.get("title") or "",
                          url=row.get("url") or "", location=row.get("location") or "")
@@ -90,6 +90,12 @@ def prepare(row, result, today):
     readme = _inside(folder / "README.md", folder)
     if not readme.exists():
         state_file.write(readme, discover.render_readme(role, today))
+    return folder
+
+
+def prepare(row, result, today):
+    chosen = variant(row, result)
+    folder = ensure_folder(row, today)
     identity = hashlib.sha256(row["key"].encode()).hexdigest()[:12]
     packet = _inside(folder / "Postulacion" / f"{identity}-{chosen}", discover.OPPS_DIR)
     packet.mkdir(parents=True, exist_ok=True)

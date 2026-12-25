@@ -74,6 +74,7 @@ try:
     import prep_ui
     import ensayo_ui
     import oferta_ui
+    import correo_proceso_ui
     import drafting
     import drafting_ui
     import cv_ui
@@ -121,7 +122,7 @@ try:
     from ui_base import BRAND_MARK, COPY_SCRIPT, CSS, GUARD_SCRIPT, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, NAV, NAV_ICONS, PHONE_COLORS, SECTION, SUBVIEWS, SHEET_SCRIPT, UNDO_STAGE_SCRIPT, LANE_OF, _e, _hidden, empty_html, segmented_html
     from daily_schedule import Schedule
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import apns, claude_code, filevault, discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, ensayo_ui, oferta_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, caso_auto, caso_ui, llm_jobs, loopback, prefill, prefill_ui, formulario_ui, paquete, ui_text, icono, uploads, rutas, home_ui, inicio_ui, copiloto_ui, agente_tarjeta_ui, decidir_ui, intake_ui, vacante_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources, sources_ui, gmail_guide_ui, phone_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui, phone_ui
+    from tooling import apns, claude_code, filevault, discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, ensayo_ui, oferta_ui, correo_proceso_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, caso_auto, caso_ui, llm_jobs, loopback, prefill, prefill_ui, formulario_ui, paquete, ui_text, icono, uploads, rutas, home_ui, inicio_ui, copiloto_ui, agente_tarjeta_ui, decidir_ui, intake_ui, vacante_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources, sources_ui, gmail_guide_ui, phone_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui, phone_ui
     from tooling.phone_pairing import PairingMixin, tokens_match
     from tooling import app_core as core
     from tooling.app_core import ENTRY_TTL, _sources, capture_one, db_rows
@@ -431,6 +432,7 @@ def make_handler(app):
     rehearsal_views = ensayo_ui.Views(app, lambda key: core.find_row(key, app.targets_path), core._today, prep_views.assemble, roles=core.in_progress)
     prep_views.rehearsal = rehearsal_views
     offer_views = oferta_ui.Views(app)
+    mail_process_views = correo_proceso_ui.Views(app)
     draft_views = drafting_ui.Views(lambda key: core.find_row(key, app.targets_path), core._today, result, workflow.history, jobs)
     cv_views = cv_ui.Views(lambda key: core.find_row(key, app.targets_path), core._today, result, jobs)
     por_enviar_views = por_enviar_ui.Views(
@@ -467,7 +469,7 @@ def make_handler(app):
     table = rutas.Table([
         ("app", app_routes), ("llm_jobs", jobs.routes()), ("recordings_ui", recording_views.routes()),
         ("bank_ui", bank_views.routes()), ("ensayo_ui", rehearsal_views.routes()), ("prep_ui", prep_views.routes()),
-        ("oferta_ui", offer_views.routes()), ("drafting_ui", draft_views.routes()), ("cv_ui", cv_views.routes()),
+        ("oferta_ui", offer_views.routes()), ("correo_proceso_ui", mail_process_views.routes()), ("drafting_ui", draft_views.routes()), ("cv_ui", cv_views.routes()),
         ("por_enviar_ui", por_enviar_views.routes()), ("prefill_ui", prefill_views.routes()),
         ("formulario_ui", form_window_views.routes()), ("caso_ui", caso_views.routes()), ("home_ui", home_views.routes()),
         ("decidir_ui", decidir_views.routes()), ("intake_ui", intake_views.routes()), ("vacante_ui", vacante_views.routes()),
@@ -788,7 +790,7 @@ def make_handler(app):
                      "<dialog id=mandar class=sheet aria-labelledby=mandar-t><div class=sheet-head>"
                      "<h2 id=mandar-t>Mandar una vacante</h2><form method=dialog><button>Cerrar</button></form></div>"
                      f"{capture_form_html(self.sess['csrf'], {}, '', 'sheet')}"
-                     "<p><a href=/capturar>Desde el navegador o por correo</a></p></dialog>")
+                     "<p><a href=/capturar>Desde el navegador o por correo</a> · <a href=/capturar#proceso>Un proceso que ya llevas</a></p></dialog>")
             # The phone has no sidebar, so a moment's views are one segmented control on each of them, and on the
             # moment's own page when that is the first view (Proceso, Historial); a parent page hides it.
             library = ""

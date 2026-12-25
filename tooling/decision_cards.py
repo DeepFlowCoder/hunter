@@ -8,10 +8,11 @@ so a card can do nothing its screen refuses.
 """
 try:
     import grouping
+    import mail_process
     import outreach
     import workflow
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import grouping, outreach, workflow
+    from tooling import grouping, mail_process, outreach, workflow
 
 REPLY_DAYS = 14  # a company's mail asks for an answer this long; older ones stay in the role's own screen
 STALE_DAYS = 2  # a search older than this, or no daily schedule, earns the search card
@@ -61,14 +62,16 @@ def _offers(mails, rows, answered):
             for e in sorted(found, key=lambda e: str(e.get("at") or ""), reverse=True)]
 
 
-def _next(sit, rows, hist, receipts, answering):
+def _next(sit, rows, hist, receipts, answering, asked=frozenset()):
     """«Siguiente paso»: did the application go out, interviews in the next seven days, what passed its stage's deadline.
 
     One card per role in progress: a role still being prepared gets the «¿Enviaste…?» question instead of a
     late-stage card, and a role in `answering` (a mail waits) is not also called stuck. A follow-up already sent
-    waits its own five days before the role comes back."""
+    waits its own five days before the role comes back. A role whose mail asks «¿Es tu proceso?» (`asked`) is not also
+    asked whether it was sent."""
     today = sit["today"]
-    preparing = [(workflow.clock(r, hist, today)["since"], r) for r in rows if (r.get("status") or "") in grouping.PREPARING]
+    preparing = [(workflow.clock(r, hist, today)["since"], r) for r in rows
+                 if (r.get("status") or "") in grouping.PREPARING and r["key"] not in asked]
     cards = [{"id": "sent:" + r["key"], "kind": "sent", "row": r, "since": since}
              for since, r in sorted(preparing, key=lambda x: x[0], reverse=True)]
     cards += [{"id": "interview:" + r["key"], "kind": "interview", "row": r, "clock": c, "when": when, "stories": stories}
@@ -110,10 +113,12 @@ def build(sit, rows, hist, mails=(), receipts=(), setup=None, answered=()):
 
     `sit` is copiloto.situation, `rows` every role in the pipeline, `hist` workflow.history(), `mails`
     mail_replies.load_events(), `receipts` outreach.records() and `setup` as `setup_cards` takes it, `answered` the offer-mail ids already kept or dismissed. The families
-    (set-up, mail, next step) take turns, so a role with a mail opens with it; the search reminder is no decision
+    (set-up, mail, offers, a process the mail shows, next step) take turns, so a role with a mail opens with it; the search reminder is no decision
     about a role and comes after all of them.
     """
     replies = _replies(mails, rows, hist, sit["today"])
-    families = [setup_cards(setup or {}), replies, _offers(mails, rows, set(answered)),
-                _next(sit, rows, hist, receipts, {c["row"]["key"] for c in replies})]
+    process = mail_process.asks(mails, rows, sit["today"])
+    families = [setup_cards(setup or {}), replies, _offers(mails, rows, set(answered)), process,
+                _next(sit, rows, hist, receipts, {c["row"]["key"] for c in replies},
+                      {c["row"]["key"] for c in process if c["kind"] == "process"})]
     return [f[i] for i in range(max(map(len, families))) for f in families if i < len(f)] + _search(sit)

@@ -59,6 +59,8 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import rutas
 
 LANES = (("decidir", "Por decidir"), ("curso", "En curso"), ("despues", "Después"))
+MAIL_ASKS = ("process", "assign")  # the cards about mail of a role not in motion, drawn above the lanes
+MAIL_ASKS_SHOWN = 3
 ASKS = ("reply", "offer", "sent", "interview", "stuck")  # the cards of decision_cards.build a role in motion opens with
 NEXT_LABELS = {"Applied": "Ya la envié", "Phone Screen": "Tengo entrevista", "Technical": "Pasé a técnica",
                "Onsite": "Pasé a final", "Offer": "Tengo oferta"}
@@ -204,6 +206,16 @@ class Views:
             return failed
         search = next((c for c in cards if c["kind"] == "search"), None)
         return decision_cards_html.card_html(search, csrf, today, 1) if search else ""
+
+    @staticmethod
+    def _mail_asks(csrf, cards, today):
+        """The questions mail raises about a process Hunter has not in motion, above whichever lane is open: the first
+        three, and how many wait behind them."""
+        asks = [c for c in cards if c["kind"] in MAIL_ASKS]
+        shown = "".join(decision_cards_html.card_html(c, csrf, today, 10 + n, main="t")  # the lane below keeps the one filled button
+                        for n, c in enumerate(asks[:MAIL_ASKS_SHOWN]))
+        more = len(asks) - MAIL_ASKS_SHOWN
+        return shown + (f"<p class=hint>Otras {more} preguntas del correo esperan; aparecen cuando contestes estas.</p>" if more > 0 else "")
 
     def _head(self, rows, hist, today, fresh):
         day = workflow.date(today) or datetime.date.today()
@@ -487,7 +499,8 @@ class Views:
         warning = "" if fresh and "data-card=bring" in above else h._example_warning()
         st = self.app.search.status
         h.page(lane_href(lane), "Oportunidades",
-               h._gmail_reconnect() + warning + self._head(rows, hist, today, fresh) + above + body
+               h._gmail_reconnect() + warning + self._head(rows, hist, today, fresh) + above
+               + self._mail_asks(h.sess["csrf"], cards, today) + body
                + self._offer(h, fresh),
                script=SEARCH_SCRIPT if st["running"] else "")
 
