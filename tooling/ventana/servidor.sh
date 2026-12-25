@@ -10,11 +10,11 @@
 # seguirá encendido al cerrar la ventana o salir con Cmd+Q, y se apaga con «Apagar» en Hunter
 # o con `sh tooling/app.sh cerrar`.
 #
-# El enlace de entrada es de un solo uso. El servidor lo deja un instante en un archivo privado
-# (0600, en una carpeta 0700 tuya, escrito vía un temporal); app.sh lo lee, BORRA el archivo y lo
-# imprime por la salida estándar hacia la ventana (BUSQUEDA_ABRIR=salida), la única que lo lee.
-# Esa salida no es el log: el log solo recibe la salida de error del servidor, sin el token. Si
-# la app no enciende, las últimas líneas del log salen también hacia la ventana.
+# The entry link is single-use. The server leaves it for a moment in a private file (0600, in a
+# 0700 folder of the user's, written through a temporary one); app.sh reads it, DELETES the file
+# and prints it on standard output to the window (BUSQUEDA_ABRIR=salida), the only reader. That
+# output is not the log: the log only gets the server's standard error, without the token. If
+# the app does not start, the log's last lines also go to the window.
 AQUI="$(cd "$(dirname "$0")" && pwd)"
 # «servidor --log»: la ventana pregunta dónde está el registro (Ayuda ▸ Ver el registro) sin encender nada.
 if [ "${1:-}" = "--log" ]; then echo "${BUSQUEDA_LOG:-$LOG_PREDETERMINADO}"; exit 0; fi

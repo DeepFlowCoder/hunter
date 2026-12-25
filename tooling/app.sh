@@ -25,8 +25,8 @@
 # traducido (`uname -m` no sirve: dice x86_64); si este python arranca como arm64, se lanza con
 # `arch -arm64`. En Intel, o con un python solo Intel, se lanza como siempre. `abrir` dice cuál.
 #
-# Mismo patrón que ops/app.sh de finanzas-control. BUSQUEDA_ABRIR cambia en las pruebas (si no, cada
-# corrida le abriría un navegador de verdad a quien la corre) y en la ventana, que pide `salida`.
+# Same pattern as finanzas-control's ops/app.sh. BUSQUEDA_ABRIR changes in the tests (otherwise
+# every run would open a real browser for whoever runs it) and in the window, which asks for `salida`.
 set -euo pipefail
 
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
