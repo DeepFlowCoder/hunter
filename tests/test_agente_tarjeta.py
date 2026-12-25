@@ -113,6 +113,22 @@ def test_the_cv_and_the_bank_give_their_text_only_after_the_posting_was_read(age
     assert turn["tools"] == ["leer_cv_maestro"] and "Fabrikam" in api.sent[1]["history"][-1]["results"][0]["text"]
 
 
+# Intent: the «Consultó» line under an answer lists only the texts the agent received, never a read that failed; a
+# posting read that failed because its saved file is gone still lets the CV be read.
+def test_consulted_names_only_the_reads_whose_text_came_back(agent_world, tmp_path):
+    on()
+    page, row = Page(), {**agent_world, "jd_path": str(tmp_path / "borrada.md")}
+    thread = agent.thread_for(page.sess, row["key"])
+    api = script({"calls": [("leer_vacante", {}), ("leer_banco", {"temas": "liderazgo"})]},
+                 {"calls": [("leer_cv_maestro", {})]}, {"text": "Fuiste analista de datos en Fabrikam."})
+    agent.ask(row, "¿Qué de mi experiencia sirve para esta vacante?", thread, TODAY, api=api, keychain=Reads())
+    failed, cv = api.sent[1]["history"][-1]["results"], api.sent[2]["history"][-1]["results"]
+    assert failed[0] == {"id": "t1-0", "text": "Esta vacante no tiene descripción guardada.", "error": True}
+    assert failed[1]["error"] and failed[1]["text"].startswith("Los argumentos no son los de la herramienta")
+    assert not cv[0]["error"] and "Analista de datos en Fabrikam" in cv[0]["text"]
+    assert "Consultó: Tu CV maestro</p>" in ui.box_html(page, row, "curso")
+
+
 def test_at_most_eight_tool_calls_run_per_request_and_the_rest_are_refused(agent_world):
     on()
     calls = [("leer_vacante", {})] * 6 + [("leer_cv_maestro", {})] * 4

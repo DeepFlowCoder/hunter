@@ -244,8 +244,10 @@ class Tools:
     def __init__(self, row, today, names):
         self.row, self.today, self.names = row, today, names
         self.said = ""  # what the person and the thread said, as sent: the dates a proposal may carry come from here
-        self.calls = []  # (name, args) of every call that ran
-        self.received = []  # every text a read tool handed back
+        # (name, args) of every call that ran, failed ones included: a failed posting read still opens POSTING_FIRST,
+        # so a role whose saved posting file is gone can read the CV.
+        self.calls = []
+        self.received = []  # (name, text) of every read that handed text back: what «Consultó» lists
         self.proposals = []
 
     def call(self, name, args):
@@ -274,9 +276,9 @@ class Tools:
         return args
 
     # -- reads --
-    def _give(self, text):
+    def _give(self, name, text):
         text = _cut(clean(text, self.names))
-        self.received.append(text)
+        self.received.append((name, text))
         return text
 
     def _leer_vacante(self):
@@ -287,14 +289,14 @@ class Tools:
         except (OSError, TypeError):
             raise Refusal("Esta vacante no tiene descripción guardada.") from None
         head = f"Empresa: {self.row.get('company') or '(sin empresa)'}\nPuesto: {self.row.get('title') or '(sin puesto)'}\n\n"
-        return self._give(head + body)
+        return self._give("leer_vacante", head + body)
 
     def _leer_cv_maestro(self):
         try:
             text = (documents.CV_ROOT / "maestro.md").read_text(encoding="utf-8")
         except OSError:
             raise Refusal("No hay CV maestro guardado.") from None
-        return self._give(text)
+        return self._give("leer_cv_maestro", text)
 
     def _leer_banco(self, tema=""):
         try:
@@ -312,7 +314,7 @@ class Tools:
                 want in bank.norm(s.get("title", "")) or any(want in bank.norm(t) for t in s.get("themes", [])))][:4]
         if not stories:
             raise Refusal("El banco no tiene historias que encajen con esto.")
-        return self._give("\n\n".join(
+        return self._give("leer_banco", "\n\n".join(
             f"Historia: {s.get('title', '')}\nTemas: {', '.join(s.get('themes', []))}\n{s.get('body', '')}" for s in stories))
 
     # -- proposals: each points at the screen that owns the step, so its own gate stays --
@@ -382,7 +384,7 @@ class Tools:
         return "Propuesta mostrada: la persona verá un botón."
 
     def sent(self):
-        return "\n".join(self.received)
+        return "\n".join(text for _, text in self.received)
 
 
 # ---------- the request ----------
@@ -403,7 +405,8 @@ def _log(usage, model, provider, ok, error, started, reservation, lock):
 
 def ask(row, request, thread, today, *, lock=None, keychain=None, api=None, names=None):
     """One request -> the turn (also added to `thread`): {"person", "agent", "paragraphs", "dropped", "proposals",
-    "tools", "sent", "company", "short", "model"}. Raises Unavailable with what to do; nothing is added then.
+    "tools" (every call that ran), "read" (the reads whose text came back), "sent", "company", "short", "model"}.
+    Raises Unavailable with what to do; nothing is added then.
 
     The key is read only after `check` and the loop's worst case are settled; the network runs outside `lock`."""
     lock = lock if lock is not None else contextlib.nullcontext()
@@ -466,7 +469,8 @@ def ask(row, request, thread, today, *, lock=None, keychain=None, api=None, name
             sr._release_call(reservation)
     paragraphs, dropped = copiloto.verify_free(answer, text + "\n" + tools.sent())
     turn = {"person": request, "agent": " ".join(paragraphs), "paragraphs": paragraphs, "dropped": dropped,
-            "proposals": tools.proposals, "tools": [name for name, _ in tools.calls], "sent": wire,
+            "proposals": tools.proposals, "tools": [name for name, _ in tools.calls],
+            "read": [name for name, _ in tools.received], "sent": wire,
             "company": sel["company"], "short": sel["short"], "model": sel["model"]}
     thread.add(turn)
     return turn

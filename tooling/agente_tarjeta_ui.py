@@ -66,7 +66,7 @@ def _turn_html(turn, csrf, key):
         inner += ("<div class=acts>" + "".join(_proposal(p, csrf, key) for p in turn["proposals"]) + "</div>"
                   "<p class=hint>Estos botones solo abren la pantalla de cada paso; ahí lo revisas y decides. "
                   "Hunter no guarda ni envía nada por sí solo.</p>")
-    read = list(dict.fromkeys(CONSULTED[t] for t in turn["tools"] if t in CONSULTED))
+    read = list(dict.fromkeys(CONSULTED[t] for t in turn["read"]))
     consulted = f"<p class=\"hint consulted\">Consultó: {_e(' · '.join(read))}</p>" if read else ""
     return (f"<div class=turn><p class=\"say me\">{_e(turn['person'])}</p>"
             f"<div class=say-hunter><p class=who>Hunter</p><div class=reply>{inner}</div></div>{consulted}"
