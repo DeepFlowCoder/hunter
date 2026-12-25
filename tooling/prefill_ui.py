@@ -91,8 +91,8 @@ class Views:
             rutas.Route("POST", "/prellenado/datos", self.save),
             rutas.Route("POST", "/prellenado/emparejar", self.pair),
             rutas.Route("POST", "/prellenado/desvincular", self.unpair),
-            rutas.Route("POST", "/prellenado/extension", self.show_extension),
-            rutas.Route("POST", "/prellenado/chrome", self.open_chrome),
+            rutas.Route("POST", "/prellenado/extension", self.show_extension, mac_only="Solo desde la Mac."),
+            rutas.Route("POST", "/prellenado/chrome", self.open_chrome, mac_only="Solo desde la Mac."),
             rutas.Route("POST", "/prellenado/respuesta", self.save_answer),
             rutas.Route("POST", "/prellenado/respuesta/borrar", self.delete_answer),
             rutas.Route("POST", "/prellenado/olvidar", self.forget),
@@ -612,15 +612,11 @@ class Views:
                 '<button>Mostrar la carpeta de la extensión</button></form></div></div>')
 
     def open_chrome(self, h, form):
-        if h.sess.get("via") == "phone":
-            return h._plain(403, "Solo desde la Mac.")
         if not paquete.open_chrome():
             return self._done(h, "err", "No pude abrir Chrome. Ábrelo tú y escribe chrome://extensions en la barra de direcciones.")
         self._done(h, "ok", "Abrí Chrome en la página de extensiones.")
 
     def show_extension(self, h, form):
-        if h.sess.get("via") == "phone":
-            return h._plain(403, "Solo desde la Mac.")
         folder = paquete.extension_folder()
         if not (os.path.isdir(folder) and paquete.show(folder)):
             return self._done(h, "err", "No pude abrir la carpeta de la extensión: " + folder)

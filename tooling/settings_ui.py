@@ -61,7 +61,7 @@ class Views:
             rutas.Route("POST", "/ajustes/buscar-version", self.buscar_version, lock="own"),
             rutas.Route("POST", "/ajustes/canal", self.canal),
             rutas.Route("POST", "/ajustes/quitar", self.quitar, mac_only="Hunter solo se quita desde la Mac."),
-            rutas.Route("POST", "/ajustes/quitar/carpeta", self.quitar_carpeta),
+            rutas.Route("POST", "/ajustes/quitar/carpeta", self.quitar_carpeta, mac_only="Solo desde la Mac."),
             rutas.Route("POST", "/apagar", self.apagar, mac_only="Hunter solo se apaga desde la Mac."),
             rutas.Route("POST", "/telefono/activar", self.telefono_activar),
             rutas.Route("POST", "/telefono/apagar", self.telefono_apagar),
@@ -169,8 +169,6 @@ class Views:
                f'<form method=post action=/ajustes/quitar/carpeta>{csrf}<button>Mostrar la carpeta de datos</button></form></div>')
 
     def quitar_carpeta(self, h, form):
-        if h.sess.get("via") == "phone":
-            return h._plain(403, "Solo desde la Mac.")
         if not paquete.show(paquete.data_summary()):
             h._flash("err", "No pude abrir la carpeta; está en " + paquete.data_summary())
         h._redirect("/ajustes")

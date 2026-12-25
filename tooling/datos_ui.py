@@ -51,9 +51,9 @@ class Views:
     def routes(self):
         return [
             rutas.Route("GET", "/ajustes/importar/vista", self.vista),
-            rutas.Route("POST", "/ajustes/exportar", self.exportar, lock="own"),
-            rutas.Route("POST", "/ajustes/importar/confirmar", self.confirmar),
-            rutas.Route("POST", "/ajustes/importar/cancelar", self.cancelar),
+            rutas.Route("POST", "/ajustes/exportar", self.exportar, lock="own", mac_only="Tus datos se exportan e importan solo desde la Mac."),
+            rutas.Route("POST", "/ajustes/importar/confirmar", self.confirmar, mac_only="Tus datos se exportan e importan solo desde la Mac."),
+            rutas.Route("POST", "/ajustes/importar/cancelar", self.cancelar, mac_only="Tus datos se exportan e importan solo desde la Mac."),
             rutas.Route("POST", "/ajustes/importar/zip", self.subir_zip, upload=SPOOL_ZIP),
             rutas.Route("POST", "/ajustes/importar/empezar", self.empezar, upload=SPOOL_BODY, upload_empty=True),
             rutas.Route("POST", "/ajustes/importar/archivo", self.archivo, upload=SPOOL_ZIP, upload_empty=True),
@@ -97,8 +97,6 @@ class Views:
     def exportar(self, h, form):
         """Runs outside the app lock (listed in make_handler): it takes the lock only to measure the data, warn and copy
         it, so other screens answer while the .zip is built and while a paused save panel holds the download."""
-        if not self._mac(h):
-            return
         with self.app.lock:
             size = sum(os.path.getsize(os.path.join(self.app.data_root, r)) for r in datos_zip.exportable(self.app.data_root))
             if size > datos_zip.MAX_BYTES and form.get("seguir") != "1":
@@ -215,16 +213,12 @@ class Views:
         self._flow(h, "Importar mis datos", body)
 
     def cancelar(self, h, form):
-        if not self._mac(h):
-            return
         self._drop()
         back = self._return(h, cancelled=True)
         h.sess.pop("desde", None)
         h._redirect(back)
 
     def confirmar(self, h, form):
-        if not self._mac(h):
-            return
         if not self.staged or not self.staged[1]:
             h._flash("err", "No hay nada por importar. Elige un .zip o una carpeta.")
             return h._redirect("/ajustes")

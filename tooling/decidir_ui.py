@@ -30,12 +30,12 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling.flow_html import _n, _paste_box, outreach_html
     from tooling.ui_base import NEW_CHIP, _e, _safe_href, empty_html, head_html, is_new, segmented_html, tabs_html
 
-# What one decision of the deck's `lote` may hold: the role's short ref, the choice, the send's id and what is saved.
 try:
     import rutas
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import rutas
 
+# What one decision of the deck's `lote` may hold: the role's short ref, the choice, the send's id and what is saved.
 LOTE_FIELDS = {"r", "d", "envio", "razon", "motivo", "misma_empresa", "contra", "vuelve"}
 
 
