@@ -171,18 +171,14 @@ def open_questions(row):
 
 def context(row, result, kind):
     m = material(row, result)
-    # Contact data stays on the Mac: Claude sees [phone]-style markers instead.
-    data = datos.current()
-    variant, master = datos.mask(m["variant"], data), datos.mask(m["master"], data)
     # The sources every draft repeats go first, each closing a prompt-cache cut (`m["cache"]`): drafts for other
     # roles, and other kinds, then read them from Anthropic's cache instead of paying for them again.
-    parts = ["FUENTES · CV MAESTRO\n" + "\n".join(f"M{n}: {line}" for n, line in enumerate(master.splitlines(), 1) if line.strip()),
+    parts = ["FUENTES · CV MAESTRO\n" + "\n".join(f"M{n}: {line}" for n, line in enumerate(m["master"].splitlines(), 1) if line.strip()),
              "FUENTES · BANCO DE HISTORIAS\n" + ("\n\n".join(
                  f"{s['label']} · {s['title']} ({'cifras verificadas' if s.get('numbers_verified') else 'cifras pendientes'})\n{s['body']}"
-                 for s in m["stories"]) or "Sin historias.")]
-    m["cache"] = (len(parts[0]), len(parts[0]) + 2 + len(parts[1]))
-    parts += [f"VACANTE\nEmpresa: {row.get('company') or ''}\nPuesto: {row.get('title') or ''}\n\n{m['jd']}",
-              f"VARIANTE {m['variant_name']}\n{variant}"]
+                 for s in m["stories"]) or "Sin historias."),
+             f"VACANTE\nEmpresa: {row.get('company') or ''}\nPuesto: {row.get('title') or ''}\n\n{m['jd']}",
+             f"VARIANTE {m['variant_name']}\n{m['variant']}"]
     if kind == "application":
         parts.append(APPLICATION)
     elif kind == ANSWERS:
@@ -201,6 +197,11 @@ def context(row, result, kind):
         parts.append(NUDGE.format(kind=NUDGES[kind]))
     else:
         raise ValueError("Tipo de borrador desconocido.")
+    # Contact data stays on the Mac: every part goes through the one contact mask, so Claude sees [phone]-style
+    # markers. Masked before the cache cuts are measured, since a marker is not as long as the value it replaces.
+    data = datos.current()
+    parts = [datos.scrub(part, data) for part in parts]
+    m["cache"] = (len(parts[0]), len(parts[0]) + 2 + len(parts[1]))
     return "\n\n".join(parts), m
 
 

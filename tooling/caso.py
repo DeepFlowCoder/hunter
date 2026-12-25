@@ -12,7 +12,7 @@ change and question quoting the posting verbatim (drafting.review), the answers 
 failed CV or answers gate saves nothing for that step; a note that fails its gate is saved with its marks
 (outcome `marked`), as a note drafted from its own screen is, and drafting.approve_note refuses it while a
 sentence stays flagged. Either way the next step still runs. Before any send the exact reviewed text is refused if
-it still holds a Mis datos value (datos.mask would change it).
+it still holds contact data (datos.scrub, the one contact mask, would change it).
 
 The whole run's worst case is reserved against the daily money budget before the Keychain is read, as
 agente_key.reserve does, and released after every step logged what it spent; a batch reads each provider's key at
@@ -191,7 +191,7 @@ def _step(row, result, step, snapshot, today, *, keys, lock, hist, api, budget_d
     entry = {"step": step, "tool": TOOL[step], "model": sel["model"], "provider": sel["provider"],
              "inputs": {"request": snapshot["text_hash"], "system": rec.digest(_call_shape(step)[0])},
              "gate": None, "tokens": _tokens({}), "usd": 0.0, "draft": "", "outcome": ""}
-    if datos.mask(snapshot["text"], datos.current()) != snapshot["text"]:
+    if datos.scrub(snapshot["text"], datos.current()) != snapshot["text"]:
         entry.update(outcome="refused", error="El texto todavía lleva uno de tus datos de contacto; no salió.")
         return entry
     try:

@@ -168,8 +168,9 @@ def person_name(text, master):
 
 def unsafe(text, master):
     """The reason a text may not be public, or ""."""
-    if any(datos.NAMES.get(datos.norm(m.group(1))) for m in datos.MARKER.finditer(text)):
-        return "marcador"  # [name], [city], [email]…: what the model saw in place of Mis datos, never public text
+    if any(datos.NAMES.get(datos.norm(m.group(1))) for m in datos.MARKER.finditer(text)) or any(
+            marker in text for marker in (datos.OTHER_EMAIL, datos.OTHER_PHONE, datos.OTHER_LINK)):
+        return "marcador"  # [name], [email], [correo omitido]…: what the model saw in place of contact data, never public
     if datos.EMAIL.search(text):
         return "correo"
     if datos.PHONE.search(text):
@@ -208,9 +209,9 @@ def verify(sections, mem, master, data):
 
 # ---------- one reviewed call ----------
 def hide(text, data):
-    """`text` as the model may see it: contact values and the city become markers (datos.mask leaves the city, which
+    """`text` as the model may see it: contact data and the city become markers (datos.scrub leaves the city, which
     also names where the person worked, so it is hidden here)."""
-    text = datos.mask(text, data)
+    text = datos.scrub(text, data)
     city = own(data)[1]
     return text.replace(city, "[city]") if len(city) >= 3 else text
 

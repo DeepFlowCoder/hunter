@@ -1,6 +1,6 @@
 """«Armar mis listas con IA»: one reviewed model call turns survey answers 1 to 5 into the four fit lists.
 
-Only the text of those five answers leaves the Mac. Salary, currency, modality, places and the master CV
+Only the text of those five answers leaves the Mac, with any contact data as markers (`datos.scrub`). Salary, currency, modality, places and the master CV
 never do (they are not even read here). The model proposes list items, each with the words of the answers it
 comes from; code keeps only the items whose words it finds in the answers and counts the rest. The model gives
 no numbers. The proposal is stored apart from the profiles: nothing reaches a profile until «Guardar en mis
@@ -13,6 +13,7 @@ import json
 try:
     import bank
     import claims
+    import datos
     import llm_send
     import providers
     import recordings as rec
@@ -21,7 +22,7 @@ try:
     import state_file
     import survey
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import bank, claims, llm_send, providers, recordings as rec, role_fit, second_reader, state_file, survey
+    from tooling import bank, claims, datos, llm_send, providers, recordings as rec, role_fit, second_reader, state_file, survey
 
 USE = "perfil"
 ANSWERS = ("do", "avoid", "strengths", "learn", "level")  # questions 1 to 5, the only fields that may leave
@@ -52,11 +53,11 @@ SCHEMA = {"type": "object", "additionalProperties": False, "required": list(role
 
 
 def context(answers):
-    """The exact text that would leave, built only from answers 1 to 5."""
+    """The exact text that would leave, built only from answers 1 to 5 and passed through the one contact mask."""
     parts = [f"{ANSWER_ES[name]}\n{answers[name].strip()}" for name in ANSWERS if (answers.get(name) or "").strip()]
     if not any((answers.get(name) or "").strip() for name in role_fit.LISTS):
         raise ValueError("Responde al menos una de las preguntas 1 a 4 para que la IA tenga de dónde partir.")
-    return "RESPUESTAS\n\n" + "\n\n".join(parts) + "\n\n" + TASK
+    return datos.scrub("RESPUESTAS\n\n" + "\n\n".join(parts), datos.current()) + "\n\n" + TASK
 
 
 def _selection():

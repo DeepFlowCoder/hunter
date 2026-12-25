@@ -120,7 +120,8 @@ USES = {
     "calificacion": {
         "name": "Calificar vacantes", "does": "Evalúa cada vacante contra tus perfiles y cita la vacante.", "unit": "por vacante",
         "data": "la descripción de la vacante y lo que dicen tus perfiles sobre puestos, nivel, habilidades, sectores, "
-                "descalificadores, tus listas de encaje (lo que marcas con * va como «principal») y tu punto ideal de trabajo nuevo; al leer un enlace sin datos estructurados, también el texto público "
+                "descalificadores, tus listas de encaje (lo que marcas con * va como «principal») y tu punto ideal de trabajo nuevo, "
+                "sin tus datos de contacto (van como [phone], [email]…); al leer un enlace sin datos estructurados, también el texto público "
                 "de esa página; nunca el lugar ni el sueldo de tus perfiles (la app los compara en tu Mac), tu CV, contactos, "
                 "notas ni grabaciones",
         "tokens": (4000, 1500),
@@ -139,7 +140,8 @@ USES = {
     },
     "coaching": {
         "name": "Revisar entrevistas", "does": "Tu transcripción, sin nombres.", "unit": "por entrevista",
-        "data": "la transcripción sin nombres que revisaste, el resumen, los comentarios locales y tus historias",
+        "data": "la transcripción sin nombres que revisaste, el resumen, los comentarios locales y tus historias, todo sin "
+                "nombres, datos de contacto ni enlaces (van entre corchetes, como [PRIVADO] o [enlace omitido])",
         "tokens": (45000, 1800),
     },
     "perfil": {
@@ -176,7 +178,8 @@ USES = {
     "preparacion": {
         "name": "Preparar entrevistas", "does": "Preguntas probables e historias.", "unit": "por preparación",
         "data": "la descripción de la vacante y tu banco completo (historias, preguntas y casos) y, si los agregaste, los consejos "
-                "que pegaste y el texto de la página de la empresa; nunca tu CV, contactos, notas, resúmenes ni grabaciones",
+                "que pegaste y el texto de la página de la empresa, sin tu nombre completo ni tus datos de contacto (van como "
+                "[phone], [email]…); nunca tu CV, contactos, notas, resúmenes ni grabaciones",
         "tokens": (20000, 2500),
     },
 }

@@ -511,17 +511,17 @@ class Views:
                   if biggest > left else '')
                + '<p class=hint>No se envían nombres de contactos, rutas, notas ni grabaciones. La clave se lee solo al '
                'confirmar. El proveedor se elige en Claude y gastos.</p></div>',
-               f'<div class=box><h3>Tu CV maestro (una vez; cada petición lo lleva)</h3><pre>{e(datos.mask(first["master"], data))}</pre></div>',
+               f'<div class=box><h3>Tu CV maestro (una vez; cada petición lo lleva)</h3><pre>{e(datos.scrub(first["master"], data))}</pre></div>',
                f'<div class=box><h3>Historias de tu banco ({len(stories)})</h3><p class=hint>Van con la nota y las respuestas; '
                'el CV nunca las lleva.</p>'
-               + ''.join(f'<details><summary>{e(s["title"])}</summary><pre>{e(s["body"])}</pre></details>' for s in stories.values())
+               + ''.join(f'<details><summary>{e(datos.scrub(s["title"], data))}</summary><pre>{e(datos.scrub(s["body"], data))}</pre></details>' for s in stories.values())
                + '</div>']
         for row, m, plan, bound, _ in shown:
             asked = [q['question'] for q in drafting.open_questions(row)] if 'respuestas' in plan else []
             out.append(f'<div class=box><h3>{e(row.get("company"))} · {e(row.get("title"))}</h3>'
                        f'<p class=hint>Aparta hasta {ui_text.usd(bound)} de tu presupuesto diario.</p>'
-                       f'<details><summary>Descripción de la vacante</summary><pre>{e(m["jd"])}</pre></details>'
-                       f'<details><summary>Variante {e(m["variant_name"])}</summary><pre>{e(datos.mask(m["variant"], data))}</pre></details>'
+                       f'<details><summary>Descripción de la vacante</summary><pre>{e(datos.scrub(m["jd"], data))}</pre></details>'
+                       f'<details><summary>Variante {e(m["variant_name"])}</summary><pre>{e(datos.scrub(m["variant"], data))}</pre></details>'
                        + (f'<p>Preguntas abiertas que saldrán: {ui_text.n(len(asked), "pregunta", "preguntas")}. '
                           'Nunca salen las de elegibilidad, visa, sueldo, demográficas, consentimientos ni uso de IA.</p><ul>'
                           + ''.join(f'<li>{e(q)}</li>' for q in asked) + '</ul>' if asked else '')

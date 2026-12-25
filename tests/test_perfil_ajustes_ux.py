@@ -183,7 +183,8 @@ def test_claude_y_gastos_reads_as_a_table_of_consent(running):
     assert "Solo si lo pides" in [r for r in rows if "Borradores" in r][0]
     line = lambda name: re.search(r"<p class=consent>(.*?)</p>", [r for r in rows if name in r][0])[1]  # noqa: E731
     assert "<b>Anthropic (EE. UU.)</b> recibe: la descripción de la vacante y tu banco completo (historias, preguntas y casos) y, si los agregaste, " \
-           "los consejos que pegaste y el texto de la página de la empresa; nunca tu CV" in line("Preparar entrevistas")
+           "los consejos que pegaste y el texto de la página de la empresa, sin tu nombre completo ni tus datos de contacto (van como " \
+           "[phone], [email]…); nunca tu CV" in line("Preparar entrevistas")
     assert "si lo pides desde una vacante, su descripción" in line("CV completo")
 
 

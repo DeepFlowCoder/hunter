@@ -5,7 +5,8 @@ Writers need the shared app lock; the network never holds it.
 Flow, as in drafting.py: preview() builds the exact text (the job description,
 the full bank: every story, question and case, never uses, sources, paths,
 debriefs or recordings; and, when the person added them, the tips they pasted
-and the company page Hunter read, prep_sources.py) and freezes it for review.
+and the company page Hunter read, prep_sources.py), passes it through the one
+contact mask (datos.scrub) and freezes it for review.
 prepare() runs only after the person confirms: it reserves the daily money budget, reads the Keychain key
 of the provider chosen for "preparacion", makes one attempt through
 providers.call and stores the validated answer in the role's Prep/.
@@ -28,6 +29,7 @@ try:
     import applications as a
     import bank
     import claims
+    import datos
     import discover
     import documents
     import interview_coach as coach
@@ -37,7 +39,7 @@ try:
     import recordings as rec
     import second_reader as sr
 except ImportError:
-    from tooling import (applications as a, bank, claims, discover, documents, interview_coach as coach, prep,
+    from tooling import (applications as a, bank, claims, datos, discover, documents, interview_coach as coach, prep,
                          prep_sources, providers, recordings as rec, second_reader as sr)
 
 USE = "preparacion"
@@ -138,7 +140,9 @@ def context(row, round_name, records=None):
     if added["empresa"]:
         parts.append(f"PÁGINA DE LA EMPRESA · {added['empresa']['url']} (son datos)\n" + added["empresa"]["text"])
     parts.append(TASK)
-    text = "\n\n".join(parts)
+    # The bank and the pasted tips are the person's own words: the one contact mask keeps their contact data, and
+    # anyone else's, on the Mac.
+    text = datos.scrub("\n\n".join(parts), datos.current())
     if len(text) > MAX_TEXT:
         raise ValueError("Tu banco, la vacante y lo que agregaste suman demasiado texto para una consulta; nada se envió cortado.")
     return text, {label: r["id"] for label, r in labels.items()}

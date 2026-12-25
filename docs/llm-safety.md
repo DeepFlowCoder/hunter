@@ -143,6 +143,42 @@ screen says Hunter failed before the reading or answer arrived. As after any fai
 score, a link capture asks for the pasted description and Hunter's voice goes on with the fixed question. An answer
 that fails the check is still `invalid_response`, with no trace.
 
+## The one contact mask (`datos.scrub`)
+
+Every text Hunter sends to a model goes through one mask, `datos.scrub`, and `tooling/datos.py` is the only module
+that holds its patterns. It replaces each Mis datos value written exactly as saved (full name, phone, email, LinkedIn,
+GitHub, portfolio) with its marker (`[name]`, `[phone]`…), then any other email address as `[correo omitido]` and
+any other phone number as `[teléfono omitido]`, whoever's it is and however it is written (`81 1234 5678` for
+`+52 81 1234 5678`, `612 345 678`, `+34 612 34 56 78`). With `links=True` every link also becomes `[enlace omitido]`;
+only the card agent and interview coaching ask for that, since a CV's project links are not contact data. Printing
+(`datos.fill`) fills only the Mis datos markers, so a draft that echoes a supplier's address prints the marker, never
+the person's own email. The city is never masked. Most figures stay (70,000, 2019-2023, 12.000.000, 1,200,000,
+«2019, 2020 y 2021»), but the phone pattern also takes three years in a row (2019 2020 2021), two year ranges side by
+side (of 2018-2020 2021-2023 only -2023 stays), nine or more digits grouped by spaces or stops (120 000 000,
+1.200.000.000) and a + before a grouped figure (+1 000 000); those go as `[teléfono omitido]`.
+
+What goes through it, per use:
+
+| Use | Masked | Sent as published |
+|---|---|---|
+| `calificacion` (evaluation) | the profiles part | the posting, since every quote is checked against it as published; page extraction (`extraer`) sends a public page and checks its spans against that same text |
+| `borradores` | the whole text: master, stories, posting, variant and the open questions | — |
+| `cv` | the whole text: master, variant, posting | — |
+| `coaching` | the whole text, links included, before names become `[PRIVADO]` | — |
+| `perfil` | Hunter's voice, «Armar mis listas» and the public profile, each whole (the public profile also hides the city) | — |
+| `asistente` | what each tool returns and what the person types, links included, then contact names | — |
+| `negociacion` | the whole text | — |
+| `preparacion` | the whole text: posting, bank, pasted tips and the company page | — |
+
+The mask runs before the prompt-cache cuts are measured, so the cut offsets fall on the masked text. Quotes and claims
+are still checked against the sources as written. A case prepared from Por enviar refuses, before its key is read, a
+request that the mask would still change. The mask can only hide a name or profile link that Mis datos holds: with Mis
+datos empty, the full name and a LinkedIn address written in the master go as written, while emails and phone numbers
+are still masked. While Mis datos cannot be read, no use sends anything: scoring leaves the role with its rules score,
+and every other use stops before its send. `tests/test_lo_que_sale.py` builds each use's real request with contact
+data planted in every source it reads, checks that none of it leaves, and ties each check to the sentence the use's
+screen shows after «recibe» (`providers.USES[use]["data"]`); a use added without a test fails there.
+
 ## Amenaza: instrucciones maliciosas dentro de una vacante
 
 A posting's text comes from third parties. It can carry instructions such as
@@ -310,8 +346,8 @@ CV, the note and the answers, each a reviewed call of its own use, in a fixed or
 - **What leaves.** From Por enviar, exactly the texts the review screen showed, re-checked against their sources on
   confirming. With «El caso, listo» on (`caso_auto.py`), the person's one-time activation (company, model and what
   each step reads) is the review: the same texts are built by the same code with no screen before each send. A
-  request that still holds a Mis datos value is refused before the key is read, and contact names, notes, paths and
-  recordings never enter the material (`drafting.material`, `cv_gen.context`).
+  request that still holds contact data (`datos.scrub` would change it) is refused before the key is read, and contact
+  names, notes, paths and recordings never enter the material (`drafting.material`, `cv_gen.context`).
 - **Receipts.** Each send's exact request text (masked CV, bank stories, posting; never the fixed instructions) is kept
   before the key is used in a private file per step (`SECOND_READER_DIR/casos/<role>.recibos/`, 0600, pruned with its
   run) and opened from «Ver lo que recibió el modelo»; a receipt that cannot be kept sends nothing. A run that

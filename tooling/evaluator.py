@@ -23,11 +23,12 @@ import yaml
 try:
     import bank
     import claims
+    import datos
     import role_fit
     import second_reader
     import state_file
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import bank, claims, role_fit, second_reader, state_file
+    from tooling import bank, claims, datos, role_fit, second_reader, state_file
 
 VERSION = "eval-5"  # part of the cache id: bump when the prompt or schema changes
 VIA = "evaluador"
@@ -142,9 +143,10 @@ def profile_text(name, profile):
     return "\n".join(lines)
 
 
-def request(vacancy_text, candidates):
-    """The exact text sent: the job, each candidate profile as `profile_text`, the task."""
-    profiles = "\n\n".join(profile_text(name, prof) for name, prof in candidates)
+def request(vacancy_text, candidates, data):
+    """The exact text sent: the job as published, each candidate profile as `profile_text` through the one contact mask
+    (`data` is Mis datos), the task. The posting is not masked: every quote is checked against it as published."""
+    profiles = datos.scrub("\n\n".join(profile_text(name, prof) for name, prof in candidates), data)
     return "\n\n".join(["VACANTE\n" + vacancy_text, "PERFILES\n" + profiles, TASK])
 
 
@@ -306,7 +308,12 @@ def read(key, *, company, title, location, jd_text, candidates, caller=None, pro
     entry = next((e for e in second_reader._entries(key, SUB) if e.get("id") == cache_id), None)
     if entry is None and caller is not None:
         names = [name for name, _ in candidates]
-        answer = caller.ask(request(text, candidates), names, system=SYSTEM, schema=SCHEMA, validate=_validate, via=VIA)
+        try:
+            sent = request(text, candidates, datos.current())
+        except (ValueError, OSError, yaml.YAMLError):
+            sent = None  # Mis datos unreadable: the profiles cannot be masked, so nothing is sent and the role waits
+        answer = None if sent is None else caller.ask(sent, names, system=SYSTEM, schema=SCHEMA, validate=_validate,
+                                                      via=VIA)
         if answer is not None:
             entry = {"id": cache_id, "model": model, "provider": provider, "created": dt.date.today().isoformat(),
                      "profiles": {name: answer[name] for name in names if name in answer}}

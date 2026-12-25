@@ -1,22 +1,20 @@
-"""The cleaning every text that leaves for a model goes through, kept from the retired Tu copiloto tab.
+"""The cleaning every text the card agent sends goes through, kept from the retired Tu copiloto tab.
 
-`scrub` takes out emails, links and phone numbers and replaces every known name (contacts and the person's own,
-`name_pattern`) by «una persona»; `omit_typed` keeps a typed fragment only when every word in it is recognised
-(vocabulario), so a name nobody saved cannot leave either. `USE` is the «asistente» use, the agent in each card
-(`agente_tarjeta`).
+`scrub` is the one contact mask (`datos.scrub`, links included) and then replaces every known name (contacts and the
+person's own, `name_pattern`) by «una persona»; `omit_typed` keeps a typed fragment only when every word in it is
+recognised (vocabulario), so a name nobody saved cannot leave either. `USE` is the «asistente» use, the agent in each
+card (`agente_tarjeta`).
 """
 import re
 
 try:
     import copiloto
+    import datos
     import vocabulario
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import copiloto, vocabulario
+    from tooling import copiloto, datos, vocabulario
 
 USE = copiloto.USE
-_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
-_URL = re.compile(r"https?://\S+|(?:www\.|linkedin\.com/|github\.com/)\S+", re.I)
-_PHONE = re.compile(r"(?<![\w.,])\+?\d{1,3}[\s.-]?\(?\d{2,4}\)?[\s.-]?\d{3,4}[\s.-]?\d{3,4}(?!\w|[.,]\d)")
 
 
 def name_pattern(names, own=()):
@@ -30,11 +28,11 @@ def name_pattern(names, own=()):
     return re.compile(r"\b(?:" + "|".join(map(re.escape, found)) + r")\b", re.I) if found else None
 
 
-def scrub(text, names=None):
-    """Every text that leaves, typed or read: emails, links and phone numbers out, and every known name (contacts and
-    the person's own) replaced by «una persona». A name nobody saved cannot be found: a value the person typed into their search goes through `omit_typed` too."""
-    text = _EMAIL.sub("[correo omitido]", text or "")
-    text = _PHONE.sub("[teléfono omitido]", _URL.sub("[enlace omitido]", text))
+def scrub(text, names=None, data=None):
+    """Every text that leaves, typed or read: the one contact mask with `data` as Mis datos (emails, links and phone
+    numbers out), and every known name (contacts and the person's own) replaced by «una persona». A name nobody saved
+    cannot be found: a value the person typed into their search goes through `omit_typed` too."""
+    text = datos.scrub(text, data, links=True)
     return names.sub("una persona", text) if names else text
 
 

@@ -139,6 +139,7 @@ def test_a_model_item_that_echoes_a_marker_never_reaches_the_text(running, model
 @pytest.mark.parametrize("sentence", [
     "Mi correo es ana@ejemplo.test.", "Llámame al 55 1234 5678.", "Escríbeme al +52 (81) 1234 5678.",
     "Soy [name], analista de datos en [city].", "Escríbeme a [email].",
+    "Escríbeme a [correo omitido].", "Llámame al [teléfono omitido].", "Mi sitio: [enlace omitido].",
     "Quiero ganar 60 mil al mes.", "Gano 50 al día.", "Busco un sueldo de 900000 MXN.", "Cobro 50 dólares la hora.",
     "Aprendí mucho de mi colega Marta Ríos.", "Aprendí de la jefa Marta cada día.",
 ])

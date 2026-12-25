@@ -224,7 +224,7 @@ def names_pattern(targets_path=None):
 
 def clean(text, names):
     """Every text that leaves: Mis datos masked, then emails, links, phones and known names out."""
-    return agente.scrub(datos.scrub(text or "", datos.current()), names)
+    return agente.scrub(text, names, datos.current())
 
 
 def _cut(text):
