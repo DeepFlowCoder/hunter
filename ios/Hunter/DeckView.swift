@@ -43,7 +43,7 @@ struct DeckView: View {
         .sheet(item: $confirming) { role in
             DeckSameCompanySheet(role: role, confirm: {
                 confirming = nil
-                withAnimation(.easeOut(duration: 0.2)) { model.decide(.apply, sameCompany: true) }
+                withAnimation(.easeOut(duration: 0.2)) { model.decide(.apply, sameCompany: true, ref: role.ref) }
             }, cancel: { confirming = nil })
         }
     }

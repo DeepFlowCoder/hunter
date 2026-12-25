@@ -68,10 +68,12 @@ final class DeckModel {
     ///
     /// Postular on a role the Mac warned about (an earlier application at the same company) goes only with
     /// `sameCompany`, the yes of its sheet; without it nothing is decided and the view asks first.
-    func decide(_ choice: DeckChoice, sameCompany: Bool = false) {
+    /// `ref` is the role the sheet asked about: if another card is on top by the time of the yes, nothing is decided.
+    func decide(_ choice: DeckChoice, sameCompany: Bool = false, ref: String? = nil) {
         guard let role = queue.top else { return }
+        if let ref, ref != role.ref { return }
         if choice == .apply && queue.asksSameCompany && !sameCompany { return }
-        guard let decision = queue.decide(choice, now: Date(), sameCompany: sameCompany) else {
+        guard let decision = queue.decide(choice, now: Date(), sameCompany: sameCompany, ref: ref) else {
             notes[role.ref] = role.gate.isEmpty ? Copy.deckOpenCase : role.gate + " " + Copy.deckOpenCase
             Haptics.refused()
             return

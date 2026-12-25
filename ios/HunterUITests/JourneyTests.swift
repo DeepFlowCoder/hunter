@@ -253,7 +253,8 @@ final class JourneyTests: XCTestCase {
             for id in ["deck-discard", "deck-later"] {
                 XCTAssertTrue(app.buttons[id].isHittable, "\(id) stays on screen and tappable")
             }
-            XCTAssertTrue(app.buttons["deck-apply"].exists || app.buttons["deck-case"].exists)
+            let third = app.buttons["deck-apply"].exists ? app.buttons["deck-apply"] : app.buttons["deck-case"]
+            XCTAssertTrue(third.isHittable, "the bar's filled button stays on screen and tappable")
             keep(app, "9b-deck-large-text")
             app.terminate()
             app.launchArguments = ["-HunterUITest", "-HunterUITestPort", "59999"] + large

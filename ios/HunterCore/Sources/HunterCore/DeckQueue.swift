@@ -82,11 +82,14 @@ public struct DeckQueue: Equatable {
 
     /// The top card leaves with `choice`. Postular on a role the Mac does not offer it for by a swipe decides nothing
     /// (its case is where the reason lives), nor does Postular on a same-company role without `sameCompany` (only the
-    /// sheet's yes gives it), and nothing happens without a card.
+    /// sheet's yes gives it), and nothing happens without a card. `ref` names the role the person was asked about
+    /// (the sheet's): when another card is on top by then, a refused one put back or the deck read again, nothing is
+    /// decided, so a yes never reaches a role it was not given for.
     @discardableResult
     public mutating func decide(_ choice: DeckChoice, now: Date, id: String = UUID().uuidString,
-                                sameCompany: Bool = false) -> DeckDecision? {
+                                sameCompany: Bool = false, ref: String? = nil) -> DeckDecision? {
         guard let role = cards.first else { return nil }
+        if let ref, ref != role.ref { return nil }
         if choice == .apply && !role.canApply { return nil }
         if choice == .apply && !role.sameWarning.isEmpty && !sameCompany { return nil }
         cards.removeFirst()

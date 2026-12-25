@@ -125,24 +125,14 @@ def test_a_company_already_applied_to_shows_its_badge_and_the_mac_asks_for_the_c
     role = next(r for r in _deck(phone)["roles"] if r["key"] == key)
     assert role["chips"][-1] == "Ya postulaste aquí: Earlier Role, 20 nov 2026"
     assert "Ya postulaste a Earlier Role" in role["same_warning"]
-    # The app sends no confirmation: the Mac refuses with its own sentence, and nothing is decided.
+    # An entry without the person's yes is refused with the warning first (the app drops that sentence for the card's
+    # own warning), and nothing is decided; the sheet's yes is the same entry plus misma_empresa "1".
     answer = _send(phone, {"r": role["ref"], "d": "aplicar", "envio": "e1"})
-    assert answer["resultados"][0]["ok"] is False and "Sí, postular también a esta" in answer["resultados"][0]["mensaje"]
-    assert key in {r["key"] for r in _deck(phone)["roles"]}
-
-
-def test_the_apps_sheet_yes_is_the_misma_empresa_entry_the_mac_accepts(running):
-    """The iPhone sheet «¿Postular también a esta?» adds `misma_empresa: "1"` to that role's entry alone
-    (HunterCore DeckWire); the Mac decides it once that field is there and refuses it without."""
-    b, phone = _paired(running)
-    _apply_elsewhere(running, "Example Co")
-    key = _key(running, "Senior Program Manager, Operations")
-    role = next(r for r in _deck(phone)["roles"] if r["key"] == key)
-    assert role["same_warning"]
-    refused = _send(phone, {"r": role["ref"], "d": "aplicar", "envio": "no"})["resultados"][0]
+    refused = answer["resultados"][0]
     assert refused["ok"] is False and refused["mensaje"].startswith(role["same_warning"])
-    accepted = _send(phone, {"r": role["ref"], "d": "aplicar", "envio": "yes", "misma_empresa": "1"})["resultados"][0]
-    assert accepted["ok"] is True
+    assert key in {r["key"] for r in _deck(phone)["roles"]}
+    yes = _send(phone, {"r": role["ref"], "d": "aplicar", "envio": "e2", "misma_empresa": "1"})["resultados"][0]
+    assert yes["ok"] is True
     assert key not in {r["key"] for r in _deck(phone)["roles"]}
 
 

@@ -160,6 +160,19 @@ final class DeckTests: XCTestCase {
         XCTAssertFalse(try XCTUnwrap(plain.decide(.apply, now: t0, id: "e2", sameCompany: true)).sameCompany)
     }
 
+    func testAYesGivenOnASheetNeverReachesAnotherRoleThatCameOnTop() throws {
+        var (q, asked) = try sameCompanyQueue()
+        let other = DeckRole(ref: "other", key: "other-key", title: "Other", score: 80, verdict: "APPLY",
+                             verdictLabel: "Postular", thresholds: asked.thresholds, sameWarning: warning, canApply: true)
+        q.restore(other)  // a refused card comes back while the sheet is open
+        XCTAssertNil(q.decide(.apply, now: t0, id: "e1", sameCompany: true, ref: asked.ref))
+        XCTAssertEqual(q.top, other)
+        XCTAssertTrue(q.waiting.isEmpty)
+        q.restore(asked)
+        let decision = try XCTUnwrap(q.decide(.apply, now: t0, id: "e2", sameCompany: true, ref: asked.ref))
+        XCTAssertEqual(decision.role, asked)
+    }
+
     func testTheRefusalOfAWarnedRoleLeavesItsWarningToTheCardAndAnyOtherRefusalStays() throws {
         let (_, role) = try sameCompanyQueue()
         XCTAssertNil(role.note(forRefusal: warning + " Marca «Sí, postular también a esta» para seguir."))
