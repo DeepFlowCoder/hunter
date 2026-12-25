@@ -20,7 +20,22 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling.ui_base import REC_ES, _e, _hidden
 
 
+try:
+    import rutas
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import rutas
+
 class Views:
+    def routes(self):
+        return [
+            rutas.Route("GET", "/capturar", self.capturar),
+            rutas.Route("POST", "/pegar", self.pegar, lock="own"),
+            rutas.Route("POST", "/buscar", self.buscar),
+            rutas.Route("POST", "/capturar", self.guardar_captura, lock="own"),
+            rutas.Route("POST", "/capturar/navegador", self.navegador, mac_only="Esto solo se puede hacer desde la Mac."),
+            rutas.Route("POST", "/alerta", self.alerta, lock="own"),
+        ]
+
     def __init__(self, app, jobs):
         self.app, self.jobs = app, jobs
 
@@ -111,8 +126,6 @@ class Views:
     def navegador(self, h, form):
         """A one-time entry link for the person's browser; the window opens `/entrar` links there.
         Mac sessions only: a paired phone must not mint a Mac-local session."""
-        if h.sess.get("via") == "phone":
-            return h._plain(403, "Esto solo se puede hacer desde la Mac.")
         h._redirect("/entrar?t=" + self.app.mint_browser_entry())
 
     def _opens_a_page(self, form):

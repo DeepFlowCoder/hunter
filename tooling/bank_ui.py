@@ -17,6 +17,15 @@ except ImportError:
     from tooling.ui_base import empty_html, head_html
 
 
+try:
+    import rutas
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import rutas
+
+# Read once at import: the spool ceiling is the product's, not a test's patch of the handler's constant.
+SPOOL_SOURCE = uploads.MAX_UPLOAD
+
+
 def e(value):
     return html.escape(str(value or ''), quote=True)
 
@@ -140,6 +149,19 @@ def written(kind, title, body, temas):
 
 
 class Views:
+    def routes(self):
+        return [
+            rutas.Route("GET", "/banco", self.show),
+            rutas.Route("GET", "/banco/revisar", self.revisar),
+            rutas.Route("GET", "/banco/editar", self.editar),
+            rutas.Route("POST", "/banco/agregar", self.add),
+            rutas.Route("POST", "/banco/subir", self.subir, upload=SPOOL_SOURCE),
+            rutas.Route("POST", "/banco/aceptar", self.accept),
+            rutas.Route("POST", "/banco/uso", self.use),
+            rutas.Route("POST", "/banco/editar", self.save),
+            rutas.Route("POST", "/banco/borrar", self.remove),
+        ]
+
     def __init__(self, find_row, today):
         self.find_row, self.today = find_row, today
 

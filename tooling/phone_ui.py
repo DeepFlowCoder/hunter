@@ -21,6 +21,11 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import apns, daily_notice, phone, uploads
     from tooling.ui_base import CSS, HEAD_ICONS, _e
 
+try:
+    import rutas
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import rutas
+
 SESSION_FLAGS = "HttpOnly; Secure; SameSite=Strict; Path=/"
 MAX_JSON = 4096
 MAX_SHARE = 100_000  # bytes of one shared page's address and text
@@ -109,6 +114,14 @@ KEY_SCRIPT = r"""(() => {
 
 
 class Views:
+    def routes(self):
+        return [
+            # The pairing doors answer any method: PAIRING_ROUTES gives each its own methods and the 405 for the rest.
+            *[rutas.Route("ANY", path, lambda h: self.pairing(h, h.command, h.route_path, h.q), before_session=True)
+              for path in self.PAIRING_ROUTES],
+            rutas.Route("ANY", "/api/", lambda h: self.api(h, h.command, h.route_path), before_session=True, prefix=True),
+        ]
+
     def __init__(self, app, share):
         self.app = app
         self.share_role = share  # (url, text) -> (saved, sentence); prefill_ui.Views.share

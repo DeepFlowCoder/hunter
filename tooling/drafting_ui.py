@@ -17,6 +17,11 @@ try:
 except ImportError:
     from tooling import applications, bank_ui as ui, documents, drafting, providers, second_reader
 
+try:
+    import rutas
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import rutas
+
 e, hidden = ui.e, ui.hidden
 SENT_STAGES = {"To Apply", "Ready to Apply", "Staged"}
 
@@ -45,6 +50,17 @@ def summary(checked):
 
 
 class Views:
+    def routes(self):
+        return [
+            rutas.Route("GET", "/borrador", self.show),
+            rutas.Route("POST", "/borrador/revisar", self.review),
+            rutas.Route("POST", "/borrador/redactar", self.create),
+            rutas.Route("POST", "/borrador/editar", self.edit),
+            rutas.Route("POST", "/borrador/cv", self.save_cv),
+            rutas.Route("POST", "/borrador/nota", self.save_note),
+            rutas.Route("POST", "/borrador/respuestas", self.save_answers),
+        ]
+
     def __init__(self, find_row, today, score, history, jobs):
         self.find_row, self.today, self.score, self.history = find_row, today, score, history
         self.jobs = jobs

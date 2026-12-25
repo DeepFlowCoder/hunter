@@ -6,6 +6,11 @@ try:
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling.ui_base import _e
 
+try:
+    import rutas
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import rutas
+
 # (title, link or None, what to do), as in gmail_guide_ui.STEPS.
 STEPS = (
     ("Instala Tailscale en tu Mac y tu teléfono", "https://tailscale.com/download",
@@ -25,6 +30,11 @@ STEPS = (
 
 
 class Views:
+    def routes(self):
+        return [
+            rutas.Route("GET", "/telefono/guia", self.guia),
+        ]
+
     def __init__(self, app):
         self.app = app
 

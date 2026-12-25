@@ -24,6 +24,11 @@ except ImportError:
     from tooling import app_core as core, caso, caso_auto, cv_gen, drafting, prefill, providers, second_reader, state_file, ui_text
     from tooling.ui_base import _e, _hidden, fill_here_html, head_html
 
+try:
+    import rutas
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import rutas
+
 PAGE = "/ajustes/caso-listo"
 STEP_LABELS = {"cv": "CV completo", "nota": "Nota y cambios a tu variante", "respuestas": "Respuestas abiertas"}
 READS = {
@@ -203,6 +208,13 @@ def _steps_table(selections):
 
 
 class Views:
+    def routes(self):
+        return [
+            rutas.Route("GET", "/ajustes/caso-listo", self.pantalla),
+            rutas.Route("GET", "/caso/recibo", self.recibo),
+            rutas.Route("POST", "/ajustes/caso-listo", self.guardar),
+        ]
+
     def __init__(self, app):
         self.app = app
 

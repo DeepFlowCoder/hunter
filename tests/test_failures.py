@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tooling import caso, failures, fit_compare, fit_ui, llm_jobs, por_enviar_ui, recordings
+from tooling import caso, failures, fit_compare, fit_ui, llm_jobs, por_enviar_ui, recordings, rutas
 
 ROOT = Path(__file__).resolve().parent.parent
 SECURITY_HEADERS = ("X-Content-Type-Options", "X-Frame-Options", "Content-Security-Policy", "Referrer-Policy")
@@ -26,12 +26,18 @@ def _boom(*args):
     raise RuntimeError("handler exploded")
 
 
+def _inject(monkeypatch, running, method, path, fn):
+    # The dispatch reads the route table (tooling/rutas.py), not the GET and POST dicts, so a test route goes there.
+    table = running.app.server.RequestHandlerClass.routes
+    monkeypatch.setitem(table._session[method], path, rutas.Route(method, path, fn))
+
+
 def _headers_present(hdrs):
     return all(name in hdrs for name in SECURITY_HEADERS)
 
 
 def test_a_get_handler_that_raises_answers_500_logs_its_route_and_keeps_serving(running, monkeypatch):
-    monkeypatch.setitem(running.app.server.RequestHandlerClass.GET, "/boom", _boom)
+    _inject(monkeypatch, running, "GET", "/boom", _boom)
     status, hdrs, text = running.browser.get("/boom?t=secret-token&q=private-text")
     assert status == 500 and _headers_present(hdrs)
     assert "Algo falló" in text
@@ -43,7 +49,7 @@ def test_a_get_handler_that_raises_answers_500_logs_its_route_and_keeps_serving(
 
 
 def test_a_post_handler_that_raises_answers_500_logs_its_route_and_keeps_serving(running, monkeypatch):
-    monkeypatch.setitem(running.app.server.RequestHandlerClass.POST, "/boom", _boom)
+    _inject(monkeypatch, running, "POST", "/boom", _boom)
     b = running.browser
     status, hdrs, _ = b.post("/boom", {"csrf": b.csrf(), "texto": "body-text-private"})
     assert status == 500 and _headers_present(hdrs)
@@ -56,7 +62,7 @@ def test_a_post_handler_that_raises_answers_500_logs_its_route_and_keeps_serving
 def test_library_code_that_exits_is_a_500_too(running, monkeypatch):
     def leave(*args):
         raise SystemExit("library said stop")
-    monkeypatch.setitem(running.app.server.RequestHandlerClass.GET, "/boom", leave)
+    _inject(monkeypatch, running, "GET", "/boom", leave)
     assert running.browser.get("/boom")[0] == 500
     assert "SystemExit" in _log(running)
     assert running.browser.get("/")[0] == 200
@@ -132,7 +138,7 @@ def test_the_launcher_keeps_the_log_and_trims_it_to_its_last_256_kib(tmp_path):
 
 
 def test_the_error_page_does_not_reload_itself_while_a_search_runs(running, monkeypatch):
-    monkeypatch.setitem(running.app.server.RequestHandlerClass.GET, "/boom", _boom)
+    _inject(monkeypatch, running, "GET", "/boom", _boom)
     running.app.search.status["running"] = True
     assert "http-equiv=refresh" in running.browser.get("/")[2]  # a normal page still follows the search
     status, _, text = running.browser.get("/boom")
@@ -140,7 +146,7 @@ def test_the_error_page_does_not_reload_itself_while_a_search_runs(running, monk
 
 
 def test_app_log_gets_one_line_naming_the_route_and_the_private_file(running, monkeypatch, capsys):
-    monkeypatch.setitem(running.app.server.RequestHandlerClass.GET, "/boom", _boom)
+    _inject(monkeypatch, running, "GET", "/boom", _boom)
     running.browser.get("/boom?t=secret-token")
     err = capsys.readouterr().err
     assert "falla en GET /boom; la traza está en search-errors.log" in err

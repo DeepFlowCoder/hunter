@@ -11,6 +11,11 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import gmail_alerts
     from tooling.ui_base import _e
 
+try:
+    import rutas
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import rutas
+
 PROJECT, APP_NAME, CLIENT = "hunter-local", "Hunter", "hunter"
 
 # (title, link or None, what to do). The console may be in English: labels carry both languages.
@@ -44,6 +49,11 @@ STEPS = (
 
 
 class Views:
+    def routes(self):
+        return [
+            rutas.Route("GET", "/gmail/guia", self.guia),
+        ]
+
     def __init__(self, app):
         self.app = app
 

@@ -30,6 +30,11 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling.flow_html import _n, _paste_box, outreach_html
     from tooling.ui_base import NEW_CHIP, _e, _safe_href, empty_html, head_html, is_new, segmented_html, tabs_html
 
+try:
+    import rutas
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import rutas
+
 # What one decision of the deck's `lote` may hold: the role's short ref, the choice, the send's id and what is saved.
 LOTE_FIELDS = {"r", "d", "envio", "razon", "motivo", "misma_empresa", "contra", "vuelve"}
 
@@ -67,6 +72,13 @@ class _Rows:
 
 
 class Views:
+    def routes(self):
+        return [
+            rutas.Route("GET", "/decidir", self.decidir),
+            rutas.Route("GET", "/por-completar", lambda h: h._redirect("/decidir?vista=sin-descripcion")),
+            rutas.Route("POST", "/disposicion", self.disposicion),
+        ]
+
     def __init__(self, app):
         self.app = app
         self.sent = {}  # (session, `envio`) of each deck decision answered -> (its `_signature`, answer), the last 200

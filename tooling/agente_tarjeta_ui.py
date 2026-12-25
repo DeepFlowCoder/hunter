@@ -17,6 +17,11 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import agente_tarjeta as agent, app_core as core, providers
     from tooling.ui_base import _e, _hidden
 
+try:
+    import rutas
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import rutas
+
 LANES = ("curso", "despues", "todas")
 
 
@@ -102,6 +107,13 @@ def box_html(h, row, lane):
 
 
 class Views:
+    def routes(self):
+        return [
+            rutas.Route("GET", "/agente/activar", self.activar),
+            rutas.Route("POST", "/agente/activar", self.activate),
+            rutas.Route("POST", "/tarjeta/pedir", self.pedir, lock="own"),
+        ]
+
     def __init__(self, app):
         self.app = app
 

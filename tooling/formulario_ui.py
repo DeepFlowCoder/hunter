@@ -15,12 +15,22 @@ try:
 except ImportError:
     from tooling import prefill, uploads
 
+try:
+    import rutas
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import rutas
+
 MAX_JSON = 300_000           # bytes per window request, as the extension's
 HEADER = "X-Ventana-Clave"
 BRIDGE = Path(__file__).resolve().parent / "puente_ventana.js"
 
 
 class Views:
+    def routes(self):
+        return [
+            rutas.Route("ANY", "/llenar/ventana/", lambda h: self.api(h, h.route_path), before_session=True, prefix=True),
+        ]
+
     def __init__(self, app, prefill_views):
         self.app, self.prefill = app, prefill_views
 

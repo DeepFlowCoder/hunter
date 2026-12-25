@@ -37,7 +37,38 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling.ui_base import CSS, _e, _hidden, head_html, segmented_html
 
 
+try:
+    import rutas
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import rutas
+
 class Views:
+    def routes(self):
+        return [
+            rutas.Route("GET", "/ajustes", self.ajustes),
+            rutas.Route("GET", "/ajustes/claude", self.claude_ajustes),
+            rutas.Route("GET", "/ajustes/laboratorio", self.laboratorio),
+            rutas.Route("GET", "/telefono", self.telefono),
+            rutas.Route("POST", "/perfil/presupuesto", self.presupuesto_lector),
+            rutas.Route("POST", "/perfil/segundo-lector", self.segundo_lector),
+            rutas.Route("POST", "/perfil/modelo", self.modelo),
+            rutas.Route("POST", "/perfil/clave", self.clave),
+            rutas.Route("POST", "/perfil/cv", self.cv),
+            rutas.Route("POST", "/ajustes/claude/plan", self.plan),
+            rutas.Route("POST", "/ajustes/laboratorio/mostrar", self.laboratorio_mostrar),
+            rutas.Route("POST", "/ajustes/misma-empresa", self.misma_empresa),
+            rutas.Route("POST", "/ajustes/vistas", self.vistas),
+            rutas.Route("POST", "/ajustes/buscar-version", self.buscar_version, lock="own"),
+            rutas.Route("POST", "/ajustes/canal", self.canal),
+            rutas.Route("POST", "/ajustes/quitar", self.quitar, mac_only="Hunter solo se quita desde la Mac."),
+            rutas.Route("POST", "/ajustes/quitar/carpeta", self.quitar_carpeta, mac_only="Solo desde la Mac."),
+            rutas.Route("POST", "/apagar", self.apagar, mac_only="Hunter solo se apaga desde la Mac."),
+            rutas.Route("POST", "/telefono/activar", self.telefono_activar),
+            rutas.Route("POST", "/telefono/apagar", self.telefono_apagar),
+            rutas.Route("POST", "/telefono/emparejar", self.telefono_emparejar),
+            rutas.Route("POST", "/telefono/desvincular", self.telefono_desvincular),
+        ]
+
     def __init__(self, app):
         self.app = app
 
@@ -102,8 +133,6 @@ class Views:
                 '<div class=row><button>Quitar Hunter de esta Mac</button></div></form></details>')
 
     def quitar(self, h, form):
-        if h.sess.get("via") == "phone":
-            return h._plain(403, "Hunter solo se quita desde la Mac.")
         csrf = _hidden(h.sess["csrf"])
         if form.get("llaves") == "1" and form.get("confirmar") != "1":
             names = "".join(f"<li>{_e(label)}</li>" for label, _, _ in paquete.key_services())
@@ -140,8 +169,6 @@ class Views:
                f'<form method=post action=/ajustes/quitar/carpeta>{csrf}<button>Mostrar la carpeta de datos</button></form></div>')
 
     def quitar_carpeta(self, h, form):
-        if h.sess.get("via") == "phone":
-            return h._plain(403, "Solo desde la Mac.")
         if not paquete.show(paquete.data_summary()):
             h._flash("err", "No pude abrir la carpeta; está en " + paquete.data_summary())
         h._redirect("/ajustes")
@@ -407,8 +434,6 @@ class Views:
         h._redirect("/ajustes/claude")
 
     def apagar(self, h, form):
-        if h.sess.get("via") == "phone":
-            return h._plain(403, "Hunter solo se apaga desde la Mac.")
         h._send(200, f"<!doctype html><meta charset=utf-8><title>Apagada — Hunter</title><style>{CSS}</style>"
                         f"<main><h1>Apagada</h1><p class=sub>La app se apagó. Sal de la ventana con Cmd+Q "
                         f"(o cierra esta pestaña) y abre Hunter otra vez para volver.</p></main>")

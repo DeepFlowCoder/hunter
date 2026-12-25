@@ -22,6 +22,15 @@ try:
 except ImportError:
     from tooling import bank_ui as ui, failures, interview_coach as coach, providers, recordings as rec, second_reader, uploads
 
+try:
+    import rutas
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import rutas
+
+# Read once at import: the spool ceiling is the product's, not a test's patch of the handler's constant.
+SPOOL_AUDIO = rec.MAX_AUDIO
+
+
 e, hidden = ui.e, ui.hidden
 SCRIPT = r'''
 const upload = document.querySelector('[data-recording-upload]');
@@ -60,6 +69,21 @@ if (upload) {
 
 
 class Views:
+    def routes(self):
+        return [
+            rutas.Route("GET", "/grabaciones", self.show),
+            rutas.Route("GET", "/grabaciones/audio", self.audio, lock="own"),
+            rutas.Route("POST", "/grabaciones/subir", self.upload, upload=SPOOL_AUDIO),
+            rutas.Route("POST", "/grabaciones/adjuntar", lambda h, f: self.action(h, f, "attach")),
+            rutas.Route("POST", "/grabaciones/transcribir", lambda h, f: self.action(h, f, "transcribe")),
+            rutas.Route("POST", "/grabaciones/texto", lambda h, f: self.action(h, f, "text")),
+            rutas.Route("POST", "/grabaciones/revisar", lambda h, f: self.action(h, f, "review")),
+            rutas.Route("POST", "/grabaciones/voz", lambda h, f: self.action(h, f, "voice")),
+            rutas.Route("POST", "/grabaciones/evaluar", lambda h, f: self.action(h, f, "evaluate")),
+            rutas.Route("POST", "/grabaciones/privacidad", self.privacy),
+            rutas.Route("POST", "/grabaciones/coaching", self.coaching),
+        ]
+
     def __init__(self, app, find_row, today, llm_jobs):
         self.app, self.find_row, self.today = app, find_row, today
         self.llm_jobs = llm_jobs
@@ -293,7 +317,7 @@ class Views:
         h._redirect('/grabaciones?' + urllib.parse.urlencode({'k':form.get('k',''),'sesion':form.get('sesion','')}))
 
     def audio(self, h):
-        """Runs outside the app lock (listed in make_handler): the lock covers finding the recording and reading the
+        """Runs outside the app lock (its route is declared lock="own"): the lock covers finding the recording and reading the
         range asked for, and the answer goes out after it, so an audio element that stops reading once it has buffered
         enough keeps no screen waiting."""
         with self.app.lock:

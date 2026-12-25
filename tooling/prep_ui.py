@@ -36,6 +36,11 @@ except ImportError:
     from tooling import (bank, bank_ui as ui, documents, ensayo_ui, geography, prep, prep_llm, prep_sources, providers, recordings,
                          second_reader)
 
+try:
+    import rutas
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import rutas
+
 e, hidden = ui.e, ui.hidden
 THEMES = 'liderazgo, conflicto, datos, fracaso, ambigüedad, influencia, cliente y automatización'
 
@@ -127,6 +132,18 @@ def _usd(amount):
 
 
 class Views:
+    def routes(self):
+        return [
+            rutas.Route("GET", "/preparar", self.show),
+            rutas.Route("POST", "/preparar/agenda", self.agenda),
+            rutas.Route("POST", "/preparar/guardar", self.save),
+            rutas.Route("POST", "/preparar/revisar", self.review),
+            rutas.Route("POST", "/preparar/claude", self.create),
+            rutas.Route("POST", "/preparar/consejos", self.tips),
+            rutas.Route("POST", "/preparar/empresa", self.company_page, lock="own"),
+            rutas.Route("POST", "/preparar/pdf", self.study_pdf, lock="own"),
+        ]
+
     def __init__(self, find_row, today, score, likely=lambda row: [], jobs=None, now=None, http=None):
         self.find_row, self.today, self.score, self.likely = find_row, today, score, likely
         self.jobs, self.http = jobs, http

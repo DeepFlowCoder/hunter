@@ -53,6 +53,11 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling.profile_edit import private_profiles
     from tooling.ui_base import _e, _hidden, empty_html, is_new
 
+try:
+    import rutas
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import rutas
+
 LANES = (("decidir", "Por decidir"), ("curso", "En curso"), ("despues", "Después"))
 ASKS = ("reply", "offer", "sent", "interview", "stuck")  # the cards of decision_cards.build a role in motion opens with
 NEXT_LABELS = {"Applied": "Ya la envié", "Phone Screen": "Tengo entrevista", "Technical": "Pasé a técnica",
@@ -95,6 +100,19 @@ def _role_name(row):
 
 
 class Views:
+    def routes(self):
+        return [
+            rutas.Route("GET", "/", self.inicio),
+            rutas.Route("GET", "/telefono/decidir.json", self.deck_json),
+            rutas.Route("GET", "/busqueda/estado", self.busqueda),
+            rutas.Route("GET", "/proceso", lambda h: h._redirect("/?carril=curso")),
+            rutas.Route("GET", "/en-curso", lambda h: h._redirect("/?carril=curso")),
+            rutas.Route("GET", "/entrevistas", lambda h: h._redirect("/?carril=curso")),
+            rutas.Route("POST", "/conversacion/correo", self.correo),
+            rutas.Route("POST", "/conversacion/pendientes", self.pendientes, mac_only="Esto se marca solo desde la Mac."),
+            rutas.Route("POST", "/decidir/ahora", self.ahora),
+        ]
+
     def __init__(self, app, copilot, move_stage):
         """`copilot` reads the situation the cards come from (copiloto_ui); `move_stage(key, to, expected)` is the role
         screen's own stage change (vacante_ui), which closing a rejection uses."""
@@ -525,8 +543,6 @@ class Views:
 
     def pendientes(self, h, form):
         """«Ya quedó» on «Lo que falta» (Ajustes): this Mac's import record gets its done day."""
-        if h.sess.get("via") == "phone":
-            return h._plain(403, "Esto se marca solo desde la Mac.")
         try:
             with self.app.lock:
                 if not datos_zip.finish_setup(self.app.data_root, core._today()):

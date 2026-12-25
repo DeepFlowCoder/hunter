@@ -24,6 +24,15 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling.ui_base import PDF_SCRIPT, _e, _hidden, empty_html, head_html, segmented_html
 
 
+try:
+    import rutas
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import rutas
+
+# Read once at import: the spool ceiling is the product's, not a test's patch of the handler's constant.
+SPOOL_MAESTRO = uploads.MAX_UPLOAD
+
+
 def _variant_guide():
     """Where a variant goes and what it is called: preparation copies only `<variant>.docx|.md|.pdf` from there."""
     names = ''.join(f'<li><code>{_e(v)}.docx</code> · {_e(ui_text.VARIANTS[v])}</li>' for v in pipeline_db.CV_VARIANTS)
@@ -40,6 +49,19 @@ def _fit_note(fit):
 
 
 class Views:
+    def routes(self):
+        return [
+            rutas.Route("GET", "/documentos", self.documentos),
+            rutas.Route("GET", "/documentos/archivo", self.documento_archivo, lock="own"),
+            rutas.Route("GET", "/documentos/comparar", self.comparar_documento),
+            rutas.Route("GET", "/documentos/maestro", self.maestro),
+            rutas.Route("POST", "/documentos/pdf", self.guardar_pdf),
+            rutas.Route("POST", "/documentos/finder", self.documentos_finder),
+            rutas.Route("POST", "/documentos/regenerar", self.regenerar_pdfs),
+            rutas.Route("POST", "/documentos/maestro", self.guardar_maestro),
+            rutas.Route("POST", "/documentos/maestro/subir", self.maestro_subir, upload=SPOOL_MAESTRO),
+        ]
+
     def __init__(self, app):
         self.app = app
 
@@ -256,7 +278,7 @@ class Views:
         return '<ul class=docs>' + (''.join(items) or '<li>Sin documentos todavía.</li>') + '</ul>' + regenerate
 
     def documento_archivo(self, h):
-        """Runs outside the app lock (listed in make_handler): the lock covers finding the role and reading the
+        """Runs outside the app lock (its route is declared lock="own"): the lock covers finding the role and reading the
         document, and the answer goes out after it, so a reader that pauses the download keeps no screen waiting."""
         with self.app.lock:
             row = core.find_row(h.q["k"], self.app.targets_path) if h.q.get("k") else None

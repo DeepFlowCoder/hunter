@@ -539,9 +539,9 @@ both rules instead of one per role.
   Keychain the weekday notice reaches it through Apple (`docs/telefono.md`,
   «Avisos en el iPhone»), carrying nothing of the search.
 - Files the person picks or drags (the CV, a bank import, `Connections.csv`, an import
-  of Tus datos) are raw-body POSTs in `app.UPLOADS`, with the CSRF token in a header and
-  the Origin allow-list. The body is spooled to a scratch file (per-route ceiling in
-  `app.UPLOAD_LIMITS`) before the app lock, so a stalled upload freezes nothing; the
+  of Tus datos) are raw-body POSTs declared with `upload=` in their screen's `routes()` (`tooling/rutas.py`), with the CSRF token in a header and
+  the Origin allow-list. The body is spooled to a scratch file (that route's ceiling)
+  before the app lock, so a stalled upload freezes nothing; the
   handler reads that file unchanged and it is removed after. No screen takes a typed
   path. Every door parses the length through `uploads.read_length`: a non-numeric or
   negative `Content-Length` is a 400, never a read to the end of the stream, and a door
@@ -690,7 +690,7 @@ queda rastro.
 
 ## Tus datos: exportar e importar
 
-`datos_zip.py` (package, rejections, journaled swap) and `datos_ui.py` (screens and the one staged import the app holds). Ajustes → Tus datos has «Exportar mis datos» (POST with CSRF; answers a streamed `Hunter-datos-AAAA-MM-DD.zip` attachment; the data is copied under the app lock, and the .zip is built from that copy and streamed outside it, so other screens answer while the save panel is open) and «Importar una carpeta o un .zip». The upload routes (`/ajustes/importar/zip`, `/empezar`, `/archivo`, `/listo`) are in `UPLOADS` (CSRF header and allowed Origin), write to a private temp folder, and nothing touches `data/` until `POST /ajustes/importar/confirmar`. `App.data_root` is `HUNTER_DATOS` or the project root; `main()` runs `datos_zip.recuperar` on it once at start. Everything is Mac only: a phone session gets 403 on the pages and 400 on the upload routes. The window (`tooling/ventana/Ventana.swift`) owns the iCloud warning for `Hunter-datos-*` downloads and refuses chosen folders that hold links. Details and limits: `docs/compartir.md`. Tests: `tests/test_datos_zip.py`, `tests/test_datos_http.py`.
+`datos_zip.py` (package, rejections, journaled swap) and `datos_ui.py` (screens and the one staged import the app holds). Ajustes → Tus datos has «Exportar mis datos» (POST with CSRF; answers a streamed `Hunter-datos-AAAA-MM-DD.zip` attachment; the data is copied under the app lock, and the .zip is built from that copy and streamed outside it, so other screens answer while the save panel is open) and «Importar una carpeta o un .zip». The upload routes (`/ajustes/importar/zip`, `/empezar`, `/archivo`, `/listo`) are declared with an `upload` ceiling in `datos_ui.Views.routes()` (CSRF header and allowed Origin), write to a private temp folder, and nothing touches `data/` until `POST /ajustes/importar/confirmar`. `App.data_root` is `HUNTER_DATOS` or the project root; `main()` runs `datos_zip.recuperar` on it once at start. Everything is Mac only: a phone session gets 403 on the pages and 400 on the upload routes. The window (`tooling/ventana/Ventana.swift`) owns the iCloud warning for `Hunter-datos-*` downloads and refuses chosen folders that hold links. Details and limits: `docs/compartir.md`. Tests: `tests/test_datos_zip.py`, `tests/test_datos_http.py`.
 
 ## Banco y preparación
 

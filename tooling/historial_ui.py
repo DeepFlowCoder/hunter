@@ -28,6 +28,11 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling.flow_html import closed_label
     from tooling.ui_base import _e, empty_html, head_html, segmented_html, tabs_html
 
+try:
+    import rutas
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import rutas
+
 DISCARD_DAYS = 30
 WEEKS_AT_A_TIME = 8
 VIEWS = (("vacante", "Por vacante"), ("semana", "Por semana"))
@@ -239,6 +244,11 @@ def _event_html(e):
 
 
 class Views:
+    def routes(self):
+        return [
+            rutas.Route("GET", "/historial", self.historial),
+        ]
+
     def __init__(self, app):
         self.app = app
 

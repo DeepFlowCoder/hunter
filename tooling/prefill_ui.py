@@ -43,6 +43,11 @@ except ImportError:
     from tooling import app_core as core, applications, bank_ui as ui, capture, datos, decision, discover, documents, fit_ui, grouping
     from tooling import linkedin_alerts as li, paquete, prefill, second_reader, triage, uploads
 
+try:
+    import rutas
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import rutas
+
 e, hidden = ui.e, ui.hidden
 CODE_TTL = 300               # seconds a pairing code stays valid
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -79,6 +84,21 @@ def freeze_html(row, csrf):
 
 
 class Views:
+    def routes(self):
+        return [
+            rutas.Route("ANY", "/llenar/", lambda h: self.api(h, h.route_path), before_session=True, prefix=True),
+            rutas.Route("GET", "/prellenado", self.show),
+            rutas.Route("POST", "/prellenado/datos", self.save),
+            rutas.Route("POST", "/prellenado/emparejar", self.pair),
+            rutas.Route("POST", "/prellenado/desvincular", self.unpair),
+            rutas.Route("POST", "/prellenado/extension", self.show_extension, mac_only="Solo desde la Mac."),
+            rutas.Route("POST", "/prellenado/chrome", self.open_chrome, mac_only="Solo desde la Mac."),
+            rutas.Route("POST", "/prellenado/respuesta", self.save_answer),
+            rutas.Route("POST", "/prellenado/respuesta/borrar", self.delete_answer),
+            rutas.Route("POST", "/prellenado/olvidar", self.forget),
+            rutas.Route("POST", "/prellenado/congelar", self.freeze),
+        ]
+
     def __init__(self, app, rows, sources, find_row, today, score):
         self.app, self.rows, self.sources = app, rows, sources
         self.find_row, self.today, self.score = find_row, today, score
@@ -592,15 +612,11 @@ class Views:
                 '<button>Mostrar la carpeta de la extensión</button></form></div></div>')
 
     def open_chrome(self, h, form):
-        if h.sess.get("via") == "phone":
-            return h._plain(403, "Solo desde la Mac.")
         if not paquete.open_chrome():
             return self._done(h, "err", "No pude abrir Chrome. Ábrelo tú y escribe chrome://extensions en la barra de direcciones.")
         self._done(h, "ok", "Abrí Chrome en la página de extensiones.")
 
     def show_extension(self, h, form):
-        if h.sess.get("via") == "phone":
-            return h._plain(403, "Solo desde la Mac.")
         folder = paquete.extension_folder()
         if not (os.path.isdir(folder) and paquete.show(folder)):
             return self._done(h, "err", "No pude abrir la carpeta de la extensión: " + folder)
