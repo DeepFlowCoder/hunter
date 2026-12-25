@@ -129,6 +129,7 @@ class APIError(ValueError):
         explanation = explanation or {'timeout': f'{service} tardó demasiado. Intenta de nuevo.',
                                       'network': f'No pude conectar con {service}. Revisa tu conexión.',
                                       'invalid_response': f'La respuesta de {service} no se pudo usar.',
+                                      'key_mismatch': f'La clave leída del Llavero no es de {company}; no la envié.',
                                       'internal': 'Hunter falló antes de recibir la respuesta; la falla quedó anotada en '
                                                   'su registro.'}.get(kind, f'No pude consultar {service}.')
         super().__init__(f"No pude consultar {service}. {explanation} ({status or kind}) No se guardó nada.")

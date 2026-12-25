@@ -154,6 +154,31 @@ def test_a_text_holding_a_contact_value_is_refused_before_any_key_read_or_send(w
     assert [s["step"] for s in wire.sent] == ["nota"] and keys.reads == 1
 
 
+# ---------- the provider, read once per step ----------
+def test_a_provider_chosen_after_the_key_is_read_never_receives_that_key(world):
+    # Intent: the security review's finding that a step read the key for one provider and its draft read the
+    # selection again, so a provider chosen in between received the other company's key.
+    events = []
+    wire = replay(events)
+    row, result = ev.row(world["tailspin"]), ev.world()["result"]
+    snapshots = caso.plan(row, result, ["cv", "nota"])
+
+    class Switching(ev.Store):  # the person picks DeepSeek in Ajustes the moment the Keychain answers
+        def get(self, account):
+            secret = super().get(account)
+            sr.set_selection("cv", "deepseek", "deepseek-flash")
+            sr.set_selection("borradores", "deepseek", "deepseek-flash")
+            return secret
+    trajectory = caso.run(row, result, snapshots, ev.TODAY, keys=caso.Keys(keychain=Switching(events, SECRET)),
+                          lock=threading.RLock(), api=lambda text, k, **kw: providers.call(text, k, wire, **kw))
+    assert [s["url"] for s in wire.sent] == [ev.ENDPOINT, ev.ENDPOINT]
+    assert outcomes(trajectory) == {"variante": "chosen", "cv": "saved", "nota": "saved"}
+    assert [(s["provider"], s["model"]) for s in trajectory["steps"][1:]] == [
+        ("anthropic", "claude-opus-5-5"), ("anthropic", "claude-sonnet-5-5")]
+    assert [(d["provider"], d["model"]) for d in cv_gen.drafts(row) + drafting.drafts(row, "application")] == [
+        ("anthropic", "claude-opus-5-5"), ("anthropic", "claude-sonnet-5-5")]
+
+
 # ---------- the budget, before any key ----------
 def test_a_budget_too_small_for_one_role_reads_no_key_and_every_step_says_why(world):
     sr.set_daily_budget(0.05)  # below any role's worst case: the CV's 8000-token output ceiling alone is US$0.16

@@ -131,6 +131,41 @@ def test_unknown_provider_is_rejected():
         providers.call("t", KEY, provider="openai", system="s", max_tokens=10, model="x")
 
 
+# ---------- a key goes only to the provider it was read for ----------
+# Intent: the security review's finding that a provider chosen between reading a key and sending could carry one
+# company's key to the other; every transport refuses a key read for another provider before anything is sent.
+@pytest.mark.parametrize("read_for, sent_to", [("anthropic", "deepseek"), ("deepseek", "anthropic")])
+def test_a_key_read_for_one_provider_is_refused_by_the_other_before_anything_is_sent(read_for, sent_to):
+    sent = []
+
+    def opener(request, timeout=None):
+        sent.append(request)
+        raise AssertionError("nothing may be sent")
+    key = providers.api_key(read_for, Store())
+    assert key == KEY and key.provider == read_for
+    model = "deepseek-flash" if sent_to == "deepseek" else "claude-sonnet-5-5"
+    with pytest.raises(coach.APIError) as refused:
+        providers.call("texto", key, opener, provider=sent_to, system="s", max_tokens=10, model=model)
+    assert refused.value.details["kind"] == "key_mismatch"
+    with pytest.raises(coach.APIError) as refused:
+        providers.call_tools([{"role": "user", "text": "texto"}], [], key, opener, provider=sent_to, model=model,
+                             system="s", max_tokens=10)
+    assert refused.value.details["kind"] == "key_mismatch"
+    assert sent == []
+
+
+def test_a_key_reaches_the_provider_it_was_read_for():
+    sent = []
+
+    def opener(request, timeout=None):
+        sent.append(request)
+        return _response({"choices": [{"finish_reason": "stop", "message": {"content": "{}"}}], "usage": {}})
+    key = providers.api_key("deepseek", Store())
+    assert providers.call("texto", key, opener, provider="deepseek", system="s", max_tokens=10,
+                          model="deepseek-flash") == "{}"
+    assert [r.full_url for r in sent] == [providers.DEEPSEEK_URL]
+
+
 # ---------- keys in the Keychain (stub from conftest) ----------
 def test_deepseek_key_roundtrip_through_the_stub_keychain(stub_credential_store):
     providers.save_key("deepseek", "sk-sintetica-123")

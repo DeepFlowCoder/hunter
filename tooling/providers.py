@@ -240,10 +240,28 @@ def _coach():
         return interview_coach
 
 
+class Key(str):
+    """A key as read from the Keychain, naming the provider it belongs to. Every transport refuses a Key for another
+    provider (`_owned_by`), so a provider chosen in Ajustes between reading a key and sending cannot carry one
+    company's key to the other."""
+
+    def __new__(cls, secret, provider):
+        key = super().__new__(cls, secret)
+        key.provider = provider
+        return key
+
+
+def _owned_by(key, provider):
+    """Refuse a Key read for another provider before any byte leaves; a plain string names none."""
+    owner = getattr(key, "provider", None)
+    if owner is not None and owner != provider:
+        raise _coach()._provider_error("key_mismatch", "La clave leída es de otro proveedor.", provider)
+
+
 def api_key(provider, keychain=None):
-    """The person's own key for one provider, read only at the moment of an approved send."""
+    """The person's own key for one provider as a Key, read only at the moment of an approved send."""
     if provider == "anthropic":
-        return _coach().api_key(keychain)  # keeps the single Anthropic reader and its tests
+        return Key(_coach().api_key(keychain), provider)  # keeps the single Anthropic reader and its tests
     if not uses_key(provider):
         raise ValueError("Esta opción no usa clave de API.")
     service, account = PROVIDERS[provider]["keychain"]
@@ -256,7 +274,7 @@ def api_key(provider, keychain=None):
     if not key:
         raise _coach().NoKey(f'Falta tu clave de {PROVIDERS[provider]["company"]} en el Llavero; '
                              'guárdala desde Mi perfil.')
-    return key
+    return Key(key, provider)
 
 
 def save_key(provider, secret):
@@ -340,6 +358,7 @@ def call_tools(history, tools, key, opener=None, *, provider, model, system, max
     step always ends in text. No reasoning or temperature setting is sent: Sonnet 5.5 and Opus 5.5 reject a forced
     tool choice and cannot switch reasoning off."""
     coach = _coach()
+    _owned_by(key, provider)
     question = next((m["text"] for m in history if m["role"] == "user"), "")
     if provider == "anthropic":
         messages = []
@@ -417,6 +436,7 @@ def call_tools(history, tools, key, opener=None, *, provider, model, system, max
 
 def call(text, key, opener=None, *, provider="anthropic", **kwargs):
     """Dispatch one reviewed call to the chosen provider; kwargs are call_api's."""
+    _owned_by(key, provider)
     if provider == "anthropic":
         # Omit opener when unset: substitutes of call_api take (text, key, **kw)
         # and may forward an opener positionally themselves.

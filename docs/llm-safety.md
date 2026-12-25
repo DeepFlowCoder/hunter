@@ -364,6 +364,12 @@ CV, the note and the answers, each a reviewed call of its own use, in a fixed or
   `agente_key.reserve` does; an unpriced model or an unreadable budget file reserves nothing and sends nothing. The
   reservation is released after every step logged its tokens (`interview_coach.logged_call` with `budget_day`). A
   batch reads each provider's key once, in its first worker, so a missing or locked Keychain is one wait.
+- **One provider per step.** Each step's provider and model are read once, before the reservation, and that same
+  selection prices the reservation, picks the key and makes the call; a model chosen in Ajustes while the run goes on
+  applies to the next run. The key comes back as `providers.Key`, which names its provider, and `providers.call` and
+  `providers.call_tools` refuse a key read for another provider before anything is sent (`key_mismatch`). The
+  unattended run (`caso_auto.allows`) checks before each step that the activation is still on and names that step's
+  provider and model; otherwise that step and the rest are recorded as not sent.
 - **Prompt caching.** `interview_coach.call_api(..., cache=offsets)` cuts the text into content blocks at up to four
   offsets and marks every block but the last with `cache_control: {"type": "ephemeral"}`. The cuts fall after the
   master CV and, for notes and answers, after the bank, which every role of a batch shares; the bytes sent are the

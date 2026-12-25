@@ -56,6 +56,7 @@ REASONS = {"budget": "El presupuesto diario no alcanza para la reserva de esta v
            "unpriced": "Sin precio conocido para un modelo elegido o uno usado hoy; elige otro en Ajustes → Claude y "
                        "gastos.",
            "unreadable": "No pude leer el archivo de presupuesto; no llamé al modelo ni gasté nada."}
+OFF = "El caso, listo se apagó o cambió el modelo de un paso mientras se preparaba; este paso no salió."
 
 
 # ---------- what a role still needs, and the exact text of each step ----------
@@ -89,19 +90,19 @@ def _call_shape(step):
         (drafting.SYSTEM, drafting.schema(KIND[step]), drafting.MAX_OUTPUT)
 
 
-def bound(step, snapshot):
+def bound(step, snapshot, sel=None):
     """US$ worst case of one step: every input byte a token written to the prompt cache, the whole output ceiling."""
-    sel = sr.strict_selection(USE[step])
+    sel = sel or sr.strict_selection(USE[step])
     system, schema, ceiling = _call_shape(step)
     return sr.reservation_estimate(snapshot["text"], sel["model"], system=system, schema=schema, max_output=ceiling,
                                    cached=sel["provider"] == "anthropic")
 
 
-def worst_case(snapshots):
+def worst_case(snapshots, sels=None):
     """US$ the run reserves before reading a key, or None when a chosen model is unpriced."""
     total = 0.0
     for step, snapshot in snapshots.items():
-        one = bound(step, snapshot)
+        one = bound(step, snapshot, (sels or {}).get(step))
         if one is None:
             return None
         total += one
@@ -111,7 +112,8 @@ def worst_case(snapshots):
 # ---------- the key, once per batch ----------
 class Keys:
     """The person's keys for one batch: each provider's is read at most once, a failed read included, and only
-    asked for once a role's budget is reserved."""
+    asked for once a role's budget is reserved. Each key comes back as providers.Key, naming its provider, so the
+    transport refuses it for any other."""
 
     def __init__(self, keychain=None):
         self.keychain, self.reads, self._read = keychain, 0, {}
@@ -186,8 +188,7 @@ def _tokens(usage):
             "cache_read": int(usage.get("cache_read_input_tokens") or 0)}
 
 
-def _step(row, result, step, snapshot, today, *, keys, lock, hist, api, budget_day, receipts=None):
-    sel = sr.strict_selection(USE[step])
+def _step(row, result, step, snapshot, today, *, sel, keys, lock, hist, api, budget_day, receipts=None):
     entry = {"step": step, "tool": TOOL[step], "model": sel["model"], "provider": sel["provider"],
              "inputs": {"request": snapshot["text_hash"], "system": rec.digest(_call_shape(step)[0])},
              "gate": None, "tokens": _tokens({}), "usd": 0.0, "draft": "", "outcome": ""}
@@ -219,11 +220,11 @@ def _step(row, result, step, snapshot, today, *, keys, lock, hist, api, budget_d
         return gate(saved, seen)
     try:
         if step == "cv":
-            saved = cv_gen.draft(row, result, snapshot, True, today, key=key, api=send, lock=lock, via=VIA[step],
-                                 budget_day=budget_day, gate=passes)
+            saved = cv_gen.draft(row, result, snapshot, True, today, key=key, sel=sel, api=send, lock=lock,
+                                 via=VIA[step], budget_day=budget_day, gate=passes)
         else:
-            saved = drafting.draft(row, result, KIND[step], snapshot, True, today, hist=hist, key=key, api=send,
-                                   lock=lock, via=VIA[step], budget_day=budget_day, gate=passes)
+            saved = drafting.draft(row, result, KIND[step], snapshot, True, today, hist=hist, key=key, sel=sel,
+                                   api=send, lock=lock, via=VIA[step], budget_day=budget_day, gate=passes)
     except drafting.Refused:
         entry["outcome"] = "gate"
     except (ValueError, OSError) as exc:  # transport, answer shape and changed-source failures say why themselves
@@ -237,11 +238,15 @@ def _step(row, result, step, snapshot, today, *, keys, lock, hist, api, budget_d
     return entry
 
 
-def run(row, result, snapshots, today, *, keys, lock, hist=(), api=None, trigger="por_enviar"):
+def run(row, result, snapshots, today, *, keys, lock, hist=(), api=None, trigger="por_enviar", allow=None):
     """Prepare one role from its reviewed `snapshots` ({step: snapshot}); -> the run's trajectory, also saved.
 
-    The worst case of every planned step is reserved first; without it nothing is read or sent and every step
-    records why. Steps run in STEPS order; one failing never stops the next."""
+    Each step's provider and model are read once, before the reservation, and that same selection prices the
+    reservation, picks the key and makes the call: a model chosen in Ajustes while the run goes on cannot get a
+    key read for the one before it. The worst case of every planned step is reserved first; without it nothing is
+    read or sent and every step records why. Steps run in STEPS order; one failing never stops the next.
+    `allow(step, sel)` is asked before each step reads a key (caso_auto: the activation still names that model); a
+    False refuses that step and every one after it."""
     trajectory = {"id": secrets.token_hex(6), "at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
                   "trigger": trigger, "variant": a.variant(row, result), "reserved_usd": 0.0, "spent_usd": 0.0,
                   "steps": []}
@@ -252,16 +257,17 @@ def run(row, result, snapshots, today, *, keys, lock, hist=(), api=None, trigger
     mine = _claim(row, snapshots)
     try:
         return _run(row, result, trajectory, {step: snapshots[step] for step in STEPS if step in mine}, today,
-                    keys=keys, lock=lock, hist=hist, api=api)
+                    keys=keys, lock=lock, hist=hist, api=api, allow=allow)
     finally:
         with _flight_lock:
             _flight.difference_update((row["key"], step) for step in mine)
 
 
-def _run(row, result, trajectory, ordered, today, *, keys, lock, hist, api):
+def _run(row, result, trajectory, ordered, today, *, keys, lock, hist, api, allow):
     if not ordered:  # every planned step is already saved or in another run's hands
         return trajectory
-    estimate = worst_case(ordered)
+    sels = {step: sr.strict_selection(USE[step]) for step in ordered}
+    estimate = worst_case(ordered, sels)
     with lock:
         token, reason = (None, "unpriced") if estimate is None else sr.reserve_usd(estimate)
     if token is None:
@@ -273,9 +279,14 @@ def _run(row, result, trajectory, ordered, today, *, keys, lock, hist, api):
         return trajectory
     trajectory["reserved_usd"] = estimate
     try:
+        stopped = False
         for step, snapshot in ordered.items():
-            trajectory["steps"].append(_step(row, result, step, snapshot, today, keys=keys, lock=lock, hist=hist,
-                                             api=api, budget_day=token[:10],
+            stopped = stopped or (allow is not None and not allow(step, sels[step]))
+            if stopped:
+                trajectory["steps"].append({"step": step, "tool": TOOL[step], "outcome": "refused", "error": OFF})
+                continue
+            trajectory["steps"].append(_step(row, result, step, snapshot, today, sel=sels[step], keys=keys, lock=lock,
+                                             hist=hist, api=api, budget_day=token[:10],
                                              receipts=lambda name, text: _receipt(row, trajectory["id"], name, text)))
     finally:
         sr._release_call(token)

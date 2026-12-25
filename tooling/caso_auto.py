@@ -57,6 +57,14 @@ def active():
     return saved if saved and saved.get("firma") == signature() else None
 
 
+def allows(mode, step, sel):
+    """True while the activation of `mode` is on and names `sel` (the provider and model the run read) for `step`.
+    caso.run asks it before each step reads a key, so El caso, listo switched off or a model chosen in Ajustes while
+    a role is being prepared stops the steps still to come."""
+    saved = active()
+    return bool(saved) and saved["modo"] == mode and saved["firma"].get(step) == f"{sel['provider']}/{sel['model']}"
+
+
 def cap_of(value):
     try:
         cap = int(str(value).strip())
@@ -238,7 +246,8 @@ class Runner:
             except (OSError, ValueError, KeyError) as exc:
                 failures.record("worker case ready", exc)
                 return "error"
-        trajectory = caso.run(row, result, plan, today, keys=keys, lock=self.app.lock, trigger=trigger, api=self.api)
+        trajectory = caso.run(row, result, plan, today, keys=keys, lock=self.app.lock, trigger=trigger, api=self.api,
+                              allow=lambda step, sel: allows(trigger, step, sel))
         steps = [s for s in trajectory["steps"] if s["step"] in caso.STEPS]
         if not any(caso.sent(s) for s in steps):
             return "stopped" if any(s["outcome"] in ("budget", "error") for s in steps) else "unsent"

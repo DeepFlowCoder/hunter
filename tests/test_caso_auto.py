@@ -159,6 +159,28 @@ def test_nothing_runs_without_an_activation_that_still_matches_the_chosen_models
     assert events == [] and caso.runs(caso_world["tailspin"]) == []
 
 
+def test_a_model_chosen_while_a_role_is_prepared_stops_the_steps_still_to_come(caso_world, scores):
+    # Intent: the security review's finding that the automatic run checked the activation once per role, so a model
+    # chosen in Ajustes mid-run still got the next step sent with a key read under the activation.
+    undecided(caso_world, "tailspin")
+    caso_auto.activate("antes", 5, DAY)
+    events = []
+    wire = ev.Wire(events, ev.load_replies())
+
+    def send(text, k, **kw):  # the person picks another note model while the CV is being written
+        answer = providers.call(text, k, wire, **kw)
+        sr.set_selection("borradores", "anthropic", "claude-opus-5-5")
+        return answer
+    app = SimpleNamespace(lock=threading.RLock(), targets_path=None)
+    app.caso_auto = caso_auto.Runner(app, api=send, keychain=ev.Store(events, SECRET))
+    app.caso_auto.run_antes(DAY)
+    assert [step for _, _, step in (e for e in events if e[0] == "send")] == ["cv"]
+    steps = {s["step"]: s for s in caso.runs(caso_world["tailspin"])[-1]["steps"]}
+    assert steps["cv"]["outcome"] == "saved"
+    assert steps["nota"]["outcome"] == "refused" and steps["nota"]["error"] == caso.OFF
+    assert drafting.drafts(ev.row(caso_world["tailspin"]), "application") == []
+
+
 def test_the_search_hands_the_worker_its_job_once_activated(caso_world, scores, monkeypatch, tmp_path):
     """The app's own Search, with its sources stubbed, ends by starting the worker."""
     undecided(caso_world, "tailspin")
