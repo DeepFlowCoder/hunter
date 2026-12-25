@@ -109,10 +109,22 @@ def main(argv=None):
     download = prepared_download(home, keys[60], app, app_core, applications)
     from tooling import daily_notice, pipeline_db
     # Today's notice, as the weekday run leaves it: the phone's extension asks the Mac for exactly this sentence.
-    now = datetime.datetime.now().astimezone()
-    pathlib.Path(daily_notice.STATE_PATH).write_text(json.dumps(
-        {"last_sent": now.date().isoformat(), "last_text": SENTENCE, "last_at": now.isoformat(timespec="seconds")}),
-        encoding="utf-8")
+    # Recorded again on every ask: the journey runs for twenty minutes or more, and a run that crosses midnight would
+    # otherwise find "today's" sentence dated yesterday and the extension would keep its placeholder.
+    def record_today():
+        now = datetime.datetime.now().astimezone()
+        pathlib.Path(daily_notice.STATE_PATH).write_text(json.dumps(
+            {"last_sent": now.date().isoformat(), "last_text": SENTENCE, "last_at": now.isoformat(timespec="seconds")}),
+            encoding="utf-8")
+
+    real_today_sentence = daily_notice.today_sentence
+
+    def today_sentence(*args, **kwargs):
+        record_today()
+        return real_today_sentence(*args, **kwargs)
+
+    daily_notice.today_sentence = today_sentence
+    record_today()
     pair = same_company_pair(browser)
     pathlib.Path(args.out).write_text(json.dumps({"host": args.host, "code": app.pairing_code[0], "db": pipeline_db.DB,
                                                   "download": download, "pair": list(pair), "page": SHARE_PAGE,
