@@ -5,7 +5,9 @@ install is reproducible: requirement files pinned by hash and taken only as whee
 signing in a step that runs the standard library alone; every action pinned by commit with its tag in a comment; the
 bundled Python's hash kept in the repository; and a test that fails when a requirement has no hash or an action is not
 pinned. Then the follow-up that the iPhone workflow, which still ran `brew install xcodegen` by name, take XcodeGen at a
-fixed version with a checked hash. The files read here are the ones pip, the packaging script and GitHub Actions read.
+fixed version with a checked hash. Then that the transcription setup install its pinned pip alone before the rest,
+because the pip a new venv brings stopped on mlx-audio's metadata before installing anything. The files read here are
+the ones pip, the packaging script and GitHub Actions read.
 """
 import base64
 import hashlib
@@ -198,17 +200,33 @@ def test_the_transcription_setups_install_only_from_their_hashed_files_and_never
         for m in installs:
             assert not _bare_packages(m.group(1)), f"{where}: pip install outside the hashed files: {m.group(0).strip()}"
             assert not re.search(r"\s(-U|--upgrade)\b", m.group(1)), f"{where}: pip is upgraded unpinned: {m.group(0).strip()}"
-    assert recordings.REQUIREMENTS_ENV in REQUIREMENTS and recordings.REQUIREMENTS_DIAR in REQUIREMENTS
+    assert {recordings.REQUIREMENTS_PIP, recordings.REQUIREMENTS_ENV, recordings.REQUIREMENTS_DIAR} <= set(REQUIREMENTS)
     env = recordings.REQUIREMENTS_ENV.read_text(encoding="utf-8")
-    for name in ("pip", "mlx-audio", "huggingface-hub"):
+    for name in ("mlx-audio", "huggingface-hub"):
         assert re.search(rf"^{name}==", env, re.M), f"{name} is not pinned in the transcription requirements"
 
 
 def test_the_requirement_files_are_found_wherever_the_app_runs():
     from tooling import recordings
-    for path in (recordings.REQUIREMENTS_ENV, recordings.REQUIREMENTS_DIAR):
+    for path in (recordings.REQUIREMENTS_PIP, recordings.REQUIREMENTS_ENV, recordings.REQUIREMENTS_DIAR):
         assert path.is_absolute() and path.is_file()
         assert str(path) in recordings.ENV_STEPS + recordings.DIAR_STEPS
+
+
+def test_the_transcription_setup_installs_the_pinned_pip_alone_before_the_rest(tmp_path):
+    from tooling import recordings
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    # python3 -m venv <env> leaves an env whose python only records how pip was asked to install
+    _program(bin_dir, "python3", '#!/bin/sh\nmkdir -p "$3/bin"\n'
+             'printf \'#!/bin/sh\\necho "$*" >> "$RECORD"\\n\' > "$3/bin/python"\nchmod +x "$3/bin/python"\n')
+    record = tmp_path / "record"
+    env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "RECORD": str(record)}
+    subprocess.run(["sh", "-c", recordings.ENV_STEPS.format(data=tmp_path / "data")], env=env, check=True)
+    assert record.read_text(encoding="utf-8").splitlines() == [
+        f"-m pip install -r {recordings.REQUIREMENTS_PIP}", f"-m pip install -r {recordings.REQUIREMENTS_ENV}"]
+    pins = [line for line in _logical_lines(recordings.REQUIREMENTS_PIP) if not line.startswith("--")]
+    assert [line.split("==")[0] for line in pins] == ["pip"], pins
 
 
 def test_no_workflow_or_script_installs_from_homebrew_by_name():

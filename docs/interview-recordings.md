@@ -24,18 +24,21 @@ mandar audio ni texto a ningún servicio. Para prepararlo en un entorno separado
 ```sh
 brew install ffmpeg
 python3 -m venv data/transcription-env
+data/transcription-env/bin/python -m pip install -r tooling/requirements-pip.txt
 data/transcription-env/bin/python -m pip install -r tooling/requirements-transcription.txt
 data/transcription-env/bin/python -c "from huggingface_hub import snapshot_download; snapshot_download('mlx-community/cohere-transcribe-2.0-8bit', local_dir='data/models/cohere-transcribe-2.0-8bit')"
 ```
 
-Los paquetes se instalan solo desde `tooling/requirements-transcription.txt`: versiones exactas con el hash de cada rueda (`--require-hashes`, sin compilar nada: `--only-binary :all:`), incluida la versión de pip, así que una versión cambiada o retirada no entra sin avisar. La última línea descarga el modelo una sola vez (aprox. 2,6 GB). Es la única
-descarga del flujo y no se ejecuta desde la app. Si la memoria aprieta, usa
-`mlx-community/cohere-transcribe-2.0-nano-8bit` (0,8 GB al transcribir, más
-rápido) en la misma carpeta de modelos y apúntalo con `INTERVIEW_TRANSCRIBE_MODEL`.
-Con esas rutas, en la instalación desde el proyecto, no hay nada más que configurar: la app usa por defecto
-`data/transcription-env/bin/python` (si existe) y `data/models/cohere-transcribe-2.0-8bit`,
-también al abrirla desde el icono del Escritorio. Solo si los tienes en otro
-lugar, indícalo al abrir la app (cada variable gana sobre su valor por defecto):
+The packages install only from `tooling/requirements-pip.txt` and `tooling/requirements-transcription.txt`: exact
+versions with the hash of each wheel (`--require-hashes`, nothing built: `--only-binary :all:`), so a changed or
+pulled version never gets in unnoticed. pip goes first and alone: a new venv brings the pip its Python bundles, and
+the older ones stop on mlx-audio's extras before installing anything. The last line downloads the model once (about
+2.6 GB). It is the only download of the setup and the app never runs it. If memory is tight, use
+`mlx-community/cohere-transcribe-2.0-nano-8bit` (0.8 GB while transcribing, faster) in the same models folder and
+point `INTERVIEW_TRANSCRIBE_MODEL` at it. With these paths, in the install from the project, there is nothing else to
+configure: the app uses `data/transcription-env/bin/python` (if it exists) and `data/models/cohere-transcribe-2.0-8bit`
+by default, also when opened from the Desktop icon. Only if you keep them elsewhere, say so when opening the app (each
+variable wins over its default):
 
 ```sh
 INTERVIEW_TRANSCRIBE_PYTHON=/ruta/a/python \
