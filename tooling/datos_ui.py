@@ -25,7 +25,7 @@ def section(csrf):
     """The two actions of Ajustes → Tus datos."""
     return (f'<form method=post action=/ajustes/exportar data-download>{_hidden(csrf)}<h3>Exportar mis datos</h3>'
             '<p class=hint>Un .zip con tus vacantes, perfiles, documentos, historias y grabaciones, y una lista con la huella '
-            'de cada archivo. No lleva llaves: Gmail y tu llave de IA se vuelven a poner en la Mac nueva.</p>'
+            'de cada archivo. El .zip no va cifrado: quien lo tenga puede leerlo, así que guárdalo donde solo tú llegues. No lleva llaves: Gmail y tu llave de IA se vuelven a poner en la Mac nueva.</p>'
             '<div class=row><button>Exportar mis datos</button></div></form>'
             f'<div><h3>Importar una carpeta o un .zip</h3>{section_import(csrf)}</div>')
 

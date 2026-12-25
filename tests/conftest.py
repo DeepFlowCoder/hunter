@@ -251,7 +251,7 @@ def private_state_in_tmp(tmp_path, monkeypatch):
     paths per test and also redirects any constant that resolves under the checkout's
     data/, Opportunities/ or recordings/ folders (or the main checkout's, from a worktree).
     """
-    from tooling import applications, documents, pipeline_db, prefill, triage
+    from tooling import applications, documents, filevault, pipeline_db, prefill, triage
     for mod_name, module in list(sys.modules.items()):
         if not (mod_name == "tooling" or mod_name.startswith("tooling.")):
             continue
@@ -275,4 +275,6 @@ def private_state_in_tmp(tmp_path, monkeypatch):
     monkeypatch.setattr(triage, "EXAMPLE_PROFILES_DIR", str(root / "tooling" / "profiles"))
     monkeypatch.setattr(documents, "CHROMES", ())  # never launch the real Chrome by accident
     monkeypatch.setattr(documents, "VENTANA_ARCHIVO", None)
+    monkeypatch.setattr(filevault, "PROGRAM", str(Path(SESSION_TMP) / "sin-fdesetup"))  # reads «unknown» on every host
+    monkeypatch.setitem(filevault._state, "value", "")
     # BUSQUEDA_VENTANA points at a missing file under SESSION_TMP (private_env), so WebKit is never launched.
