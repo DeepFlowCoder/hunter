@@ -1126,8 +1126,9 @@ def test_a_roles_page_opens_with_the_verdict_header_of_its_case_until_it_is_sent
         return re.search(r'<div class=verdict>.*?<div class=criteria>(?:<span>[^<]+</span><div class=bar><i[^>]*></i></div>'
                          r'<span class="num[^"]*">\d+ de \d+</span>)+</div>', page, re.S).group(0)
     case = header(b.get(f"/decidir?vista=todas&caso={k}")[2])
-    assert case.startswith('<div class=verdict><p class=verdict-num>85</p><span class="chip is-ok">Postular</span>'
-                           "<span class=hint>de 100 · por reglas</span></div><div class=ruler ")
+    # «de 100» stands beside the score, the verdict after it (intent: the approved plan's visible fixes)
+    assert case.startswith('<div class=verdict><p class=verdict-num>85</p><span class=hint>de 100 · por reglas</span>'
+                           '<span class="chip is-ok">Postular</span></div><div class=ruler ')
     assert case.count(" de ") == 1 + 6  # the ruler's name and six criteria
     page = b.get("/vacante?k=" + k)[2]
     assert header(page) == case and page.index("<div class=verdict>") < page.index("<h2>Siguiente paso</h2>")

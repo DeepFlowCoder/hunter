@@ -436,5 +436,7 @@ def test_the_blocked_launcher_refuses_before_resolving_the_program_or_asking_abo
     monkeypatch.setattr(claude_code, "QUOTA_BLOCK", REAL_BLOCK)
     monkeypatch.setattr(claude_code, "executable", lambda: pytest.fail("the program must not be resolved"))
     monkeypatch.setattr(claude_code, "_auth", lambda exe: pytest.fail("the account must not be asked"))
-    with pytest.raises(claude_code.Failed, match="no puede comprobar"):
+    with pytest.raises(claude_code.Failed, match="no puede comprobar") as stopped:
         claude_code.run("p", "s", "sonnet", "http://127.0.0.1:1/", "secret", [])
+    # only a stopped send says the question stayed; screens show the block as a state (intent: the plan's visible fixes)
+    assert str(stopped.value) == f"{REAL_BLOCK} Tu pregunta no salió de tu Mac." and "no salió" not in REAL_BLOCK

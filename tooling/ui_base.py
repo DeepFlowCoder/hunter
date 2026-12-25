@@ -343,7 +343,7 @@ label.opt{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:var(--s
 label.opt input{grid-row:1/3;width:1.375rem;height:1.375rem;min-width:0;min-height:0;margin:0;padding:0;accent-color:var(--bar)}
 .opt-c{font:500 var(--t-sm) var(--font-mono);font-variant-numeric:tabular-nums}.opt-l{grid-column:2/4}
 @media(max-width:640px){.mhead{grid-template-columns:minmax(0,1fr) 8rem}.mnow{grid-column:1/3;grid-row:2}}
-.chips{margin-top:var(--sp-1);display:flex;gap:var(--sp-1);flex-wrap:wrap}
+.chips{margin-top:var(--sp-1);display:flex;gap:var(--sp-1);flex-wrap:wrap}.chips>.hint{align-self:center}
 .chip{display:inline-flex;align-items:center;gap:var(--sp-1);min-height:1.625rem;padding:2px var(--sp-2);border-radius:var(--r-1);
 background:var(--raised);color:var(--fg);font:500 var(--t-xs)/1.3 var(--font-ui)}
 .chip.new{color:var(--bar);font-weight:600}
@@ -498,7 +498,7 @@ text-decoration:none;border-radius:var(--r-1)}
 .paso:last-child{border-bottom:0}.paso-role{min-width:0;flex:1 1 auto}.paso-role>a{color:var(--fg);text-decoration:none}
 .paso-role>a:hover b{text-decoration:underline}.paso-role>a span,.paso-role p{color:var(--muted);font-size:var(--t-sm)}
 .paso-role p{margin:0}.paso-role p b{color:var(--fg);font-weight:500}.paso-role p b.ojo{color:var(--consider)}.paso-role{line-height:1.3}.paso-role>a{display:block;min-height:0}.paso>a:only-child{min-height:0;padding:var(--sp-1) 0}.path{line-height:1.3}.paso>.btn,.paso>.chip{flex:none}
-.paso-role p .chip{vertical-align:middle}
+.paso-role p .chip,.item-t .chip{vertical-align:middle}
 .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(14rem,1fr));gap:var(--sp-3);align-items:start;margin:0 0 var(--sp-3)}
 .col h3{display:flex;justify-content:space-between;margin:0 0 var(--sp-2);font-size:var(--t-md)}
 .mini{display:flex;flex-direction:column;gap:2px;padding:var(--sp-2) var(--sp-3);margin:0 0 var(--sp-2);color:var(--fg);text-decoration:none;
@@ -534,7 +534,7 @@ details.stage-menu{margin-top:var(--sp-2)}details.stage-menu summary{color:var(-
 .home>*{grid-column:1}.home>.panels{grid-column:2;grid-row:1/span 4}}
 /* Oportunidades: the week's sentence on top, then one lane. A lane's case draws the role's asks one after the
    other, each the same card body the decision cards use. Hunter's voice (profile conversation) keeps its bubbles. */
-.voice{margin:2px 0 0;font:var(--type-title);line-height:1.3;letter-spacing:-.01em}.voice a{color:inherit;text-decoration-thickness:1px}
+.voice{margin:2px 0 0;font:var(--type-title);line-height:1.3;letter-spacing:-.01em}.voice a{color:inherit;text-decoration:none}.voice a:is(:hover,:focus-visible){text-decoration:underline;text-decoration-thickness:1px}
 .home-head{margin:0 0 var(--sp-4)}.home-head .hint{margin:var(--sp-1) 0 0}
 /* A lane's list and case end with no margin of their own, so the row keeps its own gap above it. */
 .offer-row{margin-top:var(--sp-3)}.offer-row p{margin:0}.offer-row b{color:var(--bar)}

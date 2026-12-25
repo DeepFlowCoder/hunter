@@ -745,7 +745,7 @@ class Caller:
         try:
             answer = validate(ask_plan(text, system, schema, self.model, via=via, timeout=PLAN_TIMEOUT), names)
         except claude_code.Failed as exc:  # says what to do in the person's words
-            blocked = str(exc) == claude_code.QUOTA_BLOCK
+            blocked = str(exc) == claude_code.refused()
             error = {"kind": "plan_blocked" if blocked else "plan", "message": str(exc)}
             self.budget_reason = "plan_blocked" if blocked else "plan_unavailable"
         except coach.APIError as exc:  # code_failure's: the traceback is in the failure log

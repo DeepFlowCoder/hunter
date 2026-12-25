@@ -74,6 +74,7 @@ def test_while_the_quota_block_stands_the_box_explains_it_and_neither_probes_nor
     page = b.get("/ajustes/claude")[2]
     box = page.split("<h3>Tu plan de Claude</h3>")[1].split("</div>")[0]
     assert REAL_BLOCK.split(":")[0] in box and "name=extra_off" not in box
+    assert "no salió de tu Mac" not in page  # a state, with no question asked (intent: the plan's visible fixes)
     _confirm(b, extra_off="1")
     assert sr.confirmed_account() == "" and program.launches() == []
 

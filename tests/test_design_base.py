@@ -201,7 +201,8 @@ def test_the_verdict_is_a_state_chip_with_its_word(running):
     words = {}
     for quoted, title in cases.items():
         sheet = b.get("/decidir?vista=todas&caso=" + quoted)[2].split("<section class=case id=caso")[1].split("</section>")[0]
-        words[title] = re.search(r'<div class=verdict><p class=verdict-num>\d+</p><span class=("chip [\w-]+"|chip)>([^<]+)</span>',
+        words[title] = re.search(r'<div class=verdict><p class=verdict-num>\d+</p><span class=hint>de 100 · [^<]+</span>'
+                                 r'<span class=("chip [\w-]+"|chip)>([^<]+)</span>',
                                  sheet).groups()
     assert words == {"Senior Program Manager, Operations": ('"chip is-ok"', "Postular"),
                      "Operations Manager": ('"chip is-warn"', "Considerar")}

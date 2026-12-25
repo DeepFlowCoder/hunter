@@ -2,7 +2,8 @@
 the dispatcher's lock sets: paste an offer, confirm its terms, choose the ask, read the message, delete the sealed text.
 
 Intent sources: the approved plan's part 3 («Puedes soltar o pegar una oferta») and part 4 (terms confirmed by the person,
-they stay), and the choice that keeping an offer moves the role to Oferta. The window program and the
+they stay), the choice that keeping an offer moves the role to Oferta, and the visible fix that a page with no offer
+shows the paste form instead of folding it away. The window program and the
 Keychain are the stand-ins of tests/conftest.py and tests/test_ofertas.py."""
 import re
 
@@ -25,11 +26,13 @@ def test_pasting_an_offer_confirming_its_terms_and_asking_runs_end_to_end(runnin
     assert status == 200 and "script-src 'nonce-" in headers['Content-Security-Policy']
     nonce = re.search(r"script-src 'nonce-([^']+)'", headers['Content-Security-Policy']).group(1)
     assert 'ondrop' not in page and 'id=oferta-texto' in page and f'<script nonce="{nonce}">' in page and "getElementById('oferta-texto')" in page
+    assert '<section class=box><h2>Me llegó la oferta por otro lado</h2><form' in page and '<details class=fold>' not in page
     csrf = re.search(r'name=csrf value="([^"]+)"', page).group(1)
 
     assert b.post('/oferta/pegar', {'csrf': csrf, 'k': key, 'text': OFFER}, headers=origin)[0] == 303
     _, _, page = b.get(page_url)
     assert 'Oferta guardada' in page and 'Confirma los términos' in page and 'value="78000"' in page
+    assert '<details class=fold><summary>Me llegó la oferta por otro lado</summary>' in page  # beside an offer it folds
     mail_id = re.search(r'data-offer="([^"]+)"', page).group(1)
     assert core.db_rows('SELECT status FROM opportunities WHERE key=?', (key,))[0]['status'] == 'Offer'
 
