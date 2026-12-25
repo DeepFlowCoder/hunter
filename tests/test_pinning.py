@@ -4,15 +4,21 @@ Intent source: the request that no unpinned package runs beside the key that sig
 install is reproducible: requirement files pinned by hash and taken only as wheels for the app, CI and the bundle; the
 signing in a step that runs the standard library alone; every action pinned by commit with its tag in a comment; the
 bundled Python's hash kept in the repository; and a test that fails when a requirement has no hash or an action is not
-pinned. The files read here are the ones pip, the packaging script and GitHub Actions read.
+pinned. Then the follow-up that the iPhone workflow, which still ran `brew install xcodegen` by name, take XcodeGen at a
+fixed version with a checked hash. The files read here are the ones pip, the packaging script and GitHub Actions read.
 """
 import base64
+import hashlib
+import os
 import re
+import shutil
 import stat
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -29,6 +35,8 @@ VALUE_OPTIONS = {"-r", "--requirement", "-t", "--target", "--only-binary", "--pr
 ACTION = re.compile(r"[\w.-]+/[\w.-]+(?:/[\w./-]+)?@[0-9a-f]{40}")
 USES_LINE = re.compile(r"^\s*(?:-\s+)?uses:\s*['\"]?([^\s'\"#]+)['\"]?\s*(#.*)?$")
 TAG_COMMENT = re.compile(r"#\s*v\d+(?:\.\d+)*\s*$")
+BREW_INSTALL = re.compile(r"\bbrew\s+(?:install|reinstall|upgrade)\b")
+XCODEGEN_SUMS = ROOT / "ios" / "xcodegen" / "SHA256SUMS"
 
 
 def _logical_lines(path):
@@ -201,3 +209,86 @@ def test_the_requirement_files_are_found_wherever_the_app_runs():
     for path in (recordings.REQUIREMENTS_ENV, recordings.REQUIREMENTS_DIAR):
         assert path.is_absolute() and path.is_file()
         assert str(path) in recordings.ENV_STEPS + recordings.DIAR_STEPS
+
+
+def test_no_workflow_or_script_installs_from_homebrew_by_name():
+    found = [where for where, text in _scripts() if BREW_INSTALL.search(text)]
+    assert not found, f"brew installs whatever version its formula holds that day: {found}"
+
+
+def test_the_kept_xcodegen_sum_is_one_release_zip_with_its_version():
+    text = XCODEGEN_SUMS.read_text(encoding="utf-8")
+    # the workflow reads it with `read`, which fails under `bash -e` on a last line without its newline
+    assert text.endswith("\n") and len(text.splitlines()) == 1, text
+    assert re.fullmatch(r"[0-9a-f]{64}  xcodegen-\d+\.\d+\.\d+\.zip", text.strip()), text
+
+
+def _program(folder, name, text):
+    path = folder / name
+    path.write_text(text, encoding="utf-8")
+    path.chmod(path.stat().st_mode | stat.S_IEXEC)
+
+
+def _xcodegen_zip(path, line):
+    """A release zip laid out like XcodeGen's: its bin/xcodegen writes `line`, where it runs and its arguments."""
+    script = f'#!/bin/sh\necho "{line} $(pwd -P) $*" >> "$RECORD"\n'
+    info = zipfile.ZipInfo("xcodegen/bin/xcodegen")
+    info.external_attr = 0o100755 << 16
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr(info, script)
+    return path
+
+
+def _run_xcodegen_step(tmp_path, served):
+    """Runs ios.yml's own step as the runner does (`bash -e`), with the download and the unzip stood in for."""
+    steps = yaml.safe_load((WORKFLOWS / "ios.yml").read_text(encoding="utf-8"))["jobs"]["ios"]["steps"]
+    script = next(step["run"] for step in steps if step.get("name") == "Generate the Xcode project")
+    bin_dir, workspace, runner_temp = tmp_path / "bin", tmp_path / "workspace", tmp_path / "runner"
+    for folder in (bin_dir, workspace / "ios" / "xcodegen", runner_temp):
+        folder.mkdir(parents=True)
+    kept = _xcodegen_zip(tmp_path / "kept.zip", "xcodegen")
+    sum_line = f"{hashlib.sha256(kept.read_bytes()).hexdigest()}  xcodegen-9.8.7.zip\n"
+    (workspace / "ios" / "xcodegen" / "SHA256SUMS").write_text(sum_line, encoding="utf-8")
+    other = _xcodegen_zip(tmp_path / "other.zip", "other")
+    _program(bin_dir, "curl", f"""#!{sys.executable}
+import os, shutil, sys
+with open(os.environ["RECORD"], "a") as record:
+    record.write("curl " + sys.argv[-1] + "\\n")
+shutil.copyfile(os.environ["SERVED"], sys.argv[sys.argv.index("-o") + 1])
+""")
+    _program(bin_dir, "unzip", f"""#!{sys.executable}
+import os, sys, zipfile
+with open(os.environ["RECORD"], "a") as record:
+    record.write("unzip\\n")
+args = sys.argv[1:]
+dest = args[args.index("-d") + 1]
+archive = next(a for a in args if not a.startswith("-") and a != dest)
+with zipfile.ZipFile(archive) as z:
+    for info in z.infolist():
+        os.chmod(z.extract(info, dest), (info.external_attr >> 16) & 0o777)
+""")
+    # an xcodegen the runner image might carry on PATH; the step must never run it
+    _program(bin_dir, "xcodegen", '#!/bin/sh\necho decoy >> "$RECORD"\n')
+    record = tmp_path / "record.txt"
+    record.touch()
+    env = dict(os.environ, PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}", RUNNER_TEMP=str(runner_temp),
+               RECORD=str(record), SERVED=str(kept if served == "kept" else other))
+    done = subprocess.run(["bash", "-e", "-c", script], cwd=workspace, env=env, capture_output=True, text=True,
+                          timeout=60)
+    return done, record.read_text().splitlines(), workspace.resolve(), runner_temp
+
+
+@pytest.mark.skipif(not shutil.which("shasum"), reason="the step checks the download with shasum")
+def test_the_iphone_workflow_runs_the_xcodegen_whose_sum_is_kept_and_never_one_on_path(tmp_path):
+    done, record, workspace, _ = _run_xcodegen_step(tmp_path, served="kept")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert record == ["curl https://github.com/yonaskolb/XcodeGen/releases/download/9.8.7/xcodegen.zip", "unzip",
+                      f"xcodegen {workspace} --version", f"xcodegen {workspace / 'ios'} generate"]
+
+
+@pytest.mark.skipif(not shutil.which("shasum"), reason="the step checks the download with shasum")
+def test_the_iphone_workflow_stops_on_a_download_that_is_not_the_kept_one_before_unpacking_it(tmp_path):
+    done, record, _, runner_temp = _run_xcodegen_step(tmp_path, served="other")
+    assert done.returncode != 0
+    assert record == ["curl https://github.com/yonaskolb/XcodeGen/releases/download/9.8.7/xcodegen.zip"]
+    assert not (runner_temp / "xcodegen").exists()
