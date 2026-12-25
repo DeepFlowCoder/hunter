@@ -871,14 +871,9 @@ def cmd_score(args):
 
 
 def cmd_daily(args):
-    try:
-        from process_lock import ProcessLock
-    except ImportError:
-        from tooling.process_lock import ProcessLock
     profile_paths = resolve_profile_paths(args.profile)
     profiles = load_profiles(args.profile)
-    summary = run_daily(profiles, n=args.n, caller=second_reader.Caller(),
-                        lock=ProcessLock(pipeline_db.DB + ".app.lock"))
+    summary = run_daily(profiles, n=args.n, caller=second_reader.Caller(), lock=pipeline_db.lock())
     if args.json:
         print(json.dumps(summary, ensure_ascii=False, indent=2, default=str))
     else:

@@ -80,41 +80,39 @@ def test_process_lock_is_reentrant_and_excludes_a_second_process(tmp_path):
         assert lock.depth == 1
 
 
-def test_scheduled_run_uses_the_app_lock_and_a_private_temp(pipeline):
+def test_scheduled_run_holds_no_lock_and_uses_a_private_temp(pipeline):
+    # Each step of daily.sh takes the app's lock around its own writes: a lock held here would keep every screen
+    # waiting through the whole run, network included (the request for short locks).
     captured = {}
     phases = []
     def runner(args, **kwargs):
         captured.update(kwargs)
         assert Path(kwargs["env"]["TMPDIR"]).is_dir()
         assert kwargs["env"]["TMPDIR"] != os.environ.get("TMPDIR")
+        assert kwargs["env"]["PYTHON"] == os.environ.get("PYTHON", sys.executable)
         phases.append(Path(args[1]).name)
-        with open(pipeline.db + ".app.lock") as f:
-            if phases[-1] == "triage.py":
-                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                assert args[2:] == ["daily", "--report"]
-            else:
-                with pytest.raises(BlockingIOError):
-                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        assert kwargs["env"]["DAILY_DEFER_TRIAGE"] == "1"
+        with open(pipeline.db + ".app.lock", "a") as f:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
         return SimpleNamespace(returncode=7)
     assert scheduled_daily.run(str(pipeline.tmp_path), runner) == 7
-    assert phases == ["daily.sh", "triage.py", "daily_notice.py"]
+    assert phases == ["daily.sh"]
     assert not Path(captured["env"]["TMPDIR"]).exists()
 
 
-def test_daily_shell_defers_triage_and_notice_only_for_scheduler(tmp_path):
+def test_daily_shell_runs_every_step_in_order(tmp_path):
     calls = tmp_path / "calls"
     python = tmp_path / "fake-python"
     python.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$DAILY_TEST_CALLS"\n')
     python.chmod(0o700)
     script = Path(__file__).resolve().parents[1] / "tooling" / "daily.sh"
     result = subprocess.run(["/bin/bash", str(script)], env={**os.environ, "PYTHON": str(python),
-                            "DAILY_TEST_CALLS": str(calls), "DAILY_DEFER_TRIAGE": "1"}, capture_output=True)
+                            "DAILY_TEST_CALLS": str(calls)}, capture_output=True)
     assert result.returncode == 0
     commands = calls.read_text().splitlines()
     assert commands == ["tooling/discover.py run", "tooling/gmail_alerts.py sync --if-connected --replies",
                         "tooling/capture_mail.py", "tooling/linkedin_alerts.py run --inbox",
-                        "tooling/linkedin_alerts.py resolve"]
+                        "tooling/linkedin_alerts.py resolve", "tooling/triage.py daily --report",
+                        "tooling/daily_notice.py send"]
 
 
 def _bundle(tmp_path, name="Hunter.app"):

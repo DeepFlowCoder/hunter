@@ -319,3 +319,42 @@ def test_the_export_survives_a_reader_that_pauses(running, tmp_path):
     finally:
         s.close()
     assert "data/big.bin" in zipfile.ZipFile(io.BytesIO(data)).namelist()
+
+
+def test_other_screens_answer_while_a_paused_reader_holds_the_export(running, tmp_path):
+    # The save panel stays open with the download half read: the export streams outside the app lock, so the other
+    # screens answer meanwhile (the request for short locks), and the whole .zip still arrives once reading resumes.
+    import concurrent.futures
+    import hashlib
+    import socket as sock
+    b = running.browser
+    root = tmp_path / "mi-busqueda"
+    (root / "data").mkdir(parents=True, exist_ok=True)
+    (root / "data" / "big.bin").write_bytes(os.urandom(16 * 1024 * 1024))  # more than both socket buffers hold
+    s = sock.socket(sock.AF_INET, sock.SOCK_STREAM)
+    s.setsockopt(sock.SOL_SOCKET, sock.SO_RCVBUF, 64 * 1024)
+    s.settimeout(30)
+    s.connect(("127.0.0.1", b.port))
+    try:
+        body = urllib.parse.urlencode({"csrf": b.csrf("/ajustes")})
+        s.sendall((f"POST /ajustes/exportar HTTP/1.1\r\nHost: 127.0.0.1:{b.port}\r\nCookie: {b.cookie}\r\n"
+                   f"Content-Type: application/x-www-form-urlencoded\r\nContent-Length: {len(body)}\r\n\r\n").encode() + body.encode())
+        received = b""
+        while b"\r\n\r\n" not in received:
+            received += s.recv(65536)
+        head, data = received.split(b"\r\n\r\n", 1)
+        assert b" 200 " in head.split(b"\r\n", 1)[0]
+        total = int(re.search(rb"[Cc]ontent-[Ll]ength: (\d+)", head).group(1))
+        with concurrent.futures.ThreadPoolExecutor(1) as pool:  # the reader reads nothing more meanwhile
+            assert pool.submit(b.get, "/ajustes").result(timeout=5)[0] == 200
+        while len(data) < total:
+            chunk = s.recv(1024 * 1024)
+            assert chunk, "the export stopped while the reader paused"
+            data += chunk
+    finally:
+        s.close()
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        manifest = json.loads(z.read(datos_zip.MANIFIESTO))
+        assert "data/big.bin" in [entry["ruta"] for entry in manifest["archivos"]]
+        for entry in manifest["archivos"]:
+            assert hashlib.sha256(z.read(entry["ruta"])).hexdigest() == entry["sha256"], entry["ruta"]

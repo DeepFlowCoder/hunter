@@ -42,8 +42,10 @@ import os, re, io, json, sqlite3, datetime, sys, shutil, tempfile, argparse, wea
 from typing import Any
 try:
     import state_file
+    from process_lock import ProcessLock
 except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import state_file
+    from tooling.process_lock import ProcessLock
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 DEFAULT_DB = os.path.join(ROOT, "data", "pipeline.sqlite")
 DB   = os.environ.get("PIPELINE_DB") or DEFAULT_DB
@@ -154,6 +156,11 @@ def _new_work_file() -> str:
     fd, path = tempfile.mkstemp(prefix=stem + "-", suffix=ext, dir=os.path.dirname(WORK))
     os.close(fd)
     return path
+
+def lock() -> ProcessLock:
+    """The one lock every writer of this database shares: the app and each step of the daily run, each in its own
+    process. Saves copy a whole file back, so two writers without it can lose a save or interleave one."""
+    return ProcessLock(DB + ".app.lock")
 
 def connect(seed_if_missing=True) -> sqlite3.Connection:
     # A fresh work file per connection: two Hunters, scripts or tests sharing one temp

@@ -77,6 +77,37 @@ def test_the_database_travels_as_sqlite_backup_taken_under_the_lock(tmp_path):
     assert sqlite3.connect(copy).execute("SELECT COUNT(*) FROM opportunities").fetchone() == (2,)
 
 
+def test_the_zip_is_built_after_the_lock_from_the_copy_taken_under_it(tmp_path):
+    # The export holds the lock only for its copy, so other screens answer while the .zip is built and streamed; a
+    # save made right after the copy waits for nothing and does not reach the .zip (the request for short locks).
+    root = tmp_path / "r"
+    root.mkdir()
+    db = make_search(str(root))
+    out = tmp_path / "x.zip"
+    started = []
+
+    class Lock:
+        def __enter__(self):
+            pass
+
+        def __exit__(self, *a):
+            started.append(os.path.exists(out) or os.path.exists(str(out) + ".parte"))
+            (root / "Opportunities" / "acme" / "nota.md").write_text("cambiada después de la copia\n", encoding="utf-8")
+            con = sqlite3.connect(db)
+            con.execute("INSERT INTO opportunities(key, company, title, status) VALUES ('k9', 'Acme', 'Nueva', 'New')")
+            con.commit()
+            con.close()
+    manifest = datos_zip.export(str(root), str(out), db=db, lock=Lock(), now=NOW)
+    assert started == [False]
+    with zipfile.ZipFile(out) as z:
+        assert z.read("Opportunities/acme/nota.md") == b"nota\n"
+        for entry in manifest["archivos"]:
+            assert hashlib.sha256(z.read(entry["ruta"])).hexdigest() == entry["sha256"], entry["ruta"]
+        copy = tmp_path / "copia.sqlite"
+        copy.write_bytes(z.read("data/pipeline.sqlite"))
+    assert sqlite3.connect(copy).execute("SELECT COUNT(*) FROM opportunities").fetchone() == (2,)
+
+
 def test_round_trip_into_an_empty_folder_is_identical_to_the_zip_and_counts_what_it_brings(mine, tmp_path):
     root, db, out = mine
     stage, pkg = package(out)
