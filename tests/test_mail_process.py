@@ -22,6 +22,14 @@ ASK = "¿Es tu proceso? Example Co te escribió sobre " + ROLE
 INTERVIEW = {"date": "2027-01-04", "time": "14:00 America/Monterrey", "on": "interview"}
 
 
+@pytest.fixture(autouse=True)
+def forget_followed_companies():
+    """MAIL_EVENTS is one file for the whole session: a company a test follows must not reach the next test."""
+    yield
+    if os.path.exists(mail_follow.path()):
+        os.remove(mail_follow.path())
+
+
 def events(*found):
     mail_replies.save_events([{"id": f"19b3f0c2a1d4e5{n:02x}", "company": "Example Co", "kind": "reply", "at": "2026-11-20",
                                "key": "", **e} for n, e in enumerate(found)])
