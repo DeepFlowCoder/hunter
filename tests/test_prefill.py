@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 import re
 import shutil
-import socket
 import subprocess
 import urllib.parse
 
@@ -13,7 +12,7 @@ import yaml
 
 from tooling import app as appmod, applications, career_sites, documents, drafting, phone, prefill
 from tooling import app_core
-from tests.support_app import Browser
+from tests.support_app import Browser, _post_while_sending
 from tests.support_discover import TODAY
 from tests.support_drafting import OUTPUT, Store, fake_api
 from tests.support_prefill import ANA, EXTENSION, FIXTURES, FORM_URL, ORIGIN, code, ext, fields, pair, postular
@@ -327,21 +326,8 @@ def test_a_refusal_reaches_the_extension_whole_while_the_body_is_still_arriving(
     if case != "no origin":
         headers["Origin"] = ORIGIN
     payload = json.dumps({"url": FORM_URL, "texto": "x" * 250_000}).encode()
-    head = "".join(f"{k}: {v}\r\n" for k, v in {**headers, "Content-Length": len(payload)}.items())
-    s = socket.socket()
-    s.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)  # too small to hold the body: the send waits on the server
-    s.settimeout(3)  # under uploads.DRAIN_TIMEOUT, so a server waiting for bytes it already read fails here
-    try:
-        s.connect(("127.0.0.1", a.port))
-        s.sendall(f"POST /llenar/vacante HTTP/1.1\r\n{head}\r\n".encode() + payload)
-        raw = b""
-        while chunk := s.recv(65536):
-            raw += chunk
-    finally:
-        s.close()
-    first, _, rest = raw.partition(b"\r\n")
-    assert f" {status} ".encode() in first, first
-    assert sentence in rest.split(b"\r\n\r\n", 1)[1].decode("utf-8")
+    answer = _post_while_sending(a.port, "/llenar/vacante", headers, payload)
+    assert answer[0] == status and sentence in answer[1].decode("utf-8"), answer[0]
 
 
 def test_only_roles_that_passed_the_gate_get_values(running, stub_credential_store):

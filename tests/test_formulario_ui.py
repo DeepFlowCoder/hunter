@@ -11,8 +11,8 @@ import socket
 
 import pytest
 
-from tooling import app_core, formulario_ui, prefill
-from tests.support_app import _db, _raw_request
+from tooling import app_core, formulario_ui, phone, prefill
+from tests.support_app import _db, _post_while_sending, _raw_request
 from tests.support_prefill import FIXTURES, FORM_URL, ext, pair
 from tests.support_formulario_ui import PDF, credential, win
 
@@ -109,6 +109,33 @@ def test_an_oversized_form_request_reads_the_413_while_its_body_is_still_being_s
     finally:
         s.close()
 
+
+
+@pytest.mark.parametrize("case, status, sentence", [
+    ("no credential", 401, "Solo la ventana de Hunter puede usar esta dirección."),
+    ("a page's origin", 401, "Solo la ventana de Hunter puede usar esta dirección."),
+    ("not json", 415, "Petición no válida."),
+    ("tailnet host, phone off", 403, "Esta app solo responde en 127.0.0.1."),
+    ("tailnet host, phone on", 403, "El formulario solo responde en 127.0.0.1."),
+    ("no such address", 404, "No existe esa dirección."),
+])
+def test_a_refusal_reaches_the_window_whole_while_the_body_is_still_arriving(running, case, status, sentence):
+    # Intent: the window reads each refusal, never a network error. All but the last answer before the body is read,
+    # and closing a connection with its body unread resets it. An unknown address is judged after the body is read:
+    # that answer must close at once, with nothing left to wait on.
+    a = running.app
+    if case == "tailnet host, phone on":
+        phone.save({"enabled": True, "host": "mac.tailnet.ts.net"}, a.phone_state)
+    headers = {"Host": "mac.tailnet.ts.net" if case.startswith("tailnet") else f"127.0.0.1:{a.port}",
+               "Content-Type": "text/plain" if case == "not json" else "application/json"}
+    if case != "no credential":
+        headers[formulario_ui.HEADER] = credential(running)
+    if case == "a page's origin":
+        headers["Origin"] = "https://job-boards.greenhouse.io"
+    path = "/llenar/ventana/otra" if case == "no such address" else "/llenar/ventana/abrir"
+    payload = json.dumps({"key": "k", "fields": {"texto": "x" * 250_000}}).encode()
+    answer = _post_while_sending(a.port, path, headers, payload)
+    assert answer[0] == status and sentence in answer[1].decode("utf-8"), answer[0]
 
 @pytest.mark.parametrize("length", ["-1", "abc"])
 def test_a_bad_content_length_gets_a_400_at_once(running, length):
