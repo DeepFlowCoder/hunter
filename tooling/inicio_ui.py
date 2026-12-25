@@ -244,22 +244,29 @@ class Views:
         """One role in motion as a row of the list: the answer first, then company and title. `mark` is "current" for
         the row the person opened and "default" for the one the case shows on its own."""
         r = i["row"]
+        name = i.get("name") or _role_name(r)
         state = {"current": "class=\"item plain\" aria-current=true", "default": "class=\"item plain on\""}.get(mark, "class=\"item plain\"")
         return (f"<a {state} href=\"{_e(lane_href(lane, r['key']))}#caso\" data-row><span class=item-main>"
                 f"<span class=item-t><span>{proceso_ui._why(i)}</span></span>"
-                f"<span class=item-s><span>{_e(_role_name(r))}</span></span></span></a>")
+                f"<span class=item-s><span>{_e(name)}</span></span></span></a>")
 
     def _list_case(self, h, lane, groups, case_of):
         """Decidir's list and case: rows by group, the chosen one's case beside them (the first row without a
-        choice, so the pane is never empty)."""
-        listed = [i for _, group in groups for i in group]
-        chosen = next((i for i in listed if i["row"]["key"] == h.q.get("k")), None)
+        choice, so the pane is never empty). A group is (title, items) or (title, items, fold): with a fold its rows
+        sit in a closed `<details>` that opens on the chosen role. An item with `members` stands for those roles:
+        choosing one of them opens its own case."""
+        listed = [i for g in groups for i in g[1]]
+        chosen = next((i for i in listed + [m for i in listed for m in i.get("members", ())] if i["row"]["key"] == h.q.get("k")), None)
         shown = chosen or listed[0]
         rows = []
-        for title, group in groups:
-            if group:
+        for title, group, *fold in groups:
+            marked = [self._row(i, lane, "current" if i is chosen else "default" if i is shown else "") for i in group]
+            if fold and fold[0]:
+                rows.append(f"<details class=espera{' open' if chosen in group else ''}><summary>{_e(fold[0])}</summary>"
+                            + "".join(marked) + "</details>")
+            else:
                 rows.append(f"<h2 class=cohead>{_e(title)}</h2>" if title else "")
-                rows += [self._row(i, lane, "current" if i is chosen else "default" if i is shown else "") for i in group]
+                rows += marked
         case = (f"<a class=case-dim href=\"{_e(lane_href(lane))}\" tabindex=-1 aria-hidden=true></a>"
                 f"<section class=case id=caso tabindex=-1 aria-labelledby=caso-t>{case_of(shown, bool(chosen))}</section>")
         return f"<div class=\"decide has-case{' open' if chosen else ''}\"><div class=list>{''.join(rows)}</div>{case}</div>"
@@ -274,11 +281,11 @@ class Views:
         h.sess["flash"] = None
         return f"<p class=\"flash{' err' if kind == 'err' else ''}\" role=status>{_e(text)}</p>"
 
-    def _case_head(self, h, i, lane, close, meta):
-        """The role's name, its dates and, in a case the person opened, the result of their last press there."""
+    def _case_head(self, h, i, lane, close, meta, name=None):
+        """The role's name (or `name`), its dates and, in a case the person opened, the result of their last press there."""
         r = i["row"]
         closer = f"<a class=btn href=\"{_e(lane_href(lane))}\" data-close-case>Cerrar</a>" if close else ""
-        return (f"<div class=sheet-head><div><h2 id=caso-t>{_e(_role_name(r))}</h2>"
+        return (f"<div class=sheet-head><div><h2 id=caso-t>{_e(_role_name(r) if name is None else name)}</h2>"
                 f"<p class=hint>{meta}</p></div>{closer}</div>" + (self._note(h) if close else ""))
 
     @staticmethod
@@ -293,7 +300,7 @@ class Views:
             parts.append("Entrevista " + _e(interview_when(c["booking"], today)[0]))
         if c.get("since"):
             parts.append(f"desde el {_e(ui_text.date(c['since']))}")
-        if c.get("due") and c.get("state") != "closed":
+        if c.get("due") and c.get("state") != "closed" and i["stage"] != "oferta":  # an offer's day is the one confirmed
             parts.append(f"plazo {_e(ui_text.date(c['due']))}")
         parts += [f"del correo: {_e(ui_text.mail_date(d))}" for d in mail_replies.dates_for(i["row"]["key"], today)]
         return " · ".join(parts)
@@ -388,26 +395,38 @@ class Views:
         return "<div class=rows>" + "".join(proceso_ui.row_html(i, n == 0) for n, i in enumerate(shown)) + "</div>"
 
     @staticmethod
-    def _prepare_door(moving):
-        """Por enviar prepares the roles still to send in order, batch included; this is its door."""
-        n = sum(1 for i in moving if i["stage"] == "preparando")
-        if not n:
-            return ""
-        return (f"<div class=row><span>{n} {'postulación' if n == 1 else 'postulaciones'} por preparar</span>"
-                "<a class=\"btn t\" href=/por-enviar>Preparar en orden</a></div>")
+    def _phone_groups(groups):
+        """En curso on the phone: the same groups as the Mac's list, as Proceso's rows; the first row with a step
+        has the filled button, and a folded group is a closed `<details>`."""
+        first = next((i for g in groups for i in g["items"] if i["label"]), None)
+        out = []
+        for g in groups:
+            rows = "<div class=rows>" + "".join(proceso_ui.row_html(i, i is first) for i in g["items"]) + "</div>"
+            out.append(f"<details class=espera><summary>{_e(g['fold'])}</summary>{rows}</details>" if g["fold"]
+                       else f"<h2 class=cohead>{_e(g['title'])}</h2>{rows}")
+        return "".join(out)
+
+    def _bundle_case(self, h, i, close):
+        """The roles still to prepare as one case: Por enviar prepares them in order; its fold lists them."""
+        n = len(i["members"])
+        links = "".join(f"<li><a href=\"{_e(lane_href('curso', m['row']['key']))}#caso\">{_e(_role_name(m['row']))}</a></li>"
+                        for m in i["members"])
+        return (self._case_head(h, i, "curso", close, _e(i["name"]), name=i["why"].split(" · ")[0])
+                + "<div class=acts><a class=\"btn p\" href=\"/por-enviar\">Preparar en orden</a></div>"
+                + f"<details class=fold><summary>Ver las {n}</summary><ul class=por-preparar>{links}</ul></details>")
 
     def _curso_lane(self, h, moving, asks, today):
         # Interview transcripts that wait for their evaluation lead the lane, folded, only when there are some.
-        retro = proceso_ui.retro_notice() + self._prepare_door(moving)
+        retro = proceso_ui.retro_notice()
         if not moving:
             return retro + empty_html("/", "Nada en curso", "Lo que decidas postular aparece aquí con su siguiente paso.",
                                       ("/decidir", "Ver todas"))
-        toca = [i for i in moving if i["group"] == "toca"]
-        espera = [i for i in moving if i["group"] == "espera"]
+        groups = proceso_ui.groups(moving, today)
         if h.sess.get("via") == "phone":
-            return retro + self._phone_rows(toca + espera)
-        return retro + self._list_case(h, "curso", (("Te toca", toca), ("Esperando respuesta", espera)),
-                                       lambda i, close: self._curso_case(h, i, close, asks, today))
+            return retro + self._phone_groups(groups)
+        return retro + self._list_case(
+            h, "curso", [(g["title"], g["items"], g["fold"]) for g in groups],
+            lambda i, close: (self._bundle_case(h, i, close) if i.get("members") else self._curso_case(h, i, close, asks, today)))
 
     def _despues_lane(self, h, held, today):
         if not held:
@@ -427,7 +446,8 @@ class Views:
         rows, hist = db_rows("SELECT * FROM opportunities"), workflow.history()
         candidates, _ = core.queues(profiles, self.app.targets_path, self.app.scores, getattr(h, "pending", None))
         deck = self._to_decide(candidates, today)
-        listed = proceso_ui.items(core.in_progress(), hist, today, outreach.records(), interviews.records())
+        listed = proceso_ui.items(core.in_progress(), hist, today, outreach.records(), interviews.records(),
+                                  proceso_ui.offer_days(mail_replies.load_events()))
         moving = [i for i in listed if i["group"] != "pausa"]
         held = [i for i in listed if i["group"] == "pausa"]
         lane = h.q.get("carril") if h.q.get("carril") in dict(LANES) else ("decidir" if deck else "curso")
