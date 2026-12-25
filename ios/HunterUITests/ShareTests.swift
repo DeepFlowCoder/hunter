@@ -58,9 +58,8 @@ final class ShareTests: XCTestCase {
                 guard more.waitForExistence(timeout: 30) else { continue }
                 more.tap()
                 guard shareItem.waitForExistence(timeout: 5) else {
-                    // A popover that is already gone can still be listed (see closeTip).
                     let dismiss = safari.otherElements["PopoverDismissRegion"].firstMatch
-                    if dismiss.isHittable { dismiss.tap() }
+                    if dismiss.exists { dismiss.tap() }
                     continue
                 }
                 shareItem.tap()
@@ -71,9 +70,7 @@ final class ShareTests: XCTestCase {
     }
 
     /// Waits up to `wait` seconds for Safari's tip, closes it if it is up and checks it is closed; a close tap that was
-    /// dropped is made again. The tip counts as up only while its close button can be hit, never merely because it is
-    /// listed: after a toolbar tap had closed the tip, Safari's accessibility tree still listed it in some readings
-    /// for seconds while nothing showed on screen and the next tap reached the toolbar.
+    /// dropped is made again. The tip counts as up while its close button can be hit, which is what a tap meets.
     private func closeTip(in safari: XCUIApplication, waitingUpTo wait: TimeInterval) {
         let close = safari.otherElements["TipView"].buttons["xmark.circle.fill"].firstMatch
         var up = wait > 0 ? XCTWaiter().wait(for: [hittable(close, true)], timeout: wait) == .completed : close.isHittable
@@ -82,8 +79,8 @@ final class ShareTests: XCTestCase {
             close.tap()
             up = XCTWaiter().wait(for: [hittable(close, false)], timeout: 5) != .completed
         }
-        // The check reads no second time: a tip that comes up after the reading above is closed by the next toolbar
-        // tap, whose try is then made again.
+        // The check reads no second time: the tip can come up between two readings. One that comes up after the reading
+        // above is closed by the next toolbar tap, whose try is then made again.
         XCTAssertFalse(up, "Safari's tip is closed before Share is looked for\n" + safari.debugDescription)
     }
 
