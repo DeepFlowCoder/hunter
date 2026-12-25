@@ -37,6 +37,11 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import (bank, claude_code, discover, evaluator, failures, fit_compare, pipeline_db, providers,
                          role_fit, second_reader, triage)
 
+try:
+    import rutas
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import rutas
+
 PART_ES = {"role": "Rol", "strengths": "Fortalezas", "learning": "Aprendizaje"}
 LIST_LABEL = {"do": "Lo que quieres hacer", "avoid": "Lo que quieres evitar", "strengths": "Tus fortalezas",
               "learn": "Lo que quieres aprender"}
@@ -471,6 +476,12 @@ def _cell(verdict, label):
 
 
 class Views:
+    def routes(self):
+        return [
+            rutas.Route("GET", "/comparar", self.show),
+            rutas.Route("POST", "/comparar/leer", self.read),
+        ]
+
     def __init__(self, lock, hidden, run):
         self.lock, self.hidden, self.run = lock, hidden, run
 

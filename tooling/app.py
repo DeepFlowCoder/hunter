@@ -89,6 +89,7 @@ try:
     import ui_text
     import icono
     import uploads
+    import rutas
     import home_ui
     import inicio_ui
     import agente_tarjeta_ui
@@ -120,7 +121,7 @@ try:
     from ui_base import BRAND_MARK, COPY_SCRIPT, CSS, GUARD_SCRIPT, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, NAV, NAV_ICONS, PHONE_COLORS, SECTION, SUBVIEWS, SHEET_SCRIPT, UNDO_STAGE_SCRIPT, LANE_OF, _e, _hidden, empty_html, segmented_html
     from daily_schedule import Schedule
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import apns, claude_code, filevault, discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, ensayo_ui, oferta_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, caso_auto, caso_ui, llm_jobs, loopback, prefill, prefill_ui, formulario_ui, paquete, ui_text, icono, uploads, home_ui, inicio_ui, copiloto_ui, agente_tarjeta_ui, decidir_ui, intake_ui, vacante_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources, sources_ui, gmail_guide_ui, phone_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui, phone_ui
+    from tooling import apns, claude_code, filevault, discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, ensayo_ui, oferta_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, caso_auto, caso_ui, llm_jobs, loopback, prefill, prefill_ui, formulario_ui, paquete, ui_text, icono, uploads, rutas, home_ui, inicio_ui, copiloto_ui, agente_tarjeta_ui, decidir_ui, intake_ui, vacante_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources, sources_ui, gmail_guide_ui, phone_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui, phone_ui
     from tooling.phone_pairing import PairingMixin, tokens_match
     from tooling import app_core as core
     from tooling.app_core import ENTRY_TTL, _sources, capture_one, db_rows
@@ -131,21 +132,7 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling.daily_schedule import Schedule
 
 PORT = 18094     # el 8094 es de finco; tooling/app.sh y extension/manifest.json repiten este número
-# Raw-body POSTs (a file the person picked): CSRF in a header, and the body is read only after both checks pass.
-UPLOADS = {"/grabaciones/subir", "/bienvenida/cv/subir", "/documentos/maestro/subir", "/banco/subir",
-           "/fuentes/conexiones", "/gmail/cliente/subir", "/ajustes/importar/zip", "/ajustes/importar/empezar", "/ajustes/importar/archivo",
-           "/ajustes/importar/listo", "/preparar/ensayo/subir", "/telefono/aviso/llave"}
-MAX_BODY = 1_000_000     # bytes per POST
-# Per-route spool ceilings, captured once: the handlers re-validate the length with their own
-# (test-patchable) constants, so these stay the product's real ceilings. Empty bodies are legal
-# for the folder import's empty files and its begin/finish calls.
-UPLOAD_LIMITS = {"/grabaciones/subir": recordings_ui.rec.MAX_AUDIO, "/bienvenida/cv/subir": uploads.MAX_UPLOAD,
-                 "/documentos/maestro/subir": uploads.MAX_UPLOAD, "/banco/subir": uploads.MAX_UPLOAD,
-                 "/fuentes/conexiones": uploads.MAX_UPLOAD, "/gmail/cliente/subir": MAX_BODY,
-                 "/ajustes/importar/zip": datos_zip.MAX_BYTES, "/ajustes/importar/archivo": datos_zip.MAX_BYTES,
-                 "/ajustes/importar/empezar": MAX_BODY, "/ajustes/importar/listo": MAX_BODY,
-                 "/preparar/ensayo/subir": ensayo_ui.ensayo.MAX_AUDIO, "/telefono/aviso/llave": apns.MAX_KEY}
-UPLOAD_EMPTY = {"/ajustes/importar/empezar", "/ajustes/importar/archivo", "/ajustes/importar/listo"}
+MAX_BODY = uploads.MAX_BODY  # bytes per form POST; each raw-body upload's own ceiling is declared by its screen (tooling/rutas.py)
 SOCKET_TIMEOUT = 30      # bounds request reads: a stalled request ends by itself instead of holding a thread
                          # forever; _send lifts it while streaming a file, so a paused reader never cuts a download
 ERROR_TITLES = {400: "No se pudo completar", 403: "Sin permiso", 404: "No lo encuentro",
@@ -474,6 +461,25 @@ def make_handler(app):
     publico_views = perfil_publico_ui.Views(app)
     phone_views = phone_ui.Views(app, share=prefill_views.share)
 
+    # Every screen declares its own routes and marks (tooling/rutas.py); the table only gathers them, and a route
+    # declared twice by two screens stops the app from starting.
+    app_routes = [rutas.Route("GET", "/entrar", lambda h: h.entrar(h.q), before_session=True)]
+    table = rutas.Table([
+        ("app", app_routes), ("llm_jobs", jobs.routes()), ("recordings_ui", recording_views.routes()),
+        ("bank_ui", bank_views.routes()), ("ensayo_ui", rehearsal_views.routes()), ("prep_ui", prep_views.routes()),
+        ("oferta_ui", offer_views.routes()), ("drafting_ui", draft_views.routes()), ("cv_ui", cv_views.routes()),
+        ("por_enviar_ui", por_enviar_views.routes()), ("prefill_ui", prefill_views.routes()),
+        ("formulario_ui", form_window_views.routes()), ("caso_ui", caso_views.routes()), ("home_ui", home_views.routes()),
+        ("decidir_ui", decidir_views.routes()), ("intake_ui", intake_views.routes()), ("vacante_ui", vacante_views.routes()),
+        ("historial_ui", historial_views.routes()), ("agente_tarjeta_ui", agent_views.routes()), ("inicio_ui", home_lanes.routes()),
+        ("documents_ui", documents_views.routes()), ("settings_ui", settings_views.routes()), ("datos_ui", datos_views.routes()),
+        ("sources_ui", sources_views.routes()), ("gmail_guide_ui", gmail_guide_views.routes()),
+        ("phone_guide_ui", phone_guide_views.routes()), ("fit_review_ui", fit_review_views.routes()),
+        ("profile_ui", profile_views.routes()), ("survey_ui", survey_views.routes()), ("memoria_ui", memoria_views.routes()),
+        ("perfil_publico_ui", publico_views.routes()), ("phone_ui", phone_views.routes()),
+        ("referrals_ui", referral_views.routes()), ("fit_ui", fit_views.routes()),
+    ])
+
     class Handler(http.server.BaseHTTPRequestHandler):
         server_version = "busqueda"
         sys_version = ""
@@ -617,6 +623,7 @@ def make_handler(app):
             u = urllib.parse.urlsplit(self.path)
             q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
             self.q = q
+            self.route_path = u.path
             fonts = {
                 "/assets/fonts/spacegrotesk-latin.woff2": "spacegrotesk-latin.woff2",
                 "/assets/fonts/jetbrainsmono-normal-latin.woff2": "jetbrainsmono-normal-latin.woff2",
@@ -634,24 +641,14 @@ def make_handler(app):
                 return self._send(200, icono.servido(name), "image/png", [("Cache-Control", "public, max-age=86400")])
             if method == "GET" and u.path == "/manifest.webmanifest":
                 return self._send(200, json.dumps(icono.manifiesto(ICON_PATH, PHONE_COLORS["background_color"], PHONE_COLORS["theme_color"])), "application/manifest+json")
-            if method == "GET" and u.path == "/entrar":
-                return self.entrar(q)
-            if u.path in phone_views.PAIRING_ROUTES:  # a phone with no session yet: QR link, code, its key
-                return phone_views.pairing(self, method, u.path, q)
-            if u.path.startswith("/api/"):
-                # The iPhone app's own door: its credentials, never a cookie session.
+            pre = table.before(method, u.path)
+            if pre is not None:
+                # Answered without a browser session: the entry link, pairing, the iPhone API, the form window
+                # (its launcher credential) and the Chrome extension (its paired token). Each screen declares its own.
                 self.sess = None
-                return phone_views.api(self, method, u.path)
+                return pre.fn(self)
             if method == "GET" and u.path == "/" and q.get("state") in app.oauth:
                 return sources_views.gmail_callback(self, q)
-            if u.path.startswith("/llenar/ventana/"):
-                # Hunter's own form window: its credential from the launcher, never a cookie or the extension's token.
-                self.sess = None
-                return form_window_views.api(self, u.path)
-            if u.path.startswith("/llenar/"):
-                # The Chrome extension's own door: no cookie, its paired token and exact Origin instead.
-                self.sess = None
-                return prefill_views.api(self, u.path)
             self.sid, self.sess = self._session()
             phone_views.session(self)
             if self.sess is None:
@@ -666,14 +663,14 @@ def make_handler(app):
                 if method == "GET" and phone_views.on_tailnet(self):
                     return phone_views.page(self)
                 return self._plain(403, "Este navegador no tiene sesión de Hunter. Ábrela desde la ventana de Hunter (Mandar vacante → Abrir Hunter en mi navegador) o con tooling/app.sh abrir.")
-            routes = GET if method == "GET" else POST
-            fn = routes.get(u.path)
-            if fn is None:
+            route = table.session(method, u.path)
+            if route is None:
                 return self._plain(404, "No existe esa pantalla.")
+            fn = route.fn
             if u.path in ("/bienvenida", "/ajustes"): filevault.warm()  # read before the app lock, never under it
             if u.path.startswith("/ajustes/claude"):
                 claude_code.warm_status()  # `claude auth status` is read here, before the app lock, never under it
-            if method == "POST" and u.path in UPLOADS:
+            if method == "POST" and route.upload is not None:
                 origin = self.headers.get("Origin")
                 if (not tokens_match(self.headers.get("X-CSRF-Token", ""), self.sess["csrf"])
                         or (origin and origin not in phone.allowed_origins(app.phone_cfg(), app.port))):
@@ -681,7 +678,7 @@ def make_handler(app):
                 # The body is spooled to a scratch file BEFORE the lock, so a stalled upload never
                 # freezes every screen; the handler reads that file unchanged and it is deleted after.
                 try:
-                    body = uploads.spool(self, UPLOAD_LIMITS[u.path], allow_empty=u.path in UPLOAD_EMPTY)
+                    body = uploads.spool(self, route.upload, allow_empty=route.upload_empty)
                 except uploads.TooBig as e:
                     return self._send(413, json.dumps({"error": str(e)}, ensure_ascii=False), "application/json")
                 except ValueError as e:
@@ -714,18 +711,16 @@ def make_handler(app):
                 if (not tokens_match(form.get("csrf", ""), self.sess["csrf"])
                         or (origin and origin not in phone.allowed_origins(app.phone_cfg(), app.port))):
                     return self._plain(403, "Formulario vencido: recarga la página e inténtalo de nuevo.")
-                # These own their short write scopes; an outer lock here would keep every page waiting
-                # during an intake or company page fetch, a PDF print, a model call or a data export streaming to a
-                # paused save panel (voz.answer locks only to review, reserve and log; the profile conversation locks
-                # its own memory writes; the export locks only its copy). The other model reads run in the background (llm_jobs).
-                if u.path in {"/capturar", "/pegar", "/fuentes/revisar", "/perfil/encuesta", "/perfil/publico", "/tarjeta/pedir",
-                              "/alerta", "/oferta/guardar", "/oferta/redactar", "/oferta/terminos", "/oferta/pedir", "/oferta/pegar", "/ajustes/buscar-version", "/preparar/empresa", "/preparar/pdf",
-                              "/telefono/aviso/probar", "/ajustes/exportar"}:
+                if route.mac_only is not None and self.sess.get("via") == "phone":
+                    return self._plain(403, route.mac_only)
+                # An "own" route takes its own short scopes (the Keychain, the window program, a model call): an
+                # outer lock here would keep every page waiting during it.
+                if route.lock == "own":
                     return fn(self, form)
                 with app.lock:
                     return fn(self, form)
-            if u.path in {"/oferta", "/preparar/ensayo/voz", "/documentos/archivo", "/postulacion/archivo", "/grabaciones/audio"}:
-                # These lock only their own reads: the Keychain, the window program and `say` can wait, and a file's reader may pause.
+            if route.lock == "own":
+                # The Keychain, the window program and `say` can wait on a dialog or a process: these lock only their own reads.
                 return fn(self)
             with app.lock:
                 workflow.auto_close(core._today())
@@ -857,90 +852,13 @@ def make_handler(app):
         def _example_warning(self):
             if private_profiles():
                 return ""
-            link = "/bienvenida" if "/bienvenida" in GET else "/perfil"
+            link = "/bienvenida" if "/bienvenida" in self.GET else "/perfil"
             return (f"<p class=warn>Calificando con el perfil de <b>ejemplo</b>. "
                     f"<a href=\"{link}\">Crea tu perfil</a> para que los puntajes sean tuyos.</p>")
 
 
-    GET = {"/claude": jobs.show, "/grabaciones": recording_views.show, "/grabaciones/audio": recording_views.audio, "/banco": bank_views.show, "/banco/revisar": bank_views.revisar, "/banco/editar": bank_views.editar, "/preparar": prep_views.show, "/oferta": offer_views.show, "/preparar/ensayo/voz": rehearsal_views.voice, "/preparar/ensayo/estado": rehearsal_views.state, "/borrador": draft_views.show, "/cv": cv_views.show, "/": home_lanes.inicio, "/telefono/decidir.json": home_lanes.deck_json, "/busqueda/estado": home_lanes.busqueda, "/proceso": lambda h: h._redirect("/?carril=curso"), "/historial": historial_views.historial, "/decidir": decidir_views.decidir, "/en-curso": lambda h: h._redirect("/?carril=curso"), "/por-completar": lambda h: h._redirect("/decidir?vista=sin-descripcion"), "/vacante": vacante_views.vacante,
-           "/contactos": referral_views.show, "/comparar": fit_views.show,
-           "/capturar": intake_views.capturar,
-           "/documentos": documents_views.documentos, "/documentos/archivo": documents_views.documento_archivo,
-           "/documentos/comparar": documents_views.comparar_documento, "/documentos/maestro": documents_views.maestro,
-           "/postulacion/archivo": vacante_views.archivo_postulacion, "/mensaje": vacante_views.mensaje,
-           "/resumen": home_views.resumen, "/entrevistas": lambda h: h._redirect("/?carril=curso"),
-           "/biblioteca": home_views.biblioteca, "/ajustes": settings_views.ajustes, "/ajustes/importar/vista": datos_views.vista,
-           "/ajustes/claude": settings_views.claude_ajustes, "/ajustes/caso-listo": caso_views.pantalla, "/caso/recibo": caso_views.recibo, "/ajustes/laboratorio": settings_views.laboratorio,
-           "/ajustes/telefono": sources_views.telefono_ajustes,
-           "/embudo": home_views.embudo, "/perfil": profile_views.perfil, "/perfil/encuesta": memoria_views.conversacion, "/perfil/memoria": memoria_views.saber, "/perfil/publico": publico_views.vista,
-           "/perfil/publico/pagina": publico_views.pagina_html, "/perfil/publico/md": publico_views.markdown, "/perfil/valor": fit_review_views.valor,
-           "/perfil/borrador": survey_views.borrador, "/fuentes": sources_views.fuentes,
-           "/fuentes/nueva": sources_views.fuentes_nueva, "/fuentes/empresa": sources_views.fuentes_empresa,
-           "/gmail/conectar": sources_views.gmail_conectar, "/agente/activar": agent_views.activar, "/gmail/guia": gmail_guide_views.guia, "/telefono/guia": phone_guide_views.guia, "/bienvenida": profile_views.bienvenida,
-           "/telefono": settings_views.telefono, "/prellenado": prefill_views.show,
-           "/por-enviar": por_enviar_views.show, "/por-enviar/conocidos": por_enviar_views.conocidos,
-           "/por-enviar/siguiente": por_enviar_views.next_role}
-    POST = {"/grabaciones/subir": recording_views.upload,
-            "/grabaciones/adjuntar": lambda h, f: recording_views.action(h, f, "attach"),
-            "/grabaciones/transcribir": lambda h, f: recording_views.action(h, f, "transcribe"),
-            "/grabaciones/texto": lambda h, f: recording_views.action(h, f, "text"),
-            "/grabaciones/revisar": lambda h, f: recording_views.action(h, f, "review"),
-            "/grabaciones/voz": lambda h, f: recording_views.action(h, f, "voice"),
-            "/grabaciones/evaluar": lambda h, f: recording_views.action(h, f, "evaluate"),
-            "/grabaciones/privacidad": recording_views.privacy, "/grabaciones/coaching": recording_views.coaching,
-            "/banco/agregar": bank_views.add, "/banco/subir": bank_views.subir, "/fuentes/conexiones": sources_views.conexiones,
-            "/gmail/cliente/subir": sources_views.gmail_cliente_subir,
-            "/banco/aceptar": bank_views.accept, "/banco/uso": bank_views.use,
-            "/banco/editar": bank_views.save, "/banco/borrar": bank_views.remove,
-            "/oferta/guardar": offer_views.keep, "/oferta/terminos": offer_views.confirm, "/oferta/pedir": offer_views.choose, "/oferta/redaccion/encender": offer_views.turn_on, "/oferta/redactar": offer_views.write, "/oferta/pegar": offer_views.paste, "/oferta/descartar": offer_views.dismiss, "/oferta/borrar": offer_views.delete,
-            "/preparar/ensayo/subir": rehearsal_views.upload, "/preparar/agenda": prep_views.agenda, "/preparar/guardar": prep_views.save,
-            "/preparar/revisar": prep_views.review, "/preparar/claude": prep_views.create,
-            "/preparar/consejos": prep_views.tips, "/preparar/empresa": prep_views.company_page,
-            "/preparar/pdf": prep_views.study_pdf,
-            "/por-enviar/revisar": por_enviar_views.review, "/por-enviar/redactar": por_enviar_views.create,
-            "/por-enviar/postular": por_enviar_views.apply_chosen, "/por-enviar/cerrar-tanda": por_enviar_views.close_batch,
-            "/por-enviar/enviado": por_enviar_views.sent, "/borrador/revisar": draft_views.review, "/borrador/redactar": draft_views.create,
-            "/cv/revisar": cv_views.review, "/cv/redactar": cv_views.create, "/cv/editar": cv_views.edit, "/cv/medir": cv_views.count, "/cv/guardar": cv_views.save, "/perfil/cv": settings_views.cv, "/borrador/editar": draft_views.edit, "/borrador/cv": draft_views.save_cv, "/borrador/nota": draft_views.save_note, "/borrador/respuestas": draft_views.save_answers, "/etapa": vacante_views.etapa, "/disposicion": decidir_views.disposicion, "/pegar": intake_views.pegar, "/vacante/leer": vacante_views.leer, "/buscar": intake_views.buscar,
-            "/capturar": intake_views.guardar_captura, "/capturar/navegador": intake_views.navegador,
-            "/documentos/pdf": documents_views.guardar_pdf, "/documentos/finder": documents_views.documentos_finder,
-            "/documentos/regenerar": documents_views.regenerar_pdfs, "/documentos/maestro": documents_views.guardar_maestro,
-            "/documentos/maestro/subir": documents_views.maestro_subir,
-            "/postulacion": vacante_views.preparar_postulacion, "/mensaje/confirmar": vacante_views.confirmar_mensaje,
-            "/resumen": home_views.guardar_resumen,
-            "/conversacion/correo": home_lanes.correo, "/conversacion/pendientes": home_lanes.pendientes,
-            "/decidir/ahora": home_lanes.ahora, "/agente/activar": agent_views.activate, "/tarjeta/pedir": agent_views.pedir,
-            "/alerta": intake_views.alerta, "/fuentes/agregar": sources_views.fuentes_agregar,
-            "/fuentes/revisar": sources_views.fuentes_revisar, "/fuentes/empresa": sources_views.fuentes_empresa_guardar,
-            "/fuentes/horario": sources_views.fuentes_horario, "/fuentes/getonboard": sources_views.fuentes_getonboard,
-            "/fuentes/quitar": sources_views.fuentes_quitar, "/perfil": profile_views.guardar_perfil,
-            "/perfil/encuesta": memoria_views.responder, "/perfil/memoria": memoria_views.guardar_saber, "/perfil/publico": publico_views.responder, "/perfil/borrador": survey_views.guardar_borrador,
-            "/perfil/borrador/ia": survey_views.ia_revisar, "/perfil/borrador/ia-armar": survey_views.ia_armar,
-            "/perfil/presupuesto": settings_views.presupuesto_lector, "/perfil/segundo-lector": settings_views.segundo_lector,
-            "/perfil/modelo": settings_views.modelo, "/perfil/clave": settings_views.clave, "/ajustes/claude/plan": settings_views.plan, "/ajustes/caso-listo": caso_views.guardar,
-            "/ajustes/laboratorio/mostrar": settings_views.laboratorio_mostrar,
-            "/ajustes/misma-empresa": settings_views.misma_empresa, "/ajustes/vistas": settings_views.vistas,
-            "/ajustes/buscar-version": settings_views.buscar_version,
-            "/ajustes/canal": settings_views.canal,
-            "/ajustes/exportar": datos_views.exportar, "/ajustes/importar/confirmar": datos_views.confirmar,
-            "/ajustes/importar/cancelar": datos_views.cancelar, "/ajustes/importar/zip": datos_views.subir_zip,
-            "/ajustes/importar/empezar": datos_views.empezar, "/ajustes/importar/archivo": datos_views.archivo,
-            "/ajustes/importar/listo": datos_views.listo,
-            "/ajustes/quitar": settings_views.quitar, "/ajustes/quitar/carpeta": settings_views.quitar_carpeta,
-            "/perfil/encaje/listas": fit_review_views.lists, "/perfil/encaje/restaurar": fit_review_views.restore,
-            "/comparar/leer": fit_views.read,
-            "/gmail/cliente": sources_views.gmail_cliente, "/gmail/etiqueta": sources_views.gmail_etiqueta,
-            "/gmail/desconectar": sources_views.gmail_desconectar, "/gmail/empresas": sources_views.gmail_empresas,
-            "/apagar": settings_views.apagar,
-            "/bienvenida": profile_views.crear_perfil, "/bienvenida/cv/subir": profile_views.cv_subir, "/perfil/ubicacion": profile_views.guardar_ubicacion,
-            "/telefono/activar": settings_views.telefono_activar, "/telefono/apagar": settings_views.telefono_apagar,
-            "/telefono/emparejar": settings_views.telefono_emparejar, "/telefono/desvincular": settings_views.telefono_desvincular,
-            "/telefono/aviso/llave": sources_views.aviso_llave, "/telefono/aviso/quitar": sources_views.aviso_quitar,
-            "/telefono/aviso/probar": sources_views.aviso_probar,
-            "/prellenado/datos": prefill_views.save, "/prellenado/emparejar": prefill_views.pair,
-            "/prellenado/desvincular": prefill_views.unpair, "/prellenado/extension": prefill_views.show_extension, "/prellenado/chrome": prefill_views.open_chrome, "/prellenado/respuesta": prefill_views.save_answer,
-            "/prellenado/respuesta/borrar": prefill_views.delete_answer, "/prellenado/olvidar": prefill_views.forget,
-            "/prellenado/congelar": prefill_views.freeze}
-    Handler.GET, Handler.POST = GET, POST
+    Handler.GET, Handler.POST = table.pages("GET"), table.pages("POST")
+    Handler.routes = table  # the assembled routes with their marks (tests/test_app_route_marks.py)
     return Handler
 
 

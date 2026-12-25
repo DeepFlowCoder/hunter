@@ -22,6 +22,11 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling.profile_edit import private_profiles, profile_label
     from tooling.ui_base import _e, _hidden, field_mark, refused_html
 
+try:
+    import rutas
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import rutas
+
 STEP_BAR = "<p class=hint><b>Paso %d de 3</b> · %s · Crea tu perfil de valor con IA</p>"
 IDEAL_QUESTION = "Cuánto debe ser nuevo (%)"
 FIX = "Corrige la pregunta «{}», marcada abajo."
@@ -47,6 +52,14 @@ def _show(change, value):
 
 
 class Views:
+    def routes(self):
+        return [
+            rutas.Route("GET", "/perfil/borrador", self.borrador),
+            rutas.Route("POST", "/perfil/borrador", self.guardar_borrador),
+            rutas.Route("POST", "/perfil/borrador/ia", self.ia_revisar),
+            rutas.Route("POST", "/perfil/borrador/ia-armar", self.ia_armar),
+        ]
+
     def __init__(self, app, jobs):
         self.app, self.jobs = app, jobs
 

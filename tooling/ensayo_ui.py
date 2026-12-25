@@ -12,6 +12,15 @@ except ImportError:
 
 from html import escape as e
 
+try:
+    import rutas
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import rutas
+
+# Read once at import: the spool ceiling is the product's, not a test's patch of the handler's constant.
+SPOOL_AUDIO = ensayo.MAX_AUDIO
+
+
 SCRIPT = r'''
 const rehearsal = document.querySelector('[data-rehearsal]');
 if (rehearsal) {
@@ -74,6 +83,13 @@ def result_html(done):
 
 
 class Views:
+    def routes(self):
+        return [
+            rutas.Route("GET", "/preparar/ensayo/voz", self.voice, lock="own"),
+            rutas.Route("GET", "/preparar/ensayo/estado", self.state),
+            rutas.Route("POST", "/preparar/ensayo/subir", self.upload, upload=SPOOL_AUDIO),
+        ]
+
     def __init__(self, app, find_row, today, assemble, jobs=None, roles=lambda: [], debriefs=interviews.records):
         self.app, self.find_row, self.today, self.assemble = app, find_row, today, assemble
         self.rows, self.debriefs = roles, debriefs

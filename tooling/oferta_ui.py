@@ -23,6 +23,11 @@ except ImportError:
     from tooling.app_core import append_decision
     from tooling.ui_base import _e
 
+try:
+    import rutas
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import rutas
+
 PATH = '/oferta'
 # The app's script-src takes only the page's nonce, which blocks inline ondrop/ondragover attributes: the drop is wired here.
 DROP_SCRIPT = (
@@ -39,6 +44,19 @@ def url(row):
 
 
 class Views:
+    def routes(self):
+        return [
+            rutas.Route("GET", "/oferta", self.show, lock="own"),
+            rutas.Route("POST", "/oferta/guardar", self.keep, lock="own"),
+            rutas.Route("POST", "/oferta/terminos", self.confirm, lock="own"),
+            rutas.Route("POST", "/oferta/pedir", self.choose, lock="own"),
+            rutas.Route("POST", "/oferta/redaccion/encender", self.turn_on),
+            rutas.Route("POST", "/oferta/redactar", self.write, lock="own"),
+            rutas.Route("POST", "/oferta/pegar", self.paste, lock="own"),
+            rutas.Route("POST", "/oferta/descartar", self.dismiss),
+            rutas.Route("POST", "/oferta/borrar", self.delete),
+        ]
+
     def __init__(self, app):
         self.app = app
         self.swept = ''

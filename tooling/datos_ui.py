@@ -18,6 +18,17 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import app_core as core, datos_zip, pipeline_db, uploads
     from tooling.ui_base import _e, _hidden
 
+try:
+    import rutas
+    import uploads
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import rutas, uploads
+
+# Read once at import: the spool ceiling is the product's, not a test's patch of the handler's constant.
+SPOOL_ZIP = datos_zip.MAX_BYTES
+SPOOL_BODY = uploads.MAX_BODY
+
+
 BASE = "/ajustes/importar"
 
 
@@ -37,6 +48,18 @@ def section_import(csrf):
 
 
 class Views:
+    def routes(self):
+        return [
+            rutas.Route("GET", "/ajustes/importar/vista", self.vista),
+            rutas.Route("POST", "/ajustes/exportar", self.exportar, lock="own"),
+            rutas.Route("POST", "/ajustes/importar/confirmar", self.confirmar),
+            rutas.Route("POST", "/ajustes/importar/cancelar", self.cancelar),
+            rutas.Route("POST", "/ajustes/importar/zip", self.subir_zip, upload=SPOOL_ZIP),
+            rutas.Route("POST", "/ajustes/importar/empezar", self.empezar, upload=SPOOL_BODY, upload_empty=True),
+            rutas.Route("POST", "/ajustes/importar/archivo", self.archivo, upload=SPOOL_ZIP, upload_empty=True),
+            rutas.Route("POST", "/ajustes/importar/listo", self.listo, upload=SPOOL_BODY, upload_empty=True),
+        ]
+
     def __init__(self, app):
         self.app = app
         self.staged = None  # (Stage, Paquete or None, "zip" | "carpeta")

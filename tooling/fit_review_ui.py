@@ -18,6 +18,11 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import consent_ui, fit_ui, profile_edit, second_reader, survey, triage
     from tooling.ui_base import _e, _hidden
 
+try:
+    import rutas
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import rutas
+
 FIX = ("Guarda tu clave o elige otro modelo en <a href=/ajustes/claude>Claude y gastos</a>; mientras, cuentan solo "
        "las reglas.")
 
@@ -29,6 +34,13 @@ def _back(sel, step=""):
 
 
 class Views:
+    def routes(self):
+        return [
+            rutas.Route("GET", "/perfil/valor", self.valor),
+            rutas.Route("POST", "/perfil/encaje/listas", self.lists),
+            rutas.Route("POST", "/perfil/encaje/restaurar", self.restore),
+        ]
+
     def __init__(self, app):
         self.app = app
 

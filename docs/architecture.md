@@ -105,7 +105,7 @@ package checks and release probes.
 ## Layers and imports
 
 - `tooling/app.py` is the entry point of the local app. It builds every `*_ui.Views`,
-  wires the GET and POST route tables in `make_handler`, and calls the logic and data
+  gathers the routes each screen declares (`tooling/rutas.py`) in `make_handler`, and calls the logic and data
   modules below it. No other tooling module imports `app`.
 - The screens (`*_ui`, `*_html`, `ui_base`) are the top layer. Logic below them never
   imports a screen; the seven imports that still do are listed, one by one, and the
@@ -200,8 +200,8 @@ Notes on the counts:
 
 ## Adding code
 
-- A new screen is a new module in the screens group, with its routes added in `app.py`
-  and its place in the navigation set in `ui_base`. No logic module may import it.
+- A new screen is a new module in the screens group, whose `routes()` declares its routes with
+  their marks (`tooling/rutas.py`), and its place in the navigation set in `ui_base`. No logic module may import it.
 - Every screen is a `*_ui.Views` that `make_handler` builds and routes: `inicio_ui`,
   `home_ui`, `decidir_ui`, `intake_ui`, `vacante_ui`, `documents_ui`, `settings_ui`,
   `sources_ui`, `profile_ui`, plus the older `bank_ui`, `prep_ui`, `drafting_ui`,

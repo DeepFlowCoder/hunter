@@ -31,6 +31,15 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling.ui_base import _e, _hidden, field_mark, focus_bar_html, head_html, refused_html, tabs_html
 
 
+try:
+    import rutas
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import rutas
+
+# Read once at import: the spool ceiling is the product's, not a test's patch of the handler's constant.
+SPOOL_CV = uploads.MAX_UPLOAD
+
+
 CV_TYPES = {".pdf", ".docx", ".md", ".txt"}
 TITLES_HINT = "un puesto por línea y, tras dos puntos, qué tanto te importa de 1 a 25: «analista de datos: 25»"
 # Each field a save can refuse, by its name on screen, for the note that opens the page after the refusal.
@@ -186,6 +195,16 @@ def _master_offer(draft, values):
 
 
 class Views:
+    def routes(self):
+        return [
+            rutas.Route("GET", "/perfil", self.perfil),
+            rutas.Route("GET", "/bienvenida", self.bienvenida),
+            rutas.Route("POST", "/perfil", self.guardar_perfil),
+            rutas.Route("POST", "/bienvenida", self.crear_perfil),
+            rutas.Route("POST", "/bienvenida/cv/subir", self.cv_subir, upload=SPOOL_CV),
+            rutas.Route("POST", "/perfil/ubicacion", self.guardar_ubicacion),
+        ]
+
     def __init__(self, app, fit_views):
         self.app, self.fit_views = app, fit_views
 

@@ -21,6 +21,11 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling.por_enviar_ui import COPY_SCRIPT
     from tooling.ui_base import _e, _hidden
 
+try:
+    import rutas
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import rutas
+
 BACK = "/perfil/publico"
 PAGE = BACK  # a view of Biblioteca (ui_base.LIBRARY)
 
@@ -41,6 +46,14 @@ def _material(app):
 
 
 class Views:
+    def routes(self):
+        return [
+            rutas.Route("GET", "/perfil/publico", self.vista),
+            rutas.Route("GET", "/perfil/publico/pagina", self.pagina_html),
+            rutas.Route("GET", "/perfil/publico/md", self.markdown),
+            rutas.Route("POST", "/perfil/publico", self.responder, lock="own"),
+        ]
+
     def __init__(self, app):
         self.app = app
 

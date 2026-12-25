@@ -33,7 +33,20 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling.ui_base import _e, _hidden, datum_html, empty_html, head_html
 
 
+try:
+    import rutas
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import rutas
+
 class Views:
+    def routes(self):
+        return [
+            rutas.Route("GET", "/resumen", self.resumen),
+            rutas.Route("GET", "/biblioteca", self.biblioteca),
+            rutas.Route("GET", "/embudo", self.embudo),
+            rutas.Route("POST", "/resumen", self.guardar_resumen),
+        ]
+
     def __init__(self, app, prep_views):
         self.app, self.prep_views = app, prep_views
 

@@ -47,6 +47,11 @@ except ImportError:
     from tooling import (app_core as core, applications, bank_ui as ui, caso, cv_gen, datos, decision, drafting, evaluator, failures,
                          grouping, linkedin_connections, outreach, prefill, providers, referrals, second_reader)
 
+try:
+    import rutas
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import rutas
+
 e, hidden = ui.e, ui.hidden
 PAIR_HINT = ' · empareja la extensión en Prellenado para llenarlo.'
 OPEN_HINT = ' · ábrelo con la extensión para llenarlo.'
@@ -88,6 +93,18 @@ GATE_STOPS = {'cv': 'Claude escribió líneas que tu CV maestro no respalda; no 
 
 
 class Views:
+    def routes(self):
+        return [
+            rutas.Route("GET", "/por-enviar", self.show),
+            rutas.Route("GET", "/por-enviar/conocidos", self.conocidos),
+            rutas.Route("GET", "/por-enviar/siguiente", self.next_role),
+            rutas.Route("POST", "/por-enviar/revisar", self.review),
+            rutas.Route("POST", "/por-enviar/redactar", self.create),
+            rutas.Route("POST", "/por-enviar/postular", self.apply_chosen),
+            rutas.Route("POST", "/por-enviar/cerrar-tanda", self.close_batch),
+            rutas.Route("POST", "/por-enviar/enviado", self.sent),
+        ]
+
     def __init__(self, app, keys, find_row, today, score, history, jobs, targets_path):
         self.app, self.keys, self.find_row, self.today = app, keys, find_row, today
         self.score, self.history, self.jobs, self.targets_path = score, history, jobs, targets_path

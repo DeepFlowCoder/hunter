@@ -7,6 +7,11 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling.ui_base import _e
 
 # (title, link or None, what to do), as in gmail_guide_ui.STEPS.
+try:
+    import rutas
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import rutas
+
 STEPS = (
     ("Instala Tailscale en tu Mac y tu teléfono", "https://tailscale.com/download",
      ["Instálalo en los dos y entra con la misma cuenta en ambos: así tu teléfono y tu Mac quedan en una red privada que solo ven tus dispositivos.",
@@ -25,6 +30,11 @@ STEPS = (
 
 
 class Views:
+    def routes(self):
+        return [
+            rutas.Route("GET", "/telefono/guia", self.guia),
+        ]
+
     def __init__(self, app):
         self.app = app
 

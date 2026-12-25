@@ -250,7 +250,7 @@ listas con IA» (`survey_ai`) shares the same use and choice.
 - **Spend**: `uso.jsonl` with `via: "perfil"`, outside `BUDGET_VIAS`, capped at 40 answers a day (counted from the log, so an
   «Armar mis listas» call counts too); the page shows the day's count and US$. No key, no price, failure or cap: Hunter says
   why and goes on with the fixed question, and «Sí, anótalo» notes the words as written.
-- **Locking**: `POST /perfil/encuesta` runs outside the app lock (it is listed in `make_handler`); `voz.answer` locks only
+- **Locking**: `POST /perfil/encuesta` runs outside the app lock (its route is declared `lock="own"`); `voz.answer` locks only
   to write the spend line and `memoria_ui` locks each memory write.
 
 The memory itself, in the code: a number the code refuses is derived again from the unconfirmed message, never stored as
@@ -289,7 +289,7 @@ The request box of an opportunity card answers through any provider that has a k
   tarjetas» in Ajustes drops every activation.
 - **The Claude plan** cannot answer here: its program runs with no lookups (`claude_code.ask_plain`), so it could never
   read the role. The card says so, adds `claude_code.QUOTA_BLOCK` while it is set, and sends nothing.
-- **Locking**: `POST /tarjeta/pedir` is in the unlocked set of `make_handler`; the engine locks only to reserve, log and
+- **Locking**: `POST /tarjeta/pedir` is declared `lock="own"`; the engine locks only to reserve, log and
   release.
 - **Evals**: `tests/eval_peticiones.py` replays request cases (right tools, gates, no forbidden data in any send, limits,
   nothing saved, budget before key, pass^k) and `python3 -m tests.eval_caso --live --requests [--save DIR]` is the paid
@@ -317,7 +317,7 @@ model the sections are built from the person's notes as written, at no cost.
   Mis datos, a new draft) or to those notes or the CV voids it. Only `perfil_publico.approved_text` hands text to
   «Copiar texto», `perfil-publico.html` (inline print style, no script, font or link) and `perfil-publico.md`; the draft
   never leaves. «Borrar todo» in «Lo que Hunter sabe de ti» deletes this file too. Hunter never opens linkedin.com.
-- **Locking**: `POST /perfil/publico` runs outside the app lock (listed in `make_handler`); the model call is outside it and
+- **Locking**: `POST /perfil/publico` runs outside the app lock (its route is declared `lock="own"`); the model call is outside it and
   every write to the private file is inside it.
 
 Tests: `tests/test_perfil_publico.py`.

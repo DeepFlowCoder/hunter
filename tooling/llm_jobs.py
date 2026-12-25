@@ -14,7 +14,17 @@ except ImportError:
     from tooling import second_reader
 
 
+try:
+    import rutas
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import rutas
+
 class Jobs:
+    def routes(self):
+        return [
+            rutas.Route("GET", "/claude", self.show),
+        ]
+
     def __init__(self, lock):
         self.lock = lock
 

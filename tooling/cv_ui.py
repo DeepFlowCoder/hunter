@@ -17,6 +17,11 @@ try:
 except ImportError:
     from tooling.ui_base import _hidden as ui_hidden
 
+try:
+    import rutas
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import rutas
+
 e, hidden = ui.e, ui.hidden
 KINDS = {"titles": "Secciones", "headline": "Puestos", "summary": "Resumen", "skill": "Habilidad", "role": "Puesto", "bullet": "Viñeta",
          "education": "Educación", "courses": "Curso"}
@@ -47,6 +52,16 @@ def settings_html(csrf):
 
 
 class Views:
+    def routes(self):
+        return [
+            rutas.Route("GET", "/cv", self.show),
+            rutas.Route("POST", "/cv/revisar", self.review),
+            rutas.Route("POST", "/cv/redactar", self.create),
+            rutas.Route("POST", "/cv/editar", self.edit),
+            rutas.Route("POST", "/cv/medir", self.count),
+            rutas.Route("POST", "/cv/guardar", self.save),
+        ]
+
     def __init__(self, find_row, today, score, jobs):
         self.find_row, self.today, self.score, self.jobs = find_row, today, score, jobs
 

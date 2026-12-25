@@ -23,6 +23,11 @@ except ImportError:  # pragma: no cover
     from tooling.ui_base import empty_html, head_html
 
 
+try:
+    import rutas
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import rutas
+
 def e(value):
     return html.escape(str(value if value is not None else ''), quote=True)
 
@@ -129,6 +134,11 @@ def _row(entry, today):
 
 
 class Views:
+    def routes(self):
+        return [
+            rutas.Route("GET", "/contactos", self.show),
+        ]
+
     def __init__(self, rows, targets_path, today):
         self.rows, self.targets_path, self.today = rows, targets_path, today
 

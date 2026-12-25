@@ -18,6 +18,7 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import bank, datos_zip
 
 MAX_UPLOAD = bank.MAX_SOURCE  # the same 8 MB ceiling bank.extract enforces on any source
+MAX_BODY = 1_000_000         # bytes per form POST and per small raw-body upload (the app's ceiling)
 MAX_DRAIN = 1_000_000        # bytes of a refused request body read before closing the connection
 DRAIN_TIMEOUT = 5.0          # seconds to wait for the rest of a refused body while the client is still sending
 

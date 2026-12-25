@@ -16,6 +16,11 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import app_core as core, memoria, survey, ui_text, voz_ui
     from tooling.ui_base import _e, _hidden, focus_bar_html
 
+try:
+    import rutas
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import rutas
+
 CSS = """
 .talk{display:grid;grid-template-columns:minmax(0,1fr) 20rem;gap:var(--sp-6);align-items:start;max-width:62rem;margin:0 auto}
 .talk .line{display:flex;flex-direction:column;gap:var(--sp-3);min-width:0}
@@ -96,6 +101,14 @@ def missing_line(mem):
 
 
 class Views:
+    def routes(self):
+        return [
+            rutas.Route("GET", "/perfil/encuesta", self.conversacion),
+            rutas.Route("GET", "/perfil/memoria", self.saber),
+            rutas.Route("POST", "/perfil/encuesta", self.responder, lock="own"),
+            rutas.Route("POST", "/perfil/memoria", self.guardar_saber),
+        ]
+
     def __init__(self, app, jobs=None):
         self.app, self.jobs = app, jobs
 

@@ -29,7 +29,42 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling.ui_base import CSS, _e, _hidden, head_html
 
 
+try:
+    import rutas
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import rutas
+
+# Read once at import: the spool ceiling is the product's, not a test's patch of the handler's constant.
+SPOOL_CONEXIONES = uploads.MAX_UPLOAD
+SPOOL_BODY = uploads.MAX_BODY
+SPOOL_KEY = apns.MAX_KEY
+
+
 class Views:
+    def routes(self):
+        return [
+            rutas.Route("GET", "/fuentes", self.fuentes),
+            rutas.Route("GET", "/fuentes/nueva", self.fuentes_nueva),
+            rutas.Route("GET", "/fuentes/empresa", self.fuentes_empresa),
+            rutas.Route("GET", "/gmail/conectar", self.gmail_conectar),
+            rutas.Route("GET", "/ajustes/telefono", self.telefono_ajustes),
+            rutas.Route("POST", "/fuentes/conexiones", self.conexiones, upload=SPOOL_CONEXIONES),
+            rutas.Route("POST", "/gmail/cliente/subir", self.gmail_cliente_subir, upload=SPOOL_BODY),
+            rutas.Route("POST", "/fuentes/revisar", self.fuentes_revisar, lock="own"),
+            rutas.Route("POST", "/fuentes/agregar", self.fuentes_agregar),
+            rutas.Route("POST", "/fuentes/empresa", self.fuentes_empresa_guardar),
+            rutas.Route("POST", "/fuentes/horario", self.fuentes_horario),
+            rutas.Route("POST", "/fuentes/getonboard", self.fuentes_getonboard),
+            rutas.Route("POST", "/fuentes/quitar", self.fuentes_quitar),
+            rutas.Route("POST", "/gmail/cliente", self.gmail_cliente),
+            rutas.Route("POST", "/gmail/etiqueta", self.gmail_etiqueta),
+            rutas.Route("POST", "/gmail/desconectar", self.gmail_desconectar),
+            rutas.Route("POST", "/gmail/empresas", self.gmail_empresas),
+            rutas.Route("POST", "/telefono/aviso/llave", self.aviso_llave, upload=SPOOL_KEY),
+            rutas.Route("POST", "/telefono/aviso/quitar", self.aviso_quitar),
+            rutas.Route("POST", "/telefono/aviso/probar", self.aviso_probar, lock="own"),
+        ]
+
     def __init__(self, app):
         self.app = app
 

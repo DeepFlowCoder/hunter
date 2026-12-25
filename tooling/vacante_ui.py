@@ -33,6 +33,11 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling.ui_base import APPLIED, REC_ES, _e, _fmt, _hidden, _is_linkedin, _safe_href
 
 
+try:
+    import rutas
+except ImportError:  # pragma: no cover - exercised when imported as a package
+    from tooling import rutas
+
 STEP_LABELS = {"variante": "Variante", "cv": "CV", "nota": "Nota", "respuestas": "Respuestas"}
 
 
@@ -99,6 +104,17 @@ def trajectory_html(key):
 
 
 class Views:
+    def routes(self):
+        return [
+            rutas.Route("GET", "/vacante", self.vacante),
+            rutas.Route("GET", "/postulacion/archivo", self.archivo_postulacion, lock="own"),
+            rutas.Route("GET", "/mensaje", self.mensaje),
+            rutas.Route("POST", "/postulacion", self.preparar_postulacion),
+            rutas.Route("POST", "/mensaje/confirmar", self.confirmar_mensaje),
+            rutas.Route("POST", "/etapa", self.etapa),
+            rutas.Route("POST", "/vacante/leer", self.leer),
+        ]
+
     def __init__(self, app, draft_views, jobs):
         self.app, self.draft_views, self.jobs = app, draft_views, jobs
 
