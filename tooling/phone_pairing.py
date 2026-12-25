@@ -1,9 +1,10 @@
 """phone_pairing.py — the server-side memory of a phone pairing: its QR token and typed code, the browser key's
-enrollment and sign-in challenges, and device lookup.
+enrollment and sign-in challenges, the iPhone app's key store, and the phone sessions.
 
 Mixed into `app.App`. Nothing here is persisted: like the desktop entry link, a pairing, an enrollment and a
 challenge live only in the running server, single-use and short-lived, so stopping Hunter voids every one of them.
-The paired devices themselves live in tooling/phone.py.
+The paired devices themselves live in tooling/phone.py, and the iPhone app's keys in the Keychain
+(tooling/phone_keys.py).
 """
 import datetime
 import re
@@ -12,9 +13,10 @@ import threading
 
 try:
     import phone
+    import phone_keys
     from app_core import PAIR_CODE_DIGITS, PAIR_CODE_TRIES, PAIR_TTL
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import phone
+    from tooling import phone, phone_keys
     from tooling.app_core import PAIR_CODE_DIGITS, PAIR_CODE_TRIES, PAIR_TTL
 
 
@@ -39,12 +41,19 @@ class PairingMixin:
     enrollments: dict             # token -> (device id, expires_at): a redeemed pairing waiting for the browser's key
     challenges: dict              # challenge -> expires_at: what a browser's key signs to open a session
 
+    def init_pairing(self):
+        self.pairing = None           # (token, expires_at) for the phone's single-use QR link
+        self.pairing_code = None      # [code, expires_at, wrong_tries]: the same pairing, typed where no camera helps
+        self.enrollments, self.challenges = {}, {}  # the browser key's pairing and sign-in tickets
+        self.phone_keys = phone_keys.Store()  # the iPhone app's keys (read once, from the Keychain) and its replay memory
+
     def phone_cfg(self) -> dict:
         raise NotImplementedError  # App owns it: the phone state file's shown() reading
 
     def mint_pairing(self):
         """One pairing, two ways in: the QR link's token and an 8-digit code, which the iPhone home-screen app needs
-        because it keeps its own cookies apart from Safari's. Redeeming either spends both."""
+        because it keeps its own cookies apart from Safari's. Redeeming either spends both, and so do
+        PAIR_CODE_TRIES wrong attempts counted across the two."""
         token = secrets.token_urlsafe(24)
         expires = datetime.datetime.now().timestamp() + PAIR_TTL
         self.pairing = (token, expires)
@@ -52,10 +61,17 @@ class PairingMixin:
         return token
 
     def take_pairing(self, token):
-        """Single use: any attempt spends the current pairing link."""
-        cur, self.pairing, self.pairing_code = self.pairing, None, None
-        return bool(cur and token and tokens_match(cur[0], token)
-                    and datetime.datetime.now().timestamp() < cur[1])
+        """The QR link's token: the right one spends the pairing; a wrong one costs one of the tries the typed code
+        counts too, so whoever sends a wrong token cannot spend the pairing waiting for the person's own phone."""
+        cur = self.pairing
+        if not cur or datetime.datetime.now().timestamp() >= cur[1]:
+            self.pairing = self.pairing_code = None
+            return False
+        if token and tokens_match(cur[0], token):
+            self.pairing = self.pairing_code = None
+            return True
+        self._wrong_try()
+        return False
 
     def take_code(self, typed):
         """A typed code may be mistyped, so a wrong one costs one of PAIR_CODE_TRIES; the last spends the pairing."""
@@ -67,9 +83,7 @@ class PairingMixin:
         if digits and tokens_match(cur[0], digits):
             self.pairing = self.pairing_code = None
             return True
-        cur[2] += 1
-        if cur[2] >= PAIR_CODE_TRIES:
-            self.pairing = self.pairing_code = None
+        self._wrong_try()
         return False
 
     def mint_enrollment(self):
@@ -102,6 +116,15 @@ class PairingMixin:
             exp = self.challenges.pop(challenge, None) if isinstance(challenge, str) else None
         return exp is not None and datetime.datetime.now().timestamp() < exp
 
+    def _wrong_try(self):
+        """The QR token and the code share one count: PAIR_CODE_TRIES wrong attempts, either way, spend both."""
+        if self.pairing_code is None:
+            self.pairing = None
+            return
+        self.pairing_code[2] += 1
+        if self.pairing_code[2] >= PAIR_CODE_TRIES:
+            self.pairing = self.pairing_code = None
+
     def drop_pairing(self):
         """Forgets the QR token and the typed code together."""
         self.pairing = self.pairing_code = None
@@ -123,21 +146,6 @@ class PairingMixin:
                     if v.get("via") == "phone" and (device_id is None or v.get("device") == device_id)]:
             del self.sessions[sid]
 
-    def device_for(self, credential):
-        """The live iPhone-app device a cookie value belongs to, or None. Only the SHA-256 is stored and compared; a
-        browser holds a key, never a cookie that opens anything."""
-        if not credential:
-            return None
-        cfg = self.phone_cfg()
-        if not (cfg.get("enabled") and cfg.get("host")):
-            return None
-        wanted = phone.digest(credential)
-        found = None
-        for device in phone.devices(cfg):  # no early exit: the comparison time does not tell which device matched
-            if device.get("hash") and tokens_match(device["hash"], wanted):
-                found = device
-        return found
-
-    def device_cookie_header(self, credential, max_age=phone.DEVICE_MAX_AGE):
-        return (f"{self.device_cookie}={credential}; HttpOnly; Secure; SameSite=Strict; Path=/; "
-                f"Max-Age={max_age}")
+    def forget_device_cookie(self):
+        """The Set-Cookie value that deletes a device cookie of the earlier pairing: no device holds one now."""
+        return f"{self.device_cookie}=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0"

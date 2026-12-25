@@ -9,7 +9,7 @@ then accepts, and that decision is exact-match, never a suffix or wildcard.
 
 State lives in data/phone.json (gitignored, per Mac: datos_zip.MACHINE_FILES):
   {"enabled": bool, "host": "mac-ejemplo.colas-alfa.ts.net",
-   "devices": [{"id", "label", "key" | "hash" + "ext_hash", "paired_at", "last_seen"}]}
+   "devices": [{"id", "label", "key" | "signed": true, "paired_at", "last_seen"}]}
 
 A phone paired in the browser (Safari or the home-screen web app) is `key`: the public half, base64url, of an
 ECDSA P-256 key its browser made and will not export. It signs in by signing a fresh challenge of the running
@@ -18,9 +18,10 @@ A browser record of the earlier pairing (a `hash` alone: the SHA-256 of a 90-day
 whatever answered on the Mac's port) is no longer a device: that phone pairs again. A device that goes DEVICE_DAYS
 without use expires.
 
-The iPhone app's pairing mints a device credential (`hash`) and an extensions credential (`ext_hash`), both kept
-only as SHA-256. The extensions one is not a session: it opens only the routes phone_ui.EXTENSION_ROUTES lists, and
-both are listed, revoked and expired with their device because they live in its record.
+The iPhone app's device is `signed`: it holds no credential here at all. Its keys live in the Keychain
+(tooling/phone_keys.py) and every request it makes is signed and single-use. A record of the app's earlier
+pairing (a `hash` beside an `ext_hash`, a fixed credential the app sent as is) is no longer a device: that
+phone pairs again.
 
 `apns_token` is the iPhone app's push address (tooling/apns.py). It lives in the device's record, so unlinking,
 expiring or turning access off drops it with the device; Apple answering 410 drops it alone (`drop_token`).
@@ -30,7 +31,6 @@ server's memory, single-use and short-lived (tooling/phone_pairing.py).
 """
 import base64
 import datetime
-import hashlib
 import json
 import os
 import re
@@ -125,10 +125,6 @@ def disable(path=None):
 
 # ---- paired devices ----
 
-def digest(credential):
-    return hashlib.sha256(credential.encode("utf-8", "surrogatepass")).hexdigest()
-
-
 def label_for(user_agent):
     """A coarse name from the browser's own User-Agent; nothing else of it is kept."""
     ua = user_agent or ""
@@ -152,11 +148,11 @@ def expired(device, now):
 
 
 def _paired(device):
-    return isinstance(device, dict) and bool(device.get("key") or (device.get("hash") and device.get("ext_hash")))
+    return isinstance(device, dict) and (bool(device.get("key")) or device.get("signed") is True)
 
 
 def devices(state, now=None):
-    """The paired devices still within their 90 days, as stored: browsers by their public key, the app by its hashes."""
+    """The paired devices still within their 90 days, as stored: browsers by their public key, the app as `signed`."""
     now = now or datetime.datetime.now()
     return [d for d in state.get("devices") or [] if _paired(d) and not expired(d, now)]
 
@@ -218,24 +214,27 @@ def key_device(state, device_id, now=None):
     return None
 
 
-def add_app_device(label, path=None, now=None):
-    """Pairs the iPhone app: returns (credential, extensions_credential, device); neither credential is kept."""
-    credential, ext_credential = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
-    device = _add({"id": new_device_id(), "label": (label or "Teléfono")[:LABEL_MAX], "hash": digest(credential),
-                   "ext_hash": digest(ext_credential)}, path, now or datetime.datetime.now())
-    return credential, ext_credential, device
+def add_app_device(label, device_id, path=None, now=None):
+    """Records the iPhone app's pairing under the id its keys were minted for (phone_keys.Store.mint)."""
+    return _add({"id": device_id, "label": (label or "Teléfono")[:LABEL_MAX], "signed": True},
+                path, now or datetime.datetime.now())
 
 
-def extension_device(state, credential, now=None):
-    """The live device an extensions credential belongs to, or None. Compared on SHA-256, with no early exit."""
-    if not credential:
+def app_device(state, device_id, now=None):
+    """The live signed device with this id while access is on, or None."""
+    if not (state.get("enabled") and state.get("host")) or not device_id:
         return None
-    wanted = digest(credential)
-    found = None
     for device in devices(state, now):
-        if device.get("ext_hash") and secrets.compare_digest(device["ext_hash"], wanted):
-            found = device
-    return found
+        if device.get("signed") is True and device.get("id") == device_id:
+            return device
+    return None
+
+
+def app_device_ids(state, now=None):
+    """Ids of the signed devices still paired: the only ones whose keys the Keychain keeps."""
+    if not state.get("enabled"):
+        return []
+    return [d["id"] for d in devices(state, now) if d.get("signed") is True and d.get("id")]
 
 
 TOKEN_RX = re.compile(r"^[0-9a-f]{64,200}$")

@@ -75,11 +75,10 @@ def test_a_non_ascii_csrf_field_and_header_get_403(running):
     assert status == 403
 
 
-def test_a_non_ascii_pairing_token_gets_403_and_spends_the_link(running, monkeypatch):
+def test_a_non_ascii_pairing_token_gets_403(running, monkeypatch):
     monkeypatch.setattr(running.app, "phone_cfg", lambda: {"enabled": True, "host": "mac.tailnet.ts.net"})
     running.app.mint_pairing()
     assert running.browser.get("/emparejar?t=%C3%A9", cookie=False)[0] == 403
-    assert running.app.pairing is None
 
 
 def test_a_raising_job_leaves_its_traceback_but_not_the_prompt(running):

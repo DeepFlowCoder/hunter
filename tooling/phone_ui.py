@@ -1,11 +1,13 @@
-"""phone_ui.py — how a phone gets in: the QR link or the typed code, then the key the browser keeps.
+"""phone_ui.py — how a phone gets in: the QR link or the typed code, then a key only the phone can use.
 
 A browser (Safari or the home-screen web app) pairs by making an ECDSA P-256 key that it will not export and
 keeping it in its own storage; the Mac keeps only the public half (tooling/phone.py). With no session, a tailnet
 page carries a single-use challenge of this server run, the page's script signs it, and the signature opens a
-session. Whatever holds the Mac's port while Hunter is off can collect only a session that died with Hunter and
-signatures of challenges no running Hunter issued, so nothing it receives opens a session later. The iPhone app
-still pairs over /api/emparejar and presents its device cookie in its web view.
+session. The iPhone app pairs over /api/emparejar and gets two keys the Mac keeps in its Keychain; before it sends
+anything it asks the Mac to prove it holds them (GET /api/reto), then signs every request with them
+(tooling/phone_keys.py). Whatever holds the Mac's port while Hunter is off can collect from a browser only a session
+that died with Hunter and signatures of challenges no running Hunter issued, and from the app nothing, so nothing it
+receives opens a session later.
 
 `Views` is built and routed in app.make_handler. Every function takes the request handler `h`.
 """
@@ -14,11 +16,13 @@ import json
 try:
     import apns
     import daily_notice
+    import failures
     import phone
+    import phone_keys
     import uploads
     from ui_base import CSS, HEAD_ICONS, _e
 except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import apns, daily_notice, phone, uploads
+    from tooling import apns, daily_notice, failures, phone, phone_keys, uploads
     from tooling.ui_base import CSS, HEAD_ICONS, _e
 
 try:
@@ -112,6 +116,12 @@ KEY_SCRIPT = r"""(() => {
   else enter();
 })();""".replace("@SIGNED@", json.dumps(phone.SIGNED))
 
+# On every tailnet answer that found no session: the app then opens a new one (POST /api/sesion) instead of
+# reading the 403 as a stale form or a lost pairing.
+NO_SESSION = ("X-Hunter-Session", "none")
+APP_UNPAIRED = "Esta app ya no está emparejada con tu Mac."
+KEYCHAIN_DOWN = "Tu Mac no pudo leer el llavero (¿está bloqueado?). Inténtalo de nuevo en un momento."
+
 
 class Views:
     def routes(self):
@@ -133,38 +143,27 @@ class Views:
         return bool(cfg.get("enabled") and cfg.get("host") and host in (cfg["host"], f"{cfg['host']}:443"))
 
     def session(self, h):
-        """Every tailnet request re-reads its device. A browser's session ends here once its device was unlinked or
-        expired; a new one comes only from a signed challenge (sign_in). The iPhone app's web view presents its
-        device cookie, which opens a session when there is none. A device cookie that opens nothing (a browser's
-        from the earlier pairing, or an unlinked app's) is deleted from the phone. The 90 days slide when last_seen
-        is written (once a day)."""
+        """Every tailnet request re-reads its device, and a session whose device was unlinked or expired ends here. A
+        browser's session comes only from a signed challenge (sign_in), the app's only from a signed POST /api/sesion
+        (tooling/phone_keys.py), so no cookie a phone keeps opens one; a device cookie of the earlier pairing is
+        deleted from the phone. The 90 days slide when last_seen is written (once a day)."""
         app = self.app
         if not self.on_tailnet(h):
             return
-        credential = h._cookie(app.device_cookie)
-        device = app.device_for(credential)
-        if credential and device is None:
-            h.set_cookies.append(("Set-Cookie", app.device_cookie_header("", max_age=0)))
-        if h.sess is not None and h.sess.get("key"):
-            keyed = phone.key_device(app.phone_cfg(), h.sess.get("device"))
+        if h._cookie(app.device_cookie):
+            h.set_cookies.append(("Set-Cookie", app.forget_device_cookie()))
+        if h.sess is not None and h.sess.get("via") == "phone":
+            cfg, device_id = app.phone_cfg(), h.sess.get("device")
+            if h.sess.get("signed") and phone.app_device(cfg, device_id) is not None:
+                return
+            keyed = phone.key_device(cfg, device_id) if h.sess.get("key") else None
             if keyed is not None:
                 phone.touch(keyed["id"], app.phone_state)
                 return
             app.sessions.pop(h.sid, None)
             h.sid, h.sess = None, None
-        if h.sess is not None and h.sess.get("via") == "phone" and (
-                device is None or device["id"] != h.sess.get("device")):
-            app.sessions.pop(h.sid, None)
-            h.sid, h.sess = None, None
-        if device is None:
-            return
         if h.sess is None:
-            h.sid = app.new_session(via="phone")
-            h.sess = app.sessions[h.sid]
-            h.sess["device"] = device["id"]
-            h.set_cookies.append(("Set-Cookie", f"{app.cookie}={h.sid}; {SESSION_FLAGS}"))
-        if phone.touch(device["id"], app.phone_state):
-            h.set_cookies.append(("Set-Cookie", app.device_cookie_header(credential)))
+            h.set_cookies.append(NO_SESSION)
 
     def _shell(self, h, status, title, body):
         h._send(status, "<!doctype html><html lang=es><head><meta charset=utf-8>"
@@ -355,26 +354,67 @@ class Views:
         self._json(h, 200 if saved else 422, ok=saved, mensaje=sentence)
 
     def api(self, h, method, path):
-        """/api/*: the app has no browser session. Pairing redeems the QR token or the typed code for credentials;
-        every other route here is marked for extensions and opens only with that credential (a Bearer header,
-        never the device cookie, so it opens no screen)."""
-        app = self.app
+        """/api/*: the app has no browser session. Pairing redeems the QR token or the typed code for the device's
+        keys; the challenge proves this Mac holds them; every other route takes a request signed with one of them
+        (`Authorization: Hunter …`, phone_keys): the app key opens a session, the extensions key only the routes
+        marked for extensions. A fixed credential opens nothing here."""
         if not self.on_tailnet(h):
             return self._json(h, 403, error="El acceso desde el teléfono está apagado.")
         if path == "/api/emparejar":
             return self.pair_app(h) if method == "POST" else self._json(h, 405, error="Usa la app de Hunter.")
-        routes = self.EXTENSION_ROUTES.get(path)
-        if routes is None:
-            return self._json(h, 404, error="No existe esa dirección.")
-        route = routes.get(method)
+        if path == "/api/reto":
+            return self.challenge(h) if method == "GET" else self._json(h, 405, error="Usa la app de Hunter.")
+        if path == "/api/sesion":
+            purpose, route = "app", Views.open_session if method == "POST" else None
+        else:
+            routes = self.EXTENSION_ROUTES.get(path)
+            if routes is None:
+                return self._json(h, 404, error="No existe esa dirección.")
+            purpose, route = "extensiones", routes.get(method)
         if route is None:
             return self._json(h, 405, error="Usa la app de Hunter.")
-        scheme, _, credential = h.headers.get("Authorization", "").partition(" ")
-        device = phone.extension_device(app.phone_cfg(), credential.strip()) if scheme.lower() == "bearer" else None
+        signed = phone_keys.parse_header(h.headers.get("Authorization", ""))
+        device = phone.app_device(self.app.phone_cfg(), signed and signed["device"])
         if device is None:
-            return self._json(h, 401, error="Esta app ya no está emparejada con tu Mac.")
-        phone.touch(device["id"], app.phone_state)
+            return self._json(h, 401, error=APP_UNPAIRED)
+        try:
+            ok = self.app.phone_keys.verify(signed, purpose, method, h.path)
+        except phone_keys.Unavailable as e:
+            failures.record(failures.route(h), e)
+            return self._json(h, 503, error=KEYCHAIN_DOWN)
+        if not ok:
+            return self._json(h, 403, error="Petición vencida o repetida.")
+        phone.touch(device["id"], self.app.phone_state)
         return route(self, h, device)
+
+    def challenge(self, h):
+        """GET /api/reto?dispositivo=&nonce=&uso=app|extensiones: proves this Mac holds the device's key before the
+        app sends anything signed. It reveals nothing a request could reuse: the proof's text starts apart from a
+        request's, and its nonce is the phone's own."""
+        device_id, nonce, purpose = (h.q.get(k, "") for k in ("dispositivo", "nonce", "uso"))
+        if (not phone_keys.ID_RX.match(device_id) or not phone_keys.NONCE_RX.match(nonce)
+                or purpose not in phone_keys.PURPOSES):
+            return self._json(h, 400, error="Petición no válida.")
+        if phone.app_device(self.app.phone_cfg(), device_id) is None:
+            return self._json(h, 401, error=APP_UNPAIRED)
+        try:
+            answer = self.app.phone_keys.proof(device_id, purpose, nonce)
+        except phone_keys.Unavailable as e:
+            failures.record(failures.route(h), e)
+            return self._json(h, 503, error=KEYCHAIN_DOWN)
+        if answer is None:
+            return self._json(h, 401, error=APP_UNPAIRED)
+        self._json(h, 200, **answer)
+
+    def open_session(self, h, device):
+        """POST /api/sesion, signed with the app key: a session for the web view and the deck, which lives only in
+        this server's memory, so stopping Hunter ends it. The device's earlier sessions end here."""
+        app = self.app
+        with app.lock:
+            app.drop_phone_sessions(device["id"])
+            sid = app.new_session(via="phone")
+            app.sessions[sid].update({"device": device["id"], "signed": True})
+        self._json(h, 200, cookie=app.cookie, sesion=sid)
 
     def notices_on(self, h, device):
         """POST /api/extensiones/aviso/activar {"token"}: the app got an address from Apple after the person allowed notices."""
@@ -430,9 +470,18 @@ class Views:
             if not ok:
                 return self._json(h, 403, error="Ese código no coincide o ya venció. Pide uno nuevo en tu Mac: "
                                                 "Ajustes → Teléfono → Emparejar teléfono.")
+            keep = phone.app_device_ids(app.phone_cfg())
+        device_id = phone.new_device_id()
+        try:
+            # The Keychain can wait on a dialog: never under the app lock.
+            app_key, extensions_key = app.phone_keys.mint(device_id, keep)
+        except phone_keys.Unavailable as e:
+            failures.record(failures.route(h), e)
+            return self._json(h, 503, error="No pude guardar las llaves en el llavero de tu Mac (¿está bloqueado?). "
+                                            "Pide un código nuevo e inténtalo otra vez.")
+        with app.lock:
             try:
-                credential, extensions, _ = phone.add_app_device(APP_LABEL, app.phone_state)
+                phone.add_app_device(APP_LABEL, device_id, app.phone_state)
             except phone.state_file.Unreadable:
                 return self._json(h, 500, error=UNREADABLE)
-        self._json(h, 200, credencial=credential, extensiones=extensions, cookie=app.device_cookie,
-                   segundos=phone.DEVICE_MAX_AGE)
+        self._json(h, 200, dispositivo=device_id, llave_app=app_key, llave_extensiones=extensions_key)

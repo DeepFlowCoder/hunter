@@ -2,7 +2,7 @@ import XCTest
 @testable import HunterCore
 
 /// Face ID is asked when the app opens and after five minutes away;
-/// the «Tu Mac no contesta» triggers, the https tailnet host with the device cookie, and the daily sentence route.
+/// the «Tu Mac no contesta» triggers, the https tailnet host with the Mac's session cookie, and the daily sentence route.
 final class SessionTests: XCTestCase {
     let t0 = Date(timeIntervalSince1970: 1_800_000_000)
 
@@ -45,21 +45,25 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(e.home.absoluteString, "https://mac-ejemplo.colas-alfa.ts.net/")
         XCTAssertEqual(e.pairing.absoluteString, "https://mac-ejemplo.colas-alfa.ts.net/api/emparejar")
         XCTAssertEqual(e.sentence.absoluteString, "https://mac-ejemplo.colas-alfa.ts.net/api/extensiones/frase")
+        XCTAssertEqual(e.session.absoluteString, "https://mac-ejemplo.colas-alfa.ts.net/api/sesion")
+        XCTAssertEqual(e.challenge(device: "k3Yd_q-Z", nonce: "Wm9ub2NlLWZyb20tdGhlLXBob25l", purpose: .app).absoluteString,
+                       "https://mac-ejemplo.colas-alfa.ts.net/api/reto?dispositivo=k3Yd_q-Z&nonce=Wm9ub2NlLWZyb20tdGhlLXBob25l&uso=app")
         XCTAssertEqual(Endpoint(host: "hunter-ci.test", secure: false).home.absoluteString, "http://hunter-ci.test/")
         XCTAssertEqual(Endpoint(host: "hunter-ci.test", secure: false, port: 9).home.absoluteString, "http://hunter-ci.test:9/")
     }
 
-    func testTheDeviceCookieIsSecureHTTPOnlyStrictAndForTheHostAlone() throws {
+    func testTheSessionCookieIsSecureHTTPOnlyStrictForTheHostAloneAndEndsWithTheStore() throws {
         let cookie = try XCTUnwrap(Endpoint(host: "mac-ejemplo.colas-alfa.ts.net")
-            .deviceCookie(name: "busqueda_dispositivo_18094", value: "cred", seconds: 90 * 86400, now: t0))
-        XCTAssertEqual(cookie.name, "busqueda_dispositivo_18094")
-        XCTAssertEqual(cookie.value, "cred")
+            .sessionCookie(MacSession(name: "busqueda_18094", value: "s-123")))
+        XCTAssertEqual(cookie.name, "busqueda_18094")
+        XCTAssertEqual(cookie.value, "s-123")
         XCTAssertEqual(cookie.domain, "mac-ejemplo.colas-alfa.ts.net")
         XCTAssertTrue(cookie.isSecure)
         XCTAssertTrue(cookie.isHTTPOnly)
         XCTAssertEqual(cookie.sameSitePolicy, .sameSiteStrict)
-        XCTAssertEqual(cookie.expiresDate, t0.addingTimeInterval(90 * 86400))
-        let test = try XCTUnwrap(Endpoint(host: "hunter-ci.test", secure: false).deviceCookie(name: "n", value: "v", seconds: 60))
+        XCTAssertNil(cookie.expiresDate)
+        XCTAssertTrue(cookie.isSessionOnly)
+        let test = try XCTUnwrap(Endpoint(host: "hunter-ci.test", secure: false).sessionCookie(MacSession(name: "n", value: "v")))
         XCTAssertFalse(test.isSecure)  // an http page never receives a Secure cookie
     }
 

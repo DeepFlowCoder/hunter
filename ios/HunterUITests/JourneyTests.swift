@@ -2,9 +2,11 @@ import Darwin
 import XCTest
 
 /// The iPhone app against Hunter's real server on the CI runner, over a synthetic search (tests/ios_server.py):
-/// pair with the Mac's typed code, deal Por decidir as the native deck by swiping, read what the Mac recorded, bring a
-/// refused card back, then the away rules, the share sheet of a download and the Mac-not-answering screen. One
-/// journey, because pairing is single-use and the later steps need the paired phone.
+/// pair with the Mac's typed code (the test host is not a `*.ts.net` name, so the app asks first), deal Por decidir as
+/// the native deck by swiping, read what the Mac recorded, bring a refused card back, then the away rules, the share
+/// sheet of a download, the Mac-not-answering screen and an impostor on the Mac's address (tests/ios_impostor.py),
+/// which must get nothing but a challenge. One journey, because pairing is single-use and the later steps need the
+/// paired phone.
 ///
 /// Face ID is answered here, and only where the step expects its prompt. Whether it was asked is read from the
 /// app's own request count, because the simulator answers a prompt faster than the lock screen can be seen.
@@ -16,6 +18,7 @@ final class JourneyTests: XCTestCase {
         let download = try XCTUnwrap(env["HUNTER_DOWNLOAD"], "the CI step passes HUNTER_DOWNLOAD")
         let pairA = try XCTUnwrap(env["HUNTER_PAIR_A"], "the CI step passes the two roles of one company")
         let pairB = try XCTUnwrap(env["HUNTER_PAIR_B"], "the CI step passes the two roles of one company")
+        let impostor = try XCTUnwrap(env["HUNTER_IMPOSTOR_PORT"], "the CI step passes the impostor's port")
         let app = XCUIApplication()
         app.launchArguments = ["-HunterUITest"]
         let week = app.staticTexts["deck-week"]
@@ -32,7 +35,13 @@ final class JourneyTests: XCTestCase {
             codeField.typeText(code)
             keep(app, "1-pairing")
             app.buttons["pair-button"].tap()
-            XCTAssertTrue(waitAsks(app, 1, timeout: 30), "reading the credential back asks Face ID")
+            // iOS 26 lists a SwiftUI alert's button twice, one nested in the other with the same name and frame,
+            // and a tap needs a single match.
+            let confirm = app.alerts.buttons["Emparejar de todos modos"].firstMatch
+            XCTAssertTrue(confirm.waitForExistence(timeout: 10), "a name outside .ts.net is asked about before the code is sent")
+            keep(app, "1b-confirm-host")
+            confirm.tap()
+            XCTAssertTrue(waitAsks(app, 1, timeout: 30), "reading the key back asks Face ID")
             XCTAssertTrue(matchFace(until: week, timeout: 90), "the deck opens after Face ID, the week's sentence above it")
             XCTAssertTrue(card(app).waitForExistence(timeout: 60), "the first role is on top")
             XCTAssertFalse(week.label.isEmpty, "the week's sentence is above the deck once it has loaded")
@@ -212,6 +221,18 @@ final class JourneyTests: XCTestCase {
             XCTAssertTrue(matchFace(until: app.staticTexts["outage-title"], timeout: 120), "the outage screen shows")
             XCTAssertTrue(app.buttons["retry-button"].waitForExistence(timeout: 10), "the screen offers Reintentar")
             keep(app, "9-outage")
+        }
+
+        XCTContext.runActivity(named: "Something on the Mac's address that cannot prove it is the Mac gets nothing") { _ in
+            // The impostor (tests/ios_impostor.py) answers every request as if it were Hunter; the workflow then reads
+            // its log: challenges only, never a key, a cookie, a body or a signed request.
+            app.terminate()
+            app.launchArguments = ["-HunterUITest", "-HunterUITestPort", impostor]
+            app.launch()
+            XCTAssertTrue(matchFace(until: app.staticTexts["not-your-mac-title"], timeout: 120), "the app says it is not your Mac")
+            XCTAssertTrue(app.buttons["retry-button"].exists, "the screen offers Reintentar")
+            XCTAssertFalse(pages.exists, "no page of the impostor is shown")
+            keep(app, "10-not-your-mac")
         }
     }
 

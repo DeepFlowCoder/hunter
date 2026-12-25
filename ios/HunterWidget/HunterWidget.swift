@@ -2,7 +2,7 @@ import HunterCore
 import SwiftUI
 import WidgetKit
 
-/// Today's sentence of the weekday notice, asked of the Mac with the extensions credential. The timeline has one
+/// Today's sentence of the weekday notice, asked of the Mac with the extensions key (HunterCore's MacLink). The timeline has one
 /// entry and asks for the next at 7:00 of the next weekday; the app asks for a reload whenever it is used.
 struct SentenceProvider: TimelineProvider {
     func placeholder(in context: Context) -> SentenceEntry { sample }
@@ -30,10 +30,10 @@ struct SentenceProvider: TimelineProvider {
             SharedStore.sentence = nil
             return SentenceEntry(date: now, content: .unpaired)
         }
-        // A credential that cannot be read (the phone has not been unlocked since it started) is not an unpairing.
+        // A key that cannot be read (the phone has not been unlocked since it started) is not an unpairing.
         let fetch: SentenceFetch
-        if let credential = SharedStore.loadExtensionsCredential() {
-            fetch = await SentenceClient.load(endpoint: endpoint, credential: credential, now: now)
+        if let key = SharedStore.loadExtensionsKey() {
+            fetch = await SentenceClient.load(endpoint: endpoint, key: key, now: now)
         } else {
             fetch = .silent
         }

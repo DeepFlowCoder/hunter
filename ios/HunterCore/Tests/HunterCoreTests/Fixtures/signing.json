@@ -1,0 +1,26 @@
+{
+  "_about": "HMAC-SHA256 vectors computed with openssl, apart from both implementations. tests/test_phone_keys.py (the Mac) and SigningTests.swift (the iPhone) must produce these texts and signatures. Keys and signatures are base64url without padding.",
+  "proof": {
+    "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+    "purpose": "app",
+    "device": "k3Yd_q-Z",
+    "nonce": "Wm9ub2NlLWZyb20tdGhlLXBob25l",
+    "server": "c2VydmVyLXJ1bi0xMjM0NTY3",
+    "time": 1798160000,
+    "text": "hunter-mac-v1\napp\nk3Yd_q-Z\nWm9ub2NlLWZyb20tdGhlLXBob25l\nc2VydmVyLXJ1bi0xMjM0NTY3\n1798160000",
+    "signature": "BI4W3AbrvqqT7YMjDkegiee_pf2BQJUikdmbSFDNehM"
+  },
+  "request": {
+    "key": "oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3uLm6u7y9vr8",
+    "purpose": "extensiones",
+    "device": "k3Yd_q-Z",
+    "method": "POST",
+    "target": "/api/extensiones/compartir",
+    "time": 1798160042,
+    "nonce": "YW5vdGhlci1ub25jZS0wMDAx",
+    "server": "c2VydmVyLXJ1bi0xMjM0NTY3",
+    "text": "hunter-request-v1\nextensiones\nk3Yd_q-Z\nPOST\n/api/extensiones/compartir\n1798160042\nYW5vdGhlci1ub25jZS0wMDAx\nc2VydmVyLXJ1bi0xMjM0NTY3",
+    "signature": "57rmWOMAC0m7KFx0jLdYZizFDsWEizimQ9ISzMCPrPk",
+    "header": "Hunter dispositivo=k3Yd_q-Z, hora=1798160042, nonce=YW5vdGhlci1ub25jZS0wMDAx, servidor=c2VydmVyLXJ1bi0xMjM0NTY3, firma=57rmWOMAC0m7KFx0jLdYZizFDsWEizimQ9ISzMCPrPk"
+  }
+}

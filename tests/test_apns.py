@@ -81,11 +81,11 @@ def keyed(tmp_path):
 
 
 def paired_with_token(running, token=TOKEN):
-    _, _, got = pair(running)
-    auth = {"Authorization": f"Bearer {got['extensiones']}"}
-    status, _ = call(running, "POST", "/api/extensiones/aviso/activar", {"token": token}, headers=auth)
+    """The stand-in app, paired and with notices on: every later request it makes is signed afresh."""
+    _, _, app = pair(running)
+    status, _ = app.call("POST", "/api/extensiones/aviso/activar", {"token": token})
     assert status == 200
-    return got, auth
+    return app
 
 
 # ---- what leaves the Mac ----
@@ -93,7 +93,7 @@ def paired_with_token(running, token=TOKEN):
 def test_the_push_is_fixed_and_never_holds_the_sentence(seeded, tmp_path, monkeypatch, keyed):
     log = fake_window(tmp_path, monkeypatch)
     phone.save({"enabled": True, "host": HOST, "devices": []})
-    phone.add_app_device("iPhone (app)")
+    phone.add_app_device("iPhone (app)", phone.new_device_id())
     device_id = phone.load()["devices"][0]["id"]
     phone.set_token(device_id, TOKEN)
     state = str(tmp_path / "notice.json")
@@ -116,7 +116,7 @@ def test_the_sentence_is_recorded_before_the_push_leaves(seeded, tmp_path, monke
     """The phone's extension asks the Mac for the sentence the moment the push arrives."""
     fake_window(tmp_path, monkeypatch)
     phone.save({"enabled": True, "host": HOST, "devices": []})
-    phone.add_app_device("iPhone (app)")
+    phone.add_app_device("iPhone (app)", phone.new_device_id())
     phone.set_token(phone.load()["devices"][0]["id"], TOKEN)
     state = str(tmp_path / "notice.json")
     seen = []
@@ -133,7 +133,7 @@ def test_the_sentence_is_recorded_before_the_push_leaves(seeded, tmp_path, monke
 def test_a_weekend_sends_no_push(seeded, tmp_path, monkeypatch, keyed):
     log = fake_window(tmp_path, monkeypatch)
     phone.save({"enabled": True, "host": HOST, "devices": []})
-    phone.add_app_device("iPhone (app)")
+    phone.add_app_device("iPhone (app)", phone.new_device_id())
     phone.set_token(phone.load()["devices"][0]["id"], TOKEN)
     # 2026-12-05 is a Saturday.
     assert daily_notice.send("2026-12-05", runner=lambda *a, **k: subprocess.CompletedProcess(a, 0),
@@ -144,7 +144,7 @@ def test_a_weekend_sends_no_push(seeded, tmp_path, monkeypatch, keyed):
 def test_without_a_key_nothing_is_pushed_and_the_mac_notice_still_goes(seeded, tmp_path, monkeypatch):
     log = fake_window(tmp_path, monkeypatch)
     phone.save({"enabled": True, "host": HOST, "devices": []})
-    phone.add_app_device("iPhone (app)")
+    phone.add_app_device("iPhone (app)", phone.new_device_id())
     phone.set_token(phone.load()["devices"][0]["id"], TOKEN)
     assert daily_notice.send("2026-12-01", runner=lambda *a, **k: subprocess.CompletedProcess(a, 0),
                              state_path=str(tmp_path / "n.json"), events_path="/absent.json")
@@ -223,7 +223,7 @@ def test_quitar_la_llave_empties_the_keychain_and_stops_the_push(running, tmp_pa
     assert b.post("/telefono/aviso/quitar", {"csrf": csrf})[0] == 303
     assert json.loads(open(os.environ["STUB_KEYCHAIN"]).read()) == {}
     assert apns.configured() is False and apns.targets() == []
-    phone.add_app_device("iPhone (app)")
+    phone.add_app_device("iPhone (app)", phone.new_device_id())
     phone.set_token(phone.load()["devices"][0]["id"], TOKEN)
     assert daily_notice.send("2026-12-01", runner=lambda *a, **k: subprocess.CompletedProcess(a, 0),
                              state_path=str(tmp_path / "n.json"), events_path="/absent.json")
@@ -234,7 +234,7 @@ def test_apples_refusal_reason_reaches_the_person_and_the_run(seeded, tmp_path, 
     import io
     fake_window(tmp_path, monkeypatch, answers={TOKEN: {"status": 403, "reason": "InvalidProviderToken"}})
     phone.save({"enabled": True, "host": HOST, "devices": []})
-    phone.add_app_device("iPhone (app)")
+    phone.add_app_device("iPhone (app)", phone.new_device_id())
     device_id = phone.load()["devices"][0]["id"]
     phone.set_token(device_id, TOKEN)
     assert apns.test_notice(device_id) == (False, "Apple no aceptó el aviso. Apple dijo: InvalidProviderToken. "
@@ -254,14 +254,15 @@ def test_the_ids_must_be_ten_letters_or_digits(running):
 
 # ---- device tokens ----
 
-def test_a_token_is_kept_per_device_and_the_wrong_credential_or_a_bad_token_is_refused(running):
-    got, auth = paired_with_token(running)
+def test_a_token_is_kept_per_device_and_the_wrong_key_or_a_bad_token_is_refused(running):
+    app = paired_with_token(running)
     assert phone.load(running.app.phone_state)["devices"][0]["apns_token"] == TOKEN
-    assert call(running, "POST", "/api/extensiones/aviso/activar", {"token": "not hex"}, headers=auth)[0] == 400
-    assert call(running, "POST", "/api/extensiones/aviso/activar", {"token": OTHER},
-                headers={"Authorization": f"Bearer {got['credencial']}"})[0] == 401  # the device credential is no door
+    assert app.call("POST", "/api/extensiones/aviso/activar", {"token": "not hex"})[0] == 400
+    assert app.call("POST", "/api/extensiones/aviso/activar", {"token": OTHER},
+                    purpose="app")[0] == 403  # the app key is no door to the extension routes
+    assert call(running, "POST", "/api/extensiones/aviso/activar", {"token": OTHER})[0] == 401
     assert phone.load(running.app.phone_state)["devices"][0]["apns_token"] == TOKEN
-    assert call(running, "POST", "/api/extensiones/aviso/desactivar", {}, headers=auth)[0] == 200
+    assert app.call("POST", "/api/extensiones/aviso/desactivar", {})[0] == 200
     assert "apns_token" not in phone.load(running.app.phone_state)["devices"][0]
 
 
@@ -277,8 +278,8 @@ def test_unpairing_drops_the_token_with_the_device(running):
 
 def test_apple_410_drops_only_that_token(tmp_path, monkeypatch, keyed):
     phone.save({"enabled": True, "host": HOST, "devices": []})
-    phone.add_app_device("iPhone (app)")
-    phone.add_app_device("iPad (app)")
+    phone.add_app_device("iPhone (app)", phone.new_device_id())
+    phone.add_app_device("iPad (app)", phone.new_device_id())
     first, second = (d["id"] for d in phone.load()["devices"])
     phone.set_token(first, TOKEN)
     phone.set_token(second, OTHER)
@@ -290,7 +291,7 @@ def test_apple_410_drops_only_that_token(tmp_path, monkeypatch, keyed):
 
 def test_a_refused_token_that_was_replaced_meanwhile_is_kept(tmp_path):
     phone.save({"enabled": True, "host": HOST, "devices": []})
-    phone.add_app_device("iPhone (app)")
+    phone.add_app_device("iPhone (app)", phone.new_device_id())
     device_id = phone.load()["devices"][0]["id"]
     phone.set_token(device_id, OTHER)
     assert phone.drop_token(device_id, TOKEN) is False
@@ -301,8 +302,8 @@ def test_a_refused_token_that_was_replaced_meanwhile_is_kept(tmp_path):
 
 def test_probar_aviso_sends_one_now_to_that_device_only(running, tmp_path, monkeypatch, keyed):
     log = fake_window(tmp_path, monkeypatch)
-    got, auth = paired_with_token(running)
-    status, answer = call(running, "POST", "/api/extensiones/aviso/probar", {}, headers=auth)
+    app = paired_with_token(running)
+    status, answer = app.call("POST", "/api/extensiones/aviso/probar", {})
     assert status == 200, answer
     (_, body), = requests_sent(log)
     assert body["tokens"] == [TOKEN] and body["payload"]["aps"]["mutable-content"] == 1
@@ -310,16 +311,16 @@ def test_probar_aviso_sends_one_now_to_that_device_only(running, tmp_path, monke
 
 def test_probar_aviso_without_a_key_says_so_and_sends_nothing(running, tmp_path, monkeypatch):
     log = fake_window(tmp_path, monkeypatch)
-    got, auth = paired_with_token(running)
-    status, answer = call(running, "POST", "/api/extensiones/aviso/probar", {}, headers=auth)
+    app = paired_with_token(running)
+    status, answer = app.call("POST", "/api/extensiones/aviso/probar", {})
     assert status == 409 and "llave" in answer["error"]
     assert requests_sent(log) == []
 
 
 def test_without_the_window_program_the_switch_says_why(running, keyed, monkeypatch):
     b, _ = _mac_on(running)
-    got, auth = paired_with_token(running)
+    app = paired_with_token(running)
     page = b.get("/ajustes/telefono")[2]
     assert "programa de su ventana" in page
-    status, answer = call(running, "POST", "/api/extensiones/aviso/probar", {}, headers=auth)
+    status, answer = app.call("POST", "/api/extensiones/aviso/probar", {})
     assert status == 409 and "ventana" in answer["error"]

@@ -51,11 +51,13 @@ struct RootView: View {
         case .locked(let message):
             LockView(model: model, message: message)
         case .web:
-            if let endpoint = model.endpoint, let secret = model.secret {
-                MainView(model: model, endpoint: endpoint, secret: secret)
+            if let endpoint = model.endpoint, let session = model.session {
+                MainView(model: model, endpoint: endpoint, session: session)
             }
         case .outage:
-            OutageView(model: model)
+            OutageView(model: model, kind: .silent)
+        case .notYourMac:
+            OutageView(model: model, kind: .notYourMac)
         }
     }
 }

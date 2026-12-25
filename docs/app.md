@@ -532,12 +532,15 @@ both rules instead of one per role.
   The phone's browser then makes its own signing key, which it cannot export:
   the Mac stores only the public half, and after a restart the phone signs a
   single-use challenge of the running Hunter for a fresh session on the
-  tailnet `Host`, so nothing it sent earlier opens one. The iPhone app keeps a
-  device credential instead, of which the Mac stores only the SHA-256. A device
-  unused for 90 days expires. An iPhone that allowed notices also keeps its push
-  address (`apns_token`) in that record; with the person's own APNs key in the
-  Keychain the weekday notice reaches it through Apple (`docs/telefono.md`,
-  «Avisos en el iPhone»), carrying nothing of the search.
+  tailnet `Host`, so nothing it sent earlier opens one. The iPhone app gets two
+  keys instead, kept in the Mac's Keychain: it checks that the Mac holds them
+  before it sends anything and signs every request, so no credential it could
+  repeat travels (`docs/telefono.md`, «The iPhone app» and «Another account on
+  the same Mac»). A device unused for 90 days expires. An iPhone app that
+  allowed notices keeps its push address (`apns_token`) in its device record;
+  with the person's own APNs key in the Keychain the weekday notice reaches it
+  through Apple (`docs/telefono.md`, «iPhone notices»), carrying nothing of the
+  search.
 - Files the person picks or drags (the CV, a bank import, `Connections.csv`, an import
   of Tus datos) are raw-body POSTs declared with `upload=` in their screen's `routes()` (`tooling/rutas.py`), with the CSRF token in a header and
   the Origin allow-list. The body is spooled to a scratch file (that route's ceiling)

@@ -1,26 +1,28 @@
 import HunterCore
 import UserNotifications
 
-/// Runs on the phone when Hunter's push arrives (mutable-content): asks the Mac for today's sentence with the
-/// extensions credential and replaces the placeholder body. Any failure leaves the body the push carried.
+/// Runs on the phone when Hunter's push arrives (mutable-content): asks the Mac for today's sentence, signed with the
+/// extensions key once the Mac proved it holds it, and replaces the placeholder body with the sentence's lock-screen
+/// text (Notice.lockScreenText). Any failure leaves the body the push carried.
 final class NotificationService: UNNotificationServiceExtension {
     private let lock = NSLock()
     private var handler: ((UNNotificationContent) -> Void)?
     private var content: UNMutableNotificationContent?
-    private var task: URLSessionDataTask?
+    private var task: Task<Void, Never>?
 
     override func didReceive(_ request: UNNotificationRequest,
                              withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void) {
         handler = contentHandler
         let mutable = request.content.mutableCopy() as? UNMutableNotificationContent
         content = mutable
-        guard let mutable, let fetch = Self.sentenceRequest() else { return finish(request.content) }
-        task = URLSession(configuration: .ephemeral).dataTask(with: fetch) { data, response, _ in
-            let status = (response as? HTTPURLResponse)?.statusCode
-            mutable.body = Notice.body(current: mutable.body, status: status, data: data)
+        guard let mutable, let endpoint = SharedStore.endpoint, let key = Self.key() else { return finish(request.content) }
+        let link = MacLink(endpoint: endpoint, key: key, purpose: .extensions)
+        task = Task {
+            if case .answered(let status, let data) = await link.send(Notice.sentenceRequest(endpoint: endpoint)) {
+                mutable.body = Notice.body(current: mutable.body, status: status, data: data)
+            }
             self.finish(mutable)
         }
-        task?.resume()
     }
 
     override func serviceExtensionTimeWillExpire() {
@@ -40,15 +42,13 @@ final class NotificationService: UNNotificationServiceExtension {
         done?(result)
     }
 
-    private static func sentenceRequest() -> URLRequest? {
-        guard let endpoint = SharedStore.endpoint else { return nil }
-        var credential = SharedStore.loadExtensionsCredential()
+    private static func key() -> DeviceKey? {
+        var key = SharedStore.loadExtensionsKey()
         #if DEBUG
         // The ad hoc signed simulator build of the CI journey may carry no Keychain group: the app leaves a copy here.
-        credential = credential ?? SharedStore.testExtensionsCredential
+        key = key ?? SharedStore.testExtensionsKey
         #endif
-        guard let credential else { return nil }
-        return Notice.sentenceRequest(endpoint: endpoint, credential: credential)
+        return key
     }
 
     #if DEBUG

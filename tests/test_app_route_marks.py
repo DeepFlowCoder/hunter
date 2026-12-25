@@ -44,6 +44,8 @@ PINNED = {
     ("POST", "/preparar/empresa"): {"lock": "own"},
     ("POST", "/preparar/pdf"): {"lock": "own"},
     ("POST", "/telefono/aviso/probar"): {"lock": "own"},
+    ("POST", "/telefono/apagar"): {"lock": "own"},
+    ("POST", "/telefono/desvincular"): {"lock": "own"},
     ("POST", "/grabaciones/subir"): {"upload": recordings.MAX_AUDIO},
     ("POST", "/bienvenida/cv/subir"): {"upload": uploads.MAX_UPLOAD},
     ("POST", "/documentos/maestro/subir"): {"upload": uploads.MAX_UPLOAD},

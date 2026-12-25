@@ -1,23 +1,23 @@
 import XCTest
 @testable import HunterCore
 
-/// «Mandar a Hunter»: what the extension sends, with which credential, and the sentence it shows.
+/// «Mandar a Hunter»: what the extension sends and the sentence it shows (MacLinkTests: how it is signed).
 final class ShareTests: XCTestCase {
     let endpoint = Endpoint(host: "mac-ejemplo.colas-alfa.ts.net")
 
-    func testTheRequestCarriesOnlyTheExtensionsCredentialAndTheSharedPage() throws {
+    func testTheRequestCarriesOnlyTheSharedPage() throws {
         let item = SharedItem(url: "https://careers.example/jobs/1", text: "Backend Engineer en Nuevo Co")
-        let request = try ShareRequest.make(endpoint: endpoint, credential: "ext-secret", item: item)
+        let request = try ShareRequest.make(endpoint: endpoint, item: item)
         XCTAssertEqual(request.url?.absoluteString, "https://mac-ejemplo.colas-alfa.ts.net/api/extensiones/compartir")
         XCTAssertEqual(request.httpMethod, "POST")
-        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer ext-secret")
+        XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
         XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
         let sent = try JSONDecoder().decode([String: String].self, from: try XCTUnwrap(request.httpBody))
         XCTAssertEqual(sent, ["url": "https://careers.example/jobs/1", "text": "Backend Engineer en Nuevo Co"])
     }
 
     func testAShareWithoutTextSendsNoTextField() throws {
-        let request = try ShareRequest.make(endpoint: endpoint, credential: "c", item: SharedItem(url: "https://a.example/x", text: nil))
+        let request = try ShareRequest.make(endpoint: endpoint, item: SharedItem(url: "https://a.example/x", text: nil))
         let sent = try JSONDecoder().decode([String: String].self, from: try XCTUnwrap(request.httpBody))
         XCTAssertEqual(sent, ["url": "https://a.example/x"])
     }
@@ -44,6 +44,9 @@ final class ShareTests: XCTestCase {
         XCTAssertEqual(ShareOutcome.interpret(NSError(domain: NSURLErrorDomain, code: NSURLErrorCannotConnectToHost)), .outage)
         XCTAssertEqual(ShareOutcome.interpret(NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut)), .slow)
         XCTAssertEqual(ShareOutcome.interpret(NSError(domain: "x", code: 1)), .failed)
+        XCTAssertEqual(ShareOutcome.interpret(MacRefusal.notYourMac), .notYourMac)
+        XCTAssertEqual(ShareOutcome.interpret(MacRefusal.unpaired), .unpaired)
+        XCTAssertEqual(ShareOutcome.interpret(MacRefusal.outage), .outage)
     }
 
     func testASavedAnswerOnAnErrorStatusIsNotSaved() {

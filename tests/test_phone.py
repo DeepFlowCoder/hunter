@@ -1,4 +1,5 @@
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -116,11 +117,11 @@ def test_phone_pairing_end_to_end(running, tmp_path):
     assert "<svg" in qr and "emparejar?t=" in qr
     token = running.app.pairing[0]
 
-    # a wrong Host or a wrong token reaches nothing; a wrong token also spends the link
+    # a wrong Host or a wrong token reaches nothing; a wrong token costs one of the pairing's tries, not the link
     assert b.get(f"/emparejar?t={token}", host="evil.example.com")[0] == 403
     phone_browser = Phone(running.app.port)
     assert phone_browser.get("/emparejar?t=wrong")[0] == 403
-    assert b.get("/telefono")[0] == 400  # spent by the wrong attempt: mint a fresh one
+    assert b.get("/telefono")[0] == 200 and running.app.pairing[0] == token  # still live for the person's phone
 
     # the real link works once and pairs a device with a session
     b.post("/telefono/emparejar", dict(csrf=csrf))
@@ -301,7 +302,7 @@ def test_a_browser_paired_the_earlier_way_drops_its_cookie_and_pairs_again(runni
     credential = "credencial-de-antes"
     stamp = datetime.datetime.now().isoformat(timespec="seconds")
     state = phone.load(running.app.phone_state)
-    state["devices"] = [{"id": "antes", "label": "iPhone", "hash": phone.digest(credential),
+    state["devices"] = [{"id": "antes", "label": "iPhone", "hash": hashlib.sha256(credential.encode()).hexdigest(),
                          "paired_at": stamp, "last_seen": stamp}]
     phone.save(state, running.app.phone_state)
     assert phone.devices(phone.load(running.app.phone_state)) == []
@@ -391,6 +392,7 @@ def test_the_phone_screen_names_its_field_asks_to_pair_first_and_returns_to_ajus
     assert "<a class=btn href=/ajustes/telefono>Volver a Teléfono</a>" in qr and "Fuentes" not in qr
     assert "<a aria-current=page href=/ajustes>" in qr
     # A spent link, on the phone and on the Mac, says where to ask for a new one.
+    assert Phone(running.app.port).get(f"/emparejar?t={running.app.pairing[0]}")[0] == 200  # the right one spends it
     assert "Ajustes → Teléfono → Emparejar teléfono" in Phone(running.app.port).get("/emparejar?t=wrong")[2]
     status, _, text = b.get("/telefono")
     assert status == 400 and "Ajustes → Teléfono" in text and "Fuentes" not in text

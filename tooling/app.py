@@ -293,9 +293,7 @@ class App(PairingMixin):
         self.sessions = {}            # session id -> {"csrf": str, "via": str, "flash": (kind, text) | None}
         self.entries = {}             # launcher's one-time links: token -> expiry; each lives until its own redemption
         self.entry_file_token = None  # the token currently written in the entry file
-        self.pairing = None           # (token, expires_at) for the phone's single-use QR link
-        self.pairing_code = None      # [code, expires_at, wrong_tries]: the same pairing, typed where no camera helps
-        self.enrollments, self.challenges = {}, {}  # the browser key's pairing and sign-in tickets (phone_pairing)
+        self.init_pairing()
         self.passes = prefill.Passes()  # «Llenar en Hunter»: one fill per role and page load
         self.window_credentials = []  # what the launcher handed the Mac window next to its entry link; newest last
         self.oauth = {}               # state -> (pending, expires_at)

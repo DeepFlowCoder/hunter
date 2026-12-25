@@ -7,7 +7,7 @@ import SwiftUI
 struct MainView: View {
     let model: AppModel
     let endpoint: Endpoint
-    let secret: DeviceSecret
+    let session: MacSession
 
     var body: some View {
         VStack(spacing: 0) {
@@ -19,7 +19,7 @@ struct MainView: View {
                         .accessibilityHidden(model.tab != .decide)
                 }
                 if model.webStarted {
-                    HunterWebView(model: model, endpoint: endpoint, secret: secret, initialPath: model.webPath)
+                    HunterWebView(model: model, endpoint: endpoint, session: session, initialPath: model.webPath)
                         .id(model.webEpoch)
                         .opacity(model.tab == .decide ? 0 : 1)
                         .allowsHitTesting(model.tab != .decide)

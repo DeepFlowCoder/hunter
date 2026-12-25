@@ -4,9 +4,11 @@
     python3 tests/ios_server.py --home DIR --out FILE [--host hunter-ci.test] [--port 80]
 
 Builds the synthetic search of tests/measure_ux.py under DIR (isolated like tests/bench_screens.py: never real data,
-the Keychain or the network), turns phone access on for HOST, mints one pairing, writes {"host", "code", "db", "download", "pair", "page", "phone", "sentence"} to FILE (db: the pipeline file, to count decisions; pair: two roles of one company that both pass; page: the one
-posting address Hunter's synthetic page client answers, for the share journey; phone: the paired-devices file; sentence: today's notice)
-and serves until it is stopped. Not collected by pytest (no test_ prefix).
+the Keychain or the network), turns phone access on for HOST, mints one pairing, writes {"host", "code", "db",
+"download", "pair", "page", "phone", "sentence", "notice"} to FILE (db: the pipeline file, to count decisions; pair: two
+roles of one company that both pass; page: the one posting address Hunter's synthetic page client answers, for the
+share journey; phone: the paired-devices file; sentence: today's notice; notice: what the locked phone's notice shows
+for it) and serves until it is stopped. Not collected by pytest (no test_ prefix).
 """
 import argparse
 import datetime
@@ -18,6 +20,8 @@ import urllib.parse
 
 # Synthetic: invented companies only.
 SENTENCE = "Va bien · 3 decisiones · Entrevista: Kiln"
+# What a locked iPhone's notice shows for it: the pieces HunterCore's SentenceParts marks safe, then the way in.
+NOTICE = "Va bien · 3 decisiones · Abre Hunter para ver más"
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
@@ -71,6 +75,23 @@ def synthetic_pages(discover):
                                          else (404, {}, b"{}"), sleep=lambda s: None)
 
 
+class MemoryKeychain:
+    """The phone keys (tooling/phone_keys.py) of this server, in its memory: the journey never writes a real Keychain,
+    and the commands the Keychain store runs are tests/test_phone_keys.py's to check."""
+
+    def __init__(self):
+        self.items = {}
+
+    def get(self, account):
+        return self.items.get(account)
+
+    def set(self, account, secret):
+        self.items[account] = secret
+
+    def delete(self, account):
+        return self.items.pop(account, None) is not None
+
+
 def _with_http(allowed, host):
     return lambda state, port: allowed(state, port) | {f"http://{host}"}
 
@@ -86,8 +107,9 @@ def main(argv=None):
     home.mkdir(parents=True, exist_ok=True)
     from tests import measure_ux
     app, browser, keys, _ = measure_ux.start(home, port=args.port)
-    from tooling import app_core, applications, discover, phone
+    from tooling import app_core, applications, discover, phone, phone_keys
     app.capture_client_factory = synthetic_pages(discover)
+    app.phone_keys = phone_keys.Store(keychain=MemoryKeychain())
     phone.enable(args.host, app.phone_state)
     # The simulator test runner can take more than the usual five minutes to start; the pairing minted here must
     # still be valid when it types the code. Patched in the module that reads it, after the app's private paths are set.
@@ -128,7 +150,7 @@ def main(argv=None):
     pair = same_company_pair(browser)
     pathlib.Path(args.out).write_text(json.dumps({"host": args.host, "code": app.pairing_code[0], "db": pipeline_db.DB,
                                                   "download": download, "pair": list(pair), "page": SHARE_PAGE,
-                                                  "phone": phone.STATE_PATH, "sentence": SENTENCE}),
+                                                  "phone": phone.STATE_PATH, "sentence": SENTENCE, "notice": NOTICE}),
                                       encoding="utf-8")
     print(f"ios_server: Hunter on 127.0.0.1:{app.port} for {args.host}, pairing valid for {int(app.pairing_code[1] - time.time())} s", flush=True)
     while True:

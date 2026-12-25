@@ -4,28 +4,29 @@ import HunterCore
 enum DeckClientError: Error {
     case outage      // the Mac does not answer
     case unpaired    // the Mac no longer knows this phone
-    case stale       // the session's token expired: nothing was decided
+    case stale       // the session's token expired, or the session was renewed: nothing was decided
+    case closed      // no new session: the app already shows why (outage, not your Mac, pair again)
     case bad         // an answer the app cannot read
 }
 
-/// Hunter's two doors for the deck: the JSON of Por decidir and `/disposicion`. The requests carry the device
-/// credential as the Mac's own cookie, and the session the Mac opens for it, by hand: a session cookie is Secure,
-/// which URLSession will not send to the CI server's http address, and the decisions must carry the token of the
-/// session that dealt the cards.
+/// Hunter's two doors for the deck: the JSON of Por decidir and `/disposicion`. The requests carry the session the Mac
+/// opened for this phone as the Mac's own cookie, by hand: a session cookie is Secure, which URLSession will not send
+/// to the CI server's http address, and the decisions must carry the token of the session that dealt the cards.
 @MainActor
 final class DeckClient {
     private let endpoint: Endpoint
-    private let secret: DeviceSecret
+    private var current: MacSession
+    private let renew: (MacSession) async -> MacSession?
     private let session: URLSession
-    private var cookies: [String: String] = [:]
 
-    init(endpoint: Endpoint, secret: DeviceSecret) {
+    init(endpoint: Endpoint, session: MacSession, renew: @escaping (MacSession) async -> MacSession?) {
         self.endpoint = endpoint
-        self.secret = secret
+        current = session
+        self.renew = renew
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
         configuration.httpCookieAcceptPolicy = .never
-        session = URLSession(configuration: configuration)
+        self.session = URLSession(configuration: configuration)
     }
 
     func fetch(key: String? = nil) async throws -> DeckPage {
@@ -49,38 +50,29 @@ final class DeckClient {
         return answer.results
     }
 
-    private func perform(_ request: URLRequest) async throws -> (Data, Int) {
-        var request = request
-        request.httpShouldHandleCookies = false
-        request.setValue(cookieHeader(), forHTTPHeaderField: "Cookie")
+    /// One request with the session's cookie. When the Mac answers that it has no session (Hunter restarted, or a newer
+    /// session replaced this one) the app opens a new one: a read is asked again, a decision goes back to the deck,
+    /// which reads a new token first, since the Mac decided nothing without a session.
+    private func perform(_ request: URLRequest, again: Bool = true) async throws -> (Data, Int) {
+        var sent = request
+        sent.httpShouldHandleCookies = false
+        sent.setValue("\(current.name)=\(current.value)", forHTTPHeaderField: "Cookie")
+        let data: Data, http: HTTPURLResponse?
         do {
-            let (data, response) = try await session.data(for: request)
-            let http = response as? HTTPURLResponse
-            remember(http, url: request.url)
-            let status = http?.statusCode ?? 0
-            if MacOutage.isOutage(status: status) { throw DeckClientError.outage }
-            return (data, status)
-        } catch let error as DeckClientError {
-            throw error
+            let (body, response) = try await session.data(for: sent)
+            data = body
+            http = response as? HTTPURLResponse
         } catch let error where MacOutage.isOutage(error) {
             throw DeckClientError.outage
         }
-    }
-
-    private func cookieHeader() -> String {
-        var all = cookies
-        all[secret.cookieName] = secret.credential
-        return all.map { "\($0.key)=\($0.value)" }.joined(separator: "; ")
-    }
-
-    private func remember(_ response: HTTPURLResponse?, url: URL?) {
-        guard let response, let url else { return }
-        var fields: [String: String] = [:]
-        for (key, value) in response.allHeaderFields {
-            if let key = key as? String, let value = value as? String { fields[key] = value }
+        let status = http?.statusCode ?? 0
+        if MacOutage.isOutage(status: status) { throw DeckClientError.outage }
+        if http?.value(forHTTPHeaderField: "X-Hunter-Session") == "none" {
+            guard again, let fresh = await renew(current) else { throw DeckClientError.closed }
+            current = fresh
+            if request.httpMethod == "POST" { throw DeckClientError.stale }
+            return try await perform(request, again: false)
         }
-        for cookie in HTTPCookie.cookies(withResponseHeaderFields: fields, for: url) where cookie.name != secret.cookieName {
-            cookies[cookie.name] = cookie.value
-        }
+        return (data, status)
     }
 }

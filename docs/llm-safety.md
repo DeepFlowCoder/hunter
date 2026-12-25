@@ -394,5 +394,6 @@ to `api.push.apple.com` (Apple's push service), only when the person uploaded th
 notices. **What leaves** (`apns.request`, pinned by `tests/test_apns.py`): the fixed payload (title `Hunter`, body
 `Hunter tiene algo para ti`, `mutable-content: 1`, no badge, no sound), the device's push address and a provider token
 signed with the person's key. Never the day's sentence, a company, a count or anything of the search: the phone asks the
-Mac for the sentence over the tailnet with its extensions credential. The key is stored in the Keychain
+Mac for the sentence over the tailnet, signed with its extensions key once the Mac proved it holds that key, and the
+notice shows only its safe pieces, the week's word and the counts (`docs/telefono.md`). The APNs key is stored in the Keychain
 (`job-search-as-a-process.apns`) and read only by the window program (`busqueda --apns`), which accepts only that host.

@@ -1,7 +1,7 @@
 """«Mandar a Hunter» from the iPhone's share sheet: POST /api/extensiones/compartir.
 
-Intent (the task's words): the share extension posts {url, text} to a phone route opened only by the extensions
-credential; it calls the capture path outside the app lock; a linkedin.com address is never fetched; other public
+Intent (the task's words): the share extension posts {url, text} to a phone route opened only by a request signed
+with the extensions key; it calls the capture path outside the app lock; a linkedin.com address is never fetched; other public
 https pages are read like ＋; the sheet answers «Lista en Decidir» or why it could not.
 """
 import datetime
@@ -25,8 +25,8 @@ def no_model(monkeypatch):
     monkeypatch.setattr(second_reader, "enabled", lambda **_kw: False)
 
 
-def share(running, got, body, credential="extensiones"):
-    return call(running, "POST", SHARE, body, headers={"Authorization": f"Bearer {got[credential]}"})
+def share(running, app, body, purpose="extensiones"):
+    return app.call("POST", SHARE, body, purpose=purpose)
 
 
 class Asking:
@@ -154,25 +154,25 @@ def test_a_malformed_share_is_refused(running, body):
     assert share(running, got, body)[0] == 400
 
 
-def test_only_the_extensions_credential_opens_the_share_route(running):
+def test_only_a_request_signed_with_the_extensions_key_opens_the_share_route(running):
     _, _, got = pair(running)
     serve(running, {PAGE: posting()})
     body = {"url": PAGE}
     before = roles(running)
-    assert share(running, got, body, credential="credencial")[0] == 401  # the device credential
+    assert share(running, got, body, purpose="app")[0] == 403  # the app key
     assert call(running, "POST", SHARE, body)[0] == 401
     assert call(running, "POST", SHARE, body, headers={"Authorization": "Bearer nope"})[0] == 401
-    assert call(running, "POST", SHARE, body, headers={"Cookie": f"{got['cookie']}={got['credencial']}"})[0] == 401
-    assert call(running, "POST", SHARE, body, headers={"Authorization": f"Token {got['extensiones']}"})[0] == 401
-    assert call(running, "GET", SHARE, headers={"Authorization": f"Bearer {got['extensiones']}"})[0] == 405
-    assert call(running, "POST", SHARE, body, headers={"Authorization": f"Bearer {got['extensiones']}"},
-                host=f"127.0.0.1:{running.app.port}")[0] == 403  # tailnet Host only
+    assert call(running, "POST", SHARE, body, headers={"Cookie": f"{running.app.device_cookie}=nope"})[0] == 401
+    assert got.call("GET", SHARE)[0] == 405
+    assert call(running, "POST", SHARE, body, host=f"127.0.0.1:{running.app.port}",
+                headers={"Authorization": got.last})[0] == 403  # tailnet Host only
     assert roles(running) == before  # none of the refusals saved anything
     # And it opens no screen and none of the other routes.
-    ext = {"Authorization": f"Bearer {got['extensiones']}"}
-    assert call(running, "POST", "/api/extensiones/frase", body, headers=ext)[0] == 405
-    assert call(running, "POST", "/llenar/capturar", body, headers=ext)[0] != 200
+    assert got.call("POST", "/api/extensiones/frase", body)[0] == 405
+    assert call(running, "POST", "/llenar/capturar", body, headers={"Authorization": got.last})[0] != 200
     assert share(running, got, body)[0] == 200
+    assert got.resend("POST", SHARE, body)[0] == 403  # the same signed request, sent again
+    assert roles(running) != before
 
 
 def test_a_revoked_or_expired_device_can_no_longer_share(running):

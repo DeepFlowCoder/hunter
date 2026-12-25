@@ -45,6 +45,14 @@ public enum Pairing {
         if labels.suffix(2) == ["ts", "net"] && labels.count < 4 { throw PairingError.invalidHost }
         return host
     }
+
+    /// `tailscale serve` answers on the Mac's `*.ts.net` name, which only the person's own tailnet resolves. Any other
+    /// name is asked about before the code goes to it: whoever answers there would get the pairing.
+    public static func needsConfirmation(_ input: PairingInput) -> Bool {
+        switch input {
+        case .qr(let host, _), .code(let host, _): return !host.hasSuffix(".ts.net")
+        }
+    }
 }
 
 /// The body of `POST /api/emparejar`.
@@ -66,19 +74,27 @@ public struct PairingRequest: Encodable, Equatable {
     }
 }
 
-/// The Mac's answer: the device credential (the web view's cookie), the extensions credential and the cookie's name.
+/// The Mac's answer: the device's id and its two keys, base64url. They leave the Mac once, here, and never travel
+/// again: the app signs with them.
 public struct PairingResponse: Decodable, Equatable {
-    public let credencial: String
-    public let extensiones: String
-    public let cookie: String
-    public let segundos: Int
+    public let dispositivo: String
+    public let llaveApp: String
+    public let llaveExtensiones: String
 
-    public init(credencial: String, extensiones: String, cookie: String, segundos: Int) {
-        self.credencial = credencial
-        self.extensiones = extensiones
-        self.cookie = cookie
-        self.segundos = segundos
+    public init(dispositivo: String, llaveApp: String, llaveExtensiones: String) {
+        self.dispositivo = dispositivo
+        self.llaveApp = llaveApp
+        self.llaveExtensiones = llaveExtensiones
     }
+
+    private enum CodingKeys: String, CodingKey {
+        case dispositivo
+        case llaveApp = "llave_app"
+        case llaveExtensiones = "llave_extensiones"
+    }
+
+    public var appKey: DeviceKey { DeviceKey(device: dispositivo, key: llaveApp) }
+    public var extensionsKey: DeviceKey { DeviceKey(device: dispositivo, key: llaveExtensiones) }
 }
 
 public struct ServerError: Decodable, Equatable {
