@@ -249,3 +249,24 @@ def test_a_source_added_by_link_is_reviewed_then_listed_in_fuentes(synthetic, pe
     assert "Agregada: Ejemplo SA. Entra en la próxima búsqueda." in person.sees()
     person.visit("/fuentes/empresa?c=" + quoted("Ejemplo SA"))
     assert "Ejemplo SA" in person.sees() and "no está en tu lista" not in person.sees()
+
+
+def test_a_link_that_cannot_be_opened_says_why_under_its_own_field_and_typing_takes_the_mark_away(synthetic, person):
+    """Protects: ＋ Mandar vacante names the link's reason (here a 404) under the link, each missing field under its
+    own, with no general sentence, and writing in a field with a reason removes that reason."""
+    person.go(synthetic, "/capturar")
+    person.page.eval("document.querySelector('textarea[name=texto]').value = 'https://jobs.example/p/9?token=abc'")
+    person.press("Mandar a Hunter")
+    person.wait_to_see("No pude abrir el enlace: la página respondió 404 (no existe). Pega su descripción abajo.")
+    seen = person.sees()
+    assert "Falta el puesto." in seen and "Falta la empresa." in seen
+    assert "token=abc" not in person.page.eval("document.querySelector('[data-intake] .flash.err').textContent")
+    assert "Completa el puesto y la empresa. Si no se pudo leer" not in seen
+    person.page.eval("(() => { const f = document.querySelector('input[name=title]'); f.value = 'A'; "
+                     "f.dispatchEvent(new Event('input', {bubbles: true})); })()")
+    seen = person.sees()
+    assert "Falta el puesto." not in seen and "Falta la empresa." in seen
+    assert "No pude abrir el enlace" in seen
+    person.page.eval("(() => { const f = document.querySelector('textarea[name=texto]'); f.value += 'x'; "
+                     "f.dispatchEvent(new Event('input', {bubbles: true})); })()")
+    assert "No pude abrir el enlace" not in person.sees()

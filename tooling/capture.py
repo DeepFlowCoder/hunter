@@ -227,11 +227,44 @@ class _Posting(HTMLParser):
 
 
 class NeedsMore(ValueError):
-    """The link was read but not enough for a role; `found` is what was verified, for the form."""
+    """The link was read but not enough for a role; `found` is what was verified, for the form.
 
-    def __init__(self, message, found=None):
+    `link` is the short fixed sentence the form draws under the link's own field, never the page, the address or the
+    exception's text. `by_field` says each field of the form already carries its own reason, so the general `message`
+    is not drawn again; `hinted` names the fields the page's title filled."""
+
+    def __init__(self, message, found=None, link="", by_field=False, hinted=()):
         super().__init__(message)
-        self.found = found or {}
+        self.found, self.link, self.hinted = found or {}, link, tuple(hinted)
+        self.by_field = by_field or bool(link)
+
+
+_STATUS_WORDS = {404: "no existe", 410: "no existe", 401: "no deja leer", 403: "no deja leer",
+                 429: "pide esperar un rato"}
+
+
+def link_reason(exc):
+    """The short, fixed reason a link could not be opened, for the field of the link: a code the page answered or one
+    of a closed list of words. Nothing of the exception is copied: its text carries the address and the page."""
+    status, reason = getattr(exc, "status", None), getattr(exc, "reason", "")
+    if isinstance(exc, discover.FetchError) and status:
+        word = _STATUS_WORDS.get(status) or ("falló de su lado" if status >= 500 else "")
+        return f"la página respondió {status}" + (f" ({word})" if word else "")
+    if "LinkedIn" in reason or "linkedin.com" in reason:
+        return "Hunter nunca abre ese sitio (como linkedin.com)"
+    if "timed out" in reason or "sin tiempo" in reason:
+        return "se agotó el tiempo de espera"
+    if "network error" in reason:
+        return "no se pudo conectar con el sitio"
+    if "demasiado grande" in reason or "size limit" in reason:
+        return "la página es demasiado grande"
+    if "Más de" in reason:
+        return "el enlace redirige demasiadas veces"
+    if "redirección" in reason or "públicas" in reason:
+        return "el enlace lleva a una página que no es pública"
+    if isinstance(exc, ValueError) and not isinstance(exc, discover.FetchError):
+        return "el enlace no es una dirección https pública"
+    return "no se pudo abrir la página"
 
 
 def _json_ld(html):
@@ -341,11 +374,14 @@ def _api_posting(http, source, board, job_id, url, company, targets):
     return next((r for r in discover.fetch_own_site(http, target) if r.external_id == job_id), None), company
 
 
-def _try(read, *args):
-    """A reader that fails (changed contract, bad data, network) gives nothing, so the page or the form takes over."""
+def _try(read, *args, lost=None):
+    """A reader that fails (changed contract, bad data, network) gives nothing, so the page or the form takes over;
+    `lost` collects the failure that said why, for the link's reason."""
     try:
         return read(*args)
-    except (discover.FetchError, ValueError, TypeError, KeyError, IndexError, AttributeError):
+    except (discover.FetchError, ValueError, TypeError, KeyError, IndexError, AttributeError) as exc:
+        if lost is not None:
+            lost.append(exc)
         return None
 
 
@@ -354,7 +390,11 @@ def _read_link(http, url, source, board, job_id, company, targets, extract):
     "none", "model" or "cut" when a page without structured data was sent for extraction and gave no verified
     description. The last is `title_fields` of the page that was read, for the form only."""
     if source != "page":
-        return _try(lambda: _api_posting(http, source, board, job_id, url, company, targets)[0]), {}, url, source, "", {}
+        lost = []
+        found = _try(lambda: _api_posting(http, source, board, job_id, url, company, targets)[0], lost=lost)
+        if found is None and lost and isinstance(lost[0], discover.FetchError):
+            raise lost[0]  # resolve turns it into the link's reason and opens the form as for any unreadable page
+        return found, {}, url, source, "", {}
     posting = _try(career_sites.fetch_one, http, url, company)
     if posting:
         return posting, {}, url, "own-site", "", {}
@@ -397,17 +437,18 @@ def resolve(text, *, title="", company="", location="", description="", targets_
     except SystemExit:
         targets = []
     http = http or client()
-    posting, why, read, titled = None, "", {}, {}
+    posting, why, read, titled, link = None, "", {}, {}, ""
     if url and source not in {"linkedin", "text"} and not description.strip():
         try:
             posting, read, url, source, why, titled = _read_link(http, url, source, board, job_id, company, targets,
                                                                 extract)
-        except (discover.FetchError, ValueError, TypeError, KeyError):
+        except (discover.FetchError, ValueError, TypeError, KeyError) as exc:
             read = {}  # the page itself could not be read: the form opens
+            link = f"No pude abrir el enlace: {link_reason(exc)}. Pega su descripción abajo."
         if posting and not (posting.title.strip() and posting.company.strip() and posting.description.strip()):
             raise NeedsMore("Leí la vacante pero le falta el puesto, la empresa o la descripción: completa lo que falte.",
                             {"title": posting.title or title, "company": posting.company or company,
-                             "location": posting.location or location, "jd": posting.description or ""})
+                             "location": posting.location or location, "jd": posting.description or ""}, by_field=True)
         if posting:
             if notes is not None:
                 notes.append(_notice(url, posting.title, posting.company, posting.description))
@@ -438,8 +479,13 @@ def resolve(text, *, title="", company="", location="", description="", targets_
                 ("title", "company"): "Llené «Puesto» y «Empresa» con el título de la página: revísalos.",
                 ("title",): "Llené «Puesto» con el título de la página: revísalo.",
                 ("company",): "Llené «Empresa» con el título de la página: revísala."}[hinted]]))
-        raise NeedsMore(message or "Completa el puesto y la empresa. Si no se pudo leer el enlace, pega también su descripción.",
-                        {"title": title, "company": company, "location": location, "jd": description})
+        if why in ("js", "short", "none"):
+            link = "No pude leer el enlace: la página no trae texto de vacante. Pega su descripción abajo."
+        elif source == "linkedin" and url and not link:
+            link = "No pude abrir el enlace: Hunter nunca abre linkedin.com. Completa lo que falta abajo."
+        raise NeedsMore(message or link or "Completa el puesto y la empresa. Si no se pudo leer el enlace, pega también su descripción.",
+                        {"title": title, "company": company, "location": location, "jd": description},
+                        link=link, hinted=hinted)
     if description.strip() and len(description.strip()) < 80:
         raise ValueError("Pega la descripción completa (al menos 80 caracteres).")
     if source == "text" and not description.strip():

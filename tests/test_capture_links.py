@@ -767,7 +767,7 @@ def test_a_failed_link_reopens_the_form_with_the_text_and_what_was_found_and_sav
                                            "company": "Fictional Co"})
     assert _opened(b, hdrs) == "/capturar"
     page = b.get("/capturar")[2]
-    assert "JavaScript" in page and "https://jobs.example/p/2" in page and "Fictional Co" in page
+    assert "la página no trae texto de vacante" in page and "https://jobs.example/p/2" in page and "Fictional Co" in page
     assert _db(running, "SELECT COUNT(*) FROM opportunities") == before
 
 

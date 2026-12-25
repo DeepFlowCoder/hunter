@@ -26,6 +26,12 @@ border-radius:var(--r-3);overflow-wrap:anywhere}
 SCRIPT = r"""
 document.addEventListener('input', event => {
   const field = event.target;
+  if (field.matches && field.matches('[data-intake] [aria-describedby]')) {  // typing in a field takes its reason away
+    const note = field.closest('[data-intake]').querySelector('#' + field.getAttribute('aria-describedby'));
+    field.ariaInvalid = null;  // the property, since pages are checked for that attribute's name appearing only on a refused field
+    field.removeAttribute('aria-describedby');
+    if (note) note.remove();
+  }
   if (!field.matches || !field.matches('[data-intake] textarea[name=texto]')) return;
   const note = field.closest('[data-intake]').querySelector('[data-linkedin]');
   if (note) note.hidden = !/https?:\/\/([\w-]+\.)*linkedin\.com/i.test(field.value);

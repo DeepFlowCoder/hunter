@@ -28,9 +28,11 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
 _LINK = re.compile(r"https?://[^\s<>]+")
 
 
-def _field_note(field, reason):
-    """The reason a field was refused, right under it and tied to it for a screen reader."""
-    return f"<p class=\"flash err\" id={field}-error>{_e(reason)}</p>" if reason else ""
+def _field_note(field, reason, quiet=False):
+    """The reason a field was refused, right under it and tied to it for a screen reader; a `quiet` one only asks
+    for a second look at a value Hunter filled in."""
+    kind = "hint" if quiet else "flash err"
+    return f"<p class=\"{kind}\" id={field}-error>{_e(reason)}</p>" if reason else ""
 
 
 def capture_form_html(csrf, draft, text, prefix="capture"):
@@ -41,7 +43,8 @@ def capture_form_html(csrf, draft, text, prefix="capture"):
     needs, error = bool(draft.get("faltan")), draft.get("error") or ""
     link = _LINK.search(text or "")
     linkedin = bool(link) and _is_linkedin(link.group(0).rstrip(".,;)"))
-    reasons = {}
+    reasons, filled = {}, {}
+    link_error, by_field = draft.get("link_error") or "", bool(draft.get("campos"))
     if needs:
         jd = (draft.get("jd") or "").strip()
         if not (draft.get("title") or "").strip():
@@ -49,17 +52,23 @@ def capture_form_html(csrf, draft, text, prefix="capture"):
         if not (draft.get("company") or "").strip():
             reasons["company"] = "Falta la empresa."
         if len(jd) < 80:
-            reasons["jd"] = error or "Pega la descripción de la vacante (al menos 80 caracteres)."
+            reasons["jd"] = ("" if by_field else error) or "Pega la descripción de la vacante (al menos 80 caracteres)."
+        if by_field:
+            for name, note in (("title", "Llené «Puesto» con el título de la página: revísalo."),
+                               ("company", "Llené «Empresa» con el título de la página: revísala.")):
+                if name in (draft.get("hinted") or "").split(",") and name not in reasons:
+                    filled[name] = note
     # A reason no field took (a long description whose title filled Puesto, say) shows once, under the main field.
-    main_reason = error if error not in reasons.values() else ""
+    # When the form says every reason beside its field, the general sentence is not drawn again.
+    main_reason = link_error or ("" if by_field and needs else error if error not in reasons.values() else "")
     attrs = f" aria-invalid=true aria-describedby={prefix}-text-error" if main_reason else ""
     def field(name, label, tag="input"):
-        reason = reasons.get(name, "")
-        mark = f" aria-invalid=true aria-describedby={prefix}-{name}-error" if reason else ""
+        reason = reasons.get(name, "") or filled.get(name, "")
+        mark = f" aria-invalid=true aria-describedby={prefix}-{name}-error" if name in reasons else ""
         value = _e(draft.get(name))
         control = (f"<textarea id={prefix}-{name} name={name}{mark}>{value}</textarea>" if tag == "textarea" else
                    f"<input id={prefix}-{name} name={name} value=\"{value}\"{mark}>")
-        return f"<label for={prefix}-{name}>{label}</label>{control}{_field_note(f'{prefix}-{name}', reason)}"
+        return f"<label for={prefix}-{name}>{label}</label>{control}{_field_note(f'{prefix}-{name}', reason, quiet=name in filled)}"
     more = ""
     if needs:
         more = ("<fieldset class=intake-more><legend>Completa lo que falta</legend>"

@@ -116,10 +116,11 @@ def test_what_hunter_could_not_read_opens_the_missing_fields_each_reason_under_i
         time.sleep(.05)
     page = b.get("/capturar")[2]
     assert "Completa lo que falta" in page and "Fictional Co" in page
-    assert page.count("JavaScript") == 1  # the reason once, not also as a flash on top
+    assert page.count("la página no trae texto de vacante") == 1  # the reason once, not also as a flash on top
     title, company = page.index("capture-title"), page.index("capture-company")
     assert title < page.index("Falta el puesto.") < company and "Falta la empresa." not in page  # only what is missing
-    assert page.index("capture-jd") < page.index("JavaScript") and 'aria-describedby=capture-jd-error' in page
+    assert page.index("capture-text-error") < page.index("la página no trae texto") < page.index("Completa lo que falta")
+    assert "aria-describedby=capture-text-error" in page and page.index("capture-jd") < page.index("Pega la descripción de la vacante (al menos 80")
 
 
 def test_a_reason_no_field_took_shows_once_under_the_main_field():
