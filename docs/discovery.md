@@ -251,7 +251,7 @@ fixed hosts, no redirects (even same-host), never LinkedIn, no cookies or auth.
 New hosts have a 200-attempt run budget and 1s minimum interval;
 searches have the existing 100-page cap. A 429 defers that host, reporting
 `Retry-After` when numeric; `discover.run` then gives each deferred target one
-retry after every other target, waiting until `Retry-After` (else 60s) has
+retry after every other target (`PoliteClient.retry_later`), waiting until `Retry-After` (else 60s) has
 passed since the 429. A `Retry-After` over 120s, a second 429 or Microsoft gets
 no retry and reports **try later**. A shared host (Citi/Banamex) gets one retry
 per run. The summary keeps a `retried` entry, and the app's search a
@@ -305,7 +305,9 @@ person confirms the preview.
   good read and how many vacancies passed its filters (and how many were new
   that day), or the latest failure in plain Spanish (`sources.plain_failure`;
   the raw reason stays in the report and search log). Own-site companies without
-  a reader say so and point to «Mandar vacante».
+  a reader say so and point to «Mandar vacante». Fuentes works out its
+  unsupported-source warnings from the current configuration, even when there
+  is no daily report yet.
 
 Offline coverage: [`tests/test_sources.py`](../tests/test_sources.py) and the
 Fuentes tests in `tests/test_app.py`.
@@ -342,11 +344,26 @@ Fuentes tests in `tests/test_app.py`.
 tooling/daily.sh
 ```
 
-This runs `discover.py run`, then `gmail_alerts.py sync --if-connected` and
-`linkedin_alerts.py run --inbox`, then
-`triage.py daily --report`. If discovery fails, triage still runs, so
-yesterday's queue still gets a report. The exit code is non-zero if any step
-failed.
+This runs, in order:
+
+1. `discover.py run`.
+2. `gmail_alerts.py sync --if-connected --replies`. Besides the alerts, it classifies
+   pipeline-company and ATS mail that is about an application
+   (`mail_replies.about_an_application`: a shared domain alone never counts) into
+   reply, rejection and invite states, plus an interview or deadline date the mail
+   names (`mail_replies.py`). It keeps states and dates only, never bodies. Fuentes'
+   «Leer correos de empresas» switch turns this reading off (`docs/gmail.md`).
+3. `capture_mail.py`: the roles you mailed yourself (`docs/app.md`).
+4. `linkedin_alerts.py run --inbox`.
+5. `linkedin_alerts.py resolve`: known boards or verified ATS discovery through
+   `board_discovery.py`, with a private weekly negative cache; it never adds targets
+   (see «LinkedIn job alerts»).
+6. `triage.py daily --report`.
+7. `daily_notice.py send`, at most once per weekday; its failure never marks the
+   day's search as failed (`docs/telefono.md`).
+
+If discovery fails, triage still runs, so yesterday's queue still gets a report.
+The exit code is non-zero if any step failed.
 
 ## Dedup: what counts as "already known"
 

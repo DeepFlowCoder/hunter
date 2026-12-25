@@ -126,6 +126,14 @@ phone asks to be paired again, or show a page that looks like Hunter's. The
 iPhone app's web view (below) still presents its device credential as a
 cookie, so that credential does reach such a program.
 
+In the code: the QR comes from `tooling/qrcode_min.py` (stdlib only; its output was checked bit for bit against
+CoreImage's `CIQRCodeGenerator`). The browser's key and its signature come from `phone_ui.KEY_SCRIPT`;
+`phone_ui.Views.sign_in` (`POST /emparejar/entrar`) checks the signature with `tooling/p256.py`, and
+`phone_ui.Views.session` re-reads the device on every tailnet request, opening a `via=phone` session from a
+cookie only for the iPhone app's device credential. The pairing state and the pending challenges live in
+memory in `phone_pairing.PairingMixin`. Tests sign with `tests/phone_key.py`, and
+`tests/test_phone_key_browser.py` drives real Chrome over a TLS stand-in for `tailscale serve`.
+
 ## The iPhone app (`ios/`)
 
 Besides the browser, Hunter has a native iPhone app (SwiftUI, iOS 18 or later, bundle id
@@ -232,6 +240,13 @@ answers only that address, so nothing leaves the runner. The
 journey answers Face ID only where it expects the prompt; its screenshots are kept as artifacts. Nothing here installs the app on a phone: that needs an Apple
 developer account and is a later step.
 
+In the code: `POST /api/emparejar` is `phone_ui.Views.pair_app`, and the extensions credential is the device record's
+`ext_hash`. The app, the widget, the notification extension and the share extension share the Mac's one address (and the
+widget its last sentence) through `SharedStore` (`ios/HunterCore`). A piece of the sentence that
+`SentenceParts.safePatterns` does not list stays hidden while the iPhone is locked. Only the debug build honours
+`-HunterUITest` (`ios/Hunter/TestMode.swift`), which aims the app at http for the CI server; a release build always uses
+https.
+
 ## Apagar o desvincular
 
 - **Desvincular** next to a device (Ajustes → Teléfono): that phone's sessions and
@@ -264,19 +279,21 @@ program accepts) and Apple talks to your iPhone.
 - **The sentence.** When the notice arrives, an extension of the app (a Notification Service Extension) asks
   your Mac for the sentence with the extensions credential (`GET /api/extensiones/frase`, over your tailnet) and
   replaces the body. If the Mac does not answer, «Hunter tiene algo para ti» stays. The Mac records the day's
-  sentence before it sends the push, so the extension finds it.
+  sentence before it sends the push (`daily_notice.send`), so the extension finds it.
 - **Your Apple key, once.** In your Apple developer account make an APNs key that is **production-only and
   limited to one topic**, `io.github.deepflowcoder.hunter`, and download the `.p8`. In Ajustes → Teléfono →
-  «Avisos en el iPhone» pick it and type the key id and the team id (10 letters or digits each). The file goes
+  «Avisos en el iPhone» pick it and type the key id and the team id (10 letters or digits each). The file is a
+  raw-body upload to `/telefono/aviso/llave` and goes
   to your Mac's Keychain (service `job-search-as-a-process.apns`), never to a file; the two ids are not secret
   and live in `data/apns.json` (per Mac: Tus datos never carries it). «Quitar la llave» deletes it from the
   Keychain.
-- **No window program, no notices.** The window program (`busqueda --apns`) reads the key from the Keychain,
-  signs the ES256 token with CryptoKit and sends over HTTP/2 with URLSession. Run Hunter without that window and
+- **No window program, no notices.** The window program (`busqueda --apns`, `tooling/ventana/Apns*.swift`) reads the
+  key from the Keychain, signs the ES256 token with CryptoKit and sends over HTTP/2 with URLSession, to the one host of
+  `apns.ALLOWED_HOSTS`, which `ApnsPedido.swift` repeats. Run Hunter without that window and
   the «Avisos en el iPhone» box says so and sends nothing.
 - **Turning it on in the iPhone.** In the app, Ajustes → Teléfono → **Avisarme en este iPhone**. Only there does
   the app ask for notification permission; the address Apple gives it is kept in that device's record on the Mac
-  (`apns_token` in `data/phone.json`). **Probar aviso** sends one now, to that iPhone only (also on the Mac, next
+  (`apns_token` in `data/phone.json`, through `phone.set_token`). **Probar aviso** sends one now, to that iPhone only (also on the Mac, next
   to the device). **Dejar de avisarme** deletes the address.
 - **When the address is dropped.** With the device (Desvincular, Apagar acceso, 90 days unused) or when Apple
   answers 410 to a send.

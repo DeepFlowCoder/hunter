@@ -54,6 +54,12 @@ warm-ink dark theme, on one scale of type, spacing and corners:
 | **Fuentes** | The header carries the last search and *Buscar ahora*; then *Tus empresas*, then *Más fuentes* as rows with a «Conectado» or «Sin conectar» chip that open in place (Gmail, Get on Board, LinkedIn connections, a pasted alert). Gmail's credential is picked with «Elegir el archivo de Google…» (`/gmail/cliente/subir`, stored in the Keychain; pasting is folded in «¿No puedes elegir el archivo?»). **Teléfono** has an in-app guide of three steps (`/telefono/guia`, `phone_guide_ui.py`, modelled on Gmail's). Target companies, the Gmail connection, connections and pasted alerts. *Agregar una empresa* takes the link of its careers page, recognizes the system and shows how many roles it would bring with your filters before saving; if it cannot read it, it says so and offers *Mandar vacante*. Each company shows its last read, how many roles it brought or its failure in plain words, and opens its filters (cities, titles to keep and to skip, other names) and *Quitar* (`docs/discovery.md`, «Adding a source by link»). *Agregar Get on Board* (one button, needs your country from Lo que busco) adds its public API as a source: it asks only for category and country, and each role says it comes from Get on Board and links to its posting (`docs/discovery.md`). *Buscar ahora* runs the whole cycle. With Gmail connected, the switch **Leer correos de empresas** (`/gmail/empresas`, kept in the Gmail state) turns off the reading of company and ATS mail; alerts and «Vacante» mail are still read, and turning it back on reads what arrives from then on (`docs/gmail.md`). The switch **Buscar cada mañana a las 6:30** installs and starts a launchd schedule only when you press it; turning it off unloads the schedule and removes its plist. If launchd fails, the app shows the error and keeps a recoverable state. |
 | **Ajustes** | Lo que busco · Claude y gastos · **El caso, listo** (`/ajustes/caso-listo`: la activación de una vez, el momento y el tope diario; `docs/drafting.md`, «Preparing a case on its own») · Mis datos · Fuentes y conexiones · Teléfono · Laboratorio (solo cuando se muestra). **Apagar Hunter** aparece solo en la Mac, pide confirmación y recibe 403 desde el teléfono. |
 
+In the code: the lanes are `ui_base.LANES` (`?carril=decidir|curso|despues`), and the phone's En curso and Después rows
+are `proceso_ui.row_html`. ＋ opens a `<dialog>` sheet. A screen that already holds a number for its sidebar sets
+`h.counts`. `vistas.historial_agrupar` lives in the file of `grouping.STATE_PATH`, which `grouping.write_state` merges,
+never overwrites. Laboratory visibility (`second_reader.laboratory`, off by default) gates `/comparar` and
+`/ajustes/laboratorio` independently of the evaluation's switch.
+
 La vacante en preparación abre con **Postular en 3 pasos**: Revisa tu CV → Abre y llena → Confírmala (tab and heading share the name; a done step carries ✓; each link lands on `#postular`; «Preparar carpeta y CV» is the filled button until the packet exists; Revisa tu CV is done only once the packet has a CV, and then «Listo, abrir la vacante» is the filled button; until then its warning names the missing variant and links to Documentos → Variantes, and «Volver a preparar» stays filled). Once Postular is chosen the verdict shrinks to one line behind the fold «Ver por qué la elegiste»; the verdict header still opens an undecided role's page and the case in Decidir. Solo Sí, hoy registra el envío. La extensión forma parte del segundo paso; la persona revisa y envía. Las reglas por palabras clave, la descripción, los documentos y el historial se despliegan sin competir con la acción de la etapa. Medición antes/después y procedimiento: [UX review 2](ux-review-2.md).
 
 ## The card home
@@ -158,14 +164,15 @@ presenta la lista; ningún puntaje ni umbral cambia.
   in Todas, and come after the rest as ordinary cards in the deck, labelled «Ya postulaste
   aquí: <role>, <date>» («Ya elegiste postular aquí» while it is being prepared). Before
   *Postular* to one of them, the case or card names the other role and asks to tick «Sí,
-  postular también a esta»; the server checks it again. It is a notice, never a block.
+  postular también a esta»; the server checks it again (`misma_empresa=1`, re-checked in `disposicion`). It is a
+  notice, never a block.
   Companies are compared by normalized name (case, accents, punctuation and legal suffixes
   such as Inc. or S.A. de C.V.), never by resemblance: «Amazon Web Services» and «Amazon»
   are two companies.
 - **Mapa.** Only the best of «Ve por ella» (the farthest into that corner) carry a name. Pointing at or focusing a dot shows a small card with title, company, score and «Abrir»; decided squares are dimmed and «Mostrar decididas» hides them (CSS only). The legend sits beside the plot and the lists by quadrant, which open one at a time, fill the half next to it. The roles of Todas still to decide and the ones you already decided, in four quadrants, so the
   map stays once nothing is left to decide. X = role fit: the evaluation's role and strengths points
   over their maxima (which carry the profile's weights). Y = the learning points over their maximum. Both from 0 to 100, and **only** from a
-  verified evaluation: the rest stay off and the page says how many are missing (with the evaluation off,
+  verified evaluation (`fit.status == "ok"`), never from rules scores: the rest stay off and the page says how many are missing (with the evaluation off,
   the map says so and points to the list). The lines sit at **50**, the middle of each scale, not at the
   medians, so a role does not change quadrant when others arrive or leave. Quadrants: «Ve por ella» (top
   right), «Buena, sin crecer», «Apuesta de aprendizaje», «Déjala pasar». A role still to decide is a
@@ -212,6 +219,7 @@ extraction and the model's reading run in the background: the form answers at on
 sends the visible text of that public page to the model and spends from the daily budget.
 
 **Bienvenida in three steps.** 1) «Tu CV o un ejemplo»: «Elegir mi CV…» opens the Mac's file picker (a drop works too); the file (PDF, DOCX, Markdown or TXT, up to 8 MB) travels only to Hunter on `127.0.0.1`, is read and is deleted. 2) «Dónde buscas». 3) «Revisa la propuesta» and «Crear perfil y buscar», which runs the first search and leads to Oportunidades. Step 3 asks in everyday words (`profile_ui._step3_fields`): one row per title with «Lo que más busco» / «También me sirve» / «Solo si encaja muy bien» (stored as 25, 18 and 10, `profile_edit.WEIGHTS`), skills as pills, one «Sueldo mínimo al año» with its currency (`geography.CURRENCY`) and the profile as text under «Afinar». If the person edits that text it wins over the rows (`profile_edit.from_plain`). The profile file keeps its format apart from `label`, the words typed as its name (`name` stays the file's slug). Hunter proposes titles, skills and country/city with fixed rules and no AI (`cv_profile.draft`; the place comes from the CV's first lines, a long contact line read piece by piece between `|`, `·` and `•`); nothing is saved until «Crear perfil». A CV's profile starts from the shipped example whose titles, lane keywords, skills and sectors its text shares most (`profile_edit.example_words`, plus the Spanish words of `profile_edit.EXAMPLE_WORDS_ES`), or from the blank template when none or a tie wins, so no sample levels or sectors of an unrelated field are scored. Step 3 says which one it started from and links to the others, keeping the CV's titles, skills and place. While there is no master CV, step 3 also offers «Guardar el texto de mi CV como mi CV maestro», ticked, with the text under «Ver el texto»; left ticked, «Crear perfil» writes it as `data/cv/maestro.md` (`cv_master.markdown`). An existing master is never touched. A PDF is read with `pdftotext` if present, else with the Mac's own reader. The four navigation sections are hidden during Bienvenida. Lo que busco uses the same words (titles with their weight, range and minimum salary, words that rule a role out) and keeps the fine weights under «Afinar la calificación».
+In the code, Bienvenida is full screen through `Handler.focus`, and the draft lives in the session until «Crear perfil», which starts the first search (`Search.start(first=True)`) that the home shows as a card fed by `/busqueda/estado`. `bank.extract` reads a PDF with `pdftotext` if present, else with the window program's windowless `--texto` mode (`documents._ventana`). The typed profile name shows through `profile_edit.profile_label` and `ui_text.profile`. Lo que busco hides the fit lists while `role_fit` is off.
 
 Greenhouse, Lever y Ashby se leen desde su API pública y se selecciona el id
 exacto de la URL; Amazon, Google y Microsoft pasan por los lectores existentes
@@ -530,6 +538,22 @@ both rules instead of one per role.
   address (`apns_token`) in that record; with the person's own APNs key in the
   Keychain the weekday notice reaches it through Apple (`docs/telefono.md`,
   «Avisos en el iPhone»), carrying nothing of the search.
+- Files the person picks or drags (the CV, a bank import, `Connections.csv`, an import
+  of Tus datos) are raw-body POSTs in `app.UPLOADS`, with the CSRF token in a header and
+  the Origin allow-list. The body is spooled to a scratch file (per-route ceiling in
+  `app.UPLOAD_LIMITS`) before the app lock, so a stalled upload freezes nothing; the
+  handler reads that file unchanged and it is removed after. No screen takes a typed
+  path. Every door parses the length through `uploads.read_length`: a non-numeric or
+  negative `Content-Length` is a 400, never a read to the end of the stream, and a door
+  reads a body only after it. `_dispatch` ends every request with
+  `uploads.discard_unread`, which drains (bounded) a body no `read_length` took, so a
+  refusal answered before the body still reaches the client instead of a connection
+  reset.
+  `Handler.timeout` (30 s on request reads, lifted while a file answer streams) ends
+  stalled connections, and `send_error` answers through `_plain`, so the standard
+  library's 400 and 501 pages carry the same security headers. `ProcessLock.owner`
+  names the thread that holds the lock, and the `running` test fixture fails any test
+  whose fetch happens under `app.lock`.
 - Database reads and writes go through one reentrant lock across threads and
   processes (`pipeline_db.lock`). The schedule uses `tooling/scheduled_daily.py`,
   which gives the run its own TMPDIR and holds no lock: each step of `daily.sh`
@@ -643,9 +667,30 @@ queda rastro.
   Si mueves el repo o cambias de python, el icono te lo avisa. Vuelve a correr
   el instalador.
 
+### Hunter's window, in the code
+
+- `busqueda` (`tooling/ventana/`, compiled by `empaquetar.sh` and `instalar-icono.sh`) is the Dock icon. It runs the
+  generated `servidor` script (the body of `tooling/ventana/servidor.sh` plus each packager's header) and reads the
+  one-time entry link from its stdout. The server leaves that link for a moment in a private file (`entrada`, written
+  through `entrada.tmp`, mode 0600 in a 0700 folder of the user's); `app.sh` reads it, deletes it and hands it to the
+  window over the launcher's stdout pipe, which is not the log.
+- The window never watches or owns the server. The only times it stops it are «Instalar y reiniciar» and a Cmd+Q while
+  a downloaded update waits («Instalar al salir»), through `servidor --apagar` (the same as `app.sh cerrar`), before
+  Sparkle replaces the app.
+- Sparkle 2 is linked by `swiftc` alone (`tooling/ventana/Actualizador.swift`); `BUSQUEDA_SIN_ACTUALIZADOR=1` builds
+  without it, as the packaging tests do, with no network. The signed per-chip lists are in `docs/compartir.md`.
+- `busqueda --pdf in.html out.pdf` prints without a window: `documents._motor` uses it through `BUSQUEDA_VENTANA` only
+  when Chrome is absent.
+- `tooling/ventana/Destino.swift` (the link policy) is pure, so `tests/test_ventana.py` compiles it alone.
+  `tests/ventana_harness` runs the real `Ventana` class in a real WKWebView window, placed off every display while a
+  scenario runs and under the accessory policy, so it has no Dock icon. It is never activated (`traerAlFrente` is
+  replaced): an active window would take the keyboard of whoever uses the Mac, and their Delete would go back a page.
+  Each run asserts that `enPantalla` and `pidioFoco` are 0. The browser opener, panels and alerts are replaced by
+  recorders, so no test opens a browser or needs a click, and the tests end every launcher double a scenario started.
+
 ## Tus datos: exportar e importar
 
-`datos_zip.py` (package, rejections, journaled swap) and `datos_ui.py` (screens and the one staged import the app holds). Ajustes → Tus datos has «Exportar mis datos» (POST with CSRF; answers a streamed `Hunter-datos-AAAA-MM-DD.zip` attachment; the data is copied under the app lock, and the .zip is built from that copy and streamed outside it, so other screens answer while the save panel is open) and «Importar una carpeta o un .zip». The upload routes (`/ajustes/importar/zip`, `/empezar`, `/archivo`, `/listo`) are in `UPLOADS` (CSRF header and allowed Origin), write to a private temp folder, and nothing touches `data/` until `POST /ajustes/importar/confirmar`. `App.data_root` is `HUNTER_DATOS` or the project root; `main()` runs `datos_zip.recuperar` on it once at start. Everything is Mac only: a phone session gets 403 on the pages and 400 on the upload routes. Details and limits: `docs/compartir.md`.
+`datos_zip.py` (package, rejections, journaled swap) and `datos_ui.py` (screens and the one staged import the app holds). Ajustes → Tus datos has «Exportar mis datos» (POST with CSRF; answers a streamed `Hunter-datos-AAAA-MM-DD.zip` attachment; the data is copied under the app lock, and the .zip is built from that copy and streamed outside it, so other screens answer while the save panel is open) and «Importar una carpeta o un .zip». The upload routes (`/ajustes/importar/zip`, `/empezar`, `/archivo`, `/listo`) are in `UPLOADS` (CSRF header and allowed Origin), write to a private temp folder, and nothing touches `data/` until `POST /ajustes/importar/confirmar`. `App.data_root` is `HUNTER_DATOS` or the project root; `main()` runs `datos_zip.recuperar` on it once at start. Everything is Mac only: a phone session gets 403 on the pages and 400 on the upload routes. The window (`tooling/ventana/Ventana.swift`) owns the iCloud warning for `Hunter-datos-*` downloads and refuses chosen folders that hold links. Details and limits: `docs/compartir.md`. Tests: `tests/test_datos_zip.py`, `tests/test_datos_http.py`.
 
 ## Banco y preparación
 
@@ -706,3 +751,17 @@ window (Cmd+Q, with the window open or closed, a stop signal, or «Instalar y re
 asks the page to send them the same way and quits, or stops the server for the update, once the server has answered,
 after 5 seconds at most. A failure after a decision is saved shows plain words and goes to the private search log,
 never a path on screen. Without JavaScript the top card and the case are plain forms.
+
+In the code: a decision exists from the gesture on (the card is marked `data-leaving` at once), waits the card's
+`data-wait` (8 s, read when used) and joins one list, `pending`, of every decision not yet answered, in the order
+chosen. Each entry of the `lote` names its role by the card's short `data-ref` (`deck_ui.ref`) and carries an `envio`
+id; the list is kept as raw UTF-8, escaping only `%&+;`, so sixty decisions with the longest reason fit keepalive's
+64 KiB (`test_closing_with_sixty_decisions_and_the_longest_reasons_fits_one_keepalive_request`). `decidir_ui.disposicion`
+answers `{resultados: [{ok, mensaje, aviso}]}`, never a redirect; an `envio` it already answered, bound to the session
+and the decision, gets its first answer back. While the page lives, one request at a time (not keepalive) carries the
+due decisions from the front of the list; a same-site link makes all of them due. `pagehide` sends every decision not
+yet answered, those on their way included, as one keepalive `lote`, and a page restored from the back-forward cache
+reloads. A refusal brings the card back: `/?carril=decidir&k=<key>` deals that one card now, read by key and never
+carried in the answer (an empty deck there means the role is no longer listed; a failed read says so apart).
+`Ventana.deliverWaitingDecisions` calls the page's `hunterBeforeQuit`, which the deck, Todas' case and Vacante share,
+before any quit or `apagarElServidor`.

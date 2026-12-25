@@ -39,7 +39,8 @@ cannot serve the agent: its program runs with no lookups, so a role's text could
 model the card says so and why (adding `claude_code.QUOTA_BLOCK` while it stands, which this change leaves as it was).
 
 `POST /tarjeta/pedir` runs outside the app lock; a failure keeps what was typed in the box. Evals:
-`tests/eval_peticiones.py` (`python3 -m tests.eval_caso --live --requests`), replayed by `tests/test_caso_peticiones.py`.
+`tests/eval_peticiones.py` (`python3 -m tests.eval_caso --live --requests`), replayed by `tests/test_caso_peticiones.py`;
+after a request edit, record the replies again with `--live --requests --save tests/fixtures/caso/requests`.
 
 ## The situation behind the cards (no model)
 
@@ -75,7 +76,10 @@ its old `uso.jsonl` lines, which the spend readers still count.
 ## Tu plan de Claude
 
 `providers.PROVIDERS["claude_plan"]` is the person's own Claude subscription, reached only through their unmodified
-`claude -p` (`claude_code.py`, `docs/llm-safety.md`). Claude Code shows no «extra usage» setting, so every plan send
+`claude -p` (`claude_code.py`, `docs/llm-safety.md`). It needs no key (`providers.uses_key` is false) and serves only
+the uses in its `uses` list, `asistente`, `perfil` and `calificacion` (`providers.accepts`). Each send launches the program
+with every built-in tool off and one MCP server, Hunter's own `ToolServer` on 127.0.0.1 for that send only, listing no
+lookup (`claude_code.ask_plain`); its per-send secret goes in a 0600 file, never on the command line. Claude Code shows no «extra usage» setting, so every plan send
 needs the person's word that it is off, given once in Ajustes → Claude y gastos, «Tu plan de Claude»
 (`settings_ui.plan_html`, `POST /ajustes/claude/plan`). The confirmation is bound to the signed-in account
 (`claude_code.identity`): another account is asked again and `claude_code.run` refuses it at launch. It is kept under

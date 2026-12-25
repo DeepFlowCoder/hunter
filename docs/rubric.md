@@ -128,6 +128,12 @@ The switch is the old «Segundo lector» one, now «Evaluación» in Ajustes →
   provider and model. A change to any of them (the lists and weights included) is read again by the next search, within the daily budget, without asking. Roles
   are read newest first.
 
+In the code: the one switch is `second_reader.enabled`, which also counts an old «Encaje por rol» switch that was on.
+`triage.score_jd_multi` uses the evaluation whenever a role key is given; without one it returns the rules-only
+baseline that `/comparar` uses. Every plan send counts toward `PLAN_DAILY_READINGS` (a launch refused by
+`claude_code.QUOTA_BLOCK` does not), and plan sends never enter the money budget. «Encaje por rol»'s switch, review
+run and screens are gone: Lo que busco keeps only the lists form, and restores empty lists from `.backups/`.
+
 ## Provider per use (Ajustes → Claude y gastos)
 
 Anthropic is the default provider everywhere (`job-search-as-a-process.anthropic` / `api-key` in the Keychain).
@@ -140,7 +146,9 @@ its privacy policy allows training on them unless you opt out, so the choice is 
 `tooling/providers.py` owns the catalog, the prices (`PRICES`, verified against the official pages with the date in a
 comment) and the DeepSeek transport, which mirrors `call_api`'s hardening; schema answers are requested as JSON
 objects and keep the same code-side validation. A changed provider or model re-reads open roles (the cache id includes
-both).
+both). The uses are calificación, borradores, cv, coaching, preparación, perfil, asistente and negociacion;
+`second_reader.selection` and `set_selection` keep each choice in the private `segundo_lector/estado.json`, and the
+defaults stay Anthropic with the models in `providers.PRICES`.
 - **When it calls:** in the daily triage (`triage.py daily`, **Buscar
   ahora**) and when you paste or send a description. Page views only read the
   cache in `data/segundo_lector/evaluacion/`, kept per role, description hash,
@@ -201,6 +209,7 @@ The evaluation above replaced the earlier fit formula (a model tagging responsib
 and code computing role, strengths and learning shares), its switch and «Revisar K vacantes»; that code is gone.
 What stays of it: the four lists and the weights under `fit:` in each profile (`role_fit.prefs`), which the evaluator
 sends and uses to share the 70 points of role, strengths and learning; `role_fit.enabled` is the evaluation's switch.
+`role_fit.ready` says whether a profile has what to do and strengths to compare against, and `role_fit.Recorded` stands in for the model with a comparison's recorded answers.
 
 **Compare before switching.** `tooling/fit_compare.py` scores the roles you
 already decided in Decidir (latest `app_decisions` per role: Postular against
