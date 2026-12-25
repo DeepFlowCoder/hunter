@@ -389,7 +389,8 @@ replaces them with figures the person confirmed or chose, drops any sentence wit
 «two», «por ciento») the model wrote, an unknown placeholder or a link, runs `copiloto.verify_free` on what remains and
 refuses a draft whose kept text no longer states the ask. The offer mail itself never leaves the Mac. Spend is
 `via: "negociacion"`, inside `BUDGET_VIAS`: `llm_send.send` reserves the call's worst case against the daily money budget
-before the key is read and settles it with the logged tokens. The turn-on screen names the company and model, each draft
+before the key is read and settles it with the logged tokens. The turn-on screen names the company and model, and its form
+carries that provider and model: turning on refuses when the choice changed since the page was drawn. Each draft
 keeps a receipt of what was sent (`draft["sent"]`, «Ver lo que recibió el modelo»), and Ajustes → Claude y gastos turns
 it off (`negociacion_ai.deactivate`). `tests/test_negociacion_ai.py` pins each rule.
 

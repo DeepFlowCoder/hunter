@@ -232,6 +232,9 @@ class Views:
                      + (f' y descartó {draft["dropped"]} frase(s) con cifras que no eran tuyas' if draft['dropped'] else '') + '.</p>'
                      + (f'<details><summary>Ver lo que recibió el modelo</summary><pre>{_e(draft["sent"])}</pre></details>' if draft.get('sent') else ''))
         if not negociacion_ai.activated(sel['provider'], sel['model']):
+            # The provider and model this text names ride with the form: turning on checks them against the choice now.
+            hidden += (f'<input type=hidden name=proveedor value="{_e(sel["provider"])}">'
+                       f'<input type=hidden name=modelo value="{_e(sel["model"])}">')
             return (f'<details><summary>Que un modelo redacte el mensaje</summary>{shown}<form method=post action="{PATH}/redaccion/encender">{hidden}'
                     f'<p>Enviaría a {_e(sel["company"])}, al modelo {_e(model)}, solo esto: {_e(negociacion_ai.providers.USES[negociacion_ai.USE]["data"])}. Cuesta {_e(spend)} de tu clave y cuenta en tu presupuesto diario. Lo apagas en Ajustes → Claude y gastos.</p>'
                     f'<button class=btn>Encender con {_e(sel["short"])}</button></form></details>')
@@ -300,6 +303,9 @@ class Views:
         try:
             row = self._row(form.get('k', ''))
             sel = negociacion_ai.selection()
+            if (form.get('proveedor'), form.get('modelo')) != (sel['provider'], sel['model']):
+                raise ValueError('Cambió el modelo de la redacción desde que abriste esta página. Revisa a quién se '
+                                 'enviaría y vuelve a encenderla.')
             negociacion_ai.activate(sel['provider'], sel['model'], core._today())
             h._flash('ok', f'Encendí la redacción con {sel["short"]}.')
         except _ERRORS as exc:

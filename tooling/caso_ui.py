@@ -185,6 +185,12 @@ def _selections():
     return {step: second_reader.selection(caso.USE[step]) for step in caso.STEPS}
 
 
+def _shown(selections):
+    """The provider and model of each step as the screen showed them, carried by the activation form: activating checks
+    them against the models chosen now, so a model changed in another tab is never activated unseen."""
+    return ";".join(f"{step}={sel['provider']}/{sel['model']}" for step, sel in selections.items())
+
+
 def _per_role(selections):
     total = 0.0
     for step, sel in selections.items():
@@ -241,7 +247,7 @@ class Views:
         modes = "".join(
             f'<label class=row><input type=radio name=modo value={m}{" checked" if (saved or {}).get("modo", "antes") == m else ""}'
             f' style="width:auto"> <span>{_e(MODE_TEXT[m])}</span></label>' for m in caso_auto.MODES)
-        form = (f"<form method=post action={PAGE} class=box>{_hidden(csrf, accion='activar')}"
+        form = (f"<form method=post action={PAGE} class=box>{_hidden(csrf, accion='activar', firma=_shown(selections))}"
                 f"<fieldset><legend><b>Cuándo prepararlas</b></legend>{modes}</fieldset>"
                 f"<label for=tope>Tope diario con «después de cada búsqueda» (1 a {caso_auto.MAX_CAP})</label>"
                 f"<input id=tope name=tope type=number min=1 max={caso_auto.MAX_CAP} value={cap}>"
@@ -268,6 +274,9 @@ class Views:
                 caso_auto.switch_off()
                 h._flash("ok", "Apagado: Hunter no prepara nada por su cuenta.")
             elif action == "activar":
+                if form.get("firma") != _shown(_selections()):
+                    raise ValueError("Cambió el modelo de un paso desde que abriste esta pantalla. Revisa la tabla y "
+                                     "vuelve a activarlo.")
                 if _per_role(_selections()) is None:
                     raise ValueError("La app no tiene precio para un modelo elegido y no gasta en él. Elige otro en Claude y gastos.")
                 caso_auto.activate(form.get("modo", ""), form.get("tope", ""), core._today())

@@ -7,6 +7,8 @@ each marked by its gate; a failed step says why and offers the existing reviewed
 Postular, or opens the prefilled form in «Llenar en Hunter» for a role already being prepared; drafts stay drafts.
 Roles and replies are the invented search of tests/fixtures/caso/; expected texts are typed from the goal.
 """
+import html
+import re
 import threading
 from types import SimpleNamespace
 
@@ -127,18 +129,39 @@ def test_the_activation_screen_names_the_company_models_reads_and_cap_and_switch
     for text in (company, "Tu CV maestro", "historias de tu banco", "preguntas abiertas", "Tope diario", 'value=5'):
         assert text in page
     csrf = b.csrf(CSRF_PAGE)
-    assert b.post(CSRF_PAGE, {"csrf": csrf, "accion": "activar", "modo": "antes", "tope": "3"})[0] == 303
+    assert b.post(CSRF_PAGE, {"csrf": csrf, "accion": "activar", "modo": "antes", "tope": "3", "firma": shown(page)})[0] == 303
     page = b.get(CSRF_PAGE)[2]
     assert "Encendido" in page and "Tope diario: 3 vacantes" in page
     assert caso_auto.active()["modo"] == "antes"
     # An out-of-range cap is refused and the saved one stays.
-    b.post(CSRF_PAGE, {"csrf": csrf, "accion": "activar", "modo": "antes", "tope": "0"})
+    b.post(CSRF_PAGE, {"csrf": csrf, "accion": "activar", "modo": "antes", "tope": "0", "firma": shown(page)})
     assert "va de 1 a" in b.get(CSRF_PAGE)[2] and caso_auto.config()["tope"] == 3
     sr.set_selection("cv", "anthropic", "claude-sonnet-5-5")
     assert "Cambiaste el modelo de un paso" in b.get(CSRF_PAGE)[2] and caso_auto.active() is None
     b.post(CSRF_PAGE, {"csrf": csrf, "accion": "apagar"})
     assert caso_auto.config() is None
     assert CSRF_PAGE in b.get("/ajustes")[2]  # the switch lives in Ajustes
+
+
+def shown(page):
+    """The provider and model of each step the activation form carries, as the screen drew them."""
+    return html.unescape(re.search(r'name=firma value="([^"]*)"', page).group(1))
+
+
+def test_activating_refuses_a_model_changed_after_the_screen_named_another(running):
+    # Intent: the security review's finding that activating took the models chosen at the click, not the ones the
+    # screen named; a model changed in another tab must be seen on this screen before it runs unattended.
+    b = running.browser
+    page = b.get(CSRF_PAGE)[2]
+    assert shown(page) == ("cv=anthropic/claude-opus-5-5;nota=anthropic/claude-sonnet-5-5;"
+                           "respuestas=anthropic/claude-sonnet-5-5")
+    sr.set_selection("borradores", "anthropic", "claude-opus-5-5")  # chosen in another tab after the screen loaded
+    form = {"csrf": b.csrf(CSRF_PAGE), "accion": "activar", "modo": "antes", "tope": "3"}
+    assert b.post(CSRF_PAGE, {**form, "firma": shown(page)})[0] == 303
+    page = b.get(CSRF_PAGE)[2]
+    assert "Cambió el modelo de un paso desde que abriste esta pantalla" in page and caso_auto.config() is None
+    assert b.post(CSRF_PAGE, {**form, "firma": shown(page)})[0] == 303
+    assert caso_auto.active()["firma"]["nota"] == "anthropic/claude-opus-5-5"
 
 
 def test_opening_the_home_looks_for_a_search_the_scheduled_process_finished(running, monkeypatch):

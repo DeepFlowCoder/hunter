@@ -223,7 +223,9 @@ step reads and the daily cap, and chooses one of two moments:
   confirmed-referral Postular included) that one role runs. The activation is the review; there is no screen before.
 
 The activation records which provider and model serves each step and is void as soon as Ajustes → Claude y gastos
-chooses another. Nothing is approved, sent or submitted: the drafts wait for the person's approval one by one, and
+chooses another. The activation form carries the provider and model of each step its table showed (`firma`), and
+activating refuses when they are no longer the ones chosen, so a model changed in another tab is seen before it runs.
+A run that is under way checks before each step that the activation still names that step's model (`caso_auto.allows`). Nothing is approved, sent or submitted: the drafts wait for the person's approval one by one, and
 the role's card (`caso_ui.block`: the deck card's «Ver por qué» fold, with no Aplicar of its own, Decidir's case, the role page, En curso) shows the CV, the changes to the variant,
 the note and the answers, each marked by the gate that checks them on that view, a failed step with its reason and the
 link to its reviewed screen, the receipts, and «Aplicar» (Postular for an undecided role; «Llenar en Hunter» for a
