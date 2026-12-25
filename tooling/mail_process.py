@@ -40,8 +40,10 @@ def _recent(event, today):
 
 
 def _open(events):
-    """The mails nobody answered yet: no «Es mío»/«No es mío» mark."""
-    return [e for e in events if not e.get("process") and e.get("company")]
+    """The mails nobody answered yet: no «Es mío»/«No es mío» mark, and judged by today's rules. A mail stored by older
+    rules (no stamp, or an older one) asks nothing until the next Gmail read judges it again: those rules linked mail
+    to the wrong role and kept promotions, and a «No es mío» on such a card would hide the real process."""
+    return [e for e in events if not e.get("process") and e.get("company") and e.get("rules") == mail_replies.RULES_VERSION]
 
 
 def _process_card(row, mails):

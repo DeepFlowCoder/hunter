@@ -58,7 +58,7 @@ except ImportError:  # pragma: no cover - exercised when imported as a package
     from tooling import state_file, workflow
 
 EVENTS_PATH = os.environ.get("MAIL_EVENTS") or os.path.join(discover.ROOT, "data", "mail_events.json")
-RULES_VERSION = 2  # bumped when the rules change what is kept or where it links: a stored event is judged again
+RULES_VERSION = 3  # bumped when the rules change what is kept or where it links: a stored event is judged again; `judge` stamps it on each event
 MAX_BODY = 4000  # characters of body text scanned for classification, then discarded
 
 _REJECTION = ("unfortunately", "lamentamos", "not moving forward", "not move forward",
@@ -76,6 +76,23 @@ _RECRUITING = ("application", "applied", "applying", "candidat", "interview", "r
                "entrevista", "proceso de seleccion", "reclut", "puesto", "job offer", "offer letter",
                "oferta laboral", "oferta de trabajo", "assessment", "evaluacion en linea", "coding challenge",
                "prueba tecnica")
+_WHOLE = ("puesto", "position", "applied", "vacante")  # short words that sit inside others: «impuestos», «disposition»
+
+
+def _word_pattern(words):
+    """The words as folded text uses them: those of `_WHOLE` only as whole words (with an optional plural), the
+    rest at the start of a word."""
+    return re.compile("(?<![a-z0-9])(?:" + "|".join(re.escape(w) + ("s?(?![a-z0-9])" if w in _WHOLE else "") for w in words) + ")")
+
+
+_RECRUITING_RE = _word_pattern(_RECRUITING)
+
+
+def recruiting_words(text):
+    """The recruiting words (`_RECRUITING`) this folded text uses, each once."""
+    return set(_RECRUITING_RE.findall(text))
+
+
 # Subjects of receipts, orders, bills and promotions, as whole words: never about an application (the trip
 # receipt from a company that also has a role open), unless the subject also names one or a person writes about
 # a Payments or Facturación role (`_person_writes`).
@@ -84,8 +101,11 @@ _RECEIPT = re.compile(r"(?<!\w)(receipts?|recibos?|your order|tu pedido|order co
                       r"estado de cuenta|newsletters?|boletin(es)?|promos?|promocion(es)?|descuentos?|\d+ ?% off)(?!\w)")
 # A company's own automated senders write receipts, notices and marketing; a
 # recruiting team's mailbox writes about applications.
-_AUTOMATED = re.compile(r"(no-?reply|do-?not-?reply|notifications?|newsletters?|news|marketing|billing|"
+_AUTOMATED = re.compile(r"(?<![a-z0-9])(no-?reply|do-?not-?reply|notifications?|newsletters?|news|marketing|billing|"
                         r"receipts?|invoices?|orders?|support|info|auto-?confirm|store|shipment|account)([-_.+]|$)")
+# A careers mailbox also sends its job board's suggestions; a suggested job is no process of the person's.
+_JOB_ALERT = re.compile(r"this job is a match|jobs? (?:alert|recommendation)s?|new jobs? (?:for you|matching)|"
+                        r"jobs? (?:we think )?you(?: might| may)? like|vacantes? (?:para ti|recomendadas?)|empleos? recomendados?")
 _RECRUITING_SENDER = re.compile(r"recruit|talent|career|hiring|reclut|seleccion|^(jobs?|hr|rrhh|people|empleos?)([-_.+]|$)")
 
 
@@ -190,7 +210,7 @@ def _person_writes(local, text):
     about a role whose title or team is named like a receipt (a Payments role)."""
     parts = re.split(r"[._]", local)
     return (len(parts) == 2 and all(p.isalpha() and len(p) >= 2 and p not in _GENERIC_LOCAL for p in parts)
-            and sum(p in text for p in _RECRUITING) >= 2)
+            and len(recruiting_words(text)) >= 2)
 
 
 def about_an_application(raw, sender, ats, text):
@@ -214,13 +234,14 @@ def about_an_application(raw, sender, ats, text):
     local, domain = sender.rsplit("@", 1) if "@" in sender else (sender, "")
     if mail_domains.is_retail(domain):
         return False
+    if _JOB_ALERT.search(text):
+        return False
     if mail_domains.is_careers(domain) or _RECRUITING_SENDER.search(local):
         return True
     subject = _fold(_subject(msg))
-    if _RECEIPT.search(subject) and not any(p in subject for p in _RECRUITING):
+    if _RECEIPT.search(subject) and not recruiting_words(subject):
         return _person_writes(local, text)
-    words = subject if _AUTOMATED.match(local) else text
-    return any(p in words for p in _RECRUITING)
+    return bool(recruiting_words(subject if _AUTOMATED.search(local) else text))
 
 
 _MONTHS = {"enero": 1, "ene": 1, "january": 1, "jan": 1, "febrero": 2, "february": 2, "feb": 2,
@@ -240,7 +261,7 @@ _DEADLINE = re.compile(r"\b(deadline|fecha limite|a mas tardar|no later than|ant
                        r"complete by|submit by|vence|expira|expires|hasta el)\b")
 # What sets an interview's day: a day in a sentence that speaks of the interview itself, and never one that offers or
 # thanks for availability or one that only stands in the mail.
-_INTERVIEW = re.compile(r"interview|entrevista|phone screen|videollamada|video call|llamada|meeting|reunion|call you")
+_INTERVIEW = re.compile(r"interview|entrevista|phone screen|videollamada|video call|llamada|meeting|reunion|call you|talk to you|talking to you")
 _AVAILABLE = re.compile(r"availab|disponib")
 DATE_KINDS = ("interview", "deadline")
 AHEAD_DAYS = 180  # a date further than this from the mail is not the next step of a process
@@ -294,6 +315,7 @@ def read_date(text, kind, received, calendar=""):
     """
     if kind == "rejection":
         return None
+    text = text.replace("\r", "")  # a mail's lines end in CRLF; the sentence rule below looks at «:» then a newline
     sent = datetime.date.fromisoformat(received)
     horizon = sent + datetime.timedelta(days=AHEAD_DAYS)
     booked = _calendar_start(calendar) if kind == "invite" else None
@@ -313,7 +335,7 @@ def read_date(text, kind, received, calendar=""):
             continue
         if not sent <= day <= horizon:
             continue
-        sentence = re.split(r"[.!?\n] ?", text[max(0, m.start() - 120):m.start()])[-1]
+        sentence = re.split(r"[.!?] ?|(?<!:)\n ?", text[max(0, m.start() - 120):m.start()])[-1]  # «talk to you on:» then the day on its own line is one sentence
         if _DEADLINE.search(text[max(0, m.start() - 60):m.start()]):
             on = "deadline"
         elif kind == "invite" and _INTERVIEW.search(sentence) and not _AVAILABLE.search(sentence):
@@ -347,13 +369,21 @@ _AVAILABILITY_RECEIVED = re.compile(r"(received|got|recibimos|recibido|thank you
 _ASSESSMENT = ("assessment", "evaluacion en linea", "coding challenge", "prueba tecnica", "online test")
 
 
+# «If you do not complete it, you will not move forward»: a warning in an invitation, not a decision. Only the words
+# from the condition to the phrase go, so «unfortunately … if you want feedback, write» still rejects.
+_CONDITIONAL = re.compile(r"(?<![a-z])(?:if|unless|otherwise|should you|in case|si no|de lo contrario|en caso de)(?![a-z])"
+                          r"[^.!?]*?(?:" + "|".join(map(re.escape, _REJECTION)) + ")")
+
+
 def classify(text, subject=""):
     """subject+body, folded -> rejection | invite | reply; `subject` (folded) is read first.
 
     Rejection wins ties: a process email often names the interview it is closing. A subject that confirms an
     application, a receipt of availability or an online assessment makes a reply, whatever else the body says."""
-    if any(p in text for p in _REJECTION):
+    if any(p in _CONDITIONAL.sub(' ', text) for p in _REJECTION):
         return "rejection"
+    if any(p in subject for p in _ASSESSMENT):
+        return "reply"
     if _asks_to_schedule(_AVAILABILITY_RECEIVED.sub(" ", subject)):
         return "invite"
     if any(p in subject for p in _CONFIRMATION + _ASSESSMENT) or _AVAILABILITY_RECEIVED.search(subject):
@@ -523,7 +553,7 @@ def judge(msg_id, sender, fetch_raw, *, companies, prior=(), today=None):
     kind = classify(text, subject)
     received = _received_at(raw, today)
     return {"id": msg_id, "company": company, "kind": kind, "at": received,
-            "key": mail_link.link(company, _roles(company), text, prior, workflow.CLOSED),
+            "rules": RULES_VERSION, "key": mail_link.link(company, _roles(company), text, prior, workflow.CLOSED),
             **(read_date(text, kind, received, _calendar(raw)) or {}), **({"offer": True} if possible_offer(text) else {})}
 
 
