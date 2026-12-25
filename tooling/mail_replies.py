@@ -530,8 +530,8 @@ def judge(msg_id, sender, fetch_raw, *, companies, prior=(), today=None, followe
     """One non-LinkedIn message -> the event it is, or None when it is not mail about an application of a pipeline
     company. Writes nothing: the body is read in memory and never leaves this function. `prior` are the events
     already kept, which decide the role of a mail naming neither its id nor its title. `followed` is an optional
-    {company token: role key} map of companies followed from recruiter messages (by default from
-    `mail_recruiters.followed_keys()` and the pipeline); it controls the followed-company rule."""
+    {company token: tuple of followed role keys} map of companies followed from recruiter messages (by default
+    from `mail_recruiters.followed_keys()` and the pipeline); it controls the followed-company rule."""
     today = (workflow.date(today) or datetime.date.today()).isoformat()
     domain = sender.rsplit("@", 1)[-1]
     direct = sender_company(sender, companies)
@@ -539,11 +539,13 @@ def judge(msg_id, sender, fetch_raw, *, companies, prior=(), today=None, followe
     if mail_domains.is_retail(domain) or not (direct or attributed):
         return None
     roles = _roles(direct) if direct else []
+    token = _token(direct) if direct else ""
     if followed is None:
         keys = mail_recruiters.followed_keys()
         mine = [r["key"] for r in roles if r["key"] in keys]
-        followed = {_token(direct): mine[0]} if direct and len(mine) == 1 else {}
-    followed_company = bool(direct) and _token(direct) in followed
+        followed = {token: tuple(mine)} if token and mine else {}
+    followed_keys = tuple(followed.get(token, ())) if token else ()
+    followed_company = bool(followed_keys)
     raw = fetch_raw()
     text = _text(raw)
     calendar = _calendar(raw)
@@ -564,8 +566,8 @@ def judge(msg_id, sender, fetch_raw, *, companies, prior=(), today=None, followe
         kind = "invite"
     received = _received_at(raw, today)
     key = mail_link.link(company, roles, text, prior, workflow.CLOSED)
-    if not key and followed_company:
-        key = followed.get(_token(direct), "")
+    if not key and followed_company and len(followed_keys) == 1:
+        key = followed_keys[0]
     return {"id": msg_id, "company": company, "kind": kind, "at": received, "rules": RULES_VERSION, "key": key,
             **(read_date(text, kind, received, calendar) or {}), **({"offer": True} if possible_offer(text) else {})}
 

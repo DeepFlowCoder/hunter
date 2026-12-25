@@ -609,7 +609,9 @@ def mail_handlers(state_path=None, *, lock=None, dry_run=False):
 
     When recruiter reading is on and its rules mark is missing on an existing connection, under `lock` clear
     history_id and set the mark before the read, so that first read looks back over recent mail once. A dry run
-    writes nothing. -> (on_other, recheck), each None when its switch is off.
+    writes nothing. -> (on_other, recheck): the company reader and its recheck are None when the company-mail
+    switch is off or the pipeline has no company; the recruiter callback is None when its switch is off, and
+    `on_other` is None when neither callback exists.
     """
     try:
         import mail_recruiters

@@ -78,9 +78,14 @@ def replay(http, token, *, days=DEFAULT_DAYS, companies=None, follow=(), company
         found["state"] = "seguida"
         found["key"] = key
         if len(token_company) >= 4:
-            followed[token_company] = (company, key)
+            if token_company in followed:
+                company, keys = followed[token_company]
+                if key not in keys:
+                    keys.append(key)
+            else:
+                followed[token_company] = (company, [key])
     all_companies = {**base, **{tok: company for tok, (company, _) in followed.items()}}
-    followed_keys = {tok: key for tok, (_, key) in followed.items()}
+    followed_keys = {tok: tuple(keys) for tok, (_, keys) in followed.items()}
     kept = []
     for msg_id, sender in meta:
         if mail_recruiters.is_recruiter(sender):

@@ -1,6 +1,6 @@
 # Conectar Gmail (solo lectura) — se hace una vez
 
-La app lee tres cosas, y nada más:
+La app lee cuatro cosas, y nada más:
 
 1. **Las alertas de empleo** que LinkedIn te manda
    (`jobalerts-noreply@linkedin.com`); nunca entra a linkedin.com.
@@ -28,23 +28,25 @@ La app lee tres cosas, y nada más:
    empresa, puesto, etapa y fecha; el código guarda un dato solo si una frase del
    correo lo demuestra, y el correo nunca se guarda.
 
-Un mensaje de reclutador que LinkedIn te copia a Gmail (remitente
-`inmail-hit-reply@linkedin.com` y direcciones `inmail…` de LinkedIn, nunca las
-alertas de empleo) no se clasifica como respuesta, rechazo ni invitación: se
-propone en Oportunidades como **«¿Es una oportunidad?»**, con el asunto del
-mensaje y la empresa que se pueda leer del asunto en un campo que puedes
-corregir. Hunter solo pide al servidor el remitente, el asunto y la fecha
-(metadatos); nunca descarga ni guarda el cuerpo del mensaje, no abre LinkedIn y
-no sigue ningún enlace. Mientras la pregunta espera, guarda el id, la fecha, el
-estado, el asunto y la empresa propuesta; al pulsar **Seguir** crea una vacante
-capturada con `app_core.capture_one` (para que pegues su descripción y se puntúe
-como las demás), empieza a seguir el correo del dominio de esa empresa cuando su
-nombre lo permite y borra el asunto. Desde entonces el correo de una persona de
-ese dominio y sus invitaciones de calendario se leen como correo de proceso, con
-las exclusiones de recibos, boletines y promociones de arriba; una invitación
-toma la etapa y la fecha de su parte de calendario. **No me interesa** borra el
-asunto y no vuelve a preguntar por ese mensaje. En **Fuentes**, **Dejar de leer
-mensajes de reclutadores** apaga este punto; al encenderlo, lee los recientes.
+4. **Los mensajes de reclutadores** que LinkedIn te copia a Gmail (remitente
+   `inmail-hit-reply@linkedin.com` y direcciones `inmail…` de LinkedIn, nunca
+   las alertas de empleo): no se clasifican como respuesta, rechazo ni
+   invitación; se proponen en Oportunidades como **«¿Es una oportunidad?»**,
+   con el asunto del mensaje y la empresa que se pueda leer del asunto en un
+   campo que puedes corregir. Hunter solo pide al servidor el remitente, el
+   asunto y la fecha (metadatos); nunca descarga ni guarda el cuerpo del
+   mensaje, no abre LinkedIn y no sigue ningún enlace. Mientras la pregunta
+   espera, guarda el id, la fecha, el estado, el asunto y la empresa propuesta;
+   al pulsar **Seguir** crea una vacante capturada con `app_core.capture_one`
+   (para que pegues su descripción y se puntúe como las demás), empieza a
+   seguir el correo del dominio de esa empresa cuando su nombre lo permite y
+   borra el asunto. Desde entonces el correo de una persona de ese dominio y
+   sus invitaciones de calendario se leen como correo de proceso, con las
+   exclusiones de recibos, boletines y promociones de arriba; una invitación
+   toma la etapa y la fecha de su parte de calendario. **No me interesa** borra
+   el asunto y no vuelve a preguntar por ese mensaje. En **Fuentes**, **Dejar
+   de leer mensajes de reclutadores** apaga este punto; al encenderlo, lee los
+   recientes.
 
 El permiso que pide es `gmail.readonly`: puede leer correo, pero no enviar,
 borrar, mover ni etiquetar. Si Google devolviera un permiso más amplio, la

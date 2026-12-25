@@ -456,7 +456,7 @@ def test_followed_company_mail_keeps_person_mail_and_calendar_invites_but_not_re
     for mid, sender, subject, body in (
         (
             "receipt1",
-            "auto-confirm@iconn.com.mx",
+            "ana@iconn.com.mx",
             "Your order has shipped",
             "Order 112-998 is on its way.",
         ),
@@ -480,7 +480,7 @@ def test_followed_company_mail_keeps_person_mail_and_calendar_invites_but_not_re
             is None
         )
     newsletter = mail(
-        "news@iconn.com.mx",
+        "ana@iconn.com.mx",
         "Novedades",
         "Boletín del mes.",
         "Mon, 24 Nov",
@@ -489,7 +489,7 @@ def test_followed_company_mail_keeps_person_mail_and_calendar_invites_but_not_re
     assert (
         mail_replies.judge(
             "bulk1",
-            "news@iconn.com.mx",
+            "ana@iconn.com.mx",
             lambda: newsletter,
             companies=mail_replies.pipeline_companies(),
             prior=[],
@@ -497,6 +497,98 @@ def test_followed_company_mail_keeps_person_mail_and_calendar_invites_but_not_re
         )
         is None
     )
+    auto_calendar = mail(
+        "no-reply@iconn.com.mx",
+        "Reunión de equipo",
+        "Nos vemos el próximo lunes a las 14:00 por Microsoft Teams.",
+        "Mon, 24 Nov",
+        calendar=CAL,
+    )
+    event = mail_replies.judge(
+        "auto-calendar",
+        "no-reply@iconn.com.mx",
+        lambda: auto_calendar,
+        companies=mail_replies.pipeline_companies(),
+        prior=[],
+        today="2026-11-25",
+    )
+    assert event and (event["kind"], event["date"]) == ("invite", "2027-01-04")
+
+
+def test_two_followed_roles_of_one_company_keep_its_invitation_unlinked(running):
+    b = running.browser
+    mail_recruiters.save(
+        [
+            {
+                "id": "recA",
+                "kind": "opportunity",
+                "state": "proposed",
+                "at": "2026-11-20",
+                "subject": "Senior Backend Engineer at Iconn",
+                "company": "Iconn",
+                "title": "Senior Backend Engineer",
+            },
+            {
+                "id": "recB",
+                "kind": "opportunity",
+                "state": "proposed",
+                "at": "2026-11-21",
+                "subject": "Data Analyst at Iconn",
+                "company": "Iconn",
+                "title": "Data Analyst",
+            },
+        ]
+    )
+    keys = []
+    for _ in range(2):
+        waiting = [c for c in cards_of(home(b)) if c["kind"] == "opportunity"]
+        _, hdrs, _ = press(b, waiting[0], "Seguir", empresa="Iconn")
+        keys.append(urllib.parse.unquote(hdrs["Location"].split("k=", 1)[1]))
+    assert len(set(keys)) == 2
+    raw = invitation_raw()
+    event = mail_replies.judge(
+        "inv-two",
+        "tal@iconn.com.mx",
+        lambda: raw,
+        companies=mail_replies.pipeline_companies(),
+        prior=[],
+        today="2026-11-25",
+    )
+    assert event and (event["kind"], event["key"]) == ("invite", "")
+
+
+def test_replay_two_follows_of_one_company_keep_its_invitation_unlinked(
+    pipeline, tmp_path, stub_credential_store
+):
+    google = MailboxGoogle(
+        {
+            "invite1": ("Persona <tal@iconn.com.mx>", invitation_raw()),
+            "rec1": (
+                f"Liliana <{RECRUITER}>",
+                recruiter_raw("Contacto Iconn", "Fri, 18 Dec"),
+            ),
+            "rec2": (
+                f"Liliana <{RECRUITER}>",
+                recruiter_raw("Data Analyst at Iconn", "Sat, 19 Dec"),
+            ),
+        }
+    )
+    state = str(tmp_path / "gmail.json")
+    kc = _connected(google, state)
+    http = gm.Http(google)
+    token = gm.access_token(kc, http)
+    kept = mail_replay.replay(http, token, days=45, follow=["rec1", "rec2"])
+    by_id = {e["id"]: e for e in kept}
+    assert by_id["rec1"]["state"] == "seguida"
+    assert by_id["rec2"]["state"] == "seguida"
+    assert by_id["rec1"]["key"] != by_id["rec2"]["key"]
+    invite = by_id["invite1"]
+    assert (invite["kind"], invite["key"], invite["date"]) == (
+        "invite",
+        "",
+        "2027-01-04",
+    )
+    assert "rec1" not in google.raw_fetched()
 
 
 # ---- the Fuentes switch ----
