@@ -1,4 +1,4 @@
-"""The sheet of a role's page panel (vacante_panel). Appended to `ui_base.CSS`, whose file sits at its line cap; it uses
+"""The sheet of a role's page panel (vacante_html). Appended to `ui_base.CSS`, whose file sits at its line cap; it uses
 only that sheet's tokens."""
 
 CSS = """
