@@ -22,8 +22,9 @@ Nothing is ever sent (D4): drafts remain copy-and-send.
 
 A company is matched by the registrable name of the domain (wren.ai ~ 'Wren AI',
 exampleco.com.mx ~ 'Example Co'), prefix-related to the folded company name.
-The role comes from the job id or title the mail names (`mail_link.py`); with
-neither, the event stays unlinked. Known limit: a short public
+The role comes from the job id or title the mail names, else from the company's
+one role that already has process mail (`mail_link.py`); with none of these the
+event stays unlinked. Known limit: a short public
 domain that prefixes the folded name also matches (example.com ~ 'Example
 Co'); the cost is one extra body read in memory and, only when that mail is
 about an application, a mislabeled event, never a stored body.

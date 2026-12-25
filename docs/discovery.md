@@ -589,7 +589,7 @@ application and what it says; `process` (a sync), the recheck and `tooling/mail_
   or `talent.` host) or an ATS host is a recruiting sender whose company is read from the text. The store, cloud and
   billing hosts of a company (`aws.`, `payments.`, `orders.`) are never mail about an application.
 - **The role** (`mail_link.py`). The job id the mail names, then the title it names (the longest one), then the company's
-  one role in process (the only one with process mail already, else the only one the person applied to). Otherwise the
+  one role with process mail already (a role only applied to is no evidence). Otherwise the
   event keeps an empty `key`: it waits for the person to assign it, and no stage moves.
 - **The kind and the date.** The subject is read first: a confirmation of an application, a receipt of availability and
   an online assessment are replies; an invitation to schedule is an invite. An interview day comes from a calendar part

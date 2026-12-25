@@ -7,7 +7,7 @@ import pytest
 
 from tooling import mail_domains as md
 from tooling import mail_replies as mr
-from tests.support_mail_process import EXPECTED, JOB_ID, NOISE, PROCESS, mail
+from tests.support_mail_process import EXPECTED, JOB_ID, NOISE, PROCESS, mail, sqlite_rows
 
 
 def _judge(frm_raw, **kw):
@@ -39,6 +39,18 @@ def test_the_only_role_applied_to_is_not_taken_for_a_mail_that_names_none(proces
     anonymous = ("no-reply@exampleco.jobs", mail("no-reply@exampleco.jobs", "Update on your application",
                                                   "Thank you for your application.", "Mon, 21 Dec"))
     assert _judge(anonymous)["key"] == ""
+
+
+def test_an_invite_naming_no_role_is_stored_unlinked_and_moves_no_stage(process_env):
+    frm, raw = ("no-reply@exampleco.jobs", mail("no-reply@exampleco.jobs", "Invitation to interview",
+                                                "We would like to invite you to a phone interview.", "Mon, 21 Dec"))
+    stage = lambda: sqlite_rows(process_env, "SELECT key, status FROM opportunities WHERE company='Example Co'")
+    before = stage()
+    stored = mr.process("x1", frm, lambda: raw, companies=mr.pipeline_companies(),
+                        events_path=str(process_env.events), today="2026-12-25")
+    assert stored["kind"] == "invite" and stored["key"] == ""
+    assert [(e["id"], e["key"]) for e in mr.load_events(str(process_env.events))] == [("x1", "")]
+    assert stage() == before
 
 
 def test_the_company_s_one_role_with_process_mail_takes_a_mail_naming_nothing(process_env):
