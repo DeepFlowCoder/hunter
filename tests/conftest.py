@@ -246,7 +246,12 @@ def stub_credential_store(tmp_path, monkeypatch):
         path = log.with_name(log.name + ".argv")
         return [json.loads(x) for x in path.read_text().splitlines()] if path.exists() else []
 
-    return SimpleNamespace(bindir=bindir, calls=calls, items=items, shown=shown, argv=argv)
+    def forget():
+        """Start the call log over once a fixture's own setup is done: saving a key reads it back once to check
+        the save (gmail_alerts.Keychain.set), which is setup, not a read by the code a test watches."""
+        log.unlink(missing_ok=True)
+
+    return SimpleNamespace(bindir=bindir, calls=calls, items=items, shown=shown, argv=argv, forget=forget)
 
 
 @pytest.fixture(autouse=True)
