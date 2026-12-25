@@ -113,7 +113,7 @@ struct DeckView: View {
                 .rotationEffect(.degrees(Double(drag.width) / 24))
                 .gesture(
                     DragGesture(minimumDistance: 12)
-                        .onChanged { drag = $0.translation }
+                        .onChanged { drag = typeSize.isAccessibilitySize ? CGSize(width: $0.translation.width, height: 0) : $0.translation }
                         .onEnded { finish($0, role: role) }
                 )
                 .transition(.opacity)
@@ -197,6 +197,8 @@ struct DeckView: View {
         let x = value.translation.width, y = value.translation.height
         let px = value.predictedEndTranslation.width, py = value.predictedEndTranslation.height
         let horizontal = abs(x) >= abs(y)
+        // At the accessibility sizes the card scrolls under the finger: a vertical drag is that scroll, never a deferral.
+        if typeSize.isAccessibilitySize && !horizontal { return spring() }
         let far = horizontal ? max(abs(x), abs(px) / 3) : max(abs(y), abs(py) / 3)
         var choice: DeckChoice?
         if far > commit {
@@ -231,10 +233,30 @@ struct DeckCardView: View {
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    // A sentence on the card takes the room of the posting's text and the chips, so the card never grows past the screen.
+    // A sentence on the card takes the room of the posting's text and the chips. Where that still does not fit, at the
+    // accessibility sizes, the card's content scrolls inside the card, so the text keeps the person's size, nothing is cut
+    // and the bar below stays on screen.
     private var crowded: Bool { note != nil || !role.sameWarning.isEmpty || typeSize.isAccessibilitySize }
 
     var body: some View {
+        Group {
+            if typeSize.isAccessibilitySize {
+                ScrollView { content }
+            } else {
+                content
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 14).fill(Palette.card))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Palette.line, lineWidth: 1))
+        .overlay(alignment: .topLeading) {
+            if role.canApply { stamp(Copy.deckApply, Palette.apply, drag.width / 120).padding(16) }
+        }
+        .overlay(alignment: .topTrailing) { stamp(Copy.deckDiscard, Palette.err, -drag.width / 120).padding(16) }
+        .overlay(alignment: .top) { stamp(Copy.deckLater, Palette.consider, -drag.height / 120).padding(16) }
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 12) {
                 Text(role.title).font(Typeface.ui(18, .semibold, relativeTo: .headline)).foregroundStyle(Palette.fg)
@@ -274,14 +296,6 @@ struct DeckCardView: View {
             .frame(minHeight: 44)
         }
         .padding(18)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 14).fill(Palette.card))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Palette.line, lineWidth: 1))
-        .overlay(alignment: .topLeading) {
-            if role.canApply { stamp(Copy.deckApply, Palette.apply, drag.width / 120).padding(16) }
-        }
-        .overlay(alignment: .topTrailing) { stamp(Copy.deckDiscard, Palette.err, -drag.width / 120).padding(16) }
-        .overlay(alignment: .top) { stamp(Copy.deckLater, Palette.consider, -drag.height / 120).padding(16) }
     }
 
     private var reasonLine: String {

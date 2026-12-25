@@ -256,6 +256,11 @@ final class JourneyTests: XCTestCase {
             let third = app.buttons["deck-apply"].exists ? app.buttons["deck-apply"] : app.buttons["deck-case"]
             XCTAssertTrue(third.isHittable, "the bar's filled button stays on screen and tappable")
             keep(app, "9b-deck-large-text")
+            let why = app.buttons["deck-why"]
+            for _ in 0..<4 where !why.isHittable { card(app).swipeUp() }
+            XCTAssertTrue(why.isHittable, "the card scrolls inside itself, so its last link can be reached")
+            XCTAssertTrue(app.buttons["deck-discard"].isHittable, "the bar stays on screen while the card scrolls")
+            keep(app, "9d-deck-large-text-scrolled")
             app.terminate()
             app.launchArguments = ["-HunterUITest", "-HunterUITestPort", "59999"] + large
             app.launch()
