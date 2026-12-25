@@ -142,6 +142,30 @@ def test_a_theme_bank_read_answers_its_stories_when_the_posting_file_is_gone(age
     assert "Lideré a 3 analistas." in stories["text"]
 
 
+# Intent: with the role's saved posting file gone, a bank read without a theme names the missing posting, not the bank
+# (it said «No pude leer tu banco de historias»), and the theme pick it points to answers; a bank that cannot be read
+# still says so.
+def test_a_bank_read_without_a_theme_names_the_missing_posting_file(agent_world, tmp_path, monkeypatch):
+    on()
+    gone = {**agent_world, "jd_path": str(tmp_path / "vacante-borrada.md")}
+    api = script({"calls": [("leer_vacante", {}), ("leer_banco", {})]},
+                 {"calls": [("leer_banco", {"tema": "liderazgo"})]}, {"text": "Listo."})
+    ask(gone, "¿Qué historia mía encaja con esta vacante?", api=api)
+    stories = api.sent[1]["history"][-1]["results"][1]
+    assert stories["error"] and stories["text"].startswith("Esta vacante no tiene descripción guardada, así que")
+    assert "banco" not in stories["text"] and "vuelve a pedir esta lectura con tema" in stories["text"]
+    themed = api.sent[2]["history"][-1]["results"][0]
+    assert not themed["error"] and "Historia: El tablero de liderazgo" in themed["text"]
+
+    def unreadable():
+        raise OSError("banco")
+    monkeypatch.setattr(agent.bank, "library", unreadable)
+    api = script({"calls": [("leer_vacante", {}), ("leer_banco", {})]}, {"text": "Listo."})
+    ask(agent_world, "¿Qué historia mía encaja con esta vacante?", api=api)
+    posting, stories = api.sent[1]["history"][-1]["results"]
+    assert not posting["error"] and stories == {"id": "t1-1", "text": "No pude leer tu banco de historias.", "error": True}
+
+
 def test_at_most_eight_tool_calls_run_per_request_and_the_rest_are_refused(agent_world):
     on()
     calls = [("leer_vacante", {})] * 6 + [("leer_cv_maestro", {})] * 4

@@ -300,16 +300,22 @@ class Tools:
 
     def _leer_banco(self, tema=""):
         want = bank.norm(tema)
+        jd = ""
+        # Only the pick without a theme ranks stories against the posting, so only it opens the posting file, and a
+        # deleted file is refused as the missing posting, never as the bank: a theme pick still answers.
+        if not want and self.row.get("jd_path"):
+            try:
+                with open(self.row["jd_path"], encoding="utf-8", errors="replace") as f:
+                    jd = f.read()
+            except (OSError, TypeError):
+                raise Refusal("Esta vacante no tiene descripción guardada, así que no puedo elegir las historias que "
+                              "encajan con ella. Con un tema sí: vuelve a pedir esta lectura con tema.") from None
         try:
             records = bank.library()
-            if want:  # a theme pick never compares stories with the posting, so a deleted posting file cannot stop it
+            if want:
                 stories = [s for s in records if s.get("kind") == "story" and (
                     want in bank.norm(s.get("title", "")) or any(want in bank.norm(t) for t in s.get("themes", [])))][:4]
             else:
-                jd = ""
-                if self.row.get("jd_path"):
-                    with open(self.row["jd_path"], encoding="utf-8", errors="replace") as f:
-                        jd = f.read()
                 stories = bank.preparation(self.row, jd, records)["stories"]
         except (OSError, ValueError, KeyError, TypeError):
             raise Refusal("No pude leer tu banco de historias.") from None
