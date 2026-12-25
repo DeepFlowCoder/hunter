@@ -1,5 +1,6 @@
 """Spoken practice: the question is spoken by macOS, the answer is transcribed on this
 Mac with the small model, scored by the checklist real interviews use, and its audio never outlives the attempt."""
+import errno
 import io
 import json
 import os
@@ -102,18 +103,19 @@ def test_a_bad_recording_is_refused_and_leaves_no_scratch_file(tmp_path):
     assert list(tmp_path.iterdir()) == []
 
 
-def test_an_answer_cut_off_by_a_stalled_upload_leaves_no_scratch_file(tmp_path):
-    class Stalled(io.BytesIO):
-        """The first megabyte arrives, then the request read times out as app.Handler's 30 s timeout ends it."""
-        def read(self, size=-1):
+def test_an_answer_cut_off_by_a_full_disk_leaves_no_scratch_file(tmp_path, monkeypatch):
+    class FullDisk(io.FileIO):
+        """The disk fills once the answer's first megabyte is written."""
+        def write(self, data):
             if self.tell():
-                raise TimeoutError('timed out')
-            return super().read(size)
+                raise OSError(errno.ENOSPC, 'No space left on device')
+            return super().write(data)
 
+    monkeypatch.setattr(ensayo, 'open', lambda path, mode: FullDisk(path, mode), raising=False)
     scratch = tmp_path / 'scratch'
     scratch.mkdir()
-    with pytest.raises(TimeoutError):
-        ensayo.receive(Stalled(b'a' * (2 * 1024 * 1024)), 2 * 1024 * 1024, '.webm', scratch=scratch)
+    with pytest.raises(OSError):
+        ensayo.receive(io.BytesIO(b'a' * (2 * 1024 * 1024)), 2 * 1024 * 1024, '.webm', scratch=scratch)
     assert list(scratch.iterdir()) == []
 
 

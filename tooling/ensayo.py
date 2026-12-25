@@ -125,8 +125,8 @@ def receive(stream, length, extension, scratch=None):
                 output.write(chunk)
                 remaining -= len(chunk)
     except BaseException:
-        # A stalled upload ends in the handler's read timeout and a full disk in OSError: either way the part of the
-        # answer already written goes with its folder.
+        # The dispatcher has already spooled the whole body (app.UPLOADS), so what can end the copy part way is an
+        # OSError such as a full disk; the part of the answer already written goes with its folder.
         shutil.rmtree(folder, ignore_errors=True)
         raise
     return target
