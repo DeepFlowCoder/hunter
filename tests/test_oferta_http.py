@@ -5,11 +5,10 @@ Intent sources: the approved plan's part 3 («Puedes soltar o pegar una oferta»
 they stay), the choice that keeping an offer moves the role to Oferta, and the visible fix that a page with no offer
 shows the paste form instead of folding it away. The window program and the
 Keychain are the stand-ins of tests/conftest.py and tests/test_ofertas.py."""
-import html
 import re
 
 from tooling import app_core as core, negociacion_ai, second_reader as sr
-from tests.support_negociacion import good_form
+from tests.support_negociacion import good_form, turn_on_fields
 
 OFFER = 'Hi Ana, we are pleased to offer you the role. Base salary: MXN 78,000 per month, a 10% annual bonus and 15 days of aguinaldo. Please reply by 2026-12-04.'
 
@@ -60,14 +59,11 @@ def test_turning_on_the_wording_refuses_a_model_changed_after_the_page_named_ano
     assert b.post('/oferta/pedir', {'csrf': csrf, 'k': key, 'id': mail_id, 'ask': 'base', 'ask_amount': '90000'},
                   headers=origin)[0] == 303
 
-    def turn_on_form():
-        form = re.search(r'action="/oferta/redaccion/encender">(.*?)</form>', b.get(page_url)[2], re.S).group(1)
-        return {name: html.unescape(value) for name, value in re.findall(r'name=(\w+) value="([^"]*)"', form)}
-    shown = turn_on_form()
+    shown = turn_on_fields(b.get(page_url)[2])
     assert (shown['proveedor'], shown['modelo']) == ('anthropic', 'claude-sonnet-5-5')
     sr.set_selection('negociacion', 'anthropic', 'claude-opus-5-5')  # chosen in another tab after the page loaded
     assert b.post('/oferta/redaccion/encender', shown, headers=origin)[0] == 303
     assert 'Cambió el modelo de la redacción' in b.get(page_url)[2]
     assert not negociacion_ai.any_activated()
-    assert b.post('/oferta/redaccion/encender', turn_on_form(), headers=origin)[0] == 303
+    assert b.post('/oferta/redaccion/encender', turn_on_fields(b.get(page_url)[2]), headers=origin)[0] == 303
     assert negociacion_ai.activated('anthropic', 'claude-opus-5-5') and not negociacion_ai.activated('anthropic', 'claude-sonnet-5-5')

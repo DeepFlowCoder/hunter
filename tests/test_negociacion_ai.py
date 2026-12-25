@@ -9,7 +9,7 @@ import pytest
 
 from tooling import negociacion as ng, negociacion_ai as nai, ofertas, providers, second_reader as sr
 from tests.support_discover import TODAY
-from tests.support_negociacion import good_form, make_views
+from tests.support_negociacion import good_form, make_views, turn_on_fields
 from tests.support_ofertas import EVENT, Handler, Keychain, OFFER
 from tests.support_providers import KEY, Store
 
@@ -108,7 +108,10 @@ def test_the_role_page_turns_it_on_drafts_and_forgets_a_draft_when_the_ask_chang
     views.choose(h, {**ident, 'ask': 'base', 'ask_amount': '90000'})
     views.write(h, {**ident, 'lang': 'es'})
     assert h.flashes[-1][0] == 'err' and 'Todavía no enciendes' in h.flashes[-1][1]
-    views.turn_on(h, ident)
+    drawn = Handler(q={'k': row['key']})
+    drawn._profiles = lambda: []
+    views.show(drawn)
+    views.turn_on(h, turn_on_fields(drawn.pages[0][1]))
     calls = []
     real_draft = nai.draft
     monkeypatch.setattr(nai, 'draft', lambda *a, **k: real_draft(*a, **k, keychain=Store(), api=api(calls)))
