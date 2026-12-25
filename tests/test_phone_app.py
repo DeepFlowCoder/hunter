@@ -247,10 +247,12 @@ def test_an_app_paired_by_the_earlier_version_must_pair_again(running):
 
 
 def test_a_browser_paired_device_opens_nothing_at_the_apps_door(running):
-    """A browser pairs with a key of its own (tooling/phone.py), never the app's keys."""
+    """A browser pairs with a key of its own (tooling/phone.py), never the app's keys. Keys minted for its id leave
+    only the device's record to refuse it."""
     _mac_on(running)
     device = phone.add_device("iPhone", phone.new_device_id(), Key().raw, running.app.phone_state)
     assert "signed" not in device and "hash" not in device and "ext_hash" not in device
+    running.app.phone_keys.mint(device["id"], [])
     assert call(running, "GET", f"/api/reto?dispositivo={device['id']}&nonce={'a' * 24}&uso=app")[0] == 401
 
 
