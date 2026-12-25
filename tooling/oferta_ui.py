@@ -220,9 +220,9 @@ class Views:
                         f'<td>{("%+d%%" % r["gap_pct"]) if r["comparable"] else "otra moneda: no la convierto"}</td></tr>' for r in rows)
         quote = f'<p class=hint>La vacante dijo: «{_e(posting["quote"])}»</p>' if posting else ''
         left = negociacion.days_to_reply(terms, core._today())
-        datum = '' if left is None else ui_base.datum_html(
+        datum = '' if left is None else '<div class=offer-reply>' + ui_base.datum_html(
             'Para responder', 'Hoy' if left == 0 else f'{left} día{"" if left == 1 else "s"}' if left > 0 else f'Venció hace {-left} día{"" if left == -1 else "s"}',
-            'La fecha que confirmaste del correo de la oferta', big=True)
+            'La fecha que confirmaste del correo de la oferta', big=True) + '</div>'
         shown = ''.join(
             f'<tr><td>{_e(t["label"])}</td><td>{_e(t["offer"])}</td>'
             f'<td>{_e(negociacion.money(t["yearly"], base["currency"])) if t["yearly"] is not None else "—"}</td></tr>'
