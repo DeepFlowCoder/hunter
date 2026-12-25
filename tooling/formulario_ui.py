@@ -43,10 +43,7 @@ class Views:
             if not isinstance(body, dict):
                 raise ValueError
         except uploads.TooBig:
-            h.close_connection = True
-            self._json(h, 413, error="El formulario es demasiado grande.")
-            uploads.drain(h, int(h.headers.get("Content-Length") or 0))
-            return
+            return self._json(h, 413, error="El formulario es demasiado grande.")
         except ValueError:
             return self._json(h, 400, error="Petición no válida.")
         handler = {"/llenar/ventana/abrir": self.abrir, "/llenar/ventana/llenar": self.llenar}.get(path)

@@ -237,3 +237,23 @@ def _raw_request(port, request, timeout=30):
         return status, headers, body
     finally:
         s.close()
+
+
+def _post_while_sending(port, path, headers, payload, timeout=3):
+    """POST `payload` through a send buffer too small to hold it, so the body is still arriving when the server answers,
+    and read to the close: (status, body). A reset connection raises. The 3 s timeout sits under uploads.DRAIN_TIMEOUT,
+    so a server waiting for body bytes a handler already read fails the read instead of closing."""
+    lines = "".join(f"{k}: {v}\r\n" for k, v in {**headers, "Content-Length": len(payload)}.items())
+    s = socket.socket()
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)
+    s.settimeout(timeout)
+    try:
+        s.connect(("127.0.0.1", port))
+        s.sendall(f"POST {path} HTTP/1.1\r\n{lines}\r\n".encode() + payload)
+        raw = b""
+        while chunk := s.recv(65536):
+            raw += chunk
+    finally:
+        s.close()
+    head, _, body = raw.partition(b"\r\n\r\n")
+    return int(head.split(b" ", 2)[1]), body

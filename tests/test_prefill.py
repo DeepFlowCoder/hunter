@@ -10,9 +10,9 @@ import urllib.parse
 import pytest
 import yaml
 
-from tooling import app as appmod, applications, career_sites, documents, drafting, prefill
+from tooling import app as appmod, applications, career_sites, documents, drafting, phone, prefill
 from tooling import app_core
-from tests.support_app import Browser
+from tests.support_app import Browser, _post_while_sending
 from tests.support_discover import TODAY
 from tests.support_drafting import OUTPUT, Store, fake_api
 from tests.support_prefill import ANA, EXTENSION, FIXTURES, FORM_URL, ORIGIN, code, ext, fields, pair, postular
@@ -305,6 +305,29 @@ def test_the_door_refuses_pages_other_hosts_and_non_json(running):
     assert ext(a, "/llenar/otra", body, token=token)[0] == 404
     status, answer = ext(a, "/llenar/vacante", {"url": "https://www.linkedin.com/jobs/view/1/"}, token=token)
     assert status == 422 and "nunca LinkedIn" in answer["error"]
+
+
+@pytest.mark.parametrize("case, status, sentence", [
+    ("no origin", 403, "Solo la extensión de Hunter puede usar esta dirección."),
+    ("not json", 415, "Petición no válida."),
+    ("tailnet host, phone off", 403, "Esta app solo responde en 127.0.0.1."),
+    ("tailnet host, phone on", 403, "El prellenado solo responde en 127.0.0.1."),
+    ("unpaired token", 401, "La extensión no está emparejada con esta app."),
+])
+def test_a_refusal_reaches_the_extension_whole_while_the_body_is_still_arriving(running, case, status, sentence):
+    # Intent: the extension reads each refusal's sentence, never a network error. These refusals answer before the
+    # body is read, and closing a connection with its body unread resets it. The unpaired token is judged after the
+    # body is read: that answer must close at once, with nothing left to wait on.
+    a = running.app
+    if case == "tailnet host, phone on":
+        phone.save({"enabled": True, "host": "mac.tailnet.ts.net"}, a.phone_state)
+    headers = {"Host": "mac.tailnet.ts.net" if case.startswith("tailnet") else f"127.0.0.1:{a.port}",
+               "Content-Type": "text/plain" if case == "not json" else "application/json", "X-Prellenado-Token": "guess"}
+    if case != "no origin":
+        headers["Origin"] = ORIGIN
+    payload = json.dumps({"url": FORM_URL, "texto": "x" * 250_000}).encode()
+    answer = _post_while_sending(a.port, "/llenar/vacante", headers, payload)
+    assert answer[0] == status and sentence in answer[1].decode("utf-8"), answer[0]
 
 
 def test_only_roles_that_passed_the_gate_get_values(running, stub_credential_store):
