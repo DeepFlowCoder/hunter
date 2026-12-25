@@ -609,7 +609,7 @@ application and what it says; `process` (a sync), the recheck and `tooling/mail_
   longer has stays as it is, and the old file is kept beside the new as `mail_events.json.antes-<day>`. No stage moves.
   A read with no history to continue lists all mail since the last good sync (a day earlier), a page at a time with
   no 200-message cap.
-- **The replay.** `python3 tooling/mail_replay.py [--days 45]` judges the last days of the person's own mail and prints
+- **The replay.** `python3 -m tooling.mail_replay [--days 45]` judges the last days of the person's own mail and prints
   one line per kept message: id, sender domain, kind, role key and date, never a subject or text. With
   `data/mail_expected.json` (a list of ids, or an object from each id to `key`, `kind` and `date`) it marks each line
   `ok`, `wrong` or `extra`, lists `missing` ids and exits 1 unless every expected id reads right. It writes nothing.
