@@ -39,7 +39,8 @@ READINGS = {
            ("sector", 10, "DemoOrg is an AI-native SaaS.")],
 }
 DRAFT = {  # the drafting model's answer for Example Co: one traced CV change and a note whose fact is in the master
-    "cv_changes": [{"before": "Built synthetic evaluation tools.", "source": "M5",
+    # its "before" is a line the variant and the master share, so the change anchors whichever of them the draft edits
+    "cv_changes": [{"before": "Led a team of 6 analysts across 3 regions.", "source": "M5",
                     "after": "Deployed an LLM support agent that resolved 40% of tickets.", "move_up": True,
                     "jd_quote": "Run Lean Six Sigma projects with SQL and Python", "why": "Automatización medible."}],
     "cover_note": [{"source": "", "text": "Hola equipo: me interesa la vacante."},
@@ -98,8 +99,9 @@ def test_learning_points_whose_quote_is_not_in_the_posting_are_neither_shown_nor
     assert "Puntaje" in ops and "Aprendizaje" not in ops
 
 
+@pytest.mark.parametrize("variant", [True, False], ids=["variant", "master-standing-in"])
 def test_each_chosen_role_meets_the_gate_and_only_the_batch_is_drafted_approved_and_sent_by_the_person(
-        running, readings, monkeypatch, tmp_path, stub_credential_store):
+        running, readings, monkeypatch, tmp_path, stub_credential_store, variant):
     b = running.browser
     # An earlier application at SampleCorp, made when that role still passed: Operations Manager now asks first.
     earlier = app_core.find_row(_key(running, "Customer Service Representative"), running.targets)
@@ -115,8 +117,10 @@ def test_each_chosen_role_meets_the_gate_and_only_the_batch_is_drafted_approved_
     status = dict(_db(running, "SELECT key, status FROM opportunities WHERE key IN (?,?)", (readings[SPM], readings[OPS])))
     assert status == {readings[SPM]: "To Apply", readings[OPS]: ""}  # the same-company guard held, unticked
     setup_material(app_core.find_row(readings[SPM], running.targets))
-    (tmp_path / "cv-variants").mkdir(exist_ok=True)
-    (tmp_path / "cv-variants" / "Program-Regulated.md").write_text(VARIANT)
+    edited = "tu variante" if variant else "tu CV maestro"
+    if variant:
+        (tmp_path / "cv-variants").mkdir(exist_ok=True)
+        (tmp_path / "cv-variants" / "Program-Regulated.md").write_text(VARIANT)
     page = b.get("/por-enviar")[2]
     assert "Entró: Example Co · Senior Program Manager, Operations." in page
     assert "No entró: SampleCorp · Operations Manager. Ya elegiste postular" in page
@@ -147,7 +151,8 @@ def test_each_chosen_role_meets_the_gate_and_only_the_batch_is_drafted_approved_
                      page, re.S)[0]
     assert form.count("data-llenar-clave=") == 1 and f'data-llenar-clave="{readings[SPM]}"' in form  # one form at a time
     assert f'Su CV para la vacante sigue por revisar: <a href="/cv?k={spm}">Revisar el CV</a>.' in form
-    assert "<b>Borradores:</b> Aprobado: nota y cambios a tu variante" in page
+    assert f"Nota y cambios a {edited} aprobados." in form
+    assert f"<b>Borradores:</b> Aprobado: nota y cambios a {edited}" in page
     assert _db(running, "SELECT status FROM opportunities WHERE key=?", (readings[SPM],))[0][0] == "To Apply"  # not on load
     yes = re.search(r'<form method=post action=/etapa class=row>(.*?)</form>', form, re.S)[1]
     fields = dict(re.findall(r'name="?(\w+)"? value="([^"]*)"', yes))

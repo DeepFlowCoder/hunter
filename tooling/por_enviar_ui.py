@@ -472,8 +472,10 @@ class Views:
         opens = fill_here_html(row['key'], h.nonce) if mac and prefill.apply_url(row) else ''
         waiting = (f' Su CV para la vacante sigue por revisar: <a href="/cv?k={_key(row)}">Revisar el CV</a>.'
                    if self.cv_state(h, row)[1] == 'review' else '')
+        saved = drafting.drafts(row, 'application')
+        edited = drafting.BASE_NAMES[saved[-1].get('base', drafting.VARIANT_BASE) if saved else drafting.VARIANT_BASE]
         return (f'<div class=box><h3>Siguiente formulario: {e(row.get("company"))} · {e(row.get("title"))}</h3>'
-                f'<p>Nota y cambios a tu variante aprobados.{waiting} Revisa la página de la empresa y presiona Enviar tú; '
+                f'<p>Nota y cambios a {edited} aprobados.{waiting} Revisa la página de la empresa y presiona Enviar tú; '
                 'Hunter nunca la envía.</p>'
                 f'{opens}<p><a href="/borrador?k={_key(row)}">Abrir su borrador para copiar la nota</a></p>'
                 f'<form method=post action=/etapa class=row>{hidden(h, k=row["key"], etapa="Applied", actual=row["status"], volver="/por-enviar")}'
