@@ -8,7 +8,13 @@ import subprocess
 import sys
 import tempfile
 
-from tooling import pipeline_db
+if not __package__:
+    # Launched by path, as an agent written before the package-name launch does: run this module as
+    # `-m tooling.scheduled_daily` from its root, so the tooling imports below resolve.
+    os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    os.execv(sys.executable, [sys.executable, "-m", "tooling.scheduled_daily", *sys.argv[1:]])
+
+from tooling import pipeline_db  # noqa: E402 - only reached when launched as -m tooling.scheduled_daily
 
 
 def run(root=None, runner=None):

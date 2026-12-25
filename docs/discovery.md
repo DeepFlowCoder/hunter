@@ -561,8 +561,8 @@ is installed by opening the app or running tests.
 For manual setup, the legacy template is
 `templates/com.example.jobsearch.daily.plist` (07:30). Use either the switch
 or the manual setup, never both. For the same private TMPDIR and interpreter,
-replace its ProgramArguments with your Python interpreter and the absolute path
-to `tooling/scheduled_daily.py`, then:
+replace its ProgramArguments with your Python interpreter, `-m` and
+`tooling.scheduled_daily`, and keep WorkingDirectory at the project folder, then:
 
 ```
 # 1. copy and fill in the paths (REPO_PATH, and PYTHON = a python3 with PyYAML)

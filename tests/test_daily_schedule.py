@@ -99,6 +99,20 @@ def test_scheduled_run_holds_no_lock_and_uses_a_private_temp(pipeline):
     assert not Path(captured["env"]["TMPDIR"]).exists()
 
 
+def test_an_agent_written_for_the_path_launch_still_runs_the_daily_search(tmp_path):
+    """An agent an earlier version wrote names tooling/scheduled_daily.py by path: it must still reach daily.sh."""
+    calls = tmp_path / "calls"
+    python = tmp_path / "fake-python"
+    python.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$DAILY_TEST_CALLS"\n')
+    python.chmod(0o700)
+    root = Path(__file__).resolve().parents[1]
+    result = subprocess.run([sys.executable, str(root / "tooling" / "scheduled_daily.py")], cwd=tmp_path,
+                            env={**os.environ, "PYTHON": str(python), "DAILY_TEST_CALLS": str(calls)},
+                            capture_output=True, text=True, timeout=120)
+    assert result.returncode == 0, result.stderr
+    assert calls.read_text().splitlines()[0] == "-m tooling.discover run"
+
+
 def test_daily_shell_runs_every_step_in_order(tmp_path):
     calls = tmp_path / "calls"
     python = tmp_path / "fake-python"

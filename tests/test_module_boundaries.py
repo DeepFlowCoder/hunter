@@ -5,7 +5,7 @@ only entry point, and import cycles may not grow. Every rule is a shrink-only
 baseline: an exception or cycle member that no longer exists fails the test, so
 the list is deleted down as the code is fixed, like tests/test_file_length.py.
 Both import forms count, at module level and inside functions: `import x` and
-`from tooling import x`, plus the bare fallback `from x import y`.
+`from tooling import x`, plus a bare `from x import y`.
 """
 import ast
 import os

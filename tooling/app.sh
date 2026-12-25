@@ -65,7 +65,7 @@ quien() { lsof -nP -tiTCP:"${1:-$PUERTO}" -sTCP:LISTEN 2>/dev/null || true; }
 hunters() {
   local pid dir
   for pid in $(quien "${1:-$PUERTO}"); do
-    ps -o command= -p "$pid" 2>/dev/null | grep -Eq -- '-m tooling\.app --app( |$)' || continue
+    ps -o command= -p "$pid" 2>/dev/null | grep -Eq -- '(tooling/app\.py|-m tooling\.app) --app( |$)' || continue
     dir="$(lsof -nP -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -n 1)"
     printf '%b\n' "$dir"
   done
