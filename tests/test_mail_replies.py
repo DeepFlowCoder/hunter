@@ -190,7 +190,7 @@ def test_vacante_shows_mail_events_and_fuentes_says_the_new_promise(running, mon
     assert "Rechazo detectado en el correo" in page and ui_text.date(TODAY) in page
     assert "solo se guarda el estado" in page
     assert "Unfortunately" not in page  # never the text
-    fuentes = b.get("/fuentes")[2]
+    fuentes = b.get("/fuentes?fuente=gmail")[2]
     assert "nunca el texto del correo" in fuentes and "empresas de tu" in fuentes
 
 
@@ -430,14 +430,14 @@ def test_the_switch_stops_company_mail_and_turning_it_on_resumes(running, monkey
     _connected(google, a.gmail_state)
     a.gmail_http = gm.Http(google)
     assert b.post("/gmail/empresas", {"csrf": b.csrf(), "estado": "off"})[0] == 303
-    fuentes = b.get("/fuentes")[2]
+    fuentes = b.get("/fuentes?fuente=gmail")[2]
     assert "Hunter ya no lee correos de empresas." in fuentes
     assert "<button role=switch aria-checked=false>Leer correos de empresas</button>" in fuentes
     b.post("/buscar", {"csrf": b.csrf()})
     a.search.thread.join(30)
     assert google.raw_fetched() == ["m1"] and mr.load_events() == []  # the alert is read, no company mail
     b.post("/gmail/empresas", {"csrf": b.csrf(), "estado": "on"})
-    assert "<button role=switch aria-checked=true>Dejar de leer correos de empresas</button>" in b.get("/fuentes")[2]
+    assert "<button role=switch aria-checked=true>Dejar de leer correos de empresas</button>" in b.get("/fuentes?fuente=gmail")[2]
     b.post("/buscar", {"csrf": b.csrf()})
     a.search.thread.join(30)
     assert "recruiter" in google.raw_fetched() and [e["id"] for e in mr.load_events()] == ["recruiter"]

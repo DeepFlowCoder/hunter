@@ -210,10 +210,10 @@ class Views:
         except Exception as e:
             failures.record(failures.route(h), e)
             h._flash("err", f"No pude leer la alerta: {e}")
-            return h._redirect("/fuentes")
+            return h._redirect("/fuentes?fuente=alerta")
         if not s["cards"]:
             h._flash("err", "No encontré vacantes en ese texto. Pega el correo original completo.")
-            return h._redirect("/fuentes")
+            return h._redirect("/fuentes?fuente=alerta")
         h._flash("ok", f"{ui_text.n(s['cards'], 'vacante', 'vacantes')} en la alerta: {ui_text.n(len(s['new']), 'nueva', 'nuevas')} "
                           f"({s['needs_jd']} sin descripción), {ui_text.n(s['known'] + s['dup'], 'ya conocida', 'ya conocidas')}.")
         h._redirect("/decidir?vista=sin-descripcion" if s["needs_jd"] else "/")

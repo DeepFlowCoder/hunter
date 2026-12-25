@@ -64,7 +64,7 @@ class Views:
                 f"<p class=sub>Hunter lee tu Gmail con un proyecto de Google que es tuyo: gratis, unos 10 minutos "
                 f"y se hace una sola vez. Así tus permisos nunca pasan por el proyecto de otra persona.</p>{top}"
                 f"<div class=box><ol>{steps}"
-                f"<li><b>Dale la credencial a Hunter</b> — en <a href=/fuentes#gmail>Fuentes → Gmail</a>"
+                f"<li><b>Dale la credencial a Hunter</b> — en <a href=/fuentes?fuente=gmail>Fuentes → Gmail</a>"
                 f"<ul><li>Elige el archivo JSON (o pega su contenido) → <b>Guardar credencial</b>. Queda en tu Llavero.</li>"
                 f"<li><b>Conectar Gmail</b>: se abre Google; elige tu cuenta.</li>"
                 f"<li>Aparece <i>«Google no verificó esta app»</i>: es la tuya. <b>Configuración avanzada</b> "
@@ -76,5 +76,5 @@ class Views:
                 f"invitación) y la fecha de una entrevista o un plazo; nunca guarda el texto de un correo. "
                 f"Para quitar el acceso: Fuentes → Desconectar Gmail, y "
                 f"<a href=\"https://myaccount.google.com/connections\" target=_blank rel=noopener>myaccount.google.com/connections</a>.</p>"
-                f"<p><a href=/fuentes#gmail>← Volver a Fuentes</a></p>")
+                f"<p><a href=/fuentes?fuente=gmail>← Volver a Fuentes</a></p>")
         h.page("/fuentes", "Conectar Gmail", body)

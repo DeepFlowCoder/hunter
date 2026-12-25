@@ -110,7 +110,7 @@ def test_connections_are_checked_before_they_are_kept(running, tmp_path, monkeyp
     assert status == 400 and "cabecera" in json.loads(answer)["error"] and not kept.exists()
     status, answer = raw_upload(b, "/fuentes/conexiones?nombre=Connections.csv", CONNECTIONS.encode(), csrf)
     assert status == 200 and kept.read_text(encoding="utf-8") == CONNECTIONS
-    assert "1 conexiones disponibles" in b.get("/fuentes")[2]
+    assert "1 conexiones disponibles" in b.get("/fuentes?fuente=conexiones")[2]
 
 
 def test_an_export_whose_lines_end_in_crlf_is_kept_byte_for_byte_and_private(running, tmp_path, monkeypatch):
@@ -123,12 +123,12 @@ def test_an_export_whose_lines_end_in_crlf_is_kept_byte_for_byte_and_private(run
     status, answer = raw_upload(b, "/fuentes/conexiones?nombre=Connections.csv", body, b.csrf("/fuentes"))
     assert status == 200, answer
     assert kept.read_bytes() == body and oct(kept.stat().st_mode & 0o777) == "0o600"
-    assert "1 conexiones disponibles" in b.get("/fuentes")[2]
+    assert "1 conexiones disponibles" in b.get("/fuentes?fuente=conexiones")[2]
 
 
 def test_the_pickers_replace_the_typed_paths(running):
     b = running.browser
-    for page, text in (("/bienvenida", "Elegir mi CV…"), ("/banco", "Elegir archivo…"), ("/fuentes", "Elegir Connections.csv…")):
+    for page, text in (("/bienvenida", "Elegir mi CV…"), ("/banco", "Elegir archivo…"), ("/fuentes?fuente=conexiones", "Elegir Connections.csv…")):
         html = b.get(page)[2]
         assert text in html and "data-subida=" in html and 'name=ruta' not in html
 

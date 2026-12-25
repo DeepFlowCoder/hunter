@@ -393,7 +393,7 @@ def test_same_origin_form_posts_pass_the_origin_check_as_a_browser_sends_them(ru
 
     status, hdrs, _ = b.post("/gmail/cliente", form, headers={"Origin": sent})
 
-    assert status == 303 and hdrs["Location"] == "/fuentes"
+    assert status == 303 and hdrs["Location"] == "/fuentes?fuente=gmail"
     assert "job-search-as-a-process.gmail|client_id" in stub_credential_store.items()
     # the protection itself stays: an opaque or foreign origin is still refused
     for bad in ("null", "http://evil.example", f"http://127.0.0.1:{running.app.port + 1}"):
@@ -733,10 +733,10 @@ def test_connections_on_hoy_and_vacante_including_missing_jd(running):
         f"Fictional,MissingJD,{row['company']},Engineer\n", encoding="utf-8")
     page = b.get("/vacante?k=" + urllib.parse.quote(missing, safe=""))[2]
     assert "Fictional MissingJD" in page and "sin descripción todavía" in page
-    page = b.get("/fuentes")[2]
+    page = b.get("/fuentes?fuente=conexiones")[2]
     assert "1 conexiones disponibles" in page and "Elegir Connections.csv…" in page
     Path(lc.CONNECTIONS_PATH).write_text("invalid export", encoding="utf-8")
-    assert "No pude leer Connections.csv" in b.get("/fuentes")[2]
+    assert "No pude leer Connections.csv" in b.get("/fuentes?fuente=conexiones")[2]
 
 
 def test_aplicar_writes_the_disposition_and_the_decision_log(running):
@@ -1045,11 +1045,11 @@ def test_fuentes_status_says_last_read_vacancies_and_failures_in_plain_words(run
 
 def test_fuentes_offers_get_on_board_with_its_credit_and_adds_it_only_with_a_country(running):
     b = running.browser
-    page = b.get("/fuentes")[2]
+    page = b.get("/fuentes?fuente=getonboard")[2]
     assert "Solo se le pide la categoría y tu país" in page and "enlaza a su publicación original" in page
     b.post("/fuentes/getonboard", {"csrf": b.csrf("/fuentes")})
     assert all(t.get("ats") != "getonboard" for t in targets_edit.read_targets(running.app.targets_path))
-    assert "Elige tu país" in b.get("/fuentes")[2]
+    assert "Elige tu país" in b.get("/fuentes?fuente=getonboard")[2]
     targets_edit.write_location(running.app.targets_path, {"country": "MX", "cities": ["CDMX"]})
     b.post("/fuentes/getonboard", {"csrf": b.csrf("/fuentes")})
     assert {"company": "Get on Board", "ats": "getonboard"} in targets_edit.read_targets(running.app.targets_path)
@@ -1545,15 +1545,16 @@ def _only_amazon(targets_path):
 
 def test_the_gmail_guide_walks_through_a_google_project_of_ones_own(running):
     b = running.browser
-    assert 'href=/gmail/guia' in b.get("/fuentes")[2]
+    assert 'href=/gmail/guia' in b.get("/fuentes?fuente=gmail")[2]
     page = b.get("/gmail/guia")[2]
+    assert page.count("href=/fuentes?fuente=gmail") == 2 and "/fuentes#gmail" not in page
     for step in ("projectcreate", "gmail.googleapis.com", "auth/overview", "auth/audience", "auth/clients"):
         assert "https://console.cloud.google.com/" in page and step in page
     assert page.count('target=_blank rel=noopener') >= 6 and "gmail.readonly" in page
     assert "<i>En prueba</i>" in page and "Reconecta Gmail" in page and "Salta al paso 6" not in page
     # Once a credential is stored the guide points at the step that is left.
     gm.save_state({"client_saved": True}, running.app.gmail_state)
-    assert "Salta al paso 6" in b.get("/gmail/guia")[2] and 'href=/gmail/guia' not in b.get("/fuentes")[2]
+    assert "Salta al paso 6" in b.get("/gmail/guia")[2] and 'href=/gmail/guia' not in b.get("/fuentes?fuente=gmail")[2]
 
 
 def test_lo_que_busco_changes_where_the_person_searches(running):

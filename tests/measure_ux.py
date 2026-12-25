@@ -138,6 +138,8 @@ def export(phase, out=None):
                             'telefono': '/ajustes/telefono', 'fuentes': '/fuentes'})
         if has_module('sources'):
             sources_screens(a, b, dest, screens)
+        if has_module('sources_rows_ui'):
+            screens.update({'fuentes-' + name: '/fuentes?fuente=' + name for name in ('gmail', 'getonboard', 'conexiones', 'alerta')})
         if has_module('grouping'):
             screens['decidir-todas-lugar'] = '/decidir?vista=todas&agrupar=lugar'
         if has_module('survey_ui'):

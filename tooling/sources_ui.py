@@ -120,6 +120,23 @@ class Views:
                               + "".join(fine) + "</details>" if fine else ""))
                           if n else "<p class=hint>Aún no hay empresas. Pega arriba el enlace de la primera.</p>")
                        + "</section>")
+        items = self._more_sources(csrf, entries, h)
+        wanted_source = h.q.get("fuente")
+        if wanted_source is not None:
+            return self._source_page(h, items, wanted_source)
+        more = sources_rows_ui.rows(items)
+        st = self.app.search.status
+        st = st if st["running"] else self.app.search.last()
+        last = ("Buscando…" if st and st["running"] else
+                f"Última búsqueda: {day_words(st['finished_on'], core._today())}, {st['finished']}" if st and st["finished"]
+                else "Todavía no has buscado")
+        h.page("/fuentes", "Fuentes", head_html("Fuentes", f"{last} · {schedule_label}", action=(
+                  f"<form method=post action=/buscar class=row>{_hidden(csrf)}<button class=p>Buscar ahora</button></form>"))
+                  + "<p class=hint>Buscar ahora lee Gmail, tus bolsas y vuelve a calificar.</p>"
+                  + targets_box + add_box + "<h2 class=group>Más fuentes</h2>" + more + schedule_box)
+
+    def _more_sources(self, csrf, entries, h):
+        """The sources beside the companies: (id, name, line, chip, connected, body) each, in the order of the list."""
         gm = gmail_alerts.shown_state(self.app.gmail_state)
         if gm.get("connected"):
             g = (f"<div class=kv><span>Estado</span><span>Conectado · {_e(gm.get('email') or '')}</span>"
@@ -146,40 +163,39 @@ class Views:
                              f"<div class=row><button>Guardar credencial</button><span class=hint>Queda en tu Llavero.</span></div></form></details>")
             g = ((f"<p class=\"flash err\">{_e(gm['error'])}</p>" if gm.get("error") else "")
                  + "<p>Lee tus alertas de LinkedIn y los correos de las empresas de tu embudo, solo lectura; de estos guarda solo el estado, nunca el texto del correo, salvo una oferta que tú decidas guardar: solo con tu sí, cifrada en este Mac.</p>"
-                 + ("<p><a class=\"btn t\" href=/gmail/conectar>Conectar Gmail</a></p>" if gm.get("client_saved")
-                    else "<p><a class=\"btn t\" href=/gmail/guia>Guía paso a paso: crea tu proyecto de Google</a></p>")
+                 + ("<p><a class=\"btn p\" href=/gmail/conectar>Conectar Gmail</a></p>" if gm.get("client_saved")
+                    else "<p><a class=\"btn p\" href=/gmail/guia>Guía paso a paso: crea tu proyecto de Google</a></p>")
                  + (f"<details><summary>Cambiar la credencial</summary>{client_form}</details>" if gm.get("client_saved") else client_form))
         gmail_state = ("Conectado" if gm.get("connected") else "Por reconectar" if gm.get("needs_reconnect") else "Sin conectar")
         gob_on = any(t.get("ats") == "getonboard" for t in entries)
         connections = linkedin_connections.load(targets_path=self.app.targets_path)
-        more = sources_rows_ui.rows([
-            ("gmail", "Gmail", gmail_state, gm.get("connected") is True, not gm.get("connected"), g),
-            ("getonboard", "Get on Board", "Conectado" if gob_on else "Sin conectar", gob_on, False,
+        return [
+            ("gmail", "Gmail", "Lee tus alertas y el estado de tus postulaciones.", gmail_state, gm.get("connected") is True, g),
+            ("getonboard", "Get on Board", "Vacantes de tecnología de tu país y remotas.", "Conectado" if gob_on else "Sin conectar", gob_on,
              ("<p>Ya está en Tus empresas.</p>" if gob_on else
               "<p>Vacantes de tecnología de tu país y remotas, leídas de su API pública y gratuita. Solo se le pide la categoría y tu país; "
               "tus puestos y tus ciudades se filtran en este Mac. Cada vacante dice que viene de Get on Board y enlaza a su publicación original.</p>"
-              f"<form method=post action=/fuentes/getonboard>{_hidden(csrf)}<div class=row><button class=t>Agregar Get on Board</button></div></form>")),
-            ("conexiones", "Tus conexiones de LinkedIn", "Conectado" if connections.count else "Sin conectar", bool(connections.count), False,
+              f"<form method=post action=/fuentes/getonboard>{_hidden(csrf)}<div class=row><button class=p>Agregar Get on Board</button></div></form>")),
+            ("conexiones", "Tus conexiones de LinkedIn", "Cruza tus contactos con tus vacantes.", "Conectado" if connections.count else "Sin conectar",
+             bool(connections.count),
              "<p>En LinkedIn: Configuración → Privacidad de datos → Obtener una copia de tus datos → Conexiones. "
              "Elige aquí el archivo Connections.csv que te llegue. Se lee localmente al abrir tus vacantes; no se visita LinkedIn.</p>"
-             + uploads.zone(csrf, "/fuentes/conexiones", "Elegir Connections.csv…", "o arrástralo aquí.", ".csv")
+             + uploads.zone(csrf, "/fuentes/conexiones", "Elegir Connections.csv…", "o arrástralo aquí.", ".csv", primary=not connections.count)
              + f"<p>{_e(connections.error) if connections.error else str(connections.count) + ' conexiones disponibles.'}</p>"
              "<p class=hint>Los nombres de empresa de arriba también se usan para cruzar contactos. "
              "Los nombres y puestos solo se muestran en esta app local.</p>"),
-            ("alerta", "Pegar una alerta", "Manual", None, False,
+            ("alerta", "Pegar una alerta", "Sin Gmail: pega el correo de la alerta.", "Manual", None,
              "<p class=hint>Sin Gmail conectado: en Gmail abre la alerta → ⋮ → Mostrar original → Copiar al portapapeles, y pégalo.</p>"
              f"<form method=post action=/alerta>{_hidden(csrf)}<textarea name=texto></textarea>"
-             "<div class=row><button class=t>Leer alerta</button></div></form>"),
-        ])
-        st = self.app.search.status
-        st = st if st["running"] else self.app.search.last()
-        last = ("Buscando…" if st and st["running"] else
-                f"Última búsqueda: {day_words(st['finished_on'], core._today())}, {st['finished']}" if st and st["finished"]
-                else "Todavía no has buscado")
-        h.page("/fuentes", "Fuentes", head_html("Fuentes", f"{last} · {schedule_label}", action=(
-                  f"<form method=post action=/buscar class=row>{_hidden(csrf)}<button class=p>Buscar ahora</button></form>"))
-                  + "<p class=hint>Buscar ahora lee Gmail, tus bolsas y vuelve a calificar.</p>"
-                  + targets_box + add_box + "<h2 class=group>Más fuentes</h2>" + more + schedule_box)
+             "<div class=row><button class=p>Leer alerta</button></div></form>"),
+        ]
+
+    def _source_page(self, h, items, ident):
+        item = next((i for i in items if i[0] == ident), None)
+        if item is None:
+            h._flash("err", "Esa fuente no existe.")
+            return h._redirect("/fuentes")
+        h.page("/fuentes", item[1], sources_rows_ui.page_body(item), parent=("/fuentes", "Fuentes"))
 
     def conexiones(self, h):
         """The official Connections.csv picked in the browser: checked, then kept where the contact map reads it."""
@@ -194,7 +210,7 @@ class Views:
             count = len(linkedin_connections.parse_connections(text))
             state_file.write(linkedin_connections.CONNECTIONS_PATH, text)
             h._flash("ok", f"Conexiones guardadas en este Mac: {count}.")
-            return "/fuentes"
+            return sources_rows_ui.url("conexiones")
         uploads.answer(h, work)
 
     def _source_entry(self, h, company):
@@ -341,7 +357,7 @@ class Views:
             h._flash("ok", "Agregada: Get on Board. Entra en la próxima búsqueda.")
         except ValueError as e:
             h._flash("err", str(e))
-        h._redirect("/fuentes")
+        h._redirect(sources_rows_ui.url("getonboard"))
 
     def fuentes_horario(self, h, form):
         try:
@@ -465,7 +481,7 @@ if (bridge && box) {
             h._flash("ok", "Credencial guardada en tu Llavero. Ahora: Conectar Gmail.")
         except (gmail_alerts.GmailError, OSError) as e:
             h._flash("err", str(e))
-        h._redirect("/fuentes")
+        h._redirect(sources_rows_ui.url("gmail"))
 
     def gmail_cliente_subir(self, h):
         """The Google credential (client_secret….json) picked in the browser: stored in the Keychain, never kept as a file."""
@@ -480,7 +496,7 @@ if (bridge && box) {
             except gmail_alerts.GmailError as e:
                 raise ValueError(str(e))
             h._flash("ok", "Credencial guardada en tu Llavero. Ahora: Conectar Gmail.")
-            return "/fuentes"
+            return sources_rows_ui.url("gmail")
         uploads.answer(h, work)
 
     def gmail_conectar(self, h):
@@ -488,7 +504,7 @@ if (bridge && box) {
             url, pending = gmail_alerts.begin_auth(self.app.keychain, self.app.redirect_uri)
         except gmail_alerts.GmailError as e:
             h._flash("err", str(e))
-            return h._redirect("/fuentes")
+            return h._redirect(sources_rows_ui.url("gmail"))
         self.app.oauth[pending["state"]] = (pending, datetime.datetime.now().timestamp() + OAUTH_TTL)
         h._send(303, "", headers=[("Location", url)])
 
@@ -509,7 +525,7 @@ if (bridge && box) {
         # SameSite=Strict cookie is not sent here even from a signed-in browser; the click on this
         # link is same-site and sends it. A browser without a session (Hunter's own window opens
         # Google's page in the person's browser) lands on the 403 page, so the window is the way back.
-        back = ("<p><a class=\"btn p\" href=/fuentes>Volver a la app</a></p>"
+        back = ("<p><a class=\"btn p\" href=/fuentes?fuente=gmail>Volver a la app</a></p>"
                 "<p class=hint>Si Hunter está abierto en su ventana, vuelve ahí; Fuentes se actualiza con "
                 "<kbd>⌘R</kbd>.</p>")
         h._send(200, f"<!doctype html><meta charset=utf-8><title>Gmail — Hunter</title><style>{CSS}</style>"
@@ -531,24 +547,24 @@ if (bridge && box) {
             st = gmail_alerts.load_state_for_write(self.app.gmail_state)
         except gmail_alerts.state_file.Unreadable as exc:
             h._flash("err", str(exc))
-            return h._redirect("/fuentes")
+            return h._redirect(sources_rows_ui.url("gmail"))
         st["company_mail"] = form.get("estado") == "on"
         gmail_alerts.save_state(st, self.app.gmail_state)
         h._flash("ok", "Hunter vuelve a leer los correos de empresas." if st["company_mail"]
                  else "Hunter ya no lee correos de empresas.")
-        h._redirect("/fuentes")
+        h._redirect(sources_rows_ui.url("gmail"))
 
     def gmail_etiqueta(self, h, form):
         try:
             st = gmail_alerts.load_state_for_write(self.app.gmail_state)
         except gmail_alerts.state_file.Unreadable as exc:
             h._flash("err", str(exc))
-            return h._redirect("/fuentes")
+            return h._redirect(sources_rows_ui.url("gmail"))
         st["label"] = (form.get("label") or "").strip()
         st["history_id"] = ""  # a different label means a fresh read
         gmail_alerts.save_state(st, self.app.gmail_state)
         h._flash("ok", "Etiqueta guardada.")
-        h._redirect("/fuentes")
+        h._redirect(sources_rows_ui.url("gmail"))
 
     def gmail_desconectar(self, h, form):
         try:
@@ -556,4 +572,4 @@ if (bridge && box) {
             h._flash("ok", "Gmail desconectado: el token se borró de tu Llavero.")
         except (gmail_alerts.GmailError, OSError) as e:
             h._flash("err", str(e))
-        h._redirect("/fuentes")
+        h._redirect(sources_rows_ui.url("gmail"))
