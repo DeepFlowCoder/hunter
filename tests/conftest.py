@@ -53,7 +53,7 @@ TOOLING = os.path.join(ROOT, "tooling")
 # The pull-request gate's budget for the pytest step, in seconds; AGENTS.md states the same number.
 PR_BUDGET_SECONDS = 300
 # Tests skipped on the Linux CI runner. Shrink-only: a run that skips more fails; lower it when fewer are skipped.
-LINUX_SKIP_BASELINE = 110
+LINUX_SKIP_BASELINE = 113
 MACOS_SKIP_BASELINE = 1
 _STARTED = time.monotonic()
 
@@ -159,34 +159,45 @@ def pipeline(tmp_path, monkeypatch):
 
 
 _STUB_SECURITY = r'''#!/usr/bin/env python3
-# Test stub for macOS `security`: a JSON file stands in for the Keychain.
-import json, os, sys
+# Test stub for macOS `security`: a JSON file stands in for the Keychain. `-i` reads commands from stdin, one per line
+# split like a shell, as the real tool does; each command is logged, and each process's own arguments apart.
+import json, os, shlex, sys
 store, log = os.environ["STUB_KEYCHAIN"], os.environ["STUB_KEYCHAIN_LOG"]
-args = sys.argv[1:]
-with open(log, "a") as f:
-    f.write(json.dumps(args) + "\n")
-data = json.load(open(store)) if os.path.exists(store) else {}
-def opt(flag):
-    return args[args.index(flag) + 1] if flag in args and args.index(flag) + 1 < len(args) else None
-key = f"{opt('-s')}|{opt('-a')}"
-cmd = args[0] if args else ""
-if cmd == "find-generic-password":
-    if key not in data:
-        print("security: The specified item could not be found in the keychain.", file=sys.stderr)
-        sys.exit(44)
-    if "-w" in args:
-        print(data[key])
-elif cmd == "add-generic-password":
-    if key in data and "-U" not in args:
-        sys.exit(45)
-    data[key] = opt("-w")
-    json.dump(data, open(store, "w"))
-elif cmd == "delete-generic-password":
-    if data.pop(key, None) is None:
-        sys.exit(44)
-    json.dump(data, open(store, "w"))
-else:
-    sys.exit(1)
+with open(log + ".argv", "a") as f:
+    f.write(json.dumps(sys.argv[1:]) + "\n")
+def run(args):
+    with open(log, "a") as f:
+        f.write(json.dumps(args) + "\n")
+    data = json.load(open(store)) if os.path.exists(store) else {}
+    def opt(flag):
+        return args[args.index(flag) + 1] if flag in args and args.index(flag) + 1 < len(args) else None
+    key = f"{opt('-s')}|{opt('-a')}"
+    cmd = args[0] if args else ""
+    if cmd == "find-generic-password":
+        if key not in data:
+            print("security: The specified item could not be found in the keychain.", file=sys.stderr)
+            return 44
+        if "-w" in args:
+            print(data[key])
+    elif cmd == "add-generic-password":
+        if key in data and "-U" not in args:
+            return 45
+        data[key] = opt("-w")
+        json.dump(data, open(store, "w"))
+    elif cmd == "delete-generic-password":
+        if data.pop(key, None) is None:
+            return 44
+        json.dump(data, open(store, "w"))
+    else:
+        return 1
+    return 0
+if sys.argv[1:] == ["-i"]:
+    status = 0
+    for line in sys.stdin.read().splitlines():
+        if line.strip():
+            status = run(shlex.split(line))
+    sys.exit(status)
+sys.exit(run(sys.argv[1:]))
 '''
 
 _STUB_OP = "#!/bin/sh\necho \"op stub: refused $*\" >&2\nexit 1\n"
@@ -229,7 +240,18 @@ def stub_credential_store(tmp_path, monkeypatch):
         import json
         return json.loads(store.read_text()) if store.exists() else {}
 
-    return SimpleNamespace(bindir=bindir, calls=calls, items=items, shown=shown)
+    def argv():
+        """Each `security` process's own arguments, which the same user's `ps` could read; `calls` are its commands."""
+        import json
+        path = log.with_name(log.name + ".argv")
+        return [json.loads(x) for x in path.read_text().splitlines()] if path.exists() else []
+
+    def forget():
+        """Start the call log over once a fixture's own setup is done: saving a key reads it back once to check
+        the save (gmail_alerts.Keychain.set), which is setup, not a read by the code a test watches."""
+        log.unlink(missing_ok=True)
+
+    return SimpleNamespace(bindir=bindir, calls=calls, items=items, shown=shown, argv=argv, forget=forget)
 
 
 @pytest.fixture(autouse=True)

@@ -25,8 +25,8 @@
 # traducido (`uname -m` no sirve: dice x86_64); si este python arranca como arm64, se lanza con
 # `arch -arm64`. En Intel, o con un python solo Intel, se lanza como siempre. `abrir` dice cuál.
 #
-# Mismo patrón que ops/app.sh de finanzas-control. BUSQUEDA_ABRIR existe solo para las pruebas
-# (si no, cada corrida le abriría un navegador de verdad a quien la corre).
+# Same pattern as finanzas-control's ops/app.sh. BUSQUEDA_ABRIR changes in the tests (otherwise
+# every run would open a real browser for whoever runs it) and in the window, which asks for `salida`.
 set -euo pipefail
 
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
@@ -137,7 +137,7 @@ limpiar() {
 # Espera la entrada (la app la crea al escuchar), la lee, la BORRA y abre el navegador.
 # Si no aparece, lo DICE: un navegador contra un puerto muerto es una página en blanco.
 esperarYEntrar() {
-  local i t
+  local i t v url
   for i in $(seq 1 100); do
     if [ -s "$ENTRADA" ]; then
       t="$(cat "$ENTRADA")"
@@ -145,7 +145,11 @@ esperarYEntrar() {
       v=""
       if [ -n "${BUSQUEDA_VENTANA:-}" ] && [ -s "$CLAVE_VENTANA" ]; then v="&v=$(cat "$CLAVE_VENTANA")"; fi
       rm -f "$CLAVE_VENTANA"
-      "$ABRIR" "http://127.0.0.1:$PUERTO/entrar?t=$t$v"
+      url="http://127.0.0.1:$PUERTO/entrar?t=$t$v"
+      # `salida` writes the link with the shell's own printf to standard output, the pipe Hunter's window reads:
+      # a program handed it as an argument would carry both credentials where the same user's `ps` can read them.
+      if [ "$ABRIR" = "salida" ]; then printf '%s\n' "$url"; return $?; fi
+      "$ABRIR" "$url"
       return $?
     fi
     sleep 0.1

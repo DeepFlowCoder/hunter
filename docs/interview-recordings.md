@@ -166,8 +166,9 @@ data/transcription-env/bin/python -c "from huggingface_hub import snapshot_downl
 ```
 
 Without Nano, practice uses the 2B model if it is already installed; with neither, the block lists the missing step
-instead of offering to record. The practice audio is deleted when its transcription ends, success or failure; only the
-text, the seconds and the four-check list stay (under two minutes, a result, a figure, one of your stories), the same list
+instead of offering to record. The practice audio is deleted when its transcription ends, success or failure, and when saving
+it fails partway, such as on a full disk; a practice folder an app closed mid-transcription leaves is removed at the next start, once it is
+an hour old. Only the text, the seconds and the four-check list stay (under two minutes, a result, a figure, one of your stories), the same list
 real interviews use. «Lo que más te falla» tallies the four checks across real interviews, debriefs and practice. The first
 time, macOS asks for the microphone; Hunter's own window grants it only to Hunter's own address, and the «Llenar en Hunter»
 window refuses it for every employer page.

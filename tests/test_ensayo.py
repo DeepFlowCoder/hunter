@@ -1,13 +1,17 @@
 """Spoken practice: the question is spoken by macOS, the answer is transcribed on this
 Mac with the small model, scored by the checklist real interviews use, and its audio never outlives the attempt."""
+import errno
 import io
 import json
+import os
+import tempfile
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from tooling import ensayo, ensayo_ui, recordings as rec
+from tooling import app as appmod, ensayo, ensayo_ui, recordings as rec
 from tests.support_discover import TODAY
 from tests.support_recordings import COHERE_JSON, segments
 
@@ -97,6 +101,51 @@ def test_a_bad_recording_is_refused_and_leaves_no_scratch_file(tmp_path):
         with pytest.raises(ValueError):
             ensayo.receive(io.BytesIO(data), size, ext, scratch=tmp_path)
     assert list(tmp_path.iterdir()) == []
+
+
+def test_an_answer_cut_off_by_a_full_disk_leaves_no_scratch_file(tmp_path, monkeypatch):
+    class FullDisk(io.FileIO):
+        """The disk fills once the answer's first megabyte is written."""
+        def write(self, data):
+            if self.tell():
+                raise OSError(errno.ENOSPC, 'No space left on device')
+            return super().write(data)
+
+    monkeypatch.setattr(ensayo, 'open', lambda path, mode: FullDisk(path, mode), raising=False)
+    scratch = tmp_path / 'scratch'
+    scratch.mkdir()
+    with pytest.raises(OSError):
+        ensayo.receive(io.BytesIO(b'a' * (2 * 1024 * 1024)), 2 * 1024 * 1024, '.webm', scratch=scratch)
+    assert list(scratch.iterdir()) == []
+
+
+def _left(scratch, age):
+    """An answer's scratch folder as `receive` makes it, last touched `age` seconds ago."""
+    folder = ensayo.receive(io.BytesIO(b'abc'), 3, '.webm', scratch=scratch).parent
+    then = time.time() - age
+    os.utime(folder, (then, then))
+    return folder
+
+
+def test_only_practice_folders_older_than_any_transcription_are_swept(tmp_path):
+    old, fresh = _left(tmp_path, 2 * ensayo.STALE), _left(tmp_path, 60)
+    other = tmp_path / 'hunter-subida-abc'
+    other.mkdir()
+    (other / 'cv.pdf').write_bytes(b'%PDF')
+    then = time.time() - 2 * ensayo.STALE
+    os.utime(other, (then, then))
+
+    ensayo.sweep(scratch=tmp_path)
+
+    assert not old.exists() and fresh.is_dir() and (other / 'cv.pdf').is_file()
+
+
+def test_starting_the_app_removes_the_practice_audio_an_earlier_run_left(tmp_path, monkeypatch):
+    monkeypatch.setattr(tempfile, 'tempdir', str(tmp_path))
+    old = _left(tmp_path, 2 * ensayo.STALE)
+    server = appmod.App(0, str(tmp_path / 'entrada')).serve()
+    server.server_close()
+    assert not old.exists()
 
 
 class Handler:

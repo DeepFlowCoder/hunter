@@ -62,6 +62,11 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
     var avisar: (String) -> Void = { texto in
         let a = NSAlert(); a.messageText = "Hunter"; a.informativeText = texto; a.addButton(withTitle: "Aceptar"); a.runModal()
     }
+    /// A page outside the known systems and off the site of the role's posting fills only after the person says yes to
+    /// its host by name (PreguntaDeSitio).
+    var confirmarSitio: (String, String) -> Bool = { sitio, texto in
+        PreguntaDeSitio.llena(PreguntaDeSitio.alerta(sitio: sitio, texto: texto).runModal())
+    }
     var elegirArchivos: (WKOpenPanelParameters) -> [URL]? = { o in
         let p = NSOpenPanel()
         p.allowsMultipleSelection = o.allowsMultipleSelection
@@ -202,11 +207,17 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
         else { replyHandler(nil, "Petición no válida."); return }
         let direccion = direccionAlServidor(m.frameInfo.isMainFrame ? (web.url ?? marco) : marco)
         let pedido: [String: Any] = ["key": clave, "load": carga, "url": sinFragmento(direccion), "main": m.frameInfo.isMainFrame, "fields": campos]
-        servidor.pedir("/llenar/ventana/llenar", pedido) { estado, json in
+        let responder: (Int, [String: Any]) -> Void = { estado, json in
             // 403 is «no pass for this load»: the page was opened without Llenar en Hunter, or already filled.
             if estado == 403 { replyHandler(["ok": false, "quiet": true], nil); return }
             if estado == 200 { replyHandler(json.merging(["ok": true]) { a, _ in a }, nil); return }
             replyHandler(["ok": false, "error": (json["error"] as? String) ?? "Hunter no respondió."], nil)
+        }
+        servidor.pedir("/llenar/ventana/llenar", pedido) { [weak self] estado, json in
+            // 409 names a host off the role's site; the pass stays unspent until the person says yes to that host.
+            guard estado == 409, let sitio = json["confirm"] as? String, let self = self else { responder(estado, json); return }
+            guard self.confirmarSitio(sitio, (json["error"] as? String) ?? "") else { replyHandler(["ok": false, "quiet": true], nil); return }
+            self.servidor.pedir("/llenar/ventana/llenar", pedido.merging(["confirm": sitio]) { _, b in b }, responder)
         }
     }
     private func sinFragmento(_ u: URL) -> String {

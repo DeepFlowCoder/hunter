@@ -29,6 +29,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.deepflowcoder.hunter
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: NO
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
     info:
       path: Generated/Info.plist
       properties:
@@ -47,11 +48,22 @@ targets:
         NSCameraUsageDescription: Hunter usa la cámara solo para leer el código QR con el que emparejas tu iPhone con tu Mac.
         NSFaceIDUsageDescription: Hunter usa Face ID para abrir tus vacantes y tus decisiones.
         # Hunter's own pages are https on the tailnet host. This exception names one reserved test host that the
-        # app's debug build alone ever builds an http address for (TestMode); it opens nothing else.
+        # app's debug build alone ever builds an http address for (TestMode); it opens nothing else, and a Release
+        # build drops it (the script below).
         NSAppTransportSecurity:
           NSExceptionDomains:
             hunter-ci.test:
               NSExceptionAllowsInsecureHTTPLoads: true
+    # Run after the bundle's Info.plist is processed and before it is signed. It edits that processed file in place,
+    # which a sandboxed build script may not write, so the targets that run it turn the script sandbox off.
+    postBuildScripts: &releaseDropsTestHost
+      - name: A Release build keeps no http exception
+        basedOnDependencyAnalysis: false
+        script: |
+          plist="$TARGET_BUILD_DIR/$INFOPLIST_PATH"
+          if [ "$CONFIGURATION" = Release ] && /usr/libexec/PlistBuddy -c "Print :NSAppTransportSecurity" "$plist" >/dev/null 2>&1; then
+            /usr/libexec/PlistBuddy -c "Delete :NSAppTransportSecurity" "$plist"
+          fi
     entitlements:
       path: Generated/Hunter.entitlements
       properties:
@@ -93,6 +105,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.deepflowcoder.hunter.share
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: NO
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
     info:
       path: Generated/ShareInfo.plist
       properties:
@@ -110,6 +123,7 @@ targets:
           NSExtensionAttributes:
             # A web address or text, from any app; never files or images.
             NSExtensionActivationRule: SUBQUERY (extensionItems, $item, SUBQUERY ($item.attachments, $a, ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "public.url" OR ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "public.plain-text").@count > 0).@count > 0
+    postBuildScripts: *releaseDropsTestHost
     entitlements:
       path: Generated/HunterShare.entitlements
       properties:
@@ -125,6 +139,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.deepflowcoder.hunter.notificationservice
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: NO
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
     info:
       path: Generated/NotificationService-Info.plist
       properties:
@@ -136,6 +151,7 @@ targets:
         NSExtension:
           NSExtensionPointIdentifier: com.apple.usernotifications.service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+    postBuildScripts: *releaseDropsTestHost
     entitlements:
       path: Generated/NotificationService.entitlements
       properties:

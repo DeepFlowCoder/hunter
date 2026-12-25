@@ -4,9 +4,12 @@ Only the window's native code calls it, with the credential the launcher handed 
 entry link (`App.mint_window_credential`); a page in that window never sees the credential, and a Chrome extension
 or the phone has none. «Llenar en Hunter» (`abrir`) grants a pass, and `llenar` spends it once per page load: the
 same stage rules and `prefill.plan` as the extension's /llenar/valores, with `prefill.restrict` on a page outside
-the known systems. Nothing here submits a form or reads one.
+the known systems. Such a page takes the pass only on the site of the role's own posting (`prefill.sites`); any other
+host answers 409 naming it, and the window fills there only after the person says yes to that host in a native dialog
+the page cannot press (`confirm`). Nothing here submits a form or reads one.
 """
 import json
+import urllib.parse
 from pathlib import Path
 
 try:
@@ -62,6 +65,8 @@ class Views:
         try:
             with self.app.lock:
                 return self._json(h, 200, **handler(body))
+        except prefill.OffSite as exc:
+            return self._json(h, 409, error=str(exc), confirm=exc.host)
         except LookupError as exc:
             return self._json(h, 404, error=str(exc))
         except PermissionError as exc:  # no pass: the window stays quiet, it is no failure of the page
@@ -115,6 +120,10 @@ class Views:
             raise ValueError("Petición no válida.")
         unlisted = system == prefill.ANY_SYSTEM
         passes = self.app.passes
+        if unlisted and passes.expires(row["key"]) is not None:  # without a pass, no question: the page stays quiet
+            host = urllib.parse.urlsplit(url).hostname or ""
+            if prefill.site(host) not in prefill.sites(row) and body.get("confirm") != host:
+                raise prefill.OffSite(host)
         passed = (passes.take(row["key"], load, unlisted) or (system == "workday" and passes.again(row["key"], load))
                   or (not unlisted and passes.second(row["key"], load)))
         if not passed:

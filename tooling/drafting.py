@@ -310,9 +310,10 @@ def validate_preview(row, result, kind, snapshot, confirmed):
 
 
 def draft(row, result, kind, snapshot, confirmed, today, *, keychain=None, api=None, hist=(), lock=None, key=None,
-          via="borrador", budget_day=None, gate=None):
+          sel=None, via="borrador", budget_day=None, gate=None):
     """One reviewed call and its saved draft. `gate(saved)` runs under the lock before saving: when it returns
-    False nothing is saved and this raises Refused (tooling/caso.py's steps); `via` and `budget_day` name its spend."""
+    False nothing is saved and this raises Refused (tooling/caso.py's steps); `via` and `budget_day` name its spend.
+    A caller that already read the key passes the selection it read it for as `sel`."""
     try:
         import second_reader as sr
     except ImportError:
@@ -320,7 +321,7 @@ def draft(row, result, kind, snapshot, confirmed, today, *, keychain=None, api=N
     lock = lock if lock is not None else contextlib.nullcontext()
     with lock:
         text, m = validate_preview(row, result, kind, snapshot, confirmed)
-    sel = sr.strict_selection("borradores")
+    sel = sel or sr.strict_selection("borradores")
     # A batch reads the Keychain once and hands the key to each draft.
     key = key or coach.providers.api_key(sel["provider"], keychain)
     passages, allowed, jd_names = _tracer(row, m["master"], m["stories"], m["jd"])

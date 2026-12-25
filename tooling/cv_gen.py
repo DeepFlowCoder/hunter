@@ -354,15 +354,15 @@ def measure(text, pages):
         return documents.layout(target) or {"error": "No pude contar las páginas de este CV."}
 
 
-def draft(row, result, snapshot, confirmed, today, *, keychain=None, api=None, lock=None, key=None, via=USE,
-          budget_day=None, gate=None):
+def draft(row, result, snapshot, confirmed, today, *, keychain=None, api=None, lock=None, key=None, sel=None,
+          via=USE, budget_day=None, gate=None):
     """One reviewed call and its saved CV. `gate(saved)` runs under the lock before saving: when it returns False
     nothing is saved and this raises drafting.Refused (tooling/caso.py's cv step); `via` and `budget_day` name
-    its spend."""
+    its spend. A caller that already read the key passes the selection it read it for as `sel`."""
     lock = lock if lock is not None else contextlib.nullcontext()
     with lock:
         text, m = validate_preview(row, result, snapshot, confirmed)
-    sel = sr.strict_selection(USE)
+    sel = sel or sr.strict_selection(USE)
     key = key or providers.api_key(sel["provider"], keychain)
     output = coach.logged_call(text, key, via=via, lock=lock, api=api, system=SYSTEM, max_tokens=MAX_OUTPUT,
                                schema=SCHEMA, timeout=240, cache=m["cache"], budget_day=budget_day,

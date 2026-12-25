@@ -1,4 +1,6 @@
 """Helpers and fixtures of test_negociacion.py that other test files share; imported from here, never from the test file."""
+import html
+import re
 import threading
 from tooling import oferta_ui
 from tests.support_ofertas import EVENT
@@ -7,6 +9,12 @@ from tests.support_ofertas import EVENT
 def good_form(**over):
     return {'base_amount': '78,000', 'base_currency': 'MXN', 'base_period': 'month', 'bonus_pct': '10', 'aguinaldo_days': '15',
             'vacation_days': '12', 'reply_by': '2026-12-04', **over}
+
+
+def turn_on_fields(page):
+    """What the role page's «Encender» form posts, the provider and model it names included."""
+    form = re.search(r'action="/oferta/redaccion/encender">(.*?)</form>', page, re.S).group(1)
+    return {name: html.unescape(value) for name, value in re.findall(r'name=(\w+) value="([^"]*)"', form)}
 
 
 def make_views(row, prep_keychain, monkeypatch):

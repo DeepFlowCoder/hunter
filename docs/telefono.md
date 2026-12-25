@@ -276,7 +276,8 @@ Keychain item and checks each signed request (`Store.verify`). The app, the widg
 share extension share the Mac's one address (and the widget its last sentence) through `SharedStore`
 (`ios/HunterCore`). A piece of the sentence that `SentenceParts.safePatterns` does not list stays hidden while the
 iPhone is locked. Only the debug build honours `-HunterUITest` (`ios/Hunter/TestMode.swift`), which aims the app at
-http for the CI server; a release build always uses https.
+http for the CI server; a release build always uses https, and a post-build script in `ios/project.yml` drops the
+`hunter-ci.test` http exception from every bundle it builds, which `.github/workflows/ios.yml` checks.
 
 ## Another account on the same Mac
 
@@ -358,7 +359,8 @@ program accepts) and Apple talks to your iPhone.
   limited to one topic**, `io.github.deepflowcoder.hunter`, and download the `.p8`. In Ajustes → Teléfono →
   «Avisos en el iPhone» pick it and type the key id and the team id (10 letters or digits each). The file is a
   raw-body upload to `/telefono/aviso/llave` and goes
-  to your Mac's Keychain (service `job-search-as-a-process.apns`), never to a file; the two ids are not secret
+  to your Mac's Keychain (service `job-search-as-a-process.apns`), never to a file or a command line (Hunter
+  hands it to `security -i` on standard input); the two ids are not secret
   and live in `data/apns.json` (per Mac: Tus datos never carries it). «Quitar la llave» deletes it from the
   Keychain.
 - **No window program, no notices.** The window program (`busqueda --apns`, `tooling/ventana/Apns*.swift`) reads the

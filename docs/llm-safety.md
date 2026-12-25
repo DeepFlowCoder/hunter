@@ -81,7 +81,9 @@ Keychain or a wait. The app lock is not held while reading the Keychain either:
 `second_reader.Caller.ask` reserves under the lock, reads the key outside it
 and re-takes the lock to record the key state and release the reservation, and
 the `security` calls carry a timeout (`KEYCHAIN_TIMEOUT`) so a locked Keychain
-cannot freeze the screens.
+cannot freeze the screens. A key being saved never sits on a command line, where
+the same user's `ps` reads it: `gmail_alerts.Keychain.set` hands the add command
+to `security -i` on standard input and reads the value back.
 
 El importe, las reservas y los identificadores hash de vacantes pendientes se
 guardan privadamente en `SECOND_READER_DIR/cupo.json`. Si el proceso muere con
@@ -364,6 +366,12 @@ CV, the note and the answers, each a reviewed call of its own use, in a fixed or
   `agente_key.reserve` does; an unpriced model or an unreadable budget file reserves nothing and sends nothing. The
   reservation is released after every step logged its tokens (`interview_coach.logged_call` with `budget_day`). A
   batch reads each provider's key once, in its first worker, so a missing or locked Keychain is one wait.
+- **One provider per step.** Each step's provider and model are read once, before the reservation, and that same
+  selection prices the reservation, picks the key and makes the call; a model chosen in Ajustes while the run goes on
+  applies to the next run. The key comes back as `providers.Key`, which names its provider, and `providers.call` and
+  `providers.call_tools` refuse a key read for another provider before anything is sent (`key_mismatch`). The
+  unattended run (`caso_auto.allows`) checks before each step that the activation is still on and names that step's
+  provider and model; otherwise that step and the rest are recorded as not sent.
 - **Prompt caching.** `interview_coach.call_api(..., cache=offsets)` cuts the text into content blocks at up to four
   offsets and marks every block but the last with `cache_control: {"type": "ephemeral"}`. The cuts fall after the
   master CV and, for notes and answers, after the bank, which every role of a batch shares; the bytes sent are the
@@ -383,7 +391,8 @@ replaces them with figures the person confirmed or chose, drops any sentence wit
 «two», «por ciento») the model wrote, an unknown placeholder or a link, runs `copiloto.verify_free` on what remains and
 refuses a draft whose kept text no longer states the ask. The offer mail itself never leaves the Mac. Spend is
 `via: "negociacion"`, inside `BUDGET_VIAS`: `llm_send.send` reserves the call's worst case against the daily money budget
-before the key is read and settles it with the logged tokens. The turn-on screen names the company and model, each draft
+before the key is read and settles it with the logged tokens. The turn-on screen names the company and model, and its form
+carries that provider and model: turning on refuses when the choice changed since the page was drawn. Each draft
 keeps a receipt of what was sent (`draft["sent"]`, «Ver lo que recibió el modelo»), and Ajustes → Claude y gastos turns
 it off (`negociacion_ai.deactivate`). `tests/test_negociacion_ai.py` pins each rule.
 
@@ -396,4 +405,5 @@ notices. **What leaves** (`apns.request`, pinned by `tests/test_apns.py`): the f
 signed with the person's key. Never the day's sentence, a company, a count or anything of the search: the phone asks the
 Mac for the sentence over the tailnet, signed with its extensions key once the Mac proved it holds that key, and the
 notice shows only its safe pieces, the week's word and the counts (`docs/telefono.md`). The APNs key is stored in the Keychain
-(`job-search-as-a-process.apns`) and read only by the window program (`busqueda --apns`), which accepts only that host.
+(`job-search-as-a-process.apns`); Hunter reads it back once right after saving to check the save, and only the window
+program (`busqueda --apns`), which accepts only that host, reads it to send.

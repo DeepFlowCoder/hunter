@@ -338,10 +338,11 @@ def test_closing_hides_the_window_dock_click_shows_it_and_cmd_q_leaves_the_serve
 
 @NEEDS_SWIFT
 def test_a_launcher_that_ends_without_a_link_shows_its_last_lines_without_the_token(harness, site):
-    body = 'echo "app: GET /entrar?t=secreto123 HTTP/1.1"\necho "El detalle está en: /x/app.log"\nexit 1\n'
+    body = 'echo "app: GET /entrar?t=secreto123&v=clave456 HTTP/1.1"\necho "El detalle está en: /x/app.log"\nexit 1\n'
     got, _ = run_harness(harness, "sin-enlace", site.servidor(body), site.tmp)
     assert len(got["fallos"]) == 1 and "El detalle está en" in got["fallos"][0]
-    assert "secreto123" not in got["fallos"][0] and "t=…" in got["fallos"][0]
+    assert "secreto123" not in got["fallos"][0] and "clave456" not in got["fallos"][0]
+    assert "t=…&v=…" in got["fallos"][0]
 
 
 @NEEDS_SWIFT

@@ -77,7 +77,7 @@ MACH_O = (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe")  # arm64/x86_64 or universal
 def start_servidor(env, servidor):
     """Run `servidor` as the window does: its stdout carries the one-time entry link.
 
-    BUSQUEDA_ABRIR is dropped so the real default (echo) hands the link to stdout.
+    BUSQUEDA_ABRIR is dropped so the real default (salida) hands the link to stdout.
     """
     env = {k: v for k, v in env.items() if k != "BUSQUEDA_ABRIR"}
     proc = subprocess.Popen([str(servidor)], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -104,3 +104,17 @@ def read_entry_link(proc, timeout=30):
             if seen[-1].startswith("http://127.0.0.1:") and "/entrar?t=" in seen[-1]:
                 return seen[-1], seen
     return None, seen
+
+
+def servidor_over(tmp_path, app_sh):
+    """The window's `servidor` (servidor.sh behind a packager's header) over a stand-in app.sh, so it runs on any
+    system. Returns the script and the log it writes."""
+    raiz = tmp_path / "raiz"
+    (raiz / "tooling").mkdir(parents=True)
+    (raiz / "tooling" / "app.sh").write_text(app_sh)
+    log = tmp_path / "app.log"
+    header = (f'RAIZ="{raiz}"\nPYTHON="{sys.executable}"\nPATH="/usr/bin:/bin"\nLOG_PREDETERMINADO="{log}"\n'
+              "SIN_APP=a\nSIN_PYTHON=b\n")
+    script = tmp_path / "servidor"
+    script.write_text(header + open(os.path.join(ROOT, "tooling", "ventana", "servidor.sh")).read())
+    return script, log

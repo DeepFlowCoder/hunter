@@ -31,7 +31,7 @@ NOTE = {"cv_changes": [], "likely_questions": [],
 
 
 @pytest.fixture
-def batch(running, tmp_path, monkeypatch):
+def batch(running, tmp_path, monkeypatch, stub_credential_store):
     monkeypatch.setattr(linkedin_connections, "CONNECTIONS_PATH", str(_write(tmp_path / "Connections.csv", CSV)))
     monkeypatch.setattr(referrals, "MANUAL_PATH", str(tmp_path / "none.yaml"))
     _force_recommendation(monkeypatch, "APPLY", 90.0)
@@ -40,6 +40,7 @@ def batch(running, tmp_path, monkeypatch):
     (tmp_path / "cv-variants").mkdir(exist_ok=True)
     (tmp_path / "cv-variants" / "Program-Regulated.md").write_text(VARIANT)
     rec.gmail_alerts.Keychain(service=rec.KEYCHAIN_SERVICE).set(rec.KEYCHAIN_ACCOUNT, "synthetic-test-credential")
+    stub_credential_store.forget()
     b = running.browser
     for key in keys:
         assert b.post("/disposicion", dict(csrf=b.csrf(), k=key, d="aplicar", volver="/"))[0] == 303
