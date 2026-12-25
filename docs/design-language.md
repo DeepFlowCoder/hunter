@@ -12,6 +12,7 @@ The screens are Spanish; this page names classes and tokens as the code does.
 - **Paper, not chrome.** Panels are flat: the card colour and a hairline, no shadow. Depth comes from the
   page, the sunken sidebar, the card and the raised step, with the dark theme's own ladder.
 - **One filled button per screen or sheet** (`.btn.p`). Everything else is outlined or tinted (`.btn.t`).
+- **`hidden` means hidden** (`hidden_css.py`): one global `[hidden]{display:none!important}` beats any class display. A control that waits for a script ships with `hidden` and the script clears the attribute, never a class.
   A list never repeats it in each row: it stands where the decision is made, in the case beside a list or on
   the top card of the deck.
 - **A state never rests on colour alone.** A chip or a note that says good, look or bad carries a sign and a word.
