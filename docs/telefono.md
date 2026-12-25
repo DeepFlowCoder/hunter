@@ -205,11 +205,16 @@ not in front, and the iOS share sheet for files. Text on screen is Spanish.
   `{week, csrf, wait_ms, total, roles}`: the week's sentence (no counters), the session's token, the
   8 s wait and the first 60 roles with ref, title, company, place, score, verdict, the profile's
   thresholds, criteria, chips and `can_apply`. `?k=<role key>` returns just that role (a refused
-  card comes back that way). Swipe right is Postular, left Descartar, up En 7 días, each with a
+  card comes back that way). Swipe right is Postular, left Descartar, up En 7 días (at the accessibility text sizes the card
+  scrolls inside itself, so up scrolls it and only the button defers), each with a
   haptic and 8 s of Deshacer; the decisions then go in order as one `lote` to `POST /disposicion`
   with `Accept: application/json` and their `envio` ids, so every gate, the same-company
   confirmation and idempotency stay on the Mac (`HunterCore.DeckQueue`). A refusal returns the card
-  with the Mac's sentence. `can_apply` is true only for roles the Mac's plain Postular accepts, so
+  with the Mac's sentence. A role whose company the person already applied to carries the Mac's
+  `same_warning` on its card, in the care colours; Postular there opens «¿Postular también a esta?»,
+  and only its «Sí, postular también a esta» adds `misma_empresa: "1"` to that role's entry of the
+  `lote` (never to another entry, never empty), which the Mac checks again as it does the web's
+  checkbox. Cancelar decides nothing. `can_apply` is true only for roles the Mac's plain Postular accepts, so
   below the apply threshold the third button is «Ver el caso», which opens `/vacante` in the web
   view, where «Postular de todos modos» and its reason live. Leaving the app sends every waiting
   decision first. The tabs En curso, Después and Historial are Hunter's own pages in the web view.

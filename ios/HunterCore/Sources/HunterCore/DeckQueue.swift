@@ -8,12 +8,14 @@ public enum DeckChoice: String, Equatable {
 
 /// A decision made by a gesture. It exists from the gesture on, waits its seconds (Deshacer takes it back) and then
 /// goes to the Mac. `id` is its `envio`: the Mac answers the same id with its first answer, so a lost answer that is
-/// sent again never decides twice.
+/// sent again never decides twice. `sameCompany` is the person's «Sí, postular también a esta», given on the sheet of
+/// a role whose company they already applied to; it rides only with that decision, and the Mac checks it again.
 public struct DeckDecision: Equatable, Identifiable {
     public let id: String
     public let role: DeckRole
     public let choice: DeckChoice
     public let decidedAt: Date
+    public let sameCompany: Bool
 }
 
 /// One answer of the Mac to one decision (`/disposicion` with `Accept: application/json`). Its keys are the web
@@ -71,14 +73,28 @@ public struct DeckQueue: Equatable {
         cards = fresh.filter { !decided.contains($0.ref) }
     }
 
+    /// Whether Postular on the top card must first ask «¿Postular también a esta?»: the Mac told the card about an
+    /// earlier application at the same company, and the role is one a swipe may apply to at all.
+    public var asksSameCompany: Bool {
+        guard let role = cards.first else { return false }
+        return role.canApply && !role.sameWarning.isEmpty
+    }
+
     /// The top card leaves with `choice`. Postular on a role the Mac does not offer it for by a swipe decides nothing
-    /// (its case is where the reason lives), and nothing happens without a card.
+    /// (its case is where the reason lives), nor does Postular on a same-company role without `sameCompany` (only the
+    /// sheet's yes gives it), and nothing happens without a card. `ref` names the role the person was asked about
+    /// (the sheet's): when another card is on top by then, a refused one put back or the deck read again, nothing is
+    /// decided, so a yes never reaches a role it was not given for.
     @discardableResult
-    public mutating func decide(_ choice: DeckChoice, now: Date, id: String = UUID().uuidString) -> DeckDecision? {
+    public mutating func decide(_ choice: DeckChoice, now: Date, id: String = UUID().uuidString,
+                                sameCompany: Bool = false, ref: String? = nil) -> DeckDecision? {
         guard let role = cards.first else { return nil }
+        if let ref, ref != role.ref { return nil }
         if choice == .apply && !role.canApply { return nil }
+        if choice == .apply && !role.sameWarning.isEmpty && !sameCompany { return nil }
         cards.removeFirst()
-        let decision = DeckDecision(id: id, role: role, choice: choice, decidedAt: now)
+        let decision = DeckDecision(id: id, role: role, choice: choice, decidedAt: now,
+                                    sameCompany: choice == .apply && sameCompany && !role.sameWarning.isEmpty)
         waiting.append(decision)
         return decision
     }
@@ -138,14 +154,17 @@ public struct DeckQueue: Equatable {
 /// The request body of a batch: the web deck's own `csrf` and `lote` form fields, each decision naming its role by the
 /// short ref with its `envio` id.
 public enum DeckWire {
+    /// `misma_empresa` is one of the keys the Mac accepts in each entry (decidir_ui.LOTE_FIELDS); it is present only
+    /// on a decision whose person confirmed it, never as an empty value.
     private struct Entry: Encodable {
         let r: String
         let d: String
         let envio: String
+        let misma_empresa: String?
     }
 
     public static func lote(_ batch: [DeckDecision]) throws -> String {
-        let entries = batch.map { Entry(r: $0.role.ref, d: $0.choice.rawValue, envio: $0.id) }
+        let entries = batch.map { Entry(r: $0.role.ref, d: $0.choice.rawValue, envio: $0.id, misma_empresa: $0.sameCompany ? "1" : nil) }
         return String(decoding: try JSONEncoder().encode(entries), as: UTF8.self)
     }
 

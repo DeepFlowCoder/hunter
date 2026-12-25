@@ -5,18 +5,21 @@ struct LockView: View {
     let message: String?
 
     var body: some View {
-        VStack(spacing: 20) {
-            Image(systemName: "lock.fill").font(.system(size: 44)).foregroundStyle(.secondary)
-            Text(Copy.lockedTitle).font(.title2.bold())
-            if let message {
-                Text(message).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        FittedScroll {
+            VStack(spacing: 20) {
+                Image(systemName: "lock.fill").font(.system(size: 44)).foregroundStyle(Palette.muted)
+                    .accessibilityHidden(true)
+                Text(Copy.lockedTitle).font(Typeface.ui(24, .medium, relativeTo: .title2)).foregroundStyle(Palette.fg)
+                    .multilineTextAlignment(.center)
+                if let message {
+                    Text(message).font(Typeface.ui(15)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
+                }
+                Button(Copy.unlockButton) { Task { await model.unlock() } }
+                    .buttonStyle(.hunterFilled)
+                    .accessibilityIdentifier("unlock-button")
             }
-            Button(Copy.unlockButton) { Task { await model.unlock() } }
-                .buttonStyle(.borderedProminent)
-                .accessibilityIdentifier("unlock-button")
+            .padding(32)
         }
-        .padding(32)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("lock-screen")
     }

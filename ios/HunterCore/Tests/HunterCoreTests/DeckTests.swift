@@ -119,6 +119,66 @@ final class DeckTests: XCTestCase {
         XCTAssertEqual(q.cards.filter { $0.ref == a.role.ref }.count, 1)
     }
 
+    // MARK: a second role of the same company
+
+    let warning = "Ya postulaste a Earlier Role en Synth Target 27 el 20 nov 2026 y sigue en curso. Postular a varias vacantes de la misma empresa puede verse disperso. Si esta encaja mejor, puedes seguir: tú decides."
+
+    func sameCompanyQueue() throws -> (DeckQueue, DeckRole) {
+        let base = try page().roles[0]
+        let role = DeckRole(ref: base.ref, key: base.key, title: base.title, score: base.score, verdict: "APPLY",
+                            verdictLabel: "Postular", thresholds: base.thresholds, sameWarning: warning, canApply: true)
+        return (DeckQueue(cards: [role], wait: 8), role)
+    }
+
+    func testPostularOnASameCompanyRoleAsksFirstAndDecidesNothingWithoutTheYes() throws {
+        var (q, role) = try sameCompanyQueue()
+        XCTAssertTrue(q.asksSameCompany)
+        XCTAssertNil(q.decide(.apply, now: t0, id: "e1"))
+        XCTAssertEqual(q.top, role)
+        XCTAssertTrue(q.waiting.isEmpty)
+        XCTAssertNotNil(q.decide(.later, now: t0, id: "e2"), "the other two choices never ask")
+    }
+
+    func testOnlyTheSheetsYesCarriesMismaEmpresaAndOnlyOnThatEntry() throws {
+        var q = try queue()
+        let plain = try XCTUnwrap(q.decide(.discard, now: t0, id: "id-a"))
+        var (same, _) = try sameCompanyQueue()
+        let yes = try XCTUnwrap(same.decide(.apply, now: t0, id: "id-b", sameCompany: true))
+        XCTAssertTrue(yes.sameCompany)
+        let body = String(decoding: try DeckWire.body(csrf: "t", batch: [plain, yes]), as: UTF8.self)
+        let lote = try XCTUnwrap(body.split(separator: "&").last?.split(separator: "=", maxSplits: 1).last?.removingPercentEncoding)
+        let entries = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(lote.utf8)) as? [[String: String]])
+        XCTAssertEqual(entries, [["r": plain.role.ref, "d": "descartar", "envio": "id-a"],
+                                 ["r": yes.role.ref, "d": "aplicar", "envio": "id-b", "misma_empresa": "1"]])
+    }
+
+    func testAYesTravelsOnlyWithPostularOnARoleTheMacWarnedAbout() throws {
+        var (q, _) = try sameCompanyQueue()
+        XCTAssertFalse(try XCTUnwrap(q.decide(.later, now: t0, id: "e1", sameCompany: true)).sameCompany)
+        var plain = try queue()
+        XCTAssertFalse(plain.asksSameCompany)
+        XCTAssertFalse(try XCTUnwrap(plain.decide(.apply, now: t0, id: "e2", sameCompany: true)).sameCompany)
+    }
+
+    func testAYesGivenOnASheetNeverReachesAnotherRoleThatCameOnTop() throws {
+        var (q, asked) = try sameCompanyQueue()
+        let other = DeckRole(ref: "other", key: "other-key", title: "Other", score: 80, verdict: "APPLY",
+                             verdictLabel: "Postular", thresholds: asked.thresholds, sameWarning: warning, canApply: true)
+        q.restore(other)  // a refused card comes back while the sheet is open
+        XCTAssertNil(q.decide(.apply, now: t0, id: "e1", sameCompany: true, ref: asked.ref))
+        XCTAssertEqual(q.top, other)
+        XCTAssertTrue(q.waiting.isEmpty)
+        q.restore(asked)
+        let decision = try XCTUnwrap(q.decide(.apply, now: t0, id: "e2", sameCompany: true, ref: asked.ref))
+        XCTAssertEqual(decision.role, asked)
+    }
+
+    func testTheRefusalOfAWarnedRoleLeavesItsWarningToTheCardAndAnyOtherRefusalStays() throws {
+        let (_, role) = try sameCompanyQueue()
+        XCTAssertNil(role.note(forRefusal: warning + " Marca «Sí, postular también a esta» para seguir."))
+        XCTAssertEqual(role.note(forRefusal: "No pasa tu puntaje mínimo."), "No pasa tu puntaje mínimo.")
+    }
+
     func testTheAnswerKeepsTheWebDecksKeys() throws {
         let data = Data(#"{"resultados":[{"ok":true,"mensaje":"Listo.","aviso":false},{"ok":false,"mensaje":"No.","aviso":true}]}"#.utf8)
         let answer = try DeckAnswer.decode(data)

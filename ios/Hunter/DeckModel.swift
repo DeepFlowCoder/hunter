@@ -65,9 +65,15 @@ final class DeckModel {
 
     /// The top card leaves with `choice`. A right swipe on a role the Mac does not offer Postular for by swipe sends
     /// nothing: its sentence shows on the card and its case is one tap away.
-    func decide(_ choice: DeckChoice) {
+    ///
+    /// Postular on a role the Mac warned about (an earlier application at the same company) goes only with
+    /// `sameCompany`, the yes of its sheet; without it nothing is decided and the view asks first.
+    /// `ref` is the role the sheet asked about: if another card is on top by the time of the yes, nothing is decided.
+    func decide(_ choice: DeckChoice, sameCompany: Bool = false, ref: String? = nil) {
         guard let role = queue.top else { return }
-        guard let decision = queue.decide(choice, now: Date()) else {
+        if let ref, ref != role.ref { return }
+        if choice == .apply && queue.asksSameCompany && !sameCompany { return }
+        guard let decision = queue.decide(choice, now: Date(), sameCompany: sameCompany, ref: ref) else {
             notes[role.ref] = role.gate.isEmpty ? Copy.deckOpenCase : role.gate + " " + Copy.deckOpenCase
             Haptics.refused()
             return
@@ -192,7 +198,7 @@ final class DeckModel {
             // The card as it was: its sentence matters more than its newest score.
         }
         queue.restore(role)
-        notes[role.ref] = refusal.message
+        notes[role.ref] = role.note(forRefusal: refusal.message)
         notice = Copy.deckRefused
         Haptics.refused()
     }

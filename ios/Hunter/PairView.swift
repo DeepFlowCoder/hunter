@@ -15,9 +15,21 @@ struct PairView: View {
     @State private var unconfirmed: PairingInput?
 
     var body: some View {
+        FittedScroll(alignment: .top) { form }
+            .alert(unconfirmed.map { Copy.pairConfirmTitle(Self.host(of: $0)) } ?? "",
+                   isPresented: Binding(get: { unconfirmed != nil }, set: { if !$0 { unconfirmed = nil } }),
+                   presenting: unconfirmed) { input in
+                Button(Copy.pairConfirmButton) { send(input) }.accessibilityIdentifier("pair-confirm")
+                Button(Copy.cancel, role: .cancel) {}
+            } message: { _ in
+                Text(Copy.pairConfirmMessage)
+            }
+    }
+
+    private var form: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(Copy.pairTitle).font(.title.bold())
-            Text(Copy.pairHelp).foregroundStyle(.secondary)
+            Text(Copy.pairTitle).font(Typeface.ui(24, .medium, relativeTo: .title2)).foregroundStyle(Palette.fg)
+            Text(Copy.pairHelp).font(Typeface.ui(15)).foregroundStyle(Palette.muted)
             Picker("", selection: $mode) {
                 Text(Copy.scanTab).tag(Mode.scan)
                 Text(Copy.codeTab).tag(Mode.code)
@@ -25,39 +37,30 @@ struct PairView: View {
             .pickerStyle(.segmented)
             .accessibilityIdentifier("pair-mode")
             if let shown = problem ?? message {
-                Text(shown).font(.callout).foregroundStyle(.red).accessibilityIdentifier("pair-problem")
+                Text(shown).font(Typeface.ui(14)).foregroundStyle(Palette.errInk).accessibilityIdentifier("pair-problem")
             }
             switch mode {
             case .scan:
                 QRScannerView(onCode: scanned, onDenied: { problem = Copy.cameraDenied })
                     .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .frame(maxHeight: 360)
+                    .frame(height: 320)
             case .code:
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(Copy.hostLabel).font(.footnote).foregroundStyle(.secondary)
+                    Text(Copy.hostLabel).font(Typeface.ui(13)).foregroundStyle(Palette.muted)
                     TextField(Copy.hostPlaceholder, text: $host)
                         .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                         .textFieldStyle(.roundedBorder).accessibilityIdentifier("host-field")
-                    Text(Copy.codeLabel).font(.footnote).foregroundStyle(.secondary)
+                    Text(Copy.codeLabel).font(Typeface.ui(13)).foregroundStyle(Palette.muted)
                     TextField("1234 5678", text: $typedCode)
                         .keyboardType(.numberPad).textFieldStyle(.roundedBorder)
                         .accessibilityIdentifier("code-field")
                     Button(Copy.pairButton, action: submitCode)
-                        .buttonStyle(.borderedProminent).disabled(busy)
+                        .buttonStyle(.hunterFilled).disabled(busy)
                         .accessibilityIdentifier("pair-button")
                 }
             }
-            Spacer()
         }
         .padding(24)
-        .alert(unconfirmed.map { Copy.pairConfirmTitle(Self.host(of: $0)) } ?? "",
-               isPresented: Binding(get: { unconfirmed != nil }, set: { if !$0 { unconfirmed = nil } }),
-               presenting: unconfirmed) { input in
-            Button(Copy.pairConfirmButton) { send(input) }.accessibilityIdentifier("pair-confirm")
-            Button(Copy.cancel, role: .cancel) {}
-        } message: { _ in
-            Text(Copy.pairConfirmMessage)
-        }
     }
 
     private static func host(of input: PairingInput) -> String {
