@@ -80,8 +80,8 @@ targets:
       path: Generated/HunterWidget.entitlements
       properties:
         com.apple.security.application-groups: [group.io.github.deepflowcoder.hunter]
-  # «Mandar a Hunter» in the share sheet. Its sources never include ios/Hunter, where the device credential's Vault
-  # lives: the extension reads only the host and the extensions credential, through HunterCore's SharedStore.
+  # «Mandar a Hunter» in the share sheet. Its sources never include ios/Hunter, where the Vault of the app key lives:
+  # the extension reads only the host and the extensions key, through HunterCore's SharedStore.
   HunterShare:
     type: app-extension
     platform: iOS

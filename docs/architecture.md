@@ -32,10 +32,12 @@ labels, CSS, navigation tables and presentation-only wording behind them.
 The local HTTP server and its guards: request routing (`app`), shared reads, scores
 and decisions (`app_core`), loopback-only binding, phone access, uploads, paging,
 the process lock, the QR helper, phone pairing with the browser key's signature
-check, the iPhone push, and the failure and search logs.
+check, the iPhone app's keys and signed requests, the iPhone push, and the
+failure and search logs.
 
 `app`, `app_core`, `apns`, `failures`, `loopback`, `p256`, `paging`, `phone`,
-`phone_pairing`, `process_lock`, `qrcode_min`, `search_log`, `uploads`.
+`phone_keys`, `phone_pairing`, `process_lock`, `qrcode_min`, `search_log`,
+`uploads`.
 
 ### Sources and discovery (13)
 

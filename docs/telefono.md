@@ -64,9 +64,10 @@ página no abre, empareja de nuevo desde Ajustes → Teléfono.
    press **Encender**. The tailnet's name alone (`colas-alfa.ts.net`) is
    refused: no device answers there, so its QR would open nothing.
 3. **Emparejar teléfono (QR y código de un solo uso)**: point the phone's camera at the
-   code. The link expires after five minutes and is spent on first use, right
-   or wrong; if it fails, ask for another. The page it opens has the phone's
-   browser make its key (below) and opens Hunter. **Volver a Teléfono** goes back to
+   code. The link expires after five minutes and is spent when it works; a
+   wrong link or code counts as one of five tries, and the fifth spends it, so
+   ask for another then. The page it opens has the phone's browser make its key
+   (below) and opens Hunter. **Volver a Teléfono** goes back to
    Ajustes → Teléfono, which lists the paired phone.
 
 A paired phone gets the same screens and buttons as the browser, with five
@@ -100,9 +101,9 @@ Safari and the iPhone's home-screen app keep **separate storage**, so each
 holds its own key and must be paired on its own. In Safari the QR does it. In
 the home-screen app, open the app (it shows «Emparejar este teléfono») and type
 the 8-digit code the Mac shows beside the QR (Ajustes → Teléfono → Emparejar
-teléfono). The QR and the code are the same single-use pairing: either one
-spends both, the code is also spent after 5 wrong tries, and both expire after
-five minutes.
+teléfono). The QR and the code are the same single-use pairing: the right one
+spends both, a wrong QR link or code counts as one of five tries they share (the
+fifth spends both), and both expire after five minutes.
 
 **When Safari forgets the key.** Safari deletes what a site keeps once Safari
 has been used on 7 days without the person using that site; the phone then shows the
@@ -123,14 +124,14 @@ it likes while the phone shows that page. None of it opens a session once
 Hunter is back: a sign-in takes only a signature of a challenge the running
 Hunter issued, and only once. Such a program can still delete the key, so the
 phone asks to be paired again, or show a page that looks like Hunter's. The
-iPhone app's web view (below) still presents its device credential as a
-cookie, so that credential does reach such a program.
+iPhone app sends such a program nothing it can use («Another account on the
+same Mac», below).
 
 In the code: the QR comes from `tooling/qrcode_min.py` (stdlib only; its output was checked bit for bit against
 CoreImage's `CIQRCodeGenerator`). The browser's key and its signature come from `phone_ui.KEY_SCRIPT`;
 `phone_ui.Views.sign_in` (`POST /emparejar/entrar`) checks the signature with `tooling/p256.py`, and
-`phone_ui.Views.session` re-reads the device on every tailnet request, opening a `via=phone` session from a
-cookie only for the iPhone app's device credential. The pairing state and the pending challenges live in
+`phone_ui.Views.session` re-reads the device on every tailnet request and opens no session from a cookie (a
+device cookie of the earlier pairing is deleted). The pairing state and the pending challenges live in
 memory in `phone_pairing.PairingMixin`. Tests sign with `tests/phone_key.py`, and
 `tests/test_phone_key_browser.py` drives real Chrome over a TLS stand-in for `tailscale serve`.
 
@@ -144,26 +145,51 @@ not in front, and the iOS share sheet for files. Text on screen is Spanish.
 
 - **Pairing.** In the app, scan the QR of Ajustes → Teléfono → Emparejar teléfono with its own
   camera view, or type the Mac's tailnet name and the 8-digit code that appears beside the QR.
-  Either one calls `POST /api/emparejar` (JSON, tailnet Host only) and spends the same
-  single-use pairing as the browser does. The answer carries two credentials; the Mac stores
-  only their SHA-256 in the device's record of `data/phone.json` (label «iPhone (app)»).
-- **Device credential.** A random 32-byte value; the Mac stores only its SHA-256. The app keeps it
-  in the Keychain with an access control of `biometryCurrentSet` or the device passcode, this
-  device only, and reads it (which asks Face ID) when it opens and when it comes back after
-  five minutes away. It then puts it as the `busqueda_dispositivo_<port>` cookie in a web view
-  with a non-persistent store, so nothing the pages keep outlives the view.
-- **Extensions credential.** A second random value for the same device, kept in the App Group's
-  Keychain group (`group.io.github.deepflowcoder.hunter`) so a widget or notification extension
-  can read it without Face ID. It is never a session: it opens no screen, only the routes marked
-  for extensions (`phone_ui.EXTENSION_ROUTES`), sent as `Authorization: Bearer`. It is listed,
-  revoked and expired with its device: Desvincular, Apagar acceso and the 90 days apply to both.
+  A name that does not end in `.ts.net` (only your own tailnet resolves those) is asked about
+  first: «¿Emparejar con «nombre»?», with «Emparejar de todos modos» and Cancelar. Either one
+  calls `POST /api/emparejar` (JSON, tailnet Host only) and spends the same single-use pairing
+  as the browser does. The answer is the device's id and two random 32-byte keys, the app key
+  and the extensions key. The Mac keeps both in its login Keychain, one item for every paired
+  app (service `job-search-as-a-process.telefono`, account `llaves`), never in a file; the
+  device's record in `data/phone.json` (label «iPhone (app)») holds no secret.
+- **App key.** The app keeps it in the Keychain with an access control of `biometryCurrentSet`
+  or the device passcode, this device only, and reads it (which asks Face ID) when it opens and
+  when it comes back after five minutes away. With it the app opens a session (below) and puts
+  that session's cookie in a web view with a non-persistent store, so nothing the pages keep
+  outlives the view. The session is never written to disk on either side.
+- **Extensions key.** The second key, kept in the App Group's Keychain group
+  (`group.io.github.deepflowcoder.hunter`) so a widget, notification or share extension can
+  use it without Face ID. It never opens a session: it signs only the routes marked for
+  extensions (`phone_ui.EXTENSION_ROUTES`). Both keys are listed, revoked and expired with
+  their device: Desvincular and Apagar acceso delete them from the Mac's Keychain at once. A
+  device unused for 90 days is refused from then on, and its keys leave the Keychain at the
+  next pairing, Desvincular or Apagar acceso.
   The routes are `GET /api/extensiones/frase` and `POST /api/extensiones/compartir` (below), and the notice routes.
+- **Talking only to your Mac.** No key ever travels after pairing. Before each exchange the app
+  or extension asks `GET /api/reto?dispositivo=<id>&nonce=<random>&uso=app|extensiones`, and the
+  Mac answers `{servidor, hora, firma}`: an HMAC-SHA256 with that key over
+  `hunter-mac-v1`, the use, the id, the phone's nonce, the server run's random id and the Mac's
+  clock (`tooling/phone_keys.py`, `HunterCore.MacLink`). Only a Mac that holds the key can make
+  it, so something else listening on the Mac's address gets a challenge and nothing more: the
+  app shows «Esto no es tu Mac» and sends nothing, and an extension stays silent. After the
+  proof the request goes out signed: `Authorization: Hunter dispositivo=…, hora=…, nonce=…,
+  servidor=…, firma=…`, an HMAC over `hunter-request-v1`, the use, the id, the method, the path
+  with its query, the time, a new nonce and the server run's id. The Mac accepts it within five
+  minutes of its own clock (the phone takes the time from the proof, so a wrong phone clock does
+  not matter) and only once: a nonce seen before is refused (403 «Petición vencida o repetida.»),
+  and a request signed for an earlier run of Hunter is refused too, so the app asks for a new
+  proof once and tries again. The body is not signed: the TLS of `tailscale serve` carries it.
+  `POST /api/sesion`, signed with the app key, opens a session for the web view and the deck and
+  ends the device's earlier ones; a tailnet answer that found no session carries
+  `X-Hunter-Session: none`, and the app then opens a new one. A challenge answered 401 (an
+  unknown device) or 403 (phone access is off) makes the app forget its keys and ask to pair
+  again. A phone paired by an earlier version of the app has no keys and pairs again once.
   `/api/extensiones/frase`: `{"frase", "hecha"}`, today's sentence of
   the weekday notice and the time the Mac made it (ISO 8601), or both `null` until it went out
   today (never on Saturday or Sunday). The notice routes are `POST /api/extensiones/aviso/activar` (the answer says whether
   the Mac holds an APNs key), `/desactivar` and `/probar` (see «iPhone notices»).
 - **Widget** (`ios/HunterWidget`, «Frase del día»: small, medium and the Lock Screen's rectangular and inline
-  sizes). It shows today's sentence of the weekday notice, read with the extensions credential from
+  sizes). It shows today's sentence of the weekday notice, read with the extensions key from
   `GET /api/extensiones/frase`, and a tap opens the app on Decidir (`hunter://decidir`, after Face ID as always).
   The timeline has one entry and asks the system for the next at 7:00 of the next weekday
   (`HunterCore.SentenceTimeline`); the app asks for a reload whenever it opens, so there is no polling. The app
@@ -192,7 +218,7 @@ not in front, and the iOS share sheet for files. Text on screen is Spanish.
   TTFs made from `tooling/fonts` (iOS cannot load woff2).
 - **Mandar a Hunter (share extension).** The iPhone's share sheet, from Safari, the LinkedIn app or any app,
   lists the Hunter extension (iOS names a share row after its app; its sheet is titled «Mandar a Hunter») for a web address or shared text (`ios/HunterShare`). It sends `{url, text}` to
-  `POST /api/extensiones/compartir` with the extensions credential as Bearer and shows the Mac's own
+  `POST /api/extensiones/compartir`, signed with the extensions key, and shows the Mac's own
   sentence, in Spanish: «Lista en Decidir.», «Ya estaba en Hunter.» or why it could not
   («Faltan datos de la vacante: abre Hunter y pega su descripción.», an address that is not a public
   https page, «Tu Mac no contesta»). The route (`phone_ui.Views.share`, tailnet Host only) hands the
@@ -205,9 +231,10 @@ not in front, and the iOS share sheet for files. Text on screen is Spanish.
   («Puesto en Empresa»); a shorter share names nothing, so a LinkedIn job shared with a short sentence saves nothing and asks
   the person to paste it in Hunter. When the app sends only text, the first web address in it is used. The
   extension is a separate process and reads only the Mac's host (App Group defaults) and the extensions
-  credential (App Group Keychain group); the device credential, behind Face ID in the app's own Keychain
-  item, is never readable from it, and the share route answers 401 to it. A revoked, expired or unknown credential
-  gets the same 401 («Esta app ya no está emparejada con tu Mac…»).
+  key (App Group Keychain group); the app key, behind Face ID in the app's own Keychain item, is never
+  readable from it, and a request signed with it for the share route is refused. A revoked, expired or
+  unknown device gets 401 («Esta app ya no está emparejada con tu Mac…»), and an answer that cannot prove
+  it is the Mac gets nothing and says so.
 - **Links.** `HunterCore.LinkPolicy` is the port of `tooling/ventana/Destino.swift`: Hunter's own
   address stays in the app, everything else opens in Safari, and linkedin.com never opens in the
   app. `javascript:`, `file:` and custom schemes open nothing.
@@ -216,7 +243,7 @@ not in front, and the iOS share sheet for files. Text on screen is Spanish.
 - **Leaving the app.** Going to the background calls the page's `hunterBeforeQuit`, so the deck's
   waiting decisions are sent, and closes any share sheet or page dialog (they sit above the cover
   and the lock screen, so they must be opened again). Coming back after less than five minutes
-  reloads the page without Face ID; after five minutes (or if the clock moved back) the credential is read
+  reloads the page without Face ID; after five minutes (or if the clock moved back) the app key is read
   again, which asks Face ID. Opening the app always asks Face ID. While the app is not active
   (app switcher, Control Center) a plain cover hides the pages.
 - **Files.** A page that answers with `Content-Disposition: attachment`, or a type the web view
@@ -229,9 +256,12 @@ zip at the version and sha256 kept in `ios/xcodegen/SHA256SUMS`);
 `ios/HunterCore` holds the pure logic with XCTest tests (`swift test --package-path ios/HunterCore`).
 `.github/workflows/ios.yml` runs them on `macos-26`, builds for the simulator without a signing
 identity, and runs one XCUITest journey against Hunter's real server on the runner over a synthetic
-search (`tests/ios_server.py`): pair by code, simulated Face ID, open Decidir, discard a card and leave
-(the Mac must have the decision), a short trip (no Face ID) and a five-minute trip (Face ID), a CV
-download reaching the share sheet and closing when the app leaves, and the outage screen. A second XCUITest
+search (`tests/ios_server.py`): pair by code (confirming the test host, which is not a `.ts.net` name),
+simulated Face ID, open Decidir, discard a card and leave (the Mac must have the decision), a short trip
+(no Face ID) and a five-minute trip (Face ID), a CV download reaching the share sheet and closing when the
+app leaves, the outage screen, and the app aimed at `tests/ios_impostor.py`, which answers everything as
+if it were Hunter without the keys: the app must show «Esto no es tu Mac» and the workflow then checks
+that the impostor received only challenges, with no Authorization header, cookie or body. A second XCUITest
 (`ShareTests`, which needs the pairing the journey leaves) opens a synthetic posting address in Safari through
 `XCUIDevice.system.open`, shares it with the row «Hunter» (iOS names a share row
 after its app) and expects the extension's sheet, titled «Mandar a Hunter», to say «Lista en Decidir.»; the workflow
@@ -240,17 +270,57 @@ answers only that address, so nothing leaves the runner. The
 journey answers Face ID only where it expects the prompt; its screenshots are kept as artifacts. Nothing here installs the app on a phone: that needs an Apple
 developer account and is a later step.
 
-In the code: `POST /api/emparejar` is `phone_ui.Views.pair_app`, and the extensions credential is the device record's
-`ext_hash`. The app, the widget, the notification extension and the share extension share the Mac's one address (and the
-widget its last sentence) through `SharedStore` (`ios/HunterCore`). A piece of the sentence that
-`SentenceParts.safePatterns` does not list stays hidden while the iPhone is locked. Only the debug build honours
-`-HunterUITest` (`ios/Hunter/TestMode.swift`), which aims the app at http for the CI server; a release build always uses
-https.
+In the code: `POST /api/emparejar` is `phone_ui.Views.pair_app`, `GET /api/reto` is `phone_ui.Views.challenge` and
+`POST /api/sesion` is `phone_ui.Views.open_session`; `phone_keys.Store` keeps the two keys of every device in one
+Keychain item and checks each signed request (`Store.verify`). The app, the widget, the notification extension and the
+share extension share the Mac's one address (and the widget its last sentence) through `SharedStore`
+(`ios/HunterCore`). A piece of the sentence that `SentenceParts.safePatterns` does not list stays hidden while the
+iPhone is locked. Only the debug build honours `-HunterUITest` (`ios/Hunter/TestMode.swift`), which aims the app at
+http for the CI server; a release build always uses https.
+
+## Another account on the same Mac
+
+Hunter listens on 127.0.0.1:18094, and `tailscale serve` hands your tailnet's
+requests to that port, whatever program holds it. While Hunter is off, another
+account on this Mac (a family member's, say) can hold that port and receive what
+the phone sends. The iPhone app and its extensions send it nothing it can use: the
+challenge above fails, so no key, session or signed request goes out, and a signed
+request seen on the way would be refused if sent again or after five minutes. A
+browser sends it only a session that died with Hunter («While Hunter is off», above).
+
+What stays open:
+
+- **A phone paired in the browser** (Safari or the home-screen web app) loads its pages
+  from whatever holds the port, so that program can delete the browser's key (the phone
+  then asks to be paired again), show a page that looks like Hunter's, or have the key
+  sign what it likes while its page is open. None of those signatures opens a session
+  once Hunter runs again.
+- **Hunter on another port** (`BUSQUEDA_PUERTO`) while something else holds 18094: that
+  program could pass the app's requests through to Hunter as they happen and read the
+  answers. The proof shows a key is behind the answer, not which program carries it.
+- **A page loaded after Hunter stops**, while the app is open, comes from whatever
+  holds the port then. The session it carries died with Hunter, so it opens nothing,
+  but the page shown is not Hunter's. The app checks the Mac again when it opens a
+  session: on opening, after five minutes away and on Reintentar.
+- **A deck left open across an outage.** On «Tu Mac no contesta», leaving the app still
+  sends the deck's waiting decisions with the session's cookie, as it does with the Mac
+  reachable, and the retries after it do too, with no challenge first. If something else
+  took the port meanwhile, it gets those decisions and a cookie for a session that died
+  with Hunter. Once a challenge fails («Esto no es tu Mac») the app drops the deck and
+  sends nothing more.
+- **A 401 or 403 from the port** (another account's own Hunter, which does not know this
+  phone, or has its phone access off) makes the app forget its keys and ask to pair again.
+  Nothing is obtained, but the phone needs a new pairing.
+
+Serving the phone's door from a Unix socket in a 0700 folder instead of the port was
+considered and not adopted: the `tailscale serve` reference documents local ports as
+its targets, and the macOS Tailscale apps run sandboxed, outside your account's
+private folders.
 
 ## Apagar o desvincular
 
 - **Desvincular** next to a device (Ajustes → Teléfono): that phone's sessions and
-  key (or the app's credentials) stop working; the others stay.
+  key stop working, and an app's keys leave the Mac's Keychain; the others stay.
 - **Desvincular todos** (Ajustes → Teléfono, shown once a phone is paired): every
   paired device is dropped; pair again whenever you like.
 - **Apagar acceso** (Ajustes → Teléfono): the app answers only on this Mac again
@@ -277,9 +347,13 @@ program accepts) and Apple talks to your iPhone.
   receives the iPhone's own push address. `tests/test_apns.py` checks that the request never contains the
   sentence.
 - **The sentence.** When the notice arrives, an extension of the app (a Notification Service Extension) asks
-  your Mac for the sentence with the extensions credential (`GET /api/extensiones/frase`, over your tailnet) and
-  replaces the body. If the Mac does not answer, «Hunter tiene algo para ti» stays. The Mac records the day's
-  sentence before it sends the push (`daily_notice.send`), so the extension finds it.
+  your Mac for the sentence, signed with the extensions key once the Mac proved it holds it
+  (`GET /api/extensiones/frase`, over your tailnet), and replaces the body with its lock-screen text: only the
+  pieces `SentenceParts.split` marks safe (the week's word and the counts), then «Abre Hunter para ver más»
+  (`Notice.lockScreenText`). A company's name never reaches the notice, which shows on a locked iPhone;
+  «Va bien · 2 decisiones · Entrevista: Kiln» arrives as «Va bien · 2 decisiones · Abre Hunter para ver más».
+  If the Mac does not answer, or cannot prove it is the Mac, «Hunter tiene algo para ti» stays. The Mac records
+  the day's sentence before it sends the push (`daily_notice.send`), so the extension finds it.
 - **Your Apple key, once.** In your Apple developer account make an APNs key that is **production-only and
   limited to one topic**, `io.github.deepflowcoder.hunter`, and download the `.p8`. In Ajustes → Teléfono →
   «Avisos en el iPhone» pick it and type the key id and the team id (10 letters or digits each). The file is a
@@ -298,6 +372,7 @@ program accepts) and Apple talks to your iPhone.
 - **When the address is dropped.** With the device (Desvincular, Apagar acceso, 90 days unused) or when Apple
   answers 410 to a send.
 - The app asks Apple's production service, so a notice never reaches a development build. CI calls the
-  extension's code directly in the simulator (the Mac's sentence replaces the placeholder; a silent Mac leaves it).
+  extension's code directly in the simulator (the sentence's lock-screen text replaces the placeholder; a silent
+  Mac leaves it).
   `xcrun simctl push` does not launch the extension, so that CI step is informational; the system's own call is
   checked on a real iPhone.

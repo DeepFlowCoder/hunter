@@ -2,8 +2,9 @@
 """apns.py — the daily notice reaching a paired iPhone through Apple's push service, straight from this Mac.
 
 No relay server. The push carries nothing of the search: a fixed title and body and `mutable-content`, so the app's
-Notification Service Extension asks this Mac for today's sentence (`GET /api/extensiones/frase`, with the device's
-extensions credential) and replaces the body on the phone. If that fails the placeholder stays.
+Notification Service Extension asks this Mac for today's sentence (`GET /api/extensiones/frase`, a request signed with
+the device's extensions key after the Mac proved it holds it) and replaces the body on the phone. If that fails the
+placeholder stays.
 
 The key is the person's own APNs key (.p8), topic-specific and production-only for TOPIC. It is stored in the login
 Keychain (SERVICE), never in a file, as the base64 of the PEM because `gmail_alerts.Keychain` only keeps that alphabet.
