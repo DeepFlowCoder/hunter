@@ -110,7 +110,7 @@ class Views:
                 f'<input type=hidden name=k value="{_e(row["key"])}">'
                 '<p class=hint>Pega el texto de la oferta o suelta aquí un archivo de texto. Hunter lo guarda cifrado en este Mac, '
                 'igual que un correo, y no lo envía a ningún lado.</p>'
-                '<label>Texto de la oferta <textarea id=oferta-texto name=text rows=8 required></textarea></label>'
+                '<label for=oferta-texto>Texto de la oferta</label><textarea id=oferta-texto name=text rows=8 required></textarea>'
                 '<button class="btn p">Guardar cifrada</button></form>')
         if folded:
             return f'<details class=fold><summary>{title}</summary>{form}</details>'
