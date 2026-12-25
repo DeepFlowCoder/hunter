@@ -8,13 +8,14 @@ import subprocess
 import sys
 import tempfile
 
-if not __package__:
+if __name__ == "__main__" and not __package__:
     # Launched by path, as an agent written before the package-name launch does: run this module as
-    # `-m tooling.scheduled_daily` from its root, so the tooling imports below resolve.
+    # `-m tooling.scheduled_daily` from its root, so the tooling imports below resolve. An import under the
+    # bare name never reaches this, so importing the module schedules nothing.
     os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     os.execv(sys.executable, [sys.executable, "-m", "tooling.scheduled_daily", *sys.argv[1:]])
 
-from tooling import pipeline_db  # noqa: E402 - only reached when launched as -m tooling.scheduled_daily
+from tooling import pipeline_db  # noqa: E402 - reached only under the package name, after the by-path hand-over above
 
 
 def run(root=None, runner=None):
