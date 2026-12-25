@@ -29,7 +29,7 @@ import re
 import secrets
 import threading
 
-from tooling import (applications as a, cv_gen, datos, documents, drafting, failures, providers,
+from tooling import (applications as a, cv_gen, datos, drafting, failures, providers,
                      recordings as rec, second_reader as sr, state_file)
 
 STEPS = ("cv", "nota", "respuestas")
