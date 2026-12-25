@@ -29,6 +29,7 @@ pytest_plugins = [
     "tests.support_agente_tarjeta",
     "tests.support_discover",
     "tests.support_gmail_alerts",
+    "tests.support_mail_process",
     "tests.support_app",
     "tests.support_app_routes",
     "tests.support_case_decide_browser",

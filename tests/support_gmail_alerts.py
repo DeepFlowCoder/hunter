@@ -48,7 +48,7 @@ class FakeGoogle:
         if path == "/labels":
             return 200, json.dumps({"labels": [{"id": "Label_7", "name": "LinkedIn/Alertas"}]}).encode()
         if path == "/messages":
-            assert q["q"].startswith("from:jobalerts-noreply@linkedin.com newer_than:")
+            assert q["q"].startswith("from:jobalerts-noreply@linkedin.com ") and ("newer_than:" in q["q"] or "after:" in q["q"])
             return 200, json.dumps({"messages": [{"id": "m1"}]}).encode()
         if path == "/history":
             if self.history_expired:

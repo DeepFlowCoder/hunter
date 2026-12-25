@@ -72,7 +72,8 @@ KEYCHAIN_TIMEOUT = 30  # seconds: a locked Keychain waits on a system dialog; ne
 STATE_PATH = os.environ.get("GMAIL_STATE") or os.path.join(discover.ROOT, "data", "gmail_state.json")
 DEFAULT_DAYS = 14
 TIMEOUT = 30.0
-MAX_MESSAGES = 200  # messages listed by the first-read / fallback query
+MAX_MESSAGES = 200  # alert messages listed by the first-read / fallback query
+MAX_REREAD = 5000  # all mail listed to be read again after a gap; a mailbox that busy is a sign of something else
 
 _SECRET_RX = re.compile(r"^[A-Za-z0-9._~+/=-]{1,4096}$")
 _NAME_RX = re.compile(r"^[A-Za-z0-9._@-]{1,128}$")  # a Keychain service or account name
@@ -261,7 +262,7 @@ def finish_auth(keychain, pending, params, *, http=None, state_path=None):
     address = prof.get("emailAddress", "") if status == 200 else ""
     state = load_state_for_write(state_path)
     state.update({"connected": True, "email": address, "connected_at": _now(), "error": "",
-                  "history_id": "", "needs_reconnect": False})
+                  "history_id": "", "needs_reconnect": False, "recheck": True})
     save_state(state, state_path)
     return address
 
@@ -387,9 +388,9 @@ def label_id(http, token, name):
     raise GmailError(f"no Gmail label named '{name}'")
 
 
-def _list_query(http, token, query, label):
+def _list_query(http, token, query, label, cap=MAX_MESSAGES):
     ids, page = [], None
-    while len(ids) < MAX_MESSAGES:
+    while len(ids) < cap:
         params = {"q": query, "maxResults": 100}
         if label:
             params["labelIds"] = label
@@ -402,7 +403,7 @@ def _list_query(http, token, query, label):
         page = data.get("nextPageToken")
         if not page:
             break
-    return ids[:MAX_MESSAGES]
+    return ids[:cap]
 
 
 def _list_history(http, token, start, label):
@@ -432,6 +433,17 @@ def _list_history(http, token, start, label):
             return list(dict.fromkeys(ids)), newest
 
 
+def since_query(state, days, now=None):
+    """The Gmail window of a read with no history to continue: the last `days` days, or since the last good read
+    (a day earlier, for the clock's slack) when that is longer, so the gap a revoked grant left is read too."""
+    try:
+        last = datetime.datetime.fromisoformat(state.get("last_sync") or "").timestamp()
+    except ValueError:
+        return f"newer_than:{int(days)}d"
+    start = min(last - 86400, (now or datetime.datetime.now()).timestamp() - int(days) * 86400)
+    return f"after:{int(start)}"
+
+
 def _from_of(http, token, msg_id):
     """-> the lowercase From address, or None when the message vanished."""
     status, data = _get(http, token, f"messages/{msg_id}", format="metadata", metadataHeaders="From")
@@ -446,6 +458,17 @@ def _from_of(http, token, msg_id):
 
 def _raw(http, token, msg_id):
     status, data = _get(http, token, f"messages/{msg_id}", format="raw")
+    if status != 200 or not data.get("raw"):
+        raise GmailError(f"messages.get raw: HTTP {status}")
+    raw = data["raw"]
+    return base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4))
+
+
+def raw_or_none(http, token, msg_id):
+    """One message's raw bytes, None when it was deleted since."""
+    status, data = _get(http, token, f"messages/{msg_id}", format="raw")
+    if status == 404:
+        return None
     if status != 200 or not data.get("raw"):
         raise GmailError(f"messages.get raw: HTTP {status}")
     raw = data["raw"]
@@ -485,9 +508,10 @@ def fetch_alerts(keychain, state, *, http=None, days=DEFAULT_DAYS, label=None, o
         status, prof = _get(http, token, "profile")
         if status != 200:
             raise GmailError(f"profile: HTTP {status}")
-        ids = _list_query(http, token, f"from:{SENDER} newer_than:{int(days)}d", lid)
-        if on_other:  # first read also scans recent mail for pipeline senders
-            ids += [i for i in _list_query(http, token, f"newer_than:{int(days)}d", None) if i not in ids]
+        window = since_query(state, days)
+        ids = _list_query(http, token, f"from:{SENDER} {window}", lid)
+        if on_other:  # first read also scans recent mail for pipeline senders, with no cap on how much
+            ids += [i for i in _list_query(http, token, window, None, MAX_REREAD) if i not in ids]
         listed = (ids, prof.get("historyId") or "")
     ids, newest = listed
     raws, events = [], []
@@ -505,37 +529,42 @@ def fetch_alerts(keychain, state, *, http=None, days=DEFAULT_DAYS, label=None, o
 
 
 def sync(keychain=None, *, http=None, client=None, days=DEFAULT_DAYS, label=None, today=None,
-         dry_run=False, targets_path=None, state_path=None, lock=None, on_other=None):
+         dry_run=False, targets_path=None, state_path=None, lock=None, on_other=None, recheck=None):
     """Read new alerts from Gmail and ingest their jobs. -> summary dict.
 
     The history id only advances after the jobs are ingested, so a failed run
     re-reads the same mail next time instead of losing it. `on_other` (see
     fetch_alerts) handles non-LinkedIn senders; summary["mail_events"] lists
     the states it recorded. `lock` (the app's, or the daily step's own) covers
-    only the state reads and writes and the ingest; Gmail is read without it.
+    only the state reads and writes and the ingest; Gmail is read without it. A dry run writes nothing, not
+    the state either. `recheck` (mail_replies.Recheck) judges the stored events again when the
+    rules or the grant changed since they were judged: summary["rechecked"] holds its counts.
     """
     keychain = keychain or Keychain()
     lock = lock or contextlib.nullcontext()
     with lock:
-        begun = load_state_for_write(state_path)
+        begun = shown_state(state_path) if dry_run else load_state_for_write(state_path)
     try:
         raws, events, read = fetch_alerts(keychain, begun, http=http, days=days, label=label, on_other=on_other)
     except Revoked as e:
-        with lock:
-            mark_reconnect(e, state_path)
+        if not dry_run:
+            with lock:
+                mark_reconnect(e, state_path)
         raise
     except NotConnected as e:
-        with lock:
-            st = load_state_for_write(state_path)
-            if st.get("connected"):
-                st.update({"connected": False, "error": str(e)})
-                save_state(st, state_path)
+        if not dry_run:
+            with lock:
+                st = load_state_for_write(state_path)
+                if st.get("connected"):
+                    st.update({"connected": False, "error": str(e)})
+                    save_state(st, state_path)
         raise
     except GmailError as e:
-        with lock:
-            st = load_state_for_write(state_path)
-            st.update({"error": str(e), "last_attempt": _now()})
-            save_state(st, state_path)
+        if not dry_run:
+            with lock:
+                st = load_state_for_write(state_path)
+                st.update({"error": str(e), "last_attempt": _now()})
+                save_state(st, state_path)
         raise
     summary = linkedin_alerts.run(raws, targets_path=targets_path, client=client, today=today,
                                   dry_run=dry_run, lock=lock)
@@ -548,6 +577,16 @@ def sync(keychain=None, *, http=None, client=None, days=DEFAULT_DAYS, label=None
             state.update({"last_sync": _now(), "last_messages": len(raws),
                           "last_new": len(summary["new"])})
             save_state(state, state_path)
+    if recheck is not None and recheck.needed(begun):
+        http = http or Http()
+        token = access_token(keychain, http)
+        fetch = lambda msg_id: raw_or_none(http, token, msg_id)  # noqa: E731
+        summary["rechecked"] = recheck.run(fetch, dry_run=dry_run)
+        if not dry_run:
+            with lock:
+                state = load_state_for_write(state_path)
+                recheck.done(state)
+                save_state(state, state_path)
     return summary
 
 
@@ -591,21 +630,26 @@ def main(argv=None):
                 return 0
             if a.if_connected and not st.get("connected"):
                 return 0
-            on_other = None
+            on_other = recheck = None
             if a.replies:
                 try:
                     import mail_replies
                 except ImportError:  # pragma: no cover - imported as a package
                     from tooling import mail_replies
-                on_other = mail_replies.handler(lock=lock) if mail_replies.reads_company_mail(st) else None
+                if mail_replies.reads_company_mail(st):
+                    on_other = mail_replies.handler(lock=lock, dry_run=a.dry_run)
+                    recheck = mail_replies.Recheck(lock=lock)
             summary = sync(days=a.days, label=a.label, targets_path=a.targets, dry_run=a.dry_run,
-                           lock=lock, on_other=on_other)
+                           lock=lock, on_other=on_other, recheck=recheck)
             if a.json:
                 print(json.dumps(summary, ensure_ascii=False, indent=2, default=str))
             else:
                 linkedin_alerts.print_summary(summary)
                 for e in summary.get("mail_events") or []:
                     print(f"mail: {e['company']}: {e['kind']}")
+                if summary.get("rechecked"):
+                    print("mail: stored events judged again: "
+                          + ", ".join(f"{k} {v}" for k, v in summary["rechecked"].items()))
         elif a.cmd == "status":
             st = load_state()
             print(json.dumps({k: st.get(k) for k in ("connected", "needs_reconnect", "email", "label", "last_sync",

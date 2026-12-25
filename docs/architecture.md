@@ -40,14 +40,14 @@ failure and search logs.
 `phone_keys`, `phone_pairing`, `process_lock`, `qrcode_min`, `search_log`,
 `uploads`.
 
-### Sources and discovery (13)
+### Sources and discovery (16)
 
 Finding roles: public job boards and employer sites, email alerts, page and
 connection intake, geography rules and the configured source list.
 
 `board_discovery`, `capture`, `capture_mail`, `career_sites`, `discover`,
 `geography`, `getonboard`, `gmail_alerts`, `linkedin_alerts`,
-`linkedin_connections`, `mail_replies`, `page_extract`, `sources`.
+`linkedin_connections`, `mail_domains`, `mail_link`, `mail_replay`, `mail_replies`, `page_extract`, `sources`.
 
 ### Scoring and deciding (11)
 
@@ -134,7 +134,7 @@ package checks and release probes.
 | Module-level imports have no cycles | `tests/test_module_boundaries.py` | none |
 | Function-level cycles do not grow | `tests/test_module_boundaries.py` | 2 listed sets, shrink-only |
 | No file in `tooling/` or `tests/` passes the line cap | `tests/test_file_length.py` | 1,000 lines; `discover.py` allowed 1,100 and `test_app.py` 1,700, shrink-only |
-| pyright checks every module not listed as failing | `pyrightconfig.json`, `tests/test_type_gate.py` | 114 of 161 modules checked; 47 excluded, shrink-only |
+| pyright checks every module not listed as failing | `pyrightconfig.json`, `tests/test_type_gate.py` | 117 of 164 modules checked; 47 excluded, shrink-only |
 | Both arms of a dual import bind the same names | `tests/test_import_arms.py` | every dual block |
 | `AGENTS.md` stays under its byte cap, and every file, route and test it or a skill in `.agents/skills` names exists | `tests/test_agents_md.py` | `CAP` bytes, shrink-only |
 
