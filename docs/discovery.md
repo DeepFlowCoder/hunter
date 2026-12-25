@@ -349,7 +349,8 @@ This runs, in order:
 1. `discover.py run`.
 2. `gmail_alerts.py sync --if-connected --replies`. Besides the alerts, it classifies
    pipeline-company and ATS mail that is about an application
-   (`mail_replies.about_an_application`: a shared domain alone never counts) into
+   (`mail_replies.about_an_application`: a shared domain alone never counts, except person mail and calendar
+   invitations of a followed company, after the bulk, retail and receipt checks) into
    reply, rejection and invite states, plus an interview or deadline date the mail
    names (`mail_replies.py`). It keeps states and dates only, never bodies. Fuentes'
    «Leer correos de empresas» switch turns this reading off (`docs/gmail.md`).

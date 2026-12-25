@@ -452,6 +452,19 @@ def _from_of(http, token, msg_id):
     return email.utils.parseaddr(frm)[1].lower()
 
 
+def _meta_of(http, token, msg_id):
+    """The lowercase Subject and Date headers of one message, or None when it vanished. Metadata only: no body."""
+    status, data = _get(http, token, f"messages/{msg_id}", format="metadata",
+                        metadataHeaders=["Subject", "Date"])
+    if status == 404:
+        return None
+    if status != 200:
+        raise GmailError(f"messages.get metadata: HTTP {status}")
+    headers = {str(h.get("name") or "").lower(): str(h.get("value") or "")
+               for h in (data.get("payload") or {}).get("headers") or []}
+    return {k: headers.get(k, "") for k in ("subject", "date")}
+
+
 def _raw(http, token, msg_id):
     raw = raw_or_none(http, token, msg_id)
     if raw is None:
@@ -481,23 +494,25 @@ def fetch_message(keychain, msg_id, *, http=None):
 CONNECTION = ("connected", "needs_reconnect", "email", "connected_at", "label", "history_id")
 
 
-def fetch_alerts(keychain, state, *, http=None, days=DEFAULT_DAYS, label=None, on_other=None, backfill=False):
+def fetch_alerts(keychain, state, *, http=None, days=DEFAULT_DAYS, label=None, on_other=None):
     """New messages since the last read of `state`. -> (alert raws, other events, the read's connection fields).
 
     Bodies are downloaded only for the LinkedIn alert sender. For every other
-    sender, `on_other(msg_id, from_addr, fetch_raw)` decides (mail_replies, D3):
-    it fetches the body only for pipeline companies and ATS senders and keeps
-    only the resulting state. The optional Gmail label narrows the first-read
-    alert query; incremental history always covers the whole mailbox so company
-    replies are seen regardless of labels. The history id only advances after
-    the caller ingests, so a failed run re-reads the same mail next time.
+    sender, `on_other(msg_id, from_addr, fetch_raw, fetch_meta)` decides
+    (mail_replies, mail_recruiters): company mail fetches the body only for
+    pipeline companies and ATS senders; recruiter mail reads only metadata
+    headers. Only the resulting state is kept. The optional Gmail label narrows
+    the first-read alert query; incremental history always covers the whole
+    mailbox so company replies are seen regardless of labels. The history id
+    only advances after the caller ingests, so a failed run re-reads the same
+    mail next time.
     """
     http = http or Http()
     token = access_token(keychain, http)
     label = label if label is not None else state.get("label") or ""
     lid = label_id(http, token, label) if label else None
     listed = None
-    if state.get("history_id") and not backfill:
+    if state.get("history_id"):
         listed = _list_history(http, token, state["history_id"], None)
     if listed is None:
         status, prof = _get(http, token, "profile")
@@ -517,14 +532,15 @@ def fetch_alerts(keychain, state, *, http=None, days=DEFAULT_DAYS, label=None, o
         if frm == SENDER:
             raws.append(_raw(http, token, msg_id))
         elif on_other is not None:
-            event = on_other(msg_id, frm, lambda mid=msg_id: _raw(http, token, mid))
+            event = on_other(msg_id, frm, lambda mid=msg_id: _raw(http, token, mid),
+                             lambda mid=msg_id: _meta_of(http, token, mid))
             if event:
                 events.append(event)
     return raws, events, {"connected": True, "label": label, "history_id": str(newest or ""), "error": ""}
 
 
 def sync(keychain=None, *, http=None, client=None, days=DEFAULT_DAYS, label=None, today=None,
-         dry_run=False, targets_path=None, state_path=None, lock=None, on_other=None, recheck=None, backfill=False):
+         dry_run=False, targets_path=None, state_path=None, lock=None, on_other=None, recheck=None):
     """Read new alerts from Gmail and ingest their jobs. -> summary dict.
 
     The history id only advances after the jobs are ingested, so a failed run
@@ -534,8 +550,6 @@ def sync(keychain=None, *, http=None, client=None, days=DEFAULT_DAYS, label=None
     only the state reads and writes and the ingest; Gmail is read without it. A dry run writes nothing, not
     the state either. `recheck` (mail_replies.Recheck) judges the stored events again, before any new mail is read,
     when the rules or the grant changed since they were judged: summary["rechecked"] holds its counts.
-    `backfill` reads from the no-history window once instead of `history_id`, for a reader enabled on an
-    existing connection; the caller marks that reader done after this returns.
     """
     keychain = keychain or Keychain()
     lock = lock or contextlib.nullcontext()
@@ -548,8 +562,7 @@ def sync(keychain=None, *, http=None, client=None, days=DEFAULT_DAYS, label=None
             http = http or Http()
             token = access_token(keychain, http)
             rechecked = recheck.run(lambda msg_id: raw_or_none(http, token, msg_id), dry_run=dry_run)
-        raws, events, read = fetch_alerts(keychain, begun, http=http, days=days, label=label, on_other=on_other,
-                                          backfill=backfill)
+        raws, events, read = fetch_alerts(keychain, begun, http=http, days=days, label=label, on_other=on_other)
     except Revoked as e:
         if not dry_run:
             with lock:
@@ -589,6 +602,36 @@ def sync(keychain=None, *, http=None, client=None, days=DEFAULT_DAYS, label=None
                 recheck.done(state)
                 save_state(state, state_path)
     return summary
+
+
+def mail_handlers(state_path=None, *, lock=None, dry_run=False):
+    """The non-alert mail callbacks from the Fuentes switches in the state, shared by the app and the CLI.
+
+    When recruiter reading is on and its rules mark is missing on an existing connection, under `lock` clear
+    history_id and set the mark before the read, so that first read looks back over recent mail once. A dry run
+    writes nothing. -> (on_other, recheck), each None when its switch is off.
+    """
+    try:
+        import mail_recruiters
+        import mail_replies
+    except ImportError:  # pragma: no cover - exercised when imported as a package
+        from tooling import mail_recruiters, mail_replies
+    lock = lock or contextlib.nullcontext()
+    with lock:
+        if dry_run:
+            st = shown_state(state_path)
+        else:
+            st = load_state_for_write(state_path)
+            if (st.get("connected") and mail_recruiters.reads(st)
+                    and st.get("recruiter_rules") != mail_recruiters.VERSION):
+                st["history_id"] = ""
+                st["recruiter_rules"] = mail_recruiters.VERSION
+                save_state(st, state_path)
+    company = mail_replies.handler(lock=lock, dry_run=dry_run) if mail_replies.reads_company_mail(st) else None
+    recruiter = mail_recruiters.handler(lock=lock, dry_run=dry_run) if mail_recruiters.reads(st) else None
+    on_other = mail_recruiters.router(company=company, recruiter=recruiter)
+    recheck = mail_replies.Recheck(lock=lock) if company else None
+    return on_other, recheck
 
 
 def main(argv=None):
@@ -632,27 +675,10 @@ def main(argv=None):
             if a.if_connected and not st.get("connected"):
                 return 0
             on_other = recheck = None
-            backfill = False
-            backfill_version = None
             if a.replies:
-                from tooling import mail_recruiters, mail_replies
-                company = (mail_replies.handler(lock=lock, dry_run=a.dry_run)
-                           if mail_replies.reads_company_mail(st) else None)
-                recruiter = (mail_recruiters.handler(lock=lock, dry_run=a.dry_run)
-                             if mail_recruiters.reads(st) else None)
-                on_other = mail_recruiters.router(company=company, recruiter=recruiter)
-                if mail_replies.reads_company_mail(st):
-                    recheck = mail_replies.Recheck(lock=lock)
-                backfill = bool(recruiter) and st.get("recruiter_rules") != mail_recruiters.VERSION
-                if backfill:
-                    backfill_version = mail_recruiters.VERSION
+                on_other, recheck = mail_handlers(lock=lock, dry_run=a.dry_run)
             summary = sync(days=a.days, label=a.label, targets_path=a.targets, dry_run=a.dry_run,
-                           lock=lock, on_other=on_other, recheck=recheck, backfill=backfill)
-            if backfill and backfill_version is not None and not a.dry_run:
-                with lock:
-                    fresh = load_state_for_write()
-                    fresh["recruiter_rules"] = backfill_version
-                    save_state(fresh)
+                           lock=lock, on_other=on_other, recheck=recheck)
             if a.json:
                 print(json.dumps(summary, ensure_ascii=False, indent=2, default=str))
             else:

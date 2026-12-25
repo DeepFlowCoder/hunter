@@ -114,8 +114,13 @@ class Views:
                      if done else "Ese mensaje ya no pide una decisión; recarga la página.")
             return h._redirect(back)
         try:
-            key, company = self._seguir(h, form)
-            h._flash("ok", f"Anotado: seguí a {company}. La vacante quedó creada; pega su descripción para puntuarla.")
+            key, company, followed = self._seguir(h, form)
+            if followed:
+                h._flash("ok", f"Anotado: seguí a {company}. La vacante quedó creada; pega su descripción para puntuarla.")
+            else:
+                h._flash("ok", f"Anotado: la vacante de {company} quedó creada. Su nombre es demasiado corto para "
+                               "relacionarlo con un dominio, así que Hunter no seguirá sus correos; pega su descripción "
+                               "para puntuarla.")
             return h._redirect("/vacante?k=" + urllib.parse.quote(key, safe=""))
         except ValueError as e:
             h._flash("err", str(e))
@@ -129,18 +134,23 @@ class Views:
         prop = mail_recruiters.find(mid)
         if prop is None:
             raise ValueError("Ese mensaje ya no pide una decisión; recarga la página.")
-        company = mail_follow.add(form.get("empresa", ""))
+        company = " ".join((form.get("empresa") or "").split())
         title = (prop.get("title") or "").strip() or f"Oportunidad de {company}"
         key = core.capture_one({"texto": "", "title": title[:120], "company": company, "location": "", "jd": ""},
                                h._profiles(), targets_path=self.app.targets_path, http=self.app.capture_client_factory(),
                                lock=self.app.lock, today=core._today(), read=False, allow_no_description=True)
+        try:
+            company = mail_follow.add(company)
+            followed = True
+        except ValueError:
+            followed = False  # short names (IBM, EY) keep the opportunity, only domain mail cannot be followed
         if not mail_recruiters.follow(mid, key, lock=self.app.lock):
             raise ValueError("Ese mensaje ya no pide una decisión; recarga la página.")
         state = gmail_alerts.load_state_for_write(self.app.gmail_state)
         if state.get("connected"):
             state["history_id"] = ""  # the next read looks back over the followed company's recent mail
             gmail_alerts.save_state(state, self.app.gmail_state)
-        return key, company
+        return key, company, followed
 
     def asignar(self, h, form):
         row = core.find_row(form.get("k", ""), self.app.targets_path)

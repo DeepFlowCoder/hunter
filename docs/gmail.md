@@ -7,40 +7,44 @@ La app lee tres cosas, y nada más:
 2. **Los correos de ti para ti** cuyo asunto empieza por **Vacante** (captura
    aprobada en D6; detalles en `docs/app.md`).
 3. **Los correos de las empresas de tu embudo y de las bolsas (ATS:**
-   Greenhouse, Lever, Ashby) **que hablan de una postulación**, y los
-   **mensajes de reclutadores** que LinkedIn te copia a Gmail sobre tus propios
-   procesos de contratación, incluido el primer mensaje de un reclutador:
-   detecta respuestas, rechazos e invitaciones y guarda **solo el estado, su
-   fecha y la de una entrevista o un plazo que el correo nombre** («rechazo ·
-   1 dic», «entrevista el jue 3 dic, 10:00 CST»), nunca el texto del correo, con
-   una excepción que tú decides: si uno parece una oferta, Hunter guarda solo su
-   id y, únicamente si dices que sí, guarda ese texto cifrado en este Mac (ver
+   Greenhouse, Lever, Ashby) **que hablan de una postulación**: detecta
+   respuestas, rechazos e invitaciones y guarda **solo el estado, su fecha y
+   la de una entrevista o un plazo que el correo nombre** («rechazo · 1 dic»,
+   «entrevista el jue 3 dic, 10:00 CST»), nunca el texto del correo, con una
+   excepción que tú decides: si uno parece una oferta, Hunter guarda solo su id
+   y, únicamente si dices que sí, guarda ese texto cifrado en este Mac (ver
    `docs/interview-recordings.md`). Los rechazos cierran la vacante y las
    invitaciones abren la etapa de screen por sí solos; una respuesta solo se
    anota. Compartir el dominio de la empresa no basta: un recibo, un boletín, una
    promoción o el correo de alguien que trabaja ahí sin hablar de tu postulación
-   no se anotan. En **Fuentes**, **Dejar de leer correos de empresas** apaga
-   este punto; las alertas y tus correos «Vacante» se siguen leyendo.
-   Cuando exista el uso de modelo «correo» (parte del plan de correo) y lo
-   enciendas en Ajustes, un modelo que tú eliges puede leer esos correos de
-   proceso solo para nombrar empresa, puesto, etapa y fecha; el código guarda un
-   dato solo si una frase del correo lo demuestra, y el correo nunca se guarda.
+   no se anotan. La excepción es una empresa que sigues (por ejemplo, desde un
+   mensaje de reclutador): su correo de una persona o una invitación de
+   calendario cuenta sin palabras de postulación, pero sus recibos, boletines,
+   promociones y correos automáticos sin calendario siguen sin contar. En
+   **Fuentes**, **Dejar de leer correos de empresas** apaga este punto; las
+   alertas y tus correos «Vacante» se siguen leyendo. Cuando exista el uso de
+   modelo «correo» (parte del plan de correo) y lo enciendas en Ajustes, un
+   modelo que tú eliges puede leer esos correos de proceso solo para nombrar
+   empresa, puesto, etapa y fecha; el código guarda un dato solo si una frase del
+   correo lo demuestra, y el correo nunca se guarda.
 
 Un mensaje de reclutador que LinkedIn te copia a Gmail (remitente
-`inmail-hit-reply@linkedin.com` y direcciones parecidas de LinkedIn, nunca las
-alertas de empleo) se propone en Oportunidades como **«¿Es una oportunidad?»**,
-con el asunto del mensaje y la empresa que se pueda leer del asunto en un campo
-que puedes corregir. Hunter lee de ese mensaje solo el remitente, el asunto y la
-fecha: nunca descarga ni guarda su texto, no abre LinkedIn y no sigue ningún
-enlace. Mientras la pregunta espera, guarda el id, la fecha, el estado, el asunto
-y la empresa propuesta; al pulsar **Seguir** crea una vacante capturada con
-`app_core.capture_one` (para que pegues su descripción y se puntúe como las
-demás), empieza a seguir el correo del dominio de esa empresa y borra el asunto.
-Desde entonces una invitación a reunión de ese dominio se lee como correo de
-proceso y toma la etapa y la fecha de su parte de calendario. **No me interesa**
-borra el asunto y no vuelve a preguntar por ese mensaje. En **Fuentes**,
-**Dejar de leer mensajes de reclutadores** apaga este punto; al encenderlo, lee
-los recientes.
+`inmail-hit-reply@linkedin.com` y direcciones `inmail…` de LinkedIn, nunca las
+alertas de empleo) no se clasifica como respuesta, rechazo ni invitación: se
+propone en Oportunidades como **«¿Es una oportunidad?»**, con el asunto del
+mensaje y la empresa que se pueda leer del asunto en un campo que puedes
+corregir. Hunter solo pide al servidor el remitente, el asunto y la fecha
+(metadatos); nunca descarga ni guarda el cuerpo del mensaje, no abre LinkedIn y
+no sigue ningún enlace. Mientras la pregunta espera, guarda el id, la fecha, el
+estado, el asunto y la empresa propuesta; al pulsar **Seguir** crea una vacante
+capturada con `app_core.capture_one` (para que pegues su descripción y se puntúe
+como las demás), empieza a seguir el correo del dominio de esa empresa cuando su
+nombre lo permite y borra el asunto. Desde entonces el correo de una persona de
+ese dominio y sus invitaciones de calendario se leen como correo de proceso, con
+las exclusiones de recibos, boletines y promociones de arriba; una invitación
+toma la etapa y la fecha de su parte de calendario. **No me interesa** borra el
+asunto y no vuelve a preguntar por ese mensaje. En **Fuentes**, **Dejar de leer
+mensajes de reclutadores** apaga este punto; al encenderlo, lee los recientes.
 
 El permiso que pide es `gmail.readonly`: puede leer correo, pero no enviar,
 borrar, mover ni etiquetar. Si Google devolviera un permiso más amplio, la
@@ -150,8 +154,8 @@ tu embudo y los mensajes de reclutadores. Después lee solo los correos nuevos
 desde la última vez (historial de Gmail). Por cada correo nuevo revisa primero
 el remitente y solo descarga el cuerpo si es de LinkedIn, tuyo con asunto
 «Vacante», de una empresa de tu embudo o de un ATS; el cuerpo se clasifica en
-memoria y se descarta. De los mensajes de reclutadores solo se leen el
-remitente, el asunto y la fecha. Con los correos de empresas apagados, no
+memoria y se descarta. De los mensajes de reclutadores solo se piden como
+metadatos el remitente, el asunto y la fecha, nunca el cuerpo. Con los correos de empresas apagados, no
 descarga ninguno de esos cuerpos; al volver a encenderlos lee los que lleguen
 desde entonces. Con los mensajes de reclutadores apagados, no los lee; al
 encenderlos, vuelve a mirar el correo reciente una vez. Si Google revocó el

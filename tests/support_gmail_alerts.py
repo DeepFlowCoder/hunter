@@ -1,5 +1,6 @@
 """Helpers and fixtures of test_gmail_alerts.py that other test files share; imported from here, never from the test file."""
 import base64
+import email
 import json
 import os
 import urllib.parse
@@ -31,7 +32,8 @@ class FakeGoogle:
 
     def __call__(self, method, url, headers, body, timeout):
         u = urllib.parse.urlsplit(url)
-        q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
+        parsed = urllib.parse.parse_qs(u.query)
+        q = {k: v[0] for k, v in parsed.items()}
         form = {k: v[0] for k, v in urllib.parse.parse_qs((body or b"").decode()).items()}
         self.calls.append((method, u.path, q, form, headers.get("Authorization", "")))
         if url.startswith(gm.TOKEN_URL):
@@ -48,8 +50,10 @@ class FakeGoogle:
         if path == "/labels":
             return 200, json.dumps({"labels": [{"id": "Label_7", "name": "LinkedIn/Alertas"}]}).encode()
         if path == "/messages":
-            assert q["q"].startswith("from:jobalerts-noreply@linkedin.com ") and ("newer_than:" in q["q"] or "after:" in q["q"])
-            return 200, json.dumps({"messages": [{"id": "m1"}]}).encode()
+            if q["q"].startswith("from:jobalerts-noreply@linkedin.com ") and ("newer_than:" in q["q"] or "after:" in q["q"]):
+                return 200, json.dumps({"messages": [{"id": "m1"}]}).encode()
+            assert q["q"].startswith(("newer_than:", "after:"))  # the non-alert recent scan
+            return 200, json.dumps({"messages": []}).encode()
         if path == "/history":
             if self.history_expired:
                 return 404, b"{}"
@@ -59,7 +63,15 @@ class FakeGoogle:
         mid = path.rsplit("/", 1)[-1]
         frm, raw = self.messages[mid]
         if q.get("format") == "metadata":
-            return 200, json.dumps({"id": mid, "payload": {"headers": [{"name": "From", "value": frm}]}}).encode()
+            msg = email.message_from_bytes(raw)
+            headers = []
+            for name in parsed.get("metadataHeaders") or ["From"]:
+                value = str(msg.get(name) or "")
+                if not value and name.lower() == "from":
+                    value = frm  # fixtures may give a raw body without the From header
+                if value:
+                    headers.append({"name": name, "value": value})
+            return 200, json.dumps({"id": mid, "payload": {"headers": headers}}).encode()
         return 200, json.dumps({"id": mid, "raw": base64.urlsafe_b64encode(raw).decode().rstrip("=")}).encode()
 
     def raw_fetched(self):

@@ -59,7 +59,7 @@ def replay(http, token, *, days=DEFAULT_DAYS, companies=None, follow=(), company
     for msg_id, sender in meta:
         if not mail_recruiters.is_recruiter(sender):
             continue
-        event = mail_recruiters.judge(msg_id, sender, lambda m=msg_id: gm._raw(http, token, m))
+        event = mail_recruiters.judge(msg_id, sender, lambda m=msg_id: gm._meta_of(http, token, m))
         if event:
             event["domain"] = sender.rsplit("@", 1)[-1]
             event.setdefault("key", "")
@@ -71,28 +71,25 @@ def replay(http, token, *, days=DEFAULT_DAYS, companies=None, follow=(), company
             continue
         company = (company_override or found.get("company") or "").strip()
         token_company = mail_replies._token(company)
-        if len(token_company) < 4:
+        if not token_company:
             continue
         title = (found.get("title") or "").strip() or f"Oportunidad de {company}"
         key = f"nourl::{pipeline_db.slugkey(company, title)}::0"
-        followed[token_company] = (company, key)
         found["state"] = "seguida"
         found["key"] = key
+        if len(token_company) >= 4:
+            followed[token_company] = (company, key)
     all_companies = {**base, **{tok: company for tok, (company, _) in followed.items()}}
+    followed_keys = {tok: key for tok, (_, key) in followed.items()}
     kept = []
     for msg_id, sender in meta:
         if mail_recruiters.is_recruiter(sender):
             continue
         event = mail_replies.judge(msg_id, sender, lambda m=msg_id: gm._raw(http, token, m),
-                                   companies=all_companies, prior=kept)
+                                   companies=all_companies, prior=kept, followed=followed_keys)
         if event:
             event["domain"] = sender.rsplit("@", 1)[-1]
             kept.append(event)
-    for event in kept:
-        if not event.get("key"):
-            tok = mail_replies._token(event.get("company") or "")
-            if tok in followed:
-                event["key"] = followed[tok][1]
     linked = [e for e in kept if e["key"]]
     for event in kept:
         if not event["key"]:

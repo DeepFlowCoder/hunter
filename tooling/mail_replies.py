@@ -16,7 +16,9 @@ these reads altogether.
 
 A shared domain is not enough: a message is kept only when it is about an
 application (`about_an_application`), so a receipt, a newsletter or a
-colleague's note from a pipeline company's domain records nothing.
+colleague's note from a pipeline company's domain records nothing. A company
+the person followed from a recruiter message is the exception: its person mail
+and calendar invitations count after the bulk, retail and receipt checks.
 
 Nothing is ever sent (D4): drafts remain copy-and-send.
 
@@ -49,7 +51,7 @@ from tooling import pipeline_db as db
 from tooling import state_file, workflow
 
 EVENTS_PATH = os.environ.get("MAIL_EVENTS") or os.path.join(discover.ROOT, "data", "mail_events.json")
-RULES_VERSION = 3  # bumped when the rules change what is kept or where it links: a stored event is judged again; `judge` stamps it on each event
+RULES_VERSION = 3  # bumped when the rules change what is kept or where it links: a stored event is judged again
 MAX_BODY = 4000  # characters of body text scanned for classification, then discarded
 
 _REJECTION = ("unfortunately", "lamentamos", "not moving forward", "not move forward",
@@ -204,7 +206,7 @@ def _person_writes(local, text):
             and len(recruiting_words(text)) >= 2)
 
 
-def about_an_application(raw, sender, ats, text):
+def about_an_application(raw, sender, ats, text, followed=False):
     """Whether this message is about an application, so its state may be kept.
 
     ATS mail is: the system only writes to candidates, from no-reply addresses.
@@ -214,7 +216,10 @@ def about_an_application(raw, sender, ats, text):
     its sender name; a receipt, order, bill or promotion never is, unless a
     person writes about a role; an automated mailbox (no-reply@) only when
     its subject speaks of an application; anyone else only when the subject
-    or the body does, since sharing the company's domain says nothing on its own.
+    or the body does, since sharing the company's domain says nothing on its
+    own. A company followed from a recruiter message counts after those bulk,
+    retail and receipt checks without recruiting words when a person writes or
+    the message carries a calendar part.
     """
     if ats:
         return True
@@ -232,6 +237,8 @@ def about_an_application(raw, sender, ats, text):
     subject = _fold(_subject(msg))
     if _RECEIPT.search(subject) and not recruiting_words(subject):
         return _person_writes(local, text)
+    if followed and (not _AUTOMATED.search(local) or bool(_calendar(raw))):
+        return True
     return bool(recruiting_words(subject if _AUTOMATED.search(local) else text))
 
 
@@ -519,44 +526,46 @@ def _received_at(msg_raw, today):
         return today
 
 
-def judge(msg_id, sender, fetch_raw, *, companies, prior=(), today=None):
+def judge(msg_id, sender, fetch_raw, *, companies, prior=(), today=None, followed=None):
     """One non-LinkedIn message -> the event it is, or None when it is not mail about an application of a pipeline
     company. Writes nothing: the body is read in memory and never leaves this function. `prior` are the events
-    already kept, which decide the role of a mail naming neither its id nor its title."""
+    already kept, which decide the role of a mail naming neither its id nor its title. `followed` is an optional
+    {company token: role key} map of companies followed from recruiter messages (by default from
+    `mail_recruiters.followed_keys()` and the pipeline); it controls the followed-company rule."""
     today = (workflow.date(today) or datetime.date.today()).isoformat()
     domain = sender.rsplit("@", 1)[-1]
     direct = sender_company(sender, companies)
     attributed = not direct and mail_domains.is_careers(domain)
     if mail_domains.is_retail(domain) or not (direct or attributed):
         return None
+    roles = _roles(direct) if direct else []
+    if followed is None:
+        keys = mail_recruiters.followed_keys()
+        mine = [r["key"] for r in roles if r["key"] in keys]
+        followed = {_token(direct): mine[0]} if direct and len(mine) == 1 else {}
+    followed_company = bool(direct) and _token(direct) in followed
     raw = fetch_raw()
     text = _text(raw)
     calendar = _calendar(raw)
-    followed = mail_recruiters.followed_keys()
-    followed_company = bool(direct) and any(r["key"] in followed for r in _roles(direct))
-    msg = email.message_from_bytes(raw)
-    bulk = bool(msg.get("List-Unsubscribe") or msg.get("List-Id")
-                or (msg.get("Precedence") or "").strip().lower() in ("bulk", "list", "junk"))
-    if not (about_an_application(raw, sender, ats=is_ats(sender), text=text)
-            or (followed_company and not bulk)):
+    if not about_an_application(raw, sender, ats=is_ats(sender), text=text, followed=followed_company):
         return None
-    company = direct
+    company = direct or ""
     if not company:
         matches = [name for token, name in companies.items()
                    if re.search(r"(?<![a-z0-9])" + re.escape(_fold(name)) + r"(?![a-z0-9])", text)]
         if len(matches) != 1:
             return None  # careers or ATS mail we cannot attribute to one pipeline company
         company = matches[0]
+        roles = _roles(company)
+    msg = email.message_from_bytes(raw)
     subject = _fold(_subject(msg))
     kind = classify(text, subject)
     if calendar and _calendar_start(calendar) and kind != "rejection":
         kind = "invite"
     received = _received_at(raw, today)
-    roles = _roles(company)
     key = mail_link.link(company, roles, text, prior, workflow.CLOSED)
-    if not key:
-        mine = [r["key"] for r in roles if r["key"] in followed]
-        key = mine[0] if len(mine) == 1 else ""
+    if not key and followed_company:
+        key = followed.get(_token(direct), "")
     return {"id": msg_id, "company": company, "kind": kind, "at": received, "rules": RULES_VERSION, "key": key,
             **(read_date(text, kind, received, calendar) or {}), **({"offer": True} if possible_offer(text) else {})}
 
@@ -629,13 +638,13 @@ def _log_folder(key, line):
 
 
 def handler(*, events_path=None, today=None, lock=None, dry_run=False):
-    """The on_other callback gmail_alerts.sync expects: (msg_id, from, fetch_raw) -> event|None."""
+    """The on_other callback gmail_alerts.sync expects: (msg_id, from, fetch_raw, fetch_meta) -> event|None."""
     companies = pipeline_companies()
     if not companies:
         return None
     seen = {e.get("id") for e in load_events(events_path)}
 
-    def on_other(msg_id, sender, fetch_raw):
+    def on_other(msg_id, sender, fetch_raw, fetch_meta=None):
         if msg_id in seen:
             return None
         return process(msg_id, sender, fetch_raw, companies=companies, events_path=events_path,

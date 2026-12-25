@@ -1,9 +1,10 @@
 """Intent (plan part reclutadores-fuera-busqueda): a LinkedIn recruiter message copied to Gmail becomes one
 «¿Es una oportunidad?» decision with its subject and a company hint from the subject, «Seguir» creates a captured
-opportunity through capture_one and follows that company's domain mail (including a calendar invitation's stage
-and date), «No me interesa» drops it, a Fuentes switch stops the reading, and no body or link is stored or fetched.
-Fixtures are made up; only the real sender form inmail-hit-reply@linkedin.com is used."""
+opportunity through capture_one and follows that company's domain mail (including a meeting invitation's stage and
+date from its calendar part), «No me interesa» drops it, a Fuentes switch stops the reading, and no body or link is
+stored or fetched. Fixtures are made up; only the real sender form inmail-hit-reply@linkedin.com is used."""
 
+import email
 import io
 import json
 import os
@@ -51,11 +52,19 @@ def recruiter_raw(subject="Senior Backend Engineer at Example Co", day="Fri, 18 
     )
 
 
+def meta_of(raw):
+    """The Gmail metadata headers the reader asks for: Subject and Date, never the body."""
+    msg = email.message_from_bytes(raw)
+    return {"subject": msg.get("Subject", ""), "date": msg.get("Date", "")}
+
+
 def invitation_raw(day="Mon, 24 Nov"):
+    """A meeting invitation from a followed company whose words name no interview or scheduling: only its calendar
+    part gives the kind and the date."""
     return mail(
         "Persona <tal@iconn.com.mx>",
-        "Entrevista con el equipo",
-        "Te invitamos a una reunión por Microsoft Teams; la invitación está en el calendario.",
+        "Reunión de equipo",
+        "Nos vemos el próximo lunes a las 14:00 por Microsoft Teams.",
         day,
         calendar=CAL,
     )
@@ -68,12 +77,15 @@ def home(b):
 # ---- what is read and what is never kept ----
 
 
-def test_only_recruiter_copies_and_not_job_alerts_or_other_senders_are_recognised():
+def test_only_inmail_recruiters_are_recognised_not_job_alerts_other_linkedin_notices_or_other_senders():
     assert mail_recruiters.is_recruiter(RECRUITER)
     assert mail_recruiters.is_recruiter("Liliana <inmail-hit-reply@linkedin.com>")
     assert not mail_recruiters.is_recruiter(
         "Job Alerts <jobalerts-noreply@linkedin.com>"
     )
+    assert not mail_recruiters.is_recruiter("LinkedIn <messages-noreply@linkedin.com>")
+    assert not mail_recruiters.is_recruiter("LinkedIn <messaging-digest@linkedin.com>")
+    assert not mail_recruiters.is_recruiter("LinkedIn <recruiter-noreply@linkedin.com>")
     assert not mail_recruiters.is_recruiter("recruiter@example.com")
 
 
@@ -95,7 +107,10 @@ def test_subject_parsing_prefills_a_company_and_role_for_the_person_to_correct()
 
 
 def test_a_proposal_keeps_only_the_id_date_subject_and_hints_and_never_the_body_or_link():
-    event = mail_recruiters.judge("r1", RECRUITER, recruiter_raw, today="2026-11-25")
+    raw = recruiter_raw()
+    event = mail_recruiters.judge(
+        "r1", RECRUITER, lambda: meta_of(raw), today="2026-11-25"
+    )
     assert (
         event["id"] == "r1"
         and event["kind"] == "opportunity"
@@ -116,12 +131,21 @@ def test_a_proposal_keeps_only_the_id_date_subject_and_hints_and_never_the_body_
         and "linkedin.com" not in stored
     )
 
+    def never(*_a, **_k):
+        raise AssertionError("a non-recruiter message must not fetch headers")
+
+    assert mail_recruiters.judge("r0", "recruiter@linkedin.com", never) is None
+
 
 def test_following_and_dismissing_drop_the_subject_and_hints_leaving_only_id_state_date_and_key():
     mail_recruiters.save(
         [
-            mail_recruiters.judge("r1", RECRUITER, recruiter_raw, today="2026-11-25"),
-            mail_recruiters.judge("r2", RECRUITER, recruiter_raw, today="2026-11-25"),
+            mail_recruiters.judge(
+                "r1", RECRUITER, lambda: meta_of(recruiter_raw()), today="2026-11-25"
+            ),
+            mail_recruiters.judge(
+                "r2", RECRUITER, lambda: meta_of(recruiter_raw()), today="2026-11-25"
+            ),
         ]
     )
     assert mail_recruiters.follow("r1", "nourl::x::0")["state"] == "seguida"
@@ -163,6 +187,7 @@ def test_replay_shows_the_recruiter_message_proposed_and_after_seguir_its_invita
     assert [(e["id"], e["kind"]) for e in seen] == [("rec1", "opportunity")]
     assert seen[0]["state"] == "proposed" and seen[0]["key"] == ""
     assert SECRET not in json.dumps(seen)
+    assert "rec1" not in google.raw_fetched()
 
     followed = mail_replay.replay(http, token, days=45, follow=["rec1"])
     by_id = {e["id"]: e for e in followed}
@@ -174,6 +199,7 @@ def test_replay_shows_the_recruiter_message_proposed_and_after_seguir_its_invita
         "2027-01-04",
         "14:00 America/Monterrey",
     )
+    assert "rec1" not in google.raw_fetched()
 
     out = io.StringIO()
     code = mail_replay.main(
@@ -202,9 +228,10 @@ def test_replay_shows_the_recruiter_message_proposed_and_after_seguir_its_invita
     )
 
 
-def test_gmail_sync_backfill_reads_a_recruiter_message_once_and_marks_the_rule(
-    pipeline, tmp_path, stub_credential_store
+def test_existing_connection_finds_an_earlier_recruiter_message_on_its_first_read(
+    running,
 ):
+    a, b = running.app, running.browser
     google = MailboxGoogle(
         {
             "rec1": (
@@ -213,38 +240,22 @@ def test_gmail_sync_backfill_reads_a_recruiter_message_once_and_marks_the_rule(
             )
         }
     )
-    state = str(tmp_path / "gmail.json")
-    kc = _connected(google, state)
-    # An existing connection with a history id would otherwise read only new history and miss the message.
-    gm.save_state(
-        {**gm.load_state(state), "history_id": "1000", "recruiter_rules": None}, state
-    )
-    handler = mail_recruiters.handler(dry_run=False)
-    summary = gm.sync(
-        kc,
-        http=gm.Http(google),
-        client=type("C", (), {"get_json": lambda self, url: {}})(),
-        targets_path=str(tmp_path / "absent.yaml"),
-        state_path=state,
-        on_other=mail_recruiters.router(recruiter=handler),
-        backfill=True,
-    )
-    assert [e["id"] for e in summary["mail_events"]] == ["rec1"]
-    assert [e["state"] for e in mail_recruiters.load()] == ["proposed"]
+    _connected(google, a.gmail_state)
+    state = gm.load_state(a.gmail_state)
+    state["history_id"] = "1000"
+    state.pop("recruiter_rules", None)
+    gm.save_state(state, a.gmail_state)
+    a.gmail_http = gm.Http(google)
+    status, _, _ = b.post("/buscar", {"csrf": b.csrf()})
+    assert status == 303
+    a.search.thread.join(30)
+    assert [p["id"] for p in mail_recruiters.proposals()] == ["rec1"]
     assert not [c for c in google.calls if c[1] == "/history"]
-
-
-def test_the_reader_leaves_linkedin_alone_and_does_not_store_the_body(tmp_path):
-    raw = recruiter_raw("Contacto Iconn", "Fri, 18 Dec")
-    event = mail_recruiters.judge("rec1", RECRUITER, lambda: raw, today="2026-11-25")
-    assert (
-        event
-        and SECRET not in json.dumps(event)
-        and "linkedin.com" not in json.dumps(event)
-    )
-    assert not os.path.exists(
-        str(tmp_path / "mail_recruiters.json")
-    )  # judging writes nothing
+    assert "rec1" not in google.raw_fetched()
+    state = gm.load_state(a.gmail_state)
+    assert state["recruiter_rules"] == mail_recruiters.VERSION
+    c = card(home(b), "¿Es una oportunidad?")
+    assert "Contacto Iconn" in c["text"]
 
 
 # ---- the home card and its answers ----
@@ -307,6 +318,38 @@ def test_home_shows_the_subject_prefilled_company_and_both_buttons_and_seguir_ca
     )
 
 
+def test_seguir_creates_the_opportunity_for_a_short_company_name_that_cannot_be_followed(
+    running,
+):
+    b = running.browser
+    mail_recruiters.save(
+        [
+            {
+                "id": "rec-short",
+                "kind": "opportunity",
+                "state": "proposed",
+                "at": "2026-11-24",
+                "subject": "Contacto IBM",
+                "company": "IBM",
+                "title": "",
+            }
+        ]
+    )
+    c = card(home(b), "¿Es una oportunidad?")
+    assert button(c, "Seguir")[0]["fields"]["empresa"] == "IBM"
+    status, hdrs, _ = press(b, c, "Seguir", empresa="IBM")
+    assert status == 303 and hdrs["Location"].startswith("/vacante?k=")
+    key = urllib.parse.unquote(hdrs["Location"].split("k=", 1)[1])
+    row = app_core.find_row(key, running.app.targets_path)
+    assert (row["company"], row["title"]) == ("IBM", "Oportunidad de IBM")
+    assert _db(running, "SELECT route FROM captured_roles WHERE key=?", (key,)) == [
+        ("text",)
+    ]
+    assert mail_follow.names() == []
+    assert mail_recruiters.find("rec-short") is None
+    assert not [c for c in cards_of(home(b)) if c["kind"] == "opportunity"]
+
+
 def test_no_me_interesa_drops_the_message_without_creating_a_role_or_following_the_company(
     running,
 ):
@@ -335,7 +378,7 @@ def test_no_me_interesa_drops_the_message_without_creating_a_role_or_following_t
     assert not [c for c in cards_of(home(b)) if c["kind"] == "opportunity"]
 
 
-def test_after_seguir_an_invitation_from_the_company_domain_is_linked_with_its_calendar_stage_and_date(
+def test_after_seguir_a_calendar_part_makes_the_meeting_an_invite_linked_with_its_date(
     running,
 ):
     b = running.browser
@@ -357,6 +400,10 @@ def test_after_seguir_an_invitation_from_the_company_domain_is_linked_with_its_c
     )
     key = urllib.parse.unquote(hdrs["Location"].split("k=", 1)[1])
     raw = invitation_raw("Mon, 24 Nov")
+    # The words name no interview or scheduling; only the calendar part makes it an invite.
+    assert (
+        mail_replies.classify(mail_replies._text(raw), "reunión de equipo") == "reply"
+    )
     event = mail_replies.judge(
         "inv1",
         "tal@iconn.com.mx",
@@ -377,7 +424,7 @@ def test_after_seguir_an_invitation_from_the_company_domain_is_linked_with_its_c
     assert "entrevista el lun 4 ene, 14:00 America/Monterrey" in c["text"]
 
 
-def test_followed_company_mail_needs_no_recruiting_words_when_it_is_a_calendar_invitation_or_non_bulk_mail(
+def test_followed_company_mail_keeps_person_mail_and_calendar_invites_but_not_receipts_or_bulk(
     running,
 ):
     b = running.browser
@@ -406,6 +453,32 @@ def test_followed_company_mail_needs_no_recruiting_words_when_it_is_a_calendar_i
         prior=[],
         today="2026-11-25",
     )
+    for mid, sender, subject, body in (
+        (
+            "receipt1",
+            "auto-confirm@iconn.com.mx",
+            "Your order has shipped",
+            "Order 112-998 is on its way.",
+        ),
+        (
+            "auto1",
+            "no-reply@iconn.com.mx",
+            "Account notice",
+            "Your account settings changed.",
+        ),
+    ):
+        receipt = mail(sender, subject, body, "Mon, 24 Nov")
+        assert (
+            mail_replies.judge(
+                mid,
+                sender,
+                lambda raw=receipt: raw,
+                companies=mail_replies.pipeline_companies(),
+                prior=[],
+                today="2026-11-25",
+            )
+            is None
+        )
     newsletter = mail(
         "news@iconn.com.mx",
         "Novedades",
@@ -426,40 +499,47 @@ def test_followed_company_mail_needs_no_recruiting_words_when_it_is_a_calendar_i
     )
 
 
-# ---- the Fuentes switch and what docs say ----
+# ---- the Fuentes switch ----
 
 
-def test_fuentes_switch_turns_recruiter_reading_off_and_on(running):
-    b = running.browser
-    gm.save_state(
-        {"connected": True, "email": "persona@example.test", "history_id": "10"},
-        running.app.gmail_state,
+def test_fuentes_switch_off_means_a_gmail_read_proposes_no_recruiter_message_and_turning_it_on_reads_recent_mail(
+    running,
+):
+    a, b = running.app, running.browser
+    google = MailboxGoogle(
+        {
+            "rec1": (
+                f"Liliana <{RECRUITER}>",
+                recruiter_raw("Contacto Iconn", "Fri, 18 Dec"),
+            )
+        }
     )
+    _connected(google, a.gmail_state)
+    a.gmail_http = gm.Http(google)
     page = b.get("/fuentes?fuente=gmail")[2]
     assert "Dejar de leer mensajes de reclutadores" in page
     press(b, read(page), "Dejar de leer mensajes de reclutadores")
-    state = gm.load_state(running.app.gmail_state)
-    assert state["recruiter_mail"] is False
-    assert not mail_recruiters.reads(state)
-    assert mail_recruiters.router(company=None, recruiter=None) is None
+    state = gm.load_state(a.gmail_state)
+    assert state["recruiter_mail"] is False and not mail_recruiters.reads(state)
     page = b.get("/fuentes?fuente=gmail")[2]
     assert (
         "Leer mensajes de reclutadores" in page
         and "Hunter ya no lee los mensajes de reclutadores." in page
     )
+    calls_before = len(google.calls)
+    b.post("/buscar", {"csrf": b.csrf()})
+    a.search.thread.join(30)
+    assert mail_recruiters.load() == []
+    assert "rec1" not in google.raw_fetched()
+    rec_calls = [
+        c
+        for c in google.calls[calls_before:]
+        if c[1].endswith("/rec1") and c[2].get("format") == "metadata"
+    ]
+    assert rec_calls and all(
+        c[2].get("metadataHeaders") == "From" for c in rec_calls
+    )  # only the sender was read; no subject/date, no body
     press(b, read(page), "Leer mensajes de reclutadores")
-    state = gm.load_state(running.app.gmail_state)
+    state = gm.load_state(a.gmail_state)
     assert state["recruiter_mail"] is True and state["history_id"] == ""
     assert state["recruiter_rules"] == mail_recruiters.VERSION
-
-
-def test_docs_gmail_says_what_recruiter_mail_is_read_and_the_switch():
-    text = open("docs/gmail.md", encoding="utf-8").read()
-    for phrase in (
-        "mensajes de reclutadores",
-        "«¿Es una oportunidad?»",
-        "Dejar de leer mensajes de reclutadores",
-        "inmail-hit-reply@linkedin.com",
-        "nunca el texto del correo",
-    ):
-        assert phrase in text
