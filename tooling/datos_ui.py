@@ -72,22 +72,25 @@ class Views:
 
     # ---- export ----
     def exportar(self, h, form):
+        """Runs outside the app lock (listed in make_handler): it takes the lock only to measure the data, warn and copy
+        it, so other screens answer while the .zip is built and while a paused save panel holds the download."""
         if not self._mac(h):
             return
-        size = sum(os.path.getsize(os.path.join(self.app.data_root, r)) for r in datos_zip.exportable(self.app.data_root))
-        if size > datos_zip.MAX_BYTES and form.get("seguir") != "1":
-            # The person's data leaves either way; the warning is that Hunter cannot import a .zip over its 2 GB limit.
-            csrf = h.sess["csrf"]
-            gb = size / 1024 ** 3
-            return h.page("/ajustes", "Exportar mis datos", (
-                f"<h1>Tus datos pesan {gb:.1f} GB</h1><div class=box><p>Hunter importa hasta 2 GB, así que este .zip no podría "
-                "traerse de vuelta. Sigue sirviendo como copia tuya; para poder importarlo, borra antes las grabaciones que ya no uses.</p>"
-                f"<div class=row><form method=post action=/ajustes/exportar data-download>{_hidden(csrf)}<input type=hidden name=seguir value=1>"
-                "<button class=p>Exportar de todos modos</button></form><a class=btn href=/ajustes#datos>Cancelar</a></div></div>"))
+        with self.app.lock:
+            size = sum(os.path.getsize(os.path.join(self.app.data_root, r)) for r in datos_zip.exportable(self.app.data_root))
+            if size > datos_zip.MAX_BYTES and form.get("seguir") != "1":
+                # The person's data leaves either way; the warning is that Hunter cannot import a .zip over its 2 GB limit.
+                csrf = h.sess["csrf"]
+                gb = size / 1024 ** 3
+                return h.page("/ajustes", "Exportar mis datos", (
+                    f"<h1>Tus datos pesan {gb:.1f} GB</h1><div class=box><p>Hunter importa hasta 2 GB, así que este .zip no podría "
+                    "traerse de vuelta. Sigue sirviendo como copia tuya; para poder importarlo, borra antes las grabaciones que ya no uses.</p>"
+                    f"<div class=row><form method=post action=/ajustes/exportar data-download>{_hidden(csrf)}<input type=hidden name=seguir value=1>"
+                    "<button class=p>Exportar de todos modos</button></form><a class=btn href=/ajustes#datos>Cancelar</a></div></div>"))
         folder = tempfile.mkdtemp(prefix="hunter-export-")
         try:
             out = os.path.join(folder, "datos.zip")
-            datos_zip.export(self.app.data_root, out, db=pipeline_db.DB)
+            datos_zip.export(self.app.data_root, out, db=pipeline_db.DB, lock=self.app.lock)
             name = datos_zip.export_name(datetime.date.today())
             with open(out, "rb") as f:  # streamed: a package can be gigabytes
                 h._send(200, f, "application/zip", [("Content-Disposition", f'attachment; filename="{name}"')])

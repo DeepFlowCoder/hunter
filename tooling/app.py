@@ -719,12 +719,12 @@ def make_handler(app):
                         or (origin and origin not in phone.allowed_origins(app.phone_cfg(), app.port))):
                     return self._plain(403, "Formulario vencido: recarga la página e inténtalo de nuevo.")
                 # These own their short write scopes; an outer lock here would keep every page waiting
-                # during an intake or company page fetch, a PDF print or a model call (voz.answer locks only to
-                # review, reserve and log; the profile conversation locks its own memory writes). The other
-                # model reads run in the background (llm_jobs).
+                # during an intake or company page fetch, a PDF print, a model call or a data export streaming to a
+                # paused save panel (voz.answer locks only to review, reserve and log; the profile conversation locks
+                # its own memory writes; the export locks only its copy). The other model reads run in the background (llm_jobs).
                 if u.path in {"/capturar", "/pegar", "/fuentes/revisar", "/perfil/encuesta", "/perfil/publico", "/tarjeta/pedir",
                               "/alerta", "/oferta/guardar", "/oferta/redactar", "/oferta/terminos", "/oferta/pedir", "/oferta/pegar", "/ajustes/buscar-version", "/preparar/empresa", "/preparar/pdf",
-                              "/telefono/aviso/probar"}:
+                              "/telefono/aviso/probar", "/ajustes/exportar"}:
                     return fn(self, form)
                 with app.lock:
                     return fn(self, form)

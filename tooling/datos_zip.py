@@ -117,8 +117,19 @@ def export_name(today=None):
     return f"Hunter-datos-{(today or datetime.date.today()).isoformat()}.zip"
 
 
+def _copy(src, dest):
+    """A private copy of one file, its date kept: the .zip records each file's date."""
+    os.makedirs(os.path.dirname(dest), mode=0o700, exist_ok=True)
+    return shutil.copy2(src, dest)
+
+
 def export(root, out_path, db=None, lock=None, now=None):
-    """Writes the package to `out_path`; returns the manifest. The database copy is taken under `lock`."""
+    """Writes the package to `out_path`; returns the manifest.
+
+    With `lock`, the files and the database are copied into a private folder while it is held, and the .zip is built
+    from that copy after it is released: a writer waits only for the copy, never for the compression or the download.
+    Without one the caller already keeps writers out (an import's own backup runs inside its lock) and the live files
+    are read directly."""
     now = now or datetime.datetime.now().astimezone()
     work = tempfile.mkdtemp(prefix="hunter-export-")
     try:
@@ -130,25 +141,30 @@ def export(root, out_path, db=None, lock=None, now=None):
                 files.append(db_rel)
                 files.sort()
             snapshot = {rel: (copy if rel == db_rel else os.path.join(root, rel)) for rel in files}
-            entries = []
-            tmp = out_path + ".parte"
-            with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
-                for rel, src in snapshot.items():
-                    h, size = hashlib.sha256(), 0
-                    st = os.stat(src)
-                    info = zipfile.ZipInfo(rel, datetime.datetime.fromtimestamp(st.st_mtime).timetuple()[:6])
-                    info.compress_type = zipfile.ZIP_DEFLATED
-                    info.external_attr = 0o100600 << 16
-                    with open(src, "rb") as f, z.open(info, "w", force_zip64=True) as w:
-                        for block in iter(lambda: f.read(CHUNK), b""):
-                            h.update(block)
-                            size += len(block)
-                            w.write(block)
-                    entries.append({"ruta": rel, "tamano": size, "sha256": h.hexdigest()})
-                manifest = {"formato": FORMATO, "version": VERSION, "fecha": now.isoformat(timespec="seconds"),
-                            "archivos": entries}
-                z.writestr(MANIFIESTO, json.dumps(manifest, ensure_ascii=False, indent=1))
-            os.replace(tmp, out_path)
+            if lock is not None:
+                snapshot = {rel: src if rel == db_rel else _copy(src, os.path.join(work, "archivos", rel))
+                            for rel, src in snapshot.items()}
+        entries = []
+        tmp = out_path + ".parte"
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+            for rel, src in snapshot.items():
+                h, size = hashlib.sha256(), 0
+                st = os.stat(src)
+                info = zipfile.ZipInfo(rel, datetime.datetime.fromtimestamp(st.st_mtime).timetuple()[:6])
+                info.compress_type = zipfile.ZIP_DEFLATED
+                info.external_attr = 0o100600 << 16
+                with open(src, "rb") as f, z.open(info, "w", force_zip64=True) as w:
+                    for block in iter(lambda: f.read(CHUNK), b""):
+                        h.update(block)
+                        size += len(block)
+                        w.write(block)
+                entries.append({"ruta": rel, "tamano": size, "sha256": h.hexdigest()})
+                if src.startswith(work + os.sep):
+                    os.remove(src)  # zipped: the copies and the .zip together never hold the data twice over
+            manifest = {"formato": FORMATO, "version": VERSION, "fecha": now.isoformat(timespec="seconds"),
+                        "archivos": entries}
+            z.writestr(MANIFIESTO, json.dumps(manifest, ensure_ascii=False, indent=1))
+        os.replace(tmp, out_path)
         return manifest
     except BaseException:
         with contextlib.suppress(OSError):
