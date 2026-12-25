@@ -269,6 +269,24 @@ def interview_when(booking, today, now=None):
     return text, ahead
 
 
+def interview_ahead(row, hist, today):
+    """Whether an interview is still to come: a booked one that has not started, or a date a mail named."""
+    booking = workflow.clock(row, hist, today)["booking"]
+    if booking and interview_when(booking, today)[1]:
+        return True
+    return any(e["on"] == "interview" for e in mail_replies.dates_for(row["key"], today))
+
+
+def offer_deadline_line(row, today):
+    """«Responde antes del 12 dic 2026, en 5 días» from the reply-by date the person confirmed, or the words that say
+    there is none yet."""
+    dates = [e["date"] for e in mail_replies.dates_for(row["key"], today) if e["on"] == "deadline"]
+    if not dates:
+        return "Sin fecha para responder todavía: ábrela y anótala."
+    days = (workflow.date(dates[0]) - workflow.date(today)).days
+    return f"Responde antes del {ui_text.date(dates[0])}, " + ("hoy" if days == 0 else f"en {ui_text.n(days, 'día', 'días')}")
+
+
 def interview_sort(booking):
     """Sort key for an agenda entry: its start as an aware datetime string, '' when unbooked."""
     if not booking:
@@ -330,6 +348,11 @@ def stage_html(row, csrf, hist, today):
                    f'<form method=post action=/etapa class=row>{_hidden(csrf, k=row["key"], actual=status)}'
                    f'<button name=etapa value="{nxt}">{labels[nxt]}</button>'
                    '<button name=etapa value=Withdrawn>Cerrar</button></form></details>')
+    elif status == "Offer":
+        out.append(f"<p><b>{_e(offer_deadline_line(row, today))}</b></p>"
+                   f'<div class=row><a class="btn p" href="/oferta?k={k}">Abrir la oferta</a></div>'
+                   f"<form method=post action=/etapa class=row>{_hidden(csrf, k=row['key'], actual=status)}"
+                   "<button name=etapa value=Withdrawn>Cerrar</button></form>")
     elif status in workflow.STAGES:
         out.append(f"<form method=post action=/etapa class=row>{_hidden(csrf, k=row['key'], actual=status)}")
         if nxt == "Applied":
@@ -340,7 +363,7 @@ def stage_html(row, csrf, hist, today):
         out.append("<button name=etapa value=Withdrawn>Cerrar</button></form>")
     out.append(prefill_ui.freeze_html(row, csrf))
     out.append(f'<p><a href="/grabaciones?k={k}">Grabaciones y comentarios</a></p>')
-    if status not in workflow.INTERVIEWS:
+    if status not in workflow.INTERVIEWS and interview_ahead(row, hist, today):
         out.append(f'<p><a href="/preparar?k={k}">Preparar entrevista con tus historias</a></p>')
     if saved:
         last = saved[-1]
