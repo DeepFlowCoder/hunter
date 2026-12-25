@@ -83,3 +83,11 @@ open questions a form left). Nothing in it comes from a real profile, CV or post
 run's outcomes, spend and recording day. Each reply keeps the SHA-256 of the exact request body it answered: after a
 change to a prompt, a fixture or the request shape the replay still uses the recorded reply and lists that step under
 `stale` in its report, so record again when the change should be measured against the real model.
+
+- `p256/vectors.json`: ECDSA P-256 SHA-256 signatures for `tests/test_p256.py`,
+  hex, public keys as the uncompressed point and signatures as r ‖ s (the
+  formats WebCrypto uses). `rfc6979` is RFC 6979 appendix A.2.5's key with its
+  SHA-256 signatures of "sample" and "test". `openssl` holds three throwaway
+  keys made with OpenSSL 3.0 (`openssl ecparam -name prime256v1 -genkey`),
+  each signing a sign-in text of the phone's key (`openssl dgst -sha256
+  -sign`), the DER signature unpacked into r ‖ s.

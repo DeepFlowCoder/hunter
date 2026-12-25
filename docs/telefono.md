@@ -65,7 +65,8 @@ página no abre, empareja de nuevo desde Ajustes → Teléfono.
    refused: no device answers there, so its QR would open nothing.
 3. **Emparejar teléfono (QR y código de un solo uso)**: point the phone's camera at the
    code. The link expires after five minutes and is spent on first use, right
-   or wrong; if it fails, ask for another. **Volver a Teléfono** goes back to
+   or wrong; if it fails, ask for another. The page it opens has the phone's
+   browser make its key (below) and opens Hunter. **Volver a Teléfono** goes back to
    Ajustes → Teléfono, which lists the paired phone.
 
 A paired phone gets the same screens and buttons as the browser, with five
@@ -74,24 +75,56 @@ accepts only the exact name you configured; any other `Host` header is refused.
 
 ## Staying paired, and pairing inside the home-screen app
 
-Pairing gives the phone its own credential: a random 32-byte value kept only
-in the phone's cookie (`HttpOnly; Secure; SameSite=Strict`, 90 days). The Mac
-stores only its SHA-256 with an id, a label (iPhone, iPad…), the pairing date
-and the last day it was used, in `data/phone.json`. Hunter restarting or
-updating loses the in-memory sessions, but the next request from the phone
-presents its credential on the paired tailnet Host and gets a new session with
-the same CSRF and Origin rules. A device not used for 90 days expires;
-`last_seen` is written at most once a day, and that write also renews the
-cookie's 90 days. The credential is accepted only on the tailnet Host, never
-on the Mac's own address. The device list stays on this Mac: `phone.json` is
-one of `datos_zip.MACHINE_FILES`, so Tus datos never exports or imports it.
+Pairing has the phone's browser make its own signing key (ECDSA P-256 through
+WebCrypto, made non-extractable, so not even the page's own script can read it
+out) and keep it in the browser's storage for Hunter's address (IndexedDB). The
+page sends only the key's public half, signed by the key as the browser read it
+back from storage, so a browser that cannot keep it (a private tab) fails there
+and says so. The Mac stores that public key with an id, a label (iPhone,
+iPad…), the pairing date and the last day it was used, in `data/phone.json`;
+nothing it stores can sign anyone in. The phone gets only a session cookie,
+which lives in the memory of the running Hunter.
 
-Safari and the iPhone's home-screen app keep **separate cookies**, so each must
-be paired on its own. In Safari the QR does it. In the home-screen app, open
-the app (it shows «Emparejar este teléfono») and type the 8-digit code the Mac
-shows beside the QR (Ajustes → Teléfono → Emparejar teléfono). The QR and the
-code are the same single-use pairing: either one spends both, the code is also
-spent after 5 wrong tries, and both expire after five minutes.
+Hunter restarting or updating loses the in-memory sessions. The next page the
+phone opens is then Hunter's sign-in page («Abriendo Hunter…»): its script has
+the key sign a challenge this run of Hunter issued (single use, two minutes)
+with the tailnet name and the device's id, the Mac checks the signature against
+the stored public key (`tooling/p256.py`), and the page reloads with a new
+session under the same CSRF and Origin rules. Nothing is typed. A device not
+used for 90 days expires; `last_seen` is written at most once a day. Keys sign
+in only on the tailnet Host, never on the Mac's own address. The device list
+stays on this Mac: `phone.json` is one of `datos_zip.MACHINE_FILES`, so Tus
+datos never exports or imports it.
+
+Safari and the iPhone's home-screen app keep **separate storage**, so each
+holds its own key and must be paired on its own. In Safari the QR does it. In
+the home-screen app, open the app (it shows «Emparejar este teléfono») and type
+the 8-digit code the Mac shows beside the QR (Ajustes → Teléfono → Emparejar
+teléfono). The QR and the code are the same single-use pairing: either one
+spends both, the code is also spent after 5 wrong tries, and both expire after
+five minutes.
+
+**When Safari forgets the key.** Safari deletes what a site keeps once Safari
+has been used on 7 days without the person using that site; the phone then shows the
+code form and must be paired again. The home-screen app counts only its own
+days of use, so using it keeps its key.
+
+**Phones paired by an earlier version** kept a 90-day cookie instead of a key.
+Hunter no longer accepts that cookie: it deletes it from the phone and shows
+«Hunter ya no recuerda los teléfonos con su forma anterior…» above the code
+form, and the phone is paired once more.
+
+**While Hunter is off.** `tailscale serve` hands whatever reaches the Mac's name
+to port 18094, so while Hunter is not running, any program on that port
+(another account on the same Mac, for one) receives the phone's requests. From
+a browser it gets the session cookie, which ended with the stopped Hunter, and
+since its page runs on Hunter's address it can have the phone's key sign what
+it likes while the phone shows that page. None of it opens a session once
+Hunter is back: a sign-in takes only a signature of a challenge the running
+Hunter issued, and only once. Such a program can still delete the key, so the
+phone asks to be paired again, or show a page that looks like Hunter's. The
+iPhone app's web view (below) still presents its device credential as a
+cookie, so that credential does reach such a program.
 
 ## The iPhone app (`ios/`)
 
@@ -106,7 +139,7 @@ not in front, and the iOS share sheet for files. Text on screen is Spanish.
   Either one calls `POST /api/emparejar` (JSON, tailnet Host only) and spends the same
   single-use pairing as the browser does. The answer carries two credentials; the Mac stores
   only their SHA-256 in the device's record of `data/phone.json` (label «iPhone (app)»).
-- **Device credential.** The same credential the browser keeps in its cookie. The app keeps it
+- **Device credential.** A random 32-byte value; the Mac stores only its SHA-256. The app keeps it
   in the Keychain with an access control of `biometryCurrentSet` or the device passcode, this
   device only, and reads it (which asks Face ID) when it opens and when it comes back after
   five minutes away. It then puts it as the `busqueda_dispositivo_<port>` cookie in a web view
@@ -202,7 +235,7 @@ developer account and is a later step.
 ## Apagar o desvincular
 
 - **Desvincular** next to a device (Ajustes → Teléfono): that phone's sessions and
-  credential stop working; the others stay.
+  key (or the app's credentials) stop working; the others stay.
 - **Desvincular todos** (Ajustes → Teléfono, shown once a phone is paired): every
   paired device is dropped; pair again whenever you like.
 - **Apagar acceso** (Ajustes → Teléfono): the app answers only on this Mac again

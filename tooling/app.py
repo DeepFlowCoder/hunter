@@ -28,9 +28,9 @@ while enabled in Fuentes, also answers requests whose Host is exactly the
 paired tailnet hostname. The phone joins with a single-use pairing link (5
 minutes, QR on screen) or the 8-digit code beside it typed in the home-screen
 app (POST /emparejar, 5 tries), both minted only from an authenticated session.
-Pairing gives that phone its own credential: only its SHA-256 is stored, and the
-phone's HttpOnly Secure cookie (90 days) opens a fresh session on the tailnet
-Host after a restart (tooling/phone_ui.py).
+A browser paired that way keeps a signing key it never exports; the Mac stores
+only the public half, and after a restart the phone signs a single-use challenge
+of this run for a fresh session on the tailnet Host (tooling/phone_ui.py).
 
 Usage (tooling/app.sh does this for you):
   python3 tooling/app.py --app --puerto 18094 --entrada PATH
@@ -310,6 +310,7 @@ class App(PairingMixin):
         self.entry_file_token = None  # the token currently written in the entry file
         self.pairing = None           # (token, expires_at) for the phone's single-use QR link
         self.pairing_code = None      # [code, expires_at, wrong_tries]: the same pairing, typed where no camera helps
+        self.enrollments, self.challenges = {}, {}  # the browser key's pairing and sign-in tickets (phone_pairing)
         self.passes = prefill.Passes()  # «Llenar en Hunter»: one fill per role and page load
         self.window_credentials = []  # what the launcher handed the Mac window next to its entry link; newest last
         self.oauth = {}               # state -> (pending, expires_at)
@@ -634,10 +635,8 @@ def make_handler(app):
                 return self._send(200, json.dumps(icono.manifiesto(ICON_PATH, PHONE_COLORS["background_color"], PHONE_COLORS["theme_color"])), "application/manifest+json")
             if method == "GET" and u.path == "/entrar":
                 return self.entrar(q)
-            if method == "GET" and u.path == "/emparejar":
-                return phone_views.qr(self, q)
-            if method == "POST" and u.path == "/emparejar":
-                return phone_views.code(self)
+            if u.path in phone_views.PAIRING_ROUTES:  # a phone with no session yet: QR link, code, its key
+                return phone_views.pairing(self, method, u.path, q)
             if u.path.startswith("/api/"):
                 # The iPhone app's own door: its credentials, never a cookie session.
                 self.sess = None

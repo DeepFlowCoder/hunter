@@ -9,6 +9,7 @@ import urllib.parse
 from tooling import gmail_alerts as gm
 from tests.support_app import Browser
 from tests.support_gmail_alerts import CLIENT_JSON
+from tests.support_phone import _pair_by_qr
 
 
 def _fresh_browser_session(env):
@@ -78,10 +79,7 @@ def _paired_phone(running):
     b = running.browser
     csrf = b.csrf("/fuentes")
     b.post("/telefono/activar", dict(csrf=csrf, host=PHONE))
-    b.post("/telefono/emparejar", dict(csrf=csrf))
-    phone = Browser(running.app.port)
-    assert phone.get(f"/emparejar?t={running.app.pairing[0]}", host=PHONE)[0] == 303
-    return phone
+    return _pair_by_qr(running, b, csrf)
 
 
 def test_a_paired_phone_can_neither_mint_nor_redeem_a_mac_entry_link(running):

@@ -1,4 +1,11 @@
-"""phone_ui.py — how a phone gets in: the QR link, the typed code, and the device cookie that keeps it signed in.
+"""phone_ui.py — how a phone gets in: the QR link or the typed code, then the key the browser keeps.
+
+A browser (Safari or the home-screen web app) pairs by making an ECDSA P-256 key that it will not export and
+keeping it in its own storage; the Mac keeps only the public half (tooling/phone.py). With no session, a tailnet
+page carries a single-use challenge of this server run, the page's script signs it, and the signature opens a
+session. Whatever holds the Mac's port while Hunter is off can collect only a session that died with Hunter and
+signatures of challenges no running Hunter issued, so nothing it receives opens a session later. The iPhone app
+still pairs over /api/emparejar and presents its device cookie in its web view.
 
 `Views` is built and routed in app.make_handler. Every function takes the request handler `h`.
 """
@@ -18,6 +25,87 @@ SESSION_FLAGS = "HttpOnly; Secure; SameSite=Strict; Path=/"
 MAX_JSON = 4096
 MAX_SHARE = 100_000  # bytes of one shared page's address and text
 APP_LABEL = "iPhone (app)"
+NEW_CODE = "Pide un código nuevo en tu Mac: Ajustes → Teléfono → Emparejar teléfono."
+OLD_PAIRING = ("Hunter ya no recuerda los teléfonos con su forma anterior. Empareja este una vez más con el código "
+               "que aparece en tu Mac: Ajustes → Teléfono → Emparejar teléfono.")
+UNPAIRED = ("Este teléfono ya no está emparejado con tu Mac. Empareja de nuevo con el código que aparece en tu Mac: "
+            "Ajustes → Teléfono → Emparejar teléfono.")
+SIGN_IN_FAILED = "No pude abrir Hunter con la llave de este teléfono. Pulsa Reintentar."
+PAIR_FAILED = ("No pude guardar la llave en este navegador. Si usas navegación privada, empareja desde una ventana "
+               "normal. " + NEW_CODE)
+UNREADABLE = "No pude leer el archivo del teléfono; no lo sobrescribí."
+
+# The page side of the browser key: make it unexportable and keep it in IndexedDB at pairing, sign this run's
+# challenge with it afterwards. The text it signs starts with phone.SIGNED and its lines match phone_ui's checks.
+KEY_SCRIPT = r"""(() => {
+  const root = document.getElementById("telefono"), d = root.dataset;
+  const $ = id => document.getElementById(id);
+  const fail = text => { $("aviso").textContent = text || d.fallo; $("aviso").hidden = false; };
+  const form = () => { $("emparejar").hidden = false; $("codigo").focus(); };
+  const refused = text => { fail(text); $("otro").hidden = false; };
+  const store = (mode, act) => new Promise((ok, no) => {
+    const open = indexedDB.open("hunter-telefono", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("llave");
+    open.onerror = () => no(open.error);
+    open.onsuccess = () => {
+      const db = open.result, t = db.transaction("llave", mode), r = act(t.objectStore("llave"));
+      t.oncomplete = () => { db.close(); ok(r.result); };
+      t.onerror = t.onabort = () => { db.close(); no(t.error); };
+    };
+  });
+  const read = () => store("readonly", s => s.get("dispositivo"));
+  const forget = () => store("readwrite", s => s.delete("dispositivo"));
+  const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)))
+    .replace(/[+]/g, "-").replace(/[/]/g, "_").replace(/=+$/, "");
+  const sign = (key, ...parts) => crypto.subtle.sign({name: "ECDSA", hash: "SHA-256"}, key,
+    new TextEncoder().encode([@SIGNED@, ...parts].join("\n"))).then(b64);
+  const post = (path, body) => fetch(path, {method: "POST", credentials: "same-origin",
+      headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)})
+    .then(r => r.json().catch(() => ({})).then(a => Object.assign(a, {ok: r.ok})));
+
+  async function pair() {
+    const keys = await crypto.subtle.generateKey({name: "ECDSA", namedCurve: "P-256"}, false, ["sign"]);
+    await store("readwrite", s => s.put({id: d.dispositivo, llave: keys.privateKey}, "dispositivo"));
+    const kept = await read();
+    if (!kept || kept.id !== d.dispositivo || !(kept.llave instanceof CryptoKey)) return refused();
+    const answer = await post("/emparejar/llave", {inscripcion: d.inscripcion,
+      llave: b64(await crypto.subtle.exportKey("raw", keys.publicKey)),
+      firma: await sign(kept.llave, "emparejar", d.host, d.dispositivo, d.inscripcion)});
+    if (!answer.ok) {
+      await forget().catch(() => {});
+      return refused(answer.error);
+    }
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+    location.replace("/");
+  }
+
+  async function enter() {
+    $("emparejar").hidden = true;
+    let kept = null;
+    try { kept = await read(); } catch (e) { kept = null; }
+    if (!kept || !(kept.llave instanceof CryptoKey)) return form();
+    $("entrando").hidden = false;
+    let answer = {};
+    try {
+      answer = await post("/emparejar/entrar", {dispositivo: kept.id, reto: d.reto,
+        firma: await sign(kept.llave, "entrar", d.host, kept.id, d.reto)});
+    } catch (e) { answer = {}; }
+    if (answer.ok) return location.reload();
+    $("entrando").hidden = true;
+    form();
+    if (answer.olvidar) await forget().catch(() => {});
+    else $("reintentar").hidden = false;
+    fail(answer.error);
+  }
+
+  addEventListener("pageshow", e => { if (e.persisted) location.reload(); });
+  if (!window.indexedDB || !window.crypto || !crypto.subtle) {
+    if (d.modo === "emparejar") fail();
+    return;
+  }
+  if (d.modo === "emparejar") pair().catch(() => refused());  // the browser's own error text is English
+  else enter();
+})();""".replace("@SIGNED@", json.dumps(phone.SIGNED))
 
 
 class Views:
@@ -32,13 +120,25 @@ class Views:
         return bool(cfg.get("enabled") and cfg.get("host") and host in (cfg["host"], f"{cfg['host']}:443"))
 
     def session(self, h):
-        """Every tailnet request re-reads its device cookie: it opens a session when there is none, and a session
-        whose device was unlinked or expired ends here. The 90 days slide when last_seen is written (once a day)."""
+        """Every tailnet request re-reads its device. A browser's session ends here once its device was unlinked or
+        expired; a new one comes only from a signed challenge (sign_in). The iPhone app's web view presents its
+        device cookie, which opens a session when there is none. A device cookie that opens nothing (a browser's
+        from the earlier pairing, or an unlinked app's) is deleted from the phone. The 90 days slide when last_seen
+        is written (once a day)."""
         app = self.app
         if not self.on_tailnet(h):
             return
         credential = h._cookie(app.device_cookie)
         device = app.device_for(credential)
+        if credential and device is None:
+            h.set_cookies.append(("Set-Cookie", app.device_cookie_header("", max_age=0)))
+        if h.sess is not None and h.sess.get("key"):
+            keyed = phone.key_device(app.phone_cfg(), h.sess.get("device"))
+            if keyed is not None:
+                phone.touch(keyed["id"], app.phone_state)
+                return
+            app.sessions.pop(h.sid, None)
+            h.sid, h.sess = None, None
         if h.sess is not None and h.sess.get("via") == "phone" and (
                 device is None or device["id"] != h.sess.get("device")):
             app.sessions.pop(h.sid, None)
@@ -53,45 +153,147 @@ class Views:
         if phone.touch(device["id"], app.phone_state):
             h.set_cookies.append(("Set-Cookie", app.device_cookie_header(credential)))
 
-    def _pair(self, h):
-        """Pairs this phone: its own credential and a session bound to it; returns the two Set-Cookie headers."""
-        app = self.app
-        credential, device = phone.add_device(phone.label_for(h.headers.get("User-Agent", "")), app.phone_state)
-        sid = app.new_session(via="phone")
-        app.sessions[sid]["device"] = device["id"]
-        return [("Set-Cookie", f"{app.cookie}={sid}; {SESSION_FLAGS}"),
-                ("Set-Cookie", app.device_cookie_header(credential))]
-
-    def page(self, h, error="", status=403):
-        """What a tailnet request with no session sees: the code form, for the home-screen app that cannot use the QR."""
-        note = f'<p class="flash err">{_e(error)}</p>' if error else ""
+    def _shell(self, h, status, title, body):
         h._send(status, "<!doctype html><html lang=es><head><meta charset=utf-8>"
                         "<meta name=viewport content=\"width=device-width,initial-scale=1\">"
-                        f"<title>Emparejar — Hunter</title>{HEAD_ICONS}<style>{CSS}</style></head><body><main>"
-                        "<h1>Emparejar este teléfono</h1>"
-                        "<p class=sub>En tu Mac abre Ajustes → Teléfono y pulsa «Emparejar teléfono». "
-                        "Escribe aquí el código de 8 dígitos que aparece junto al QR.</p>"
-                        f"{note}<form method=post action=/emparejar>"
-                        "<label for=codigo>Código de emparejamiento</label>"
-                        "<input id=codigo name=codigo inputmode=numeric autocomplete=one-time-code "
-                        "pattern=\"[0-9 ]*\" maxlength=12 required autofocus>"
-                        "<div class=row><button class=p>Emparejar</button></div></form>"
-                        "</main></body></html>")
+                        f"<title>{_e(title)} — Hunter</title>{HEAD_ICONS}<style>{CSS}</style></head><body><main>"
+                        f"{body}</main><script nonce=\"{h.nonce}\">{KEY_SCRIPT}</script></body></html>")
+
+    def page(self, h, error="", status=403):
+        """What a tailnet request with no session sees. A browser that keeps its key signs this run's challenge and
+        is back in by itself; one without a key gets the code form, for the home-screen app that cannot use the QR."""
+        app = self.app
+        if not error and h._cookie(app.device_cookie):
+            error = OLD_PAIRING
+        challenge = app.mint_challenge()
+        host = app.phone_cfg().get("host", "")
+        self._shell(h, status, "Emparejar", (
+            f'<div id=telefono data-modo=entrar data-host="{_e(host)}" data-reto="{_e(challenge)}" '
+            f'data-fallo="{_e(SIGN_IN_FAILED)}">'
+            "<section id=entrando hidden><h1>Abriendo Hunter…</h1>"
+            "<p class=sub>Este teléfono se identifica con la llave que guardó al emparejarlo.</p></section>"
+            "<section id=emparejar><h1>Emparejar este teléfono</h1>"
+            "<p class=sub>En tu Mac abre Ajustes → Teléfono y pulsa «Emparejar teléfono». "
+            "Escribe aquí el código de 8 dígitos que aparece junto al QR.</p>"
+            f'<p class="flash err" id=aviso role=alert{"" if error else " hidden"}>{_e(error)}</p>'
+            '<p id=reintentar hidden><a class="btn t" href="">Reintentar</a></p>'
+            "<form method=post action=/emparejar>"
+            "<label for=codigo>Código de emparejamiento</label>"
+            "<input id=codigo name=codigo inputmode=numeric autocomplete=one-time-code "
+            "pattern=\"[0-9 ]*\" maxlength=12 required autofocus>"
+            "<div class=row><button class=p>Emparejar</button></div></form></section></div>"))
+
+    def enroll_page(self, h):
+        """After a redeemed QR link or code: the page that has this browser make its key and send the public half."""
+        app = self.app
+        token, device_id = app.mint_enrollment()
+        host = app.phone_cfg().get("host", "")
+        self._shell(h, 200, "Emparejar", (
+            f'<div id=telefono data-modo=emparejar data-host="{_e(host)}" data-inscripcion="{_e(token)}" '
+            f'data-dispositivo="{_e(device_id)}" data-fallo="{_e(PAIR_FAILED)}">'
+            "<h1>Emparejando este teléfono…</h1>"
+            "<p class=sub>Este navegador guarda una llave que nunca sale de él. Con ella vuelve a entrar solo, "
+            "también después de que Hunter se reinicie.</p>"
+            '<p class="flash err" id=aviso role=alert hidden></p>'
+            '<p id=otro hidden><a class="btn t" href="/">Escribir un código nuevo</a></p>'
+            '<noscript><p class="flash err">Para emparejar, este navegador necesita JavaScript.</p></noscript>'
+            "</div>"))
+
+    PAIRING_ROUTES = {"/emparejar": {"GET", "POST"}, "/emparejar/llave": {"POST"}, "/emparejar/entrar": {"POST"}}
+
+    def pairing(self, h, method, path, q):
+        """The doors a phone uses before it has a session, handled before the session check."""
+        if method not in self.PAIRING_ROUTES[path]:
+            return h._plain(405, "Esa dirección no se abre así.")
+        if path == "/emparejar":
+            return self.qr(h, q) if method == "GET" else self.code(h)
+        return self.enroll(h) if path == "/emparejar/llave" else self.sign_in(h)
 
     def qr(self, h, q):
-        """The QR link: redeems the single-use pairing token into a device and a phone session."""
+        """The QR link: redeems the single-use pairing token, then this browser makes its key (enroll_page)."""
         app = self.app
         cfg = app.phone_cfg()
         if not (cfg.get("enabled") and cfg.get("host")):
             return h._plain(403, "El acceso desde el teléfono está apagado.")
         if not app.take_pairing(q.get("t", "")):
-            return h._plain(403, "Ese enlace ya se usó o venció. Pide uno nuevo en tu Mac: "
-                                    "Ajustes → Teléfono → Emparejar teléfono.")
+            return h._plain(403, "Ese enlace ya se usó o venció. " + NEW_CODE)
+        self.enroll_page(h)
+
+    def _key_request(self, h):
+        """The JSON body of a key door (enroll, sign_in), or None once refused: tailnet Host, JSON, the tailnet
+        Origin (a page's fetch always sends it), and a small body."""
+        if not self.on_tailnet(h):
+            self._json(h, 403, ok=False, error="El acceso desde el teléfono está apagado.")
+            return None
+        if (h.headers.get("Content-Type") or "").split(";")[0].strip().lower() != "application/json":
+            self._json(h, 415, ok=False, error="Petición no válida.")
+            return None
+        if h.headers.get("Origin") != f"https://{self.app.phone_cfg()['host']}":
+            self._json(h, 403, ok=False, error="Petición no válida.")
+            return None
         try:
-            cookies = self._pair(h)
-        except phone.state_file.Unreadable:
-            return h._plain(500, "No pude leer el archivo del teléfono; no lo sobrescribí.")
-        h._redirect("/", headers=cookies)
+            size = uploads.read_length(h, MAX_JSON, name="La petición", allow_empty=False)
+            body = json.loads(h.rfile.read(size))
+            if not isinstance(body, dict):
+                raise ValueError
+        except (uploads.TooBig, ValueError):
+            self._json(h, 400, ok=False, error="Petición no válida.")
+            return None
+        return body
+
+    def _open(self, h, device):
+        """A session for a browser that proved it holds its device's key; it lives only in this server's memory."""
+        app = self.app
+        sid = app.new_session(via="phone")
+        app.sessions[sid].update({"device": device["id"], "key": True})
+        h.set_cookies.append(("Set-Cookie", f"{app.cookie}={sid}; {SESSION_FLAGS}"))
+
+    def enroll(self, h):
+        """POST /emparejar/llave {inscripcion, llave, firma}: the new key's public half, signed by the key itself as
+        the browser read it back from its storage, so a key that storage lost never becomes a device. Spends the
+        enrollment; the device and its first session start here."""
+        app = self.app
+        body = self._key_request(h)
+        if body is None:
+            return
+        token = body.get("inscripcion")
+        device_id = app.take_enrollment(token)
+        if device_id is None:
+            return self._json(h, 403, ok=False, error="Este emparejamiento venció. " + NEW_CODE)
+        try:
+            key = phone.decode_key(body.get("llave"))
+        except ValueError:
+            return self._json(h, 400, ok=False, error="Petición no válida.")
+        if not phone.signed(body["llave"], body.get("firma"), "emparejar", app.phone_cfg()["host"], device_id, token):
+            return self._json(h, 403, ok=False, error=PAIR_FAILED)
+        with app.lock:
+            try:
+                device = phone.add_device(phone.label_for(h.headers.get("User-Agent", "")), device_id, key,
+                                          app.phone_state)
+            except phone.state_file.Unreadable:
+                return self._json(h, 500, ok=False, error=UNREADABLE)
+        self._open(h, device)
+        self._json(h, 200, ok=True)
+
+    def sign_in(self, h):
+        """POST /emparejar/entrar {dispositivo, reto, firma}: the device's key signed a challenge this run issued,
+        which the attempt spends. A device the Mac no longer has, or a signature its key did not make, answers
+        `olvidar` so the page drops its key and shows the code form."""
+        app = self.app
+        body = self._key_request(h)
+        if body is None:
+            return
+        challenge = body.get("reto")
+        if not app.take_challenge(challenge):
+            return self._json(h, 403, ok=False, error=SIGN_IN_FAILED)
+        cfg = app.phone_cfg()
+        device = phone.key_device(cfg, body.get("dispositivo") if isinstance(body.get("dispositivo"), str) else None)
+        if device is None or not phone.signed(device["key"], body.get("firma"), "entrar", cfg["host"], device["id"],
+                                              challenge):
+            return self._json(h, 403, ok=False, olvidar=True, error=UNPAIRED)
+        phone.touch(device["id"], app.phone_state)
+        self._open(h, device)
+        self._json(h, 200, ok=True)
 
     def code(self, h):
         """POST /emparejar: the typed code, from a phone with no session yet; tailnet Host only."""
@@ -106,14 +308,10 @@ class Views:
         if origin and origin not in phone.allowed_origins(app.phone_cfg(), app.port):
             return h._plain(403, "Formulario vencido: recarga la página e inténtalo de nuevo.")
         with app.lock:
-            if not app.take_code(form.get("codigo", "")):
-                return self.page(h, "Ese código no coincide o ya venció. Pide uno nuevo en tu Mac: "
-                                    "Ajustes → Teléfono → Emparejar teléfono.")
-            try:
-                cookies = self._pair(h)
-            except phone.state_file.Unreadable:
-                return h._plain(500, "No pude leer el archivo del teléfono; no lo sobrescribí.")
-        h._redirect("/", headers=cookies)
+            redeemed = app.take_code(form.get("codigo", ""))
+        if not redeemed:
+            return self.page(h, "Ese código no coincide o ya venció. " + NEW_CODE)
+        self.enroll_page(h)
 
     # ---- the iPhone app's door: JSON, no cookie, tailnet Host only ----
     def _json(self, h, status, **data):
@@ -222,6 +420,6 @@ class Views:
             try:
                 credential, extensions, _ = phone.add_app_device(APP_LABEL, app.phone_state)
             except phone.state_file.Unreadable:
-                return self._json(h, 500, error="No pude leer el archivo del teléfono; no lo sobrescribí.")
+                return self._json(h, 500, error=UNREADABLE)
         self._json(h, 200, credencial=credential, extensiones=extensions, cookie=app.device_cookie,
                    segundos=phone.DEVICE_MAX_AGE)

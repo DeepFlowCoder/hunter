@@ -5,6 +5,7 @@ import json
 from tooling import daily_notice, phone
 from tests.support_phone import ORIGIN, Phone, _mac_on
 from tests.support_phone_app import call, mint, pair
+from tests.phone_key import Key
 
 
 def test_the_app_pairs_by_qr_token_and_gets_both_credentials_once(running):
@@ -106,8 +107,8 @@ def test_the_extensions_credential_is_revoked_and_expires_with_its_device(runnin
 
 
 def test_a_browser_paired_device_has_no_extensions_credential(running):
-    _, device = phone.add_device("iPhone", running.app.phone_state)
-    assert "ext_hash" not in device
+    device = phone.add_device("iPhone", phone.new_device_id(), Key().raw, running.app.phone_state)
+    assert "ext_hash" not in device and "hash" not in device
 
 
 def test_send_records_when_the_notice_was_made(tmp_path, monkeypatch):
