@@ -37,9 +37,10 @@ final class ShareTests: XCTestCase {
     }
 
     /// Opens Safari's share sheet from its toolbar. On a fresh simulator Safari shows a tip popover («View Bookmarks,
-    /// Share Menu, and Open Tabs») over the toolbar at a moment of its own, at times only after the page has waited
-    /// several seconds. A tap on its close button can be dropped, and while it is up a tap on the toolbar only closes
-    /// it, so every try closes it first, and a try whose tap opened nothing is made again, up to four tries.
+    /// Share Menu, and Open Tabs») over the toolbar two to three seconds after the page has loaded, later than the test
+    /// first reaches the toolbar. While it is up a tap on the toolbar only closes it, so the first try waits for the tip
+    /// and closes it with its own button, every try checks it is closed before Share is looked for, and a try whose tap
+    /// opened nothing is made again, up to four tries.
     private func openShareSheet(in safari: XCUIApplication, sheet: XCUIElement) -> Bool {
         let share = safari.buttons["ShareButton"].firstMatch
         let more = safari.buttons["More"].firstMatch
@@ -49,8 +50,8 @@ final class ShareTests: XCTestCase {
             NSPredicate(format: "elementType != %lu", XCUIElement.ElementType.staticText.rawValue),
             NSPredicate(format: "label CONTAINS[c] 'share' OR label CONTAINS[c] 'compartir' OR identifier CONTAINS[c] 'share'"),
         ])).firstMatch
-        for _ in 0..<4 {
-            closeTip(in: safari)
+        for attempt in 0..<4 {
+            closeTip(in: safari, waitingUpTo: attempt == 0 ? 20 : 0)
             if share.exists {
                 share.tap()
             } else {
@@ -68,18 +69,24 @@ final class ShareTests: XCTestCase {
         return false
     }
 
-    /// Closes Safari's tip if it is up and checks it stays closed; a close tap that was dropped is made again.
-    private func closeTip(in safari: XCUIApplication) {
-        let tip = safari.otherElements["TipView"].firstMatch
-        let close = safari.buttons["xmark.circle.fill"].firstMatch
-        if tip.exists { keep(safari, "1b-tip") }
-        for _ in 0..<4 where tip.exists {
-            if close.exists { close.tap() }
-            // An expectation is waited on once, so each try makes its own.
-            let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: tip)
-            _ = XCTWaiter().wait(for: [gone], timeout: 5)
+    /// Waits up to `wait` seconds for Safari's tip, closes it if it is up and checks it is closed; a close tap that was
+    /// dropped is made again. The tip counts as up while its close button can be hit, which is what a tap meets.
+    private func closeTip(in safari: XCUIApplication, waitingUpTo wait: TimeInterval) {
+        let close = safari.otherElements["TipView"].buttons["xmark.circle.fill"].firstMatch
+        var up = wait > 0 ? XCTWaiter().wait(for: [hittable(close, true)], timeout: wait) == .completed : close.isHittable
+        if up { keep(safari, "1b-tip") }
+        for _ in 0..<4 where up {
+            close.tap()
+            up = XCTWaiter().wait(for: [hittable(close, false)], timeout: 5) != .completed
         }
-        XCTAssertFalse(tip.exists, "Safari's tip is closed before Share is looked for\n" + safari.debugDescription)
+        // The check reads no second time: the tip can come up between two readings. One that comes up after the reading
+        // above is closed by the next toolbar tap, whose try is then made again.
+        XCTAssertFalse(up, "Safari's tip is closed before Share is looked for\n" + safari.debugDescription)
+    }
+
+    /// An expectation is waited on once, so each wait makes its own.
+    private func hittable(_ element: XCUIElement, _ value: Bool) -> XCTNSPredicateExpectation {
+        XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == %@", NSNumber(value: value)), object: element)
     }
 
     /// The share sheet's apps row names an extension after its app, so the entry is the cell «Hunter»; the extension's
