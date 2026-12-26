@@ -10,7 +10,7 @@ import json
 import pytest
 
 from tests.chrome_pipe import EXTENSION, FIXTURES, Chrome, needs_chrome
-from tests.support_prefill import ANA, fields
+from tests.support_prefill import ANA, FORM_URL, fields
 from tooling import prefill
 
 pytestmark = needs_chrome
@@ -27,8 +27,10 @@ def chrome(tmp_path_factory):
 
 
 CV = {"resume": {"name": "CV.pdf", "data": "JVBERi0xLjQK"}}
-# What the window's answer carries for the role its address names: the exact identity a form route is compared with.
-TRACK = 'track: true, vacancy: {board: "", id: "1234567"}'
+# What the window's answer carries for the chosen role: the application addresses a form route is compared with (the
+# fixtures stand on file addresses; the real answer is built by prefill.vacancy and read in the tests below).
+DESTINATIONS = ["file:///jobs/1234567/applications", "file:///lever/1234567/apply"]
+TRACK = "track: true, vacancy: " + json.dumps({"destinations": DESTINATIONS})
 
 
 def vacancy(system):
@@ -437,20 +439,49 @@ def test_a_form_whose_action_names_no_job_of_the_pages_address_is_never_read(chr
             page.close()
 
 
-def test_a_form_of_another_board_than_the_chosen_vacancys_is_never_read_and_its_own_board_is(chrome):
-    """The vacancy is the board and its id: the same number on another company's route is not it."""
-    for action, state in (("/other/jobs/1234567/applications", "help"), ("/acme/jobs/1234567/applications", "ready")):
-        page, context = opened(chrome, "comprobar-base")
-        try:
-            page.eval(f"document.querySelector('form').setAttribute('action', {json.dumps(action)})")
-            action_file = page.eval("MiBusquedaForm.describe().filter(f => f.type === 'file').map(f => f.id)[0]", context)
-            page.eval("MiBusquedaForm.apply(%s, %s, {track: true, vacancy: {board: 'ACME', id: '1234567'}})" % (
-                json.dumps([{"id": action_file, "action": "file", "which": "resume"}]), json.dumps(CV)), context, wait=True)
-            settle(page, context)
-            page.eval(BASE_DONE)
-            assert page.eval("MiBusquedaForm.inspect().state", context) == state, action
-        finally:
-            page.close()
+def checked_with(chrome, answer, action, extra=""):
+    """What the check says for a form whose action is `action`, after a fill that carried `answer` as the window's vacancy."""
+    page, context = opened(chrome, "comprobar-base")
+    try:
+        page.eval(f"document.querySelector('form').setAttribute('action', {json.dumps(action)})")
+        file_id = page.eval("MiBusquedaForm.describe().filter(f => f.type === 'file').map(f => f.id)[0]", context)
+        page.eval("MiBusquedaForm.apply(%s, %s, {track: true, vacancy: %s})" % (
+            json.dumps([{"id": file_id, "action": "file", "which": "resume"}]), json.dumps(CV), json.dumps(answer)), context, wait=True)
+        settle(page, context)
+        page.eval(BASE_DONE + extra)
+        return page.eval("MiBusquedaForm.inspect().state", context)
+    finally:
+        page.close()
+
+
+def test_a_form_is_read_only_when_it_sends_to_the_address_the_app_builds_for_the_chosen_vacancy(chrome):
+    """The answer is the real one of prefill.vacancy for a fictitious Greenhouse role: its own address is the application,
+    while another path of the same site, a longer id, another board or another scheme is not."""
+    row = {"url": FORM_URL, "key": "k"}
+    answer = prefill.vacancy(row, FORM_URL)
+    assert answer == {"destinations": [FORM_URL]}
+    for action, state in ((FORM_URL, "ready"), (FORM_URL + "/contact", "help"), (FORM_URL + "9", "help"),
+                          (FORM_URL.replace("exampleco", "otherco"), "help"), (FORM_URL.replace("https", "http"), "help")):
+        assert checked_with(chrome, answer, action) == state, action
+
+
+def test_an_embedded_form_needs_its_own_board_and_job_in_the_query_and_a_contact_with_them_is_not_it(chrome):
+    embedded = "https://boards.greenhouse.io/embed/job_app?for=exampleco&token=4001001"
+    answer = prefill.vacancy({"url": embedded, "key": "k"}, embedded)
+    assert answer == {"destinations": [embedded]}
+    for action, state in ((embedded, "ready"), ("https://boards.greenhouse.io/embed/contact?for=exampleco&token=4001001", "help"),
+                          (embedded.replace("4001001", "4001002"), "help")):
+        assert checked_with(chrome, answer, action) == state, action
+
+
+def test_the_app_names_no_destination_for_a_page_of_another_role_or_a_page_of_no_known_system():
+    row = {"url": FORM_URL, "key": "k"}
+    assert prefill.vacancy(row, "https://job-boards.greenhouse.io/exampleco/jobs/4009999") is None
+    assert prefill.vacancy(row, "https://careers.fictional.example/jobs/4001001") is None
+
+
+def test_a_form_the_window_answered_no_destination_for_is_never_read(chrome):
+    assert checked_with(chrome, {}, "/jobs/1234567/applications") == "help"
 
 
 @pytest.mark.parametrize("attribute,state", [
@@ -468,6 +499,35 @@ def test_a_send_button_that_sends_elsewhere_than_its_form_is_never_ready(chrome,
         assert got["state"] == state, attribute
         if state == "help":
             assert got["reason"] == "buttons"
+    finally:
+        page.close()
+
+
+def test_a_button_of_a_dialog_form_that_only_closes_it_is_never_announced_as_the_send(chrome):
+    page, got, _ = read(chrome, "comprobar-base", BASE_DONE + "document.querySelector('form').setAttribute('method', 'dialog')")
+    try:
+        assert (got["state"], got["reason"]) == ("help", "buttons")
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize("style", [
+    "pointer-events:none",
+    "display:block;width:0;height:0;padding:0;border:0;overflow:hidden",
+])
+def test_a_send_button_the_mouse_cannot_press_is_never_ready(chrome, style):
+    page, got, _ = read(chrome, "comprobar-base", BASE_DONE + f"document.querySelector('button[type=submit]').style.cssText = {json.dumps(style)}")
+    try:
+        assert (got["state"], got["reason"]) == ("help", "no-send")
+    finally:
+        page.close()
+
+
+def test_a_send_button_whose_child_receives_the_mouse_is_still_pressable(chrome):
+    page, got, _ = read(chrome, "comprobar-base", BASE_DONE + "const b = document.querySelector('button[type=submit]');"
+                        "b.style.pointerEvents = 'none'; b.innerHTML = '<span style=\"pointer-events:auto\">Submit application</span>'")
+    try:
+        assert got["state"] == "ready"
     finally:
         page.close()
 
@@ -693,10 +753,14 @@ def test_a_fill_outside_the_windows_main_document_remembers_no_form(chrome):
     try:
         got = page.eval("MiBusquedaForm.describe().filter(f => f.type === 'file').map(f => f.id)[0]", context)
         action = {"id": got, "action": "file", "which": "resume"}
-        page.eval(f"MiBusquedaForm.apply([{json.dumps(action)}], {json.dumps(CV)})", context, wait=True)  # no track: a frame or Chrome
+        # Not tracked, as in a frame or Chrome: even with a valid destination and a form that sends to it, nothing is remembered.
+        page.eval("MiBusquedaForm.apply([%s], %s, {vacancy: {destinations: %s}})" % (
+            json.dumps(action), json.dumps(CV), json.dumps(DESTINATIONS)), context, wait=True)
         settle(page, context)
         page.eval(BASE_DONE)
         assert page.eval("MiBusquedaForm.inspect().reason", context) == "forms"
+        touch(page, context)  # the same fill in the main document is remembered, so the refusal above is the missing track
+        assert page.eval("MiBusquedaForm.inspect().state", context) == "ready"
     finally:
         page.close()
 

@@ -198,12 +198,18 @@ def test_the_page_fills_with_a_pass_once_and_writes_the_receipt(running, role, s
     assert stub_credential_store.calls() == []
 
 
-def test_the_window_gets_the_exact_identity_of_the_role_its_address_names_and_an_unlisted_page_none(running, role):
-    """The form window reads a form only by the role's own board and id; an address outside the known systems names none."""
+def test_the_window_gets_the_application_address_of_the_chosen_role_and_of_no_other_page(running, role):
+    """The form window reads a form only by the chosen role's own application address: a page of another known role that
+    is on no list, or outside the known systems, still fills as before but names no address to compare."""
+    win(running.app, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))
+    other = "https://job-boards.greenhouse.io/exampleco/jobs/4009999"
+    status, answer = fill(running, role, url=other)
+    assert status == 200 and "vacancy" not in answer and answer["fields"]
     win(running.app, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))
     page = "https://careers.fictional.example/jobs/program-lead"
-    assert "vacancy" not in fill(running, role, url=page, confirm=EMPLOYER)[1]
-    assert fill(running, role)[1]["vacancy"] == {"board": "exampleco", "id": "4001001"}
+    assert "vacancy" not in fill(running, role, url=page, confirm=EMPLOYER, load="load-2")[1]
+    win(running.app, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))
+    assert fill(running, role, load="load-3")[1]["vacancy"] == {"destinations": [FORM_URL]}
 
 
 def test_a_page_of_another_role_or_a_dead_pass_never_fills(running, role, monkeypatch):

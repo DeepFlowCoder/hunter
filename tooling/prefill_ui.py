@@ -493,11 +493,9 @@ class Views:
         prefill.remember(fields, decisions, row, self.today())
         out["fields"] = decisions
         if version is None and system != prefill.ANY_SYSTEM:
-            try:  # the window's own address names the role: the form window compares a form's route with exactly this
-                _, board, job = prefill.route(url)
-                out["vacancy"] = {"board": board, "id": job}
-            except ValueError:
-                pass
+            found = prefill.vacancy(row, url)  # the form window reads only a form that sends to the role's own application address
+            if found:
+                out["vacancy"] = found
         return out
 
     # ---- «Mis datos» ----

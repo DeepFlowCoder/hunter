@@ -319,6 +319,17 @@ def identities(row, source=None, deep=False):
     return found
 
 
+def vacancy(row, url):
+    """{"destinations": [...]} (the application address Hunter builds for the chosen role) when `url` is that very role's own
+    page, else None: a recognised page of another role, saved or not, identifies nothing for the form window."""
+    try:
+        found = route(url)
+    except ValueError:
+        return None
+    page = apply_url(row) if found in identities(row, deep=True) else None
+    return {"destinations": [page]} if page else None
+
+
 def apply_url(row):
     """The https page where the form of a role shows, else None.
 

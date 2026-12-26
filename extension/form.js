@@ -28,7 +28,7 @@
   // no page data alive; "many" is sticky, since a later partial fill cannot tell which of two forms is the vacancy's.
   let application;
   let applicationForm;
-  let vacancy; // {board, id}: the exact identity of the role the window's address names, sent with the answer
+  let vacancy; // {destinations}: the application addresses the app recognises for the chosen vacancy, sent with the answer
 
   const clean = (text) => String(text || "").replace(/\s+/g, " ").trim();
   const norm = (text) => clean(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -324,7 +324,7 @@
   // files: {resume, note}, the PDFs the app sent; each decision says which one. track: set only for the window's main
   // document, the only place a check is offered; the CV field filled there remembers its form as the candidate for the
   // application (a cover letter or a CV given by label never stands for it), and nothing is read for it elsewhere.
-  // vacancy: the role's exact {board, id} from the app, the only thing a form's route is compared with.
+  // vacancy: the application addresses the app knows for the chosen vacancy, the only thing a form's route is compared with.
   // onlyEmpty (a step that appeared later): controls already answered are skipped
   // and not reported, so the person's own edits and the CV already attached stay.
   async function apply(decisions, files, { onlyEmpty = false, track = false, vacancy: given } = {}) {
@@ -496,7 +496,11 @@
 
   // What the person could press: shown, enabled and not inert or fully transparent.
   const faded = (n) => { for (let node = n; node; node = node.parentElement) if (getComputedStyle(node).opacity === "0") return true; return false; };
-  const usable = (b) => visible(b) && !b.matches(":disabled") && !b.closest("[inert], [aria-disabled=true]") && !faded(b);
+  // A control the mouse cannot reach (no box, or pointer-events off for it and everything inside it) is not pressable either.
+  const reachable = (b) => [...b.getClientRects()].some((r) => r.width > 0 && r.height > 0)
+    && (getComputedStyle(b).pointerEvents !== "none"
+      || [...b.querySelectorAll("*")].some((c) => getComputedStyle(c).pointerEvents !== "none" && c.getClientRects().length > 0));
+  const usable = (b) => visible(b) && !b.matches(":disabled") && !b.closest("[inert], [aria-disabled=true]") && !faded(b) && reachable(b);
 
   // The usable buttons of a form by its own owner list (it follows the form= attribute), with whether each submits. An
   // image input is a submitter the owner list leaves out. A reset or plain button never sends, whatever its text.
@@ -532,24 +536,19 @@
     return found || "una pregunta";
   }
 
-  // An address is the application route of the chosen vacancy only when it is on the page's own origin and its path ends in
-  // the vacancy's exact id as a whole segment (an application word may follow: apply, application, applications, new) under
-  // the same board, or its query carries that exact id and board. A longer number, another job's route or a path that goes
-  // on to any other word (contact, search) is not it, and a missing sign means the person is asked, never a guess.
-  const APPLY_TAIL = new Set(["apply", "application", "applications", "new"]);
+  // An address is a destination of the chosen vacancy only when it is exactly one of the application addresses the app
+  // recognises for that vacancy (same scheme, host and path; an embedded form's own `for` and `token` must match too).
+  // Anything else on the same site, a contact path included, is not it: the person is asked instead of guessing.
   function isApplicationRoute(address) {
-    if (!vacancy || !vacancy.id || !address || /^\s*(#|javascript:)/i.test(address)) return false;
+    if (!vacancy || !Array.isArray(vacancy.destinations) || !address || /^\s*(#|javascript:)/i.test(address)) return false;
+    const place = (url) => `${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, "")}`.toLowerCase();
     let url;
     try { url = new URL(address, document.baseURI); } catch { return false; }
-    if (url.origin !== location.origin) return false;
-    const id = String(vacancy.id).toLowerCase();
-    const board = String(vacancy.board || "").toLowerCase();
-    const word = (text) => { try { return decodeURIComponent(text).toLowerCase(); } catch { return text.toLowerCase(); } };
-    const segments = url.pathname.split("/").filter(Boolean).map(word);
-    const at = segments.indexOf(id);
-    if (at >= 0) return segments.slice(at + 1).every((s) => APPLY_TAIL.has(s)) && (!board || segments.slice(0, at).includes(board));
-    const query = (name) => word(url.searchParams.get(name) || "");
-    return query("token") === id && (!board || query("for") === board);
+    return vacancy.destinations.some((known) => {
+      let wanted;
+      try { wanted = new URL(known); } catch { return false; }
+      return place(wanted) === place(url) && ["for", "token"].every((k) => (wanted.searchParams.get(k) || "") === (url.searchParams.get(k) || ""));
+    });
   }
 
   // The application is the form whose own action is that route.
@@ -561,8 +560,8 @@
   function inspect() {
     const result = (state, extra = {}) => ({ state, missing: [], flagged: [], reason: "", ...extra });
     if (guards > 0) return result("filling");
-    // The application is the form Hunter attached the CV to that the vacancy's own address names in its action (see
-    // ofThisVacancy), kept only while that field still sits in that form, holds the file and no other shown form has a file
+    // The application is the form Hunter attached the CV to whose own action is an application address the app
+    // gave for the chosen vacancy (see ofThisVacancy), kept only while that field still sits in that form, holds the file and no other shown form has a file
     // field of its own. Without those signs nothing of the page is read, not even the file.
     const file = application instanceof WeakRef ? application.deref() : undefined;
     const form = applicationForm && applicationForm.deref();
@@ -655,7 +654,10 @@
       flagged.push("un aviso de la página");
     }
     const buttons = buttonsOf(form);
-    if (buttons.some((b) => b.elsewhere)) return result("help", { reason: "buttons" });
+    // A dialog form only closes its dialog: whatever its button says, it sends nothing.
+    if (buttons.some((b) => b.elsewhere) || (form.getAttribute("method") || "").toLowerCase() === "dialog") {
+      return result("help", { reason: "buttons" });
+    }
     const sends = buttons.filter((b) => b.submit && SENDS.test(b.text)).length;
     const moves = buttons.filter((b) => MOVES.test(b.text)).length;
     const other = buttons.some((b) => b.submit && !SENDS.test(b.text) && !MOVES.test(b.text));
