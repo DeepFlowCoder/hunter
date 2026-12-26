@@ -27,8 +27,8 @@ La app lee cuatro cosas, y nada más:
    empresa y el modelo los eliges en Ajustes → Claude y gastos), un
    modelo que tú eliges puede leer esos correos de proceso solo para nombrar
    empresa, puesto, etapa y fecha; el código guarda un dato solo si una frase del
-   correo lo demuestra, y el correo nunca se guarda. Al encenderlo, la siguiente
-   lectura relee una sola vez con el modelo los correos de proceso que ya tenías guardados.
+   correo lo demuestra, y el correo nunca se guarda. Al encenderlo, la primera
+   lectura en que el modelo puede leer relee una sola vez con él los correos de proceso que ya tenías guardados.
 
 4. **Los mensajes de reclutadores** que LinkedIn te copia a Gmail (remitente
    `inmail-hit-reply@linkedin.com` y direcciones `inmail…` de LinkedIn, nunca

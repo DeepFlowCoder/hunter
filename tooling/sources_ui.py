@@ -641,7 +641,7 @@ if (bridge && box) {
                         raise ValueError("Cambió el modelo del correo desde que abriste esta página. Revisa a quién se "
                                          "enviaría y vuelve a encenderlo.")
                     st = gmail_alerts.load_state_for_write(self.app.gmail_state)
-                    st["recheck"], st[mail_replies.MODEL_REREAD] = True, True  # the next read judges the stored process mail with the model, once
+                    st["recheck"], st[mail_replies.MODEL_REREAD] = True, True  # the first read that can use the model judges the stored process mail with it
                     gmail_alerts.save_state(st, self.app.gmail_state)  # before activating: a failed save must not leave the use on without its re-read
                     mail_llm.activate(sel["provider"], sel["model"], core._today())
                     h._flash("ok", f"Hunter leerá tus correos de proceso con {sel['short']}: en la próxima lectura, también "

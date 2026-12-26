@@ -243,6 +243,10 @@ class Reader:
             self._fallback(self.reason)
             return None
         try:
+            if not activated(self.sel["provider"], self.sel["model"]):
+                self.stopped = True  # the person turned the use off while this run was reading
+                self._fallback("Apagaste la lectura del correo con un modelo; el resto se lee con las reglas.")
+                return None
             sent = excerpt(raw)
             answer = llm_send.send(f"CORREO:\n{sent}", self.sel, system=SYSTEM, schema=SCHEMA, validate=_validate,
                                    max_tokens=MAX_OUTPUT_TOKENS, timeout=60, lock=self.lock, api=self.api,

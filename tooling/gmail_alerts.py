@@ -639,7 +639,7 @@ def mail_handlers(state_path=None, *, lock=None, dry_run=False, model=None):
     company = mail_replies.handler(lock=lock, dry_run=dry_run, reader=reader) if reads_company else None
     recruiter = mail_recruiters.handler(lock=lock, dry_run=dry_run, reader=reader) if reads_recruiters else None
     on_other = mail_recruiters.router(company=company, recruiter=recruiter)
-    # The model reads the stored process mail once after it is turned on (the mark is cleared when the recheck is done).
+    # The model reads the stored process mail once after it is turned on; the mark stays until a recheck's reader has read it.
     recheck = mail_replies.Recheck(lock=lock, reader=reader if st.get(mail_replies.MODEL_REREAD) else None) if company else None
     return on_other, recheck
 

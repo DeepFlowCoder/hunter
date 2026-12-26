@@ -673,7 +673,7 @@ MARKS = ("handled", "how", "process")
 MODEL_READ = ("kind", "date", "time", "on", "lectura")  # the fields of an event read with the model (`mail_llm`)
 KEEP_COPIES = 5  # dated copies of the events file left by `recheck_events`
 STATE_KEY = "mail_rules"
-MODEL_REREAD = "model_reread"  # Gmail state mark set when the «correo» model is turned on: the next recheck, and only it, reads with the model
+MODEL_REREAD = "model_reread"  # Gmail state mark set when the «correo» model is turned on; it stays until a recheck whose reader read the stored mail without stopping, or until the use is turned off
 
 
 def needed(state):
@@ -772,17 +772,22 @@ class Recheck:
 
     def __init__(self, *, events_path=None, lock=None, reader=None):
         self.events_path, self.lock, self.reader = events_path, lock, reader
+        self.spent = False
 
-    needed = staticmethod(needed)
+    def needed(self, state):
+        """Due by the rules or the grant, or because the model's re-read waits and this run has a model reader: with no
+        reader the mark forces nothing, or every read would judge the stored mail again for no change."""
+        return needed(state) or (self.reader is not None and bool(state.get(MODEL_REREAD)))
 
     def done(self, state):
         """Marks the recheck made. The model's one re-read of stored mail (`MODEL_REREAD`) is spent only by a recheck
-        whose reader existed and did not stop; otherwise the mark, and a recheck for it, stay for a run that can read."""
-        spent = self.reader is not None and not self.reader.stopped
-        waiting = bool(state.get(MODEL_REREAD)) and not spent
+        whose reader existed and had not stopped when the stored mail was read; otherwise the mark stays."""
+        waiting = bool(state.get(MODEL_REREAD)) and not self.spent
         done(state)
         if waiting:
-            state[MODEL_REREAD] = state["recheck"] = True
+            state[MODEL_REREAD] = True
 
     def run(self, fetch, dry_run=False):
-        return recheck_events(fetch, events_path=self.events_path, lock=self.lock, dry_run=dry_run, reader=self.reader)
+        counts = recheck_events(fetch, events_path=self.events_path, lock=self.lock, dry_run=dry_run, reader=self.reader)
+        self.spent = self.reader is not None and not self.reader.stopped  # judged here: new mail read later must not undo it
+        return counts

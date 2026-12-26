@@ -49,8 +49,8 @@ def test_pressing_the_switch_turns_it_on_for_exactly_the_model_shown_and_ajustes
     assert gmail_alerts.shown_state(marked)["model_reread"] is True and gmail_alerts.shown_state(marked)["recheck"] is True
     assert "Encendido con Anthropic (EE. UU.)" in fuentes(running)
     assert "Apagar la lectura del correo" in b.get("/ajustes/claude")[2]
-    assert b.post("/perfil/modelo", {"csrf": csrf, "uso": "correo", "apagar_correo": "1"})[0] == 303
-    assert "model_reread" not in gmail_alerts.shown_state(marked)
+    assert b.post("/gmail/modelo", {"csrf": csrf, "estado": "off"})[0] == 303
+    assert mail_llm.any_activated() is False and "model_reread" not in gmail_alerts.shown_state(marked)
     assert b.post("/gmail/modelo", {"csrf": csrf, "estado": "on", "proveedor": "anthropic", "modelo": "claude-haiku-5-5"})[0] == 303
     assert b.post("/perfil/modelo", {"csrf": csrf, "uso": "correo", "apagar_correo": "1"})[0] == 303
     assert mail_llm.any_activated() is False

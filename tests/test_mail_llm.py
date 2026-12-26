@@ -283,6 +283,7 @@ def test_the_gmail_read_after_turning_the_model_on_hands_it_to_the_recheck_once_
     assert plain.reader is None
     done = gmail_alerts.shown_state(state)
     done[mr.MODEL_REREAD] = True
+    recheck.run(lambda i: RAW)
     recheck.done(done)
     assert mr.MODEL_REREAD not in done and not recheck.needed(done)
 
@@ -290,21 +291,42 @@ def test_the_gmail_read_after_turning_the_model_on_hands_it_to_the_recheck_once_
 class StoppedReader:
     stopped = True
 
+    def read(self, raw, received, uses=()):
+        return None
 
-def test_the_model_re_read_mark_survives_a_recheck_that_could_not_read_and_clears_after_one_that_did(process_env):
-    pending = {"connected": True, "recheck": True, mr.MODEL_REREAD: True}
-    for recheck in (mr.Recheck(), mr.Recheck(reader=StoppedReader())):
+
+def _recheck(tmp_path, rd):
+    path = str(tmp_path / "events.json")
+    mr.process("m1", PERSON, lambda: RAW, companies={"exampleco": "Example Co"}, events_path=path, today=TODAY)
+    recheck = mr.Recheck(events_path=path, reader=rd)
+    recheck.run(lambda i: RAW)
+    return recheck
+
+
+def test_the_model_re_read_mark_stays_until_a_recheck_with_a_reader_that_read_and_forces_none_without_one(process_env, tmp_path):
+    pending = {"connected": True, mr.MODEL_REREAD: True, mr.STATE_KEY: mr.RULES_VERSION}
+    for rd in (None, StoppedReader()):
         state = dict(pending)
+        recheck = _recheck(tmp_path, rd)
         recheck.done(state)
-        assert state[mr.MODEL_REREAD] is True and recheck.needed(state)
+        assert state[mr.MODEL_REREAD] is True
+        assert recheck.needed(state) is (rd is not None)  # no reader, no recheck: rules-only passes would repeat forever
     turn_on()
-    for recheck in (mr.Recheck(reader=reader([])),):
-        state = dict(pending)
-        recheck.done(state)
-        assert mr.MODEL_REREAD not in state and not recheck.needed(state)
-    late = {"connected": True, "recheck": True, mr.MODEL_REREAD: True}  # set while a recheck without a reader ran
-    mr.Recheck().done(late)
-    assert late[mr.MODEL_REREAD] is True and late["recheck"] is True
+    state = dict(pending)
+    recheck = _recheck(tmp_path, reader([]))
+    recheck.reader.stopped = True  # stopping on new mail after the stored mail was read does not undo the re-read
+    recheck.done(state)
+    assert mr.MODEL_REREAD not in state and not recheck.needed(state)
+
+
+def test_turning_the_use_off_in_the_middle_of_a_run_stops_the_sends_and_the_rules_read_the_rest():
+    turn_on()
+    calls = []
+    rd = reader(calls)
+    assert judged(rd)["lectura"] == "modelo" and len(calls) == 1
+    mail_llm.deactivate()
+    event = judged(rd)
+    assert "lectura" not in event and len(calls) == 1 and rd.stopped and "Apagaste" in mail_llm.summary()["reason"]
 
 
 def test_the_replay_prints_a_recruiter_proposals_company_and_compares_it_with_the_expected_file(process_env, tmp_path, stub_credential_store):
