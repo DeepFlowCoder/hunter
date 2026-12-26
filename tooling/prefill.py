@@ -337,15 +337,15 @@ def vacancy(row, url):
 
 
 def _same_page(one, other):
-    """Whether two addresses are one page: same host and path (trailing slashes aside) and, for an embedded form, its own
-    `for` and `token`. A query otherwise names no page of its own."""
+    """Whether two addresses are one page: same host and path (trailing slashes aside) and the same query pairs. Another
+    operation reached from the posting's own address (an added query) is a different page."""
     try:
         a, b = urllib.parse.urlsplit(one), urllib.parse.urlsplit(other)
-        qa, qb = urllib.parse.parse_qs(a.query), urllib.parse.parse_qs(b.query)
+        qa, qb = urllib.parse.parse_qsl(a.query, keep_blank_values=True), urllib.parse.parse_qsl(b.query, keep_blank_values=True)
     except ValueError:
         return False
     return ((a.hostname or "").lower() == (b.hostname or "").lower() and a.path.rstrip("/") == b.path.rstrip("/")
-            and all(qa.get(k) == qb.get(k) for k in ("for", "token")))
+            and sorted(qa) == sorted(qb))
 
 
 def apply_url(row):

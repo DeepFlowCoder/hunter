@@ -9,6 +9,7 @@
   globalThis.HunterPuente = true;
 
   async function fill(onlyEmpty = false) {
+    const page = location.href;
     const answer = await native.postMessage({ type: "fill", fields: form.describe() });
     if (!answer || answer.quiet) return { ok: false, quiet: true };
     if (!answer.ok) {
@@ -16,7 +17,7 @@
       return { ok: false };
     }
     const results = await form.apply(answer.fields, { resume: answer.file, note: answer.note_file },
-      { onlyEmpty, track: window === window.top, vacancy: answer.vacancy });
+      { onlyEmpty, track: window === window.top, vacancy: answer.vacancy, page });
     const filled = results.filter((r) => r.action !== "leave" && r.done);
     const left = results.filter((r) => r.action === "leave" || !r.done)
       .map((r) => (r.action === "leave" ? r : { ...r, note: "No pude llenarlo: hazlo tú." }));

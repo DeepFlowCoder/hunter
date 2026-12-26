@@ -326,9 +326,11 @@
   // document, the only place a check is offered; the CV field filled there remembers its form as the candidate for the
   // application (a cover letter or a CV given by label never stands for it), and nothing is read for it elsewhere.
   // vacancy: the application addresses the app knows for the chosen vacancy, the only thing a form's route is compared with.
+  // page: the document address when the plan was asked for, so a navigation inside the document while the answer or the
+  // file was pending ends the reading.
   // onlyEmpty (a step that appeared later): controls already answered are skipped
   // and not reported, so the person's own edits and the CV already attached stay.
-  async function apply(decisions, files, { onlyEmpty = false, track = false, vacancy: given } = {}) {
+  async function apply(decisions, files, { onlyEmpty = false, track = false, vacancy: given, page = location.href } = {}) {
     const results = [];
     const attached = new Map();
     guard(true);
@@ -353,7 +355,7 @@
         application = unsure ? "many" : new WeakRef(file);
         applicationForm = unsure ? undefined : new WeakRef(owner);
         vacancy = unsure ? undefined : given;
-        applicationPage = unsure ? undefined : location.href;
+        applicationPage = unsure ? undefined : page;
       }
     }
     return results;
@@ -541,27 +543,22 @@
 
   // An address is a destination of the chosen vacancy only when the request the browser would make there is exactly one of
   // the application addresses the app recognises for that vacancy: same scheme, host and path (letter case counts), and
-  // the same query pairs, no more and no fewer. A POST keeps the action's own query. A GET replaces it with the form's
-  // fields, so the vacancy's pairs must then be hidden fields of that form. Anything else, a contact path or an added
-  // operation included, is not it: the person is asked instead of guessing.
+  // the same query pairs compared as data (name, value), no more and no fewer. A POST keeps its action's query. A GET
+  // replaces it with the form's own fields, which only a read of the form could show (and a hidden field under a disabled
+  // group is not sent at all), so a GET counts only when the vacancy needs no query pair; otherwise the person is asked.
+  // Anything else, a contact path or an added operation included, is not it. Nothing of the form is read to decide.
   function isApplicationRoute(address, form) {
     if (!vacancy || !Array.isArray(vacancy.destinations) || !address || /^\s*(#|javascript:)/i.test(address)) return false;
     const place = (url) => `${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, "")}`;
-    const pairs = (url) => [...url.searchParams].map(([k, v]) => `${k}=${v}`).sort();
+    const pairs = (url) => JSON.stringify([...url.searchParams].sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0)));
     const post = (form.getAttribute("method") || "").toLowerCase() === "post";
     let url;
     try { url = new URL(address, document.baseURI); } catch { return false; }
-    // The form's fields are listed only when a GET has to carry the vacancy's pairs: any other refusal reads none of them.
-    const hiddenPairs = () => [...ownerList.call(form)].filter((n) => n.type === "hidden" && n.name && !n.disabled).map((n) => `${n.name}=${n.value}`);
     return vacancy.destinations.some((known) => {
       let wanted;
       try { wanted = new URL(known); } catch { return false; }
       if (place(wanted) !== place(url)) return false;
-      const want = pairs(wanted);
-      if (post) return want.join("&") === pairs(url).join("&");
-      if (!want.length) return true;
-      const hidden = hiddenPairs();
-      return want.every((pair) => hidden.filter((h) => h === pair).length === 1 && hidden.filter((h) => h.split("=")[0] === pair.split("=")[0]).length === 1);
+      return post ? pairs(wanted) === pairs(url) : [...wanted.searchParams].length === 0;
     });
   }
 

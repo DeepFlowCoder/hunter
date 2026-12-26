@@ -363,8 +363,9 @@ def test_a_form_whose_action_names_no_job_of_the_pages_address_is_never_read(chr
             page.close()
 
 
-def checked_with(chrome, answer, action, extra=""):
-    """What the check says for a form whose action is `action`, after a fill that carried `answer` as the window's vacancy."""
+def checked_with(chrome, answer, action, extra="", reads=False):
+    """What the check says for a form whose action is `action`, after a fill that carried `answer` as the window's vacancy
+    (with `reads`, also what the page was read for to say it)."""
     page, context = opened(chrome, "comprobar-base")
     try:
         page.eval(f"document.querySelector('form').setAttribute('action', {json.dumps(action)})")
@@ -373,7 +374,8 @@ def checked_with(chrome, answer, action, extra=""):
             json.dumps([{"id": file_id, "action": "file", "which": "resume"}]), json.dumps(CV), json.dumps(answer)), context, wait=True)
         settle(page, context)
         page.eval(BASE_DONE + extra)
-        return page.eval("MiBusquedaForm.inspect().state", context)
+        state = page.eval("MiBusquedaForm.inspect().state", context)
+        return (state, since(page, context)) if reads else state
     finally:
         page.close()
 
@@ -394,20 +396,33 @@ HIDDEN = "document.querySelector('form').insertAdjacentHTML('beforeend', \"<inpu
 
 
 def test_an_embedded_form_is_read_only_when_the_request_it_sends_names_its_own_board_and_job(chrome):
-    """A POST keeps the query of its action; a GET replaces it with the form's fields, so the vacancy then has to be in
-    hidden fields. Another operation, a second identifier or another letter case is not the same destination."""
+    """A POST keeps the query of its action, compared as (name, value) pairs. A GET replaces it with the form's own
+    fields, which the check does not certify: the person is asked, and no field is read to decide."""
     embedded = "https://boards.greenhouse.io/embed/job_app?for=exampleco&token=4001001"
     answer = prefill.vacancy({"url": embedded, "key": "k"}, embedded)
     assert answer == {"destinations": [embedded]}
     contact = "https://boards.greenhouse.io/embed/contact?for=exampleco&token=4001001"
     for action, extra, state in (
-            (embedded, POST, "ready"), (embedded, HIDDEN, "ready"),
-            (embedded, "", "help"),  # GET: the browser drops the query and the form has no such fields
+            (embedded, POST, "ready"),
+            (embedded, HIDDEN, "help"),  # GET with the pairs as hidden fields: not demonstrated, so asked
+            (embedded, HIDDEN + "document.querySelector('form').insertAdjacentHTML('beforeend', '<fieldset disabled><input type=hidden name=x></fieldset>');", "help"),
+            (embedded, "", "help"),  # GET: the browser drops the query
             (contact, POST, "help"), (embedded.replace("4001001", "4001002"), POST, "help"),
             (embedded + "&action=preview", POST, "help"), (embedded + "&token=4001002", POST, "help"),
             (embedded.replace("job_app", "Job_App"), POST, "help"),
-            (embedded, HIDDEN + "document.querySelector('form').insertAdjacentHTML('beforeend', '<input type=hidden name=token value=9>');", "help")):
-        assert checked_with(chrome, answer, action, extra) == state, (action, extra)
+            # one token whose value holds the separators of another pair is not two pairs
+            ("https://boards.greenhouse.io/embed/job_app?for=exampleco%26token%3D4001001", POST, "help"),
+            ("https://boards.greenhouse.io/embed/job_app?for=exampleco&token=4001001&token=4001001", POST, "help")):
+        got, reads = checked_with(chrome, answer, action, extra, reads=True)
+        assert got == state, (action, extra)
+        if state == "help" and extra != POST:
+            assert reads == [], (action, extra)  # a GET is refused before any field of the page is read
+
+
+def test_a_vacancy_without_query_pairs_is_certified_for_its_form_whatever_the_method(chrome):
+    answer = prefill.vacancy({"url": FORM_URL, "key": "k"}, FORM_URL)
+    assert checked_with(chrome, answer, FORM_URL, "") == "ready"
+    assert checked_with(chrome, answer, FORM_URL, POST) == "ready"
 
 
 def test_the_app_names_no_destination_for_a_page_of_another_role_or_a_page_of_no_known_system():
@@ -489,9 +504,10 @@ def test_a_page_that_changes_its_address_without_a_new_document_is_no_longer_the
         page.close()
 
 
-def through_the_bridge(chrome, answer, extra=""):
+def through_the_bridge(chrome, answer, edit=""):
     """The window's own bridge, against a stand-in for the Mac program that replies with `answer` (what the real route
-    returned for the chosen role): what the check says once the bridge filled the page, and what it read to say it."""
+    returned for the chosen role). The person presses the «Comprobar ahora» the bridge drew, edits the page (`edit`) and
+    presses it again: the two sentences shown, and what the first press read."""
     page, context = opened(chrome, "comprobar-base")
     try:
         page.eval("document.querySelector('form').setAttribute('action', %s)" % json.dumps(FORM_URL))
@@ -501,25 +517,48 @@ def through_the_bridge(chrome, answer, extra=""):
             json.dumps(CV["resume"]), json.dumps(answer) if answer else "undefined"), context)
         page.eval(BRIDGE_JS, context)
         settle(page, context)
-        page.eval(BASE_DONE + extra)
-        page.eval("globalThis.mark = reads.length", context)
-        got = page.eval("MiBusquedaForm.inspect()", context)
-        return got, since(page, context)
+        page.eval(BASE_DONE)
+        first = shown_sentence(page)
+        reads = since(page, context)
+        if not edit:
+            return first, None, reads
+        page.eval(edit)
+        return first, shown_sentence(page), reads
     finally:
         page.close()
 
 
 def test_the_bridge_hands_the_servers_vacancy_to_the_check_and_without_it_nothing_is_read(chrome):
     row = {"url": FORM_URL, "key": "k"}
-    ready, _ = through_the_bridge(chrome, prefill.vacancy(row, FORM_URL))
-    assert ready["state"] == "ready"
-    missing, _ = through_the_bridge(chrome, prefill.vacancy(row, FORM_URL), "document.querySelector('input[name=name]').value = '';")
-    assert missing["state"] == "missing"  # the reading follows what the person edits after the bridge's fill
+    ready, missing, _ = through_the_bridge(chrome, prefill.vacancy(row, FORM_URL), "document.querySelector('input[name=name]').value = '';")
+    assert ready.startswith("Última comprobación: Lista para tu clic")
+    assert "Falta contestar" in missing  # the next press in the same page follows what the person edited after the fill
     for answer in (prefill.vacancy(row, "https://job-boards.greenhouse.io/exampleco/jobs/4009999"),
                    prefill.vacancy(row, FORM_URL + "/contact"), None):
-        got, reads = through_the_bridge(chrome, answer)
-        assert (got["state"], got["reason"]) == ("help", "forms")
+        got, _, reads = through_the_bridge(chrome, answer)
+        assert "Necesito tu ayuda" in got, got
         assert reads == []  # no field, notice or file of the page was read
+
+
+def test_a_page_that_moves_while_the_answer_is_pending_is_not_the_one_the_plan_was_for(chrome):
+    """The address is the one the plan was requested at: a navigation inside the document before the answer returns ends
+    the reading, though the page keeps its new address until the person presses."""
+    page, context = opened(chrome, "comprobar-base")
+    try:
+        page.eval("document.querySelector('form').setAttribute('action', %s)" % json.dumps(FORM_URL))
+        answer = prefill.vacancy({"url": FORM_URL, "key": "k"}, FORM_URL)
+        page.eval("""globalThis.webkit = {messageHandlers: {hunter: {postMessage: async (m) => {
+          history.pushState({}, '', '?step=2');
+          return {ok: true, company: 'X', title: 'Y', warnings: [], file: %s, vacancy: %s,
+            fields: [{id: m.fields.find((f) => f.type === 'file').id, action: 'file', which: 'resume'}]}}}}}""" % (
+            json.dumps(CV["resume"]), json.dumps(answer)), context)
+        page.eval(BRIDGE_JS, context)
+        settle(page, context)
+        page.eval(BASE_DONE)
+        got = shown_sentence(page)
+        assert "Lista" not in got, got
+    finally:
+        page.close()
 
 
 def test_two_forms_that_ask_for_a_file_leave_the_file_unread_when_only_one_took_the_cv(chrome):

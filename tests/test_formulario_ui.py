@@ -220,6 +220,13 @@ def test_another_page_of_the_chosen_role_fills_but_names_no_application_address(
     assert status == 200 and answer["fields"] and "vacancy" not in answer
 
 
+def test_the_roles_own_page_with_another_operation_in_its_query_names_no_application_address(running, role):
+    """The page is compared with its whole query: the posting's address plus a query is another page of the same host."""
+    win(running.app, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))
+    status, answer = fill(running, role, url=FORM_URL + "?action=preview")
+    assert status == 200 and "vacancy" not in answer
+
+
 def test_a_failed_read_of_the_roles_own_file_after_the_plan_is_saved_only_withholds_the_address(running, role, monkeypatch):
     win(running.app, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))
     real, record, saved = prefill.identities, prefill.record, []
