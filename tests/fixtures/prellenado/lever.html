@@ -5,7 +5,7 @@
 <!-- Synthetic page modeled on jobs.lever.co/<company>/<id>/apply (server-rendered, uploads on change). Test data only.
      data-auto-submit makes the form submit itself on any change: the prefill guard must cancel it. -->
 <div class="application-page">
-<form id="application-form" action="/lever/1234567/apply" data-auto-submit>
+<form id="application-form" method="post" action="/lever/1234567/apply" data-auto-submit>
 <input type="hidden" name="linkedInData" value="">
 <button type="button" class="postings-btn" id="apply-with-linkedin">Apply with LinkedIn</button>
 <ul>

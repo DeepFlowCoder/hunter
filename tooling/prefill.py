@@ -330,10 +330,27 @@ def vacancy(row, url):
         page = apply_url(row)
     except (ValueError, OSError):
         return None
-    if found not in known or not page:
+    if found not in known or not page or not _is_posting_page(page):
         return None
     own = [row.get("url") or "", _official(row), page]
     return {"destinations": [page]} if any(_same_page(url, mine) for mine in own if mine) else None
+
+
+def _is_posting_page(page):
+    """Whether the role's saved address is the posting or application page itself: a Greenhouse sub-page such as /contact
+    names the same job but is not where the application is sent, and a query that repeats a name (two job tokens) names
+    no single vacancy."""
+    parts = urllib.parse.urlsplit(page)
+    names = [name for name, _ in urllib.parse.parse_qsl(parts.query, keep_blank_values=True)]
+    if len(set(names)) != len(names):
+        return False
+    try:
+        system = route(page)[0]
+    except ValueError:
+        return True
+    if system == "greenhouse" and "/embed/" not in parts.path:
+        return len([x for x in parts.path.split("/") if x]) == 3
+    return True
 
 
 def _same_page(one, other):

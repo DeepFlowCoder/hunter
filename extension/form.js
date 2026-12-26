@@ -324,7 +324,7 @@
 
   // files: {resume, note}, the PDFs the app sent; each decision says which one. track: set only for the window's main
   // document, the only place a check is offered; the CV field filled there remembers its form as the candidate for the
-  // application (a cover letter or a CV given by label never stands for it), and nothing is read for it elsewhere.
+  // application (a cover letter never stands for it, and the label that picked the CV field identifies nothing by itself), and nothing is read for it elsewhere.
   // vacancy: the application addresses the app knows for the chosen vacancy, the only thing a form's route is compared with.
   // page: the document address when the plan was asked for, so a navigation inside the document while the answer or the
   // file was pending ends the reading.
@@ -542,23 +542,21 @@
   }
 
   // An address is a destination of the chosen vacancy only when the request the browser would make there is exactly one of
-  // the application addresses the app recognises for that vacancy: same scheme, host and path (letter case counts), and
-  // the same query pairs compared as data (name, value), no more and no fewer. A POST keeps its action's query. A GET
-  // replaces it with the form's own fields, which only a read of the form could show (and a hidden field under a disabled
-  // group is not sent at all), so a GET counts only when the vacancy needs no query pair; otherwise the person is asked.
-  // Anything else, a contact path or an added operation included, is not it. Nothing of the form is read to decide.
+  // the application addresses the app recognises for that vacancy: a POST (the request that carries the CV, which keeps its
+  // action's query), to the same scheme, host and path (letter case counts) with the same query pairs compared as data
+  // (name, value), no more and no fewer. A GET only opens the posting with the form's fields in its address and a dialog
+  // form only closes the dialog, so neither presents the application: the person is asked. Nothing of the form is read.
   function isApplicationRoute(address, form) {
     if (!vacancy || !Array.isArray(vacancy.destinations) || !address || /^\s*(#|javascript:)/i.test(address)) return false;
+    if ((form.getAttribute("method") || "").toLowerCase() !== "post") return false;
     const place = (url) => `${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, "")}`;
     const pairs = (url) => JSON.stringify([...url.searchParams].sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0)));
-    const post = (form.getAttribute("method") || "").toLowerCase() === "post";
     let url;
     try { url = new URL(address, document.baseURI); } catch { return false; }
     return vacancy.destinations.some((known) => {
       let wanted;
       try { wanted = new URL(known); } catch { return false; }
-      if (place(wanted) !== place(url)) return false;
-      return post ? pairs(wanted) === pairs(url) : [...wanted.searchParams].length === 0;
+      return place(wanted) === place(url) && pairs(wanted) === pairs(url);
     });
   }
 

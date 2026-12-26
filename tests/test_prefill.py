@@ -765,3 +765,16 @@ def test_extension_code_never_submits_opens_linkedin_or_clicks_outside_the_one_h
     assert "fetch(" not in form and "fetch(" not in sources["content.js"] and "fetch(" not in sources["popup.js"]
     worker = sources["worker.js"]
     assert worker.count("fetch(") == 1 and "sender.url" in worker and 'credentials: "omit"' in worker
+
+
+def test_a_saved_address_that_is_not_one_posting_grants_no_application_identity():
+    """A saved link that already ends in a Greenhouse contact sub-page, or an embedded link naming two different jobs, is
+    never the vacancy's application page, though it names a recognised job: the window gets no destination to read."""
+    posting = "https://job-boards.greenhouse.io/exampleco/jobs/4001001"
+    assert prefill.vacancy({"url": posting, "key": "k"}, posting) == {"destinations": [posting]}
+    contact = posting + "/contact"
+    assert prefill.vacancy({"url": contact, "key": "k"}, contact) is None
+    two = "https://boards.greenhouse.io/embed/job_app?for=exampleco&token=4001001&token=4001002"
+    assert prefill.vacancy({"url": two, "key": "k"}, two) is None
+    one = "https://boards.greenhouse.io/embed/job_app?for=exampleco&token=4001001"
+    assert prefill.vacancy({"url": one, "key": "k"}, one) == {"destinations": [one]}

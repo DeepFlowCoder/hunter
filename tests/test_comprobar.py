@@ -391,38 +391,41 @@ def test_a_form_is_read_only_when_it_sends_to_the_address_the_app_builds_for_the
         assert checked_with(chrome, answer, action) == state, action
 
 
-POST = "document.querySelector('form').setAttribute('method', 'post');"
 HIDDEN = "document.querySelector('form').insertAdjacentHTML('beforeend', \"<input type=hidden name=for value=exampleco><input type=hidden name=token value=4001001>\");"
 
 
+GET = "document.querySelector('form').removeAttribute('method');"
+
+
 def test_an_embedded_form_is_read_only_when_the_request_it_sends_names_its_own_board_and_job(chrome):
-    """A POST keeps the query of its action, compared as (name, value) pairs. A GET replaces it with the form's own
-    fields, which the check does not certify: the person is asked, and no field is read to decide."""
+    """Only a POST is certified, its action's query compared as (name, value) pairs. A GET opens the posting with the
+    form's fields in its address, so it presents nothing: the person is asked and no field is read to decide."""
     embedded = "https://boards.greenhouse.io/embed/job_app?for=exampleco&token=4001001"
     answer = prefill.vacancy({"url": embedded, "key": "k"}, embedded)
     assert answer == {"destinations": [embedded]}
     contact = "https://boards.greenhouse.io/embed/contact?for=exampleco&token=4001001"
     for action, extra, state in (
-            (embedded, POST, "ready"),
-            (embedded, HIDDEN, "help"),  # GET with the pairs as hidden fields: not demonstrated, so asked
-            (embedded, HIDDEN + "document.querySelector('form').insertAdjacentHTML('beforeend', '<fieldset disabled><input type=hidden name=x></fieldset>');", "help"),
-            (embedded, "", "help"),  # GET: the browser drops the query
-            (contact, POST, "help"), (embedded.replace("4001001", "4001002"), POST, "help"),
-            (embedded + "&action=preview", POST, "help"), (embedded + "&token=4001002", POST, "help"),
-            (embedded.replace("job_app", "Job_App"), POST, "help"),
+            (embedded, "", "ready"),
+            (embedded, GET + HIDDEN, "help"),  # the pairs as hidden fields: a GET still only opens the posting
+            (embedded, GET, "help"),
+            (embedded, "document.querySelector('form').setAttribute('method', 'dialog');", "help"),
+            (contact, "", "help"), (embedded.replace("4001001", "4001002"), "", "help"),
+            (embedded + "&action=preview", "", "help"), (embedded + "&token=4001002", "", "help"),
+            (embedded.replace("job_app", "Job_App"), "", "help"),
             # one token whose value holds the separators of another pair is not two pairs
-            ("https://boards.greenhouse.io/embed/job_app?for=exampleco%26token%3D4001001", POST, "help"),
-            ("https://boards.greenhouse.io/embed/job_app?for=exampleco&token=4001001&token=4001001", POST, "help")):
+            ("https://boards.greenhouse.io/embed/job_app?for=exampleco%26token%3D4001001", "", "help"),
+            ("https://boards.greenhouse.io/embed/job_app?for=exampleco&token=4001001&token=4001001", "", "help")):
         got, reads = checked_with(chrome, answer, action, extra, reads=True)
         assert got == state, (action, extra)
-        if state == "help" and extra != POST:
-            assert reads == [], (action, extra)  # a GET is refused before any field of the page is read
+        if "method" in extra:
+            assert reads == [], (action, extra)  # a GET or a dialog is refused before any field of the page is read
 
 
-def test_a_vacancy_without_query_pairs_is_certified_for_its_form_whatever_the_method(chrome):
+def test_a_get_form_is_never_certified_even_for_a_vacancy_without_query_pairs(chrome):
     answer = prefill.vacancy({"url": FORM_URL, "key": "k"}, FORM_URL)
     assert checked_with(chrome, answer, FORM_URL, "") == "ready"
-    assert checked_with(chrome, answer, FORM_URL, POST) == "ready"
+    got, reads = checked_with(chrome, answer, FORM_URL, GET, reads=True)
+    assert got == "help" and reads == []
 
 
 def test_the_app_names_no_destination_for_a_page_of_another_role_or_a_page_of_no_known_system():
@@ -457,7 +460,7 @@ def test_a_send_button_that_sends_elsewhere_than_its_form_is_never_ready(chrome,
 def test_a_button_of_a_dialog_form_that_only_closes_it_is_never_announced_as_the_send(chrome):
     page, got, _ = read(chrome, "comprobar-base", BASE_DONE + "document.querySelector('form').setAttribute('method', 'dialog')")
     try:
-        assert (got["state"], got["reason"]) == ("help", "buttons")
+        assert (got["state"], got["reason"]) == ("help", "forms")  # a dialog form is no application form, so nothing of it is read
     finally:
         page.close()
 
@@ -556,7 +559,8 @@ def test_a_page_that_moves_while_the_answer_is_pending_is_not_the_one_the_plan_w
         settle(page, context)
         page.eval(BASE_DONE)
         got = shown_sentence(page)
-        assert "Lista" not in got, got
+        assert "Necesito tu ayuda" in got, got
+        assert since(page, context) == []  # the page was not read to say so
     finally:
         page.close()
 
