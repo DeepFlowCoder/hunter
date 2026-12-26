@@ -15,7 +15,8 @@
       form.panel({ error: answer.error || "Hunter no respondió." });
       return { ok: false };
     }
-    const results = await form.apply(answer.fields, { resume: answer.file, note: answer.note_file }, { onlyEmpty });
+    const results = await form.apply(answer.fields, { resume: answer.file, note: answer.note_file },
+      { onlyEmpty, track: window === window.top });
     const filled = results.filter((r) => r.action !== "leave" && r.done);
     const left = results.filter((r) => r.action === "leave" || !r.done)
       .map((r) => (r.action === "leave" ? r : { ...r, note: "No pude llenarlo: hazlo tú." }));

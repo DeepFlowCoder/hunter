@@ -311,10 +311,7 @@ Enviar, and no model reads the page.
   itself: Hunter reads the page when you press it, shows one sentence headed «Última comprobación» and ending «Si cambias
   algo, vuelve a comprobar», and **presses nothing, writes nothing and sends nothing**; you press Siguiente and Enviar
   yourself. `form.inspect` (`extension/form.js`) is code, no model, and returns labels and booleans, never a value or page
-  text. It first identifies the application: the one visible form that took the CV Hunter attached (a contact form
-  never takes it, and neither a send button nor a name written into a form is a sign of identity); with none, two forms
-  or one the page replaced it asks for help and reads no control, notice or label of any form. A page whose form takes no
-  CV therefore always gets help, never «lista». The reference to that form is weak: nothing of the page is kept. From that form's
+  text. It first identifies the application: the form that owns the CV field the fill attached (a cover letter never counts, and neither a send button nor a name written into a form is a sign of identity), only while that field still holds the file and no other shown form has a file field of its own; it remembers this only in the window's main document, and a second form that took a CV stays ambiguous for the rest of the page. With none, two or one the page emptied it asks for help and reads no control, notice or label of any form. A page whose form takes no CV, or where a contact form took the only one, therefore gets help, never «lista». The reference to that form is weak: nothing of the page is kept. From that form's
   own owner list (`form.elements` of the prototype, so a `form=` control counts, a disabled fieldset does not and a
   control named `elements` hides nothing) it says **Lista para tu clic** only when every required control (natively,
   by `aria-required`, by a `*` in its label, or a Sí/No question by its pressed state; a required menu or question it cannot
@@ -323,7 +320,9 @@ Enviar, and no model reads the page.
   (`aria-invalid` on a field, a group or a widget; a `role=alert` notice is named «un aviso de la página»), and exactly
   one usable submit control reads as a send (Submit, Enviar, Postular…; a reset or plain button, an inert or transparent
   one never does, and another submit control, an image button included, of unrecognised text asks for your help). Labels
-  never repeat what you typed or an error the page put inside the field's own label or legend; no other notice is read for them. With only a next-step button it says it is an intermediate step
+  come only from the field's own label, `aria-label`, legend or the text beside it, with notices and typed values left out at the
+  source (`aria-labelledby` is not followed); a doubtful one reads «una pregunta». Any shown notice of the form (alert, live
+  region, error box) that is not inside a label is flagged as «un aviso de la página» without copying it. With only a next-step button it says it is an intermediate step
   and lists what is missing or to correct, with no mention of Enviar. With a password, a visible captcha or challenge
   (reCAPTCHA, Turnstile, a frame titled «captcha») or more than one sending button it asks for your help and never says
   «lista». If the reading itself fails, the old answer is replaced by «No pude comprobar esta página». While the fill
