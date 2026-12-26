@@ -591,7 +591,7 @@ def _pdf_entry(root, md, sent, errors, data=None):
     newest = max(sources, key=lambda p: p.stat().st_mtime)
     md_text = md.read_text(encoding="utf-8")
     cv = md.parent.name == "CV"
-    entry = {"source": str(md.relative_to(root)), "pdf": relative, "error": "",
+    entry: dict = {"source": str(md.relative_to(root)), "pdf": relative, "error": "",
              "editable": str(sources[-1].relative_to(root))}
     if relative in sent:
         entry["state"] = "enviado"  # a sent copy is kept exactly as sent

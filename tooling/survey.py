@@ -7,6 +7,7 @@ nothing touches a profile until `save` is called with the person's picks.
 import copy
 import json
 import os
+from typing import Any
 
 from tooling import discover, fit_ui, profile_edit, role_fit, state_file, triage
 
@@ -54,7 +55,7 @@ def _percent(text, field):
 def clean(form):
     """The seven answers from a submitted form, validated. Raises ValueError with a message for the person,
     a fit_ui.FieldError when one answer is at fault."""
-    out = {name: "\n".join(_lines(form.get(f"q_{name}"))) for name in TEXT_FIELDS}
+    out: dict[str, Any] = {name: "\n".join(_lines(form.get(f"q_{name}"))) for name in TEXT_FIELDS}
     new = (form.get("q_new") or "").strip()
     out["new"] = _percent(new, "q_new") if new else None
     out["salary"] = _salary(form.get("q_salary"))

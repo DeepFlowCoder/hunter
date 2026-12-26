@@ -67,7 +67,8 @@ class Views:
         shared = survey.profile_lists([prof for _, _, prof in profiles])
         own = {name for name, text in lists.items() if not text.strip() and shared.get(name)}
         lists.update({name: shared[name] for name in own})
-        ideal = a.get("new") if a.get("new") is not None else survey.ideal_default(profiles[0][2])
+        new_share = a.get("new")
+        ideal = new_share if new_share is not None else survey.ideal_default(profiles[0][2])
         ideal = f"{float(ideal):g}"
         if sent:
             lists = {name: sent["form"].get(f"fit_{name}", "") for name in lists}
@@ -145,7 +146,8 @@ class Views:
             with self.app.lock:
                 names = survey.save(
                     paths, {n for n in paths if form.get(f"perfil_{n}")}, lists,
-                    form.get("fit_ideal"), a, {c for c in survey.CHANGES if form.get(f"cambio_{c}")}, cleared)
+                    form.get("fit_ideal"), a, frozenset(c for c in survey.CHANGES if form.get(f"cambio_{c}")),
+                    frozenset(cleared))
         except (ValueError, OSError) as e:
             h.sess["draft_sent"] = {"form": _kept(form, ("fit_", "cambio_", "perfil_")), "error": str(e),
                                     "field": getattr(e, "field", None)}

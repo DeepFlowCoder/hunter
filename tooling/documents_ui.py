@@ -113,7 +113,7 @@ class Views:
                             'guardar aquí no cambia la etapa de la vacante.</p></div>')
                 if row.get("application_path"):
                     saved = applications.packet(row)
-                    if not (saved[1].get("documents") or {}).get("cv"):
+                    if saved is not None and not (saved[1].get("documents") or {}).get("cv"):
                         body.append('<p class=warn>Falta una variante editable. Si solo tienes el PDF, '
                                     'puedes conservarlo como enviado; agrega DOCX o Markdown a tus variantes para preparar un editable.</p>')
                     k = urllib.parse.quote(key, safe="")
@@ -257,7 +257,7 @@ class Views:
         pending = [e for e in states.values() if e["state"] in ("falta", "desactualizado")]
         regenerate = (f'<form method=post action=/documentos/regenerar class=row>{_hidden(h.sess["csrf"], k=row["key"])}'
                       f'<button>Regenerar PDF</button><span class=hint>{len(pending)} por actualizar. '
-                      'Si falla, se conserva el PDF anterior.</span></form>') if pending else ""
+                      'Si falla, se conserva el PDF anterior.</span></form>') if pending and row else ""
         return '<ul class=docs>' + (''.join(items) or '<li>Sin documentos todavía.</li>') + '</ul>' + regenerate
 
     def documento_archivo(self, h):

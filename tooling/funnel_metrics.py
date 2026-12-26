@@ -130,14 +130,14 @@ def weekly(rows, history, receipts=(), decisions=(), as_of=None):
             pair[1] += int(screened)
         applied_this_week += int(start <= applied <= cutoff)
     reasons = Counter(d.get("reason") or "Sin indicar" for d in decisions
-                      if d.get("choice") == "Skipped" and _date(d.get("day")) and start <= _date(d["day"]) <= cutoff)
+                      if d.get("choice") == "Skipped" and (day := _date(d.get("day"))) and start <= day <= cutoff)
     companies = {r["key"]: r.get("company") or "" for r in rows}
     reasoned = sorted(
-        ({"day": _date(d["day"]).isoformat(), "company": companies.get(d.get("key"), ""),
+        ({"day": day.isoformat(), "company": companies.get(d.get("key"), ""),
           "reason": d.get("reason") or "", "against": d.get("against") or ""}
          for d in decisions
          if d.get("choice") == "To Apply" and (d.get("reason") or "").strip()
-         and _date(d.get("day")) and start <= _date(d["day"]) <= cutoff),
+         and (day := _date(d.get("day"))) and start <= day <= cutoff),
         key=lambda x: (x["day"], x["company"]))
     # A Postular below the gate gives its reason either with a confirmed referral or on purpose against the verdict.
     referral_reasons = [{k: x[k] for k in ("day", "company", "reason")} for x in reasoned if not x["against"]]
@@ -166,7 +166,7 @@ def _load_rows(path=None):
     for r in ws.iter_rows(min_row=2, values_only=True):
         if r[2] is None and r[3] is None: continue
         rows.append({"score": r[0], "title": r[2], "company": r[3],
-                     "status": (r[9] or "").strip(), "date": r[11], "lane": r[12]})
+                     "status": str(r[9] or "").strip(), "date": r[11], "lane": r[12]})
     return rows
 
 def main():

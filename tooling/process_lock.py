@@ -36,7 +36,8 @@ class ProcessLock:
             self.depth -= 1
             if self.depth == 0:
                 self.owner = None
-                os.close(self.fd)  # close releases flock even when the operation failed
+                if self.fd is not None:  # close releases flock even when the operation failed
+                    os.close(self.fd)
                 self.fd = None
         finally:
             self.thread.release()

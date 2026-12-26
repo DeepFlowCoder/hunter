@@ -91,7 +91,7 @@ def items_of(text):
                 "url": enclosure.get("url"), "length": enclosure.get("length"),
                 "signature": enclosure.get(f"{{{SPARKLE_NS}}}edSignature")}
         complete = all(v for k, v in item.items() if k != "channel")
-        if not complete or order_key(item["short"]) is None or "]]>" in item["notes"] \
+        if not complete or order_key(item["short"]) is None or "]]>" in (item["notes"] or "") \
                 or item["channel"] not in (None, CANAL_PRUEBA):
             raise SystemExit("la lista anterior no tiene la forma que Hunter publica")
         out.append(item)
@@ -102,11 +102,11 @@ def merge(new, previous):
     """The items of the next list: the newest stable one and, if newer than it, the newest test one."""
     stable = [i for i in [new, *previous] if not i["channel"]]
     testing = [i for i in [new, *previous] if i["channel"]]
-    newest = lambda items: max(items, key=lambda i: order_key(i["short"]), default=None)  # noqa: E731
+    newest = lambda items: max(items, key=lambda i: order_key(i["short"]) or (), default=None)  # noqa: E731
     stable, testing = newest(stable), newest(testing)
     if stable is None:
         raise SystemExit("la lista no tendría ninguna versión estable: publica primero una estable")
-    return [stable] + ([testing] if testing and order_key(testing["short"]) > order_key(stable["short"]) else [])
+    return [stable] + ([testing] if testing and (order_key(testing["short"]) or ()) > (order_key(stable["short"]) or ()) else [])
 
 
 def main(argv=None):

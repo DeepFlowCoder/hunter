@@ -1,10 +1,9 @@
 """Which tooling modules pyright checks, read from pyrightconfig.json (stdlib only).
 
-Intent: pyright checks all of tooling/ except the modules that still fail it, listed in
-the config's `exclude`. That list only shrinks: a module that starts passing leaves
-EXCLUDED and the config in the same change, and no module joins the list. CI runs
-`pyright` with the config (.github/workflows/pruebas.yml), so a new type error in an
-included module fails CI; this test pins which modules the config leaves out.
+Intent: pyright checks all of tooling/ except the modules listed in the config's `exclude`.
+That list only shrinks, and it is empty now: a module that starts failing is fixed, not
+excluded. CI runs `pyright` with the config (.github/workflows/pruebas.yml), so a new type
+error in an included module fails CI; this test pins which modules the config leaves out.
 """
 import json
 import os
@@ -12,56 +11,8 @@ import os
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG = os.path.join(ROOT, "pyrightconfig.json")
 
-# Modules that fail pyright today, written as the config names them. Only shrinks.
-EXCLUDED = {
-    "tooling/agente_key.py",
-    "tooling/app.py",
-    "tooling/capture.py",
-    "tooling/capture_mail.py",
-    "tooling/cards_html.py",
-    "tooling/career_sites.py",
-    "tooling/claude_code.py",
-    "tooling/copiloto.py",
-    "tooling/datos.py",
-    "tooling/datos_zip.py",
-    "tooling/decision_cards.py",
-    "tooling/decision_cards_html.py",
-    "tooling/documents.py",
-    "tooling/documents_ui.py",
-    "tooling/drafting.py",
-    "tooling/fit_compare.py",
-    "tooling/fit_ui.py",
-    "tooling/flow_html.py",
-    "tooling/funnel_metrics.py",
-    "tooling/grouping.py",
-    "tooling/historial_ui.py",
-    "tooling/home_ui.py",
-    "tooling/interview_coach.py",
-    "tooling/linkedin_alerts.py",
-    "tooling/lista_versiones.py",
-    "tooling/mail_replies.py",
-    "tooling/outreach.py",
-    "tooling/panels_html.py",
-    "tooling/paquete.py",
-    "tooling/prefill.py",
-    "tooling/prefill_ui.py",
-    "tooling/prep_llm.py",
-    "tooling/prep_ui.py",
-    "tooling/process_lock.py",
-    "tooling/providers.py",
-    "tooling/publicar.py",
-    "tooling/recordings.py",
-    "tooling/recordings_ui.py",
-    "tooling/referrals.py",
-    "tooling/role_fit.py",
-    "tooling/second_reader.py",
-    "tooling/survey.py",
-    "tooling/survey_ui.py",
-    "tooling/ui_base.py",
-    "tooling/vacante_ui.py",
-    "tooling/voz.py",
-    "tooling/workflow.py",
-}
+# Modules pyright leaves out, written as the config names them. Empty: every module of tooling/ passes basic mode.
+EXCLUDED: set[str] = set()
 
 
 def gate(config=CONFIG):

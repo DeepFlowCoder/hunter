@@ -187,7 +187,7 @@ def credit(provider):
 
 def model_label(provider, model):
     """«Claude Opus 5.5»: a model by its name and who makes it, never by its technical id."""
-    name, who = model_name(model), credit(provider)
+    name, who = model_name(model) or "", credit(provider)
     return name if name.startswith(who) else f"{who} {name}"
 
 
@@ -235,6 +235,8 @@ class Key(str):
     """A key as read from the Keychain, naming the provider it belongs to. Every transport refuses a Key for another
     provider (`_owned_by`), so a provider chosen in Ajustes between reading a key and sending cannot carry one
     company's key to the other."""
+
+    provider: str
 
     def __new__(cls, secret, provider):
         key = super().__new__(cls, secret)
@@ -322,7 +324,7 @@ def _exchange(request, text, key, opener, timeout, company, service):
                                  error_type=coach._safe_error_field(fields.get("type") or fields.get("code"), text, key),
                                  company=company, service=service)
         try:
-            seconds = float(error.headers.get("Retry-After")) if error.headers else 0
+            seconds = float(error.headers.get("Retry-After") or "") if error.headers else 0
         except (ValueError, TypeError):
             seconds = 0
         if seconds > 0:
@@ -493,10 +495,10 @@ def _call_deepseek(text, key, opener=None, *, system, max_tokens, schema=None, t
                                  company="DeepSeek", service="DeepSeek")
         retry_after = error.headers.get("Retry-After") if error.headers else None
         try:
-            seconds = float(retry_after)
+            seconds = float(retry_after or "")
         except (ValueError, TypeError):
             try:
-                seconds = (email.utils.parsedate_to_datetime(retry_after)
+                seconds = (email.utils.parsedate_to_datetime(retry_after or "")
                            - dt.datetime.now(dt.timezone.utc)).total_seconds()
             except (ValueError, TypeError, OverflowError):
                 seconds = 0

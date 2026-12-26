@@ -276,6 +276,8 @@ def run(prompt, system, model, url, secret, tool_names, timeout=TIMEOUT, gate=No
             except OSError:
                 raise Failed("No pude lanzar Claude Code. Revisa que siga instalado.") from None
             pipe, proc.stdin = proc.stdin, None  # communicate() must not also touch it
+            if pipe is None:
+                raise Failed("No pude lanzar Claude Code. Revisa que siga instalado.")
             # Delivery starts while the gate still holds, from a thread: a program that is slow to read must not hold
             # the gate or the deadline, and the conversation never reaches disk.
             outcome, stop = {}, threading.Event()
@@ -308,7 +310,7 @@ def run(prompt, system, model, url, secret, tool_names, timeout=TIMEOUT, gate=No
         text, failed = str(reply["result"]), bool(reply.get("is_error"))
     except (ValueError, KeyError, TypeError):
         text, failed = "", True
-    if proc.returncode or failed or not text.strip():
+    if proc is None or proc.returncode or failed or not text.strip():
         raise Failed("Claude Code no pudo contestar. Revisa que tenga sesión (en Terminal: `claude auth status`) "
                      "y que tu plan tenga límite disponible.")
     return text

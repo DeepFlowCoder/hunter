@@ -48,8 +48,9 @@ def sync_extension(root=ROOT):
 
 def extension_folder(root=ROOT):
     """Where the person loads the extension from: the data folder's copy, or `extension/` in the project."""
-    if data_folder():
-        return os.path.join(data_folder(), EXTENSION_DIR)
+    folder = data_folder()
+    if folder:
+        return os.path.join(folder, EXTENSION_DIR)
     return os.path.join(root, "extension")
 
 

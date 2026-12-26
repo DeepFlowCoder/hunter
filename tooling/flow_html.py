@@ -185,10 +185,11 @@ def leading_interview(rows, hist, today):
         if not c["booking"]:
             continue
         when, ahead = interview_when(c["booking"], today)
-        days = (workflow.date(c["booking"]["date"]) - workflow.date(today)).days
-        if ahead and days <= 7:
+        booked, today_day = workflow.date(c["booking"]["date"]), workflow.date(today)
+        days = (booked - today_day).days if booked and today_day else None
+        if ahead and days is not None and days <= 7:
             coming.append((interview_sort(c["booking"]), r, c, when, True))
-        elif not ahead and days >= -2 and not any(
+        elif not ahead and days is not None and days >= -2 and not any(
                 x["stage"] == r["status"] and x["saved_on"] >= c["since"] for x in interviews.records(r["key"])):
             past.append((interview_sort(c["booking"]), r, c, when, False))
     coming.sort(key=lambda x: x[0])
@@ -248,7 +249,7 @@ def interview_when(booking, today, now=None):
     start = datetime.datetime.combine(datetime.date.fromisoformat(booking["date"]),
                                       datetime.time.fromisoformat(booking["time"]),
                                       zoneinfo.ZoneInfo(booking["zone"])).astimezone()
-    day, today = start.date(), workflow.date(today)
+    day, today = start.date(), workflow.date(today) or datetime.date.today()
     named = {0: "hoy", 1: "mañana", -1: "ayer"}.get((day - today).days)
     text = f"{named or prep.WEEKDAYS[day.weekday()] + ' ' + str(day.day) + ' ' + prep.MONTHS[day.month - 1]}, {start:%H:%M}"
     ahead = day > today if day != today else (now or datetime.datetime.now().astimezone()) < start
@@ -267,9 +268,10 @@ def offer_deadline_line(row, today):
     """«Responde antes del 12 dic 2026, en 5 días» from the reply-by date the person confirmed, or the words that say
     there is none yet."""
     dates = [e["date"] for e in mail_replies.dates_for(row["key"], today) if e["on"] == "deadline"]
-    if not dates:
+    due = workflow.date(dates[0]) if dates else None
+    if due is None:
         return "Sin fecha para responder todavía: ábrela y anótala."
-    days = (workflow.date(dates[0]) - workflow.date(today)).days
+    days = (due - (workflow.date(today) or datetime.date.today())).days
     return f"Responde antes del {ui_text.date(dates[0])}, " + ("hoy" if days == 0 else f"en {ui_text.n(days, 'día', 'días')}")
 
 
@@ -315,7 +317,7 @@ def stage_html(row, csrf, hist, today):
             "Sin fecha registrada" if not c["since"] else f"Desde {ui_text.date(c['since'])}")
     out = [f"<p><b>{_e(c['label'])} · {_e(when) if when else state}</b><br><span class=hint>{_e(text)}</span></p>"]
     for e in mail_replies.events_for(row["key"])[-3:]:
-        out.append(f"<p class=hint>✉ {_e(MAIL_ES.get(e.get('kind'), e.get('kind')))} · "
+        out.append(f"<p class=hint>✉ {_e(MAIL_ES.get(e.get('kind') or '', e.get('kind')))} · "
                    f"{_e(ui_text.date(e.get('at')))} <span class=ev>(solo se guarda el estado, no el texto)</span></p>")
     out += [f"<p class=hint>✉ Del correo: {_e(ui_text.mail_date(d))}</p>" for d in mail_replies.dates_for(row["key"], today)]
     status = row.get("status") or ""
@@ -325,14 +327,15 @@ def stage_html(row, csrf, hist, today):
     labels = {"Phone Screen": "Tengo entrevista", "Technical": "Pasé a técnica", "Onsite": "Pasé a final", "Offer": "Tengo oferta"}
     if status in workflow.INTERVIEWS:
         # The interview leads: prepare before its hour, debrief after; moving on is a menu choice.
+        interview_next = workflow.NEXT[status]
         debriefed = any(x["stage"] == status and x["saved_on"] >= c["since"] for x in saved)
         prepare = f'<a class="btn{" p" if ahead or not (when or debriefed) else ""}" href="/preparar?k={k}">Preparar entrevista</a>'
         debrief = f'<a class="btn{" p" if when and not ahead else ""}" href="/resumen?k={k}">¿Cómo te fue?</a>'
         buttons = prepare if ahead else debrief if when else "" if debriefed else prepare + debrief
         out.append(f'<div class=row>{buttons}</div>' if buttons else "")
-        out.append(f'<details class=stage-menu><summary>{_e(labels[nxt])} o cerrar…</summary>'
+        out.append(f'<details class=stage-menu><summary>{_e(labels[interview_next])} o cerrar…</summary>'
                    f'<form method=post action=/etapa class=row>{_hidden(csrf, k=row["key"], actual=status)}'
-                   f'<button name=etapa value="{nxt}">{labels[nxt]}</button>'
+                   f'<button name=etapa value="{interview_next}">{labels[interview_next]}</button>'
                    '<button name=etapa value=Withdrawn>Cerrar</button></form></details>')
     elif status == "Offer":
         out.append(f"<p><b>{_e(offer_deadline_line(row, today))}</b></p>"
@@ -488,7 +491,7 @@ def sunday_html(summary):
         out.append('<p class=hint>Ninguna postulación tuvo una referencia confirmada al postular; cuando la haya, '
                    'aquí verás la comparación con y sin referencia.</p>')
     if s["by_week"]:
-        heads = ("Con referencia", "Sin referencia", "Total") if warm else ("Llegaron a primera llamada",)
+        heads = ["Con referencia", "Sin referencia", "Total"] if warm else ["Llegaron a primera llamada"]
         out.append('<table class=review-table><thead><tr><th>Semana y tipo de puesto</th>'
                    + "".join(f"<th>{h}</th>" for h in heads) + '</tr></thead><tbody>')
         for (week, lane), groups in sorted(s["by_week"].items(), reverse=True):

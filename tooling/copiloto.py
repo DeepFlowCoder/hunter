@@ -7,6 +7,7 @@ person leaves, and `verify_free` drops any sentence with a figure or a label tha
 its figure check too). Labels become company and title only when the screen is drawn. `USE` («asistente») is the agent in each
 card's use (`agente_tarjeta`), priced and budgeted.
 """
+import datetime as dt
 import os
 import re
 
@@ -47,7 +48,7 @@ def situation(candidates, rows, hist, today, stories_for=lambda row: [], search=
     `stories_for(row)` the titles of the stories prep chose for its next interview. `search` is
     {"last": ISO date or None, "daily": daily_schedule status}; without it no search card is drawn.
     """
-    day = workflow.date(today)
+    day = workflow.date(today) or dt.date.today()
     apply_ = [c for c in candidates if c["result"]["recommendation"] == "APPLY"]
     referral = [c for c in candidates
                 if c["result"]["recommendation"] == "CONSIDER" and c.get("ref_state") == "confirmed"]
@@ -56,8 +57,9 @@ def situation(candidates, rows, hist, today, stories_for=lambda row: [], search=
         if (r.get("status") or "") not in workflow.STAGES:
             continue
         c = workflow.clock(r, hist, today)
-        if c["state"] == "stuck":
-            stuck.append((r, c, (day - workflow.date(c["due"])).days))
+        due = workflow.date(c["due"])
+        if c["state"] == "stuck" and due:
+            stuck.append((r, c, (day - due).days))
     stuck.sort(key=lambda x: -x[2])
     interviews = []
     for r in rows:
@@ -67,14 +69,15 @@ def situation(candidates, rows, hist, today, stories_for=lambda row: [], search=
         if not c["booking"]:
             continue
         when, ahead = flow_html.interview_when(c["booking"], today)
-        days = (workflow.date(c["booking"]["date"]) - day).days
-        if ahead and days <= 7:
+        booked = workflow.date(c["booking"]["date"])
+        days = (booked - day).days if booked else None
+        if ahead and days is not None and days <= 7:
             interviews.append((flow_html.interview_sort(c["booking"]), r, c, when, days))
     interviews.sort(key=lambda x: x[0])
     return {"today": day.isoformat(), "apply": apply_, "referral": referral, "stuck": stuck,
             "interviews": [(r, c, when, days, list(stories_for(r))) for _, r, c, when, days in interviews],
             "search": search and {"daily": search["daily"], "last": search["last"],
-                                  "age": (day - workflow.date(search["last"])).days if search["last"] else None}}
+                                  "age": (day - last).days if (last := workflow.date(search["last"])) else None}}
 
 
 def _role(row):

@@ -139,7 +139,7 @@ package checks and release probes.
 | Function-level cycles do not grow | `tests/test_module_boundaries.py` | 2 listed sets, shrink-only |
 | Each tooling module imports its siblings by package name, so a stray file under a sibling's name never replaces it | `tests/test_tooling_package.py` | every tooling module |
 | No file in `tooling/` or `tests/` passes the line cap | `tests/test_file_length.py` | 1,000 lines; `discover.py` allowed 1,100 and `test_app.py` 1,700, shrink-only |
-| pyright checks every module not listed as failing | `pyrightconfig.json`, `tests/test_type_gate.py` | 117 of 164 modules checked; 47 excluded, shrink-only |
+| pyright checks every module not listed as failing | `pyrightconfig.json`, `tests/test_type_gate.py` | all 164 modules checked; none excluded, the list is empty and may only shrink |
 | `AGENTS.md` stays under its byte cap, and every file, route and test it or a skill in `.agents/skills` names exists | `tests/test_agents_md.py` | `CAP` bytes, shrink-only |
 
 Notes on the counts:
@@ -173,10 +173,9 @@ Notes on the counts:
 
 - `ruff.toml` selects E9, F (F811 included) and ANN201 only for `discover`,
   `pipeline_db` and `app_core`.
-- `pyrightconfig.json` checks all of `tooling/` in basic mode except its `exclude`
-  list. A module that starts passing leaves that list and `tests/test_type_gate.py`'s
-  copy in the same change; the next ones by dependents are `second_reader`,
-  `workflow`, `bank` and `providers`.
+- `pyrightconfig.json` checks all of `tooling/` in basic mode, with no `exclude` list.
+  A module that starts failing is fixed in the change that breaks it, never excluded;
+  `tests/test_type_gate.py` pins the empty set.
 - Siblings are imported as `from tooling import x`. Before removing an import that looks unused, search for who reaches the name as
   `mod.name` (functions such as `discover._fold`, modules, constants).
 - A pytest fixture shared by several test files lives in a `tests/support_<owner>.py`

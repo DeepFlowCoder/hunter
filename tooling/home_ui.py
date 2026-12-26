@@ -34,7 +34,7 @@ class Views:
         s = funnel_metrics.summarize(rows, hist)
         selected = h.q.get("domingo") or funnel_metrics.sunday(core._today()).isoformat()
         day = workflow.date(selected)
-        if not day or selected != day.isoformat() or day.weekday() != 6 or day > workflow.date(core._today()):
+        if not day or selected != day.isoformat() or day.weekday() != 6 or day > (workflow.date(core._today()) or dt.date.today()):
             return h._plain(400, "Elige un domingo que ya haya llegado.")
         decisions = db_rows("SELECT * FROM app_decisions") if os.path.isfile(pipeline_db.DB) else []
         weekly = funnel_metrics.weekly(rows, hist, outreach.records(), decisions, selected)
@@ -69,7 +69,7 @@ class Views:
                   ("weakness", "3 · ¿Qué quedó flojo?", [(x, x) for x in interviews.WEAKNESSES]),
                   ("next_step", "4 · ¿Siguiente paso?", [("wait", "No dijeron; esperar"), ("next", "Pasé a " + workflow.STAGES[nxt]),
                                                            ("rejected", "Me rechazaron"), ("close", "Decidí cerrar")]),
-                  ("days", "5 · ¿Cuándo esperas respuesta?", [(str(n), f"En {n} días · {ui_text.date(workflow.deadline(workflow.date(core._today()), n).isoformat())}") for n in (3, 5, 7)])]
+                  ("days", "5 · ¿Cuándo esperas respuesta?", [(str(n), f"En {n} días · {ui_text.date(workflow.deadline(workflow.date(core._today()) or dt.date.today(), n).isoformat())}") for n in (3, 5, 7)])]
         body = [head_html("Resumen de 5 toques", f"{r['company']} · {r['title']} ({c['label']})")
                 + '<p>Elige una respuesta por paso. El quinto toque guarda el resumen; podrás revisar las cinco antes.</p>'
                 f'<form class=box method=post action=/resumen data-debrief>{_hidden(h.sess["csrf"], k=r["key"], actual=r["status"], desde=c["since"])}']

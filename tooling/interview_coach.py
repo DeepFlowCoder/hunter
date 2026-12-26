@@ -116,7 +116,7 @@ class APIError(ValueError):
                        403: 'La clave no tiene permiso para este modelo.',
                        429: f'{company} limitó las consultas. Intenta más tarde.',
                        503: f'{company} está saturado. Intenta más tarde.',
-                       529: f'{company} está saturado. Intenta más tarde.'}.get(status)
+                       529: f'{company} está saturado. Intenta más tarde.'}.get(status or 0)
         explanation = explanation or {'timeout': f'{service} tardó demasiado. Intenta de nuevo.',
                                       'network': f'No pude conectar con {service}. Revisa tu conexión.',
                                       'invalid_response': f'La respuesta de {service} no se pudo usar.',
@@ -194,10 +194,10 @@ def call_api(text, key, opener=None, *, system=SYSTEM, max_tokens=1800, schema=N
         failure = APIError('http', message, status=error.code, error_type=error_type)
         retry_after = error.headers.get('Retry-After') if error.headers else None
         try:
-            seconds = float(retry_after)
+            seconds = float(retry_after or '')
         except (ValueError, TypeError):
             try:
-                seconds = (email.utils.parsedate_to_datetime(retry_after) - dt.datetime.now(dt.timezone.utc)).total_seconds()
+                seconds = (email.utils.parsedate_to_datetime(retry_after or '') - dt.datetime.now(dt.timezone.utc)).total_seconds()
             except (ValueError, TypeError, OverflowError):
                 seconds = 0
         if seconds > 0:
@@ -309,6 +309,8 @@ def coach(row, session, snapshot, confirmed, *, keychain=None, api=None, lock=No
         # Remote output is untrusted prose; views escape it and never execute it.
         bank.private_write(rec.file(row, session, 'coaching.md'), f'# Coaching con {providers.credit(sel["provider"])}\n\n' + answer + '\n')
         result = rec.feedback(row, session)
+        if result is None:  # context() read the same debrief before the call; only a race could drop it
+            raise ValueError('Primero confirma tu voz y genera el feedback local.')
         result['coaching'] = answer
         result['next'] = result['next'][:3]
         bank.private_write(rec.file(row, session, 'feedback.json'), json.dumps(result, ensure_ascii=False, indent=2))

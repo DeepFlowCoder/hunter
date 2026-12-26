@@ -104,8 +104,8 @@ def applied(rows, hist, today, window=None):
         sent_on = first.get((r["key"], True))
         chose_on = first.get((r["key"], False))
         live = status in SENT | PREPARING
-        recent = bool(sent_on and day and workflow.date(sent_on)
-                      and 0 <= (day - workflow.date(sent_on)).days <= window)
+        sent_day = workflow.date(sent_on) if sent_on else None
+        recent = bool(sent_day and day and 0 <= (day - sent_day).days <= window)
         if not ck or not (live or recent):
             continue
         entry = {"key": r["key"], "company": r.get("company") or "", "title": r.get("title") or "",

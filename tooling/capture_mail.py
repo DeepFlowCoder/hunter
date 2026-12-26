@@ -21,7 +21,7 @@ class _Links(HTMLParser):
         self.links, self.text = [], []
 
     def handle_starttag(self, tag, attrs):
-        href = dict(attrs).get("href", "")
+        href = dict(attrs).get("href") or ""  # a bare <a href> has no value
         if tag == "a" and href.startswith(("https://", "http://")):
             self.links.append(href)
 

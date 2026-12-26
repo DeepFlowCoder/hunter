@@ -1,4 +1,6 @@
 """«Hoy, Hunter» and «En curso» panels (no longer on the home): only counts Hunter already computes elsewhere."""
+import datetime as dt
+
 from tooling import workflow
 from tooling.ui_base import _e, is_new
 
@@ -6,10 +8,10 @@ from tooling.ui_base import _e, is_new
 def counts(rows, hist, candidates, today):
     """new = what Decidir's «Nuevas» counts; closed = the app's own 30-day closes since yesterday;
     stuck/waiting = the stage clocks of En curso (workflow.clock), live stages only."""
-    day = workflow.date(today)
+    day = workflow.date(today) or dt.date.today()
     clocks = [workflow.clock(r, hist, today) for r in rows if (r.get("status") or "") in workflow.STAGES]
     closed = {h["key"] for h in hist if h.get("op") == "app-auto-close-30d"
-              and workflow.date(h.get("snapshot_date")) and 0 <= (day - workflow.date(h["snapshot_date"])).days <= 1}
+              and (closed_on := workflow.date(h.get("snapshot_date"))) and 0 <= (day - closed_on).days <= 1}
     return {"new": sum(is_new(r, today) for r in candidates), "closed": len(closed),
             "stuck": sum(c["state"] == "stuck" for c in clocks), "waiting": sum(c["state"] == "waiting" for c in clocks)}
 

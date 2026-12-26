@@ -132,11 +132,11 @@ def export(root, out_path, db=None, lock=None, now=None):
         with (lock if lock is not None else contextlib.nullcontext()):
             files = exportable(root)
             copy = _db_copy(db, work) if db and os.path.isfile(db) and os.path.commonpath([root, db]) == root else None
-            db_rel = os.path.relpath(db, root).replace(os.sep, "/") if copy else None
+            db_rel = os.path.relpath(db, root).replace(os.sep, "/") if copy and db else None
             if copy and db_rel not in files:
                 files.append(db_rel)
                 files.sort()
-            snapshot = {rel: (copy if rel == db_rel else os.path.join(root, rel)) for rel in files}
+            snapshot = {rel: (copy if rel == db_rel and copy else os.path.join(root, rel)) for rel in files}
             if lock is not None:
                 snapshot = {rel: src if rel == db_rel else _copy(src, os.path.join(work, "archivos", rel))
                             for rel, src in snapshot.items()}
@@ -275,7 +275,8 @@ def candidate(rel):
 
 class Paquete:
     def __init__(self, stage, root_rel, files, manifest, resumen):
-        self.stage, self.root_rel, self.files, self.manifest, self.resumen = stage, root_rel, files, manifest, resumen
+        self.stage, self.root_rel, self.files, self.manifest = stage, root_rel, files, manifest
+        self.resumen: dict | None = resumen
 
     def path(self, rel):
         return os.path.join(self.stage.dir, self.root_rel, rel)

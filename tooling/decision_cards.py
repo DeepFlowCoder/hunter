@@ -6,6 +6,8 @@ body) and this Mac's import record. Deciding a new role is the deck's (`deck_ui`
 or sends: `decision_cards_html` draws each card with buttons that post to the handler its own screen already uses,
 so a card can do nothing its screen refuses.
 """
+import datetime as dt
+
 from tooling import grouping, mail_process, outreach, workflow
 
 REPLY_DAYS = 14  # a company's mail asks for an answer this long; older ones stay in the role's own screen
@@ -30,7 +32,7 @@ def setup_cards(setup):
 
 def _replies(mails, rows, hist, today):
     """One card per role with a mail the person has not dealt with: its newest one, newest role first."""
-    day, by_key, newest = workflow.date(today), {r["key"]: r for r in rows}, {}
+    day, by_key, newest = workflow.date(today) or dt.date.today(), {r["key"]: r for r in rows}, {}
     for e in mails:
         at = workflow.date(e.get("at"))
         if (e.get("handled") or e.get("kind") not in MAIL_KINDS or e.get("key") not in by_key or at is None
@@ -74,7 +76,8 @@ def _next(sit, rows, hist, receipts, answering, asked=frozenset()):
         if r["key"] in answering or (r.get("status") or "") in grouping.PREPARING:
             continue
         sent = outreach.receipt(r, "followup", hist, receipts)
-        if sent and workflow.date(today) < workflow.date(outreach.due(r, "followup", hist, today, receipts)):
+        due = workflow.date(outreach.due(r, "followup", hist, today, receipts))
+        if sent and due and (workflow.date(today) or dt.date.today()) < due:
             continue
         cards.append({"id": "stuck:" + r["key"], "kind": "stuck", "row": r, "clock": c, "over": over,
                       "followed": sent["sent_on"] if sent else "",
@@ -114,5 +117,5 @@ def build(sit, rows, hist, mails=(), receipts=(), setup=None, answered=()):
     process = mail_process.asks(mails, rows, sit["today"])
     families = [setup_cards(setup or {}), replies, _offers(mails, rows, set(answered)), process,
                 _next(sit, rows, hist, receipts, {c["row"]["key"] for c in replies},
-                      {c["row"]["key"] for c in process if c["kind"] == "process"})]
+                      frozenset(c["row"]["key"] for c in process if c["kind"] == "process"))]
     return [f[i] for i in range(max(map(len, families))) for f in families if i < len(f)] + _search(sit)

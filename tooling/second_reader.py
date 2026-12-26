@@ -700,8 +700,8 @@ class Caller:
                 self.error = error
             else:
                 self.consecutive_failed = 0
-            retryable = error and (error.get("status") in (429, 529) or error.get("kind") == "timeout")
-            if not self.automatic or not retryable or attempt == 2 or self.consecutive_failed >= 2:
+            retryable = error is not None and (error.get("status") in (429, 529) or error.get("kind") == "timeout")
+            if error is None or not self.automatic or not retryable or attempt == 2 or self.consecutive_failed >= 2:
                 break
             # 1–2s then 2–3s. Retry-After is honored only within a bounded
             # 30s wait; a longer request stays pending until the next run.

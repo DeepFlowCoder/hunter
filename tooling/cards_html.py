@@ -562,7 +562,7 @@ def second_box_html(csrf, budget=None):
                 if use["unpriced"] else "")
     warn = {"missing": f"No encontré tu clave de {_e(company)} en el Llavero ({_e(ui_text.date(when))}): por ahora solo reglas. "
                        "Guárdala desde esta misma página.",
-            "error": f"No pude leer tu clave de {_e(company)} del Llavero ({_e(ui_text.date(when))}): por ahora solo reglas."}.get(key)
+            "error": f"No pude leer tu clave de {_e(company)} del Llavero ({_e(ui_text.date(when))}): por ahora solo reglas."}.get(key or "")
     plan = not providers.uses_key(sel["provider"])
     how = ("con tu suscripción de Claude, a través de tu programa Claude Code, sin costo por lectura y dentro del límite de tu plan "
            f"(hasta {second_reader.PLAN_DAILY_READINGS} lecturas al día)" if plan
@@ -691,7 +691,7 @@ def models_box_html(csrf, budget=None):
         estado = [f"guardada desde la app el {_e(ui_text.date(saved))}"] if saved else []
         extra = {"missing": f"la última consulta no la encontró en el Llavero ({_e(ui_text.date(when))})",
                  "error": f"la última consulta no pudo leerla ({_e(ui_text.date(when))})",
-                 "ok": "la última consulta la usó sin problema"}.get(status)
+                 "ok": "la última consulta la usó sin problema"}.get(status or "")
         if extra:
             estado.append(extra)
         hint = " · ".join(estado) or "todavía no registrada"

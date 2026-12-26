@@ -15,8 +15,10 @@ ANSWER_DAYS = 5  # calendar days, not business days (docs/app.md «Referencias y
 
 
 def answer_by(sent_on):
-    """The day a request or follow-up sent on `sent_on` stops waiting: its reminder or review is due from then on."""
-    return workflow.deadline(workflow.date(sent_on), ANSWER_DAYS)
+    """The day a request or follow-up sent on `sent_on` stops waiting: its reminder or review is due from then on.
+    None when `sent_on` is not a date."""
+    sent = workflow.date(sent_on)
+    return workflow.deadline(sent, ANSWER_DAYS) if sent else None
 
 
 def records():
@@ -49,10 +51,12 @@ def due(row, kind, hist, today=None, saved=None):
     saved = records() if saved is None else saved
     sent = receipt(row, kind, hist, saved)
     if sent:
-        return answer_by(sent["sent_on"]).isoformat()
+        answer = answer_by(sent["sent_on"])
+        return answer.isoformat() if answer else ""
     if kind == "referral_followup":
         ask = receipt(row, "referral", hist, saved)
-        return answer_by(ask["sent_on"]).isoformat() if ask and ask["state"] == "sent" else ""
+        answer = answer_by(ask["sent_on"]) if ask and ask["state"] == "sent" else None
+        return answer.isoformat() if answer else ""
     return workflow.clock(row, hist, today)["due"] if kind == "followup" else ""
 
 
@@ -70,8 +74,9 @@ def allowed(row, kind, hist, today=None):
     if kind == "referral_followup":
         d = due(row, kind, hist, today)
         ask = receipt(row, "referral", hist)
-        return bool(ask and ask["state"] == "sent" and d and
-                    workflow.date(d) <= (workflow.date(today) or dt.date.today()))
+        due_day = workflow.date(d)
+        return bool(ask and ask["state"] == "sent" and due_day and
+                    due_day <= (workflow.date(today) or dt.date.today()))
     return row.get("status") in {"Applied", "Submitted", "Phone Screen", "Technical", "Onsite"}
 
 
