@@ -428,6 +428,14 @@ def test_a_get_form_is_never_certified_even_for_a_vacancy_without_query_pairs(ch
     assert got == "help" and reads == []
 
 
+def test_a_post_that_would_send_the_cv_by_name_only_is_never_certified_and_reads_nothing(chrome):
+    """The default encoding sends a chosen file's name, not its bytes: not a CV that leaves with the application."""
+    answer = prefill.vacancy({"url": FORM_URL, "key": "k"}, FORM_URL)
+    for edit in ("document.querySelector('form').removeAttribute('enctype');", "document.querySelector('form').enctype = 'text/plain';"):
+        got, reads = checked_with(chrome, answer, FORM_URL, edit, reads=True)
+        assert got == "help" and reads == [], edit
+
+
 def test_the_app_names_no_destination_for_a_page_of_another_role_or_a_page_of_no_known_system():
     row = {"url": FORM_URL, "key": "k"}
     assert prefill.vacancy(row, "https://job-boards.greenhouse.io/exampleco/jobs/4009999") is None
@@ -922,7 +930,7 @@ def test_a_cv_field_the_page_moves_to_another_form_no_longer_identifies_the_form
         prefill_for_real(page, context)
         page.eval(BASE_DONE)
         assert page.eval("MiBusquedaForm.inspect().state", context) == "ready"
-        page.eval("document.body.insertAdjacentHTML('beforeend', '<form id=elsewhere action=/jobs/1234567/applications><input name=other value=x><button>Send</button></form>');"
+        page.eval("document.body.insertAdjacentHTML('beforeend', '<form id=elsewhere method=post enctype=multipart/form-data action=/jobs/1234567/applications><input name=other value=x><button>Send</button></form>');"
                   "document.querySelector('input[type=file]').setAttribute('form', 'elsewhere')")
         page.eval("globalThis.mark = reads.length", context)
         assert page.eval("MiBusquedaForm.inspect().reason", context) == "forms"
@@ -965,7 +973,7 @@ def test_a_competing_next_step_submit_is_said_in_words_that_do_not_make_next_a_s
 def test_a_cv_field_the_page_moves_while_it_is_attached_identifies_nothing_and_never_keeps_the_send_blocked(chrome):
     page, context = opened(chrome, "comprobar-base")
     try:
-        page.eval("document.body.insertAdjacentHTML('beforeend', '<form id=elsewhere action=/jobs/1234567/applications><input name=other value=x><button>Send</button></form>');"
+        page.eval("document.body.insertAdjacentHTML('beforeend', '<form id=elsewhere method=post enctype=multipart/form-data action=/jobs/1234567/applications><input name=other value=x><button>Send</button></form>');"
                   "document.querySelector('input[type=file]').addEventListener('change', (e) => e.target.setAttribute('form', 'elsewhere'))")
         touch(page, context)
         got = page.eval("MiBusquedaForm.inspect()", context)

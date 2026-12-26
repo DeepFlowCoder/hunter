@@ -10,7 +10,7 @@
 <div role="alert" id="contact-alert" hidden>Message is required</div>
 <button type="submit">Send message</button>
 </form>
-<form method="post" action="/jobs/1234567/applications" id="application">
+<form method="post" enctype="multipart/form-data" action="/jobs/1234567/applications" id="application">
 <input type="file" name="candidate[resume]">
 <label>Full name <input type="text" name="name" required></label>
 <button type="submit">Submit application</button>

@@ -778,3 +778,13 @@ def test_a_saved_address_that_is_not_one_posting_grants_no_application_identity(
     assert prefill.vacancy({"url": two, "key": "k"}, two) is None
     one = "https://boards.greenhouse.io/embed/job_app?for=exampleco&token=4001001"
     assert prefill.vacancy({"url": one, "key": "k"}, one) == {"destinations": [one]}
+
+
+def test_a_saved_bamboohr_sub_page_that_keeps_the_job_number_grants_no_application_identity():
+    """BambooHR shows the form from the posting itself: a contact sub-page of the same job is recognised as that job but is
+    not where the application is sent, so only the exact posting page names a destination."""
+    posting = "https://exampleco.bamboohr.com/careers/42"
+    assert prefill.vacancy({"url": posting, "key": "k"}, posting) == {"destinations": [posting]}
+    contact = posting + "/contact"
+    assert prefill.vacancy({"url": contact, "key": "k"}, contact) is None
+    assert prefill.vacancy({"url": posting, "key": "k"}, contact) is None

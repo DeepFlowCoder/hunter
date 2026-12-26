@@ -337,9 +337,9 @@ def vacancy(row, url):
 
 
 def _is_posting_page(page):
-    """Whether the role's saved address is the posting or application page itself: a Greenhouse sub-page such as /contact
-    names the same job but is not where the application is sent, and a query that repeats a name (two job tokens) names
-    no single vacancy."""
+    """Whether the role's saved address is exactly the posting or application page of a system whose whole path shape is
+    known. A sub-page that keeps the job id (a Greenhouse or BambooHR contact page), a query that repeats a name (two job
+    tokens) and any address the shape check does not recognise name no single application page, so nothing is granted."""
     parts = urllib.parse.urlsplit(page)
     names = [name for name, _ in urllib.parse.parse_qsl(parts.query, keep_blank_values=True)]
     if len(set(names)) != len(names):
@@ -347,10 +347,17 @@ def _is_posting_page(page):
     try:
         system = route(page)[0]
     except ValueError:
+        return False
+    segments = [x for x in parts.path.split("/") if x]
+    if system == "greenhouse":
+        if parts.path.rstrip("/").endswith("/embed/job_app"):
+            return True
+        return len(segments) == 3 and "embed" not in (x.lower() for x in segments)
+    if system == "bamboohr":
+        return re.fullmatch(r"/careers/\d+/?", parts.path) is not None
+    if system == "workday":
         return True
-    if system == "greenhouse" and "/embed/" not in parts.path:
-        return len([x for x in parts.path.split("/") if x]) == 3
-    return True
+    return system in ("lever", "ashby", "workable", "teamtailor", "eightfold")
 
 
 def _same_page(one, other):

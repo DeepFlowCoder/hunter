@@ -3,7 +3,7 @@
 <head><meta charset="utf-8"><title>SampleCorp - Synthetic</title></head>
 <body>
 <!-- Synthetic page for the on-request check. Test data only. -->
-<form method="post" action="/jobs/1234567/applications">
+<form method="post" enctype="multipart/form-data" action="/jobs/1234567/applications">
 <input type="file" name="candidate[resume]">
 <label>Full name <input type="text" name="name" required></label>
 <div class="h-captcha-box" style="width:80px;height:30px">captcha</div><button type="submit">Submit application</button>

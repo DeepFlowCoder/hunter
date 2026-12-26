@@ -413,6 +413,7 @@
   const REASONS = { password: "Hay una contraseña: ponla tú.", captcha: "Hay un captcha: resuélvelo tú.",
     forms: "No distingo cuál es el formulario de la solicitud: revísala tú.", custom: "Hay una pregunta que no sé leer: revísala tú.",
     buttons: "No distingo cuál es el botón que envía la solicitud: envíala tú cuando estés seguro.",
+    upload: "No puedo comprobar que el CV salga con la solicitud: revísala tú.",
     "no-send": "No veo el botón que envía la solicitud: revísala tú." };
 
   function describeReading(r) {
@@ -560,7 +561,9 @@
     });
   }
 
-  // The application is the form whose own action is that route.
+  // The application is the form whose own action is that route. Its POST carries a file's bytes only as multipart/form-data
+  // (otherwise the request holds the file's name alone), so any other encoding, or a site that uploads when the file is
+  // chosen, is not an attached CV that leaves with the application: the person is asked, nothing is sent to find out.
   const ofThisVacancy = (form) => isApplicationRoute(form.getAttribute("action"), form);
 
   // A reading on request for the person's «Comprobar»: what is required and still empty, what the page flags, and which
@@ -575,6 +578,7 @@
     const file = application instanceof WeakRef ? application.deref() : undefined;
     const form = applicationForm && applicationForm.deref();
     // The rival check comes before the file is read: with two forms asking for a file, nothing of either is touched.
+    if (form && ofThisVacancy(form) && form.enctype !== "multipart/form-data") return result("help", { reason: "upload" });
     if (!form || location.href !== applicationPage || !ofThisVacancy(form) || !file || !file.isConnected || file.form !== form || !visible(form)
       || [...document.querySelectorAll("input[type=file]")].some((f) => f !== file && f.form && f.form !== form && visible(f.form))
       || file.files.length === 0) {
