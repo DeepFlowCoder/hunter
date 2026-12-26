@@ -763,6 +763,16 @@ def plan(fields, data, key, system, *, note=None, note_reason: str | None = "", 
     return out
 
 
+def own_resume(fields, decisions, system):
+    """Ids of the file fields that got the CV and that the system's own form names as its resume field. Only these may
+    stand for the vacancy's application: a CV the plan gave to some other form by its label proves nothing about it."""
+    names = NAMES.get(system, {})
+    by_id = {f["id"]: f for f in fields}
+    return [d["id"] for d in decisions
+            if d.get("action") == "file" and d.get("which") == "resume" and d["id"] in by_id
+            and names.get(by_id[d["id"]]["name"].lower()) == "resume"]
+
+
 # ---------- receipts and pending questions ----------
 def receipts(row):
     root = documents.role_root(row)

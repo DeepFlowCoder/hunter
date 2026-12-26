@@ -27,6 +27,7 @@
   // The CV field the window's prefill filled: the one positive sign of which form is the application. A weak reference keeps
   // no page data alive; "many" is sticky, since a later partial fill cannot tell which of two forms is the vacancy's.
   let application;
+  let applicationForm;
 
   const clean = (text) => String(text || "").replace(/\s+/g, " ").trim();
   const norm = (text) => clean(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -55,6 +56,14 @@
     return node || document.body;
   }
 
+  // A node's text with notices, typed values and controls removed at the source, so it can never carry what the person
+  // typed or what the page said about it.
+  function quietText(node) {
+    const copy = node.cloneNode(true);
+    copy.querySelectorAll(`${PAGE_ERRORS}, input, select, textarea, option, button, script, style`).forEach((n) => n.remove());
+    return clean(copy.textContent);
+  }
+
   function nearby(start, inside, quiet = false) {
     // The first label-like text inside the field's own container: climbing stops
     // before the container holds another visible control, so it never borrows
@@ -66,7 +75,7 @@
       for (const candidate of node.querySelectorAll(LABELISH)) {
         if (inside.some((el) => candidate.contains(el))) continue;
         if (quiet && candidate.closest(PAGE_ERRORS)) continue;
-        const text = ownText(candidate);
+        const text = quiet ? quietText(candidate) : ownText(candidate);
         if (text) return text;
       }
     }
@@ -310,11 +319,12 @@
     if (!on && guards === 0) window.removeEventListener("submit", block, true);
   }
 
-  // files: {resume, note}, the PDFs the app sent; each decision says which one. track: the window's main document, the
-  // only place a check is offered, remembers which CV field was filled; a cover letter never stands for it.
+  // files: {resume, note}, the PDFs the app sent; each decision says which one. own: ids of the CV fields the system's
+  // own form names as its resume field, sent only for the window's main document, the only place a check is offered;
+  // the one filled remembers which form is the application. A cover letter or a CV given by label never stands for it.
   // onlyEmpty (a step that appeared later): controls already answered are skipped
   // and not reported, so the person's own edits and the CV already attached stay.
-  async function apply(decisions, files, { onlyEmpty = false, track = false } = {}) {
+  async function apply(decisions, files, { onlyEmpty = false, own } = {}) {
     const results = [];
     const attached = new Set();
     guard(true);
@@ -325,13 +335,14 @@
         const done = d.action === "fill" ? await fill(target, d.value, labels.get(d.id))
           : d.action === "file" ? attach(target, (files || {})[d.which]) : false;
         results.push({ ...d, done });
-        if (track && done && d.action === "file" && d.which === "resume" && target && target.form) attached.add(target);
+        if (own && own.includes(d.id) && done && d.action === "file" && d.which === "resume" && target && target.form) attached.add(target);
       }
     } finally {
       if (attached.size) {
         const known = application instanceof WeakRef ? application.deref() : undefined;
         const other = known && known.isConnected && !attached.has(known);
         application = application === "many" || attached.size > 1 || other ? "many" : new WeakRef([...attached][0]);
+        applicationForm = application === "many" ? undefined : new WeakRef([...attached][0].form);
       }
       setTimeout(() => guard(false), 1500);
     }
@@ -488,7 +499,7 @@
       && ["submit", "button", "reset"].includes(b.type))),
       ...[...document.querySelectorAll("input[type=image]")].filter((b) => b.form === form)];
     const roles = [...form.querySelectorAll("[role=button]")].filter((b) => !own.includes(b) && ownedBy(b, form));
-    return [...own, ...roles].filter(usable)
+    return [...own, ...roles].filter((b) => b.type !== "reset" && usable(b))
       .map((b) => ({ text: textOf(b), submit: own.includes(b) && (b.type === "submit" || b.type === "image") }));
   }
 
@@ -499,11 +510,7 @@
   // its labels, aria-label, legend and the text beside it. aria-labelledby is not followed (it can name another form's
   // notice) and a doubtful label becomes generic.
   function checkLabel(items, around) {
-    const quiet = (node) => {
-      const copy = node.cloneNode(true);
-      copy.querySelectorAll(`${PAGE_ERRORS}, input, select, textarea, option, button, script, style`).forEach((n) => n.remove());
-      return clean(copy.textContent);
-    };
+    const quiet = quietText;
     const el = items[0];
     const fieldset = el.closest("fieldset");
     const legend = fieldset && items.every((n) => fieldset.contains(n)) && fieldset.querySelector("legend");
@@ -520,11 +527,12 @@
   function inspect() {
     const result = (state, extra = {}) => ({ state, missing: [], flagged: [], reason: "", ...extra });
     if (guards > 0) return result("filling");
-    // The application is the form of the CV field Hunter filled, and only while that field still holds the file and no other
-    // shown form has a file field of its own (it could be the vacancy's). Otherwise nothing is read.
+    // The application is the form of the CV field the system's own form names as its resume field and Hunter filled, kept
+    // only while that field still sits in that form, holds the file and no other shown form has a file field of its own.
+    // Without that sign nothing of the page is read.
     const file = application instanceof WeakRef ? application.deref() : undefined;
-    const form = file && file.isConnected ? file.form : null;
-    if (!form || !visible(form) || file.files.length === 0
+    const form = applicationForm && applicationForm.deref();
+    if (!form || !file || !file.isConnected || file.form !== form || !visible(form) || file.files.length === 0
       || [...document.querySelectorAll("input[type=file]")].some((f) => f !== file && f.form && f.form !== form && visible(f.form))) {
       return result("help", { reason: "forms" });
     }
@@ -581,8 +589,9 @@
       const states = (node.matches("[aria-checked], [aria-pressed], [aria-selected]") ? [node]
         : [...node.querySelectorAll("[aria-checked], [aria-pressed], [aria-selected], input[type=radio], input[type=checkbox]")])
         .filter((n) => ownedBy(n, form) && (node.getAttribute("aria-required") !== "true" || n.closest("[aria-required=true]") === node));
-      if (!states.length) return result("help", { reason: "custom" });
-      const on = states.some((n) => n.checked === true || ["aria-checked", "aria-pressed", "aria-selected"]
+      const current = states.filter((n) => !n.matches(":disabled") && n.getAttribute("aria-disabled") !== "true");
+      if (!current.length) return result("help", { reason: "custom" });
+      const on = current.some((n) => n.checked === true || ["aria-checked", "aria-pressed", "aria-selected"]
         .some((a) => n.getAttribute(a) === "true"));
       const label = checkLabel([node], node);
       if (!on) missing.push(label);
@@ -602,8 +611,7 @@
     }
     // The page's own notices are never copied: their text can hold what the person typed. A shown notice of any kind
     // (alert, assertive live region, error box) means the page rejected something this reading cannot classify.
-    if (inForm(PAGE_ERRORS).some((n) => clean(n.textContent) && !n.closest("label, legend")
-      && !n.querySelector("input, select, textarea, button"))) {
+    if (inForm(PAGE_ERRORS).some((n) => clean(n.textContent))) {
       flagged.push("un aviso de la página");
     }
     const buttons = buttonsOf(form);
@@ -611,15 +619,23 @@
     const moves = buttons.filter((b) => MOVES.test(b.text)).length;
     const other = buttons.some((b) => b.submit && !SENDS.test(b.text) && !MOVES.test(b.text));
     const base = { missing, flagged };
-    if (sends > 1 || (sends === 1 && other)) return result("help", { reason: "buttons" });
+    if (sends > 1 || (sends === 1 && (other || moves > 0))) return result("help", { reason: "buttons" });
     if (sends === 0) return result(moves > 0 && !other ? "step" : "help", { ...base, reason: moves > 0 && !other ? "" : "no-send" });
     if (missing.length) return result("missing", base);
     if (flagged.length) return result("check", base);
     return result("ready");
   }
 
+  // The question's own marks count even when the label shown comes from another source (a legend over a field whose own
+  // aria-label carries the asterisk): the displayed text must never hide a required mark.
   function isRequired(items, label) {
-    return items.some((el) => el.required === true || el.getAttribute("aria-required") === "true") || /[*\u2731]/.test(label || "");
+    const el = items[0];
+    const fieldset = el.closest("fieldset");
+    const legend = fieldset && items.every((n) => fieldset.contains(n)) && fieldset.querySelector("legend");
+    const group = el.closest("[role=radiogroup], [role=group]");
+    const own = [label, ...items.map((n) => n.getAttribute("aria-label")), ...(items.length === 1 && el.labels ? [...el.labels].map(quietText) : []),
+      legend && quietText(legend), group && group.getAttribute("aria-label")];
+    return items.some((n) => n.required === true || n.getAttribute("aria-required") === "true") || /[*\u2731]/.test(own.join(" "));
   }
 
   function hasForm() {
