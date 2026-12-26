@@ -330,34 +330,48 @@ def vacancy(row, url):
         page = apply_url(row)
     except (ValueError, OSError):
         return None
-    if found not in known or not page or not _is_posting_page(page):
+    if found not in known or not page or not _is_posting_page(page) or not _is_posting_page(url):
         return None
     own = [row.get("url") or "", _official(row), page]
     return {"destinations": [page]} if any(_same_page(url, mine) for mine in own if mine) else None
 
 
-def _is_posting_page(page):
-    """Whether the role's saved address is exactly the posting or application page of a system whose whole path shape is
-    known. A sub-page that keeps the job id (a Greenhouse or BambooHR contact page), a query that repeats a name (two job
-    tokens) and any address the shape check does not recognise name no single application page, so nothing is granted."""
-    parts = urllib.parse.urlsplit(page)
+def _is_posting_page(address):
+    """Whether `address` is exactly the posting or application page of a system whose whole path shape is known. A
+    sub-page that keeps the job id (a contact page), a query that repeats a name (two job tokens) and any shape not
+    recognised here name no single application page, so nothing is granted. Checked for the page the window shows and for
+    the destination built from the saved link: matching either one against the other proves neither."""
+    parts = urllib.parse.urlsplit(address)
     names = [name for name, _ in urllib.parse.parse_qsl(parts.query, keep_blank_values=True)]
     if len(set(names)) != len(names):
         return False
     try:
-        system = route(page)[0]
+        system = route(address)[0]
     except ValueError:
         return False
     segments = [x for x in parts.path.split("/") if x]
+    path = parts.path
     if system == "greenhouse":
-        if parts.path.rstrip("/").endswith("/embed/job_app"):
+        if path.rstrip("/").endswith("/embed/job_app"):
             return True
         return len(segments) == 3 and "embed" not in (x.lower() for x in segments)
+    if system == "lever":
+        return len(segments) == 2 or (len(segments) == 3 and segments[2] == "apply")
+    if system == "ashby":
+        return len(segments) == 2 or (len(segments) == 3 and segments[2] == "application")
     if system == "bamboohr":
-        return re.fullmatch(r"/careers/\d+/?", parts.path) is not None
+        return re.fullmatch(r"/careers/\d+/?", path) is not None
+    if system == "teamtailor":
+        return re.fullmatch(r"/jobs/\d+(-[^/]*)?(/applications/new)?/?", path) is not None
+    if system == "eightfold":
+        return re.fullmatch(r"/careers/job/\d+(/apply)?/?", path) is not None
     if system == "workday":
-        return True
-    return system in ("lever", "ashby", "workable", "teamtailor", "eightfold")
+        lower = [x.lower() for x in segments]
+        rest = segments[lower.index("job") + 1:] if "job" in lower else []
+        while rest and rest[-1].lower() in APPLY_TAIL:
+            rest.pop()
+        return len(rest) == 2 and re.fullmatch(r".+_[A-Za-z]*-?\d+(-\d+)?", rest[1]) is not None
+    return system == "workable"
 
 
 def _same_page(one, other):

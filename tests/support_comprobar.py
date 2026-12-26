@@ -78,3 +78,12 @@ def panel_sentence(page, context, before=""):
     if before:
         page.eval(before)
     return shown_sentence(page)
+
+# Edits after the fill that keep the CV selected while the browser would leave it out of the send (or send its name only).
+UPLOAD_LOSSES = (
+    "document.querySelector('form').removeAttribute('enctype');",
+    "document.querySelector('form').enctype = 'text/plain';",
+    "document.querySelector('input[type=file]').disabled = true;",
+    "document.querySelector('input[type=file]').removeAttribute('name');",
+    "const f = document.querySelector('input[type=file]'), fs = document.createElement('fieldset'); fs.disabled = true; f.before(fs); fs.append(f);",
+)

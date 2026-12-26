@@ -11,7 +11,7 @@ import pytest
 
 from tests.chrome_pipe import EXTENSION, FIXTURES, Chrome, needs_chrome
 from tests.support_prefill import ANA, FORM_URL, fields
-from tests.support_comprobar import (PANEL, WATCH, panel_node, press, send_by_hand, shown_sentence, panel_texts, panel_texts_after, panel_sentence)
+from tests.support_comprobar import (PANEL, WATCH, panel_node, press, send_by_hand, shown_sentence, panel_texts, panel_texts_after, panel_sentence, UPLOAD_LOSSES)
 from tooling import prefill
 
 pytestmark = needs_chrome
@@ -428,10 +428,10 @@ def test_a_get_form_is_never_certified_even_for_a_vacancy_without_query_pairs(ch
     assert got == "help" and reads == []
 
 
-def test_a_post_that_would_send_the_cv_by_name_only_is_never_certified_and_reads_nothing(chrome):
-    """The default encoding sends a chosen file's name, not its bytes: not a CV that leaves with the application."""
+def test_a_cv_the_browser_would_leave_out_of_the_send_or_send_by_name_is_never_ready_and_reads_nothing(chrome):
+    """A CV that stays selected is not a CV that leaves: the default encoding sends its name only, and a disabled or nameless field is omitted."""
     answer = prefill.vacancy({"url": FORM_URL, "key": "k"}, FORM_URL)
-    for edit in ("document.querySelector('form').removeAttribute('enctype');", "document.querySelector('form').enctype = 'text/plain';"):
+    for edit in UPLOAD_LOSSES:
         got, reads = checked_with(chrome, answer, FORM_URL, edit, reads=True)
         assert got == "help" and reads == [], edit
 

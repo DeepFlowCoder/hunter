@@ -788,3 +788,17 @@ def test_a_saved_bamboohr_sub_page_that_keeps_the_job_number_grants_no_applicati
     contact = posting + "/contact"
     assert prefill.vacancy({"url": contact, "key": "k"}, contact) is None
     assert prefill.vacancy({"url": posting, "key": "k"}, contact) is None
+
+
+def test_a_saved_workday_sub_page_or_another_systems_sub_page_grants_no_application_identity():
+    """Workday takes the last path segment as the job id, so a saved link ending in a contact sub-page would be read as a
+    job named «contact»: only the exact posting page (job id with its «_JR…» suffix, optionally followed by the apply
+    steps) names a destination, and the page the window shows must have that shape too."""
+    base = "https://exampleco.wd5.myworkdayjobs.com/en-US/Careers/job/Mexico-City/Process-Analyst_JR-9"
+    assert prefill.vacancy({"url": base, "key": "k"}, base) == {"destinations": [base]}
+    contact = "https://exampleco.wd5.myworkdayjobs.com/en-US/Careers/job/Mexico-City/contact"
+    assert prefill.vacancy({"url": contact, "key": "k"}, contact) is None
+    lever = "https://jobs.lever.co/exampleco/0a1b2c3d-0000-4000-8000-000000000001"
+    assert prefill.vacancy({"url": lever, "key": "k"}, lever) == {"destinations": [lever + "/apply"]}
+    assert prefill.vacancy({"url": lever, "key": "k"}, lever + "/contact") is None
+    assert prefill.vacancy({"url": lever + "/contact", "key": "k"}, lever + "/contact") is None

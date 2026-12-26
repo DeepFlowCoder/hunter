@@ -578,7 +578,9 @@
     const file = application instanceof WeakRef ? application.deref() : undefined;
     const form = applicationForm && applicationForm.deref();
     // The rival check comes before the file is read: with two forms asking for a file, nothing of either is touched.
-    if (form && ofThisVacancy(form) && form.enctype !== "multipart/form-data") return result("help", { reason: "upload" });
+    // A browser leaves out a disabled control (its fieldset too) and one with no name, so a CV there never leaves with the send.
+    if (form && ofThisVacancy(form) && (form.enctype !== "multipart/form-data"
+      || (file && file.form === form && (file.matches(":disabled") || !file.getAttribute("name"))))) return result("help", { reason: "upload" });
     if (!form || location.href !== applicationPage || !ofThisVacancy(form) || !file || !file.isConnected || file.form !== form || !visible(form)
       || [...document.querySelectorAll("input[type=file]")].some((f) => f !== file && f.form && f.form !== form && visible(f.form))
       || file.files.length === 0) {
