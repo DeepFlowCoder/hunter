@@ -28,6 +28,7 @@
   // no page data alive; "many" is sticky, since a later partial fill cannot tell which of two forms is the vacancy's.
   let application;
   let applicationForm;
+  let vacancy; // {board, id}: the exact identity of the role the window's address names, sent with the answer
 
   const clean = (text) => String(text || "").replace(/\s+/g, " ").trim();
   const norm = (text) => clean(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -323,9 +324,10 @@
   // files: {resume, note}, the PDFs the app sent; each decision says which one. track: set only for the window's main
   // document, the only place a check is offered; the CV field filled there remembers its form as the candidate for the
   // application (a cover letter or a CV given by label never stands for it), and nothing is read for it elsewhere.
+  // vacancy: the role's exact {board, id} from the app, the only thing a form's route is compared with.
   // onlyEmpty (a step that appeared later): controls already answered are skipped
   // and not reported, so the person's own edits and the CV already attached stay.
-  async function apply(decisions, files, { onlyEmpty = false, track = false } = {}) {
+  async function apply(decisions, files, { onlyEmpty = false, track = false, vacancy: given } = {}) {
     const results = [];
     const attached = new Map();
     guard(true);
@@ -349,6 +351,7 @@
         const unsure = application === "many" || attached.size > 1 || other;
         application = unsure ? "many" : new WeakRef(file);
         applicationForm = unsure ? undefined : new WeakRef(owner);
+        vacancy = unsure ? undefined : given;
       }
     }
     return results;
@@ -504,7 +507,11 @@
       ...[...document.querySelectorAll("input[type=image]")].filter((b) => b.form === form)];
     const roles = [...form.querySelectorAll("[role=button]")].filter((b) => !own.includes(b) && ownedBy(b, form));
     return [...own, ...roles].filter((b) => b.type !== "reset" && usable(b))
-      .map((b) => ({ text: textOf(b), submit: own.includes(b) && (b.type === "submit" || b.type === "image") }));
+      .map((b) => ({ text: textOf(b), submit: own.includes(b) && (b.type === "submit" || b.type === "image"),
+        // A submitter can send somewhere else than its form: only a formaction on the vacancy's own route is accepted, and
+        // any other form* attribute (method, target, encoding, skipping validation) asks for help.
+        elsewhere: own.includes(b) && (["formmethod", "formtarget", "formenctype", "formnovalidate"].some((a) => b.hasAttribute(a))
+          || (b.hasAttribute("formaction") && !isApplicationRoute(b.getAttribute("formaction")))) }));
   }
 
   // The control's owner by the form attribute (non-form elements have none: their place in the tree decides).
@@ -525,16 +532,28 @@
     return found || "una pregunta";
   }
 
-  // A form belongs to this vacancy when its own action names an identifier of the page's address (a long number or a UUID
-  // in the path or query: the job). A contact form, a search or a form that sends nowhere names none, so it is never read.
-  function ofThisVacancy(form) {
-    const action = form.getAttribute("action");
-    if (!action || /^\s*(#|javascript:)/i.test(action)) return false;
-    const ids = (location.pathname + location.search).match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d{5,}/gi);
-    let target;
-    try { target = new URL(action, document.baseURI); } catch { return false; }
-    return Boolean(ids) && ids.some((id) => (target.pathname + target.search).includes(id));
+  // An address is the application route of the chosen vacancy only when it is on the page's own origin and its path ends in
+  // the vacancy's exact id as a whole segment (an application word may follow: apply, application, applications, new) under
+  // the same board, or its query carries that exact id and board. A longer number, another job's route or a path that goes
+  // on to any other word (contact, search) is not it, and a missing sign means the person is asked, never a guess.
+  const APPLY_TAIL = new Set(["apply", "application", "applications", "new"]);
+  function isApplicationRoute(address) {
+    if (!vacancy || !vacancy.id || !address || /^\s*(#|javascript:)/i.test(address)) return false;
+    let url;
+    try { url = new URL(address, document.baseURI); } catch { return false; }
+    if (url.origin !== location.origin) return false;
+    const id = String(vacancy.id).toLowerCase();
+    const board = String(vacancy.board || "").toLowerCase();
+    const word = (text) => { try { return decodeURIComponent(text).toLowerCase(); } catch { return text.toLowerCase(); } };
+    const segments = url.pathname.split("/").filter(Boolean).map(word);
+    const at = segments.indexOf(id);
+    if (at >= 0) return segments.slice(at + 1).every((s) => APPLY_TAIL.has(s)) && (!board || segments.slice(0, at).includes(board));
+    const query = (name) => word(url.searchParams.get(name) || "");
+    return query("token") === id && (!board || query("for") === board);
   }
+
+  // The application is the form whose own action is that route.
+  const ofThisVacancy = (form) => isApplicationRoute(form.getAttribute("action"));
 
   // A reading on request for the person's «Comprobar»: what is required and still empty, what the page flags, and which
   // buttons send or advance. Labels only, never a value or page text; it writes, presses and renumbers nothing (describe()
@@ -547,8 +566,10 @@
     // field of its own. Without those signs nothing of the page is read, not even the file.
     const file = application instanceof WeakRef ? application.deref() : undefined;
     const form = applicationForm && applicationForm.deref();
-    if (!form || !ofThisVacancy(form) || !file || !file.isConnected || file.form !== form || !visible(form) || file.files.length === 0
-      || [...document.querySelectorAll("input[type=file]")].some((f) => f !== file && f.form && f.form !== form && visible(f.form))) {
+    // The rival check comes before the file is read: with two forms asking for a file, nothing of either is touched.
+    if (!form || !ofThisVacancy(form) || !file || !file.isConnected || file.form !== form || !visible(form)
+      || [...document.querySelectorAll("input[type=file]")].some((f) => f !== file && f.form && f.form !== form && visible(f.form))
+      || file.files.length === 0) {
       return result("help", { reason: "forms" });
     }
     const owned = [...ownerList.call(form)];
@@ -634,6 +655,7 @@
       flagged.push("un aviso de la página");
     }
     const buttons = buttonsOf(form);
+    if (buttons.some((b) => b.elsewhere)) return result("help", { reason: "buttons" });
     const sends = buttons.filter((b) => b.submit && SENDS.test(b.text)).length;
     const moves = buttons.filter((b) => MOVES.test(b.text)).length;
     const other = buttons.some((b) => b.submit && !SENDS.test(b.text) && !MOVES.test(b.text));
