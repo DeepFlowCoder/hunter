@@ -29,21 +29,19 @@ def chrome(tmp_path_factory):
 CV = {"resume": {"name": "CV.pdf", "data": "JVBERi0xLjQK"}}
 
 
+def vacancy(system):
+    """A fixture opened at an address that names the job, as a vacancy's own application page does."""
+    return (FIXTURES / f"{system}.html").as_uri() + "?job=1234567"
+
+
 def touch(page, context, nth=0, fill=""):
     """What the fill does: with a field name it writes that answer into the nth such field of the page; without, it attaches
     the CV to the nth file field, which is what identifies the application. Reads made by this normal prefill are forgotten."""
     pick = f"f.name === {json.dumps(fill)}" if fill else "f.type === 'file'"
     got = page.eval(f"MiBusquedaForm.describe().filter(f => {pick}).map(f => f.id)[{nth}]", context)
     action = {"id": got, "action": "fill" if fill else "file", "value": "Ana", "which": "resume"}
-    own = [got] if not fill else []  # the fixtures name their CV field as the system's own form does
-    page.eval(f"MiBusquedaForm.apply([{json.dumps(action)}], {json.dumps(CV)}, {{own: {json.dumps(own)}}})", context, wait=True)
+    page.eval(f"MiBusquedaForm.apply([{json.dumps(action)}], {json.dumps(CV)}, {{track: true}})", context, wait=True)
     settle(page, context)
-
-
-def own_ids(page, context, decisions, system="teamtailor"):
-    """What the app sends beside the decisions: the CV fields the system's own form names as its resume field."""
-    fields = prefill.descriptors(page.eval("MiBusquedaForm.describe()", context))
-    return prefill.own_resume(fields, decisions, system)
 
 
 def settle(page, context):
@@ -63,13 +61,12 @@ def prefill_for_real(page, context, *, pdf=True, note_pdf=False):
     decisions = prefill.plan(prefill.descriptors(page.eval("MiBusquedaForm.describe()", context)), ANA, "k", "teamtailor",
                              note="Nota.", pdf=pdf, note_pdf=note_pdf)
     files = {"resume": CV["resume"], "note": CV["resume"]}
-    own = own_ids(page, context, decisions)
-    page.eval(f"MiBusquedaForm.apply({json.dumps(decisions)}, {json.dumps(files)}, {{own: {json.dumps(own)}}})", context, wait=True)
+    page.eval(f"MiBusquedaForm.apply({json.dumps(decisions)}, {json.dumps(files)}, {{track: true}})", context, wait=True)
     settle(page, context)
 
 
 def read(chrome, system, before="", named=True):
-    page = chrome.open((FIXTURES / f"{system}.html").as_uri())
+    page = chrome.open(vacancy(system))
     context = page.isolated()
     page.eval(WATCH, context)  # before the code under test, so its own captured accessors are the counted ones
     page.eval(FORM_JS, context)
@@ -164,7 +161,7 @@ def test_an_untouched_lever_form_lists_what_is_required(chrome):
 
 
 def test_after_the_fill_the_panel_is_silent_until_pressed_then_says_ready_and_the_first_human_submit_goes_once(chrome):
-    page = chrome.open((FIXTURES / "lever.html").as_uri())
+    page = chrome.open(vacancy("lever"))
     context = page.isolated()
     page.eval(WATCH, context)
     page.eval(FORM_JS, context)
@@ -173,8 +170,7 @@ def test_after_the_fill_the_panel_is_silent_until_pressed_then_says_ready_and_th
         decisions = prefill.plan(fields("lever"), data, "k", "lever", note="Nota.", pdf=True)
         files = {"resume": {"name": "CV.pdf", "data": "JVBERi0xLjQK"}, "note": {"name": "N.pdf", "data": "JVBERi0xLjQK"}}
         page.eval("MiBusquedaForm.describe().length", context)
-        own = [d["id"] for d in decisions if d["action"] == "file" and d.get("which") == "resume"]  # the page has Lever's shared name
-        page.eval(f"MiBusquedaForm.apply({json.dumps(decisions)}, {json.dumps(files)}, {{own: {json.dumps(own)}}})", context, wait=True)
+        page.eval(f"MiBusquedaForm.apply({json.dumps(decisions)}, {json.dumps(files)}, {{track: true}})", context, wait=True)
         settle(page, context)  # the prefill read what it fills; the check is judged from here, with nothing cleared
         page.eval(PANEL % "[]", context)
         values = "JSON.stringify([...document.querySelectorAll('input, textarea, select')].map(n => n.type + n.value + n.checked))"
@@ -406,6 +402,29 @@ def test_a_password_that_belongs_to_the_form_from_outside_asks_for_help(chrome):
         page.close()
 
 
+def test_the_only_send_button_inside_a_disabled_section_is_never_ready(chrome):
+    page, got, _ = read(chrome, "comprobar-base", BASE_DONE + "document.querySelector('button[type=submit]').parentElement.setAttribute('aria-disabled', 'true')")
+    try:
+        assert (got["state"], got["reason"]) == ("help", "no-send")
+    finally:
+        page.close()
+
+
+def test_a_form_whose_action_names_no_job_of_the_pages_address_is_never_read(chrome):
+    """Only a form tied to the vacancy by its own action is the application: the contact form that took the CV, a form
+    that sends to another job or one that sends nowhere is not, and its answers and file are not read to find out."""
+    for action in ("#", "/contact", "/jobs/7654321/applications"):
+        page, context = opened(chrome, "comprobar-base")
+        try:
+            page.eval(f"document.querySelector('form').setAttribute('action', {json.dumps(action)})")
+            touch(page, context)
+            got = page.eval("MiBusquedaForm.inspect()", context)
+            assert (got["state"], got["reason"]) == ("help", "forms"), action
+            assert since(page, context) == [], action
+        finally:
+            page.close()
+
+
 def test_the_only_send_button_being_inert_is_never_ready(chrome):
     page, got, _ = read(chrome, "comprobar-base", BASE_DONE + "document.querySelector('form').inert = true")
     try:
@@ -474,7 +493,7 @@ def test_a_step_shows_one_next_action_and_the_panel_keeps_the_human_control_noti
 
 
 def opened(chrome, system):
-    page = chrome.open((FIXTURES / f"{system}.html").as_uri())
+    page = chrome.open(vacancy(system))
     context = page.isolated()
     page.eval(WATCH, context)
     page.eval(FORM_JS, context)
@@ -588,7 +607,7 @@ def test_a_fill_outside_the_windows_main_document_remembers_no_form(chrome):
     try:
         got = page.eval("MiBusquedaForm.describe().filter(f => f.type === 'file').map(f => f.id)[0]", context)
         action = {"id": got, "action": "file", "which": "resume"}
-        page.eval(f"MiBusquedaForm.apply([{json.dumps(action)}], {json.dumps(CV)})", context, wait=True)  # no own: a frame or Chrome
+        page.eval(f"MiBusquedaForm.apply([{json.dumps(action)}], {json.dumps(CV)})", context, wait=True)  # no track: a frame or Chrome
         settle(page, context)
         page.eval(BASE_DONE)
         assert page.eval("MiBusquedaForm.inspect().reason", context) == "forms"
@@ -705,7 +724,7 @@ def test_pressing_the_check_during_the_fills_send_guard_reads_nothing_and_asks_t
     try:
         touch_action = page.eval("MiBusquedaForm.describe().filter(f => f.type === 'file').map(f => f.id)[0]", context)
         action = {"id": touch_action, "action": "file", "which": "resume"}
-        page.eval(f"MiBusquedaForm.apply([{json.dumps(action)}], {json.dumps(CV)}, {{own: [{json.dumps(touch_action)}]}})", context, wait=True)
+        page.eval(f"MiBusquedaForm.apply([{json.dumps(action)}], {json.dumps(CV)}, {{track: true}})", context, wait=True)
         page.eval("globalThis.mark = reads.length", context)  # apply has returned; its guard still holds the send for 1.5 s
         page.eval(PANEL % "[]", context)
         assert "aún está llenando" in shown_sentence(page)
@@ -732,6 +751,10 @@ def test_a_cv_field_the_page_moves_to_another_form_no_longer_identifies_the_form
 @pytest.mark.parametrize("markup,missing", [
     ("<fieldset><legend>Condiciones</legend><label><input type=checkbox name=terms value=a>Acepto los términos *</label>"
      "<label><input type=checkbox name=terms value=b>Otra</label></fieldset>", "Condiciones"),
+    ("<fieldset><legend>Condiciones</legend><label><input type=checkbox name=terms value=a>Acepto los términos *</label>"
+     "<label><input type=checkbox name=terms value=b checked>Otra</label></fieldset>", "Condiciones"),
+    ("<label>Ciudad * <select name=city multiple><option value='' selected>-</option><option value=mx disabled selected>MX</option>"
+     "<option value=cdmx>CDMX</option></select></label>", "Ciudad *"),
     ("<div role=radiogroup aria-required=true aria-label=Elige><div aria-disabled=true><div role=radio aria-checked=true>A</div></div>"
      "<div role=radio aria-checked=false>B</div></div>", "Elige"),
     ("<label>Ciudad * <select name=city><option value=''>-</option><option value=mx disabled selected>MX</option></select></label>", "Ciudad *"),
@@ -765,6 +788,9 @@ def test_a_cv_field_the_page_moves_while_it_is_attached_identifies_nothing_and_n
         got = page.eval("MiBusquedaForm.inspect()", context)
         assert (got["state"], got["reason"]) == ("help", "forms")  # not "filling": the guard was released
         assert since(page, context) == []
+        page.eval(BASE_DONE)
+        page.eval("document.querySelector('form button[type=submit]').click()")  # the person's send, after the guard's time
+        assert page.eval("window.submitted") == 1
     finally:
         page.close()
 
@@ -776,5 +802,8 @@ def test_a_cv_field_the_page_removes_while_it_is_attached_does_not_break_the_fil
         touch(page, context)
         got = page.eval("MiBusquedaForm.inspect()", context)
         assert (got["state"], got["reason"]) == ("help", "forms")
+        page.eval(BASE_DONE)
+        page.eval("document.querySelector('form button[type=submit]').click()")
+        assert page.eval("window.submitted") == 1  # the send is the person's once the guard's time has passed
     finally:
         page.close()

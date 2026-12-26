@@ -199,22 +199,6 @@ def test_missing_personal_data_is_left_and_the_note_needs_approval():
     assert got["Additional information"]["note"] == "No hay nota aprobada."
 
 
-def test_only_a_resume_name_that_one_system_uses_stands_for_its_application():
-    """The form window checks the form of a CV field whose name only the system's own application form uses: a CV given by
-    label, or in a field called `resume`, which contact forms use too, proves nothing about which form is the vacancy's."""
-    def given(system, name, label):
-        raw = prefill.descriptors([{"id": "f1", "kind": "file", "type": "file", "name": name, "label": label}])
-        decisions = prefill.plan(raw, {**ANA, "answers": []}, "k", system, pdf=True)
-        assert decisions[0]["action"] == "file"
-        return prefill.own_resume(raw, decisions, system)
-
-    assert given("greenhouse", "job_application[resume]", "Resume") == ["f1"]
-    assert given("ashby", "_systemfield_resume", "Resume") == ["f1"]
-    assert given("lever", "resume", "Resume") == []
-    assert given("greenhouse", "attachment", "Resume or CV") == []
-    assert given(prefill.ANY_SYSTEM, "job_application[resume]", "Resume") == []
-
-
 def test_unlabelled_fields_use_only_email_and_tel_types_and_one_resume_upload():
     raw = [{"id": "f0", "kind": "text", "type": "email", "name": "x", "label": ""},
            {"id": "f1", "kind": "text", "type": "tel", "name": "y", "label": "Emergency contact phone"},

@@ -492,7 +492,6 @@ class Views:
         prefill.record(row, url, system, decisions, upload, self.today(), note_upload)
         prefill.remember(fields, decisions, row, self.today())
         out["fields"] = decisions
-        out["own"] = prefill.own_resume(fields, decisions, system)
         return out
 
     # ---- «Mis datos» ----

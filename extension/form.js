@@ -320,12 +320,12 @@
     if (!on && guards === 0) window.removeEventListener("submit", block, true);
   }
 
-  // files: {resume, note}, the PDFs the app sent; each decision says which one. own: ids of the CV fields the system's
-  // own form names as its resume field, sent only for the window's main document, the only place a check is offered;
-  // the one filled remembers which form is the application. A cover letter or a CV given by label never stands for it.
+  // files: {resume, note}, the PDFs the app sent; each decision says which one. track: set only for the window's main
+  // document, the only place a check is offered; the CV field filled there remembers its form as the candidate for the
+  // application (a cover letter or a CV given by label never stands for it), and nothing is read for it elsewhere.
   // onlyEmpty (a step that appeared later): controls already answered are skipped
   // and not reported, so the person's own edits and the CV already attached stay.
-  async function apply(decisions, files, { onlyEmpty = false, own } = {}) {
+  async function apply(decisions, files, { onlyEmpty = false, track = false } = {}) {
     const results = [];
     const attached = new Map();
     guard(true);
@@ -333,11 +333,12 @@
       for (const d of decisions) {
         const target = controls.get(d.id);
         if (onlyEmpty && answered(target)) continue;
-        const owner = target && target.form; // before the page hears of the file: its handlers may move the field
+        const candidate = track && d.action === "file" && d.which === "resume";
+        const owner = candidate && target ? target.form : null; // before the page hears of the file: its handlers may move it
         const done = d.action === "fill" ? await fill(target, d.value, labels.get(d.id))
           : d.action === "file" ? attach(target, (files || {})[d.which]) : false;
         results.push({ ...d, done });
-        if (own && own.includes(d.id) && done && d.action === "file" && d.which === "resume" && owner) attached.set(target, owner);
+        if (candidate && done && owner) attached.set(target, owner);
       }
     } finally {
       setTimeout(() => guard(false), 1500); // first: nothing below may keep the person's send blocked
@@ -492,8 +493,7 @@
 
   // What the person could press: shown, enabled and not inert or fully transparent.
   const faded = (n) => { for (let node = n; node; node = node.parentElement) if (getComputedStyle(node).opacity === "0") return true; return false; };
-  const usable = (b) => visible(b) && !b.matches(":disabled") && !b.closest("[inert]") && !faded(b)
-    && b.getAttribute("aria-disabled") !== "true";
+  const usable = (b) => visible(b) && !b.matches(":disabled") && !b.closest("[inert], [aria-disabled=true]") && !faded(b);
 
   // The usable buttons of a form by its own owner list (it follows the form= attribute), with whether each submits. An
   // image input is a submitter the owner list leaves out. A reset or plain button never sends, whatever its text.
@@ -525,18 +525,29 @@
     return found || "una pregunta";
   }
 
+  // A form belongs to this vacancy when its own action names an identifier of the page's address (a long number or a UUID
+  // in the path or query: the job). A contact form, a search or a form that sends nowhere names none, so it is never read.
+  function ofThisVacancy(form) {
+    const action = form.getAttribute("action");
+    if (!action || /^\s*(#|javascript:)/i.test(action)) return false;
+    const ids = (location.pathname + location.search).match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d{5,}/gi);
+    let target;
+    try { target = new URL(action, document.baseURI); } catch { return false; }
+    return Boolean(ids) && ids.some((id) => (target.pathname + target.search).includes(id));
+  }
+
   // A reading on request for the person's «Comprobar»: what is required and still empty, what the page flags, and which
   // buttons send or advance. Labels only, never a value or page text; it writes, presses and renumbers nothing (describe()
   // would renumber the ids the panel links to). state: filling | help | missing | check | step | ready.
   function inspect() {
     const result = (state, extra = {}) => ({ state, missing: [], flagged: [], reason: "", ...extra });
     if (guards > 0) return result("filling");
-    // The application is the form of the CV field the system's own form names as its resume field and Hunter filled, kept
-    // only while that field still sits in that form, holds the file and no other shown form has a file field of its own.
-    // Without that sign nothing of the page is read.
+    // The application is the form Hunter attached the CV to that the vacancy's own address names in its action (see
+    // ofThisVacancy), kept only while that field still sits in that form, holds the file and no other shown form has a file
+    // field of its own. Without those signs nothing of the page is read, not even the file.
     const file = application instanceof WeakRef ? application.deref() : undefined;
     const form = applicationForm && applicationForm.deref();
-    if (!form || !file || !file.isConnected || file.form !== form || !visible(form) || file.files.length === 0
+    if (!form || !ofThisVacancy(form) || !file || !file.isConnected || file.form !== form || !visible(form) || file.files.length === 0
       || [...document.querySelectorAll("input[type=file]")].some((f) => f !== file && f.form && f.form !== form && visible(f.form))) {
       return result("help", { reason: "forms" });
     }
@@ -568,7 +579,11 @@
     }
     for (const items of groups.values()) {
       const label = checkLabel(items, common(items));
-      const must = items.filter((el) => el.type === "checkbox" && (el.required || el.getAttribute("aria-required") === "true"));
+      // A box that carries its own mark (required, aria-required or an asterisk in its own label) must itself be checked: a
+      // different box of the group never stands in for it.
+      const marked = (el) => el.required || el.getAttribute("aria-required") === "true"
+        || /[*\u2731]/.test([el.getAttribute("aria-label"), ...(el.labels ? [...el.labels].map(quietText) : [])].join(" "));
+      const must = items.filter((el) => el.type === "checkbox" && marked(el));
       const ok = must.length ? must.every((el) => el.checked) : items.some((el) => el.checked);
       if (isRequired(items, label) && !ok) missing.push(label);
       else if (items.some((el) => !el.validity.valid || el.getAttribute("aria-invalid") === "true")
@@ -633,8 +648,10 @@
   // The question's own marks count even when the label shown comes from another source (a legend over a field whose own
   // aria-label carries the asterisk): the displayed text must never hide a required mark.
   // An answer the browser would send: a chosen option that is disabled is not one.
-  const usableAnswer = (el) => answered(el)
-    && (!(el instanceof HTMLSelectElement) || [...el.selectedOptions].some((o) => !o.disabled && !o.closest("optgroup[disabled]")));
+  // A menu is answered by one option that is chosen, has a value and could be sent: the same option must satisfy all three.
+  const usableAnswer = (el) => el instanceof HTMLSelectElement
+    ? [...el.selectedOptions].some((o) => o.value !== "" && !o.disabled && !o.closest("optgroup[disabled]"))
+    : answered(el);
 
   function isRequired(items, label) {
     const el = items[0];
