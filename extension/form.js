@@ -24,6 +24,8 @@
   let controls = new Map();
   let labels = new Map();
   let guards = 0;
+  // The forms Hunter wrote into: the only positive sign of which form is the application.
+  const touched = new Set();
 
   const clean = (text) => String(text || "").replace(/\s+/g, " ").trim();
   const norm = (text) => clean(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -319,6 +321,9 @@
         const done = d.action === "fill" ? await fill(target, d.value, labels.get(d.id))
           : d.action === "file" ? attach(target, (files || {})[d.which]) : false;
         results.push({ ...d, done });
+        const first = Array.isArray(target) ? target[0] : target;
+        const owner = done && first && (first.form || first.closest("form"));
+        if (owner) touched.add(owner);
       }
     } finally {
       setTimeout(() => guard(false), 1500);
@@ -426,16 +431,25 @@
       }
       box.append(list);
     }
+    const note = el("p", "Revisa todo, resuelve el captcha si lo hay y pulsa Enviar tú. No se envió nada.",
+      "font-weight:600;color:#1f5f8b;margin:8px 0 0");
     // Only the form window passes `check`: a reading on the person's own press, never on a timer, that presses nothing.
     if (typeof summary.check === "function") {
       const out = el("p", "", "margin:6px 0;font-weight:600");
       out.setAttribute("aria-live", "polite");
       const again = el("button", "Comprobar ahora", "margin:8px 0 0;padding:8px 12px;min-height:44px;cursor:pointer");
-      again.addEventListener("click", () => { out.textContent = `Última comprobación: ${describeReading(summary.check())} Si cambias algo, vuelve a comprobar.`; });
+      again.addEventListener("click", () => {
+        // A reading that cannot be made replaces the old answer: a stale «Lista» must never stand.
+        note.textContent = "No se envió nada: el clic es tuyo.";
+        try {
+          out.textContent = `Última comprobación: ${describeReading(summary.check())} Si cambias algo, vuelve a comprobar.`;
+        } catch (error) {
+          out.textContent = "No pude comprobar esta página: revísala tú.";
+        }
+      });
       box.append(again, out);
     }
-    box.append(el("p", "Revisa todo, resuelve el captcha si lo hay y pulsa Enviar tú. No se envió nada.",
-      "font-weight:600;color:#1f5f8b;margin:8px 0 0"));
+    box.append(note);
     root.append(box);
     document.documentElement.append(host);
   }
@@ -445,20 +459,38 @@
   // never skipped: the reading asks for help instead of guessing or pressing it to find out.
   const SENDS = /^(submit|submit application|send application|apply|apply now|enviar|enviar solicitud|enviar postulacion|postular|postularme|aplicar|finish|finalizar)$/;
   const MOVES = /^(next|continue|save and continue|save & continue|siguiente|continuar|guardar y continuar)$/;
-  const BLOCKERS = "input[type=password], [class*='captcha' i], [class*='turnstile' i], iframe[src*='captcha' i], "
+  const BLOCKERS = "[class*='captcha' i], [class*='turnstile' i], iframe[src*='captcha' i], "
     + "iframe[src*='recaptcha' i], iframe[src*='turnstile' i], iframe[title*='captcha' i]";
+  const PAGE_ERRORS = "[role=alert], [aria-live=assertive], [class*='error' i], [id*='error' i]";
+  // A control named «elements» hides form.elements on the form itself: the prototype's getter is the real owner list.
+  const ownerList = Object.getOwnPropertyDescriptor(HTMLFormElement.prototype, "elements").get;
 
-  const textOf = (b) => norm((b instanceof HTMLInputElement ? b.value : b.textContent) || b.getAttribute("aria-label"))
+  const textOf = (b) => norm((b instanceof HTMLInputElement ? b.value || b.alt : b.textContent) || b.getAttribute("aria-label"))
     .replace(/^[ .:!]+|[ .:!]+$/g, "");
 
-  // The visible, enabled buttons of a form by its own owner (`form.elements` follows the form= attribute), with whether each
-  // is a real submit control. A reset or plain button is never a send, whatever its text.
+  // What the person could press: shown, enabled and not inert or fully transparent.
+  const usable = (b) => visible(b) && !b.matches(":disabled") && !b.closest("[inert]") && getComputedStyle(b).opacity !== "0"
+    && b.getAttribute("aria-disabled") !== "true";
+
+  // The usable buttons of a form by its own owner list (it follows the form= attribute), with whether each submits. An
+  // image input is a submitter the owner list leaves out. A reset or plain button never sends, whatever its text.
   function buttonsOf(form) {
-    const own = [...form.elements].filter((b) => (b instanceof HTMLButtonElement || (b instanceof HTMLInputElement
-      && ["submit", "button", "image", "reset"].includes(b.type))));
+    const listed = [...ownerList.call(form)];
+    const own = [...listed.filter((b) => b instanceof HTMLButtonElement || (b instanceof HTMLInputElement
+      && ["submit", "button", "reset"].includes(b.type))),
+      ...[...document.querySelectorAll("input[type=image]")].filter((b) => b.form === form)];
     const roles = [...form.querySelectorAll("[role=button]")].filter((b) => !own.includes(b));
-    return [...own, ...roles].filter((b) => visible(b) && !b.matches(":disabled") && b.getAttribute("aria-disabled") !== "true")
-      .map((b) => ({ text: textOf(b), submit: own.includes(b) && b.type === "submit" }));
+    return [...own, ...roles].filter(usable)
+      .map((b) => ({ text: textOf(b), submit: own.includes(b) && (b.type === "submit" || b.type === "image") }));
+  }
+
+  // A label that never repeats what the person typed or what the page's own error says, even when the error sits in the label.
+  function safeLabel(label, items) {
+    let out = label || "";
+    const secrets = [...document.querySelectorAll(PAGE_ERRORS)].map((n) => clean(n.textContent))
+      .concat(items.map((el) => (typeof el.value === "string" && !["checkbox", "radio"].includes(el.type) ? clean(el.value) : "")));
+    for (const text of secrets) if (text.length > 2) out = out.split(text).join(" ");
+    return clean(out) || "(sin etiqueta)";
   }
 
   // A reading on request for the person's «Comprobar»: what is required and still empty, what the page flags, and which
@@ -467,47 +499,66 @@
   function inspect() {
     const result = (state, extra = {}) => ({ state, missing: [], flagged: [], reason: "", ...extra });
     if (guards > 0) return result("filling");
-    // The application is the one visible form with a send or advance button; with none or several nothing is read.
-    const apps = [...document.forms].filter((f) => visible(f) && buttonsOf(f).some((b) => SENDS.test(b.text) || MOVES.test(b.text)));
+    // The application is the one visible form Hunter wrote into; with none or several (or one that was replaced, which is no longer shown) nothing is read.
+    const apps = [...touched].filter((f) => visible(f));
     if (apps.length !== 1) return result("help", { reason: "forms" });
     const form = apps[0];
-    const blocker = [...form.querySelectorAll(BLOCKERS)].find((n) => n.type === "password" || visible(n));
-    if (blocker) return result("help", { reason: blocker.type === "password" ? "password" : "captcha" });
+    const owned = [...ownerList.call(form)];
+    if (owned.some((n) => n.type === "password")) return result("help", { reason: "password" });
+    if ([...form.querySelectorAll(BLOCKERS)].some(visible)) return result("help", { reason: "captcha" });
     const missing = [];
     const flagged = [];
     const groups = new Map();
-    for (const el of [...form.elements].filter((n) => n instanceof HTMLInputElement || n instanceof HTMLSelectElement
+    for (const el of owned.filter((n) => n instanceof HTMLInputElement || n instanceof HTMLSelectElement
       || n instanceof HTMLTextAreaElement)) {
       const type = (el.type || "").toLowerCase();
       const name = el.getAttribute("name") || el.getAttribute("data-automation-id") || el.id || "";
       if (SKIP.has(type) || el.matches(":disabled") || IGNORE.test(name) || IGNORE.test(el.className || "")) continue;
-      if (type !== "file" && (el.readOnly || !visible(el))) continue;
+      const shown = type === "file" || (!el.readOnly && visible(el));
+      // The browser refuses a send for any control it validates, hidden by the page or not.
+      if (!shown) {
+        if (el.willValidate && !el.validity.valid) flagged.push("un campo que no veo");
+        continue;
+      }
       if (type === "radio" || (type === "checkbox" && name && document.getElementsByName(name).length > 1)) {
         const key = `${type}:${name}`;
         groups.set(key, [...(groups.get(key) || []), el]);
         continue;
       }
-      const label = labelOf(el) || "(sin etiqueta)";
+      const label = safeLabel(labelOf(el), [el]);
       if (isRequired([el], label) && !answered(el)) missing.push(label);
       else if (!el.validity.valid || el.getAttribute("aria-invalid") === "true") flagged.push(label);
     }
     for (const items of groups.values()) {
-      const label = groupLabel(items) || "(sin etiqueta)";
+      const label = safeLabel(groupLabel(items), items);
       const must = items.filter((el) => el.type === "checkbox" && (el.required || el.getAttribute("aria-required") === "true"));
       const ok = must.length ? must.every((el) => el.checked) : items.some((el) => el.checked);
       if (isRequired(items, label) && !ok) missing.push(label);
-      else if (items.some((el) => !el.validity.valid)) flagged.push(label);
+      else if (items.some((el) => !el.validity.valid || el.getAttribute("aria-invalid") === "true")) flagged.push(label);
     }
     // A required question drawn with custom controls (buttons, ARIA widgets): answered only if its own state says so;
     // with no state to read the reading cannot tell and asks for help instead of calling the form ready.
-    for (const node of form.querySelectorAll("[aria-required=true]")) {
-      if (node.matches("input, select, textarea") || !visible(node)) continue;
-      const states = node.matches("[aria-checked], [aria-pressed], [aria-selected]") ? [node]
-        : [...node.querySelectorAll("[aria-checked], [aria-pressed], [aria-selected], input[type=radio], input[type=checkbox]")];
+    const mine = (n) => !(n instanceof HTMLInputElement) || n.form === form;
+    const custom = [...form.querySelectorAll("[aria-required=true]")].filter((n) => !n.matches("input, select, textarea") && visible(n));
+    const yesNo = new Set();
+    for (const button of form.querySelectorAll("button")) {
+      const parent = button.parentElement;
+      if (!parent || yesNo.has(parent) || !YES_NO.test(clean(button.textContent)) || !visible(button)) continue;
+      const group = [...parent.querySelectorAll("button")];
+      if (group.length < 2 || !group.every((b) => YES_NO.test(clean(b.textContent)))) continue;
+      yesNo.add(parent);
+      if (!custom.includes(parent) && /[*\u2731]/.test(nearby(parent, group))) custom.push(parent);
+    }
+    for (const node of custom) {
+      const states = (node.matches("[aria-checked], [aria-pressed], [aria-selected]") ? [node]
+        : [...node.querySelectorAll("[aria-checked], [aria-pressed], [aria-selected], input[type=radio], input[type=checkbox]")])
+        .filter((n) => mine(n) && (node.getAttribute("aria-required") !== "true" || n.closest("[aria-required=true]") === node));
       if (!states.length) return result("help", { reason: "custom" });
       const on = states.some((n) => n.checked === true || ["aria-checked", "aria-pressed", "aria-selected"]
         .some((a) => n.getAttribute(a) === "true"));
-      if (!on) missing.push(labelOf(node) || "(sin etiqueta)");
+      const label = safeLabel(labelOf(node) || nearby(node, states), states);
+      if (!on) missing.push(label);
+      else if (node.getAttribute("aria-invalid") === "true" || node.closest("[aria-invalid=true]")) flagged.push(label);
     }
     // The page's own notices are never copied: their text can hold what the person typed.
     if ([...form.querySelectorAll("[role=alert]")].some((n) => visible(n) && clean(n.textContent))) flagged.push("un aviso de la página");

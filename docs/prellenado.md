@@ -311,18 +311,21 @@ Enviar, and no model reads the page.
   itself: Hunter reads the page when you press it, shows one sentence headed «Última comprobación» and ending «Si cambias
   algo, vuelve a comprobar», and **presses nothing, writes nothing and sends nothing**; you press Siguiente and Enviar
   yourself. `form.inspect` (`extension/form.js`) is code, no model, and returns labels and booleans, never a value or page
-  text. It first identifies the application: the one visible form with a button that sends or advances (by exact text);
-  with none or several it asks for help and reads nothing else. Inside that form's own controls (`form.elements`, so a
-  `form=` control counts and a disabled fieldset does not) it says **Lista para tu clic** only when every required control
-  (natively, by `aria-required` or by a `*` in its label; custom buttons or ARIA groups by their own pressed or checked
-  state) is answered, no control is rejected by the browser's own validity or flagged by the page (`aria-invalid`,
-  `role=alert`, named by its field or as «un aviso de la página»), and exactly one real submit control reads as a send
-  (Submit, Enviar, Postular…; a reset or plain button never does, and another submit control of unrecognised text asks for
-  your help). With only a next-step button it says it is an intermediate step and lists what is missing or to correct. With
-  a password, a visible captcha or challenge (reCAPTCHA, Turnstile, a frame titled «captcha»), a required question it cannot
-  read, or more than one sending button it asks for your help and never says «lista». While the fill still blocks submit
-  events (1.5 s after its last write) it says Hunter is still filling. No receipt, measure or history of what you sent is
-  kept; the advance buttons and the final click are not observed.
+  text. It first identifies the application: the one visible form Hunter itself wrote into (a send button is never a
+  sign of identity); with none, several or one the page replaced it asks for help and reads no control. From that form's
+  own owner list (`form.elements` of the prototype, so a `form=` control counts, a disabled fieldset does not and a
+  control named `elements` hides nothing) it says **Lista para tu clic** only when every required control (natively,
+  by `aria-required`, by a `*` in its label, or a Sí/No question by its pressed state; one it cannot read asks for help)
+  is answered, no control is rejected by the browser's own validity (hidden ones included) or flagged by the page
+  (`aria-invalid` on a field, a group or a widget; a `role=alert` notice is named «un aviso de la página»), and exactly
+  one usable submit control reads as a send (Submit, Enviar, Postular…; a reset or plain button, an inert or transparent
+  one never does, and another submit control, an image button included, of unrecognised text asks for your help). Labels
+  never repeat what you typed or the page's own error text. With only a next-step button it says it is an intermediate step
+  and lists what is missing or to correct, with no mention of Enviar. With a password, a visible captcha or challenge
+  (reCAPTCHA, Turnstile, a frame titled «captcha») or more than one sending button it asks for your help and never says
+  «lista». If the reading itself fails, the old answer is replaced by «No pude comprobar esta página». While the fill
+  still blocks submit events (1.5 s after its last write) it says Hunter is still filling. No receipt, measure or history of
+  what you sent is kept; the advance buttons and the final click are not observed.
 - **Closing.** Closing the window shows the role's «¿La enviaste?» step in the main window; it changes no stage.
 - **Credentials.** The window's own credential is minted by the server with each entry link and written beside it
   (`entrada-ventana`); `app.sh` adds it to the link as `&v=` only when the Hunter window launched it (`BUSQUEDA_VENTANA`), so a
