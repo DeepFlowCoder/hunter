@@ -435,8 +435,9 @@
     const host = el("div");
     host.id = "mi-busqueda-panel";
     const root = host.attachShadow({ mode: "closed" });
-    const box = el("div", "", "position:fixed;right:16px;bottom:16px;z-index:2147483647;width:340px;max-height:70vh;"
-      + "overflow:auto;background:#fff;color:#1c1c1a;border:2px solid #1f5f8b;border-radius:10px;padding:12px 14px;"
+    // The panel paints its own light colours, so a page that declares light and dark must not recolour its controls.
+    const box = el("div", "", "color-scheme:light;position:fixed;right:16px;bottom:16px;z-index:2147483647;width:340px;"
+      + "max-width:calc(100vw - 32px);max-height:70vh;overflow:auto;background:#fff;color:#1c1c1a;border:2px solid #1f5f8b;border-radius:10px;padding:12px 14px;"
       + "font:13px/1.45 -apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.2)");
     const close = el("button", "×", "float:right;border:0;background:none;font-size:18px;cursor:pointer;color:#6d6c66");
     close.setAttribute("aria-label", "Cerrar");
@@ -468,7 +469,8 @@
     if (typeof summary.check === "function") {
       const out = el("p", "", "margin:6px 0;font-weight:600");
       out.setAttribute("aria-live", "polite");
-      const again = el("button", "Comprobar ahora", "margin:8px 0 0;padding:8px 12px;min-height:44px;cursor:pointer");
+      const again = el("button", "Comprobar ahora", "margin:8px 0 0;padding:8px 12px;min-height:44px;cursor:pointer;"
+        + "background:#fff;color:#1c1c1a;border:1px solid #1f5f8b;border-radius:6px;font:inherit");
       again.addEventListener("click", () => {
         // A reading that cannot be made replaces the old answer: a stale «Lista» must never stand.
         note.textContent = "Hunter no envió la solicitud al comprobarla: el clic es tuyo.";
