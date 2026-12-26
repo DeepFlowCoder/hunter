@@ -616,8 +616,9 @@ application and what it says; `process` (a sync), the recheck and `tooling/mail_
   (`inmail-hit-reply@linkedin.com` and its siblings, never the job-alert sender) becomes a pending proposal on the home:
   its subject line while it waits, a company hint parsed from the subject for the person to correct, and no body, link
   or sender name. **Seguir** creates a captured role through `app_core.capture_one` (it is scored when its description is
-  pasted) and records its key; the company is added to the followed companies, so its registrable-domain mail is judged
-  as process mail and a calendar invitation gives its stage and date. **No me interesa** only remembers the state.
+  pasted) and records its key; the company is added to the followed companies, so its person mail and calendar
+  invitations from that domain count without recruiting words (receipts, bulk and retail still do not), and an
+  invitation gives its stage and date. **No me interesa** only remembers the state.
 - **The replay.** `python3 -m tooling.mail_replay [--days 45] [--seguir ID]... [--empresa NAME]` judges the last days
   of the person's own mail and prints one line per kept message: id, sender domain, kind, role key and date, never a
   subject or text. `--seguir ID` simulates following a recruiter proposal (company from its subject unless `--empresa`
