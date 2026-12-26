@@ -4,7 +4,7 @@ Hunter is the product's name, and the name of the repository that builds it.
 
 ## Vision
 
-<!-- vision: author-approved 2026-12-25 -->
+<!-- vision: author-approved 2026-12-26 -->
 
 Hunter exists so that a person looking for work has a private copilot that finds the right jobs, prepares them for every step, and shows how the search is going.
 It serves one job seeker at a time, with their own data on a computer they trust, and anyone they share it with gets the same deal.
@@ -33,10 +33,21 @@ Practice interviews and real ones are scored with the same checklist, and record
 When an offer arrives, a negotiation coach works from the actual terms and helps the person decide what to ask for.
 The home screen and the copilot's own tab show cards drawn from the rules the tool already has, and every button leads to the screen and gate that already exist; it copies, opens or proposes, and never sends.
 
-### Nothing goes out unless the person sends it
+### Nothing goes out unless the person sends it or permits that one send
 
-The tool never sends anything for the person: no application, message, follow-up or thank-you note.
-It writes the draft, copies it, opens the company's official page, and may fill in the company's own form, but the person always presses Submit, and then the tool asks whether they sent it.
+The tool never sends a message, follow-up, thank-you note or reply for the person.
+It writes the draft, copies it, opens the company's official page, fills in the company's own form in a browser it drives and leaves it ready, and the person can take control with one click at any moment.
+An application leaves in one of two ways: the person presses Submit on the company's page, or the person gives a permission for that one role and Hunter presses it.
+After every send, by the person or by Hunter, the tool keeps the exact receipt, and when the person pressed Submit it asks whether they sent it.
+A permission is given only after the person has seen the role's finished case, on a screen that shows that case, never from a notification alone.
+A permission covers one send for one role, is never given to several roles with one gesture, lapses after 24 hours, and is removed with one click until the instant of sending.
+Hunter sends under a permission only when code checks that every condition holds: the role is still in preparation; it passes the score or carries the person's own recorded reason; the application system has earned sending; every required field has an answer from the person's data, their saved answers or their own text; no captcha, sign-in or "did you use AI" question is pending; the person has not touched the page; a daily cap, which the person sets and which starts at 3, is not reached; and no earlier attempt exists.
+If one condition fails, Hunter sends nothing, leaves the application ready for the person's click and says why in one line.
+A system earns sending only after 20 of the person's real applications, at least 10 on that system, in which they corrected no field; the code computes it from the receipts and it is not a setting.
+No standing rule, quota, batch or schedule sends an application: each send traces to one permission for one role.
+Hunter never evades a site's checks or hides that it is automated: it does not solve captchas, rotate emails or fake a human, it never types or stores a company site's password, and it adds no line saying it sent the application.
+Where the application system's own page forbids automated submission, Hunter fills the form, leaves it ready and does not send; the click is the person's.
+Hunter fills the answers it used to leave to the person, such as consents, work authorization, eligibility and demographic questions, only from text the person saved once by type, shown in its own color for review; salary is saved per role, and a "did you use AI" question is always answered by the person.
 Everything a tailored CV or note claims must come from the master CV.
 The model may suggest something the master CV implies but does not say; it is marked as a guess, and it goes into a CV only after the person confirms it and adds it to the master CV.
 The tool never opens linkedin.com and never automates anything inside LinkedIn; LinkedIn comes in only through the emails LinkedIn sends the person, which are job alerts and recruiter messages, and the person's official contacts export.
@@ -55,6 +66,9 @@ Hunter's own side of a conversation is never kept.
 Anything Hunter holds may go to an online AI model, always through the person's own key, or through their own Claude subscription as the provider sentence allows.
 The person chooses the model for each use, and turns that use on once, on a screen that names the company, the model and what it reads.
 The person can read the exact text of every send, and can switch any use off in Ajustes.
+Reading a company's application form is a model use like the others: the person turns it on once on a screen that names the company, the model and what it reads.
+The model receives only the form's questions and the labels of the saved answers, never the person's name, email, phone or CV.
+It chooses among saved answers with fixed tools; it cannot type text of its own, navigate or send.
 The model proposes lists in the person's own words, and each item must quote their answers or it is dropped.
 When the model reads a posting, it writes each criterion's points, from zero up to that criterion's maximum, and quotes the posting for them; the code checks every quote, a criterion whose quote is not in the posting counts as zero, and only the code adds the points, applies the person's own rules and thresholds, and decides the verdict.
 Outside reading a posting, the model never produces a number, such as a score, a percentage or a weight.
@@ -83,9 +97,10 @@ Imports and updates never overwrite originals or the person's own edits, and a d
 
 ### Scope
 
-It is not a bot that applies for you, not a website on someone else's server, not a LinkedIn tool, and not a recruiter's contact manager.
+It is not a bot that applies for you on its own: it applies only to a role the person permitted one by one, never by a standing rule, quota or volume.
+It is not a website on someone else's server, not a LinkedIn tool, and not a recruiter's contact manager.
 It does not push for more applications, streaks or quotas.
 Its tests never use the internet, real passwords or real personal data.
 
-A change fits when it puts effort where the fit and the introductions are, leaves the person as the only one who sends, keeps personal data on the computer it runs on, and makes the search clearer with fewer decisions.
-A change should be pushed back on when it sends or submits anything for the person, lets a low-scoring job through without a confirmed referral or the person's own recorded choice, opens linkedin.com, saves emails other than offers, reads Gmail beyond what the private-by-default rule names, sends real interview recordings off the computer, puts an unconfirmed claim in a CV, lets one account see another's data, lets the copilot read emails, names of people or real interview recordings, keeps a copilot conversation on disk, publishes anything the person did not approve at that moment, or turns the home screen back into a to-do list.
+A change fits when it puts effort where the fit and the introductions are, leaves the person as the only one who decides what is sent, keeps personal data on the computer it runs on, and makes the search clearer with fewer decisions.
+A change should be pushed back on when it sends any message for the person, sends an application without a single-use permission for that role or by a standing rule, quota or batch, lets a model type text of its own into a company's form, hides or disguises that it is automated, lets a low-scoring job through without a confirmed referral or the person's own recorded choice, opens linkedin.com, saves emails other than offers, reads Gmail beyond what the private-by-default rule names, sends real interview recordings off the computer, puts an unconfirmed claim in a CV, lets one account see another's data, lets the copilot read emails, names of people or real interview recordings, keeps a copilot conversation on disk, publishes anything the person did not approve at that moment, or turns the home screen back into a to-do list.
