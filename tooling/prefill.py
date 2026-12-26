@@ -340,24 +340,25 @@ def vacancy(row, url):
     # further: it must neither raise nor take the recorded plan away.
     for saved in own[:2]:
         try:
-            if saved and route(saved) == found and not _eightfold_domain_ok(saved):
+            if saved and route(saved) == found and not _eightfold_domain_ok(saved, found):
                 return None
         except ValueError:
             continue
     return {"destinations": [page]}
 
 
-def _eightfold_domain_ok(link):
-    """False for an Eightfold link that does not name exactly the pair the table registers: a registered host takes no
-    domain or the one registered, once; an unregistered tenant is never granted. Other systems pass."""
-    parts = urllib.parse.urlsplit(link)
-    host = (parts.hostname or "").lower()
+def _eightfold_domain_ok(link, found):
+    """False for an Eightfold link that does not name exactly the pair the table registers. `found` is the (system,
+    host, id) that `route` already recognised for the link, so a trailing DNS dot reads as the same host everywhere:
+    a registered host takes no domain or the one registered, once; any other Eightfold host is never granted."""
+    if found[0] != "eightfold":
+        return True
     registered = {site[0]: site[1] for site in career_sites.EIGHTFOLD.values()}
-    if host in registered:
-        domains = [v.lower() for k, v in urllib.parse.parse_qsl(parts.query, keep_blank_values=True) if k == "domain"]
-        return domains in ([], [registered[host]])
-    parsed = career_sites.parse_url(link)
-    return not (parsed and parsed[0] == "eightfold")
+    if found[1] not in registered:
+        return False
+    domains = [v.lower() for k, v in urllib.parse.parse_qsl(urllib.parse.urlsplit(link).query, keep_blank_values=True)
+               if k == "domain"]
+    return domains in ([], [registered[found[1]]])
 
 
 def _is_posting_page(address):

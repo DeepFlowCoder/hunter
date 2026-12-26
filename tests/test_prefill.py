@@ -857,6 +857,8 @@ def test_an_eightfold_link_grants_identity_only_for_one_domain_that_is_the_regis
         assert prefill.vacancy({"url": f"{base}?domain={domain}", "key": "k"}, page) == {"destinations": [page]}
         for query in ("domain=other.example", f"domain={domain}&domain=other.example", f"domain=other.example&domain={domain}", "domain="):
             assert prefill.vacancy({"url": f"{base}?{query}", "key": "k"}, page) is None, (host, query)
+            dotted = base.replace(host, host + ".")
+            assert prefill.vacancy({"url": f"{dotted}?{query}", "key": "k"}, page.replace(host, host + ".")) is None, (host + ".", query)
 
 
 def test_a_malformed_discarded_origin_does_not_stop_the_window_from_getting_its_fields(tmp_path):
