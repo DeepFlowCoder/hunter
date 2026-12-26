@@ -176,7 +176,7 @@ USES = {
         "data": "el asunto y el inicio del texto (hasta 4,000 caracteres) de los correos de empresas de tu búsqueda y de los "
                 "mensajes de reclutadores que LinkedIn copia a Gmail, sin tus datos de contacto, sin enlaces ni códigos; nunca "
                 "tus otros correos, adjuntos, contactos ni notas",
-        "tokens": (2000, 250),
+        "tokens": (2000, 350),
     },
     "preparacion": {
         "name": "Preparar entrevistas", "does": "Preguntas probables e historias.", "unit": "por preparación",

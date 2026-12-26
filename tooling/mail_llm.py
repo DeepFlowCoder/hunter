@@ -23,7 +23,7 @@ from tooling import bank, claims, datos, llm_send, mail_replies, providers, stat
 from tooling import second_reader as sr
 
 USE = "correo"
-MAX_OUTPUT_TOKENS = 600
+MAX_OUTPUT_TOKENS = 1000  # the five quotes of a long mail overran 600 on the person's real mail, so the JSON was cut off
 MAX_FIELD = 200
 MAX_FAILS = 3  # consecutive failed sends after which one read stops asking the model and leaves the rest to the rules
 STAGES = ("applied", "assessment", "interview", "offer", "rejection", "other")
@@ -40,7 +40,7 @@ SYSTEM = (
     "newsletter, receipt, alert, promotion or someone else's process. \"stage\" is the step the email says the process "
     "is at: applied (received or under review), assessment (an online test or exercise), interview (an interview or call "
     "is requested or confirmed), offer, rejection, or other. Each of company, title, stage and date is a field with a "
-    "quote: copy the words that support it exactly as written in the email, never change them. When the email does not "
+    "quote: copy the words that support it exactly as written in the email, never change them, and keep each quote to the shortest span of at most 15 words that supports it. When the email does not "
     "say a field, leave its value and its quote empty. Never write a date yourself: put in \"date_quote\" the words "
     "that state when the next step happens (the interview or the assessment's deadline), and leave it empty when the "
     "email names no such day; a day the person offers or confirms as AVAILABLE is not that day. A question or a "

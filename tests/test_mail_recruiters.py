@@ -224,7 +224,8 @@ def test_replay_shows_the_recruiter_message_proposed_and_after_seguir_its_invita
     assert (
         SECRET not in out.getvalue()
         and LINKEDIN_LINK not in out.getvalue()
-        and "Iconn" not in out.getvalue()
+        and out.getvalue().count("Iconn") == 1  # only the proposal's company column; never the subject it came from
+        and "company=Iconn" in recruit
     )
 
 
