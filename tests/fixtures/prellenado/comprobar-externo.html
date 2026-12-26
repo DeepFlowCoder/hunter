@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>SampleCorp - Synthetic</title></head>
+<body>
+<!-- Synthetic page for the on-request check: a control outside the form that belongs to it by form=, and a disabled fieldset. Test data only. -->
+<form action="#" id="app">
+<label>Full name <input type="text" name="name" required></label>
+<fieldset disabled><label>Badge <input type="text" name="badge" required></label></fieldset>
+<button type="submit">Submit application</button>
+</form>
+<label>Email <input type="email" name="email" form="app" required></label>
+<script src="harness.js"></script>
+</body>
+</html>

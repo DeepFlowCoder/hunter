@@ -305,6 +305,24 @@ Enviar, and no model reads the page.
   on «Llenar aquí» sends the fill again for that very host (`confirm`), and a no leaves the page empty and the pass for
   the role's own form.
   The bridge keeps watching for a form until the pass's 30 minutes end.
+- **Comprobar ahora (check on request).** The panel of the fill carries a **Comprobar ahora** button, only in the form
+  window's main document (`puente_ventana.js` passes `form.inspect` to `form.panel` when `window === window.top`; framed
+  documents are still filled but get no button, and the extension's panel has none either). Nothing runs on a timer or by
+  itself: Hunter reads the page when you press it, shows one sentence headed «Última comprobación» and ending «Si cambias
+  algo, vuelve a comprobar», and **presses nothing, writes nothing and sends nothing**; you press Siguiente and Enviar
+  yourself. `form.inspect` (`extension/form.js`) is code, no model, and returns labels and booleans, never a value or page
+  text. It first identifies the application: the one visible form with a button that sends or advances (by exact text);
+  with none or several it asks for help and reads nothing else. Inside that form's own controls (`form.elements`, so a
+  `form=` control counts and a disabled fieldset does not) it says **Lista para tu clic** only when every required control
+  (natively, by `aria-required` or by a `*` in its label; custom buttons or ARIA groups by their own pressed or checked
+  state) is answered, no control is rejected by the browser's own validity or flagged by the page (`aria-invalid`,
+  `role=alert`, named by its field or as «un aviso de la página»), and exactly one real submit control reads as a send
+  (Submit, Enviar, Postular…; a reset or plain button never does, and another submit control of unrecognised text asks for
+  your help). With only a next-step button it says it is an intermediate step and lists what is missing or to correct. With
+  a password, a visible captcha or challenge (reCAPTCHA, Turnstile, a frame titled «captcha»), a required question it cannot
+  read, or more than one sending button it asks for your help and never says «lista». While the fill still blocks submit
+  events (1.5 s after its last write) it says Hunter is still filling. No receipt, measure or history of what you sent is
+  kept; the advance buttons and the final click are not observed.
 - **Closing.** Closing the window shows the role's «¿La enviaste?» step in the main window; it changes no stage.
 - **Credentials.** The window's own credential is minted by the server with each entry link and written beside it
   (`entrada-ventana`); `app.sh` adds it to the link as `&v=` only when the Hunter window launched it (`BUSQUEDA_VENTANA`), so a
@@ -320,7 +338,7 @@ Enviar, and no model reads the page.
   That folder is not Hunter's data folder, so **Tus datos never exports it**. There is no «forget
   sign-ins» button yet. Chrome's sign-ins are separate; **Abrir en Chrome** is for a page that needs them.
 
-Tests: `tests/test_formulario_ui.py` (door, pass, receipt, Workday), `tests/test_formulario_ventana.py` (the real window,
+Tests: `tests/test_comprobar.py` (the check on request, in Chrome), `tests/test_formulario_ui.py` (door, pass, receipt, Workday), `tests/test_formulario_ventana.py` (the real window,
 `tests/ventana_harness` scenarios `formulario-*` on `tests/fixtures/prellenado` pages: fills with a pass and not without, one
 fill per load, no submit and no click outside `press()`, page world without the bridge, refused links, the off-site
 question answered yes and no through the `confirmarSitio` recorder, the question's own buttons with Return on «No llenar»),

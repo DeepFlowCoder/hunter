@@ -23,7 +23,7 @@
     const sent = (which) => filled.some((r) => r.action === "file" && r.which === which);
     form.panel({ company: answer.company, title: answer.title, filled, left,
                  upload: sent("resume") ? answer.file : null, noteUpload: sent("note") ? answer.note_file : null,
-                 warnings: answer.warnings || [] });
+                 warnings: answer.warnings || [], check: window === window.top ? form.inspect : undefined });
     return { ok: true };
   }
 

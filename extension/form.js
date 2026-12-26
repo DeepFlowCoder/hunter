@@ -375,6 +375,25 @@
     return node;
   }
 
+  const REASONS = { password: "Hay una contraseña: ponla tú.", captcha: "Hay un captcha: resuélvelo tú.",
+    forms: "No distingo cuál es el formulario de la solicitud: revísala tú.", custom: "Hay una pregunta que no sé leer: revísala tú.",
+    buttons: "Veo más de un botón que envía: no sé cuál es el de la solicitud.",
+    "no-send": "No veo el botón que envía la solicitud: revísala tú." };
+
+  function describeReading(r) {
+    const list = (items) => items.slice(0, 5).join(", ") + (items.length > 5 ? ` y ${items.length - 5} más` : "");
+    if (r.state === "filling") return "Hunter aún está llenando: espera y vuelve a comprobar.";
+    if (r.state === "help") return `Necesito tu ayuda. ${REASONS[r.reason] || ""}`;
+    if (r.state === "ready") return "Lista para tu clic: todo lo obligatorio está contestado y veo un solo botón que envía. Pulsa Enviar tú.";
+    if (r.state === "step") {
+      const todo = [r.missing.length ? `falta: ${list(r.missing)}` : "", r.flagged.length ? `revisa: ${list(r.flagged)}` : ""].filter(Boolean);
+      return todo.length ? `Es un paso intermedio y ${todo.join("; ")}. Pulsa Siguiente tú cuando esté listo.`
+        : "Es un paso intermedio y no veo nada obligatorio sin contestar. Pulsa Siguiente tú.";
+    }
+    if (r.state === "missing") return `Falta contestar: ${list(r.missing)}.`;
+    return `La página marca algo para revisar: ${list(r.flagged)}.`;
+  }
+
   function panel(summary) {
     document.getElementById("mi-busqueda-panel")?.remove();
     const host = el("div");
@@ -407,15 +426,110 @@
       }
       box.append(list);
     }
+    // Only the form window passes `check`: a reading on the person's own press, never on a timer, that presses nothing.
+    if (typeof summary.check === "function") {
+      const out = el("p", "", "margin:6px 0;font-weight:600");
+      out.setAttribute("aria-live", "polite");
+      const again = el("button", "Comprobar ahora", "margin:8px 0 0;padding:8px 12px;min-height:44px;cursor:pointer");
+      again.addEventListener("click", () => { out.textContent = `Última comprobación: ${describeReading(summary.check())} Si cambias algo, vuelve a comprobar.`; });
+      box.append(again, out);
+    }
     box.append(el("p", "Revisa todo, resuelve el captcha si lo hay y pulsa Enviar tú. No se envió nada.",
       "font-weight:600;color:#1f5f8b;margin:8px 0 0"));
     root.append(box);
     document.documentElement.append(host);
   }
 
+  // The buttons that send the application and those that only move to the next step, by their exact text: the form window's
+  // «Comprobar» counts them and never presses either. A submit-type control with any other text may still send, so it is
+  // never skipped: the reading asks for help instead of guessing or pressing it to find out.
+  const SENDS = /^(submit|submit application|send application|apply|apply now|enviar|enviar solicitud|enviar postulacion|postular|postularme|aplicar|finish|finalizar)$/;
+  const MOVES = /^(next|continue|save and continue|save & continue|siguiente|continuar|guardar y continuar)$/;
+  const BLOCKERS = "input[type=password], [class*='captcha' i], [class*='turnstile' i], iframe[src*='captcha' i], "
+    + "iframe[src*='recaptcha' i], iframe[src*='turnstile' i], iframe[title*='captcha' i]";
+
+  const textOf = (b) => norm((b instanceof HTMLInputElement ? b.value : b.textContent) || b.getAttribute("aria-label"))
+    .replace(/^[ .:!]+|[ .:!]+$/g, "");
+
+  // The visible, enabled buttons of a form by its own owner (`form.elements` follows the form= attribute), with whether each
+  // is a real submit control. A reset or plain button is never a send, whatever its text.
+  function buttonsOf(form) {
+    const own = [...form.elements].filter((b) => (b instanceof HTMLButtonElement || (b instanceof HTMLInputElement
+      && ["submit", "button", "image", "reset"].includes(b.type))));
+    const roles = [...form.querySelectorAll("[role=button]")].filter((b) => !own.includes(b));
+    return [...own, ...roles].filter((b) => visible(b) && !b.matches(":disabled") && b.getAttribute("aria-disabled") !== "true")
+      .map((b) => ({ text: textOf(b), submit: own.includes(b) && b.type === "submit" }));
+  }
+
+  // A reading on request for the person's «Comprobar»: what is required and still empty, what the page flags, and which
+  // buttons send or advance. Labels only, never a value or page text; it writes, presses and renumbers nothing (describe()
+  // would renumber the ids the panel links to). state: filling | help | missing | check | step | ready.
+  function inspect() {
+    const result = (state, extra = {}) => ({ state, missing: [], flagged: [], reason: "", ...extra });
+    if (guards > 0) return result("filling");
+    // The application is the one visible form with a send or advance button; with none or several nothing is read.
+    const apps = [...document.forms].filter((f) => visible(f) && buttonsOf(f).some((b) => SENDS.test(b.text) || MOVES.test(b.text)));
+    if (apps.length !== 1) return result("help", { reason: "forms" });
+    const form = apps[0];
+    const blocker = [...form.querySelectorAll(BLOCKERS)].find((n) => n.type === "password" || visible(n));
+    if (blocker) return result("help", { reason: blocker.type === "password" ? "password" : "captcha" });
+    const missing = [];
+    const flagged = [];
+    const groups = new Map();
+    for (const el of [...form.elements].filter((n) => n instanceof HTMLInputElement || n instanceof HTMLSelectElement
+      || n instanceof HTMLTextAreaElement)) {
+      const type = (el.type || "").toLowerCase();
+      const name = el.getAttribute("name") || el.getAttribute("data-automation-id") || el.id || "";
+      if (SKIP.has(type) || el.matches(":disabled") || IGNORE.test(name) || IGNORE.test(el.className || "")) continue;
+      if (type !== "file" && (el.readOnly || !visible(el))) continue;
+      if (type === "radio" || (type === "checkbox" && name && document.getElementsByName(name).length > 1)) {
+        const key = `${type}:${name}`;
+        groups.set(key, [...(groups.get(key) || []), el]);
+        continue;
+      }
+      const label = labelOf(el) || "(sin etiqueta)";
+      if (isRequired([el], label) && !answered(el)) missing.push(label);
+      else if (!el.validity.valid || el.getAttribute("aria-invalid") === "true") flagged.push(label);
+    }
+    for (const items of groups.values()) {
+      const label = groupLabel(items) || "(sin etiqueta)";
+      const must = items.filter((el) => el.type === "checkbox" && (el.required || el.getAttribute("aria-required") === "true"));
+      const ok = must.length ? must.every((el) => el.checked) : items.some((el) => el.checked);
+      if (isRequired(items, label) && !ok) missing.push(label);
+      else if (items.some((el) => !el.validity.valid)) flagged.push(label);
+    }
+    // A required question drawn with custom controls (buttons, ARIA widgets): answered only if its own state says so;
+    // with no state to read the reading cannot tell and asks for help instead of calling the form ready.
+    for (const node of form.querySelectorAll("[aria-required=true]")) {
+      if (node.matches("input, select, textarea") || !visible(node)) continue;
+      const states = node.matches("[aria-checked], [aria-pressed], [aria-selected]") ? [node]
+        : [...node.querySelectorAll("[aria-checked], [aria-pressed], [aria-selected], input[type=radio], input[type=checkbox]")];
+      if (!states.length) return result("help", { reason: "custom" });
+      const on = states.some((n) => n.checked === true || ["aria-checked", "aria-pressed", "aria-selected"]
+        .some((a) => n.getAttribute(a) === "true"));
+      if (!on) missing.push(labelOf(node) || "(sin etiqueta)");
+    }
+    // The page's own notices are never copied: their text can hold what the person typed.
+    if ([...form.querySelectorAll("[role=alert]")].some((n) => visible(n) && clean(n.textContent))) flagged.push("un aviso de la página");
+    const buttons = buttonsOf(form);
+    const sends = buttons.filter((b) => b.submit && SENDS.test(b.text)).length;
+    const moves = buttons.filter((b) => MOVES.test(b.text)).length;
+    const other = buttons.some((b) => b.submit && !SENDS.test(b.text) && !MOVES.test(b.text));
+    const base = { missing, flagged };
+    if (sends > 1 || (sends === 1 && other)) return result("help", { reason: "buttons" });
+    if (sends === 0) return result(moves > 0 && !other ? "step" : "help", { ...base, reason: moves > 0 && !other ? "" : "no-send" });
+    if (missing.length) return result("missing", base);
+    if (flagged.length) return result("check", base);
+    return result("ready");
+  }
+
+  function isRequired(items, label) {
+    return items.some((el) => el.required === true || el.getAttribute("aria-required") === "true") || /[*\u2731]/.test(label || "");
+  }
+
   function hasForm() {
     return document.querySelectorAll("input:not([type=hidden]), textarea, select").length >= 2;
   }
 
-  globalThis.MiBusquedaForm = Object.freeze({ describe, apply, mark, panel, hasForm, press, watchSteps });
+  globalThis.MiBusquedaForm = Object.freeze({ describe, apply, mark, panel, hasForm, press, watchSteps, inspect });
 })();
