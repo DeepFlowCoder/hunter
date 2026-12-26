@@ -610,9 +610,10 @@ if (bridge && box) {
         model = providers.model_name(sel["model"])
         cost = mail_llm.per_mail(sel["provider"], sel["model"])
         if sel["provider"] == "claude_plan":
-            spend = "nada por correo: gasta del límite incluido de tu plan, no de tu tope diario"
+            spend = "No cuesta por correo: gasta del límite incluido de tu plan, no de tu tope diario."
         else:
-            spend = f"unos {ui_text.cents(cost)} por correo y cuenta en tu tope diario" if cost is not None else "sin precio conocido: no lo envía"
+            spend = (f"Cuesta unos {ui_text.cents(cost)} por correo y cuenta en tu tope diario." if cost is not None
+                     else "No tiene precio conocido, así que no lo envía.")
         data = providers.USES[mail_llm.USE]["data"]
         last = mail_llm.summary()
         said = ("<p class=hint>" + _e(f"Última lectura ({ui_text.date(last['day'])}): {last.get('model', 0)} con el modelo, "
@@ -627,7 +628,7 @@ if (bridge && box) {
         return (f"<form method=post action=/gmail/modelo class=row>{_hidden(csrf, estado='on', proveedor=sel['provider'], modelo=sel['model'])}"
                 f"<button role=switch aria-checked=false>Leer con {_e(sel['short'])}</button></form>"
                 f"<p class=hint>Apagado: Hunter lee con sus reglas. Al encenderlo enviaría a <b>{_e(sel['company'])}</b>, "
-                f"al modelo {_e(model)}, solo esto: {_e(data)}. Cuesta {_e(spend)}. En la próxima lectura relee una vez los correos de proceso que ya tiene guardados, "
+                f"al modelo {_e(model)}, solo esto: {_e(data)}. {_e(spend)} En la próxima lectura relee una vez los correos de proceso que ya tiene guardados, "
                 "con ese mismo costo por correo, y después solo los nuevos. "
                 "Eliges la empresa y el modelo en Ajustes → Claude y gastos; lo apagas ahí o aquí.</p>" + said)
 
@@ -640,13 +641,14 @@ if (bridge && box) {
                         raise ValueError("Cambió el modelo del correo desde que abriste esta página. Revisa a quién se "
                                          "enviaría y vuelve a encenderlo.")
                     st = gmail_alerts.load_state_for_write(self.app.gmail_state)
-                    mail_llm.activate(sel["provider"], sel["model"], core._today())
                     st["recheck"], st[mail_replies.MODEL_REREAD] = True, True  # the next read judges the stored process mail with the model, once
-                    gmail_alerts.save_state(st, self.app.gmail_state)
+                    gmail_alerts.save_state(st, self.app.gmail_state)  # before activating: a failed save must not leave the use on without its re-read
+                    mail_llm.activate(sel["provider"], sel["model"], core._today())
                     h._flash("ok", f"Hunter leerá tus correos de proceso con {sel['short']}: en la próxima lectura, también "
                                    "los que ya tenía guardados, una vez. Lo que no pueda comprobar lo lee con sus reglas.")
                 else:
                     mail_llm.deactivate()
+                    gmail_alerts.clear_model_reread(self.app.gmail_state)
                     h._flash("ok", "Hunter lee el correo solo con sus reglas y no envía nada a ninguna IA.")
         except (ValueError, OSError, state_file.Unreadable) as exc:
             h._flash("err", str(exc))

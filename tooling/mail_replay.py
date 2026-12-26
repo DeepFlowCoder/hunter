@@ -12,7 +12,8 @@ prefilled from its subject (or `--empresa NAME`) becomes a followed company whos
 that message's captured-opportunity key, which is how the invitation after a recruiter message is shown linked.
 
 The person's expected result is a private file under data/ (MAIL_EXPECTED, default data/mail_expected.json):
-either a list of message ids, or an object from each id to what it should read, any of {"key", "kind", "date"}.
+either a list of message ids, or an object from each id to what it should read, any of {"key", "kind", "date", "company"}
+(the company only of a recruiter proposal, which prints it as `company=NAME`, followed by `modelo` when the model read it).
 Every kept message is then `ok`, `wrong` (expected, but read differently), or `extra` (not expected: noise); an
 expected id the reader does not keep is `missing`.
 
@@ -124,7 +125,7 @@ def verdicts(events, expected):
             out.append((e, "extra"))
         else:
             want = expected[e["id"]]
-            same = all(str(e.get(k) or "") == str(want[k]) for k in ("key", "kind", "date") if k in want)
+            same = all(str(e.get(k) or "") == str(want[k]) for k in ("key", "kind", "date", "company") if k in want)
             out.append((e, "ok" if same else "wrong"))
     missing = [] if expected is None else sorted(set(expected) - {e["id"] for e in events})
     return out, missing
@@ -168,8 +169,9 @@ def main(argv=None, *, http=None, keychain=None, out=None, model_keychain=None, 
     expected = load_expected(a.expected)
     rows, missing = verdicts(events, expected)
     for e, verdict in rows:
+        named = [f"company={e.get('company') or '-'}" + (" modelo" if e.get("lectura") else "")] if e["kind"] == "opportunity" else []
         print("\t".join([e["id"], e["domain"], e["kind"], (e["key"] or "unlinked")[-48:],
-                         " ".join(x for x in (e.get("date", ""), e.get("time", "")) if x) or "-",
+                         " ".join(x for x in (e.get("date", ""), e.get("time", "")) if x) or "-", *named,
                          verdict]).rstrip(), file=out)
     for msg_id in missing:
         print(f"{msg_id}\t-\t-\t-\t-\tmissing", file=out)

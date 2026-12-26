@@ -604,6 +604,13 @@ def sync(keychain=None, *, http=None, client=None, days=DEFAULT_DAYS, label=None
     return summary
 
 
+def clear_model_reread(state_path=None):
+    """Forget the pending re-read of stored mail with the model: the person turned the model off, so nothing waits for it."""
+    st = load_state_for_write(state_path)
+    if st.pop("model_reread", None):
+        save_state(st, state_path)
+
+
 def mail_handlers(state_path=None, *, lock=None, dry_run=False, model=None):
     """The non-alert mail callbacks from the Fuentes switches in the state, shared by the app and the CLI.
 

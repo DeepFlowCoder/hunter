@@ -273,10 +273,8 @@ def test_the_gmail_read_after_turning_the_model_on_hands_it_to_the_recheck_once_
     turn_on()
     state = str(tmp_path / "gmail.json")
     gmail_alerts.save_state({"connected": True, "recheck": True, mr.MODEL_REREAD: True}, state)
-    seen = []
 
     def factory(lock=None):
-        seen.append(1)
         return mail_llm.reader(lock=lock, keychain=Store(), api=model([]))
     _, recheck = gmail_alerts.mail_handlers(state, model=factory)
     assert recheck.reader is not None and recheck.needed(gmail_alerts.shown_state(state))
@@ -287,6 +285,53 @@ def test_the_gmail_read_after_turning_the_model_on_hands_it_to_the_recheck_once_
     done[mr.MODEL_REREAD] = True
     recheck.done(done)
     assert mr.MODEL_REREAD not in done and not recheck.needed(done)
+
+
+class StoppedReader:
+    stopped = True
+
+
+def test_the_model_re_read_mark_survives_a_recheck_that_could_not_read_and_clears_after_one_that_did(process_env):
+    pending = {"connected": True, "recheck": True, mr.MODEL_REREAD: True}
+    for recheck in (mr.Recheck(), mr.Recheck(reader=StoppedReader())):
+        state = dict(pending)
+        recheck.done(state)
+        assert state[mr.MODEL_REREAD] is True and recheck.needed(state)
+    turn_on()
+    for recheck in (mr.Recheck(reader=reader([])),):
+        state = dict(pending)
+        recheck.done(state)
+        assert mr.MODEL_REREAD not in state and not recheck.needed(state)
+    late = {"connected": True, "recheck": True, mr.MODEL_REREAD: True}  # set while a recheck without a reader ran
+    mr.Recheck().done(late)
+    assert late[mr.MODEL_REREAD] is True and late["recheck"] is True
+
+
+def test_the_replay_prints_a_recruiter_proposals_company_and_compares_it_with_the_expected_file(process_env, tmp_path, stub_credential_store):
+    import io
+    from tooling import gmail_alerts as gm, mail_replay as rp
+    from tests.support_gmail_alerts import _connected
+    from tests.support_mail_process import MailboxGoogle
+    sender = "inmail-hit-reply@linkedin.com"
+    raw = mail(sender, "Oportunidad", "Hola, soy reclutadora de Iconn y busco un Program Manager para el equipo.", "Tue, 22 Dec")
+    answer = {**GOOD, "about_quote": "soy reclutadora de Iconn", "company": "Iconn", "company_quote": "Iconn",
+              "title": "Program Manager", "title_quote": "Program Manager", "stage": "other", "stage_quote": "", "date_quote": ""}
+
+    def run(company, *flags):
+        expected = tmp_path / "expected.json"
+        expected.write_text(json.dumps({"r1": {"company": company}}))
+        google = MailboxGoogle({"r1": (sender, raw)})
+        out = io.StringIO()
+        code = rp.main(["--expected", str(expected), *flags], http=gm.Http(google),
+                       keychain=_connected(google, str(tmp_path / "g.json")), out=out, model_keychain=Store(), model_api=model([], answer))
+        return code, out.getvalue().splitlines()
+    code, lines = run("Iconn")
+    assert code == 1 and lines[0].split("\t")[-2:] == ["company=-", "wrong"]
+    turn_on()
+    code, lines = run("Iconn", "--modelo")
+    assert code == 0 and lines[0].split("\t")[-2:] == ["company=Iconn modelo", "ok"]
+    code, lines = run("Other Co", "--modelo")
+    assert code == 1 and lines[0].endswith("wrong")
 
 
 def test_the_recruiter_handler_stores_the_quoted_company_and_title_and_fetches_no_body_without_a_reader(tmp_path):

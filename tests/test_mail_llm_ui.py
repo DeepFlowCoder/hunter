@@ -36,7 +36,7 @@ def test_a_claude_plan_choice_says_it_spends_the_plans_limit_not_the_daily_cap(r
     connect(running)
     sr.set_selection(mail_llm.USE, "claude_plan", "haiku")
     page = fuentes(running)
-    assert "gasta del límite incluido de tu plan" in page and "sin precio conocido" not in page
+    assert "No cuesta por correo: gasta del límite incluido de tu plan" in page and "No tiene precio conocido" not in page
 
 
 def test_pressing_the_switch_turns_it_on_for_exactly_the_model_shown_and_ajustes_can_turn_it_off(running):
@@ -49,6 +49,9 @@ def test_pressing_the_switch_turns_it_on_for_exactly_the_model_shown_and_ajustes
     assert gmail_alerts.shown_state(marked)["model_reread"] is True and gmail_alerts.shown_state(marked)["recheck"] is True
     assert "Encendido con Anthropic (EE. UU.)" in fuentes(running)
     assert "Apagar la lectura del correo" in b.get("/ajustes/claude")[2]
+    assert b.post("/perfil/modelo", {"csrf": csrf, "uso": "correo", "apagar_correo": "1"})[0] == 303
+    assert "model_reread" not in gmail_alerts.shown_state(marked)
+    assert b.post("/gmail/modelo", {"csrf": csrf, "estado": "on", "proveedor": "anthropic", "modelo": "claude-haiku-5-5"})[0] == 303
     assert b.post("/perfil/modelo", {"csrf": csrf, "uso": "correo", "apagar_correo": "1"})[0] == 303
     assert mail_llm.any_activated() is False
 

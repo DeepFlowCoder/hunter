@@ -774,7 +774,15 @@ class Recheck:
         self.events_path, self.lock, self.reader = events_path, lock, reader
 
     needed = staticmethod(needed)
-    done = staticmethod(done)
+
+    def done(self, state):
+        """Marks the recheck made. The model's one re-read of stored mail (`MODEL_REREAD`) is spent only by a recheck
+        whose reader existed and did not stop; otherwise the mark, and a recheck for it, stay for a run that can read."""
+        spent = self.reader is not None and not self.reader.stopped
+        waiting = bool(state.get(MODEL_REREAD)) and not spent
+        done(state)
+        if waiting:
+            state[MODEL_REREAD] = state["recheck"] = True
 
     def run(self, fetch, dry_run=False):
         return recheck_events(fetch, events_path=self.events_path, lock=self.lock, dry_run=dry_run, reader=self.reader)
