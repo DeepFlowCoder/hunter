@@ -333,6 +333,12 @@ def vacancy(row, url):
     if found not in known or not page or not _is_posting_page(page) or not _is_posting_page(url):
         return None
     own = [row.get("url") or "", _official(row), page]
+    # The built address drops an Eightfold link's company domain, so the saved links are the only place left to check it:
+    # a known host with another domain is not the tenant the table registers.
+    for saved in own[:2]:
+        parsed = career_sites.parse_url(saved) if saved else None
+        if parsed and parsed[0] == "eightfold" and parsed[2] not in career_sites.EIGHTFOLD:
+            return None
     return {"destinations": [page]} if any(_same_page(url, mine) for mine in own if mine) else None
 
 
