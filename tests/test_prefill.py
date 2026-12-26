@@ -832,3 +832,13 @@ def test_the_app_grants_no_application_identity_to_an_ordinary_posting_with_an_o
         assert prefill.vacancy({"url": "https://" + good, "key": "k"}, "https://" + good) is not None
     odd = "https://example.wd5.myworkdayjobs.com/foo/Careers/" + tail
     assert prefill.vacancy({"url": odd, "key": "k"}, odd) is None
+
+
+def test_the_app_grants_no_application_identity_to_an_eightfold_tenant_its_table_does_not_know():
+    """For an unregistered Eightfold company the capture keeps its domain beside host and job number
+    (test_capture_links); the window opens an address without it, so host and number alone name no company."""
+    fictional = "https://acme.eightfold.ai/careers/job/77?domain=acme.com"
+    window = "https://acme.eightfold.ai/careers/job/77/apply"
+    assert prefill.vacancy({"url": fictional, "key": "k"}, window) is None
+    known = "https://mercadolibre.eightfold.ai/careers/job/9001/apply"
+    assert prefill.vacancy({"url": known, "key": "k"}, known) == {"destinations": [known]}

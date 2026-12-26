@@ -369,7 +369,10 @@ def _is_posting_page(address):
     if system == "teamtailor":
         return re.fullmatch(r"/jobs/\d+(-[^/]*)?(/applications/new)?/?", path) is not None
     if system == "eightfold":
-        return re.fullmatch(r"/careers/job/\d+(/apply)?/?", path) is not None
+        # An unregistered tenant is told apart only by the company domain of its link, which the built destination drops:
+        # host and job number alone would then name no company, so only the registered tenants are granted.
+        registered = {site[0] for site in career_sites.EIGHTFOLD.values()}
+        return route(address)[1] in registered and re.fullmatch(r"/careers/job/\d+(/apply)?/?", path) is not None
     if system == "workday":
         lower = [x.lower() for x in segments]
         at = lower.index("job") if "job" in lower else -1
