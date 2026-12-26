@@ -338,8 +338,8 @@ def vacancy(row, url):
 
 def _is_posting_page(address):
     """Whether `address` is exactly the posting or application page of a system whose whole path shape is known. A
-    sub-page that keeps the job id (a contact page), a query that repeats a name (two job tokens) and any shape not
-    recognised here name no single application page, so nothing is granted. Checked for the page the window shows and for
+    sub-page that keeps the job id (a contact page), a query that repeats a name (two job tokens), an embedded form whose
+    query carries anything beyond its company and job (a preview operation) and any shape not recognised here name no single application page, so nothing is granted. Checked for the page the window shows and for
     the destination built from the saved link: matching either one against the other proves neither."""
     parts = urllib.parse.urlsplit(address)
     names = [name for name, _ in urllib.parse.parse_qsl(parts.query, keep_blank_values=True)]
@@ -352,8 +352,8 @@ def _is_posting_page(address):
     segments = [x for x in parts.path.split("/") if x]
     path = parts.path
     if system == "greenhouse":
-        if path.rstrip("/").endswith("/embed/job_app"):
-            return True
+        if re.fullmatch(r"/embed/job_app/?", path):
+            return sorted(names) == ["for", "token"]
         return len(segments) == 3 and "embed" not in (x.lower() for x in segments)
     if system == "lever":
         return len(segments) == 2 or (len(segments) == 3 and segments[2] == "apply")
@@ -367,8 +367,9 @@ def _is_posting_page(address):
         return re.fullmatch(r"/careers/job/\d+(/apply)?/?", path) is not None
     if system == "workday":
         lower = [x.lower() for x in segments]
-        rest = segments[lower.index("job") + 1:] if "job" in lower else []
-        while rest and rest[-1].lower() in APPLY_TAIL:
+        at = lower.index("job") if "job" in lower else -1
+        rest = segments[at + 1:] if 1 <= at <= 2 else []
+        if rest and rest[-1].lower() in APPLY_TAIL - {"login"}:
             rest.pop()
         return len(rest) == 2 and re.fullmatch(r".+_[A-Za-z]*-?\d+(-\d+)?", rest[1]) is not None
     return system == "workable"

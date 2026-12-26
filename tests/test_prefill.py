@@ -802,3 +802,18 @@ def test_a_saved_workday_sub_page_or_another_systems_sub_page_grants_no_applicat
     assert prefill.vacancy({"url": lever, "key": "k"}, lever) == {"destinations": [lever + "/apply"]}
     assert prefill.vacancy({"url": lever, "key": "k"}, lever + "/contact") is None
     assert prefill.vacancy({"url": lever + "/contact", "key": "k"}, lever + "/contact") is None
+
+
+def test_the_app_grants_no_application_identity_to_a_saved_link_that_already_names_another_operation():
+    """Matching the page against a saved link that carries the same extra operation proves nothing: the page and the
+    destination are each judged by their own whole shape, never one against the other."""
+    base = "https://boards.greenhouse.io/embed/job_app?for=exampleco&token=4001001"
+    assert prefill.vacancy({"url": base, "key": "k"}, base) == {"destinations": [base]}
+    preview = base + "&action=preview"
+    assert prefill.vacancy({"url": preview, "key": "k"}, preview) is None
+    prefixed = "https://boards.greenhouse.io/x/embed/job_app?for=exampleco&token=4001001"
+    assert prefill.vacancy({"url": prefixed, "key": "k"}, prefixed) is None
+    job = "https://example.wd5.myworkdayjobs.com/en-US/Careers/job/Remote/Engineer_R-1234"
+    assert prefill.vacancy({"url": job, "key": "k"}, job) == {"destinations": [job]}
+    login = job + "/login"
+    assert prefill.vacancy({"url": login, "key": "k"}, login) is None
