@@ -10,11 +10,7 @@ card's use (`agente_tarjeta`), priced and budgeted.
 import os
 import re
 
-try:
-    import flow_html
-    import workflow
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import flow_html, workflow
+from tooling import flow_html, workflow
 
 USE = "asistente"
 LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"

@@ -3,31 +3,14 @@ import re
 import base64
 import binascii
 import urllib.parse
-try:
-    import pipeline_db
-    import workflow
-    import applications
-    import cv_master
-    import documents
-    import ui_text
-    import second_reader
-    import uploads
-    import app_core as core
-    from app_core import _enrich, db_rows
-    from flow_html import _sent_documents, closed_label, folded_html
-    from ui_base import PDF_SCRIPT, _e, _hidden, empty_html, head_html, segmented_html
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import pipeline_db, workflow, applications, cv_master, documents, ui_text, second_reader, uploads
-    from tooling import app_core as core
-    from tooling.app_core import _enrich, db_rows
-    from tooling.flow_html import _sent_documents, closed_label, folded_html
-    from tooling.ui_base import PDF_SCRIPT, _e, _hidden, empty_html, head_html, segmented_html
+from tooling import pipeline_db, workflow, applications, cv_master, documents, ui_text, second_reader, uploads
+from tooling import app_core as core
+from tooling.app_core import _enrich, db_rows
+from tooling.flow_html import _sent_documents, closed_label, folded_html
+from tooling.ui_base import PDF_SCRIPT, _e, _hidden, empty_html, head_html, segmented_html
 
 
-try:
-    import rutas
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import rutas
+from tooling import rutas
 
 # Read once at import: the spool ceiling is the product's, not a test's patch of the handler's constant.
 SPOOL_MAESTRO = uploads.MAX_UPLOAD

@@ -18,8 +18,8 @@ Privacy: recordings/ and data/evaluations/ are private + gitignored. This
 reads filenames, word counts and content hashes; it never copies transcript text anywhere.
 
 CLI:
-  python3 tooling/retro_watch.py         # human summary
-  python3 tooling/retro_watch.py json    # machine-readable for automation
+  python3 -m tooling.retro_watch         # human summary
+  python3 -m tooling.retro_watch json    # machine-readable for automation
 """
 import os, re, glob, json, sys, hashlib
 

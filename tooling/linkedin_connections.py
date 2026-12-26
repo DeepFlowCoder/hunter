@@ -4,10 +4,7 @@ import io
 import os
 import re
 
-try:
-    import linkedin_alerts
-except ImportError:  # pragma: no cover
-    from tooling import linkedin_alerts
+from tooling import linkedin_alerts
 
 CONNECTIONS_PATH = os.environ.get("LINKEDIN_CONNECTIONS") or os.path.join(
     linkedin_alerts.discover.ROOT, "data", "linkedin", "Connections.csv")

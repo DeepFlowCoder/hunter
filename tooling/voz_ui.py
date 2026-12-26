@@ -6,14 +6,8 @@ notes live in the session only. A message is always written to the memory before
 failure loses nothing: the page says why and carries on with the fixed question («Sí, anótalo» notes the words as
 written). `take_turn` runs outside the app lock; only the memory and the state files are written inside it.
 """
-try:
-    import memoria
-    import providers
-    import voz
-    from ui_base import _e, _hidden
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import memoria, providers, voz
-    from tooling.ui_base import _e, _hidden
+from tooling import memoria, providers, voz
+from tooling.ui_base import _e, _hidden
 
 
 def _state(h):

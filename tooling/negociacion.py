@@ -6,10 +6,7 @@ No model reads the offer here. The person confirms each term before anything is 
 import datetime
 import re
 
-try:
-    import salary_text
-except ImportError:
-    from tooling import salary_text
+from tooling import salary_text
 
 CURRENCIES = ('MXN', 'USD', 'EUR')
 PERIODS = {'month': 'al mes', 'year': 'al año'}

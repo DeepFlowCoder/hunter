@@ -8,19 +8,10 @@ lock: the lock is taken only to find the role and, by the engine, to reserve and
 """
 import urllib.parse
 
-try:
-    import agente_tarjeta as agent
-    import app_core as core
-    import providers
-    from ui_base import _e, _hidden
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import agente_tarjeta as agent, app_core as core, providers
-    from tooling.ui_base import _e, _hidden
+from tooling import agente_tarjeta as agent, app_core as core, providers
+from tooling.ui_base import _e, _hidden
 
-try:
-    import rutas
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import rutas
+from tooling import rutas
 
 LANES = ("curso", "despues", "todas")
 

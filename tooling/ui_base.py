@@ -1,23 +1,7 @@
 """Screen basics shared by every view: Spanish labels, escaping, the CSS, the page scripts, navigation tables and icons."""
 import html
 import re
-try:
-    import discover
-    import icono
-    import report
-    import workflow
-    import fill_window
-    import quadrant
-    import week_css, en_curso_css
-    import intake_assets
-    import library_css
-    import memoria_css
-    import ajustes_css
-    import sources_css
-    import hidden_css
-    import vacante_css, oferta_css, caso_css
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, icono, report, workflow, quadrant, fill_window, week_css, en_curso_css, library_css, memoria_css, ajustes_css, sources_css, intake_assets, hidden_css, vacante_css, oferta_css, caso_css
+from tooling import discover, icono, report, workflow, quadrant, fill_window, week_css, en_curso_css, library_css, memoria_css, ajustes_css, sources_css, intake_assets, hidden_css, vacante_css, oferta_css, caso_css
 
 DISPOSITIONS = {"aplicar": ("To Apply", "Postular"), "despues": ("Hold", "En 7 días"),
                 "descartar": ("Skipped", "Descartar")}

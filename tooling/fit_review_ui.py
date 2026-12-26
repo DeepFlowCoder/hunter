@@ -6,22 +6,10 @@ Ajustes → Claude y gastos, and a saved list is read again in the next search, 
 import os
 import urllib.parse
 
-try:
-    import consent_ui
-    import fit_ui
-    import profile_edit
-    import second_reader
-    import survey
-    import triage
-    from ui_base import _e, _hidden
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import consent_ui, fit_ui, profile_edit, second_reader, survey, triage
-    from tooling.ui_base import _e, _hidden
+from tooling import consent_ui, fit_ui, profile_edit, second_reader, survey, triage
+from tooling.ui_base import _e, _hidden
 
-try:
-    import rutas
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import rutas
+from tooling import rutas
 
 FIX = ("Guarda tu clave o elige otro modelo en <a href=/ajustes/claude>Claude y gastos</a>; mientras, cuentan solo "
        "las reglas.")

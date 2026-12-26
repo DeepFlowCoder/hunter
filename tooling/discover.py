@@ -27,7 +27,7 @@ posting URL already in `opportunities`; normalized company+title already in
 `opportunities` or the folder map. The first role of a company+title wins.
 
 CLI:
-  python3 tooling/discover.py run [--targets PATH] [--dry-run] [--json]
+  python3 -m tooling.discover run [--targets PATH] [--dry-run] [--json]
 """
 import os
 import re
@@ -44,20 +44,13 @@ from html.parser import HTMLParser
 from typing import Any
 
 if __name__ == "__main__":
-    # Company readers import this module too; keep one Role/FetchError identity
-    # when discovery is launched as a script instead of imported as a package.
-    sys.modules.setdefault("discover", sys.modules[__name__])
+    # Run as `python3 -m tooling.discover`, this file is __main__; the company readers import it as
+    # tooling.discover. Register it under that name, or Role and FetchError load twice and stop matching.
+    sys.modules.setdefault("tooling.discover", sys.modules[__name__])
 
-try:
-    import geography
-    import pipeline_db
-    import state_file
-    from role_render import render_jd, render_readme
-    from geography import CITY_ALIASES, COUNTRIES, fold as _fold, has as _has, in_geo as _in_geo  # noqa: F401 (reached as d.CITY_ALIASES, d._fold, d._has by career_sites and referrals.fingerprint)
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import geography, pipeline_db, state_file
-    from tooling.role_render import render_jd, render_readme
-    from tooling.geography import CITY_ALIASES, COUNTRIES, fold as _fold, has as _has, in_geo as _in_geo  # noqa: F401 (reached as d.CITY_ALIASES, d._fold, d._has by career_sites and referrals.fingerprint)
+from tooling import geography, pipeline_db, state_file
+from tooling.role_render import render_jd, render_readme
+from tooling.geography import CITY_ALIASES, COUNTRIES, fold as _fold, has as _has, in_geo as _in_geo  # noqa: F401 (reached as d.CITY_ALIASES, d._fold, d._has by career_sites and referrals.fingerprint)
 
 ROOT = os.environ.get("PIPELINE_ROOT") or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 OPPS_DIR = os.environ.get("OPPORTUNITIES_DIR") or os.path.join(ROOT, "Opportunities")
@@ -671,18 +664,12 @@ def fetch_own_site(client, target) -> list[Role]:
 
 # ---------- targets ----------
 def _career_sites():
-    try:
-        import career_sites
-    except ImportError:
-        from tooling import career_sites
+    from tooling import career_sites
     return career_sites
 
 
 def _getonboard():
-    try:
-        import getonboard
-    except ImportError:
-        from tooling import getonboard
+    from tooling import getonboard
     return getonboard
 
 

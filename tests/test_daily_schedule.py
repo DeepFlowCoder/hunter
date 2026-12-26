@@ -23,7 +23,7 @@ def test_only_the_switch_installs_or_removes_the_job(tmp_path):
     schedule.set_enabled(True)
     data = plistlib.loads(schedule.path.read_bytes())
     assert data["StartCalendarInterval"] == {"Hour": 6, "Minute": 30}
-    assert data["ProgramArguments"] == [sys.executable, str(schedule.root / "tooling" / "scheduled_daily.py")]
+    assert data["ProgramArguments"] == [sys.executable, "-m", "tooling.scheduled_daily"]
     assert data["EnvironmentVariables"]["PYTHON"] == sys.executable
     assert "RunAtLoad" not in data
     assert schedule.status() == "on"
@@ -99,6 +99,20 @@ def test_scheduled_run_holds_no_lock_and_uses_a_private_temp(pipeline):
     assert not Path(captured["env"]["TMPDIR"]).exists()
 
 
+def test_an_agent_written_for_the_path_launch_still_runs_the_daily_search(tmp_path):
+    """An agent an earlier version wrote names tooling/scheduled_daily.py by path: it must still reach daily.sh."""
+    calls = tmp_path / "calls"
+    python = tmp_path / "fake-python"
+    python.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$DAILY_TEST_CALLS"\n')
+    python.chmod(0o700)
+    root = Path(__file__).resolve().parents[1]
+    result = subprocess.run([sys.executable, str(root / "tooling" / "scheduled_daily.py")], cwd=tmp_path,
+                            env={**os.environ, "PYTHON": str(python), "DAILY_TEST_CALLS": str(calls)},
+                            capture_output=True, text=True, timeout=120)
+    assert result.returncode == 0, result.stderr
+    assert calls.read_text().splitlines()[0] == "-m tooling.discover run"
+
+
 def test_daily_shell_runs_every_step_in_order(tmp_path):
     calls = tmp_path / "calls"
     python = tmp_path / "fake-python"
@@ -109,10 +123,10 @@ def test_daily_shell_runs_every_step_in_order(tmp_path):
                             "DAILY_TEST_CALLS": str(calls)}, capture_output=True)
     assert result.returncode == 0
     commands = calls.read_text().splitlines()
-    assert commands == ["tooling/discover.py run", "tooling/gmail_alerts.py sync --if-connected --replies",
-                        "tooling/capture_mail.py", "tooling/linkedin_alerts.py run --inbox",
-                        "tooling/linkedin_alerts.py resolve", "tooling/triage.py daily --report",
-                        "tooling/daily_notice.py send"]
+    assert commands == ["-m tooling.discover run", "-m tooling.gmail_alerts sync --if-connected --replies",
+                        "-m tooling.capture_mail", "-m tooling.linkedin_alerts run --inbox",
+                        "-m tooling.linkedin_alerts resolve", "-m tooling.triage daily --report",
+                        "-m tooling.daily_notice send"]
 
 
 def _bundle(tmp_path, name="Hunter.app"):
@@ -173,7 +187,7 @@ def test_the_next_start_of_a_moved_bundle_corrects_the_agents_path(tmp_path):
     assert moved.repair() is True
     data = plistlib.loads(moved.path.read_bytes())
     assert data["WorkingDirectory"] == str(moved.root)
-    assert data["ProgramArguments"][1] == str(moved.root / "tooling" / "scheduled_daily.py")
+    assert data["ProgramArguments"] == [sys.executable, "-m", "tooling.scheduled_daily"]
     assert moved.status() == "on"
     assert moved.repair() is False
 

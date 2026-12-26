@@ -10,10 +10,7 @@ import re
 import urllib.parse
 import xml.etree.ElementTree as ET
 
-try:
-    import discover as d
-except ImportError:
-    from tooling import discover as d
+from tooling import discover as d
 
 
 WORKDAY = {

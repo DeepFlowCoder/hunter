@@ -21,11 +21,7 @@ import html
 import datetime
 import pathlib
 
-try:
-    import state_file
-    import triage
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import state_file, triage
+from tooling import state_file, triage
 
 ROOT = os.environ.get("PIPELINE_ROOT") or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 REPORTS_DIR = os.environ.get("REPORTS_DIR") or os.path.join(ROOT, "data", "reports")

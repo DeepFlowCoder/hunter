@@ -12,20 +12,15 @@ Every kept message is then `ok`, `wrong` (expected, but read differently), or `e
 expected id the reader does not keep is `missing`.
 
 CLI:
-  python3 tooling/mail_replay.py [--days 45] [--expected PATH]
+  python3 -m tooling.mail_replay [--days 45] [--expected PATH]
 """
 import argparse
 import json
 import os
 import sys
 
-try:
-    import discover
-    import gmail_alerts as gm
-    import mail_replies
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, mail_replies
-    from tooling import gmail_alerts as gm
+from tooling import discover, mail_replies
+from tooling import gmail_alerts as gm
 
 EXPECTED = os.environ.get("MAIL_EXPECTED") or os.path.join(discover.ROOT, "data", "mail_expected.json")
 DEFAULT_DAYS = 45

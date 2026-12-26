@@ -166,14 +166,14 @@ def test_app_sh_starts_python_natively_on_apple_silicon_only(shenv, machine):
     proc, pid = _start(shenv)
     try:
         command = subprocess.run(["ps", "-o", "command=", "-p", pid], capture_output=True, text=True).stdout
-        assert "tooling/app.py --app" in command  # arch execs in place: same PID, recognized as ours
+        assert "-m tooling.app --app" in command  # arch execs in place: same PID, recognized as ours
         assert shenv.sh(APP_SH, "estado").stdout.startswith("ENCENDIDA")
     finally:
         out = _stop(shenv, proc)
     calls = log.read_text().splitlines() if log.exists() else []
-    launched = [c for c in calls if "tooling/app.py --app" in c]
+    launched = [c for c in calls if "-m tooling.app --app" in c]
     if machine == "apple-silicon":
-        assert launched == [f"-arm64 {sys.executable} tooling/app.py --app --puerto {shenv.port} "
+        assert launched == [f"-arm64 {sys.executable} -m tooling.app --app --puerto {shenv.port} "
                             f"--entrada {_entry_dir(shenv)}/entrada"]
         assert "Python nativo arm64" in out
     else:

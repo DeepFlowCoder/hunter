@@ -2,7 +2,7 @@
 """Writes the newest stable release's version, date and dmg sizes into the two download pages.
 
     gh release view --json tagName,publishedAt,assets > release.json   # the latest stable release
-    python3 tooling/pagina_datos.py release.json [site-folder]
+    python3 -m tooling.pagina_datos release.json [site-folder]
 
 The site folder defaults to sitio/; the workflow passes a copy, so the pages that stay committed are never edited.
 

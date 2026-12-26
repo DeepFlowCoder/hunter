@@ -1,48 +1,16 @@
 """Ajustes, Claude y gastos, Laboratorio, Teléfono pairing and Apagar. `Views` is built and routed in app.make_handler."""
 import os
 import re
-try:
-    import claude_code
-    import failures
-    import filevault
-    import phone
-    import phone_keys
-    import qrcode_min
-    import providers
-    import second_reader
-    import agente_tarjeta
-    import negociacion_ai
-    import voz
-    import grouping
-    import vistas
-    import actualizaciones
-    import canal
-    import paquete
-    import cv_gen
-    import cv_ui
-    import app_core as core
-    import datos_ui
-    import datos_zip
-    import decision_cards
-    import decision_cards_html
-    from version import VERSION
-    from cards_html import models_box_html, second_box_html
-    from targets_edit import read_targets
-    from ui_base import CSS, _e, _hidden, head_html, segmented_html
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import filevault
-    from tooling import app_core as core
-    from tooling import claude_code, failures, phone, phone_keys, qrcode_min, providers, second_reader, grouping, vistas, actualizaciones, canal, paquete, cv_gen, cv_ui, datos_ui, datos_zip, decision_cards, decision_cards_html, negociacion_ai, voz, agente_tarjeta
-    from tooling.version import VERSION
-    from tooling.cards_html import models_box_html, second_box_html
-    from tooling.targets_edit import read_targets
-    from tooling.ui_base import CSS, _e, _hidden, head_html, segmented_html
+from tooling import filevault
+from tooling import app_core as core
+from tooling import claude_code, failures, phone, phone_keys, qrcode_min, providers, second_reader, grouping, vistas, actualizaciones, canal, paquete, cv_gen, cv_ui, datos_ui, datos_zip, decision_cards, decision_cards_html, negociacion_ai, voz, agente_tarjeta
+from tooling.version import VERSION
+from tooling.cards_html import models_box_html, second_box_html
+from tooling.targets_edit import read_targets
+from tooling.ui_base import CSS, _e, _hidden, head_html, segmented_html
 
 
-try:
-    import rutas
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import rutas
+from tooling import rutas
 
 class Views:
     def routes(self):

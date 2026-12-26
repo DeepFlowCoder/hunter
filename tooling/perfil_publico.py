@@ -16,17 +16,7 @@ import html
 import json
 import re
 
-try:
-    import bank
-    import claims
-    import datos
-    import documents
-    import memoria
-    import second_reader as sr
-    import state_file
-    import voz
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import bank, claims, datos, documents, memoria, second_reader as sr, state_file, voz
+from tooling import bank, claims, datos, documents, memoria, second_reader as sr, state_file, voz
 
 SECTIONS = ("titular", "acerca", "busco", "fortalezas", "aprender")
 TITLES = {"titular": "Titular", "acerca": "Acerca de", "busco": "Qué busco", "fortalezas": "Fortalezas",

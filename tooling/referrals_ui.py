@@ -9,24 +9,11 @@ import html
 import unicodedata
 import urllib.parse
 
-try:
-    import linkedin_connections
-    import outreach
-    import paging
-    import pipeline_db
-    import referrals
-    import ui_text
-    import uploads
-    from ui_base import empty_html, head_html
-except ImportError:  # pragma: no cover
-    from tooling import linkedin_connections, outreach, paging, pipeline_db, referrals, ui_text, uploads
-    from tooling.ui_base import empty_html, head_html
+from tooling import linkedin_connections, outreach, paging, pipeline_db, referrals, ui_text, uploads
+from tooling.ui_base import empty_html, head_html
 
 
-try:
-    import rutas
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import rutas
+from tooling import rutas
 
 def e(value):
     return html.escape(str(value if value is not None else ''), quote=True)

@@ -5,7 +5,7 @@ only entry point, and import cycles may not grow. Every rule is a shrink-only
 baseline: an exception or cycle member that no longer exists fails the test, so
 the list is deleted down as the code is fixed, like tests/test_file_length.py.
 Both import forms count, at module level and inside functions: `import x` and
-`from tooling import x`, plus the bare fallback `from x import y`.
+`from tooling import x`, plus a bare `from x import y`.
 """
 import ast
 import os
@@ -182,17 +182,3 @@ def test_the_checks_see_planted_violations_in_both_import_forms(tmp_path):
     assert sorted(map(sorted, cycles(every))) == [["a", "b", "c"], ["lazy_a", "lazy_b"]]
     assert grown_cycles([{"a", "b"}], [{"a", "b", "z"}]) == {"new": [], "stale": ["z"]}
     assert grown_cycles([{"a", "b", "y"}], [{"a", "b"}]) == {"new": ["y"], "stale": []}
-
-
-def test_the_conftest_guard_names_a_bare_tooling_module_and_a_tooling_path():
-    from conftest import TOOLING as folder, leaked_tooling
-
-    class Loaded:
-        __file__ = os.path.join(folder, "triage.py")
-
-    class Elsewhere:
-        __file__ = "/usr/lib/python3/report.py"
-
-    now = {"triage": Loaded(), "report": Elsewhere(), "tooling.triage": Loaded()}
-    assert leaked_tooling({}, [], now, [folder]) == (["triage"], [folder])
-    assert leaked_tooling(now, [folder], now, [folder]) == ([], [])

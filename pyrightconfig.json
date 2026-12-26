@@ -50,6 +50,5 @@
     "tooling/workflow.py"
   ],
   "typeCheckingMode": "basic",
-  "pythonVersion": "3.12",
-  "extraPaths": ["tooling"]
+  "pythonVersion": "3.12"
 }

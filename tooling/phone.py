@@ -37,12 +37,7 @@ import re
 import secrets
 import threading
 
-try:
-    import discover
-    import p256
-    import state_file
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, p256, state_file
+from tooling import discover, p256, state_file
 
 STATE_PATH = os.environ.get("PHONE_STATE") or os.path.join(discover.ROOT, "data", "phone.json")
 

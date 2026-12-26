@@ -9,20 +9,10 @@ give the role's own page; nothing here decides a stage.
 """
 import urllib.parse
 
-try:
-    import applications
-    import documents
-    import retro_watch
-    import ui_text
-    import workflow
-    from app_core import db_rows
-    from flow_html import PREPARING, _day, interview_sort, interview_when, next_step
-    from ui_base import _e
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import applications, documents, retro_watch, ui_text, workflow
-    from tooling.app_core import db_rows
-    from tooling.flow_html import PREPARING, _day, interview_sort, interview_when, next_step
-    from tooling.ui_base import _e
+from tooling import applications, documents, retro_watch, ui_text, workflow
+from tooling.app_core import db_rows
+from tooling.flow_html import PREPARING, _day, interview_sort, interview_when, next_step
+from tooling.ui_base import _e
 
 # The lane's groups in the order they ask for the person: an offer first, a nudge before the preparing.
 STEPS = (("oferta", "Una oferta"), ("entrevista", "Entrevistas"), ("empujon", "Un empujón"),

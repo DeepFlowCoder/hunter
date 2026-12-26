@@ -10,19 +10,7 @@ after confirmation and logs spend as via "perfil" (outside the daily budget of r
 import contextlib
 import json
 
-try:
-    import bank
-    import claims
-    import datos
-    import llm_send
-    import providers
-    import recordings as rec
-    import role_fit
-    import second_reader
-    import state_file
-    import survey
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import bank, claims, datos, llm_send, providers, recordings as rec, role_fit, second_reader, state_file, survey
+from tooling import bank, claims, datos, llm_send, providers, recordings as rec, role_fit, second_reader, state_file, survey
 
 USE = "perfil"
 ANSWERS = ("do", "avoid", "strengths", "learn", "level")  # questions 1 to 5, the only fields that may leave

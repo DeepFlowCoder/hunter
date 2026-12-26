@@ -14,21 +14,8 @@ import secrets
 import tempfile
 from pathlib import Path
 
-try:
-    import applications as a
-    import bank
-    import claims
-    import datos
-    import discover
-    import documents
-    import drafting
-    import interview_coach as coach
-    import providers
-    import recordings as rec
-    import second_reader as sr
-except ImportError:
-    from tooling import (applications as a, bank, claims, datos, discover, documents, drafting, interview_coach as coach,
-                         providers, recordings as rec, second_reader as sr)
+from tooling import (applications as a, bank, claims, datos, discover, documents, drafting, interview_coach as coach,
+                     providers, recordings as rec, second_reader as sr)
 
 USE = "cv"  # selection key, providers.USES entry and spend `via`; deliberately not in second_reader.BUDGET_VIAS
 KIND = "cv"

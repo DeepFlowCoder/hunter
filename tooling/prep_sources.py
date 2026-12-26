@@ -10,15 +10,7 @@ import json
 import re
 import urllib.parse
 
-try:
-    import applications as a
-    import discover
-    import documents
-    import geography
-    import page_extract
-    import state_file
-except ImportError:
-    from tooling import applications as a, discover, documents, geography, page_extract, state_file
+from tooling import applications as a, discover, documents, geography, page_extract, state_file
 
 MAX_TIPS = 20_000  # characters; prep_llm refuses a send over MAX_TEXT rather than cutting it
 MAX_PAGE = 20_000

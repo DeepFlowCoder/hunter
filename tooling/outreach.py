@@ -7,13 +7,7 @@ import sqlite3
 import os
 import datetime as dt
 
-try:
-    import pipeline_db as db
-    import workflow
-    import interviews
-    import mail_replies
-except ImportError:
-    from tooling import pipeline_db as db, workflow, interviews, mail_replies
+from tooling import pipeline_db as db, workflow, interviews, mail_replies
 
 # `reply` answers a company's mail: it has no receipt row here; the mail's own handled mark (mail_replies.settle) is its receipt.
 KINDS = {"referral", "referral_followup", "followup", "thanks", "reply"}

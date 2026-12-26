@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The signed list of versions one chip's Hunter reads when «Buscar versión nueva» is pressed.
 
-    python3 tooling/lista_versiones.py --sign-update <sign_update> --key-file <llave> --version 1.1 \\
+    python3 -m tooling.lista_versiones --sign-update <sign_update> --key-file <llave> --version 1.1 \\
         --dmg Hunter-apple-silicon.dmg --url <descarga> --notas docs/novedades/1.1.md --salida lista-apple-silicon.xml \\
         [--previa lista-de-la-versión-anterior.xml]
 
@@ -23,14 +23,9 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-try:
-    import notas_version
-    from info_plist import MIN_MACOS
-    from version import es_prueba, order_key, sparkle_version
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import notas_version
-    from tooling.info_plist import MIN_MACOS
-    from tooling.version import es_prueba, order_key, sparkle_version
+from tooling import notas_version
+from tooling.info_plist import MIN_MACOS
+from tooling.version import es_prueba, order_key, sparkle_version
 
 CANAL_PRUEBA = "prueba"
 SPARKLE_NS = "http://www.andymatuschak.org/xml-namespaces/sparkle"

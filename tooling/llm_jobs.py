@@ -2,22 +2,13 @@
 import threading
 import urllib.parse
 
-try:
-    import app_core as core
-    import bank_ui as ui
-    import failures
-    import second_reader
-except ImportError:
-    from tooling import app_core as core
-    from tooling import bank_ui as ui
-    from tooling import failures
-    from tooling import second_reader
+from tooling import app_core as core
+from tooling import bank_ui as ui
+from tooling import failures
+from tooling import second_reader
 
 
-try:
-    import rutas
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import rutas
+from tooling import rutas
 
 class Jobs:
     def routes(self):

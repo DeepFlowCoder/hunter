@@ -18,12 +18,8 @@ import tempfile
 import zipfile
 import zlib
 
-try:
-    import state_file
-    from version import VERSION
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import state_file
-    from tooling.version import VERSION
+from tooling import state_file
+from tooling.version import VERSION
 
 FORMATO = 1
 MANIFIESTO = "hunter-datos.json"

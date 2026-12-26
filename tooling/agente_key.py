@@ -5,11 +5,7 @@ Before the first call, and before the key is read from the Keychain, the whole l
 `MAX_TEXT` characters, each call's output at `MAX_OUTPUT`. The loop logs each call's real tokens and releases the
 reservation at the end (second_reader).
 """
-try:
-    import claude_code
-    import second_reader as sr
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import claude_code, second_reader as sr
+from tooling import claude_code, second_reader as sr
 
 MAX_CALLS = 6
 MAX_OUTPUT = 2000  # tokens of one call, the model's own reasoning included

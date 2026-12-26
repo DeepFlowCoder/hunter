@@ -6,11 +6,7 @@ person to correct; nothing is saved here and `data/cv/maestro.md` is never touch
 """
 import os
 import re
-try:
-    import bank
-    import geography
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import bank, geography
+from tooling import bank, geography
 
 TITLE_POINTS = 25  # the profile's per-title maximum
 MAX_TITLES, MAX_SKILLS = 6, 30

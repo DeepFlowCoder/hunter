@@ -20,15 +20,7 @@ import json
 
 import yaml
 
-try:
-    import bank
-    import claims
-    import datos
-    import role_fit
-    import second_reader
-    import state_file
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import bank, claims, datos, role_fit, second_reader, state_file
+from tooling import bank, claims, datos, role_fit, second_reader, state_file
 
 VERSION = "eval-5"  # part of the cache id: bump when the prompt or schema changes
 VIA = "evaluador"

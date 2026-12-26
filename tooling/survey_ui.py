@@ -7,25 +7,12 @@ What the person told Hunter stays in the private folder and nothing leaves the M
 import os
 import secrets
 import urllib.parse
-try:
-    import providers
-    import role_fit
-    import survey
-    import survey_ai
-    import triage
-    from fit_ui import LIST_LABEL
-    from profile_edit import private_profiles, profile_label
-    from ui_base import _e, _hidden, field_mark, refused_html
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import providers, role_fit, survey, survey_ai, triage
-    from tooling.fit_ui import LIST_LABEL
-    from tooling.profile_edit import private_profiles, profile_label
-    from tooling.ui_base import _e, _hidden, field_mark, refused_html
+from tooling import providers, role_fit, survey, survey_ai, triage
+from tooling.fit_ui import LIST_LABEL
+from tooling.profile_edit import private_profiles, profile_label
+from tooling.ui_base import _e, _hidden, field_mark, refused_html
 
-try:
-    import rutas
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import rutas
+from tooling import rutas
 
 STEP_BAR = "<p class=hint><b>Paso %d de 3</b> · %s · Crea tu perfil de valor con IA</p>"
 IDEAL_QUESTION = "Cuánto debe ser nuevo (%)"

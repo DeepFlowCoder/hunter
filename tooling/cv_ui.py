@@ -2,25 +2,11 @@
 import secrets
 import urllib.parse
 
-try:
-    import bank_ui as ui
-    import cv_gen
-    import documents
-    import providers
-    import second_reader
-    import ui_text
-except ImportError:
-    from tooling import bank_ui as ui, cv_gen, documents, providers, second_reader, ui_text
+from tooling import bank_ui as ui, cv_gen, documents, providers, second_reader, ui_text
 
-try:
-    from ui_base import _hidden as ui_hidden
-except ImportError:
-    from tooling.ui_base import _hidden as ui_hidden
+from tooling.ui_base import _hidden as ui_hidden
 
-try:
-    import rutas
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import rutas
+from tooling import rutas
 
 e, hidden = ui.e, ui.hidden
 KINDS = {"titles": "Secciones", "headline": "Puestos", "summary": "Resumen", "skill": "Habilidad", "role": "Puesto", "bullet": "Viñeta",

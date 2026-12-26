@@ -25,22 +25,8 @@ import contextlib
 import datetime as dt
 import json
 
-try:
-    import applications as a
-    import bank
-    import claims
-    import datos
-    import discover
-    import documents
-    import interview_coach as coach
-    import prep
-    import prep_sources
-    import providers
-    import recordings as rec
-    import second_reader as sr
-except ImportError:
-    from tooling import (applications as a, bank, claims, datos, discover, documents, interview_coach as coach, prep,
-                         prep_sources, providers, recordings as rec, second_reader as sr)
+from tooling import (applications as a, bank, claims, datos, discover, documents, interview_coach as coach, prep,
+                     prep_sources, providers, recordings as rec, second_reader as sr)
 
 USE = "preparacion"
 MAX_QUESTIONS = 8

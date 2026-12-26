@@ -17,13 +17,7 @@ import unicodedata
 
 import yaml
 
-try:
-    import applications as a
-    import discover
-    import documents
-    import state_file
-except ImportError:
-    from tooling import applications as a, discover, documents, state_file
+from tooling import applications as a, discover, documents, state_file
 
 ROOT = Path(os.environ.get('BANK_DIR') or Path(discover.ROOT) / 'data' / 'banco')
 THEMES = {

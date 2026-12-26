@@ -4,11 +4,7 @@ import sys
 import threading
 import urllib.parse
 
-try:
-    import pipeline_db
-    import search_log
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import pipeline_db, search_log
+from tooling import pipeline_db, search_log
 
 LOG_NAME = "search-errors.log"
 # The app binds its own process lock; search_log.write asks its caller to serialize writes with it.

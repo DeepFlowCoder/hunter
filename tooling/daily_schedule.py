@@ -7,10 +7,7 @@ import plistlib
 import subprocess
 import sys
 
-try:
-    import state_file
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import state_file
+from tooling import state_file
 
 LABEL = "com.example.jobsearch.daily"
 
@@ -161,7 +158,7 @@ class Schedule:
         return plistlib.dumps({
             **extra,
             "Label": LABEL,
-            "ProgramArguments": [sys.executable, str(self.root / "tooling" / "scheduled_daily.py")],
+            "ProgramArguments": [sys.executable, "-m", "tooling.scheduled_daily"],
             "WorkingDirectory": str(self.root),
             "EnvironmentVariables": env,
             "StartCalendarInterval": {"Hour": 6, "Minute": 30},

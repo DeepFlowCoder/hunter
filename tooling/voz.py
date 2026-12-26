@@ -16,18 +16,7 @@ import datetime as dt
 import json
 import re
 
-try:
-    import bank
-    import copiloto
-    import datos
-    import documents
-    import llm_send
-    import memoria
-    import providers
-    import second_reader as sr
-    import survey_ai
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import bank, copiloto, datos, documents, llm_send, memoria, providers, second_reader as sr, survey_ai
+from tooling import bank, copiloto, datos, documents, llm_send, memoria, providers, second_reader as sr, survey_ai
 
 USE = "perfil"
 TURNS = 6  # turns of this visit that go with each answer

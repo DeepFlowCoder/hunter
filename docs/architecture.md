@@ -116,10 +116,14 @@ package checks and release probes.
 - Below the screens, modules may import one another, but module-level imports have no
   cycles. Function-level cycles exist in two fixed sets (a 23-module core set and
   `report` with `triage`); that baseline only shrinks.
-- A module imports its siblings through a dual block: `try: import x` first, and
-  `except ImportError: from tooling import x` second. The first form works when the
-  app starts from `tooling/`, the second when the module is imported as a package
-  (pyright and the tests). Both arms must bind the same names.
+- A module imports its siblings by package name only (`from tooling import x`). The
+  app and every script start from the repository root with `python3 -m tooling.<module>`,
+  so a stray file in a folder on `sys.path` cannot shadow a sibling. Three entries run by
+  path on purpose: `.githooks/pre-push` runs `tooling/publicar.py` (standard library only,
+  and it must be the main checkout's copy, not the pushing worktree's), `tooling/testflight.py`
+  runs under `python3 -E -S` from the release workflows (standard library only, checked by
+  `tests/test_testflight.py`), and an agent an earlier version wrote runs
+  `tooling/scheduled_daily.py`, which hands over to `-m` itself.
 - Private storage lives in the Data and state group: `pipeline_db` is the pipeline
   database, `state_file` the atomic state-file writer, and `yaml_cache`,
   `profile_edit` and `targets_edit` the read and edit helpers. Writes to shared state
@@ -133,9 +137,9 @@ package checks and release probes.
 | No tooling module imports `app` | `tests/test_module_boundaries.py` | none |
 | Module-level imports have no cycles | `tests/test_module_boundaries.py` | none |
 | Function-level cycles do not grow | `tests/test_module_boundaries.py` | 2 listed sets, shrink-only |
+| Each tooling module imports its siblings by package name, so a stray file under a sibling's name never replaces it | `tests/test_tooling_package.py` | every tooling module |
 | No file in `tooling/` or `tests/` passes the line cap | `tests/test_file_length.py` | 1,000 lines; `discover.py` allowed 1,100 and `test_app.py` 1,700, shrink-only |
 | pyright checks every module not listed as failing | `pyrightconfig.json`, `tests/test_type_gate.py` | 117 of 164 modules checked; 47 excluded, shrink-only |
-| Both arms of a dual import bind the same names | `tests/test_import_arms.py` | every dual block |
 | `AGENTS.md` stays under its byte cap, and every file, route and test it or a skill in `.agents/skills` names exists | `tests/test_agents_md.py` | `CAP` bytes, shrink-only |
 
 Notes on the counts:
@@ -173,8 +177,7 @@ Notes on the counts:
   list. A module that starts passing leaves that list and `tests/test_type_gate.py`'s
   copy in the same change; the next ones by dependents are `second_reader`,
   `workflow`, `bank` and `providers`.
-- The dual import is `try: import x` / `except ImportError: from tooling import x`.
-  Before removing an import that looks unused, search for who reaches the name as
+- Siblings are imported as `from tooling import x`. Before removing an import that looks unused, search for who reaches the name as
   `mod.name` (functions such as `discover._fold`, modules, constants).
 - A pytest fixture shared by several test files lives in a `tests/support_<owner>.py`
   module registered in `pytest_plugins` of `tests/conftest.py`, with the ordinary
@@ -185,9 +188,6 @@ Notes on the counts:
   private-path module constants per test to `tmp_path`. `tests/test_private_paths.py`
   also fails if a constant resolves to the live default work file, and `pytest.ini`
   keeps collection at `testpaths = tests`.
-- Another autouse guard in `tests/conftest.py` fails the test that leaves a tooling
-  module loaded without its package, or `tooling/` itself on `sys.path`: later tests
-  would import a second copy.
 
 ## Continuous integration
 

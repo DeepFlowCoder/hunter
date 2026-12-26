@@ -17,36 +17,12 @@ import secrets
 import threading
 import urllib.parse
 
-try:
-    import ui_text
-except ImportError:
-    from tooling import ui_text
+from tooling import ui_text
 
-try:
-    import app_core as core
-    import applications
-    import bank_ui as ui
-    import capture
-    import datos
-    import decision
-    import discover
-    import documents
-    import fit_ui
-    import grouping
-    import linkedin_alerts as li
-    import paquete
-    import prefill
-    import second_reader
-    import triage
-    import uploads
-except ImportError:
-    from tooling import app_core as core, applications, bank_ui as ui, capture, datos, decision, discover, documents, fit_ui, grouping
-    from tooling import linkedin_alerts as li, paquete, prefill, second_reader, triage, uploads
+from tooling import app_core as core, applications, bank_ui as ui, capture, datos, decision, discover, documents, fit_ui, grouping
+from tooling import linkedin_alerts as li, paquete, prefill, second_reader, triage, uploads
 
-try:
-    import rutas
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import rutas
+from tooling import rutas
 
 e, hidden = ui.e, ui.hidden
 CODE_TTL = 300               # seconds a pairing code stays valid

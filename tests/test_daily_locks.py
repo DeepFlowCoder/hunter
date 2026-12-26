@@ -330,7 +330,7 @@ def test_screens_answer_while_the_scheduled_run_reads_a_board(running, tmp_path)
     waiting = undecided()
     csrf = b.csrf()
     decided = []
-    run = subprocess.Popen([sys.executable, os.path.join(ROOT, "tooling", "scheduled_daily.py")], cwd=ROOT,
+    run = subprocess.Popen([sys.executable, "-m", "tooling.scheduled_daily"], cwd=ROOT,
                            env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     try:
         with concurrent.futures.ThreadPoolExecutor(1) as pool:

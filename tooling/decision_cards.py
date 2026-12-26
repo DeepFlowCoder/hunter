@@ -6,13 +6,7 @@ body) and this Mac's import record. Deciding a new role is the deck's (`deck_ui`
 or sends: `decision_cards_html` draws each card with buttons that post to the handler its own screen already uses,
 so a card can do nothing its screen refuses.
 """
-try:
-    import grouping
-    import mail_process
-    import outreach
-    import workflow
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import grouping, mail_process, outreach, workflow
+from tooling import grouping, mail_process, outreach, workflow
 
 REPLY_DAYS = 14  # a company's mail asks for an answer this long; older ones stay in the role's own screen
 STALE_DAYS = 2  # a search older than this, or no daily schedule, earns the search card

@@ -104,13 +104,13 @@ van las dos.
 Mismo resultado, sin pasar por el formulario de la app:
 
 ```sh
-python3 tooling/gmail_alerts.py connect --client-json ~/Downloads/client_secret_….json
+python3 -m tooling.gmail_alerts connect --client-json ~/Downloads/client_secret_….json
 ```
 
 Guarda la credencial en el Llavero, abre Google en el navegador (pasos 5.2 a
 5.4) y escucha la respuesta en `127.0.0.1`. Al terminar imprime
 `connected: …`; la app lo ve en **Fuentes** sin reiniciarse. Para reconectar
-cada semana basta `python3 tooling/gmail_alerts.py connect` (sin
+cada semana basta `python3 -m tooling.gmail_alerts connect` (sin
 `--client-json`: la credencial ya está guardada). `gmail_alerts.py status`
 muestra el estado, incluido `needs_reconnect`.
 

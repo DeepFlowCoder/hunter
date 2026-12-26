@@ -9,21 +9,8 @@ import threading
 import pytest
 from tests.support_state_file import unreadable
 
-try:
-    import daily_notice
-    import gmail_alerts
-    import grouping
-    import mail_replies
-    import memoria
-    import perfil_publico
-    import phone
-    import second_reader
-    import state_file
-    import vistas
-    import voz
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import (daily_notice, gmail_alerts, grouping, mail_replies, memoria, perfil_publico, phone, second_reader,
-                         state_file, vistas, voz)
+from tooling import (daily_notice, gmail_alerts, grouping, mail_replies, memoria, perfil_publico, phone, second_reader,
+                     state_file, vistas, voz)
 
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

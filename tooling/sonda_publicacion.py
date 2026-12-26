@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs the real Sparkle, through Hunter's own updater, as an installed Hunter of a given version and channel.
 
-    python3 tooling/sonda_publicacion.py --sparkle-dir DIR --running 1.6 --canal estable --expect 1.7 --url URL
+    python3 -m tooling.sonda_publicacion --sparkle-dir DIR --running 1.6 --canal estable --expect 1.7 --url URL
 
 The release workflow's last job uses it to prove a version is published: a copy acting as the previous release reads
 the live list of each chip, with a cache-busting query, and the run fails unless that list offers the new version.
@@ -22,12 +22,8 @@ import time
 import uuid
 from pathlib import Path
 
-try:
-    from actualizaciones import CLAVE_PUBLICA
-    from version import sparkle_version
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling.actualizaciones import CLAVE_PUBLICA
-    from tooling.version import sparkle_version
+from tooling.actualizaciones import CLAVE_PUBLICA
+from tooling.version import sparkle_version
 
 ROOT = Path(__file__).resolve().parent.parent
 # The probe runs under a scratch HOME, yet macOS keeps its defaults, URL cache and HTTP storage in the account's own

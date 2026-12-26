@@ -17,13 +17,7 @@ import secrets
 import subprocess
 import threading
 
-try:
-    import documents
-    import gmail_alerts
-    import mail_replies
-    import state_file
-except ImportError:
-    from tooling import documents, gmail_alerts, mail_replies, state_file
+from tooling import documents, gmail_alerts, mail_replies, state_file
 
 SERVICE = 'job-search-as-a-process.ofertas'
 ACCOUNT = 'clave'

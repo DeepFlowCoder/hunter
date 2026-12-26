@@ -1,10 +1,6 @@
 """«Hoy, Hunter» and «En curso» panels (no longer on the home): only counts Hunter already computes elsewhere."""
-try:
-    import workflow
-    from ui_base import _e, is_new
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import workflow
-    from tooling.ui_base import _e, is_new
+from tooling import workflow
+from tooling.ui_base import _e, is_new
 
 
 def counts(rows, hist, candidates, today):

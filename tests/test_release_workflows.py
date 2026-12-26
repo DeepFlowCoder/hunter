@@ -47,7 +47,7 @@ def test_the_signed_lists_are_built_on_the_previous_releases_lists_so_each_keeps
     """Bug guarded: the step that downloads the previous lists was dropped, so every list kept only its own version."""
     scripts = _scripts(_jobs("version.yml")["lista"])
     fetch = next(i for i, s in enumerate(scripts) if "gh release download" in s and "--dir previa" in s)
-    sign = next(i for i, s in enumerate(scripts) if "tooling/lista_versiones.py" in s)
+    sign = next(i for i, s in enumerate(scripts) if "-m tooling.lista_versiones" in s)
     assert fetch < sign and "--previa" in scripts[sign]
 
 

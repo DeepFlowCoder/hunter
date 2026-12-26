@@ -1,15 +1,9 @@
 """Abrir Hunter en tu teléfono, paso a paso: the guide inside the app, modelled on `gmail_guide_ui` (docs/telefono.md is
 its long form). Three steps: install Tailscale, copy the Mac's name, turn the access on. The commands are the person's
 to run; the app never runs them. `Views` is built and routed in app.make_handler."""
-try:
-    from ui_base import _e
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling.ui_base import _e
+from tooling.ui_base import _e
 
-try:
-    import rutas
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import rutas
+from tooling import rutas
 
 # (title, link or None, what to do), as in gmail_guide_ui.STEPS.
 STEPS = (

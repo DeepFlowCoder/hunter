@@ -2,22 +2,8 @@
 import datetime
 import urllib.parse
 import zoneinfo
-try:
-    import mail_replies
-    import workflow
-    import applications
-    import outreach
-    import interviews
-    import documents
-    import bank_ui
-    import prep
-    import prefill
-    import prefill_ui
-    import ui_text
-    from ui_base import _e, _hidden, _is_linkedin, _safe_href, datum_html, fill_here_html
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import mail_replies, workflow, applications, outreach, interviews, documents, bank_ui, prep, prefill, prefill_ui, ui_text
-    from tooling.ui_base import _e, _hidden, _is_linkedin, _safe_href, datum_html, fill_here_html
+from tooling import mail_replies, workflow, applications, outreach, interviews, documents, bank_ui, prep, prefill, prefill_ui, ui_text
+from tooling.ui_base import _e, _hidden, _is_linkedin, _safe_href, datum_html, fill_here_html
 
 
 def packet_html(row, res, csrf, primary=False):

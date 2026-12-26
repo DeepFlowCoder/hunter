@@ -2,27 +2,8 @@
 import hashlib
 import re
 import urllib.parse
-try:
-    import claude_code
-    import consent_ui
-    import copiloto
-    import evaluator
-    import facts
-    import providers
-    import second_reader
-    import agente_tarjeta
-    import voz
-    import negociacion_ai
-    import triage
-    import workflow
-    import applications
-    import fit_ui
-    import ui_text
-    import grouping
-    from ui_base import DIM_ES, NEW_CHIP, REC_ES, _e, _fmt, _hidden, _is_linkedin, is_new, ruler_html
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import claude_code, consent_ui, copiloto, evaluator, facts, providers, second_reader, triage, workflow, applications, fit_ui, ui_text, grouping, voz, agente_tarjeta, negociacion_ai
-    from tooling.ui_base import DIM_ES, NEW_CHIP, REC_ES, _e, _fmt, _hidden, _is_linkedin, is_new, ruler_html
+from tooling import claude_code, consent_ui, copiloto, evaluator, facts, providers, second_reader, triage, workflow, applications, fit_ui, ui_text, grouping, voz, agente_tarjeta, negociacion_ai
+from tooling.ui_base import DIM_ES, NEW_CHIP, REC_ES, _e, _fmt, _hidden, _is_linkedin, is_new, ruler_html
 
 
 _LINK = re.compile(r"https?://[^\s<>]+")

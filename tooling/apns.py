@@ -23,13 +23,7 @@ import os
 import re
 import subprocess
 
-try:
-    import discover
-    import documents
-    import phone
-    import state_file
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, documents, phone, state_file
+from tooling import discover, documents, phone, state_file
 
 HOST = "api.push.apple.com"
 # The one address a push may go to; the window program knows only this one too.

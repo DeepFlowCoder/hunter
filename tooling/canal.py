@@ -8,12 +8,8 @@ it may offer. Changing channel never installs anything: Sparkle only offers vers
 import os
 from pathlib import Path
 
-try:
-    import bank
-    from version import VERSION, es_prueba
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import bank
-    from tooling.version import VERSION, es_prueba
+from tooling import bank
+from tooling.version import VERSION, es_prueba
 
 ESTABLE, PRUEBA = "estable", "prueba"
 CANALES = (ESTABLE, PRUEBA)

@@ -1,21 +1,11 @@
 """The «Ensayar en voz alta» block of Preparar's Practicar view and its three routes (Mac only)."""
 import json
 
-try:
-    import bank
-    import ensayo
-    import interviews
-    import prep
-    import uploads
-except ImportError:
-    from tooling import bank, ensayo, interviews, prep, uploads
+from tooling import bank, ensayo, interviews, prep, uploads
 
 from html import escape as e
 
-try:
-    import rutas
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import rutas
+from tooling import rutas
 
 # Read once at import: the spool ceiling is the product's, not a test's patch of the handler's constant.
 SPOOL_AUDIO = ensayo.MAX_AUDIO

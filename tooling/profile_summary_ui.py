@@ -5,16 +5,9 @@ The profile file does not change: every small form posts to the routes the page 
 `/perfil/encaje/listas`, `/perfil/ubicacion`), carrying the fields it does not show as hidden ones so a partial edit
 saves the whole profile as it was. `profile_ui.Views.perfil` draws it.
 """
-try:
-    import fit_ui
-    import geography
-    import salary_text
-    from profile_edit import WEIGHTS
-    from ui_base import _e, _hidden
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import fit_ui, geography, salary_text
-    from tooling.profile_edit import WEIGHTS
-    from tooling.ui_base import _e, _hidden
+from tooling import fit_ui, geography, salary_text
+from tooling.profile_edit import WEIGHTS
+from tooling.ui_base import _e, _hidden
 
 MAIN = ("titles", "skills", "band_min", "band_max", "hard_floor", "disqualifiers", "seniority", "sector", "tier1", "tier2",
         "relocation", "brands", "apply", "consider")

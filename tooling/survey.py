@@ -8,15 +8,7 @@ import copy
 import json
 import os
 
-try:
-    import discover
-    import fit_ui
-    import profile_edit
-    import role_fit
-    import state_file
-    import triage
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, fit_ui, profile_edit, role_fit, state_file, triage
+from tooling import discover, fit_ui, profile_edit, role_fit, state_file, triage
 
 PATH = os.environ.get("SURVEY_PATH") or os.path.join(discover.ROOT, "data", "encuesta.json")
 CURRENCIES = ("MXN", "USD")

@@ -44,18 +44,9 @@ import os
 import re
 import sqlite3
 
-try:
-    import discover
-    import mail_domains
-    import mail_follow
-    import mail_link
-    import pipeline_db as db
-    import state_file
-    import workflow
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, mail_domains, mail_follow, mail_link
-    from tooling import pipeline_db as db
-    from tooling import state_file, workflow
+from tooling import discover, mail_follow, mail_domains, mail_link
+from tooling import pipeline_db as db
+from tooling import state_file, workflow
 
 EVENTS_PATH = os.environ.get("MAIL_EVENTS") or os.path.join(discover.ROOT, "data", "mail_events.json")
 RULES_VERSION = 3  # bumped when the rules change what is kept or where it links: a stored event is judged again; `judge` stamps it on each event

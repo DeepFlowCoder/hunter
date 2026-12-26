@@ -1,6 +1,6 @@
 """Hunter's Spanish for the update dialog: overrides a few strings of the Sparkle framework copied into the bundle.
 
-    python3 tooling/sparkle_textos.py <Sparkle.framework>
+    python3 -m tooling.sparkle_textos <Sparkle.framework>
 
 Sparkle ships its own Spanish ("Instalar actualización" for the first click, "Instalar y volver a abrir" for the
 last); Hunter's last click says «Instalar y reiniciar». Only the keys named here change, and they must exist: a Sparkle whose strings

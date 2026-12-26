@@ -30,4 +30,4 @@ jobs:
           [ -n "$LLAVE" ] || { echo "falta el secreto HUNTER_LLAVE_ACTUALIZACIONES" >&2; exit 1; }
           (umask 077; printf '%s' "$LLAVE" > "$RUNNER_TEMP/llave")
           trap 'rm -f "$RUNNER_TEMP/llave"' EXIT
-          python3 -E -S tooling/verificar_llave.py --sign-update sparkle/bin/sign_update --key-file "$RUNNER_TEMP/llave"
+          python3 -E -S -m tooling.verificar_llave --sign-update sparkle/bin/sign_update --key-file "$RUNNER_TEMP/llave"

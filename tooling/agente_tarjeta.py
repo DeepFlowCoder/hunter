@@ -25,26 +25,8 @@ import datetime as dt
 import re
 import time
 
-try:
-    import agente
-    import agente_key
-    import bank
-    import caso
-    import claude_code
-    import copiloto
-    import cv_gen
-    import datos
-    import documents
-    import drafting
-    import interview_coach as coach
-    import linkedin_connections
-    import llm_send
-    import prep
-    import providers
-    import second_reader as sr
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import (agente, agente_key, bank, caso, claude_code, copiloto, cv_gen, datos, documents, drafting,
-                         interview_coach as coach, linkedin_connections, llm_send, prep, providers, second_reader as sr)
+from tooling import (agente, agente_key, bank, caso, claude_code, copiloto, cv_gen, datos, documents, drafting,
+                     interview_coach as coach, linkedin_connections, llm_send, prep, providers, second_reader as sr)
 
 USE = copiloto.USE
 MAX_TOOL_CALLS = 8

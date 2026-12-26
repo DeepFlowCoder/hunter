@@ -29,19 +29,8 @@ import re
 import secrets
 import threading
 
-try:
-    import applications as a
-    import cv_gen
-    import datos
-    import drafting
-    import failures
-    import providers
-    import recordings as rec
-    import second_reader as sr
-    import state_file
-except ImportError:
-    from tooling import (applications as a, cv_gen, datos, drafting, failures, providers, recordings as rec,
-                         second_reader as sr, state_file)
+from tooling import (applications as a, cv_gen, datos, drafting, failures, providers,
+                     recordings as rec, second_reader as sr, state_file)
 
 STEPS = ("cv", "nota", "respuestas")
 KIND = {"nota": "application", "respuestas": drafting.ANSWERS}

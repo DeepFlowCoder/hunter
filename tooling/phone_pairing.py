@@ -11,13 +11,8 @@ import re
 import secrets
 import threading
 
-try:
-    import phone
-    import phone_keys
-    from app_core import PAIR_CODE_DIGITS, PAIR_CODE_TRIES, PAIR_TTL
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import phone, phone_keys
-    from tooling.app_core import PAIR_CODE_DIGITS, PAIR_CODE_TRIES, PAIR_TTL
+from tooling import phone, phone_keys
+from tooling.app_core import PAIR_CODE_DIGITS, PAIR_CODE_TRIES, PAIR_TTL
 
 
 def tokens_match(a, b):

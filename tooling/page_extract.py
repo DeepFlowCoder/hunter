@@ -8,11 +8,7 @@ quotes that each appear once; anything ambiguous is dropped, never guessed.
 import json
 import re
 
-try:
-    import discover
-    import second_reader
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, second_reader
+from tooling import discover, second_reader
 
 MIN_PAGE = 80       # visible characters: a page with less cannot hold a description
 MIN_DESCRIPTION = 80

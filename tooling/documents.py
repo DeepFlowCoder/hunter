@@ -18,13 +18,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 
-try:
-    import applications as a
-    import datos
-    import discover
-    import state_file
-except ImportError:
-    from tooling import applications as a, datos, discover, state_file
+from tooling import applications as a, datos, discover, state_file
 
 CV_ROOT = Path(os.environ.get("CV_DIR") or Path(discover.ROOT) / "data" / "cv")
 ALLOWED = {".md", ".txt", ".pdf", ".docx"}

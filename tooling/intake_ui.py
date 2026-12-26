@@ -1,30 +1,14 @@
 """Mandar una vacante: capture page and form, pasted descriptions, Buscar ahora and alerts. `Views` is built and routed in app.make_handler."""
 import json
 import urllib.parse
-try:
-    import capture
-    import discover
-    import failures
-    import gmail_alerts
-    import linkedin_alerts
-    import mail_follow
-    import app_core as core
-    from app_core import capture_one, paste_jd
-    from cards_html import capture_form_html, score_html, verdict_badge_html
-    import ui_text
-    from ui_base import REC_ES, _e, _hidden
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import capture, discover, failures, gmail_alerts, linkedin_alerts, mail_follow, ui_text
-    from tooling import app_core as core
-    from tooling.app_core import capture_one, paste_jd
-    from tooling.cards_html import capture_form_html, score_html, verdict_badge_html
-    from tooling.ui_base import REC_ES, _e, _hidden
+from tooling import capture, mail_follow, discover, failures, gmail_alerts, linkedin_alerts, ui_text
+from tooling import app_core as core
+from tooling.app_core import capture_one, paste_jd
+from tooling.cards_html import capture_form_html, score_html, verdict_badge_html
+from tooling.ui_base import REC_ES, _e, _hidden
 
 
-try:
-    import rutas
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import rutas
+from tooling import rutas
 
 class Views:
     def routes(self):

@@ -10,14 +10,7 @@ import datetime as dt
 import hashlib
 import os
 
-try:
-    import linkedin_alerts
-    import linkedin_connections
-    import outreach
-    import pipeline_db as db
-    import ui_text
-except ImportError:  # pragma: no cover
-    from tooling import linkedin_alerts, linkedin_connections, outreach, pipeline_db as db, ui_text
+from tooling import linkedin_alerts, linkedin_connections, outreach, pipeline_db as db, ui_text
 
 MANUAL_PATH = os.environ.get("CONTACTOS_PATH") or os.path.join(db.ROOT, "data", "contactos.yaml")
 CSV_MAX_AGE_DAYS = 90

@@ -3,10 +3,7 @@ import datetime
 import math
 import re
 
-try:
-    import providers
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import providers
+from tooling import providers
 
 MONTHS = ('ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic')
 WEEKDAYS = ('lun', 'mar', 'mié', 'jue', 'vie', 'sáb', 'dom')
@@ -109,10 +106,7 @@ def own_label(prof, name=''):
 
 def own_labels():
     """{profile name: what the person calls it}; built once by a caller that names many roles."""
-    try:
-        import triage
-    except ImportError:  # pragma: no cover - exercised when imported as a package
-        from tooling import triage
+    from tooling import triage
     return {n: own_label(prof, n) for n, prof in triage.load_profiles() if n}
 
 

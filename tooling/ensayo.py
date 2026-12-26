@@ -17,15 +17,7 @@ import threading
 import time
 import uuid
 
-try:
-    import applications as a
-    import bank
-    import documents
-    import failures
-    import recordings
-    import state_file
-except ImportError:
-    from tooling import applications as a, bank, documents, failures, recordings, state_file
+from tooling import applications as a, bank, documents, failures, recordings, state_file
 
 VOICE = 'Paulina'            # the Mexican Spanish voice macOS ships; no model is installed for speaking
 MAX_QUESTION = 600           # characters handed to `say`

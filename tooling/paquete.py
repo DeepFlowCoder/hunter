@@ -12,12 +12,7 @@ import shutil
 import subprocess
 import tempfile
 
-try:
-    import gmail_alerts
-    import phone_keys
-    import providers
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import gmail_alerts, phone_keys, providers
+from tooling import gmail_alerts, phone_keys, providers
 
 DATOS_ENV = "HUNTER_DATOS"
 EXTENSION_DIR = "Extensión de Chrome"

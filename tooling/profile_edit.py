@@ -4,19 +4,9 @@ import re
 import copy
 import shutil
 from typing import Any
-try:
-    import discover
-    import geography
-    import triage
-    import fit_ui
-    import state_file
-    import ui_text
-    from targets_edit import _backup, _csv, _dump_yaml, write_location
-    from ui_base import _fmt
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, geography, triage, fit_ui, state_file, ui_text
-    from tooling.targets_edit import _backup, _csv, _dump_yaml, write_location
-    from tooling.ui_base import _fmt
+from tooling import discover, geography, triage, fit_ui, state_file, ui_text
+from tooling.targets_edit import _backup, _csv, _dump_yaml, write_location
+from tooling.ui_base import _fmt
 
 
 def private_profiles():

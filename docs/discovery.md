@@ -336,7 +336,7 @@ Fuentes tests in `tests/test_app.py`.
    report shows the winning profile next to the lane. Keep the rubric shape
    and thresholds identical across profiles so scores stay comparable.
 3. **Try it without writing anything:**
-   `python3 tooling/discover.py run --dry-run`
+   `python3 -m tooling.discover run --dry-run`
 
 ## The daily command
 
@@ -406,7 +406,7 @@ alert email (.eml, pasted "Show original", or Gmail) ──► linkedin_alerts.p
   [`docs/gmail.md`](gmail.md)) and the daily command reads new alerts itself.
   Without Gmail, save alert emails as `.eml` into `data/linkedin/inbox/` (the
   daily command reads that folder too), or run
-  `python3 tooling/linkedin_alerts.py run FILE.eml` / `--stdin` with the raw
+  `python3 -m tooling.linkedin_alerts run FILE.eml` / `--stdin` with the raw
   message (Gmail: ⋮ → *Show original* → *Copy to clipboard*). Only the
   text/plain part is read. `parse FILE` previews the cards and writes nothing.
   Alert header lines attached to a card ("Your job alert ...", "<Name>, your
@@ -447,7 +447,7 @@ alert email (.eml, pasted "Show original", or Gmail) ──► linkedin_alerts.p
   location, URL and JD; the JD header also names the LinkedIn URL and the board.
   A role already sitting in "needs JD" (the company became a target later, the
   board was down, or the posting went up after the alert) is retried by
-  `python3 tooling/linkedin_alerts.py resolve` — part of the daily command and
+  `python3 -m tooling.linkedin_alerts resolve` — part of the daily command and
   of the app's *Buscar ahora* — with the same conservative match. This also
   covers jobs captured manually or by self-mail and other pending opportunity
   folders without a JD, regardless of source. A JD pasted while the board is
@@ -561,8 +561,8 @@ is installed by opening the app or running tests.
 For manual setup, the legacy template is
 `templates/com.example.jobsearch.daily.plist` (07:30). Use either the switch
 or the manual setup, never both. For the same private TMPDIR and interpreter,
-replace its ProgramArguments with your Python interpreter and the absolute path
-to `tooling/scheduled_daily.py`, then:
+replace its ProgramArguments with your Python interpreter, `-m` and
+`tooling.scheduled_daily`, and keep WorkingDirectory at the project folder, then:
 
 ```
 # 1. copy and fill in the paths (REPO_PATH, and PYTHON = a python3 with PyYAML)
@@ -609,7 +609,7 @@ application and what it says; `process` (a sync), the recheck and `tooling/mail_
   longer has stays as it is, and the old file is kept beside the new as `mail_events.json.antes-<day>`. No stage moves.
   A read with no history to continue lists all mail since the last good sync (a day earlier), a page at a time with
   no 200-message cap.
-- **The replay.** `python3 tooling/mail_replay.py [--days 45]` judges the last days of the person's own mail and prints
+- **The replay.** `python3 -m tooling.mail_replay [--days 45]` judges the last days of the person's own mail and prints
   one line per kept message: id, sender domain, kind, role key and date, never a subject or text. With
   `data/mail_expected.json` (a list of ids, or an object from each id to `key`, `kind` and `date`) it marks each line
   `ok`, `wrong` or `extra`, lists `missing` ids and exits 1 unless every expected id reads right. It writes nothing.

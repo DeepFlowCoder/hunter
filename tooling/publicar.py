@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Keeps what is published of Hunter free of the person's own data.
 
-    python3 tooling/publicar.py rango origin/main..HEAD    # scan a range of commits
-    python3 tooling/publicar.py guardia REMOTO URL         # the pre-push guard (reads git's stdin)
+    python3 -m tooling.publicar rango origin/main..HEAD    # scan a range of commits
+    python3 -m tooling.publicar guardia REMOTO URL         # the pre-push guard (reads git's stdin)
 
 The repository itself is public, so the scan runs on every commit that would leave this
 computer, and on the whole tree of each pushed tip:

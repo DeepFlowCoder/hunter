@@ -21,13 +21,7 @@ import os
 import re
 import urllib.parse
 
-try:
-    import discover
-    import geography
-    import pipeline_db
-    import workflow
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import discover, geography, pipeline_db, workflow
+from tooling import discover, geography, pipeline_db, workflow
 
 HOST = "www.getonbrd.com"
 API = f"https://{HOST}/api/v0"

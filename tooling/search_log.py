@@ -5,10 +5,7 @@ import re
 from pathlib import Path
 import traceback
 
-try:
-    import state_file
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import state_file
+from tooling import state_file
 
 MAX_BYTES = 256 * 1024
 # A library's message can echo a request header or a key; these shapes never reach the file.

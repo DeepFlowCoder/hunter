@@ -38,7 +38,7 @@ jobs:
           python3 -m pytest -q
       - name: Notas «Qué hay de nuevo» y revisión de la tabla de precios
         run: |
-          python3 tooling/notas_version.py --version "$VERSION" --salida notas.md
+          python3 -m tooling.notas_version --version "$VERSION" --salida notas.md
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: notas
@@ -59,7 +59,7 @@ jobs:
       - name: Armar Hunter.app y probarlo
         run: |
           sh tooling/empaquetar.sh
-          python3 tooling/probar_paquete.py dist/Hunter.app
+          python3 -m tooling.probar_paquete dist/Hunter.app
       - name: Imagen de disco y suma
         run: |
           sh tooling/imagen.sh dist/Hunter.app "Hunter-${{ matrix.mac }}.dmg"
@@ -131,11 +131,11 @@ jobs:
           (umask 077; printf '%s' "$LLAVE" > "$RUNNER_TEMP/llave")
           trap 'rm -f "$RUNNER_TEMP/llave"' EXIT
           # Antes de firmar nada: si el secreto no es la llave de CLAVE_PUBLICA, ningún Hunter aceptaría estas listas.
-          python3 -E -S tooling/verificar_llave.py --sign-update sparkle/bin/sign_update --key-file "$RUNNER_TEMP/llave"
+          python3 -E -S -m tooling.verificar_llave --sign-update sparkle/bin/sign_update --key-file "$RUNNER_TEMP/llave"
           for MAC in apple-silicon intel; do
             PREVIA=""
             [ ! -f "previa/lista-$MAC.xml" ] || PREVIA="previa/lista-$MAC.xml"
-            python3 -E -S tooling/lista_versiones.py ${PREVIA:+--previa "$PREVIA"} --sign-update sparkle/bin/sign_update --key-file "$RUNNER_TEMP/llave" \
+            python3 -E -S -m tooling.lista_versiones ${PREVIA:+--previa "$PREVIA"} --sign-update sparkle/bin/sign_update --key-file "$RUNNER_TEMP/llave" \
               --version "$VERSION" --dmg "salida/Hunter-$MAC.dmg" \
               --url "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/Hunter-$MAC.dmg" \
               --notas "docs/novedades/$VERSION.md" --salida "lista-$MAC.xml"
@@ -244,5 +244,5 @@ jobs:
             --jq "[.[] | select(.tagName != \"$GITHUB_REF_NAME\") | select(\"$CANAL\" == \"prueba\" or (.isPrerelease | not)) | .tagName][0] // empty")"
           [ -n "$ANTERIOR" ] || { echo "First published version: no earlier copy to see it."; exit 0; }
           # Pages' CDN can lag a little after the deploy: a few attempts before the version counts as unseen.
-          python3 tooling/sonda_publicacion.py --sparkle-dir sparkle --running "${ANTERIOR#v}" --canal "$CANAL" --expect "$NUEVA" \
+          python3 -m tooling.sonda_publicacion --sparkle-dir sparkle --running "${ANTERIOR#v}" --canal "$CANAL" --expect "$NUEVA" \
             --attempts 8 --pause 30

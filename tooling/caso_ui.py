@@ -9,26 +9,10 @@ exact text a step sent). The trigger rules and the worker are tooling/caso_auto.
 import math
 import urllib.parse
 
-try:
-    import app_core as core
-    import caso
-    import caso_auto
-    import cv_gen
-    import drafting
-    import prefill
-    import providers
-    import second_reader
-    import state_file
-    import ui_text
-    from ui_base import _e, _hidden, datum_html, fill_here_html, head_html, ruler_html
-except ImportError:
-    from tooling import app_core as core, caso, caso_auto, cv_gen, drafting, prefill, providers, second_reader, state_file, ui_text
-    from tooling.ui_base import _e, _hidden, datum_html, fill_here_html, head_html, ruler_html
+from tooling import app_core as core, caso, caso_auto, cv_gen, drafting, prefill, providers, second_reader, state_file, ui_text
+from tooling.ui_base import _e, _hidden, datum_html, fill_here_html, head_html, ruler_html
 
-try:
-    import rutas
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import rutas
+from tooling import rutas
 
 PAGE = "/ajustes/caso-listo"
 STEP_LABELS = {"cv": "CV completo", "nota": "Nota y cambios a tu variante", "respuestas": "Respuestas abiertas"}

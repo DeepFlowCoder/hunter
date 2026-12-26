@@ -13,22 +13,8 @@ import json
 import re
 import secrets
 
-try:
-    import applications as a
-    import bank
-    import claims
-    import datos
-    import discover
-    import documents
-    import interview_coach as coach
-    import interviews
-    import outreach
-    import prefill
-    import recordings as rec
-    import workflow
-except ImportError:
-    from tooling import (applications as a, bank, claims, datos, discover, documents, interview_coach as coach,
-                         interviews, outreach, prefill, recordings as rec, workflow)
+from tooling import (applications as a, bank, claims, datos, discover, documents, interview_coach as coach,
+                     interviews, outreach, prefill, recordings as rec, workflow)
 
 MAX_MASTER = 60_000
 MAX_SOURCE = 20_000
@@ -332,10 +318,7 @@ def draft(row, result, kind, snapshot, confirmed, today, *, keychain=None, api=N
     """One reviewed call and its saved draft. `gate(saved)` runs under the lock before saving: when it returns
     False nothing is saved and this raises Refused (tooling/caso.py's steps); `via` and `budget_day` name its spend.
     A caller that already read the key passes the selection it read it for as `sel`."""
-    try:
-        import second_reader as sr
-    except ImportError:
-        from tooling import second_reader as sr
+    from tooling import second_reader as sr
     lock = lock if lock is not None else contextlib.nullcontext()
     with lock:
         text, m = validate_preview(row, result, kind, snapshot, confirmed)

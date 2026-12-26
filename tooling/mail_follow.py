@@ -10,11 +10,7 @@ import json
 import os
 import re
 
-try:
-    import geography
-    import state_file
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import geography, state_file
+from tooling import geography, state_file
 
 MIN_TOKEN = 4  # mail_replies.pipeline_companies ignores names whose domain-like token is shorter
 MAX_NAME = 60

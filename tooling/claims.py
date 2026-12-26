@@ -9,10 +9,7 @@ stem with it. Anything else is flagged; flagged text is never approved.
 import json
 import re
 
-try:
-    import bank
-except ImportError:
-    from tooling import bank
+from tooling import bank
 
 STOP = set("""a al algo ante con como contra cual cuando de del desde donde durante e el ella ellos en entre era es esa
 ese esta este esto fue ha han hasta la las le lo los mas me mi mis muy no nos o para pero por que se sin sobre su sus

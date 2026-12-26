@@ -1,10 +1,7 @@
 """Fuentes › «Más fuentes»: each other way into Hunter's vacancies (Gmail, Get on Board, LinkedIn connections, a pasted
 alert) as one row (name, a line on what it does, state chip, ›) that opens its own page at /fuentes?fuente=<id>."""
 import urllib.parse
-try:
-    from ui_base import _e
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling.ui_base import _e
+from tooling.ui_base import _e
 
 # A source's page is always this address, so a form's redirect and the guide's link agree on it.
 def url(ident):

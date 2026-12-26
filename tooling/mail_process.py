@@ -17,12 +17,7 @@ import os
 import re
 import zoneinfo
 
-try:
-    import mail_link
-    import mail_replies
-    import workflow
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import mail_link, mail_replies, workflow
+from tooling import mail_link, mail_replies, workflow
 
 NOT_IN_MOTION = ("", "To Apply", "Hold", "Expired")  # statuses a mail does not move; the role waits for the person's word (Expired: no description for days)
 PROOF = ("reply", "invite")  # the mail states that show the person applied or was invited

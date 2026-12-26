@@ -10,8 +10,8 @@ scheduled daily run (through the window program, so it carries Hunter's name and
 the AppleScript notice is the fallback), and as a push to each paired iPhone that allowed notices (tooling/apns.py;
 the push never holds the sentence).
 
-  python3 tooling/daily_notice.py summary        # print today's line
-  python3 tooling/daily_notice.py send [--force] # notify once per day (weekdays)
+  python3 -m tooling.daily_notice summary        # print today's line
+  python3 -m tooling.daily_notice send [--force] # notify once per day (weekdays)
 """
 import contextlib
 import datetime
@@ -21,18 +21,9 @@ import sqlite3
 import subprocess
 import sys
 
-try:
-    import apns
-    import discover
-    import mail_replies
-    import pipeline_db as db
-    import state_file
-    import ui_text
-    import workflow
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import apns, discover, mail_replies
-    from tooling import pipeline_db as db
-    from tooling import state_file, ui_text, workflow
+from tooling import apns, discover, mail_replies
+from tooling import pipeline_db as db
+from tooling import state_file, ui_text, workflow
 
 STATE_PATH = os.environ.get("DAILY_NOTICE_STATE") or os.path.join(discover.ROOT, "data", "daily_notice.json")
 EVENTS_PATH = os.environ.get("MAIL_EVENTS") or os.path.join(discover.ROOT, "data", "mail_events.json")

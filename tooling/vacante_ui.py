@@ -1,43 +1,15 @@
 """Vacante, the application packet, outreach messages and stage changes. `Views` is built and routed in app.make_handler."""
 import urllib.parse
-try:
-    import caso
-    import caso_ui
-    import deck_ui
-    import failures
-    import state_file
-    import linkedin_alerts
-    import mail_replies
-    import second_reader
-    import workflow
-    import applications
-    import outreach
-    import referrals
-    import fit_ui
-    import vacante_html
-    import evaluator
-    import ui_text
-    import uploads
-    import app_core as core
-    from app_core import append_decision
-    from cards_html import _gate, contacts_html, criteria_html, notice_html, role_ref, rules_details_html, verdict_html
-    from decision import same_company
-    from flow_html import PREPARING, _paste_box, apply_steps_html, closed_label, interview_ahead, outreach_html, packet_html, stage_html
-    from ui_base import APPLIED, REC_ES, _e, _fmt, _hidden, _is_linkedin, _safe_href
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import caso, caso_ui, deck_ui, failures, state_file, linkedin_alerts, mail_replies, second_reader, workflow, applications, outreach, referrals, fit_ui, vacante_html, evaluator, ui_text, uploads
-    from tooling import app_core as core
-    from tooling.app_core import append_decision
-    from tooling.cards_html import _gate, contacts_html, criteria_html, notice_html, role_ref, rules_details_html, verdict_html
-    from tooling.decision import same_company
-    from tooling.flow_html import PREPARING, _paste_box, apply_steps_html, closed_label, interview_ahead, outreach_html, packet_html, stage_html
-    from tooling.ui_base import APPLIED, REC_ES, _e, _fmt, _hidden, _is_linkedin, _safe_href
+from tooling import caso, caso_ui, deck_ui, failures, state_file, linkedin_alerts, mail_replies, second_reader, workflow, applications, outreach, referrals, fit_ui, vacante_html, evaluator, ui_text, uploads
+from tooling import app_core as core
+from tooling.app_core import append_decision
+from tooling.cards_html import _gate, contacts_html, criteria_html, notice_html, role_ref, rules_details_html, verdict_html
+from tooling.decision import same_company
+from tooling.flow_html import PREPARING, _paste_box, apply_steps_html, closed_label, interview_ahead, outreach_html, packet_html, stage_html
+from tooling.ui_base import APPLIED, REC_ES, _e, _fmt, _hidden, _is_linkedin, _safe_href
 
 
-try:
-    import rutas
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import rutas
+from tooling import rutas
 
 STEP_LABELS = {"variante": "Variante", "cv": "CV", "nota": "Nota", "respuestas": "Respuestas"}
 

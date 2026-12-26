@@ -2,25 +2,11 @@
 import secrets
 import urllib.parse
 
-try:
-    import ui_text
-except ImportError:
-    from tooling import ui_text
+from tooling import ui_text
 
-try:
-    import applications
-    import bank_ui as ui
-    import documents
-    import drafting
-    import providers
-    import second_reader
-except ImportError:
-    from tooling import applications, bank_ui as ui, documents, drafting, providers, second_reader
+from tooling import applications, bank_ui as ui, documents, drafting, providers, second_reader
 
-try:
-    import rutas
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import rutas
+from tooling import rutas
 
 e, hidden = ui.e, ui.hidden
 SENT_STAGES = {"To Apply", "Ready to Apply", "Staged"}

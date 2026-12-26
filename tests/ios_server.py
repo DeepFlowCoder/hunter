@@ -113,18 +113,18 @@ def main(argv=None):
     phone.enable(args.host, app.phone_state)
     # The simulator test runner can take more than the usual five minutes to start; the pairing minted here must
     # still be valid when it types the code. Patched in the module that reads it, after the app's private paths are set.
-    for name in ("phone_pairing", "tooling.phone_pairing"):
+    for name in ("tooling.phone_pairing",):
         if name in sys.modules:
             sys.modules[name].PAIR_TTL = 3600
     # The CI host is served over http, so the page's POSTs carry an http origin that phone.allowed_origins (https only,
     # right for the real tailnet) refuses.
-    for name in ("phone", "tooling.phone"):
+    for name in ("tooling.phone",):
         if name in sys.modules:
             module = sys.modules[name]
             module.allowed_origins = _with_http(module.allowed_origins, args.host)
     # A Secure session cookie is never stored or sent over http, so each page request would start a new session and
     # the deck's POST would carry a token from another one.
-    for name in ("phone_ui", "tooling.phone_ui"):
+    for name in ("tooling.phone_ui",):
         if name in sys.modules:
             sys.modules[name].SESSION_FLAGS = "HttpOnly; SameSite=Strict; Path=/"
     app.mint_pairing()

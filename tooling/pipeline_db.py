@@ -20,32 +20,28 @@ Tables:
                   (source, board, external_id) so the same ATS posting is never re-added
 
 CLI:
-  python3 tooling/pipeline_db.py export                  # DB -> xlsx view + pipeline_data.js
-  python3 tooling/pipeline_db.py import-xlsx [path]      # xlsx -> DB (seed / reconcile manual edits)
-  python3 tooling/pipeline_db.py append --json ROW.json  # add a discovered posting (or a JSON list)
-  python3 tooling/pipeline_db.py set-status --url URL --status S [--note N] [--date YYYY-MM-DD]
-  python3 tooling/pipeline_db.py query "SELECT ... "     # ad-hoc read-only SQL
+  python3 -m tooling.pipeline_db export                  # DB -> xlsx view + pipeline_data.js
+  python3 -m tooling.pipeline_db import-xlsx [path]      # xlsx -> DB (seed / reconcile manual edits)
+  python3 -m tooling.pipeline_db append --json ROW.json  # add a discovered posting (or a JSON list)
+  python3 -m tooling.pipeline_db set-status --url URL --status S [--note N] [--date YYYY-MM-DD]
+  python3 -m tooling.pipeline_db query "SELECT ... "     # ad-hoc read-only SQL
 
 Persistence heartbeat:
-  python3 tooling/pipeline_db.py dump                    # DB -> pipeline.sql (canonical text backup)
-  python3 tooling/pipeline_db.py commit [--message M]    # stage content allowlist + commit if delta
-  python3 tooling/pipeline_db.py snapshot [--push]       # off-disk: push to remote (+ optional local snapshot dir)
-  python3 tooling/pipeline_db.py stamp --task ID         # self-stamp last_run in jh_tasks.json
-  python3 tooling/pipeline_db.py persist [--message M] [--push]  # dump + commit + optional push
+  python3 -m tooling.pipeline_db dump                    # DB -> pipeline.sql (canonical text backup)
+  python3 -m tooling.pipeline_db commit [--message M]    # stage content allowlist + commit if delta
+  python3 -m tooling.pipeline_db snapshot [--push]       # off-disk: push to remote (+ optional local snapshot dir)
+  python3 -m tooling.pipeline_db stamp --task ID         # self-stamp last_run in jh_tasks.json
+  python3 -m tooling.pipeline_db persist [--message M] [--push]  # dump + commit + optional push
 
 Disposition loop (pull-based WIP limits):
-  python3 tooling/pipeline_db.py dispose [--floor 50]    # auto-Skip undispositioned APPLY/CONSIDER below floor (conservative guard)
-  python3 tooling/pipeline_db.py batch [--n 10]          # surface top-N undispositioned for today's decision queue
-  python3 tooling/pipeline_db.py hold-expire [--days 28] # auto-Skip Hold rows older than N days (no silent slow-Skip)
+  python3 -m tooling.pipeline_db dispose [--floor 50]    # auto-Skip undispositioned APPLY/CONSIDER below floor (conservative guard)
+  python3 -m tooling.pipeline_db batch [--n 10]          # surface top-N undispositioned for today's decision queue
+  python3 -m tooling.pipeline_db hold-expire [--days 28] # auto-Skip Hold rows older than N days (no silent slow-Skip)
 """
 import os, re, io, json, sqlite3, datetime, sys, shutil, tempfile, argparse, weakref
 from typing import Any
-try:
-    import state_file
-    from process_lock import ProcessLock
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import state_file
-    from tooling.process_lock import ProcessLock
+from tooling import state_file
+from tooling.process_lock import ProcessLock
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 DEFAULT_DB = os.path.join(ROOT, "data", "pipeline.sqlite")
 DB   = os.environ.get("PIPELINE_DB") or DEFAULT_DB
@@ -616,7 +612,7 @@ def op_export() -> None:
     # banner sheet so a human knows it is derived
     note=wb.create_sheet("READ_ME"); note["A1"]="DERIVED VIEW — generated from data/pipeline.sqlite."
     note["A2"]="Do NOT hand-edit. Source of truth is the database. To capture an edit: pipeline_db.py import-xlsx"
-    note["A3"]="Regenerate: python3 tooling/pipeline_db.py export"
+    note["A3"]="Regenerate: python3 -m tooling.pipeline_db export"
     sheet=io.BytesIO(); wb.save(sheet)
     state_file.write_bytes(XLSX,sheet.getvalue())
     # ---- pipeline_data.js (artifacts) ----

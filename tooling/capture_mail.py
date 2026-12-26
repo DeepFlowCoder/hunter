@@ -6,12 +6,7 @@ import email.utils
 from html.parser import HTMLParser
 import re
 
-try:
-    import capture
-    import gmail_alerts as gm
-    import pipeline_db as db
-except ImportError:
-    from tooling import capture, gmail_alerts as gm, pipeline_db as db
+from tooling import capture, gmail_alerts as gm, pipeline_db as db
 
 
 def eligible(headers, account):
@@ -112,12 +107,8 @@ def sync(submit, *, keychain=None, http=None, state_path=None, lock=None):
 
 
 def main():
-    try:
-        from app_core import capture_one
-        import triage
-    except ImportError:
-        from tooling.app_core import capture_one
-        from tooling import triage
+    from tooling.app_core import capture_one
+    from tooling import triage
     lock = db.lock()  # the daily step runs beside the app: its reads and saves wait for each other
     profiles, http = triage.load_profiles(), capture.client()
     def submit(form):

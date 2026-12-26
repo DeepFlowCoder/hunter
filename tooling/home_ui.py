@@ -6,37 +6,15 @@ import urllib.parse
 
 import yaml
 from pathlib import Path
-try:
-    import funnel_metrics
-    import pipeline_db
-    import workflow
-    import outreach
-    import interviews
-    import bank
-    import bank_ui
-    import documents
-    import linkedin_connections
-    import prep
-    import referrals
-    import referrals_ui
-    import ui_text
-    import app_core as core
-    from app_core import db_rows
-    from flow_html import first_calls_html, leading_interview, sunday_html, week_stepper_html
-    from ui_base import _e, _hidden, datum_html, empty_html, head_html
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import funnel_metrics, pipeline_db, workflow, outreach, interviews, ui_text
-    from tooling import bank, bank_ui, documents, linkedin_connections, prep, referrals, referrals_ui
-    from tooling import app_core as core
-    from tooling.app_core import db_rows
-    from tooling.flow_html import first_calls_html, leading_interview, sunday_html, week_stepper_html
-    from tooling.ui_base import _e, _hidden, datum_html, empty_html, head_html
+from tooling import funnel_metrics, pipeline_db, workflow, outreach, interviews, ui_text
+from tooling import bank, bank_ui, documents, linkedin_connections, prep, referrals, referrals_ui
+from tooling import app_core as core
+from tooling.app_core import db_rows
+from tooling.flow_html import first_calls_html, leading_interview, sunday_html, week_stepper_html
+from tooling.ui_base import _e, _hidden, datum_html, empty_html, head_html
 
 
-try:
-    import rutas
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import rutas
+from tooling import rutas
 
 class Views:
     def routes(self):

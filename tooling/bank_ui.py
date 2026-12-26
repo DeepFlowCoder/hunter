@@ -5,22 +5,11 @@ import re
 import secrets
 import urllib.parse
 
-try:
-    import bank
-    import documents
-    import interviews
-    import ui_text
-    import uploads
-    from ui_base import empty_html, head_html
-except ImportError:
-    from tooling import bank, documents, interviews, ui_text, uploads
-    from tooling.ui_base import empty_html, head_html
+from tooling import bank, documents, interviews, ui_text, uploads
+from tooling.ui_base import empty_html, head_html
 
 
-try:
-    import rutas
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import rutas
+from tooling import rutas
 
 # Read once at import: the spool ceiling is the product's, not a test's patch of the handler's constant.
 SPOOL_SOURCE = uploads.MAX_UPLOAD

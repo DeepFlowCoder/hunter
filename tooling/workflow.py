@@ -9,10 +9,7 @@ import datetime as dt
 import os
 import sqlite3
 
-try:
-    import pipeline_db as db
-except ImportError:
-    from tooling import pipeline_db as db
+from tooling import pipeline_db as db
 
 
 STAGES = {"To Apply": "Preparando", "Ready to Apply": "Preparando", "Staged": "Preparando",
@@ -57,11 +54,7 @@ def booked(row):
     """The current round's agenda entry ({date, time, zone}) or {}. Reads the role's private Prep folder."""
     if (row.get("status") or "") not in INTERVIEWS:
         return {}
-    try:
-        import discover
-        import prep  # prep -> interviews -> workflow: imported late to avoid the cycle
-    except ImportError:
-        from tooling import discover, prep
+    from tooling import discover, prep
     try:
         if not row.get("folder") and row.get("slug"):  # raw DB rows: the same folder map the app uses
             name = db.load_fmap().get(row["slug"], "")
