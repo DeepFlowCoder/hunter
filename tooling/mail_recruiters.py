@@ -22,10 +22,7 @@ import json
 import os
 import re
 
-try:
-    import state_file
-except ImportError:  # pragma: no cover - exercised when imported as a package
-    from tooling import state_file
+from tooling import state_file
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PATH = ""  # tests point this at a scratch file; otherwise it sits beside MAIL_EVENTS

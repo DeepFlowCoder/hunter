@@ -613,11 +613,7 @@ def mail_handlers(state_path=None, *, lock=None, dry_run=False):
     switch is off or the pipeline has no company; the recruiter callback is None when its switch is off, and
     `on_other` is None when neither callback exists.
     """
-    try:
-        import mail_recruiters
-        import mail_replies
-    except ImportError:  # pragma: no cover - exercised when imported as a package
-        from tooling import mail_recruiters, mail_replies
+    from tooling import mail_recruiters, mail_replies
     lock = lock or contextlib.nullcontext()
     with lock:
         if dry_run:
