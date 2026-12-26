@@ -198,7 +198,7 @@ def test_a_model_without_a_price_does_not_read_and_a_provider_error_leaves_the_r
     def down(text, key, **kw):
         raise coach._provider_error("unavailable", "El servicio no responde.", "anthropic")
     assert judged(mail_llm.reader(keychain=Store(), api=down)) == plain
-    assert mail_llm.summary()["rules"] == 1 and mail_llm.summary()["reason"]
+    assert mail_llm.summary()["rules"] == 1 and "No se guardó nada" in mail_llm.summary()["reason"]
 
 
 def test_after_three_failed_sends_a_run_stops_asking_and_the_rest_is_read_by_the_rules():
