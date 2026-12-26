@@ -5,8 +5,9 @@ Yes goes through the same gate as Postular (`decision.decide`, below the apply t
 reason «Postulé fuera de Hunter el …» and the verdict it went against kept), then moves the role to the stage its mail
 proves with the mail's own days. Nothing moves without the tap.
 """
+import urllib.parse
 
-from tooling import app_core as core, applications, decision, failures, gmail_alerts, mail_follow, mail_process, mail_replies, prep, rutas, ui_text, workflow
+from tooling import app_core as core, applications, decision, failures, gmail_alerts, mail_follow, mail_process, mail_recruiters, mail_replies, prep, rutas, ui_text, workflow
 from tooling.app_core import append_decision
 
 STAGE_WORDS = {"Applied": "Postulada", "Phone Screen": "Primera llamada"}
@@ -18,6 +19,7 @@ class Views:
             rutas.Route("POST", "/correo/proceso", self.proceso),
             rutas.Route("POST", "/correo/asignar", self.asignar),
             rutas.Route("POST", "/correo/empresa", self.empresa),
+            rutas.Route("POST", "/correo/oportunidad", self.oportunidad),
         ]
 
     def __init__(self, app):
@@ -102,6 +104,53 @@ class Views:
                     prep.set_agenda(role, "Phone Screen", book["date"], book["time"], book["zone"])
                 except (OSError, ValueError) as e:
                     failures.record("Correo proceso: agenda", e)
+
+    def oportunidad(self, h, form):
+        back = h._back(form)
+        mid = form.get("id", "")
+        if form.get("responde") == "no":
+            done = mail_recruiters.dismiss(mid, lock=self.app.lock)
+            h._flash("ok" if done else "err", "Anotado: no te interesa; Hunter no vuelve a preguntar por ese mensaje."
+                     if done else "Ese mensaje ya no pide una decisión; recarga la página.")
+            return h._redirect(back)
+        try:
+            key, company, followed = self._seguir(h, form)
+            if followed:
+                h._flash("ok", f"Anotado: seguí a {company}. La vacante quedó creada; pega su descripción para puntuarla.")
+            else:
+                h._flash("ok", f"Anotado: la vacante de {company} quedó creada. Su nombre es demasiado corto para "
+                               "relacionarlo con un dominio, así que Hunter no seguirá sus correos; pega su descripción "
+                               "para puntuarla.")
+            return h._redirect("/vacante?k=" + urllib.parse.quote(key, safe=""))
+        except ValueError as e:
+            h._flash("err", str(e))
+        except OSError as e:
+            failures.record(failures.route(h), e)
+            h._flash("err", "No pude guardar tu respuesta; inténtalo otra vez.")
+        h._redirect(back)
+
+    def _seguir(self, h, form):
+        mid = form.get("id", "")
+        prop = mail_recruiters.find(mid)
+        if prop is None:
+            raise ValueError("Ese mensaje ya no pide una decisión; recarga la página.")
+        company = " ".join((form.get("empresa") or "").split())
+        title = (prop.get("title") or "").strip() or f"Oportunidad de {company}"
+        key = core.capture_one({"texto": "", "title": title[:120], "company": company, "location": "", "jd": ""},
+                               h._profiles(), targets_path=self.app.targets_path, http=self.app.capture_client_factory(),
+                               lock=self.app.lock, today=core._today(), read=False, allow_no_description=True)
+        try:
+            company = mail_follow.add(company)
+            followed = True
+        except ValueError:
+            followed = False  # short names (IBM, EY) keep the opportunity, only domain mail cannot be followed
+        if not mail_recruiters.follow(mid, key, lock=self.app.lock):
+            raise ValueError("Ese mensaje ya no pide una decisión; recarga la página.")
+        state = gmail_alerts.load_state_for_write(self.app.gmail_state)
+        if state.get("connected"):
+            state["history_id"] = ""  # the next read looks back over the followed company's recent mail
+            gmail_alerts.save_state(state, self.app.gmail_state)
+        return key, company, followed
 
     def asignar(self, h, form):
         row = core.find_row(form.get("k", ""), self.app.targets_path)

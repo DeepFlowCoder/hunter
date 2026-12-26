@@ -52,7 +52,7 @@ import urllib.parse
 import http.server
 import http.cookies
 from typing import BinaryIO
-from tooling import apns, correo_proceso_ui, claude_code, filevault, discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, ensayo_ui, oferta_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, caso_auto, caso_ui, llm_jobs, loopback, prefill, prefill_ui, formulario_ui, paquete, ui_text, icono, uploads, rutas, home_ui, inicio_ui, copiloto_ui, agente_tarjeta_ui, decidir_ui, intake_ui, vacante_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources, sources_ui, gmail_guide_ui, phone_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui, phone_ui
+from tooling import apns, correo_proceso_ui, claude_code, filevault, discover, gmail_alerts, linkedin_alerts, pipeline_db, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, ensayo_ui, oferta_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, caso_auto, caso_ui, llm_jobs, loopback, prefill, prefill_ui, formulario_ui, paquete, ui_text, icono, uploads, rutas, home_ui, inicio_ui, copiloto_ui, agente_tarjeta_ui, decidir_ui, intake_ui, vacante_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources, sources_ui, gmail_guide_ui, phone_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui, phone_ui
 from tooling.phone_pairing import PairingMixin, tokens_match
 from tooling import app_core as core
 from tooling.app_core import ENTRY_TTL, _sources, capture_one, db_rows
@@ -129,17 +129,16 @@ class Search:
             if gm.get("connected"):
                 with self._source("Gmail"):
                     try:
+                        on_other, recheck = gmail_alerts.mail_handlers(a.gmail_state, lock=a.lock)
                         s = gmail_alerts.sync(a.keychain, http=a.gmail_http, client=a.client_factory(),
                                               targets_path=a.targets_path, state_path=a.gmail_state,
-                                              lock=a.lock, on_other=mail_replies.handler(lock=a.lock)
-                                              if mail_replies.reads_company_mail(gm) else None,
-                                              recheck=mail_replies.Recheck(lock=a.lock)
-                                              if mail_replies.reads_company_mail(gm) else None)
+                                              lock=a.lock, on_other=on_other, recheck=recheck)
                         self._line("Gmail", f"{ui_text.n(s['messages'], 'alerta', 'alertas')}, {ui_text.n(len(s['new']), 'vacante nueva', 'vacantes nuevas')}")
                         self.status["read"] += 1
                         for e in s.get("mail_events") or []:
-                            label = {"reply": "respondió", "rejection": "rechazo", "invite": "invitación"}[e["kind"]]
-                            self._line("Correo", f"{e['company']}: {label}")
+                            label = {"reply": "respondió", "rejection": "rechazo", "invite": "invitación",
+                                     "opportunity": "oportunidad"}[e["kind"]]
+                            self._line("Correo", f"{e.get('company') or 'un reclutador'}: {label}")
                     except gmail_alerts.Revoked as e:
                         self._error("Gmail", e, "Google cerró el acceso: Reconecta Gmail en Fuentes")
                 with self._source("Tus correos Vacante"):

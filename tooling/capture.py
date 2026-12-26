@@ -417,7 +417,7 @@ def _read_link(http, url, source, board, job_id, company, targets, extract):
 
 
 def resolve(text, *, title="", company="", location="", description="", targets_path=None, http=None,
-            extract=None, unanswered=None, notes=None):
+            extract=None, unanswered=None, notes=None, allow_no_description=False):
     """Return a role plus its intake route; network failures need a JD paste.
 
     `extract(html) -> (fields, why)` is the model fallback for a page without structured data
@@ -483,7 +483,7 @@ def resolve(text, *, title="", company="", location="", description="", targets_
                         link=link, hinted=hinted)
     if description.strip() and len(description.strip()) < 80:
         raise ValueError("Pega la descripción completa (al menos 80 caracteres).")
-    if source == "text" and not description.strip():
+    if source == "text" and not description.strip() and not allow_no_description:
         description = text.strip()
         if len(description) < 80:
             raise ValueError("Pega el texto completo de la vacante (al menos 80 caracteres).")

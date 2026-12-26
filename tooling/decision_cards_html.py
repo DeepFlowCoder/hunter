@@ -19,6 +19,7 @@ ICONS = {"sent": _icon('<path d="M4 12l16-7-6 16-3-6z"/>'),
          "process": _icon('<path d="M4 6h16v12H4z"/><path d="M8 12l3 3 5-6"/>'),
          "assign": _icon('<path d="M4 6h16v12H4z"/><path d="M4 7l8 6 8-6"/><path d="M15 16h5M18 13l3 3-3 3"/>'),
          "offer": _icon('<path d="M6 4h9l3 3v13H6z"/><path d="M9 12h6M9 16h6"/>'),
+         "opportunity": _icon('<path d="M4 6h16v12H4z"/><path d="M4 7l8 6 8-6"/><path d="M16 17l2 2 3-4"/>'),
          "interview": _icon('<path d="M5 6h14v14H5z"/><path d="M5 10h14M9 4v4M15 4v4"/>'),
          "stuck": _icon('<circle cx=12 cy=12 r=8 /><path d="M12 8v4l3 2"/>'),
          "bring": _icon('<path d="M12 4v10M8 10l4 4 4-4M5 19h14"/>'),
@@ -76,6 +77,8 @@ def title_of(card, today):
         return f"¿Es tu proceso? {row.get('company') or 'Una empresa'} te escribió sobre {row.get('title') or 'una vacante'}"
     if kind == "assign":
         return f"¿De qué vacante es? {card['company']} te escribió"
+    if kind == "opportunity":
+        return "¿Es una oportunidad?"
     if kind == "interview":
         return f"Siguiente paso: entrevista con {row.get('company') or 'la empresa'}, {card['when']}"
     if kind == "stuck":
@@ -225,7 +228,29 @@ def _assign(card, csrf, today, main):
     return f"<p>{text}</p>{more}<div class=acts>{picks}{no}</div>"
 
 
-BODIES = {"process": _process, "assign": _assign, "sent": _sent, "reply": _reply, "offer": _offer, "interview": _interview, "stuck": _stuck,
+def _opportunity(card, csrf, today, main):
+    back = _back(card)[0]
+    mail = card["mail"]
+    mid = str(mail.get("id") or "")
+    uid = "op-" + "".join(ch if ch.isalnum() else "-" for ch in mid)[:40] + "-empresa"
+    subject = card.get("subject") or mail.get("subject") or "(sin asunto)"
+    company = card.get("company") or mail.get("company") or ""
+    when = day_words(mail.get("at"), today)
+    follow = (f"<form method=post action=/correo/oportunidad class=row>{_hidden(csrf, id=mid, volver=back)}"
+              f"<label for={uid}>Empresa</label>"
+              f"<input id={uid} name=empresa required maxlength=60 autocomplete=off value=\"{_e(company)}\">"
+              f"<button class=\"btn {main}\">Seguir</button></form>")
+    no = (f"<form method=post action=/correo/oportunidad>{_hidden(csrf, id=mid, responde='no', volver=back)}"
+          f"<button class=btn>No me interesa</button></form>")
+    gmail = f"<a class=btn href=\"{_e(mail_replies.gmail_url(mail))}\" target=_blank rel=\"noopener noreferrer\">Abrir Gmail ↗</a>"
+    return (f"<p>Un reclutador te escribió por LinkedIn {_e(when)}. <b>Asunto:</b> {_e(subject)}</p>"
+            "<p class=hint>Revisa o corrige la empresa y pulsa Seguir para crear la vacante y seguir el correo de su "
+            "dominio. Hunter nunca abre LinkedIn ni guarda el texto del mensaje.</p>"
+            f"{follow}<div class=acts>{no}{gmail}</div>")
+
+
+BODIES = {"process": _process, "assign": _assign, "opportunity": _opportunity, "sent": _sent, "reply": _reply,
+          "offer": _offer, "interview": _interview, "stuck": _stuck,
           "bring": _bring, "setup": _setup, "search": _search}
 
 

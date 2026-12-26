@@ -349,10 +349,13 @@ This runs, in order:
 1. `discover.py run`.
 2. `gmail_alerts.py sync --if-connected --replies`. Besides the alerts, it classifies
    pipeline-company and ATS mail that is about an application
-   (`mail_replies.about_an_application`: a shared domain alone never counts) into
+   (`mail_replies.about_an_application`: a shared domain alone never counts, except person mail and calendar
+   invitations of a followed company, after the bulk, retail and receipt checks) into
    reply, rejection and invite states, plus an interview or deadline date the mail
    names (`mail_replies.py`). It keeps states and dates only, never bodies. Fuentes'
    «Leer correos de empresas» switch turns this reading off (`docs/gmail.md`).
+   The same step proposes LinkedIn recruiter messages copied to Gmail (`mail_recruiters.py`) as
+   «¿Es una oportunidad?»; its own Fuentes switch turns that reading off, and only Gmail is read, never linkedin.com.
    `--dry-run` reads and judges but writes nothing: no event, no Gmail state, no stage. See «How the mail reader
    links and judges a message» below.
 3. `capture_mail.py`: the roles you mailed yourself (`docs/app.md`).
@@ -609,10 +612,20 @@ application and what it says; `process` (a sync), the recheck and `tooling/mail_
   longer has stays as it is, and the old file is kept beside the new as `mail_events.json.antes-<day>`. No stage moves.
   A read with no history to continue lists all mail since the last good sync (a day earlier), a page at a time with
   no 200-message cap.
-- **The replay.** `python3 -m tooling.mail_replay [--days 45]` judges the last days of the person's own mail and prints
-  one line per kept message: id, sender domain, kind, role key and date, never a subject or text. With
-  `data/mail_expected.json` (a list of ids, or an object from each id to `key`, `kind` and `date`) it marks each line
-  `ok`, `wrong` or `extra`, lists `missing` ids and exits 1 unless every expected id reads right. It writes nothing.
+- **Recruiter messages** (`mail_recruiters.py`). A message from a LinkedIn recruiter address
+  (`inmail-hit-reply@linkedin.com` and its siblings, never the job-alert sender) becomes a pending proposal on the home:
+  its subject line while it waits, a company hint parsed from the subject for the person to correct, and no body, link
+  or sender name. **Seguir** creates a captured role through `app_core.capture_one` (it is scored when its description is
+  pasted) and records its key; the company is added to the followed companies, so its person mail and calendar
+  invitations from that domain count without recruiting words (receipts, bulk and retail still do not), and an
+  invitation gives its stage and date. **No me interesa** only remembers the state.
+- **The replay.** `python3 -m tooling.mail_replay [--days 45] [--seguir ID]... [--empresa NAME]` judges the last days
+  of the person's own mail and prints one line per kept message: id, sender domain, kind, role key and date, never a
+  subject or text. `--seguir ID` simulates following a recruiter proposal (company from its subject unless `--empresa`
+  names one) without writing, so the company's later invitation appears linked to that captured role's key with its
+  calendar date. With `data/mail_expected.json` (a list of ids, or an object from each id to `key`, `kind` and
+  `date`) it marks each line `ok`, `wrong` or `extra`, lists `missing` ids and exits 1 unless every expected id reads
+  right. It writes nothing.
 
 ## What Hunter asks when mail shows a process it does not have in motion
 

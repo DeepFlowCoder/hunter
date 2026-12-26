@@ -289,7 +289,7 @@ def record_score(row, res) -> None:
     pipeline_db.commit_back(con)
 
 
-def capture_one(form, profiles, *, targets_path, http, lock, today=None, read=True, notes=None) -> Any:
+def capture_one(form, profiles, *, targets_path, http, lock, today=None, read=True, notes=None, allow_no_description=False) -> Any:
     """Save the sent role with its rules score. `read=False` leaves the model's reading to the caller;
     otherwise it is read here, which suits a caller that already runs in the background.
     `notes` collects what reading the link found. The model extracts a page without structured data
@@ -300,7 +300,8 @@ def capture_one(form, profiles, *, targets_path, http, lock, today=None, read=Tr
     role, route = capture.resolve(form.get("texto", ""), title=form.get("title", ""),
                                   company=form.get("company", ""), location=form.get("location", ""),
                                   description=form.get("jd", ""), targets_path=targets_path, http=http,
-                                  extract=extract, unanswered=caller.unanswered if caller else None, notes=notes)
+                                  extract=extract, unanswered=caller.unanswered if caller else None, notes=notes,
+                                  allow_no_description=allow_no_description)
     key = capture.save(role, route, today, targets_path=targets_path, http=http, lock=lock)
     with lock:
         row = find_row(key, targets_path)

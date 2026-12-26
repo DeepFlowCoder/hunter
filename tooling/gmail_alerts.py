@@ -452,6 +452,19 @@ def _from_of(http, token, msg_id):
     return email.utils.parseaddr(frm)[1].lower()
 
 
+def _meta_of(http, token, msg_id):
+    """The lowercase Subject and Date headers of one message, or None when it vanished. Metadata only: no body."""
+    status, data = _get(http, token, f"messages/{msg_id}", format="metadata",
+                        metadataHeaders=["Subject", "Date"])
+    if status == 404:
+        return None
+    if status != 200:
+        raise GmailError(f"messages.get metadata: HTTP {status}")
+    headers = {str(h.get("name") or "").lower(): str(h.get("value") or "")
+               for h in (data.get("payload") or {}).get("headers") or []}
+    return {k: headers.get(k, "") for k in ("subject", "date")}
+
+
 def _raw(http, token, msg_id):
     raw = raw_or_none(http, token, msg_id)
     if raw is None:
@@ -485,12 +498,14 @@ def fetch_alerts(keychain, state, *, http=None, days=DEFAULT_DAYS, label=None, o
     """New messages since the last read of `state`. -> (alert raws, other events, the read's connection fields).
 
     Bodies are downloaded only for the LinkedIn alert sender. For every other
-    sender, `on_other(msg_id, from_addr, fetch_raw)` decides (mail_replies, D3):
-    it fetches the body only for pipeline companies and ATS senders and keeps
-    only the resulting state. The optional Gmail label narrows the first-read
-    alert query; incremental history always covers the whole mailbox so company
-    replies are seen regardless of labels. The history id only advances after
-    the caller ingests, so a failed run re-reads the same mail next time.
+    sender, `on_other(msg_id, from_addr, fetch_raw, fetch_meta)` decides
+    (mail_replies, mail_recruiters): company mail fetches the body only for
+    pipeline companies and ATS senders; recruiter mail reads only metadata
+    headers. Only the resulting state is kept. The optional Gmail label narrows
+    the first-read alert query; incremental history always covers the whole
+    mailbox so company replies are seen regardless of labels. The history id
+    only advances after the caller ingests, so a failed run re-reads the same
+    mail next time.
     """
     http = http or Http()
     token = access_token(keychain, http)
@@ -517,7 +532,8 @@ def fetch_alerts(keychain, state, *, http=None, days=DEFAULT_DAYS, label=None, o
         if frm == SENDER:
             raws.append(_raw(http, token, msg_id))
         elif on_other is not None:
-            event = on_other(msg_id, frm, lambda mid=msg_id: _raw(http, token, mid))
+            event = on_other(msg_id, frm, lambda mid=msg_id: _raw(http, token, mid),
+                             lambda mid=msg_id: _meta_of(http, token, mid))
             if event:
                 events.append(event)
     return raws, events, {"connected": True, "label": label, "history_id": str(newest or ""), "error": ""}
@@ -588,6 +604,34 @@ def sync(keychain=None, *, http=None, client=None, days=DEFAULT_DAYS, label=None
     return summary
 
 
+def mail_handlers(state_path=None, *, lock=None, dry_run=False):
+    """The non-alert mail callbacks from the Fuentes switches in the state, shared by the app and the CLI.
+
+    When recruiter reading is on and its rules mark is missing on an existing connection, under `lock` clear
+    history_id and set the mark before the read, so that first read looks back over recent mail once. A dry run
+    writes nothing. -> (on_other, recheck): the company reader and its recheck are None when the company-mail
+    switch is off or the pipeline has no company; the recruiter callback is None when its switch is off, and
+    `on_other` is None when neither callback exists.
+    """
+    from tooling import mail_recruiters, mail_replies
+    lock = lock or contextlib.nullcontext()
+    with lock:
+        if dry_run:
+            st = shown_state(state_path)
+        else:
+            st = load_state_for_write(state_path)
+            if (st.get("connected") and mail_recruiters.reads(st)
+                    and st.get("recruiter_rules") != mail_recruiters.VERSION):
+                st["history_id"] = ""
+                st["recruiter_rules"] = mail_recruiters.VERSION
+                save_state(st, state_path)
+    company = mail_replies.handler(lock=lock, dry_run=dry_run) if mail_replies.reads_company_mail(st) else None
+    recruiter = mail_recruiters.handler(lock=lock, dry_run=dry_run) if mail_recruiters.reads(st) else None
+    on_other = mail_recruiters.router(company=company, recruiter=recruiter)
+    recheck = mail_replies.Recheck(lock=lock) if company else None
+    return on_other, recheck
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="gmail_alerts.py",
                                  description="Read LinkedIn job-alert emails from Gmail (read-only).")
@@ -600,8 +644,8 @@ def main(argv=None):
     s.add_argument("--label", help="only read alerts under this Gmail label (remembered)")
     s.add_argument("--replies", action="store_true",
                    help="also detect replies, rejections and invites from pipeline companies "
-                        "and ATS senders (tooling/mail_replies.py; D3), unless the app's switch "
-                        "«Leer correos de empresas» is off")
+                        "and ATS senders, and recruiter messages copied by LinkedIn to Gmail "
+                        "into «¿Es una oportunidad?» decisions, unless their Fuentes switches are off")
     s.add_argument("--targets", help="targets YAML (default: data/targets.yaml)")
     s.add_argument("--dry-run", action="store_true", help="read and resolve, but write nothing")
     s.add_argument("--json", action="store_true")
@@ -630,10 +674,7 @@ def main(argv=None):
                 return 0
             on_other = recheck = None
             if a.replies:
-                from tooling import mail_replies
-                if mail_replies.reads_company_mail(st):
-                    on_other = mail_replies.handler(lock=lock, dry_run=a.dry_run)
-                    recheck = mail_replies.Recheck(lock=lock)
+                on_other, recheck = mail_handlers(lock=lock, dry_run=a.dry_run)
             summary = sync(days=a.days, label=a.label, targets_path=a.targets, dry_run=a.dry_run,
                            lock=lock, on_other=on_other, recheck=recheck)
             if a.json:
@@ -641,7 +682,7 @@ def main(argv=None):
             else:
                 linkedin_alerts.print_summary(summary)
                 for e in summary.get("mail_events") or []:
-                    print(f"mail: {e['company']}: {e['kind']}")
+                    print(f"mail: {e.get('company') or 'reclutador'}: {e['kind']}")
                 if summary.get("rechecked"):
                     print("mail: stored events judged again: "
                           + ", ".join(f"{k} {v}" for k, v in summary["rechecked"].items()))

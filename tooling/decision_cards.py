@@ -105,17 +105,26 @@ def _search(sit):
                      "búsqueda cada mañana en Fuentes y conexiones."}]
 
 
-def build(sit, rows, hist, mails=(), receipts=(), setup=None, answered=()):
+def _recruiters(recruiters):
+    """«¿Es una oportunidad?»: one card per pending recruiter message, newest first."""
+    found = [e for e in recruiters if e.get("state", "proposed") == "proposed" and e.get("id")]
+    return [{"id": "opportunity:" + str(e["id"]), "kind": "opportunity", "mail": e,
+             "subject": e.get("subject") or "", "company": e.get("company") or ""}
+            for e in sorted(found, key=lambda e: str(e.get("at") or ""), reverse=True)]
+
+
+def build(sit, rows, hist, mails=(), receipts=(), setup=None, answered=(), recruiters=()):
     """-> every waiting card, set-up first, then the roles' cards, then the search reminder.
 
     `sit` is copiloto.situation, `rows` every role in the pipeline, `hist` workflow.history(), `mails`
-    mail_replies.load_events(), `receipts` outreach.records() and `setup` as `setup_cards` takes it, `answered` the offer-mail ids already kept or dismissed. The families
-    (set-up, mail, offers, a process the mail shows, next step) take turns, so a role with a mail opens with it; the search reminder is no decision
+    mail_replies.load_events(), `receipts` outreach.records() and `setup` as `setup_cards` takes it, `answered` the offer-mail ids already kept or dismissed, `recruiters` mail_recruiters.load(). The families
+    (set-up, mail, offers, a process the mail shows, a recruiter's message, next step) take turns, so a role with a mail opens with it; the search reminder is no decision
     about a role and comes after all of them.
     """
     replies = _replies(mails, rows, hist, sit["today"])
     process = mail_process.asks(mails, rows, sit["today"])
-    families = [setup_cards(setup or {}), replies, _offers(mails, rows, set(answered)), process,
+    recruiter_cards = _recruiters(recruiters)
+    families = [setup_cards(setup or {}), replies, _offers(mails, rows, set(answered)), process, recruiter_cards,
                 _next(sit, rows, hist, receipts, {c["row"]["key"] for c in replies},
                       frozenset(c["row"]["key"] for c in process if c["kind"] == "process"))]
     return [f[i] for i in range(max(map(len, families))) for f in families if i < len(f)] + _search(sit)
