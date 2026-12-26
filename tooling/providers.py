@@ -59,7 +59,7 @@ PROVIDERS = {
                    "acabarse, algo que Hunter no puede leer, así que, mientras no pueda comprobarlo, no envía preguntas. Un ajuste de tu cuenta de Claude decide si lo enviado entrena modelos. "
                    "Hunter solo lanza tu programa Claude Code, sin modificarlo; nunca pide, lee ni guarda tu sesión."),
         "keychain": None,
-        "uses": ("asistente", "perfil", "calificacion"),
+        "uses": ("asistente", "perfil", "calificacion", "correo"),
         "models": list(claude_code.MODELS),
     },
     "deepseek": {
@@ -169,6 +169,14 @@ USES = {
                 "cifra: el modelo escribe el texto con marcas y tu Mac pone cada cifra; nunca el correo de la oferta, el nombre "
                 "de la empresa o del puesto, tu nombre, CV, contactos ni notas",
         "tokens": (3500, 1300),
+    },
+    "correo": {
+        "name": "Leer correos de tu proceso", "does": "Lee qué dice cada correo de una postulación o de un reclutador; Hunter comprueba cada cita.",
+        "unit": "por correo",
+        "data": "el asunto y el inicio del texto (hasta 4,000 caracteres) de los correos de empresas de tu búsqueda y de los "
+                "mensajes de reclutadores que LinkedIn copia a Gmail, sin tus datos de contacto, sin enlaces ni códigos; nunca "
+                "tus otros correos, adjuntos, contactos ni notas",
+        "tokens": (2000, 250),
     },
     "preparacion": {
         "name": "Preparar entrevistas", "does": "Preguntas probables e historias.", "unit": "por preparación",

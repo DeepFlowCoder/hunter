@@ -2,7 +2,7 @@
 import hashlib
 import re
 import urllib.parse
-from tooling import claude_code, consent_ui, copiloto, evaluator, facts, providers, second_reader, triage, workflow, applications, fit_ui, ui_text, grouping, voz, agente_tarjeta, negociacion_ai
+from tooling import mail_llm, claude_code, consent_ui, copiloto, evaluator, facts, providers, second_reader, triage, workflow, applications, fit_ui, ui_text, grouping, voz, agente_tarjeta, negociacion_ai
 from tooling.ui_base import DIM_ES, NEW_CHIP, REC_ES, _e, _fmt, _hidden, _is_linkedin, is_new, ruler_html
 
 
@@ -680,6 +680,10 @@ def models_box_html(csrf, budget=None):
                "<div class=row><button>Apagar la redacción de la contraoferta</button><span class=hint>Hunter sigue con la "
                "plantilla y no envía nada; tus ofertas y términos no se tocan.</span></div></form>"
                if use == negociacion_ai.USE and negociacion_ai.any_activated() else "")
+            + (f"<form method=post action=/perfil/modelo>{_hidden(csrf, uso=use, apagar_correo=1)}"
+               "<div class=row><button>Apagar la lectura del correo</button><span class=hint>Hunter sigue con sus reglas y "
+               "no envía nada; tus correos y avisos no se tocan.</span></div></form>"
+               if use == mail_llm.USE and mail_llm.any_activated() else "")
             + f"<details class=msend><summary>Qué se envía</summary><p class=hint>Lo recibe <b>{_e(chosen['company'])}</b>. "
             f"{_e(chosen['policy'])}</p></details></div></div>")
     keys = []

@@ -261,8 +261,16 @@ def dismiss(msg_id, path=None, lock=None):
     )
 
 
-def handler(*, path=None, today=None, lock=None, dry_run=False):
-    """The recruiter on_other callback gmail_alerts.sync uses: (msg_id, from, fetch_raw, fetch_meta) -> event|None."""
+def with_reading(event, reading):
+    """The proposal with the company and role title a model read and quoted (`mail_llm`), replacing the subject's hints;
+    unchanged when it read neither."""
+    found = {k: reading[k] for k in ("company", "title") if reading and reading.get(k)}
+    return {**event, **found, "lectura": "modelo"} if found else event
+
+
+def handler(*, path=None, today=None, lock=None, dry_run=False, reader=None):
+    """The recruiter on_other callback gmail_alerts.sync uses: (msg_id, from, fetch_raw, fetch_meta) -> event|None.
+    With a `reader` (`mail_llm.Reader`) the message's text is read in memory for its company and title."""
     seen = {e.get("id") for e in load(path)}
 
     def on_other(msg_id, sender, fetch_raw, fetch_meta):
@@ -271,6 +279,9 @@ def handler(*, path=None, today=None, lock=None, dry_run=False):
         event = judge(msg_id, sender, fetch_meta, today=today)
         if event is None:
             return None
+        if reader:
+            raw = fetch_raw()
+            event = with_reading(event, reader.read(raw, event["at"]) if raw else None)
         if not dry_run:
             with lock or contextlib.nullcontext():
                 events = _for_write(path)

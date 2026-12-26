@@ -152,6 +152,8 @@ POST_EXPECTED = {
     '/gmail/empresas?k': (303, '/fuentes?fuente=gmail'),
     '/gmail/etiqueta': (303, '/fuentes?fuente=gmail'),
     '/gmail/etiqueta?k': (303, '/fuentes?fuente=gmail'),
+    '/gmail/modelo': (303, '/fuentes?fuente=gmail'),
+    '/gmail/modelo?k': (303, '/fuentes?fuente=gmail'),
     '/gmail/reclutadores': (303, '/fuentes?fuente=gmail'),
     '/gmail/reclutadores?k': (303, '/fuentes?fuente=gmail'),
     '/grabaciones/adjuntar': (303, '/grabaciones?k=&sesion='),

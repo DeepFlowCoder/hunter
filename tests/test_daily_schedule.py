@@ -123,7 +123,7 @@ def test_daily_shell_runs_every_step_in_order(tmp_path):
                             "DAILY_TEST_CALLS": str(calls)}, capture_output=True)
     assert result.returncode == 0
     commands = calls.read_text().splitlines()
-    assert commands == ["-m tooling.discover run", "-m tooling.gmail_alerts sync --if-connected --replies",
+    assert commands == ["-m tooling.discover run", "-m tooling.mail_sync sync --if-connected --replies",
                         "-m tooling.capture_mail", "-m tooling.linkedin_alerts run --inbox",
                         "-m tooling.linkedin_alerts resolve", "-m tooling.triage daily --report",
                         "-m tooling.daily_notice send"]

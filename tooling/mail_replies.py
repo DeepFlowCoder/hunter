@@ -303,6 +303,19 @@ def _calendar_start(calendar):
     return {"date": day.isoformat(), "time": f"{m.group(5)}:{m.group(6)}" + (f" {zone}" if zone else "")}
 
 
+def day_of(match, sent):
+    """The day a `_DATE` match names, as a date, or None when it is no real day; one without a year takes the next."""
+    g = match.groups()
+    try:
+        if g[0]:
+            return datetime.date(int(g[0]), int(g[1]), int(g[2]))
+        number, month, year = (g[3], g[4], g[5]) if g[3] else (g[7], g[6], g[8])
+        day = datetime.date(int(year) if year else sent.year, _MONTHS[month], int(number))
+        return day.replace(year=sent.year + 1) if not year and day < sent else day
+    except ValueError:
+        return None
+
+
 def read_date(text, kind, received, calendar=""):
     """The date a mail names for what comes next, as {date, time, on}, or None.
 
@@ -320,18 +333,8 @@ def read_date(text, kind, received, calendar=""):
     if booked and sent <= datetime.date.fromisoformat(booked["date"]) <= horizon:
         return {**booked, "on": "interview"}
     for m in _DATE.finditer(text):
-        g = m.groups()
-        try:
-            if g[0]:
-                day = datetime.date(int(g[0]), int(g[1]), int(g[2]))
-            else:
-                number, month, year = (g[3], g[4], g[5]) if g[3] else (g[7], g[6], g[8])
-                day = datetime.date(int(year) if year else sent.year, _MONTHS[month], int(number))
-                if not year and day < sent:
-                    day = day.replace(year=sent.year + 1)
-        except ValueError:
-            continue
-        if not sent <= day <= horizon:
+        day = day_of(m, sent)
+        if day is None or not sent <= day <= horizon:
             continue
         sentence = re.split(r"[.!?] ?|(?<!:)\n ?", text[max(0, m.start() - 120):m.start()])[-1]  # «talk to you on:» then the day on its own line is one sentence
         if _DEADLINE.search(text[max(0, m.start() - 60):m.start()]):
@@ -526,12 +529,14 @@ def _received_at(msg_raw, today):
         return today
 
 
-def judge(msg_id, sender, fetch_raw, *, companies, prior=(), today=None, followed=None):
+def judge(msg_id, sender, fetch_raw, *, companies, prior=(), today=None, followed=None, reader=None):
     """One non-LinkedIn message -> the event it is, or None when it is not mail about an application of a pipeline
     company. Writes nothing: the body is read in memory and never leaves this function. `prior` are the events
     already kept, which decide the role of a mail naming neither its id nor its title. `followed` is an optional
     {company token: tuple of followed role keys} map of companies followed from recruiter messages (by default
-    from `mail_recruiters.followed_keys()` and the pipeline); it controls the followed-company rule."""
+    from `mail_recruiters.followed_keys()` and the pipeline); it controls the followed-company rule. `reader` is the run's
+    `mail_llm.Reader` when the person turned the model reading on: it refines the stage, the date and the role title of a
+    mail the rules already chose to read, and its event says so in `lectura`."""
     today = (workflow.date(today) or datetime.date.today()).isoformat()
     domain = sender.rsplit("@", 1)[-1]
     direct = sender_company(sender, companies)
@@ -562,21 +567,27 @@ def judge(msg_id, sender, fetch_raw, *, companies, prior=(), today=None, followe
     msg = email.message_from_bytes(raw)
     subject = _fold(_subject(msg))
     kind = classify(text, subject)
-    if calendar and _calendar_start(calendar) and kind != "rejection":
+    booked = _calendar_start(calendar) if calendar else None
+    if booked and kind != "rejection":
         kind = "invite"
     received = _received_at(raw, today)
-    key = mail_link.link(company, roles, text, prior, workflow.CLOSED)
+    when, offer, label, titled = read_date(text, kind, received, calendar) or {}, possible_offer(text), "", ""
+    reading = reader.read(raw, received) if reader is not None else None
+    if reader is not None and reading:
+        kind, when, offer, label = reader.refine(reading, kind=kind, when=when, booked=bool(booked), offer=offer)
+        titled = " ".join(_fold(reading.get("title", "")).split())  # a title wrapped across lines still names its role
+    key = mail_link.link(company, roles, text + "\n" + titled, prior, workflow.CLOSED)
     if not key and followed_company and len(followed_keys) == 1:
         key = followed_keys[0]
     return {"id": msg_id, "company": company, "kind": kind, "at": received, "rules": RULES_VERSION, "key": key,
-            **(read_date(text, kind, received, calendar) or {}), **({"offer": True} if possible_offer(text) else {})}
+            **(when or {}), **({"offer": True} if offer else {}), **({"lectura": label} if label else {})}
 
 
-def process(msg_id, sender, fetch_raw, *, companies, events_path=None, today=None, lock=None, dry_run=False):
+def process(msg_id, sender, fetch_raw, *, companies, events_path=None, today=None, lock=None, dry_run=False, reader=None):
     """One non-LinkedIn message -> a stored event dict, or None when `judge` keeps nothing. A dry run judges and
     returns the event but writes nothing and moves no stage."""
     today = (workflow.date(today) or datetime.date.today()).isoformat()
-    event = judge(msg_id, sender, fetch_raw, companies=companies, prior=load_events(events_path), today=today)
+    event = judge(msg_id, sender, fetch_raw, companies=companies, prior=load_events(events_path), today=today, reader=reader)
     if event is None:
         return None
     if dry_run:
@@ -639,7 +650,7 @@ def _log_folder(key, line):
         discover.append_decision(os.path.join(discover.OPPS_DIR, folder), line)
 
 
-def handler(*, events_path=None, today=None, lock=None, dry_run=False):
+def handler(*, events_path=None, today=None, lock=None, dry_run=False, reader=None):
     """The on_other callback gmail_alerts.sync expects: (msg_id, from, fetch_raw, fetch_meta) -> event|None."""
     companies = pipeline_companies()
     if not companies:
@@ -650,7 +661,7 @@ def handler(*, events_path=None, today=None, lock=None, dry_run=False):
         if msg_id in seen:
             return None
         return process(msg_id, sender, fetch_raw, companies=companies, events_path=events_path,
-                       today=today, lock=lock, dry_run=dry_run)
+                       today=today, lock=lock, dry_run=dry_run, reader=reader)
 
     return on_other
 
@@ -658,6 +669,7 @@ def handler(*, events_path=None, today=None, lock=None, dry_run=False):
 # ---- judging the stored events again (after an update or a Gmail reconnect) ----
 
 MARKS = ("handled", "how", "process")
+MODEL_READ = ("kind", "date", "time", "on", "lectura")  # the fields of an event read with the model (`mail_llm`)
 KEEP_COPIES = 5  # dated copies of the events file left by `recheck_events`
 STATE_KEY = "mail_rules"
 
@@ -685,6 +697,12 @@ def _judged(event, fetch, companies):
     if fresh is None:
         return None
     marks = {k: event[k] for k in MARKS if k in event}
+    if event.get("lectura"):
+        # What the model read (its stage, day and label) was checked against the text then and cannot be read again
+        # without sending the mail again; the role stays too when the rules alone cannot find it.
+        fresh = {k: v for k, v in fresh.items() if k not in MODEL_READ}
+        fresh.update({k: event[k] for k in MODEL_READ if k in event})
+        fresh["key"] = fresh["key"] or event.get("key") or ""
     return {**fresh, **marks, **({"offer": True} if event.get("offer") else {})}
 
 

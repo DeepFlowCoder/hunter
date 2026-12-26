@@ -604,14 +604,16 @@ def sync(keychain=None, *, http=None, client=None, days=DEFAULT_DAYS, label=None
     return summary
 
 
-def mail_handlers(state_path=None, *, lock=None, dry_run=False):
+def mail_handlers(state_path=None, *, lock=None, dry_run=False, model=None):
     """The non-alert mail callbacks from the Fuentes switches in the state, shared by the app and the CLI.
 
     When recruiter reading is on and its rules mark is missing on an existing connection, under `lock` clear
     history_id and set the mark before the read, so that first read looks back over recent mail once. A dry run
     writes nothing. -> (on_other, recheck): the company reader and its recheck are None when the company-mail
     switch is off or the pipeline has no company; the recruiter callback is None when its switch is off, and
-    `on_other` is None when neither callback exists.
+    `on_other` is None when neither callback exists. `model` is the factory of the run's model reader
+    (`mail_llm.reader`, called with the lock) that the app and `mail_sync` pass in; it is never imported here, which
+    would join `mail_llm` to this module's import cycle. A dry run never reads with a model.
     """
     from tooling import mail_recruiters, mail_replies
     lock = lock or contextlib.nullcontext()
@@ -625,14 +627,16 @@ def mail_handlers(state_path=None, *, lock=None, dry_run=False):
                 st["history_id"] = ""
                 st["recruiter_rules"] = mail_recruiters.VERSION
                 save_state(st, state_path)
-    company = mail_replies.handler(lock=lock, dry_run=dry_run) if mail_replies.reads_company_mail(st) else None
-    recruiter = mail_recruiters.handler(lock=lock, dry_run=dry_run) if mail_recruiters.reads(st) else None
+    reads_company, reads_recruiters = mail_replies.reads_company_mail(st), mail_recruiters.reads(st)
+    reader = model(lock=lock) if model and (reads_company or reads_recruiters) and not dry_run else None
+    company = mail_replies.handler(lock=lock, dry_run=dry_run, reader=reader) if reads_company else None
+    recruiter = mail_recruiters.handler(lock=lock, dry_run=dry_run, reader=reader) if reads_recruiters else None
     on_other = mail_recruiters.router(company=company, recruiter=recruiter)
     recheck = mail_replies.Recheck(lock=lock) if company else None
     return on_other, recheck
 
 
-def main(argv=None):
+def main(argv=None, *, model=None):
     ap = argparse.ArgumentParser(prog="gmail_alerts.py",
                                  description="Read LinkedIn job-alert emails from Gmail (read-only).")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -674,7 +678,7 @@ def main(argv=None):
                 return 0
             on_other = recheck = None
             if a.replies:
-                on_other, recheck = mail_handlers(lock=lock, dry_run=a.dry_run)
+                on_other, recheck = mail_handlers(lock=lock, dry_run=a.dry_run, model=model)
             summary = sync(days=a.days, label=a.label, targets_path=a.targets, dry_run=a.dry_run,
                            lock=lock, on_other=on_other, recheck=recheck)
             if a.json:

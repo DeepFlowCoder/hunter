@@ -3,7 +3,7 @@ import os
 import re
 from tooling import filevault
 from tooling import app_core as core
-from tooling import claude_code, failures, phone, phone_keys, qrcode_min, providers, second_reader, grouping, vistas, actualizaciones, canal, paquete, cv_gen, cv_ui, datos_ui, datos_zip, decision_cards, decision_cards_html, negociacion_ai, voz, agente_tarjeta
+from tooling import claude_code, failures, mail_llm, phone, phone_keys, qrcode_min, providers, second_reader, grouping, vistas, actualizaciones, canal, paquete, cv_gen, cv_ui, datos_ui, datos_zip, decision_cards, decision_cards_html, negociacion_ai, voz, agente_tarjeta
 from tooling.version import VERSION
 from tooling.cards_html import models_box_html, second_box_html
 from tooling.targets_edit import read_targets
@@ -359,6 +359,11 @@ class Views:
                 with self.app.lock:
                     agente_tarjeta.deactivate()
                 h._flash("ok", "El agente de las tarjetas quedó apagado. No se envía nada a ninguna IA con él.")
+                return h._redirect("/ajustes/claude")
+            if form.get("apagar_correo"):
+                with self.app.lock:
+                    mail_llm.deactivate()
+                h._flash("ok", "La lectura del correo con un modelo quedó apagada. Hunter lee con sus reglas y no envía nada a ninguna IA.")
                 return h._redirect("/ajustes/claude")
             if form.get("apagar_negociacion"):
                 with self.app.lock:

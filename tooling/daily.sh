@@ -20,7 +20,7 @@ discover_rc=$?
 # from any saved to data/linkedin/inbox/. Never fetches linkedin.com. --replies
 # also detects replies/rejections/invites from pipeline companies and ATS
 # senders (D3; tooling/mail_replies.py) and stores only the resulting state.
-"$PY" -m tooling.gmail_alerts sync --if-connected --replies
+"$PY" -m tooling.mail_sync sync --if-connected --replies
 gmail_rc=$?
 "$PY" -m tooling.capture_mail
 capture_rc=$?

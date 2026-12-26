@@ -3,7 +3,7 @@ import dataclasses
 import datetime
 import json
 import urllib.parse
-from tooling import apns, discover, gmail_alerts, linkedin_connections, mail_recruiters, mail_replies, phone, ui_text, uploads, sources, sources_rows_ui, state_file
+from tooling import apns, discover, gmail_alerts, linkedin_connections, mail_llm, mail_recruiters, mail_replies, phone, providers, ui_text, uploads, sources, sources_rows_ui, state_file
 from tooling import app_core as core
 from tooling.decision_cards_html import day_words
 from tooling.app_core import OAUTH_TTL
@@ -40,6 +40,7 @@ class Views:
             rutas.Route("POST", "/gmail/desconectar", self.gmail_desconectar),
             rutas.Route("POST", "/gmail/empresas", self.gmail_empresas),
             rutas.Route("POST", "/gmail/reclutadores", self.gmail_reclutadores),
+            rutas.Route("POST", "/gmail/modelo", self.gmail_modelo),
             rutas.Route("POST", "/telefono/aviso/llave", self.aviso_llave, upload=SPOOL_KEY),
             rutas.Route("POST", "/telefono/aviso/quitar", self.aviso_quitar),
             rutas.Route("POST", "/telefono/aviso/probar", self.aviso_probar, lock="own"),
@@ -164,6 +165,7 @@ class Views:
                  f"LinkedIn/Alertas\" style=\"max-width:280px\"><button>Guardar etiqueta</button></form>"
                  + self._company_mail(csrf, mail_replies.reads_company_mail(gm))
                  + self._recruiter_mail(csrf, mail_recruiters.reads(gm))
+                 + self._model_mail(csrf)
                  + f"<form method=post action=/gmail/desconectar class=row>{_hidden(csrf)}"
                  f"<button>Desconectar Gmail</button></form>")
         elif gm.get("needs_reconnect"):
@@ -577,8 +579,8 @@ if (bridge && box) {
                 f"<button role=switch aria-checked={'true' if on else 'false'}>"
                 f"{'Dejar de leer mensajes de reclutadores' if on else 'Leer mensajes de reclutadores'}</button></form>"
                 "<p class=hint>" + ("Lee los mensajes de reclutadores que LinkedIn copia a Gmail y te pregunta si son una "
-                                    "oportunidad. Solo lee el remitente, el asunto y la fecha; nunca abre LinkedIn ni guarda el "
-                                    "texto del correo." if on else
+                                    "oportunidad. Solo lee el remitente, el asunto y la fecha (y, si enciendes la lectura con un modelo, el inicio del "
+                                    "texto, solo para entender el mensaje); nunca abre LinkedIn ni guarda el texto del correo." if on else
                                     "Apagado: no lee los mensajes de reclutadores que LinkedIn copia a Gmail. Al encenderlo, "
                                     "lee los recientes.") + "</p>")
 
@@ -595,6 +597,51 @@ if (bridge && box) {
         gmail_alerts.save_state(st, self.app.gmail_state)
         h._flash("ok", "Hunter vuelve a leer los mensajes de reclutadores." if st["recruiter_mail"]
                  else "Hunter ya no lee los mensajes de reclutadores.")
+        h._redirect(sources_rows_ui.url("gmail"))
+
+    @staticmethod
+    def _model_mail(csrf):
+        """«Leer con un modelo»: off until the person turns it on for the provider and model named here. The form carries
+        both, so turning on refuses when the choice changed since the page was drawn."""
+        try:
+            sel = mail_llm.selection()
+        except state_file.Unreadable as exc:
+            return f"<p class=\"flash err\">{_e(str(exc))}</p>"
+        model = providers.model_name(sel["model"])
+        cost = mail_llm.per_mail(sel["provider"], sel["model"])
+        spend = f"unos {ui_text.cents(cost)} por correo" if cost else "sin precio conocido: no gasta"
+        data = providers.USES[mail_llm.USE]["data"]
+        last = mail_llm.summary()
+        said = ("<p class=hint>" + _e(f"Última lectura ({ui_text.date(last['day'])}): {last.get('model', 0)} con el modelo, "
+                f"{last.get('rules', 0)} con las reglas" + (f". {last['reason']}" if last.get("reason") else ".")) + "</p>"
+                ) if last.get("day") else ""
+        if mail_llm.activated(sel["provider"], sel["model"]):
+            return (f"<form method=post action=/gmail/modelo class=row>{_hidden(csrf, estado='off')}"
+                    f"<button role=switch aria-checked=true>Dejar de leer con un modelo</button></form>"
+                    f"<p class=hint>Encendido con {_e(sel['company'])}, modelo {_e(model)}: lee el asunto y el inicio de cada "
+                    "correo de tu proceso y Hunter comprueba cada cita en el correo; si el modelo no está disponible, "
+                    f"o no se puede comprobar, lee con sus reglas y lo dice aquí. Cuenta en tu tope diario.</p>{said}")
+        return (f"<form method=post action=/gmail/modelo class=row>{_hidden(csrf, estado='on', proveedor=sel['provider'], modelo=sel['model'])}"
+                f"<button role=switch aria-checked=false>Leer con {_e(sel['short'])}</button></form>"
+                f"<p class=hint>Apagado: Hunter lee con sus reglas. Al encenderlo enviaría a <b>{_e(sel['company'])}</b>, "
+                f"al modelo {_e(model)}, solo esto: {_e(data)}. Cuesta {_e(spend)} y cuenta en tu tope diario. "
+                "Eliges la empresa y el modelo en Ajustes → Claude y gastos; lo apagas ahí o aquí.</p>" + said)
+
+    def gmail_modelo(self, h, form):
+        try:
+            sel = mail_llm.selection()
+            with self.app.lock:
+                if form.get("estado") == "on":
+                    if (form.get("proveedor"), form.get("modelo")) != (sel["provider"], sel["model"]):
+                        raise ValueError("Cambió el modelo del correo desde que abriste esta página. Revisa a quién se "
+                                         "enviaría y vuelve a encenderlo.")
+                    mail_llm.activate(sel["provider"], sel["model"], core._today())
+                    h._flash("ok", f"Hunter leerá tus correos de proceso con {sel['short']}. Lo que no pueda comprobar lo lee con sus reglas.")
+                else:
+                    mail_llm.deactivate()
+                    h._flash("ok", "Hunter lee el correo solo con sus reglas y no envía nada a ninguna IA.")
+        except (ValueError, OSError, state_file.Unreadable) as exc:
+            h._flash("err", str(exc))
         h._redirect(sources_rows_ui.url("gmail"))
 
     def gmail_etiqueta(self, h, form):
