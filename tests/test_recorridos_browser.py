@@ -286,6 +286,7 @@ def test_mail_that_shows_a_process_asks_and_yes_puts_it_in_en_curso_with_its_int
     person.go(mail_search, "/")
     seen = person.sees()
     assert "¿Es tu proceso?" in seen and "Primera llamada" in seen and "entrevista el lun 4 ene" in seen
+    assert "postulaste fuera de Hunter el 20 nov 2026" in seen
     person.visit(f"/vacante?k={quoted(key)}")
     assert "Primera llamada" not in person.sees()  # asking applied nothing
     person.visit("/")

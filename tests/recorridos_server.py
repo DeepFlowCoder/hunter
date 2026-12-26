@@ -72,9 +72,10 @@ def correo(home):
     from tooling import app_core, mail_replies
     company = app_core.find_row(keys[62], app.targets_path)["company"]
     mail_replies.save_events([
-        {"id": "19b3f0c2a1d4e500", "company": company, "kind": "reply", "at": "2026-11-20", "key": keys[62]},
+        {"id": "19b3f0c2a1d4e500", "company": company, "kind": "reply", "at": "2026-11-20", "key": keys[62],
+         "rules": mail_replies.RULES_VERSION},
         {"id": "19b3f0c2a1d4e501", "company": company, "kind": "invite", "at": "2026-11-23", "key": keys[62],
-         "on": "interview", "date": "2027-01-04", "time": "14:00 America/Monterrey"}])
+         "rules": mail_replies.RULES_VERSION, "on": "interview", "date": "2027-01-04", "time": "14:00 America/Monterrey"}])
     return app, keys
 
 
