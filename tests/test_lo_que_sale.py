@@ -55,6 +55,8 @@ PROMISES = {
     "negociacion": ("sin ninguna cifra",
                     ["tests.test_negociacion_ai:test_the_request_names_the_terms_and_the_ask_but_carries_no_figure_"
                      "and_no_name"]),
+    "correo": ("sin tus datos de contacto, sin enlaces ni códigos",
+               ["tests.test_mail_llm:test_the_request_has_no_contact_data_link_or_code_and_stays_within_the_body_cap"]),
     "preparacion": ("sin tu nombre completo ni tus datos de contacto",
                     ["test_interview_prep_sends_the_bank_the_tips_and_the_posting_without_contact_data"]),
 }

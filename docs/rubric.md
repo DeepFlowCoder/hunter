@@ -146,7 +146,7 @@ its privacy policy allows training on them unless you opt out, so the choice is 
 `tooling/providers.py` owns the catalog, the prices (`PRICES`, verified against the official pages with the date in a
 comment) and the DeepSeek transport, which mirrors `call_api`'s hardening; schema answers are requested as JSON
 objects and keep the same code-side validation. A changed provider or model re-reads open roles (the cache id includes
-both). The uses are calificación, borradores, cv, coaching, preparación, perfil, asistente and negociacion;
+both). The uses are calificación, borradores, cv, coaching, preparación, perfil, asistente, negociacion and correo;
 `second_reader.selection` and `set_selection` keep each choice in the private `segundo_lector/estado.json`, and the
 defaults stay Anthropic with the models in `providers.PRICES`.
 - **When it calls:** in the daily triage (`triage.py daily`, **Buscar
