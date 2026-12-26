@@ -152,7 +152,7 @@ that holds its patterns. It replaces each Mis datos value written exactly as sav
 GitHub, portfolio) with its marker (`[name]`, `[phone]`…), then any other email address as `[correo omitido]` and
 any other phone number as `[teléfono omitido]`, whoever's it is and however it is written (`81 1234 5678` for
 `+52 81 1234 5678`, `612 345 678`, `+34 612 34 56 78`). With `links=True` every link also becomes `[enlace omitido]`;
-only the card agent and interview coaching ask for that, since a CV's project links are not contact data. Printing
+only the card agent, interview coaching and the «correo» reading ask for that, since a CV's project links are not contact data. Printing
 (`datos.fill`) fills only the Mis datos markers, so a draft that echoes a supplier's address prints the marker, never
 the person's own email. The city is never masked. Most figures stay (70,000, 2019-2023, 12.000.000, 1,200,000,
 «2019, 2020 y 2021»), but the phone pattern also takes three years in a row (2019 2020 2021), two year ranges side by
@@ -170,6 +170,7 @@ What goes through it, per use:
 | `perfil` | Hunter's voice, «Armar mis listas» and the public profile, each whole (the public profile also hides the city) | — |
 | `asistente` | what each tool returns and what the person types, links included, then contact names | — |
 | `negociacion` | the whole text | — |
+| `correo` | the subject and an excerpt of at most `MAX_BODY`, links and codes removed | — |
 | `preparacion` | the whole text: posting, bank, pasted tips and the company page | — |
 
 The mask runs before the prompt-cache cuts are measured, so the cut offsets fall on the masked text. Quotes and claims
@@ -415,9 +416,11 @@ model, only for an interview or an assessment, inside the same window as the rul
 person's availability. A calendar part of the mail still sets an invitation's date. The model's «no, not about my process»
 changes nothing: the rules chose to read the mail and the model only refines it.
 
-Only the stage, the date and a label `lectura: "modelo"` are stored; the title only links the role for that read, and
-no quote or text is kept. Judging the stored events again keeps what the model read (it cannot be read again without
-sending the mail again). With the use off, over the daily budget (`correo` is in `BUDGET_VIAS`, reserved before the key is
+Only the stage, the date and a label `lectura: "modelo"` are stored; the title only links the role for that read (it stays linked
+when the stored events are judged again), a recruiter proposal keeps the company and title the model quoted while it waits
+for the person's answer, and no quote or text is kept. Judging the stored events again keeps what the model read (it cannot be read again without
+sending the mail again). Turning the use on marks the Gmail state (`model_reread`) so that the next read judges the stored
+process events once with the model, within the same budget and fallbacks; the mark is cleared when that recheck is done. With the use off, over the daily budget (`correo` is in `BUDGET_VIAS`, reserved before the key is
 read), unpriced, without a key, or after three failed sends in one run, the rules' reading stands and the last run's counts
 and reason are kept in `estado.json` (`correo_resumen`) for Fuentes to say. A dry run of the Gmail read never sends a mail to
 a model. `python3 -m tooling.mail_replay --modelo` replays the person's recent mail with the model and prints the counts,

@@ -22,11 +22,13 @@ La app lee cuatro cosas, y nada más:
    calendario cuenta sin palabras de postulación, pero sus recibos, boletines,
    promociones y correos automáticos sin calendario siguen sin contar. En
    **Fuentes**, **Dejar de leer correos de empresas** apaga este punto; las
-   alertas y tus correos «Vacante» se siguen leyendo. Cuando exista el uso de
-   modelo «correo» (parte del plan de correo) y lo enciendas en Ajustes, un
+   alertas y tus correos «Vacante» se siguen leyendo. Con el uso de
+   modelo «correo», que está apagado hasta que lo enciendas en **Fuentes** (la
+   empresa y el modelo los eliges en Ajustes → Claude y gastos), un
    modelo que tú eliges puede leer esos correos de proceso solo para nombrar
    empresa, puesto, etapa y fecha; el código guarda un dato solo si una frase del
-   correo lo demuestra, y el correo nunca se guarda.
+   correo lo demuestra, y el correo nunca se guarda. Al encenderlo, la siguiente
+   lectura relee una sola vez con el modelo los correos de proceso que ya tenías guardados.
 
 4. **Los mensajes de reclutadores** que LinkedIn te copia a Gmail (remitente
    `inmail-hit-reply@linkedin.com` y direcciones `inmail…` de LinkedIn, nunca
@@ -150,14 +152,16 @@ un correo de una empresa por un filtro mal puesto.
 ## Qué hace cada día
 
 `tooling/daily.sh` (y el botón *Buscar ahora* de la app) corre
-`gmail_alerts.py sync --if-connected --replies`. La primera vez lee las
+`python3 -m tooling.mail_sync sync --if-connected --replies` (`gmail_alerts.py` con el lector del modelo «correo»). La primera vez lee las
 alertas de los últimos 14 días y revisa los correos recientes de empresas de
 tu embudo y los mensajes de reclutadores. Después lee solo los correos nuevos
 desde la última vez (historial de Gmail). Por cada correo nuevo revisa primero
 el remitente y solo descarga el cuerpo si es de LinkedIn, tuyo con asunto
 «Vacante», de una empresa de tu embudo o de un ATS; el cuerpo se clasifica en
 memoria y se descarta. De los mensajes de reclutadores solo se piden como
-metadatos el remitente, el asunto y la fecha, nunca el cuerpo. Con los correos de empresas apagados, no
+metadatos el remitente, el asunto y la fecha; solo con el modelo «correo» encendido se
+descarga además el cuerpo de cada mensaje, en memoria, y se envía al modelo un extracto sin datos de contacto,
+enlaces ni códigos. Con los correos de empresas apagados, no
 descarga ninguno de esos cuerpos; al volver a encenderlos lee los que lleguen
 desde entonces. Con los mensajes de reclutadores apagados, no los lee; al
 encenderlos, vuelve a mirar el correo reciente una vez. Si Google revocó el

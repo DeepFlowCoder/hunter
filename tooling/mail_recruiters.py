@@ -281,7 +281,7 @@ def handler(*, path=None, today=None, lock=None, dry_run=False, reader=None):
             return None
         if reader:
             raw = fetch_raw()
-            event = with_reading(event, reader.read(raw, event["at"]) if raw else None)
+            event = with_reading(event, reader.read(raw, event["at"], ("company", "title")) if raw else None)
         if not dry_run:
             with lock or contextlib.nullcontext():
                 events = _for_write(path)

@@ -6,7 +6,8 @@ excerpt (`datos.scrub` with links, then codes, removed; at most `mail_replies.MA
 whether the mail is about the person's own hiring process, the company, the role title, the stage and the words that
 set a date, each with a verbatim quote. Code keeps a field only when its quote is in the excerpt that was sent and its
 value is inside the quote; the date is read by code from its quote (`mail_replies.day_of`), never given by the model.
-The mail text is never stored: only the stage, the date and the label `lectura` that tell how the event was read.
+The mail text is never stored: only the stage, the date and the label `lectura` that tell how the event was read (a
+recruiter proposal also keeps the company and title the model quoted, while it waits for the person's answer).
 
 With the use off, over budget, without a key or price, or on an answer that fails the checks, the rules' reading stands
 and the reason is kept (`second_reader` state `correo_resumen`) for Fuentes to say. A «no, not about a process» answer
@@ -213,8 +214,10 @@ def refine(reading, *, kind, when, booked, offer):
 class Reader:
     """One run's reads: asks the model for each mail it is given while it may, and counts what it did instead.
 
-    `read(raw, received)` -> the verified fields or None, never an exception: whatever the model did, the caller goes on
-    with the rules. A send happens outside the app lock; the lock is only for the budget and the usage log."""
+    `read(raw, received, uses)` -> the verified fields or None, never an exception: whatever the model did, the caller
+    goes on with the rules. A reading counts as the model's only when it holds a field the caller `uses`. A send happens
+    outside the app lock; the lock is only for the budget and the usage log."""
+    label = LABEL
 
     def __init__(self, sel, *, lock=None, keychain=None, api=None):
         self.sel, self.lock, self.keychain, self.api = sel, lock or contextlib.nullcontext(), keychain, api
@@ -226,13 +229,16 @@ class Reader:
         self.counts["rules"] += 1
         self.reason = reason
 
-    def read(self, raw, received):
-        reading = self._ask(raw, received)
-        with self.lock:
-            sr._save_state(correo_resumen={"day": datetime.date.today().isoformat(), **self.counts, "reason": self.reason})
+    def read(self, raw, received, uses=("kind", "title")):
+        reading = self._ask(raw, received, uses)
+        try:
+            with self.lock:
+                sr._save_state(correo_resumen={"day": datetime.date.today().isoformat(), **self.counts, "reason": self.reason})
+        except (OSError, state_file.Unreadable):
+            pass  # the summary is only what Fuentes says about this run; the mail's own reading must not fail with it
         return reading
 
-    def _ask(self, raw, received):
+    def _ask(self, raw, received, uses):
         if self.stopped:
             self._fallback(self.reason)
             return None
@@ -252,7 +258,7 @@ class Reader:
             return None
         self.fails = 0
         reading = verify(answer, sent, received)
-        if not reading or not {"kind", "company", "title"} & set(reading):
+        if not reading or not set(uses) & set(reading):
             self._fallback("El modelo no dio una lectura con cita que Hunter pudiera comprobar.")
             return None
         self.counts["model"] += 1

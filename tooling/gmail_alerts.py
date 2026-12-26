@@ -501,7 +501,7 @@ def fetch_alerts(keychain, state, *, http=None, days=DEFAULT_DAYS, label=None, o
     sender, `on_other(msg_id, from_addr, fetch_raw, fetch_meta)` decides
     (mail_replies, mail_recruiters): company mail fetches the body only for
     pipeline companies and ATS senders; recruiter mail reads only metadata
-    headers. Only the resulting state is kept. The optional Gmail label narrows
+    headers, plus the body only when the «correo» model reader is on (`mail_llm`). Only the resulting state is kept. The optional Gmail label narrows
     the first-read alert query; incremental history always covers the whole
     mailbox so company replies are seen regardless of labels. The history id
     only advances after the caller ingests, so a failed run re-reads the same
@@ -632,7 +632,8 @@ def mail_handlers(state_path=None, *, lock=None, dry_run=False, model=None):
     company = mail_replies.handler(lock=lock, dry_run=dry_run, reader=reader) if reads_company else None
     recruiter = mail_recruiters.handler(lock=lock, dry_run=dry_run, reader=reader) if reads_recruiters else None
     on_other = mail_recruiters.router(company=company, recruiter=recruiter)
-    recheck = mail_replies.Recheck(lock=lock) if company else None
+    # The model reads the stored process mail once after it is turned on (the mark is cleared when the recheck is done).
+    recheck = mail_replies.Recheck(lock=lock, reader=reader if st.get(mail_replies.MODEL_REREAD) else None) if company else None
     return on_other, recheck
 
 

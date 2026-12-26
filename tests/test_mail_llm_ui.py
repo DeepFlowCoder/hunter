@@ -3,7 +3,7 @@
 Intent sources: the maker's words (one model use chosen per use in Ajustes → Claude y gastos, off until the person turns it
 on, on a screen naming the company, the model and what it reads) and the approved plan's part modelo-lee-correo. The app
 runs for real over HTTP with made-up data; no model is called."""
-from tooling import mail_llm, providers, second_reader as sr
+from tooling import gmail_alerts, mail_llm, providers, second_reader as sr
 from tests.support_gmail_alerts import _connected
 
 
@@ -26,9 +26,17 @@ def test_the_use_has_its_row_in_ajustes_with_a_picker_and_is_off(running):
 def test_fuentes_names_the_company_the_model_and_what_it_reads_before_anything_is_on(running):
     connect(running)
     page = fuentes(running)
+    assert "relee una vez los correos de proceso que ya tiene guardados" in page
     assert "Leer con Anthropic" in page and mail_llm.activated("anthropic", "claude-haiku-5-5") is False
     assert "Anthropic (EE. UU.)" in page and "Haiku 5.5" in page
     assert providers.USES[mail_llm.USE]["data"].split(";")[0] in page and "por correo" in page
+
+
+def test_a_claude_plan_choice_says_it_spends_the_plans_limit_not_the_daily_cap(running):
+    connect(running)
+    sr.set_selection(mail_llm.USE, "claude_plan", "haiku")
+    page = fuentes(running)
+    assert "gasta del límite incluido de tu plan" in page and "sin precio conocido" not in page
 
 
 def test_pressing_the_switch_turns_it_on_for_exactly_the_model_shown_and_ajustes_can_turn_it_off(running):
@@ -37,6 +45,8 @@ def test_pressing_the_switch_turns_it_on_for_exactly_the_model_shown_and_ajustes
     csrf = b.csrf("/fuentes?fuente=gmail")
     assert b.post("/gmail/modelo", {"csrf": csrf, "estado": "on", "proveedor": "anthropic", "modelo": "claude-haiku-5-5"})[0] == 303
     assert mail_llm.activated("anthropic", "claude-haiku-5-5")
+    marked = running.app.gmail_state
+    assert gmail_alerts.shown_state(marked)["model_reread"] is True and gmail_alerts.shown_state(marked)["recheck"] is True
     assert "Encendido con Anthropic (EE. UU.)" in fuentes(running)
     assert "Apagar la lectura del correo" in b.get("/ajustes/claude")[2]
     assert b.post("/perfil/modelo", {"csrf": csrf, "uso": "correo", "apagar_correo": "1"})[0] == 303

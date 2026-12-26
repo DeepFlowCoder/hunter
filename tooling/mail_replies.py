@@ -31,7 +31,7 @@ domain that prefixes the folded name also matches (example.com ~ 'Example
 Co'); the cost is one extra body read in memory and, only when that mail is
 about an application, a mislabeled event, never a stored body.
 
-Wired in by `gmail_alerts.py sync --replies` (daily.sh) and the app's
+Wired in by `gmail_alerts.py sync --replies` (daily.sh runs it through `mail_sync.py`, which adds the optional model reader) and the app's
 "Buscar ahora"; there is no separate CLI run of its own to schedule.
 """
 import contextlib
@@ -531,7 +531,7 @@ def _received_at(msg_raw, today):
 
 def judge(msg_id, sender, fetch_raw, *, companies, prior=(), today=None, followed=None, reader=None):
     """One non-LinkedIn message -> the event it is, or None when it is not mail about an application of a pipeline
-    company. Writes nothing: the body is read in memory and never leaves this function. `prior` are the events
+    company. Writes nothing: the body is read in memory and never stored; only a `reader`, when the person turned it on, sends a scrubbed excerpt of it to a model. `prior` are the events
     already kept, which decide the role of a mail naming neither its id nor its title. `followed` is an optional
     {company token: tuple of followed role keys} map of companies followed from recruiter messages (by default
     from `mail_recruiters.followed_keys()` and the pipeline); it controls the followed-company rule. `reader` is the run's
@@ -575,6 +575,7 @@ def judge(msg_id, sender, fetch_raw, *, companies, prior=(), today=None, followe
     reading = reader.read(raw, received) if reader is not None else None
     if reader is not None and reading:
         kind, when, offer, label = reader.refine(reading, kind=kind, when=when, booked=bool(booked), offer=offer)
+        label = label or reader.label  # a title that linked the role is the model's reading too: a recheck must keep it
         titled = " ".join(_fold(reading.get("title", "")).split())  # a title wrapped across lines still names its role
     key = mail_link.link(company, roles, text + "\n" + titled, prior, workflow.CLOSED)
     if not key and followed_company and len(followed_keys) == 1:
@@ -672,6 +673,7 @@ MARKS = ("handled", "how", "process")
 MODEL_READ = ("kind", "date", "time", "on", "lectura")  # the fields of an event read with the model (`mail_llm`)
 KEEP_COPIES = 5  # dated copies of the events file left by `recheck_events`
 STATE_KEY = "mail_rules"
+MODEL_REREAD = "model_reread"  # Gmail state mark set when the «correo» model is turned on: the next recheck, and only it, reads with the model
 
 
 def needed(state):
@@ -682,18 +684,21 @@ def needed(state):
 def done(state):
     state[STATE_KEY] = RULES_VERSION
     state.pop("recheck", None)
+    state.pop(MODEL_REREAD, None)
 
 
 def _sender(raw):
     return email.utils.parseaddr(email.message_from_bytes(raw).get("From", ""))[1].lower()
 
 
-def _judged(event, fetch, companies):
+def _judged(event, fetch, companies, reader=None):
     """-> (the event as today's rules read it, or None for noise) or "gone" when Gmail no longer has the message."""
     raw = fetch(event["id"])
     if raw is None:
         return "gone"
-    fresh = judge(event["id"], _sender(raw), lambda: raw, companies=companies, today=event.get("at"))
+    # An event the model already read is never sent again; one it could not read before gets one more try.
+    fresh = judge(event["id"], _sender(raw), lambda: raw, companies=companies, today=event.get("at"),
+                  reader=None if event.get("lectura") else reader)
     if fresh is None:
         return None
     marks = {k: event[k] for k in MARKS if k in event}
@@ -719,14 +724,15 @@ def backup_path(path, today):
     return taken
 
 
-def recheck_events(fetch, *, companies=None, events_path=None, today=None, lock=None, dry_run=False):
+def recheck_events(fetch, *, companies=None, events_path=None, today=None, lock=None, dry_run=False, reader=None):
     """Judge every stored event again. `fetch(message id)` -> raw bytes or None. -> counts, never text.
+    A `reader` (`mail_llm.Reader`) reads the events the model has not read yet, within its own budget and fallbacks.
 
     Gmail is read without `lock`; the file is read again and written under it, so an event added meanwhile stays."""
     path = events_path or EVENTS_PATH
     companies = companies if companies is not None else pipeline_companies()
     today = today or datetime.date.today().isoformat()
-    judged = {e["id"]: _judged(e, fetch, companies) for e in load_events(path)
+    judged = {e["id"]: _judged(e, fetch, companies, reader) for e in load_events(path)
               if e.get("id") and not str(e["id"]).startswith("fecha-oferta:")}
     with lock or contextlib.nullcontext():
         stored = _events_for_write(path)
@@ -764,11 +770,11 @@ def recheck_events(fetch, *, companies=None, events_path=None, today=None, lock=
 class Recheck:
     """What gmail_alerts.sync needs to judge the stored events again: whether it is due, the run, and its mark."""
 
-    def __init__(self, *, events_path=None, lock=None):
-        self.events_path, self.lock = events_path, lock
+    def __init__(self, *, events_path=None, lock=None, reader=None):
+        self.events_path, self.lock, self.reader = events_path, lock, reader
 
     needed = staticmethod(needed)
     done = staticmethod(done)
 
     def run(self, fetch, dry_run=False):
-        return recheck_events(fetch, events_path=self.events_path, lock=self.lock, dry_run=dry_run)
+        return recheck_events(fetch, events_path=self.events_path, lock=self.lock, dry_run=dry_run, reader=self.reader)

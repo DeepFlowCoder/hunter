@@ -347,7 +347,7 @@ tooling/daily.sh
 This runs, in order:
 
 1. `discover.py run`.
-2. `gmail_alerts.py sync --if-connected --replies`. Besides the alerts, it classifies
+2. `python3 -m tooling.mail_sync sync --if-connected --replies` (`gmail_alerts.py` plus the optional «correo» model reader). Besides the alerts, it classifies
    pipeline-company and ATS mail that is about an application
    (`mail_replies.about_an_application`: a shared domain alone never counts, except person mail and calendar
    invitations of a followed company, after the bulk, retail and receipt checks) into

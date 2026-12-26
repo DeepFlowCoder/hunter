@@ -70,7 +70,7 @@ def replay(http, token, *, days=DEFAULT_DAYS, companies=None, follow=(), company
         event = mail_recruiters.judge(msg_id, sender, lambda m=msg_id: gm._meta_of(http, token, m))
         if event:
             if reader is not None:
-                event = mail_recruiters.with_reading(event, reader.read(gm._raw(http, token, msg_id), event["at"]))
+                event = mail_recruiters.with_reading(event, reader.read(gm._raw(http, token, msg_id), event["at"], ("company", "title")))
             event["domain"] = sender.rsplit("@", 1)[-1]
             event.setdefault("key", "")
             proposals.append(event)
