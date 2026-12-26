@@ -228,17 +228,19 @@ def test_replay_shows_the_recruiter_message_proposed_and_after_seguir_its_invita
     )
 
 
-def test_existing_connection_finds_an_earlier_recruiter_message_on_its_first_read(
+def test_existing_connection_finds_earlier_recruiter_mail_and_seguir_relinks_its_invitation(
     running,
 ):
     a, b = running.app, running.browser
     google = MailboxGoogle(
         {
+            "invite1": ("Persona <tal@iconn.com.mx>", invitation_raw("Mon, 24 Nov")),
             "rec1": (
                 f"Liliana <{RECRUITER}>",
                 recruiter_raw("Contacto Iconn", "Fri, 18 Dec"),
-            )
-        }
+            ),
+        },
+        history=[],
     )
     _connected(google, a.gmail_state)
     state = gm.load_state(a.gmail_state)
@@ -246,16 +248,33 @@ def test_existing_connection_finds_an_earlier_recruiter_message_on_its_first_rea
     state.pop("recruiter_rules", None)
     gm.save_state(state, a.gmail_state)
     a.gmail_http = gm.Http(google)
+    calls = len(google.calls)
     status, _, _ = b.post("/buscar", {"csrf": b.csrf()})
     assert status == 303
     a.search.thread.join(30)
     assert [p["id"] for p in mail_recruiters.proposals()] == ["rec1"]
-    assert not [c for c in google.calls if c[1] == "/history"]
+    assert not [c for c in google.calls[calls:] if c[1].endswith("/history")]
     assert "rec1" not in google.raw_fetched()
     state = gm.load_state(a.gmail_state)
     assert state["recruiter_rules"] == mail_recruiters.VERSION
+    assert not [e for e in mail_replies.load_events() if e["id"] == "invite1"]
     c = card(home(b), "¿Es una oportunidad?")
     assert "Contacto Iconn" in c["text"]
+    _, hdrs, _ = press(b, c, "Seguir", empresa="Iconn")
+    key = urllib.parse.unquote(hdrs["Location"].split("k=", 1)[1])
+    assert gm.load_state(a.gmail_state)["history_id"] == ""
+    calls = len(google.calls)
+    status, _, _ = b.post("/buscar", {"csrf": b.csrf()})
+    assert status == 303
+    a.search.thread.join(30)
+    assert not [c for c in google.calls[calls:] if c[1].endswith("/history")]
+    invite = next(e for e in mail_replies.load_events() if e["id"] == "invite1")
+    assert (invite["kind"], invite["key"], invite["date"], invite["time"]) == (
+        "invite",
+        key,
+        "2027-01-04",
+        "14:00 America/Monterrey",
+    )
 
 
 # ---- the home card and its answers ----
