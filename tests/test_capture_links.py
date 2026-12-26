@@ -3,6 +3,7 @@
 Intent: a shared link that is not LinkedIn is read in full and then evaluated by the model. Pages,
 vendor payloads and model answers are recorded; nothing reaches the network.
 """
+from http.client import parse_headers
 import io
 import json
 import signal
@@ -165,21 +166,36 @@ def test_a_failed_tls_handshake_on_one_address_moves_on_to_the_next(monkeypatch)
     assert wrapped == [(A, "jobs.example"), (B, "jobs.example")] and socks[0].closed and conn.sock.address == B
 
 
-def test_each_hop_reaches_the_socket_at_its_own_checked_address_with_its_own_host(monkeypatch):
-    names = {"a.example": B, "go.example": A}
-    monkeypatch.setattr(capture.socket, "getaddrinfo", lambda host, *a, **k: [(2, 1, 6, "", (names[host], 80))])
-    replies = {B: b"HTTP/1.1 302 Found\r\nLocation: http://go.example/next\r\nContent-Length: 0\r\n\r\n",
-               A: b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"}
+def _sent_host(request):
+    return parse_headers(io.BytesIO(request.split(b"\r\n", 1)[1]))["Host"]
+
+
+@pytest.mark.parametrize("scheme, default, other", [("http", 80, 443), ("https", 443, 80)])
+def test_each_hop_reaches_its_own_checked_address_and_sends_its_host_with_a_port_only_off_the_default(
+        monkeypatch, scheme, default, other):
+    """Intent: a fixed bug, every https link sending Host: name:443. The scheme's default port, named in the link
+    or not, stays out of the Host header; the other allowed port is kept."""
+    names = {"a.example": B, "go.example": A, "jobs.example": B}
+    monkeypatch.setattr(capture.socket, "getaddrinfo",
+                        lambda host, *a, **k: [(2, 1, 6, "", (names[host], default))])
+    replies = iter([f"HTTP/1.1 302 Found\r\nLocation: {scheme}://go.example:{default}/next\r\nContent-Length: 0\r\n\r\n",
+                    f"HTTP/1.1 302 Found\r\nLocation: {scheme}://jobs.example:{other}/last\r\nContent-Length: 0\r\n\r\n",
+                    "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"])
     socks = []
 
     def create(address, timeout):
-        socks.append((address, FakeSock(address[0], replies[address[0]])))
+        socks.append((address, FakeSock(address[0], next(replies).encode())))
         return socks[-1][1]
 
+    class Context:
+        def wrap_socket(self, sock, server_hostname):
+            return sock
+
     monkeypatch.setattr(capture.socket, "create_connection", create)
-    assert capture._open("http://a.example/start", 5, hops=3)[2] == b"ok"
-    assert [a for a, _ in socks] == [(B, 80), (A, 80)]  # each hop's own checked address, in order
-    assert b"Host: a.example" in socks[0][1].sent and b"Host: go.example" in socks[1][1].sent
+    monkeypatch.setattr(capture.ssl, "create_default_context", Context)
+    assert capture._open(f"{scheme}://a.example/start", 5, hops=3)[2] == b"ok"
+    assert [a for a, _ in socks] == [(B, default), (A, default), (B, other)]  # each hop's own checked address, in order
+    assert [_sent_host(s.sent) for _, s in socks] == ["a.example", "go.example", f"jobs.example:{other}"]
 
 
 def test_one_canonical_name_is_vetoed_resolved_and_sent_as_the_host(monkeypatch):

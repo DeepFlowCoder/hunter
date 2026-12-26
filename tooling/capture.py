@@ -62,6 +62,10 @@ def _connection(parts, addresses, timeout):
     context = ssl.create_default_context()
 
     class Pinned(HTTPConnection):  # one base for both schemes: connect() wraps the socket in TLS itself when secure
+        # http.client leaves the port out of the Host header only when it equals default_port, which is 80 on
+        # HTTPConnection: without this an https link would send Host: name:443 and one on port 80 a bare name.
+        default_port = 443 if secure else 80
+
         def connect(self):
             deadline, failure = time.monotonic() + timeout, OSError("sin tiempo para conectar")
             for index, address in enumerate(addresses):
@@ -87,8 +91,8 @@ def _connection(parts, addresses, timeout):
                 return
             raise failure
 
-    default_port = 443 if secure else 80  # what HTTPSConnection and HTTPConnection would use without a port
-    return Pinned(_host(parts), parts.port if parts.port is not None else default_port, timeout=timeout)
+    # Always an explicit port: given None, http.client reads one out of an IPv6 literal's last group.
+    return Pinned(_host(parts), parts.port if parts.port is not None else Pinned.default_port, timeout=timeout)
 
 
 def _request(url, timeout, addresses):
