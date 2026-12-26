@@ -46,6 +46,7 @@ import email.policy
 import argparse
 import datetime
 import contextlib
+from typing import Any
 
 from tooling import board_discovery
 from tooling import discover
@@ -150,9 +151,10 @@ def parse_text(text):
     for block in blocks:
         lines = [ln.strip() for ln in block if ln.strip()]
         view = next((i for i, ln in enumerate(lines) if _VIEW_JOB.match(ln)), None)
-        if view is None:
+        view_link = _VIEW_JOB.match(lines[view]) if view is not None else None
+        if view_link is None:
             continue
-        job_id = job_id_from_url(_VIEW_JOB.match(lines[view]).group(1))
+        job_id = job_id_from_url(view_link.group(1))
         card = card_from_lines(job_id, lines[:view], alert) if job_id else None
         if card is None:
             skipped += 1
@@ -304,8 +306,8 @@ def roles_from_cards(cards, *, targets_path=None, client=None, known=None, today
               "location_include": filters.get("location_include") or []}
     resolver = Resolver(targets, client or discover.PoliteClient(), today=today, dry_run=dry_run)
     known = known if known is not None else discover.Known.load()
-    roles, stats = [], {"cards": len(cards), "filtered": 0, "known": 0,
-                        "resolved": 0, "needs_jd": 0}
+    roles: list = []
+    stats: dict[str, Any] = {"cards": len(cards), "filtered": 0, "known": 0, "resolved": 0, "needs_jd": 0}
     for card in cards:
         company = match_company(card["company"], entries) or card["company"]
         probe = card_role(card, company)

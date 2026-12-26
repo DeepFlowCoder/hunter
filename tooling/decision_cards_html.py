@@ -50,7 +50,7 @@ def day_words(day, today):
     ago = (now - at).days if at and now else None
     if ago in (0, 1):
         return ("hoy", "ayer")[ago]
-    return f"el {WEEKDAYS[at.weekday()]}" if ago is not None and 1 < ago < 7 else f"el {ui_text.date(day)}"
+    return f"el {WEEKDAYS[at.weekday()]}" if at and ago is not None and 1 < ago < 7 else f"el {ui_text.date(day)}"
 
 
 def search_when(day, clock, today):

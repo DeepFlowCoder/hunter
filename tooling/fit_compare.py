@@ -25,6 +25,7 @@ import shutil
 import sqlite3
 import sys
 import tempfile
+from typing import Any
 
 from tooling import pipeline_db, role_fit, triage
 
@@ -56,11 +57,11 @@ def decided(db_path, opps_dir, fmap):
 
 def score_role(row, profiles, caller=None, evaluation_key=None):
     """Rules and the evaluation on one decided role; the latter reads only `caller` or the cache."""
-    kw = dict(company=row["company"] or "", title=row["title"] or "", location=row["location"] or "",
+    kw: dict[str, Any] = dict(company=row["company"] or "", title=row["title"] or "", location=row["location"] or "",
               warm=triage._detect_warm(row["notes_raw"]), profiles=profiles)
     current = triage.score_jd_multi(row["jd"], **kw)
     new = triage.score_jd_multi(row["jd"], caller=caller, role_key=row["key"], evaluation_key=evaluation_key, **kw)
-    fit = new.get("fit") or {"status": "no_lists"}
+    fit: dict[str, Any] = new.get("fit") or {"status": "no_lists"}
     return {"key": row["key"], "company": row["company"], "title": row["title"], "outcome": row["outcome"],
             "reason": row["reason"] or "",
             "current": {"score": current["final_score"], "rec": current["recommendation"],
@@ -173,7 +174,7 @@ def render_text(report):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="fit_compare.py", description=__doc__.split("\n")[0])
+    ap = argparse.ArgumentParser(prog="fit_compare.py", description=(__doc__ or "").split("\n")[0])
     ap.add_argument("--db", default=pipeline_db.DB, help="pipeline DB (copied, then read-only)")
     ap.add_argument("--opportunities", default=triage.OPPS_DIR, help="Opportunities folder with each JD.md")
     ap.add_argument("--folder-map", default=pipeline_db.FMAP_PATH, help="opp_folder_map.json")
@@ -205,4 +206,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main() and 0)
+    main()
+    sys.exit(0)

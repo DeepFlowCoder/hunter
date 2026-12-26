@@ -150,7 +150,7 @@ class Views:
             links.insert(0, f'<a href="/oferta?k={urllib.parse.quote(r["key"], safe="")}">Oferta: guardarla y negociar</a>')
         parent = ("/?carril=curso", "En curso") if decided else ("/decidir", "Todas")
         disp = stage_html(r, csrf, workflow.history(), core._today()) if decided else ""
-        log = "".join(f"<li>{_e(ui_text.date(x.get('snapshot_date')))} · {_e(workflow.STAGES.get(x.get('status')) or closed_label(x.get('status') or '') or 'Descubierta')}</li>" for x in workflow.history() if x["key"] == r["key"])
+        log = "".join(f"<li>{_e(ui_text.date(x.get('snapshot_date')))} · {_e(workflow.STAGES.get(x.get('status') or '') or closed_label(x.get('status') or '') or 'Descubierta')}</li>" for x in workflow.history() if x["key"] == r["key"])
         where = " · ".join(x for x in (r.get("company"), r.get("location"), r.get("type")) if x)
         if not r["jd_path"]:
             stage = f'<section class=box><h2>Siguiente paso</h2>{disp}</section>' if decided in APPLIED else ''
@@ -182,7 +182,7 @@ class Views:
             # The verdict header opens only a role still being prepared; after it is sent the criteria wait here.
             fit = vacante_html.fold("Cómo salió el puntaje", f"{criteria_html(res) if decided in APPLIED else ''}{fit}", sub=True)
             rules_title = (f"Reglas por palabras clave: {_fmt(round(current.get('score', 0)))} · "
-                           f"{REC_ES.get(current.get('recommendation'), '')}")
+                           f"{REC_ES.get(current.get('recommendation') or '', '')}")
         else:
             rules_title, rules_html = "Reglas por palabras clave", (fit or "") + rules_html
             fit = ""

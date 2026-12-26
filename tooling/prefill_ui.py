@@ -152,7 +152,7 @@ class Views:
             plain = parsed.scheme == "https" and not parsed.port and not parsed.username and not parsed.password
         except ValueError:
             plain, host, parsed = False, "", None
-        job = li.job_id_from_url(url) if plain and LINKEDIN_HOST.fullmatch(host) and parsed.path.startswith("/jobs/") else None
+        job = li.job_id_from_url(url) if plain and parsed is not None and LINKEDIN_HOST.fullmatch(host) and parsed.path.startswith("/jobs/") else None
         if not job:
             raise ValueError("Solo mando vacantes de LinkedIn: abre la vacante (/jobs/view/…) en la pestaña.")
         return job, li.canonical_url(job)

@@ -153,10 +153,10 @@ def source_text(res, key=None):
     if status == "filtered" and fit.get("source") == "evaluator":  # Claude read it and a quoted «no» left it at 0
         met = fit.get("met")
         why = f"descartada por «{met[0]['name']}»" if met else "no pasa tu lugar o tu sueldo"
-        return f"Leída {WHO.get((res.get('fit_reading') or {}).get('provider'), 'por el modelo')} · {why}"
+        return f"Leída {WHO.get((res.get('fit_reading') or {}).get('provider') or '', 'por el modelo')} · {why}"
     if status == "ok":
         reading = res.get("fit_reading") or {}
-        who = WHO.get(reading.get("provider"), f"por {reading.get('provider') or 'el modelo'}")
+        who = WHO.get(reading.get("provider") or "", f"por {reading.get('provider') or 'el modelo'}")
         when = _when(reading.get("created"))
         return f"Leída {who}" + (f" · {when}" if when else "")
     if not status:
@@ -173,7 +173,7 @@ def source_short(res):
     fit = _fit(res)
     if fit.get("status") == "ok" or (fit.get("status") == "filtered" and fit.get("source") == "evaluator"):
         reading = res.get("fit_reading") or {}
-        return "leída " + WHO.get(reading.get("provider"), f"por {reading.get('provider') or 'el modelo'}")
+        return "leída " + WHO.get(reading.get("provider") or "", f"por {reading.get('provider') or 'el modelo'}")
     return "por reglas"
 
 

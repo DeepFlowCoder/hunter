@@ -183,9 +183,20 @@ def _workday_page(payload):
     return payload["jobPostings"], d._count(payload.get("total"))
 
 
+def _dict_or_raise(value, message):
+    if not isinstance(value, dict):
+        raise ValueError(message)
+    return value
+
+
+def _texts_or_raise(values, message):
+    d._require(all(isinstance(x, str) and x.strip() for x in values), message)
+    return [x for x in values if isinstance(x, str)]
+
+
 def _workday_role(payload, company, board, path, site):
-    info = payload.get("jobPostingInfo") if isinstance(payload, dict) else None
-    d._require(isinstance(info, dict), "missing Workday jobPostingInfo")
+    info = _dict_or_raise(payload.get("jobPostingInfo") if isinstance(payload, dict) else None,
+                          "missing Workday jobPostingInfo")
     for key in ("jobReqId", "title", "jobDescription", "location"):
         d._require(isinstance(info.get(key), str) and info[key], f"missing Workday {key}")
     extra = info.get("additionalLocations") or []
@@ -333,19 +344,20 @@ def _teamtailor(client, target, rules, site):
     d._require(not re.search(r"<!\s*(?:DOCTYPE|ENTITY)", text, re.I), "unsafe XML declaration")
     root = ET.fromstring(text)
     channel = root.find("channel")
-    d._require(root.tag == "rss" and channel is not None, "missing Teamtailor RSS channel")
+    if root.tag != "rss" or channel is None:
+        raise ValueError("missing Teamtailor RSS channel")
     # A link read without a configured company takes the one the feed publishes.
     company = target["company"] or (channel.findtext("title") or "").strip()
     roles, seen = [], set()
     for item in channel.findall("item"):
-        title, guid, link, desc = (item.findtext(k) for k in ("title", "guid", "link", "description"))
-        d._require(all(isinstance(x, str) and x.strip() for x in (title, guid, link, desc)),
-                   "invalid Teamtailor posting")
+        title, guid, link, desc = _texts_or_raise(
+            [item.findtext(k) for k in ("title", "guid", "link", "description")], "invalid Teamtailor posting")
         parts = urllib.parse.urlsplit(link)
         d._require(parts.scheme == "https" and parts.netloc == site
                    and parts.path.startswith("/jobs/") and not d.is_never_fetch(link), "unsafe Teamtailor job URL")
         published = item.find(TT + "locations")
-        d._require(published is not None, "missing Teamtailor locations")
+        if published is None:
+            raise ValueError("missing Teamtailor locations")
         locations = []
         # An empty <tt:locations> is a posting without a published place: it
         # stays unlocated and the geo filter drops it, the board still reads.

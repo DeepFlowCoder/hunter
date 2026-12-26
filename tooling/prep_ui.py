@@ -122,10 +122,10 @@ class Views:
             rutas.Route("POST", "/preparar/pdf", self.study_pdf, lock="own"),
         ]
 
-    def __init__(self, find_row, today, score, likely=lambda row: [], jobs=None, now=None, http=None):
+    def __init__(self, find_row, today, score, likely, jobs, http, now=None):
         self.find_row, self.today, self.score, self.likely = find_row, today, score, likely
         self.jobs, self.http = jobs, http
-        self.rehearsal = None  # ensayo_ui.Views, set by app.py: spoken practice is Mac-only
+        self.rehearsal: ensayo_ui.Views | None = None  # set by app.py: spoken practice is Mac-only
         self.now = now or (lambda: dt.datetime.now().astimezone())
 
     def url(self, row, round_name, view='', n=None):

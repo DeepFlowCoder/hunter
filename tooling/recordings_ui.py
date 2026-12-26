@@ -183,7 +183,7 @@ class Views:
                 bank_match = 'En tu banco' if q['bank_id'] else 'Nueva · añadida al banco'
                 story = next((r['title'] for r in rec.bank.library() if r['id'] == q['story_id']), 'Sin historia identificada')
                 out.append(f'<tr><td>{minute}</td><td>{e(q["question"])}<br><small>{bank_match}<br>{e(story)}</small></td>'
-                           f'<td>{str(round(q["duration"])) + " s" if data["timed"] else "—"}</td><td>{"Sí" if q["result"] else "Falta"} / {"Sí" if q["number"] else "Falta"}</td></tr>')
+                           f'<td>{str(round(q["duration"])) + " s" if (data or {}).get("timed") else "—"}</td><td>{"Sí" if q["result"] else "Falta"} / {"Sí" if q["number"] else "Falta"}</td></tr>')
             out.append('</table></div><h3>Cruce con tus cinco toques</h3>')
             debrief = result.get('debrief')
             if debrief:
@@ -227,7 +227,7 @@ class Views:
                     raise ValueError('Ya hay una transcripción; corrígela en la revisión.')
                 rec.save_segments(row,session,rec.text_segments(form.get('texto','')),timed=False)
             elif action == 'review':
-                data = rec.transcript(row,session)
+                data = rec.required_transcript(row,session)
                 segments = [{**{k:v for k,v in s.items() if k != 'proposal'},'speaker':form.get('voz'+str(i),'?'),'text':form.get('texto'+str(i),s['text'])} for i,s in enumerate(data['segments'])]
                 rec.save_segments(row,session,segments,data['timed'],form.get('revision',''))
             elif action == 'voice':

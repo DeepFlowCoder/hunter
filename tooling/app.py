@@ -51,6 +51,7 @@ import threading
 import urllib.parse
 import http.server
 import http.cookies
+from typing import BinaryIO
 from tooling import apns, correo_proceso_ui, claude_code, filevault, discover, gmail_alerts, linkedin_alerts, pipeline_db, mail_replies, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, ensayo_ui, oferta_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, caso_auto, caso_ui, llm_jobs, loopback, prefill, prefill_ui, formulario_ui, paquete, ui_text, icono, uploads, rutas, home_ui, inicio_ui, copiloto_ui, agente_tarjeta_ui, decidir_ui, intake_ui, vacante_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources, sources_ui, gmail_guide_ui, phone_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui, phone_ui
 from tooling.phone_pairing import PairingMixin, tokens_match
 from tooling import app_core as core
@@ -357,7 +358,7 @@ def make_handler(app):
             return []
 
     prep_views = prep_ui.Views(lambda key: core.find_row(key, app.targets_path), core._today, result, likely, jobs,
-                               http=lambda: app.capture_client_factory())
+                               lambda: app.capture_client_factory())
     rehearsal_views = ensayo_ui.Views(app, lambda key: core.find_row(key, app.targets_path), core._today, prep_views.assemble, roles=core.in_progress)
     prep_views.rehearsal = rehearsal_views
     offer_views = oferta_ui.Views(app)
@@ -412,6 +413,9 @@ def make_handler(app):
     ])
 
     class Handler(http.server.BaseHTTPRequestHandler):
+        GET: dict  # both route tables are set on the class once the app's routes are assembled, below
+        POST: dict
+        routes: object
         server_version = "busqueda"
         sys_version = ""
         timeout = SOCKET_TIMEOUT  # applied to the socket in setup: per read, so a slow but moving upload is not cut
@@ -422,10 +426,10 @@ def make_handler(app):
             sys.stderr.write("app: %s\n" % re.sub(r"([?&](?:t|state|code)=)[^&\s\"'#]+", r"\1…", fmt % args))
 
         # ---- plumbing ----
-        def _send(self, status, body="", ctype="text/html; charset=utf-8", headers=()):
+        def _send(self, status, body: str | bytes | BinaryIO = "", ctype="text/html; charset=utf-8", headers=()):
             data = body.encode("utf-8") if isinstance(body, str) else body
             self.responded = True
-            size = os.fstat(data.fileno()).st_size if hasattr(data, "fileno") else len(data)  # an open file is streamed
+            size = len(data) if isinstance(data, bytes) else os.fstat(data.fileno()).st_size  # an open file is streamed
             self.send_response(status)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(size))
@@ -445,7 +449,7 @@ def make_handler(app):
                 self.send_header(k, v)
             self.end_headers()
             if self.command != "HEAD":
-                if hasattr(data, "fileno"):
+                if not isinstance(data, bytes):
                     # A file answer can stream for longer than SOCKET_TIMEOUT while the reader pauses
                     # (the save panel stays open): the timeout bounds request reads, not this write.
                     self.connection.settimeout(None)
@@ -475,7 +479,7 @@ def make_handler(app):
         def focus(self, title, bar, body, css="", script=""):
             """Full screen without the general navigation; `bar` carries the exit (interview mode, prep_ui)."""
             kind, text = (self.sess or {}).get("flash") or (None, "")
-            if kind:
+            if kind and self.sess is not None:
                 self.sess["flash"] = None
             flash = f"<p class=\"flash {'err' if kind == 'err' else ''}\">{_e(text)}</p>" if kind else ""
             self._send(200, f"<!doctype html><html lang=es><head><meta charset=utf-8>"
@@ -679,8 +683,9 @@ def make_handler(app):
         # ---- layout ----
         def page(self, active, title, body, status=200, script="", parent=None):
             section = SECTION.get(active, active)
+            sess = self.sess or {}
             if active != "/" and "screen-eyebrow" not in body and "<h1" in body:
-                label = SCREEN_LABEL.get(section) or SCREEN_LABEL.get(active) or title
+                label = SCREEN_LABEL.get(section or "") or SCREEN_LABEL.get(active) or title
                 body = body.replace("<h1", f'<p class=screen-eyebrow>{_e(label)}</p><h1', 1)
             if parent:
                 body = f'<p class=parent-link><a href="{_e(parent[0])}">‹ {_e(parent[1])}</a></p>' + body
@@ -689,7 +694,7 @@ def make_handler(app):
                 kind, text = self.sess["flash"]
                 self.sess["flash"] = None
                 flash = f"<p class=\"flash {'err' if kind == 'err' else ''}\">{_e(text)}</p>"
-            views = SUBVIEWS.get(section)
+            views = SUBVIEWS.get(section or "")
             counts = self._view_counts(section)
             lane = LANE_OF.get(active, active)
 
@@ -718,7 +723,7 @@ def make_handler(app):
             sheet = ("" if section == "/capturar" else
                      "<dialog id=mandar class=sheet aria-labelledby=mandar-t><div class=sheet-head>"
                      "<h2 id=mandar-t>Mandar una vacante</h2><form method=dialog><button>Cerrar</button></form></div>"
-                     f"{capture_form_html(self.sess['csrf'], {}, '', 'sheet')}"
+                     f"{capture_form_html(sess['csrf'], {}, '', 'sheet')}"
                      "<p><a href=/capturar>Desde el navegador o por correo</a> · <a href=/capturar#proceso>Un proceso que ya llevas</a></p></dialog>")
             # The phone has no sidebar, so a moment's views are one segmented control on each of them, and on the
             # moment's own page when that is the first view (Proceso, Historial); a parent page hides it.
@@ -729,7 +734,7 @@ def make_handler(app):
             # With scripts on, the home follows a running search itself (inicio_ui.SEARCH_SCRIPT).
             home = active.split("?")[0] == "/"
             refresh = "<noscript><meta http-equiv=refresh content=5></noscript>" if st["running"] and home and status == 200 else ""
-            job = self.sess.get('llm_job')
+            job = sess.get('llm_job')
             claude_link = ('<p><a href=/claude>' + _e(job['label'] if job['running'] else 'Ver resultado de Claude') + '</a></p>') if job and not getattr(self, 'quiet_claude_link', False) else ''
             if parent:
                 script += ('const fitTitle = () => document.querySelectorAll(".topbar .top-title").forEach(t => {'

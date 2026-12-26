@@ -24,6 +24,7 @@ def reserve(prompt, model, lock, *, system="", tools=()):
         token, reason = sr._reserve_call(system * MAX_CALLS + carried, model, system="", schema=list(tools),
                                          max_output=MAX_OUTPUT * MAX_CALLS)
     if token is None:
+        assert reason is not None  # a refused reservation always names why
         raise claude_code.Failed({"budget": "El presupuesto diario no alcanza para esta pregunta; puedes subirlo en "
                                             "Ajustes → Claude y gastos.",
                                   "unpriced": "Sin precio conocido para el modelo elegido o uno usado hoy; elige otro en "

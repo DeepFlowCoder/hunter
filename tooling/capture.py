@@ -5,7 +5,7 @@ LinkedIn uses the existing pending resolver, with no request to LinkedIn.
 """
 import contextlib
 import hashlib
-from http.client import HTTPConnection, HTTPSConnection
+from http.client import HTTPConnection
 from html import unescape
 from html.parser import HTMLParser
 import ipaddress
@@ -59,12 +59,11 @@ def _connection(parts, addresses, timeout):
     """Connects to one of the addresses that were checked, trying each within the same time limit, never
     resolving the name again and never through a proxy; HTTPS verifies the certificate against the host name."""
     secure = parts.scheme == "https"
-    base = HTTPSConnection if secure else HTTPConnection
     context = ssl.create_default_context()
 
-    class Pinned(base):
+    class Pinned(HTTPConnection):  # one base for both schemes: connect() wraps the socket in TLS itself when secure
         def connect(self):
-            deadline, failure = time.monotonic() + self.timeout, OSError("sin tiempo para conectar")
+            deadline, failure = time.monotonic() + timeout, OSError("sin tiempo para conectar")
             for index, address in enumerate(addresses):
                 # Each address gets an equal share of what is left, so one that hangs cannot starve the rest.
                 left = (deadline - time.monotonic()) / (len(addresses) - index)
@@ -77,7 +76,7 @@ def _connection(parts, addresses, timeout):
                         # TCP and the TLS handshake share this address's share of the time.
                         sock.settimeout(max(attempt_ends - time.monotonic(), 0.001))
                         sock = context.wrap_socket(sock, server_hostname=self.host) if secure else sock
-                        sock.settimeout(self.timeout)  # reading the page gets the full limit again
+                        sock.settimeout(timeout)  # reading the page gets the full limit again
                     except OSError:
                         sock.close()
                         raise
@@ -88,7 +87,8 @@ def _connection(parts, addresses, timeout):
                 return
             raise failure
 
-    return Pinned(_host(parts), parts.port, timeout=timeout)
+    default_port = 443 if secure else 80  # what HTTPSConnection and HTTPConnection would use without a port
+    return Pinned(_host(parts), parts.port if parts.port is not None else default_port, timeout=timeout)
 
 
 def _request(url, timeout, addresses):
@@ -344,7 +344,8 @@ def title_fields(html, url=""):
     text = " ".join(unescape(_page_title(html or "")).split())
     parts = [_SITE_SUFFIX.sub("", p) for p in _SEPARATOR.split(text) if p and not _SITE_WORDS.fullmatch(p)]
     if len(parts) == 1:
-        parts = list(re.fullmatch(r"(.+?)\s+at\s+(.+)", parts[0]).groups()) if " at " in parts[0] else []
+        at = re.fullmatch(r"(.+?)\s+at\s+(.+)", parts[0])
+        parts = list(at.groups()) if at and " at " in parts[0] else []
     if len(parts) != 2 or any(_SITE_WORDS.fullmatch(p) or len(p) > 200 for p in parts):
         return {}
     host = urllib.parse.urlsplit(url).hostname or ""

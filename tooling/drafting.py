@@ -446,7 +446,8 @@ def apply_changes(text, changes):
         index = next((i for i, line in enumerate(lines) if _anchors(change["before"], line)), None)
         if index is None:
             raise ValueError("Dos cambios tocan la misma línea de tu variante; marca solo uno.")
-        prefix = re.match(r"^\s*(?:[-*•]|\d+[.)])?\s*", lines[index]).group()
+        marker = re.match(r"^\s*(?:[-*•]|\d+[.)])?\s*", lines[index])  # always matches, possibly empty
+        prefix = marker.group() if marker else ""
         if not change["after"]:
             del lines[index]
             continue

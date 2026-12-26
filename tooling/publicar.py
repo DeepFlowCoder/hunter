@@ -272,7 +272,7 @@ def guard(remote, url, lines, root=None, terms_path=None):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("rango")
     r.add_argument("rango", nargs="+", help="anything git rev-list accepts, such as origin/main..HEAD")

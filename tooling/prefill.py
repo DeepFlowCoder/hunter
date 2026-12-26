@@ -21,6 +21,7 @@ import tempfile
 import threading
 import time
 import urllib.parse
+from typing import Any
 
 import yaml
 
@@ -174,7 +175,7 @@ def load_data(path=None):
         data = {}
     if not isinstance(data, dict):
         raise ValueError("data/postular.yaml no es válido; corrígelo o bórralo y guárdalo desde la app.")
-    out = {key: str(data.get(key) or "").strip() for key, _, _ in FIELDS}
+    out: dict[str, Any] = {key: str(data.get(key) or "").strip() for key, _, _ in FIELDS}
     out["answers"] = [x for x in data.get("answers") or [] if isinstance(x, dict) and x.get("question")]
     return out
 
@@ -706,7 +707,7 @@ def _saved(field, answers):
     return next((x for x in reversed(answers) if _clean(x["question"]) == label and x.get("kind", group) == group), None)
 
 
-def plan(fields, data, key, system, *, note=None, note_reason="", pdf=False, pdf_reason="", note_pdf=False):
+def plan(fields, data, key, system, *, note=None, note_reason: str | None = "", pdf=False, pdf_reason="", note_pdf=False):
     """One decision per field: fill (value/option/file) or leave (reason). Pure and deterministic."""
     answers = [x for x in data.get("answers") or [] if x.get("scope") in {"all", key}]
     out, resume_used = [], False
@@ -755,6 +756,7 @@ def plan(fields, data, key, system, *, note=None, note_reason="", pdf=False, pdf
                 decision["note"] = "Si aparece una lista, elige tu opción."
             out.append(decision)
         else:
+            assert reason is not None  # a field without a decision was given its reason above
             text = (note_reason if reason == "nota" else pdf_reason if reason == "sin_pdf"
                     else note_reason if reason == "nota_pdf" and note_reason else REASONS[reason])
             out.append({"id": field["id"], "label": field["label"], "action": "leave", "reason": reason, "note": text})

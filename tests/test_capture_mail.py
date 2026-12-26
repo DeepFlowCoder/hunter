@@ -64,6 +64,14 @@ def test_failed_capture_is_retryable(env, tmp_path):
     assert accepted
 
 
+def test_a_bare_href_in_an_html_mail_does_not_stop_the_sync():
+    # Intent: a valueless <a href> in a job mail (HTML only) must not crash the mail read; the real link still counts.
+    msg = message()
+    msg.set_content('<p><a href>apply</a> <a href="https://jobs.lever.co/co/aaa">see the role</a></p>', subtype="html")
+    form, = mail.forms(msg.as_bytes(), ACCOUNT)
+    assert form["texto"].startswith("https://jobs.lever.co/co/aaa · ")
+
+
 def test_multiple_links_and_text_only_are_normalized():
     msg = message()
     msg.set_content("https://jobs.lever.co/co/aaa\nhttps://jobs.ashbyhq.com/co/bbb\nhttps://jobs.lever.co/co/aaa")

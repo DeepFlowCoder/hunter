@@ -155,7 +155,8 @@ def layout(pdf, **printed):
     """Remember how `pdf` was laid out, keeping what it already records about its values."""
     pdf = Path(pdf)
     stamps = _stamps(pdf)
-    entry = stamps.get(pdf.name) if isinstance(stamps.get(pdf.name), dict) else {}
+    found = stamps.get(pdf.name)
+    entry = found if isinstance(found, dict) else {}
     stamps[pdf.name] = {**entry, **printed}
     _write(pdf.parent / STAMPS, json.dumps(stamps, ensure_ascii=False, indent=2))
 

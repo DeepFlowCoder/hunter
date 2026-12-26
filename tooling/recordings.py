@@ -175,6 +175,13 @@ def find_ffmpeg():
     return found
 
 
+def _ffmpeg_path():
+    found = find_ffmpeg()
+    if found is None:
+        raise ValueError('Falta ffmpeg: consulta docs/interview-recordings.md.')
+    return found
+
+
 def _paths():
     data = Path(os.environ.get('INTERVIEW_DATA_DIR') or Path(discover.ROOT) / 'data')
     model = Path(os.environ.get('INTERVIEW_TRANSCRIBE_MODEL', str(data / 'models' / 'cohere-transcribe-2.0-8bit'))).expanduser()
@@ -234,7 +241,7 @@ def _env():
     # package exports its bundled Python's packages, which must not shadow the transcription env's.
     env = {k: v for k, v in os.environ.items() if k != 'PYTHONPATH'}
     return {**env, 'HF_HUB_OFFLINE': '1',
-            'PATH': os.pathsep.join([str(Path(find_ffmpeg()).parent), env.get('PATH', '')])}
+            'PATH': os.pathsep.join([str(Path(_ffmpeg_path()).parent), env.get('PATH', '')])}
 
 
 def dependencies(model=None):
@@ -243,7 +250,10 @@ def dependencies(model=None):
         raise ValueError('Transcripción local pendiente de instalar: ' + ', '.join(n for n, _ in lacking)
                          + '. Puedes adjuntar un TXT; consulta docs/interview-recordings.md.')
     _, default, python = _paths()
-    return shutil.which(python), Path(model or default).resolve()
+    found = shutil.which(python)
+    if found is None:
+        raise ValueError('Transcripción local pendiente de instalar: el entorno mlx-audio.')
+    return found, Path(model or default).resolve()
 
 
 def group_words(content):
@@ -332,7 +342,7 @@ def propose_voices(segments, turns):
             if share > 0:
                 voice_id = str(turn['voice'])
                 overlap[voice_id] = overlap.get(voice_id, 0) + share
-        voice = max(overlap, key=overlap.get) if overlap else None
+        voice = max(overlap, key=lambda k: overlap[k]) if overlap else None
         out.append({**segment, **({'voice': voice} if voice is not None else {})})
     return out
 
@@ -341,9 +351,16 @@ def voices(data):
     return sorted({s['voice'] for s in data['segments'] if s.get('voice')})
 
 
+def required_transcript(row, session):
+    data = transcript(row, session)
+    if data is None:
+        raise ValueError('Todavía no hay transcripción.')
+    return data
+
+
 def propose_self(row, session, voice, expected):
     """«¿Cuál voz eres tú?»: a proposal per segment, never a confirmation."""
-    data = transcript(row, session)
+    data = required_transcript(row, session)
     if voice not in voices(data):
         raise ValueError('Elige una de las voces propuestas.')
     segments = [{**s, 'proposal': 'yo' if s.get('voice') == voice else 'otra'} if s['speaker'] == '?' and s.get('voice') else s

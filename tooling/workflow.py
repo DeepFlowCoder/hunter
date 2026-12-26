@@ -222,7 +222,9 @@ def decide(key, status, today=None, reason="", referral_reason="", return_on="",
             or against not in AGAINST or against and not referral_reason):
         raise ValueError("Decisión o razón de descarte inválida.")
     back = date(return_on) if return_on else None
-    if return_on and (status != "Hold" or back is None or not 0 < (back - date(today)).days <= HOLD_MAX_DAYS):
+    today_day = date(today)
+    if return_on and (status != "Hold" or back is None or today_day is None
+                      or not 0 < (back - today_day).days <= HOLD_MAX_DAYS):
         raise ValueError(f"Elige una fecha entre mañana y {HOLD_MAX_DAYS} días para volver a verla.")
     con = db.connect()
     con.row_factory = sqlite3.Row
@@ -371,8 +373,8 @@ def reopen_expired(key, today=None):
 def expire_missing(rows, today=None):
     """Only the app knows which private folders still lack a description. -> how many expired."""
     today = date(today) or dt.date.today()
-    expired = [r for r in rows if not r.get("jd_path") and date(r.get("date_added")) and
-               (today - date(r["date_added"])).days >= 5]
+    expired = [r for r in rows if not r.get("jd_path") and (added := date(r.get("date_added"))) and
+               (today - added).days >= 5]
     return expire(expired, today, "app-missing-jd-5d")
 
 

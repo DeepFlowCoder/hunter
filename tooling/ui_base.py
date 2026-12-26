@@ -707,11 +707,18 @@ if (debrief) {
 """
 # What a phone draws around Hunter outside the page: the browser bar (theme-color) and an installed app's title bar
 # and splash (the manifest app.py serves). Read from CSS's palettes so they cannot drift; the manifest keeps light.
-_LIGHT = re.search(r":root\{([^}]*)\}", CSS).group(1)
-_DARK = re.search(r"@media \(prefers-color-scheme:dark\)\{:root\{([^}]*)\}", CSS).group(1)
-PHONE_COLORS = {"background_color": re.search(r"--bg:(#[0-9a-f]{6})", _LIGHT).group(1),
-                "theme_color": re.search(r"--card:(#[0-9a-f]{6})", _LIGHT).group(1),
-                "theme_color_dark": re.search(r"--card:(#[0-9a-f]{6})", _DARK).group(1)}
+def _css_value(pattern, text):
+    found = re.search(pattern, text)
+    if found is None:
+        raise ValueError(f"CSS has no {pattern!r}")
+    return found.group(1)
+
+
+_LIGHT = _css_value(r":root\{([^}]*)\}", CSS)
+_DARK = _css_value(r"@media \(prefers-color-scheme:dark\)\{:root\{([^}]*)\}", CSS)
+PHONE_COLORS = {"background_color": _css_value(r"--bg:(#[0-9a-f]{6})", _LIGHT),
+                "theme_color": _css_value(r"--card:(#[0-9a-f]{6})", _LIGHT),
+                "theme_color_dark": _css_value(r"--card:(#[0-9a-f]{6})", _DARK)}
 # The icon Hunter shows in a browser tab, on a phone's home screen and in the install manifest; the files
 # are served by app.py from icono.py's one drawing.
 ICON_PATH = "/assets/icono/"

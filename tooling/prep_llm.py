@@ -213,6 +213,7 @@ def prepare(row, round_name, snapshot, confirmed, today, *, keychain=None, api=N
                                                max_output=MAX_OUTPUT_TOKENS)
     company = providers.PROVIDERS[sel["provider"]]["company"]
     if reservation is None:
+        assert reason is not None  # a refused reservation always names why
         _fail(row, round_name, reason, {
             "budget": "El presupuesto diario no alcanza para esta consulta; puedes subirlo en Mi perfil.",
             "unpriced": "Sin precio conocido para el modelo elegido o uno usado hoy; elige otro en Mi perfil.",

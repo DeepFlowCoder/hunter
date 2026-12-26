@@ -87,6 +87,20 @@ def test_main_skips_blank_tracker_rows(tmp_path, monkeypatch, capsys):
     assert "Scored postings (discovery):   1" in out
 
 
+def test_a_status_cell_that_is_not_text_does_not_stop_the_report(tmp_path, monkeypatch):
+    # Intent: a status cell the spreadsheet stores as a number (typed by hand or pasted) must not
+    # crash the funnel report; the row still counts as scored.
+    tracker = tmp_path / "pipeline.xlsx"
+    _write_tracker(tracker, [
+        [80, "APPLY", "PM", "Acme", "", "", "https://a", "", "", 2024, "", "", "A"],
+    ])
+    monkeypatch.setattr(funnel_metrics, "TRACKER", str(tracker))
+
+    rows = funnel_metrics._load_rows()
+
+    assert rows[0]["status"] == "2024"
+
+
 def test_stage_places_each_status_exactly_once():
     assert funnel_metrics.stage("Applied") == "applied"
     assert funnel_metrics.stage("Submitted") == "applied"
