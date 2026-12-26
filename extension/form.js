@@ -28,6 +28,7 @@
   // no page data alive; "many" is sticky, since a later partial fill cannot tell which of two forms is the vacancy's.
   let application;
   let applicationForm;
+  let applicationPage; // the document address when the application was identified: a same-document navigation ends the reading
   let vacancy; // {destinations}: the application addresses the app recognises for the chosen vacancy, sent with the answer
 
   const clean = (text) => String(text || "").replace(/\s+/g, " ").trim();
@@ -352,6 +353,7 @@
         application = unsure ? "many" : new WeakRef(file);
         applicationForm = unsure ? undefined : new WeakRef(owner);
         vacancy = unsure ? undefined : given;
+        applicationPage = unsure ? undefined : location.href;
       }
     }
     return results;
@@ -499,7 +501,8 @@
   // A control the mouse cannot reach (no box, or pointer-events off for it and everything inside it) is not pressable either.
   const reachable = (b) => [...b.getClientRects()].some((r) => r.width > 0 && r.height > 0)
     && (getComputedStyle(b).pointerEvents !== "none"
-      || [...b.querySelectorAll("*")].some((c) => getComputedStyle(c).pointerEvents !== "none" && c.getClientRects().length > 0));
+      || [...b.querySelectorAll("*")].some((c) => getComputedStyle(c).pointerEvents !== "none" && getComputedStyle(c).visibility !== "hidden"
+        && [...c.getClientRects()].some((r) => r.width > 0 && r.height > 0)));
   const usable = (b) => visible(b) && !b.matches(":disabled") && !b.closest("[inert], [aria-disabled=true]") && !faded(b) && reachable(b);
 
   // The usable buttons of a form by its own owner list (it follows the form= attribute), with whether each submits. An
@@ -515,7 +518,7 @@
         // A submitter can send somewhere else than its form: only a formaction on the vacancy's own route is accepted, and
         // any other form* attribute (method, target, encoding, skipping validation) asks for help.
         elsewhere: own.includes(b) && (["formmethod", "formtarget", "formenctype", "formnovalidate"].some((a) => b.hasAttribute(a))
-          || (b.hasAttribute("formaction") && !isApplicationRoute(b.getAttribute("formaction")))) }));
+          || (b.hasAttribute("formaction") && !isApplicationRoute(b.getAttribute("formaction"), form))) }));
   }
 
   // The control's owner by the form attribute (non-form elements have none: their place in the tree decides).
@@ -536,23 +539,34 @@
     return found || "una pregunta";
   }
 
-  // An address is a destination of the chosen vacancy only when it is exactly one of the application addresses the app
-  // recognises for that vacancy (same scheme, host and path; an embedded form's own `for` and `token` must match too).
-  // Anything else on the same site, a contact path included, is not it: the person is asked instead of guessing.
-  function isApplicationRoute(address) {
+  // An address is a destination of the chosen vacancy only when the request the browser would make there is exactly one of
+  // the application addresses the app recognises for that vacancy: same scheme, host and path (letter case counts), and
+  // the same query pairs, no more and no fewer. A POST keeps the action's own query. A GET replaces it with the form's
+  // fields, so the vacancy's pairs must then be hidden fields of that form. Anything else, a contact path or an added
+  // operation included, is not it: the person is asked instead of guessing.
+  function isApplicationRoute(address, form) {
     if (!vacancy || !Array.isArray(vacancy.destinations) || !address || /^\s*(#|javascript:)/i.test(address)) return false;
-    const place = (url) => `${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, "")}`.toLowerCase();
+    const place = (url) => `${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, "")}`;
+    const pairs = (url) => [...url.searchParams].map(([k, v]) => `${k}=${v}`).sort();
+    const post = (form.getAttribute("method") || "").toLowerCase() === "post";
     let url;
     try { url = new URL(address, document.baseURI); } catch { return false; }
+    // The form's fields are listed only when a GET has to carry the vacancy's pairs: any other refusal reads none of them.
+    const hiddenPairs = () => [...ownerList.call(form)].filter((n) => n.type === "hidden" && n.name && !n.disabled).map((n) => `${n.name}=${n.value}`);
     return vacancy.destinations.some((known) => {
       let wanted;
       try { wanted = new URL(known); } catch { return false; }
-      return place(wanted) === place(url) && ["for", "token"].every((k) => (wanted.searchParams.get(k) || "") === (url.searchParams.get(k) || ""));
+      if (place(wanted) !== place(url)) return false;
+      const want = pairs(wanted);
+      if (post) return want.join("&") === pairs(url).join("&");
+      if (!want.length) return true;
+      const hidden = hiddenPairs();
+      return want.every((pair) => hidden.filter((h) => h === pair).length === 1 && hidden.filter((h) => h.split("=")[0] === pair.split("=")[0]).length === 1);
     });
   }
 
   // The application is the form whose own action is that route.
-  const ofThisVacancy = (form) => isApplicationRoute(form.getAttribute("action"));
+  const ofThisVacancy = (form) => isApplicationRoute(form.getAttribute("action"), form);
 
   // A reading on request for the person's «Comprobar»: what is required and still empty, what the page flags, and which
   // buttons send or advance. Labels only, never a value or page text; it writes, presses and renumbers nothing (describe()
@@ -566,7 +580,7 @@
     const file = application instanceof WeakRef ? application.deref() : undefined;
     const form = applicationForm && applicationForm.deref();
     // The rival check comes before the file is read: with two forms asking for a file, nothing of either is touched.
-    if (!form || !ofThisVacancy(form) || !file || !file.isConnected || file.form !== form || !visible(form)
+    if (!form || location.href !== applicationPage || !ofThisVacancy(form) || !file || !file.isConnected || file.form !== form || !visible(form)
       || [...document.querySelectorAll("input[type=file]")].some((f) => f !== file && f.form && f.form !== form && visible(f.form))
       || file.files.length === 0) {
       return result("help", { reason: "forms" });

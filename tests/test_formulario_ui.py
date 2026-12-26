@@ -212,6 +212,33 @@ def test_the_window_gets_the_application_address_of_the_chosen_role_and_of_no_ot
     assert fill(running, role, load="load-3")[1]["vacancy"] == {"destinations": [FORM_URL]}
 
 
+def test_another_page_of_the_chosen_role_fills_but_names_no_application_address(running, role):
+    """Greenhouse names the role in a contact page's path too: the window may fill it as before, yet only the role's own
+    posting or application page identifies the form it may read."""
+    win(running.app, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))
+    status, answer = fill(running, role, url=FORM_URL + "/contact")
+    assert status == 200 and answer["fields"] and "vacancy" not in answer
+
+
+def test_a_failed_read_of_the_roles_own_file_after_the_plan_is_saved_only_withholds_the_address(running, role, monkeypatch):
+    win(running.app, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))
+    real, record, saved = prefill.identities, prefill.record, []
+
+    def recorded(*args, **kwargs):
+        saved.append(True)
+        return record(*args, **kwargs)
+
+    def broken(row, source=None, deep=False):
+        if deep and saved:  # the file was readable until the plan's receipt was written
+            raise OSError("the description cannot be read")
+        return real(row, source, deep)
+
+    monkeypatch.setattr(prefill, "record", recorded)
+    monkeypatch.setattr(prefill, "identities", broken)
+    status, answer = fill(running, role)
+    assert status == 200 and answer["fields"] and "vacancy" not in answer and saved
+
+
 def test_a_page_of_another_role_or_a_dead_pass_never_fills(running, role, monkeypatch):
     a, cred = running.app, credential(running)
     win(a, "/llenar/ventana/abrir", {"key": role}, cred=cred)

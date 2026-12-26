@@ -320,14 +320,32 @@ def identities(row, source=None, deep=False):
 
 
 def vacancy(row, url):
-    """{"destinations": [...]} (the application address Hunter builds for the chosen role) when `url` is that very role's own
-    page, else None: a recognised page of another role, saved or not, identifies nothing for the form window."""
+    """{"destinations": [...]} (the application address Hunter builds for the chosen role) when `url` is that role's own
+    posting or application page, else None: a recognised page of another role, or another page of this role (a contact
+    path), identifies nothing for the form window. The role's own file is read here after the plan was recorded, so a
+    failed read only withholds the identity."""
     try:
         found = route(url)
-    except ValueError:
+        known = identities(row, deep=True)
+        page = apply_url(row)
+    except (ValueError, OSError):
         return None
-    page = apply_url(row) if found in identities(row, deep=True) else None
-    return {"destinations": [page]} if page else None
+    if found not in known or not page:
+        return None
+    own = [row.get("url") or "", _official(row), page]
+    return {"destinations": [page]} if any(_same_page(url, mine) for mine in own if mine) else None
+
+
+def _same_page(one, other):
+    """Whether two addresses are one page: same host and path (trailing slashes aside) and, for an embedded form, its own
+    `for` and `token`. A query otherwise names no page of its own."""
+    try:
+        a, b = urllib.parse.urlsplit(one), urllib.parse.urlsplit(other)
+        qa, qb = urllib.parse.parse_qs(a.query), urllib.parse.parse_qs(b.query)
+    except ValueError:
+        return False
+    return ((a.hostname or "").lower() == (b.hostname or "").lower() and a.path.rstrip("/") == b.path.rstrip("/")
+            and all(qa.get(k) == qb.get(k) for k in ("for", "token")))
 
 
 def apply_url(row):

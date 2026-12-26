@@ -15,6 +15,7 @@ from tooling import prefill
 
 pytestmark = needs_chrome
 FORM_JS = (EXTENSION / "form.js").read_text(encoding="utf-8")
+BRIDGE_JS = (EXTENSION.parent / "tooling" / "puente_ventana.js").read_text(encoding="utf-8")
 LEVER_RADIO = "Are you legally authorized to work in Mexico?"
 PANEL = "MiBusquedaForm.panel({company: 'X', title: 'Y', filled: [], left: %s, warnings: [], check: globalThis.check || MiBusquedaForm.inspect})"
 
@@ -465,13 +466,25 @@ def test_a_form_is_read_only_when_it_sends_to_the_address_the_app_builds_for_the
         assert checked_with(chrome, answer, action) == state, action
 
 
-def test_an_embedded_form_needs_its_own_board_and_job_in_the_query_and_a_contact_with_them_is_not_it(chrome):
+POST = "document.querySelector('form').setAttribute('method', 'post');"
+HIDDEN = "document.querySelector('form').insertAdjacentHTML('beforeend', \"<input type=hidden name=for value=exampleco><input type=hidden name=token value=4001001>\");"
+
+
+def test_an_embedded_form_is_read_only_when_the_request_it_sends_names_its_own_board_and_job(chrome):
+    """A POST keeps the query of its action; a GET replaces it with the form's fields, so the vacancy then has to be in
+    hidden fields. Another operation, a second identifier or another letter case is not the same destination."""
     embedded = "https://boards.greenhouse.io/embed/job_app?for=exampleco&token=4001001"
     answer = prefill.vacancy({"url": embedded, "key": "k"}, embedded)
     assert answer == {"destinations": [embedded]}
-    for action, state in ((embedded, "ready"), ("https://boards.greenhouse.io/embed/contact?for=exampleco&token=4001001", "help"),
-                          (embedded.replace("4001001", "4001002"), "help")):
-        assert checked_with(chrome, answer, action) == state, action
+    contact = "https://boards.greenhouse.io/embed/contact?for=exampleco&token=4001001"
+    for action, extra, state in (
+            (embedded, POST, "ready"), (embedded, HIDDEN, "ready"),
+            (embedded, "", "help"),  # GET: the browser drops the query and the form has no such fields
+            (contact, POST, "help"), (embedded.replace("4001001", "4001002"), POST, "help"),
+            (embedded + "&action=preview", POST, "help"), (embedded + "&token=4001002", POST, "help"),
+            (embedded.replace("job_app", "Job_App"), POST, "help"),
+            (embedded, HIDDEN + "document.querySelector('form').insertAdjacentHTML('beforeend', '<input type=hidden name=token value=9>');", "help")):
+        assert checked_with(chrome, answer, action, extra) == state, (action, extra)
 
 
 def test_the_app_names_no_destination_for_a_page_of_another_role_or_a_page_of_no_known_system():
@@ -530,6 +543,60 @@ def test_a_send_button_whose_child_receives_the_mouse_is_still_pressable(chrome)
         assert got["state"] == "ready"
     finally:
         page.close()
+
+
+def test_a_send_button_whose_only_pressable_child_is_hidden_or_has_no_surface_is_never_ready(chrome):
+    for child in ('<span style="pointer-events:auto;visibility:hidden">Submit application</span>',
+                  '<span style="pointer-events:auto;display:block;width:0;height:0;overflow:hidden">Submit application</span>'):
+        page, got, _ = read(chrome, "comprobar-base", BASE_DONE + "const b = document.querySelector('button[type=submit]');"
+                            f"b.style.pointerEvents = 'none'; b.innerHTML = {json.dumps(child)}")
+        try:
+            assert (got["state"], got["reason"]) == ("help", "no-send"), child
+        finally:
+            page.close()
+
+
+def test_a_page_that_changes_its_address_without_a_new_document_is_no_longer_the_identified_application(chrome):
+    page, got, context = read(chrome, "comprobar-base", BASE_DONE)
+    try:
+        assert got["state"] == "ready"
+        page.eval("history.pushState({}, '', '?job=1234567&step=contact')")
+        assert page.eval("MiBusquedaForm.inspect()", context)["reason"] == "forms"
+    finally:
+        page.close()
+
+
+def through_the_bridge(chrome, answer, extra=""):
+    """The window's own bridge, against a stand-in for the Mac program that replies with `answer` (what the real route
+    returned for the chosen role): what the check says once the bridge filled the page, and what it read to say it."""
+    page, context = opened(chrome, "comprobar-base")
+    try:
+        page.eval("document.querySelector('form').setAttribute('action', %s)" % json.dumps(FORM_URL))
+        page.eval("""globalThis.webkit = {messageHandlers: {hunter: {postMessage: async (m) => ({
+          ok: true, company: 'X', title: 'Y', warnings: [], file: %s, vacancy: %s,
+          fields: [{id: m.fields.find((f) => f.type === 'file').id, action: 'file', which: 'resume'}]})}}}""" % (
+            json.dumps(CV["resume"]), json.dumps(answer) if answer else "undefined"), context)
+        page.eval(BRIDGE_JS, context)
+        settle(page, context)
+        page.eval(BASE_DONE + extra)
+        page.eval("globalThis.mark = reads.length", context)
+        got = page.eval("MiBusquedaForm.inspect()", context)
+        return got, since(page, context)
+    finally:
+        page.close()
+
+
+def test_the_bridge_hands_the_servers_vacancy_to_the_check_and_without_it_nothing_is_read(chrome):
+    row = {"url": FORM_URL, "key": "k"}
+    ready, _ = through_the_bridge(chrome, prefill.vacancy(row, FORM_URL))
+    assert ready["state"] == "ready"
+    missing, _ = through_the_bridge(chrome, prefill.vacancy(row, FORM_URL), "document.querySelector('input[name=name]').value = '';")
+    assert missing["state"] == "missing"  # the reading follows what the person edits after the bridge's fill
+    for answer in (prefill.vacancy(row, "https://job-boards.greenhouse.io/exampleco/jobs/4009999"),
+                   prefill.vacancy(row, FORM_URL + "/contact"), None):
+        got, reads = through_the_bridge(chrome, answer)
+        assert (got["state"], got["reason"]) == ("help", "forms")
+        assert reads == []  # no field, notice or file of the page was read
 
 
 def test_two_forms_that_ask_for_a_file_leave_the_file_unread_when_only_one_took_the_cv(chrome):
