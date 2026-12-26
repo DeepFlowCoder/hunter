@@ -846,3 +846,24 @@ def test_the_app_grants_no_application_identity_to_an_eightfold_tenant_its_table
     assert prefill.vacancy({"url": same, "key": "k"}, known) == {"destinations": [known]}
     other = "https://mercadolibre.eightfold.ai/careers/job/9001?domain=other.example"
     assert prefill.vacancy({"url": other, "key": "k"}, known) is None
+
+
+def test_an_eightfold_link_grants_identity_only_for_one_domain_that_is_the_registered_one():
+    """Both the standard and the custom registered host: an explicit company domain must appear once and equal the
+    registered one; the recogniser alone would take the first value or ignore the parameter on the custom host."""
+    for host, domain, job in (("mercadolibre.eightfold.ai", "mercadolibre.com", 31), ("jobs.softtek.com", "softtek.com", 32)):
+        page = f"https://{host}/careers/job/{job}/apply"
+        base = f"https://{host}/careers/job/{job}"
+        assert prefill.vacancy({"url": f"{base}?domain={domain}", "key": "k"}, page) == {"destinations": [page]}
+        for query in ("domain=other.example", f"domain={domain}&domain=other.example", f"domain=other.example&domain={domain}", "domain="):
+            assert prefill.vacancy({"url": f"{base}?{query}", "key": "k"}, page) is None, (host, query)
+
+
+def test_a_malformed_discarded_origin_does_not_stop_the_window_from_getting_its_fields(tmp_path):
+    """The role's own saved address is not always the page the window shows: an unreadable one (a LinkedIn address with a bad port) beside a valid
+    official address must neither raise nor take the identity away from the page that matches."""
+    page = "https://mercadolibre.eightfold.ai/careers/job/41/apply"
+    jd = tmp_path / "jd.md"
+    jd.write_text("# Role\n- **URL:** https://mercadolibre.eightfold.ai/careers/job/41\n---\nbody\n", encoding="utf-8")
+    row = {"url": "https://www.linkedin.com:99999/jobs/view/41", "key": "k", "jd_path": str(jd)}
+    assert prefill.vacancy(row, page) == {"destinations": [page]}

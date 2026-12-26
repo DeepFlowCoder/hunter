@@ -333,13 +333,31 @@ def vacancy(row, url):
     if found not in known or not page or not _is_posting_page(page) or not _is_posting_page(url):
         return None
     own = [row.get("url") or "", _official(row), page]
-    # The built address drops an Eightfold link's company domain, so the saved links are the only place left to check it:
-    # a known host with another domain is not the tenant the table registers.
+    if not any(_same_page(url, mine) for mine in own if mine):
+        return None
+    # The built address drops an Eightfold link's company domain, so the saved links naming this posting are the only
+    # place left to check it. A link that names another posting, or cannot be read, claims no domain and is not parsed
+    # further: it must neither raise nor take the recorded plan away.
     for saved in own[:2]:
-        parsed = career_sites.parse_url(saved) if saved else None
-        if parsed and parsed[0] == "eightfold" and parsed[2] not in career_sites.EIGHTFOLD:
-            return None
-    return {"destinations": [page]} if any(_same_page(url, mine) for mine in own if mine) else None
+        try:
+            if saved and route(saved) == found and not _eightfold_domain_ok(saved):
+                return None
+        except ValueError:
+            continue
+    return {"destinations": [page]}
+
+
+def _eightfold_domain_ok(link):
+    """False for an Eightfold link that does not name exactly the pair the table registers: a registered host takes no
+    domain or the one registered, once; an unregistered tenant is never granted. Other systems pass."""
+    parts = urllib.parse.urlsplit(link)
+    host = (parts.hostname or "").lower()
+    registered = {site[0]: site[1] for site in career_sites.EIGHTFOLD.values()}
+    if host in registered:
+        domains = [v.lower() for k, v in urllib.parse.parse_qsl(parts.query, keep_blank_values=True) if k == "domain"]
+        return domains in ([], [registered[host]])
+    parsed = career_sites.parse_url(link)
+    return not (parsed and parsed[0] == "eightfold")
 
 
 def _is_posting_page(address):
