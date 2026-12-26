@@ -51,7 +51,7 @@ from tooling import pipeline_db as db
 from tooling import state_file, workflow
 
 EVENTS_PATH = os.environ.get("MAIL_EVENTS") or os.path.join(discover.ROOT, "data", "mail_events.json")
-RULES_VERSION = 3  # bumped when the rules change what is kept or where it links: a stored event is judged again; `judge` stamps it on each event
+RULES_VERSION = 4  # bumped when the rules change what is kept or where it links: a stored event is judged again; `judge` stamps it on each event
 MAX_BODY = 4000  # characters of body text scanned for classification, then discarded
 
 _REJECTION = ("unfortunately", "lamentamos", "not moving forward", "not move forward",
