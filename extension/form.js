@@ -59,6 +59,7 @@
   // A node's text with notices, typed values and controls removed at the source, so it can never carry what the person
   // typed or what the page said about it.
   function quietText(node) {
+    if (node.closest(PAGE_ERRORS)) return ""; // a label that is itself the page's notice carries what the person typed
     const copy = node.cloneNode(true);
     copy.querySelectorAll(`${PAGE_ERRORS}, input, select, textarea, option, button, script, style`).forEach((n) => n.remove());
     return clean(copy.textContent);
@@ -326,25 +327,28 @@
   // and not reported, so the person's own edits and the CV already attached stay.
   async function apply(decisions, files, { onlyEmpty = false, own } = {}) {
     const results = [];
-    const attached = new Set();
+    const attached = new Map();
     guard(true);
     try {
       for (const d of decisions) {
         const target = controls.get(d.id);
         if (onlyEmpty && answered(target)) continue;
+        const owner = target && target.form; // before the page hears of the file: its handlers may move the field
         const done = d.action === "fill" ? await fill(target, d.value, labels.get(d.id))
           : d.action === "file" ? attach(target, (files || {})[d.which]) : false;
         results.push({ ...d, done });
-        if (own && own.includes(d.id) && done && d.action === "file" && d.which === "resume" && target && target.form) attached.add(target);
+        if (own && own.includes(d.id) && done && d.action === "file" && d.which === "resume" && owner) attached.set(target, owner);
       }
     } finally {
+      setTimeout(() => guard(false), 1500); // first: nothing below may keep the person's send blocked
       if (attached.size) {
         const known = application instanceof WeakRef ? application.deref() : undefined;
         const other = known && known.isConnected && !attached.has(known);
-        application = application === "many" || attached.size > 1 || other ? "many" : new WeakRef([...attached][0]);
-        applicationForm = application === "many" ? undefined : new WeakRef([...attached][0].form);
+        const [[file, owner]] = [...attached];
+        const unsure = application === "many" || attached.size > 1 || other;
+        application = unsure ? "many" : new WeakRef(file);
+        applicationForm = unsure ? undefined : new WeakRef(owner);
       }
-      setTimeout(() => guard(false), 1500);
     }
     return results;
   }
@@ -400,7 +404,7 @@
 
   const REASONS = { password: "Hay una contraseña: ponla tú.", captcha: "Hay un captcha: resuélvelo tú.",
     forms: "No distingo cuál es el formulario de la solicitud: revísala tú.", custom: "Hay una pregunta que no sé leer: revísala tú.",
-    buttons: "Veo más de un botón que envía: no sé cuál es el de la solicitud.",
+    buttons: "No distingo cuál es el botón que envía la solicitud: envíala tú cuando estés seguro.",
     "no-send": "No veo el botón que envía la solicitud: revísala tú." };
 
   function describeReading(r) {
@@ -559,7 +563,7 @@
         continue;
       }
       const label = checkLabel([el], el.parentElement);
-      if (isRequired([el], label) && !answered(el)) missing.push(label);
+      if (isRequired([el], label) && !usableAnswer(el)) missing.push(label);
       else if (!el.validity.valid || el.getAttribute("aria-invalid") === "true") flagged.push(label);
     }
     for (const items of groups.values()) {
@@ -589,7 +593,7 @@
       const states = (node.matches("[aria-checked], [aria-pressed], [aria-selected]") ? [node]
         : [...node.querySelectorAll("[aria-checked], [aria-pressed], [aria-selected], input[type=radio], input[type=checkbox]")])
         .filter((n) => ownedBy(n, form) && (node.getAttribute("aria-required") !== "true" || n.closest("[aria-required=true]") === node));
-      const current = states.filter((n) => !n.matches(":disabled") && n.getAttribute("aria-disabled") !== "true");
+      const current = states.filter((n) => !n.matches(":disabled") && !n.closest("[aria-disabled=true], [inert]"));
       if (!current.length) return result("help", { reason: "custom" });
       const on = current.some((n) => n.checked === true || ["aria-checked", "aria-pressed", "aria-selected"]
         .some((a) => n.getAttribute(a) === "true"));
@@ -599,7 +603,7 @@
     }
     // A custom menu (a button that opens a list) marked required cannot be read, and Hunter never opens it to find out.
     for (const menu of inForm("button[aria-haspopup], [role=combobox]:not(input):not(select)")) {
-      if (menu.getAttribute("aria-required") === "true" || /[*\u2731]/.test(checkLabel([menu], menu.parentElement))) {
+      if (isRequired([menu], checkLabel([menu], menu.parentElement))) {
         return result("help", { reason: "custom" });
       }
     }
@@ -628,12 +632,16 @@
 
   // The question's own marks count even when the label shown comes from another source (a legend over a field whose own
   // aria-label carries the asterisk): the displayed text must never hide a required mark.
+  // An answer the browser would send: a chosen option that is disabled is not one.
+  const usableAnswer = (el) => answered(el)
+    && (!(el instanceof HTMLSelectElement) || [...el.selectedOptions].some((o) => !o.disabled && !o.closest("optgroup[disabled]")));
+
   function isRequired(items, label) {
     const el = items[0];
     const fieldset = el.closest("fieldset");
     const legend = fieldset && items.every((n) => fieldset.contains(n)) && fieldset.querySelector("legend");
     const group = el.closest("[role=radiogroup], [role=group]");
-    const own = [label, ...items.map((n) => n.getAttribute("aria-label")), ...(items.length === 1 && el.labels ? [...el.labels].map(quietText) : []),
+    const own = [label, ...items.map((n) => n.getAttribute("aria-label")), ...items.flatMap((n) => (n.labels ? [...n.labels].map(quietText) : [])),
       legend && quietText(legend), group && group.getAttribute("aria-label")];
     return items.some((n) => n.required === true || n.getAttribute("aria-required") === "true") || /[*\u2731]/.test(own.join(" "));
   }

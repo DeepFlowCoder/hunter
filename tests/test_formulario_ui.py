@@ -176,6 +176,22 @@ def test_pressing_the_button_gives_the_page_to_open_and_a_pass_only_for_a_role_b
     assert win(a, "/llenar/ventana/abrir", {"key": role}, cred=cred)[0] == 404  # a sent role is never opened this way
 
 
+def test_the_answer_names_the_cv_field_only_when_its_name_belongs_to_one_system(running, role):
+    """The check of the window may read only the application of the vacancy; the answer's `own` ids are what tell it which
+    CV field is one, so a name several systems share (a contact form's `resume`) is never listed."""
+    win(running.app, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))
+    status, answer = fill(running, role)
+    assert status == 200 and any(d["label"] == "Resume/CV*" and d["action"] == "file" for d in answer["fields"])
+    assert answer["own"] == []  # the fixture names its file `resume`, which Lever and others use too
+    named = [{"id": "f0", "kind": "text", "type": "text", "name": "job_application[email]", "label": "Email"},
+             {"id": "f1", "kind": "file", "type": "file", "name": "job_application[resume]", "label": "Resume/CV"}]
+    win(running.app, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))
+    body = {"key": role, "load": "load-2", "url": FORM_URL, "main": True, "fields": named}
+    status, answer = win(running.app, "/llenar/ventana/llenar", body, cred=credential(running))
+    assert status == 200 and answer["own"] == ["f1"]
+    assert [d["id"] for d in answer["fields"] if d["action"] == "file"] == answer["own"]
+
+
 def test_the_page_fills_with_a_pass_once_and_writes_the_receipt(running, role, stub_credential_store):
     a, b = running.app, running.browser
     assert fill(running, role)[0] == 403  # no pass: nothing is returned, nothing is recorded

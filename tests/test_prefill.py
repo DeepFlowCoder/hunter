@@ -199,15 +199,20 @@ def test_missing_personal_data_is_left_and_the_note_needs_approval():
     assert got["Additional information"]["note"] == "No hay nota aprobada."
 
 
-def test_only_a_cv_in_the_systems_own_resume_field_stands_for_the_application():
-    """The form window checks the form of the CV field the system's own form names; a CV given by label proves nothing."""
-    raw = [{"id": "f0", "kind": "file", "type": "file", "name": "attachment", "label": "Resume or CV"},
-           {"id": "f1", "kind": "file", "type": "file", "name": "resume", "label": "Resume"}]
-    given = prefill.plan(prefill.descriptors(raw[:1]), {**ANA, "answers": []}, "k", "lever", pdf=True)
-    assert given[0]["action"] == "file" and prefill.own_resume(prefill.descriptors(raw[:1]), given, "lever") == []
-    named = prefill.plan(prefill.descriptors(raw[1:]), {**ANA, "answers": []}, "k", "lever", pdf=True)
-    assert prefill.own_resume(prefill.descriptors(raw[1:]), named, "lever") == ["f1"]
-    assert prefill.own_resume(prefill.descriptors(raw[1:]), named, prefill.ANY_SYSTEM) == []
+def test_only_a_resume_name_that_one_system_uses_stands_for_its_application():
+    """The form window checks the form of a CV field whose name only the system's own application form uses: a CV given by
+    label, or in a field called `resume`, which contact forms use too, proves nothing about which form is the vacancy's."""
+    def given(system, name, label):
+        raw = prefill.descriptors([{"id": "f1", "kind": "file", "type": "file", "name": name, "label": label}])
+        decisions = prefill.plan(raw, {**ANA, "answers": []}, "k", system, pdf=True)
+        assert decisions[0]["action"] == "file"
+        return prefill.own_resume(raw, decisions, system)
+
+    assert given("greenhouse", "job_application[resume]", "Resume") == ["f1"]
+    assert given("ashby", "_systemfield_resume", "Resume") == ["f1"]
+    assert given("lever", "resume", "Resume") == []
+    assert given("greenhouse", "attachment", "Resume or CV") == []
+    assert given(prefill.ANY_SYSTEM, "job_application[resume]", "Resume") == []
 
 
 def test_unlabelled_fields_use_only_email_and_tel_types_and_one_resume_upload():

@@ -764,13 +764,17 @@ def plan(fields, data, key, system, *, note=None, note_reason: str | None = "", 
 
 
 def own_resume(fields, decisions, system):
-    """Ids of the file fields that got the CV and that the system's own form names as its resume field. Only these may
-    stand for the vacancy's application: a CV the plan gave to some other form by its label proves nothing about it."""
+    """Ids of the file fields that got the CV and carry a resume name only this system's application form uses. A name
+    several systems share (`resume`) is also the name of a contact form's attachment, so it identifies nothing."""
     names = NAMES.get(system, {})
     by_id = {f["id"]: f for f in fields}
+
+    def specific(name):
+        return names.get(name) == "resume" and sum(name in table for table in NAMES.values()) == 1
+
     return [d["id"] for d in decisions
             if d.get("action") == "file" and d.get("which") == "resume" and d["id"] in by_id
-            and names.get(by_id[d["id"]]["name"].lower()) == "resume"]
+            and specific(by_id[d["id"]]["name"].lower())]
 
 
 # ---------- receipts and pending questions ----------

@@ -40,7 +40,7 @@ def touch(page, context, nth=0, fill=""):
     settle(page, context)
 
 
-def own_ids(page, context, decisions, system="lever"):
+def own_ids(page, context, decisions, system="teamtailor"):
     """What the app sends beside the decisions: the CV fields the system's own form names as its resume field."""
     fields = prefill.descriptors(page.eval("MiBusquedaForm.describe()", context))
     return prefill.own_resume(fields, decisions, system)
@@ -60,7 +60,7 @@ def since(page, context):
 
 def prefill_for_real(page, context, *, pdf=True, note_pdf=False):
     """The app's own plan over what the page describes, applied as the window applies it."""
-    decisions = prefill.plan(prefill.descriptors(page.eval("MiBusquedaForm.describe()", context)), ANA, "k", "lever",
+    decisions = prefill.plan(prefill.descriptors(page.eval("MiBusquedaForm.describe()", context)), ANA, "k", "teamtailor",
                              note="Nota.", pdf=pdf, note_pdf=note_pdf)
     files = {"resume": CV["resume"], "note": CV["resume"]}
     own = own_ids(page, context, decisions)
@@ -173,7 +173,7 @@ def test_after_the_fill_the_panel_is_silent_until_pressed_then_says_ready_and_th
         decisions = prefill.plan(fields("lever"), data, "k", "lever", note="Nota.", pdf=True)
         files = {"resume": {"name": "CV.pdf", "data": "JVBERi0xLjQK"}, "note": {"name": "N.pdf", "data": "JVBERi0xLjQK"}}
         page.eval("MiBusquedaForm.describe().length", context)
-        own = own_ids(page, context, decisions)
+        own = [d["id"] for d in decisions if d["action"] == "file" and d.get("which") == "resume"]  # the page has Lever's shared name
         page.eval(f"MiBusquedaForm.apply({json.dumps(decisions)}, {json.dumps(files)}, {{own: {json.dumps(own)}}})", context, wait=True)
         settle(page, context)  # the prefill read what it fills; the check is judged from here, with nothing cleared
         page.eval(PANEL % "[]", context)
@@ -374,8 +374,7 @@ def inject(markup, where="form"):
     ("<button type=reset>Continuar</button>", "ready", ""),
     ("<input type=reset value=Siguiente>", "ready", ""),
     ("<button type=submit>Continuar</button>", "help", "buttons"),
-    ("<form id=other></form><div role=group aria-required=true aria-label='Pick'><button type=button form=other aria-pressed=true>Yes</button></div>",
-     "help", "custom"),
+    ("<fieldset><legend>País</legend><button type=button aria-haspopup=listbox aria-label='País *'>Elige</button></fieldset>", "help", "custom"),
 ])
 def test_the_forms_own_controls_decide_the_result(chrome, markup, state, reason):
     page, context = opened(chrome, "comprobar-base")
@@ -721,8 +720,61 @@ def test_a_cv_field_the_page_moves_to_another_form_no_longer_identifies_the_form
         prefill_for_real(page, context)
         page.eval(BASE_DONE)
         assert page.eval("MiBusquedaForm.inspect().state", context) == "ready"
-        page.eval("document.body.insertAdjacentHTML('beforeend', '<form id=elsewhere style=display:none></form>');"
+        page.eval("document.body.insertAdjacentHTML('beforeend', '<form id=elsewhere><input name=other value=x><button>Send</button></form>');"
                   "document.querySelector('input[type=file]').setAttribute('form', 'elsewhere')")
+        page.eval("globalThis.mark = reads.length", context)
         assert page.eval("MiBusquedaForm.inspect().reason", context) == "forms"
+        assert since(page, context) == []  # neither form's answers nor files were read to find that out
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize("markup,missing", [
+    ("<fieldset><legend>Condiciones</legend><label><input type=checkbox name=terms value=a>Acepto los términos *</label>"
+     "<label><input type=checkbox name=terms value=b>Otra</label></fieldset>", "Condiciones"),
+    ("<div role=radiogroup aria-required=true aria-label=Elige><div aria-disabled=true><div role=radio aria-checked=true>A</div></div>"
+     "<div role=radio aria-checked=false>B</div></div>", "Elige"),
+    ("<label>Ciudad * <select name=city><option value=''>-</option><option value=mx disabled selected>MX</option></select></label>", "Ciudad *"),
+    ("<label role=alert for=other>ana.secreta@example.test ya existe</label><input id=other name=other required>", "una pregunta"),
+])
+def test_a_required_question_without_a_usable_answer_is_missing_by_a_safe_label(chrome, markup, missing):
+    page, got, context = read(chrome, "comprobar-base", inject(markup))
+    try:
+        assert got["state"] == "missing" and got["missing"] == [missing]
+        assert "secreta" not in json.dumps(got) and "secreta" not in panel_sentence(page, context)
+    finally:
+        page.close()
+
+
+def test_a_competing_next_step_submit_is_said_in_words_that_do_not_make_next_a_send(chrome):
+    page, got, context = read(chrome, "comprobar-base", inject("<button type=submit>Continuar</button>"))
+    try:
+        sentence = panel_sentence(page, context)
+        assert got["reason"] == "buttons" and "No distingo cuál es el botón que envía la solicitud" in sentence
+        assert "más de un botón que envía" not in sentence
+    finally:
+        page.close()
+
+
+def test_a_cv_field_the_page_moves_while_it_is_attached_identifies_nothing_and_never_keeps_the_send_blocked(chrome):
+    page, context = opened(chrome, "comprobar-base")
+    try:
+        page.eval("document.body.insertAdjacentHTML('beforeend', '<form id=elsewhere><input name=other value=x><button>Send</button></form>');"
+                  "document.querySelector('input[type=file]').addEventListener('change', (e) => e.target.setAttribute('form', 'elsewhere'))")
+        touch(page, context)
+        got = page.eval("MiBusquedaForm.inspect()", context)
+        assert (got["state"], got["reason"]) == ("help", "forms")  # not "filling": the guard was released
+        assert since(page, context) == []
+    finally:
+        page.close()
+
+
+def test_a_cv_field_the_page_removes_while_it_is_attached_does_not_break_the_fill(chrome):
+    page, context = opened(chrome, "comprobar-base")
+    try:
+        page.eval("document.querySelector('input[type=file]').addEventListener('change', (e) => e.target.remove())")
+        touch(page, context)
+        got = page.eval("MiBusquedaForm.inspect()", context)
+        assert (got["state"], got["reason"]) == ("help", "forms")
     finally:
         page.close()
