@@ -420,7 +420,7 @@ Only the stage, the date and a label `lectura: "modelo"` are stored; the title o
 when the stored events are judged again), a recruiter proposal keeps the company and title the model quoted while it waits
 for the person's answer, and no quote or text is kept. Judging the stored events again keeps what the model read (it cannot be read again without
 sending the mail again). Turning the use on marks the Gmail state (`model_reread`) so that the next read judges the stored
-process events once with the model, within the same budget and fallbacks; the mark is cleared when that recheck is done. With the use off, over the daily budget (`correo` is in `BUDGET_VIAS`, reserved before the key is
+process events once with the model, within the same budget and fallbacks; the mark is cleared only by a recheck whose model reader existed and did not stop (no key, cap reached or provider down keep it for the next read), and turning the use off clears it. With the use off, over the daily budget (`correo` is in `BUDGET_VIAS`, reserved before the key is
 read), unpriced, without a key, or after three failed sends in one run, the rules' reading stands and the last run's counts
 and reason are kept in `estado.json` (`correo_resumen`) for Fuentes to say. A dry run of the Gmail read never sends a mail to
 a model. `python3 -m tooling.mail_replay --modelo` replays the person's recent mail with the model and prints the counts,

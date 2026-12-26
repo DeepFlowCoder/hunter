@@ -623,8 +623,8 @@ application and what it says; `process` (a sync), the recheck and `tooling/mail_
   of the person's own mail and prints one line per kept message: id, sender domain, kind, role key and date, never a
   subject or text. `--seguir ID` simulates following a recruiter proposal (company from its subject unless `--empresa`
   names one) without writing, so the company's later invitation appears linked to that captured role's key with its
-  calendar date. With `data/mail_expected.json` (a list of ids, or an object from each id to `key`, `kind` and
-  `date`) it marks each line `ok`, `wrong` or `extra`, lists `missing` ids and exits 1 unless every expected id reads
+  calendar date. With `data/mail_expected.json` (a list of ids, or an object from each id to `key`, `kind`, `date` and, for a
+  recruiter proposal, `company`, which its line prints as `company=NAME`) it marks each line `ok`, `wrong` or `extra`, lists `missing` ids and exits 1 unless every expected id reads
   right. It writes nothing.
 
 ## What Hunter asks when mail shows a process it does not have in motion
