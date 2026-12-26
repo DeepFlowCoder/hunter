@@ -817,3 +817,18 @@ def test_the_app_grants_no_application_identity_to_a_saved_link_that_already_nam
     assert prefill.vacancy({"url": job, "key": "k"}, job) == {"destinations": [job]}
     login = job + "/login"
     assert prefill.vacancy({"url": login, "key": "k"}, login) is None
+
+
+def test_the_app_grants_no_application_identity_to_an_ordinary_posting_with_an_operation_in_its_query_or_a_foreign_workday_prefix():
+    """An ordinary posting's destination is built without its query, so a saved link that already carries the operation
+    would match the page shown; each address is judged alone, and only campaign tags may ride along."""
+    plain = "https://job-boards.greenhouse.io/exampleco/jobs/4001001"
+    tagged = plain + "?utm_source=mail"
+    assert prefill.vacancy({"url": tagged, "key": "k"}, tagged) == {"destinations": [plain]}
+    preview = plain + "?action=preview"
+    assert prefill.vacancy({"url": preview, "key": "k"}, preview) is None
+    tail = "job/Remote/Engineer_R-1234"
+    for good in ("example.wd5.myworkdayjobs.com/Careers/" + tail, "example.wd5.myworkdayjobs.com/en-US/Careers/" + tail):
+        assert prefill.vacancy({"url": "https://" + good, "key": "k"}, "https://" + good) is not None
+    odd = "https://example.wd5.myworkdayjobs.com/foo/Careers/" + tail
+    assert prefill.vacancy({"url": odd, "key": "k"}, odd) is None

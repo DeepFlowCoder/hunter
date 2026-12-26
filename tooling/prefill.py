@@ -351,6 +351,11 @@ def _is_posting_page(address):
         return False
     segments = [x for x in parts.path.split("/") if x]
     path = parts.path
+    if system != "greenhouse" or "/embed/" not in path:
+        # An ordinary posting names its operation by path alone: any query beyond campaign tags is another operation, and
+        # the app drops the query when it builds the destination, so the destination could never expose it.
+        if any(not re.fullmatch(r"utm_\w+|gh_src|lever-source|lever-origin", name) for name in names):
+            return False
     if system == "greenhouse":
         if re.fullmatch(r"/embed/job_app/?", path):
             return sorted(names) == ["for", "token"]
@@ -368,7 +373,9 @@ def _is_posting_page(address):
     if system == "workday":
         lower = [x.lower() for x in segments]
         at = lower.index("job") if "job" in lower else -1
-        rest = segments[at + 1:] if 1 <= at <= 2 else []
+        # Before "job" comes the site, alone or after a language such as en-US: two arbitrary segments are not that.
+        known = at == 1 or (at == 2 and re.fullmatch(r"[a-z]{2}-[A-Z]{2}", segments[0]) is not None)
+        rest = segments[at + 1:] if known else []
         if rest and rest[-1].lower() in APPLY_TAIL - {"login"}:
             rest.pop()
         return len(rest) == 2 and re.fullmatch(r".+_[A-Za-z]*-?\d+(-\d+)?", rest[1]) is not None
