@@ -26,19 +26,28 @@ def chrome(tmp_path_factory):
     browser.close()
 
 
-def touch(page, context, field="name"):
-    """What the fill does first: Hunter writes one answer into the application, which is what identifies the form."""
-    got = page.eval(f"MiBusquedaForm.describe().filter(f => f.name === {json.dumps(field)}).map(f => f.id)[0]", context)
-    page.eval(f"MiBusquedaForm.apply([{{id: {json.dumps(got)}, action: 'fill', value: 'Ana'}}], {{}})", context, wait=True)
+CV = {"resume": {"name": "CV.pdf", "data": "JVBERi0xLjQK"}}
+
+
+def touch(page, context, nth=0, fill=""):
+    """What the fill does: with a field name it writes that answer into the nth such field of the page; without, it attaches
+    the CV to the nth file field, which is what identifies the application. Reads made by this normal prefill are forgotten."""
+    pick = f"f.name === {json.dumps(fill)}" if fill else "f.type === 'file'"
+    got = page.eval(f"MiBusquedaForm.describe().filter(f => {pick}).map(f => f.id)[{nth}]", context)
+    action = {"id": got, "action": "fill" if fill else "file", "value": "Ana", "which": "resume"}
+    page.eval(f"MiBusquedaForm.apply([{json.dumps(action)}], {json.dumps(CV)})", context, wait=True)
     page.wait("MiBusquedaForm.inspect().state !== 'filling'", timeout=5, context=context)
+    page.eval("reads.length = 0; calls = 0", context)
 
 
-def read(chrome, system, before="", field="name", wrote=True):
+def read(chrome, system, before="", named=True):
     page = chrome.open((FIXTURES / f"{system}.html").as_uri())
     context = page.isolated()
+    page.eval(WATCH, context)  # before the code under test, so its own captured accessors are the counted ones
     page.eval(FORM_JS, context)
-    if wrote:
-        touch(page, context, field)
+    touch(page, context)
+    if named:  # the person's own typing, which the check must read as answered
+        page.eval("(() => { const n = document.querySelector('input[name=name]'); if (n) n.value = 'Ana'; })()")
     if before:
         page.eval(before)
     return page, page.eval("MiBusquedaForm.inspect()", context), context
@@ -47,11 +56,12 @@ def read(chrome, system, before="", field="name", wrote=True):
 WATCH = """(() => {
   globalThis.reads = [];
   const watched = [[HTMLInputElement, ['value', 'validity', 'checked', 'files']], [HTMLTextAreaElement, ['value', 'validity']],
-                   [HTMLSelectElement, ['value', 'validity']], [HTMLFormElement, ['elements']]];
+                   [HTMLSelectElement, ['value', 'validity']], [HTMLFormElement, ['elements']], [Node, ['textContent']]];
   for (const [type, props] of watched) for (const prop of props) {
     const real = Object.getOwnPropertyDescriptor(type.prototype, prop);
     Object.defineProperty(type.prototype, prop, {configurable: true, get() {
-      reads.push(this instanceof HTMLFormElement ? 'form:' + this.id : this.name || this.id); return real.get.call(this); }});
+      reads.push(this instanceof HTMLFormElement ? 'form:' + this.id : this instanceof Element && prop === 'textContent'
+        ? 'text:' + (this.id || this.nodeName) : this.name || this.id); return real.get.call(this); }});
   }
   globalThis.calls = 0;
   globalThis.check = () => { calls += 1; return MiBusquedaForm.inspect(); };
@@ -112,11 +122,11 @@ def panel_sentence(page, context, before=""):
 
 
 def test_an_untouched_lever_form_lists_what_is_required_and_reads_no_value(chrome):
-    page, got, _ = read(chrome, "lever", field="phone")
+    page, got, _ = read(chrome, "lever", named=False)
     try:
         assert got["state"] == "missing"
         labels = " | ".join(got["missing"])
-        for asked in ("Resume/CV", "Full name", "Email", LEVER_RADIO):
+        for asked in ("Full name", "Email", LEVER_RADIO):
             assert asked in labels, asked
         assert "Phone" not in labels  # not marked required
         assert page.eval("window.clicked") == 0 and page.eval("window.submitted") == 0
@@ -127,6 +137,7 @@ def test_an_untouched_lever_form_lists_what_is_required_and_reads_no_value(chrom
 def test_after_the_fill_the_panel_is_silent_until_pressed_then_says_ready_and_the_first_human_submit_goes_once(chrome):
     page = chrome.open((FIXTURES / "lever.html").as_uri())
     context = page.isolated()
+    page.eval(WATCH, context)
     page.eval(FORM_JS, context)
     try:
         data = {**ANA, "answers": [{"question": LEVER_RADIO, "answer": "Yes", "scope": "all", "kind": "choice"}]}
@@ -137,7 +148,7 @@ def test_after_the_fill_the_panel_is_silent_until_pressed_then_says_ready_and_th
         page.eval(PANEL % "[]", context)
         assert page.eval("MiBusquedaForm.inspect().state", context) == "filling"  # the fill blocks a submit for 1.5 s
         page.wait("MiBusquedaForm.inspect().state !== 'filling'", timeout=5, context=context)
-        page.eval(WATCH, context)
+        page.eval("reads.length = 0", context)  # the normal prefill read what it fills; the check is judged from here
         page.eval(PANEL % "[]", context)
         values = "JSON.stringify([...document.querySelectorAll('input, textarea, select')].map(n => n.type + n.value + n.checked))"
         before, uploads, clicks = page.eval(values), page.eval("window.uploads.length"), page.eval("window.clickLog.length")
@@ -150,6 +161,7 @@ def test_after_the_fill_the_panel_is_silent_until_pressed_then_says_ready_and_th
         sentence = shown_sentence(page)
         assert sentence.startswith("Última comprobación: Lista para tu clic") and sentence.endswith("vuelve a comprobar.")
         assert page.eval("calls", context) == 1  # one reading, made by the press
+        assert "form:" in " ".join(page.eval("reads", context)) and "email" in page.eval("reads", context)  # the counter does see reads
         assert page.eval(values) == before and page.eval("window.uploads.length") == uploads
         assert page.eval("window.clickLog.length") == clicks + 1  # only the person's own press of «Comprobar ahora»
         assert page.eval("window.submitted") == 0
@@ -164,7 +176,7 @@ def test_after_the_fill_the_panel_is_silent_until_pressed_then_says_ready_and_th
 
 
 def test_a_step_with_only_a_next_button_is_an_intermediate_step_the_person_advances(chrome):
-    page, got, context = read(chrome, "comprobar-paso", field="phone")
+    page, got, context = read(chrome, "comprobar-paso", named=False)
     try:
         assert got["state"] == "step" and got["missing"] == ["Full name"]
         assert "Pulsa Siguiente tú" in panel_sentence(page, context)
@@ -174,7 +186,7 @@ def test_a_step_with_only_a_next_button_is_an_intermediate_step_the_person_advan
 
 
 def test_an_intermediate_step_with_a_rejected_value_says_so_before_suggesting_to_advance(chrome):
-    page, got, context = read(chrome, "comprobar-paso", field="phone", before="document.querySelector('form').insertAdjacentHTML('afterbegin', "
+    page, got, context = read(chrome, "comprobar-paso", named=False, before="document.querySelector('form').insertAdjacentHTML('afterbegin', "
                               "'<label>Email <input type=email name=email value=nada></label>')")
     try:
         assert got["state"] == "step" and got["flagged"] == ["Email"]
@@ -217,12 +229,10 @@ def test_a_visible_challenge_inside_the_application_asks_for_help(chrome, markup
 
 
 def test_two_forms_written_to_are_two_candidates_and_nothing_is_called_ready(chrome):
-    page = chrome.open((FIXTURES / "comprobar-dos-formularios.html").as_uri())
-    context = page.isolated()
-    page.eval(FORM_JS, context)
+    page, context = opened(chrome, "comprobar-dos-formularios")
     try:
-        touch(page, context)
-        touch(page, context, "message")
+        touch(page, context, 0)
+        touch(page, context, 1)
         got = page.eval("MiBusquedaForm.inspect()", context)
         assert (got["state"], got["reason"]) == ("help", "forms")
     finally:
@@ -230,7 +240,7 @@ def test_two_forms_written_to_are_two_candidates_and_nothing_is_called_ready(chr
 
 
 def test_the_application_is_the_form_that_sends_and_a_contact_form_is_never_read(chrome):
-    page, got, _ = read(chrome, "comprobar-contacto", "document.querySelector('#application input').value = 'Ana'")
+    page, got, _ = read(chrome, "comprobar-contacto", "document.querySelector('#application input[name=name]').value = 'Ana'")
     try:
         assert got["state"] == "ready"  # the contact form's required message stays unread
     finally:
@@ -299,22 +309,23 @@ def test_a_page_notice_is_flagged_by_its_field_and_never_copied_to_the_panel(chr
         page.close()
 
 
-def test_the_check_changes_no_id_the_panel_links_to(chrome):
-    page = chrome.open((FIXTURES / "lever.html").as_uri())
-    context = page.isolated()
-    page.eval(FORM_JS, context)
+def test_the_check_that_read_the_application_changes_no_id_the_panel_links_to(chrome):
+    page, context = opened(chrome, "comprobar-base")
     try:
+        touch(page, context)
+        page.eval("document.querySelector('input[name=name]').value = 'Ana'; document.querySelector('input[name=email]').value = ''")
         listed = page.eval("MiBusquedaForm.describe().filter(f => f.name === 'email').map(f => f.id)[0]", context)
         page.eval("Element.prototype.scrollIntoView = function () { window.reached = this.name; };", context)
         page.eval(PANEL % json.dumps([{"id": listed, "label": "Email", "note": "tuyo"}]), context)
-        shown_sentence(page)
+        assert shown_sentence(page).startswith("Última comprobación: Falta contestar: Email")  # the application was read
         press(page, panel_node(page, "B", "Email"))
         assert page.eval("window.reached", context) == "email"  # the link made before the check still reaches its field
     finally:
         page.close()
 
 
-BASE_DONE = ("document.querySelector('input[name=email]').value = 'a@example.test';")
+BASE_DONE = ("document.querySelector('input[name=name]').value = 'Ana';"
+             "document.querySelector('input[name=email]').value = 'a@example.test';")
 
 
 def inject(markup, where="form"):
@@ -326,11 +337,15 @@ def inject(markup, where="form"):
     ("<input type=password name=pw form=nowhere>", "ignored", ""),
     ("<div inert><button type=submit>Enviar</button></div>", "ready", ""),
     ("<input type=text name=hidden required style='display:none'>", "check", ""),
+    ("<input type=text name=honeypot required>", "check", ""),
+    ("<div style='opacity:0'><button type=submit>Enviar</button></div>", "ready", ""),
+    ("<div role=group aria-label='Pick a branch' aria-invalid=true><span>Madrid</span></div>", "check", ""),
+    ("<div><label>Country *</label><button type=button aria-haspopup=listbox>Choose</button></div>", "help", "custom"),
+    ("<form id=other></form><div role=group aria-required=true aria-label='Pick'><button type=button form=other aria-pressed=true>Yes</button></div>",
+     "help", "custom"),
 ])
 def test_the_forms_own_controls_decide_the_result(chrome, markup, state, reason):
-    page = chrome.open((FIXTURES / "comprobar-base.html").as_uri())
-    context = page.isolated()
-    page.eval(FORM_JS, context)
+    page, context = opened(chrome, "comprobar-base")
     page.eval("document.querySelector('form').id = 'app'")
     try:
         touch(page, context)
@@ -339,16 +354,16 @@ def test_the_forms_own_controls_decide_the_result(chrome, markup, state, reason)
         if state == "ignored":  # a password owned by no form is not part of this application
             state = "ready"
         assert got["state"] == state and got["reason"] == reason
-        if state == "check":
+        if "Pick a branch" in markup:
+            assert got["flagged"] == ["Pick a branch"]
+        elif state == "check":
             assert got["flagged"] == ["un campo que no veo"]
     finally:
         page.close()
 
 
 def test_a_password_that_belongs_to_the_form_from_outside_asks_for_help(chrome):
-    page = chrome.open((FIXTURES / "comprobar-base.html").as_uri())
-    context = page.isolated()
-    page.eval(FORM_JS, context)
+    page, context = opened(chrome, "comprobar-base")
     page.eval("document.querySelector('form').id = 'app'")
     try:
         touch(page, context)
@@ -416,43 +431,57 @@ def test_a_reading_that_cannot_be_made_replaces_the_old_ready_with_help(chrome):
 
 
 def test_a_step_shows_one_next_action_and_the_panel_keeps_the_human_control_notice(chrome):
-    page, got, context = read(chrome, "comprobar-paso", field="phone")
+    page, got, context = read(chrome, "comprobar-paso", named=False)
     try:
         assert any("pulsa Enviar tú" in t for t in panel_texts_after(page, context, False))
         texts = panel_texts_after(page, context, True)
         assert any("Pulsa Siguiente tú" in t for t in texts) and not any("Enviar" in t for t in texts)
-        assert any("No se envió nada" in t for t in texts)
+        assert any("Hunter no envió la solicitud al comprobarla" in t for t in texts)
     finally:
         page.close()
 
 
-def test_with_no_form_written_to_nothing_is_read_and_the_answer_is_help(chrome):
-    page = chrome.open((FIXTURES / "comprobar-contacto.html").as_uri())
+def opened(chrome, system):
+    page = chrome.open((FIXTURES / f"{system}.html").as_uri())
     context = page.isolated()
+    page.eval(WATCH, context)
     page.eval(FORM_JS, context)
+    return page, context
+
+
+def test_when_nothing_took_the_cv_nothing_is_read_and_the_answer_is_help(chrome):
+    page, context = opened(chrome, "comprobar-contacto")
     try:
-        page.eval(WATCH, context)
         page.eval(PANEL % "[]", context)
-        assert page.eval("reads", context) == []
         assert "No distingo cuál es el formulario" in shown_sentence(page)
-        assert page.eval("calls", context) == 1 and page.eval("reads", context) == []  # the reading touched no control or form
+        assert page.eval("calls", context) == 1 and page.eval("reads", context) == []  # no control, form or notice was read
     finally:
         page.close()
 
 
-def test_a_lone_contact_form_with_a_submit_is_not_taken_for_the_application(chrome):
-    page = chrome.open((FIXTURES / "comprobar-contacto.html").as_uri())
-    context = page.isolated()
-    page.eval(FORM_JS, context)
+def test_a_contact_form_that_only_took_a_name_is_never_the_application_and_is_not_read(chrome):
+    page, context = opened(chrome, "comprobar-contacto")
+    try:
+        touch(page, context, 0, fill="name")  # the normal prefill recognises a name there
+        page.eval(PANEL % "[]", context)
+        assert "No distingo cuál es el formulario" in shown_sentence(page)
+        assert page.eval("calls", context) == 1 and page.eval("reads", context) == []
+    finally:
+        page.close()
+
+
+def test_with_the_cv_in_the_application_the_contact_form_and_its_notice_are_never_read(chrome):
+    page, context = opened(chrome, "comprobar-contacto")
     try:
         touch(page, context)
-        page.eval("document.querySelector('#contact textarea').value = 'hola'")
-        page.eval(WATCH, context)
+        page.eval("document.querySelector('#application input[name=name]').value = 'Ana'")
         page.eval(PANEL % "[]", context)
         assert shown_sentence(page).startswith("Última comprobación: Lista para tu clic")
-        assert "message" not in page.eval("reads", context) and "form:contact" not in page.eval("reads", context)
+        got = page.eval("reads", context)
+        assert "name" in got and "form:application" in got  # the application is read: the observer works
+        assert not any(r in got for r in ("message", "email", "form:contact", "text:contact-alert"))
         page.eval("document.querySelector('#application').replaceWith(document.querySelector('#application').cloneNode(true))")
-        assert "No distingo cuál es el formulario" in shown_sentence(page)  # a form that replaced the one filled is nobody's yet
+        assert "No distingo cuál es el formulario" in shown_sentence(page)  # a replacement is nobody's until Hunter fills it
     finally:
         page.close()
 

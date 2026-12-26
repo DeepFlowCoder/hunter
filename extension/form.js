@@ -24,8 +24,9 @@
   let controls = new Map();
   let labels = new Map();
   let guards = 0;
-  // The forms Hunter wrote into: the only positive sign of which form is the application.
-  const touched = new Set();
+  // The form that took the CV (a contact form never does): the one positive sign of which form is the application. A weak
+  // reference keeps no page data alive; "many" means two forms took one, so none is identified.
+  let application;
 
   const clean = (text) => String(text || "").replace(/\s+/g, " ").trim();
   const norm = (text) => clean(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -313,6 +314,7 @@
   // and not reported, so the person's own edits and the CV already attached stay.
   async function apply(decisions, files, { onlyEmpty = false } = {}) {
     const results = [];
+    const attached = new Set();
     guard(true);
     try {
       for (const d of decisions) {
@@ -321,11 +323,14 @@
         const done = d.action === "fill" ? await fill(target, d.value, labels.get(d.id))
           : d.action === "file" ? attach(target, (files || {})[d.which]) : false;
         results.push({ ...d, done });
-        const first = Array.isArray(target) ? target[0] : target;
-        const owner = done && first && (first.form || first.closest("form"));
-        if (owner) touched.add(owner);
+        if (done && d.action === "file" && target && target.form) attached.add(target.form);
       }
     } finally {
+      if (attached.size) {
+        const known = application instanceof WeakRef ? application.deref() : undefined;
+        if (known && known.isConnected) attached.add(known);
+        application = attached.size === 1 ? new WeakRef([...attached][0]) : "many";
+      }
       setTimeout(() => guard(false), 1500);
     }
     return results;
@@ -440,7 +445,7 @@
       const again = el("button", "Comprobar ahora", "margin:8px 0 0;padding:8px 12px;min-height:44px;cursor:pointer");
       again.addEventListener("click", () => {
         // A reading that cannot be made replaces the old answer: a stale «Lista» must never stand.
-        note.textContent = "No se envió nada: el clic es tuyo.";
+        note.textContent = "Hunter no envió la solicitud al comprobarla: el clic es tuyo.";
         try {
           out.textContent = `Última comprobación: ${describeReading(summary.check())} Si cambias algo, vuelve a comprobar.`;
         } catch (error) {
@@ -469,7 +474,8 @@
     .replace(/^[ .:!]+|[ .:!]+$/g, "");
 
   // What the person could press: shown, enabled and not inert or fully transparent.
-  const usable = (b) => visible(b) && !b.matches(":disabled") && !b.closest("[inert]") && getComputedStyle(b).opacity !== "0"
+  const faded = (n) => { for (let node = n; node; node = node.parentElement) if (getComputedStyle(node).opacity === "0") return true; return false; };
+  const usable = (b) => visible(b) && !b.matches(":disabled") && !b.closest("[inert]") && !faded(b)
     && b.getAttribute("aria-disabled") !== "true";
 
   // The usable buttons of a form by its own owner list (it follows the form= attribute), with whether each submits. An
@@ -484,11 +490,14 @@
       .map((b) => ({ text: textOf(b), submit: own.includes(b) && (b.type === "submit" || b.type === "image") }));
   }
 
-  // A label that never repeats what the person typed or what the page's own error says, even when the error sits in the label.
+  // A label that never repeats what the person typed or an error the page put inside the label or legend itself; the page's
+  // other notices are never read for it.
   function safeLabel(label, items) {
-    let out = label || "";
-    const secrets = [...document.querySelectorAll(PAGE_ERRORS)].map((n) => clean(n.textContent))
+    const homes = items.flatMap((el) => [...(el.labels || []), el.closest("fieldset") && el.closest("fieldset").querySelector("legend")]
+      .filter(Boolean));
+    const secrets = homes.flatMap((node) => [...node.querySelectorAll(PAGE_ERRORS)].map((n) => clean(n.textContent)))
       .concat(items.map((el) => (typeof el.value === "string" && !["checkbox", "radio"].includes(el.type) ? clean(el.value) : "")));
+    let out = label || "";
     for (const text of secrets) if (text.length > 2) out = out.split(text).join(" ");
     return clean(out) || "(sin etiqueta)";
   }
@@ -499,10 +508,9 @@
   function inspect() {
     const result = (state, extra = {}) => ({ state, missing: [], flagged: [], reason: "", ...extra });
     if (guards > 0) return result("filling");
-    // The application is the one visible form Hunter wrote into; with none or several (or one that was replaced, which is no longer shown) nothing is read.
-    const apps = [...touched].filter((f) => visible(f));
-    if (apps.length !== 1) return result("help", { reason: "forms" });
-    const form = apps[0];
+    // The application is the form that took the CV; with none, two, or one that was replaced (no longer shown) nothing is read.
+    const form = application === "many" ? undefined : application && application.deref();
+    if (!form || !form.isConnected || !visible(form)) return result("help", { reason: "forms" });
     const owned = [...ownerList.call(form)];
     if (owned.some((n) => n.type === "password")) return result("help", { reason: "password" });
     if ([...form.querySelectorAll(BLOCKERS)].some(visible)) return result("help", { reason: "captcha" });
@@ -513,10 +521,10 @@
       || n instanceof HTMLTextAreaElement)) {
       const type = (el.type || "").toLowerCase();
       const name = el.getAttribute("name") || el.getAttribute("data-automation-id") || el.id || "";
-      if (SKIP.has(type) || el.matches(":disabled") || IGNORE.test(name) || IGNORE.test(el.className || "")) continue;
-      const shown = type === "file" || (!el.readOnly && visible(el));
-      // The browser refuses a send for any control it validates, hidden by the page or not.
-      if (!shown) {
+      // The browser refuses a send for any control it validates, whether Hunter reads or fills it or not.
+      const unseen = SKIP.has(type) || IGNORE.test(name) || IGNORE.test(el.className || "")
+        || !(type === "file" || (!el.readOnly && visible(el)));
+      if (unseen || el.matches(":disabled")) {
         if (el.willValidate && !el.validity.valid) flagged.push("un campo que no veo");
         continue;
       }
@@ -538,12 +546,12 @@
     }
     // A required question drawn with custom controls (buttons, ARIA widgets): answered only if its own state says so;
     // with no state to read the reading cannot tell and asks for help instead of calling the form ready.
-    const mine = (n) => !(n instanceof HTMLInputElement) || n.form === form;
+    const mine = (n) => n.form === undefined || n.form === form;
     const custom = [...form.querySelectorAll("[aria-required=true]")].filter((n) => !n.matches("input, select, textarea") && visible(n));
     const yesNo = new Set();
     for (const button of form.querySelectorAll("button")) {
       const parent = button.parentElement;
-      if (!parent || yesNo.has(parent) || !YES_NO.test(clean(button.textContent)) || !visible(button)) continue;
+      if (!mine(button) || !parent || yesNo.has(parent) || !YES_NO.test(clean(button.textContent)) || !visible(button)) continue;
       const group = [...parent.querySelectorAll("button")];
       if (group.length < 2 || !group.every((b) => YES_NO.test(clean(b.textContent)))) continue;
       yesNo.add(parent);
@@ -559,6 +567,17 @@
       const label = safeLabel(labelOf(node) || nearby(node, states), states);
       if (!on) missing.push(label);
       else if (node.getAttribute("aria-invalid") === "true" || node.closest("[aria-invalid=true]")) flagged.push(label);
+    }
+    // A custom menu (a button that opens a list) marked required cannot be read, and Hunter never opens it to find out.
+    for (const menu of form.querySelectorAll("button[aria-haspopup], [role=combobox]:not(input):not(select)")) {
+      if (mine(menu) && visible(menu) && (menu.getAttribute("aria-required") === "true"
+        || /[*\u2731]/.test(labelOf(menu) || nearby(menu.parentElement, [menu])))) return result("help", { reason: "custom" });
+    }
+    // A question the page marks invalid is flagged by its label even when it is optional or already answered.
+    for (const node of form.querySelectorAll("[aria-invalid=true]")) {
+      if (node.matches("input, select, textarea") || !mine(node) || !visible(node)) continue;
+      const label = safeLabel(labelOf(node), []);
+      if (!flagged.includes(label)) flagged.push(label);
     }
     // The page's own notices are never copied: their text can hold what the person typed.
     if ([...form.querySelectorAll("[role=alert]")].some((n) => visible(n) && clean(n.textContent))) flagged.push("un aviso de la página");
