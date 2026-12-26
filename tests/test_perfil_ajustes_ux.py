@@ -173,7 +173,7 @@ def test_claude_y_gastos_reads_as_a_table_of_consent(running):
     page = running.browser.get("/ajustes/claude")[2]
     models = page.split("Modelos de IA</h3>")[1].split("Claves de Anthropic")[0]
     rows = models.split("<div class=mrow>")[1:]
-    assert len(rows) == 8
+    assert len(rows) == 9
     for row in rows:
         assert "<div class=mstate>" in row and "<p class=consent><b>" in row and "recibe:" in row  # who receives and what they read
     assert "<span class=\"chip is-ok\">Encendido</span>" in rows[0] and rows[0].count("Apagar la evaluación") == 1
