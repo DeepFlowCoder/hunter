@@ -186,13 +186,14 @@ def consent_kind(label, *, required=True):
         return "certify_truth"
     if CERTIFY.search(text):
         return None
-    kinds = {kind for kind, rx in CONSENT_TYPES if rx.search(text)}
+    sender = re.sub(r"\bfrom (?:\w+ ){0,3}\w+$", " ", text)  # who sends: a company name, a few words at the end
+    # The type is named by what is asked for, never by the sender: «from Example Marketing» says nothing about the object.
+    kinds = {kind for kind, rx in CONSENT_TYPES if rx.search(sender)}
     kind = next(iter(kinds)) if len(kinds) == 1 else None
     if kind and not CONSENT_ACT.search(text):
         return None
     if kind and kind != "consent_required" and not OPTIN_ACT.search(text):
         return None
-    sender = re.sub(r"\bfrom (?:\w+ ){0,3}\w+$", " ", text)  # who sends: a company name, a few words at the end
     if kind and kind != "consent_required" and not _only(sender, CONSENT_ACT, CONSENT_WORDS, OPTIN_WORDS, *(rx for _, rx in CONSENT_TYPES)):
         return None
     if kind == "consent_required" and not (required and _only(text, CONSENT_WORDS)):

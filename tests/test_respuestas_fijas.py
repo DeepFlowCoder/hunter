@@ -135,6 +135,8 @@ def test_a_consent_names_an_act_and_an_object_and_a_subcategory_is_not_the_saved
     for label in ("Contact me about my application", "Subscribe to updates about my application", "Keep me updated about my application",
                   "Opt in to updates about my application"):  # a verb alone names no saved type
         assert one(label, standing={"consents": {"marketing": "no", "talent_pool": "no"}})["action"] == "leave", label
+    assert one("Receive updates about my application from Example Marketing", standing={"consents": {"marketing": "no"}})["action"] == "leave"
+    assert one("I agree to receive marketing emails from Example Marketing", standing={"consents": {"marketing": "no"}})["action"] != "leave"
     assert one("I agree to receive marketing communications about new roles", standing={"consents": {"marketing": "no"}})["action"] != "leave"
     assert one("I acknowledge*", standing={"consents": {"consent_required": "yes"}})["action"] == "leave"  # an act without an object
     options = ["Yes", "No", "Prefer not to say"]

@@ -33,7 +33,7 @@ OPEN_PANEL = """(() => { const real = Element.prototype.attachShadow; window.pan
 })()"""
 LOADS = iter(range(1000))
 VACANCY = json.dumps({"destinations": [FORM_URL]})  # what the door sends with its answer for this vacancy
-ORIGINAL = "original"  # run_bridge's `action`: leave the recorded sample's form exactly as the vendor's markup has it
+ORIGINAL = "original"  # run_bridge's `action`: leave the synthetic sample's form exactly as stored
 # The recorded samples carry no method or action of their own. The positive cases below configure the form to post to the
 # application address the app builds for the vacancy, the one sign of which form it is: that shows the rule's behaviour with
 # such a form, not that a vendor's real forms expose that method and address.
@@ -243,8 +243,9 @@ def test_a_salary_the_person_clears_is_not_filled_again_at_the_next_step(chrome,
     "document.getElementById('question_15').insertAdjacentHTML('afterbegin', '<option value=2>MXN 95,000 per month</option>')",
     "document.getElementById('question_15').disabled = true",
     "document.body.insertAdjacentHTML('beforeend', '<fieldset id=fs disabled></fieldset>'); document.getElementById('fs').append(document.getElementById('question_15'))",
+    "document.getElementById('application-form').insertAdjacentHTML('beforeend', '<button type=submit formaction=\"https://elsewhere.example/send\">Send</button>')",
 ], ids=["moved to another form", "option no longer unique", "option no longer selectable", "equivalent label", "value shared by another option",
-        "menu disabled", "menu in a disabled fieldset"])
+        "menu disabled", "menu in a disabled fieldset", "a button now sends elsewhere"])
 def test_a_choice_that_changed_under_the_door_is_left_to_the_person(chrome, running, role, change):
     page, context = run_bridge(chrome, running, role, at_answer=change)
     try:
@@ -606,13 +607,90 @@ def test_the_extensions_reading_keeps_a_legend_over_a_field_that_is_not_a_choice
 
 
 @pytest.mark.parametrize("fixture, url", [("greenhouse-reglas", FORM_URL), ("workday-reglas", FORM_URL)])
-def test_a_recorded_sample_as_the_vendor_wrote_it_gets_no_rule(chrome, running, role, fixture, url):
-    """Intent (plan: rules need a positive sign of the vacancy's form): the samples without the configured method and address
-    are left to the person, so the abstention does not depend on the test's own rewriting."""
+def test_a_synthetic_sample_left_as_stored_gets_no_rule(chrome, running, role, fixture, url):
+    """Intent (plan: rules need a positive sign of the vacancy's form): the repository's synthetic samples, modelled on each
+    vendor's form and left as stored (no method or address of their own), get no rule, so the abstention does not depend on the
+    test's rewriting. It shows abstention without a configured destination, not compatibility with a real vendor's form."""
     page, context = run_bridge(chrome, running, role, fixture=fixture, action=ORIGINAL)
     try:
         assert page.eval("document.querySelector('form').getAttribute('action')") is None
         assert checked(page, "terms") is False and checked(page, "newsletter") is False
         assert rows(page, context) == []
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize("enable, ticked", [("", True), ("document.getElementById('late').disabled = false", False)])
+def test_a_radio_that_was_disabled_when_read_and_is_enabled_before_the_write_makes_the_answer_ambiguous(chrome, running, role, enable, ticked):
+    """Intent (decided design: one reading of the question, checked again before every write): the same nodes, but a usable
+    option equal to the planned one now exists, so the saved answer no longer names exactly one option."""
+    group = """document.getElementById('application-form').insertAdjacentHTML('beforeend',
+      `<fieldset><legend>I accept the data processing terms*</legend><label><input type=radio name=dp value=y> Yes</label>
+       <label><input type=radio name=dp value=n> No</label></fieldset>
+       <label><input id=late type=radio name=dp value=z disabled> Yes</label>`)"""
+    page, context = run_bridge(chrome, running, role, before=group, at_answer=enable)
+    try:
+        assert page.eval("[...document.getElementsByName('dp')].some((r) => r.checked)") is ticked
+        assert checked(page, "truth") is True
+    finally:
+        page.close()
+
+
+def test_a_question_keeps_its_identity_when_the_page_inserts_a_form_before_it(chrome, running, role):
+    """Intent (decided design: a question's memory is the question, not its place on the page): the person's untick stays
+    theirs when the page replaces the box and inserts an empty form ahead of the application form."""
+    page, context = run_bridge(chrome, running, role, saved={"consent_marketing": "no"})
+    try:
+        page.eval("""(() => { const old = document.getElementById('terms'); old.click(); const fresh = old.cloneNode(true);
+          fresh.checked = false; old.replaceWith(fresh); })()""")
+        page.eval("document.body.insertAdjacentHTML('afterbegin', '<form id=empty></form>')")
+        b = running.browser
+        assert b.post(BASE, {"csrf": b.csrf(), "consent_consent_required": "yes", "consent_marketing": "no"})[0] == 303
+        fields = door(running, role, page.eval("MiBusquedaForm.describe({windowOnly: true})", context), "after-insert")
+        decision = fields["I agree to the Terms of Use and the Privacy Policy*"]
+        assert decision["action"] == "tick"
+        page.eval(f"MiBusquedaForm.apply({json.dumps(list(fields.values()))}, {{}}, {{onlyEmpty: true, windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)
+        assert checked(page, "terms") is False
+    finally:
+        page.close()
+
+
+def test_a_menu_the_page_recreates_with_another_selection_is_no_longer_called_the_persons_rule(chrome, running, role):
+    """Intent (plan: «resaltado para revisar»): after the page puts another option in the salary menu, the next step neither
+    lists it under «Con tu regla» nor leaves the rule's outline on it."""
+    page, context = run_bridge(chrome, running, role)
+    try:
+        assert "What is your expected salary range?" in " ".join(rows(page, context))
+        page.eval("document.getElementById('question_15').selectedIndex = 1")
+        assert page.eval("document.getElementById('question_15').value") != "2"
+        fields = door(running, role, page.eval("MiBusquedaForm.describe({windowOnly: true})", context), "after-recreate")
+        page.eval(f"MiBusquedaForm.apply({json.dumps(list(fields.values()))}, {{}}, {{onlyEmpty: true, windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)
+        assert page.eval("document.getElementById('question_15').value") != "2"
+        assert page.eval("document.getElementById('question_15').parentElement.style.outline + document.getElementById('question_15').style.outline") == ""
+    finally:
+        page.close()
+
+
+def test_a_saved_eligibility_answer_is_chosen_and_marked_in_the_page_and_stops_after_its_delete_button(chrome, running, role, tmp_path):
+    """Intent (the approved plan: what the rule marked returns to the person when it is revoked): the visible option, the
+    dashed outline and the «Con tu regla» row are read in the page after Guardar respuesta; in a new form after Borrar the
+    question is empty, no longer outlined as the rule's and no longer listed, whatever the door answered."""
+    b = running.browser
+    action, fields = press_button(chrome, tmp_path, b.get(BASE)[2], "Guardar respuesta", pregunta=SPONSORSHIP.rstrip("*"), respuesta="No")
+    assert b.post(action, fields)[0] == 303
+    page, context = run_bridge(chrome, running, role, fixture="greenhouse", saved={"consent_marketing": "no"})
+    try:
+        assert page.eval("document.getElementById('question_3').selectedOptions[0].text") == "No"
+        assert "dashed" in page.eval("document.getElementById('question_3').style.outline")
+        assert any(SPONSORSHIP.rstrip("*").split(" to work")[0] in row for row in rows(page, context))
+    finally:
+        page.close()
+    action, fields = press_button(chrome, tmp_path, b.get("/prellenado")[2], "Borrar")
+    assert b.post(action, fields)[0] == 303
+    page, context = run_bridge(chrome, running, role, fixture="greenhouse", saved={"consent_marketing": "no"})
+    try:
+        assert page.eval("document.getElementById('question_3').value") == ""
+        assert "dashed" not in page.eval("document.getElementById('question_3').style.outline")  # pending again, not the rule's
+        assert not any("visa sponsorship" in row for row in rows(page, context))
     finally:
         page.close()
