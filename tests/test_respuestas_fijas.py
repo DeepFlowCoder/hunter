@@ -126,6 +126,9 @@ def test_a_consent_names_an_act_and_an_object_and_a_subcategory_is_not_the_saved
     assert one("Do you have marketing experience?", "select", ["Yes", "No"], {"consents": {}})["action"] == "leave"
     assert one("Do you have marketing experience?", standing={"consents": {"marketing": "no"}})["action"] == "leave"
     assert one("Would you like to work in marketing?", standing={"consents": {"marketing": "no"}})["action"] == "leave"
+    assert one("Would you like to be in marketing?", standing={"consents": {"marketing": "no"}})["action"] == "leave"
+    assert one("I agree to the marketing strategy", standing={"consents": {"marketing": "no"}})["action"] == "leave"  # agreeing is not receiving
+    assert one("Receive marketing with the partner arbitration", standing={"consents": {"marketing": "no"}})["action"] == "leave"
     assert one("I acknowledge*", standing={"consents": {"consent_required": "yes"}})["action"] == "leave"  # an act without an object
     options = ["Yes", "No", "Prefer not to say"]
     assert one("Are you a protected veteran?", "select", options, {"demographic": {"veteran": "yes"}})["action"] == "leave"

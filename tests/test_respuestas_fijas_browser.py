@@ -410,3 +410,18 @@ def test_a_radio_group_whose_options_sit_in_two_forms_gets_no_rule(chrome, runni
         assert checked(page, "terms") is False  # with a control of the question in another form, no form is certain to be the application
     finally:
         page.close()
+
+
+def test_an_ordinary_chrome_fill_still_accepts_a_menu_the_form_rebuilds_but_a_rule_does_not(chrome, running, role):
+    page, context = run_bridge(chrome, running, role, saved={"consent_marketing": "no"})
+    try:
+        page.eval("""(() => { const s = document.getElementById('question_15'); s.value = '';
+          s.addEventListener('change', () => { const v = s.value; s.innerHTML = s.innerHTML; s.value = v; }); })()""")  # the form rebuilds its options on change
+        menu = next(f for f in page.eval("MiBusquedaForm.describe()", context) if f["label"] == "What is your expected salary range?")
+        decision = {"id": menu["id"], "label": menu["label"], "action": "fill", "value": "MXN 90,000 per month"}
+        assert page.eval(f"MiBusquedaForm.apply([{json.dumps(decision)}], {{}})", context, wait=True)[0]["done"] is True  # as it always was
+        page.eval("document.getElementById('question_15').value = ''")
+        rule = json.dumps({**decision, "origin": "regla", "category": "sueldo"})
+        assert page.eval(f"MiBusquedaForm.apply([{rule}], {{}}, {{windowOnly: true}})", context, wait=True)[0]["done"] is False
+    finally:
+        page.close()
