@@ -125,6 +125,7 @@ def test_a_rule_and_an_ordinary_answer_to_the_same_question_live_side_by_side(tm
 def test_a_consent_names_an_act_and_an_object_and_a_subcategory_is_not_the_saved_status():
     assert one("Do you have marketing experience?", "select", ["Yes", "No"], {"consents": {}})["action"] == "leave"
     assert one("Do you have marketing experience?", standing={"consents": {"marketing": "no"}})["action"] == "leave"
+    assert one("Would you like to work in marketing?", standing={"consents": {"marketing": "no"}})["action"] == "leave"
     assert one("I acknowledge*", standing={"consents": {"consent_required": "yes"}})["action"] == "leave"  # an act without an object
     options = ["Yes", "No", "Prefer not to say"]
     assert one("Are you a protected veteran?", "select", options, {"demographic": {"veteran": "yes"}})["action"] == "leave"

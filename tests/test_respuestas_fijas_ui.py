@@ -218,3 +218,11 @@ def test_saving_mis_datos_afterwards_keeps_the_standing_answers(running, role):
     assert b.post("/prellenado/datos", {"csrf": b.csrf(), **ANA, "phone": "+52 55 1111 1111"})[0] == 303
     assert prefill.load_data()["phone"] == "+52 55 1111 1111"
     assert prefill.load_data()["standing"]["consents"] == {"certify_truth": "yes"}
+
+
+def test_por_enviar_calls_a_rule_a_proposal_to_check_and_never_nothing_pending(running, role):
+    b = running.browser
+    assert save(b, consent_marketing="no", consent_certify_truth="yes")[0] == 303
+    assert window_fill(running, role)[0] == 200
+    page = b.get("/por-enviar")[2]
+    assert "propuestas por comprobar en la ventana" in page and "nada pendiente" not in page

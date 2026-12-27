@@ -163,11 +163,12 @@ def test_nothing_is_written_when_the_page_changes_while_the_door_answers(chrome,
 def test_the_extension_world_never_ticks_a_box_even_when_told_to(chrome, running, role):
     page, context = run_bridge(chrome, running, role, saved={"consent_marketing": "no"})
     try:
-        page.eval("MiBusquedaForm.describe().length", context)
-        terms = page.eval("MiBusquedaForm.describe().find((f) => f.name === 'terms').id", context)
-        tick = {"id": terms, "label": "x", "action": "tick", "origin": "regla", "category": "consent_required"}
-        result = page.eval(f"MiBusquedaForm.apply([{json.dumps(tick)}], {{}})", context, wait=True)[0]
-        assert result["done"] is False and checked(page, "terms") is False
+        terms = next(f for f in page.eval("MiBusquedaForm.describe()", context) if f["name"] == "terms")
+        tick = json.dumps({"id": terms["id"], "label": terms["label"], "action": "tick", "origin": "regla", "category": "consent_required"})
+        extension = page.eval(f"MiBusquedaForm.apply([{tick}], {{}})", context, wait=True)[0]
+        assert extension["done"] is False and checked(page, "terms") is False
+        window = page.eval(f"MiBusquedaForm.apply([{tick}], {{}}, {{windowOnly: true}})", context, wait=True)[0]
+        assert window["done"] is True and checked(page, "terms") is True  # the same valid decision: only windowOnly differs
     finally:
         page.close()
 
@@ -193,6 +194,9 @@ def test_the_lever_demographics_fill_from_the_saved_choice_through_the_same_brid
     try:
         listed = rows(page, context)
         assert "What is your gender identity?" in listed and "Race" in listed
+        chosen = page.eval("[...document.querySelectorAll('select')].map((el) => el.selectedOptions[0].text)")
+        assert chosen == ["Prefer not to say", "Decline to self-identify"]  # each question's own decline option
+        assert page.eval("[...document.querySelectorAll('select')].every((el) => el.style.outline.includes('dashed'))")
         assert page.eval("window.submitted") == 0
     finally:
         page.close()
@@ -219,7 +223,12 @@ def test_a_salary_the_person_clears_is_not_filled_again_at_the_next_step(chrome,
     "document.body.insertAdjacentHTML('beforeend', '<form id=other></form>'); document.getElementById('other').append(document.getElementById('question_15'))",
     "document.getElementById('question_15').insertAdjacentHTML('beforeend', '<option value=9>MXN 90,000 per month</option>')",
     "document.getElementById('question_15').querySelector('option[value=\\'2\\']').disabled = true",
-], ids=["moved to another form", "option no longer unique", "option no longer selectable"])
+    "document.getElementById('question_15').insertAdjacentHTML('beforeend', '<option value=9>MXN 90,000 PER MONTH</option>')",
+    "document.getElementById('question_15').insertAdjacentHTML('afterbegin', '<option value=2>MXN 95,000 per month</option>')",
+    "document.getElementById('question_15').disabled = true",
+    "document.body.insertAdjacentHTML('beforeend', '<fieldset id=fs disabled></fieldset>'); document.getElementById('fs').append(document.getElementById('question_15'))",
+], ids=["moved to another form", "option no longer unique", "option no longer selectable", "equivalent label", "value shared by another option",
+        "menu disabled", "menu in a disabled fieldset"])
 def test_a_choice_that_changed_under_the_door_is_left_to_the_person(chrome, running, role, change):
     page, context = run_bridge(chrome, running, role, at_answer=change)
     try:
@@ -261,5 +270,60 @@ def test_a_group_disabled_option_is_neither_described_nor_chosen_and_a_required_
         assert chosen["done"] is False and page.eval("document.getElementById('grouped').value") == ""
         radios = next(f for f in page.eval("MiBusquedaForm.describe()", context) if f["kind"] == "radio" and f["name"] == "dp")
         assert radios.get("required") is True
+    finally:
+        page.close()
+
+
+def test_a_second_form_on_the_page_gets_no_rule_and_neither_do_two_forms_of_the_same_size(chrome, running, role):
+    alerts = """document.body.insertAdjacentHTML('beforeend', '<form id=alerts><label><input type=checkbox name=alerts> I agree to receive marketing emails</label></form>')"""
+    page, context = run_bridge(chrome, running, role, saved={"consent_marketing": "yes"}, before=alerts)
+    try:
+        assert checked(page, "newsletter") is True  # the application form still fills
+        assert checked(page, "alerts") is False  # a lone alerts form beside it is not the application
+    finally:
+        page.close()
+    split = """document.body.insertAdjacentHTML('beforeend', '<form id=second></form>');
+      const second = document.getElementById('second');
+      for (const id of ['first_name', 'email', 'question_10', 'question_11', 'question_12', 'question_13', 'question_14', 'question_15']) {
+        second.append(document.getElementById(id).closest('div')); }
+      second.insertAdjacentHTML('beforeend', '<label><input type=checkbox name=extra1> One</label><label><input type=checkbox name=extra2> Two</label><label><input type=checkbox name=extra3> Three</label>')"""
+    page, context = run_bridge(chrome, running, role, saved={"consent_marketing": "yes", "consent_consent_required": "yes"}, before=split)
+    try:
+        sizes = page.eval("[...document.forms].map((f) => [...f.elements].filter((e) => e.offsetParent && e.tagName !== 'BUTTON').length)")
+        assert sizes[0] == sizes[1], sizes  # nothing says which of the two is the application
+        assert checked(page, "newsletter") is False and checked(page, "terms") is False
+    finally:
+        page.close()
+
+
+def test_an_answer_the_person_gives_while_hunter_replies_stays(chrome, running, role):
+    page, context = run_bridge(chrome, running, role, at_answer="""
+      document.getElementById('question_10').value = '0'; document.getElementById('question_15').value = '3';
+      document.getElementById('newsletter').checked = true; document.getElementById('newsletter').checked = false;""")
+    try:
+        assert page.eval("document.getElementById('question_10').value") == "0"
+        assert page.eval("document.getElementById('question_15').value") == "3"
+        assert "What is your expected salary range?" in left_rows(page, context)
+        assert page.eval("document.getElementById('question_11').value") == "1"  # an untouched question still gets its saved «yes»
+        assert checked(page, "truth") is True  # a box nobody touched is still ticked
+    finally:
+        page.close()
+
+
+def test_only_the_questions_own_marks_make_it_required(chrome):
+    page = chrome.open((FIXTURES / "greenhouse-reglas.html").as_uri())
+    context = page.isolated()
+    try:
+        page.eval(FORM_JS, context)
+        page.eval("""document.body.insertAdjacentHTML('beforeend', `
+          <fieldset><legend>Consents *</legend><label><input type=checkbox name=shared1> Share one</label>
+            <label><input type=checkbox name=shared2> Share two</label></fieldset>
+          <div role=radiogroup aria-required=true aria-label="Do you accept the data terms?">
+            <label><input type=radio name=grp value=y> Yes</label><label><input type=radio name=grp value=n> No</label></div>
+          <div role=radiogroup aria-label="Do you accept the sms terms?">
+            <label><input type=radio name=plain value=y> Yes</label><label><input type=radio name=plain value=n> No</label></div>`)""")
+        found = {f["name"]: f.get("required", False) for f in page.eval("MiBusquedaForm.describe()", context)}
+        assert found["shared1"] is False and found["shared2"] is False  # a legend over two questions marks neither
+        assert found["grp"] is True and found["plain"] is False
     finally:
         page.close()
