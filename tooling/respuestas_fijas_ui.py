@@ -53,7 +53,7 @@ class Views:
                         + self._select(f"demo_{key}", kind, [
                             ("", "Sin decidir: la decido yo"), (fijas.PREFER_NOT, "Prefiero no decir"), ("text", "Esta respuesta:")],
                             f"d-{key}")
-                        + f'<input name=demo_{key}_text value="{e(text)}" maxlength={fijas.MAX_TEXT} aria-label="Respuesta de {e(label)}"></div>')
+                        + f'<input name=demo_{key}_text value="{e(text)}" maxlength={fijas.MAX_TEXT} placeholder="Solo con «Esta respuesta»" aria-label="Respuesta de {e(label)}"></div>')
         roles = self._roles()
         names = {r["key"]: f'{r["company"] or r["key"]} · {r["title"]}' for r in roles}
         salary = "".join(

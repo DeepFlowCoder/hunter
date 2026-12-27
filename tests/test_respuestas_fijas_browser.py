@@ -613,10 +613,10 @@ def test_an_edit_before_the_next_reading_is_kept_even_if_the_page_replaced_the_c
         page.close()
 
 
-@pytest.mark.parametrize("pressed, done", [(None, True), (1, False)])
-def test_a_yes_no_button_the_person_pressed_that_only_changes_its_class_stops_the_rule(chrome, running, role, pressed, done):
-    """Intent (plan: a person's correction is never undone): such a button sends no input or change event, so the click itself
-    is the edit; without it the same rule presses Yes, which shows the question is a real rule."""
+@pytest.mark.parametrize("pressed", [None, 1])
+def test_a_yes_no_pair_that_shows_its_choice_only_by_a_class_is_left_to_the_person(chrome, running, role, pressed):
+    """Intent (plan: «resaltado para revisar»; a person's correction is never undone): such a pair has no answer to read back, so
+    Hunter neither presses it nor calls it the rule, whether or not the person already picked No (a click is their edit)."""
     page, context = run_bridge(chrome, running, role)
     try:
         page.eval("""document.getElementById('application-form').insertAdjacentHTML('beforeend', `<div id=ash><label>Are you a veteran?</label>
@@ -626,8 +626,9 @@ def test_a_yes_no_button_the_person_pressed_that_only_changes_its_class_stops_th
         if pressed is not None:
             page.eval(f"document.querySelectorAll('#ash button')[{pressed}].click()")  # the person picks No
         rule = {"id": question["id"], "label": question["label"], "action": "fill", "value": "Yes", "origin": "regla", "category": "demografica"}
-        assert page.eval(f"MiBusquedaForm.apply([{json.dumps(rule)}], {{}}, {{windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)[0]["done"] is done
-        assert page.eval("document.querySelector('#ash button.on').textContent") == ("Yes" if done else "No")
+        assert page.eval(f"MiBusquedaForm.apply([{json.dumps(rule)}], {{}}, {{windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)[0]["done"] is False
+        assert page.eval("[...document.querySelectorAll('#ash button.on')].map((b) => b.textContent)") == ([] if pressed is None else ["No"])
+        assert page.eval("document.getElementById('ash').style.outline") == ""
     finally:
         page.close()
 
@@ -693,8 +694,7 @@ def test_a_question_keeps_its_identity_when_the_page_inserts_a_form_before_it(ch
         decision = fields["I agree to the Terms of Use and the Privacy Policy*"]
         assert decision["action"] == "tick"
         page.eval(f"MiBusquedaForm.apply({json.dumps(list(fields.values()))}, {{}}, {{onlyEmpty: true, windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)
-        assert checked(page, "terms") is False
-        assert not any("Terms of Use" in row for row in rows(page, context))
+        assert checked(page, "terms") is False  # apply draws no panel: the Workday walk reads the redrawn one
     finally:
         page.close()
 
@@ -871,6 +871,7 @@ AFTER_TERMS = {
     "moved-form-same-address": """(() => { const f = document.createElement('form'); f.id = 'twin'; f.method = 'post';
       f.setAttribute('action', document.getElementById('application-form').getAttribute('action'));
       document.body.append(f); f.append(document.getElementById('question_15')); })()""",
+    "hidden": "document.getElementById('question_15').style.display = 'none'",
     "moved-form": """(() => { document.body.insertAdjacentHTML('beforeend', '<form id=elsewhere action="/elsewhere" method=post></form>');
       document.getElementById('elsewhere').append(document.getElementById('question_15')); })()""",
 }
@@ -897,6 +898,24 @@ def test_a_menu_the_page_stops_sending_while_the_pass_fills_the_next_question_is
         results = page.eval(f"MiBusquedaForm.apply({json.dumps(salary + terms)}, {{}}, {{windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)
         assert [r["done"] for r in results if r["action"] == "fill"] == [False]
         assert page.eval("document.getElementById('question_15').style.outline") == ""  # the pass took the rule's mark off
+    finally:
+        page.close()
+
+
+def test_a_salary_menu_the_form_hides_while_hunter_waits_is_never_answered_for_the_person(chrome, running, role):
+    """Intent (plan: «resaltado para revisar»): a question the person can no longer see gets no rule, and nothing is outlined."""
+    page, context = run_bridge(chrome, running, role, saved={"salary": PAY})
+    try:
+        page.eval("document.getElementById('question_15').value = ''; document.getElementById('question_15').style.removeProperty('outline')")
+        raw = page.eval("MiBusquedaForm.describe({windowOnly: true})", context)
+        fields = door(running, role, raw, "hidden-wait")
+        salary = fields["What is your expected salary range?"]
+        assert salary["action"] == "fill"
+        page.eval("document.getElementById('question_15').style.display = 'none'")  # the form hides it while Hunter waits
+        results = page.eval(f"MiBusquedaForm.apply([{json.dumps(salary)}], {{}}, {{windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)
+        assert [r["done"] for r in results] == [False]
+        assert page.eval("document.getElementById('question_15').value") == ""
+        assert page.eval("document.getElementById('question_15').parentElement.style.outline + document.getElementById('question_15').style.outline") == ""
     finally:
         page.close()
 
@@ -958,17 +977,31 @@ def test_a_second_label_on_a_radio_option_that_adds_a_consent_is_not_the_plain_y
         page.close()
 
 
-def test_a_consent_the_page_stops_marking_required_while_the_pass_runs_is_not_called_the_rule(chrome, running, role):
-    """Intent (decided design: the saved «yes» goes only to a consent the page requires): the asterisk leaves the terms box
-    right after the tick, so the pass neither lists it as done nor leaves the rule's outline."""
-    page, context = run_bridge(chrome, running, role)
+AFTER_TICK = {
+    # only the asterisk of the label goes (the label text changes too)
+    "asterisk": ("", "document.getElementById('terms').closest('label').querySelectorAll('.required').forEach((n) => n.remove())"),
+    # the label keeps its text: only the control's own required attributes go
+    "attribute": ("""(() => { const t = document.getElementById('terms'); t.closest('label').querySelectorAll('.required').forEach((n) => n.remove());
+      t.required = true; t.setAttribute('aria-required', 'true'); })()""",
+                  "document.getElementById('terms').removeAttribute('required'); document.getElementById('terms').removeAttribute('aria-required')"),
+    # the page moves to another address between the write and the mark
+    "navigated": ("", "history.pushState({}, '', '#step-2')"),
+}
+
+
+@pytest.mark.parametrize("change", AFTER_TICK)
+def test_a_consent_that_stops_qualifying_right_after_the_tick_is_not_called_the_rule(chrome, running, role, change):
+    """Intent (decided design: the saved «yes» goes only to a consent the page requires, on the page it was read on): right after
+    the tick the page drops the required mark (its asterisk, or only its attributes) or moves to another address, so the pass
+    neither lists the box as done nor leaves the rule's outline."""
+    before, after = AFTER_TICK[change]
+    page, context = run_bridge(chrome, running, role, before=before)
     try:
-        page.eval("""document.getElementById('terms').checked = false; document.getElementById('terms').addEventListener('change', () => {
-          document.getElementById('terms').closest('label').querySelectorAll('.required').forEach((n) => n.remove()); });""")
+        page.eval(f"document.getElementById('terms').checked = false; document.getElementById('terms').addEventListener('change', () => {{ {after}; }});")
         raw = page.eval("MiBusquedaForm.describe({windowOnly: true})", context)
         assert win(running.app, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))[0] == 200
         status, answer = win(running.app, "/llenar/ventana/llenar",
-                             {"key": role, "load": "required-gone", "url": FORM_URL, "main": True, "fields": raw}, cred=credential(running))
+                             {"key": role, "load": f"required-gone-{change}", "url": FORM_URL, "main": True, "fields": raw}, cred=credential(running))
         assert status == 200
         terms = [d for d in answer["fields"] if d["action"] == "tick" and d["label"].startswith("I agree to the Terms")]
         assert terms
@@ -987,9 +1020,12 @@ def test_pressing_the_radio_the_rule_already_chose_again_keeps_the_rule(chrome, 
         assert page.eval("document.querySelector('input[name=dp][value=y]').checked") is True
         outline = "document.querySelector('input[name=dp]').closest('fieldset').style.outline"
         assert "dashed" in page.eval(outline)
+        listed = lambda: any("data processing" in row for row in rows(page, context))  # noqa: E731
+        assert listed()
         page.eval("document.querySelector('input[name=dp][value=y]').click()")
-        assert "dashed" in page.eval(outline)
+        assert "dashed" in page.eval(outline) and listed()
         page.eval("document.getElementById('dpno').click()")
-        assert "dashed" not in page.eval(outline)
+        assert "dashed" not in page.eval(outline) and not listed()
+        assert "I accept the data processing terms*" in left_rows(page, context)
     finally:
         page.close()

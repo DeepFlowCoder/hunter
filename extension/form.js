@@ -227,6 +227,8 @@
       usable: group.filter((el) => !el.matches(":disabled")).map(optionLabel),
       owner: first && first.type === "checkbox" ? first.closest("label") || first.parentElement : null,
       required: ownRequired(items, label),
+      // What the person sees of the question: the first visible node at or above it, so hiding the question changes it.
+      shown: shown(target),
       // Whether no button of the form sends it elsewhere than the vacancy's route, as «Comprobar» judges it; asked only with the
       // vacancy of the answer being applied, because the description alone never uses it.
       sends: given ? Boolean(form) && !buttonsOf(form, given).some((b) => b.elsewhere) : null };
@@ -370,6 +372,7 @@
     if (JSON.stringify(now.usable) !== JSON.stringify(was.usable) || JSON.stringify(now.options) !== JSON.stringify(was.options)) return false;
     if (!appForm || now.form !== appForm || now.action !== appAction || !now.sends || !items.every((el) => el.form === appForm)) return false;
     if (d.category === "consent_required" && !now.required) return false;
+    if (now.shown !== was.shown) return false; // the form hid the question while Hunter waited: nothing is written or marked
     // The vacancy as this reading's answer named it, never one remembered from an earlier pass.
     return Boolean(given) && isApplicationRoute(appAction, appForm, given);
   }
@@ -381,6 +384,9 @@
     if (target instanceof HTMLSelectElement && target.matches(":disabled")) return false;
     if (items.some((el) => touched.has(el)) || (d.action === "fill" && answered(target))) return false;
     if (d.action !== "fill") return true;
+    // A Yes/No pair that shows its choice only by a class has no answer to read back, so what stands cannot be confirmed: it stays with the person.
+    if (target instanceof HTMLElement && !(target instanceof HTMLInputElement || target instanceof HTMLSelectElement
+        || target instanceof HTMLTextAreaElement) && !stateful(target)) return false;
     const chosen = Array.isArray(target) ? target.find((el) => optionLabel(el) === d.value) : null;
     return (!chosen || !chosen.matches(":disabled"))
       && (target instanceof HTMLSelectElement || Array.isArray(target) || items.some((b) => clean(b.textContent) === d.value && !b.matches(":disabled")));
@@ -578,8 +584,9 @@
 
   // The mark of an answer that stopped being the rule's (the person changed it) goes with it.
   function unmark(target) {
-    const node = shown(target);
-    if (node) node.style.removeProperty("outline");
+    // The node that was outlined may have been hidden since: the one it is now drawn at and the question's own node both lose it.
+    const own = Array.isArray(target) ? common(target) : target;
+    for (const node of [shown(target), own]) if (node && node !== document.body) node.style.removeProperty("outline");
   }
 
   async function apply(decisions, files, { onlyEmpty = false, track = false, vacancy: given, page = location.href, windowOnly = false, handOff } = {}) {

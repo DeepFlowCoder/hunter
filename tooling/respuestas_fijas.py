@@ -143,9 +143,7 @@ def form_to_standing(form, current, roles):
         choice, text = str(form.get(f"demo_{key}") or ""), re.sub(r"\s+", " ", str(form.get(f"demo_{key}_text") or "")).strip()
         if choice == "text" and not text:
             raise ValueError(f"{label}: escribe la opción exacta o elige otra cosa. No guardé nada.")
-        if choice != "text" and text:
-            raise ValueError(f"{label}: el texto solo vale con «Esta respuesta». No guardé nada.")
-        if len(text) > MAX_TEXT:
+        if choice == "text" and len(text) > MAX_TEXT:  # the text counts only with «Esta respuesta»: the explicit choice wins over what was typed before
             raise ValueError(f"{label}: máximo {MAX_TEXT} caracteres.")
         if choice == PREFER_NOT:
             out["demographic"][key] = PREFER_NOT
@@ -178,6 +176,17 @@ def _only(text, *vocab):
     return not re.search(r"\w", text)
 
 
+SELF_SENDERS = {"us", "them", "our company", "the company", "this company", "our team"}
+
+
+def _sender(label, tail):
+    """Whether the words after «from» are only who sends: the company itself or a capitalised name."""
+    if tail in SELF_SENDERS:
+        return True
+    named = re.search(r"\bfrom\s+((?:[A-Z][\w&.'-]*\s+){0,3}[A-Z][\w&.'-]*)[\s*\u2731.!?:]*$", str(label))
+    return bool(named) and _N(named.group(1)) == tail
+
+
 def consent_kind(label, *, required=True):
     """Which saved type a consent's text belongs to, or None: the person decides a legal text, a negated sentence, one
     naming two types, an unknown one, and a required-consent box the page does not mark required."""
@@ -190,6 +199,8 @@ def consent_kind(label, *, required=True):
         return None
     tail = re.search(r"\bfrom ((?:\w+ ){0,3}\w+)$", text)  # who sends: a company name, a few words at the end
     sender = text[:tail.start()] if tail else text
+    if tail and not _sender(label, tail.group(1)):
+        return None  # «from us for a fee» is a condition, not a sender: the saved yes does not accept charges
     # The type is named by what is asked for, never by the sender: «from Example Marketing» says nothing about the object.
     kinds = {kind for kind, rx in CONSENT_TYPES if rx.search(sender)}
     # «from us and SMS alerts» asks for a second thing: a conjunction in the tail, or a type the sender part lacks, leaves it.

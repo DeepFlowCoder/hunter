@@ -142,6 +142,7 @@ def test_a_consent_names_an_act_and_an_object_and_a_subcategory_is_not_the_saved
     assert one("Receive SMS and email updates", standing={"consents": {"sms": "no"}})["action"] == "leave"
     assert one("Receive marketing emails from us including automated calls", standing={"consents": {"marketing": "no"}})["action"] == "leave"
     assert one("Receive marketing emails and calls", standing={"consents": {"marketing": "no"}})["action"] == "leave"
+    assert one("Receive marketing emails from us for a fee", standing={"consents": {"marketing": "no"}})["action"] == "leave"
     assert one("Receive marketing emails from us plus automated calls", standing={"consents": {"marketing": "no"}})["action"] == "leave"
     assert one("Receive marketing emails from us and SMS alerts", standing={"consents": {"marketing": "no", "sms": "no"}})["action"] == "leave"
     assert one("I agree to receive marketing emails from Example Marketing or Example Sales", standing={"consents": {"marketing": "no"}})["action"] == "leave"
@@ -270,8 +271,7 @@ def test_a_malformed_block_or_entry_is_refused_not_guessed():
         fijas.clean({"consents": "yes"})
     with pytest.raises(ValueError):
         fijas.form_to_standing({"demo_race": "text"}, {}, set())  # «other» chosen with no text
-    with pytest.raises(ValueError):
-        fijas.form_to_standing({"demo_race": fijas.PREFER_NOT, "demo_race_text": "Mestizo"}, {}, set())
+    assert fijas.form_to_standing({"demo_race": fijas.PREFER_NOT, "demo_race_text": "Mestizo"}, {"demographic": {"race": "Mestizo"}}, set())["demographic"] == {"race": fijas.PREFER_NOT}
 
 
 def test_an_empty_salary_box_deletes_nothing_and_a_salary_is_deleted_by_its_own_button():
