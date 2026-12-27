@@ -443,8 +443,8 @@ def _plain(text):
     would drop (a place written in Cyrillic reads as nothing), so two different places never compare equal. Only a
     marked «(required)», «[optional]» or «*» at the end is dropped as the page's own mark: `prefill._clean` would also
     delete «required» from inside the question or after «if», which changes what is asked."""
-    # `bank.norm` drops the punctuation of a quantity: «1–5», «1.5», «1/2» and «.5» would read «1 5», «15» or «5». A separator
-    # touching a digit keeps its own word, between digits or before one, so quantities written differently never compare equal.
+    # `bank.norm` drops punctuation, so a leading point would turn «.5 h» into «5 h»: a separator touching a digit keeps its
+    # own word (the three dashes share one on purpose: they all write a range).
     sep = r"([-\u2013\u2014./:,])"
     folded = geography.fold(str(text))
     folded = re.sub(r"(?<=\d)\s*" + sep + r"\s*(?=\d)", lambda m: f" {DIGIT_SEPARATORS[m.group(1)]} ", folded)
