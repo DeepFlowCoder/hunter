@@ -6,6 +6,7 @@ is given: one role per press, never from a notification or a phone. The door `en
 only when `envio_auto.may_send` allows and the attempt was written first; nothing else in the product returns that text.
 `Views` is built and routed in app.make_handler; `formulario_ui` hands it the window's requests after its own checks.
 """
+import datetime
 import json
 import time
 import urllib.parse
@@ -185,15 +186,17 @@ class Views:
                 out.append(f"<form method=post action=/envio/quitar>{hidden(h, k=row['key'])}"
                            "<button class=t>Quitar el permiso guardado</button></form>")
         elif permit:
-            until = time.strftime("%H:%M", time.localtime(permit["expires"]))
+            end = time.localtime(permit["expires"])
+            day = {0: "hoy", 1: "mañana"}.get((datetime.date(*end[:3]) - datetime.date.today()).days, time.strftime("el %d/%m", end))
+            until = f"{day} a las {time.strftime('%H:%M', end)}"
             out.append(("<p class=warn>El permiso ya no vale: cambió algo de lo que viste. Dalo de nuevo.</p>" if state == "cambio"
-                        else f"<p class=ok>Permiso activo hasta las {until}. " + ("Hunter envía solo cuando la página esté lista y no la toques." if envio_auto.WITHDRAWAL_PROVEN
+                        else f"<p class=ok>Permiso activo hasta {until}. " + ("Hunter envía solo cuando la página esté lista y no la toques." if envio_auto.WITHDRAWAL_PROVEN
                                                                 else "Se conserva, pero Hunter solo llena y deja lista la página: enviar todavía te toca a ti.") + "</p>")
-                       + f"<form method=post action=/envio/quitar>{hidden(h, k=row['key'])}"
+                       + f"<form method=post action=/envio/quitar class=row>{hidden(h, k=row['key'])}"
                        "<button class=t>Quitar el permiso</button></form>")
         if not earlier:
             ok = bool(files["pdf"]) and system in envio_auto.SYSTEMS
-            out.append(f"<form method=post action=/envio/permitir>{hidden(h, k=row['key'], vista=self.view_of(hashes))}"
+            out.append(f"<form method=post action=/envio/permitir class=row>{hidden(h, k=row['key'], vista=self.view_of(hashes))}"
                        f"<button class=p{'' if ok else ' disabled'}>{'Permitir que Hunter envíe esta vacante' if envio_auto.WITHDRAWAL_PROVEN else 'Guardar el permiso (enviar sigue siendo tu clic por ahora)'}</button></form>")
         out.append(f"<form method=post action=/envio/tope class=row>{hidden(h, k=row['key'])}"
                    f"<label>Tope de envíos por día <input type=number name=tope min=1 max={envio_auto.MAX_CAP} "

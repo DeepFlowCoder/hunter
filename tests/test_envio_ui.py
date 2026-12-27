@@ -82,7 +82,7 @@ def test_the_screen_shows_the_whole_case_and_a_permission_is_for_that_one_role(r
     assert PDF_NAME in page and "Ana" in page and "ana@example.com" in page  # the file and the data that would go out
     assert vista and "Permiso activo" not in page
     assert permit(running, role, vista) == 303
-    assert list(ea._read("permisos.json", {})) == [role] and "Permiso activo hasta" in b.get(f"/envio?k={role}")[2]
+    assert list(ea._read("permisos.json", {})) == [role] and "Permiso activo hasta mañana a las" in b.get(f"/envio?k={role}")[2]  # 24 h after granting is always the next day
     assert b.post("/envio/quitar", {"csrf": b.csrf(), "k": role})[0] == 303
     assert ea.live(role, time.time()) is None and "Permiso activo" not in b.get(f"/envio?k={role}")[2]
 
@@ -694,6 +694,11 @@ def test_while_the_click_is_the_persons_the_screen_offers_to_keep_the_permit_and
     page, _ = shown(running, role)
     assert "Guardar el permiso (enviar sigue siendo tu clic por ahora)" in page and "Permitir que Hunter envíe" not in page
     assert "pulsa Enviar una sola vez" not in page
+    page, vista = shown(running, role)
+    assert permit(running, role, vista) == 303
+    page = running.browser.get(f"/envio?k={role}")[2]
+    assert "Permiso activo hasta mañana a las" in page and "enviar todavía te toca a ti" in page and "Hunter envía solo" not in page
+    assert "<form method=post action=/envio/quitar class=row>" in page and "<form method=post action=/envio/permitir class=row>" in page
 
 
 def test_the_size_of_the_pdf_comes_from_the_bytes_that_were_identified_not_from_the_disk(tmp_path):
