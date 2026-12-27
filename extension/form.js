@@ -212,7 +212,12 @@
     }
     for (const entry of out) labels.set(entry.id, entry.label);
     if (!windowOnly) return out;
-    for (const entry of out) readings.set(entry.id, read(controls.get(entry.id)));
+    for (const entry of out) {
+      const seen = read(controls.get(entry.id));
+      readings.set(entry.id, seen);
+      // A named group is offered as the page has it, wherever its members sit: hidden and other-form members count for «exactly one».
+      if (Array.isArray(controls.get(entry.id)) && seen.peers.length > 1 && seen.peers[0].name) entry.options = seen.usable;
+    }
     // A rule needs the page's application form to be certain: every described control sits in one and the same form, so the
     // address the door checked is that form's. Two forms (an alerts form beside it) or controls in none: nothing is written.
     const forms = new Set(out.flatMap((entry) => realControls(controls.get(entry.id)).map((el) => el.form)));
@@ -224,7 +229,7 @@
   // The window's one reading of a question, taken by describe() to decide on and again by current() to check before any
   // write, and the source of the question's identity across steps: its text, field name and form's destination, never the
   // form's position on the page (an inserted form must not make it another question).
-  function read(target) {
+  function read(target, given) {
     const items = realControls(target);
     const first = items[0];
     const form = (first && first.form) || null;
@@ -238,8 +243,9 @@
       usable: group.filter((el) => !el.matches(":disabled")).map(optionLabel),
       owner: first && first.type === "checkbox" ? first.closest("label") || first.parentElement : null,
       required: ownRequired(items, label),
-      // Whether any button of the form sends it somewhere else than its action, as «Comprobar» judges it.
-      sends: Boolean(form) && !buttonsOf(form).some((b) => b.elsewhere) };
+      // Whether no button of the form sends it elsewhere than the vacancy's route, as «Comprobar» judges it; asked only with the
+      // vacancy of the answer being applied, because the description alone never uses it.
+      sends: given ? Boolean(form) && !buttonsOf(form, given).some((b) => b.elsewhere) : null };
   }
 
   const sameList = (a, b) => a.length === b.length && a.every((el, i) => el === b[i]);
@@ -356,10 +362,10 @@
     const was = readings.get(d.id);
     const items = realControls(target);
     if (!was || page !== location.href || !items.length || !items.every((el) => el && el.isConnected)) return false;
-    const now = read(target);
+    const now = read(target, given);
     if (now.label !== d.label || now.key !== was.key || !sameList(now.items, was.items) || !sameList(now.peers, was.peers)) return false;
     if (JSON.stringify(now.usable) !== JSON.stringify(was.usable) || JSON.stringify(now.options) !== JSON.stringify(was.options)) return false;
-    if (!appForm || now.form !== appForm || now.action !== appAction || !now.sends) return false;
+    if (!appForm || now.form !== appForm || now.action !== appAction || !now.sends || !items.every((el) => el.form === appForm)) return false;
     // The vacancy as this reading's answer named it, never one remembered from an earlier pass.
     if (!given || !isApplicationRoute(appAction, appForm, given)) return false;
     // Chrome also counts the options of a disabled menu as :disabled; the spec, and so WebKit, may not.
@@ -547,8 +553,10 @@
     return on ? clean(on.textContent) : "";
   }
 
-  // A menu drawn by script or a button pair has no value to read back: it is judged as before, by being answered.
-  const readable = (target) => target instanceof HTMLSelectElement || Array.isArray(target)
+  // A menu drawn by script or a button pair without a pressed state has no value to read back: it is judged as before, by being answered.
+  const stateful = (target) => target instanceof HTMLElement && !(target instanceof HTMLInputElement || target instanceof HTMLSelectElement
+    || target instanceof HTMLTextAreaElement) && Boolean(target.querySelector("button[aria-pressed], button[aria-checked]"));
+  const readable = (target) => target instanceof HTMLSelectElement || Array.isArray(target) || stateful(target)
     || (target instanceof HTMLInputElement && kindOf(target, "text") === "text");
   const stillApplied = (d, target) => Boolean(target && realControls(target).every((el) => el.isConnected))
     && (d.action === "tick" ? target.checked : d.action === "fill" && (readable(target) ? shownAnswer(target) === d.value : answered(target)));
@@ -611,6 +619,14 @@
         applicationForm = unsure ? undefined : new WeakRef(owner);
         vacancy = unsure ? undefined : given;
         applicationPage = unsure ? undefined : page;
+      }
+    }
+    // A later write may have changed an earlier answer of this pass: what no longer shows the rule's option is not listed as done.
+    for (const r of results) {
+      const target = controls.get(r.id);
+      if (windowOnly && r.origin === "regla" && r.done && (r.action === "tick" || (r.action === "fill" && readable(target))) && !stillApplied(r, target)) {
+        r.done = false;
+        unmark(target);
       }
     }
     return results;
@@ -832,7 +848,7 @@
 
   // The usable buttons of a form by its own owner list (it follows the form= attribute), with whether each submits. An
   // image input is a submitter the owner list leaves out. A reset or plain button never sends, whatever its text.
-  function buttonsOf(form) {
+  function buttonsOf(form, from = vacancy) {
     const listed = [...ownerList.call(form)];
     const own = [...listed.filter((b) => b instanceof HTMLButtonElement || (b instanceof HTMLInputElement
       && ["submit", "button", "reset"].includes(b.type))),
@@ -843,7 +859,7 @@
         // A submitter can send somewhere else than its form: only a formaction on the vacancy's own route is accepted, and
         // any other form* attribute (method, target, encoding, skipping validation) asks for help.
         elsewhere: own.includes(b) && (["formmethod", "formtarget", "formenctype", "formnovalidate"].some((a) => b.hasAttribute(a))
-          || (b.hasAttribute("formaction") && !isApplicationRoute(b.getAttribute("formaction"), form))) }));
+          || (b.hasAttribute("formaction") && !isApplicationRoute(b.getAttribute("formaction"), form, from))) }));
   }
 
   // The control's owner by the form attribute (non-form elements have none: their place in the tree decides).

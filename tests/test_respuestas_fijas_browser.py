@@ -694,3 +694,59 @@ def test_a_saved_eligibility_answer_is_chosen_and_marked_in_the_page_and_stops_a
         assert not any("visa sponsorship" in row for row in rows(page, context))
     finally:
         page.close()
+
+
+DP_GROUP = """document.getElementById('application-form').insertAdjacentHTML('beforeend',
+  `<fieldset><legend>I accept the data processing terms*</legend><label><input type=radio name=dp value=y> Yes</label>
+   <label><input id=dpno type=radio name=dp value=n> No</label></fieldset>`)"""
+
+
+def test_a_radio_of_the_group_given_to_another_form_before_the_write_leaves_the_question_to_the_person(chrome, running, role):
+    """Intent (decided design: every member of the question is checked before a rule writes): the second radio is reassigned to
+    another form without moving, so the browser would send the choice there."""
+    page, context = run_bridge(chrome, running, role, before=DP_GROUP, at_answer="""document.body.insertAdjacentHTML('beforeend', '<form id=other></form>');
+      document.getElementById('dpno').setAttribute('form', 'other')""")
+    try:
+        assert not page.eval("[...document.getElementsByName('dp')].some((r) => r.checked)")
+        assert checked(page, "truth") is True
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize("button, ticked", [
+    (f"<button type=submit formaction={json.dumps(FORM_URL)}>Send</button>", True),
+    ("<button type=submit formaction=\"https://elsewhere.example/send\">Send</button>", False)])
+def test_a_submit_button_is_judged_against_the_vacancy_of_this_answer_at_the_first_reading(chrome, running, role, button, ticked):
+    """Intent (decided design: the effective destination is judged with this answer's authorization, not a remembered one):
+    a button posting to the vacancy's own route does not stop the rule on a first reading, one posting elsewhere does."""
+    page, context = run_bridge(chrome, running, role, at_answer=f"document.getElementById('application-form').insertAdjacentHTML('beforeend', {json.dumps(button)})")
+    try:
+        assert checked(page, "terms") is ticked
+    finally:
+        page.close()
+
+
+def test_a_member_of_the_group_that_is_enabled_but_hidden_counts_as_a_second_equal_option(chrome, running, role):
+    """Intent (decided design: the options sent and the options checked come from one reading): a hidden radio of the same
+    named group labelled Yes makes the saved Yes ambiguous at the door already, so nothing is chosen."""
+    page, context = run_bridge(chrome, running, role, before=DP_GROUP + """;
+      document.getElementById('application-form').insertAdjacentHTML('beforeend', '<label style=\"display:none\"><input type=radio name=dp value=h> Yes</label>')""")
+    try:
+        assert not page.eval("[...document.getElementsByName('dp')].some((r) => r.checked)")
+    finally:
+        page.close()
+
+
+def test_a_pressed_state_that_is_not_the_saved_option_is_not_called_the_rule(chrome, running, role):
+    """Intent (plan: «resaltado para revisar»): a Yes/No pair whose page presses No beside the clicked Yes does not show the
+    rule's Yes as the answer, so it is not reported as done."""
+    page, context = run_bridge(chrome, running, role)
+    try:
+        page.eval("""document.getElementById('application-form').insertAdjacentHTML('beforeend', `<div id=ash><label>Are you a veteran?</label>
+          <button type=button aria-pressed=false>No</button><button type=button aria-pressed=false>Yes</button></div>`);
+          document.querySelectorAll('#ash button')[1].addEventListener('click', () => document.querySelectorAll('#ash button').forEach((o) => o.setAttribute('aria-pressed', 'true')));""")
+        question = next(f for f in page.eval("MiBusquedaForm.describe({windowOnly: true})", context) if f["kind"] == "buttons")
+        rule = {"id": question["id"], "label": question["label"], "action": "fill", "value": "Yes", "origin": "regla", "category": "demografica"}
+        assert page.eval(f"MiBusquedaForm.apply([{json.dumps(rule)}], {{}}, {{windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)[0]["done"] is False
+    finally:
+        page.close()
