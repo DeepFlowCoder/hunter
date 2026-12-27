@@ -79,6 +79,11 @@ def test_the_pdf_the_window_hands_to_the_file_field_is_not_the_person_taking_the
             assert "Tomaste el control" not in page.eval(PANEL_TEXT)
             assert not page.eval("window.sent.some((m) => m.stop === true)")
             assert page.eval("window.changes") == 1  # the delivery is recognised before the site empties the field: no second copy
+            if who == "window":
+                # Intent (a click by the person is measured against what Hunter wrote): the CV that came through the window's picker is
+                # known to the reading, so it is neither a moved answer nor a correction.
+                read = page.eval("MiBusquedaForm.verify()")
+                assert (read["moved"], read["changed"]) == (0, 0)
     finally:
         page.close()
 

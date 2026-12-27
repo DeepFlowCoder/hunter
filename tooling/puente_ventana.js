@@ -177,7 +177,7 @@
 
   // -> true when the field took the PDF the window handed it, "manual" when the person put a file there instead, false
   // when the hand-off failed on its own (form.js then makes the file itself).
-  async function handOff(input, file, which) {
+  async function handOff(input, file, which, noted) {
     const mark = String(++marks);
     let took = false;
     let unsure = false;  // a file is in the field that neither the person (a trusted input) nor Hunter's own picker put there
@@ -189,7 +189,7 @@
       if (event.target !== input || input.files.length === 0) return;
       const own = state.started && !state.cancelled && input.files.length === 1 && input.files[0].name.normalize() === state.name;
       // A file that did not come through the picker Hunter opened (the page restored it, or it arrived before the picker) is of unknown origin.
-      if (own && event.isTrusted) took = true; else unsure = true;
+      if (own && event.isTrusted) { took = true; noted(input.files[0]); } else unsure = true;
     };
     let confirmed = false;  // the window said it answered the picker with its copy
     let choosing = false;   // the window said the person's own picker was open when Hunter asked
