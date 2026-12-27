@@ -85,6 +85,7 @@ def test_a_consent_is_recognised_only_by_its_whole_statement_and_never_when_it_a
 def test_a_required_consent_is_the_whole_statement_and_the_control_says_it_is_required():
     yes = {"consents": {"consent_required": "yes"}}
     both = "I agree to the Privacy Policy and certify that I hold a valid licence*"  # one «yes» would swear to the licence too
+    assert one("I agree to the Privacy Policy and that I hold a valid licence*", standing=yes)["action"] == "leave"
     assert one(both, standing=yes)["action"] == "leave"
     assert one("I accept the Privacy Policy and the Terms of Use (required to continue)", standing=yes)["action"] == "leave"
     assert one("I have read and accept the Privacy Policy", standing=yes)["action"] == "leave"  # nothing marks it required
