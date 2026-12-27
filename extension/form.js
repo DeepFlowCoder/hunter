@@ -28,7 +28,11 @@
   // no page data alive; "many" is sticky, since a later partial fill cannot tell which of two forms is the vacancy's.
   let application;
   let applicationForm;
-  const decided = new Map(); // control -> the value it read right after the fill wrote it
+  const decided = new Map(); // control -> the value it read right after the fill wrote it (only for the window, `track`)
+  const edited = new Set();  // decided controls the person typed in afterwards, even if they put the old value back
+  const digests = new WeakMap(); // File -> SHA-256 of its bytes, read by `hashFiles`
+  addEventListener("input", (event) => { if (event.isTrusted && decided.has(event.target)) edited.add(event.target); }, true);
+  addEventListener("change", (event) => { if (event.isTrusted && decided.has(event.target)) edited.add(event.target); }, true);
   let applicationPage; // the document address when the application was identified: a same-document navigation ends the reading
   let vacancy; // {destinations}: the application addresses the app recognises for the chosen vacancy, sent with the answer
 
@@ -343,7 +347,7 @@
         const owner = candidate && target ? target.form : null; // before the page hears of the file: its handlers may move it
         const done = d.action === "fill" ? await fill(target, d.value, labels.get(d.id))
           : d.action === "file" ? attach(target, (files || {})[d.which]) : false;
-        if (done && target) decided.set(target, d.action === "file" ? null : String(d.value ?? ""));
+        if (done && target && track) decided.set(target, d.action === "file" ? null : String(d.value ?? ""));
         results.push({ ...d, done });
         if (candidate && done && owner) attached.set(target, owner);
       }
@@ -702,12 +706,27 @@
   // fields, buttons and passwords (those are never read). A file is its name and size. Read-only: it writes nothing.
   const UNLISTED = new Set(["hidden", "password", "submit", "button", "image", "reset"]);
   const valueOf = (el, type) => {
-    if (type === "file") return [...(el.files || [])].map((f) => `${f.name}|${f.size}`).join(",");
-    if (type === "checkbox" || type === "radio") return el.checked ? "sí" : "";
-    if (el instanceof HTMLSelectElement) return [...el.selectedOptions].filter((o) => o.value !== "").map((o) => clean(o.text)).join(", ");
+    if (type === "file") return [...(el.files || [])].map((f) => `${f.name}|${f.size}|${digests.get(f) || "?"}`).join(",");
+    if (type === "checkbox" || type === "radio") return el.checked ? el.value : "";
+    if (el instanceof HTMLSelectElement) return [...el.selectedOptions].filter((o) => !o.disabled).map((o) => o.value).join(",");
     return el.value;
   };
+  // The bytes behind each file the identified form holds, so what leaves is the CV Hunter attached and no other with the
+  // same name and size. Call it before `snapshot`; a File that was replaced afterwards reads «?» there.
+  async function hashFiles() {
+    const owner = applicationForm && applicationForm.deref();
+    if (!owner || !owner.isConnected) return;
+    for (const el of ownerList.call(owner)) {
+      if (!(el instanceof HTMLInputElement) || el.type !== "file") continue;
+      for (const file of el.files || []) {
+        if (digests.has(file)) continue;
+        const sum = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+        digests.set(file, [...new Uint8Array(sum)].map((b) => b.toString(16).padStart(2, "0")).join(""));
+      }
+    }
+  }
   // Only the application form the fill identified (the one that owns the attached CV): another form of the page is never read.
+  // What the browser would send: named, enabled controls, a checked box or radio by its value, a menu by its option values.
   function snapshot() {
     const owner = applicationForm && applicationForm.deref();
     if (!owner || !owner.isConnected) return null;
@@ -715,8 +734,9 @@
     for (const el of ownerList.call(owner)) {
       if (!(el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement)) continue;
       const type = (el.type || "").toLowerCase();
-      if (UNLISTED.has(type)) continue;
-      out.push({ el, label: labelOf(el) || el.getAttribute("name") || "", type, value: valueOf(el, type) });
+      if (UNLISTED.has(type) || !el.name || el.disabled) continue;
+      if ((type === "checkbox" || type === "radio") && !el.checked) continue;
+      out.push({ el, label: labelOf(el) || el.name, name: el.name, type, value: valueOf(el, type) });
     }
     return out;
   }
@@ -724,11 +744,16 @@
   // What the fill wrote, control by control: the only answers Hunter vouches for. `verify` counts
   // the controls of the identified form that hold something nobody here wrote (`unexplained`: the page's own, custom or
   // late values) and those Hunter wrote that no longer read the same (`changed`).
+  // A control Hunter cannot read as one value (a custom menu, switch or yes/no pair) is never vouched for: it counts as unexplained.
+  const OPAQUE = "[role=radio], [role=checkbox], [role=switch], [role=listbox], [role=combobox]:not(input):not(select), [aria-checked], [aria-pressed], [aria-selected], button[aria-haspopup], [contenteditable]:not([contenteditable=false])";
   function verify() {
+    const owner = applicationForm && applicationForm.deref();
     const now = snapshot() || [];
-    const unexplained = now.filter((e) => e.value !== "" && !decided.has(e.el)).length;
+    const opaque = owner && owner.isConnected ? [...owner.querySelectorAll(OPAQUE)].filter((n) => !n.matches("input, select, textarea")).length
+      + [...owner.querySelectorAll("button")].filter((b) => YES_NO.test(clean(b.textContent))).length : 0;
+    const unexplained = now.filter((e) => e.value !== "" && !decided.has(e.el)).length + opaque;
     const changed = [...decided].filter(([el, wrote]) => {
-      if (!el.isConnected) return true;
+      if (!el.isConnected || !owner || el.form !== owner || edited.has(el)) return true;
       const type = (el.type || "").toLowerCase();
       const value = valueOf(el, type);
       if (wrote === null || type === "checkbox" || type === "radio") return value === ""; // a file or a choice: still there
@@ -768,5 +793,5 @@
     return document.querySelectorAll("input:not([type=hidden]), textarea, select").length >= 2;
   }
 
-  globalThis.MiBusquedaForm = Object.freeze({ describe, apply, mark, panel, hasForm, press, watchSteps, inspect: () => inspect(), finalButton, snapshot, verify, decidedCount: () => decided.size, forbids, received });
+  globalThis.MiBusquedaForm = Object.freeze({ describe, apply, mark, panel, hasForm, press, watchSteps, inspect: () => inspect(), finalButton, snapshot, hashFiles, verify, decidedCount: () => decided.size, forbids, received });
 })();

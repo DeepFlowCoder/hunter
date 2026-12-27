@@ -424,10 +424,13 @@ inside Hunter: the only way to a send is this permit. `tooling/envio_auto.py` ow
   Hunter filled. The click is noted with or without a permit (`/llenar/ventana/medida`) and counts only when a page of a later
   load says the application arrived; a correction, a Hunter send or an unconfirmed click ends or never starts the run.
 - **The press.** The attempt and its receipt (`.envio.json`: the labels, values and file names of the form that goes out, never
-  a password) are written first; if the receipt cannot be written nothing is pressed. The server returns
+  a password; each file as its name, size and the SHA-256 of the bytes the window read from the field, and only the CV of the
+  case may be the one file) are written first; if the receipt cannot be written nothing is pressed. The server returns
   `tooling/enviar_ventana.js`, the only script that clicks a final button, latched to once. Right before the click it asks
   `/llenar/ventana/clic` for the last word (removing the permit until then cancels the attempt; the form must still show the
-  receipt's values) and checks that you did not touch the page. The outcome (confirmada, rechazada, desconocida; cancelada if
-  nothing was pressed) comes from the same page or from a later load of the same site, and an attempt is never retried. The
+  receipt's values; it also re-checks the system's unlock, an earlier send or receipt of the role, and the daily cap on the day
+  of the click) and checks that you did not touch the page. A load filled from an older case than the permit's is left to
+  you. The outcome (confirmada, rechazada, desconocida; cancelada if nothing was pressed) comes from the same page or from a
+  later load that is this vacancy's own page saying it arrived, never from another vacancy of the same site, and an attempt is never retried. The
   window refuses a reload or Back that would send the POST again.
 - `tests/test_enviar_estatico.py` fails if any script that reaches a company's page, in any language, clicks anywhere else.

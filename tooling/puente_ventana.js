@@ -20,12 +20,10 @@
   }
   let lastPanel = null;
   const show = (summary) => { lastPanel = summary; form.panel(summary); };
-  const wire = (list) => (list || []).map(({ label, type, value }) => ({ label, type, value }));
+  const wire = (list) => (list || []).map(({ label, name, type, value }) => ({ label, name, type, value }));
 
   // What Hunter wrote is kept by form.js control by control (`verify`): anything else in the application form, such as a
   // preselected answer or a custom control, makes the form not verifiable and the click stays the person's.
-  const drift = () => form.verify().changed;
-  const unexplained = () => form.verify().unexplained;
   globalThis.HunterPuente = Object.freeze({
     touched: () => touched,
     snapshot: () => wire(form.snapshot()),
@@ -39,7 +37,7 @@
     let button = null;
     try { button = form.finalButton(); } catch { return; }
     if (!button || !(button === event.target || button.contains(event.target))) return;
-    native.postMessage({ type: "medida", changed: drift() + unexplained() }).catch(() => null);
+    native.postMessage({ type: "medida", changed: (({ changed, unexplained }) => changed + unexplained)(form.verify()) }).catch(() => null);
   }, true);
 
   // Ask whether this role's permission lets Hunter send. No permission is silence, and then the page is not read at all:
@@ -54,8 +52,10 @@
     }
     for (let i = 0; i < 20 && form.inspect().state === "filling"; i++) await sleep(800);
     const reading = form.inspect();
+    await form.hashFiles().catch(() => null);
+    const { changed, unexplained } = form.verify();
     const answer = await native.postMessage({ type: "enviar", reading: {
-      state: reading.state, reason: reading.reason, touched, forbids: form.forbids(), drift: drift(), prefilled: unexplained(),
+      state: reading.state, reason: reading.reason, touched, forbids: form.forbids(), drift: changed, prefilled: unexplained,
       fields: form.describe(), sent: globalThis.HunterPuente.snapshot() } }).catch(() => null);
     if (!answer || answer.quiet || !lastPanel) return;
     if (answer.ok) show({ ...lastPanel, check: undefined, sending: true });

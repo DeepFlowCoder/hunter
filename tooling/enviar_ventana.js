@@ -19,7 +19,7 @@
     cancelada: "Hunter no envió: la página cambió o la tocaste. Queda lista para tu clic.",
   };
   const bridge = () => globalThis.HunterPuente && typeof globalThis.HunterPuente === "object" ? globalThis.HunterPuente : null;
-  const wire = () => (bridge() ? bridge().snapshot() : (form.snapshot() || []).map(({ label, type, value }) => ({ label, type, value })));
+  const wire = () => (bridge() ? bridge().snapshot() : (form.snapshot() || []).map(({ label, name, type, value }) => ({ label, name, type, value })));
 
   async function report(attempt, outcome) {
     try { await native.postMessage({ type: "resultado", attempt, outcome }); } catch { /* a later page of this attempt says what it shows */ }
@@ -30,6 +30,7 @@
     if (latched) return;
     latched = true;
     const touched = () => bridge() && bridge().touched();
+    await form.hashFiles().catch(() => null);
     const shown = wire();
     if (touched() || !form.finalButton()) { await report(attempt, "cancelada"); return; }
     let word = null;

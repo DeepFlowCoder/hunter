@@ -6,6 +6,8 @@ script's, is counted with how many filled fields they corrected, with or without
 reports only when it says the application arrived. Without a live permit the page is not read for sending, and the
 only values that leave are the form's own, in the reading a live permit asks for.
 """
+import base64
+import hashlib
 import json
 
 import pytest
@@ -69,7 +71,9 @@ def test_after_the_fill_the_bridge_asks_once_with_the_reading_and_no_value(chrom
         asked = wait_for(page, context, "enviar")["reading"]
         assert {k: asked[k] for k in ("state", "reason", "touched", "forbids", "drift", "prefilled")} == {
             "state": "ready", "reason": "", "touched": False, "forbids": False, "drift": 0, "prefilled": 0}
-        assert {"label": "Full name", "type": "text", "value": "Ana"} in asked["sent"]
+        assert {"label": "Full name", "name": "name", "type": "text", "value": "Ana"} in asked["sent"]
+        # the bytes Chrome really holds in the file field, read by the window: the digest of the 9 bytes the plan carried
+        assert [x["value"] for x in asked["sent"] if x["type"] == "file"] == [f"CV.pdf|9|{hashlib.sha256(base64.b64decode('JVBERi0xLjQK')).hexdigest()}"]
         assert all(set(f) >= {"id", "label", "kind"} for f in asked["fields"])
         assert types(page, context).count("enviar") == 2 and page.eval("window.submitted") == 0  # the plain ask, then the reading
     finally:
@@ -185,5 +189,33 @@ def test_a_value_the_page_writes_into_another_field_after_the_fill_is_not_hunter
         page.eval("document.querySelector('input[name=portfolio]').value = 'https://late.example/x'")
         reading = wait_for(page, context, "enviar")["reading"]
         assert reading["prefilled"] == 1 and reading["drift"] == 0
+    finally:
+        page.close()
+
+
+def test_a_custom_control_in_the_application_form_makes_it_not_verifiable(chrome):
+    """Intent: «verificables first»: a control Hunter cannot read as one value (a pre-marked custom choice) is never vouched for."""
+    page, context = window(chrome, before="const f = document.querySelector('button[type=submit]').form; "
+                           "const d = document.createElement('div'); d.setAttribute('role', 'radio'); d.setAttribute('aria-checked', 'true'); f.append(d);")
+    try:
+        reading = wait_for(page, context, "enviar")["reading"]
+        assert reading["prefilled"] == 1 and reading["drift"] == 0
+    finally:
+        page.close()
+
+
+def test_a_trusted_edit_of_a_filled_field_counts_even_when_the_old_value_is_typed_back(chrome):
+    """Intent: the unlock measure never counts a send in which the person corrected a field, even one put back as it was."""
+    page, context = window(chrome)
+    try:
+        page.eval("live = false", context)
+        page.wait("posted.some(m => m.type === 'fill') && document.querySelector('input[name=name]').value === 'Ana'", context=context)
+        page.wait("MiBusquedaForm.inspect().state === 'ready'", context=context)
+        page.eval("const f = document.querySelector('input[name=name]'); f.focus();")
+        page.chrome.send("Input.dispatchKeyEvent", {"type": "keyDown", "key": "x", "text": "x"}, page.session)
+        page.chrome.send("Input.dispatchKeyEvent", {"type": "rawKeyDown", "key": "Backspace", "code": "Backspace", "windowsVirtualKeyCode": 8}, page.session)
+        page.chrome.send("Input.dispatchKeyEvent", {"type": "keyUp", "key": "Backspace", "code": "Backspace", "windowsVirtualKeyCode": 8}, page.session)
+        assert page.eval("document.querySelector('input[name=name]').value") == "Ana"
+        assert page.eval("MiBusquedaForm.verify().changed", context) == 1
     finally:
         page.close()

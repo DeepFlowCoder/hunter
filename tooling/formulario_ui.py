@@ -129,4 +129,7 @@ class Views:
                   or (not unlisted and passes.second(row["key"], load)))
         if not passed:
             raise PermissionError("No hay un pase de Hunter para llenar esta página: pulsa «Llenar en Hunter» en la vacante.")
-        return self.prefill.fill_plan("/llenar/valores", row, system, url, {"fields": body.get("fields")}, None)
+        plan = self.prefill.fill_plan("/llenar/valores", row, system, url, {"fields": body.get("fields")}, None)
+        if self.sending:
+            self.sending.filled(row, load)  # a later send of this load is only of the case this fill was made from
+        return plan

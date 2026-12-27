@@ -117,7 +117,7 @@ def test_the_press_stops_when_hunter_refuses_the_last_word_and_asks_it_with_the_
         page.eval("HunterEnviar.press('attempt-1')", context, wait=True)
         assert page.eval("window.clicked") == 0 and page.eval("window.submitted") == 0
         asked, = [m for m in page.eval("posted", context) if m["type"] == "clic"]
-        assert asked["attempt"] == "attempt-1" and {"label": "Email", "type": "email", "value": "ana@example.com"} in asked["sent"]
+        assert asked["attempt"] == "attempt-1" and {"label": "Email", "name": "email", "type": "email", "value": "ana@example.com"} in asked["sent"]
         assert outcomes(page, context) == [{"type": "resultado", "attempt": "attempt-1", "outcome": "cancelada"}]
     finally:
         page.close()

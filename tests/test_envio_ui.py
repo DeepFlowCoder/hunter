@@ -5,6 +5,7 @@ for one role from a screen that shows its case (the Mac only: tests/test_app_rou
 script only for a load whose role holds a live permit and passes every condition with the attempt written first, a
 refusal leaves the role ready for the person's own click with one line, and the person's own sends unlock a system.
 """
+import hashlib
 import json
 import re
 import time
@@ -19,6 +20,7 @@ from tests.support_prefill import FIXTURES, FORM_URL
 RAW = json.loads((FIXTURES / "greenhouse.fields.json").read_text(encoding="utf-8"))
 PDF_NAME = "Program-Regulated.pdf"
 UPLOAD_NAME = "CV_Ana_Ficticia.pdf"  # what the fill names the upload: the person's name, never the PDF's file name
+FILE = f"{UPLOAD_NAME}|{len(PDF)}|{hashlib.sha256(PDF).hexdigest()}"  # name, size and the digest of the bytes the window read
 
 
 @pytest.fixture(autouse=True)
@@ -45,8 +47,8 @@ QUIET = [f for f in RAW if prefill.never(prefill.descriptors([f])[0]) not in ("i
 def reading(**changes):
     """What the window reports once the page is filled: the page's own reading, what is on it and the form's controls."""
     base = {"state": "ready", "reason": "", "touched": False, "forbids": False, "drift": 0, "prefilled": 0, "fields": QUIET,
-            "sent": [{"label": "Email", "type": "email", "value": "ana@example.com"},
-                     {"label": "CV", "type": "file", "value": f"{UPLOAD_NAME}|{len(PDF)}"}]}
+            "sent": [{"label": "Email", "name": "email", "type": "email", "value": "ana@example.com"},
+                     {"label": "CV", "name": "cv", "type": "file", "value": FILE}]}
     return {**base, **changes}
 
 
@@ -167,9 +169,9 @@ def test_a_failed_condition_answers_one_line_writes_no_attempt_and_keeps_the_per
     (dict(forbids=True), "prohibido"),
     (dict(drift=1), "cambio"),
     (dict(prefilled=1), "cambio"),
-    (dict(sent=[{"label": "CV", "type": "file", "value": f"other.pdf|{len(PDF)}"}]), "archivo"),
-    (dict(sent=[{"label": "CV", "type": "file", "value": f"{UPLOAD_NAME}|{len(PDF) + 1}"}]), "archivo"),
-    (dict(sent=[{"label": "CV", "type": "file", "value": f"{PDF_NAME}|{len(PDF)}"}]), "archivo"),
+    (dict(sent=[{"label": "CV", "name": "cv", "type": "file", "value": f"other.pdf|{len(PDF)}"}]), "archivo"),
+    (dict(sent=[{"label": "CV", "name": "cv", "type": "file", "value": f"{UPLOAD_NAME}|{len(PDF) + 1}"}]), "archivo"),
+    (dict(sent=[{"label": "CV", "name": "cv", "type": "file", "value": f"{PDF_NAME}|{len(PDF)}"}]), "archivo"),
 ])
 def test_what_is_on_the_page_now_must_be_what_hunter_filled_and_the_cv_that_was_shown(running, role, change, code):
     earn()
@@ -201,6 +203,9 @@ def test_changing_the_cv_after_the_permission_ends_it(running, role):
     opened(running, role)
     permit(running, role)
     (Path(applications.VARIANTS_DIR) / PDF_NAME).write_bytes(PDF + b"edited")
+    answer = door(running, "enviar", key=role, reading=reading())[1]
+    assert answer["ok"] is False and answer["code"] == "llenado_previo" and ea.attempts() == []  # this load was filled with the old PDF
+    opened(running, role)  # filled again from the new PDF, but the permit still names the old one
     answer = door(running, "enviar", key=role, reading=reading())[1]
     assert answer["ok"] is False and answer["code"] == "caso_cambio" and ea.attempts() == []
 
@@ -412,8 +417,8 @@ def test_another_load_cannot_close_an_attempt_it_does_not_own(running, role):
 
 
 @pytest.mark.parametrize("sent, code", [
-    ([{"label": "CV", "type": "file", "value": f"{UPLOAD_NAME}|{len(PDF)}"}, {"label": "Cover", "type": "file", "value": "extra.pdf|9"}], "archivo"),
-    ([{"label": "Email", "type": "email", "value": "ana@example.com"}], "archivo"),  # no file at all
+    ([{"label": "CV", "name": "cv", "type": "file", "value": FILE}, {"label": "Cover", "name": "cover", "type": "file", "value": "extra.pdf|9"}], "archivo"),
+    ([{"label": "Email", "name": "email", "type": "email", "value": "ana@example.com"}], "archivo"),  # no file at all
 ])
 def test_the_only_file_that_goes_out_is_the_cv_that_was_shown(running, role, sent, code):
     earn()
@@ -427,7 +432,7 @@ def test_a_value_the_receipt_would_have_to_cut_is_not_sent_at_all(running, role)
     earn()
     opened(running, role)
     permit(running, role)
-    long = [*reading()["sent"], {"label": "Why", "type": "text", "value": "x" * 3001}]
+    long = [*reading()["sent"], {"label": "Why", "name": "why", "type": "text", "value": "x" * 3001}]
     status, _ = door(running, "enviar", key=role, reading=reading(sent=long))
     assert status >= 400 and ea.attempts() == []
 
@@ -435,5 +440,83 @@ def test_a_value_the_receipt_would_have_to_cut_is_not_sent_at_all(running, role)
 def test_the_permit_screen_offers_the_exact_pdf_and_says_what_it_checks(running, role):
     page, _ = shown(running, role)
     assert "/envio/pdf?k=" in page and "Ver este PDF" in page and "Hunter aún no consulta consentimientos guardados" in page
-    status, headers, body = running.browser.get(f"/envio/pdf?k={role}")
+    version = re.search(r"/envio/pdf\?k=[^&\"]*&(?:amp;)?v=([0-9a-f]{64})", page).group(1)
+    assert version == hashlib.sha256(PDF).hexdigest()
+    status, headers, body = running.browser.get(f"/envio/pdf?k={role}&v={version}")
     assert status == 200 and bytes(body[:4] if isinstance(body, (bytes, bytearray)) else body[:4].encode()) == b"%PDF"
+
+
+def started(running, role):
+    earn()
+    opened(running, role)
+    permit(running, role)
+    door(running, "enviar", key=role, reading=reading())
+    return ea.attempt_of(role)
+
+
+@pytest.mark.parametrize("sent", [
+    [{"label": "CV", "name": "resume", "type": "file", "value": f"{UPLOAD_NAME}|{len(PDF)}|{'0' * 64}"}],  # another PDF, same name and size
+    [{"label": "CV", "name": "resume", "type": "file", "value": FILE}, {"label": "CV", "name": "again", "type": "file", "value": FILE}],
+])
+def test_only_one_file_with_the_bytes_of_the_shown_cv_goes_out(running, role, sent):
+    earn()
+    opened(running, role)
+    permit(running, role)
+    answer = door(running, "enviar", key=role, reading=reading(sent=sent))[1]
+    assert answer["ok"] is False and answer["code"] == "archivo" and ea.attempts() == []
+
+
+def test_a_thank_you_of_another_vacancy_on_the_same_site_confirms_nothing(running, role):
+    attempt = started(running, role)
+    door(running, "clic", key=role, attempt=attempt["id"], sent=reading()["sent"], forbids=False)
+    other = door(running, "resultado", key=role, load="load-2", confirmed=True, url="https://job-boards.greenhouse.io/exampleco/jobs/9999999/confirmation")
+    assert other[0] == 403 and ea.attempt_of(role)["outcome"] is None
+    opened_again = door(running, "medida", key=role, changed=0)
+    assert opened_again[1]["recorded"] is True  # the person's own click is still noted, but pending
+    stray = door(running, "resultado", key=role, load="load-3", confirmed=True, url="https://job-boards.greenhouse.io/exampleco/jobs/9999999")
+    assert stray[0] == 403 and not any(x["confirmed"] for x in ea.registro() if x["key"] == role)
+
+
+def test_a_repeated_refusal_never_closes_an_armed_press(running, role):
+    attempt = started(running, role)
+    door(running, "clic", key=role, attempt=attempt["id"], sent=reading()["sent"], forbids=False)
+    again = door(running, "resultado", key=role, load="load-1", attempt=attempt["id"], outcome="cancelada")[1]
+    assert again["outcome"] == "enviando" and ea.attempt_of(role)["outcome"] is None and ea.attempt_of(role)["armed"] is True
+
+
+def test_the_last_word_applies_the_brakes_that_can_still_change_until_the_click(running, role):
+    attempt = started(running, role)
+    ea.record_application("https://example.test/greenhouse/0", "greenhouse", "persona", 3, 5000.0, load="form")  # a measured send with fields corrected
+    registry = ea.registro()
+    for entry in registry:
+        entry["changed"] = 3
+    ea._write("registro.json", registry)  # the run that earned the system is broken
+    answer = door(running, "clic", key=role, attempt=attempt["id"], sent=reading()["sent"], forbids=False)[1]
+    assert answer["ok"] is False and answer["reason"].startswith("Este sistema aún no gana el envío") and ea.attempt_of(role) is None
+
+
+def test_a_receipt_of_another_send_in_the_roles_folder_stops_the_press(running, role):
+    attempt = started(running, role)
+    row = app_core.find_row(role, running.targets)
+    other = {"id": "elsewhere", "at": 1.0, "system": "greenhouse", "url": FORM_URL, "case": {}, "sent": [], "outcome": "confirmada", "by": "hunter"}
+    receipts = json.loads((documents.role_root(row) / ".envio.json").read_text())
+    (documents.role_root(row) / ".envio.json").write_text(json.dumps([*receipts, other]))
+    answer = door(running, "clic", key=role, attempt=attempt["id"], sent=reading()["sent"], forbids=False)[1]
+    assert answer == {"ok": False, "reason": ea.VERDICTS["intento_previo"]}
+
+
+def test_the_daily_cap_counts_the_send_on_the_day_of_the_click(running, role):
+    attempt = started(running, role)
+    items = ea.attempts()
+    items[0]["day"] = "2000-01-01"  # begun the day before the click
+    ea._write("intentos.json", items)
+    for i in range(ea.cap()):  # the cap is already full today
+        ea._write("intentos.json", ea.attempts() + [{"id": f"x{i}", "key": f"other-{i}", "load": "l", "system": "greenhouse", "url": "", "at": 1.0,
+                                                    "day": ea._day(time.time()), "case": {}, "expires": 0, "sent": [], "armed": True, "outcome": None}])
+    answer = door(running, "clic", key=role, attempt=attempt["id"], sent=reading()["sent"], forbids=False)[1]
+    assert answer["ok"] is False and answer["reason"] == ea.VERDICTS["tope"].format(cap=ea.cap())
+
+
+def test_a_pdf_version_that_is_no_longer_the_one_in_the_case_is_not_served(running, role):
+    status, _, _ = running.browser.get(f"/envio/pdf?k={role}&v={'0' * 64}")
+    assert status == 404

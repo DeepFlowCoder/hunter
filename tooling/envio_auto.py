@@ -28,7 +28,7 @@ OUTCOMES = ("confirmada", "rechazada", "desconocida", "cancelada")  # cancelada:
 # What a fill left to the person that a send must never decide for them: «¿usaste IA?» is theirs to answer, and no type of
 # consent is accepted on their behalf until they save it once (the standing answers of the plan's second part).
 BLOCKING_LEFT = {"ia": "Hay una pregunta sobre el uso de IA: la respondes tú.",
-                 "consentimiento": "Hay un consentimiento que no guardaste en Mis datos: lo decides tú."}
+                 "consentimiento": "Hay un consentimiento: Hunter aún no consulta los que guardaste, así que lo decides tú."}
 LOCK = threading.RLock()
 
 
@@ -102,8 +102,9 @@ def _day(now):
     return dt.datetime.fromtimestamp(now).date().isoformat()
 
 
-def sent_today(now):
-    return sum(a["day"] == _day(now) and a["outcome"] != "cancelada" for a in attempts())
+def sent_today(now, skip=None):
+    """Attempts that count on the day of `now`; `skip` leaves out the one now asking for its last word."""
+    return sum(a["day"] == _day(now) and a["outcome"] != "cancelada" and a["id"] != skip for a in attempts())
 
 
 def _is_cap(value):
@@ -142,9 +143,10 @@ def begin_attempt(key, *, load, system, url, now, sent=()):
         return entry
 
 
-def arm(attempt_id, load, sent):
+def arm(attempt_id, load, sent, now=None):
     """The last word before the click: only an attempt nobody cancelled, of this very page load and showing exactly the
-    values that were written down, is armed (once). Returns the one-line reason when it is not."""
+    values that were written down, is armed (once). Armed, it counts on the day of the click, which is the day of the
+    send. Returns the one-line reason when it is not."""
     with LOCK:
         items = attempts()
         entry = next((a for a in items if a["id"] == attempt_id), None)
@@ -157,6 +159,8 @@ def arm(attempt_id, load, sent):
         if list(sent) != entry["sent"]:
             return VERDICTS["cambio"]
         entry["armed"] = True
+        if now is not None:
+            entry["day"] = _day(now)
         _write("intentos.json", items)
         return ""
 
@@ -264,6 +268,7 @@ VERDICTS = {
     "cambio": "Lo que hay en la página no es lo que Hunter llenó (cambió o ya venía puesto): lo revisas tú.",
     "prohibido": "La página dice que no admite envíos automáticos: el clic es tuyo.",
     "archivo": "El archivo adjunto no es el CV que viste.",
+    "llenado_previo": "Esta página se llenó antes de lo que viste ahora: ábrela de nuevo con «Llenar en Hunter».",
     "tocada": "Tocaste la página: Hunter no envía sobre lo que cambiaste.",
 }
 
@@ -322,12 +327,13 @@ def may_send(*, key, row, system, own_page, gate_ok, case, reading, left, now, e
 
 
 # ---------- receipts in the role's own folder ----------
-def has_receipt(root):
+def has_receipt(root, skip=None):
     """A send of Hunter's own written in the role's folder (it travels with Tus datos): an attempt that happened on
-    another Mac still counts here, so a restored role is never sent twice."""
+    another Mac still counts here, so a restored role is never sent twice. `skip` is the attempt now asking, whose own
+    receipt was written before its press."""
     target = Path(root) / ".envio.json"
     try:
-        return any(x.get("by") == "hunter" and x.get("outcome") != "cancelada" for x in state_file.read(target, []))
+        return any(x.get("by") == "hunter" and x.get("outcome") != "cancelada" and x.get("id") != skip for x in state_file.read(target, []))
     except state_file.Unreadable:
         return True
 
