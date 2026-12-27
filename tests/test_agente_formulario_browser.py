@@ -349,12 +349,51 @@ def test_the_pdf_the_window_hands_to_the_file_field_is_not_the_person_taking_the
                 kept = page.eval("(async () => { const f = document.querySelector('input[type=file]').files; return [f.length, f[0] && f[0].name, f[0] && await f[0].text()]; })()", wait=True)
                 assert kept == [1, (other if who == "other-file" else same_name).name, (other if who == "other-file" else same_name).read_text()]
                 assert page.eval("window.changes") == 1
+                panel = page.eval(PANEL_TEXT)
+                assert "Elegiste tú el archivo" in panel  # said apart: not Hunter's attachment, not a question left for the person
+                assert "No pude llenarlo" not in panel
         else:
             page.wait("window.sent.some((m) => m.type === 'agent' && !m.stop)")
             page.eval("window.agentReply = {ok: true, helps: [], fields: []}; window.release()")
             page.wait(f"({PANEL_TEXT}).includes('llenó')")
             assert "Tomaste el control" not in page.eval(PANEL_TEXT)
             assert not page.eval("window.sent.some((m) => m.stop === true)")
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize("answer", [True, False], ids=["window-says-handed", "window-says-not-handed"])
+def test_a_hand_off_that_arrives_after_the_person_chose_a_file_opens_no_picker_and_keeps_that_file(chrome, tmp_path, answer):
+    # Intent (the person's choice is never rewritten): the window's call can reach the page after the person chose a file.
+    other = tmp_path / "Otro.pdf"
+    other.write_bytes(b"%PDF-1.4 another synthetic file\n")
+    page = chrome.open((FIXTURES / HOSTILE).resolve().as_uri())
+    try:
+        page.eval(OPEN_PANEL)
+        page.eval(STUB)
+        page.eval("""
+          const send = window.webkit.messageHandlers.hunter.postMessage;
+          window.webkit.messageHandlers.hunter.postMessage = (m) => m.type === "attach"
+            ? (window.sent.push(m), new Promise((resolve) => { window.releaseFile = (handed) => resolve({handed}); }))
+            : send(m);
+          window.pickers = 0;
+          HTMLInputElement.prototype.showPicker = function () { window.pickers += 1; };""")
+        page.eval(FORM_JS)
+        page.eval(BRIDGE_JS)
+        page.wait("window.sent.some((m) => m.type === 'attach')")
+        root = page.chrome.send("DOM.getDocument", {}, page.session)["root"]["nodeId"]
+        node = page.chrome.send("DOM.querySelector", {"nodeId": root, "selector": "input[type=file]"}, page.session)["nodeId"]
+        page.eval("window.changes = 0; document.addEventListener('change', () => { window.changes += 1; }, true)")
+        page.chrome.send("DOM.setFileInputFiles", {"files": [str(other)], "nodeId": node}, page.session)
+        token = page.eval("window.sent.find((m) => m.type === 'attach').token")
+        assert page.eval(f"window.HunterEntrega({json.dumps(token)})") is False
+        assert page.eval("window.pickers") == 0
+        page.eval(f"window.releaseFile({json.dumps(answer)})")
+        page.wait(f"({PANEL_TEXT}).includes('Elegiste tú el archivo')")
+        kept = page.eval("(async () => { const f = document.querySelector('input[type=file]').files; return [f.length, f[0] && f[0].name, f[0] && await f[0].text()]; })()", wait=True)
+        assert kept == [1, "Otro.pdf", other.read_text()]
+        assert page.eval("window.changes") == 1
+        assert not page.eval("window.sent.some((m) => m.type === 'agent' && !m.stop)")
     finally:
         page.close()
 

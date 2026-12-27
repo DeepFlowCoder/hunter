@@ -17,6 +17,8 @@
     const input = handing.get(mark);
     handing.delete(mark);
     if (!(input instanceof HTMLInputElement) || !input.isConnected) return false;
+    // The person chose a file before the window's call arrived: the picker must not open over their choice.
+    if (receiving.has(input) && receiving.get(input).manual) return false;
     try {
       input.showPicker();
       return true;
@@ -80,6 +82,8 @@
     document.addEventListener(type, (event) => {
       // Another file in a field that is waiting for Hunter's is the person's choice: form.js must not write over it.
       if (event.isTrusted && type === "input" && !ownDelivery(event) && receiving.has(event.target)) receiving.get(event.target).manual = true;
+      // A same-name file dropped on the field raises no input event of its own: any file dropped while a hand-off is pending is the person's choice.
+      if (event.isTrusted && type === "drop") for (const state of receiving.values()) state.manual = true;
       if (event.isTrusted && !ownDelivery(event) && !event.composedPath().some((node) => node && node.id === "mi-busqueda-panel")) {
         epoch += 1;
         stopWaiting();
@@ -103,12 +107,14 @@
     }
     const results = await form.apply(answer.fields, { resume: answer.file, note: answer.note_file },
       { onlyEmpty, track: window === window.top, vacancy: answer.vacancy, page, handOff });
-    const filled = results.filter((r) => r.action !== "leave" && r.done);
+    // "manual": the person put a file in that field themselves; it is neither Hunter's attachment nor a task left for them.
+    const chosen = results.filter((r) => r.action === "file" && r.done === "manual");
+    const filled = results.filter((r) => r.action !== "leave" && r.done && r.done !== "manual");
     const left = results.filter((r) => r.action === "leave" || !r.done)
       .map((r) => (r.action === "leave" ? r : { ...r, note: "No pude llenarlo: hazlo tú." }));
-    results.forEach((r) => form.mark(r.id, r.action !== "leave" && r.done));
+    results.filter((r) => r.done !== "manual").forEach((r) => form.mark(r.id, r.action !== "leave" && r.done));
     const sent = (which) => filled.some((r) => r.action === "file" && r.which === which);
-    const summary = { company: answer.company, title: answer.title, vacancy: answer.vacancy, filled, left,
+    const summary = { company: answer.company, title: answer.title, vacancy: answer.vacancy, filled, left, chosen,
                       upload: sent("resume") ? answer.file : null, noteUpload: sent("note") ? answer.note_file : null,
                       warnings: answer.warnings || [], check: window === window.top ? form.inspect : undefined };
     form.panel(summary);

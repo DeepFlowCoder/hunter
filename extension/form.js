@@ -368,7 +368,7 @@
     if (!(input instanceof HTMLInputElement) || input.type !== "file" || !input.isConnected || !file) return false;
     const handed = handOff ? await handOff(input, file, which) : false;
     if (handed === true) return true;
-    if (handed === "manual") return false;  // the person chose another file in that field: it stays
+    if (handed === "manual") return "manual";  // the person chose another file in that field: it stays, and is reported apart
     const bytes = Uint8Array.from(atob(file.data), (c) => c.charCodeAt(0));
     const transfer = new DataTransfer();
     transfer.items.add(new File([bytes], file.name, { type: "application/pdf", lastModified: Date.now() }));
@@ -411,7 +411,7 @@
         const done = d.action === "fill" ? await fill(target, d.value, labels.get(d.id), () => stop(d), strict)
           : d.action === "file" ? await attach(target, (files || {})[d.which], d.which, handOff) : false;
         results.push({ ...d, done });
-        if (candidate && done && owner) attached.set(target, owner);
+        if (candidate && done === true && owner) attached.set(target, owner);
       }
     } finally {
       setTimeout(() => guard(false), 1500); // first: nothing below may keep the person's send blocked
@@ -517,6 +517,7 @@
       box.append(el("div", `${summary.company} · ${summary.title}`, "color:#6d6c66;margin-bottom:6px"));
       box.append(el("p", `✓ Llené ${summary.filled.length} · ⚠ Te tocan ${summary.left.length}`, "font-weight:600;margin:6px 0"));
       if (summary.upload) box.append(el("p", `CV subido: ${summary.upload.name} (${summary.upload.source})`, "margin:4px 0"));
+      for (const item of summary.chosen || []) box.append(el("p", `Elegiste tú el archivo de «${item.label || "(sin etiqueta)"}»: Hunter no lo reemplazó.`, "margin:4px 0"));
       if (summary.noteUpload) box.append(el("p", `Nota subida como archivo: ${summary.noteUpload.name}`, "margin:4px 0"));
       if (summary.working) box.append(el("p", summary.working, "color:#1f5f8b;margin:4px 0"));
       if (summary.agent) {
