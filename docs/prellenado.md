@@ -332,7 +332,8 @@ receive the questions the rules left, never the values of Mis datos. The extensi
 - **The CV in the page's file field.** The window hands each PDF the plan attaches through WebKit's own file chooser: the
   bridge marks the field, the window calls into that frame as a user gesture so WebKit asks for the field's files
   (`showPicker`), and `VentanaFormulario` answers that one request, with no panel, with a copy of the PDF Hunter's server
-  sent for this page load. The field then holds a file with a path, so WebKit paints its name beside the button (for a file
+  sent for this page load. The copy is written only when WebKit asks for that request, so a hand-off the bridge declines (a
+  field that already holds a file, a hand-off you cancelled, a picker that does not open) leaves no copy. The field then holds a file with a path, so WebKit paints its name beside the button (for a file
   a page script makes, macOS 15's WebKit paints `com.apple.WebKit.WebContent.xpc` instead), and WebKit itself tells the
   page with `input` and `change`, as for a file you pick. WebKit reads a chosen file when the page sends it, so the copies
   stay in a private folder of your temporary folder (`hunter-formulario-<process>-…`, 0700, each copy 0600) until the
