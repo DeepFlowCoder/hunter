@@ -48,9 +48,14 @@ class Views:
         pdf, why = prefill.choose_pdf(row, variant)
         note, _ = prefill.approved_note(row, result)
         data = prefill.load_data()
+        return self.case_of(row, pdf, pdf.read_bytes() if pdf else b"", note, data, why)
+
+    @staticmethod
+    def case_of(row, pdf, raw, note, data, why=""):
+        """The case's hashes and files from the exact inputs given, so a fill and its permit can share one reading."""
         answers = [x for x in data.get("answers") or [] if x.get("scope") in {"all", row["key"]}]
         personal = {key: data.get(key) or "" for key, _, _ in prefill.FIELDS}
-        return (envio_auto.case_hashes(pdf.read_bytes() if pdf else b"", note, {"answers": answers, "datos": personal}),
+        return (envio_auto.case_hashes(raw, note, {"answers": answers, "datos": personal}),
                 {"pdf": pdf.name if pdf else "", "upload": prefill.upload_name(data) if pdf else "", "size": pdf.stat().st_size if pdf else 0, "why": why, "note": note or "",
                  "personal": {label: personal[key] for key, label, _ in prefill.FIELDS if personal[key]}}, answers)
 
@@ -68,9 +73,9 @@ class Views:
 
     NONE = object()
 
-    def filled(self, row, load):
-        """The window filled this page load from the case as it stood now: a send of that load must be of that very case."""
-        now, seen = self.case(row)[0], self.fills.get((row["key"], str(load)), self.NONE)
+    def filled(self, row, load, read):
+        """The window filled this page load from the inputs in `read`: a send of that load must be of that very case."""
+        now, seen = self.case_of(row, None, read["pdf"], read["note"], read["data"])[0], self.fills.get((row["key"], str(load)), self.NONE)
         # A later pass of the same load (a Workday step) keeps the answers of the first: two cases in one load is a mixed form.
         self.fills[(row["key"], str(load))] = now if seen in (self.NONE, now) else None
 
@@ -346,6 +351,8 @@ class Views:
             reason = envio_auto.VERDICTS["caso_cambio"]
         elif body.get("forbids") is not False:
             reason = envio_auto.VERDICTS["prohibido"]
+        elif not isinstance(body.get("fields"), list) or any(x in envio_auto.BLOCKING_LEFT for x in self._left(body["fields"])):
+            reason = envio_auto.VERDICTS["restriccion"]  # a question the person always answers appeared since the reading
         elif self.clock() >= entry.get("expires", 0):
             reason = envio_auto.VERDICTS["sin_permiso"]
         elif not self.gate_ok(row):

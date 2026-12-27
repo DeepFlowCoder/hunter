@@ -413,7 +413,7 @@ inside Hunter: the only way to a send is this permit. `tooling/envio_auto.py` ow
   hashes of the CV, the note and the answers; any change voids it. Giving it opens that role's page in the window. A role
   with an attempt, or whose folder holds a Hunter receipt (it travels with Tus datos), never gets another.
 - **When Hunter presses.** The window's bridge asks `/llenar/ventana/enviar` (silence without a live permit, and then the page
-  is not read; the ask repeats while the pass lasts). With a permit, the page's reading comes along (form.js: ready, whether
+  is not read). A permit given while a window is open resumes that window's load without polling. With a permit, the page's reading comes along (form.js: ready, whether
   the page forbids automated applications, how many fields Hunter filled were changed, how many held a value before the
   fill, the form's fields and what it shows) and `envio_auto.may_send` answers the first condition that fails with one line,
   shown in the panel: still in Preparando; over the apply threshold or with the reason recorded when you chose Postular; a
@@ -421,9 +421,8 @@ inside Hunter: the only way to a send is this permit. `tooling/envio_auto.py` ow
   most 10); the page does not forbid automated applications; no AI-use question or unsaved consent **in the form on screen
   now**; form.js reads ready; you did not touch the page; nothing changed or preset on it; the attached file is the CV you saw.
 - **Unlock per system.** 10 applications on that system and 20 overall that you sent yourself without correcting a field
-  Hunter filled. The click is noted with or without a permit (`/llenar/ventana/medida`) and counts only when a page of a later
-  load says the application arrived; a correction or an unconfirmed or unmeasured click ends or never starts the run; a Hunter send in between is ignored (it neither counts nor erases).
-- **The click stays yours for now.** Until the window can withdraw a permit up to the instant of the press (`envio_auto.WITHDRAWAL_PROVEN`, off), `/llenar/ventana/enviar` answers `retirada`, the permit is not spent and the panel says the click is yours. A send button with a name and value, or a hidden field named like an answer, leaves the click to you too: the receipt could not record it.
+  Hunter filled. The click is noted with or without a permit (`/llenar/ventana/medida`) and counts only once a page confirms it with a link to that very application; a later page that merely looks like a thank-you is shown as «Resultado desconocido» and credits nothing, marks nothing as sent and does not unlock a system; a correction or an unmeasured click ends or never starts the run; a Hunter send in between is ignored (it neither counts nor erases).
+- **The click stays yours for now.** Only the form window can ever send, never the Chrome extension, which never presses Enviar; Mis datos says so too. Until the window can withdraw a permit up to the instant of the press (`envio_auto.WITHDRAWAL_PROVEN`, off), `/llenar/ventana/enviar` answers `retirada`, the permit is not spent and the panel says the click is yours. A send button with a name and value, or a hidden field named like an answer, leaves the click to you too: the receipt could not record it.
 - **The press.** The attempt and its receipt (`.envio.json`: the labels, values and file names of the form that goes out, never
   a password; each file as its name, size and the SHA-256 of the bytes the window read from the field, and only the CV of the
   case may be the one file) are written first; if the receipt cannot be written nothing is pressed. The server returns
@@ -431,7 +430,6 @@ inside Hunter: the only way to a send is this permit. `tooling/envio_auto.py` ow
   `/llenar/ventana/clic` for the last word (removing the permit until then cancels the attempt; the form must still show the
   receipt's values; it also re-checks the system's unlock, an earlier send or receipt of the role, and the daily cap on the day
   of the click) and checks that you did not touch the page. Each answer Hunter wrote stays bound to the question it answered, its transmitted name, its option value and (for the CV) the very file it attached; a required answer that would not be sent, a renamed or disabled control, a menu option inside a disabled group, or a custom control that appears after the reading leaves the click to you (the press ends as «sin_clic», shown as cancelada). A load filled from an older case than the permit's is left to
-  you. The outcome (confirmada or rechazada from the page that stayed, desconocida; cancelada if nothing was pressed) comes from the same page, or is desconocida from a
-  later load that is this vacancy's own page saying it arrived, never from another vacancy of the same site, and an attempt is never retried. The
+  you. The outcome (confirmada or rechazada from the page that stayed, desconocida; cancelada if nothing was pressed) comes from the same page; a later load is always desconocida, since nothing ties its thank-you to the click, and an attempt is never retried. The
   window refuses a reload or Back that would send the POST again.
 - `tests/test_enviar_estatico.py` fails if any script that reaches a company's page, in any language, clicks anywhere else.

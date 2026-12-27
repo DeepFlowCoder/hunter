@@ -276,6 +276,7 @@ VERDICTS = {
     "botones": "No hay exactamente un botón final de envío.",
     "cambio": "Lo que hay en la página no es lo que Hunter llenó (cambió o ya venía puesto): lo revisas tú.",
     "prohibido": "La página dice que no admite envíos automáticos: el clic es tuyo.",
+    "restriccion": "La página tiene ahora una pregunta que siempre contestas tú (IA o consentimiento): el clic es tuyo.",
     "archivo": "El archivo adjunto no es el CV que viste.",
     "llenado_previo": "Esta página se llenó antes de lo que viste ahora: ábrela de nuevo con «Llenar en Hunter».",
     "tocada": "Tocaste la página: Hunter no envía sobre lo que cambiaste.",

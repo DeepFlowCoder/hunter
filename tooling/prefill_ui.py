@@ -445,9 +445,10 @@ class Views:
                     raise
         return self.fill_plan(path, row, system, url, body, version)
 
-    def fill_plan(self, path, row, system, url, body, version=""):
+    def fill_plan(self, path, row, system, url, body, version="", read=None):
         """What the extension and the form window both get for one page of one role: the values the plan allows
-        and the files to upload, with the receipt written. `version` is the extension's own; the window passes None."""
+        and the files to upload, with the receipt written. `version` is the extension's own; the window passes None.
+        `read`, when given, receives the exact inputs this plan was made from, so a send is bound to them and not to a second reading."""
         result = self.score(row)
         saved = applications.packet(row)
         variant = saved[1]["variant"] if saved else applications.variant(row, result)
@@ -475,6 +476,9 @@ class Views:
                 note_file = prefill.note_pdf(note, data)
             except (ValueError, OSError) as exc:
                 note_reason = f"No pude imprimir la nota aprobada como PDF, así que no la subí: {exc}"
+        raw_pdf = pdf.read_bytes() if pdf and read is not None else None
+        if read is not None:
+            read.update(pdf=raw_pdf or b"", note=note, data=data)
         decisions = prefill.plan(fields, data, row["key"], system, note=note, note_reason=note_reason,
                                  pdf=bool(pdf), pdf_reason=pdf_reason, note_pdf=bool(note_file))
         if system == prefill.ANY_SYSTEM:
@@ -485,7 +489,7 @@ class Views:
             note_upload = {"name": name, "sha256": hashlib.sha256(raw).hexdigest(), "source": "Nota aprobada"}
             out["note_file"] = {**note_upload, "data": base64.b64encode(raw).decode("ascii")}
         if pdf and any(d["action"] == "file" and d.get("which") == "resume" for d in decisions):
-            raw = pdf.read_bytes()
+            raw = raw_pdf if raw_pdf is not None else pdf.read_bytes()
             upload = {"name": prefill.upload_name(data), "sha256": hashlib.sha256(raw).hexdigest(),
                       "source": pdf_reason}
             out["file"] = {**upload, "data": base64.b64encode(raw).decode("ascii")}

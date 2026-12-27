@@ -286,3 +286,16 @@ def test_a_later_measurement_never_replaces_the_confirmed_send_of_a_role():
     sent_by_person(KEY, "greenhouse", 0, NOW)
     ea.record_application(KEY, "greenhouse", "persona", 5, NOW + 100, load="other")
     assert ea.applied(KEY) and [x["changed"] for x in ea.registro() if x["key"] == KEY] == [0]
+
+
+def test_the_shipped_build_leaves_the_click_to_the_person_until_withdrawal_is_proven():
+    """Intent: «dejarme el clic hasta garantizar la retirada». Pinned without overriding it; mechanics tests switch it on themselves."""
+    assert ea.WITHDRAWAL_PROVEN is False
+
+
+def test_19_applications_by_the_person_and_one_of_hunters_do_not_unlock_a_system():
+    """Intent: a system earns sending only from the person's own applications; Hunter's own send neither adds nor erases."""
+    earn(mine=10, total=19)
+    ea.record_application(KEY + "auto", "greenhouse", "hunter", 0, NOW - 100)
+    ea.confirm_application(KEY + "auto", "thanks", NOW - 99)
+    assert ea.unlock_progress("greenhouse") == (10, 19) and not ea.unlocked("greenhouse")

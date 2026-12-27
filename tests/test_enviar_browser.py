@@ -125,6 +125,19 @@ def test_the_press_stops_when_hunter_refuses_the_last_word_and_asks_it_with_the_
         page.close()
 
 
+def test_an_answer_to_the_last_word_that_states_no_reason_is_shown_as_unknown_not_as_cancelled(chrome):
+    """Intent: only a stated refusal proves nothing was authorised; a quiet answer may have armed the press."""
+    page, context = filled(chrome)
+    try:
+        page.eval("globalThis.HunterPuente = Object.freeze({touched: () => false, snapshot: () => [], result: (t) => { window.shown = t; }})", context)
+        page.eval("clicAnswer = {ok: false}", context)
+        page.eval("HunterEnviar.press('attempt-1')", context, wait=True)
+        assert page.eval("window.clicked") == 0
+        assert page.eval("window.shown", context).startswith("No pude saber si el envío llegó")
+    finally:
+        page.close()
+
+
 def test_a_page_the_person_touched_or_that_changed_while_the_last_word_was_pending_is_not_pressed(chrome):
     page, context = filled(chrome)
     try:
