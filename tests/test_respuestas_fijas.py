@@ -88,6 +88,7 @@ def test_a_consent_is_recognised_only_by_its_whole_statement_and_never_when_it_a
                   "Contact me about jobs in marketing communications",  # asking to be contacted is not subscribing, and the job area is not the object
                   "Receive marketing emails and job offers",  # a job offer is the talent-pool permission, saved apart
                   "Receive job offers and marketing emails",  # in either order: every object is judged the same
+                  "Send me alerts about jobs in marketing communications",  # the topic of the alerts is not their object
                   "Get our newsletter"):  # no act of receiving or subscribing the saved subscription names
         assert one(label, standing={"consents": {"marketing": "yes"}})["action"] == "leave", label
     assert one("Receive marketing emails from Marketing Jobs", standing={"consents": {"marketing": "yes"}})["action"] == "tick"  # a sender's name is not the object

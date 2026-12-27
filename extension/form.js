@@ -1,10 +1,8 @@
 // form.js: reads a job-application form and fills the values the app decided.
-// It never submits: no submit() or requestSubmit(), no simulated keys. The only
-// clicks anywhere in the extension go through press(), which accepts an option
-// of a labelled question (or a question's own menu) and refuses Submit, Apply,
-// Next, Continue, Save and every button outside a question. While it fills, a
-// capture listener cancels any submit event.
-// Page and app text is always set with textContent, never parsed as HTML.
+// It never submits: no submit() or requestSubmit(), no simulated keys. The only clicks anywhere in the extension
+// go through press(), which accepts an option of a labelled question (or a question's own menu) and refuses Submit,
+// Apply, Next, Continue, Save and every button outside a question. While it fills, a capture listener cancels any
+// submit event. Page and app text is always set with textContent, never parsed as HTML.
 (() => {
   "use strict";
   if (globalThis.MiBusquedaForm) return;
@@ -252,7 +250,7 @@
   }
 
   // A control the person touched, even if they put it back as it was, is theirs; this script's own writes are not edits.
-  // A Yes/No button that only changes its class sends no input or change, so its click counts. Never what it holds is kept.
+  // A Yes/No button that only changes its class sends no input or change, so its click counts.
   function edited(event) {
     const hit = event.target;
     if (!(hit instanceof Element) || writingNow.some((el) => el === hit || el.contains(hit))) return;
@@ -262,14 +260,12 @@
           // A native control says by its own input or change event that its value changed (pressing the selected radio again or opening a menu does not); only a button pair, which sends neither, counts by its click.
           if (event.type === "click" && (el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement)) continue;
           const key = readings.get(id).key;
-          // An event that leaves the answer as it was last read (a script choosing the same option again) is a notification, not a change.
-          if (event.type !== "click" && lastAnswer.get(key) === stateOf(target)) continue;
-          lastAnswer.set(key, stateOf(target));
-          touched.add(el);
-          handled.add(key);
+          const now = stateOf(target);  // an event that leaves the answer as last read (a script choosing the same option again) is a notification, not a change
+          if (event.type !== "click" && now !== null && lastAnswer.get(key) === now) continue;
+          lastAnswer.set(key, now);
+          touched.add(el); handled.add(key);
           byPerson[event.isTrusted ? "add" : "delete"](key);  // the last known change tells who: a script's event shows the answer moved, not who moved it
-          // Rows that already say who changed the answer follow the latest change; any other pending row keeps its own reason.
-          const retire = applied.delete(key);  // only an applied rule has a mark to take off; a pending row keeps its amber and updates its note
+          const retire = applied.delete(key);  // only an applied rule has a mark to take off; rows already naming who changed the answer follow the latest change, any other pending row keeps its reason
           if (retire || drawn?.left.some((item) => item.key === key && (ruled.has(key) || /^(?:Lo cambiaste tú|La página cambió)/.test(item.note || "")))) correct(key, target, retire);
         }
       }
@@ -284,7 +280,6 @@
     if (!drawn || !document.getElementById("mi-busqueda-panel")) return;
     const row = drawn.filled.find((item) => item.key === key);
     if (!row && !drawn.left.some((item) => item.key === key)) return;
-    // A row already left for the person keeps one entry, and its note names whoever made the latest change.
     panel({ ...drawn, filled: drawn.filled.filter((item) => item !== row), left: [...drawn.left.filter((item) => item.key !== key), { ...(row || drawn.left.find((item) => item.key === key)), note: whose(key) }] });
   }
 
@@ -300,8 +295,8 @@
   }
 
   // The one place the extension clicks. ctx: {kind: "option" | "open", owner: the question's own element, listbox: its menu
-  // when drawn elsewhere, label: its question}. It presses an option (ARIA option, radio, Yes/No button) of a labelled
-  // question, or opens that question's own menu, and nothing else: never a submit button or anything outside the question.
+  // when drawn elsewhere, label: its question}. It presses an option of a labelled question, or opens that question's own
+  // menu, and nothing else: never a submit button or anything outside the question.
   function press(target, ctx) {
     if (!(target instanceof Element) || !ctx || !(ctx.owner instanceof Element) || !clean(ctx.label)) return false;
     // A button's type property, not its attribute: a typeless button in a form is a submit button.
@@ -539,7 +534,9 @@
     if (!on && guards === 0) window.removeEventListener("submit", block, true);
   }
 
-  const stateOf = (target) => (target instanceof HTMLInputElement && target.type === "checkbox" ? String(target.checked) : shownAnswer(target));
+  // Only a choice (the option, the box's state) is remembered, never typed text or a file's name: those give null.
+  const stateOf = (target) => (target instanceof HTMLInputElement && target.type === "checkbox" ? String(target.checked)
+    : target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement ? null : shownAnswer(target));
   // What a question shows as chosen, for judging that a rule's answer is still the one standing.
   function shownAnswer(target) {
     if (target instanceof HTMLSelectElement) return target.selectedOptions[0] ? optionText(target.selectedOptions[0]) : "";
@@ -574,8 +571,8 @@
 
   // files: {resume, note}, the PDFs the app sent. track: the window's main document only; the CV field filled there is the
   // candidate for the application form (a cover letter never is). vacancy: the application addresses the app knows for the
-  // chosen vacancy. page: the address the plan was asked for; navigating while it was pending ends the reading. onlyEmpty
-  // (a step that appeared later): controls already answered are skipped.
+  // chosen vacancy. page: the address the plan was asked for; navigating while pending ends the reading. onlyEmpty (a
+  // step that appeared later): controls already answered are skipped.
   async function apply(decisions, files, { onlyEmpty = false, track = false, vacancy: given, page = location.href, windowOnly = false, handOff } = {}) {
     const results = [];
     const attached = new Map();
@@ -618,6 +615,7 @@
             : d.action === "file" ? await attach(target, (files || {})[d.which], d.which, handOff) : false;
         } finally {
           writingNow = [];
+          if (target) lastAnswer.set(key, stateOf(target));  // the answer after this script's own write, so a person's change back to the earlier state still counts
         }
         results.push({ ...d, done });
         if (candidate && done === true && owner) attached.set(target, owner);
@@ -641,7 +639,7 @@
       if (!(windowOnly && r.origin === "regla" && r.done)) continue;
       const key = (readings.get(r.id) || {}).key;
       // A person's edit while Hunter waited on another field stays theirs even if they chose the saved value again.
-      if (!handled.has(key) && stillApplied(r, target, page, given)) { applied.set(key, `${r.action}\n${r.value}`); ruled.add(key); lastAnswer.set(key, stateOf(target)); }
+      if (!handled.has(key) && stillApplied(r, target, page, given)) { applied.set(key, `${r.action}\n${r.value}`); ruled.add(key); }
       else { r.done = false; unmark(target); }
     }
     return results;
@@ -917,9 +915,8 @@
 
   // An address is a destination of the chosen vacancy only when the request the browser would make there is exactly one of
   // the application addresses the app recognises for that vacancy: a POST (the request that carries the CV, which keeps its
-  // action's query), to the same scheme, host and path (letter case counts) with the same query pairs compared as data
-  // (name, value), no more and no fewer. A GET only opens the posting with the form's fields in its address and a dialog
-  // form only closes the dialog, so neither presents the application: the person is asked. Nothing of the form is read.
+  // action's query), to the same scheme, host and path (letter case counts) with the same query pairs, no more and no fewer.
+  // A GET or a dialog form does not present the application: the person is asked. Nothing of the form is read.
   function isApplicationRoute(address, form, from = vacancy) {
     if (!from || !Array.isArray(from.destinations) || !address || /^\s*(#|javascript:)/i.test(address)) return false;
     if ((form.getAttribute("method") || "").toLowerCase() !== "post") return false;

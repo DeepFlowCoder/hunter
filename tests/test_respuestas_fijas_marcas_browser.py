@@ -104,7 +104,7 @@ def test_a_salary_the_person_chose_before_hunter_could_offer_it_is_not_called_a_
 
 def test_a_row_that_says_the_person_changed_an_answer_the_rule_never_wrote_follows_a_later_change_of_the_page(window_chrome, running, role):
     """Intent (plan: «resaltado para revisar»): the saved salary is not offered at first, the person picks another option with real
-    key presses and the panel the bridge draws for the next step says so; a script that selects the same option again only
+    key presses and the panel drawn after the next step (the test makes the mark and panel calls from the apply results) says so; a script that selects the same option again only
     notifies, and a script that selects a different one makes the row say the page did. The pending amber and the AI-use
     row's own reason stay through all of it."""
     ai = ("document.getElementById('application-form').insertAdjacentHTML('beforeend', `<div><label for=ai_use>Did you use AI tools "
@@ -128,6 +128,7 @@ def test_a_row_that_says_the_person_changed_an_answer_the_rule_never_wrote_follo
         assert "Lo cambiaste tú: revísala." in page.eval(f"({row})('expected salary range')", context)
         assert page.eval(amber) == "ambar"
         ai_before = page.eval(f"({row})('to prepare this')", context)
+        assert ai_before and "Lo cambiaste" not in ai_before and "La página cambió" not in ai_before  # the AI row is listed with a reason of its own
         page.eval(f"({salary}).dispatchEvent(new Event('change', {{bubbles: true}}))")  # the page announces the same selection
         assert "Lo cambiaste tú: revísala." in page.eval(f"({row})('expected salary range')", context)
         page.eval(f"(() => {{ const s = {salary}; s.selectedIndex = 1; s.dispatchEvent(new Event('change', {{bubbles: true}})); }})()")
@@ -158,6 +159,7 @@ def test_a_warning_the_company_adds_while_the_menu_is_pending_survives_the_rules
         assert page.eval(SHOWN) == "solid rgb(196, 127, 0) 3px"  # the pending amber is on screen however the mark is drawn
         page.eval("(() => { const s = document.getElementById('question_15').style; s.setProperty('outline', '2px solid red', 'important'); s.setProperty('outline-offset', '5px', 'important'); })()")
         assert _second_step(page, context, running, role)["done"]
+        assert page.eval("document.getElementById('question_15').selectedOptions[0].text") == "MXN 90,000 per month"  # the saved option, not any answer
         assert page.eval("document.getElementById('question_15').getAttribute('data-mi-busqueda-regla')") == "verde"
         page.eval("document.getElementById('question_15').focus()")
         press_arrow_down(page)
@@ -176,6 +178,7 @@ def test_a_copy_of_a_menu_still_in_amber_shows_the_rules_green_after_the_step_th
           old.replaceWith(fresh); })()""")
         assert page.eval(SHOWN) == "solid rgb(196, 127, 0) 3px"  # the copy shows the amber it was rebuilt with
         assert _second_step(page, context, running, role)["done"]
+        assert page.eval("document.getElementById('question_15').selectedOptions[0].text") == "MXN 90,000 per month"  # the saved option, not any answer
         assert page.eval(SHOWN) == "dashed rgb(26, 127, 55) 3px"
     finally:
         page.close()

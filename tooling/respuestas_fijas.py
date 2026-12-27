@@ -253,7 +253,8 @@ def consent_kind(label, *, required=True):
     if kind != "consent_required" and kind and (re.search(r"[()\[\]]", text) or re.search(r"\b(?:use|share|sell|disclose|process)\s+(?:\w+\s+){0,2}(?:information|data|details|profile|cv|resume)\b", sender)):
         return None  # an aside or a use of the person's data is a second permission
     act = MARKETING_ACT.match(sender)
-    if kind == "marketing" and not (act and MARKETING_MESSAGES.search(sender) and all(
+    # The object is what the act receives; «about …» only gives its topic, so the type is told from the object alone.
+    if kind == "marketing" and not (act and MARKETING_MESSAGES.search(re.split(r"\babout\b", sender[act.end():])[0]) and all(
             _only(re.split(r"\babout\b", part)[0], MARKETING_PARTS)  # «about new roles» is the topic of the messages, not another thing received
             for part in re.split(r"\b(?:and|or|plus|y|o)\b|[,&+/]", sender[act.end():]))):
         return None  # marketing must be what is received («receive marketing emails [and offers]»): not a job area, a request to be contacted, or a job offer added to the list

@@ -812,6 +812,23 @@ def test_a_person_who_changes_an_answer_and_puts_the_saved_one_back_while_hunter
         page.close()
 
 
+def test_a_box_hunter_ticked_and_the_person_unticks_before_the_pass_ends_stays_unticked_and_pending(window_chrome, running, role):
+    """Intent (plan: «resaltado para revisar»; a correction is kept): the truth certification Hunter ticked is unticked (a script
+    click, as the person's would be) when the next box is written, before the pass ends; it stays unticked, its row is
+    listed for the person, and the next step of the form does not tick it again."""
+    page, context = run_bridge(window_chrome, running, role, before="""(() => { const truth = document.getElementById('truth');
+      document.addEventListener('input', (event) => { if (event.target.id === 'newsletter' && truth.checked) truth.click(); }, true); })()""")
+    try:
+        assert page.eval("document.getElementById('truth').checked") is False
+        assert not any("I certify that the information" in row for row in rows(page, context))
+        assert any("I certify that the information" in row for row in left_rows(page, context))
+        fields = door(running, role, page.eval("MiBusquedaForm.describe({windowOnly: true})", context), "next-step")
+        page.eval(f"MiBusquedaForm.apply({json.dumps(list(fields.values()))}, {{}}, {{onlyEmpty: true, windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)
+        assert page.eval("document.getElementById('truth').checked") is False
+    finally:
+        page.close()
+
+
 def test_taking_off_the_rule_mark_gives_the_page_its_own_outline_back(window_chrome, running, role):
     """Intent (plan: «resaltado para revisar»): the page already outlined the salary menu; the rule's mark replaces it while it
     stands, and when the person changes the answer the page's outline is what the menu shows again."""
