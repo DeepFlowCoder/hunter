@@ -40,14 +40,14 @@ class Views:
             default = fijas.DEFAULTS.get(key)
             current = saved["consents"].get(key, "")
             first = ("", "No (por defecto)") if default else ("", "Sin decidir: lo decido yo cada vez")
-            rows.append(f'<div class=row><label for="c-{key}">{e(label)}</label>'
+            rows.append(f'<label for="c-{key}">{e(label)}</label><div class=row>'
                         + self._select(f"consent_{key}", current, [first, ("yes", "Sí"), ("no", "No")], f"c-{key}") + '</div>')
         demo = []
         for key, label in fijas.DEMOGRAPHICS.items():
             value = saved["demographic"].get(key, "")
             kind = "" if not value else fijas.PREFER_NOT if value == fijas.PREFER_NOT else "text"
             text = value if kind == "text" else ""
-            demo.append(f'<div class=row><label for="d-{key}">{e(label)}</label>'
+            demo.append(f'<label for="d-{key}">{e(label)}</label><div class=row>'
                         + self._select(f"demo_{key}", kind, [
                             ("", "Sin decidir: la decido yo"), (fijas.PREFER_NOT, "Prefiero no decir"), ("text", "Esta respuesta:")],
                             f"d-{key}")
@@ -61,17 +61,17 @@ class Views:
             'Solo la ventana «Llenar en Hunter» las usa, solo en los sistemas conocidos, y solo cuando la página ofrece una opción '
             'igual a tu respuesta: nunca escribe por ti un texto legal. Las marca como «tu regla» para que las revises, y '
             '<b>nunca pulsa Enviar</b>. Se guardan solo en esta Mac.</p>'
-            f'<form method=post action={BASE} class=box>{hidden(h)}<h3>Consentimientos</h3>'
+            f'<form method=post action={BASE}>{hidden(h)}<div class=box><h3>Consentimientos</h3>'
             '<p class=hint>Los obligatorios y la certificación se marcan si dices Sí. Marketing, SMS y bolsa de talento quedan en No '
             'salvo que digas otra cosa. Arbitraje, antecedentes, no competencia y cualquier consentimiento que no reconozca se quedan para ti.</p>'
             + "".join(rows)
-            + '<h3>Preguntas demográficas</h3><p class=hint>Se llena la opción del formulario que sea igual a tu respuesta; '
+            + '</div><div class=box><h3>Preguntas demográficas</h3><p class=hint>Se llena la opción del formulario que sea igual a tu respuesta; '
             '«Prefiero no decir» elige la opción de rechazo que ofrezca la página. Si no hay una opción igual, queda para ti.</p>'
             + "".join(demo)
-            + '<h3>Sueldo esperado</h3><p class=hint>Solo para una vacante: nunca se reutiliza en otra.</p>' + salary
+            + '</div><div class=box><h3>Sueldo esperado</h3><p class=hint>Solo para una vacante: nunca se reutiliza en otra.</p>' + salary
             + '<div class=row>' + self._select("salary_scope", "", options)
             + f'<input name=salary maxlength={fijas.MAX_TEXT} placeholder="Sueldo esperado" aria-label="Sueldo esperado"></div>'
-            '<div class=row><button class=p>Guardar mis respuestas</button></div></form>'
+            '<div class=row><button class=p>Guardar mis respuestas</button></div></div></form>'
             f'<form method=post action={BASE}/elegibilidad class=box>{hidden(h)}<h3>Elegibilidad</h3>'
             '<p class=hint>Una pregunta Sí/No (autorización de trabajo, patrocinio…) con tu respuesta, para todas las vacantes. '
             'Escribe la pregunta tal como la pide el formulario. Las respuestas guardadas se ven y se borran en '
