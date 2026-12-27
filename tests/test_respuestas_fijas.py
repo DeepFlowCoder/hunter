@@ -75,6 +75,7 @@ def test_a_consent_is_recognised_only_by_its_whole_statement_and_never_when_it_a
     for label in ("I certify that I hold the required licence",  # a truth sentence about something else
                   "I certify that the information is true and that I hold the required licence",
                   "Do not contact me by SMS",  # negated: «yes» would mean the opposite
+                  "I do not want text messages about my application",
                   "I agree to the privacy policy and to receive marketing and SMS messages*"):  # two types in one box
         assert one(label, standing=yes)["action"] == "leave", label
     assert one("I certify that the information in this application is true and complete.", standing=yes)["action"] == "tick"
