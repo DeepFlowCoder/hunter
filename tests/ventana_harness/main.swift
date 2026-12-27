@@ -218,8 +218,9 @@ var espia: EspiaDelPanel?
     guard let imagen = foto?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return "sin-foto" }
     try? NSBitmapImageRep(cgImage: imagen).representation(using: .png, properties: [:])!.write(to: carpeta.appendingPathComponent("pagina-cv.png"))
     let escala = Double(imagen.width) / Double(f.web.bounds.width)
-    guard let campo = imagen.cropping(to: CGRect(x: (n[0] - 4) * escala, y: (n[1] - 4) * escala,
-                                                 width: (n[2] + 8) * escala, height: (n[3] + 8) * escala)) else { return "sin-recorte" }
+    // 10 px around the box: the fill's outline reaches 5 px past it (form.js).
+    guard let campo = imagen.cropping(to: CGRect(x: (n[0] - 10) * escala, y: (n[1] - 10) * escala,
+                                                 width: (n[2] + 20) * escala, height: (n[3] + 20) * escala)) else { return "sin-recorte" }
     try? NSBitmapImageRep(cgImage: campo).representation(using: .png, properties: [:])!.write(to: carpeta.appendingPathComponent("campo-cv.png"))
     let lectura = VNRecognizeTextRequest()
     lectura.recognitionLevel = .accurate

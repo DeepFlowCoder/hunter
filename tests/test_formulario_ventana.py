@@ -54,7 +54,8 @@ LATE = ("<!doctype html><meta charset=utf-8><title>Late</title><h1>Senior Progra
         " setTimeout(() => { document.body.insertAdjacentHTML('beforeend', '" + FIELDS + "'); }, 2500);</script>")
 # A Greenhouse form whose CV field is the browser's own control, wide enough that WebKit shortens no name, as an employer
 # page may show it (the known Greenhouse page hides it behind its own Attach button).
-CURRICULUM = ("<!doctype html><meta charset=utf-8><title>Apply</title><h1>Senior Program Manager, Operations</h1>"
+CURRICULUM = ("<!doctype html><meta charset=utf-8><title>Apply</title><style>label, button { display: block; margin: 1.2em 0 .4em }</style>"
+              "<h1>Senior Program Manager, Operations</h1>"
               "<form id=application-form><label for=first_name>First Name</label><input id=first_name type=text>"
               "<label for=email>Email</label><input id=email type=email>"
               "<label for=resume>Resume/CV</label><input id=resume type=file accept=.pdf style='width:30em'>"
