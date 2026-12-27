@@ -9,7 +9,7 @@ from tests.chrome_pipe import EXTENSION, FIXTURES, Chrome
 from tests.support_formulario_ui import credential, win
 from tests.support_prefill import FORM_URL
 
-FORM_JS = (EXTENSION / "form.js").read_text(encoding="utf-8")
+FORM_JS = "\n".join((EXTENSION / name).read_text(encoding="utf-8") for name in ("form_window.js", "form.js"))  # the window injects both, in this order
 BRIDGE_JS = (EXTENSION.parent / "tooling" / "puente_ventana.js").read_text(encoding="utf-8")
 BASE = "/prellenado/respuestas"
 PAY = "MXN 90,000 per month"
@@ -34,9 +34,10 @@ def window_chrome(tmp_path_factory):
     browser.close()
 
 
-def run_bridge(window_chrome, running, role, fixture="greenhouse-reglas", saved=None, before="", at_answer="", url=FORM_URL, action=None):
+def run_bridge(window_chrome, running, role, fixture="greenhouse-reglas", saved=None, before="", at_answer="", url=FORM_URL, action=None, agent=False, hook=""):
     """Saves the rules and opens the fixture. The bridge's own native message is read, its fields go to the real door and
-    the door's answer is what the bridge gets back; `at_answer` runs just before, as a page changing under the person would."""
+    the door's answer is what the bridge gets back; `at_answer` runs just before, as a page changing under the person would. With
+    `hook` runs in the script world between form.js and the bridge; with `agent` the answer asks for the form agent's turn, which the stand-in leaves waiting until the test releases it (`window.release`)."""
     b = running.browser
     scope = {"salary_scope": role} if (saved or ALL).get("salary") else {}
     assert b.post(BASE, {"csrf": b.csrf(), **(saved or ALL), **scope})[0] == 303
@@ -46,10 +47,13 @@ def run_bridge(window_chrome, running, role, fixture="greenhouse-reglas", saved=
     context = page.isolated()
     page.eval(OPEN_PANEL, context)
     page.eval(FORM_JS, context)
+    if hook:
+        page.eval(hook, context)
     if before:
         page.eval(before)
     page.eval("""globalThis.webkit = {messageHandlers: {hunter: {postMessage: (m) => new Promise((resolve) => {
       if (m.type === "attach") return resolve({handed: false});  // no native file chooser here: form.js makes the file itself
+      if (m.type === "agent") return m.stop ? resolve({stopped: true}) : (window.release = () => resolve(window.agentReply));
       window.sent = m; window.reply = resolve; })}}};""", context)
     page.eval(BRIDGE_JS, context)
     page.wait("window.sent", context=context)
@@ -60,7 +64,7 @@ def run_bridge(window_chrome, running, role, fixture="greenhouse-reglas", saved=
                          {"key": role, "load": f"l{next(LOADS)}", "url": url, "main": True, "fields": sent["fields"]},
                          cred=credential(running))
     assert status == 200
-    page.eval(f"{at_answer}; window.reply({json.dumps({'ok': True, **answer})})", context)
+    page.eval(f"{at_answer}; window.reply({json.dumps({'ok': True, **answer, **({'agente': True} if agent else {})})})", context)
     page.wait("window.panels && window.panels.length", context=context)
     return page, context
 

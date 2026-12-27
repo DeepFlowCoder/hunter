@@ -114,7 +114,9 @@ class Views:
         url = prefill.apply_url(row)
         if not url:
             raise ValueError("No sé qué página abre el formulario de esta vacante: ábrelo tú desde su enlace.")
-        scripts = [(prefill.EXTENSION_DIR / "form.js").read_text(encoding="utf-8"), BRIDGE.read_text(encoding="utf-8")]
+        # form_window.js goes first: form.js reads it while it loads (the extension never has it).
+        scripts = [(prefill.EXTENSION_DIR / name).read_text(encoding="utf-8") for name in ("form_window.js", "form.js")]
+        scripts.append(BRIDGE.read_text(encoding="utf-8"))
         self.app.passes.grant(row["key"])
         # The window names the press it opened for; without a valid one nobody reads the form's receipts.
         with self.lock:

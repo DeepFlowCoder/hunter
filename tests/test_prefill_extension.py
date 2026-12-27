@@ -27,7 +27,7 @@ from tests.support_app import _key
 from tests.support_prefill import ANA, FORM_URL, fields
 
 pytestmark = needs_chrome
-FORM_JS = (EXTENSION / "form.js").read_text(encoding="utf-8")
+FORM_JS = "\n".join((EXTENSION / name).read_text(encoding="utf-8") for name in ("form_window.js", "form.js"))  # the window injects both, in this order
 PDF = b"%PDF-1.4 synthetic cv for tests\n"
 FILE = {"name": "CV_Ana_Ficticia.pdf", "data": base64.b64encode(PDF).decode()}
 NOTE_PDF = b"%PDF-1.4 synthetic cover note\n"

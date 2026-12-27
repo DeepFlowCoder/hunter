@@ -278,3 +278,49 @@ def test_a_press_on_a_pair_that_shows_its_choice_only_by_a_class_is_kept_when_th
         assert page.eval("document.querySelectorAll('#ash button[aria-pressed=true]').length") == 0
     finally:
         page.close()
+
+
+COUNT = "[...window.panels.at(-1).querySelectorAll('p')].map((p) => p.textContent).find((text) => text.startsWith('✓ Llené'))"
+SALARY_LABEL = "What is your expected salary range?"
+
+
+def correct_the_salary(page):
+    page.eval("document.getElementById('question_15').focus()")
+    press_arrow_down(page)
+
+
+def test_a_rule_the_person_corrects_while_the_agent_works_stays_in_te_tocan_when_its_turn_ends(window_chrome, running, role):
+    """Intent (plan: «Actualizar la marca sin volver a elegir»; one rule, one state): with the form agent waiting, the person
+    changes the salary the rule filled with a real key press; when the agent's turn ends the panel is drawn again from the fill's
+    summary, and the salary stays under «Te tocan» saying the person changed it, never back under «Con tu regla» with the count of the fill."""
+    # Only the salary menu has a rule: Chrome reports the input events of a script's own box ticks as trusted, which the bridge
+    # reads as the person taking the page back; WebKit's own do not.
+    page, context = run_bridge(window_chrome, running, role, saved={"salary": PAY}, agent=True)
+    try:
+        page.wait("window.release", context=context)
+        assert any(SALARY_LABEL in row for row in rows(page, context)), "the rule filled the salary before the person changed it"
+        correct_the_salary(page)
+        corrected = (rows(page, context), left_rows(page, context), page.eval(COUNT, context))
+        assert not any(SALARY_LABEL in row for row in corrected[0]) and SALARY_LABEL in corrected[1]
+        page.eval("window.agentReply = {ok: true, fields: [], helps: [], model: 'x'}; window.release()", context)
+        page.wait("window.panels.at(-1).textContent.includes('Tomaste el control')", context=context)
+        assert (rows(page, context), left_rows(page, context), page.eval(COUNT, context)) == corrected
+        note = page.eval(f"[...window.panels.at(-1).querySelectorAll('li')].find((li) => li.textContent.includes('{SALARY_LABEL}')).textContent", context)
+        assert "Lo cambiaste tú: ya no es tu regla." in note
+    finally:
+        page.close()
+
+
+def test_drawing_the_fills_summary_again_after_the_person_corrected_a_rule_keeps_the_correction(window_chrome, running, role):
+    """Intent (same ruling, without the agent): the bridge redraws the panel from the fill's summary when the person picks a
+    file in a pending field; that summary still lists the salary as filled by the rule, and the person's correction must survive it."""
+    page, context = run_bridge(window_chrome, running, role, hook="""{ const real = MiBusquedaForm;
+      globalThis.MiBusquedaForm = { ...real, panel: (summary) => { window.summary = summary; return real.panel(summary); } }; }""")
+    try:
+        correct_the_salary(page)
+        corrected = (rows(page, context), left_rows(page, context), page.eval(COUNT, context))
+        assert SALARY_LABEL in corrected[1]
+        page.eval("MiBusquedaForm.update(window.summary)", context)
+        assert (rows(page, context), left_rows(page, context), page.eval(COUNT, context)) == corrected
+    finally:
+        page.close()
