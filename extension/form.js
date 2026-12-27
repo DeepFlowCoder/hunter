@@ -263,8 +263,8 @@
           const key = readings.get(id).key;
           handled.add(key);
           byPerson[event.isTrusted ? "add" : "delete"](key);  // the last known change tells who: a script's event shows the answer moved, not who moved it
-          // A step with no later review (a single-page form) must not keep calling the person's own change the rule's.
-          if (applied.delete(key) || drawn?.left.some((item) => item.key === key)) correct(key, target);
+          // Only a row that held a rule's answer is moved or re-noted: a question the rules never answered keeps its own explanation.
+          if (applied.delete(key) || drawn?.left.some((item) => item.key === key && item.origin === "regla")) correct(key, target);
         }
       }
     }

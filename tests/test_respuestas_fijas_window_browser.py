@@ -935,6 +935,29 @@ def test_the_note_names_who_made_the_last_change_when_the_person_and_then_the_pa
         page.close()
 
 
+def test_changing_a_question_no_rule_answered_keeps_its_own_note_while_the_salary_row_names_the_person(window_chrome, running, role):
+    """Intent (plan: AI use is never filled; «resaltado para revisar»): the person answers the AI-use question, which stays for
+    them, and then the salary the rule filled; only the salary row says the person changed it, never «ya no es tu regla» for AI."""
+    ai = ("document.getElementById('application-form').insertAdjacentHTML('beforeend', `<div><label for=ai_use>Did you use AI tools "
+          "to prepare this application?</label><select id=ai_use><option value=''>Select</option><option>Yes</option><option>No</option></select></div>`)")
+    page, context = run_bridge(window_chrome, running, role, before=ai)
+    row = "(word) => [...window.panels.at(-1).querySelectorAll('li')].find((li) => li.textContent.includes(word))?.textContent"
+    try:
+        before = page.eval(f"({row})('to prepare this')", context)
+        assert before, "the AI question must be listed for the person"
+        page.eval("document.getElementById('ai_use').focus()")
+        press_arrow_down(page)
+        assert page.eval("document.getElementById('ai_use').selectedIndex") == 1
+        assert page.eval(f"({row})('to prepare this')", context) == before
+        assert "ya no es tu regla" not in before and "Lo cambiaste tú" not in before
+        page.eval("document.getElementById('question_15').focus()")
+        press_arrow_down(page)
+        assert "Lo cambiaste tú" in page.eval(f"({row})('expected salary range')", context)
+        assert page.eval(f"({row})('to prepare this')", context) == before
+    finally:
+        page.close()
+
+
 def test_a_warning_the_page_adds_to_a_rebuilt_copy_of_a_marked_menu_stays_when_the_copy_of_the_mark_goes(window_chrome, running, role):
     """Intent (plan: «resaltado para revisar»; the choice that only a mark Hunter drew is taken off): the page rebuilds the
     marked salary menu, so the copy carries the rule's mark, and gives the copy an outline of its own in the very look of the

@@ -238,10 +238,10 @@ def consent_kind(label, *, required=True):
     if sum(bool(rx.search(text)) for rx in CHANNELS) > 1:
         return None
     kind = next(iter(kinds)) if len(kinds) == 1 else None
-    if kind and kind != "consent_required" and re.search(r"[.!?;]\s+\w", str(label).strip()):
+    if kind and kind != "consent_required" and re.search(r"[.!?;:]\s+\w|\s[-\u2013\u2014]\s+\w", str(label).strip()):
         return None  # a second sentence is a second statement, and the saved yes covers one
-    if re.search(r"\b(?:keep|use|share|retain|store|reuse|forward|consider)\s+(?:\w+\s+){0,2}applications?\b", sender):
-        return None  # doing something with the application is not receiving: «keep my application to receive marketing emails»
+    if re.search(r"\b(?:keep|use|share|retain|store|reuse|forward|consider)\s+(?:\w+\s+){0,2}(?:applications?|information|data|details|profile|cv|resume)\b", sender):
+        return None  # doing something with the application or the person's data is not receiving: «keep my application to receive marketing emails»
     if kind != "consent_required" and kind and (re.search(r"[()\[\]]", text) or re.search(r"\b(?:use|share|sell|disclose|process)\s+(?:\w+\s+){0,2}(?:information|data|details|profile|cv|resume)\b", sender)):
         return None  # an aside or a use of the person's data is a second permission
     if kind and not CONSENT_ACT.search(text):
