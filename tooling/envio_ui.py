@@ -14,6 +14,7 @@ from pathlib import Path
 
 from tooling import applications, documents, envio_auto, failures, prefill, state_file
 from tooling.bank_ui import hidden
+from tooling import respuestas_datos, respuestas_fijas
 from tooling.respuestas_datos import DEMOGRAPHICS, PREFER_NOT
 from tooling.ui_base import _e, fill_here_html
 
@@ -64,13 +65,21 @@ class Views:
 
     @staticmethod
     def standing_of(row, data):
-        """The saved standing answers the window fills on this vacancy's own page: the demographic ones and this role's salary.
-        They join the answers the permit is bound to and the screen lists; consents are left out because `may_send` stops at every one."""
-        standing = data.get("standing") or {}
+        """The saved standing answers the window fills on this vacancy's own page: the demographic ones, this role's salary
+        and the truth certification. They join the answers the permit is bound to and the screen lists. Every other consent
+        is left out because `may_send` stops at it; the certification is the one consent the window ticks that `prefill.never`
+        does not recognise, so the person sees it here instead. A damaged block reads as none, as `fill_plan` does."""
+        try:
+            standing = respuestas_datos.clean(data.get("standing"))
+        except ValueError:
+            return []
         out = [{"question": label, "answer": "Prefiero no contestar" if value == PREFER_NOT else str(value), "scope": "standing"}
-               for kind, label in DEMOGRAPHICS.items() if (value := (standing.get("demographic") or {}).get(kind))]
-        salary = (standing.get("salary") or {}).get(row["key"])
-        return out + ([{"question": "Sueldo esperado", "answer": str(salary), "scope": "standing"}] if salary else [])
+               for kind, label in DEMOGRAPHICS.items() if (value := standing["demographic"].get(kind))]
+        if salary := standing["salary"].get(row["key"]):
+            out.append({"question": "Sueldo esperado", "answer": str(salary), "scope": "standing"})
+        if truth := respuestas_fijas.consent_setting(standing, "certify_truth"):
+            out.append({"question": respuestas_datos.CONSENTS["certify_truth"], "answer": "Sí" if truth == "yes" else "No", "scope": "standing"})
+        return out
 
     @staticmethod
     def view_of(hashes):
@@ -171,7 +180,7 @@ class Views:
         conditions = ["Sigue en preparación y pasa tu puntaje, o tiene tu razón guardada para postular.",
                       "Es la página propia de esta vacante, en un sistema que ya ganó el envío y que no prohíbe los envíos automáticos.",
                       "Todo lo obligatorio tiene respuesta de tus datos; sin captcha, contraseña ni pregunta sobre IA.",
-                      "Si la página pide un consentimiento, el clic es tuyo: enviar nunca decide uno, aunque la ventana marque los que guardaste. No tocaste la página; hay un solo botón final.",
+                      "Si la página pide un consentimiento, el clic es tuyo: enviar nunca decide uno, aunque la ventana marque los que guardaste. La única excepción es la certificación de que lo que escribiste es verdad: si la guardaste, sale en la lista de arriba. No tocaste la página; hay un solo botón final.",
                       "Solo envía un formulario que puede comprobar: cada respuesta es una que Hunter puso y no cambió, y el único archivo es tu CV. Si no, el clic es tuyo.",
                       f"No llegaste al tope diario ({envio_auto.cap()}) y no hubo un intento antes."]
         out.append("<div class=box><h3>Hunter solo envía si todo esto se cumple</h3><ul>"

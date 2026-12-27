@@ -26,7 +26,8 @@ DEFAULT_CAP, MAX_CAP = 3, 10
 SYSTEMS = {"greenhouse", "lever", "ashby", "workable", "workday", "teamtailor", "bamboohr", "eightfold"}  # prefill.route names
 OUTCOMES = ("confirmada", "rechazada", "desconocida", "cancelada")  # cancelada: nothing was pressed, so it is no attempt
 # What a fill left to the person that a send must never decide for them: «¿usaste IA?» is theirs to answer, and no type of
-# consent is decided by sending, although the window already ticks the ones they saved: a consent in the form stops the send.
+# consent is decided by sending, although the window already ticks the ones they saved: a consent in the form stops the send. The one exception is the saved truth certification, which `prefill.never` does not
+# recognise as a consent: the permit lists and binds it instead (envio_ui.standing_of).
 BLOCKING_LEFT = {"ia": "Hay una pregunta sobre el uso de IA: la respondes tú.",
                  "consentimiento": "Hay un consentimiento: aunque la ventana marque los que guardaste, enviar nunca decide uno por ti: el clic es tuyo."}
 LOCK = threading.RLock()

@@ -226,12 +226,32 @@ def save_standing(standing):
 
 
 def test_the_saved_standing_answers_of_this_vacancy_are_on_the_permit_screen(running, role):
-    # Intent (review finding: a permit must cover what the window fills from the saved answers): the person sees them before giving it.
+    # Intent: a permit covers what the window fills from the saved answers; the person sees them before giving it.
     save_standing({"demographic": {"gender": "prefer_not", "pronouns": "ella"}, "salary": {role: "55 000 MXN", "otra-vacante": "99 999 MXN"},
                    "consents": {"marketing": "yes"}})
     page, _ = shown(running, role)
     assert "Género: Prefiero no contestar" in page and "Pronombres: ella" in page and "Sueldo esperado: 55 000 MXN" in page
     assert "99 999" not in page and "marketing" not in page  # another role's salary is never this role's; a consent is never decided by a send
+
+
+def test_the_saved_truth_certification_is_on_the_screen_and_a_damaged_block_does_not_break_it(running, role):
+    # Intent: the window ticks the certification, which no consent stop recognises, so the permit lists it.
+    save_standing({"consents": {"certify_truth": "yes", "marketing": "yes"}})
+    assert "Certifico que lo que escribí es verdad: Sí" in shown(running, role)[0]
+    Path(prefill.DATA_PATH).write_text("standing: yes\n", encoding="utf-8")
+    page, vista = shown(running, role)  # a damaged block reads as none, as the window's fill does
+    assert vista and "Certifico" not in page
+
+
+def test_changing_the_saved_truth_certification_ends_the_permit(running, role):
+    earn()
+    save_standing({"consents": {"certify_truth": "yes"}})
+    opened(running, role)
+    permit(running, role)
+    save_standing({"consents": {"certify_truth": "no"}})
+    opened(running, role, load="load-2")
+    answer = door(running, "enviar", key=role, reading=reading(), load="load-2")[1]
+    assert answer["ok"] is False and answer["code"] == "caso_cambio" and ea.attempts() == []
 
 
 def test_changing_a_standing_answer_after_the_permission_ends_it(running, role):
