@@ -25,7 +25,7 @@ from typing import Any
 
 import yaml
 
-from tooling import applications as a, bank, capture, career_sites, claims, discover, documents
+from tooling import applications as a, bank, capture, career_sites, claims, discover, documents, respuestas_datos
 
 DATA_PATH = Path(os.environ.get("PREFILL_DATA") or Path(discover.ROOT) / "data" / "postular.yaml")
 STATE_DIR = Path(os.environ.get("PREFILL_DIR") or Path(discover.ROOT) / "data" / "prellenado")
@@ -188,8 +188,7 @@ def _write_data(data, path=None):
     keep = {key: data.get(key, "") for key, _, _ in FIELDS}
     keep["answers"] = data.get("answers") or []
     if data.get("standing") not in (None, {}):
-        from tooling import respuestas_fijas  # imported here: that module imports this one
-        respuestas_fijas.clean(data["standing"])  # a damaged block is refused, never rewritten (the file's bytes stay)
+        respuestas_datos.clean(data["standing"])  # a damaged block is refused, never rewritten (the file's bytes stay)
         keep["standing"] = data["standing"]
     text = ("# Mis datos: privado (data/ está en .gitignore). La app lo reescribe al guardar.\n"
             + yaml.safe_dump(keep, allow_unicode=True, sort_keys=False))

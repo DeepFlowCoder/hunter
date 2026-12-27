@@ -437,16 +437,20 @@ passes `standing=True` for a known system's main frame; `fill_plan` then applies
 - **What never converts.** «¿Usaste IA?» and any label that mentions AI use; a legal text outside the saved types
   (arbitration, background check, non-compete, confidentiality, waivers), in any category; a consent no saved type names; the
   accommodations question when you saved a disability answer; and any page outside the known systems.
-- **In the window.** `form.js` ticks through its own `tick()` helper, only when `puente_ventana.js` passes `windowOnly` (the
-  extension never does): the same owner and label `describe()` read, connected, enabled, no link or refused word. It never
-  unticks a box and never ticks again one a person unticked (remembered by question, so a replaced node changes nothing). A
-  box in a disabled fieldset counts as unusable. A rule writes only into a question still on the same page with the same
-  label it was planned for. A field filled from your rule is outlined dashed in the ordinary
-  green; the panel adds a «Con tu regla (n)» list with their labels. Hunter still never presses Enviar.
-- **The receipt.** `.prellenado.json` keeps, as always, labels and never values, and adds `rules`: each filled question or
-  consent text exactly as the page asked it, with its type (`consent_required`, `certify_truth`, `sms`, `marketing`,
-  `talent_pool`, `demografica`, `sueldo`, `elegibilidad`). The answer itself, the salary included, is not in the receipt, and a «keep it off» is never recorded: the page may have ticked the box, which only the window sees.
-- **Where it lives.** A `standing` block of `data/postular.yaml` (so Tus datos exports it with the rest of Mis datos).
+- **In the window.** `form.js` writes a rule only when `puente_ventana.js` passes `windowOnly` (the extension never does),
+  and only into the question `describe()` read: the same page, label and form element (by identity), where that form is the
+  page's application form (the one holding clearly more questions than any other; a page with two of equal size, or an alerts
+  form beside it, gets nothing). The control and its option group are enabled, nothing was answered since `describe()`
+  (an answer you gave while Hunter was replying stays), the consent is still marked required by its own control or group,
+  and the planned option is still exactly one selectable one. A box is only ticked, never unticked, and one you unticked is
+  remembered by question, so a replaced node changes nothing. A field filled from your rule is outlined dashed green; the panel
+  adds a «Con tu regla (n)» list with their labels. Hunter still never presses Enviar.
+- **The receipt.** `.prellenado.json` keeps, as always, labels and never values, and adds `rules`: each question or consent
+  text a rule *proposed*, exactly as the page asked it, with its type (`consent_required`, `certify_truth`, `sms`, `marketing`,
+  `talent_pool`, `demografica`, `sueldo`, `elegibilidad`), «keep it off» included. It is a proposal, not a result: only the
+  window's panel knows which were written, so Por enviar says «propuestas por comprobar» and never counts them as filled. The
+  answer itself, the salary included, is not in the receipt.
+- **Where it lives.** A `standing` block of `data/postular.yaml` (its shape and `clean` are in `tooling/respuestas_datos.py`, which `prefill` imports to refuse writing a damaged block; the rules are in `tooling/respuestas_fijas.py`) (so Tus datos exports it with the rest of Mis datos).
 
 Tests: `tests/test_respuestas_fijas.py` (each category on the Greenhouse and Lever fixtures and `greenhouse-reglas`: an unknown
 consent stays left, AI use never fills, salary for all roles refused), `tests/test_respuestas_fijas_ui.py` (the screen, the

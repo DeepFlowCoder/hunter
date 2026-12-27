@@ -19,17 +19,7 @@ import re
 import unicodedata
 
 from tooling import prefill
-
-CONSENTS = {"consent_required": "Consentimientos obligatorios (términos, privacidad, tratamiento de datos)",
-            "certify_truth": "Certifico que lo que escribí es verdad",
-            "marketing": "Correos de marketing o novedades", "sms": "SMS, WhatsApp o mensajes de texto",
-            "talent_pool": "Bolsa de talento y vacantes futuras"}
-DEFAULTS = {"marketing": "no", "sms": "no", "talent_pool": "no"}
-DEMOGRAPHICS = {"gender": "Género", "hispanic": "Hispano o latino", "race": "Raza o etnia", "veteran": "Veterano",
-                "disability": "Discapacidad", "orientation": "Orientación sexual", "pronouns": "Pronombres"}
-PREFER_NOT = "prefer_not"
-MAX_TEXT = 200
-ORIGIN = "regla"
+from tooling.respuestas_datos import CONSENTS, DEFAULTS, DEMOGRAPHICS, MAX_TEXT, ORIGIN, PREFER_NOT, clean  # noqa: F401
 
 
 def _N(text):
@@ -78,6 +68,15 @@ SALARY_WORDS = _rx(r"what", r"is", r"are", r"your", r"you", r"the", r"a", r"an",
                    r"choose", r"range", r"ranges", r"annual", r"yearly", r"monthly", r"per", r"month", r"year", r"gross", r"base",
                    r"total", r"in", r"mxn", r"usd", r"currency", r"bracket", r"level", r"for", r"this", r"role", r"position",
                    r"job", r"cual", r"es", r"tu", r"rango", r"mensual", r"anual", r"bruto", r"neto", r"net")
+# The rest of an opt-in's own statement («I would like to receive marketing emails from you»): anything outside these words
+# and the type's own terms is another question or another obligation, which the person decides.
+OPTIN_WORDS = _rx(r"would", r"will", r"you", r"your", r"keep", r"application", r"applications", r"status", r"like", r"me", r"us", r"from", r"about", r"by", r"via", r"on", r"in", r"for", r"with", r"be",
+                  r"may", r"can", r"also", r"yes", r"please", r"emails?", r"e mails?", r"mail", r"updates?", r"news", r"offers?",
+                  r"messages?", r"texts?", r"calls?", r"our", r"company", r"new", r"other", r"related", r"stay", r"touch",
+                  r"informed", r"notified", r"opportunities", r"jobs?", r"roles?", r"openings?", r"positions?", r"future",
+                  r"talent", r"community", r"pool", r"network", r"alerts?", r"promotions?", r"promotional", r"communications?",
+                  r"correos?", r"novedades", r"ofertas", r"mensajes", r"quiero", r"me", r"gustaria", r"con", r"sobre", r"por",
+                  r"nuestras?", r"nuestros?", r"empresa", r"futuras?", r"vacantes", r"oportunidades", r"informacion", r"informado")
 TRUTH = re.compile(
     r"^(?:(?:i|we) )?(?:hereby )?(?:certify|declare|confirm|attest|affirm)(?: that)?(?: all)?(?: the)? "
     r"(?:information|answers|statements|details)(?: (?:(?:i|you) have )?(?:provided|given|entered|submitted))?"
@@ -117,31 +116,6 @@ EXPECTED = _rx(r"expected", r"desired", r"target", r"esperad\w*", r"deseado", r"
 SALARY_TERMS = _rx(r"salar\w*", r"sueldo\w*", r"compensation", r"compensacion", r"remuneraci\w*", r"pay", r"expectativas? economicas?")
 PRESENT = _rx(r"current", r"present", r"previous", r"last", r"actual", r"anterior")
 CHOICE = {"select", "radio", "buttons"}  # a menu's options are drawn by the page and unseen here: never filled from a rule
-
-
-def clean(raw):
-    """The saved settings, validated and bounded. A malformed block raises ValueError (callers say so and never write
-    over the file); unknown keys and unknown yes/no words are dropped."""
-    if raw in (None, {}):
-        raw = {}
-    if not isinstance(raw, dict):
-        raise ValueError("Tus respuestas fijas en data/postular.yaml no son válidas; corrígelas o bórralas.")
-    out = {"consents": {}, "demographic": {}, "salary": {}}
-    for part, limit in (("consents", 0), ("demographic", MAX_TEXT), ("salary", MAX_TEXT)):
-        block = raw.get(part)
-        if block is None:
-            continue
-        if not isinstance(block, dict) or any(not isinstance(v, (str, type(None))) for v in block.values()):
-            raise ValueError(f"Tus respuestas fijas ({part}) en data/postular.yaml no son válidas; corrígelas o bórralas.")
-        for key, value in block.items():
-            value = re.sub(r"\s+", " ", str(value or "")).strip()[:limit or None]
-            if part == "consents" and key in CONSENTS and value in {"yes", "no"}:
-                out[part][key] = value
-            elif part == "demographic" and key in DEMOGRAPHICS and value:
-                out[part][key] = value
-            elif part == "salary" and key and key != "all" and value:
-                out[part][str(key)] = value
-    return out
 
 
 def consent_setting(standing, kind):
@@ -210,6 +184,9 @@ def consent_kind(label, *, required=True):
     kinds = {kind for kind, rx in CONSENT_TYPES if rx.search(text)}
     kind = next(iter(kinds)) if len(kinds) == 1 else None
     if kind and not CONSENT_ACT.search(text):
+        return None
+    sender = re.sub(r"\b(?:from|by|with|at) (?:(?!\b(?:and|or|also|that)\b).)*$", " ", text)  # who sends: a company name
+    if kind and kind != "consent_required" and not _only(sender, CONSENT_ACT, CONSENT_WORDS, OPTIN_WORDS, *(rx for _, rx in CONSENT_TYPES)):
         return None
     if kind == "consent_required" and not (required and _only(text, CONSENT_WORDS)):
         return None

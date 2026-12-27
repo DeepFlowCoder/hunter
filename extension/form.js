@@ -25,6 +25,9 @@
   let labels = new Map();
   let keys = new Map();  // id -> the question's identity across steps (label, name, form), for corrections the person made
   let boxes = new Map();  // id -> {owner, label} of each lone checkbox as describe() read it
+  let owners = new Map();  // id -> the form element the control sat in when describe() read it
+  let states = new Map();  // id -> what the control held then (stateOf)
+  let appForm;  // the page's application form (an element), null when it has no form at all, undefined when unclear
   const handled = new Set();  // questions a standing answer already settled: a later step never undoes the person's correction, even if the page replaces the node
   let guards = 0;
   // The CV field the window's prefill filled: the one positive sign of which form is the application. A weak reference keeps
@@ -150,6 +153,8 @@
     labels = new Map();
     boxes = new Map();
     keys = new Map();
+    owners = new Map();
+    states = new Map();
     const out = [];
     const groups = new Map();
     for (const el of document.querySelectorAll("input, select, textarea")) {
@@ -170,7 +175,7 @@
         continue;
       }
       const entry = { id: `f${out.length}`, kind: kindOf(el, type), type, name, label: labelOf(el), options: [] };
-      if (isRequired([el], entry.label)) entry.required = true;
+      if (ownRequired([el], entry.label)) entry.required = true;
       if (el instanceof HTMLSelectElement) {
         entry.options = [...el.options].filter((o) => o.value !== "" && !o.matches(":disabled")).map((o) => clean(o.text));
       }
@@ -182,7 +187,7 @@
       const items = controls.get(entry.id);
       entry.label = groupLabel(items);
       entry.options = items.map(optionLabel);
-      if (isRequired(items, entry.label)) entry.required = true;
+      if (ownRequired(items, entry.label)) entry.required = true;
     }
     // Yes/No questions built from plain buttons (Ashby): chosen only through
     // press(), and only when the app has a saved answer for that same question.
@@ -198,14 +203,30 @@
       controls.set(entry.id, parent);
       out.push(entry);
     }
+    const perForm = new Map();
     for (const entry of out) {
       labels.set(entry.id, entry.label);
       const first = [controls.get(entry.id)].flat()[0];
       const form = first && first.form;
+      owners.set(entry.id, form || null);
+      states.set(entry.id, stateOf(controls.get(entry.id)));
+      perForm.set(form || null, (perForm.get(form || null) || 0) + 1);
       // The question as the vacancy's form asks it: its text, its field name and which form of the page it sits in.
       keys.set(entry.id, `${entry.label}\n${entry.name}\n${[...document.forms].indexOf(form)}`);
     }
+    // The application form is the one form holding clearly more questions than any other; a page with no such form (an
+    // alerts form beside the application, two of the same size) has none, and the window's rules then write nothing.
+    const sizes = [...perForm].filter(([form]) => form).sort((a, b) => b[1] - a[1]);
+    appForm = sizes.length === 0 ? null : sizes.length === 1 || sizes[0][1] > sizes[1][1] ? sizes[0][0] : undefined;
     return out;
+  }
+
+  // What a control held when describe() read it: a rule never overwrites an answer the person gave while Hunter answered.
+  function stateOf(target) {
+    if (Array.isArray(target)) return target.map((el) => (el.checked ? "1" : "0")).join("");
+    if (target instanceof HTMLInputElement && target.type === "checkbox") return target.checked ? "1" : "0";
+    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return target.value;
+    return target ? [...target.querySelectorAll("button")].map(pressedState).join("|") : "";
   }
 
   function notify(el) {
@@ -271,20 +292,35 @@
     return boxIsUsable(id, box) && !box.checked;
   }
 
-  // A rule's write is only for the question describe() read: the same page, label, form and required mark, and for a choice
-  // still exactly one selectable option equal to the value planned. Anything else is left to the person.
+  // A rule's write is only for the question describe() read: the same page, label, the application form itself (by identity),
+  // the same required mark, an enabled control, nothing answered since, and for a choice still exactly one selectable option
+  // equal to the value planned. Anything else is left to the person.
   function current(d, target, page) {
     const label = labels.get(d.id);
     const items = Array.isArray(target) ? target : [target];
     if (page !== location.href || label !== d.label || !items.length || !items.every((el) => el && el.isConnected)) return false;
     if ((Array.isArray(target) ? groupLabel(target) : labelOf(target)) !== label) return false;
-    if (!keys.get(d.id).endsWith(`\n${[...document.forms].indexOf(items[0].form)}`)) return false;
-    if (d.category === "consent_required" && !isRequired(items, label)) return false;
+    const form = items[0].form;
+    if (form !== owners.get(d.id) || form !== appForm || (appForm === null && document.forms.length)) return false;
+    if (!Array.isArray(target) && target.matches(":disabled")) return false;
+    if (stateOf(target) !== states.get(d.id)) return false;
+    if (d.category === "consent_required" && !ownRequired(items, label)) return false;
     if (d.action !== "fill") return true;
-    const options = target instanceof HTMLSelectElement
-      ? [...target.options].filter((o) => o.value !== "" && !o.matches(":disabled")).map((o) => clean(o.text))
-      : Array.isArray(target) ? target.filter((el) => !el.matches(":disabled")).map(optionLabel) : [d.value];
-    return options.filter((o) => o === d.value).length === 1;
+    return selectable(target, d.value).length === 1;
+  }
+
+  // The enabled options of a question whose text is the value planned; for a menu, two sharing one value attribute count
+  // as ambiguous, since choosing by value could not tell them apart.
+  function selectable(target, value) {
+    if (target instanceof HTMLSelectElement) {
+      const same = [...target.options].filter((o) => o.value !== "" && !o.matches(":disabled") && norm(o.text) === norm(value));
+      const exact = same.filter((o) => clean(o.text) === value);
+      const shared = exact.length === 1 && [...target.options].filter((o) => o.value === exact[0].value).length > 1;
+      return same.length === 1 && exact.length === 1 && !shared ? exact : [];
+    }
+    const texts = Array.isArray(target) ? target.filter((el) => !el.matches(":disabled")).map(optionLabel)
+      : [...target.querySelectorAll("button:not(:disabled)")].map((b) => clean(b.textContent));
+    return texts.filter((t) => t === value).length === 1 && texts.filter((t) => norm(t) === norm(value)).length === 1 ? [value] : [];
   }
 
   function pressedState(button) {
@@ -397,7 +433,7 @@
       if (!option) return false;
       native.select.call(target, option.value);
       notify(target);
-      return strict ? target.selectedOptions[0] === option : target.value === option.value;
+      return target.selectedOptions[0] === option;
     }
     if (target instanceof HTMLTextAreaElement) {
       native.textarea.call(target, value);
@@ -890,6 +926,20 @@
     const own = [label, ...items.map((n) => n.getAttribute("aria-label")), ...items.flatMap((n) => (n.labels ? [...n.labels].map(quietText) : [])),
       legend && quietText(legend), group && group.getAttribute("aria-label")];
     return items.some((n) => n.required === true || n.getAttribute("aria-required") === "true") || /[*\u2731]/.test(own.join(" "));
+  }
+
+  // Required by the question's own control or group: a legend, group name or asterisk shared with other questions says
+  // nothing about this one, so those count only when the fieldset or group holds no controls but these.
+  function ownRequired(items, label) {
+    const el = items[0];
+    const alone = (box) => box && [...box.querySelectorAll("input:not([type=hidden]), select, textarea")].every((n) => items.includes(n));
+    const fieldset = el.closest("fieldset");
+    const group = el.closest("[role=radiogroup], [role=group]");
+    const legend = alone(fieldset) && fieldset.querySelector("legend");
+    const marks = [label, ...items.map((n) => n.getAttribute("aria-label")), ...items.flatMap((n) => (n.labels ? [...n.labels].map(quietText) : [])),
+      legend && quietText(legend), alone(group) && group.getAttribute("aria-label")];
+    return items.some((n) => n.required === true || n.getAttribute("aria-required") === "true")
+      || Boolean(group && alone(group) && group.getAttribute("aria-required") === "true") || /[*\u2731]/.test(marks.join(" "));
   }
 
   function hasForm() {
