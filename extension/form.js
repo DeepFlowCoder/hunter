@@ -30,6 +30,7 @@
   const whose = (key) => { const s = of(key); return s.by === "person" ? `Lo cambiaste tú: ${s.ruled ? "ya no es tu regla." : "revísala."}` : "La página cambió esta respuesta: revísala tú."; };
   // The CV field the window's prefill filled is the one positive sign of the application's form; "many" is sticky (a later partial fill cannot tell which of two is the vacancy's).
   let application, applicationForm;
+  let entries = new Map();  // the last describe(): what scopeIds judges only when the form agent asks
   let applicationPage; // the document address when the application was identified: a same-document navigation ends the reading
   let vacancy; // {destinations}: the application addresses the app recognises for the chosen vacancy, sent with the answer
 
@@ -114,6 +115,31 @@
 
   // Set once the window describes a page: a radio's option is then all of its labels, as a checkbox's statement is.
   let wholeOptions = false;
+
+  // The label a question's own <label>, aria-label or legend gives, or "" when it has none: only such a label is surely the
+  // question's own, never text around it, a placeholder or a title, and the form agent is shown no other.
+  function ownLabelText(items) {
+    const el = items[0];
+    if (items.length === 1 && el.labels && el.labels.length && ownText(el.labels[0])) return ownText(el.labels[0]);
+    if (items.length === 1 && clean(el.getAttribute("aria-label"))) return clean(el.getAttribute("aria-label"));
+    const fieldset = el.closest("fieldset");
+    const legend = fieldset && items.every((n) => fieldset.contains(n)) && fieldset.querySelector("legend");
+    if (legend && ownText(legend)) return ownText(legend);
+    const group = el.closest("[role=radiogroup], [role=group]");
+    return (group && items.every((n) => group.contains(n)) && clean(group.getAttribute("aria-label"))) || "";
+  }
+
+  // Whether the agent may be shown this question: the text it would see is its own label, and every option is its own text.
+  function agentSafe(entry, items, typed) {
+    if (!entry.label || ownLabelText(items) !== entry.label) return false;
+    // A label that repeats something typed on the page (a notice that echoes a city) is the person's text, not the question.
+    if (typed.some((text) => entry.label.toLowerCase().includes(text) || entry.options.some((o) => o.toLowerCase().includes(text)))) return false;
+    if (entry.kind === "radio" || entry.kind === "checkbox") {
+      return items.every((n) => n.labels && n.labels.length && ownText(n.labels[0]) && ownText(n.labels[0]) === clean(n.labels[0].textContent));
+    }
+    return true;
+  }
+
   function optionLabel(el) {
     const text = el.labels && el.labels.length && (wholeOptions ? clean([...el.labels].map(ownText).join(" ")) : ownText(el.labels[0]));
     return text || clean(el.value);
@@ -183,7 +209,11 @@
       controls.set(entry.id, parent);
       out.push(entry);
     }
-    for (const entry of out) labels.set(entry.id, entry.label);
+    entries = new Map();
+    for (const entry of out) {
+      labels.set(entry.id, entry.label);
+      entries.set(entry.id, entry);
+    }
     if (!windowOnly) return out;
     for (const entry of out) {
       const seen = read(controls.get(entry.id));
@@ -473,7 +503,7 @@
     return Boolean(target && target.querySelector("button[aria-pressed=true], button[aria-checked=true]"));
   }
 
-  async function fill(target, value, label, rule = false) {
+  async function fill(target, value, label, stop = () => false, strict = false, rule = false) {
     if (Array.isArray(target)) return chooseRadio(target, value, label);
     if (!target || !target.isConnected) return false;
     if (target instanceof HTMLInputElement && target.getAttribute("role") === "combobox" && kindOf(target, "text") === "menu") {
@@ -482,13 +512,13 @@
     if (target instanceof HTMLElement && !(target instanceof HTMLInputElement) && !(target instanceof HTMLSelectElement)
         && !(target instanceof HTMLTextAreaElement)) return chooseButton(target, value, label);
     if (target instanceof HTMLSelectElement) {
-      const option = [...target.options].find((o) => o.value !== "" && !(rule ? !offered(o, true) : o.disabled) && optionText(o) === value);
+      const option = [...target.options].find((o) => o.value !== "" && !((rule || strict) ? !offered(o, true) : o.disabled) && optionText(o) === value);
       if (!option) return false;
       // A rule's choice must be that very option: another one sharing its value would be taken instead.
-      if (rule && [...target.options].filter((o) => o.value === option.value).length > 1) return false;
+      if ((rule || strict) && [...target.options].filter((o) => o.value === option.value).length > 1) return false;
       native.select.call(target, option.value);
       notify(target);
-      return rule ? target.selectedOptions[0] === option : target.value === option.value;
+      return (rule || strict) ? target.selectedOptions[0] === option : target.value === option.value;
     }
     if (target instanceof HTMLTextAreaElement) {
       native.textarea.call(target, value);
@@ -570,7 +600,7 @@
   // candidate for the application form (a cover letter never is). vacancy: the application addresses the app knows for the
   // chosen vacancy. page: the address the plan was asked for; navigating while pending ends the reading. onlyEmpty (a
   // step that appeared later): controls already answered are skipped.
-  async function apply(decisions, files, { onlyEmpty = false, track = false, vacancy: given, page = location.href, windowOnly = false, handOff } = {}) {
+  async function apply(decisions, files, { onlyEmpty = false, track = false, vacancy: given, page = location.href, windowOnly = false, stop = () => false, strict = false, handOff } = {}) {
     const results = [];
     const attached = new Map();
     guard(true);
@@ -604,7 +634,7 @@
         writingNow = target ? realControls(target) : [];  // this script's own events for this question are not the person's edits
         let done;
         try {
-          done = stale ? false : d.action === "fill" ? await fill(target, d.value, labels.get(d.id), rule)
+          done = stale ? false : d.action === "fill" ? await fill(target, d.value, labels.get(d.id), () => stop(d), strict, rule)
             : d.action === "tick" ? windowOnly && tick(d.id, target)
             : d.action === "off" ? windowOnly && boxIsUsable(d.id, target) && !target.checked  // «keep it off»: a box the page already ticked is the person's to settle
             : d.action === "file" ? await attach(target, (files || {})[d.which], d.which, handOff) : false;
@@ -809,7 +839,8 @@
     } else {
       unmarkChosen(summary);
       box.append(el("div", `${summary.company} · ${summary.title}`, "color:#6d6c66;margin-bottom:6px"));
-      box.append(el("p", `✓ Llené ${summary.filled.length} · ⚠ Te tocan ${summary.left.length}`, "font-weight:600;margin:6px 0"));
+      countLine = el("p", `✓ Llené ${summary.filled.length} · ⚠ Te tocan ${summary.left.length}`, "font-weight:600;margin:6px 0");
+      box.append(countLine);
       const rules = summary.filled.filter((item) => item.origin === "regla");
       if (rules.length) {
         const own = el("details", "", "margin:4px 0");
@@ -824,13 +855,12 @@
       box.append(chosenBox);
       fillChosen(summary);
       if (summary.noteUpload) box.append(el("p", `Nota subida como archivo: ${summary.noteUpload.name}`, "margin:4px 0"));
-      for (const warning of summary.warnings) box.append(el("p", `⚠ ${warning}`, "color:#a35f00;margin:4px 0"));
-      const list = el("ul", "", "padding-left:16px;margin:6px 0");
-      for (const item of summary.left) {
-        const li = el("li", "", "margin:4px 0;cursor:pointer");
-        li.append(el("b", item.label || "(sin etiqueta)"), el("span", ` · ${item.note || ""}`, "color:#6d6c66"));
-        li.addEventListener("click", () => shown(controls.get(item.id))?.scrollIntoView({ block: "center", behavior: "smooth" }));
-        list.append(li);
+      if (summary.working) box.append(el("p", summary.working, "color:#1f5f8b;margin:4px 0"));
+      if (summary.agent) {
+        box.append(el("p", `Agente: llenó ${summary.agent.filled.length} más (revísalo)`, "font-weight:600;margin:6px 0 2px"));
+        for (const item of summary.agent.filled) box.append(el("p", `✓ ${item.label} · ${item.note || ""}`, "margin:2px 0;color:#1a7f37"));
+        for (const text of summary.agent.helps) box.append(el("p", `⚠ ${text}`, "color:#a35f00;margin:4px 0"));
+        if (summary.agent.error) box.append(el("p", summary.agent.error, "color:#a33a2a;margin:4px 0"));
       }
       for (const warning of summary.warnings) box.append(el("p", `⚠ ${warning}`, "color:#a35f00;margin:4px 0"));
       leftList = el("ul", "", "padding-left:16px;margin:6px 0");

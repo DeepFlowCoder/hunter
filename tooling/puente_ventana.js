@@ -156,7 +156,18 @@
 
   async function fill(onlyEmpty = false) {
     const page = location.href;
-    const answer = await native.postMessage({ type: "fill", fields: form.describe({ windowOnly: true }) });
+    epoch += 1;
+    step += 1;
+    stopWaiting();
+    const asked = epoch;
+    const mine = step;
+    watching.abort();
+    watching = new AbortController();
+    picked = new Set();
+    base = null;
+    stopWhy = null;
+    const described = form.describe({ windowOnly: true });
+    const answer = await native.postMessage({ type: "fill", fields: described });
     if (!answer || answer.quiet) return { ok: false, quiet: true };
     if (!answer.ok) {
       form.panel({ error: answer.error || "Hunter no respondió." });
@@ -164,10 +175,13 @@
     }
     const results = await form.apply(answer.fields, { resume: answer.file, note: answer.note_file },
       { onlyEmpty, track: window === window.top, vacancy: answer.vacancy, page, windowOnly: true, handOff });
-    const filled = results.filter((r) => r.action !== "leave" && r.done);
+    if (step !== mine) return { ok: false, quiet: true };  // another step began meanwhile: this one's summary and turn are over
+    // "manual": the person put a file in that field themselves; it is neither Hunter's attachment nor a task left for them.
+    const chosen = results.filter((r) => r.action === "file" && r.done === "manual");
+    const filled = results.filter((r) => r.action !== "leave" && r.done && r.done !== "manual");
     const left = results.filter((r) => r.action === "leave" || !r.done)
       .map((r) => (r.action === "leave" ? r : { ...r, note: r.note || "No pude llenarlo: hazlo tú." }));
-    results.forEach((r) => form.mark(r.id, r.action !== "leave" && r.done, r.origin, true));
+    results.filter((r) => r.done !== "manual").forEach((r) => form.mark(r.id, r.action !== "leave" && r.done, r.origin, true));
     const sent = (which) => filled.some((r) => r.action === "file" && r.which === which);
     const summary = { company: answer.company, title: answer.title, vacancy: answer.vacancy, filled, left, chosen,
                       upload: sent("resume") ? answer.file : null, noteUpload: sent("note") ? answer.note_file : null,
@@ -232,7 +246,7 @@
     // dropped, never part of it.
     // describe() renumbers the controls: each pending question keeps the control it named, never the number it had.
     for (const item of summary.left) item.target = form.targetOf(item.id);
-    form.describe();
+    form.describe({ windowOnly: true });  // the same reading as the fill's: the snapshot compares what both described
     const map = stale() ? null : form.rebind(snap, answer.fields.map((d) => d.id));
     if (!map) return stopped(changedWords);
     const was = new Map([...map].map(([old, now]) => [now, old]));
@@ -240,7 +254,7 @@
     const results = await form.apply(fields, {}, { onlyEmpty: true, track: true, vacancy: summary.vacancy, page, strict: true,
       stop: (d) => epoch !== asked || stale() });
     const done = results.filter((r) => r.done);
-    done.forEach((r) => form.mark(r.id, true));
+    done.forEach((r) => form.mark(r.id, true, undefined, true));
     const ids = new Set(done.map((r) => was.get(r.id)));  // the summary still lists the first description's numbers
     const helps = [...answer.helps];
     if (results.length > done.length || epoch !== asked) helps.push("Hay algo que el agente no pudo escribir: revísalo tú.");

@@ -771,11 +771,11 @@ def descriptors(raw):
         kind = _text(item.get("kind"), 20)
         label = re.sub(r"\s+", " ", str(item.get("label") or "")).strip()
         out.append({"id": item["id"], "kind": kind if kind in KINDS else "other", "type": _text(item.get("type"), 20).lower(),
-                    "name": _text(item.get("name"), 200), "label": label[:500],
-                    "options": [_text(o, 200) for o in options[:100]] if isinstance(options, list) else [],
+                    "name": _text(item.get("name"), 200), "label": label[:MAX_LABEL_READ],
+                    "options": [_text(o, MAX_OPTION_READ) for o in options[:100]] if isinstance(options, list) else [],
                     **({"required": True} if item.get("required") is True else {}),
-                    **({"cut": True} if len(label) > 500 or (isinstance(options, list) and (
-                        len(options) > 100 or any(len(str(o)) > 200 for o in options))) else {})})  # a cut label or option list is never matched as if whole
+                    **({"cut": True} if len(label) > MAX_LABEL_READ or (isinstance(options, list) and (
+                        len(options) > 100 or any(len(str(o)) > MAX_OPTION_READ for o in options))) else {})})  # a cut label or option list is never matched as if whole
     return out
 
 

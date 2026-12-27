@@ -282,7 +282,8 @@ never shows it). It opens the role's application page in a second Hunter window 
 Forward and **Abrir en Chrome**, which hands the page on screen to the default browser) and fills it on load with the same
 `extension/form.js` the extension uses. **Submit, captchas and every field prefill leaves stay yours**, except the consents, demographics, salary and eligibility
 you saved once under «Mis respuestas fijas» (below, marked as your rule); Hunter never presses
-Enviar, and no model reads the page.
+Enviar. With the rules alone, no model reads the page; only if the person switched on the form agent (below) does a model they chose
+receive the questions the rules left, never the values of Mis datos. The extension never sends anything to a model.
 
 - **Which page opens.** `prefill.apply_url`: Lever `/apply`, Ashby `/application`, Workable `/apply`, Teamtailor
   `/applications/new`, Eightfold `/apply`; Greenhouse, Workday and BambooHR show the form from the posting itself. Any other

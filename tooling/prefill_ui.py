@@ -445,9 +445,11 @@ class Views:
                     raise
         return self.fill_plan(path, row, system, url, body, version)
 
-    def fill_plan(self, path, row, system, url, body, version="", standing=False):
+    def fill_plan(self, path, row, system, url, body, version="", keep=None, standing=False):
         """What the extension and the form window both get for one page of one role: the values the plan allows
         and the files to upload, with the receipt written. `version` is the extension's own; the window passes None.
+        `keep`, when given, receives what the form agent needs to continue from this plan and never leaves the server:
+        the descriptors, the decisions and Mis datos.
         `standing` is the form window's alone: the person's saved answers by type (respuestas_fijas) fill what the plan left."""
         result = self.score(row)
         saved = applications.packet(row)

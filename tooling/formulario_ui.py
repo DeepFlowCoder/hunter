@@ -7,6 +7,10 @@ same stage rules and `prefill.plan` as the extension's /llenar/valores, with `pr
 the known systems. Such a page takes the pass only on the site of the role's own posting (`prefill.sites`); any other
 host answers 409 naming it, and the window fills there only after the person says yes to that host in a native dialog
 the page cannot press (`confirm`). The person's standing answers (`respuestas_fijas`) apply only here, never to the extension. Nothing here submits a form or reads one.
+
+`agente` is the form agent's turn (`agente_formulario`): once per load, only after that load's own fill and only while its
+pass lasts, for the main frame. The model runs outside the app lock; what comes back are decisions the page applies onto
+controls still empty, with its own guards.
 """
 import json
 import re
@@ -157,5 +161,81 @@ class Views:
                   or (not unlisted and passes.second(row["key"], load)))
         if not passed:
             raise PermissionError("No hay un pase de Hunter para llenar esta página: pulsa «Llenar en Hunter» en la vacante.")
-        return self.prefill.fill_plan("/llenar/valores", row, system, url, {"fields": body.get("fields")}, None,
-                                      standing=system != prefill.ANY_SYSTEM and body.get("main") is True)
+        kept = {} if body.get("main") is True and agent.ready() else None  # nothing is kept for an agent that cannot act
+        result = self.prefill.fill_plan("/llenar/valores", row, system, url, {"fields": body.get("fields")}, None, keep=kept,
+                                       standing=system != prefill.ANY_SYSTEM and body.get("main") is True)
+        before = self.waiting.get((row["key"], load))
+        if body.get("main") is True and kept and (before is None or not before["used"]):
+            if agent.has_work(kept["fields"], kept["decisions"], kept["data"], row["key"], unlisted, capped=False) and agent.ready():
+                with self.lock:
+                    self.waiting = {k: v for k, v in self.waiting.items() if v["until"] > time.time()}
+                    current = self.waiting.get((row["key"], load))
+                    # A turn being accepted or run keeps its entry: replacing it would leave its stop and its spend on different dicts.
+                    if current is None or not (current["used"] or current.get("running")):
+                        self.waiting[(row["key"], load)] = {"kept": kept, "until": time.time() + AGENT_TTL, "used": False}
+                        result["agente"] = True
+        return result
+
+    def agente(self, body):
+        """The form agent's one turn for a load, after its fill: -> the decisions to apply and the fixed help sentences. A
+        refusal to run (not activated, no budget, no key) answers with `agente_error`. `scope` is the ids of the controls the page found inside the application form; nothing outside it is described to the model."""
+        key, load = str(body.get("key") or ""), str(body.get("load") or "")
+        scope = body.get("scope")
+        if body.get("stop") is True:  # the person touched the page: the running turn sends no further request
+            with self.app.lock:
+                row = self._preparing(key)
+                with self.lock:
+                    held = self.waiting.get((row["key"], load))
+                    if held is not None:
+                        held["stopped"] = True
+            return {"stopped": True}
+        with self.app.lock:
+            row = self._preparing(key)
+            with self.lock:
+                held = self.waiting.get((row["key"], load))
+                usable = (body.get("main") is True and held is not None and not held["used"] and held["until"] > time.time()
+                          and not held.get("running") and self.app.passes.again(row["key"], load))
+            if held is None or not usable:
+                raise PermissionError("El agente solo trabaja una vez, después de llenar esta página.")
+            kept = held["kept"]
+            if str(body.get("url") or "").split("#")[0] != kept["url"].split("#")[0]:
+                raise PermissionError("La página cambió: el agente no trabaja sobre otra.")
+            ids = {i for i in scope if isinstance(i, str) and re.fullmatch(r"f\d{1,4}", i)} if isinstance(scope, list) else set()
+            fields = [f for f in kept["fields"] if f["id"] in ids]
+            if not fields:
+                return {"agente_error": "No pude identificar con seguridad el formulario de la solicitud: el agente no actúa."}
+            decisions = [d for d in kept["decisions"] if d["id"] in ids]
+            if not agent.has_work(fields, decisions, kept["data"], row["key"], kept["system"] == prefill.ANY_SYSTEM):
+                return {"agente_error": "Las reglas ya cubrieron lo que el agente podía llenar aquí: no actúa."}
+            owner = self.visits.get(row["key"], "")
+            if not owner:
+                # The receipt of what the model gets is read by the visit that opened the form: with none, no request goes out.
+                return {"agente_error": "No sé qué visita de Hunter abrió este formulario, así que el agente no consulta: las reglas ya llenaron lo suyo. Sigue con ellas, o cierra este formulario y ábrelo de nuevo con «Llenar en Hunter»."}
+            ctx = agent.Context(row, fields, decisions, kept["data"], self.prefill.today(),
+                                restricted=kept["system"] == prefill.ANY_SYSTEM, load=load,
+                                owner=owner)
+            with self.lock:
+                held["running"] = True  # taken under the app lock that `llenar` also holds: no second fill replaces this entry from here on
+
+        def spend():
+            with self.lock:
+                held["used"] = True  # a step with no compatible control and source leaves the turn for the next step
+
+        def alive():
+            with self.app.lock:
+                return self.app.passes.again(row["key"], load) and not held.get("stopped")
+        try:
+            run = agent.run(ctx, lock=self.app.lock, alive=alive, accepted=spend)
+        except agent.Unavailable as exc:
+            return {"agente_error": str(exc)}
+        finally:
+            with self.lock:
+                held["running"] = False
+        out = {"fields": run["actions"], "helps": [agent.HELP[m] for m in run["helps"]], "model": run["short"]}
+        with self.app.lock:
+            # What the person allowed can change while the model works: nothing is handed back unless it still holds.
+            changed = (not self.app.passes.again(row["key"], load) or held.get("stopped") or not agent.ready() or agent.check()["model"] != run["model"] or prefill.load_data() != kept["data"]
+                       or self._preparing(key).get("status") != row.get("status"))
+            if changed:
+                return {"agente_error": "Algo cambió mientras el agente trabajaba (el pase, tus datos o tu intervención): no apliqué nada."}
+        return out
