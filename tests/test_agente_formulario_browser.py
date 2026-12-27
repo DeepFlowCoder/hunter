@@ -238,6 +238,22 @@ def test_a_node_the_page_swaps_for_an_identical_one_drops_the_turn(chrome):
         page.close()
 
 
+def test_a_step_swapped_in_under_the_same_names_stops_the_turn_and_a_late_answer_writes_nothing(chrome):
+    # Intent: «cualquier clic o tecla tuya te da el control»; a page that replaces the asked question with an identical one
+    # (no new fill follows) still ends the turn before another request, and the answer that arrives late changes nothing.
+    page = bridge_page(chrome)
+    try:
+        phone = phone_id(page)
+        page.eval("(() => { const old = document.getElementsByName('q_phone')[0]; old.replaceWith(old.cloneNode(true)); })()")
+        page.wait("window.sent.some((m) => m.type === 'agent' && m.stop === true)")
+        page.eval(f"window.agentReply = {{ok: true, helps: [], fields: [{{id: {json.dumps(phone)}, label: '', action: 'fill', value: 'agent'}}]}}; window.release()")
+        page.wait(f"({PANEL_TEXT}).includes('Tomaste el control') && !({PANEL_TEXT}).includes('está revisando')")
+        assert page.eval("document.getElementsByName('q_phone')[0].value") == ""
+        assert page.eval("window.sent.filter((m) => m.type === 'agent' && !m.stop).length") == 1
+    finally:
+        page.close()
+
+
 def test_a_field_moved_to_another_form_while_the_model_worked_is_not_written(chrome):
     page = bridge_page(chrome)
     try:
@@ -281,6 +297,8 @@ def test_a_menu_the_person_interrupted_while_it_opened_is_not_picked(chrome, tmp
     ("<style>#menu1 [role=option] {pointer-events: none}</style>", 0),  # the one option, unpressable
     ("<script>document.querySelector('#menu1 [role=option]').setAttribute('aria-disabled', 'true')</script>", 0),  # the one option, disabled
     ("<script>document.getElementById('menu1').setAttribute('inert', '')</script>", 0),  # the list itself inert
+    ("<style>#menu1 {opacity: 0}</style>", 0),                       # the whole list fully transparent
+    ("<script>document.getElementById('menu1').removeAttribute('role')</script>", 0),  # the pointed node is no list
 ])
 def test_a_menu_option_is_picked_only_when_exactly_one_usable_option_shows_that_text(chrome, tmp_path, variant, picked):
     # Intent: the model names an option by its text; Hunter never guesses between lookalikes.
@@ -295,6 +313,21 @@ def test_a_menu_option_is_picked_only_when_exactly_one_usable_option_shows_that_
         decision = [{"id": where, "label": "", "action": "fill", "value": "Mexico City"}]
         page.eval(f"MiBusquedaForm.apply({json.dumps(decision)}, {{}}, {{onlyEmpty: true, track: false, strict: true}})", wait=True)
         assert page.eval("window.picked") == picked
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize("strict, value", [(True, ""), (False, "Mexico City")])
+def test_an_option_of_a_disabled_group_is_written_by_the_rules_but_not_by_the_agent(chrome, tmp_path, strict, value):
+    (tmp_path / "select.html").write_text("<form><label>Where do you live? <select name=q_where><option value=''>Choose</option>"
+                                          "<optgroup label=Cities disabled><option>Mexico City</option></optgroup></select></label></form>", encoding="utf-8")
+    page = chrome.open((tmp_path / "select.html").resolve().as_uri())
+    try:
+        page.eval(FORM_JS)
+        where = page.eval("MiBusquedaForm.describe().find((f) => f.name === 'q_where').id")
+        decision = [{"id": where, "label": "", "action": "fill", "value": "Mexico City"}]
+        page.eval(f"MiBusquedaForm.apply({json.dumps(decision)}, {{}}, {{onlyEmpty: true, track: false, strict: {json.dumps(strict)}}})", wait=True)
+        assert page.eval("document.getElementsByName('q_where')[0].value") == value
     finally:
         page.close()
 
@@ -385,13 +418,18 @@ def test_a_step_the_page_replaces_inside_the_document_stops_the_turn_still_waiti
     # Intent: «cualquier clic o tecla tuya te da el control»: the step the page swaps in under a waiting turn is not left
     # to send the model's next request; the server is told to stop it before the replacing fill asks for anything.
     held = WORKDAY_STUB.replace("if (message.scope.length === 0) return Promise.resolve({ok: true, helps: [], fields: []});",
-                                "if (message.scope.length === 0 && window.sent.filter((m) => m.type === 'agent').length > 1) return Promise.resolve({ok: true, helps: [], fields: []});\n  if (message.scope.length === 0) return new Promise(() => {});")
+                                "if (message.scope.length === 0 && window.sent.filter((m) => m.type === 'agent').length > 1) return Promise.resolve({ok: true, helps: [], fields: []});\n  if (message.scope.length === 0) return new Promise((resolve) => { window.releaseFirst = resolve; });")
     with workday_page(tmp_path_factory, held) as page:
         assert page.eval("window.sent.filter((m) => m.type === 'agent' && m.stop === true).length") == 0
         page.eval("document.getElementById('save-continue').click()")
         page.wait("window.sent.filter((m) => m.type === 'fill').length === 2", timeout=15)
         order = page.eval("window.sent.map((m) => m.type + (m.stop ? ':stop' : ''))")
         assert order.index("agent:stop") < len(order) - 1 and order.index("agent:stop") < [i for i, t in enumerate(order) if t == "fill"][1]
+        # The first step's answer arrives late, naming a control: it writes nothing and asks nothing more of the server.
+        page.eval("window.releaseFirst({ok: true, helps: [], fields: [{id: 'f1', label: '', action: 'fill', value: 'LATE-VALUE'}]})")
+        page.wait(f"!({PANEL_TEXT}).includes('está revisando')", timeout=15)
+        assert page.eval("[...document.querySelectorAll('input, textarea')].some((el) => el.value === 'LATE-VALUE')") is False
+        assert page.eval("window.sent.filter((m) => m.type === 'agent' && !m.stop).length") == 2  # one per step, none after the stop
 
 
 def scope_names(page):

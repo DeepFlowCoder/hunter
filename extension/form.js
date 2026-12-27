@@ -265,17 +265,22 @@
     const ids = [input.getAttribute("aria-controls"), input.getAttribute("aria-owns")].flatMap((v) => (v || "").split(/\s+/)).filter(Boolean);
     const nodes = [...new Set(ids.map((id) => document.getElementById(id)).filter(Boolean))];
     if (nodes.length > 1) return null;
-    if (ids.length) return nodes[0] || null;
+    if (ids.length) return nodes[0] && nodes[0].getAttribute("role") === "listbox" ? nodes[0] : null;
     const local = owner.querySelectorAll("[role=listbox]");
     return local.length === 1 ? local[0] : null;
   }
 
-  // Whether the person could see and press this option: not disabled, hidden, inert or drawn away by the page's styles.
+  // Whether the person could see and press this option: not disabled, hidden, inert or drawn away by the page's styles,
+  // its own or any ancestor's (a fully transparent ancestor hides everything inside it).
   function pressable(option) {
     if (option.getAttribute("aria-disabled") === "true" || option.closest("[hidden], [aria-hidden=true], [inert], [aria-disabled=true]")) return false;
-    const style = getComputedStyle(option);
+    for (let node = option; node instanceof Element; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) === 0) return false;
+      if (node === option && style.pointerEvents === "none") return false;
+    }
     const box = option.getBoundingClientRect();
-    return style.display !== "none" && style.visibility !== "hidden" && style.pointerEvents !== "none" && box.width > 0 && box.height > 0;
+    return box.width > 0 && box.height > 0;
   }
 
   // The one option of the list that shows exactly this text and can be chosen; a duplicate or an unusable twin is no match.
@@ -337,7 +342,8 @@
       return chooseButton(target, value, label);
     }
     if (target instanceof HTMLSelectElement) {
-      const option = [...target.options].find((o) => o.value !== "" && !o.disabled && clean(o.text) === value);
+      const option = [...target.options].find((o) => o.value !== "" && !o.disabled && clean(o.text) === value
+        && !(strict && o.closest("optgroup[disabled]")));
       if (!option) return false;
       native.select.call(target, option.value);
       notify(target);

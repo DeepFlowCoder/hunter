@@ -384,6 +384,7 @@ def test_a_second_request_that_fails_keeps_the_first_as_answered_and_is_itself_u
         raise agent.coach.APIError("sin red", {})
     with pytest.raises(agent.Unavailable):
         agent.run(context(), keychain=Reads(), api=second_fails, names=None)
+    assert not sr._budget_state().get("reserved")  # the reservation is released although the second request failed
     labels = [label for label, _ in agent.RUNS[(ROLE["key"], "")][0]["sent"]]
     assert any(label.startswith("Envío 1 a ") and "respuesta recibida" in label for label in labels)
     assert any(label.startswith("Intento 2 a ") and "sin respuesta confirmada" in label for label in labels)
@@ -654,6 +655,17 @@ def test_a_move_from_one_country_to_another_is_not_the_move_the_other_way():
     assert agent.same_declaration(saved, "Are you willing to relocate from Mexico to Canada?")
     assert not agent.same_declaration(saved, "Are you willing to relocate from Canada to Mexico?")
     assert not agent.same_declaration("¿Te mudarías de México a Canadá?", "¿Te mudarías de Canadá a México?")
+    assert not agent.same_declaration(saved, "Are you willing to relocate to Mexico from Canada?")  # same words, same order of countries
+
+
+def test_only_the_listed_paraphrases_are_the_same_question_anything_else_is_left_blank():
+    # Intent (equivalence by explicit match): explicit matches only; a question whose meaning is in doubt is left to the person.
+    saved = "Do you have the legal right to work in Mexico?"
+    assert agent.same_declaration(saved, "Are you currently authorized to work in Mexico?")
+    assert not agent.same_declaration("Do you need visa sponsorship?", "Will you now require sponsorship?")  # «will» is another time
+    assert agent.same_declaration("Do you need visa sponsorship?", "Do you currently require sponsorship?")
+    assert not agent.same_declaration(saved, "Are you able to legally work in Mexico?")
+    assert not agent.same_declaration(saved, "Do you have the legal right to work in Mexico after graduating?")
 
 
 def test_a_bare_country_code_is_not_the_whole_phone_but_the_number_with_its_code_is(form_world):
@@ -661,6 +673,18 @@ def test_a_bare_country_code_is_not_the_whole_phone_but_the_number_with_its_code
     assert agent.answers_datum("Mobile number (include country code)", source)
     assert not agent.answers_datum("Phone country code", source)
     assert not agent.answers_datum("Country code", source)
+    assert not agent.answers_datum("Do you have a mobile phone?", source)  # a question about having one, not for the number
+    assert agent.answers_datum("Your mobile phone", source)
+
+
+def test_a_question_only_the_forty_first_control_could_have_is_no_work_for_the_agent(form_world):
+    # Intent: the turn is spent only where the catalogue that fits can be answered: the catalogue keeps 40 controls.
+    filler = [field(f"f{i}", "text", f"School phone number {i}", name=f"q{i}") for i in range(agent.MAX_CONTROLS)]
+    last = field("f99", "text", "Mobile number (include country code)", name="q99")
+    form = [*filler, last]
+    ctx = context(fields=form)
+    assert agent.has_work(form[-1:], ctx.decisions, DATA, ROLE["key"])
+    assert not agent.has_work(form, ctx.decisions, DATA, ROLE["key"])
 
 
 def test_a_saved_yes_with_no_option_to_carry_it_spends_no_turn(form_world):

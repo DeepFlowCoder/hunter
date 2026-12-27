@@ -289,6 +289,7 @@ def has_work(fields, decisions, data, key, restricted=False):
     catalogue itself (masked, cut to fit) is built once, by the run."""
     by_id = {d["id"]: d for d in decisions}
     offers = [(f, offered(f, by_id[f["id"]])) for f in fields if f["id"] in by_id]
+    offers = [(f, t) for f, t in offers if t][:MAX_CONTROLS]  # the catalogue holds no more than this many controls
     topics = {t for _, t in offers} - {None}
     found = sources(data, key, restricted=restricted, topics=topics) if topics else []
     return any(s.topic == t and usable(f, f["label"], s) for f, t in offers if t for s in found)
@@ -388,6 +389,7 @@ IDENTITY_TOPICS = {"preferido", "nombre_completo", "nombre_pila", "apellido", "c
                    "portafolio", "ciudad"}
 OWN_WORDS = frozenset("own personal primary main best contact mobile cell number address principal current present home "
                       "name legal mi tu numero direccion actual".split())
+ASKING = frozenset("do does did are is can could will would have has had tienes tiene eres puedes tienes".split())  # a question's first word
 COUNTRY_CODE = re.compile(r"\b(?:include|including|con|incluye) (?:the )?(?:country|international) code\b")
 
 
@@ -396,7 +398,10 @@ def is_the_persons_own(label, topic_name):
     topic's words, the function words and these own-words must be empty, so «School phone number» or «City of birth»
     (another holder or another meaning) are never filled with the person's phone or city, whatever else the label lacks."""
     pattern = dict(TOPICS)[topic_name]
-    rest = re.sub(r"\b(?:" + pattern + r")\b", " ", COUNTRY_CODE.sub(" ", prefill._clean(label)))
+    words = prefill._clean(label)
+    if (words.split() or [""])[0] in ASKING:
+        return False  # «Do you have a mobile phone?» asks whether, not for the number
+    rest = re.sub(r"\b(?:" + pattern + r")\b", " ", COUNTRY_CODE.sub(" ", words))
     return all(word in FUNCTION_WORDS or word in OWN_WORDS for word in rest.split())
 
 
@@ -409,35 +414,20 @@ def answers_datum(label, source):
     return prefill._clean(label) in prefill.LABELS.get(source.id.split(":", 1)[1], ())
 
 
-def _places(text):
-    """The countries the text names in the order it names them: «relocate from Mexico to Canada» is not the move the
-    other way, so a set would let one saved answer speak for both."""
-    folded = geography.fold(text)
-    found = []
-    for code in geography.COUNTRIES:
-        for word in geography.country_words(code):
-            hit = re.search(r"(?<![a-z0-9])" + re.escape(word) + r"(?![a-z0-9])", folded)
-            if hit:
-                found.append((hit.start(), code))
-                break
-    return tuple(code for _, code in sorted(found))
+# The few ways a work-authorization or sponsorship question is worded that mean the same thing, spelled out. Anything not
+# on this list matches only itself: a question whose meaning is in doubt is left to the person.
+PARAPHRASES = (
+    (r"(?:do you have the |do you have |are you |am i |is the candidate )?(?:currently |now )?(?:legally )?(?:authori[sz]ed|eligible|permitted|entitled|allowed) to work", "AUTH"),
+    (r"(?:do you have the |do you have )?(?:legal )?right to work", "AUTH"),
+    (r"(?:do you )?(?:currently |now )?(?:need|require)s? (?:visa )?sponsorship(?: now or in the future)?", "SPONSOR"),
+)
 
 
-def _negated(text):
-    return bool(re.search(r"\b(?:not|no|never|nunca|without|sin)\b", prefill._clean(text)))
-
-
-def _future(text):
-    return bool(re.search(r"\b(?:will|would|future|in the future|later|eventually|futuro|futura|requerir\w*|necesitar\w*)\b", prefill._clean(text)))
-
-
-def _period(text):
-    """Whether the question is about the past («did you ever…») or hangs on a condition («if hired», «cuando»): another
-    period or condition is another claim, so the saved answer to one never answers the other."""
-    words = prefill._clean(text)
-    past = bool(re.search(r"\b(?:did|ever|previously|formerly|before|past|used to|were|was|alguna vez|antes|previamente|anteriormente|hayas|has tenido)\b", words))
-    cond = bool(re.search(r"\b(?:if|when|unless|once|after|until|upon|provided|si|cuando|salvo|tras|hasta)\b", words))
-    return past, cond
+def _canonical(text):
+    words = geography.fold(prefill._clean(text))
+    for pattern, token in PARAPHRASES:
+        words = re.sub(r"\b" + pattern + r"\b", token, words)
+    return " ".join(words.split())
 
 
 FUNCTION_WORDS = frozenset("a an the do does did you your are is be have has had will would can could now currently at in to of for "
@@ -445,23 +435,13 @@ FUNCTION_WORDS = frozenset("a an the do does did you your are is be have has had
                            "los las".split())
 
 
-NEEDED = {"need", "requir", "must", "necesi", "requie"}  # asking for a need is not asking about holding
-AUTHORIZED = {"legal", "legall", "right", "author", "eligib", "allowe", "permit", "entitl"}  # the same claim in other words
-
-
-def _content(text):
-    """The words that carry the question's meaning, each cut to its stem, so «authorized» and «authorization» match."""
-    stems = {word[:6] for word in prefill._clean(text).split() if word not in FUNCTION_WORDS and word not in YES | NO}
-    return {"auth" if stem in AUTHORIZED else "need" if stem in NEEDED else stem for stem in stems}
-
 
 def same_declaration(question, label):
-    """A saved answer to `question` may answer the page's `label` only when both name the same places, neither is
-    negated alone, both speak of the same time and the same words carry their meaning: «can you work in Mexico?» says
-    nothing about Spain, a permit held now none about one needed later, and «do you need sponsorship» is not «do you
-    have sponsorship». Without that proof the person answers it."""
-    return (_places(question) == _places(label) and _negated(question) == _negated(label) and _future(question) == _future(label)
-            and _period(question) == _period(label) and _content(question) == _content(label))
+    """A saved answer to `question` may answer the page's `label` only when, after the listed paraphrases (`PARAPHRASES`),
+    both read the same word for word: any other change (a place, its order, «or» for «and», another time, a condition, a
+    negation, needing for having) is another question, and the person answers it."""
+    one = _canonical(question)
+    return bool(one) and one == _canonical(label)
 
 
 class Tools:
@@ -646,8 +626,8 @@ def run(ctx, *, lock=None, keychain=None, api=None, names=None, alive=None):
     topics = {c.topic for c in items}
     available = sources(ctx.data, ctx.row["key"], restricted=ctx.restricted, topics=topics)
     items = shown_controls(items, available)
-    if not items or not available:
-        raise Unavailable("No hay nada que el agente pueda llenar aquí.")
+    if not any(s.topic == c.topic and usable({"kind": c.kind, "options": c.options}, c.label, s) for c in items for s in available):
+        raise Unavailable("No hay nada que el agente pueda llenar aquí.")  # judged on what the cut left, before any key or send
     tools = Tools(items, available, names, ctx.data)
     text = clean(prompt(len(items)), names)
     try:

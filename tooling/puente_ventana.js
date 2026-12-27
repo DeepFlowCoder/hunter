@@ -73,7 +73,21 @@
     const scope = form.scopeIds();
     const snap = form.snapshot(scope);
     waiting = mine;
-    const answer = await native.postMessage({ type: "agent", scope }).finally(() => { if (waiting === mine) waiting = 0; });
+    // A step the page swaps in under the same names (no new fill follows) still ends the turn: any question the model was
+    // shown that is no longer the same live control stops it before it asks again.
+    let timer = 0;
+    const changed = new MutationObserver(() => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (waiting === mine && ([...snap.values()].some((entry) => !form.intact(entry)) || location.href !== page)) {
+          epoch += 1;
+          stopWaiting();
+        }
+      }, 100);
+    });
+    changed.observe(document.documentElement, { childList: true, subtree: true, attributes: true });
+    const answer = await native.postMessage({ type: "agent", scope })
+      .finally(() => { changed.disconnect(); clearTimeout(timer); if (waiting === mine) waiting = 0; });
     if (!answer || answer.quiet) return show({});
     if (epoch !== asked) return stopped();
     if (answer.agente_error || !answer.ok) {
