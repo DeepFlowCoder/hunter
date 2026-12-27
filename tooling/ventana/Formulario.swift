@@ -242,8 +242,12 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
             guard estado == 200, let self = self else { replyHandler(["ok": false, "quiet": true], nil); return }
             if let guion = json["script"] as? String {
                 // The answer says whether the script ran: a refused run is shown to the person, never announced as a send.
-                self.web.evaluateJavaScript(guion, in: m.frameInfo, in: VentanaFormulario.mundo) { _, error in
-                    replyHandler(error == nil ? ["ok": true] : ["ok": false, "reason": "No pude enviar: nada salió. Queda lista para tu clic."], nil)
+                self.web.evaluateJavaScript(guion, in: m.frameInfo, in: VentanaFormulario.mundo) { resultado in
+                    if case .failure = resultado {
+                        replyHandler(["ok": false, "reason": "No pude enviar: nada salió. Queda lista para tu clic."], nil)
+                    } else {
+                        replyHandler(["ok": true], nil)
+                    }
                 }
             } else {
                 replyHandler(json.merging(["ok": json["ok"] as? Bool ?? false]) { a, _ in a }, nil)
