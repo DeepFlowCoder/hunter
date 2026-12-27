@@ -21,11 +21,13 @@
   };
   let [controls, labels, readings] = [new Map(), new Map(), new Map()];  // readings: id -> the window's reading of the question (see read())
   let appForm, appAction;  // the one form that holds every described control (null: none or several) and its destination then
-  const touched = new WeakSet();  // controls the person edited, for any answer, at any time: a rule never writes there
   let writingNow = [], guards = 0, watching = false;  // writingNow: the real controls of the question this script is writing: only their events are its own
-  const [handled, byPerson, lastAnswer, ruled] = [new Set(), new Set(), new Map(), new Set()];  // handled: questions corrected after a rule (by identity, so a replaced node cannot lose it); byPerson: by a real user action; lastAnswer: question identity -> the answer last read (a change of selection vs a notification); ruled: a rule's answer stood there once, so only then is a later change «no longer your rule»
-  const whose = (key) => (byPerson.has(key) ? (ruled.has(key) ? "Lo cambiaste tú: ya no es tu regla." : "Lo cambiaste tú: revísala.") : "La página cambió esta respuesta: revísala tú.");
-  const applied = new Map();  // question identity -> the rule answer this script put there, kept in the panel while it stands
+  // One state per question, by its identity (text, field name, destination: a replaced node keeps it): the rule answer this script put
+  // there as "action\nvalue" (null once it no longer stands), whether a rule's answer ever stood, who changed the answer last (null,
+  // "person" for a real user action, "page" for any other event) and the answer last read, which tells a change of selection from a notification.
+  const states = new Map();
+  const of = (key) => states.get(key) || states.set(key, { rule: null, ruled: false, by: null, last: null }).get(key);
+  const whose = (key) => { const s = of(key); return s.by === "person" ? `Lo cambiaste tú: ${s.ruled ? "ya no es tu regla." : "revísala."}` : "La página cambió esta respuesta: revísala tú."; };
   // The CV field the window's prefill filled is the one positive sign of the application's form; "many" is sticky (a later partial fill cannot tell which of two is the vacancy's).
   let application, applicationForm;
   let applicationPage; // the document address when the application was identified: a same-document navigation ends the reading
@@ -186,7 +188,7 @@
     for (const entry of out) {
       const seen = read(controls.get(entry.id));
       readings.set(entry.id, seen);
-      lastAnswer.set(seen.key, stateOf(controls.get(entry.id)));
+      of(seen.key).last = stateOf(controls.get(entry.id));
       // A named group is offered as the page has it, wherever its members sit: hidden and other-form members count for «exactly one».
       if (Array.isArray(controls.get(entry.id)) && seen.peers.length > 1 && seen.peers[0].name) entry.options = seen.usable;
     }
@@ -255,16 +257,15 @@
         if (el === hit || el.contains(hit)) {
           // Native controls say by input or change that the value changed (reopening a menu or re-pressing a radio does not); only a button pair, which sends neither, counts by its click.
           if (event.type === "click" && (el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement)) continue;
-          const key = readings.get(id).key, now = stateOf(target);
+          const key = readings.get(id).key, now = stateOf(target), st = of(key);
           // A pair that shows no choice is judged as the click arrives (a button that stops the event never reaches the bubbling phase); one that shows a choice, after the page handled it.
           if (event.type === "click" && event.eventPhase === Event.CAPTURING_PHASE && now !== "") continue;
           // A pair's click is judged after the page handled it (bubbling): the answer it shows now against the one last read, so a press that toggled the chosen button off is an edit and one the page ignored is not. A pair that shows no choice either time cannot prove the press changed nothing.
-          if (now !== null && now === lastAnswer.get(key) && (event.type !== "click" || now !== "")) continue;
-          lastAnswer.set(key, now);
-          touched.add(el); handled.add(key);
-          byPerson[event.isTrusted ? "add" : "delete"](key);  // the last known change tells who: a script's event shows the answer moved, not who moved it
-          const retire = applied.delete(key);  // only an applied rule has a mark to take off; any other pending row keeps its reason
-          if (retire || drawn?.left.some((item) => item.key === key && (ruled.has(key) || /^(?:Lo cambiaste tú|La página cambió)/.test(item.note || "")))) correct(key, target, retire);
+          if (now !== null && now === st.last && (event.type !== "click" || now !== "")) continue;
+          st.last = now; st.by = event.isTrusted ? "person" : "page";  // the last known change tells who: a script's event shows the answer moved, not who moved it
+          const retire = Boolean(st.rule);  // only an applied rule has a mark to take off; any other pending row keeps its reason
+          st.rule = null;
+          if (retire || drawn?.left.some((item) => item.key === key && (st.ruled || /^(?:Lo cambiaste tú|La página cambió)/.test(item.note || "")))) correct(key, target, retire);
         }
       }
     }
@@ -367,7 +368,7 @@
     const items = realControls(target);
     // Chrome also counts the options of a disabled menu as :disabled; the spec, and so WebKit, may not.
     if (target instanceof HTMLSelectElement && target.matches(":disabled")) return false;
-    if (items.some((el) => touched.has(el)) || (d.action === "fill" && answered(target))) return false;
+    if (of(readings.get(d.id).key).by || (d.action === "fill" && answered(target))) return false;
     if (d.action !== "fill") return true;
     // A Yes/No pair that shows its choice only by a class has no answer to read back, so what stands cannot be confirmed: it stays with the person.
     if (target instanceof HTMLElement && !(target instanceof HTMLInputElement || target instanceof HTMLSelectElement
@@ -580,18 +581,18 @@
         const key = (readings.get(d.id) || {}).key;
         const rule = d.origin === "regla";
         // A question the rule marked and that is no longer the rule's answer (revoked, or the door now leaves it) loses its mark.
-        if (windowOnly && !rule && applied.has(key)) {
-          applied.delete(key);
+        if (windowOnly && !rule && of(key).rule) {
+          of(key).rule = null;
           if (target) unmark(target);
         }
         if (onlyEmpty && d.action !== "off") {
           // A question a rule already settled is never written again: if the person corrected it, or it no longer holds what
           // the rule put there, it is theirs now. One that still stands stays in the panel, so the next step does not drop it.
-          if (d.origin === "regla" && (handled.has(key) || applied.has(key))) {
-            if (!handled.has(key) && applied.get(key) === `${d.action}\n${d.value}` && stillApplied(d, target, page, given)) results.push({ ...d, done: true });
+          if (d.origin === "regla" && (of(key).by || of(key).rule)) {
+            if (!of(key).by && of(key).rule === `${d.action}\n${d.value}` && stillApplied(d, target, page, given)) results.push({ ...d, done: true });
             else {
               if (target) unmark(target);
-              results.push({ ...d, done: false, note: handled.has(key) ? whose(key) : "La página cambió esta respuesta: revísala tú." });
+              results.push({ ...d, done: false, note: of(key).by ? whose(key) : "La página cambió esta respuesta: revísala tú." });
             }
             continue;
           }
@@ -599,8 +600,6 @@
         }
         const candidate = track && d.action === "file" && d.which === "resume";
         const owner = candidate && target ? target.form : null; // before the page hears of the file: its handlers may move it
-        // A control the person edited is theirs for every later step too, even after they put it back as it was.
-        if (rule && d.action !== "off" && target && realControls(target).some((el) => touched.has(el))) handled.add(key);
         const stale = rule && !(windowOnly && current(d, target, page, given));  // a rule never writes into a question that changed
         writingNow = target ? realControls(target) : [];  // this script's own events for this question are not the person's edits
         let done;
@@ -611,7 +610,7 @@
             : d.action === "file" ? await attach(target, (files || {})[d.which], d.which, handOff) : false;
         } finally {
           writingNow = [];
-          if (windowOnly && target) lastAnswer.set(key, stateOf(target));  // the answer after this script's own write, so a person's change back to the earlier state still counts
+          if (windowOnly && target) of(key).last = stateOf(target);  // the answer after this script's own write, so a person's change back to the earlier state still counts
         }
         results.push({ ...d, done });
         if (candidate && done === true && owner) attached.set(target, owner);
@@ -635,7 +634,7 @@
       if (!(windowOnly && r.origin === "regla" && r.done)) continue;
       const key = (readings.get(r.id) || {}).key;
       // A person's edit while Hunter waited on another field stays theirs even if they chose the saved value again.
-      if (!handled.has(key) && stillApplied(r, target, page, given)) { applied.set(key, `${r.action}\n${r.value}`); ruled.add(key); if (stateful(target)) followPair(key, target, r.value); }
+      if (!of(key).by && stillApplied(r, target, page, given)) { Object.assign(of(key), { rule: `${r.action}\n${r.value}`, ruled: true }); if (stateful(target)) followPair(key, target, r.value); }
       else { r.done = false; unmark(target); }
     }
     return results;
@@ -644,9 +643,9 @@
   // A button pair's selection changed by the page itself after Hunter's write (the person's own press reaches edited first) leaves the rule's mark and row; this only reads the selection and never answers again.
   function followPair(key, target, value) {
     const watcher = new MutationObserver(() => setTimeout(() => {
-      if (!applied.has(key)) return watcher.disconnect();
+      if (!of(key).rule) return watcher.disconnect();
       if (shownAnswer(target) === value) return;
-      watcher.disconnect(); handled.add(key); byPerson.delete(key); lastAnswer.set(key, stateOf(target)); correct(key, target, applied.delete(key));
+      watcher.disconnect(); Object.assign(of(key), { by: "page", last: stateOf(target), rule: null }); correct(key, target, true);
     }, 0));
     for (const button of realControls(target)) watcher.observe(button, { attributes: true, attributeFilter: ["aria-pressed", "aria-checked", "class"] });
   }
