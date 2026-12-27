@@ -557,8 +557,8 @@ def test_an_edit_before_the_next_reading_is_kept_even_if_the_page_replaced_the_c
     the node; a rule saved afterwards, read at the next step, finds a new node, yet the question is still the person's."""
     page, context = run_bridge(chrome, running, role, saved={"consent_marketing": "no"})
     try:
-        page.eval("""(() => { const old = document.getElementById('terms'); old.click(); const fresh = old.cloneNode(true);
-          fresh.checked = false; old.replaceWith(fresh); })()""")
+        page.eval("""(() => { const old = document.getElementById('terms'); old.click(); old.click(); const fresh = old.cloneNode(true);
+          old.replaceWith(fresh); })()""")
         b = running.browser
         assert b.post(BASE, {"csrf": b.csrf(), "consent_consent_required": "yes", "consent_marketing": "no"})[0] == 303
         raw = page.eval("MiBusquedaForm.describe({windowOnly: true})", context)
@@ -641,8 +641,8 @@ def test_a_question_keeps_its_identity_when_the_page_inserts_a_form_before_it(ch
     theirs when the page replaces the box and inserts an empty form ahead of the application form."""
     page, context = run_bridge(chrome, running, role, saved={"consent_marketing": "no"})
     try:
-        page.eval("""(() => { const old = document.getElementById('terms'); old.click(); const fresh = old.cloneNode(true);
-          fresh.checked = false; old.replaceWith(fresh); })()""")
+        page.eval("""(() => { const old = document.getElementById('terms'); old.click(); old.click(); const fresh = old.cloneNode(true);
+          old.replaceWith(fresh); })()""")
         page.eval("document.body.insertAdjacentHTML('afterbegin', '<form id=empty></form>')")
         b = running.browser
         assert b.post(BASE, {"csrf": b.csrf(), "consent_consent_required": "yes", "consent_marketing": "no"})[0] == 303
@@ -651,6 +651,7 @@ def test_a_question_keeps_its_identity_when_the_page_inserts_a_form_before_it(ch
         assert decision["action"] == "tick"
         page.eval(f"MiBusquedaForm.apply({json.dumps(list(fields.values()))}, {{}}, {{onlyEmpty: true, windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)
         assert checked(page, "terms") is False
+        assert not any("Terms of Use" in row for row in rows(page, context))
     finally:
         page.close()
 
@@ -661,7 +662,8 @@ def test_a_menu_the_page_recreates_with_another_selection_is_no_longer_called_th
     page, context = run_bridge(chrome, running, role)
     try:
         assert "What is your expected salary range?" in " ".join(rows(page, context))
-        page.eval("document.getElementById('question_15').selectedIndex = 1")
+        page.eval("""(() => { const old = document.getElementById('question_15'); const fresh = old.cloneNode(true);
+          for (const o of fresh.options) o.selected = false; fresh.selectedIndex = 1; old.replaceWith(fresh); })()""")
         assert page.eval("document.getElementById('question_15').value") != "2"
         fields = door(running, role, page.eval("MiBusquedaForm.describe({windowOnly: true})", context), "after-recreate")
         page.eval(f"MiBusquedaForm.apply({json.dumps(list(fields.values()))}, {{}}, {{onlyEmpty: true, windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)
