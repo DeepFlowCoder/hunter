@@ -664,14 +664,15 @@ def test_a_menu_the_page_recreates_with_another_selection_is_no_longer_called_th
     lists it under «Con tu regla» nor leaves the rule's outline on it."""
     page, context = run_bridge(chrome, running, role)
     try:
-        assert "What is your expected salary range?" in " ".join(rows(page, context))
+        assert "dashed" in page.eval("document.getElementById('question_15').style.outline")  # the rule's mark before the page changes it
         page.eval("""(() => { const old = document.getElementById('question_15'); const fresh = old.cloneNode(true);
           for (const o of fresh.options) o.selected = false; fresh.selectedIndex = 1; old.replaceWith(fresh); })()""")
+        other = page.eval("document.getElementById('question_15').selectedOptions[0].text")
         assert page.eval("document.getElementById('question_15').value") != "2"
         fields = door(running, role, page.eval("MiBusquedaForm.describe({windowOnly: true})", context), "after-recreate")
         results = page.eval(f"MiBusquedaForm.apply({json.dumps(list(fields.values()))}, {{}}, {{onlyEmpty: true, windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)
         assert not any(r["label"] == "What is your expected salary range?" and r.get("done") for r in results)  # nothing for the panel to list
-        assert page.eval("document.getElementById('question_15').value") != "2"
+        assert page.eval("document.getElementById('question_15').selectedOptions[0].text") == other  # the page's option, not the rule's
         assert page.eval("document.getElementById('question_15').parentElement.style.outline + document.getElementById('question_15').style.outline") == ""
     finally:
         page.close()
@@ -823,25 +824,65 @@ def test_two_different_saved_answers_to_one_question_are_announced_in_the_page_p
         page.close()
 
 
-def test_a_menu_the_page_disables_while_the_pass_fills_the_next_question_is_not_called_the_rule(chrome, running, role):
-    """Intent (plan: «resaltado para revisar»): the browser would not send a disabled menu, so the pass neither reports its
-    salary as done nor leaves the rule's outline on it."""
+AFTER_TERMS = {
+    "disabled": "document.getElementById('question_15').disabled = true",
+    "disabled-group": """(() => { const s = document.getElementById('question_15'); const g = document.createElement('optgroup');
+      const at = s.selectedIndex; g.label = 'closed'; while (s.firstChild) g.append(s.firstChild); s.append(g); s.selectedIndex = at; g.disabled = true; })()""",
+    "moved-form": """(() => { document.body.insertAdjacentHTML('beforeend', '<form id=elsewhere action="/elsewhere" method=post></form>');
+      document.getElementById('elsewhere').append(document.getElementById('question_15')); })()""",
+}
+
+
+@pytest.mark.parametrize("change", AFTER_TERMS)
+def test_a_menu_the_page_stops_sending_while_the_pass_fills_the_next_question_is_not_called_the_rule(chrome, running, role, change):
+    """Intent (plan: «resaltado para revisar»): a menu the browser would not send with the vacancy's form (disabled itself,
+    its chosen option in a disabled group, or moved to another form) is neither reported as done nor left outlined as the rule's."""
     page, context = run_bridge(chrome, running, role, saved={"consent_consent_required": "yes", "salary": PAY})
     try:
-        page.eval("""document.getElementById('terms').addEventListener('change', () => { document.getElementById('question_15').disabled = true; });
+        page.eval(f"""document.getElementById('terms').addEventListener('change', () => {{ {AFTER_TERMS[change]}; }});
           document.getElementById('terms').checked = false; document.getElementById('question_15').disabled = false;
-          document.getElementById('question_15').value = ''; document.getElementById('question_15').style.outline = ''""")
+          document.getElementById('question_15').value = ''""")
+        assert "dashed" in page.eval("document.getElementById('question_15').style.outline")  # the rule's mark from the first pass
         raw = page.eval("MiBusquedaForm.describe({windowOnly: true})", context)
         assert win(running.app, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))[0] == 200
         status, answer = win(running.app, "/llenar/ventana/llenar",
-                             {"key": role, "load": "disabled-after", "url": FORM_URL, "main": True, "fields": raw}, cred=credential(running))
+                             {"key": role, "load": f"stops-{change}", "url": FORM_URL, "main": True, "fields": raw}, cred=credential(running))
         assert status == 200
         salary = [d for d in answer["fields"] if d["label"] == "What is your expected salary range?" and d["action"] == "fill"]
         terms = [d for d in answer["fields"] if d["action"] == "tick" and d["label"].startswith("I agree to the Terms")]
         assert salary and terms
         results = page.eval(f"MiBusquedaForm.apply({json.dumps(salary + terms)}, {{}}, {{windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)
-        assert page.eval("document.getElementById('question_15').disabled") is True
         assert [r["done"] for r in results if r["action"] == "fill"] == [False]
-        assert page.eval("document.getElementById('question_15').style.outline") == ""
+        assert page.eval("document.getElementById('question_15').style.outline") == ""  # the pass took the rule's mark off
+    finally:
+        page.close()
+
+
+def test_a_second_label_that_adds_a_consent_keeps_the_box_with_the_person(chrome, running, role):
+    """Intent (decided design: a rule answers only the statement the page shows): two labels name the terms box and the
+    second asks for a background check, so the standing «yes» is not ticked for it."""
+    page, context = run_bridge(chrome, running, role, before="""(() => { const box = document.getElementById('terms');
+      box.checked = false; box.parentElement.insertAdjacentHTML('afterend', '<label for=terms>I consent to a background check</label>'); })()""")
+    try:
+        assert checked(page, "terms") is False
+        assert not any("I agree to the Terms" in row for row in rows(page, context))
+        assert any("I agree to the Terms" in row and "background check" in row for row in left_rows(page, context))
+    finally:
+        page.close()
+
+
+def test_a_salary_the_person_changes_in_the_same_step_stops_being_called_the_rule(chrome, running, role):
+    """Intent (plan: «resaltado para revisar»): in a form with no later step, choosing another option in the salary menu
+    takes off the rule's outline and moves its row from «Con tu regla» to what the person has left."""
+    page, context = run_bridge(chrome, running, role)
+    try:
+        assert "dashed" in page.eval("document.getElementById('question_15').style.outline")
+        page.eval("""(() => { const menu = document.getElementById('question_15'); menu.selectedIndex = 1;
+          menu.dispatchEvent(new Event('change', {bubbles: true})); })()""")
+        chosen = page.eval("document.getElementById('question_15').selectedOptions[0].text")
+        assert "dashed" not in page.eval("document.getElementById('question_15').style.outline")
+        assert not any("expected salary range" in row for row in rows(page, context))
+        assert any("expected salary range" in row for row in left_rows(page, context))
+        assert page.eval("document.getElementById('question_15').selectedOptions[0].text") == chosen  # the person's choice stays
     finally:
         page.close()

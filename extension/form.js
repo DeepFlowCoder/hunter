@@ -92,9 +92,11 @@
     return "";
   }
 
-  function labelOf(el) {
+  // strict: the window's reading, which takes every label of a control as one statement, since a second label may add a
+  // consent the first does not state.
+  function labelOf(el, strict = false) {
     if (el.labels && el.labels.length) {
-      const text = ownText(el.labels[0]);
+      const text = strict ? clean([...el.labels].map(ownText).join(" ")) : ownText(el.labels[0]);
       if (text) return text;
     }
     return byIds(el.getAttribute("aria-labelledby")) || clean(el.getAttribute("aria-label"))
@@ -182,7 +184,7 @@
         controls.get(groups.get(key).id).push(el);
         continue;
       }
-      const entry = { id: `f${out.length}`, kind: kindOf(el, type), type, name, label: labelOf(el), options: [] };
+      const entry = { id: `f${out.length}`, kind: kindOf(el, type), type, name, label: labelOf(el, windowOnly), options: [] };
       if (windowOnly && ownRequired([el], entry.label)) entry.required = true;
       if (el instanceof HTMLSelectElement) {
         entry.options = [...el.options].filter((o) => o.value !== "" && !(windowOnly ? o.matches(":disabled") : o.disabled)).map((o) => clean(o.text));
@@ -233,7 +235,7 @@
     const items = realControls(target);
     const first = items[0];
     const form = (first && first.form) || null;
-    const label = Array.isArray(target) ? groupLabel(target, true) : first === target ? labelOf(target) : nearby(target, items);
+    const label = Array.isArray(target) ? groupLabel(target, true) : first === target ? labelOf(target, true) : nearby(target, items);
     const input = first instanceof HTMLInputElement && (first.type === "radio" || first.type === "checkbox");
     const group = input ? peersOf(first) : [];
     const action = form && form.getAttribute("action");
@@ -278,10 +280,25 @@
       for (const el of realControls(target)) {
         if (el === hit || el.contains(hit)) {
           touched.add(el);
-          handled.add(readings.get(id).key);
+          const key = readings.get(id).key;
+          handled.add(key);
+          // A step with no later review (a single-page form) must not keep calling the person's own change the rule's.
+          if (applied.delete(key)) correct(id, target);
         }
       }
     }
+  }
+
+  // The panel as last drawn, so a correction can move its row from «Con tu regla» to what is left for the person.
+  let drawn = null;
+  function correct(id, target) {
+    unmark(target);
+    if (!drawn || !document.getElementById("mi-busqueda-panel")) return;
+    const row = drawn.filled.find((item) => item.id === id);
+    if (!row) return;
+    drawn.filled = drawn.filled.filter((item) => item !== row);
+    drawn.left = [...drawn.left, { ...row, action: "leave", note: "Lo cambiaste tú: ya no es tu regla." }];
+    panel(drawn);
   }
 
   let watching = false;
@@ -335,7 +352,7 @@
     const seen = readings.get(id);
     if (!seen || !seen.owner || !(box instanceof HTMLInputElement) || box.type !== "checkbox" || !box.isConnected || box.matches(":disabled")) return false;
     const owner = box.closest("label") || box.parentElement;
-    return owner === seen.owner && owner.contains(box) && labelOf(box) === seen.label && Boolean(clean(seen.label))
+    return owner === seen.owner && owner.contains(box) && labelOf(box, true) === seen.label && Boolean(clean(seen.label))
       && !box.closest("a[href]") && !REFUSED.test(box.getAttribute("aria-label") || "");
   }
 
@@ -560,7 +577,12 @@
   const readable = (target) => target instanceof HTMLSelectElement || Array.isArray(target) || stateful(target)
     || (target instanceof HTMLInputElement && kindOf(target, "text") === "text");
   // A control the browser would not send (disabled itself, by its fieldset or by a group) is no longer an answer.
+  // The reading it was decided on must still hold: the same question text, field name and form destination (a control moved to
+  // another form keeps its value but no longer answers this one), and a chosen option the page still offers (an option in a
+  // disabled group counts as disabled).
   const stillApplied = (d, target) => Boolean(target && realControls(target).every((el) => el.isConnected && !el.matches(":disabled")))
+    && (!readings.has(d.id) || read(target).key === readings.get(d.id).key)
+    && !(target instanceof HTMLSelectElement && target.selectedOptions[0] && target.selectedOptions[0].matches(":disabled"))
     && (d.action === "tick" ? target.checked : d.action === "off" ? !target.checked : d.action === "fill" && (readable(target) ? shownAnswer(target) === d.value : answered(target)));
 
   // The mark of an answer that stopped being the rule's (the person changed it) goes with it.
@@ -760,6 +782,7 @@
   }
 
   function panel(summary) {
+    drawn = summary.error ? null : summary;
     document.getElementById("mi-busqueda-panel")?.remove();
     chosenBox = leftList = countLine = readingOut = null;
     const host = el("div");
