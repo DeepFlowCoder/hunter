@@ -256,6 +256,8 @@
           // Native controls say by input or change that the value changed (reopening a menu or re-pressing a radio does not); only a button pair, which sends neither, counts by its click.
           if (event.type === "click" && (el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement)) continue;
           const key = readings.get(id).key, now = stateOf(target);
+          // A pair that shows no choice is judged as the click arrives (a button that stops the event never reaches the bubbling phase); one that shows a choice, after the page handled it.
+          if (event.type === "click" && event.eventPhase === Event.CAPTURING_PHASE && now !== "") continue;
           // A pair's click is judged after the page handled it (bubbling): the answer it shows now against the one last read, so a press that toggled the chosen button off is an edit and one the page ignored is not. A pair that shows no choice either time cannot prove the press changed nothing.
           if (now !== null && now === lastAnswer.get(key) && (event.type !== "click" || now !== "")) continue;
           lastAnswer.set(key, now);
@@ -281,7 +283,7 @@
 
   function watchEdits() {
     if (!watching) for (const type of ["input", "change"]) document.addEventListener(type, edited, true);
-    if (!watching) document.addEventListener("click", edited);
+    if (!watching) for (const capture of [true, false]) document.addEventListener("click", edited, capture);
     watching = true;
   }
 

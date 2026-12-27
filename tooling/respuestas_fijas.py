@@ -266,7 +266,7 @@ def consent_kind(label, *, required=True):
     if kind == "sms":
         head, _, topic = sender.partition(" about ")
         if not (CHANNELS[0].search(head) and _only(topic, SMS_TOPIC) and all(
-                _only(part, MARKETING_PARTS, CHANNELS[0], CONSENT_ACT, CONSENT_WORDS, SMS_VIA)
+                _only(part, CONSENT_ACT, MARKETING_PARTS, CHANNELS[0], CONSENT_WORDS, SMS_VIA)  # the act first: «notify me» is one phrase, «me» alone is not
                 for part in re.split(r"\b(?:and|or|plus|y|o)\b|[,&+/]", head))):
             return None
     if kind and not CONSENT_ACT.search(text):
@@ -278,7 +278,7 @@ def consent_kind(label, *, required=True):
         return None
     if kind and kind != "consent_required" and not (OPTIN_START.match(sender) and OPTIN_ACT.search(text) and _one_statement(sender)):
         return None
-    if kind and kind != "consent_required" and not _only(sender, CONSENT_ACT, CONSENT_WORDS, OPTIN_WORDS, *(rx for _, rx in CONSENT_TYPES)):
+    if kind and kind != "consent_required" and not _only(sender, CONSENT_ACT, CONSENT_WORDS, OPTIN_WORDS, *(rx for _, rx in CONSENT_TYPES), *([SMS_TOPIC] if kind == "sms" else [])):
         return None
     if kind == "consent_required" and not (required and _only(text, CONSENT_WORDS)):
         return None

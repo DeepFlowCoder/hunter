@@ -2,6 +2,8 @@
 real key presses and the computed style in Chrome. The saved-answer journeys are in test_respuestas_fijas_window_browser.py."""
 import json
 
+import pytest
+
 from tests.chrome_pipe import needs_chrome
 from tests.support_respuestas_ventana import ALL, HIDE_OPTION, PAIR, PAY, SHOWN, VACANCY, checked, door, left_rows, press_arrow_down, rows, run_bridge
 
@@ -228,11 +230,15 @@ def test_the_mark_follows_the_answer_the_pair_shows_after_a_press_not_the_press(
             page.close()
 
 
-def test_a_press_on_a_pair_that_shows_its_choice_only_by_a_class_is_kept_when_the_next_step_recreates_the_pair(window_chrome, running, role):
+STYLE_ONLY_STOPPING = STYLE_ONLY.replace("addEventListener('click', () => {", "addEventListener('click', (e) => { e.stopPropagation();")
+
+
+@pytest.mark.parametrize("pair", [STYLE_ONLY, STYLE_ONLY_STOPPING], ids=["bubbling", "button stops the click"])
+def test_a_press_on_a_pair_that_shows_its_choice_only_by_a_class_is_kept_when_the_next_step_recreates_the_pair(window_chrome, running, role, pair):
     """Intent (plan: «resaltado para revisar»; a correction is kept): the person presses the No of a pair that shows its choice
     only by a class, so the press cannot be told from a repeated one by what is shown; the next step recreates the pair with a
     readable, unselected state, and Hunter presses nothing in it."""
-    page, context = run_bridge(window_chrome, running, role, saved={**ALL, "demo_veteran": "text", "demo_veteran_text": "Yes"}, before=STYLE_ONLY)
+    page, context = run_bridge(window_chrome, running, role, saved={**ALL, "demo_veteran": "text", "demo_veteran_text": "Yes"}, before=pair)
     try:
         page.eval("MiBusquedaForm.describe({windowOnly: true})", context)
         page.eval("document.querySelectorAll('#ash button')[1].click()")
