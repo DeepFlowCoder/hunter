@@ -90,6 +90,8 @@ TRUTH = re.compile(
     r"(?: and (?:true|accurate|correct|complete|truthful))*(?: to the best of my knowledge)?$"
     r"|^certifico que (?:toda )?la informacion(?: proporcionada| de esta solicitud)? es (?:verdadera|veraz|cierta|correcta)"
     r"(?: y (?:completa|veraz|correcta))?$")
+CHANNELS = (_rx(r"sms", r"text messages?", r"whatsapp", r"mensajes de texto", r"texting"), _rx(r"e ?mails?", r"mail", r"correos?"),
+            _rx(r"calls?", r"phone", r"llamadas?"), _rx(r"push"))
 CONSENT_TYPES = (
     ("sms", _rx(r"sms", r"text messages?", r"whatsapp", r"mensajes de texto", r"texting")),
     ("talent_pool", _rx(r"talent (?:community|pool|network)", r"future (?:\w+ )?(?:opportunities|openings|roles|positions)",
@@ -191,7 +193,10 @@ def consent_kind(label, *, required=True):
     # The type is named by what is asked for, never by the sender: «from Example Marketing» says nothing about the object.
     kinds = {kind for kind, rx in CONSENT_TYPES if rx.search(sender)}
     # «from us and SMS alerts» asks for a second thing: a conjunction in the tail, or a type the sender part lacks, leaves it.
-    if tail and (re.search(r"\b(?:and|or|plus|with|also|as|well|y|o|e|con)\b|[&+,/]", tail.group(1)) or any(rx.search(tail.group(1)) and k not in kinds for k, rx in CONSENT_TYPES)):
+    if tail and (re.search(r"\b(?:and|or|plus|with|also|as|well|including|include|y|o|e|con)\b|[&+,/]", tail.group(1)) or any(rx.search(tail.group(1)) and k not in kinds for k, rx in CONSENT_TYPES)):
+        return None
+    # Mis datos saves one permission per channel: a sentence naming two channels asks for two permissions.
+    if sum(bool(rx.search(sender)) for rx in CHANNELS) > 1:
         return None
     kind = next(iter(kinds)) if len(kinds) == 1 else None
     if kind and not CONSENT_ACT.search(text):
