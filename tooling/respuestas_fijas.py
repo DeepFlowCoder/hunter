@@ -74,9 +74,9 @@ SALARY_WORDS = _rx(r"what", r"is", r"are", r"your", r"you", r"the", r"a", r"an",
                    r"job", r"cual", r"es", r"tu", r"rango", r"mensual", r"anual", r"bruto", r"neto", r"net")
 # The rest of an opt-in's own statement («I would like to receive marketing emails from you»): anything outside these words
 # and the type's own terms is another question or another obligation, which the person decides.
-OPTIN_WORDS = _rx(r"would", r"will", r"you", r"your", r"keep", r"application", r"applications", r"status", r"like", r"me", r"us", r"from", r"about", r"by", r"via", r"on", r"in", r"for", r"with", r"be", r"keep",
+OPTIN_WORDS = _rx(r"would", r"will", r"you", r"your", r"keep", r"application", r"applications", r"like", r"me", r"us", r"from", r"about", r"by", r"via", r"on", r"in", r"for", r"with", r"be", r"keep",
                   r"may", r"can", r"also", r"yes", r"please", r"emails?", r"e mails?", r"mail", r"updates?", r"news", r"offers?",
-                  r"messages?", r"texts?", r"calls?", r"our", r"company", r"new", r"other", r"related", r"stay", r"touch",
+                  r"messages?", r"texts?", r"calls?", r"communications?", r"comunicaciones", r"our", r"company", r"new", r"other", r"related", r"stay", r"touch",
                   r"informed", r"notified", r"opportunities", r"jobs?", r"roles?", r"openings?", r"positions?", r"future",
                   r"talent", r"community", r"pool", r"network", r"alerts?", r"promotions?", r"promotional", r"communications?",
                   r"correos?", r"novedades", r"ofertas", r"mensajes", r"quiero", r"me", r"gustaria", r"con", r"sobre", r"por",
@@ -92,7 +92,7 @@ CONSENT_TYPES = (
     ("sms", _rx(r"sms", r"text messages?", r"whatsapp", r"mensajes de texto", r"texting")),
     ("talent_pool", _rx(r"talent (?:community|pool|network)", r"future (?:\w+ )?(?:opportunities|openings|roles|positions)",
                         r"oportunidades futuras", r"vacantes futuras", r"keep me (?:informed|updated)", r"contact me", r"job alerts?")),
-    ("marketing", _rx(r"marketing", r"newsletter", r"promotional", r"promociones", r"communications?", r"comunicaciones",
+    ("marketing", _rx(r"marketing", r"newsletter", r"promotional", r"promociones",
                       r"subscribe\w*", r"suscrib\w*", r"opt in")),
     ("consent_required", _rx(r"privacy", r"privacidad", r"gdpr", r"terms", r"terminos", r"data processing",
                              r"tratamiento de (?:mis )?datos", r"consent to (?:the )?(?:processing|collection)")),
