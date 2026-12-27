@@ -520,7 +520,7 @@ def test_a_permit_given_while_the_window_is_open_is_found_when_the_window_comes_
     giver.start()
     got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "envio-reanuda", "silenciosa.html", receiver=receiver)
     giver.join(timeout=30)
-    assert quiet_asks == [False], quiet_asks  # the one ask after the fill; no permit, so silence and no second ask
+    assert quiet_asks == [False, False], quiet_asks  # the early ask that leaves with the fill, then the one after it; no permit, so silence and no timer asks again
     assert got["lleno"] and got["permisoDado"], got
     assert_sent_once(got, receiver, role)
 
