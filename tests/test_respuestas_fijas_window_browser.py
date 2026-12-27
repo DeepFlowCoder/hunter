@@ -125,7 +125,7 @@ def test_a_salary_menu_the_page_replaces_before_the_next_workday_step_is_not_lis
         answer_next(page, context, running, role, 0)
         page.wait("window.panels && window.panels.length", context=context)
         assert page.eval("document.getElementById('question_15').selectedOptions[0].text") == PAY
-        assert "dashed" in page.eval("document.getElementById('question_15').style.outline")
+        assert page.eval("document.getElementById('question_15').getAttribute('data-mi-busqueda-regla')") == "verde"
         assert any("expected salary range" in row for row in rows(page, context))
         page.eval("""(() => { const old = document.getElementById('question_15'); const fresh = old.cloneNode(true);
           fresh.selectedIndex = 1; old.replaceWith(fresh); })()""")  # the page redraws the menu with another selection
@@ -133,7 +133,7 @@ def test_a_salary_menu_the_page_replaces_before_the_next_workday_step_is_not_lis
         answer_next(page, context, running, role, 1)
         page.wait("[...window.panels.at(-1).querySelectorAll('li b')].some((b) => b.textContent === 'Referral name')", context=context)
         assert page.eval("document.getElementById('question_15').selectedOptions[0].text") == "MXN 80,000 per month"
-        assert page.eval("document.getElementById('question_15').style.outline") == "3px solid rgb(196, 127, 0)"  # pending in amber, not the rule's green
+        assert page.eval("document.getElementById('question_15').getAttribute('data-mi-busqueda-regla')") == "ambar"  # pending in amber, not the rule's green
         assert not any("expected salary range" in row for row in rows(page, context))
         assert "What is your expected salary range?" in left_rows(page, context)
         assert page.eval("[...window.panels.at(-1).querySelectorAll('li')].find((li) => li.textContent.includes('expected salary range')).textContent", context).endswith(
@@ -327,7 +327,7 @@ def test_a_yes_no_pair_that_shows_its_choice_only_by_a_class_is_left_to_the_pers
         rule = {"id": question["id"], "label": question["label"], "action": "fill", "value": "Yes", "origin": "regla", "category": "demografica"}
         assert page.eval(f"MiBusquedaForm.apply([{json.dumps(rule)}], {{}}, {{windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)[0]["done"] is False
         assert page.eval("[...document.querySelectorAll('#ash button.on')].map((b) => b.textContent)") == ([] if pressed is None else ["No"])
-        assert page.eval("document.getElementById('ash').style.outline") == ""
+        assert page.eval("document.getElementById('ash').getAttribute('data-mi-busqueda-regla')") is None
     finally:
         page.close()
 
@@ -403,7 +403,7 @@ def test_a_menu_the_page_recreates_with_another_selection_is_no_longer_called_th
     lists it under «Con tu regla» nor leaves the rule's outline on it."""
     page, context = run_bridge(window_chrome, running, role)
     try:
-        assert "dashed" in page.eval("document.getElementById('question_15').style.outline")  # the rule's mark before the page changes it
+        assert page.eval("document.getElementById('question_15').getAttribute('data-mi-busqueda-regla')") == "verde"  # the rule's mark before the page changes it
         page.eval("""(() => { const old = document.getElementById('question_15'); const fresh = old.cloneNode(true);
           for (const o of fresh.options) o.selected = false; fresh.selectedIndex = 1; old.replaceWith(fresh); })()""")
         other = page.eval("document.getElementById('question_15').selectedOptions[0].text")
@@ -412,7 +412,7 @@ def test_a_menu_the_page_recreates_with_another_selection_is_no_longer_called_th
         results = page.eval(f"MiBusquedaForm.apply({json.dumps(list(fields.values()))}, {{}}, {{onlyEmpty: true, windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)
         assert not any(r["label"] == "What is your expected salary range?" and r.get("done") for r in results)  # nothing for the panel to list
         assert page.eval("document.getElementById('question_15').selectedOptions[0].text") == other  # the page's option, not the rule's
-        assert page.eval("document.getElementById('question_15').parentElement.style.outline + document.getElementById('question_15').style.outline") == ""
+        assert page.eval("[document.getElementById('question_15').parentElement, document.getElementById('question_15')].map((n) => n.getAttribute('data-mi-busqueda-regla') || '').join('')") == ""
     finally:
         page.close()
 
@@ -427,7 +427,7 @@ def test_a_saved_eligibility_answer_is_chosen_and_marked_in_the_page_and_stops_a
     page, context = run_bridge(window_chrome, running, role, fixture="greenhouse", saved={"consent_marketing": "no"})
     try:
         assert page.eval("document.getElementById('question_3').selectedOptions[0].text") == "No"
-        assert "dashed" in page.eval("document.getElementById('question_3').style.outline")
+        assert page.eval("document.getElementById('question_3').getAttribute('data-mi-busqueda-regla')") == "verde"
         assert any(SPONSORSHIP.rstrip("*").split(" to work")[0] in row for row in rows(page, context))
     finally:
         page.close()
@@ -443,7 +443,7 @@ def test_a_saved_eligibility_answer_is_chosen_and_marked_in_the_page_and_stops_a
     page, context = run_bridge(window_chrome, running, role, fixture="greenhouse", saved={"consent_marketing": "no"})
     try:
         assert page.eval("document.getElementById('question_3').value") == ""
-        assert "dashed" not in page.eval("document.getElementById('question_3').style.outline")  # pending again, not the rule's
+        assert page.eval("document.getElementById('question_3').getAttribute('data-mi-busqueda-regla')") != "verde"  # pending again, not the rule's
         assert not any("visa sponsorship" in row for row in rows(page, context))
         assert any("visa sponsorship" in row for row in left_rows(page, context))  # back in the person's pending list
     finally:
@@ -536,12 +536,12 @@ def test_a_question_the_door_stops_answering_as_the_rule_loses_its_outline_at_th
     chose and outlined is left by the door at the next step, and the outline goes though the person's choice stays."""
     page, context = run_bridge(window_chrome, running, role)
     try:
-        assert "dashed" in page.eval("document.getElementById('question_15').style.outline")
+        assert page.eval("document.getElementById('question_15').getAttribute('data-mi-busqueda-regla')") == "verde"
         raw = page.eval("MiBusquedaForm.describe({windowOnly: true})", context)
         question = next(d for d in raw if d["label"] == "What is your expected salary range?")
         left = {"id": question["id"], "label": question["label"], "action": "leave", "reason": "sueldo"}
         page.eval(f"MiBusquedaForm.apply([{json.dumps(left)}], {{}}, {{onlyEmpty: true, windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)
-        assert page.eval("document.getElementById('question_15').style.outline") == ""
+        assert page.eval("document.getElementById('question_15').getAttribute('data-mi-busqueda-regla')") is None
         assert page.eval("document.getElementById('question_15').value") == "2"
     finally:
         page.close()
@@ -558,7 +558,7 @@ def test_two_different_saved_answers_to_one_question_are_announced_in_the_page_p
     try:
         assert "dos respuestas distintas" in page.eval("window.panels.at(-1).textContent", context)
         assert page.eval("document.getElementById('question_3').selectedOptions[0].text") == "Yes"
-        assert "dashed" not in page.eval("document.getElementById('question_3').style.outline")
+        assert page.eval("document.getElementById('question_3').getAttribute('data-mi-busqueda-regla')") != "verde"
     finally:
         page.close()
 
@@ -585,7 +585,7 @@ def test_a_menu_the_page_stops_sending_while_the_pass_fills_the_next_question_is
         page.eval(f"""document.getElementById('terms').addEventListener('change', () => {{ {AFTER_TERMS[change]}; }});
           document.getElementById('terms').checked = false; document.getElementById('question_15').disabled = false;
           document.getElementById('question_15').value = ''""")
-        assert "dashed" in page.eval("document.getElementById('question_15').style.outline")  # the rule's mark from the first pass
+        assert page.eval("document.getElementById('question_15').getAttribute('data-mi-busqueda-regla')") == "verde"  # the rule's mark from the first pass
         raw = page.eval("MiBusquedaForm.describe({windowOnly: true})", context)
         assert win(running.app, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))[0] == 200
         status, answer = win(running.app, "/llenar/ventana/llenar",
@@ -596,7 +596,7 @@ def test_a_menu_the_page_stops_sending_while_the_pass_fills_the_next_question_is
         assert salary and terms
         results = page.eval(f"MiBusquedaForm.apply({json.dumps(salary + terms)}, {{}}, {{windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)
         assert [r["done"] for r in results if r["action"] == "fill"] == [False]
-        assert page.eval("document.getElementById('question_15').style.outline") == ""  # the pass took the rule's mark off
+        assert page.eval("document.getElementById('question_15').getAttribute('data-mi-busqueda-regla')") is None  # the pass took the rule's mark off
     finally:
         page.close()
 
@@ -608,7 +608,7 @@ def test_a_salary_menu_the_form_hides_while_hunter_waits_is_never_answered_for_t
     try:
         assert page.eval("document.getElementById('question_15').value") == ""
         assert page.eval("[document.getElementById('question_15'), document.getElementById('question_15').parentElement, document.getElementById('application-form')]"
-                         ".map((n) => n.style.outline).join('')") == ""  # neither the menu nor an ancestor that holds other questions
+                         ".map((n) => n.getAttribute('data-mi-busqueda-regla') || '').join('')") == ""  # neither the menu nor an ancestor that holds other questions
         assert "What is your expected salary range?" in left_rows(page, context)
     finally:
         page.close()
@@ -645,7 +645,7 @@ def test_a_yes_no_pair_that_hides_its_yes_or_loses_its_pressed_state_is_not_call
         page.eval("window.clicks = 0; document.querySelectorAll('#ash button').forEach((b) => b.addEventListener('click', () => window.clicks += 1, true))")
         rule = {"id": question["id"], "label": question["label"], "action": "fill", "value": "Yes", "origin": "regla", "category": "demografica"}
         assert page.eval(f"MiBusquedaForm.apply([{json.dumps(rule)}], {{}}, {{windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)[0]["done"] is False
-        assert page.eval("document.getElementById('ash').style.outline") == ""
+        assert page.eval("document.getElementById('ash').getAttribute('data-mi-busqueda-regla')") is None
         assert page.eval("window.clicks") == clicks  # a hidden button is never pressed; the pair that lost its state was pressed, then refused
     finally:
         page.close()
@@ -669,12 +669,12 @@ def test_a_salary_the_person_changes_in_the_same_step_stops_being_called_the_rul
     takes off the rule's outline and moves its row from «Con tu regla» to what the person has left."""
     page, context = run_bridge(window_chrome, running, role)
     try:
-        assert "dashed" in page.eval("document.getElementById('question_15').style.outline")
+        assert page.eval("document.getElementById('question_15').getAttribute('data-mi-busqueda-regla')") == "verde"
         chosen = page.eval("document.getElementById('question_15').options[1].text")
         assert chosen != page.eval("document.getElementById('question_15').selectedOptions[0].text")
         page.eval("""(() => { const menu = document.getElementById('question_15'); menu.selectedIndex = 1;
           menu.dispatchEvent(new Event('change', {bubbles: true})); })()""")
-        assert "dashed" not in page.eval("document.getElementById('question_15').style.outline")
+        assert page.eval("document.getElementById('question_15').getAttribute('data-mi-busqueda-regla')") != "verde"
         assert not any("expected salary range" in row for row in rows(page, context))
         assert any("expected salary range" in row for row in left_rows(page, context))
         assert page.eval("document.getElementById('question_15').selectedOptions[0].text") == chosen  # the person's choice stays
@@ -688,7 +688,7 @@ def test_opening_the_salary_menu_without_changing_it_keeps_the_rule(window_chrom
     page, context = run_bridge(window_chrome, running, role)
     try:
         page.eval("document.getElementById('question_15').dispatchEvent(new MouseEvent('click', {bubbles: true}))")
-        assert "dashed" in page.eval("document.getElementById('question_15').style.outline")
+        assert page.eval("document.getElementById('question_15').getAttribute('data-mi-busqueda-regla')") == "verde"
         assert any("expected salary range" in row for row in rows(page, context))
         assert not any("expected salary range" in row for row in left_rows(page, context))
     finally:
@@ -738,7 +738,7 @@ def test_a_consent_that_stops_qualifying_right_after_the_tick_is_not_called_the_
         assert terms
         results = page.eval(f"MiBusquedaForm.apply({json.dumps(terms)}, {{}}, {{windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)
         assert [r["done"] for r in results] == [False]
-        assert "dashed" not in page.eval("document.getElementById('terms').closest('label').style.outline + document.getElementById('terms').style.outline")
+        assert page.eval("[document.getElementById('terms').closest('label'), document.getElementById('terms')].map((n) => n.getAttribute('data-mi-busqueda-regla') || '').join('')") != "verde"
     finally:
         page.close()
 
@@ -749,14 +749,14 @@ def test_pressing_the_radio_the_rule_already_chose_again_keeps_the_rule(window_c
     page, context = run_bridge(window_chrome, running, role, before=DP_GROUP, saved={"consent_consent_required": "yes"})
     try:
         assert page.eval("document.querySelector('input[name=dp][value=y]').checked") is True
-        outline = "document.querySelector('input[name=dp]').closest('fieldset').style.outline"
-        assert "dashed" in page.eval(outline)
+        outline = "document.querySelector('input[name=dp]').closest('fieldset').getAttribute('data-mi-busqueda-regla')"
+        assert page.eval(outline) == "verde"
         listed = lambda: any("data processing" in row for row in rows(page, context))  # noqa: E731
         assert listed()
         page.eval("document.querySelector('input[name=dp][value=y]').click()")
-        assert "dashed" in page.eval(outline) and listed()
+        assert page.eval(outline) == "verde" and listed()
         page.eval("document.getElementById('dpno').click()")
-        assert "dashed" not in page.eval(outline) and not listed()
+        assert page.eval(outline) != "verde" and not listed()
         assert "I accept the data processing terms*" in left_rows(page, context)
     finally:
         page.close()
@@ -792,7 +792,7 @@ def test_a_box_whose_whole_label_the_form_hides_is_not_ticked_nor_is_the_form_ou
     try:
         assert checked(page, "terms") is False
         assert page.eval("[document.getElementById('terms').closest('label'), document.getElementById('terms').closest('label').parentElement, "
-                         "document.getElementById('application-form')].map((n) => n.style.outline).join('')") == ""
+                         "document.getElementById('application-form')].map((n) => n.getAttribute('data-mi-busqueda-regla') || '').join('')") == ""
     finally:
         page.close()
 
@@ -807,8 +807,8 @@ def test_a_person_who_changes_an_answer_and_puts_the_saved_one_back_while_hunter
     try:
         assert page.eval("document.getElementById('question_10').dataset.edited") == "1"
         assert page.eval("document.getElementById('question_10').selectedOptions[0].text") == "Yes"  # the option chosen again, not any answer
-        assert "dashed" in page.eval("document.getElementById('question_15').style.outline")  # the salary is still the rule's
-        assert page.eval("document.getElementById('question_10').style.outline") == "3px solid rgb(196, 127, 0)"  # pending in amber, not the rule's green
+        assert page.eval("document.getElementById('question_15').getAttribute('data-mi-busqueda-regla')") == "verde"  # the salary is still the rule's
+        assert page.eval("document.getElementById('question_10').getAttribute('data-mi-busqueda-regla')") == "ambar"  # pending in amber, not the rule's green
         assert not any("I have read and accept the Privacy Policy" in row for row in rows(page, context))
         assert any("I have read and accept the Privacy Policy" in row for row in left_rows(page, context))
     finally:
@@ -820,7 +820,7 @@ def test_taking_off_the_rule_mark_gives_the_page_its_own_outline_back(window_chr
     stands, and when the person changes the answer the page's outline is what the menu shows again."""
     page, context = run_bridge(window_chrome, running, role, before="document.getElementById('question_15').style.outline = '2px dotted red'")
     try:
-        assert "dashed" in page.eval("document.getElementById('question_15').style.outline")
+        assert page.eval("document.getElementById('question_15').getAttribute('data-mi-busqueda-regla')") == "verde"
         page.eval("""(() => { const s = document.getElementById('question_15'); s.selectedIndex = 1; s.dispatchEvent(new Event('change', {bubbles: true})); })()""")
         assert page.eval("document.getElementById('question_15').style.outline") == "2px dotted red"
     finally:
@@ -868,7 +868,7 @@ def test_a_page_outline_set_after_the_mark_stays_when_the_rule_mark_goes(window_
     afterwards, and its offset, stay as the page set them."""
     page, context = run_bridge(window_chrome, running, role)
     try:
-        assert "dashed" in page.eval("document.getElementById('question_15').style.outline")
+        assert page.eval("document.getElementById('question_15').getAttribute('data-mi-busqueda-regla')") == "verde"
         page.eval("""(() => { const s = document.getElementById('question_15'); s.style.outline = '2px dotted red'; s.style.outlineOffset = '5px';
           s.selectedIndex = 1; s.dispatchEvent(new Event('change', {bubbles: true})); })()""")
         assert page.eval("document.getElementById('question_15').style.outline + '|' + document.getElementById('question_15').style.outlineOffset") == "2px dotted red|5px"
@@ -881,13 +881,13 @@ CHANGE = "(() => { const s = document.getElementById('question_15'); s.selectedI
 
 
 def test_a_page_that_repaints_the_mark_over_its_own_new_outline_gets_that_outline_back(window_chrome, running, role):
-    """Intent (plan: «resaltado para revisar»): the page outlines the menu in red after a first mark and the mark is drawn again;
-    when the rule's mark goes, the red the page set last is what comes back, not the outline from before the first mark."""
+    """Intent (plan: «resaltado para revisar»): the rule's mark is drawn again over a menu the page outlined in red; the red is
+    never rewritten, so it is what the menu shows once the mark goes."""
     page, context = run_bridge(window_chrome, running, role, before="document.getElementById('question_15').style.outline = '1px solid blue'")
     try:
         page.eval("document.getElementById('question_15').style.setProperty('outline', '2px dotted red')")
         page.eval(f"MiBusquedaForm.mark({SALARY_ID}, false, 'regla')", context)
-        assert page.eval("document.getElementById('question_15').style.outline") == "3px solid rgb(196, 127, 0)"
+        assert page.eval("document.getElementById('question_15').getAttribute('data-mi-busqueda-regla')") == "ambar"
         page.eval(CHANGE)
         assert page.eval("document.getElementById('question_15').style.outline") == "2px dotted red"
     finally:
@@ -935,13 +935,20 @@ def test_the_note_names_who_made_the_last_change_when_the_person_and_then_the_pa
         page.close()
 
 
-def test_a_warning_the_page_drew_in_the_look_of_the_mark_before_the_fill_comes_back_once_when_the_mark_goes(window_chrome, running, role):
-    """Intent (plan: «resaltado para revisar»): the page's own outline on the salary menu, drawn before Hunter's fill and
-    identical in look to the rule's mark, is saved with the mark and is what the menu shows after the person changes the answer."""
+def test_a_warning_the_page_adds_to_a_rebuilt_copy_of_a_marked_menu_stays_when_the_copy_of_the_mark_goes(window_chrome, running, role):
+    """Intent (plan: «resaltado para revisar»; the choice that only a mark Hunter drew is taken off): the page rebuilds the
+    marked salary menu, so the copy carries the rule's mark, and gives the copy an outline of its own in the very look of the
+    old mark; at the next step the rule's mark is gone from the copy and the page's outline is untouched."""
     look = "3px dashed rgb(26, 127, 55)"
-    page, context = run_bridge(window_chrome, running, role, before=f"document.getElementById('question_15').style.setProperty('outline', '{look}', 'important')")
+    page, context = run_bridge(window_chrome, running, role)
     try:
-        page.eval(CHANGE)
+        assert page.eval("document.getElementById('question_15').getAttribute('data-mi-busqueda-regla')") == "verde"
+        page.eval(f"""(() => {{ const old = document.getElementById('question_15'); const fresh = old.cloneNode(true);
+          for (const o of fresh.options) o.selected = false; fresh.selectedIndex = 1; fresh.style.cssText = ''; old.replaceWith(fresh);
+          fresh.style.setProperty('outline', '{look}', 'important'); }})()""")
+        fields = door(running, role, page.eval("MiBusquedaForm.describe({windowOnly: true})", context), "same-look")
+        page.eval(f"MiBusquedaForm.apply({json.dumps(list(fields.values()))}, {{}}, {{onlyEmpty: true, windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)
+        assert page.eval("document.getElementById('question_15').getAttribute('data-mi-busqueda-regla')") is None
         assert page.eval("document.getElementById('question_15').style.outline") == look
     finally:
         page.close()

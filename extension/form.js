@@ -274,7 +274,7 @@
   // «Con tu regla» to what is left; rows are matched by the question's identity, since ids change with each reading.
   let drawn = null;
   function correct(key, target) {
-    unmark(target, key);
+    unmark(target);
     if (!drawn || !document.getElementById("mi-busqueda-panel")) return;
     const row = drawn.filled.find((item) => item.key === key);
     if (!row && !drawn.left.some((item) => item.key === key)) return;
@@ -558,19 +558,11 @@
     && !(target instanceof HTMLSelectElement && target.selectedOptions[0] && target.selectedOptions[0].matches(":disabled"))
     && (d.action === "tick" ? target.checked : d.action === "off" ? !target.checked : d.action === "fill" && readable(target) && shownAnswer(target) === d.value);
 
-  // The mark of an answer that stopped being the rule's goes with it. Only a node this script outlined is touched, and each
-  // property goes back only while it still holds the mark: a later outline of the page's own stays.
-  const ours = (node) => Boolean(node) && node.style.getPropertyPriority("outline") === "important"
-    && /^3px (?:dashed|solid) rgb\((?:26, 127, 55|196, 127, 0)\)$/.test(node.style.getPropertyValue("outline"));
-  const [priorStyle, markedAt, NONE, PROPS, markedKeys] = [new WeakMap(), new WeakMap(), [["", ""], ["", ""]], ["outline", "outline-offset"], new Set()];
-  const holds = (node, i) => (i === 0 ? ours(node) : node.style.getPropertyValue("outline-offset") === "2px" && node.style.getPropertyPriority("outline-offset") === "important");
-  function unmark(target, key) {
-    for (const node of new Set([markedAt.get(target), shown(target, true), Array.isArray(target) ? common(target) : target])) {
-      const prior = node && (priorStyle.get(node) || (markedKeys.has(key) && ours(node) ? NONE : null));  // only a copy of a mark Hunter drew on this question (a rebuilt node) has no page style under it; the same look elsewhere is the page's own
-      if (!prior) continue;
-      PROPS.forEach((name, i) => { if (holds(node, i)) node.style.setProperty(name, prior[i][0], prior[i][1]); });
-      priorStyle.delete(node);
-    }
+  // A rule's mark is an attribute drawn by one style rule of this script, never an inline style: taking it off removes the
+  // attribute and touches nothing the page drew, and a node the page rebuilds from a marked one carries no outline of ours.
+  const [MARK, markedAt] = ["data-mi-busqueda-regla", new WeakMap()];
+  function unmark(target) {
+    for (const node of new Set([markedAt.get(target), shown(target, true), Array.isArray(target) ? common(target) : target])) node?.removeAttribute(MARK);
   }
 
   // files: {resume, note}, the PDFs the app sent. track: the window's main document only; the CV field filled there is the
@@ -590,7 +582,7 @@
         // A question the rule marked and that is no longer the rule's answer (revoked, or the door now leaves it) loses its mark.
         if (windowOnly && !rule && applied.has(key)) {
           applied.delete(key);
-          if (target) unmark(target, key);
+          if (target) unmark(target);
         }
         if (onlyEmpty && d.action !== "off") {
           // A question a rule already settled is never written again: if the person corrected it, or it no longer holds what
@@ -598,7 +590,7 @@
           if (d.origin === "regla" && (handled.has(key) || applied.has(key))) {
             if (!handled.has(key) && applied.get(key) === `${d.action}\n${d.value}` && stillApplied(d, target, page, given)) results.push({ ...d, done: true });
             else {
-              if (target) unmark(target, key);
+              if (target) unmark(target);
               results.push({ ...d, done: false, note: handled.has(key) ? whose(key) : "La página cambió esta respuesta: revísala tú." });
             }
             continue;
@@ -643,7 +635,7 @@
       const key = (readings.get(r.id) || {}).key;
       // A person's edit while Hunter waited on another field stays theirs even if they chose the saved value again.
       if (!handled.has(key) && stillApplied(r, target, page, given)) applied.set(key, `${r.action}\n${r.value}`);
-      else { r.done = false; unmark(target, key); }
+      else { r.done = false; unmark(target); }
     }
     return results;
   }
@@ -694,13 +686,17 @@
   function mark(id, ok, origin) {
     const node = shown(controls.get(id), origin === "regla");
     if (!node) return;
-    const own = ok && origin === "regla";
-    const key = (readings.get(id) || {}).key;
-    const old = priorStyle.get(node) || (markedKeys.has(key) ? NONE : null);  // a property the page changed since the last mark is the page's now: its latest value comes back
-    markedKeys.add(key);
-    priorStyle.set(node, PROPS.map((name, i) => (old && holds(node, i) ? old[i] : [node.style.getPropertyValue(name), node.style.getPropertyPriority(name)])));
-    markedAt.set(controls.get(id), node);
-    node.style.setProperty("outline", `3px ${own ? "dashed" : "solid"} ${ok ? "#1a7f37" : "#c47f00"}`, "important");
+    if (origin === "regla") {
+      if (!document.getElementById("mi-busqueda-marca")) {
+        const style = el("style", `[${MARK}] { outline-offset: 2px !important; } [${MARK}=verde] { outline: 3px dashed #1a7f37 !important; } [${MARK}=ambar] { outline: 3px solid #c47f00 !important; }`);
+        style.id = "mi-busqueda-marca";
+        document.head.append(style);
+      }
+      node.setAttribute(MARK, ok ? "verde" : "ambar");
+      markedAt.set(controls.get(id), node);
+      return;
+    }
+    node.style.setProperty("outline", `3px solid ${ok ? "#1a7f37" : "#c47f00"}`, "important");
     node.style.setProperty("outline-offset", "2px", "important");
   }
 

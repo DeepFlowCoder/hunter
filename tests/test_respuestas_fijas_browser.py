@@ -40,8 +40,8 @@ def test_the_bridge_applies_the_real_doors_answer_and_presses_and_sends_nothing(
         listed = rows(page, context)
         assert "I agree to the Terms of Use and the Privacy Policy*" in listed and "Send me the marketing newsletter" in listed
         assert "First Name*" not in listed and "I consent to a background check" not in listed
-        assert "dashed" in page.eval("document.getElementById('terms').style.outline")
-        assert "dashed" not in page.eval("document.getElementById('first_name').style.outline")
+        assert page.eval("document.getElementById('terms').getAttribute('data-mi-busqueda-regla')") == "verde"
+        assert page.eval("document.getElementById('first_name').getAttribute('data-mi-busqueda-regla')") != "verde"
     finally:
         page.close()
 
@@ -147,7 +147,7 @@ def test_the_lever_demographics_fill_from_the_saved_choice_through_the_same_brid
         assert "What is your gender identity?" in listed and "Race" in listed
         chosen = page.eval("[...document.querySelectorAll('select')].map((el) => el.selectedOptions[0].text)")
         assert chosen == ["Prefer not to say", "Decline to self-identify"]  # each question's own decline option
-        assert page.eval("[...document.querySelectorAll('select')].every((el) => el.style.outline.includes('dashed'))")
+        assert page.eval("[...document.querySelectorAll('select')].every((el) => el.getAttribute('data-mi-busqueda-regla') === 'verde')")
         assert page.eval("window.submitted") == 0
     finally:
         page.close()
