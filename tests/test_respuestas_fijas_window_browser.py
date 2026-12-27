@@ -94,6 +94,7 @@ def test_a_correction_survives_the_next_workday_step_the_person_opens_with_their
         # the rule that still stands stays in the panel of the new step; the one the person corrected is theirs now
         assert "I certify that the information in this application is true and complete" in rows(page, context)
         assert not any(row.startswith("I agree to the Terms") for row in rows(page, context))
+        assert any(row.startswith("I agree to the Terms") for row in left_rows(page, context))  # still unticked, so still listed for the person
         assert page.eval("window.submitted") == 0
         assert page.eval("window.clicked") == 1  # Hunter pressed no button: the one is the person's Save and Continue
     finally:
@@ -132,8 +133,9 @@ def test_a_salary_menu_the_page_replaces_before_the_next_workday_step_is_not_lis
         answer_next(page, context, running, role, 1)
         page.wait("[...window.panels.at(-1).querySelectorAll('li b')].some((b) => b.textContent === 'Referral name')", context=context)
         assert page.eval("document.getElementById('question_15').selectedOptions[0].text") == "MXN 80,000 per month"
-        assert page.eval("document.getElementById('question_15').style.outline") == ""
+        assert page.eval("document.getElementById('question_15').style.outline") == "3px solid rgb(196, 127, 0)"  # pending in amber, not the rule's green
         assert not any("expected salary range" in row for row in rows(page, context))
+        assert "What is your expected salary range?" in left_rows(page, context)
         assert page.eval("window.submitted") == 0
     finally:
         page.close()
@@ -758,11 +760,16 @@ def test_pressing_the_radio_the_rule_already_chose_again_keeps_the_rule(window_c
         page.close()
 
 
-def test_a_salary_option_the_menu_hides_is_not_chosen_and_stays_with_the_person(window_chrome, running, role):
-    """Intent (plan: «resaltado para revisar»): a menu option the page hides while the door answers is not one the person is
-    offered, so the rule never selects it."""
-    page, context = run_bridge(window_chrome, running, role, saved={"salary": PAY},
-                               at_answer="[...document.getElementById('question_15').options].find((o) => o.text === 'MXN 90,000 per month').hidden = true")
+HIDE_OPTION = "[...document.getElementById('question_15').options].find((o) => o.text === 'MXN 90,000 per month')"
+
+
+@pytest.mark.parametrize("hide", [f"{HIDE_OPTION}.hidden = true", f"{HIDE_OPTION}.style.display = 'none'"], ids=["hidden-attribute", "display-none"])
+@pytest.mark.parametrize("when", ["before", "while-waiting"])
+def test_a_salary_option_the_menu_hides_is_not_chosen_and_stays_with_the_person(window_chrome, running, role, hide, when):
+    """Intent (plan: «resaltado para revisar»): a menu option the page hides, from the start or while the door answers, is not
+    one the person is offered, so the rule never selects it."""
+    page, context = run_bridge(window_chrome, running, role, saved={"salary": PAY}, before=hide if when == "before" else "",
+                               at_answer=hide if when == "while-waiting" else "")
     try:
         assert page.eval("document.getElementById('question_15').value") == ""
         assert "What is your expected salary range?" in left_rows(page, context)
@@ -792,10 +799,22 @@ def test_a_person_who_changes_an_answer_and_puts_the_saved_one_back_while_hunter
         earlier.value = saved; earlier.dispatchEvent(new Event('change', {bubbles: true})); }, true); })()""")
     try:
         assert page.eval("document.getElementById('question_10').dataset.edited") == "1"
-        assert page.eval("document.getElementById('question_10').value") != ""
+        assert page.eval("document.getElementById('question_10').selectedOptions[0].text") == "Yes"  # the option chosen again, not any answer
         assert "dashed" in page.eval("document.getElementById('question_15').style.outline")  # the salary is still the rule's
-        assert "dashed" not in page.eval("document.getElementById('question_10').style.outline")  # pending in amber, not the rule's green
+        assert page.eval("document.getElementById('question_10').style.outline") == "3px solid rgb(196, 127, 0)"  # pending in amber, not the rule's green
         assert not any("I have read and accept the Privacy Policy" in row for row in rows(page, context))
         assert any("I have read and accept the Privacy Policy" in row for row in left_rows(page, context))
+    finally:
+        page.close()
+
+
+def test_taking_off_the_rule_mark_gives_the_page_its_own_outline_back(window_chrome, running, role):
+    """Intent (plan: «resaltado para revisar»): the page already outlined the salary menu; the rule's mark replaces it while it
+    stands, and when the person changes the answer the page's outline is what the menu shows again."""
+    page, context = run_bridge(window_chrome, running, role, before="document.getElementById('question_15').style.outline = '2px dotted red'")
+    try:
+        assert "dashed" in page.eval("document.getElementById('question_15').style.outline")
+        page.eval("""(() => { const s = document.getElementById('question_15'); s.selectedIndex = 1; s.dispatchEvent(new Event('change', {bubbles: true})); })()""")
+        assert page.eval("document.getElementById('question_15').style.outline") == "2px dotted red"
     finally:
         page.close()

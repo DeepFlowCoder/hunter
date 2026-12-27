@@ -83,6 +83,10 @@ OPTIN_WORDS = _rx(r"would", r"will", r"you", r"your", r"keep", r"application", r
                   r"talent", r"community", r"pool", r"network", r"alerts?", r"promotions?", r"promotional", r"communications?",
                   r"correos?", r"novedades", r"ofertas", r"mensajes", r"quiero", r"me", r"gustaria", r"con", r"sobre", r"por",
                   r"nuestras?", r"nuestros?", r"empresa", r"futuras?", r"vacantes", r"oportunidades", r"informacion", r"informado")
+# The things an opt-in may list after «and»: what is received, never what is done with the application.
+OBJECT_WORDS = _rx(r"emails?", r"e mails?", r"mail", r"updates?", r"news", r"offers?", r"messages?", r"communications?", r"alerts?",
+                   r"promotions?", r"promotional", r"opportunities", r"jobs?", r"roles?", r"openings?", r"positions?", r"correos?",
+                   r"novedades", r"ofertas", r"mensajes", r"comunicaciones", r"oportunidades", r"vacantes", r"other", r"new", r"future")
 TRUTH = re.compile(
     r"^(?:(?:i|we) )?(?:hereby )?(?:certify|declare|confirm|attest|affirm)(?: that)?(?: all)?(?: the)? "
     r"(?:information|answers|statements|details)(?: (?:(?:i|you) have )?(?:provided|given|entered|submitted))?"
@@ -231,8 +235,11 @@ def consent_kind(label, *, required=True):
     kind = next(iter(kinds)) if len(kinds) == 1 else None
     if kind and not CONSENT_ACT.search(text):
         return None
-    if kind and kind != "consent_required" and re.search(r"\bkeep (?!me\b)", sender):
-        return None  # «keep my application» is keeping a record, a different permission from receiving mail
+    # What follows «and» is only another thing to receive; a second clause («and use my application for other jobs») is another permission.
+    if kind and kind != "consent_required" and any(
+            re.search(r"\w", part) and not _only(part, OBJECT_WORDS, *(rx for _, rx in CONSENT_TYPES))
+            for part in re.split(r"\b(?:and|or|plus|y|o)\b|[,&+/]", sender)[1:]):
+        return None
     if kind and kind != "consent_required" and not (OPTIN_ACT.search(text) and _one_statement(sender)):
         return None
     if kind and kind != "consent_required" and not _only(sender, CONSENT_ACT, CONSENT_WORDS, OPTIN_WORDS, *(rx for _, rx in CONSENT_TYPES)):

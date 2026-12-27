@@ -166,7 +166,7 @@
       { onlyEmpty, track: window === window.top, vacancy: answer.vacancy, page, windowOnly: true, handOff });
     const filled = results.filter((r) => r.action !== "leave" && r.done);
     const left = results.filter((r) => r.action === "leave" || !r.done)
-      .map((r) => (r.action === "leave" ? r : { ...r, note: "No pude llenarlo: hazlo tú." }));
+      .map((r) => (r.action === "leave" ? r : { ...r, note: r.note || "No pude llenarlo: hazlo tú." }));
     results.forEach((r) => form.mark(r.id, r.action !== "leave" && r.done, r.origin));
     const sent = (which) => filled.some((r) => r.action === "file" && r.which === which);
     const summary = { company: answer.company, title: answer.title, vacancy: answer.vacancy, filled, left, chosen,

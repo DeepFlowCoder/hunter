@@ -449,9 +449,9 @@ passes `standing=True` for a known system's main frame; `fill_plan` then applies
   radio or checkbox added to its group after the reading (in any form) leaves the question to you. The control and its option
   group are enabled, you never edited it (a change of value on a native menu, box or field, or a click on a Yes/No button, put back or not; merely opening a menu or pressing the radio already chosen is no edit; remembered by question
   so a replaced node changes nothing, apart from Hunter's own writes to that same question), the consent is still marked
-  required by its own control or group, the question is still visible to you, and the planned option is still offered (enabled, and not hidden by the page in a menu). A Yes/No pair that shows its choice only by a class cannot be read back, so it stays with you. A box is only ticked, never unticked. A
-  field filled from your rule is outlined dashed green, on the question or its own visible label only (never on a page area that holds other questions), and only Hunter's own outline is ever taken off; the panel adds a «Con tu regla (n)» list with their labels, and a
-  later step's panel keeps the rules that still show the saved option, and the outline goes with an answer that changed. Hunter still never presses Enviar.
+  required by its own control or group, the question is still visible to you, and the planned option is still offered (enabled, and not hidden by the page in a menu, by attribute or style). A Yes/No pair that shows its choice only by a class cannot be read back, so it stays with you. A box is only ticked, never unticked. A
+  field filled from your rule is outlined dashed green, on the question or its own visible label only (never on a page area that holds other questions), and when a rule's mark goes the page's own outline on that node comes back; the panel adds a «Con tu regla (n)» list with their labels, and a
+  later step's panel keeps the rules that still show the saved option, and an answer that changed loses the outline and is listed among what is left for you. Hunter still never presses Enviar.
 - **The receipt.** `.prellenado.json` keeps, as always, labels and never values, and adds `rules`: each question or consent
   text a rule *proposed*, exactly as the page asked it, with its type (`consent_required`, `certify_truth`, `sms`, `marketing`,
   `talent_pool`, `demografica`, `sueldo`, `elegibilidad`), «keep it off» included. It is a proposal, not a result: only the

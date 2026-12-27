@@ -21,8 +21,7 @@
     textarea: Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set,
     select: Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set,
   };
-  let controls = new Map();
-  let labels = new Map();
+  let [controls, labels] = [new Map(), new Map()];
   let readings = new Map();  // id -> the window's reading of the question (see read()): what the plan was judged on
   let appForm;  // the one form that holds every described control; null when they sit in none or in several
   let appAction;  // that form's destination then
@@ -33,8 +32,7 @@
   let guards = 0;
   // The CV field the window's prefill filled: the one positive sign of which form is the application. A weak reference keeps
   // no page data alive; "many" is sticky, since a later partial fill cannot tell which of two forms is the vacancy's.
-  let application;
-  let applicationForm;
+  let [application, applicationForm] = [undefined, undefined];
   let applicationPage; // the document address when the application was identified: a same-document navigation ends the reading
   let vacancy; // {destinations}: the application addresses the app recognises for the chosen vacancy, sent with the answer
 
@@ -103,8 +101,7 @@
       || nearby(el.parentElement, [el]) || clean(el.getAttribute("placeholder")) || clean(el.getAttribute("title"));
   }
 
-  // Whether a container holds all of the question's controls and no others: a legend or group name over several questions
-  // names none of them.
+  // Whether a container holds exactly the question's controls: a legend or group name over several questions names none.
   const alone = (box, items) => Boolean(box) && items.every((n) => box.contains(n))
     && [...box.querySelectorAll("input:not([type=hidden]), select, textarea")].every((n) => items.includes(n));
 
@@ -140,12 +137,8 @@
   // person's edits; the extension's reading is the one it always was.
   function describe({ windowOnly = false } = {}) {
     [controls, labels, readings, appForm] = [new Map(), new Map(), new Map(), null];
-    if (windowOnly) {
-      wholeOptions = true;
-      watchEdits();
-    }
-    const out = [];
-    const groups = new Map();
+    if (windowOnly) { wholeOptions = true; watchEdits(); }
+    const [out, groups] = [[], new Map()];
     for (const el of document.querySelectorAll("input, select, textarea")) {
       const type = (el.type || "").toLowerCase();
       const name = el.getAttribute("name") || el.getAttribute("data-automation-id") || el.id || "";
@@ -166,7 +159,7 @@
       const entry = { id: `f${out.length}`, kind: kindOf(el, type), type, name, label: labelOf(el, windowOnly), options: [] };
       if (windowOnly && ownRequired([el], entry.label)) entry.required = true;
       if (el instanceof HTMLSelectElement) {
-        entry.options = [...el.options].filter((o) => o.value !== "" && !(windowOnly ? o.matches(":disabled") : o.disabled)).map((o) => clean(o.text));
+        entry.options = [...el.options].filter((o) => o.value !== "" && (windowOnly ? offered(o, true) : !o.disabled)).map((o) => clean(o.text));
       }
       controls.set(entry.id, el);
       out.push(entry);
@@ -245,7 +238,8 @@
   }
 
   // A menu's option the page offers: enabled and, for the window's rules, not hidden by the page (the menu does not show it).
-  const offered = (o, strict) => !o.matches(":disabled") && !(strict && o.closest("option[hidden], optgroup[hidden]"));
+  const offered = (o, strict) => !o.matches(":disabled")
+    && !(strict && [o, o.closest("optgroup")].some((n) => n && (n.hidden || getComputedStyle(n).display === "none")));
 
   // The options a choice offers: a menu's enabled ones, all of a radio group's, a Yes/No pair's buttons.
   function optionsOf(target) {
@@ -282,16 +276,13 @@
     if (!drawn || !document.getElementById("mi-busqueda-panel")) return;
     const row = drawn.filled.find((item) => item.key === key);
     if (!row) return;
-    drawn.filled = drawn.filled.filter((item) => item !== row);
-    drawn.left = [...drawn.left, { ...row, note: "Lo cambiaste tú: ya no es tu regla." }];
-    panel(drawn);
+    panel({ ...drawn, filled: drawn.filled.filter((item) => item !== row), left: [...drawn.left, { ...row, note: "Lo cambiaste tú: ya no es tu regla." }] });
   }
 
   let watching = false;
   function watchEdits() {
-    if (watching) return;
+    if (!watching) for (const type of ["input", "change", "click"]) document.addEventListener(type, edited, true);
     watching = true;
-    for (const type of ["input", "change", "click"]) document.addEventListener(type, edited, true);
   }
 
   function notify(el) {
@@ -346,8 +337,7 @@
   }
 
   // A rule's write and mark are only for the question describe() read: read() again must give the same question and options,
-  // in the vacancy's own application form by the rule «Comprobar» uses, with no button sending elsewhere; anything else is left
-  // to the person.
+  // in the vacancy's own application form by the rule «Comprobar» uses, with no button sending elsewhere; else the person's.
   function sameQuestion(d, target, page, given) {
     const was = readings.get(d.id);
     const items = realControls(target);
@@ -541,10 +531,6 @@
     if (!on && guards === 0) window.removeEventListener("submit", block, true);
   }
 
-  // files: {resume, note}, the PDFs the app sent. track: the window's main document only; the CV field filled there is the
-  // candidate for the application form (a cover letter never is). vacancy: the application addresses the app knows for the
-  // chosen vacancy. page: the address the plan was asked for; navigating while it was pending ends the reading. onlyEmpty
-  // (a step that appeared later): controls already answered are skipped.
   // What a question shows as chosen, for judging that a rule's answer is still the one standing.
   function shownAnswer(target) {
     if (target instanceof HTMLSelectElement) return target.selectedOptions[0] ? clean(target.selectedOptions[0].text) : "";
@@ -570,14 +556,26 @@
     && !(target instanceof HTMLSelectElement && target.selectedOptions[0] && target.selectedOptions[0].matches(":disabled"))
     && (d.action === "tick" ? target.checked : d.action === "off" ? !target.checked : d.action === "fill" && readable(target) && shownAnswer(target) === d.value);
 
-  // The mark of an answer that stopped being the rule's goes with it; only an outline of this script's own colours is taken
-  // away, never a page's style on a node. The node outlined may have been hidden since, so the question's own node loses it too.
+  // The mark of an answer that stopped being the rule's goes with it, only while it is this script's own colours; the node
+  // outlined may have been hidden since, so the question's own node is checked too.
   const ours = (node) => Boolean(node) && node.style.getPropertyPriority("outline") === "important"
     && /^3px (?:dashed|solid) rgb\((?:26, 127, 55|196, 127, 0)\)$/.test(node.style.getPropertyValue("outline"));
+  // The page's own outline before the mark, and where the mark went: taking it off restores the page's style.
+  const [priorStyle, markedAt] = [new WeakMap(), new WeakMap()];
   function unmark(target) {
-    for (const node of [shown(target, true), Array.isArray(target) ? common(target) : target]) if (ours(node)) node.style.removeProperty("outline");
+    for (const node of [markedAt.get(target), shown(target, true), Array.isArray(target) ? common(target) : target]) {
+      if (!ours(node)) continue;
+      const prior = priorStyle.get(node) || ["", "", ""];
+      node.style.setProperty("outline", prior[0], prior[1]);
+      node.style.setProperty("outline-offset", prior[2], prior[1]);
+      priorStyle.delete(node);
+    }
   }
 
+  // files: {resume, note}, the PDFs the app sent. track: the window's main document only; the CV field filled there is the
+  // candidate for the application form (a cover letter never is). vacancy: the application addresses the app knows for the
+  // chosen vacancy. page: the address the plan was asked for; navigating while it was pending ends the reading. onlyEmpty
+  // (a step that appeared later): controls already answered are skipped.
   async function apply(decisions, files, { onlyEmpty = false, track = false, vacancy: given, page = location.href, windowOnly = false, handOff } = {}) {
     const results = [];
     const attached = new Map();
@@ -598,7 +596,10 @@
           // the rule put there, it is theirs now. One that still stands stays in the panel, so the next step does not drop it.
           if (d.origin === "regla" && (handled.has(key) || applied.has(key))) {
             if (!handled.has(key) && applied.get(key) === `${d.action}\n${d.value}` && stillApplied(d, target, page, given)) results.push({ ...d, done: true });
-            else if (target) unmark(target);
+            else {
+              if (target) unmark(target);
+              results.push({ ...d, done: false, note: "Lo cambiaste tú: ya no es tu regla." });  // still on screen, so still listed for the person
+            }
             continue;
           }
           if (answered(target)) continue;
@@ -696,6 +697,8 @@
     const node = shown(controls.get(id), origin === "regla");
     if (!node) return;
     const own = ok && origin === "regla";
+    if (!ours(node)) priorStyle.set(node, [node.style.getPropertyValue("outline"), node.style.getPropertyPriority("outline"), node.style.getPropertyValue("outline-offset")]);
+    markedAt.set(controls.get(id), node);
     node.style.setProperty("outline", `3px ${own ? "dashed" : "solid"} ${ok ? "#1a7f37" : "#c47f00"}`, "important");
     node.style.setProperty("outline-offset", "2px", "important");
   }
