@@ -19,11 +19,14 @@
     if (!(input instanceof HTMLInputElement) || !input.isConnected) return false;
     // The person chose a file before the window's call arrived: the picker must not open over their choice.
     if (receiving.has(input) && receiving.get(input).cancelled) return false;
-    if (receiving.has(input)) receiving.get(input).started = true;
+    const state = receiving.get(input);
+    if (state) state.started = true;
     try {
       input.showPicker();
       return true;
     } catch {
+      // No picker is open for Hunter's file, so a same-name file chosen from here on is the person's, not its delivery.
+      if (state) state.started = false;
       return false;
     }
   };

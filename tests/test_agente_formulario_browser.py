@@ -334,7 +334,7 @@ def test_the_pdf_the_window_hands_to_the_file_field_is_not_the_person_taking_the
             page.eval("document.querySelector('input[type=file]').focus()")
             press_key(page)  # the person's own key on that very field, while the hand-off is pending
         page.eval("window.changes = 0; document.addEventListener('change', () => { window.changes += 1; }, true)")
-        if who == "window":  # the window's call reaches the page first, as it does for WebKit's own delivery
+        if who in ("window", "key"):  # the window's call reaches the page first, as it does for WebKit's own delivery
             page.eval("HTMLInputElement.prototype.showPicker = function () {}; window.HunterEntrega(window.sent.find((m) => m.type === 'attach').token)")
         if who == "dropped":
             box = page.eval("(() => { const r = document.querySelector('input[type=file]').getBoundingClientRect(); return {x: r.x + r.width / 2, y: r.y + r.height / 2}; })()")
@@ -1031,5 +1031,46 @@ def test_the_fill_button_opens_nothing_when_its_visit_could_not_be_registered(ch
         page.eval("new Promise((done) => setTimeout(done, 300))", wait=True)
         assert page.eval("window.posted") == []
         assert "No pude abrir el formulario" in page.eval("document.querySelector('[data-llenar-estado]').textContent")
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize("chosen", [True, False], ids=["person-chose-a-same-name-file", "nobody-chose"])
+def test_a_picker_that_fails_to_open_lets_the_person_keep_a_same_name_file_and_otherwise_falls_back_to_the_copy(chrome, tmp_path, chosen):
+    # Intent (a field the person acted on is never rewritten; a technical failure still gets Hunter's copy): with no picker
+    # open for Hunter's file, a CV.pdf chosen before the window answers is the person's, not the window's delivery.
+    mine = tmp_path / "elsewhere" / "CV.pdf"
+    mine.parent.mkdir()
+    mine.write_bytes(b"%PDF-1.4 the person's own CV, not Hunter's\n")
+    page = chrome.open((FIXTURES / HOSTILE).resolve().as_uri())
+    try:
+        page.eval(OPEN_PANEL)
+        page.eval(STUB)
+        page.eval("""
+          const send = window.webkit.messageHandlers.hunter.postMessage;
+          window.webkit.messageHandlers.hunter.postMessage = (m) => m.type === "attach"
+            ? (window.sent.push(m), new Promise((resolve) => { window.releaseFile = (handed) => resolve({handed}); }))
+            : send(m);
+          HTMLInputElement.prototype.showPicker = function () { throw new Error("no picker"); };""")
+        page.eval(FORM_JS)
+        page.eval(BRIDGE_JS)
+        page.wait("window.sent.some((m) => m.type === 'attach')")
+        root = page.chrome.send("DOM.getDocument", {}, page.session)["root"]["nodeId"]
+        node = page.chrome.send("DOM.querySelector", {"nodeId": root, "selector": "input[type=file]"}, page.session)["nodeId"]
+        page.eval("window.changes = 0; document.addEventListener('change', () => { window.changes += 1; }, true)")
+        token = page.eval("window.sent.find((m) => m.type === 'attach').token")
+        assert page.eval(f"window.HunterEntrega({json.dumps(token)})") is False
+        if chosen:
+            page.chrome.send("DOM.setFileInputFiles", {"files": [str(mine)], "nodeId": node}, page.session)
+        page.eval("window.releaseFile(false)")
+        kept = "(async () => { const f = document.querySelector('input[type=file]').files; return [f.length, f[0] && f[0].name, f[0] && await f[0].text()]; })()"
+        if chosen:
+            page.wait(f"({PANEL_TEXT}).includes('Elegiste tú el archivo')")
+            assert page.eval(kept, wait=True) == [1, "CV.pdf", mine.read_text()]
+            assert page.eval("window.changes") == 1
+            assert not page.eval("window.sent.some((m) => m.type === 'agent' && !m.stop)")
+        else:
+            page.wait("window.sent.some((m) => m.type === 'agent' && !m.stop)")  # the fallback copy was written and the turn went on
+            assert page.eval(kept, wait=True) == [1, "CV.pdf", "%PDF-1.4 synthetic cv for tests\n"]
     finally:
         page.close()
