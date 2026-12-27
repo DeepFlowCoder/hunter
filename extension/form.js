@@ -262,7 +262,7 @@
           touched.add(el);
           const key = readings.get(id).key;
           handled.add(key);
-          if (event.isTrusted) byPerson.add(key);  // a script's change event shows the answer moved, not who moved it
+          byPerson[event.isTrusted ? "add" : "delete"](key);  // the last known change tells who: a script's event shows the answer moved, not who moved it
           // A step with no later review (a single-page form) must not keep calling the person's own change the rule's.
           if (applied.delete(key)) correct(key, target);
         }
@@ -274,7 +274,7 @@
   // «Con tu regla» to what is left; rows are matched by the question's identity, since ids change with each reading.
   let drawn = null;
   function correct(key, target) {
-    unmark(target);
+    unmark(target, key);
     if (!drawn || !document.getElementById("mi-busqueda-panel")) return;
     const row = drawn.filled.find((item) => item.key === key);
     if (!row) return;
@@ -561,11 +561,11 @@
   // property goes back only while it still holds the mark: a later outline of the page's own stays.
   const ours = (node) => Boolean(node) && node.style.getPropertyPriority("outline") === "important"
     && /^3px (?:dashed|solid) rgb\((?:26, 127, 55|196, 127, 0)\)$/.test(node.style.getPropertyValue("outline"));
-  const [priorStyle, markedAt, NONE, PROPS] = [new WeakMap(), new WeakMap(), [["", ""], ["", ""]], ["outline", "outline-offset"]];
+  const [priorStyle, markedAt, NONE, PROPS, markedKeys] = [new WeakMap(), new WeakMap(), [["", ""], ["", ""]], ["outline", "outline-offset"], new Set()];
   const holds = (node, i) => (i === 0 ? ours(node) : node.style.getPropertyValue("outline-offset") === "2px" && node.style.getPropertyPriority("outline-offset") === "important");
-  function unmark(target) {
+  function unmark(target, key) {
     for (const node of [markedAt.get(target), shown(target, true), Array.isArray(target) ? common(target) : target]) {
-      const prior = node && (priorStyle.get(node) || (ours(node) ? NONE : null));  // a copy of the mark on a node the page rebuilt has no page style under it
+      const prior = node && (priorStyle.get(node) || (markedKeys.has(key) && ours(node) ? NONE : null));  // only a copy of a mark Hunter drew on this question (a rebuilt node) has no page style under it; the same look elsewhere is the page's own
       if (!prior) continue;
       PROPS.forEach((name, i) => { if (holds(node, i)) node.style.setProperty(name, prior[i][0], prior[i][1]); });
       priorStyle.delete(node);
@@ -589,7 +589,7 @@
         // A question the rule marked and that is no longer the rule's answer (revoked, or the door now leaves it) loses its mark.
         if (windowOnly && !rule && applied.has(key)) {
           applied.delete(key);
-          if (target) unmark(target);
+          if (target) unmark(target, key);
         }
         if (onlyEmpty && d.action !== "off") {
           // A question a rule already settled is never written again: if the person corrected it, or it no longer holds what
@@ -597,7 +597,7 @@
           if (d.origin === "regla" && (handled.has(key) || applied.has(key))) {
             if (!handled.has(key) && applied.get(key) === `${d.action}\n${d.value}` && stillApplied(d, target, page, given)) results.push({ ...d, done: true });
             else {
-              if (target) unmark(target);
+              if (target) unmark(target, key);
               results.push({ ...d, done: false, note: handled.has(key) ? whose(key) : "La página cambió esta respuesta: revísala tú." });
             }
             continue;
@@ -642,10 +642,7 @@
       const key = (readings.get(r.id) || {}).key;
       // A person's edit while Hunter waited on another field stays theirs even if they chose the saved value again.
       if (!handled.has(key) && stillApplied(r, target, page, given)) applied.set(key, `${r.action}\n${r.value}`);
-      else {
-        r.done = false;
-        unmark(target);
-      }
+      else { r.done = false; unmark(target, key); }
     }
     return results;
   }
@@ -697,8 +694,10 @@
     const node = shown(controls.get(id), origin === "regla");
     if (!node) return;
     const own = ok && origin === "regla";
-    const old = priorStyle.get(node) || NONE;  // a property the page changed since the last mark is the page's now: its latest value comes back
-    priorStyle.set(node, PROPS.map((name, i) => (holds(node, i) ? old[i] : [node.style.getPropertyValue(name), node.style.getPropertyPriority(name)])));
+    const key = (readings.get(id) || {}).key;
+    const old = priorStyle.get(node) || (markedKeys.has(key) ? NONE : null);  // a property the page changed since the last mark is the page's now: its latest value comes back
+    markedKeys.add(key);
+    priorStyle.set(node, PROPS.map((name, i) => (old && holds(node, i) ? old[i] : [node.style.getPropertyValue(name), node.style.getPropertyPriority(name)])));
     markedAt.set(controls.get(id), node);
     node.style.setProperty("outline", `3px ${own ? "dashed" : "solid"} ${ok ? "#1a7f37" : "#c47f00"}`, "important");
     node.style.setProperty("outline-offset", "2px", "important");

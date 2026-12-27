@@ -78,6 +78,9 @@ def test_a_consent_is_recognised_only_by_its_whole_statement_and_never_when_it_a
                   "I do not want text messages about my application",
                   "I agree to the privacy policy and to receive marketing and SMS messages*"):  # two types in one box
         assert one(label, standing=yes)["action"] == "leave", label
+    for label in ("Have you subscribed to our marketing emails?",  # a question about the past asks for no permission
+                  "I consent to the use of my personal information for other jobs by subscribing to marketing emails"):  # subscribing is only the purpose
+        assert one(label, standing={"consents": {"marketing": "yes"}})["action"] == "leave", label
     assert one("I certify that the information in this application is true and complete.", standing=yes)["action"] == "tick"
     assert one("Certifico que la información de esta solicitud es verdadera y completa", standing=yes)["action"] == "tick"
 

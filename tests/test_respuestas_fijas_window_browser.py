@@ -881,8 +881,8 @@ CHANGE = "(() => { const s = document.getElementById('question_15'); s.selectedI
 
 
 def test_a_page_that_repaints_the_mark_over_its_own_new_outline_gets_that_outline_back(window_chrome, running, role):
-    """Intent (plan: «resaltado para revisar»): the page outlines the menu in red after the first mark and the next step marks
-    it again; when the rule's mark goes, the red the page set last is what stays, not the outline from before the first mark."""
+    """Intent (plan: «resaltado para revisar»): the page outlines the menu in red after a first mark and the mark is drawn again;
+    when the rule's mark goes, the red the page set last is what comes back, not the outline from before the first mark."""
     page, context = run_bridge(window_chrome, running, role, before="document.getElementById('question_15').style.outline = '1px solid blue'")
     try:
         page.eval("document.getElementById('question_15').style.setProperty('outline', '2px dotted red')")
@@ -903,5 +903,31 @@ def test_a_change_event_the_page_itself_sends_is_not_told_as_the_persons(window_
         row = page.eval("[...window.panels.at(-1).querySelectorAll('li')].find((li) => li.textContent.includes('expected salary range')).textContent", context)
         assert "La página cambió esta respuesta" in row and "Lo cambiaste tú" not in row
         assert "What is your expected salary range?" in left_rows(page, context)
+    finally:
+        page.close()
+
+
+def press_arrow_down(page):
+    """A real key press on the focused menu: the browser itself sends the trusted input and change events of a person's choice."""
+    for kind in ("keyDown", "keyUp"):
+        page.chrome.send("Input.dispatchKeyEvent", {"type": kind, "key": "ArrowDown", "code": "ArrowDown", "windowsVirtualKeyCode": 40}, page.session)
+
+
+def test_the_note_names_who_made_the_last_change_when_the_person_and_then_the_page_change_the_answer(window_chrome, running, role):
+    """Intent (plan: «resaltado para revisar»): the person picks another salary with the keyboard and the row says they did;
+    when the page then moves the selection by itself, the next step's note no longer says the person did it."""
+    page, context = run_bridge(window_chrome, running, role)
+    try:
+        page.eval("document.getElementById('question_15').focus()")
+        press_arrow_down(page)
+        assert page.eval("document.getElementById('question_15').selectedIndex") > 0
+        row = page.eval("[...window.panels.at(-1).querySelectorAll('li')].find((li) => li.textContent.includes('expected salary range')).textContent", context)
+        assert "Lo cambiaste tú" in row
+
+        page.eval("(() => { const s = document.getElementById('question_15'); s.selectedIndex = s.options.length - 1; s.dispatchEvent(new Event('change', {bubbles: true})); })()")
+        fields = door(running, role, page.eval("MiBusquedaForm.describe({windowOnly: true})", context), "who-last")
+        results = page.eval(f"MiBusquedaForm.apply({json.dumps(list(fields.values()))}, {{}}, {{onlyEmpty: true, windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)
+        note = next(r["note"] for r in results if r["label"] == "What is your expected salary range?")
+        assert "La página cambió esta respuesta" in note and "Lo cambiaste tú" not in note
     finally:
         page.close()

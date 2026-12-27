@@ -65,6 +65,11 @@ CONSENT_WORDS = _rx(r"i", r"we", r"have", r"read", r"and", r"accept", r"agree", 
                     r"data", r"processing", r"personal", r"information", r"terms", r"privacy", r"gdpr", r"he", r"leido", r"acepto",
                     r"la", r"el", r"los", r"las", r"de", r"y", r"politica", r"privacidad", r"terminos", r"condiciones", r"aviso",
                     r"mis", r"doy", r"consentimiento", r"tratamiento", r"datos", r"del", r"a", r"e", r"reconozco", r"entiendo")
+# An opt-in states its permission from the start: an optional lead («I agree to») and then the act of receiving, subscribing or
+# being kept informed. A question about the past or a purpose clause that mentions subscribing later is another statement.
+OPTIN_LEAD = r"(?:(?:i|we|will you|would you|do you|can we|may we|yes|please|hereby|agree|agrees|consent|accept|opt in|authori[sz]e|would like|want|to|for|acepto|autorizo|deseo|quiero|si|y)\s+)*"
+OPTIN_START = re.compile(r"^" + OPTIN_LEAD + r"(?:receiv(?:e|ing)|subscrib(?:e|ing)|be subscribed|be contacted|be notified|get|send me|keep me|"
+                         r"contact me|notify me|stay in touch|opt in|recibir|suscrib\w*)\b")
 DEMOGRAPHIC_WORDS = _rx(r"what", r"which", r"how", r"is", r"are", r"am", r"your", r"you", r"do", r"have", r"a", r"an", r"the", r"of",
                         r"please", r"select", r"choose", r"identify", r"yourself", r"as", r"self", r"identification", r"identity",
                         r"status", r"voluntary", r"optional", r"and", r"or", r"i", r"one", r"best", r"describes?",
@@ -244,7 +249,7 @@ def consent_kind(label, *, required=True):
             re.search(r"\w", part) and not _only(part, OBJECT_WORDS, *(rx for _, rx in CONSENT_TYPES))
             for part in re.split(r"\b(?:and|or|plus|y|o)\b|[,&+/]", sender)[1:]):
         return None
-    if kind and kind != "consent_required" and not (OPTIN_ACT.search(text) and _one_statement(sender)):
+    if kind and kind != "consent_required" and not (OPTIN_START.match(sender) and OPTIN_ACT.search(text) and _one_statement(sender)):
         return None
     if kind and kind != "consent_required" and not _only(sender, CONSENT_ACT, CONSENT_WORDS, OPTIN_WORDS, *(rx for _, rx in CONSENT_TYPES)):
         return None
