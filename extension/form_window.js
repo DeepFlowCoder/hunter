@@ -29,7 +29,7 @@ globalThis.MiBusquedaWindow = (k) => {
       ...[...document.querySelectorAll("input[type=image]")].filter((b) => b.form === form)];
     const roles = [...form.querySelectorAll("[role=button]")].filter((b) => !own.includes(b) && ownedBy(b, form));
     return [...own, ...roles].filter((b) => b.type !== "reset" && usable(b))
-      .map((b) => ({ text: textOf(b), submit: own.includes(b) && (b.type === "submit" || b.type === "image"),
+      .map((b) => ({ el: b, text: textOf(b), submit: own.includes(b) && (b.type === "submit" || b.type === "image"),
         // A submitter can send somewhere else than its form: only a formaction on the vacancy's own route is accepted, and
         // any other form* attribute (method, target, encoding, skipping validation) asks for help.
         elsewhere: own.includes(b) && (["formmethod", "formtarget", "formenctype", "formnovalidate"].some((a) => b.hasAttribute(a))
@@ -80,7 +80,7 @@ globalThis.MiBusquedaWindow = (k) => {
   // A reading on request for the person's «Comprobar»: what is required and still empty, what the page flags, and which
   // buttons send or advance. Labels only, never a value or page text; it writes, presses and renumbers nothing (describe()
   // would renumber the ids the panel links to). state: filling | help | missing | check | step | ready.
-  function inspect() {
+  function inspect(wantSend = false, ownerOnly = false) {
     const result = (state, extra = {}) => ({ state, missing: [], flagged: [], reason: "", ...extra });
     if (k.guards > 0) return result("filling");
     // The application is the form Hunter attached the CV to whose own action is an application address the app
@@ -98,6 +98,7 @@ globalThis.MiBusquedaWindow = (k) => {
     const owned = [...ownerList.call(form)];
     if (owned.some((n) => n.type === "password")) return result("help", { reason: "password" });
     if ([...form.querySelectorAll(BLOCKERS)].some(visible)) return result("help", { reason: "captcha" });
+    if (ownerOnly) return result("check"); // only who owns the file: no answer, label or warning is read
     const missing = [];
     const flagged = [];
     const groups = new Map();
@@ -186,7 +187,9 @@ globalThis.MiBusquedaWindow = (k) => {
     if (sends === 0) return result(moves > 0 && !other ? "step" : "help", { ...base, reason: moves > 0 && !other ? "" : "no-send" });
     if (missing.length) return result("missing", base);
     if (flagged.length) return result("check", base);
-    return result("ready");
+    // The element leaves this function only when the reading says ready and only to `finalButton`, whose one caller is
+    // enviar_ventana.js: the panel's own use of inspect() asks for nothing.
+    return result("ready", wantSend ? { send: buttons.find((b) => b.submit && SENDS.test(b.text)).el } : {});
   }
 
   // The question's own marks count even when the label shown comes from another source (a legend over a field whose own
@@ -310,5 +313,129 @@ globalThis.MiBusquedaWindow = (k) => {
     return map;
   }
 
-  return { buttonsOf, isApplicationRoute, ownRequired, expose: { inspect, scopeIds, snapshot, rebind, intact } };
+  // The one send button of a form that reads ready, else null. Returning it presses nothing.
+  function finalButton() {
+    const reading = inspect(true);
+    return reading.state === "ready" ? reading.send : null;
+  }
+
+  // What the application form would send, in its own order: the form that owns a file field, every control but hidden
+  // fields, buttons and passwords (those are never read). A file is its name and size. Read-only: it writes nothing.
+  const UNLISTED = new Set(["hidden", "password", "submit", "button", "image", "reset"]);
+  const sendable = (o) => !o.disabled && !o.closest("optgroup[disabled]");
+  const valueOf = (el, type) => {
+    if (type === "file") return [...(el.files || [])].map((f) => `${f.name}|${f.size}|${k.digests.get(f) || "?"}`).join(",");
+    if (type === "checkbox" || type === "radio") return el.checked ? el.value : "";
+    if (el instanceof HTMLSelectElement) return [...el.selectedOptions].filter(sendable).map((o) => o.value).join(",");
+    return el.value;
+  };
+  // The bytes behind each file the identified form holds, so what leaves is the CV Hunter attached and no other with the
+  // same name and size. Call it before `sentSnapshot`; a File that was replaced afterwards reads «?» there.
+  async function hashFiles() {
+    const before = k.applicationForm && k.applicationForm.deref();
+    if (!before || !before.isConnected || !k.vacancy || k.applicationPage !== location.href) return; // the vacancy was identified and the page is still the one filled
+    // The same ownership and destination check as the reading: a contact form, another action or a rival file form is never read.
+    // The fill holds the page for a moment (`k.guards`): the reading is only valid once it is over.
+    for (let i = 0; i < 100 && k.guards > 0; i++) await new Promise((done) => setTimeout(done, 50));
+    if (k.guards > 0 || inspect(false, true).state === "help") return;
+    // The form read below is the one just verified: a step that replaced the form during the wait ends the reading.
+    const owner = k.applicationForm && k.applicationForm.deref();
+    if (owner !== before || !owner.isConnected) return;
+    // Only the one enabled attachment of a form that holds exactly one file, and a CV-sized one: any other document is never read.
+    const held = [...ownerList.call(owner)].filter((el) => el instanceof HTMLInputElement && el.type === "file" && (el.files || []).length);
+    if (held.length !== 1 || held[0].matches(":disabled") || held[0].files.length !== 1 || held[0].files[0].size > MAX_CV_BYTES) return;
+    const file = held[0].files[0];
+    // Only the file Hunter attached itself: a substitute is never read, and its «?» digest then fails the comparison.
+    if (k.digests.has(file) || ![...k.decided.values()].some((d) => d.file === file)) return;
+    const sum = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+    k.digests.set(file, [...new Uint8Array(sum)].map((b) => b.toString(16).padStart(2, "0")).join(""));
+  }
+  const MAX_CV_BYTES = 20 * 1024 * 1024;
+  // Only the application form the fill identified (the one that owns the attached CV): another form of the page is never read.
+  // What the browser would send: named, enabled controls, a checked box or radio by its value, a menu by its option values.
+  function sentSnapshot() {
+    const owner = k.applicationForm && k.applicationForm.deref();
+    if (!owner || !owner.isConnected) return null;
+    const out = [];
+    for (const el of ownerList.call(owner)) {
+      if (!(el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement)) continue;
+      const type = (el.type || "").toLowerCase();
+      if (UNLISTED.has(type) || !el.name || el.matches(":disabled")) continue; // :disabled also holds for a disabled fieldset
+      if ((type === "checkbox" || type === "radio") && !el.checked) continue;
+      const label = k.labelOf(el) || el.name;
+      if (el instanceof HTMLSelectElement && el.multiple) { // one entry per chosen option, as the browser sends them
+        for (const o of el.selectedOptions) if (sendable(o)) out.push({ el, label, name: el.name, type, value: o.value });
+        continue;
+      }
+      if (el instanceof HTMLSelectElement && ![...el.selectedOptions].some(sendable)) continue; // nothing the browser would send
+      if (type === "file" && el.files && el.files.length > 1) { // one entry per file: an unproven one must not hide behind a proven one
+        for (const f of el.files) out.push({ el, label, name: el.name, type, value: `${f.name}|${f.size}|${k.digests.get(f) || "?"}` });
+        continue;
+      }
+      out.push({ el, label, name: el.name, type, value: valueOf(el, type) });
+    }
+    return out;
+  }
+
+  // What the fill wrote, control by control: the only answers Hunter vouches for. `verify` counts
+  // the controls of the identified form that hold something nobody here wrote (`unexplained`: the page's own, custom or
+  // late values) and those Hunter wrote that no longer read the same (`changed`).
+  // A control Hunter cannot read as one value (a custom menu, switch or yes/no pair) is never vouched for: it counts as unexplained.
+  const OPAQUE = "[role=radio], [role=checkbox], [role=switch], [role=listbox], [role=combobox]:not(input):not(select), [aria-checked], [aria-pressed], [aria-selected], button[aria-haspopup], [contenteditable]:not([contenteditable=false])";
+  const TECHNICAL = /^(_?csrf\w*|_?token|authenticity_token|_method|utf8|nonce|gh_jid|gh_src|jid|job_id|requisition_id|board_token|fingerprint|recaptcha\w*)$/i;
+  function verify() {
+    const owner = k.applicationForm && k.applicationForm.deref();
+    const now = sentSnapshot() || [];
+    const opaque = owner && owner.isConnected ? [...owner.querySelectorAll(OPAQUE)].filter((n) => !n.matches("input, select, textarea")).length
+      + [...owner.querySelectorAll("button")].filter((b) => YES_NO.test(clean(b.textContent))).length : 0;
+    // A required answer that carries no name is not sent: it cannot be vouched for, k.decided or not.
+    const unsent = owner && owner.isConnected ? [...ownerList.call(owner)].filter((el) => (el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement)
+      && !el.name && !UNLISTED.has((el.type || "").toLowerCase()) && !el.matches(":disabled") && isRequired([el], k.labelOf(el))
+      && (el.type === "checkbox" || el.type === "radio" ? el.checked : valueOf(el, (el.type || "").toLowerCase()) !== "")).length : 0;
+    // Answers the receipt cannot record, k.decided from names and kinds only (a hidden field's value is never read): a hidden
+    // field of the form (the owner's own list, so `form=` attributes count) unless its name is of a known technical kind,
+    // and a send button (or image submitter) that carries a name (an image submitter sends its coordinates under it).
+    // form.elements leaves image submitters out of its list, so they are asked of the document by their owner.
+    const members = owner && owner.isConnected ? [...ownerList.call(owner), ...document.querySelectorAll("input[type=image]")]
+      .filter((el) => el.form === owner && el.name && !el.matches(":disabled")) : [];
+    // Only the button that would send travels with its name: the one the check reads as the send button, or a shown image.
+    const send = (() => { try { return finalButton(); } catch { return null; } })();
+    const submits = (el) => el === send || (el.type === "image" && visible(el));
+    const unrecorded = members.filter((el) => (el.type === "hidden" && !TECHNICAL.test(el.name)) || submits(el)).length;
+    const unexplained = now.filter((e) => e.value !== "" && !k.decided.has(e.el)).length + opaque + unsent + unrecorded;
+    // `moved` counts the answers whose control is no longer the question, name, kind or option Hunter k.decided (the page
+    // restructured it): a corrected value is only `changed`, and may still be kept; a moved control is never vouched for.
+    let moved = 0;
+    const structural = () => { moved += 1; return true; };
+    const changed = [...k.decided].filter(([el, d]) => {
+      // An answer that would not be sent (no name, disabled) is not one Hunter can vouch for either.
+      if (!el.isConnected || !owner || el.form !== owner || !el.name || el.name !== d.name || el.matches(":disabled")) return structural();
+      if (d.question && clean(k.labelOf(el)) !== d.question) return structural(); // the question it answers is no longer the one k.decided
+      const type = (el.type || "").toLowerCase();
+      if (type === "hidden" || type === "password") return structural(); // a control turned secret since the fill: its value is never read
+      if (d.kind && type !== d.kind) return structural(); // a text answer that became a checked box (or any other kind) sends another answer
+      if (type === "file") return !d.file || (el.files || [])[0] !== d.file || el.files.length !== 1 ? structural() : false; // still the file Hunter attached
+      // A menu the person changed keeps their choice only while that option still says what it said at the fill.
+      if (k.typedIn.has(el)) return el instanceof HTMLSelectElement && d.menu && ![...el.selectedOptions].filter(sendable).every((o) => d.menu.includes(`${o.value}\u0000${clean(o.text)}`)) ? structural() : true;
+      const value = valueOf(el, type);
+      if (d.wrote === null || type === "checkbox" || type === "radio") return value === ""; // a choice: still there
+      // The option value chosen then and what it said: a page that keeps the value and rewrites the text changed the answer.
+      // Lists, never comma-joined strings: two chosen options must not read as one option whose value contains a comma.
+      if (el instanceof HTMLSelectElement) {
+        const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+        return !same([...el.selectedOptions].filter(sendable).map((o) => o.value), d.option) || !same([...el.selectedOptions].filter(sendable).map((o) => clean(o.text)), d.text) ? structural() : false;
+      }
+      return value !== d.wrote;
+    }).length;
+    return { unexplained, changed, moved, decided: k.decided.size };
+  }
+
+  // The page itself says it does not take automated applications: Hunter fills it and leaves the click to the person.
+  const FORBIDS = /\b(no|not|without|prohibit\w*|forbid\w*)\b[^.]{0,40}\b(automated|bots?|scripted?|scripts?)\b[^.]{0,40}(appl|submi)|\b(do not|don['’]t|must not|may not)\s+(use\s+)?(an?\s+)?(automated|bots?|scripts?)\b[^.]{0,80}(appl|submi)|(automated|bot|script)\w*[^.]{0,60}(submissions?|applications?)[^.]{0,60}(prohibited|forbidden|not (allowed|permitted))|(no se permiten?|prohibid[oa]s?)[^.]{0,40}(envíos?|solicitudes|postulaciones)[^.]{0,30}automatizad|no (se admiten|aceptamos)[^.]{0,40}(postulaciones|solicitudes|envíos)[^.]{0,30}automatizad/i;
+  const forbids = () => FORBIDS.test(document.body ? document.body.innerText : "");
+
+  // The one rule for «the page says the application arrived», shared by every script that asks.
+  const RECEIVED = /\b(thank you for applying|application (has been )?(submitted|received)|we(['’]ve| have) received your application|gracias por postular|solicitud (enviada|recibida)|hemos recibido tu (solicitud|postulaci[oó]n))\b/i;
+  const received = () => RECEIVED.test(document.body ? document.body.innerText : "");
+  return { buttonsOf, isApplicationRoute, ownRequired, expose: { inspect: () => inspect(), scopeIds, snapshot, rebind, intact, finalButton, sentSnapshot, hashFiles, verify, decidedCount: () => k.decided.size, forbids, received } };
 };
