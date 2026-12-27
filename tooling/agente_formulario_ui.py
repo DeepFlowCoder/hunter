@@ -8,10 +8,6 @@ from tooling import agente_formulario as agent, app_core as core, providers, rut
 from tooling.ui_base import _e, _hidden
 
 
-def _usd(value):
-    return "menos de 1 centavo" if value < 0.005 else f"≈ US${value:.2f}"
-
-
 def _run_html(record):
     seen = "".join(f"<h4>{_e(label)}</h4><pre style=\"white-space:pre-wrap\">{_e(text)}</pre>" for label, text in record["sent"])
     n = record["filled"]
@@ -40,8 +36,8 @@ class Views:
             return h.page("/perfil", "Agente del formulario", body)
         each = agent.per_run(sel["provider"], sel["model"])
         cost = ("la app no tiene precio para este modelo y no lo usa" if each is None else
-                f"estimación sin medir: {_usd(each)} por formulario, con un tamaño típico supuesto. Antes de cada uso Hunter reserva "
-                f"el máximo de {agent.MAX_TOOL_CALLS} herramientas y seis llamadas dentro de tu presupuesto diario, y el gasto real queda "
+                "todavía sin medición del gasto real de este agente. Antes de cada uso Hunter reserva el máximo de "
+                f"{agent.MAX_TOOL_CALLS} herramientas y seis llamadas dentro de tu presupuesto diario, y el gasto real queda "
                 "en Claude y gastos")
         on = agent.activated(sel["provider"], sel["model"])
         if on:
@@ -56,7 +52,7 @@ class Views:
                       f"<label><input style=\"width:auto\" type=checkbox name=confirmo value=si required> "
                       f"Revisé lo que se enviará a {_e(provider['short'])}.</label>"
                       "<div class=row><button class=\"btn p\">Activar el agente del formulario</button></div></form>")
-        runs = "".join(_run_html(r) for key in agent.RUNS for r in agent.RUNS[key])
+        runs = "".join(_run_html(r) for runs in list(agent.RUNS.values()) for r in runs)
         body = ("<h1>Agente del formulario</h1><p class=sub>Llena las preguntas que las reglas de «Llenar en Hunter» no "
                 "reconocen, solo con lo que ya guardaste. No envía nada: tú revisas y pulsas Enviar.</p>"
                 "<div class=\"box act-box\"><dl class=act-rows>"
@@ -80,6 +76,8 @@ class Views:
         try:
             if form.get("confirmo") != "si" or (form.get("proveedor"), form.get("modelo")) != (sel["provider"], sel["model"]):
                 raise ValueError("Revisa de nuevo lo que se enviará y confirma antes de activar el agente.")
+            if agent.per_run(sel["provider"], sel["model"]) is None or not agent.has_key(sel["provider"]):
+                raise ValueError("Para activar el agente hace falta una clave guardada y un modelo con precio conocido.")
             with self.app.lock:
                 agent.activate(sel["provider"], sel["model"], core._today())
             h._flash("ok", f"Agente del formulario activado con {sel['short']} · {providers.model_name(sel['model'])}.")

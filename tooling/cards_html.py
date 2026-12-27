@@ -618,6 +618,8 @@ def _chip(text, kind=""):
 
 
 def _cost(use, provider, model):
+    if providers.USES[use].get("unmeasured"):
+        return "sin medir"  # a figure from assumed sizes would read as a measurement
     return "en tu plan" if provider == "claude_plan" else ui_text.cents(providers.estimate(use, provider, model))
 
 
@@ -659,7 +661,7 @@ def models_box_html(csrf, budget=None):
         flag = " " + _chip("China", "warn") if sel["provider"] == "deepseek" else ""
         newer = providers.successor(sel["model"])
         upgrade = (f"<p class=hint>{_e(providers.model_name(newer))}, más nuevo, cuesta "
-                   f"{_e(ui_text.cents(providers.estimate(use, 'anthropic', newer)))} {_e(meta['unit'])}.</p>" if newer else "")
+                   f"{_e(ui_text.cents(providers.estimate(use, 'anthropic', newer)))} {_e(meta['unit'])}.</p>" if newer and not meta.get("unmeasured") else "")
         uses.append(
             f"<div class=mrow><div class=mhead><div class=mwho><b>{_e(meta['name'])}</b><span class=hint>{_e(meta['does'])}</span></div>"
             f"<div class=mnow><b>{_e(providers.model_name(sel['model']))}</b>{flag}<span class=hint>{_e(info.get('tag', ''))}</span></div>"

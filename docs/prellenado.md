@@ -346,6 +346,8 @@ receive the questions the rules left, never the values of Mis datos. The extensi
 
 ### The form agent (`agente_formulario.py`, `agente_formulario_ui.py`; use `formulario`)
 
+A run stops before each request when the pass, the activation or the selected model changed, and a `terminar` call ends its round. A Connections file that exists but cannot be read stops the run: nothing is sent when the contact names cannot be masked. A file question counts as a cover letter only by an unmistakable phrase (`prefill.NOTE_FILE_WORDS`); consent text in any control, option or saved question is never offered.
+
 After the window's rule fill of a load, and only when the person switched the use on at `/formulario/activar`, one model
 turn may answer the leaves the rules kept (an unknown question, an eligibility or choice question, a file). The window
 asks `POST /llenar/ventana/agente` once per role and page load, for the main frame and the same address, after that
@@ -366,7 +368,7 @@ and the same guards as any fill. The panel then says what the agent filled and w
 - **Taking control**: a trusted click, key or typing outside the panel while the model works drops the turn, so a late answer
   never writes; the page re-describes the controls and skips any whose label, name or options changed. The server hands
   nothing back if the pass, Mis datos, the role or the CV file changed meanwhile, and asks the pass before each request.
-- **What leaves, what it costs**: see `docs/llm-safety.md` «The form agent». The cost shown is an unmeasured estimate beside the reserved maximum. No `avanzar` tool exists because the step
+- **What leaves, what it costs**: see `docs/llm-safety.md` «The form agent». No cost figure is shown until the agent's real use is measured (`providers.USES[...]["unmeasured"]`: Ajustes says «sin medir»); the activation screen names the reserved maximum. No `avanzar` tool exists because the step
   advance table of the plan was not built (the window only checks on request); readiness stays «Comprobar ahora».
 - **Mac only, unverified here**: the Swift side (`pedir(... espera:)` and the `agent` message) was written on a Linux
   computer and compiles only in CI and on the maker's Mac.

@@ -202,12 +202,24 @@ def check():
     return sel
 
 
+def _pair(verify, reason):
+    try:
+        now = verify()
+    except Unavailable:
+        raise Unavailable(reason) from None
+    return now["provider"], now["model"]
+
+
 def has_key(provider):
     """A key was saved from the app, or the last use found it working: the agent cannot be switched on without one."""
     return bool(sr.key_saved_at(provider)) or sr.key_status(provider)[0] == "ok"
 
 
-names_pattern = agente.names_pattern
+def names_pattern():
+    try:
+        return agente.names_pattern(strict=True)
+    except ValueError as exc:
+        raise Unavailable(f"{exc} El agente no envía nada sin poder ocultar los nombres de tus contactos.") from None
 
 
 def ready():
@@ -234,8 +246,9 @@ def offered(field, decision):
     """The topic of a control the agent may be shown, or None when it must not see it at all."""
     if decision["action"] != "leave" or decision["reason"] not in OFFERED or not field["label"].strip():
         return None
-    if prefill.never(field) or LEGAL.search(prefill._clean(" ".join([field["label"], *field["options"]]))):
-        return None
+    if LEGAL.search(prefill._clean(" ".join([field["label"], *field["options"]]))) or any(
+            prefill.never({**field, "label": text, "kind": "radio"}) for text in [field["label"], *field["options"]]):
+        return None  # the never-fill rules read the label and every option as a choice, whatever the control's type
     if field["kind"] == "file":
         return topic(field["label"], FILE_TOPICS)
     if field["kind"] in WRITE_KINDS | CHOICE_KINDS:
@@ -277,7 +290,7 @@ def sources(data, key, *, restricted=False, topics=None):
     for item in [] if restricted else data.get("answers") or []:
         if item.get("scope") not in {"all", key}:
             continue
-        probe = {"label": item["question"], "name": "", "kind": "radio" if item.get("kind") == "choice" else "text"}
+        probe = {"label": item["question"], "name": "", "kind": "radio"}
         tag = None if prefill.never(probe) or LEGAL.search(prefill._clean(item["question"])) else topic(item["question"])
         if tag:
             out.append(Source("respuesta:" + prefill.answer_id(item), tag, item["question"], item.get("kind", "text"),
@@ -482,8 +495,14 @@ def _log(usage, model, provider, ok, error, started, reservation, lock):
 RUNS = {}  # role key -> the last sends' wire, newest first: what «Ver lo que recibió el modelo» shows
 
 
+MAX_ROLES = 20  # the page shows what the model received for this many roles; the oldest role's record goes first
+
+
 def remember(key, record):
-    RUNS[key] = ([record] + RUNS.get(key, []))[:KEPT_RUNS]
+    runs = {k: v for k, v in RUNS.items() if k != key}
+    runs[key] = ([record] + RUNS.get(key, []))[:KEPT_RUNS]
+    RUNS.clear()  # one pass so a reader never sees a role twice; an old role's turn falls out of the dict's front
+    RUNS.update(dict(list(runs.items())[-MAX_ROLES:]))
 
 
 def prompt(count):
@@ -538,6 +557,8 @@ def run(ctx, *, lock=None, keychain=None, api=None, names=None, alive=None):
                 raise Unavailable("Se acabó el tiempo del agente; lo ya llenado queda para tu revisión.")
             if alive is not None and not alive():
                 raise Unavailable("El pase de esta página terminó: el agente se detuvo.")
+            if _pair(check, "El agente se apagó o cambió de modelo mientras trabajaba: se detuvo.") != (sel["provider"], sel["model"]):
+                raise Unavailable("El agente se apagó o cambió de modelo mientras trabajaba: se detuvo.")
             usage, started = {}, time.monotonic()
             wire.append((f"Envío {step + 1} a {sel['company']}", _transcript(history)))  # kept before the send, so a failed one shows too
             try:
@@ -555,6 +576,8 @@ def run(ctx, *, lock=None, keychain=None, api=None, names=None, alive=None):
             for call in reply["calls"]:
                 out, failed = tools.answer(call["name"], call["args"])
                 results.append({"id": call["id"], "text": out, "error": failed})
+                if tools.done:
+                    break  # a closing call ends the batch: nothing after it runs
             if tools.done:
                 break  # the answers of the closing round are never sent back
             history.append({"role": "tool", "results": results})

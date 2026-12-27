@@ -11,6 +11,8 @@
   // A page that changes under the agent (another fill describes the controls again) ends its turn: its references would
   // point at other controls.
   let epoch = 0;
+  // Only fill() starts a step: an agent answer for an earlier step never redraws the panel of the current one.
+  let step = 0;
   // The person's own click, key or typing outside the panel takes the page back at once: a turn still waiting for the model
   // is dropped, so a late answer never writes under their hands.
   for (const type of ["pointerdown", "keydown", "input"]) {
@@ -23,7 +25,9 @@
   async function fill(onlyEmpty = false) {
     const page = location.href;
     epoch += 1;
+    step += 1;
     const asked = epoch;
+    const mine = step;
     const described = form.describe();
     const answer = await native.postMessage({ type: "fill", fields: described });
     if (!answer || answer.quiet) return { ok: false, quiet: true };
@@ -43,20 +47,22 @@
                       warnings: answer.warnings || [], check: window === window.top ? form.inspect : undefined };
     form.panel(summary);
     if (answer.agente && window === window.top) {
-      agent(summary, asked, page, described).catch(() => { if (form.panelOpen()) form.panel(summary); });
+      agent(summary, asked, page, described, mine).catch(() => { if (form.panelOpen()) form.panel(summary); });
     }
     return { ok: true };
   }
 
   // The form agent's one turn: what the plan left, answered only from the person's own data by code. Its decisions go
   // through form.apply onto controls still empty, like every fill; nothing here presses or sends.
-  async function agent(summary, asked, page, described) {
+  async function agent(summary, asked, page, described, mine) {
     // Nothing below draws a panel the person closed, and every way out leaves the panel without the waiting line.
-    const show = (extra) => { if (form.panelOpen()) form.panel({ ...summary, ...extra }); };
+    const show = (extra) => { if (step === mine && form.panelOpen()) form.panel({ ...summary, ...extra }); };
+    const stopped = () => show({ agent: { filled: [], helps: ["Tomaste el control de la página: el agente se detuvo y no escribió nada."] } });
+    if (epoch !== asked) return stopped(); // the person already touched the page: no turn is started
     show({ working: "El agente de Hunter está revisando lo que falta…" });
     const answer = await native.postMessage({ type: "agent", scope: form.scopeIds() });
     if (!answer || answer.quiet) return show({});
-    if (epoch !== asked) return show({ agent: { filled: [], helps: ["Tomaste el control de la página: el agente se detuvo y no escribió nada."] } });
+    if (epoch !== asked) return stopped();
     if (answer.agente_error || !answer.ok) {
       return show({ agent: { filled: [], helps: [], error: answer.agente_error || answer.error || "El agente no respondió." } });
     }

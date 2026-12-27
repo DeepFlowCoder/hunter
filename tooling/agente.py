@@ -23,12 +23,19 @@ def name_pattern(names, own=()):
     return re.compile(r"\b(?:" + "|".join(map(re.escape, found)) + r")\b", re.I) if found else None
 
 
-def names_pattern(targets_path=None):
-    """One pattern for the names of the person's contacts and their own name, or None when there are none."""
+def names_pattern(targets_path=None, strict=False):
+    """One pattern for the names of the person's contacts and their own name, or None when there are none. A Connections
+    file that exists but cannot be read is no list of none: `strict` raises ValueError so nothing is sent unmasked."""
     try:
         contacts = linkedin_connections.load(targets_path=targets_path)
+        if strict and getattr(contacts, "error", None):
+            raise ValueError(contacts.error)
         people = [c["name"] for group in contacts.by_company.values() for c in group]
-    except (OSError, ValueError, AttributeError):
+    except ValueError:
+        if strict:
+            raise
+        people = []
+    except (OSError, AttributeError):
         people = []
     values = datos.current() or {}
     own = [values.get(k) for k in ("first_name", "last_name", "preferred_name", "name") if values.get(k)]

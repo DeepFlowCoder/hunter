@@ -113,7 +113,7 @@ def test_the_activation_screen_names_the_company_the_model_what_it_reads_and_the
     monkeypatch.setattr(agent, "has_key", lambda provider: True)
     page = running.browser.get("/formulario/activar")[2]
     assert "Anthropic" in page and "Haiku 5.5" in page and "Lee" in page and "Nunca sale" in page
-    assert "stimación sin medir" in page and "Activar el agente del formulario" in page
+    assert "sin medición del gasto real" in page and "Activar el agente del formulario" in page
     assert agent.any_activated() is False
 
 
@@ -146,12 +146,14 @@ def test_a_pass_the_person_took_back_after_the_fill_ends_the_agents_turn(agent_o
     assert ask(running, role)[0] == 403
 
 
-def test_a_page_that_names_no_application_form_gets_no_model_call(agent_on, role, monkeypatch):
+def test_a_page_that_names_no_application_form_gets_no_model_call_and_keeps_the_turn(agent_on, role, monkeypatch):
     running = agent_on
-    monkeypatch.setattr(providers, "call_tools", lambda *a, **k: pytest.fail("a model call outside the application form"))
+    sent = []
+    monkeypatch.setattr(providers, "call_tools", script([("terminar", {})], sent=sent))
     running.app.passes.grant(role)
     assert filled(running, role)[1]["agente"] is True
-    assert "no actúa" in ask(running, role, scope=[])[1]["agente_error"]
+    assert "no actúa" in ask(running, role, scope=[])[1]["agente_error"] and sent == []
+    assert ask(running, role)[0] == 200 and len(sent) == 1  # a later step with a form still gets the one turn
 
 
 def test_only_the_controls_the_page_put_inside_the_application_form_reach_the_model(agent_on, role, monkeypatch):
@@ -194,7 +196,7 @@ def test_the_agent_can_attach_the_approved_note_to_a_file_question_the_rules_do_
     running = agent_on
     monkeypatch.setattr(prefill, "approved_note", lambda row, result: ("Nota aprobada para Example Co.", None))
     monkeypatch.setattr(prefill, "note_pdf", lambda text, data: ("CoverLetter_Ana_Ficticia.pdf", b"%PDF-1.4 synthetic note"))
-    motivation = {"id": "f200", "kind": "file", "type": "file", "name": "agent_motivation", "label": "Statement of motivation (PDF)",
+    motivation = {"id": "f200", "kind": "file", "type": "file", "name": "agent_motivation", "label": "Letter of motivation (PDF)",
                   "options": []}
     monkeypatch.setattr(providers, "call_tools", script([("subir", {"ref": "f200", "archivo": "nota"}), ("terminar", {})]))
     running.app.passes.grant(role)
@@ -202,3 +204,11 @@ def test_the_agent_can_attach_the_approved_note_to_a_file_question_the_rules_do_
     status, answer = ask(running, role, scope=["f200"])
     assert status == 200 and [f["which"] for f in answer["fields"]] == ["note"]
     assert base64.b64decode(answer["note_file"]["data"]) == b"%PDF-1.4 synthetic note"
+
+
+def test_activating_without_a_saved_key_is_refused_even_by_a_posted_form(running, monkeypatch):
+    monkeypatch.setattr(agent, "has_key", lambda provider: False)
+    sr.set_selection(agent.USE, "anthropic", "claude-haiku-5-5")
+    status = running.browser.post("/formulario/activar", {"csrf": running.browser.csrf(), "confirmo": "si",
+                                                             "proveedor": "anthropic", "modelo": "claude-haiku-5-5"})[0]
+    assert status == 303 and not agent.on_for_selection()

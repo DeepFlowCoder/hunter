@@ -8,6 +8,7 @@ conftest stub, so nothing reaches the network. A real model's instruction-follow
 """
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -379,3 +380,47 @@ def test_a_request_that_fails_is_still_in_what_the_model_received(form_world):
     with pytest.raises(agent.Unavailable):
         agent.run(context(), keychain=Reads(), api=broken, names=None)
     assert [label for label, _ in agent.RUNS[ROLE["key"]][0]["sent"]][1].startswith("Envío 1 a ")
+
+
+def test_a_run_stops_before_the_next_request_when_the_model_is_switched_while_it_works(form_world):
+    def switches(*args, **kwargs):
+        sr.set_selection(agent.USE, "anthropic", "claude-sonnet-5-5")
+        return api(*args, **kwargs)
+    api = script([("leer_formulario", {})], [("terminar", {})])
+    agent.activate("anthropic", "claude-sonnet-5-5", "2026-12-27")
+    with pytest.raises(agent.Unavailable, match="cambió de modelo"):
+        agent.run(context(), keychain=Reads(), api=switches, names=None)
+    assert len(api.sent) == 1
+
+
+def test_a_contacts_file_that_cannot_be_read_stops_the_run_before_any_key_or_send(form_world, monkeypatch):
+    broken = SimpleNamespace(by_company={}, error="No pude leer Connections.csv.")
+    monkeypatch.setattr(agent.agente.linkedin_connections, "load", lambda targets_path=None: broken)
+    api = script([("terminar", {})])
+    keychain = Reads()
+    with pytest.raises(agent.Unavailable, match="Connections.csv"):
+        agent.run(context(), keychain=keychain, api=api)
+    assert api.sent == [] and keychain.held == []
+
+
+def test_a_call_after_terminar_in_the_same_round_does_not_run(form_world):
+    api = script([("terminar", {}), ("llenar", {"ref": "f2", "fuente": "dato:phone"})])
+    run = agent.run(context(), keychain=Reads(), api=api, names=None)
+    assert run["actions"] == [] and run["tools"] == ["terminar"]
+
+
+def test_a_consent_in_a_name_field_or_in_an_option_is_never_offered(form_world):
+    """The never-fill rules read consent only on choice controls: a typed signature or an option carrying it must not pass."""
+    sign = field("f1", "text", "I agree to the terms: type your full name", name="sig")
+    fine_print = field("f2", "radio", "Preferred contact", options=["Email", "I consent to sharing my data"], name="contact")
+    ctx = context(fields=[sign, fine_print])
+    assert agent.controls(ctx.fields, ctx.decisions) == []
+
+
+def test_only_the_latest_roles_keep_what_the_model_received(form_world):
+    for n in range(agent.MAX_ROLES + 3):
+        agent.remember(f"role-{n}", {"sent": [], "n": n})
+    try:
+        assert list(agent.RUNS) == [f"role-{n}" for n in range(3, agent.MAX_ROLES + 3)]
+    finally:
+        agent.RUNS.clear()

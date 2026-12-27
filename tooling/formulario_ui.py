@@ -163,8 +163,6 @@ class Views:
                 held = self.waiting.get((row["key"], load))
                 usable = (body.get("main") is True and held is not None and not held["used"] and held["until"] > time.time()
                           and self.app.passes.again(row["key"], load))
-                if held is not None and usable:
-                    held["used"] = True
             if held is None or not usable:
                 raise PermissionError("El agente solo trabaja una vez, después de llenar esta página.")
             kept = held["kept"]
@@ -174,6 +172,8 @@ class Views:
             fields = [f for f in kept["fields"] if f["id"] in ids]
             if not fields:
                 return {"agente_error": "No pude identificar con seguridad el formulario de la solicitud: el agente no actúa."}
+            with self.lock:
+                held["used"] = True  # spent only by a turn that has a form to work on: a first Workday step without one leaves it
             decisions = [d for d in kept["decisions"] if d["id"] in ids]
             files = self._files(kept)
             ctx = agent.Context(row, fields, decisions, kept["data"], files, self.prefill.today(),
@@ -191,7 +191,7 @@ class Views:
         out = {"fields": run["actions"], "helps": [agent.HELP[m] for m in run["helps"]], "model": run["short"]}
         with self.app.lock:
             # What the person allowed can change while the model works: nothing is handed back unless it still holds.
-            changed = (not self.app.passes.again(row["key"], load) or not agent.ready() or prefill.load_data() != kept["data"]
+            changed = (not self.app.passes.again(row["key"], load) or not agent.ready() or agent.check()["model"] != run["model"] or prefill.load_data() != kept["data"]
                        or self._preparing(key).get("status") != row.get("status")
                        or ("cv" in files and (not kept["pdf"].is_file() or hashlib.sha256(kept["pdf"].read_bytes()).hexdigest() != digest)))
             if changed:
