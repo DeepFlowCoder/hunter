@@ -705,6 +705,7 @@ def test_a_saved_eligibility_answer_is_chosen_and_marked_in_the_page_and_stops_a
         assert page.eval("document.getElementById('question_3').value") == ""
         assert "dashed" not in page.eval("document.getElementById('question_3').style.outline")  # pending again, not the rule's
         assert not any("visa sponsorship" in row for row in rows(page, context))
+        assert any("visa sponsorship" in row for row in left_rows(page, context))  # back in the person's pending list
     finally:
         page.close()
 
@@ -818,5 +819,29 @@ def test_two_different_saved_answers_to_one_question_are_announced_in_the_page_p
         assert "dos respuestas distintas" in page.eval("window.panels.at(-1).textContent", context)
         assert page.eval("document.getElementById('question_3').selectedOptions[0].text") == "Yes"
         assert "dashed" not in page.eval("document.getElementById('question_3').style.outline")
+    finally:
+        page.close()
+
+
+def test_a_menu_the_page_disables_while_the_pass_fills_the_next_question_is_not_called_the_rule(chrome, running, role):
+    """Intent (plan: «resaltado para revisar»): the browser would not send a disabled menu, so the pass neither reports its
+    salary as done nor leaves the rule's outline on it."""
+    page, context = run_bridge(chrome, running, role, saved={"consent_consent_required": "yes", "salary": PAY})
+    try:
+        page.eval("""document.getElementById('terms').addEventListener('change', () => { document.getElementById('question_15').disabled = true; });
+          document.getElementById('terms').checked = false; document.getElementById('question_15').disabled = false;
+          document.getElementById('question_15').value = ''; document.getElementById('question_15').style.outline = ''""")
+        raw = page.eval("MiBusquedaForm.describe({windowOnly: true})", context)
+        assert win(running.app, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))[0] == 200
+        status, answer = win(running.app, "/llenar/ventana/llenar",
+                             {"key": role, "load": "disabled-after", "url": FORM_URL, "main": True, "fields": raw}, cred=credential(running))
+        assert status == 200
+        salary = [d for d in answer["fields"] if d["label"] == "What is your expected salary range?" and d["action"] == "fill"]
+        terms = [d for d in answer["fields"] if d["action"] == "tick" and d["label"].startswith("I agree to the Terms")]
+        assert salary and terms
+        results = page.eval(f"MiBusquedaForm.apply({json.dumps(salary + terms)}, {{}}, {{windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)
+        assert page.eval("document.getElementById('question_15').disabled") is True
+        assert [r["done"] for r in results if r["action"] == "fill"] == [False]
+        assert page.eval("document.getElementById('question_15').style.outline") == ""
     finally:
         page.close()

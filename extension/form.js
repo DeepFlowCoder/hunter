@@ -559,7 +559,8 @@
     || target instanceof HTMLTextAreaElement) && Boolean(target.querySelector("button[aria-pressed], button[aria-checked]"));
   const readable = (target) => target instanceof HTMLSelectElement || Array.isArray(target) || stateful(target)
     || (target instanceof HTMLInputElement && kindOf(target, "text") === "text");
-  const stillApplied = (d, target) => Boolean(target && realControls(target).every((el) => el.isConnected))
+  // A control the browser would not send (disabled itself, by its fieldset or by a group) is no longer an answer.
+  const stillApplied = (d, target) => Boolean(target && realControls(target).every((el) => el.isConnected && !el.matches(":disabled")))
     && (d.action === "tick" ? target.checked : d.action === "off" ? !target.checked : d.action === "fill" && (readable(target) ? shownAnswer(target) === d.value : answered(target)));
 
   // The mark of an answer that stopped being the rule's (the person changed it) goes with it.
