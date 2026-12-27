@@ -492,6 +492,10 @@ class Views:
         prefill.record(row, url, system, decisions, upload, self.today(), note_upload)
         prefill.remember(fields, decisions, row, self.today())
         out["fields"] = decisions
+        if version is None and system != prefill.ANY_SYSTEM:
+            found = prefill.vacancy(row, url)  # the form window reads only a form that sends to the role's own application address
+            if found:
+                out["vacancy"] = found
         return out
 
     # ---- «Mis datos» ----

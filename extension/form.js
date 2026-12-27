@@ -24,6 +24,12 @@
   let controls = new Map();
   let labels = new Map();
   let guards = 0;
+  // The CV field the window's prefill filled: the one positive sign of which form is the application. A weak reference keeps
+  // no page data alive; "many" is sticky, since a later partial fill cannot tell which of two forms is the vacancy's.
+  let application;
+  let applicationForm;
+  let applicationPage; // the document address when the application was identified: a same-document navigation ends the reading
+  let vacancy; // {destinations}: the application addresses the app recognises for the chosen vacancy, sent with the answer
 
   const clean = (text) => String(text || "").replace(/\s+/g, " ").trim();
   const norm = (text) => clean(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -52,7 +58,16 @@
     return node || document.body;
   }
 
-  function nearby(start, inside) {
+  // A node's text with notices, typed values and controls removed at the source, so it can never carry what the person
+  // typed or what the page said about it.
+  function quietText(node) {
+    if (node.closest(PAGE_ERRORS)) return ""; // a label that is itself the page's notice carries what the person typed
+    const copy = node.cloneNode(true);
+    copy.querySelectorAll(`${PAGE_ERRORS}, input, select, textarea, option, button, script, style`).forEach((n) => n.remove());
+    return clean(copy.textContent);
+  }
+
+  function nearby(start, inside, quiet = false) {
     // The first label-like text inside the field's own container: climbing stops
     // before the container holds another visible control, so it never borrows
     // the label of a neighbouring question.
@@ -62,7 +77,8 @@
       if (others) return "";
       for (const candidate of node.querySelectorAll(LABELISH)) {
         if (inside.some((el) => candidate.contains(el))) continue;
-        const text = ownText(candidate);
+        if (quiet && candidate.closest(PAGE_ERRORS)) continue;
+        const text = quiet ? quietText(candidate) : ownText(candidate);
         if (text) return text;
       }
     }
@@ -306,22 +322,41 @@
     if (!on && guards === 0) window.removeEventListener("submit", block, true);
   }
 
-  // files: {resume, note}, the PDFs the app sent; each decision says which one.
+  // files: {resume, note}, the PDFs the app sent; each decision says which one. track: set only for the window's main
+  // document, the only place a check is offered; the CV field filled there remembers its form as the candidate for the
+  // application (a cover letter never stands for it, and the label that picked the CV field identifies nothing by itself), and nothing is read for it elsewhere.
+  // vacancy: the application addresses the app knows for the chosen vacancy, the only thing a form's route is compared with.
+  // page: the document address when the plan was asked for, so a navigation inside the document while the answer or the
+  // file was pending ends the reading.
   // onlyEmpty (a step that appeared later): controls already answered are skipped
   // and not reported, so the person's own edits and the CV already attached stay.
-  async function apply(decisions, files, { onlyEmpty = false } = {}) {
+  async function apply(decisions, files, { onlyEmpty = false, track = false, vacancy: given, page = location.href } = {}) {
     const results = [];
+    const attached = new Map();
     guard(true);
     try {
       for (const d of decisions) {
         const target = controls.get(d.id);
         if (onlyEmpty && answered(target)) continue;
+        const candidate = track && d.action === "file" && d.which === "resume";
+        const owner = candidate && target ? target.form : null; // before the page hears of the file: its handlers may move it
         const done = d.action === "fill" ? await fill(target, d.value, labels.get(d.id))
           : d.action === "file" ? attach(target, (files || {})[d.which]) : false;
         results.push({ ...d, done });
+        if (candidate && done && owner) attached.set(target, owner);
       }
     } finally {
-      setTimeout(() => guard(false), 1500);
+      setTimeout(() => guard(false), 1500); // first: nothing below may keep the person's send blocked
+      if (attached.size) {
+        const known = application instanceof WeakRef ? application.deref() : undefined;
+        const other = known && known.isConnected && !attached.has(known);
+        const [[file, owner]] = [...attached];
+        const unsure = application === "many" || attached.size > 1 || other;
+        application = unsure ? "many" : new WeakRef(file);
+        applicationForm = unsure ? undefined : new WeakRef(owner);
+        vacancy = unsure ? undefined : given;
+        applicationPage = unsure ? undefined : page;
+      }
     }
     return results;
   }
@@ -375,13 +410,34 @@
     return node;
   }
 
+  const REASONS = { password: "Hay una contraseña: ponla tú.", captcha: "Hay un captcha: resuélvelo tú.",
+    forms: "No distingo cuál es el formulario de la solicitud: revísala tú.", custom: "Hay una pregunta que no sé leer: revísala tú.",
+    buttons: "No distingo cuál es el botón que envía la solicitud: envíala tú cuando estés seguro.",
+    upload: "No puedo comprobar que el CV salga con la solicitud: revísala tú.",
+    "no-send": "No veo el botón que envía la solicitud: revísala tú." };
+
+  function describeReading(r) {
+    const list = (items) => items.slice(0, 5).join(", ") + (items.length > 5 ? ` y ${items.length - 5} más` : "");
+    if (r.state === "filling") return "Hunter aún está llenando: espera y vuelve a comprobar.";
+    if (r.state === "help") return `Necesito tu ayuda. ${REASONS[r.reason] || ""}`;
+    if (r.state === "ready") return "Lista para tu clic: todo lo obligatorio está contestado y veo un solo botón que envía. Pulsa Enviar tú.";
+    if (r.state === "step") {
+      const todo = [r.missing.length ? `falta: ${list(r.missing)}` : "", r.flagged.length ? `revisa: ${list(r.flagged)}` : ""].filter(Boolean);
+      return todo.length ? `Es un paso intermedio y ${todo.join("; ")}. Pulsa Siguiente tú cuando esté listo.`
+        : "Es un paso intermedio y no veo nada obligatorio sin contestar. Pulsa Siguiente tú.";
+    }
+    if (r.state === "missing") return `Falta contestar: ${list(r.missing)}.`;
+    return `La página marca algo para revisar: ${list(r.flagged)}.`;
+  }
+
   function panel(summary) {
     document.getElementById("mi-busqueda-panel")?.remove();
     const host = el("div");
     host.id = "mi-busqueda-panel";
     const root = host.attachShadow({ mode: "closed" });
-    const box = el("div", "", "position:fixed;right:16px;bottom:16px;z-index:2147483647;width:340px;max-height:70vh;"
-      + "overflow:auto;background:#fff;color:#1c1c1a;border:2px solid #1f5f8b;border-radius:10px;padding:12px 14px;"
+    // The panel paints its own light colours, so a page that declares light and dark must not recolour its controls.
+    const box = el("div", "", "color-scheme:light;position:fixed;right:16px;bottom:16px;z-index:2147483647;width:340px;"
+      + "max-width:calc(100vw - 32px);max-height:70vh;overflow:auto;background:#fff;color:#1c1c1a;border:2px solid #1f5f8b;border-radius:10px;padding:12px 14px;"
       + "font:13px/1.45 -apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.2)");
     const close = el("button", "×", "float:right;border:0;background:none;font-size:18px;cursor:pointer;color:#6d6c66");
     close.setAttribute("aria-label", "Cerrar");
@@ -407,15 +463,250 @@
       }
       box.append(list);
     }
-    box.append(el("p", "Revisa todo, resuelve el captcha si lo hay y pulsa Enviar tú. No se envió nada.",
-      "font-weight:600;color:#1f5f8b;margin:8px 0 0"));
+    const note = el("p", "Revisa todo, resuelve el captcha si lo hay y pulsa Enviar tú. No se envió nada.",
+      "font-weight:600;color:#1f5f8b;margin:8px 0 0");
+    // Only the form window passes `check`: a reading on the person's own press, never on a timer, that presses nothing.
+    if (typeof summary.check === "function") {
+      const out = el("p", "", "margin:6px 0;font-weight:600");
+      out.setAttribute("aria-live", "polite");
+      const again = el("button", "Comprobar ahora", "margin:8px 0 0;padding:8px 12px;min-height:44px;cursor:pointer;"
+        + "background:#fff;color:#1c1c1a;border:1px solid #1f5f8b;border-radius:6px;font:inherit");
+      again.addEventListener("click", () => {
+        // A reading that cannot be made replaces the old answer: a stale «Lista» must never stand.
+        note.textContent = "Hunter no envió la solicitud al comprobarla: el clic es tuyo.";
+        try {
+          out.textContent = `Última comprobación: ${describeReading(summary.check())} Si cambias algo, vuelve a comprobar.`;
+        } catch (error) {
+          out.textContent = "No pude comprobar esta página: revísala tú.";
+        }
+      });
+      box.append(again, out);
+    }
+    box.append(note);
     root.append(box);
     document.documentElement.append(host);
+  }
+
+  // The buttons that send the application and those that only move to the next step, by their exact text: the form window's
+  // «Comprobar» counts them and never presses either. A submit-type control with any other text may still send, so it is
+  // never skipped: the reading asks for help instead of guessing or pressing it to find out.
+  const SENDS = /^(submit|submit application|send application|apply|apply now|enviar|enviar solicitud|enviar postulacion|postular|postularme|aplicar|finish|finalizar)$/;
+  const MOVES = /^(next|continue|save and continue|save & continue|siguiente|continuar|guardar y continuar)$/;
+  const BLOCKERS = "[class*='captcha' i], [class*='turnstile' i], iframe[src*='captcha' i], "
+    + "iframe[src*='recaptcha' i], iframe[src*='turnstile' i], iframe[title*='captcha' i]";
+  const PAGE_ERRORS = "[role=alert], [aria-live=assertive], [class*='error' i], [id*='error' i]";
+  // A control named «elements» hides form.elements on the form itself: the prototype's getter is the real owner list.
+  const ownerList = Object.getOwnPropertyDescriptor(HTMLFormElement.prototype, "elements").get;
+
+  const textOf = (b) => norm((b instanceof HTMLInputElement ? (b.type === "image" ? b.alt : b.value) : b.textContent) || b.getAttribute("aria-label"))
+    .replace(/^[ .:!]+|[ .:!]+$/g, "");
+
+  // What the person could press: shown, enabled and not inert or fully transparent.
+  const faded = (n) => { for (let node = n; node; node = node.parentElement) if (getComputedStyle(node).opacity === "0") return true; return false; };
+  // A control the mouse cannot reach (no box, or pointer-events off for it and everything inside it) is not pressable either.
+  const reachable = (b) => [...b.getClientRects()].some((r) => r.width > 0 && r.height > 0)
+    && (getComputedStyle(b).pointerEvents !== "none"
+      || [...b.querySelectorAll("*")].some((c) => getComputedStyle(c).pointerEvents !== "none" && getComputedStyle(c).visibility !== "hidden"
+        && [...c.getClientRects()].some((r) => r.width > 0 && r.height > 0)));
+  const usable = (b) => visible(b) && !b.matches(":disabled") && !b.closest("[inert], [aria-disabled=true]") && !faded(b) && reachable(b);
+
+  // The usable buttons of a form by its own owner list (it follows the form= attribute), with whether each submits. An
+  // image input is a submitter the owner list leaves out. A reset or plain button never sends, whatever its text.
+  function buttonsOf(form) {
+    const listed = [...ownerList.call(form)];
+    const own = [...listed.filter((b) => b instanceof HTMLButtonElement || (b instanceof HTMLInputElement
+      && ["submit", "button", "reset"].includes(b.type))),
+      ...[...document.querySelectorAll("input[type=image]")].filter((b) => b.form === form)];
+    const roles = [...form.querySelectorAll("[role=button]")].filter((b) => !own.includes(b) && ownedBy(b, form));
+    return [...own, ...roles].filter((b) => b.type !== "reset" && usable(b))
+      .map((b) => ({ text: textOf(b), submit: own.includes(b) && (b.type === "submit" || b.type === "image"),
+        // A submitter can send somewhere else than its form: only a formaction on the vacancy's own route is accepted, and
+        // any other form* attribute (method, target, encoding, skipping validation) asks for help.
+        elsewhere: own.includes(b) && (["formmethod", "formtarget", "formenctype", "formnovalidate"].some((a) => b.hasAttribute(a))
+          || (b.hasAttribute("formaction") && !isApplicationRoute(b.getAttribute("formaction"), form))) }));
+  }
+
+  // The control's owner by the form attribute (non-form elements have none: their place in the tree decides).
+  const ownedBy = (n, form) => !("form" in n) || n.form === form;
+
+  // A label for the reading built only from the control's own sources, with notices and typed values left out at the source:
+  // its labels, aria-label, legend and the text beside it. aria-labelledby is not followed (it can name another form's
+  // notice) and a doubtful label becomes generic.
+  function checkLabel(items, around) {
+    const quiet = quietText;
+    const el = items[0];
+    const fieldset = el.closest("fieldset");
+    const legend = fieldset && items.every((n) => fieldset.contains(n)) && fieldset.querySelector("legend");
+    const group = el.closest("[role=radiogroup], [role=group]");
+    const found = [...(items.length === 1 && el.labels ? el.labels : [])].map(quiet).find(Boolean)
+      || (legend && quiet(legend)) || clean(el.getAttribute("aria-label")) || (group && clean(group.getAttribute("aria-label")))
+      || nearby(around, items, true) || clean(el.getAttribute("placeholder")) || clean(el.getAttribute("title"));
+    return found || "una pregunta";
+  }
+
+  // An address is a destination of the chosen vacancy only when the request the browser would make there is exactly one of
+  // the application addresses the app recognises for that vacancy: a POST (the request that carries the CV, which keeps its
+  // action's query), to the same scheme, host and path (letter case counts) with the same query pairs compared as data
+  // (name, value), no more and no fewer. A GET only opens the posting with the form's fields in its address and a dialog
+  // form only closes the dialog, so neither presents the application: the person is asked. Nothing of the form is read.
+  function isApplicationRoute(address, form) {
+    if (!vacancy || !Array.isArray(vacancy.destinations) || !address || /^\s*(#|javascript:)/i.test(address)) return false;
+    if ((form.getAttribute("method") || "").toLowerCase() !== "post") return false;
+    const place = (url) => `${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, "")}`;
+    const pairs = (url) => JSON.stringify([...url.searchParams].sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0)));
+    let url;
+    try { url = new URL(address, document.baseURI); } catch { return false; }
+    return vacancy.destinations.some((known) => {
+      let wanted;
+      try { wanted = new URL(known); } catch { return false; }
+      return place(wanted) === place(url) && pairs(wanted) === pairs(url);
+    });
+  }
+
+  // The application is the form whose own action is that route. Its POST carries a file's bytes only as multipart/form-data
+  // (otherwise the request holds the file's name alone), so any other encoding, or a site that uploads when the file is
+  // chosen, is not an attached CV that leaves with the application: the person is asked, nothing is sent to find out.
+  const ofThisVacancy = (form) => isApplicationRoute(form.getAttribute("action"), form);
+
+  // A reading on request for the person's «Comprobar»: what is required and still empty, what the page flags, and which
+  // buttons send or advance. Labels only, never a value or page text; it writes, presses and renumbers nothing (describe()
+  // would renumber the ids the panel links to). state: filling | help | missing | check | step | ready.
+  function inspect() {
+    const result = (state, extra = {}) => ({ state, missing: [], flagged: [], reason: "", ...extra });
+    if (guards > 0) return result("filling");
+    // The application is the form Hunter attached the CV to whose own action is an application address the app
+    // gave for the chosen vacancy (see ofThisVacancy), kept only while that field still sits in that form, holds the file and no other shown form has a file
+    // field of its own. Without those signs nothing of the page is read, not even the file.
+    const file = application instanceof WeakRef ? application.deref() : undefined;
+    const form = applicationForm && applicationForm.deref();
+    // The rival check comes before the file is read: with two forms asking for a file, nothing of either is touched.
+    // A browser leaves out a disabled control (its fieldset too) and one with no name, so a CV there never leaves with the send.
+    if (form && ofThisVacancy(form) && (form.enctype !== "multipart/form-data"
+      || (file && file.form === form && (file.matches(":disabled") || !file.getAttribute("name"))))) return result("help", { reason: "upload" });
+    if (!form || location.href !== applicationPage || !ofThisVacancy(form) || !file || !file.isConnected || file.form !== form || !visible(form)
+      || [...document.querySelectorAll("input[type=file]")].some((f) => f !== file && f.form && f.form !== form && visible(f.form))
+      || file.files.length === 0) {
+      return result("help", { reason: "forms" });
+    }
+    const owned = [...ownerList.call(form)];
+    if (owned.some((n) => n.type === "password")) return result("help", { reason: "password" });
+    if ([...form.querySelectorAll(BLOCKERS)].some(visible)) return result("help", { reason: "captcha" });
+    const missing = [];
+    const flagged = [];
+    const groups = new Map();
+    for (const el of owned) {
+      const control = el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement;
+      const type = (el.type || "").toLowerCase();
+      const name = el.getAttribute("name") || el.getAttribute("data-automation-id") || el.id || "";
+      // The browser refuses a send for any control it validates, whether Hunter reads or fills it or not.
+      const unseen = !control || SKIP.has(type) || IGNORE.test(name) || IGNORE.test(el.className || "")
+        || !(type === "file" || (!el.readOnly && visible(el)));
+      if (unseen || el.matches(":disabled")) {
+        if (el.willValidate && !el.validity.valid) flagged.push(control ? "un campo que no veo" : "un botón de la página");
+        continue;
+      }
+      if (type === "radio" || (type === "checkbox" && name && document.getElementsByName(name).length > 1)) {
+        const key = `${type}:${name}`;
+        groups.set(key, [...(groups.get(key) || []), el]);
+        continue;
+      }
+      const label = checkLabel([el], el.parentElement);
+      if (isRequired([el], label) && !usableAnswer(el)) missing.push(label);
+      else if (!el.validity.valid || el.getAttribute("aria-invalid") === "true") flagged.push(label);
+    }
+    for (const items of groups.values()) {
+      const label = checkLabel(items, common(items));
+      // A box that carries its own mark (required, aria-required or an asterisk in its own label) must itself be checked: a
+      // different box of the group never stands in for it.
+      const marked = (el) => el.required || el.getAttribute("aria-required") === "true"
+        || /[*\u2731]/.test([el.getAttribute("aria-label"), ...(el.labels ? [...el.labels].map(quietText) : [])].join(" "));
+      const must = items.filter((el) => el.type === "checkbox" && marked(el));
+      const ok = must.length ? must.every((el) => el.checked) : items.some((el) => el.checked);
+      if (isRequired(items, label) && !ok) missing.push(label);
+      else if (items.some((el) => !el.validity.valid || el.getAttribute("aria-invalid") === "true")
+        || items.some((el) => el.closest("[aria-invalid=true]"))) flagged.push(label);
+    }
+    // Elements of this form by its real owner: the form attribute counts, not where the element sits in the tree.
+    const inForm = (selector) => [...new Set([...form.querySelectorAll(selector), ...owned.filter((n) => n.matches(selector))])]
+      .filter((n) => ownedBy(n, form) && visible(n));
+    // A required question drawn with custom controls (buttons, ARIA widgets): answered only if its own state says so;
+    // with no state to read the reading cannot tell and asks for help instead of calling the form ready.
+    const custom = inForm("[aria-required=true]").filter((n) => !n.matches("input, select, textarea"));
+    const yesNo = new Set();
+    for (const button of inForm("button")) {
+      const parent = button.parentElement;
+      if (!parent || yesNo.has(parent) || !YES_NO.test(clean(button.textContent))) continue;
+      const group = [...parent.querySelectorAll("button")].filter((b) => ownedBy(b, form));
+      if (group.length < 2 || !group.every((b) => YES_NO.test(clean(b.textContent)))) continue;
+      yesNo.add(parent);
+      if (!custom.includes(parent) && /[*\u2731]/.test(nearby(parent, group))) custom.push(parent);
+    }
+    for (const node of custom) {
+      const states = (node.matches("[aria-checked], [aria-pressed], [aria-selected]") ? [node]
+        : [...node.querySelectorAll("[aria-checked], [aria-pressed], [aria-selected], input[type=radio], input[type=checkbox]")])
+        .filter((n) => ownedBy(n, form) && (node.getAttribute("aria-required") !== "true" || n.closest("[aria-required=true]") === node));
+      const current = states.filter((n) => !n.matches(":disabled") && !n.closest("[aria-disabled=true], [inert]"));
+      if (!current.length) return result("help", { reason: "custom" });
+      const on = current.some((n) => n.checked === true || ["aria-checked", "aria-pressed", "aria-selected"]
+        .some((a) => n.getAttribute(a) === "true"));
+      const label = checkLabel([node], node);
+      if (!on) missing.push(label);
+      else if (node.getAttribute("aria-invalid") === "true" || node.closest("[aria-invalid=true]")) flagged.push(label);
+    }
+    // A custom menu (a button that opens a list) marked required cannot be read, and Hunter never opens it to find out.
+    for (const menu of inForm("button[aria-haspopup], [role=combobox]:not(input):not(select)")) {
+      if (isRequired([menu], checkLabel([menu], menu.parentElement))) {
+        return result("help", { reason: "custom" });
+      }
+    }
+    // A question the page marks invalid is flagged by its label even when it is optional or already answered.
+    for (const node of inForm("[aria-invalid=true]")) {
+      if (node.matches("input, select, textarea")) continue;
+      const label = checkLabel([node], node);
+      if (!flagged.includes(label)) flagged.push(label);
+    }
+    // The page's own notices are never copied: their text can hold what the person typed. A shown notice of any kind
+    // (alert, assertive live region, error box) means the page rejected something this reading cannot classify.
+    if (inForm(PAGE_ERRORS).some((n) => clean(n.textContent))) {
+      flagged.push("un aviso de la página");
+    }
+    const buttons = buttonsOf(form);
+    // A dialog form only closes its dialog: whatever its button says, it sends nothing.
+    if (buttons.some((b) => b.elsewhere) || (form.getAttribute("method") || "").toLowerCase() === "dialog") {
+      return result("help", { reason: "buttons" });
+    }
+    const sends = buttons.filter((b) => b.submit && SENDS.test(b.text)).length;
+    const moves = buttons.filter((b) => MOVES.test(b.text)).length;
+    const other = buttons.some((b) => b.submit && !SENDS.test(b.text) && !MOVES.test(b.text));
+    const base = { missing, flagged };
+    if (sends > 1 || (sends === 1 && (other || moves > 0))) return result("help", { reason: "buttons" });
+    if (sends === 0) return result(moves > 0 && !other ? "step" : "help", { ...base, reason: moves > 0 && !other ? "" : "no-send" });
+    if (missing.length) return result("missing", base);
+    if (flagged.length) return result("check", base);
+    return result("ready");
+  }
+
+  // The question's own marks count even when the label shown comes from another source (a legend over a field whose own
+  // aria-label carries the asterisk): the displayed text must never hide a required mark.
+  // An answer the browser would send: a chosen option that is disabled is not one.
+  // A menu is answered by one option that is chosen, has a value and could be sent: the same option must satisfy all three.
+  const usableAnswer = (el) => el instanceof HTMLSelectElement
+    ? [...el.selectedOptions].some((o) => o.value !== "" && !o.disabled && !o.closest("optgroup[disabled]"))
+    : answered(el);
+
+  function isRequired(items, label) {
+    const el = items[0];
+    const fieldset = el.closest("fieldset");
+    const legend = fieldset && items.every((n) => fieldset.contains(n)) && fieldset.querySelector("legend");
+    const group = el.closest("[role=radiogroup], [role=group]");
+    const own = [label, ...items.map((n) => n.getAttribute("aria-label")), ...items.flatMap((n) => (n.labels ? [...n.labels].map(quietText) : [])),
+      legend && quietText(legend), group && group.getAttribute("aria-label")];
+    return items.some((n) => n.required === true || n.getAttribute("aria-required") === "true") || /[*\u2731]/.test(own.join(" "));
   }
 
   function hasForm() {
     return document.querySelectorAll("input:not([type=hidden]), textarea, select").length >= 2;
   }
 
-  globalThis.MiBusquedaForm = Object.freeze({ describe, apply, mark, panel, hasForm, press, watchSteps });
+  globalThis.MiBusquedaForm = Object.freeze({ describe, apply, mark, panel, hasForm, press, watchSteps, inspect });
 })();

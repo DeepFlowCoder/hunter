@@ -9,13 +9,15 @@
   globalThis.HunterPuente = true;
 
   async function fill(onlyEmpty = false) {
+    const page = location.href;
     const answer = await native.postMessage({ type: "fill", fields: form.describe() });
     if (!answer || answer.quiet) return { ok: false, quiet: true };
     if (!answer.ok) {
       form.panel({ error: answer.error || "Hunter no respondió." });
       return { ok: false };
     }
-    const results = await form.apply(answer.fields, { resume: answer.file, note: answer.note_file }, { onlyEmpty });
+    const results = await form.apply(answer.fields, { resume: answer.file, note: answer.note_file },
+      { onlyEmpty, track: window === window.top, vacancy: answer.vacancy, page });
     const filled = results.filter((r) => r.action !== "leave" && r.done);
     const left = results.filter((r) => r.action === "leave" || !r.done)
       .map((r) => (r.action === "leave" ? r : { ...r, note: "No pude llenarlo: hazlo tú." }));
@@ -23,7 +25,7 @@
     const sent = (which) => filled.some((r) => r.action === "file" && r.which === which);
     form.panel({ company: answer.company, title: answer.title, filled, left,
                  upload: sent("resume") ? answer.file : null, noteUpload: sent("note") ? answer.note_file : null,
-                 warnings: answer.warnings || [] });
+                 warnings: answer.warnings || [], check: window === window.top ? form.inspect : undefined });
     return { ok: true };
   }
 

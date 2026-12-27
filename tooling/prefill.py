@@ -319,6 +319,109 @@ def identities(row, source=None, deep=False):
     return found
 
 
+def vacancy(row, url):
+    """{"destinations": [...]} (the application address Hunter builds for the chosen role) when `url` is that role's own
+    posting or application page, else None: a recognised page of another role, or another page of this role (a contact
+    path), identifies nothing for the form window. The role's own file is read here after the plan was recorded, so a
+    failed read only withholds the identity."""
+    try:
+        found = route(url)
+        known = identities(row, deep=True)
+        page = apply_url(row)
+    except (ValueError, OSError):
+        return None
+    if found not in known or not page or not _is_posting_page(page) or not _is_posting_page(url):
+        return None
+    own = [row.get("url") or "", _official(row), page]
+    if not any(_same_page(url, mine) for mine in own if mine):
+        return None
+    # The built address drops an Eightfold link's company domain, so the saved links naming this posting are the only
+    # place left to check it. A link that names another posting, or cannot be read, claims no domain and is not parsed
+    # further: it must neither raise nor take the recorded plan away.
+    for saved in own[:2]:
+        try:
+            if saved and route(saved) == found and not _eightfold_domain_ok(saved, found):
+                return None
+        except ValueError:
+            continue
+    return {"destinations": [page]}
+
+
+def _eightfold_domain_ok(link, found):
+    """False for an Eightfold link that does not name exactly the pair the table registers. `found` is the (system,
+    host, id) that `route` already recognised for the link, so a trailing DNS dot reads as the same host everywhere:
+    a registered host takes no domain or the one registered, once; any other Eightfold host is never granted."""
+    if found[0] != "eightfold":
+        return True
+    registered = {site[0]: site[1] for site in career_sites.EIGHTFOLD.values()}
+    if found[1] not in registered:
+        return False
+    domains = [v.lower() for k, v in urllib.parse.parse_qsl(urllib.parse.urlsplit(link).query, keep_blank_values=True)
+               if k == "domain"]
+    return domains in ([], [registered[found[1]]])
+
+
+def _is_posting_page(address):
+    """Whether `address` is exactly the posting or application page of a system whose whole path shape is known. A
+    sub-page that keeps the job id (a contact page), a query that repeats a name (two job tokens), an embedded form whose
+    query carries anything beyond its company and job (a preview operation) and any shape not recognised here name no single application page, so nothing is granted. Checked for the page the window shows and for
+    the destination built from the saved link: matching either one against the other proves neither."""
+    parts = urllib.parse.urlsplit(address)
+    names = [name for name, _ in urllib.parse.parse_qsl(parts.query, keep_blank_values=True)]
+    if len(set(names)) != len(names):
+        return False
+    try:
+        system = route(address)[0]
+    except ValueError:
+        return False
+    segments = [x for x in parts.path.split("/") if x]
+    path = parts.path
+    if system != "greenhouse" or "/embed/" not in path:
+        # An ordinary posting names its operation by path alone: any query beyond campaign tags is another operation, and
+        # the app drops the query when it builds the destination, so the destination could never expose it.
+        if any(not re.fullmatch(r"utm_\w+|gh_src|lever-source|lever-origin", name) for name in names):
+            return False
+    if system == "greenhouse":
+        if re.fullmatch(r"/embed/job_app/?", path):
+            return sorted(names) == ["for", "token"]
+        return len(segments) == 3 and "embed" not in (x.lower() for x in segments)
+    if system == "lever":
+        return len(segments) == 2 or (len(segments) == 3 and segments[2] == "apply")
+    if system == "ashby":
+        return len(segments) == 2 or (len(segments) == 3 and segments[2] == "application")
+    if system == "bamboohr":
+        return re.fullmatch(r"/careers/\d+/?", path) is not None
+    if system == "teamtailor":
+        return re.fullmatch(r"/jobs/\d+(-[^/]*)?(/applications/new)?/?", path) is not None
+    if system == "eightfold":
+        # An unregistered tenant is told apart only by the company domain of its link, which the built destination drops:
+        # host and job number alone would then name no company, so only the registered tenants are granted.
+        registered = {site[0] for site in career_sites.EIGHTFOLD.values()}
+        return route(address)[1] in registered and re.fullmatch(r"/careers/job/\d+(/apply)?/?", path) is not None
+    if system == "workday":
+        lower = [x.lower() for x in segments]
+        at = lower.index("job") if "job" in lower else -1
+        # Before "job" comes the site, alone or after a language such as en-US: two arbitrary segments are not that.
+        known = at == 1 or (at == 2 and re.fullmatch(r"[a-z]{2}-[A-Z]{2}", segments[0]) is not None)
+        rest = segments[at + 1:] if known else []
+        if rest and rest[-1].lower() in APPLY_TAIL - {"login"}:
+            rest.pop()
+        return len(rest) == 2 and re.fullmatch(r".+_[A-Za-z]*-?\d+(-\d+)?", rest[1]) is not None
+    return system == "workable"
+
+
+def _same_page(one, other):
+    """Whether two addresses are one page: same host and path (trailing slashes aside) and the same query pairs. Another
+    operation reached from the posting's own address (an added query) is a different page."""
+    try:
+        a, b = urllib.parse.urlsplit(one), urllib.parse.urlsplit(other)
+        qa, qb = urllib.parse.parse_qsl(a.query, keep_blank_values=True), urllib.parse.parse_qsl(b.query, keep_blank_values=True)
+    except ValueError:
+        return False
+    return ((a.hostname or "").lower() == (b.hostname or "").lower() and a.path.rstrip("/") == b.path.rstrip("/")
+            and sorted(qa) == sorted(qb))
+
+
 def apply_url(row):
     """The https page where the form of a role shows, else None.
 

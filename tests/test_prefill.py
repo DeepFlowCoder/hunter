@@ -765,3 +765,107 @@ def test_extension_code_never_submits_opens_linkedin_or_clicks_outside_the_one_h
     assert "fetch(" not in form and "fetch(" not in sources["content.js"] and "fetch(" not in sources["popup.js"]
     worker = sources["worker.js"]
     assert worker.count("fetch(") == 1 and "sender.url" in worker and 'credentials: "omit"' in worker
+
+
+def test_a_saved_address_that_is_not_one_posting_grants_no_application_identity():
+    """A saved link that already ends in a Greenhouse contact sub-page, or an embedded link naming two different jobs, is
+    never the vacancy's application page, though it names a recognised job: the window gets no destination to read."""
+    posting = "https://job-boards.greenhouse.io/exampleco/jobs/4001001"
+    assert prefill.vacancy({"url": posting, "key": "k"}, posting) == {"destinations": [posting]}
+    contact = posting + "/contact"
+    assert prefill.vacancy({"url": contact, "key": "k"}, contact) is None
+    two = "https://boards.greenhouse.io/embed/job_app?for=exampleco&token=4001001&token=4001002"
+    assert prefill.vacancy({"url": two, "key": "k"}, two) is None
+    one = "https://boards.greenhouse.io/embed/job_app?for=exampleco&token=4001001"
+    assert prefill.vacancy({"url": one, "key": "k"}, one) == {"destinations": [one]}
+
+
+def test_a_saved_bamboohr_sub_page_that_keeps_the_job_number_grants_no_application_identity():
+    """BambooHR shows the form from the posting itself: a contact sub-page of the same job is recognised as that job but is
+    not where the application is sent, so only the exact posting page names a destination."""
+    posting = "https://exampleco.bamboohr.com/careers/42"
+    assert prefill.vacancy({"url": posting, "key": "k"}, posting) == {"destinations": [posting]}
+    contact = posting + "/contact"
+    assert prefill.vacancy({"url": contact, "key": "k"}, contact) is None
+    assert prefill.vacancy({"url": posting, "key": "k"}, contact) is None
+
+
+def test_a_saved_workday_sub_page_or_another_systems_sub_page_grants_no_application_identity():
+    """Workday takes the last path segment as the job id, so a saved link ending in a contact sub-page would be read as a
+    job named «contact»: only the exact posting page (job id with its «_JR…» suffix, optionally followed by the apply
+    steps) names a destination, and the page the window shows must have that shape too."""
+    base = "https://exampleco.wd5.myworkdayjobs.com/en-US/Careers/job/Mexico-City/Process-Analyst_JR-9"
+    assert prefill.vacancy({"url": base, "key": "k"}, base) == {"destinations": [base]}
+    contact = "https://exampleco.wd5.myworkdayjobs.com/en-US/Careers/job/Mexico-City/contact"
+    assert prefill.vacancy({"url": contact, "key": "k"}, contact) is None
+    lever = "https://jobs.lever.co/exampleco/0a1b2c3d-0000-4000-8000-000000000001"
+    assert prefill.vacancy({"url": lever, "key": "k"}, lever) == {"destinations": [lever + "/apply"]}
+    assert prefill.vacancy({"url": lever, "key": "k"}, lever + "/contact") is None
+    assert prefill.vacancy({"url": lever + "/contact", "key": "k"}, lever + "/contact") is None
+
+
+def test_the_app_grants_no_application_identity_to_a_saved_link_that_already_names_another_operation():
+    """Matching the page against a saved link that carries the same extra operation proves nothing: the page and the
+    destination are each judged by their own whole shape, never one against the other."""
+    base = "https://boards.greenhouse.io/embed/job_app?for=exampleco&token=4001001"
+    assert prefill.vacancy({"url": base, "key": "k"}, base) == {"destinations": [base]}
+    preview = base + "&action=preview"
+    assert prefill.vacancy({"url": preview, "key": "k"}, preview) is None
+    prefixed = "https://boards.greenhouse.io/x/embed/job_app?for=exampleco&token=4001001"
+    assert prefill.vacancy({"url": prefixed, "key": "k"}, prefixed) is None
+    job = "https://example.wd5.myworkdayjobs.com/en-US/Careers/job/Remote/Engineer_R-1234"
+    assert prefill.vacancy({"url": job, "key": "k"}, job) == {"destinations": [job]}
+    login = job + "/login"
+    assert prefill.vacancy({"url": login, "key": "k"}, login) is None
+
+
+def test_the_app_grants_no_application_identity_to_an_ordinary_posting_with_an_operation_in_its_query_or_a_foreign_workday_prefix():
+    """An ordinary posting's destination is built without its query, so a saved link that already carries the operation
+    would match the page shown; each address is judged alone, and only campaign tags may ride along."""
+    plain = "https://job-boards.greenhouse.io/exampleco/jobs/4001001"
+    tagged = plain + "?utm_source=mail"
+    assert prefill.vacancy({"url": tagged, "key": "k"}, tagged) == {"destinations": [plain]}
+    preview = plain + "?action=preview"
+    assert prefill.vacancy({"url": preview, "key": "k"}, preview) is None
+    tail = "job/Remote/Engineer_R-1234"
+    for good in ("example.wd5.myworkdayjobs.com/Careers/" + tail, "example.wd5.myworkdayjobs.com/en-US/Careers/" + tail):
+        assert prefill.vacancy({"url": "https://" + good, "key": "k"}, "https://" + good) is not None
+    odd = "https://example.wd5.myworkdayjobs.com/foo/Careers/" + tail
+    assert prefill.vacancy({"url": odd, "key": "k"}, odd) is None
+
+
+def test_the_app_grants_no_application_identity_to_an_eightfold_tenant_its_table_does_not_know():
+    """For an unregistered Eightfold company the capture keeps its domain beside host and job number
+    (test_capture_links); the window opens an address without it, so the saved link must still name the registered pair."""
+    fictional = "https://acme.eightfold.ai/careers/job/77?domain=acme.com"
+    window = "https://acme.eightfold.ai/careers/job/77/apply"
+    assert prefill.vacancy({"url": fictional, "key": "k"}, window) is None
+    known = "https://mercadolibre.eightfold.ai/careers/job/9001/apply"
+    assert prefill.vacancy({"url": known, "key": "k"}, known) == {"destinations": [known]}
+    same = "https://mercadolibre.eightfold.ai/careers/job/9001?domain=mercadolibre.com"
+    assert prefill.vacancy({"url": same, "key": "k"}, known) == {"destinations": [known]}
+    other = "https://mercadolibre.eightfold.ai/careers/job/9001?domain=other.example"
+    assert prefill.vacancy({"url": other, "key": "k"}, known) is None
+
+
+def test_an_eightfold_link_grants_identity_only_for_one_domain_that_is_the_registered_one():
+    """Both the standard and the custom registered host: an explicit company domain must appear once and equal the
+    registered one; the recogniser alone would take the first value or ignore the parameter on the custom host."""
+    for host, domain, job in (("mercadolibre.eightfold.ai", "mercadolibre.com", 31), ("jobs.softtek.com", "softtek.com", 32)):
+        page = f"https://{host}/careers/job/{job}/apply"
+        base = f"https://{host}/careers/job/{job}"
+        assert prefill.vacancy({"url": f"{base}?domain={domain}", "key": "k"}, page) == {"destinations": [page]}
+        for query in ("domain=other.example", f"domain={domain}&domain=other.example", f"domain=other.example&domain={domain}", "domain="):
+            assert prefill.vacancy({"url": f"{base}?{query}", "key": "k"}, page) is None, (host, query)
+            dotted = base.replace(host, host + ".")
+            assert prefill.vacancy({"url": f"{dotted}?{query}", "key": "k"}, page.replace(host, host + ".")) is None, (host + ".", query)
+
+
+def test_a_malformed_discarded_origin_does_not_stop_the_window_from_getting_its_fields(tmp_path):
+    """The role's own saved address is not always the page the window shows: an unreadable one (a LinkedIn address with a bad port) beside a valid
+    official address must neither raise nor take the identity away from the page that matches."""
+    page = "https://mercadolibre.eightfold.ai/careers/job/41/apply"
+    jd = tmp_path / "jd.md"
+    jd.write_text("# Role\n- **URL:** https://mercadolibre.eightfold.ai/careers/job/41\n---\nbody\n", encoding="utf-8")
+    row = {"url": "https://www.linkedin.com:99999/jobs/view/41", "key": "k", "jd_path": str(jd)}
+    assert prefill.vacancy(row, page) == {"destinations": [page]}
