@@ -105,7 +105,7 @@ def test_20_overall_are_needed_even_when_the_system_has_10():
     assert ea.unlock_progress("greenhouse") == (10, 19) and not ea.unlocked("greenhouse")
 
 
-def test_a_corrected_field_hunters_own_send_or_an_unmeasured_application_ends_the_run():
+def test_a_corrected_field_or_an_unmeasured_application_ends_the_run_and_hunters_own_send_is_ignored():
     earn()
     assert ea.unlocked("greenhouse")
     sent_by_person("https://jobs.lever.co/samplecorp/z", "lever", 1, NOW)  # one field corrected, elsewhere
@@ -113,7 +113,7 @@ def test_a_corrected_field_hunters_own_send_or_an_unmeasured_application_ends_th
     earn(tag="b")
     ea.record_application("https://jobs.ashbyhq.com/demoorg/1", "ashby", "hunter", 0, NOW + 1)
     ea.confirm_application("https://jobs.ashbyhq.com/demoorg/1", "thanks", NOW + 2)
-    assert not ea.unlocked("greenhouse")  # what Hunter sent proves nothing about the person's own corrections
+    assert ea.unlocked("greenhouse")  # what Hunter sent proves nothing about the person's corrections: it neither adds nor erases
     earn(tag="c")
     sent_by_person("https://jobs.ashbyhq.com/demoorg/2", "ashby", None, NOW + 2)
     assert not ea.unlocked("greenhouse")

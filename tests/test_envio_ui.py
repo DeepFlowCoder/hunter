@@ -65,10 +65,10 @@ def permit(running, role, vista=None):
     return b.post("/envio/permitir", {"csrf": b.csrf(), "k": role, "vista": vista})[0]
 
 
-def opened(running, role, fields=None):
+def opened(running, role, fields=None, load="load-1"):
     """«Llenar en Hunter», then the page of load-1 fills: what the person has done before a send can begin."""
     win(running.app, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))
-    body = {"key": role, "load": "load-1", "url": FORM_URL, "main": True, "fields": QUIET if fields is None else fields}
+    body = {"key": role, "load": load, "url": FORM_URL, "main": True, "fields": QUIET if fields is None else fields}
     assert win(running.app, "/llenar/ventana/llenar", body, cred=credential(running))[0] == 200
 
 
@@ -205,8 +205,10 @@ def test_changing_the_cv_after_the_permission_ends_it(running, role):
     (Path(applications.VARIANTS_DIR) / PDF_NAME).write_bytes(PDF + b"edited")
     answer = door(running, "enviar", key=role, reading=reading())[1]
     assert answer["ok"] is False and answer["code"] == "llenado_previo" and ea.attempts() == []  # this load was filled with the old PDF
-    opened(running, role)  # filled again from the new PDF, but the permit still names the old one
-    answer = door(running, "enviar", key=role, reading=reading())[1]
+    opened(running, role)  # a second pass of the same load: its first answers came from the old PDF, so the form is mixed
+    assert door(running, "enviar", key=role, reading=reading())[1]["code"] == "llenado_previo"
+    opened(running, role, load="load-2")  # a fresh load filled from the new PDF, but the permit still names the old one
+    answer = door(running, "enviar", key=role, reading=reading(), load="load-2")[1]
     assert answer["ok"] is False and answer["code"] == "caso_cambio" and ea.attempts() == []
 
 
@@ -284,6 +286,8 @@ def test_a_page_that_stays_reports_its_own_outcome_with_the_attempt_id(running, 
     permit(running, role)
     door(running, "enviar", key=role, reading=reading())
     attempt = ea.attempt_of(role)
+    assert door(running, "resultado", key=role, attempt=attempt["id"], outcome="rechazada")[0] == 422  # never armed: nothing was pressed
+    door(running, "clic", key=role, attempt=attempt["id"], sent=reading()["sent"], forbids=False)
     assert door(running, "resultado", key=role, attempt=attempt["id"], outcome="rechazada")[1]["outcome"] == "rechazada"
     assert ea.attempt_of(role)["outcome"] == "rechazada"
 
@@ -520,3 +524,22 @@ def test_the_daily_cap_counts_the_send_on_the_day_of_the_click(running, role):
 def test_a_pdf_version_that_is_no_longer_the_one_in_the_case_is_not_served(running, role):
     status, _, _ = running.browser.get(f"/envio/pdf?k={role}&v={'0' * 64}")
     assert status == 404
+
+
+def test_a_check_after_the_last_word_that_proves_no_click_cancels_the_armed_press_and_the_receipt_says_so(running, role):
+    attempt = started(running, role)
+    door(running, "clic", key=role, attempt=attempt["id"], sent=reading()["sent"], forbids=False)
+    assert door(running, "resultado", key=role, attempt=attempt["id"], outcome="sin_clic")[1]["outcome"] == "cancelada"
+    row = app_core.find_row(role, running.targets)
+    assert [x["outcome"] for x in json.loads((documents.role_root(row) / ".envio.json").read_text())] == ["cancelada"]
+
+
+def test_a_second_pass_of_the_same_load_with_another_case_is_a_mixed_form_left_to_the_person(running, role):
+    earn()
+    opened(running, role)
+    permit(running, role)
+    (Path(applications.VARIANTS_DIR) / PDF_NAME).write_bytes(PDF + b"edited")
+    opened(running, role)  # a Workday step pass: the first answers stay, the new ones come from the new case
+    permit(running, role)
+    answer = door(running, "enviar", key=role, reading=reading())[1]
+    assert answer["ok"] is False and answer["code"] == "llenado_previo" and ea.attempts() == []

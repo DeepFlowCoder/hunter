@@ -21,9 +21,14 @@
   const bridge = () => globalThis.HunterPuente && typeof globalThis.HunterPuente === "object" ? globalThis.HunterPuente : null;
   const wire = () => (bridge() ? bridge().snapshot() : (form.snapshot() || []).map(({ label, name, type, value }) => ({ label, name, type, value })));
 
+  // "sin_clic" is Hunter's own check after the last word proving nothing was pressed: the only report that may cancel an armed attempt.
   async function report(attempt, outcome) {
-    try { await native.postMessage({ type: "resultado", attempt, outcome }); } catch { /* a later page of this attempt says what it shows */ }
-    if (bridge()) bridge().result(SAYS[outcome]);
+    let shown = outcome === "sin_clic" ? "cancelada" : outcome;
+    try {
+      const answer = await native.postMessage({ type: "resultado", attempt, outcome });
+      if (answer && answer.outcome === "enviando") shown = "desconocida"; // the server kept the armed press: what happened is not known here
+    } catch { if (outcome !== "cancelada") shown = outcome === "sin_clic" ? "desconocida" : shown; }
+    if (bridge()) bridge().result(SAYS[shown]);
   }
 
   async function press(attempt) {
@@ -38,7 +43,9 @@
     if (!word || !word.ok) { await report(attempt, "cancelada"); return; }
     // Nothing between this check and the click awaits: what was approved is what is pressed.
     const button = form.finalButton();
-    if (touched() || !button || JSON.stringify(wire()) !== JSON.stringify(shown) || form.forbids() || form.inspect().state !== "ready") { await report(attempt, "cancelada"); return; }
+    const now = form.verify(); // the whole check again, so a custom question that appeared since the reading is seen
+    if (touched() || !button || JSON.stringify(wire()) !== JSON.stringify(shown) || form.forbids() || form.inspect().state !== "ready"
+        || now.changed || now.unexplained) { await report(attempt, "sin_clic"); return; }
     const already = form.received();
     button.click();
     // Most systems leave the page here, and the next load reports what it shows. A page that stays says so itself.

@@ -29,6 +29,12 @@
   let application;
   let applicationForm;
   const decided = new Map(); // control -> the value it read right after the fill wrote it (only for the window, `track`)
+  // What the fill decided for one control, bound to where it goes: the name it is sent under, the option value it chose and
+  // (for the CV) the very File it attached.
+  const remember = (el, d) => ({
+    wrote: d.action === "file" ? null : String(d.value ?? ""), name: el.name || "",
+    option: el instanceof HTMLSelectElement ? [...el.selectedOptions].map((o) => o.value).join(",") : null,
+    file: d.action === "file" && el.files ? el.files[0] || null : null });
   const edited = new Set();  // decided controls the person typed in afterwards, even if they put the old value back
   const digests = new WeakMap(); // File -> SHA-256 of its bytes, read by `hashFiles`
   addEventListener("input", (event) => { if (event.isTrusted && decided.has(event.target)) edited.add(event.target); }, true);
@@ -347,7 +353,7 @@
         const owner = candidate && target ? target.form : null; // before the page hears of the file: its handlers may move it
         const done = d.action === "fill" ? await fill(target, d.value, labels.get(d.id))
           : d.action === "file" ? attach(target, (files || {})[d.which]) : false;
-        if (done && target && track) decided.set(target, d.action === "file" ? null : String(d.value ?? ""));
+        if (done && target && track) decided.set(target, remember(target, d));
         results.push({ ...d, done });
         if (candidate && done && owner) attached.set(target, owner);
       }
@@ -716,15 +722,15 @@
   async function hashFiles() {
     const owner = applicationForm && applicationForm.deref();
     if (!owner || !owner.isConnected) return;
-    for (const el of ownerList.call(owner)) {
-      if (!(el instanceof HTMLInputElement) || el.type !== "file") continue;
-      for (const file of el.files || []) {
-        if (digests.has(file)) continue;
-        const sum = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
-        digests.set(file, [...new Uint8Array(sum)].map((b) => b.toString(16).padStart(2, "0")).join(""));
-      }
-    }
+    // Only the one enabled attachment of a form that holds exactly one file, and a CV-sized one: any other document is never read.
+    const held = [...ownerList.call(owner)].filter((el) => el instanceof HTMLInputElement && el.type === "file" && (el.files || []).length);
+    if (held.length !== 1 || held[0].matches(":disabled") || held[0].files.length !== 1 || held[0].files[0].size > MAX_CV_BYTES) return;
+    const file = held[0].files[0];
+    if (digests.has(file)) return;
+    const sum = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+    digests.set(file, [...new Uint8Array(sum)].map((b) => b.toString(16).padStart(2, "0")).join(""));
   }
+  const MAX_CV_BYTES = 20 * 1024 * 1024;
   // Only the application form the fill identified (the one that owns the attached CV): another form of the page is never read.
   // What the browser would send: named, enabled controls, a checked box or radio by its value, a menu by its option values.
   function snapshot() {
@@ -734,9 +740,14 @@
     for (const el of ownerList.call(owner)) {
       if (!(el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement)) continue;
       const type = (el.type || "").toLowerCase();
-      if (UNLISTED.has(type) || !el.name || el.disabled) continue;
+      if (UNLISTED.has(type) || !el.name || el.matches(":disabled")) continue; // :disabled also holds for a disabled fieldset
       if ((type === "checkbox" || type === "radio") && !el.checked) continue;
-      out.push({ el, label: labelOf(el) || el.name, name: el.name, type, value: valueOf(el, type) });
+      const label = labelOf(el) || el.name;
+      if (el instanceof HTMLSelectElement && el.multiple) { // one entry per chosen option, as the browser sends them
+        for (const o of el.selectedOptions) if (!o.disabled && !o.closest("optgroup[disabled]")) out.push({ el, label, name: el.name, type, value: o.value });
+        continue;
+      }
+      out.push({ el, label, name: el.name, type, value: valueOf(el, type) });
     }
     return out;
   }
@@ -752,13 +763,15 @@
     const opaque = owner && owner.isConnected ? [...owner.querySelectorAll(OPAQUE)].filter((n) => !n.matches("input, select, textarea")).length
       + [...owner.querySelectorAll("button")].filter((b) => YES_NO.test(clean(b.textContent))).length : 0;
     const unexplained = now.filter((e) => e.value !== "" && !decided.has(e.el)).length + opaque;
-    const changed = [...decided].filter(([el, wrote]) => {
-      if (!el.isConnected || !owner || el.form !== owner || edited.has(el)) return true;
+    const changed = [...decided].filter(([el, d]) => {
+      // An answer that would not be sent (no name, disabled) is not one Hunter can vouch for either.
+      if (!el.isConnected || !owner || el.form !== owner || edited.has(el) || !el.name || el.name !== d.name || el.matches(":disabled")) return true;
       const type = (el.type || "").toLowerCase();
       const value = valueOf(el, type);
-      if (wrote === null || type === "checkbox" || type === "radio") return value === ""; // a file or a choice: still there
-      if (el instanceof HTMLSelectElement) return ![...el.selectedOptions].some((o) => o.value === wrote || clean(o.text) === clean(wrote));
-      return value !== wrote;
+      if (type === "file") return !d.file || (el.files || [])[0] !== d.file || el.files.length !== 1; // still the file Hunter attached
+      if (d.wrote === null || type === "checkbox" || type === "radio") return value === ""; // a choice: still there
+      if (el instanceof HTMLSelectElement) return value !== d.option; // the option value chosen then, not a label that may repeat
+      return value !== d.wrote;
     }).length;
     return { unexplained, changed, decided: decided.size };
   }

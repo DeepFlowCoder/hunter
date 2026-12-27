@@ -66,9 +66,13 @@ class Views:
         mine = [d for d in self.decisions() if d.get("key") == row["key"] and d.get("choice") == "To Apply"]
         return bool(mine) and bool((mine[-1].get("reason") or "").strip())
 
+    NONE = object()
+
     def filled(self, row, load):
         """The window filled this page load from the case as it stood now: a send of that load must be of that very case."""
-        self.fills[(row["key"], str(load))] = self.case(row)[0]
+        now, seen = self.case(row)[0], self.fills.get((row["key"], str(load)), self.NONE)
+        # A later pass of the same load (a Workday step) keeps the answers of the first: two cases in one load is a mixed form.
+        self.fills[(row["key"], str(load))] = now if seen in (self.NONE, now) else None
         while len(self.fills) > 50:
             self.fills.pop(next(iter(self.fills)))
 
@@ -140,7 +144,7 @@ class Views:
                f"<li>CV: {_e(files['pdf'] or 'no hay PDF: no hay nada que enviar')}"
                + (f' · <a href="/envio/pdf?k={urllib.parse.quote(row["key"], safe="")}&v={hashes["cv"]}" target=_blank>Ver este PDF</a>' if files["pdf"] else "") + "</li>"
                + "".join(f"<li>{_e(label)}: {_e(value)}</li>" for label, value in files["personal"].items())
-               + (f"<li>Nota aprobada, que Hunter pega como texto si el formulario la pide (como archivo no la adjunta):<blockquote>{_e(files['note'])}</blockquote></li>"
+               + (f"<li>Nota aprobada, que Hunter pega como texto si el formulario la pide (si pide un archivo, Hunter lo adjunta al llenar, pero el clic de enviar es solo tuyo):<blockquote>{_e(files['note'])}</blockquote></li>"
                   if files["note"] else "<li>Nota: ninguna</li>")
                + "".join(f"<li>{_e(a.get('question'))}: {_e(a.get('answer'))}</li>" for a in answers)
                + "</ul><p class=hint>Si cambias el PDF, la nota o una respuesta después, el permiso deja de valer.</p></div>"]
@@ -296,7 +300,7 @@ class Views:
         except ValueError:
             system = prefill.ANY_SYSTEM
         hashes, files, _ = self.case(row)
-        if self.fills.get((key, load)) != hashes:
+        if self.fills.get((key, load)) is None or self.fills[(key, load)] != hashes:
             return {"ok": False, "reason": envio_auto.VERDICTS["llenado_previo"], "code": "llenado_previo"}
         code, line = envio_auto.may_send(
             key=key, row=row, system=system, own_page=bool(system in envio_auto.SYSTEMS and prefill.vacancy(row, url)),
@@ -386,11 +390,15 @@ class Views:
         entry = envio_auto.attempt_of(row["key"])
         load, confirmed = str(body.get("load") or ""), body.get("confirmed")
         if body.get("attempt") is not None:
-            if entry is None or entry["outcome"] is not None or body.get("attempt") != entry["id"] or load != entry["load"] or body.get("outcome") not in envio_auto.OUTCOMES:
+            if entry is None or entry["outcome"] is not None or body.get("attempt") != entry["id"] or load != entry["load"] or body.get("outcome") not in (*envio_auto.OUTCOMES, "sin_clic"):
                 raise ValueError("Resultado no válido.")
             outcome = body["outcome"]
-            if outcome == "cancelada" and entry["armed"]:
+            if outcome == "sin_clic":
+                outcome = "cancelada"  # Hunter's own check proved the button was never pressed: the armed press is over
+            elif outcome == "cancelada" and entry["armed"]:
                 return {"ok": True, "outcome": "enviando"}  # a refusal of a repeated ask never undoes the press already authorized
+            elif outcome in ("confirmada", "rechazada") and not entry["armed"]:
+                raise ValueError("Resultado no válido.")  # a page cannot report a result of a press that was never authorized
         elif isinstance(confirmed, bool) and confirmed and entry and entry["outcome"] is None and entry["armed"] \
                 and load != entry["load"] and now - entry["at"] <= 3600 and self._attributable(row, body):
             outcome = "confirmada"

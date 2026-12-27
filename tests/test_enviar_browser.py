@@ -50,8 +50,10 @@ def filled(chrome, fixture="comprobar-base.html", answer=True, confirms=True):
     got = page.eval("MiBusquedaForm.describe().filter(f => f.type === 'file').map(f => f.id)[0]", context)
     action = {"id": got, "action": "file", "which": "resume"}
     page.eval(f"MiBusquedaForm.apply([{json.dumps(action)}], {json.dumps(CV)}, {{{TRACK}}})", context, wait=True)
-    if answer:
-        page.eval("for (const [n, v] of [['name', 'Ana'], ['email', 'ana@example.com']]) { const f = document.querySelector(`input[name=${n}]`); if (f) f.value = v; }")
+    if answer:  # Hunter's own fill of the two answers, so the form shows only what the fill decided
+        fills = [{"id": found, "action": "fill", "value": v} for n, v in (("name", "Ana"), ("email", "ana@example.com"))
+                 if (found := page.eval(f"(MiBusquedaForm.describe().find(f => f.name === '{n}') || {{}}).id", context))]
+        page.eval(f"MiBusquedaForm.apply({json.dumps(fills)}, {{}}, {{{TRACK}}})", context, wait=True)
     if confirms:
         page.eval(CONFIRMS)
     page.eval("new Promise((done) => setTimeout(done, 1700))", context, wait=True)
@@ -129,7 +131,7 @@ def test_a_page_the_person_touched_or_that_changed_while_the_last_word_was_pendi
         page.eval("onClic = () => { document.querySelector('input[name=email]').value = 'other@example.com'; }", context)
         page.eval("HunterEnviar.press('attempt-1')", context, wait=True)
         assert page.eval("window.clicked") == 0 and page.eval("window.submitted") == 0
-        assert outcomes(page, context) == [{"type": "resultado", "attempt": "attempt-1", "outcome": "cancelada"}]
+        assert outcomes(page, context) == [{"type": "resultado", "attempt": "attempt-1", "outcome": "sin_clic"}]
     finally:
         page.close()
     page, context = filled(chrome)
@@ -191,7 +193,9 @@ def test_one_press_sends_exactly_one_post_with_the_form_that_was_written_down_to
             destinations = json.dumps({"destinations": [f"http://127.0.0.1:{server.server_port}/jobs/1234567/applications"]})
             action = json.dumps({"id": file_id, "action": "file", "which": "resume"})
             page.eval(f"MiBusquedaForm.apply([{action}], {json.dumps(CV)}, {{track: true, vacancy: {destinations}}})", context, wait=True)
-            page.eval("for (const [n, v] of [['name', 'Ana'], ['email', 'ana@example.com']]) document.querySelector(`input[name=${n}]`).value = v;")
+            fills = [{"id": page.eval(f"MiBusquedaForm.describe().find(f => f.name === '{n}').id", context), "action": "fill", "value": v}
+                     for n, v in (("name", "Ana"), ("email", "ana@example.com"))]
+            page.eval(f"MiBusquedaForm.apply({json.dumps(fills)}, {{}}, {{track: true, vacancy: {destinations}}})", context, wait=True)
             page.eval("new Promise((done) => setTimeout(done, 1700))", context, wait=True)
             page.eval(NATIVE, context)
             page.eval(SEND_JS, context)

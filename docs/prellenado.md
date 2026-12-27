@@ -422,7 +422,7 @@ inside Hunter: the only way to a send is this permit. `tooling/envio_auto.py` ow
   now**; form.js reads ready; you did not touch the page; nothing changed or preset on it; the attached file is the CV you saw.
 - **Unlock per system.** 10 applications on that system and 20 overall that you sent yourself without correcting a field
   Hunter filled. The click is noted with or without a permit (`/llenar/ventana/medida`) and counts only when a page of a later
-  load says the application arrived; a correction, a Hunter send or an unconfirmed click ends or never starts the run.
+  load says the application arrived; a correction or an unconfirmed or unmeasured click ends or never starts the run; a Hunter send in between is ignored (it neither counts nor erases).
 - **The press.** The attempt and its receipt (`.envio.json`: the labels, values and file names of the form that goes out, never
   a password; each file as its name, size and the SHA-256 of the bytes the window read from the field, and only the CV of the
   case may be the one file) are written first; if the receipt cannot be written nothing is pressed. The server returns

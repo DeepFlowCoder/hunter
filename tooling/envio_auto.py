@@ -223,7 +223,9 @@ def applied(key):
 def _streak(items):
     n = 0
     for entry in reversed(items):
-        if entry["by"] != "persona" or not isinstance(entry["changed"], int) or entry["changed"] > 0:
+        if entry["by"] != "persona":
+            continue  # a send of Hunter's own neither adds to the person's run nor erases it
+        if not isinstance(entry["changed"], int) or entry["changed"] > 0:
             break
         n += 1
     return n
@@ -235,7 +237,8 @@ def _confirmed():
 
 def unlock_progress(system):
     """(system's run, overall run) of the person's own applications in which they corrected no field. One correction, or
-    an application Hunter sent or that was never measured, ends the run: a system earns sending only from evidence."""
+    an application that was never measured, ends the run; one Hunter sent is ignored: a system earns sending only from
+    the person's own evidence."""
     items = _confirmed()
     return _streak([x for x in items if x["system"] == system]), _streak(items)
 
