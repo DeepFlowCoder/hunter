@@ -760,6 +760,30 @@ def test_pressing_the_radio_the_rule_already_chose_again_keeps_the_rule(window_c
         page.close()
 
 
+def test_pressing_the_yes_a_button_pair_already_shows_keeps_the_rule_and_pressing_the_other_button_takes_it_off(window_chrome, running, role):
+    """Intent (plan: «resaltado para revisar»; the same criterion as the selected radio): the mark follows the answer the pair
+    shows, so a second press of the Yes the rule chose changes nothing, and a press of the No does."""
+    page, context = run_bridge(window_chrome, running, role)
+    try:
+        page.eval(PAIR)
+        question = next(f for f in page.eval("MiBusquedaForm.describe({windowOnly: true})", context) if f["kind"] == "buttons")
+        rule = {"id": question["id"], "label": question["label"], "action": "fill", "value": "Yes", "origin": "regla", "category": "demografica"}
+        done = page.eval(f"MiBusquedaForm.apply([{json.dumps(rule)}], {{}}, {{windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)
+        assert done[0]["done"] is True
+        page.eval(f"MiBusquedaForm.mark({json.dumps(question['id'])}, true, 'regla', true)", context)
+        mark = lambda: page.eval("document.getElementById('ash').getAttribute('data-mi-busqueda-regla')")  # noqa: E731
+        settle = "new Promise((resolve) => setTimeout(resolve, 100))"
+        assert mark() == "verde"
+        page.eval("document.querySelectorAll('#ash button')[0].click()")
+        page.eval(settle, wait=True)
+        assert mark() == "verde" and page.eval("document.querySelectorAll('#ash button')[0].getAttribute('aria-pressed')") == "true"
+        page.eval("document.querySelectorAll('#ash button')[1].click()")
+        page.eval(settle, wait=True)
+        assert mark() != "verde"
+    finally:
+        page.close()
+
+
 IN_HIDDEN_GROUP = f"""(() => {{ const o = {HIDE_OPTION}, g = document.createElement('optgroup'); g.label = 'Old'; o.before(g); g.append(o); g.hidden = true; }})()"""
 SALARY_OPTIONS = "window.sent.fields.find((f) => f.name === 'question_15').options"
 
@@ -817,12 +841,14 @@ def test_a_box_hunter_ticked_and_the_person_unticks_before_the_pass_ends_stays_u
     click, as the person's would be) when the next box is written, before the pass ends; it stays unticked, its row is
     listed for the person, and the next step of the form does not tick it again."""
     page, context = run_bridge(window_chrome, running, role, before="""(() => { const truth = document.getElementById('truth');
-      document.addEventListener('input', (event) => { if (event.target.id === 'newsletter' && truth.checked) truth.click(); }, true); })()""")
+      document.addEventListener('input', (event) => { if (event.target.id === 'newsletter' && truth.checked) { window.unticks = (window.unticks || 0) + 1; truth.click(); } }, true); })()""")
     try:
+        assert page.eval("window.unticks") == 1  # Hunter did tick the box, and the listener unticked it exactly once
         assert page.eval("document.getElementById('truth').checked") is False
         assert not any("I certify that the information" in row for row in rows(page, context))
         assert any("I certify that the information" in row for row in left_rows(page, context))
         fields = door(running, role, page.eval("MiBusquedaForm.describe({windowOnly: true})", context), "next-step")
+        assert any(d["action"] == "tick" and "I certify that the information" in d["label"] for d in fields.values())  # the second decision does propose the tick
         page.eval(f"MiBusquedaForm.apply({json.dumps(list(fields.values()))}, {{}}, {{onlyEmpty: true, windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)
         assert page.eval("document.getElementById('truth').checked") is False
     finally:

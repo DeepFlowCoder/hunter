@@ -35,7 +35,7 @@ def test_changing_a_question_no_rule_answered_keeps_its_own_note_while_the_salar
     row = "(word) => [...window.panels.at(-1).querySelectorAll('li')].find((li) => li.textContent.includes(word))?.textContent"
     try:
         before = page.eval(f"({row})('to prepare this')", context)
-        assert before, "the AI question must be listed for the person"
+        assert before and "la respondes tú, con honestidad" in before, "the AI question must be listed for the person with its own reason"
         page.eval("document.getElementById('ai_use').focus()")
         press_arrow_down(page)
         assert page.eval("document.getElementById('ai_use').selectedIndex") == 1
@@ -128,7 +128,7 @@ def test_a_row_that_says_the_person_changed_an_answer_the_rule_never_wrote_follo
         assert "Lo cambiaste tú: revísala." in page.eval(f"({row})('expected salary range')", context)
         assert page.eval(amber) == "ambar"
         ai_before = page.eval(f"({row})('to prepare this')", context)
-        assert ai_before and "Lo cambiaste" not in ai_before and "La página cambió" not in ai_before  # the AI row is listed with a reason of its own
+        assert ai_before and "la respondes tú, con honestidad" in ai_before  # the AI row is listed with the reason of its own
         page.eval(f"({salary}).dispatchEvent(new Event('change', {{bubbles: true}}))")  # the page announces the same selection
         assert "Lo cambiaste tú: revísala." in page.eval(f"({row})('expected salary range')", context)
         page.eval(f"(() => {{ const s = {salary}; s.selectedIndex = 1; s.dispatchEvent(new Event('change', {{bubbles: true}})); }})()")

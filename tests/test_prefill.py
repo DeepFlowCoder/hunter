@@ -753,7 +753,7 @@ def test_extension_code_never_submits_opens_linkedin_or_clicks_outside_the_one_h
     helper = form[form.index("  function press("):form.index("  function chooseRadio")]
     ticker = form[form.index("  function boxIsUsable("):form.index("  function sameQuestion(")]  # the window's own box helpers: usable check and tick
     assert form.count("new MouseEvent(") == 2 and "new MouseEvent(" in helper and "new MouseEvent(" in ticker
-    assert "windowOnly &&" in form  # the extension's apply never reaches tick
+    assert re.search(r'd\.action === "tick" \? windowOnly && tick\(', form)  # the extension's apply never reaches tick: its own call carries the condition
     outside = form.replace(helper, "").replace(ticker, "")
     for event in ("click", "mousedown", "mouseup"):  # only the helper may dispatch one; fill's own events are input/change
         assert not re.search(rf"dispatchEvent\(\s*new \w*Event\(\s*[\"']{event}", outside), event

@@ -258,6 +258,11 @@ def consent_kind(label, *, required=True):
             _only(re.split(r"\babout\b", part)[0], MARKETING_PARTS)  # «about new roles» is the topic of the messages, not another thing received
             for part in re.split(r"\b(?:and|or|plus|y|o)\b|[,&+/]", sender[act.end():]))):
         return None  # marketing must be what is received («receive marketing emails [and offers]»): not a job area, a request to be contacted, or a job offer added to the list
+    # The same for SMS: «Receive SMS updates and job offers» adds a job offer, the talent-pool permission, which is saved apart.
+    if kind == "sms" and act and not all(
+            _only(re.split(r"\babout\b", part)[0], MARKETING_PARTS, CHANNELS[0])
+            for part in re.split(r"\b(?:and|or|plus|y|o)\b|[,&+/]", sender[act.end():])):
+        return None
     if kind and not CONSENT_ACT.search(text):
         return None
     # What follows «and» is only another thing to receive; a second clause («and use my application for other jobs») is another permission.

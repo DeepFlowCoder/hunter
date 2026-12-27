@@ -20,17 +20,14 @@
     select: Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set,
   };
   let [controls, labels, readings] = [new Map(), new Map(), new Map()];  // readings: id -> the window's reading of the question (see read())
-  let [appForm, appAction] = [undefined, undefined];  // the one form that holds every described control (null: none or several) and its destination then
+  let appForm, appAction;  // the one form that holds every described control (null: none or several) and its destination then
   const touched = new WeakSet();  // controls the person edited, for any answer, at any time: a rule never writes there
-  let writingNow = [];  // the real controls of the question this script is writing: only their events are its own
-  const [handled, byPerson] = [new Set(), new Set()];  // questions corrected after a rule (by identity, so a replaced node cannot lose it); byPerson: by a real user action
-  const [lastAnswer, ruled] = [new Map(), new Set()];  // lastAnswer: question identity -> the answer last read (a change of selection vs a notification); ruled: a rule's answer stood there once, so only then is a later change «no longer your rule»
+  let writingNow = [], guards = 0, watching = false;  // writingNow: the real controls of the question this script is writing: only their events are its own
+  const [handled, byPerson, lastAnswer, ruled] = [new Set(), new Set(), new Map(), new Set()];  // handled: questions corrected after a rule (by identity, so a replaced node cannot lose it); byPerson: by a real user action; lastAnswer: question identity -> the answer last read (a change of selection vs a notification); ruled: a rule's answer stood there once, so only then is a later change «no longer your rule»
   const whose = (key) => (byPerson.has(key) ? (ruled.has(key) ? "Lo cambiaste tú: ya no es tu regla." : "Lo cambiaste tú: revísala.") : "La página cambió esta respuesta: revísala tú.");
   const applied = new Map();  // question identity -> the rule answer this script put there, kept in the panel while it stands
-  let [guards, watching] = [0, false];
-  // The CV field the window's prefill filled: the one positive sign of which form is the application. A weak reference keeps
-  // no page data alive; "many" is sticky, since a later partial fill cannot tell which of two forms is the vacancy's.
-  let [application, applicationForm] = [undefined, undefined];
+  // The CV field the window's prefill filled is the one positive sign of the application's form; "many" is sticky (a later partial fill cannot tell which of two is the vacancy's).
+  let application, applicationForm;
   let applicationPage; // the document address when the application was identified: a same-document navigation ends the reading
   let vacancy; // {destinations}: the application addresses the app recognises for the chosen vacancy, sent with the answer
 
@@ -250,23 +247,26 @@
   }
 
   // A control the person touched, even if they put it back as it was, is theirs; this script's own writes are not edits.
-  // A Yes/No button that only changes its class sends no input or change, so its click counts.
   function edited(event) {
     const hit = event.target;
     if (!(hit instanceof Element) || writingNow.some((el) => el === hit || el.contains(hit))) return;
     for (const [id, target] of controls) {
       for (const el of realControls(target)) {
         if (el === hit || el.contains(hit)) {
-          // A native control says by its own input or change event that its value changed (pressing the selected radio again or opening a menu does not); only a button pair, which sends neither, counts by its click.
+          // Native controls say by input or change that the value changed (reopening a menu or re-pressing a radio does not); only a button pair, which sends neither, counts by its click.
           if (event.type === "click" && (el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement)) continue;
-          const key = readings.get(id).key;
-          const now = stateOf(target);  // an event that leaves the answer as last read (a script choosing the same option again) is a notification, not a change
-          if (event.type !== "click" && now !== null && lastAnswer.get(key) === now) continue;
-          lastAnswer.set(key, now);
-          touched.add(el); handled.add(key);
-          byPerson[event.isTrusted ? "add" : "delete"](key);  // the last known change tells who: a script's event shows the answer moved, not who moved it
-          const retire = applied.delete(key);  // only an applied rule has a mark to take off; rows already naming who changed the answer follow the latest change, any other pending row keeps its reason
-          if (retire || drawn?.left.some((item) => item.key === key && (ruled.has(key) || /^(?:Lo cambiaste tú|La página cambió)/.test(item.note || "")))) correct(key, target, retire);
+          const key = readings.get(id).key, trusted = event.isTrusted;
+          // A button pair changes after its click is seen, so it is compared once the page has answered; leaving the answer as last read is a notification, not a change.
+          const settle = () => {
+            const now = stateOf(target);
+            if (now !== null && lastAnswer.get(key) === now) return;
+            lastAnswer.set(key, now);
+            touched.add(el); handled.add(key);
+            byPerson[trusted ? "add" : "delete"](key);  // the last known change tells who: a script's event shows the answer moved, not who moved it
+            const retire = applied.delete(key);  // only an applied rule has a mark to take off; any other pending row keeps its reason
+            if (retire || drawn?.left.some((item) => item.key === key && (ruled.has(key) || /^(?:Lo cambiaste tú|La página cambió)/.test(item.note || "")))) correct(key, target, retire);
+          };
+          if (event.type === "click") setTimeout(settle, 0); else settle();
         }
       }
     }
@@ -615,7 +615,7 @@
             : d.action === "file" ? await attach(target, (files || {})[d.which], d.which, handOff) : false;
         } finally {
           writingNow = [];
-          if (target) lastAnswer.set(key, stateOf(target));  // the answer after this script's own write, so a person's change back to the earlier state still counts
+          if (windowOnly && target) lastAnswer.set(key, stateOf(target));  // the answer after this script's own write, so a person's change back to the earlier state still counts
         }
         results.push({ ...d, done });
         if (candidate && done === true && owner) attached.set(target, owner);
