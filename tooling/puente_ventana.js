@@ -100,6 +100,8 @@
     }
     // The same live questions the model was shown: when the page replaced, moved or relabelled any of them the whole turn is
     // dropped, never part of it.
+    // describe() renumbers the controls: each pending question keeps the control it named, never the number it had.
+    for (const item of summary.left) item.target = form.targetOf(item.id);
     form.describe();
     const map = stale() ? null : form.rebind(snap, answer.fields.map((d) => d.id));
     if (!map) return stopped(changedWords);

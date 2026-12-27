@@ -86,7 +86,7 @@ window.webkit = {messageHandlers: {hunter: {postMessage: (message) => {
   if (message.type === "fill") {
     const action = new URL("/jobs/1234567/applications", document.baseURI).href;
     return Promise.resolve({ok: true, company: "Hostile Co", title: "Role", agente: true, warnings: [],
-      vacancy: {destinations: [action]}, fields: [{id: "f0", label: "", action: "file", which: "resume"}],
+      vacancy: {destinations: [action]}, fields: [{id: "f0", label: "", action: "file", which: "resume"}, ...(window.leaveCity ? [{id: MiBusquedaForm.describe().find((f) => f.name === "q_city").id, label: "Where are you currently based?", action: "leave", note: "tuya"}] : [])],
       file: {name: "CV.pdf", data: "%s"}});
   }
   if (message.stop) return Promise.resolve({stopped: true});  // the server's stop is answered at once, apart from the pending turn
@@ -104,12 +104,13 @@ Element.prototype.attachShadow = function (init) { return attach.call(this, { ..
 PANEL_TEXT = "(document.getElementById('mi-busqueda-panel') || {shadowRoot: null}).shadowRoot?.textContent || ''"
 
 
-def bridge_page(chrome, extra=""):
+def bridge_page(chrome, extra="", leave_city=False):
     page = chrome.open((FIXTURES / HOSTILE).resolve().as_uri())
     page.eval(OPEN_PANEL)  # the panel's closed shadow tree is opened in the test only, to read what the person reads
     page.eval(f"document.body.insertAdjacentHTML('beforeend', {json.dumps(SECOND_FORM)})")
     if extra:
         page.eval(f"document.getElementsByName('q_city')[0].closest('form').insertAdjacentHTML('beforeend', {json.dumps(extra)})")
+    page.eval(f"window.leaveCity = {str(leave_city).lower()}")
     page.eval(STUB)
     page.eval(FORM_JS)
     page.eval(BRIDGE_JS)
@@ -166,6 +167,37 @@ def test_two_questions_named_only_by_aria_label_both_land_unless_the_first_write
             assert values == [ANA["phone"], ""] and "llenó 1 más" in panel  # the locked field is left empty and not counted
         else:
             assert values == [ANA["phone"], ANA["city"]] and "llenó 2 más" in panel and "no pudo escribir" not in panel
+    finally:
+        page.close()
+
+
+def test_a_pending_question_keeps_its_own_field_when_the_page_inserts_one_before_it_while_the_agent_waits(chrome):
+    # Intent: a question the panel lists as pending scrolls to its own field, not to the one that took its number.
+    page = bridge_page(chrome, leave_city=True)
+    try:
+        page.eval("globalThis.scrolled = []; Element.prototype.scrollIntoView = function () { scrolled.push(this.name || this.querySelector('[name]')?.name || ''); }")
+        phone = phone_id(page)
+        page.eval("document.getElementsByName('q_phone')[0].closest('form').insertAdjacentHTML('afterbegin', \"<label>Extra question <input name=extra></label>\")")
+        page.eval(f"window.agentReply = {{ok: true, helps: [], fields: [{{id: {json.dumps(phone)}, label: '', action: 'fill', value: {json.dumps(ANA['phone'])}}}]}}; window.release()")
+        page.wait(f"!({PANEL_TEXT}).includes('está revisando') && ({PANEL_TEXT}).length > 0")
+        page.eval("[...document.getElementById('mi-busqueda-panel').shadowRoot.querySelectorAll('li')].find((li) => li.textContent.includes('currently based')).click()")
+        assert page.eval("scrolled") == ["q_city"]
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize("how", ["radios-hidden", "transparent-box"])
+def test_a_field_the_first_write_hides_by_style_is_not_written_by_the_agent(chrome, how):
+    # Intent: the agent writes only where the person can see: a radio group or a text field the page draws away after the first write.
+    page = bridge_page(chrome, "<div id=box><label><input type=radio name=rr value=a> Option A</label> <label><input type=radio name=rr value=b> Option B</label></div>"
+                               "<div id=txt><input name=tt aria-label='Home city'></div>")
+    try:
+        ids = page.eval("MiBusquedaForm.describe().filter((f) => ['rr', 'tt'].includes(f.name)).map((f) => f.id)")
+        page.eval(f"globalThis.snap = MiBusquedaForm.snapshot({json.dumps(ids)})")
+        assert page.eval("[...snap.values()].every((entry) => MiBusquedaForm.intact(entry))") is True
+        css = "display:none" if how == "radios-hidden" else "opacity:0"
+        page.eval(f"document.getElementById('{'box' if how == 'radios-hidden' else 'txt'}').style.cssText = '{css}'")
+        assert page.eval("[...snap.values()].every((entry) => MiBusquedaForm.intact(entry))") is False
     finally:
         page.close()
 

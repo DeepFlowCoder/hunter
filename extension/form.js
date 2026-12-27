@@ -526,7 +526,7 @@
         const li = el("li", "", "margin:4px 0;cursor:pointer");
         li.append(el("b", item.label || "(sin etiqueta)"), el("span", ` · ${item.note || ""}`, "color:#6d6c66"));
         li.addEventListener("click", () => {
-          const node = shown(controls.get(item.id));
+          const node = shown(item.target || controls.get(item.id));
           if (node) node.scrollIntoView({ block: "center", behavior: "smooth" });
         });
         list.append(li);
@@ -778,14 +778,27 @@
     return document.querySelectorAll("input:not([type=hidden]), textarea, select").length >= 2;
   }
 
+  // Whether the person can see this control or, for a radio or checkbox the page draws its own way, its label: nothing
+  // from the control up is display none, hidden, or fully transparent. A file input is exempt (pages hide it behind a button).
+  function seen(node) {
+    const clear = (n) => {
+      for (let e = n; e instanceof Element; e = e.parentElement) {
+        const style = getComputedStyle(e);
+        if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) === 0) return false;
+      }
+      return true;
+    };
+    if (node.type === "file") return true;
+    if (node.type === "radio" || node.type === "checkbox") return clear(node) || [...(node.labels || [])].some(clear);
+    return visible(node) && clear(node);
+  }
+
   // Whether a write can land: a page may lock the next field after the first write (read only, a disabled fieldset, an inert or
-  // aria-disabled container) or stop showing it. A custom radio or checkbox is often drawn away on purpose, so only the
-  // other controls must be on screen.
+  // aria-disabled container) or stop showing it.
   function editable(node) {
     if (node.disabled === true || node.readOnly === true || node.getAttribute("aria-disabled") === "true"
       || (node.matches && node.matches(":disabled"))) return false;
-    if (node.closest("[inert], [hidden], [aria-disabled=true]")) return false;
-    return node.type === "radio" || node.type === "checkbox" || node.type === "file" || visible(node);
+    return !node.closest("[inert], [hidden], [aria-disabled=true]") && seen(node);
   }
 
   // A select whose options the agent may name. describe() lists every enabled option, one in a disabled group included,
@@ -872,5 +885,5 @@
 
   const panelOpen = () => Boolean(document.getElementById("mi-busqueda-panel"));
 
-  globalThis.MiBusquedaForm = Object.freeze({ describe, apply, mark, panel, panelOpen, hasForm, press, watchSteps, inspect, scopeIds, snapshot, rebind, intact });
+  globalThis.MiBusquedaForm = Object.freeze({ describe, apply, mark, panel, panelOpen, hasForm, press, watchSteps, inspect, scopeIds, snapshot, rebind, intact, targetOf: (id) => controls.get(id) });
 })();

@@ -801,6 +801,13 @@ def test_names_in_a_script_the_reader_cannot_read_are_never_taken_for_each_other
     assert not agent.option_fits("<30 days", ">30 days")
 
 
+def test_a_saved_range_is_not_closed_up_into_a_number(form_world):
+    # Intent: leave the doubtful blank: a saved notice of «15 días» never picks the option «1–5 días» (the dash closed up reads 15).
+    saved = agent.Source("dato:notice_period", "preaviso", "Preaviso", value="15 días")
+    assert agent.matching_options(["1–5 días", "6–10 días"], saved) == []
+    assert agent.matching_options(["1–5 días", "15 días"], saved) == ["15 días"]
+
+
 def test_the_marks_of_a_spanish_question_do_not_hide_what_it_asks(form_world):
     # Intent: «¿Dónde vives?» is the city question and compares with its own words; only a sign that changes the meaning abstains.
     assert agent.topic("¿Dónde vives?") == "ciudad"

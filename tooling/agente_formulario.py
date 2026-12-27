@@ -442,7 +442,8 @@ def _plain(text):
     would drop (a place written in Cyrillic reads as nothing), so two different places never compare equal. Only a
     marked «(required)», «[optional]» or «*» at the end is dropped as the page's own mark: `prefill._clean` would also
     delete «required» from inside the question or after «if», which changes what is asked."""
-    folded = geography.fold(str(text))
+    # A dash between digits is a range («1–5») that `bank.norm` would close up into «15».
+    folded = geography.fold(str(text)).replace("\u2013", " - ").replace("\u2014", " - ")
     if any(ord(c) > 127 and c not in TYPOGRAPHY for c in folded):  # a script, or a sign such as «≤» that `bank.norm` would drop
         return ""
     if any(c in MEANING_SIGNS for c in folded):
