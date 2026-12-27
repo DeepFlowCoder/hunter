@@ -268,7 +268,7 @@ def matching_options(options, source):
     """The options of a choice control that stand for this source: the tool writes only when exactly one does."""
     if source.kind == "choice":
         return [o for o in options if option_fits(source.answer, o)]
-    return [o for o in options if bank.norm(source.value) == bank.norm(o)]
+    return [o for o in options if _plain(source.value) and _plain(source.value) == _plain(o)]
 
 
 def usable(field, label, source):
@@ -403,7 +403,9 @@ def is_the_persons_own(label, topic_name):
     (`REQUEST`) and the topic's words, only the own-words may remain, so «School phone number», «City of birth» or «Do you
     have a mobile phone?» (another holder, another meaning or a yes or no) are never filled with the person's phone or city."""
     pattern = dict(TOPICS)[topic_name]
-    words = REQUEST.sub("", prefill._clean(label), count=1)
+    words = REQUEST.sub("", _plain(label), count=1)
+    if not words.strip():
+        return False  # a label this reader cannot read whole (a holder written in another script) is left to the person
     rest = re.sub(r"\b(?:" + pattern + r")\b", " ", COUNTRY_CODE.sub(" ", words))
     allowed = OWN_WORDS | NAME_WORDS if topic_name in NAME_TOPICS else OWN_WORDS
     return all(word in allowed or word == "de" for word in rest.split())
@@ -415,7 +417,7 @@ def answers_datum(label, source):
     is never answered with a notice period."""
     if source.topic in IDENTITY_TOPICS:
         return is_the_persons_own(label, source.topic)
-    return prefill._clean(label) in prefill.LABELS.get(source.id.split(":", 1)[1], ())
+    return bool(_plain(label)) and prefill._clean(label) in prefill.LABELS.get(source.id.split(":", 1)[1], ())
 
 
 # The few ways a work-authorization or sponsorship question is worded that mean the same thing, spelled out. Anything not
@@ -430,13 +432,16 @@ PARAPHRASES = (
 MARK = re.compile(r"\s*(?:[(\[]\s*(?:required|optional|obligatorio|opcional|requerido)\s*[)\]]|\*+)\s*$", re.I)
 
 
+TYPOGRAPHY = frozenset("\u00a0\u2018\u2019\u201c\u201d\u2013\u2014\u2026")
+
+
 def _plain(text):
     """The words of a question or option as asked, or "" when they cannot be read with certainty: a script `bank.norm`
     would drop (a place written in Cyrillic reads as nothing), so two different places never compare equal. Only a
     marked «(required)», «[optional]» or «*» at the end is dropped as the page's own mark: `prefill._clean` would also
     delete «required» from inside the question or after «if», which changes what is asked."""
     folded = geography.fold(str(text))
-    if any(ord(c) > 127 and c.isalpha() for c in folded):
+    if any(ord(c) > 127 and c not in TYPOGRAPHY for c in folded):  # a script, or a sign such as «≤» that `bank.norm` would drop
         return ""
     return bank.norm(MARK.sub("", folded))
 

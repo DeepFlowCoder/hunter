@@ -194,38 +194,27 @@ class Views:
                 held = self.waiting.get((row["key"], load))
                 usable = (body.get("main") is True and held is not None and not held["used"] and held["until"] > time.time()
                           and not held.get("running") and self.app.passes.again(row["key"], load))
-                if usable and held is not None:
-                    held["running"] = True  # one owner from here on: a second request, or a second fill, leaves this entry alone
             if held is None or not usable:
                 raise PermissionError("El agente solo trabaja una vez, después de llenar esta página.")
-            try:
-                kept = held["kept"]
-                if str(body.get("url") or "").split("#")[0] != kept["url"].split("#")[0]:
-                    raise PermissionError("La página cambió: el agente no trabaja sobre otra.")
-                ids = {i for i in scope if isinstance(i, str) and re.fullmatch(r"f\d{1,4}", i)} if isinstance(scope, list) else set()
-                fields = [f for f in kept["fields"] if f["id"] in ids]
-                if not fields:
-                    with self.lock:
-                        held["running"] = False
-                    return {"agente_error": "No pude identificar con seguridad el formulario de la solicitud: el agente no actúa."}
-                decisions = [d for d in kept["decisions"] if d["id"] in ids]
-                if not agent.has_work(fields, decisions, kept["data"], row["key"], kept["system"] == prefill.ANY_SYSTEM):
-                    with self.lock:
-                        held["running"] = False
-                    return {"agente_error": "Las reglas ya cubrieron lo que el agente podía llenar aquí: no actúa."}
-                owner = self.visits.get(row["key"], "")
-                if not owner:
-                    # The receipt of what the model gets is read by the visit that opened the form: with none, no request goes out.
-                    with self.lock:
-                        held["running"] = False
-                    return {"agente_error": "No sé qué visita de Hunter abrió este formulario, así que el agente no consulta: las reglas ya llenaron lo suyo. Sigue con ellas, o cierra este formulario y ábrelo de nuevo con «Llenar en Hunter»."}
-                ctx = agent.Context(row, fields, decisions, kept["data"], self.prefill.today(),
-                                    restricted=kept["system"] == prefill.ANY_SYSTEM, load=load,
-                                    owner=owner)
-            except BaseException:
-                with self.lock:
-                    held["running"] = False
-                raise
+            kept = held["kept"]
+            if str(body.get("url") or "").split("#")[0] != kept["url"].split("#")[0]:
+                raise PermissionError("La página cambió: el agente no trabaja sobre otra.")
+            ids = {i for i in scope if isinstance(i, str) and re.fullmatch(r"f\d{1,4}", i)} if isinstance(scope, list) else set()
+            fields = [f for f in kept["fields"] if f["id"] in ids]
+            if not fields:
+                return {"agente_error": "No pude identificar con seguridad el formulario de la solicitud: el agente no actúa."}
+            decisions = [d for d in kept["decisions"] if d["id"] in ids]
+            if not agent.has_work(fields, decisions, kept["data"], row["key"], kept["system"] == prefill.ANY_SYSTEM):
+                return {"agente_error": "Las reglas ya cubrieron lo que el agente podía llenar aquí: no actúa."}
+            owner = self.visits.get(row["key"], "")
+            if not owner:
+                # The receipt of what the model gets is read by the visit that opened the form: with none, no request goes out.
+                return {"agente_error": "No sé qué visita de Hunter abrió este formulario, así que el agente no consulta: las reglas ya llenaron lo suyo. Sigue con ellas, o cierra este formulario y ábrelo de nuevo con «Llenar en Hunter»."}
+            ctx = agent.Context(row, fields, decisions, kept["data"], self.prefill.today(),
+                                restricted=kept["system"] == prefill.ANY_SYSTEM, load=load,
+                                owner=owner)
+            with self.lock:
+                held["running"] = True  # taken under the app lock that `llenar` also holds: no second fill replaces this entry from here on
 
         def spend():
             with self.lock:

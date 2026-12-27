@@ -141,6 +141,37 @@ def test_the_second_write_of_a_turn_is_not_mistaken_for_the_page_changing_after_
         page.close()
 
 
+def test_a_question_named_only_by_aria_label_keeps_its_identity_after_a_write_and_loses_it_when_locked(chrome):
+    # Intent: the agent's write is not a change of the question, even where the name is the control's aria-label (so the
+    # label reader falls back to its value); a page that locks the next field after the first write is a change.
+    page = bridge_page(chrome)
+    try:
+        page.eval("document.getElementsByName('q_city')[0].closest('form').insertAdjacentHTML('beforeend', "
+                  "\"<input name=aa aria-label='Mobile number'><fieldset><input name=bb aria-label='Home city'></fieldset>\")")
+        ids = page.eval("MiBusquedaForm.describe().filter((f) => ['aa', 'bb'].includes(f.name)).map((f) => f.id)")
+        assert len(ids) == 2
+        page.eval(f"globalThis.snap = MiBusquedaForm.snapshot({json.dumps(ids)})")
+        first = [{"id": ids[0], "label": "", "action": "fill", "value": ANA["phone"]}]
+        page.eval(f"MiBusquedaForm.apply({json.dumps(first)}, {{}}, {{onlyEmpty: true, track: false, strict: true}})", wait=True)
+        assert page.eval("document.getElementsByName('aa')[0].value") == ANA["phone"]
+        assert page.eval("[...snap.values()].every((entry) => MiBusquedaForm.intact(entry))") is True
+        page.eval("document.getElementsByName('bb')[0].closest('fieldset').disabled = true")
+        assert page.eval("[...snap.values()].every((entry) => MiBusquedaForm.intact(entry))") is False
+    finally:
+        page.close()
+
+
+def test_a_field_inside_a_disabled_fieldset_is_not_offered_to_the_agent(chrome):
+    page = bridge_page(chrome)
+    try:
+        assert "q_city" in scope_names(page)
+        page.eval("const f = document.createElement('fieldset'); const i = document.getElementsByName('q_city')[0]; i.closest('label').before(f); f.append(i.closest('label')); f.disabled = true")
+        page.eval("MiBusquedaForm.describe()")
+        assert "q_city" not in scope_names(page)
+    finally:
+        page.close()
+
+
 def test_the_bridge_asks_the_agent_only_about_the_application_form_and_applies_what_comes_back(chrome):
     page = bridge_page(chrome)
     try:
@@ -604,11 +635,11 @@ def test_the_cv_and_the_letter_the_rules_attached_stay_two_files_in_two_fields_w
                     "[i.name, await Promise.all([...i.files].map(async (f) => [f.name, await f.text()]))]))")
         expected = [["candidate[resume]", [["CV.pdf", "%PDF-1.4\nCV-4471"]]], ["candidate[cover_letter]", [["Carta.pdf", "%PDF-1.4\nLETTER-9137"]]]]
         assert page.eval(attached, context, wait=True) == expected
-        page.eval("window.__events = []; for (const t of ['click', 'submit']) document.addEventListener(t, (e) => { if (!e.target.closest('#mi-busqueda-panel')) window.__events.push(t); }, true)", context)
+        page.eval("window.__events = []; for (const t of ['click', 'submit', 'change', 'input']) document.addEventListener(t, (e) => { if (!e.target.closest('#mi-busqueda-panel')) window.__events.push(t); }, true)", context)
         page.eval(PANEL % "[]", context)
         assert shown_sentence(page).startswith("Última comprobación:")
         assert page.eval(attached, context, wait=True) == expected
-        assert page.eval("window.__events", context) == []  # the person's press on Comprobar ahora is the only click; nothing in the form is pressed or sent
+        assert page.eval("window.__events", context) == []  # the person's press on Comprobar ahora is the only click; nothing is pressed, sent, or attached again (no change event)
     finally:
         page.close()
 

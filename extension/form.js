@@ -778,6 +778,12 @@
     return document.querySelectorAll("input:not([type=hidden]), textarea, select").length >= 2;
   }
 
+  // Whether a write can land: a page may lock the next field (read only, or inside a disabled fieldset) after the first write.
+  function editable(node) {
+    return !(node.disabled === true || node.readOnly === true || node.getAttribute("aria-disabled") === "true"
+      || (node.matches && node.matches(":disabled")));
+  }
+
   // A select whose options the agent may name. describe() lists every enabled option, one in a disabled group included,
   // while a strict write refuses that one: a select with such an option is not offered at all, so the question the model
   // sees holds only what the write can press. Assigning a value also picks the first option holding it, so two options
@@ -813,7 +819,7 @@
       const nodes = [].concat(target);
       const entry = entries.get(id);
       return entry && entry.kind !== "buttons" && nodes.every((n) => n instanceof Element) && agentSafe(entry, nodes, typed)
-        && nodes.every(namesOneOption) && !answered(target) && nodes.every(inForm);
+        && nodes.every(namesOneOption) && nodes.every(editable) && !answered(target) && nodes.every(inForm);
     }).map(([id]) => id);
   }
 
@@ -829,10 +835,10 @@
   // What makes a live question the one the agent was shown: each node's type and options, its own label and the address the
   // form sends to. A page that rewrote any of them under the same nodes is a different question.
   function shapeOf(nodes) {
-    return JSON.stringify([ownLabelText(nodes), nodes.map((n) => [n.type || "", n.getAttribute("name") || "", n.disabled === true,
+    return JSON.stringify([ownLabelText(nodes), nodes.map((n) => [n.type || "", n.getAttribute("name") || "", !editable(n),
       n.getAttribute("role") || "", n.getAttribute("aria-controls") || "", n.getAttribute("aria-owns") || "",
       n instanceof HTMLSelectElement ? [...n.options].map((o) => [clean(o.text), o.value, o.disabled, Boolean(o.closest("optgroup[disabled]"))])
-        : [optionLabel(n), n.type === "radio" || n.type === "checkbox" ? n.value : ""],  // a typed value is the write itself, not a change of question
+        : (n.type === "radio" || n.type === "checkbox" ? [optionLabel(n), n.value] : ""),  // a typed value (and the label made of it) is the write itself, not a change of question
       "form" in n && n.form ? [n.form.getAttribute("action") || "", (n.form.getAttribute("method") || "").toLowerCase()] : null])]);
   }
 

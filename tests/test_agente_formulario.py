@@ -791,3 +791,17 @@ def test_the_cut_of_the_sources_waits_for_the_form_of_the_application(form_world
     decisions = context(fields=form).decisions  # the rules, with no saved answer, leave the question
     assert not agent.has_work(form, decisions, data, ROLE["key"])
     assert agent.has_work(form, decisions, data, ROLE["key"], capped=False)
+
+
+def test_names_in_a_script_the_reader_cannot_read_are_never_taken_for_each_other(form_world):
+    # Intent: leave the doubtful blank: two different cities written in Japanese, or «≤» and «≥», never compare equal.
+    saved = agent.Source("dato:city", "ciudad", "Ciudad", value="東京")
+    assert agent.matching_options(["大阪", "Other"], saved) == []
+    assert not agent.option_fits("≤30 days", "≥30 days")
+
+
+@pytest.mark.parametrize("label", ["Mobile contact number (勤務先)", "電話 phone"])
+def test_a_holder_written_in_another_script_keeps_the_phone_from_the_question(form_world, label):
+    source = agent.Source("dato:phone", "telefono", "Dato", value="x")
+    assert not agent.answers_datum(label, source)
+    assert agent.answers_datum("Mobile number (include country code)", source)
