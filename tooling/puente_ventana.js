@@ -89,7 +89,8 @@
         window.addEventListener("input", (event) => {
           if (event.target !== input || !event.isTrusted || input.files.length === 0 || step !== at) return;
           picked.add(input);
-          if (base && form.panelOpen()) form.update(project(base));
+          // Also with the panel closed: the field's pending outline goes either way.
+          if (base) form.update(project(base));
         }, { capture: true, signal: watching.signal });
       }
       return result;
