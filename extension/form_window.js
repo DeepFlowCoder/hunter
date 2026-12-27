@@ -259,7 +259,7 @@ globalThis.MiBusquedaWindow = (k) => {
     const typed = [...document.querySelectorAll(`input, textarea, ${EDITABLE}`)].filter((n) => !["radio", "checkbox", "hidden", "file", "password"].includes(n.type))
       .map((n) => clean("value" in n ? n.value : n.textContent).toLowerCase()).filter((text) => text.length >= 3);
     // Only a question `apply` would write: the same `answered` it skips by, so no question is offered that it then leaves.
-    return [...controls].filter(([id, target]) => {
+    return [...k.controls].filter(([id, target]) => {
       const nodes = [].concat(target);
       const entry = k.entries.get(id);
       return entry && entry.kind !== "buttons" && nodes.every((n) => n instanceof Element) && agentSafe(entry, nodes, typed)
@@ -280,7 +280,7 @@ globalThis.MiBusquedaWindow = (k) => {
   // form sends to. A page that rewrote any of them under the same nodes is a different question.
   function shapeOf(nodes) {
     return JSON.stringify([ownLabelText(nodes), nodes.map((n) => [n.type || "", n.getAttribute("name") || "", !editable(n),
-      n.getAttribute("role") || "", n.getAttribute("aria-k.controls") || "", n.getAttribute("aria-owns") || "",
+      n.getAttribute("role") || "", n.getAttribute("aria-controls") || "", n.getAttribute("aria-owns") || "",
       n instanceof HTMLSelectElement ? [...n.options].map((o) => [clean(o.text), o.value, o.disabled, Boolean(o.closest("optgroup[disabled]"))])
         : (n.type === "radio" || n.type === "checkbox" ? [optionLabel(n), n.value] : ""),  // a typed value (and the label made of it) is the write itself, not a change of question
       "form" in n && n.form ? [n.form.getAttribute("action") || "", (n.form.getAttribute("method") || "").toLowerCase()] : null])]);
