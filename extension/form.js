@@ -593,7 +593,6 @@
   // attribute and touches nothing the page drew. A rebuilt copy may carry the attribute, so it shows the mark until the next pass; an inline !important outline of the page wins over it.
   const [MARK, markedAt] = ["data-mi-busqueda-regla", new WeakMap()];
   function unmark(target) {
-    restoreInline(target);
     for (const node of new Set([markedAt.get(target), shown(target, true), Array.isArray(target) ? common(target) : target])) node?.removeAttribute(MARK);
   }
 
@@ -723,13 +722,6 @@
     return node && node !== document.body ? node : null;
   }
 
-  // The node each marked control's outline went on (the shown node may change later), and that node's own inline outline
-  // before Hunter's, which a cleared mark puts back.
-  const OUTLINE = ["outline", "outline-offset"];
-  const markedOn = new WeakMap();
-  const pageOutline = new WeakMap();
-  const markKey = (target) => (Array.isArray(target) ? target[0] : target);
-
   // A field Hunter filled from one of the person's own standing answers is outlined in dashed green, to review apart.
   // The form window draws all its marks (green, amber) with the attribute, so none can hide another or erase a page's outline.
   function mark(id, ok, origin, inWindow = false) {
@@ -745,22 +737,8 @@
       node.setAttribute(MARK, !ok ? "ambar" : origin === "regla" ? "verde" : "lista"); markedAt.set(controls.get(id), node);
       return;
     }
-    if (!pageOutline.has(node)) pageOutline.set(node, OUTLINE.map((p) => [p, node.style.getPropertyValue(p), node.style.getPropertyPriority(p)]));
-    const key = markKey(target);
-    if (key) markedOn.set(key, node);
     node.style.setProperty("outline", `3px solid ${ok ? "#1a7f37" : "#c47f00"}`, "important");
     node.style.setProperty("outline-offset", "2px", "important");
-  }
-
-  function restoreInline(target) {
-    const key = markKey(target);
-    const node = key && markedOn.get(key);
-    if (!node) return;
-    markedOn.delete(key);
-    for (const [property, value, priority] of pageOutline.get(node) || []) {
-      if (value) node.style.setProperty(property, value, priority); else node.style.removeProperty(property);
-    }
-    pageOutline.delete(node);
   }
 
   // A field whose file the person chose is theirs: it loses the pending outline Hunter gave it. Only a row that keeps its own
@@ -964,7 +942,7 @@
 
   // The window's reading and the form agent's scope (form_window.js, injected by the window only): what the extension's own
   // script never needs. The getters give it the live state of this script, never a copy.
-  const win = globalThis.MiBusquedaWindow ? globalThis.MiBusquedaWindow({
+  const win = typeof globalThis.MiBusquedaWindow === "function" ? globalThis.MiBusquedaWindow({
     get controls() { return controls; }, get labels() { return labels; }, get application() { return application; }, get entries() { return entries; }, get guards() { return guards; },
     get applicationForm() { return applicationForm; }, get applicationPage() { return applicationPage; }, get vacancy() { return vacancy; },
     EDITABLE, IGNORE, PAGE_ERRORS, SKIP, YES_NO, agentSafe, alone, answered, clean, common, nearby, norm, optionLabel, ownLabelText, quietText, seen, usable, visible }) : { expose: {} };
