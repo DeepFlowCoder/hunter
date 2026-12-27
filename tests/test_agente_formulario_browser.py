@@ -186,18 +186,33 @@ def test_a_pending_question_keeps_its_own_field_when_the_page_inserts_one_before
         page.close()
 
 
-@pytest.mark.parametrize("how", ["radios-hidden", "transparent-box"])
-def test_a_field_the_first_write_hides_by_style_is_not_written_by_the_agent(chrome, how):
-    # Intent: the agent writes only where the person can see: a radio group or a text field the page draws away after the first write.
-    page = bridge_page(chrome, "<div id=box><label><input type=radio name=rr value=a> Option A</label> <label><input type=radio name=rr value=b> Option B</label></div>"
-                               "<div id=txt><input name=tt aria-label='Home city'></div>")
+HIDE_AFTER_FIRST_WRITE = {
+    "nothing": "",
+    "group-display-none": "document.getElementsByName('q_auth')[0].closest('fieldset').style.display = 'none';",
+    "label-hidden-radio-zero-size": "document.querySelectorAll('input[name=q_auth]').forEach((r) => { r.closest('label').style.visibility = 'hidden'; });",
+}
+
+
+@pytest.mark.parametrize("how", list(HIDE_AFTER_FIRST_WRITE))
+def test_a_choice_the_first_write_hides_is_not_picked_by_the_agent(chrome, how):
+    # Intent: the agent writes only where the person can see: a radio group drawn away after the first write, or a native radio
+    # of no size whose only visible face was its label, is left unchecked and not counted.
+    page = bridge_page(chrome)
     try:
-        ids = page.eval("MiBusquedaForm.describe().filter((f) => ['rr', 'tt'].includes(f.name)).map((f) => f.id)")
-        page.eval(f"globalThis.snap = MiBusquedaForm.snapshot({json.dumps(ids)})")
-        assert page.eval("[...snap.values()].every((entry) => MiBusquedaForm.intact(entry))") is True
-        css = "display:none" if how == "radios-hidden" else "opacity:0"
-        page.eval(f"document.getElementById('{'box' if how == 'radios-hidden' else 'txt'}').style.cssText = '{css}'")
-        assert page.eval("[...snap.values()].every((entry) => MiBusquedaForm.intact(entry))") is False
+        page.eval("document.querySelectorAll('input[name=q_auth]').forEach((r) => { r.style.cssText = 'width:0;height:0;margin:0;padding:0;border:0;position:absolute'; })"
+                  if how == "label-hidden-radio-zero-size" else "0")
+        auth = page.eval("MiBusquedaForm.describe().find((f) => f.name === 'q_auth').id")
+        page.eval("MiBusquedaForm.describe()")
+        assert auth in page.eval("MiBusquedaForm.scopeIds()")
+        page.eval("document.getElementsByName('q_phone')[0].addEventListener('input', () => {" + HIDE_AFTER_FIRST_WRITE[how] + "})")
+        fields = [{"id": phone_id(page), "label": "", "action": "fill", "value": ANA["phone"]},
+                  {"id": auth, "label": "", "action": "fill", "value": "Yes"}]
+        page.eval(f"window.agentReply = {{ok: true, helps: [], fields: {json.dumps(fields)}}}; window.release()")
+        page.wait(f"!({PANEL_TEXT}).includes('está revisando') && ({PANEL_TEXT}).length > 0")
+        checked = page.eval("document.getElementsByName('q_auth')[0].checked")
+        panel = page.eval(PANEL_TEXT)
+        assert page.eval("document.getElementsByName('q_phone')[0].value") == ANA["phone"]
+        assert checked is (how == "nothing") and ("llenó 2 más" in panel) is (how == "nothing")
     finally:
         page.close()
 

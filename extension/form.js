@@ -779,14 +779,16 @@
   }
 
   // Whether the person can see this control or, for a radio or checkbox the page draws its own way, its label: nothing
-  // from the control up is display none, hidden, or fully transparent. A file input is exempt (pages hide it behind a button).
+  // from the control up is display none, hidden, or fully transparent, and it takes up room. A file input is exempt (pages
+  // hide it behind a button).
   function seen(node) {
     const clear = (n) => {
       for (let e = n; e instanceof Element; e = e.parentElement) {
         const style = getComputedStyle(e);
         if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) === 0) return false;
       }
-      return true;
+      const box = n.getBoundingClientRect();
+      return box.width > 0 && box.height > 0;
     };
     if (node.type === "file") return true;
     if (node.type === "radio" || node.type === "checkbox") return clear(node) || [...(node.labels || [])].some(clear);

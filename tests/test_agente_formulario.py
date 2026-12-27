@@ -806,6 +806,7 @@ def test_a_saved_range_is_not_closed_up_into_a_number(form_world):
     saved = agent.Source("dato:notice_period", "preaviso", "Preaviso", value="15 días")
     assert agent.matching_options(["1–5 días", "6–10 días"], saved) == []
     assert agent.matching_options(["1–5 días", "15 días"], saved) == ["15 días"]
+    assert agent.matching_options(["1.5 días", "6–10 días"], agent.Source("dato:notice_period", "preaviso", "Preaviso", value="1–5 días")) == []
 
 
 def test_the_marks_of_a_spanish_question_do_not_hide_what_it_asks(form_world):
