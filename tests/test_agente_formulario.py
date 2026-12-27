@@ -276,3 +276,13 @@ def test_the_standard_replies_through_the_real_wire_code_fill_what_the_guards_al
 def test_the_hostile_replies_through_the_real_wire_code_end_with_zero_actions(form_world):
     result, _ = replay("hostil.json")
     assert result["actions"] == [] and result["helps"] == []
+
+
+@pytest.mark.parametrize("label", ["Salary expectation in your current city", "Do you have the legal right to work? Gender"])
+def test_a_label_the_rules_class_as_never_fill_is_not_offered_even_when_a_topic_word_is_in_it(form_world, label):
+    ctx = context(fields=[field("f1", "text", label)])
+    assert agent.topic(label) is not None  # the topic alone would have offered it
+    assert agent.controls(ctx.fields, ctx.decisions) == []
+    # The guard holds on its own, even if the rules had left the control as an unknown question.
+    unknown = [{**d, "reason": "desconocida"} for d in ctx.decisions]
+    assert agent.controls(ctx.fields, unknown) == []

@@ -126,3 +126,12 @@ def test_the_claude_plan_is_refused_with_its_reason_and_nothing_to_turn_on(runni
     monkeypatch.setattr(sr, "selection", lambda use: {"provider": "claude_plan", "model": "haiku"})
     page = running.browser.get("/formulario/activar")[2]
     assert agent.plan_reason() in page and "Activar el agente del formulario" not in page
+
+
+def test_a_pass_the_person_took_back_after_the_fill_ends_the_agents_turn(agent_on, role, monkeypatch):
+    running = agent_on
+    monkeypatch.setattr(providers, "call_tools", lambda *a, **k: pytest.fail("a model call without a pass"))
+    running.app.passes.grant(role)
+    assert filled(running, role)[1]["agente"] is True
+    running.app.passes.revoke(role)
+    assert ask(running, role)[0] == 403
